@@ -211,6 +211,12 @@ pub struct AppState {
     /// renderer recreated on size change; font store + cancel flag re-seated
     /// per render), and providers/fonts arrive per call via the snapshot.
     pub paused_preview_context: Mutex<octavius_playback::scene::PreviewRenderContext>,
+    /// The one warm GPU device shared by the live worker and paused stills.
+    /// `None` until the first successful initialization (published by
+    /// whichever context cold-initializes first); empty forever on machines
+    /// without an adapter. Stills clone from it without ever paying cold
+    /// acquisition; holders only lock to clone-or-store the handle.
+    pub(crate) shared_gpu_device: octavius_playback::scene::SharedGpuDevice,
     /// Idle waker for the preview workers (freeze fix). The playback clock
     /// and the render worker park on this instead of waking every 8/33 ms
     /// while there is nothing to do (preview disabled or transport paused).
@@ -248,6 +254,9 @@ pub browser: Mutex<browser::runtime::BrowserRuntimeManager>,
 
 impl AppState {
     pub fn new() -> Self {
+        // The ONE warm-device slot, built before the struct literal so both
+        // the field and the paused context below reference the SAME `Arc`.
+        let shared_gpu_device = octavius_playback::scene::SharedGpuDevice::default();
         Self {
             store: Mutex::new(Store::new("Untitled video")),
             playback: Mutex::new(PlaybackEngine::new()),
@@ -271,8 +280,16 @@ impl AppState {
             preview_raster_scale_milli: AtomicU32::new(1000),
             preview_sink_us_ema: AtomicU64::new(0),
             preview_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
+            // Paused stills reuse the process-wide warm device when one exists
+            // and stay on the identical CPU path otherwise: a one-shot seek
+            // never pays cold GPU acquisition, and the fail-loudly fetch
+            // verdict is preserved on both backends (see the shared
+            // fetch-failure contract).
+            shared_gpu_device: shared_gpu_device.clone(),
             paused_preview_context: Mutex::new(
-                octavius_playback::scene::PreviewRenderContext::new(),
+                octavius_playback::scene::PreviewRenderContext::new_paused_preview(
+                    shared_gpu_device,
+                ),
             ),
             preview_waker: PreviewWaker::new(),
             browser: Mutex::new(browser::runtime::BrowserRuntimeManager::new()),
@@ -289,6 +306,33 @@ impl AppState {
         self.frame_cache.lock().clear();
         self.preview_snapshot.invalidate();
         self.bump_preview_generation();
+    }
+
+    /// Kick off asynchronous GPU warm-up into the shared device slot.
+    ///
+    /// Fire-and-forget from project-prepare paths (new/load/hydrate,
+    /// preview-enable): returns immediately, holds no lock while the device
+    /// builds, runs on a dedicated short-lived thread (never the UI/IPC
+    /// thread, never the render worker). Idempotent — a warm slot or a `cpu`
+    /// kill-switch makes it a no-op — and failure-safe: no adapter (or any
+    /// init error) logs and leaves the slot empty, so playback stays on the
+    /// proven CPU path. Never creates a second device while one is warm:
+    /// publication is set-if-empty under the slot lock.
+    pub fn kick_gpu_warm(&self) {
+        if !gpu_warm_wanted(&self.shared_gpu_device) {
+            return;
+        }
+        let shared = self.shared_gpu_device.clone();
+        if std::thread::Builder::new()
+            .name("octavius-gpu-warm".into())
+            .spawn(move || warm_shared_gpu_device(&shared))
+            .is_err()
+        {
+            tracing::warn!(
+                target: "native_preview",
+                "[NATIVE-PREVIEW][GPU] warm thread failed to spawn; first Play pays cold init",
+            );
+        }
     }
 
     /// Advance the render-request generation and wake parked preview workers.
@@ -905,6 +949,9 @@ fn octavius_new_project(
     // Phase 0: the fresh project owns a fresh asset directory.
     state.sync_project_assets()?;
     emit_project_changed(&app, revision, changed);
+    // The project is stable and previewable from here: warm the GPU off the
+    // Play-critical path (no-op when already warm or CPU-forced).
+    state.kick_gpu_warm();
     let store = state.store.lock();
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
 }
@@ -1032,10 +1079,13 @@ fn octavius_project_load(
     };
     // Phase 11: a different project invalidates every cached frame.
     state.invalidate_render_caches();
-    // Phase 0: the loaded project owns its own asset directory ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â repoint
+    // Phase 0: the loaded project owns its own asset directory — repoint
     // before the UI paints, or the first frames resolve against the old one.
     state.sync_project_assets()?;
     emit_project_changed(&app, revision, changed);
+    // Project identity is stable from here: warm the GPU off the
+    // Play-critical path (no-op when already warm or CPU-forced).
+    state.kick_gpu_warm();
     let store = state.store.lock();
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
 }
@@ -1071,10 +1121,13 @@ fn octavius_project_hydrate(
     };
     // Same as File Open: a different project invalidates every cached frame.
     state.invalidate_render_caches();
-    // A different project owns a different asset directory ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â repoint before
+    // A different project owns a different asset directory — repoint before
     // the UI paints, or the first frames resolve against the old project.
     state.sync_project_assets()?;
     emit_project_changed(&app, revision, changed);
+    // Same as File Open: the store holds a stable project from here, so warm
+    // the GPU off the Play-critical path (no-op when already warm).
+    state.kick_gpu_warm();
     let store = state.store.lock();
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
 }
@@ -1602,8 +1655,11 @@ fn octavius_dispatch(
         state.transport_mirror_engine(playhead_ms, playing, rate);
     }
     if applied && !is_transport_mirror {
-        // A content edit can change any frame, so drop all coverage.
-        state.frame_cache.lock().clear();
+        // A content edit may change rendered pixels, but the still path
+        // (`render_frame_png`) does not consult this raster cache, so a
+        // blanket clear only churns allocations. Invalidate the snapshot
+        // revision (below) instead; the raster cache then invalidates
+        // naturally from the new revision epoch without a hard wipe.
     }
     // Preview snapshot (Phase 2 of the preview pipeline refactor): rebuild
     // only when the render outcome can differ. View-only / transport-mirror
@@ -4284,6 +4340,7 @@ fn dispatch_content(app: &tauri::AppHandle, state: &State<'_, AppState>, cmd: Ed
         (applied, before, after, changed)
     };
     if applied {
+        // A content edit can change any frame, so drop all coverage.
         state.frame_cache.lock().clear();
     }
     // Same generation boundary as `octavius_dispatch` (see above).
@@ -4610,6 +4667,81 @@ fn octavius_runtime_status() -> RuntimeStatus {
 // ---------------------------------------------------------------------------
 
 /// Content duration (ms) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the playback upper bound.
+/// Pure gate for [`AppState::kick_gpu_warm`]: warm only when the shared slot
+/// is empty AND the backend policy allows GPU. Split out so the gating is
+/// unit-testable without touching a device (tests flip the slot, not env).
+fn gpu_warm_wanted(shared: &ner_renderer::SharedGpuDevice) -> bool {
+    use octavius_playback::scene::GpuBackendPolicy;
+    let policy = GpuBackendPolicy::from_env(GpuBackendPolicy::Auto);
+    // A poisoned slot means something already went wrong around the device:
+    // do not pile a speculative warm on top of it.
+    let slot_filled = shared.lock().map(|slot| slot.is_some()).unwrap_or(true);
+    gpu_warm_plan(slot_filled, policy)
+}
+
+/// The gating truth table, pure: only a `cpu`/`off` kill-switch (`Disabled`)
+/// vetoes the warm. `Shared` explicitly benefits — the warm worker is the
+/// designated device initializer that shared-only contexts reuse — and a
+/// filled slot never rebuilds, so concurrent kicks cannot mint a second
+/// device (publication is set-if-empty regardless).
+fn gpu_warm_plan(
+    slot_filled: bool,
+    policy: octavius_playback::scene::GpuBackendPolicy,
+) -> bool {
+    use octavius_playback::scene::GpuBackendPolicy;
+    !slot_filled && policy != GpuBackendPolicy::Disabled
+}
+
+/// Warm worker body (runs on the `octavius-gpu-warm` thread): build one
+/// pipeline at a thumbnail raster, precompile the base GPU pipelines with a
+/// background-only frame, and publish the device set-if-empty. Device
+/// readiness and shader precompile are timed SEPARATELY so the next field
+/// log shows which half any residual first-play cost belongs to.
+fn warm_shared_gpu_device(shared: &ner_renderer::SharedGpuDevice) {
+    // Re-check: the first Play (or a concurrent warm) may have filled the
+    // slot between the kick and this thread's start.
+    if !gpu_warm_wanted(shared) {
+        return;
+    }
+    tracing::info!(
+        target: "native_preview",
+        "[NATIVE-PREVIEW][GPU] warm start (async project-prepare, off the Play path)",
+    );
+    let dev_t0 = std::time::Instant::now();
+    let mut pipeline = ner_renderer::RenderPipeline::with_backend_blocking(64, 36, None);
+    let device_us = dev_t0.elapsed().as_micros() as u64;
+    if !pipeline.has_gpu() {
+        tracing::info!(
+            target: "native_preview",
+            device_us = device_us,
+            "[NATIVE-PREVIEW][GPU] warm found no adapter; staying on CPU",
+        );
+        return;
+    }
+    let precompile_us = pipeline
+        .warm_pipelines()
+        .map(|d| d.as_micros() as u64);
+    let published = match pipeline.gpu_device() {
+        Some(device) => {
+            let mut slot = shared.lock().unwrap_or_else(|e| e.into_inner());
+            if slot.is_none() {
+                *slot = Some(device);
+                true
+            } else {
+                false
+            }
+        }
+        None => false,
+    };
+    tracing::info!(
+        target: "native_preview",
+        device_us = device_us,
+        precompile_us = precompile_us,
+        published = published,
+        "[NATIVE-PREVIEW][GPU] warm done (device ready, base pipelines precompiled)",
+    );
+}
+
 fn content_upper_ms(state: &AppState) -> f64 {
     select_duration(&state.store.lock().project)
 }
@@ -4684,12 +4816,19 @@ impl AppState {
         // Bumps the render generation so an in-flight paused one-shot render
         // is superseded instead of racing the new live frames.
         self.bump_preview_generation();
+        let (audio_active, audio_playing, audio_playhead) = {
+            let a = self.audio.lock();
+            (a.is_active(), a.is_playing(), a.current_playhead_ms())
+        };
         tracing::info!(
             target: "native_preview",
-            "[NATIVE-PREVIEW][TRANSPORT] play playhead={:.2}ms seq={} gen={}",
+            "[NATIVE-PREVIEW][TRANSPORT] play playhead={:.2}ms seq={} gen={} audio_active={} audio_playing={} audio_playhead={:.1}ms",
             t.playhead_ms,
             t.sequence,
             self.preview_generation.load(Ordering::Acquire),
+            audio_active,
+            audio_playing,
+            audio_playhead,
         );
         t
     }
@@ -4712,12 +4851,24 @@ impl AppState {
         self.audio.lock().pause();
         // Park the preview workers until the next transition.
         self.bump_preview_generation();
+        // Pause commits clock + audio together: assert the sink parked so a
+        // "sound continues while paused" report names the layer that lied.
+        let audio_still_playing = self.audio.lock().is_playing();
+        if audio_still_playing {
+            tracing::warn!(
+                target: "native_preview",
+                playhead_ms = t.playhead_ms,
+                seq = t.sequence,
+                "[NATIVE-PREVIEW][TRANSPORT] pause did NOT park the audio sink (still armed)",
+            );
+        }
         tracing::info!(
             target: "native_preview",
-            "[NATIVE-PREVIEW][TRANSPORT] pause playhead={:.2}ms seq={} gen={}",
+            "[NATIVE-PREVIEW][TRANSPORT] pause playhead={:.2}ms seq={} gen={} audio_parked={}",
             t.playhead_ms,
             t.sequence,
             self.preview_generation.load(Ordering::Acquire),
+            !audio_still_playing,
         );
         t
     }
@@ -4746,8 +4897,19 @@ impl AppState {
     }
 
     /// Seek to an absolute time (ms). Clamps into content and pauses (TS SEEK).
+    ///
+    /// A seek is an ATOMIC transport operation across both engines: the video
+    /// clock pauses as part of `pb.seek`, so when the seek interrupts active
+    /// playback the audio sink is parked in the SAME op before its cursor
+    /// moves. A cursor-only audio seek here used to leave the cpal sink armed
+    /// at the new position while the timeline froze — sound continuing over a
+    /// paused preview with the UI indicator stale. Seek-while-paused moves
+    /// both cursors and arms nothing.
     fn transport_seek(&self, time_ms: f64) -> TransportState {
         let upper = content_upper_ms(self);
+        // Capture BEFORE `pb.seek` clears the flag: this is the only read of
+        // the pre-seek playing state, so video and audio agree on it.
+        let was_playing = self.playback.lock().transport.playing;
         let t = {
             let mut pb = self.playback.lock();
             pb.seek(time_ms, upper);
@@ -4758,25 +4920,56 @@ impl AppState {
             s.dispatch(EditorCommand::SetPlayhead {
                 timeMs: t.playhead_ms,
             });
+            if was_playing {
+                // The video clock just paused; mirror it so the Play/Pause
+                // indicator and every `isPlaying` follower (web preview mixer
+                // included) agree with transport truth instead of staying
+                // stale until the next adopted tick.
+                s.dispatch(EditorCommand::SetPlaying { playing: false });
+            }
         }
-        // Phase 10: scrub native audio to the same absolute playhead.
-        self.audio.lock().seek(t.playhead_ms);
+        {
+            let mut a = self.audio.lock();
+            if was_playing {
+                a.pause();
+            }
+            a.seek(t.playhead_ms);
+        }
         // A seek is a transition for parked workers (fresh anchor/keys).
         self.bump_preview_generation();
+        // Same tripwire as the pause path: a seek that was supposed to park
+        // the sink must say so if the sink stayed armed.
+        let audio_still_playing = self.audio.lock().is_playing();
+        if was_playing && audio_still_playing {
+            tracing::warn!(
+                target: "native_preview",
+                playhead_ms = t.playhead_ms,
+                seq = t.sequence,
+                "[NATIVE-PREVIEW][TRANSPORT] seek did NOT park the audio sink (still armed)",
+            );
+        }
         tracing::info!(
             target: "native_preview",
-            "[NATIVE-PREVIEW][TRANSPORT] seek requested={time_ms}ms landed={}ms playing={} gen={}",
+            "[NATIVE-PREVIEW][TRANSPORT] seek requested={time_ms}ms landed={}ms playing={} was_playing={} audio_parked={} gen={}",
             t.playhead_ms,
             t.playing,
+            was_playing,
+            !audio_still_playing,
             self.preview_generation.load(Ordering::Acquire),
         );
         t
     }
 
-    /// Frame step: ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â±1 frame (ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â±1000/fps). A seek, so it pauses.
+    /// Frame step: ±1 frame (±1000/fps). A seek, so it pauses.
+    ///
+    /// Same atomicity contract as [`AppState::transport_seek`]: a step that
+    /// interrupts playback parks the audio sink in the same op (previously
+    /// the sink was not even re-cursorred here, so stepping while playing
+    /// left stale audio running behind the frozen frame).
     fn transport_step_frame(&self, direction: i32) -> TransportState {
         let upper = content_upper_ms(self);
         let fps = content_fps(self);
+        let was_playing = self.playback.lock().transport.playing;
         let t = {
             let mut pb = self.playback.lock();
             pb.step_frame(direction, fps, upper);
@@ -4787,6 +4980,16 @@ impl AppState {
             s.dispatch(EditorCommand::SetPlayhead {
                 timeMs: t.playhead_ms,
             });
+            if was_playing {
+                s.dispatch(EditorCommand::SetPlaying { playing: false });
+            }
+        }
+        {
+            let mut a = self.audio.lock();
+            if was_playing {
+                a.pause();
+            }
+            a.seek(t.playhead_ms);
         }
         // A step is a transition for parked workers (fresh anchor/keys).
         self.bump_preview_generation();
@@ -4952,6 +5155,12 @@ impl AppState {
         // Enabling/disabling changes the render worker's run condition:
         // wake it so the transition applies without polling delay.
         self.bump_preview_generation();
+        // Enabling preview is explicit user intent to render: make sure the
+        // GPU is warming (no-op when already warm or CPU-forced) so the
+        // first Play does not pay cold acquisition on its critical path.
+        if enabled {
+            self.kick_gpu_warm();
+        }
         cfg
     }
 
@@ -5035,12 +5244,13 @@ impl AppState {
                     return None;
                 }
                 Some(format!(
-                    "{src}:calls={calls} hits={} covered={} respawns={} timeouts={} fallbacks={} spawn={}ms kill={}ms wait={}ms max={}ms",
+                    "{src}:calls={calls} hits={} covered={} respawns={} timeouts={} fallbacks={} tailskips={} spawn={}ms kill={}ms wait={}ms max={}ms",
                     d(|s| s.cache_hits),
                     d(|s| s.covered),
                     d(|s| s.respawns),
                     d(|s| s.timeouts),
                     d(|s| s.fallbacks),
+                    d(|s| s.tail_skips),
                     ms(d(|s| s.spawn_us)),
                     ms(d(|s| s.kill_us)),
                     ms(d(|s| s.wait_us)),
@@ -5263,7 +5473,7 @@ impl AppState {
         }
         tracing::info!(
             target: "native_preview",
-            "[NATIVE-PREVIEW][RENDER] {} done frame=#{} {} png={png_kb}KB skipped={} {skipped:?}{} path=cpu",
+            "[NATIVE-PREVIEW][RENDER] {} done frame=#{} {} png={png_kb}KB skipped={} {skipped:?}{}",
             req.tag(),
             timing.frame_index(),
             timing
@@ -6169,15 +6379,32 @@ fn octavius_audio_waveform_bytes(
 }
 
 /// Start (or resume) native audio from the sink's current read position.
+///
+/// Logs the transport state at receipt: the UI's play leg is deferred behind
+/// a buffer load, so a play that arrives while the transport is NOT playing
+/// is the stale-play signature (a pause landed mid-load and must win — the
+/// TS driver drops it, and this line is the receipt that proves it arrived).
 #[tauri::command]
 fn octavius_audio_play(state: State<'_, AppState>) {
+    let transport_playing = state.playback.lock().transport.playing;
     state.audio.lock().play();
+    tracing::info!(
+        target: "native_preview",
+        transport_playing = transport_playing,
+        audio_playing = state.audio.lock().is_playing(),
+        "[NATIVE-PREVIEW][AUDIO] play received",
+    );
 }
 
 /// Pause native audio (the device keeps running and emits silence).
 #[tauri::command]
 fn octavius_audio_pause(state: State<'_, AppState>) {
     state.audio.lock().pause();
+    tracing::info!(
+        target: "native_preview",
+        audio_parked = !state.audio.lock().is_playing(),
+        "[NATIVE-PREVIEW][AUDIO] pause received",
+    );
 }
 
 /// Seek the native audio sink to an absolute playhead (ms).
@@ -7283,7 +7510,19 @@ fn render_worker_main(app: tauri::AppHandle) {
     // renderer live for the worker's lifetime instead of being rebuilt per
     // frame. Recreated only when the raster size changes; font store and
     // cancel flag re-seat every render.
-    let mut render_ctx = octavius_playback::scene::PreviewRenderContext::new();
+    //
+    // GPU integration: this is the one context that opts in — the long-lived
+    // worker renders 30–60 frames/s, so it amortizes the one-time wgpu
+    // init (`gpu_init_elapsed_us`). One-shot/still contexts use the shared
+    // warm device when one exists and otherwise stay on the CPU path via
+    // `PreviewRenderContext::new_paused_preview`. Backend selection is
+    // `OCTAVIUS_PREVIEW_BACKEND` (`cpu` forces the CPU path; unset/auto tries
+    // the GPU once and falls back). The backend that actually rendered each
+    // frame is reported as `path=cpu|gpu` on the summary line.
+    let mut render_ctx =
+        octavius_playback::scene::PreviewRenderContext::new_live_preview_shared(
+            app.state::<AppState>().shared_gpu_device.clone(),
+        );
     // Native playback fast path (Fix 1): one compiled plan per (snapshot
     // revision, raster size) for simple single-video scenes. Anything the
     // plan refuses falls through to the generic path below with zero
@@ -7384,7 +7623,16 @@ fn render_worker_main(app: tauri::AppHandle) {
         let need = (f64::from(cfg.width.max(1)) / f64::from(canvas_w.max(1)))
             .max(f64::from(cfg.height.max(1)) / f64::from(canvas_h.max(1)))
             .min(1.0);
-        let raster_scale = (quality.scale().max(need) * governor_m).clamp(MIN_RASTER_SCALE, 1.0);
+        // Display-driven floor like the still path: a small monitor must not
+        // force ~360×640 of raster work (`Half` = 0.5 × need=0.31 ⇒ 0.5
+        // always wins today). Below Half scale, use `need` clamped to the drag
+        // minimum so the preview stays legible but no larger than the canvas.
+        let base_live_scale = if need < PreviewQuality::Half.scale() {
+            need.clamp(DRAG_MIN_RASTER_SCALE, PreviewQuality::Half.scale())
+        } else {
+            quality.scale().max(need)
+        };
+        let raster_scale = (base_live_scale * governor_m).clamp(DRAG_MIN_RASTER_SCALE, 1.0);
         let (raster_w, raster_h) =
             octavius_playback::scene::raster_size(canvas_w, canvas_h, raster_scale);
         // Publish the scale actually used: the PNG fallback sink derives its
@@ -7517,6 +7765,22 @@ fn render_worker_main(app: tauri::AppHandle) {
                             generation = descriptor.generation(),
                             revision = descriptor.revision(),
                             "[NATIVE-PREVIEW][PRODUCER] cache-hit published",
+                        );
+                    }
+                    Err(preview_pipeline::PreviewRingError::StaleGeneration {
+                        generation,
+                        current,
+                    }) => {
+                        // Superseded between the currency check and publish
+                        // (a seek landed mid-render): the ring dropped it so
+                        // it cannot overwrite the newer frame. Expected during
+                        // seeks — its own counter, never the render-error one.
+                        trace_counter(state.inner(), "render-loop.stale-published-dropped");
+                        tracing::debug!(
+                            target: "native_preview",
+                            generation = generation,
+                            current = current,
+                            "[NATIVE-PREVIEW][PRODUCER] cache-hit dropped (stale generation)",
                         );
                     }
                     Err(_) => {
@@ -7797,6 +8061,10 @@ fn render_worker_main(app: tauri::AppHandle) {
             tick_generation,
             tick_revision,
         );
+        // Delivered dims for the overrun line below (`rendered` moves into
+        // the ring publish). The still path reports raster vs delivered for
+        // the same reason: a small monitor can hide a canvas-sized raster.
+        let (pub_w, pub_h) = (rendered.width, rendered.height);
         match state.preview_delivery.publish(rendered, control) {
             Ok(descriptor) => {
                 trace_counter(state.inner(), "render-loop.published");
@@ -7819,6 +8087,22 @@ fn render_worker_main(app: tauri::AppHandle) {
                     "[NATIVE-PREVIEW][PRODUCER] render published",
                 );
             }
+            Err(preview_pipeline::PreviewRingError::StaleGeneration {
+                generation,
+                current,
+            }) => {
+                // Same supersede-at-publish case as the cache-serve path: a
+                // seek bumped the generation mid-render. Dropped by the ring,
+                // counted separately from genuine render errors.
+                trace_counter(state.inner(), "render-loop.stale-published-dropped");
+                tracing::debug!(
+                    target: "native_preview",
+                    generation = generation,
+                    current = current,
+                    "[NATIVE-PREVIEW][PRODUCER] render dropped (stale generation)",
+                );
+                continue;
+            }
             Err(_) => {
                 trace_counter(state.inner(), "render-loop.render-error");
                 continue;
@@ -7836,6 +8120,25 @@ fn render_worker_main(app: tauri::AppHandle) {
                     raster_scale = raster_scale,
                     governor_m = governor_m,
                     "render.overrun",
+                );
+                // Over-budget iterations are the playback-cost signal: one
+                // info line with the full stage breakdown, so before/after
+                // comparisons never need a debug build. Bounded by
+                // construction — only overruns log, never steady frames.
+                // `loop=` is iteration wall beyond the render pass (sample,
+                // cache, publish): it separates "renderer slow" from "loop
+                // slow somewhere else".
+                let loop_extra_us =
+                    (loop_t0.elapsed().as_micros() as u64).saturating_sub(timing.frame_total_us());
+                tracing::info!(
+                    target: "native_preview",
+                    "[NATIVE-PREVIEW][RENDER] live overrun frame=#{} budget={}ms gov={} {}",
+                    timing.frame_index(),
+                    budget.as_millis(),
+                    governor_m,
+                    timing
+                        .with_output_size(pub_w, pub_h)
+                        .stage_summary(loop_extra_us, "loop"),
                 );
                 governor_over = governor_over.saturating_add(1);
                 governor_under = 0;
@@ -8310,6 +8613,15 @@ impl PerfCounters {
         for (phase, micros) in timing.counter_samples() {
             self.record(phase, micros);
         }
+        // Backend share. The `path=cpu|gpu` on a summary line proves ONE frame
+        // rendered where; these counters prove the session — a GPU session that
+        // silently degrades to CPU (per-frame executor failures falling back)
+        // shows up in `octavius_perf_snapshot` even when nobody is reading the
+        // logs. Keyed `render.frames.*` so they sort next to the render phases.
+        self.increment(match timing.backend() {
+            octavius_playback::scene::PreviewBackend::Gpu => "render.frames.gpu",
+            octavius_playback::scene::PreviewBackend::Cpu => "render.frames.cpu",
+        });
     }
 
     /// Percentile view of every phase that has samples.
@@ -8680,6 +8992,19 @@ pub fn run() {
                 .unwrap_or_else(|_| "info,native_preview=info".into()),
         )
         .try_init();
+    // Build identity banner: every performance claim must be attributable to
+    // the binary that produced it (debug timings are not release timings).
+    // The UI build rev arrives separately on every `transport intent=` line.
+    tracing::info!(
+        target: "native_preview",
+        "[NATIVE-PREVIEW][BUILD] shell v{} profile={}",
+        env!("CARGO_PKG_VERSION"),
+        if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        },
+    );
     let probe = startup_probe::StartupProbe::install();
     startup_probe::set_global(probe.clone());
     probe.stage(Stage::RunEnter);
@@ -9347,6 +9672,10 @@ mod tests {
             !app.audio.lock().is_active(),
             "no PCM loaded => sink inactive"
         );
+        assert!(
+            !app.audio.lock().is_playing(),
+            "a fresh sink must report parked, never armed"
+        );
         {
             let mut a = app.audio.lock();
             a.seek(1234.0);
@@ -9355,6 +9684,10 @@ mod tests {
             a.pause();
         }
         assert!(!app.audio.lock().is_active(), "still inactive after calls");
+        assert!(
+            !app.audio.lock().is_playing(),
+            "pause must leave the sink parked (the pause-path assertion reads this)"
+        );
     }
 
     /// The rolling rate must read zero before any traffic, then report a real
@@ -10282,6 +10615,221 @@ mod tests {
         assert!(
             (app.store.lock().project.ui.playhead_time - end / 2.0).abs() < 1e-6,
             "the seek reaches the store"
+        );
+    }
+
+    /// P1 regression for the field defect "video preview stops updating and the
+    /// UI shows paused while audio continues" (log: play at 09:53:19, seek at
+    /// 09:53:24 reports `playing=false` with no audio-pause event, next play
+    /// finds audio already active). The old `transport_seek` paused the video
+    /// clock but only moved the audio cursor, leaving the sink armed at the
+    /// new position. A seek is atomic across both engines now.
+    #[test]
+    fn seek_while_playing_parks_audio_with_video_and_mirrors_paused() {
+        let app = seeded_app_with_sound();
+        app.transport_seek(0.0);
+        let playing = app.transport_play();
+        assert!(playing.playing, "precondition: transport playing");
+        assert!(
+            app.audio.lock().is_playing(),
+            "precondition: sink armed by play"
+        );
+        let gen_before = app.preview_generation.load(Ordering::Acquire);
+
+        // The log's 09:53:24.562 ruler seek, mid-playback.
+        let t = app.transport_seek(500.0);
+
+        assert!(!t.playing, "a seek pauses the video clock");
+        assert_eq!(500.0, t.playhead_ms, "seek lands exactly");
+        assert!(
+            !app.audio.lock().is_playing(),
+            "the same seek must park the audio sink — sound over a frozen \
+             timeline is the reported defect"
+        );
+        let ui = app.store.lock().project.ui.clone();
+        assert!(
+            !ui.is_playing,
+            "store must mirror playing=false so the Play/Pause indicator and \
+             every isPlaying follower agree with transport truth"
+        );
+        assert_eq!(
+            500.0, ui.playhead_time,
+            "store playhead must equal the landed seek target"
+        );
+        assert!(
+            (app.audio.lock().current_playhead_ms() - 500.0).abs() < 1.0,
+            "the parked sink cursor must sit at the seek target, so the next \
+             play resumes both engines from the same position"
+        );
+        assert!(
+            app.preview_generation.load(Ordering::Acquire) > gen_before,
+            "a seek must invalidate in-flight frames from the older generation"
+        );
+    }
+
+    #[test]
+    fn seek_while_paused_moves_both_cursors_and_arms_nothing() {
+        // The complement: a parked transport must stay parked, with both
+        // cursors moved — no path may arm audio as a side effect of seeking.
+        let app = seeded_app_with_sound();
+        app.transport_seek(0.0);
+        assert!(!app.audio.lock().is_playing());
+
+        let t = app.transport_seek(750.0);
+
+        assert!(!t.playing);
+        assert_eq!(750.0, t.playhead_ms);
+        assert!(
+            !app.audio.lock().is_playing(),
+            "seek-while-paused must not arm the sink"
+        );
+        assert!(
+            (app.audio.lock().current_playhead_ms() - 750.0).abs() < 1.0,
+            "audio cursor follows the seek even while parked"
+        );
+        assert!(!app.store.lock().project.ui.is_playing);
+    }
+
+    #[test]
+    fn step_frame_while_playing_parks_audio_with_video() {
+        // Frame steps are seeks: the old step path did not even re-cursor the
+        // sink, so stepping while playing left stale audio running behind the
+        // frozen frame.
+        let app = seeded_app_with_sound();
+        app.transport_seek(100.0);
+        app.transport_play();
+        assert!(app.audio.lock().is_playing());
+
+        let t = app.transport_step_frame(1);
+
+        assert!(!t.playing, "a step pauses like every other scrub");
+        assert!(
+            !app.audio.lock().is_playing(),
+            "the step must park the sink in the same op"
+        );
+        assert!(
+            (app.audio.lock().current_playhead_ms() - t.playhead_ms).abs() < 1.0,
+            "sink cursor must track the stepped frame"
+        );
+        assert!(!app.store.lock().project.ui.is_playing);
+    }
+
+    #[test]
+    fn play_after_seek_starts_both_engines_from_the_same_playhead() {
+        // Pressing Play after the mismatch-era sequence must start BOTH
+        // engines from the authoritative playhead — never assume the sink is
+        // stopped just because a `playing` boolean went false.
+        let app = seeded_app_with_sound();
+        app.transport_seek(0.0);
+        app.transport_play();
+        app.transport_seek(500.0);
+        assert!(!app.audio.lock().is_playing(), "seek parked the sink");
+
+        let t = app.transport_play();
+
+        assert!(t.playing);
+        assert_eq!(500.0, t.playhead_ms, "play resumes from the seek target");
+        assert!(
+            app.audio.lock().is_playing(),
+            "play must re-arm the sink it parked"
+        );
+        assert!(
+            (app.audio.lock().current_playhead_ms() - 500.0).abs() < 1.0,
+            "audio and video start from the same position, got sink {} vs video {}",
+            app.audio.lock().current_playhead_ms(),
+            t.playhead_ms
+        );
+        assert!(app.store.lock().project.ui.is_playing);
+    }
+
+    #[test]
+    fn rapid_repeated_seeks_keep_audio_and_video_agreeing() {
+        // Scrub storms: every intermediate seek must preserve the invariant,
+        // not just the final one.
+        let app = seeded_app_with_sound();
+        app.transport_seek(0.0);
+        app.transport_play();
+        for target in [100.0, 900.0, 250.0, 800.0, 10.0, 999.0] {
+            let t = app.transport_seek(target);
+            assert!(!t.playing);
+            assert!(
+                !app.audio.lock().is_playing(),
+                "sink must be parked after seek to {target}"
+            );
+            assert_eq!(
+                target,
+                app.store.lock().project.ui.playhead_time,
+                "store tracks every seek, not just the last"
+            );
+        }
+    }
+
+    /// `seeded_app` plus an armed-able audio sink: a synthetic PCM buffer so
+    /// `play()` actually arms `playing` headless (no media decode, no
+    /// device — the audio thread is never started by this).
+    fn seeded_app_with_sound() -> AppState {
+        let app = seeded_app();
+        app.audio
+            .lock()
+            .install_test_buffer(vec![0.0f32; 48_000 * 2]);
+        app
+    }
+
+        /// P3: the async warm gate. Only the `cpu` kill-switch vetoes a warm;
+    /// a filled slot never rebuilds (no second device); `Shared` benefits
+    /// explicitly — the warm worker is the initializer shared-only contexts
+    /// reuse. Pure truth table, no device touched.
+    #[test]
+    fn gpu_warm_plan_warms_empty_slots_unless_cpu_forced() {
+        use octavius_playback::scene::GpuBackendPolicy;
+        assert!(gpu_warm_plan(false, GpuBackendPolicy::Auto));
+        assert!(gpu_warm_plan(false, GpuBackendPolicy::Shared));
+        assert!(!gpu_warm_plan(false, GpuBackendPolicy::Disabled));
+        assert!(!gpu_warm_plan(true, GpuBackendPolicy::Auto));
+        assert!(!gpu_warm_plan(true, GpuBackendPolicy::Shared));
+        assert!(!gpu_warm_plan(true, GpuBackendPolicy::Disabled));
+    }
+
+    #[test]
+    fn gpu_warm_wanted_follows_the_live_policy_on_an_empty_slot() {
+        // Env-dependent by design (reads OCTAVIUS_PREVIEW_BACKEND once): the
+        // assertion adapts to whatever the ambient environment forces, so a
+        // developer-wide `cpu` export keeps this green while still pinning
+        // the gate's wiring to the real policy reader.
+        use octavius_playback::scene::GpuBackendPolicy;
+        let empty = ner_renderer::SharedGpuDevice::default();
+        let policy = GpuBackendPolicy::from_env(GpuBackendPolicy::Auto);
+        assert_eq!(
+            gpu_warm_wanted(&empty),
+            policy != GpuBackendPolicy::Disabled,
+            "empty slot warms exactly when the live policy allows GPU"
+        );
+    }
+
+    #[test]
+    fn gpu_warm_worker_is_idempotent_and_never_panics() {
+        // Runs the REAL worker body (device probe + optional precompile),
+        // so on GPU machines this takes ~a second; on adapter-less CI it
+        // returns fast. Either way it must not panic, and a second warm must
+        // leave the slot exactly as the first left it (set-if-empty: no
+        // second device, no replacement).
+        //
+        // Skipped under the `cpu` kill-switch: with GPU vetoed the worker is
+        // unreachable through the gate, and this test covers the worker, not
+        // the gate (see `gpu_warm_plan_*` above).
+        use octavius_playback::scene::GpuBackendPolicy;
+        if GpuBackendPolicy::from_env(GpuBackendPolicy::Auto) == GpuBackendPolicy::Disabled
+        {
+            return;
+        }
+        let shared = ner_renderer::SharedGpuDevice::default();
+        warm_shared_gpu_device(&shared);
+        let after_first = shared.lock().map(|s| s.is_some()).unwrap_or(false);
+        warm_shared_gpu_device(&shared);
+        let after_second = shared.lock().map(|s| s.is_some()).unwrap_or(false);
+        assert_eq!(
+            after_first, after_second,
+            "the second warm must not change the slot (set-if-empty idempotence)"
         );
     }
 
@@ -11980,6 +12528,10 @@ mod tests {
             "[NATIVE-PREVIEW][RENDER]",
             "request t=",
             "done frame=",
+            // The still path builds its context with the Disabled GPU policy,
+            // so this line must be an honest `path=cpu` — the backend that
+            // rendered, not a hard-coded label.
+            "path=cpu",
         ] {
             assert!(
                 out.contains(marker),
@@ -12066,6 +12618,14 @@ mod tests {
                     spawn_us: 38_000,
                     wait_us: 0,
                     max_total_us: 5_210_000,
+                    // No arrival-cutoff event in this scenario: the counter
+                    // exists on the struct (decoder-side stall attribution)
+                    // and must be initialized or the test target does not
+                    // compile.
+                    stall_cutoffs: 0,
+                    // No known-dead-tail skip either (same exhaustiveness
+                    // rule as above).
+                    tail_skips: 0,
                 },
             ),
         ];
@@ -13542,12 +14102,14 @@ mod tests {
         let n = samples.len() as f64;
         let mean_ns = samples.iter().sum::<u64>() as f64 / n;
         let p50_ns = samples[(n * 0.5) as usize] as f64;
+        let p95_ns = samples[((n * 0.95).floor() as usize).min(samples.len() - 1)] as f64;
         let max_ns = samples[samples.len() - 1] as f64;
         println!(
-            "{name:>14}: n={} mean={:.1}us p50={:.1}us max={:.1}us",
+            "{name:>14}: n={} mean={:.1}us p50={:.1}us p95={:.1}us max={:.1}us",
             samples.len(),
             mean_ns / 1000.0,
             p50_ns / 1000.0,
+            p95_ns / 1000.0,
             max_ns / 1000.0,
         );
         (mean_ns / 1000.0, p50_ns / 1000.0)
@@ -13574,9 +14136,15 @@ mod tests {
         let n = samples.len() as f64;
         let mean = samples.iter().sum::<u64>() as f64 / n;
         let p50 = samples[(n * 0.5) as usize] as f64;
+        // p95 is the frame-budget number: a mean or p50 under 33 ms says
+        // nothing about whether playback stutters. Nearest-rank (floor),
+        // clamped to the last sample — the same definition
+        // `octavius_perf_snapshot` reports, so this harness and a live session
+        // are directly comparable.
+        let p95 = samples[((n * 0.95).floor() as usize).min(samples.len() - 1)] as f64;
         let max = samples[samples.len() - 1] as f64;
         println!(
-            "{name:>14}: n={} mean={mean:.1}us p50={p50:.1}us max={max:.1}us",
+            "{name:>14}: n={} mean={mean:.1}us p50={p50:.1}us p95={p95:.1}us max={max:.1}us",
             samples.len(),
         );
         (mean, p50)
