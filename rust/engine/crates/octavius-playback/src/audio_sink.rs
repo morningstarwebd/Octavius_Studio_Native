@@ -212,6 +212,12 @@ mod cpal_impl {
             self.state.lock().unwrap().ended
         }
 
+        /// Transport-armed flag the device callback keys off. The shell's
+        /// pause path asserts this is false after pausing.
+        pub fn is_playing(&self) -> bool {
+            self.state.lock().map(|st| st.playing).unwrap_or(false)
+        }
+
         pub fn buffer_len(&self) -> usize {
             self.state.lock().unwrap().buffer.len()
         }
@@ -244,6 +250,17 @@ mod cpal_impl {
             let mut st = self.state.lock().unwrap();
             st.fade_in_ms = fade_in_ms.max(0.0);
             st.fade_out_ms = fade_out_ms.max(0.0);
+        }
+    }
+
+    impl CpalSink {
+        /// Test/diagnostic buffer install (see `PreviewAudioSink::install_test_buffer`).
+        pub(crate) fn install_test_buffer(&mut self, samples: Vec<f32>) {
+            let mut st = self.state.lock().unwrap();
+            st.buffer = samples;
+            st.position = 0;
+            st.playing = false;
+            st.ended = false;
         }
     }
 
@@ -713,6 +730,35 @@ impl PreviewAudioSink {
         }
     }
 
+    /// True while the sink's transport is armed (device callback emits PCM
+    /// rather than silence). The pause path asserts this is false after
+    /// pausing — "audio confirmed stopped" as far as software state reaches;
+    /// the device callback keys off the same flag, so no buffered audio can
+    /// outlive it.
+    pub fn is_playing(&self) -> bool {
+        match self {
+            #[cfg(feature = "audio-device")]
+            PreviewAudioSink::Cpal(s) => s.is_playing(),
+            // `NullSink` keeps no transport flag (its play/pause are no-ops),
+            // so "playing" is meaningless — report parked, never armed.
+            PreviewAudioSink::Null(_) => false,
+        }
+    }
+
+    /// Install a synthetic PCM buffer so transport-coupling tests can arm
+    /// `playing` without decoding media or opening a device. Test and
+    /// diagnostic use only: production fills the buffer via `load`. The
+    /// device thread is never started by this; `play()` sets the same
+    /// software `playing` flag the device callback keys off, which is exactly
+    /// the state the shell's pause/seek tripwires assert on.
+    pub fn install_test_buffer(&mut self, samples: Vec<f32>) {
+        match self {
+            #[cfg(feature = "audio-device")]
+            PreviewAudioSink::Cpal(s) => s.install_test_buffer(samples),
+            PreviewAudioSink::Null(_) => {}
+        }
+    }
+
     /// Transport-gain fade ramps (ms). No-op on `NullSink` output.
     pub fn set_fade(&mut self, fade_in_ms: f64, fade_out_ms: f64) {
         match self {
@@ -806,6 +852,10 @@ mod tests {
 
         // Arm the transport without a device so the pull is deterministic.
         sink.arm_transport(true);
+        assert!(
+            sink.is_playing(),
+            "an armed transport must report playing (the shell pause path asserts the negation)"
+        );
         // Pull 100 ms (4800 frames) and confirm the playhead advanced ~100 ms.
         let _ = sink.render_into(2, 4800);
         assert!(
