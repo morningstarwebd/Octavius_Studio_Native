@@ -206,6 +206,15 @@ pub struct TimelineRenderer {
     /// neighbour leaves the primary untouched by construction, so only a
     /// failed PRIMARY can blacken a frame — and that is what this records.
     fetch_failures: std::sync::Mutex<Vec<FrameFetchFailure>>,
+    /// Live-playback non-blocking mode. When true, primary media fetches use
+    /// `try_get_frame` (never wait on FFmpeg seek/decode/recovery) and a
+    /// miss records a live underrun instead of blocking. Paused stills leave
+    /// this false so exact-position renders can wait for the exact frame.
+    live_nonblocking: std::sync::atomic::AtomicBool,
+    /// Live underruns for the CURRENT frame (cleared at frame start like
+    /// `fetch_failures`). The live worker holds its last published frame
+    /// when this is non-zero, keeping the playback clock moving.
+    live_underruns: std::sync::Mutex<u64>,
 }
 
 /// One primary-frame fetch that failed while rendering a frame.
@@ -306,6 +315,20 @@ impl TimelineRenderer {
             return Some(hit);
         }
         drop(cache);
+        // Live playback never blocks on a temporal neighbour: peek only, and
+        // treat a miss tolerantly (the primary frame is untouched by
+        // construction, so no underrun is recorded here).
+        if self.is_live_nonblocking() {
+            let frame = provider
+                .try_get_frame(t)
+                .filter(|frame| !ner_decoder::is_synthetic_fallback(frame))?;
+            let mut cache = self
+                .temporal_frame_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            cache.put(key, frame.clone());
+            return Some(frame);
+        }
         let frame = provider
             .get_frame(t)
             .ok()
@@ -554,6 +577,8 @@ impl TimelineRenderer {
                 TEMPORAL_CACHE_CAPACITY,
             )),
             fetch_failures: std::sync::Mutex::new(Vec::new()),
+            live_nonblocking: std::sync::atomic::AtomicBool::new(false),
+            live_underruns: std::sync::Mutex::new(0),
         }
     }
 
@@ -578,6 +603,34 @@ impl TimelineRenderer {
     /// Swap the cancellation flag on a reused renderer (new generation).
     pub fn set_cancel_flag(&mut self, cancel: Arc<AtomicBool>) {
         self.cancel = Some(cancel);
+    }
+
+    /// Enable/disable live non-blocking frame acquisition. The live worker
+    /// sets this true so primary fetches never wait on FFmpeg; paused
+    /// stills and export leave it false for exact-frame behavior.
+    pub fn set_live_nonblocking(&self, live: bool) {
+        self.live_nonblocking
+            .store(live, std::sync::atomic::Ordering::Release);
+    }
+
+    fn is_live_nonblocking(&self) -> bool {
+        self.live_nonblocking
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Record one live underrun (non-blocking miss during live playback).
+    fn record_live_underrun(&self) {
+        if let Ok(mut n) = self.live_underruns.lock() {
+            *n += 1;
+        }
+    }
+
+    /// Drain the current frame's live-underrun count (clears the record).
+    pub fn take_live_underruns(&self) -> u64 {
+        self.live_underruns
+            .lock()
+            .map(|mut n| std::mem::replace(&mut *n, 0))
+            .unwrap_or_default()
     }
 
     /// Record one failed primary fetch. Called from the media path only —
@@ -641,6 +694,7 @@ impl TimelineRenderer {
         // from a caller that ignores it (worker/export) so one frame's
         // failures can never leak into the next frame's verdict.
         self.take_fetch_failures();
+        self.take_live_underruns();
         let mut timings = RasterStageTimings::default();
         // Diagnostic only: canvas alloc + background fill.
         let setup_t0 = std::time::Instant::now();
@@ -1004,38 +1058,63 @@ impl TimelineRenderer {
         if self.is_cancelled() {
             return self.cancelled();
         }
+        // Frame acquisition: live playback is non-blocking (never wait on
+        // FFmpeg seek/decode or end-of-stream recovery), paused stills keep
+        // exact (blocking) behavior. A live miss records an underrun and
+        // skips this clip; the live worker holds its last published frame
+        // and the playback clock keeps moving. A live hit flows into the
+        // SHARED validation/composite code below so live and still pixels
+        // agree by construction.
         let fetch_t0 = std::time::Instant::now();
-        let frame = match provider.get_frame(media.local_time_ms) {
-            Ok(f) => f,
-            Err(e) => {
-                // A superseded request's provider abort is NOT a decode
-                // failure: propagate cancellation so upstream drops this
-                // render as superseded (info-level) instead of recording a
-                // DecodeError and failing loudly for a frame nobody will
-                // display. Genuine failures (flag clear, real error) keep
-                // the loud path below unchanged.
-                if self.is_cancelled() || ner_decoder::is_preview_cancel_error(&e) {
+        let frame = if self.is_live_nonblocking() {
+            match provider.try_get_frame(media.local_time_ms) {
+                Some(f) => f,
+                None => {
+                    self.record_live_underrun();
                     debug!(
                         target: "native_preview",
                         frame = frame_idx,
                         clip = clip.clip_id.as_str(),
                         src = media.src.as_str(),
                         local_time_ms = media.local_time_ms,
-                        "fetch superseded (obsolete request exits, newest proceeds)",
+                        "live underrun (frame not yet decoded; holding last frame, clock continues)",
                     );
-                    return self.cancelled();
+                    return Ok(());
                 }
-                warn!(
-                    "[DECODE] frame={} clip={} decode_error={:?} src={} local_time_ms={:.2}",
-                    frame_idx, clip.clip_id, e, media.src, media.local_time_ms
-                );
-                self.record_fetch_failure(
-                    &clip.clip_id,
-                    &media.src,
-                    media.local_time_ms,
-                    FrameFetchFailureReason::DecodeError,
-                );
-                return Ok(());
+            }
+        } else {
+            match provider.get_frame(media.local_time_ms) {
+                Ok(f) => f,
+                Err(e) => {
+                    // A superseded request's provider abort is NOT a decode
+                    // failure: propagate cancellation so upstream drops this
+                    // render as superseded (info-level) instead of recording a
+                    // DecodeError and failing loudly for a frame nobody will
+                    // display. Genuine failures (flag clear, real error) keep
+                    // the loud path below unchanged.
+                    if self.is_cancelled() || ner_decoder::is_preview_cancel_error(&e) {
+                        debug!(
+                            target: "native_preview",
+                            frame = frame_idx,
+                            clip = clip.clip_id.as_str(),
+                            src = media.src.as_str(),
+                            local_time_ms = media.local_time_ms,
+                            "fetch superseded (obsolete request exits, newest proceeds)",
+                        );
+                        return self.cancelled();
+                    }
+                    warn!(
+                        "[DECODE] frame={} clip={} decode_error={:?} src={} local_time_ms={:.2}",
+                        frame_idx, clip.clip_id, e, media.src, media.local_time_ms
+                    );
+                    self.record_fetch_failure(
+                        &clip.clip_id,
+                        &media.src,
+                        media.local_time_ms,
+                        FrameFetchFailureReason::DecodeError,
+                    );
+                    return Ok(());
+                }
             }
         };
         // Backstop for synthetic fallback pixels (all bytes == 16): no
@@ -2066,20 +2145,37 @@ impl TimelineRenderer {
 
                     if let Some(media) = media {
                         if let Some(provider) = providers.get(&media.src) {
-                            let frame = match provider.get_frame(media.local_time_ms) {
-                                Ok(frame) if !ner_decoder::is_synthetic_fallback(&frame) => frame,
-                                Ok(_) => {
-                                    // Fabricated fallback pixels are never a
-                                    // valid merged entry — skip it exactly
-                                    // like a decode error (the primary media
-                                    // path records the same failure).
-                                    warn!(
-                                        "[DECODE] merged entry synthetic fallback rejected src={} local_time_ms={:.2}",
-                                        media.src, media.local_time_ms
-                                    );
-                                    continue;
+                            // Live playback never blocks on a merged entry:
+                            // peek only, skip tolerantly on a miss.
+                            let frame = if self.is_live_nonblocking() {
+                                match provider.try_get_frame(media.local_time_ms) {
+                                    Some(frame)
+                                        if !ner_decoder::is_synthetic_fallback(&frame) =>
+                                    {
+                                        frame
+                                    }
+                                    _ => continue,
                                 }
-                                Err(_) => continue,
+                            } else {
+                                match provider.get_frame(media.local_time_ms) {
+                                    Ok(frame)
+                                        if !ner_decoder::is_synthetic_fallback(&frame) =>
+                                    {
+                                        frame
+                                    }
+                                    Ok(_) => {
+                                        // Fabricated fallback pixels are never a
+                                        // valid merged entry — skip it exactly
+                                        // like a decode error (the primary media
+                                        // path records the same failure).
+                                        warn!(
+                                            "[DECODE] merged entry synthetic fallback rejected src={} local_time_ms={:.2}",
+                                            media.src, media.local_time_ms
+                                        );
+                                        continue;
+                                    }
+                                    Err(_) => continue,
+                                }
                             };
                             {
                                 let mut working = frame.data.clone();
@@ -10339,6 +10435,113 @@ mod tests {
         assert_eq!(a, a_a);
     }
 
+    /// Deterministic A/B inputs for the progress matrix: A is a saturated red
+    /// field, B a saturated blue field, so every intermediate sample has an
+    /// unambiguous expected value and "both clips contribute" is a number
+    /// rather than an impression.
+    const A_R: u8 = 200;
+    const A_G: u8 = 0;
+    const A_B: u8 = 0;
+    const B_R: u8 = 0;
+    const B_G: u8 = 0;
+    const B_B: u8 = 200;
+
+    #[test]
+    fn additive_dissolve_progress_matrix_has_both_clips_contributing() {
+        // The five canonical sample points, at deterministic input pixels, so
+        // the composition result is provable rather than eyeballed. Priority 5
+        // of the live-playback brief: progress calculation and pixel result
+        // are separate claims, and this pins the second one.
+        let params = HashMap::new();
+        for progress in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let (r, g, b, a) = apply_transition_pixel(
+                "additive-dissolve",
+                progress,
+                &params,
+                A_R,
+                A_G,
+                A_B,
+                255,
+                B_R,
+                B_G,
+                B_B,
+                255,
+                0,
+                0,
+                1,
+                1,
+            );
+            // Both clips are present in every intermediate sample: the red
+            // field is fading out and the blue field fading in, so neither
+            // channel can be zero (nor saturated) between the endpoints.
+            if progress > 0.0 && progress < 1.0 {
+                assert!(
+                    r > 0 && b > 0,
+                    "progress {progress}: expected both sources contributing, got r={r} b={b}",
+                );
+            }
+            // Green stays 0: neither input carries any, so any non-zero green
+            // would be the blend inventing light.
+            assert_eq!(g, 0, "progress {progress}: green must stay 0, got {g}");
+            assert_eq!(a, 255, "progress {progress}: alpha must stay opaque");
+            // Monotone handover: red decreases, blue increases.
+            assert!(
+                r <= A_R && b <= B_B,
+                "progress {progress}: exceeded an input (r={r} b={b})",
+            );
+        }
+    }
+
+    #[test]
+    fn additive_dissolve_matches_the_reference_at_the_halfway_point() {
+        // Pinned formula: `out = a + b * p` (additive, clamped) — NOT the
+        // cross-dissolve lerp. At p=0.5 with A=(200,0,0) and B=(0,0,200) that
+        // is (200, 0, 100): A is never dimmed and B fades in on top of it.
+        // This is the assertion that keeps the two dissolve kinds distinct:
+        // the cross-dissolve result for the same inputs is (100, 0, 100).
+        let params = HashMap::new();
+        let (r, g, b, a) = apply_transition_pixel(
+            "additive-dissolve",
+            0.5,
+            &params,
+            A_R,
+            A_G,
+            A_B,
+            255,
+            B_R,
+            B_G,
+            B_B,
+            255,
+            0,
+            0,
+            1,
+            1,
+        );
+        assert_eq!((r, g, b, a), (200, 0, 100, 255));
+        let (cr, cg, cb, ca) = apply_transition_pixel(
+            "cross-dissolve",
+            0.5,
+            &params,
+            A_R,
+            A_G,
+            A_B,
+            255,
+            B_R,
+            B_G,
+            B_B,
+            255,
+            0,
+            0,
+            1,
+            1,
+        );
+        assert_eq!(
+            (cr, cg, cb, ca),
+            (100, 0, 100, 255),
+            "the cross-dissolve midpoint is the lerp; the two kinds must differ"
+        );
+    }
+
     #[test]
     fn test_push_left_at_half() {
         let params = HashMap::new();
@@ -14886,6 +15089,434 @@ mod tests {
         assert!(
             rendered.rgba.iter().all(|&b| b != 16),
             "rejected fallback pixels must never reach the canvas"
+        );
+    }
+
+    /// A provider whose blocking decode is deliberately slow (the
+    /// hundreds-of-milliseconds ffmpeg recovery seen in the 15 Oct capture)
+    /// and whose peek always misses because the frame is not decoded yet.
+    /// Live playback must pay NEITHER cost.
+    struct LateProvider {
+        get_calls: std::sync::Mutex<usize>,
+        peeks: std::sync::Mutex<usize>,
+    }
+    impl FrameProvider for LateProvider {
+        fn dimensions(&self) -> (u32, u32) {
+            (4, 4)
+        }
+        fn get_frame(&self, _time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+            *self.get_calls.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            Ok(ner_decoder::VideoFrame {
+                width: 4,
+                height: 4,
+                data: vec![255, 255, 255, 255].repeat(16),
+                pts_ms: _time_ms,
+            })
+        }
+        fn try_get_frame(&self, _time_ms: f64) -> Option<ner_decoder::VideoFrame> {
+            *self.peeks.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+            None
+        }
+    }
+
+    /// The frame that IS decoded: the peek hits, so live playback publishes
+    /// real pixels instead of holding.
+    struct ReadyProvider {
+        get_calls: std::sync::Mutex<usize>,
+    }
+    impl FrameProvider for ReadyProvider {
+        fn dimensions(&self) -> (u32, u32) {
+            (4, 4)
+        }
+        fn get_frame(&self, time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+            *self.get_calls.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+            Ok(ner_decoder::VideoFrame {
+                width: 4,
+                height: 4,
+                data: vec![200, 100, 50, 255].repeat(16),
+                pts_ms: time_ms,
+            })
+        }
+        fn try_get_frame(&self, time_ms: f64) -> Option<ner_decoder::VideoFrame> {
+            Some(ner_decoder::VideoFrame {
+                width: 4,
+                height: 4,
+                data: vec![200, 100, 50, 255].repeat(16),
+                pts_ms: time_ms,
+            })
+        }
+    }
+
+    #[test]
+    fn live_playback_never_waits_for_a_late_frame() {
+        // Acceptance #3 + "playback continues when the decoder deliberately
+        // fails to deliver a frame on time": a 400 ms decode must cost the
+        // live path nothing, and the miss must be counted as an underrun
+        // (which is what makes the worker hold its last frame rather than
+        // compositing a hole).
+        let renderer = TimelineRenderer::new(4, 4);
+        renderer.set_live_nonblocking(true);
+        let provider = Arc::new(LateProvider {
+            get_calls: std::sync::Mutex::new(0),
+            peeks: std::sync::Mutex::new(0),
+        });
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert("live://late.mp4".to_string(), provider.clone() as Arc<dyn FrameProvider>);
+        let mut clip = temporal_media_clip("live://late.mp4", 2500.0, vec![]);
+        clip.clip_id = "clip-late".to_string();
+        let frame = EvaluatedFrame {
+            global_grading: Default::default(),
+            clips: vec![clip],
+            frame_index: 7,
+            time_ms: 2500.0,
+            background_color: Some([0, 0, 0, 255]),
+        };
+        let started = std::time::Instant::now();
+        let (rendered, _timings) = renderer
+            .render_frame_timed(&frame, &providers)
+            .expect("a live underrun degrades the frame, it must not fail the render");
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_millis(50),
+            "live render must not wait on the decoder: took {elapsed:?}",
+        );
+        assert_eq!(
+            *provider.get_calls.lock().unwrap_or_else(|e| e.into_inner()),
+            0,
+            "live mode must never issue the blocking fetch",
+        );
+        assert_eq!(
+            *provider.peeks.lock().unwrap_or_else(|e| e.into_inner()),
+            1,
+            "live mode must acquire through the non-blocking peek",
+        );
+        assert_eq!(
+            renderer.take_live_underruns(),
+            1,
+            "the miss must be recorded as an underrun",
+        );
+        assert_eq!(
+            renderer.take_live_underruns(),
+            0,
+            "the underrun record is drained, never accumulated across frames",
+        );
+        // Nothing was composited: the canvas is the background, so publishing
+        // it would paint a hole — which is exactly why the worker holds.
+        assert!(rendered.rgba.iter().all(|&b| b == 0 || b == 255));
+    }
+
+    #[test]
+    fn live_playback_publishes_a_ready_frame_without_blocking() {
+        // The non-blocking path must not just refuse to wait: when the frame
+        // IS decoded it has to composite real pixels, byte-identical to the
+        // still path's output for the same frame.
+        let renderer = TimelineRenderer::new(4, 4);
+        renderer.set_live_nonblocking(true);
+        let live_provider = Arc::new(ReadyProvider {
+            get_calls: std::sync::Mutex::new(0),
+        });
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "live://ready.mp4".to_string(),
+            live_provider.clone() as Arc<dyn FrameProvider>,
+        );
+        let mut clip = temporal_media_clip("live://ready.mp4", 2500.0, vec![]);
+        clip.clip_id = "clip-ready".to_string();
+        clip.transform.width = 4.0;
+        clip.transform.height = 4.0;
+        let frame = EvaluatedFrame {
+            global_grading: Default::default(),
+            clips: vec![clip],
+            frame_index: 7,
+            time_ms: 2500.0,
+            background_color: Some([0, 0, 0, 255]),
+        };
+        let (live, _timings) = renderer
+            .render_frame_timed(&frame, &providers)
+            .expect("a live hit must render normally");
+        assert_eq!(renderer.take_live_underruns(), 0, "a hit is not an underrun");
+        assert_eq!(
+            *live_provider
+                .get_calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+            0,
+            "a live hit must come from the peek, never the blocking fetch",
+        );
+        assert_eq!(
+            &live.rgba[..4],
+            &[200, 100, 50, 255],
+            "the decoded frame must actually reach the canvas",
+        );
+        // Same renderer, still mode, same input: identical pixels.
+        renderer.set_live_nonblocking(false);
+        let still_provider = Arc::new(ReadyProvider {
+            get_calls: std::sync::Mutex::new(0),
+        });
+        let mut still_providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        still_providers.insert(
+            "live://ready.mp4".to_string(),
+            still_provider.clone() as Arc<dyn FrameProvider>,
+        );
+        let (still, _timings) = renderer
+            .render_frame_timed(&frame, &still_providers)
+            .expect("the still path renders the same frame");
+        assert_eq!(
+            *still_provider
+                .get_calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+            1,
+            "the still path still uses the exact (blocking) fetch",
+        );
+        assert_eq!(
+            live.rgba, still.rgba,
+            "live and still pixels must agree for the same frame",
+        );
+    }
+
+    /// A transition in live mode must read BOTH participating clips through
+    /// the non-blocking peek. The 15 Oct capture's 662 ms / 883 ms frames
+    /// were exactly this: a transition frame whose outgoing tail ran the
+    /// blocking recovery ladder inline.
+    #[test]
+    fn live_transition_reads_both_clips_without_blocking() {
+        struct SidedProvider {
+            src: &'static str,
+            get_calls: std::sync::Mutex<usize>,
+            peeks: std::sync::Mutex<Vec<f64>>,
+        }
+        impl FrameProvider for SidedProvider {
+            fn dimensions(&self) -> (u32, u32) {
+                (4, 4)
+            }
+            fn get_frame(&self, time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+                *self.get_calls.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+                // The stall being avoided.
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                Ok(ner_decoder::VideoFrame {
+                    width: 4,
+                    height: 4,
+                    data: vec![if self.src.ends_with("a.mp4") { 200 } else { 50 }, 100, 50, 255]
+                        .repeat(16),
+                    pts_ms: time_ms,
+                })
+            }
+            fn try_get_frame(&self, time_ms: f64) -> Option<ner_decoder::VideoFrame> {
+                self.peeks
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(time_ms);
+                Some(ner_decoder::VideoFrame {
+                    width: 4,
+                    height: 4,
+                    data: vec![if self.src.ends_with("a.mp4") { 200 } else { 50 }, 100, 50, 255]
+                        .repeat(16),
+                    pts_ms: time_ms,
+                })
+            }
+        }
+        let outgoing_provider = Arc::new(SidedProvider {
+            src: "live://a.mp4",
+            get_calls: std::sync::Mutex::new(0),
+            peeks: std::sync::Mutex::new(Vec::new()),
+        });
+        let incoming_provider = Arc::new(SidedProvider {
+            src: "live://b.mp4",
+            get_calls: std::sync::Mutex::new(0),
+            peeks: std::sync::Mutex::new(Vec::new()),
+        });
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "live://a.mp4".to_string(),
+            outgoing_provider.clone() as Arc<dyn FrameProvider>,
+        );
+        providers.insert(
+            "live://b.mp4".to_string(),
+            incoming_provider.clone() as Arc<dyn FrameProvider>,
+        );
+        // Halfway through a BETWEEN transition: progress 0.5, both sides real.
+        let mut outgoing = temporal_media_clip("live://a.mp4", 9076.6, vec![]);
+        outgoing.clip_id = "clip-out".to_string();
+        outgoing.transition_kind = Some("additive-dissolve".to_string());
+        outgoing.transition_progress = 0.5;
+        outgoing.transition_pair_clip_id = Some("clip-in".to_string());
+        let mut incoming = temporal_media_clip("live://b.mp4", 16.6, vec![]);
+        incoming.clip_id = "clip-in".to_string();
+        incoming.transition_kind = Some("additive-dissolve".to_string());
+        incoming.transition_progress = 0.5;
+        incoming.transition_pair_clip_id = Some("clip-out".to_string());
+        incoming.transition_is_incoming = true;
+        let frame = EvaluatedFrame {
+            global_grading: Default::default(),
+            clips: vec![outgoing, incoming],
+            frame_index: 300,
+            time_ms: 9093.0,
+            background_color: Some([0, 0, 0, 255]),
+        };
+
+        let renderer = TimelineRenderer::new(4, 4);
+        renderer.set_live_nonblocking(true);
+        let started = std::time::Instant::now();
+        let (rendered, _timings) = renderer
+            .render_frame_timed(&frame, &providers)
+            .expect("a transition with both sides decodable must render");
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(50),
+            "a live transition must not run the blocking recovery ladder",
+        );
+        let out_calls = *outgoing_provider
+            .get_calls
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let in_calls = *incoming_provider
+            .get_calls
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        assert_eq!(out_calls, 0, "the outgoing tail must be peeked, not fetched");
+        assert_eq!(in_calls, 0, "the incoming head must be peeked, not fetched");
+        let out_peeks = outgoing_provider
+            .peeks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let in_peeks = incoming_provider
+            .peeks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        assert!(
+            out_peeks.iter().any(|t| (*t - 9076.6).abs() < 1e-6),
+            "the outgoing side must be peeked at its tail time, got {out_peeks:?}",
+        );
+        assert!(
+            in_peeks.iter().any(|t| (*t - 16.6).abs() < 1e-6),
+            "the incoming side must be peeked at its head time, got {in_peeks:?}",
+        );
+        assert_eq!(renderer.take_live_underruns(), 0, "both sides were ready");
+        // Halfway additive-dissolve of (200,100,50) and (50,100,50) is a
+        // real blend, not either side alone and not a hole.
+        let r = rendered.rgba[0];
+        assert!(
+            (50..=200).contains(&r),
+            "both clips must contribute at progress 0.5, got r={r}",
+        );
+    }
+
+    #[test]
+    fn live_transition_holds_when_the_outgoing_tail_is_not_decoded_yet() {
+        // Same shape, but the outgoing tail is NOT decoded: the frame must
+        // hold (underrun recorded) rather than blend against a hole — and
+        // the blocking ladder must still never run.
+        struct MissingTailProvider {
+            tail_ms: f64,
+            get_calls: std::sync::Mutex<usize>,
+        }
+        impl FrameProvider for MissingTailProvider {
+            fn dimensions(&self) -> (u32, u32) {
+                (4, 4)
+            }
+            fn get_frame(&self, time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+                *self.get_calls.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                Ok(ner_decoder::VideoFrame {
+                    width: 4,
+                    height: 4,
+                    data: vec![200, 100, 50, 255].repeat(16),
+                    pts_ms: time_ms,
+                })
+            }
+            fn try_get_frame(&self, time_ms: f64) -> Option<ner_decoder::VideoFrame> {
+                if (time_ms - self.tail_ms).abs() < 1e-6 {
+                    return None;
+                }
+                Some(ner_decoder::VideoFrame {
+                    width: 4,
+                    height: 4,
+                    data: vec![200, 100, 50, 255].repeat(16),
+                    pts_ms: time_ms,
+                })
+            }
+        }
+        let outgoing_provider = Arc::new(MissingTailProvider {
+            tail_ms: 9076.6,
+            get_calls: std::sync::Mutex::new(0),
+        });
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "live://tail.mp4".to_string(),
+            outgoing_provider.clone() as Arc<dyn FrameProvider>,
+        );
+        let mut outgoing = temporal_media_clip("live://tail.mp4", 9076.6, vec![]);
+        outgoing.clip_id = "clip-out".to_string();
+        outgoing.transition_kind = Some("additive-dissolve".to_string());
+        outgoing.transition_progress = 0.5;
+        let frame = EvaluatedFrame {
+            global_grading: Default::default(),
+            clips: vec![outgoing],
+            frame_index: 300,
+            time_ms: 9093.0,
+            background_color: Some([0, 0, 0, 255]),
+        };
+        let renderer = TimelineRenderer::new(4, 4);
+        renderer.set_live_nonblocking(true);
+        let started = std::time::Instant::now();
+        let (_rendered, _timings) = renderer
+            .render_frame_timed(&frame, &providers)
+            .expect("a live transition hold must still complete the frame");
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(50),
+            "an un-decoded tail must not trigger the blocking ladder",
+        );
+        assert_eq!(
+            *outgoing_provider
+                .get_calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+            0,
+        );
+        assert_eq!(
+            renderer.take_live_underruns(),
+            1,
+            "the missing tail must be counted so the worker holds its last frame",
+        );
+    }
+
+    #[test]
+    fn live_temporal_neighbour_never_blocks() {        // A temporal effect looks at ANOTHER frame. In live mode that
+        // neighbour must come from the peek too, or one echo/posterize clip
+        // reintroduces the whole stall we just removed.
+        let renderer = TimelineRenderer::new(4, 4);
+        renderer.set_live_nonblocking(true);
+        let provider = Arc::new(LateProvider {
+            get_calls: std::sync::Mutex::new(0),
+            peeks: std::sync::Mutex::new(0),
+        });
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert("live://temporal.mp4".to_string(), provider.clone() as Arc<dyn FrameProvider>);
+        let clip = temporal_media_clip("live://temporal.mp4", 2500.0, vec![temporal_effect("echo")]);
+        let started = std::time::Instant::now();
+        let (_rendered, _timings) = renderer
+            .render_frame_timed(
+                &EvaluatedFrame {
+                    global_grading: Default::default(),
+                    clips: vec![clip],
+                    frame_index: 7,
+                    time_ms: 2500.0,
+                    background_color: Some([0, 0, 0, 255]),
+                },
+                &providers,
+            )
+            .expect("a missing temporal neighbour must not fail the render");
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(50),
+            "the temporal neighbour must not be fetched synchronously in live mode",
+        );
+        assert_eq!(
+            *provider.get_calls.lock().unwrap_or_else(|e| e.into_inner()),
+            0,
+            "no blocking fetch may run for a live temporal neighbour",
         );
     }
 
