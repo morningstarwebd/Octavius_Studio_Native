@@ -87,7 +87,7 @@ use std::time::{Duration, Instant};
 use parking_lot::{Condvar, Mutex};
 
 use octavius_playback::frame_cache::FrameKey;
-use octavius_playback::scene::{PreviewRenderContext, SceneStageTimings};
+use octavius_playback::scene::{PreviewBackend, PreviewRenderContext, SceneStageTimings};
 
 use ner_decoder::FrameProvider;
 use ner_renderer::fonts::build_font_store_with_deadline;
@@ -379,6 +379,11 @@ pub struct PreviewTiming {
     /// `collect_skipped`, the `RenderedFrame` move). The number to compare
     /// against `frame_deadline(fps)` is this one.
     frame_total_us: u64,
+    /// Which renderer produced this frame's pixels: the CPU
+    /// `TimelineRenderer` or the GPU `RenderPipeline`. Reported as
+    /// `path=cpu|gpu` so GPU execution is checkable per frame rather than
+    /// inferred from an adapter probe or an init log.
+    backend: PreviewBackend,
     /// Width the scene was actually RASTERIZED at.
     ///
     /// NOT the delivered size. The renderer lays the scene out on the project's
@@ -417,6 +422,7 @@ impl PreviewTiming {
             grading_us: stages.raster.grading_us,
             scale_us: stages.scale_us,
             frame_total_us: 0,
+            backend: stages.backend,
             internal_width: stages.internal_width,
             internal_height: stages.internal_height,
             output_width: 0,
@@ -427,6 +433,11 @@ impl PreviewTiming {
 
     pub(crate) fn frame_index(&self) -> u64 {
         self.frame_index
+    }
+
+    /// Backend that produced this frame's pixels (`path=cpu|gpu`).
+    pub(crate) fn backend(&self) -> PreviewBackend {
+        self.backend
     }
 
     /// End-to-end wall time of the render pass (µs). The render worker feeds
@@ -456,7 +467,7 @@ impl PreviewTiming {
     pub(crate) fn stage_summary(&self, extra_us: u64, extra_label: &'static str) -> String {
         let ms = |us: u64| format!("{:.1}", us as f64 / 1000.0);
         format!(
-            "total={}ms snap={} eval={} decode={} fx={} comp={} grade={} scale={} {}={} raster={}x{} out={}x{} clips={}/{}/{}",
+            "total={}ms snap={} eval={} decode={} fx={} comp={} grade={} scale={} {}={} raster={}x{} out={}x{} clips={}/{}/{} path={}",
             ms(self.frame_total_us),
             ms(self.snapshot_us),
             ms(self.eval_us),
@@ -474,6 +485,7 @@ impl PreviewTiming {
             self.evaluated_clips,
             self.visible_clips,
             self.rendered_clips,
+            self.backend.as_str(),
         )
     }
 
@@ -787,6 +799,13 @@ pub enum PreviewRingError {
     },
     #[error("no preview ring slot is available")]
     NoFreeSlot,
+    /// The frame's transport generation is older than the newest generation
+    /// already published: a superseded render reached the final publication
+    /// step (e.g. it passed an earlier currency check, then a seek bumped
+    /// the generation before it finished). Rejected so an obsolete frame can
+    /// never overwrite a newer seek or transition frame at presentation.
+    #[error("preview frame generation {generation} is stale (newest published is {current})")]
+    StaleGeneration { generation: u64, current: u64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -805,6 +824,11 @@ struct PreviewSlot {
 struct RingInner {
     slots: Vec<PreviewSlot>,
     ready: VecDeque<usize>,
+    /// Newest transport generation published so far. Frames from an older
+    /// generation are rejected at publish (see `StaleGeneration`): the
+    /// pre-publish currency check and the actual publish are two separate
+    /// steps, and a seek between them must not let the older frame through.
+    newest_generation: u64,
 }
 
 /// Bounded newest-wins ring between the render worker and presentation.
@@ -842,6 +866,7 @@ impl PreviewRing {
                     })
                     .collect(),
                 ready: VecDeque::with_capacity(capacity),
+                newest_generation: 0,
             }),
             cvar: Condvar::new(),
             capacity,
@@ -923,6 +948,32 @@ impl PreviewRing {
 
         let descriptor = {
             let mut inner = self.inner.lock();
+            // Final publication gate: generation AND request identity are
+            // checked here, at the last step before a frame becomes
+            // presentable — not just at the earlier pre-publish check. A
+            // render that was current when it started but superseded while
+            // in flight (seek/transition bumped the generation mid-render)
+            // is dropped instead of overwriting the newer frame.
+            // Same-generation frames always pass: steady playback holds the
+            // generation constant, so this gate is a no-op outside seeks.
+            let frame_generation = control.generation();
+            if frame_generation < inner.newest_generation {
+                self.dropped.fetch_add(1, Ordering::Relaxed);
+                tracing::debug!(
+                    target: "native_preview",
+                    stale_generation = frame_generation,
+                    newest_generation = inner.newest_generation,
+                    dropped = self.dropped_count(),
+                    "preview_ring.publish-stale-generation-dropped",
+                );
+                return Err(PreviewRingError::StaleGeneration {
+                    generation: frame_generation,
+                    current: inner.newest_generation,
+                });
+            }
+            if frame_generation > inner.newest_generation {
+                inner.newest_generation = frame_generation;
+            }
             let ring_sequence = self.published.fetch_add(1, Ordering::Relaxed);
             let slot = self.acquire_slot(&mut inner)?;
             let slot_id = u32::try_from(slot).map_err(|_| PreviewRingError::NoFreeSlot)?;
@@ -1716,6 +1767,26 @@ pub fn render_frame_cancellable(
     else {
         return Ok(None);
     };
+    // Backend transition line: emitted once whenever the render path flips
+    // (CPU→GPU on the live worker's first frame, GPU→CPU after a fallback),
+    // not once per frame. Together with `path=cpu|gpu` on the summary line
+    // below this is the evidence a GPU claim rests on: the adapter probe alone
+    // proves nothing about which frame rendered where.
+    if render_ctx.backend_changed(stages.backend) {
+        tracing::info!(
+            target: "native_preview",
+            path = stages.backend.as_str(),
+            policy = render_ctx.gpu_policy().as_str(),
+            gpu_init_attempted = render_ctx.gpu_initialization_attempted(),
+            gpu_ready = render_ctx.gpu_pipeline_ready(),
+            gpu_init_us = ?render_ctx.gpu_init_elapsed_us(),
+            "[NATIVE-PREVIEW] render backend path={} policy={} gpu_init_us={:?} gpu_ready={}",
+            stages.backend.as_str(),
+            render_ctx.gpu_policy().as_str(),
+            render_ctx.gpu_init_elapsed_us(),
+            render_ctx.gpu_pipeline_ready(),
+        );
+    }
     // Diagnostic only: wall time of the scene pass (evaluate + rasterize +
     // the provider fetch inside). Pairs with `render_frame.build` above.
     // P0 split events below attribute the same span to its four stages; their
@@ -2091,6 +2162,61 @@ mod tests {
         assert!(ring.take_latest().is_none());
     }
 
+    /// Final-publication identity gate: a render that was current when it
+    /// started but superseded mid-flight (a seek bumped the generation
+    /// before it finished) must be rejected AT publish — never delivered to
+    /// presentation where it could overwrite the newer seek frame. Same- and
+    /// newer-generation frames always pass, so steady playback is untouched.
+    #[test]
+    fn preview_ring_rejects_stale_generations_at_publish() {
+        fn frame_at(index: u64) -> RenderedFrame {
+            RenderedFrame {
+                key: PreviewFrameKey {
+                    frame_index: index,
+                    width: 4,
+                    height: 4,
+                },
+                time_ms: index as f64 * 33.3,
+                width: 4,
+                height: 4,
+                rgba: vec![index as u8; 4 * 4 * 4],
+                encoded_png: None,
+                skipped_sources: vec![],
+            }
+        }
+        let ring = PreviewRing::new();
+        // Generation 2 publishes first (newest so far).
+        let newer = ring
+            .publish(frame_at(20), FrameControl::new(20, 666_000, 2, 0))
+            .expect("first publish sets the watermark");
+        assert_eq!(newer.generation(), 2);
+        // A straggler from generation 1 arrives late: rejected, counted as
+        // dropped, and — critically — it must NOT displace the newer frame.
+        let stale = ring.publish(frame_at(10), FrameControl::new(10, 333_000, 1, 0));
+        assert!(
+            matches!(
+                stale,
+                Err(PreviewRingError::StaleGeneration {
+                    generation: 1,
+                    current: 2
+                })
+            ),
+            "stale generation must be named, got {stale:?}",
+        );
+        // Same generation (steady playback) still publishes.
+        ring.publish(frame_at(21), FrameControl::new(21, 699_300, 2, 0))
+            .expect("same generation always passes");
+        // Newer generation advances the watermark.
+        ring.publish(frame_at(30), FrameControl::new(30, 999_000, 5, 0))
+            .expect("newer generation advances");
+        let (taken, descriptor, _) = ring.take_latest().expect("frame present");
+        assert_eq!(
+            taken.key.frame_index, 30,
+            "newest-wins must deliver the newest frame, never the straggler"
+        );
+        assert_eq!(descriptor.generation(), 5);
+    }
+
     /// The tap starts empty: no delivered frame means no readback, never a
     /// fabricated one.
     #[test]
@@ -2429,6 +2555,36 @@ mod tests {
         assert!(
             summary.contains("clips=3/2/1"),
             "done-line summary must carry coverage, got: {summary}"
+        );
+    }
+
+    /// The summary line must carry the backend that ACTUALLY rendered the
+    /// frame. This is what makes "the preview runs on the GPU" a per-frame,
+    /// checkable claim (`path=gpu`) rather than an inference from an adapter
+    /// probe or an init log.
+    #[test]
+    fn stage_summary_reports_the_backend_that_rendered() {
+        let timing = PreviewTiming::for_render(
+            3,
+            1,
+            SceneStageTimings {
+                backend: PreviewBackend::Gpu,
+                ..SceneStageTimings::default()
+            },
+            false,
+        );
+        assert_eq!(timing.backend(), PreviewBackend::Gpu);
+        let summary = timing.stage_summary(0, "png");
+        assert!(
+            summary.ends_with("path=gpu"),
+            "summary must report the GPU path, got: {summary}"
+        );
+
+        let cpu = PreviewTiming::for_render(3, 1, SceneStageTimings::default(), false);
+        assert_eq!(cpu.backend(), PreviewBackend::Cpu);
+        assert!(
+            cpu.stage_summary(0, "png").ends_with("path=cpu"),
+            "default (CPU) context must still say so"
         );
     }
 
