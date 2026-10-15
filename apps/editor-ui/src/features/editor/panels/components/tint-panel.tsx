@@ -21,6 +21,11 @@ import { PresetDropdown } from "./preset-dropdown";
 import EffectMaskEditor from "./effect-mask-editor";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectCanvasSize } from "../../engine/selectors";
+import {
+  beginEffectDrag,
+  endEffectDrag,
+  tickEffectDrag,
+} from "../../player/effect-drag";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -138,6 +143,8 @@ const AmountRow: React.FC<{
   useEffect(() => {
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      // Unmount mid-drag must not leak the gesture (batch + flag).
+      endEffectDrag("tint slider unmounted mid-drag");
     };
   }, []);
 
@@ -145,14 +152,19 @@ const AmountRow: React.FC<{
     isDraggingRef.current = true;
     setLocalValue(v);
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    rafRef.current = requestAnimationFrame(() => onChange(v));
+    rafRef.current = requestAnimationFrame(() => {
+      onChange(v);
+      // Preview follow for the gesture (batch holds the native revision
+      // flat, so this rev-less tick moves the image with the slider).
+      tickEffectDrag();
+    });
   };
 
   return (
     <div
       className="flex items-center gap-1.5 px-1.5 py-0.5 hover:bg-white/5 rounded group"
-      onPointerUp={() => { isDraggingRef.current = false; }}
-      onPointerLeave={() => { isDraggingRef.current = false; }}
+      onPointerUp={() => { isDraggingRef.current = false; endEffectDrag("tint slider"); }}
+      onPointerLeave={() => { isDraggingRef.current = false; endEffectDrag("tint slider"); }}
     >
       <ParamStopwatch
         atPlayhead={atPlayhead}
@@ -172,6 +184,9 @@ const AmountRow: React.FC<{
           max={100}
           step={1}
           onValueChange={([v]) => !isMuted && handleChange(v)}
+          // One drag = one undo entry (batch opened here, closed on the
+          // row's pointer-up/leave above) + preview follow (ticks).
+          onPointerDown={() => beginEffectDrag()}
           disabled={isMuted}
           className="h-0.5"
         />
