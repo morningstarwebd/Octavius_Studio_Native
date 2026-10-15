@@ -13,6 +13,11 @@ import EffectMaskEditor from "./effect-mask-editor";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectCanvasSize } from "../../engine/selectors";
 import {
+  beginEffectDrag,
+  endEffectDrag,
+  tickEffectDrag,
+} from "../../player/effect-drag";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -48,14 +53,25 @@ const ColorBalanceRow: React.FC<ColorBalanceRowProps> = ({
     }
   }, [value]);
 
+  // Unmount mid-drag must not leak the gesture (batch + flag).
+  React.useEffect(() => {
+    return () => {
+      endEffectDrag("color balance unmounted mid-drag");
+    };
+  }, []);
+
   const handleChange = (newValue: number) => {
     isDraggingRef.current = true;
     setLocalValue(newValue);
     onChange(newValue);
+    // Preview follow for the gesture (batch holds the native revision
+    // flat, so this rev-less tick moves the image with the slider).
+    tickEffectDrag();
   };
 
   const handleDragEnd = () => {
     isDraggingRef.current = false;
+    endEffectDrag("color balance");
   };
 
   return (
@@ -69,6 +85,9 @@ const ColorBalanceRow: React.FC<ColorBalanceRowProps> = ({
           step={1}
           onValueChange={([v]) => handleChange(v)}
           onValueCommit={handleDragEnd}
+          // Batch opens on pointer-down, closes on commit above: one drag
+          // = one undo entry on both stacks.
+          onPointerDown={() => beginEffectDrag()}
           className="h-1"
         />
       </div>
@@ -138,6 +157,9 @@ const ColorBalancePanel: React.FC<ColorBalancePanelProps> = ({
 
   const handleChange = useCallback((key: string, value: string | number | boolean) => {
     updateParam(key, value);
+    // Preview follow for slider gestures (throttled inside; discrete
+    // Select/reset callers share it harmlessly).
+    tickEffectDrag();
   }, [updateParam]);
 
   const handleResetAll = useCallback(() => {
@@ -255,6 +277,8 @@ const ColorBalancePanel: React.FC<ColorBalancePanelProps> = ({
                 max={100}
                 step={1}
                 onValueChange={([v]) => handleChange("highContrastThreshold", v)}
+                onPointerDown={() => beginEffectDrag()}
+                onValueCommit={() => endEffectDrag("high contrast threshold")}
                 className="flex-1 h-1"
               />
               <Input
@@ -272,6 +296,8 @@ const ColorBalancePanel: React.FC<ColorBalancePanelProps> = ({
                 max={100}
                 step={1}
                 onValueChange={([v]) => handleChange("highContrastSoftness", v)}
+                onPointerDown={() => beginEffectDrag()}
+                onValueCommit={() => endEffectDrag("high contrast softness")}
                 className="flex-1 h-1"
               />
               <Input
