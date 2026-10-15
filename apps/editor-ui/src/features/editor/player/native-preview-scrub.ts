@@ -185,6 +185,16 @@ export function createNativePreviewScrubber(
 	let inFlight = false;
 	let requestEpoch = 0;
 	let lastStreamRetrySequence: number | null = null;
+	/**
+	 * Newest paused transport sequence already served with an on-demand
+	 * frame. A pause lands TWICE — the command response, then the clock's
+	 * own final tick with the same sequence and frozen playhead — and the
+	 * second application used to cancel the first render ~40 ms in and start
+	 * over (the pause→cancel→restart→missing-completion signature). Same
+	 * sequence while paused renders identical pixels, so it is served once.
+	 * Reset on every playing transition: a pause after playback is new work.
+	 */
+	let lastPausedSequence: number | null = null;
 	/** One cancel per queued wait: see the `inFlight` branch of `refreshAt`. */
 	let cancelSent = false;
 	/**
@@ -410,12 +420,23 @@ export function createNativePreviewScrubber(
 					pvLog(`transport playing seq=${transport.sequence} playhead=${transport.playhead_ms}ms (stream owns pixels, scrub idle)`);
 				}
 				invalidateRequests();
+				lastPausedSequence = null;
 				if (lastStreamRetrySequence !== transport.sequence) {
 					lastStreamRetrySequence = transport.sequence;
 					deps.retryStream?.();
 				}
 				return;
 			}
+			if (
+				typeof transport.sequence === "number" &&
+				transport.sequence === lastPausedSequence
+			) {
+				if (isNativeShell()) {
+					pvLog(`transport paused seq=${transport.sequence} dedup-skipped (already requested for this transition)`);
+				}
+				return;
+			}
+			lastPausedSequence = transport.sequence ?? null;
 			if (isNativeShell()) {
 				pvLog(`transport paused seq=${transport.sequence} playhead=${transport.playhead_ms}ms → on-demand request`);
 			}
