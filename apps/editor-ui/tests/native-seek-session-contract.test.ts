@@ -303,10 +303,10 @@ test("the rAF anchor clock stands down while seeking", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Stale mirror — a paused native frame must not cover live playback
+// Resume retention — the last good frame stays until the stream replaces it
 // ---------------------------------------------------------------------------
 
-test("resuming playback drops the stale paused native frame", () => {
+test("resuming playback keeps the last frame until the stream replaces it", () => {
 	reset();
 	installNativePreview();
 	setNativePreviewGate(true);
@@ -338,20 +338,29 @@ test("resuming playback drops the stale paused native frame", () => {
 			applyNativeTransport(transport({ sequence: 102, playing: true, playhead_ms: 500 })),
 			true,
 		);
-		assert.equal(
+		assert.notEqual(
 			getVisibleNativePreviewImage(),
 			null,
-			"resuming must drop the stale frame so live pixels (or the web tree) show",
+			"resuming must keep the last good frame: the shell has no web video underneath, so clearing paints waiting/black for the whole worker spin-up",
 		);
 
-		// Steady-state ticks while already playing must NOT clear: that would
-		// erase live stream frames as they arrive.
-		publishNativePreviewImage({
+		// The stream's first live publication replaces the retained frame —
+		// that handoff, not the transition, is what moves pixels forward.
+		const live = {
 			width: 64,
 			height: 36,
 			png_base64: "BBB=",
 			skipped_sources: [],
-		});
+		};
+		publishNativePreviewImage(live);
+		assert.deepEqual(
+			getVisibleNativePreviewImage(),
+			live,
+			"the first live publication replaces the retained frame",
+		);
+
+		// Steady-state ticks while already playing must NOT clear: that would
+		// erase live stream frames as they arrive.
 		assert.equal(
 			applyNativeTransport(transport({ sequence: 103, playing: true, playhead_ms: 533 })),
 			true,
