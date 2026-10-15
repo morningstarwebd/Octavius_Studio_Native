@@ -102,7 +102,7 @@ export {
  * one definition without widening any ban.
  */
 export const NATIVE_BUILD_REV =
-	"transport-trace+livefetch-guard+stream-rev/2026-10-14" as const;
+	"transport-trace+livefetch-guard+stream-rev+audio-stale-guard+pause-dedup+resume-keep+audio-age+dec-stall+blit-lut/2026-10-14" as const;
 
 /**
  * The native event name. Kept as a named constant so the surface is declared
