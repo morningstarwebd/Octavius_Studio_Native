@@ -257,6 +257,12 @@ pub browser: Mutex<browser::runtime::BrowserRuntimeManager>,
     /// Rust AI Gateway state: the ONE LLM credential vault + in-flight
     /// inference streams. Agent X reaches providers only through here.
     pub ai: ai::credentials::AiGatewayState,
+    /// Decode-warm requests for the background warmer thread. The live render
+    /// path fills this (it is the only place that knows which clips are on
+    /// screen and which sources are entering their dead tail); the warmer
+    /// thread drains it and decodes off the render loop. Empty when the
+    /// renderer is running in blocking (still) mode.
+    pub warm_requests: std::sync::Arc<octavius_playback::scene::WarmRequestQueue>,
 }
 
 impl AppState {
@@ -303,6 +309,7 @@ impl AppState {
             browser: Mutex::new(browser::runtime::BrowserRuntimeManager::new()),
             browser_host: browser::host::BrowserHost::new(),
             ai: ai::credentials::AiGatewayState::default(),
+            warm_requests: std::sync::Arc::new(octavius_playback::scene::WarmRequestQueue::new()),
         }
     }
 
@@ -394,8 +401,18 @@ impl AppState {
     /// see `render_generation_is_current`. The live worker keeps the stricter
     /// `render_output_is_current` check, so playing edits still re-render on
     /// the revision axis alone.
+    ///
+    /// RASTER CACHE MOVES WITH THE SNAPSHOT. The preview frame cache is keyed
+    /// by frame index + raster size — neither of which changes when an effect
+    /// parameter does — so without this a frame rendered before the edit is
+    /// served verbatim after it (loop replay, or a seek back to an already
+    /// rendered frame), which is the "my effect change did not show up"
+    /// signature. `set_revision` is a no-op unless the revision actually
+    /// moved, so a repeated edit at one revision costs one cheap compare.
     pub fn note_preview_content_edit(&self) {
         self.preview_snapshot.invalidate();
+        let revision = self.preview_snapshot.revision();
+        self.frame_cache.lock().set_revision(revision);
         self.preview_waker.notify();
     }
 
@@ -4962,10 +4979,20 @@ impl AppState {
         let upper = content_upper_ms(self);
         // Capture BEFORE `pb.seek` clears the flag: this is the only read of
         // the pre-seek playing state, so video and audio agree on it.
+        // Contract (seek-while-playing fix): a seek during playback rebases
+        // the clock at the NEW position and resumes automatically. A paused
+        // seek stays paused. No expensive still render is awaited before the
+        // clock restarts; the generation bump below discards pre-seek frames.
         let was_playing = self.playback.lock().transport.playing;
         let t = {
             let mut pb = self.playback.lock();
             pb.seek(time_ms, upper);
+            if was_playing {
+                // Re-anchor at the landed position: `play` sets playing=true
+                // with anchor=landed playhead so the clock continues from the
+                // new position, never the old origin.
+                pb.play(upper);
+            }
             pb.transport
         };
         {
@@ -4974,31 +5001,43 @@ impl AppState {
                 timeMs: t.playhead_ms,
             });
             if was_playing {
-                // The video clock just paused; mirror it so the Play/Pause
-                // indicator and every `isPlaying` follower (web preview mixer
-                // included) agree with transport truth instead of staying
-                // stale until the next adopted tick.
-                s.dispatch(EditorCommand::SetPlaying { playing: false });
+                // Mirror the resumed truth so Play/Pause + `isPlaying`
+                // followers agree immediately instead of waiting for a tick.
+                s.dispatch(EditorCommand::SetPlaying { playing: true });
             }
         }
         {
             let mut a = self.audio.lock();
+            // Resync audio to the landed position and preserve the
+            // pre-seek playing state.
+            a.seek(t.playhead_ms);
             if was_playing {
+                a.play();
+            } else if a.is_playing() {
                 a.pause();
             }
-            a.seek(t.playhead_ms);
         }
         // A seek is a transition for parked workers (fresh anchor/keys).
+        // Bumped AFTER the resume so pre-seek in-flight renders carry the
+        // old generation and are dropped at publish (stale-generation drop).
         self.bump_preview_generation();
-        // Same tripwire as the pause path: a seek that was supposed to park
-        // the sink must say so if the sink stayed armed.
-        let audio_still_playing = self.audio.lock().is_playing();
-        if was_playing && audio_still_playing {
+        // Tripwire: a seek that was supposed to resume must say so if audio
+        // did not arm; a paused seek must say so if the sink stayed armed.
+        let audio_is_playing = self.audio.lock().is_playing();
+        if was_playing && !audio_is_playing {
             tracing::warn!(
                 target: "native_preview",
                 playhead_ms = t.playhead_ms,
                 seq = t.sequence,
-                "[NATIVE-PREVIEW][TRANSPORT] seek did NOT park the audio sink (still armed)",
+                "[NATIVE-PREVIEW][TRANSPORT] seek-while-playing did NOT resume the audio sink",
+            );
+        }
+        if !was_playing && audio_is_playing {
+            tracing::warn!(
+                target: "native_preview",
+                playhead_ms = t.playhead_ms,
+                seq = t.sequence,
+                "[NATIVE-PREVIEW][TRANSPORT] paused seek left the audio sink armed",
             );
         }
         tracing::info!(
@@ -5008,7 +5047,7 @@ impl AppState {
             t.playhead_ms,
             t.playing,
             was_playing,
-            !audio_still_playing,
+            !audio_is_playing,
             self.preview_generation.load(Ordering::Acquire),
         );
         t
@@ -7424,7 +7463,60 @@ fn preview_frame_is_fresh(state: &AppState, cfg: PreviewConfig, key: FrameKey) -
 fn spawn_render_loop(app: tauri::AppHandle) {
     spawn_render_worker(app.clone());
     spawn_snapshot_rebuilder(app.clone());
+    spawn_decode_warmer(app.clone());
     spawn_delivery_worker(app);
+}
+
+/// Background decode warmer.
+///
+/// The live render path never waits on FFmpeg (see
+/// `PreviewRenderContext::set_live_nonblocking`), so the frames it will need
+/// NEXT — and the dead-tail frames the outgoing side of a transition spends
+/// its multi-rung recovery ladder on — must be decoded by somebody else. This
+/// thread is that somebody: it drains the [`WarmRequestQueue`] the render
+/// worker publishes into and performs blocking decodes here, where a 600 ms
+/// ladder costs nothing.
+///
+/// Deliberately NOT a render-loop inline call and NOT a timeout increase: the
+/// work happens off the time-critical path entirely.
+fn spawn_decode_warmer(app: tauri::AppHandle) {
+    std::thread::Builder::new()
+        .name("preview-decode-warmer".into())
+        .spawn(move || {
+            let mut requests: Vec<(String, f64)> = Vec::new();
+            loop {
+                let state = app.state::<AppState>();
+                requests.clear();
+                state.warm_requests.drain_into(&mut requests);
+                if !requests.is_empty() {
+                    // Providers come from the CURRENT snapshot: warming a
+                    // source the project no longer references is pure waste.
+                    let providers = state
+                        .preview_snapshot
+                        .current()
+                        .map(|snapshot| Arc::clone(&snapshot.providers));
+                    for (src, time_ms) in requests.iter() {
+                        let Some(providers) = providers.as_ref() else {
+                            break;
+                        };
+                        let Some(provider) = providers.get(src.as_str()) else {
+                            continue;
+                        };
+                        // Blocking is fine HERE — this thread has no frame
+                        // budget. A failure is not an error: the render loop
+                        // will simply hold its last frame and try again.
+                        let _ = provider.get_frame(*time_ms);
+                    }
+                }
+                // Park until the render worker pushes more. The timeout is the
+                // backstop for a queue entry produced without a wake.
+                state.preview_waker.wait_for_change_timeout(
+                    state.preview_generation.load(Ordering::Acquire),
+                    std::time::Duration::from_millis(200),
+                );
+            }
+        })
+        .expect("decode warmer thread spawn must succeed");
 }
 
 /// Snapshot rebuilder ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â owns `ensure_snapshot` off the render hot path.
@@ -7589,6 +7681,15 @@ fn render_worker_main(app: tauri::AppHandle) {
         octavius_playback::scene::PreviewRenderContext::new_live_preview_shared(
             app.state::<AppState>().shared_gpu_device.clone(),
         );
+    // Live playback must never block the render loop on FFmpeg seek/decode or
+    // end-of-stream recovery: the context peeks every provider fetch and
+    // records an underrun instead of waiting. The paused one-shot still path
+    // keeps its own context in blocking mode (see `paused_preview_context`).
+    render_ctx.set_live_nonblocking(true);
+    // Decode warming: the frames this loop will ask for NEXT (and the dead
+    // tails behind transitions) are decoded by the warmer thread, off this
+    // loop entirely.
+    render_ctx.set_warm_sink(app.state::<AppState>().warm_requests.clone());
     // Native playback fast path (Fix 1): one compiled plan per (snapshot
     // revision, raster size) for simple single-video scenes. Anything the
     // plan refuses falls through to the generic path below with zero
@@ -7604,6 +7705,17 @@ fn render_worker_main(app: tauri::AppHandle) {
     // is stalled while the clock advances and the monitor sits on its last
     // frame. Info-logged from ~1 s of holding, then every ~5 s.
     let mut hold_streak: u64 = 0;
+    // Live underrun accounting (non-blocking acquire misses). Cumulative
+    // count + current streak, reported on the hold line above and in the
+    // native perf snapshot so "frames dropped" is a measured number rather
+    // than an inference from the stutter.
+    let mut live_underrun_total: u64 = 0;
+    let mut live_underrun_streak: u64 = 0;
+    // Lead collapse: true = the A/V latency lead is zeroed because the
+    // decoder could not serve the leaded target (see the lead block below).
+    // Cleared by any successful publication so the lead re-arms as soon as
+    // the stream is running ahead again.
+    let mut lead_collapsed = false;
     loop {
         let now = std::time::Instant::now();
         if let Some(remaining) = next_tick.checked_duration_since(now) {
@@ -7722,16 +7834,29 @@ fn render_worker_main(app: tauri::AppHandle) {
         next_tick = loop_t0 + budget;
         // ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ Latency lead (A/V sync) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬
         // Pixels paint AFTER they render, post and marshal, so a frame
-        // rendered "now" lands slightly after its media time ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the monitor
+        // rendered "now" lands slightly after its media time — the monitor
         // trails the audio by the measured pipeline delay. Lead the render
         // target by that delay (render EMA + sink EMA + scheduling slack),
         // quantized DOWN to whole frames so the target stays a frame
         // identity, capped at [`MAX_LEAD_FRAMES`], and dropped near the
         // timeline tail so nothing ever renders past the duration.
+        //
+        // LIVE-DECODE COLLAPSE: the lead asks for frames the decoder has not
+        // produced yet. Under non-blocking acquire that is a guaranteed
+        // underrun, and — because every iteration would then ask for a
+        // position the stream never reaches — a permanent hold (frozen
+        // picture), not a stutter. So the lead collapses to zero for the
+        // frame after any underrun and only re-arms once a leaded target is
+        // actually served. The monitor trails audio by a frame or two in
+        // that mode, which is strictly better than a frozen frame.
         let frame_ms = 1000.0 / fps;
         let sink_us = state.preview_sink_us_ema.load(Ordering::Relaxed);
         let lead_us = render_ema_us + sink_us as f64 + PRESENT_SLACK_US;
-        let lead_frames = (lead_us / (frame_ms * 1000.0)).floor().max(0.0) as u64;
+        let lead_frames = if lead_collapsed {
+            0
+        } else {
+            (lead_us / (frame_ms * 1000.0)).floor().max(0.0) as u64
+        };
         let lead_frames = lead_frames.min(MAX_LEAD_FRAMES);
         let mut target_index = desired.frame_index.saturating_add(lead_frames);
         if lead_frames > 0 && compute_time_for_frame(target_index, fps) + frame_ms > duration_ms {
@@ -7830,6 +7955,13 @@ fn render_worker_main(app: tauri::AppHandle) {
                         trace_counter(state.inner(), "render-loop.published");
                         consecutive_issues = 0;
                         hold_streak = 0;
+                        // A cache hit serves the exact target that was asked
+                        // for, so it is evidence the decoder is keeping up and
+                        // the latency lead can re-arm.
+                        if lead_collapsed {
+                            lead_collapsed = false;
+                            trace_counter(state.inner(), "render-loop.lead-rearmed");
+                        }
                         state.perf.note_publish();
                         tracing::debug!(
                             target: "native_preview",
@@ -8046,6 +8178,40 @@ fn render_worker_main(app: tauri::AppHandle) {
             }
             continue;
         }
+        // Live underrun guard: the non-blocking acquire could not serve a
+        // required frame (stream still filling, or a proven dead tail).
+        // Publishing would composite a HOLE over the good frame, so the
+        // worker holds its last published frame instead — the playback
+        // clock keeps moving, which is the whole point of the non-blocking
+        // path. A streak of these is a hold, not a render failure.
+        let live_underruns = render_ctx.take_live_underruns();
+        if live_underruns > 0 {
+            live_underrun_total += live_underruns;
+            live_underrun_streak += 1;
+            // Collapse the lead for the next iteration so the worker asks
+            // for the position the decoder actually has, instead of
+            // re-requesting a target it can never serve.
+            lead_collapsed = true;
+            state
+                .perf
+                .increment_by("render.live.underruns", live_underruns);
+            trace_counter(state.inner(), "render-loop.live-underrun");
+            hold_streak += 1;
+            if info_on_hold_streak(hold_streak) {
+                tracing::info!(
+                    target: "native_preview",
+                    hold_iters = hold_streak,
+                    underruns_this_frame = live_underruns,
+                    underruns_total = live_underrun_total,
+                    underrun_streak = live_underrun_streak,
+                    time_ms = time_ms,
+                    frame = desired.frame_index,
+                    "[NATIVE-PREVIEW][RENDER] live frame unavailable (holding last frame; clock continues)",
+                );
+            }
+            continue;
+        }
+        live_underrun_streak = 0;
         // Black-frame signal (same condition the still path warns on): the
         // evaluator marked clips visible but none reached a compositing
         // branch. Warn only — publish policy is unchanged.
@@ -8152,6 +8318,12 @@ fn render_worker_main(app: tauri::AppHandle) {
                 trace_counter(state.inner(), "render-loop.published");
                 consecutive_issues = 0;
                 hold_streak = 0;
+                // A real publication proves the decoder served the target we
+                // asked for: re-arm the A/V latency lead for the next frame.
+                if lead_collapsed {
+                    lead_collapsed = false;
+                    trace_counter(state.inner(), "render-loop.lead-rearmed");
+                }
                 // Rolling rate window: the ONLY native-side measure of achieved
                 // frame rate. `sharedArrivalsPerSec` on the JS side counts what
                 // the WebView received; this counts what the renderer produced,
@@ -8210,11 +8382,18 @@ fn render_worker_main(app: tauri::AppHandle) {
                 // `loop=` is iteration wall beyond the render pass (sample,
                 // cache, publish): it separates "renderer slow" from "loop
                 // slow somewhere else".
+                //
+                // `queue_wait_def` names what `queue=` MEASURES, because a
+                // line that says only "queue=27ms" invites the reader to add
+                // it to `total` (or to blame the renderer for it). It is the
+                // enqueue wait: desired-publish on the clock thread → this
+                // worker's pickup, so it is reported NEXT TO the render time
+                // and deliberately OUTSIDE it.
                 let loop_extra_us =
                     (loop_t0.elapsed().as_micros() as u64).saturating_sub(timing.frame_total_us());
                 tracing::info!(
                     target: "native_preview",
-                    "[NATIVE-PREVIEW][RENDER] live overrun frame=#{} budget={}ms gov={} {}",
+                    "[NATIVE-PREVIEW][RENDER] live overrun frame=#{} budget={}ms gov={} {} queue_wait_def=desired_publish_to_worker_pickup_excluded_from_total",
                     timing.frame_index(),
                     budget.as_millis(),
                     governor_m,
@@ -10669,14 +10848,16 @@ mod tests {
     }
 
     #[test]
-    fn transport_seek_clamps_into_content_and_pauses() {
-        // TS SEEK semantics: clamp into [0, duration] and pause.
+    fn transport_seek_clamps_into_content_and_preserves_playback_state() {
+        // TS SEEK semantics: clamp into [0, duration]. Playback STATE is
+        // preserved, not clobbered — a paused seek stays paused, a seek
+        // during playback resumes from the landed position.
         let app = seeded_app();
         let end = content_end(&app);
 
-        // Negative ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ 0.
+        // Negative → 0.
         assert_eq!(0.0, app.transport_seek(-500.0).playhead_ms);
-        // Past the end ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ duration.
+        // Past the end → duration.
         let t = app.transport_seek(end + 10_000.0);
         assert!(
             (t.playhead_ms - end).abs() < 1e-6,
@@ -10684,11 +10865,9 @@ mod tests {
             t.playhead_ms
         );
 
-        // A mid-timeline seek while playing must pause.
-        app.transport_play();
-        assert!(app.store.lock().project.ui.is_playing);
+        // A mid-timeline seek while paused stays paused.
         let t = app.transport_seek(end / 2.0);
-        assert!(!t.playing, "a seek pauses, per TS SEEK");
+        assert!(!t.playing, "a paused seek must stay paused");
         assert!(
             (t.playhead_ms - end / 2.0).abs() < 1e-6,
             "seek lands exactly, got {}",
@@ -10698,16 +10877,52 @@ mod tests {
             (app.store.lock().project.ui.playhead_time - end / 2.0).abs() < 1e-6,
             "the seek reaches the store"
         );
+
+        // A mid-timeline seek while PLAYING resumes from the landed position:
+        // this is the timeline-click-while-playing contract.
+        app.transport_play();
+        assert!(app.store.lock().project.ui.is_playing);
+        let t = app.transport_seek(end / 3.0);
+        assert!(
+            t.playing,
+            "a seek during playback must resume, not park the transport"
+        );
+        assert!(
+            (t.playhead_ms - end / 3.0).abs() < 1e-6,
+            "seek lands exactly, got {}",
+            t.playhead_ms
+        );
+        let ui = app.store.lock().project.ui.clone();
+        assert!(
+            ui.is_playing,
+            "store must mirror playing=true so the Play/Pause indicator agrees"
+        );
+        assert!(
+            (ui.playhead_time - end / 3.0).abs() < 1e-6,
+            "store playhead must equal the landed seek target"
+        );
+        // The clock is rebased at the NEW position: the anchor reads the
+        // landed playhead, never the pre-seek origin.
+        let anchor = app.playback.lock().transport.anchor_playhead_ms;
+        assert!(
+            (anchor - end / 3.0).abs() < 1e-6,
+            "the resumed clock must be anchored at the new position, got {anchor}"
+        );
     }
 
     /// P1 regression for the field defect "video preview stops updating and the
     /// UI shows paused while audio continues" (log: play at 09:53:19, seek at
     /// 09:53:24 reports `playing=false` with no audio-pause event, next play
-    /// finds audio already active). The old `transport_seek` paused the video
-    /// clock but only moved the audio cursor, leaving the sink armed at the
-    /// new position. A seek is atomic across both engines now.
+    /// finds audio already active). A seek is atomic across both engines.
+    ///
+    /// UPDATED for the timeline-click contract: the click-while-playing
+    /// defect ("the playhead moves but playback does not continue") is fixed by
+    /// having the seek itself REBASE and RESUME rather than park. A seek during
+    /// playback now keeps video and audio running from the landed position;
+    /// a seek while paused still parks. The original guarantee — video and
+    /// audio always agree, atomically — is unchanged and still asserted.
     #[test]
-    fn seek_while_playing_parks_audio_with_video_and_mirrors_paused() {
+    fn seek_while_playing_keeps_audio_and_video_agreeing_and_resumes() {
         let app = seeded_app_with_sound();
         app.transport_seek(0.0);
         let playing = app.transport_play();
@@ -10721,17 +10936,21 @@ mod tests {
         // The log's 09:53:24.562 ruler seek, mid-playback.
         let t = app.transport_seek(500.0);
 
-        assert!(!t.playing, "a seek pauses the video clock");
+        assert!(
+            t.playing,
+            "a seek during playback must keep the transport running from the \
+             landed position — parking is the click-stops-playback defect"
+        );
         assert_eq!(500.0, t.playhead_ms, "seek lands exactly");
         assert!(
-            !app.audio.lock().is_playing(),
-            "the same seek must park the audio sink — sound over a frozen \
-             timeline is the reported defect"
+            app.audio.lock().is_playing(),
+            "audio must stay armed AND re-cursored to the landed position — \
+             sound over a frozen timeline is the original reported defect"
         );
         let ui = app.store.lock().project.ui.clone();
         assert!(
-            !ui.is_playing,
-            "store must mirror playing=false so the Play/Pause indicator and \
+            ui.is_playing,
+            "store must mirror playing=true so the Play/Pause indicator and \
              every isPlaying follower agree with transport truth"
         );
         assert_eq!(
@@ -10740,8 +10959,8 @@ mod tests {
         );
         assert!(
             (app.audio.lock().current_playhead_ms() - 500.0).abs() < 1.0,
-            "the parked sink cursor must sit at the seek target, so the next \
-             play resumes both engines from the same position"
+            "the resumed sink cursor must sit at the seek target, so both \
+             engines continue from the same position"
         );
         assert!(
             app.preview_generation.load(Ordering::Acquire) > gen_before,
@@ -10751,29 +10970,32 @@ mod tests {
 
     /// P1: the seek origin is diagnostic only. A `rulerClick`, a `rulerDrag`,
     /// and a legacy origin-less seek to the same target must land on the same
-    /// playhead with the same pause/audio coupling — the origin may never
-    /// change transport behavior, only the log line.
+    /// playhead with the same state semantics — the origin may never change
+    /// transport behavior, only the log line.
     #[test]
-    fn seek_origin_never_changes_landing_or_pause_semantics() {
+    fn seek_origin_never_changes_landing_or_state_semantics() {
         let app = seeded_app_with_sound();
         app.transport_play();
         assert!(app.playback.lock().transport.playing);
 
-        for origin in [None, Some("rulerClick"), Some("rulerDrag")] {
+        for origin in [None, Some("rulerClick"), Some("rulerDrag"), Some("timelineClick")] {
             app.transport_play();
             let t = app.transport_seek_with_origin(500.0, origin);
             assert_eq!(500.0, t.playhead_ms, "origin {origin:?} must land exactly");
-            assert!(!t.playing, "origin {origin:?} must pause like every seek");
             assert!(
-                !app.audio.lock().is_playing(),
-                "origin {origin:?} must park audio like every seek"
+                t.playing,
+                "origin {origin:?} must preserve the pre-seek playing state"
             );
-            // The click path resumes with an explicit play from the landed
-            // target: both engines must re-arm from the same position.
-            let resumed = app.transport_play();
-            assert!(resumed.playing, "origin {origin:?} must be resumable");
-            assert_eq!(500.0, resumed.playhead_ms);
-            assert!(app.audio.lock().is_playing());
+            assert!(
+                app.audio.lock().is_playing(),
+                "origin {origin:?} must keep audio armed and re-cursored"
+            );
+            // Both engines continue from the landed position: audio has been
+            // re-cursored to the same place the video clock rebased to.
+            assert!(
+                (app.audio.lock().current_playhead_ms() - 500.0).abs() < 1.0,
+                "origin {origin:?} must resync audio to the landed position"
+            );
         }
     }
 
@@ -10826,14 +11048,16 @@ mod tests {
 
     #[test]
     fn play_after_seek_starts_both_engines_from_the_same_playhead() {
-        // Pressing Play after the mismatch-era sequence must start BOTH
-        // engines from the authoritative playhead — never assume the sink is
-        // stopped just because a `playing` boolean went false.
+        // Pressing Play after a seek must start BOTH engines from the
+        // authoritative playhead. Note the seek itself now resumes a playing
+        // transport, so this pins the paused path: pause, seek, then play.
         let app = seeded_app_with_sound();
         app.transport_seek(0.0);
         app.transport_play();
+        app.transport_pause();
+        assert!(!app.playback.lock().transport.playing);
         app.transport_seek(500.0);
-        assert!(!app.audio.lock().is_playing(), "seek parked the sink");
+        assert!(!app.audio.lock().is_playing(), "paused seek parks the sink");
 
         let t = app.transport_play();
 
@@ -10855,21 +11079,41 @@ mod tests {
     #[test]
     fn rapid_repeated_seeks_keep_audio_and_video_agreeing() {
         // Scrub storms: every intermediate seek must preserve the invariant,
-        // not just the final one.
+        // not just the final one. Starting from playback, each seek lands and
+        // keeps both engines running from the landed position.
         let app = seeded_app_with_sound();
         app.transport_seek(0.0);
         app.transport_play();
         for target in [100.0, 900.0, 250.0, 800.0, 10.0, 999.0] {
             let t = app.transport_seek(target);
-            assert!(!t.playing);
             assert!(
-                !app.audio.lock().is_playing(),
-                "sink must be parked after seek to {target}"
+                t.playing,
+                "a seek during playback must stay playing, for target {target}"
+            );
+            assert!(
+                app.audio.lock().is_playing(),
+                "sink must stay armed and re-cursored after seek to {target}"
+            );
+            assert!(
+                (app.audio.lock().current_playhead_ms() - target).abs() < 1.0,
+                "sink must track seek to {target}, got {}",
+                app.audio.lock().current_playhead_ms()
             );
             assert_eq!(
                 target,
                 app.store.lock().project.ui.playhead_time,
                 "store tracks every seek, not just the last"
+            );
+        }
+        // The same storm from PAUSED must stay parked at every step: the
+        // pre-seek state is what decides, not the seek itself.
+        app.transport_pause();
+        for target in [300.0, 700.0, 50.0] {
+            let t = app.transport_seek(target);
+            assert!(!t.playing, "a paused seek must stay paused for {target}");
+            assert!(
+                !app.audio.lock().is_playing(),
+                "sink must stay parked for {target}"
             );
         }
     }
