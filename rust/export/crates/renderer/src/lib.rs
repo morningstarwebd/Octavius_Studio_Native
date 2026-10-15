@@ -20,7 +20,7 @@ pub mod vendor;
 /// The GPU executor also depends on ner-evaluation, so this avoids a
 /// circular dependency between ner-gpu and ner-renderer.
 pub use ner_evaluation::text_renderer::FontStore;
-pub use pipeline::{Backend, RenderPipeline};
+pub use pipeline::{Backend, RenderPipeline, SharedGpuDevice};
 
 #[derive(Debug, Clone)]
 pub struct RenderedFrame {
@@ -4000,6 +4000,27 @@ impl TimelineRenderer {
         Ok(())
     }
 
+    /// Non-blocking stream positioning for one transition side (see the
+    /// dual-side warm in `render_transition_clip`). No-op for clips without
+    /// media, non-video clips, unknown sources, and providers without a peek
+    /// leg — the authoritative fetch below owns all failure accounting.
+    fn warm_transition_side(
+        providers: &HashMap<String, Arc<dyn FrameProvider>>,
+        clip: &EvaluatedClip,
+    ) {
+        if !matches!(clip.clip_type, ClipType::Video | ClipType::Image) {
+            return;
+        }
+        let Some(media) = clip.media.as_ref() else {
+            return;
+        };
+        if let Some(provider) = providers.get(&media.src) {
+            // Non-blocking by trait contract (spawn-if-uncovered, never
+            // wait); any returned frame is intentionally dropped.
+            let _ = provider.try_get_frame(media.local_time_ms);
+        }
+    }
+
     fn render_transition_clip(
         &self,
         canvas: &mut [u8],
@@ -4013,6 +4034,20 @@ impl TimelineRenderer {
         let progress = outgoing.transition_progress;
         let kind = outgoing.transition_kind.as_ref().unwrap();
         let params = &outgoing.transition_params;
+
+        // Transition dual-side warm (transition-stall fix): the outgoing
+        // tail and the incoming head are fetched SEQUENTIALLY below on the
+        // render-critical path, and the second side's stream is typically
+        // cold — first touched at the overlap — so its spawn+wait lands
+        // inside the frame budget serially after the first side's fetch.
+        // Position both streams NOW via the non-blocking peek (spawn if
+        // uncovered, never wait): the blocking fetches below then find live
+        // covering streams. The frames themselves are still fetched below;
+        // this only removes the cold-stream penalty from the critical path.
+        Self::warm_transition_side(providers, outgoing);
+        if let Some(incoming) = incoming {
+            Self::warm_transition_side(providers, incoming);
+        }
 
         // Render outgoing clip into a temp buffer (full canvas size)
         if self.is_cancelled() {
@@ -4312,20 +4347,26 @@ fn composite_block_transform(
             let out_a = src_a + dst_a * (1.0 - src_a);
             if out_a > 0.0 {
                 // Mirror the GPU COMPOSITE_FRAGMENT exactly: both textures are
-                // Rgba8UnormSrgb, so src and dst are decoded sRGBâ†’linear,
-                // blended in linear, and re-encoded linearâ†’sRGB on write.
-                let src_r = srgb_to_linear(r as f64 / 255.0);
-                let src_g = srgb_to_linear(g as f64 / 255.0);
-                let src_b = srgb_to_linear(b as f64 / 255.0);
-                let dst_r = srgb_to_linear(canvas[idx] as f64 / 255.0);
-                let dst_g = srgb_to_linear(canvas[idx + 1] as f64 / 255.0);
-                let dst_b = srgb_to_linear(canvas[idx + 2] as f64 / 255.0);
+                // Rgba8UnormSrgb, so src and dst are decoded sRGB→linear,
+                // blended in linear, and re-encoded linear→sRGB on write.
+                // Byte-derived inputs, so the forward LUT is bit-identical to
+                // the scalar `srgb_to_linear(x as f64 / 255.0)` calls (same
+                // construction argument as `SRGB_TO_LINEAR_LUT`); encodes go
+                // through `linear_to_srgb_lut` (≤1 LSB, same precedent as the
+                // additive path above). This removes all 6 per-pixel `powf`s
+                // on the transformed-blit path.
+                let src_r = srgb_byte_to_linear(r);
+                let src_g = srgb_byte_to_linear(g);
+                let src_b = srgb_byte_to_linear(b);
+                let dst_r = srgb_byte_to_linear(canvas[idx]);
+                let dst_g = srgb_byte_to_linear(canvas[idx + 1]);
+                let dst_b = srgb_byte_to_linear(canvas[idx + 2]);
                 let out_r = (src_r * src_a + dst_r * dst_a * (1.0 - src_a)) / out_a;
                 let out_g = (src_g * src_a + dst_g * dst_a * (1.0 - src_a)) / out_a;
                 let out_b = (src_b * src_a + dst_b * dst_a * (1.0 - src_a)) / out_a;
-                canvas[idx] = (linear_to_srgb(out_r.clamp(0.0, 1.0)) * 255.0 + 0.5) as u8;
-                canvas[idx + 1] = (linear_to_srgb(out_g.clamp(0.0, 1.0)) * 255.0 + 0.5) as u8;
-                canvas[idx + 2] = (linear_to_srgb(out_b.clamp(0.0, 1.0)) * 255.0 + 0.5) as u8;
+                canvas[idx] = (linear_to_srgb_lut(out_r.clamp(0.0, 1.0)) * 255.0 + 0.5) as u8;
+                canvas[idx + 1] = (linear_to_srgb_lut(out_g.clamp(0.0, 1.0)) * 255.0 + 0.5) as u8;
+                canvas[idx + 2] = (linear_to_srgb_lut(out_b.clamp(0.0, 1.0)) * 255.0 + 0.5) as u8;
                 canvas[idx + 3] = (out_a * 255.0) as u8;
             }
         }
@@ -10023,6 +10064,103 @@ mod tests {
         );
     }
 
+    /// MEASUREMENT ONLY — production `composite_block_transform` on a 0.5×
+    /// scaled blit (320×240 canvas from a 640×480 source: the reduced-raster
+    /// playback case). Times the real function, not a replica, so LUT and
+    /// threading changes move this number. Run with `-- --nocapture`.
+    #[test]
+    fn measure_block_transform_scaled_blit() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        const CW: u32 = 320;
+        const CH: u32 = 240;
+        const SW: u32 = 640;
+        const SH: u32 = 480;
+        const REPS: u32 = 30;
+        let src: Vec<u8> = (0..SW as u64 * SH as u64 * 4)
+            .map(|i| (i % 251) as u8)
+            .collect();
+        let mut times_us = Vec::with_capacity(REPS as usize);
+        for _ in 0..REPS {
+            let mut canvas = vec![128u8; (CW * CH * 4) as usize];
+            let t0 = Instant::now();
+            composite_block_transform(
+                &mut canvas,
+                CW,
+                CH,
+                &src,
+                SW,
+                SH,
+                0.0,
+                0.0,
+                0.5,
+                0.5,
+                0.0,
+                0.5,
+                0.5,
+                false,
+                false,
+                SW as f64,
+                SH as f64,
+            );
+            black_box(canvas.as_ptr());
+            times_us.push(t0.elapsed().as_micros() as u64);
+        }
+        times_us.sort_unstable();
+        let n = times_us.len() as f64;
+        let mean = times_us.iter().sum::<u64>() as f64 / n;
+        let p50 = times_us[(n * 0.5) as usize] as f64;
+        let px = CW as f64 * CH as f64;
+        println!(
+            "block_transform 0.5x blit ({}px canvas): mean={mean:.1}us p50={p50:.1}us ({:.1}ns/px)",
+            px as u64,
+            mean * 1000.0 / px,
+        );
+    }
+
+    /// Parity for the transformed-blit LUT conversion: the old scalar path
+    /// (6 `powf`s per pixel) vs the LUT path must agree within 1 LSB on every
+    /// channel, over a byte sweep × alpha sweep. The forward LUT is
+    /// bit-identical by construction; this pins the ≤1 LSB encode bound where
+    /// the production code actually blends.
+    #[test]
+    fn block_transform_blend_lut_stays_within_1lsb_of_scalar() {
+        fn scalar_channel(s: u8, d: u8, src_a: f64, dst_a: f64) -> u8 {
+            let out_a = src_a + dst_a * (1.0 - src_a);
+            if out_a <= 0.0 {
+                return 0;
+            }
+            let lin_s = srgb_to_linear(s as f64 / 255.0);
+            let lin_d = srgb_to_linear(d as f64 / 255.0);
+            let out_lin = (lin_s * src_a + lin_d * dst_a * (1.0 - src_a)) / out_a;
+            (linear_to_srgb(out_lin.clamp(0.0, 1.0)) * 255.0 + 0.5) as u8
+        }
+        fn lut_channel(s: u8, d: u8, src_a: f64, dst_a: f64) -> u8 {
+            let out_a = src_a + dst_a * (1.0 - src_a);
+            if out_a <= 0.0 {
+                return 0;
+            }
+            let lin_s = srgb_byte_to_linear(s);
+            let lin_d = srgb_byte_to_linear(d);
+            let out_lin = (lin_s * src_a + lin_d * dst_a * (1.0 - src_a)) / out_a;
+            (linear_to_srgb_lut(out_lin.clamp(0.0, 1.0)) * 255.0 + 0.5) as u8
+        }
+        let mut worst = 0u8;
+        for s in (0u8..=255).step_by(17) {
+            for d in (0u8..=255).step_by(17) {
+                for (sa, da) in [(1.0, 1.0), (0.5, 1.0), (1.0, 0.5), (0.25, 0.75)] {
+                    let diff = scalar_channel(s, d, sa, da).abs_diff(lut_channel(s, d, sa, da));
+                    worst = worst.max(diff);
+                }
+            }
+        }
+        assert!(
+            worst <= 1,
+            "LUT blit must stay within 1 LSB of scalar, worst={worst}"
+        );
+    }
+
     fn a_pixel() -> (u8, u8, u8, u8) {
         (200, 100, 50, 255)
     }
@@ -14455,11 +14593,89 @@ mod tests {
         let _ = renderer.temporal_frame(&providers2, "log://x.mp4", 1000.0).unwrap();
         assert_eq!(logging.decodes(), 1, "identical seek must hit the cache once");
     }
+    #[test]
+    fn transition_warm_peeks_both_sides_without_blocking_fetches() {
+        // Both overlap sides must be positioned through the NON-BLOCKING
+        // peek before the sequential blocking fetches run; unknown sources
+        // and non-media clips are silent no-ops, and the warm itself must
+        // never issue a blocking fetch.
+        #[derive(Default)]
+        struct PeekLogger {
+            peeks: std::sync::Mutex<Vec<(String, f64)>>,
+            fetches: std::sync::Mutex<usize>,
+        }
+        impl FrameProvider for PeekLogger {
+            fn dimensions(&self) -> (u32, u32) {
+                (4, 4)
+            }
+            fn get_frame(&self, _time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+                *self.fetches.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+                Ok(ner_decoder::VideoFrame {
+                    width: 4,
+                    height: 4,
+                    data: vec![0u8; 64],
+                    pts_ms: 0.0,
+                })
+            }
+            fn try_get_frame(&self, time_ms: f64) -> Option<ner_decoder::VideoFrame> {
+                // The logger cannot know its own src; record the timestamp —
+                // per-side identity is asserted via separate instances below.
+                self.peeks
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(("side".to_string(), time_ms));
+                None
+            }
+        }
+        let outgoing_log = Arc::new(PeekLogger::default());
+        let incoming_log = Arc::new(PeekLogger::default());
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "warm://outgoing.mp4".to_string(),
+            outgoing_log.clone() as Arc<dyn FrameProvider>,
+        );
+        providers.insert(
+            "warm://incoming.mp4".to_string(),
+            incoming_log.clone() as Arc<dyn FrameProvider>,
+        );
+        let outgoing = temporal_media_clip("warm://outgoing.mp4", 9076.0, vec![]);
+        let incoming = temporal_media_clip("warm://incoming.mp4", 100.0, vec![]);
+
+        TimelineRenderer::warm_transition_side(&providers, &outgoing);
+        TimelineRenderer::warm_transition_side(&providers, &incoming);
+        // Unknown source and media-less clip: silent no-ops, never an error.
+        TimelineRenderer::warm_transition_side(
+            &providers,
+            &temporal_media_clip("warm://missing.mp4", 0.0, vec![]),
+        );
+        let mut no_media = temporal_media_clip("warm://outgoing.mp4", 0.0, vec![]);
+        no_media.media = None;
+        TimelineRenderer::warm_transition_side(&providers, &no_media);
+
+        let out_peeks = outgoing_log.peeks.lock().unwrap().clone();
+        let in_peeks = incoming_log.peeks.lock().unwrap().clone();
+        assert_eq!(
+            out_peeks,
+            vec![("side".to_string(), 9076.0)],
+            "outgoing tail must be peek-positioned at its own timestamp"
+        );
+        assert_eq!(
+            in_peeks,
+            vec![("side".to_string(), 100.0)],
+            "incoming head must be peek-positioned at its own timestamp"
+        );
+        assert_eq!(
+            *outgoing_log.fetches.lock().unwrap(), 0,
+            "the warm must never issue a blocking fetch"
+        );
+        assert_eq!(*incoming_log.fetches.lock().unwrap(), 0);
+    }
 
     #[derive(Default)]
     struct LoggingProvider {
         decodes: std::sync::Mutex<usize>,
-    }    impl LoggingProvider {
+    }
+    impl LoggingProvider {
         fn decodes(&self) -> usize {
             *self.decodes.lock().unwrap_or_else(|e| e.into_inner())
         }
