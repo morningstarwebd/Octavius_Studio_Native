@@ -31,11 +31,18 @@ import { pvLog } from "../bridge/preview-diag";
 export const REVISION_REFRESH_DEBOUNCE_MS = 120;
 
 /** Active-burst throttle: while revisions stream in, request an interactive
- * preview at most this often (~25 FPS) instead of one render per edit.
+ * preview at most this often instead of one render per edit.
  * The trailing debounce above still fires the final full-quality refresh
  * when the burst ends. Tune from `native_preview` stage timings.
+ *
+ * 33 ms ≈ 30 preview updates per second, which is the stated target for a
+ * slider drag. It is deliberately NOT smaller: each interactive render
+ * costs a real raster (measured ~19–32 ms for a drag frame), so asking for
+ * more than ~30/s would queue frames nobody can look at and push the
+ * *visible* latency up, not down — the preview publishes the NEWEST frame,
+ * so a queue of intermediates is dropped work that delayed the useful one.
  */
-export const DRAG_PREVIEW_THROTTLE_MS = 40;
+export const DRAG_PREVIEW_THROTTLE_MS = 33;
 
 let revisionRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 /** Open effect-slider gesture (pointer-down → commit). While open, the
