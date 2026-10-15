@@ -216,8 +216,8 @@ test("the drag entry shares the adaptive policy (no dead throttle path)", () => 
 
 test("the throttle interval is a named, bounded constant", () => {
 	assert.ok(
-		DRAG_PREVIEW_THROTTLE_MS >= 20 && DRAG_PREVIEW_THROTTLE_MS <= 100,
-		`interactive throttle must stay near ~25 FPS (got ${DRAG_PREVIEW_THROTTLE_MS}ms)`,
+		DRAG_PREVIEW_THROTTLE_MS >= 20 && DRAG_PREVIEW_THROTTLE_MS <= 45,
+		`interactive throttle must target ~30 preview updates/second (got ${DRAG_PREVIEW_THROTTLE_MS}ms)`,
 	);
 });
 
