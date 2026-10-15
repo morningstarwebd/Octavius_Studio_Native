@@ -25,7 +25,7 @@
           "id": "img1",
           "keyframeIds": [],
           "name": "Solid",
-          "trackId": "6b2c26e4-8135-4eb3-b356-1787703cf91f",
+          "trackId": "c0dc88e8-62e8-4180-8777-93002a7f0c6c",
           "transform": {
             "anchorX": 0.5,
             "anchorY": 0.5,
@@ -52,15 +52,15 @@
         "enabled": false,
         "params": {}
       },
-      "id": "c5efcc9b-7cbb-454d-9727-802e68be9c80",
+      "id": "9c146764-a674-4fc2-bf4d-2caac1803720",
       "keyframes": {},
       "keyframesByClip": {},
       "markers": {},
       "mediaAssets": [],
       "name": "parity-scene",
-      "rootSequenceId": "8a3a000b-0725-4191-a434-8cb8e41003d2",
+      "rootSequenceId": "62011c4b-ae8a-4ded-bb2b-1af73db65cc8",
       "sequences": {
-        "8a3a000b-0725-4191-a434-8cb8e41003d2": {
+        "62011c4b-ae8a-4ded-bb2b-1af73db65cc8": {
           "background": {
             "type": "color",
             "value": "#000000"
@@ -71,41 +71,41 @@
           },
           "duration": 10000.0,
           "fps": 30.0,
-          "id": "8a3a000b-0725-4191-a434-8cb8e41003d2",
+          "id": "62011c4b-ae8a-4ded-bb2b-1af73db65cc8",
           "name": "Main",
           "trackIds": [
-            "6b2c26e4-8135-4eb3-b356-1787703cf91f",
-            "ef6a75cd-86af-475f-b1e8-939e660e7e28"
+            "c0dc88e8-62e8-4180-8777-93002a7f0c6c",
+            "c879a5e4-5154-4a7a-8b2b-ba7a380b1675"
           ]
         }
       },
       "showUploadModal": false,
       "timelineMarkers": [],
       "tracks": {
-        "6b2c26e4-8135-4eb3-b356-1787703cf91f": {
+        "c0dc88e8-62e8-4180-8777-93002a7f0c6c": {
           "clipIds": [
             "img1"
           ],
           "group": "video",
           "hidden": false,
-          "id": "6b2c26e4-8135-4eb3-b356-1787703cf91f",
+          "id": "c0dc88e8-62e8-4180-8777-93002a7f0c6c",
           "locked": false,
           "muted": false,
           "name": "V1",
           "order": 0,
-          "pairedTrackId": "ef6a75cd-86af-475f-b1e8-939e660e7e28",
+          "pairedTrackId": "c879a5e4-5154-4a7a-8b2b-ba7a380b1675",
           "type": "video"
         },
-        "ef6a75cd-86af-475f-b1e8-939e660e7e28": {
+        "c879a5e4-5154-4a7a-8b2b-ba7a380b1675": {
           "clipIds": [],
           "group": "audio",
           "hidden": false,
-          "id": "ef6a75cd-86af-475f-b1e8-939e660e7e28",
+          "id": "c879a5e4-5154-4a7a-8b2b-ba7a380b1675",
           "locked": false,
           "muted": false,
           "name": "A1",
           "order": 1,
-          "pairedTrackId": "6b2c26e4-8135-4eb3-b356-1787703cf91f",
+          "pairedTrackId": "c0dc88e8-62e8-4180-8777-93002a7f0c6c",
           "type": "audio"
         }
       },
@@ -238,7 +238,7 @@
           "id": "img1",
           "keyframeIds": [],
           "name": "Solid",
-          "trackId": "6b2c26e4-8135-4eb3-b356-1787703cf91f",
+          "trackId": "c0dc88e8-62e8-4180-8777-93002a7f0c6c",
           "transform": {
             "anchorX": 0.5,
             "anchorY": 0.5,
@@ -265,15 +265,15 @@
         "enabled": false,
         "params": {}
       },
-      "id": "c5efcc9b-7cbb-454d-9727-802e68be9c80",
+      "id": "9c146764-a674-4fc2-bf4d-2caac1803720",
       "keyframes": {},
       "keyframesByClip": {},
       "markers": {},
       "mediaAssets": [],
       "name": "parity-scene",
-      "rootSequenceId": "8a3a000b-0725-4191-a434-8cb8e41003d2",
+      "rootSequenceId": "62011c4b-ae8a-4ded-bb2b-1af73db65cc8",
       "sequences": {
-        "8a3a000b-0725-4191-a434-8cb8e41003d2": {
+        "62011c4b-ae8a-4ded-bb2b-1af73db65cc8": {
           "background": {
             "type": "color",
             "value": "#000000"
@@ -284,41 +284,41 @@
           },
           "duration": 10000.0,
           "fps": 30.0,
-          "id": "8a3a000b-0725-4191-a434-8cb8e41003d2",
+          "id": "62011c4b-ae8a-4ded-bb2b-1af73db65cc8",
           "name": "Main",
           "trackIds": [
-            "6b2c26e4-8135-4eb3-b356-1787703cf91f",
-            "ef6a75cd-86af-475f-b1e8-939e660e7e28"
+            "c0dc88e8-62e8-4180-8777-93002a7f0c6c",
+            "c879a5e4-5154-4a7a-8b2b-ba7a380b1675"
           ]
         }
       },
       "showUploadModal": false,
       "timelineMarkers": [],
       "tracks": {
-        "6b2c26e4-8135-4eb3-b356-1787703cf91f": {
+        "c0dc88e8-62e8-4180-8777-93002a7f0c6c": {
           "clipIds": [
             "img1"
           ],
           "group": "video",
           "hidden": false,
-          "id": "6b2c26e4-8135-4eb3-b356-1787703cf91f",
+          "id": "c0dc88e8-62e8-4180-8777-93002a7f0c6c",
           "locked": false,
           "muted": false,
           "name": "V1",
           "order": 0,
-          "pairedTrackId": "ef6a75cd-86af-475f-b1e8-939e660e7e28",
+          "pairedTrackId": "c879a5e4-5154-4a7a-8b2b-ba7a380b1675",
           "type": "video"
         },
-        "ef6a75cd-86af-475f-b1e8-939e660e7e28": {
+        "c879a5e4-5154-4a7a-8b2b-ba7a380b1675": {
           "clipIds": [],
           "group": "audio",
           "hidden": false,
-          "id": "ef6a75cd-86af-475f-b1e8-939e660e7e28",
+          "id": "c879a5e4-5154-4a7a-8b2b-ba7a380b1675",
           "locked": false,
           "muted": false,
           "name": "A1",
           "order": 1,
-          "pairedTrackId": "6b2c26e4-8135-4eb3-b356-1787703cf91f",
+          "pairedTrackId": "c0dc88e8-62e8-4180-8777-93002a7f0c6c",
           "type": "audio"
         }
       },
@@ -451,7 +451,7 @@
           "id": "img1",
           "keyframeIds": [],
           "name": "Solid",
-          "trackId": "6b2c26e4-8135-4eb3-b356-1787703cf91f",
+          "trackId": "c0dc88e8-62e8-4180-8777-93002a7f0c6c",
           "transform": {
             "anchorX": 0.5,
             "anchorY": 0.5,
@@ -478,15 +478,15 @@
         "enabled": false,
         "params": {}
       },
-      "id": "c5efcc9b-7cbb-454d-9727-802e68be9c80",
+      "id": "9c146764-a674-4fc2-bf4d-2caac1803720",
       "keyframes": {},
       "keyframesByClip": {},
       "markers": {},
       "mediaAssets": [],
       "name": "parity-scene",
-      "rootSequenceId": "8a3a000b-0725-4191-a434-8cb8e41003d2",
+      "rootSequenceId": "62011c4b-ae8a-4ded-bb2b-1af73db65cc8",
       "sequences": {
-        "8a3a000b-0725-4191-a434-8cb8e41003d2": {
+        "62011c4b-ae8a-4ded-bb2b-1af73db65cc8": {
           "background": {
             "type": "color",
             "value": "#000000"
@@ -497,41 +497,41 @@
           },
           "duration": 10000.0,
           "fps": 30.0,
-          "id": "8a3a000b-0725-4191-a434-8cb8e41003d2",
+          "id": "62011c4b-ae8a-4ded-bb2b-1af73db65cc8",
           "name": "Main",
           "trackIds": [
-            "6b2c26e4-8135-4eb3-b356-1787703cf91f",
-            "ef6a75cd-86af-475f-b1e8-939e660e7e28"
+            "c0dc88e8-62e8-4180-8777-93002a7f0c6c",
+            "c879a5e4-5154-4a7a-8b2b-ba7a380b1675"
           ]
         }
       },
       "showUploadModal": false,
       "timelineMarkers": [],
       "tracks": {
-        "6b2c26e4-8135-4eb3-b356-1787703cf91f": {
+        "c0dc88e8-62e8-4180-8777-93002a7f0c6c": {
           "clipIds": [
             "img1"
           ],
           "group": "video",
           "hidden": false,
-          "id": "6b2c26e4-8135-4eb3-b356-1787703cf91f",
+          "id": "c0dc88e8-62e8-4180-8777-93002a7f0c6c",
           "locked": false,
           "muted": false,
           "name": "V1",
           "order": 0,
-          "pairedTrackId": "ef6a75cd-86af-475f-b1e8-939e660e7e28",
+          "pairedTrackId": "c879a5e4-5154-4a7a-8b2b-ba7a380b1675",
           "type": "video"
         },
-        "ef6a75cd-86af-475f-b1e8-939e660e7e28": {
+        "c879a5e4-5154-4a7a-8b2b-ba7a380b1675": {
           "clipIds": [],
           "group": "audio",
           "hidden": false,
-          "id": "ef6a75cd-86af-475f-b1e8-939e660e7e28",
+          "id": "c879a5e4-5154-4a7a-8b2b-ba7a380b1675",
           "locked": false,
           "muted": false,
           "name": "A1",
           "order": 1,
-          "pairedTrackId": "6b2c26e4-8135-4eb3-b356-1787703cf91f",
+          "pairedTrackId": "c0dc88e8-62e8-4180-8777-93002a7f0c6c",
           "type": "audio"
         }
       },
@@ -664,7 +664,7 @@
           "id": "img1",
           "keyframeIds": [],
           "name": "Solid",
-          "trackId": "6b2c26e4-8135-4eb3-b356-1787703cf91f",
+          "trackId": "c0dc88e8-62e8-4180-8777-93002a7f0c6c",
           "transform": {
             "anchorX": 0.5,
             "anchorY": 0.5,
@@ -691,15 +691,15 @@
         "enabled": false,
         "params": {}
       },
-      "id": "c5efcc9b-7cbb-454d-9727-802e68be9c80",
+      "id": "9c146764-a674-4fc2-bf4d-2caac1803720",
       "keyframes": {},
       "keyframesByClip": {},
       "markers": {},
       "mediaAssets": [],
       "name": "parity-scene",
-      "rootSequenceId": "8a3a000b-0725-4191-a434-8cb8e41003d2",
+      "rootSequenceId": "62011c4b-ae8a-4ded-bb2b-1af73db65cc8",
       "sequences": {
-        "8a3a000b-0725-4191-a434-8cb8e41003d2": {
+        "62011c4b-ae8a-4ded-bb2b-1af73db65cc8": {
           "background": {
             "type": "color",
             "value": "#000000"
@@ -710,41 +710,41 @@
           },
           "duration": 10000.0,
           "fps": 30.0,
-          "id": "8a3a000b-0725-4191-a434-8cb8e41003d2",
+          "id": "62011c4b-ae8a-4ded-bb2b-1af73db65cc8",
           "name": "Main",
           "trackIds": [
-            "6b2c26e4-8135-4eb3-b356-1787703cf91f",
-            "ef6a75cd-86af-475f-b1e8-939e660e7e28"
+            "c0dc88e8-62e8-4180-8777-93002a7f0c6c",
+            "c879a5e4-5154-4a7a-8b2b-ba7a380b1675"
           ]
         }
       },
       "showUploadModal": false,
       "timelineMarkers": [],
       "tracks": {
-        "6b2c26e4-8135-4eb3-b356-1787703cf91f": {
+        "c0dc88e8-62e8-4180-8777-93002a7f0c6c": {
           "clipIds": [
             "img1"
           ],
           "group": "video",
           "hidden": false,
-          "id": "6b2c26e4-8135-4eb3-b356-1787703cf91f",
+          "id": "c0dc88e8-62e8-4180-8777-93002a7f0c6c",
           "locked": false,
           "muted": false,
           "name": "V1",
           "order": 0,
-          "pairedTrackId": "ef6a75cd-86af-475f-b1e8-939e660e7e28",
+          "pairedTrackId": "c879a5e4-5154-4a7a-8b2b-ba7a380b1675",
           "type": "video"
         },
-        "ef6a75cd-86af-475f-b1e8-939e660e7e28": {
+        "c879a5e4-5154-4a7a-8b2b-ba7a380b1675": {
           "clipIds": [],
           "group": "audio",
           "hidden": false,
-          "id": "ef6a75cd-86af-475f-b1e8-939e660e7e28",
+          "id": "c879a5e4-5154-4a7a-8b2b-ba7a380b1675",
           "locked": false,
           "muted": false,
           "name": "A1",
           "order": 1,
-          "pairedTrackId": "6b2c26e4-8135-4eb3-b356-1787703cf91f",
+          "pairedTrackId": "c0dc88e8-62e8-4180-8777-93002a7f0c6c",
           "type": "audio"
         }
       },
