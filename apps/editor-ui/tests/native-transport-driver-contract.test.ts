@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 
 import {
 	createNativeTransportRouter,
+	applyNativeTransport,
 	driveNativeTransport,
 	installNativeTransportDriver,
 	isNativeTransportDriving,
@@ -44,6 +45,13 @@ import {
 	stepNativePlayheadClock,
 } from "../src/features/editor/player/live-playhead";
 import { adoptTransportAnchor } from "../src/features/editor/player/native-playhead-anchor";
+import {
+	getVisibleNativePreviewImage,
+	installNativePreview,
+	publishNativePreviewImage,
+	setNativePreviewGate,
+	uninstallNativePreview,
+} from "../src/features/editor/player/native-preview";
 import { engineStore } from "../src/features/editor/engine/engine-core";
 import type { NativePlaybackTransport } from "../src/features/editor/player/native-transport";
 
@@ -393,8 +401,7 @@ test("a tick reporting playing=false hands the playhead back", async () => {
 	}
 });
 
-test("a stale tick cannot rewind a newer transition", async () => {
-	uninstallNativeTransportDriver();
+test("a stale tick cannot rewind a newer transition", async () => {	uninstallNativeTransportDriver();
 	const host = installFakeHost();
 	try {
 		installNativeTransportDriver();
@@ -408,6 +415,42 @@ test("a stale tick cannot rewind a newer transition", async () => {
 	} finally {
 		host.teardown();
 		uninstallNativeTransportDriver();
+		setNativePlayheadAuthority(false);
+	}
+});
+
+test("resume keeps the last frame until the stream replaces it", async () => {
+	// Regression pin: resume used to clear the mirror, so a slow stream
+	// start painted "waiting"/black for the whole worker spin-up on every
+	// play press. The last valid frame must stay until a replacement lands.
+	// (The fake host broadcasts every event to every listener, so driving
+	// this through `host.deliver` would also trip the preview-stream
+	// narrowing with a transport shaped like a frame — harness noise the
+	// real event router never sends. Applying the snapshots directly
+	// exercises the exact resume path without the broadcast artifact.)
+	uninstallNativeTransportDriver();
+	uninstallNativePreview();
+	const host = installFakeHost();
+	try {
+		installNativePreview();
+		setNativePreviewGate(true);
+		installNativeTransportDriver();
+		host.completeListen(1);
+		await flush();
+
+		applyNativeTransport({ ...SAMPLE, sequence: 12, playing: false, playhead_ms: 800 });
+		const frame = { width: 4, height: 4, png_base64: "AAAA" };
+		publishNativePreviewImage(frame);
+		applyNativeTransport({ ...SAMPLE, sequence: 13, playing: true, playhead_ms: 800 });
+		assert.deepEqual(
+			getVisibleNativePreviewImage(),
+			frame,
+			"the playing transition must not clear the last good frame",
+		);
+	} finally {
+		host.teardown();
+		uninstallNativeTransportDriver();
+		uninstallNativePreview();
 		setNativePlayheadAuthority(false);
 	}
 });
