@@ -154,6 +154,13 @@ pub struct AppState {
     /// here atomically; the render worker compares its in-flight render against
     /// this value and discards any result whose key has moved on.
     pub preview_scheduler: FrameScheduler,
+    /// Wall time the playback clock last published a desired frame, keyed by
+    /// frame index. The render worker reads it at pickup to measure queue
+    /// delay (desired-publish → worker-start) separately from render cost —
+    /// the number that answers "slow frame, or delayed behind another
+    /// request". Written at the 8 ms clock cadence; a one-field lock is
+    /// noise next to the per-tick store reads the worker already does.
+    pub preview_desired_stamp: Mutex<Option<(u64, std::time::Instant)>>,
     /// Newest-frame delivery ring. The render worker publishes; presentation
     /// takes the newest ready frame. Never accumulates a backlog ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â a slow
     /// presentation path coalesces intermediate frames.
@@ -272,6 +279,7 @@ impl AppState {
             assets_base: Mutex::new(std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
             blob_uploads: Mutex::new(HashMap::new()),
             preview_scheduler: FrameScheduler::new(),
+            preview_desired_stamp: Mutex::new(None),
             preview_delivery: PreviewRing::new(),
             preview_tap: LastFrameTap::new(),
             preview_sink: Mutex::new(PreviewSinkSelector::default()),
@@ -4906,6 +4914,15 @@ impl AppState {
     /// paused preview with the UI indicator stale. Seek-while-paused moves
     /// both cursors and arms nothing.
     fn transport_seek(&self, time_ms: f64) -> TransportState {
+        self.transport_seek_with_origin(time_ms, None)
+    }
+
+    /// Seek with a recorded origin (`rulerClick`, `rulerDrag`, `playheadDrag`,
+    /// `seekBarDrag`, ...). The origin is diagnostic only — landing, pause
+    /// semantics, and audio coupling are identical for every origin — so a
+    /// "click stopped playback" report can prove which gesture the pause
+    /// belongs to instead of every seek looking identical in the logs.
+    fn transport_seek_with_origin(&self, time_ms: f64, origin: Option<&str>) -> TransportState {
         let upper = content_upper_ms(self);
         // Capture BEFORE `pb.seek` clears the flag: this is the only read of
         // the pre-seek playing state, so video and audio agree on it.
@@ -4950,7 +4967,8 @@ impl AppState {
         }
         tracing::info!(
             target: "native_preview",
-            "[NATIVE-PREVIEW][TRANSPORT] seek requested={time_ms}ms landed={}ms playing={} was_playing={} audio_parked={} gen={}",
+            "[NATIVE-PREVIEW][TRANSPORT] seek origin={} requested={time_ms}ms landed={}ms playing={} was_playing={} audio_parked={} gen={}",
+            origin.unwrap_or("unknown"),
             t.playhead_ms,
             t.playing,
             was_playing,
@@ -5520,9 +5538,17 @@ fn octavius_playback_stop(state: State<'_, AppState>) -> PlaybackTransport {
 }
 
 /// Seek to an absolute time (ms). Clamps into content and pauses (TS SEEK).
+///
+/// `origin` names the gesture that issued the seek (`rulerClick`, `rulerDrag`,
+/// ...). Diagnostic only — every origin lands and pauses identically — and
+/// optional so older callers keep working unchanged.
 #[tauri::command]
-fn octavius_playback_seek(state: State<'_, AppState>, time_ms: f64) -> PlaybackTransport {
-    PlaybackTransport::from(state.transport_seek(time_ms))
+fn octavius_playback_seek(
+    state: State<'_, AppState>,
+    time_ms: f64,
+    origin: Option<String>,
+) -> PlaybackTransport {
+    PlaybackTransport::from(state.transport_seek_with_origin(time_ms, origin.as_deref()))
 }
 
 /// Frame step: ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â±1 frame (ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â±1000/fps). A seek, so it pauses.
@@ -7026,6 +7052,10 @@ fn publish_desired_preview_frame(
         cfg.height,
     );
     state.preview_scheduler.publish(key);
+    // Queue-delay stamp for the worker's `queue_us` span (see the field
+    // doc): the index rides along so a stamp from an older desired frame
+    // can never be charged to this one.
+    *state.preview_desired_stamp.lock() = Some((key.frame_index, std::time::Instant::now()));
     key
 }
 
@@ -7592,6 +7622,16 @@ fn render_worker_main(app: tauri::AppHandle) {
                 continue;
             }
         };
+        // Queue-delay span (diagnostic only): desired-publish on the clock
+        // thread → worker pickup here. A large queue with a small frame
+        // total is scheduler contention (or a previous frame still holding
+        // this thread), not render cost. The stamp carries its frame index
+        // so a stamp from an older desired frame is never charged here —
+        // unmatched stamps read 0 rather than a lie.
+        let queue_us = match *state.preview_desired_stamp.lock() {
+            Some((idx, at)) if idx == desired.frame_index => at.elapsed().as_micros() as u64,
+            _ => 0,
+        };
         let fps = {
             let s = state.store.lock();
             select_fps(&s.project).clamp(1.0, 120.0)
@@ -7944,6 +7984,12 @@ fn render_worker_main(app: tauri::AppHandle) {
                 }
             }
         };
+        // Attach the queue-delay span measured at pickup above, so the
+        // overrun line and the percentile counters can separate "the
+        // renderer was slow" from "the frame waited behind another request".
+        // (Fast-path presentations carry it too — the wait happened before
+        // either render path ran.)
+        let timing = timing.with_queue_us(queue_us);
         // Live-path fetch-failure guard: the on-demand still path fails loudly
         // on provider-present fetch failures (unwritten/black pixels for real
         // media); the worker MUST apply the same policy, or a stalled decode
@@ -10665,6 +10711,34 @@ mod tests {
             app.preview_generation.load(Ordering::Acquire) > gen_before,
             "a seek must invalidate in-flight frames from the older generation"
         );
+    }
+
+    /// P1: the seek origin is diagnostic only. A `rulerClick`, a `rulerDrag`,
+    /// and a legacy origin-less seek to the same target must land on the same
+    /// playhead with the same pause/audio coupling — the origin may never
+    /// change transport behavior, only the log line.
+    #[test]
+    fn seek_origin_never_changes_landing_or_pause_semantics() {
+        let app = seeded_app_with_sound();
+        app.transport_play();
+        assert!(app.playback.lock().transport.playing);
+
+        for origin in [None, Some("rulerClick"), Some("rulerDrag")] {
+            app.transport_play();
+            let t = app.transport_seek_with_origin(500.0, origin);
+            assert_eq!(500.0, t.playhead_ms, "origin {origin:?} must land exactly");
+            assert!(!t.playing, "origin {origin:?} must pause like every seek");
+            assert!(
+                !app.audio.lock().is_playing(),
+                "origin {origin:?} must park audio like every seek"
+            );
+            // The click path resumes with an explicit play from the landed
+            // target: both engines must re-arm from the same position.
+            let resumed = app.transport_play();
+            assert!(resumed.playing, "origin {origin:?} must be resumable");
+            assert_eq!(500.0, resumed.playhead_ms);
+            assert!(app.audio.lock().is_playing());
+        }
     }
 
     #[test]
