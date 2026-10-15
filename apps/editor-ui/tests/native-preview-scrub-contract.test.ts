@@ -654,3 +654,42 @@ test("a superseded render is not a failure and reports nothing", async () => {
 	assert.deepEqual(failed, [], "supersession is coordination, not failure");
 	assert.equal(h.errors.length, 0);
 });
+
+// ---------------------------------------------------------------------------
+// Paused-transport dedup — one pause transition, one still render
+// ---------------------------------------------------------------------------
+
+test("a repeated paused snapshot with the same sequence requests only once", () => {
+	// A pause lands twice: the command response, then the clock's own final
+	// tick with the same sequence and frozen playhead. The second used to
+	// cancel the first render ~40 ms in and start over.
+	const h = harness();
+	const scrubber = createNativePreviewScrubber(h.deps);
+	scrubber.noteTransport({ ...transport(false, 500), sequence: 21 });
+	scrubber.noteTransport({ ...transport(false, 500), sequence: 21 });
+	assert.deepEqual(h.requests, [500], "same paused sequence must not re-render");
+});
+
+test("a newer paused sequence requests again", async () => {
+	const h = harness();
+	const scrubber = createNativePreviewScrubber(h.deps);
+	scrubber.noteTransport({ ...transport(false, 500), sequence: 21 });
+	scrubber.noteTransport({ ...transport(false, 500), sequence: 22 });
+	assert.deepEqual(h.requests, [500], "the second target queues behind the flight");
+	h.settle(0);
+	await flush();
+	assert.deepEqual(h.requests, [500, 500], "a new transition is new work");
+});
+
+test("playing resets the paused-sequence dedup", async () => {
+	const h = harness({ isPlaying: () => false });
+	const scrubber = createNativePreviewScrubber(h.deps);
+	scrubber.noteTransport({ ...transport(false, 500), sequence: 21 });
+	scrubber.noteTransport({ ...transport(true, 600), sequence: 22 });
+	// A pause after playback is new work even at a previously seen sequence:
+	// the playing transition cleared the watermark.
+	scrubber.noteTransport({ ...transport(false, 700), sequence: 21 });
+	h.settle(0);
+	await flush();
+	assert.deepEqual(h.requests, [500, 700]);
+});
