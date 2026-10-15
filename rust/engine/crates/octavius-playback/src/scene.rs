@@ -65,6 +65,106 @@ use ner_snapshot::{
 /// Re-exported so the still path can name drained fetch failures without a
 /// direct `ner-renderer` dependency.
 pub use ner_renderer::{FrameFetchFailure, FrameFetchFailureReason, SharedGpuDevice};
+
+/// How far ahead of the current position the live render path asks the warmer
+/// thread to have frames ready. At 30 fps this is roughly three frames: enough
+/// that a clip boundary or a stream respawn is absorbed without the render
+/// loop noticing, small enough that the bounded queue stays meaningful.
+const WARM_AHEAD_FRAMES: u32 = 3;
+
+/// How close to the source end a clip must be before its tail is warmed.
+///
+/// The container duration routinely overshoots the last decodable frame
+/// (observed: 9.11 s container vs 9.0757 s last packet), and the first
+/// request into that zone pays a step-back decode ladder. Warming it ahead of
+/// the transition moves that cost off the render loop, which is what the
+/// hundreds-of-milliseconds transition frames were made of.
+const WARM_TAIL_FRAMES: u32 = 3;
+
+/// One warm request is not re-issued for the same (source, ~time) inside this
+/// window. Requests are produced every rendered frame; without the cooldown
+/// the queue would be dominated by repeats of the frame being decoded now.
+const WARM_COOLDOWN: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Maximum pending warm requests. Bounded by construction: the warmer drains
+/// it every pass, and an over-long queue drops its OLDEST entries — a warm
+/// for a frame that has already been presented is worthless by definition.
+const WARM_QUEUE_LIMIT: usize = 64;
+
+/// Bounded, self-deduplicating queue of decode-warm requests.
+///
+/// Produced by the live render path (which is the only place that knows which
+/// clips are on screen and how close each source is to its end) and consumed
+/// by a background warmer thread. The render loop only ever pushes and drains
+/// — it never decodes — so the discovery cost of a dead tail lands off the
+/// time-critical path.
+#[derive(Debug, Default)]
+pub struct WarmRequestQueue {
+    pending: std::sync::Mutex<std::collections::VecDeque<(String, f64)>>,
+    recent: std::sync::Mutex<HashMap<(String, i64), Instant>>,
+}
+
+impl WarmRequestQueue {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Note that the frames around `time_ms` of `src` will be needed soon.
+    /// Cheap enough to call per rendered clip: one lock, one hash probe.
+    pub fn push(&self, src: &str, time_ms: f64) {
+        // 100 ms bucket: two requests inside one bucket are the same frame
+        // for every practical purpose, and the bucket keeps `recent` bounded
+        // by the number of distinct frames in flight.
+        let key = (src.to_string(), (time_ms / 100.0).round() as i64);
+        {
+            let mut recent = self
+                .recent
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let now = Instant::now();
+            if let Some(at) = recent.get(&key) {
+                if now.saturating_duration_since(*at) < WARM_COOLDOWN {
+                    return;
+                }
+            }
+            recent.insert(key, now);
+            if recent.len() > WARM_QUEUE_LIMIT * 4 {
+                recent.retain(|_, at| now.saturating_duration_since(*at) < WARM_COOLDOWN);
+            }
+        }
+        let mut pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if pending.iter().any(|(s, t)| s == src && (*t - time_ms).abs() < 1.0) {
+            return;
+        }
+        pending.push_back((src.to_string(), time_ms));
+        while pending.len() > WARM_QUEUE_LIMIT {
+            pending.pop_front();
+        }
+    }
+
+    /// Move every pending request into `out` (clearing the queue).
+    pub fn drain_into(&self, out: &mut Vec<(String, f64)>) {
+        let mut pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        while let Some(request) = pending.pop_front() {
+            out.push(request);
+        }
+    }
+
+    /// Pending request count (diagnostic only).
+    pub fn pending_len(&self) -> usize {
+        self.pending
+            .lock()
+            .map(|pending| pending.len())
+            .unwrap_or_default()
+    }
+}
+
 /// Re-exported so the preview pipeline can name the type it caches in
 /// `RenderSnapshot` without taking a direct `ner-snapshot` dependency. It is
 /// the output of [`project_to_state`], which the snapshot build already runs.
@@ -1034,6 +1134,15 @@ pub struct PreviewRenderContext {
     gpu_init_us: Option<u64>,
     /// Last backend handed to [`PreviewRenderContext::backend_changed`].
     last_reported_backend: Option<PreviewBackend>,
+    /// Live-playback non-blocking acquisition. Set by the live worker via
+    /// [`PreviewRenderContext::set_live_nonblocking`]; stills leave it false
+    /// for exact-frame behavior.
+    live_nonblocking: bool,
+    /// Decode-warm sink, installed only by the live worker. When present the
+    /// render path notes which frames will be needed next (and which sources
+    /// are entering their dead tail) so a background thread can decode them
+    /// off the render loop. `None` = no warming (stills, tests, harnesses).
+    warm_sink: Option<Arc<WarmRequestQueue>>,
 }
 
 /// A [`RenderPipeline`] sized to the current raster, plus the font store it
@@ -1323,6 +1432,54 @@ impl PreviewRenderContext {
         // Project space → raster space, BEFORE the renderer allocates its canvas.
         // The renderer then works exactly as before, only smaller.
         ner_evaluation::raster_scale::apply_raster_scale(&mut frame, raster_scale);
+        // Decode warming (live only): note the frames this scene will need
+        // NEXT, and any source entering its dead tail, so the background
+        // warmer thread can decode them while the render loop stays free.
+        // Runs before the render so the requests are issued even for a frame
+        // that ends up superseded — the work is useful regardless.
+        if let Some(warm) = self.warm_sink.as_ref() {
+            if !cancel.load(Ordering::Acquire) {
+                let frame_dur = 1000.0 / fps.max(1.0);
+                for clip in frame.clips.iter().filter(|clip| clip.visible) {
+                    if !matches!(
+                        clip.clip_type,
+                        ner_evaluation::types::ClipType::Video
+                            | ner_evaluation::types::ClipType::Image
+                    ) {
+                        continue;
+                    }
+                    let Some(media) = clip.media.as_ref() else {
+                        continue;
+                    };
+                    if !providers.contains_key(&media.src) {
+                        continue;
+                    }
+                    // A few frames ahead of the playhead: covers the clip
+                    // boundary and any stream respawn in between.
+                    for step in 1..=WARM_AHEAD_FRAMES {
+                        warm.push(&media.src, media.local_time_ms + frame_dur * f64::from(step));
+                    }
+                    // Dead-tail warm: the outgoing side of a transition lives
+                    // here, and its first-ever discovery is a multi-rung
+                    // blocking ladder. Doing it here moves that cost off the
+                    // render loop entirely.
+                    let duration = providers
+                        .get(&media.src)
+                        .map(|provider| provider.duration_ms())
+                        .unwrap_or(0.0);
+                    if duration > 0.0
+                        && media.local_time_ms >= duration - frame_dur * f64::from(WARM_TAIL_FRAMES)
+                    {
+                        for step in 0..=WARM_TAIL_FRAMES {
+                            warm.push(
+                                &media.src,
+                                media.local_time_ms + frame_dur * f64::from(step),
+                            );
+                        }
+                    }
+                }
+            }
+        }
         // GPU route first (live-preview policy only): the SAME evaluated frame
         // the CPU renderer below would consume, handed to the existing
         // GPU-capable `RenderPipeline`. The pipeline is initialized once, on
@@ -1330,6 +1487,10 @@ impl PreviewRenderContext {
         // the snapshot fonts change. Policy disabled, no adapter, or an
         // executor error all fall through to the CPU renderer, which is
         // byte-for-byte the pre-integration path.
+        let live = self.live_nonblocking;
+        if let Some(slot) = self.gpu.as_mut() {
+            slot.pipeline.set_live_nonblocking(live);
+        }
         let rendered = match self.render_on_gpu(
             &frame,
             providers,
@@ -1355,6 +1516,7 @@ impl PreviewRenderContext {
                 };
                 renderer.set_font_store(Arc::clone(font_store));
                 renderer.set_cancel_flag(Arc::clone(cancel));
+                renderer.set_live_nonblocking(live);
                 let t0 = Instant::now();
                 let (rendered, raster) = match renderer.render_frame_timed(&frame, providers) {
                     Ok(output) => output,
@@ -1406,6 +1568,35 @@ impl PreviewRenderContext {
             failures.extend(slot.pipeline.take_fetch_failures());
         }
         failures
+    }
+
+    /// Enable/disable live non-blocking frame acquisition for this context.
+    /// The live worker sets this true once; paused stills never set it, so
+    /// exact-position renders keep blocking behavior.
+    pub fn set_live_nonblocking(&mut self, live: bool) {
+        self.live_nonblocking = live;
+    }
+
+    /// Install the decode-warm sink. Only the live worker installs one: the
+    /// warmer thread decodes off the render loop, which is exactly what a
+    /// paused one-shot still must not have (it wants the exact frame NOW).
+    pub fn set_warm_sink(&mut self, sink: Arc<WarmRequestQueue>) {
+        self.warm_sink = Some(sink);
+    }
+
+    /// Drain this frame's live-underrun count from both renderers (clears).
+    pub fn take_live_underruns(&mut self) -> u64 {
+        let cpu = self
+            .renderer
+            .as_mut()
+            .map(|renderer| renderer.take_live_underruns())
+            .unwrap_or(0);
+        let gpu = self
+            .gpu
+            .as_mut()
+            .map(|slot| slot.pipeline.take_live_underruns())
+            .unwrap_or(0);
+        cpu + gpu
     }
 }
 
@@ -1520,6 +1711,41 @@ mod tests {
     use octavius_core::model::{
         create_empty_project, AppliedEffect, Clip, TimeRange, Track, TrackGroup, TrackType,
     };
+
+    /// The warm queue is produced once per rendered clip and drained by a
+    /// background thread, so its contract is about not flooding: identical
+    /// requests collapse, distinct ones queue, and an over-long queue drops
+    /// its oldest (a warm for a frame already presented is worthless).
+    #[test]
+    fn warm_request_queue_dedupes_drains_and_stays_bounded() {
+        let queue = WarmRequestQueue::new();
+        // Same source + ~same time: one entry (the render loop issues these
+        // every frame; without the dedup the queue would be all repeats of
+        // the frame being decoded right now).
+        queue.push("clip-a.mp4", 1000.0);
+        queue.push("clip-a.mp4", 1000.0);
+        assert_eq!(queue.pending_len(), 1);
+        // A distinct frame of the same source queues.
+        queue.push("clip-a.mp4", 1200.0);
+        // A distinct source queues.
+        queue.push("clip-b.mp4", 1000.0);
+        assert_eq!(queue.pending_len(), 3);
+
+        let mut drained: Vec<(String, f64)> = Vec::new();
+        queue.drain_into(&mut drained);
+        assert_eq!(drained.len(), 3, "drain moves every pending request");
+        assert_eq!(queue.pending_len(), 0, "drain clears the queue");
+
+        // Bounded: the oldest entries go first when the queue overflows.
+        for i in 0..(WARM_QUEUE_LIMIT + 20) {
+            queue.push("flood.mp4", 5000.0 + (i as f64) * 200.0);
+        }
+        assert!(
+            queue.pending_len() <= WARM_QUEUE_LIMIT,
+            "queue must stay bounded, got {}",
+            queue.pending_len(),
+        );
+    }
 
     fn project_with_clip() -> Project {
         let mut p = create_empty_project("n5");
