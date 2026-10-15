@@ -28,6 +28,7 @@
  */
 
 import { isNativeShell } from "../bridge/native-event-bridge";
+import { pvLog } from "../bridge/preview-diag";
 import { nativeAudioTransport } from "../bridge/native-audio-transport";
 import { getLastSeenNativeRevision } from "../bridge/native-revision-mirror";
 import { engineStore } from "../engine/engine-core";
@@ -41,6 +42,16 @@ export type NativeAudioIntent =
 
 let installed = false;
 let loadedRevision = -1;
+/**
+ * Stale-play guard: a `play` intent is deferred behind `ensureFreshBuffer`
+ * (a full project mix render — unbounded latency), so a `pause`/`stop` that
+ * lands while the buffer loads must win. Without this the late `play`
+ * continuation re-arms the sink AFTER the pause committed — audio over a
+ * paused timeline, exactly the reported symptom. Set at intent time, checked
+ * after the buffer resolves; seeks never arm it (a seek during load must not
+ * cancel the play it accompanies).
+ */
+let pendingPlayStale = false;
 
 function reportAudioError(error: unknown): void {
 	console.error("[octavius] native audio command failed; staying on the web path", error);
@@ -98,23 +109,44 @@ export function hasDoubleCoveredClips(): boolean {
 }
 
 /** Re-render the sink buffer when project truth has moved since the load. */
-function ensureFreshBuffer(): Promise<boolean> {
-	return (async () => {
-		const revision = getLastSeenNativeRevision();
-		if (revision === loadedRevision && (await nativeAudioTransport.isActive().catch(() => null))) {
-			return true;
-		}
-		// Empty string is the documented contract: `octavius_audio_load`
-		// resolves "" to the active project's assets dir (the same base the
-		// preview providers use), so the mixer and the preview can never
-		// disagree about a clip. Do not pass a browser-side dir here.
-		await nativeAudioTransport.load("");
-		loadedRevision = getLastSeenNativeRevision();
+let pendingAudioLoad: Promise<boolean> | null = null;
+let audioLoadCooldownUntilMs = 0;
+
+async function ensureFreshBuffer(): Promise<boolean> {
+	const currentRevision = getLastSeenNativeRevision();
+	const transportActive = await nativeAudioTransport.isActive().catch(() => null);
+	if (
+		loadedRevision === currentRevision &&
+		loadedRevision !== -1 &&
+		transportActive
+	) {
 		return true;
-	})().catch((error: unknown) => {
-		reportAudioError(error);
-		return false;
+	}
+	if (pendingAudioLoad) {
+		return pendingAudioLoad;
+	}
+	if (Date.now() < audioLoadCooldownUntilMs) {
+		return Promise.resolve(false);
+	}
+	pendingAudioLoad = (async () => {
+		try {
+			// Empty string is the documented contract: `octavius_audio_load`
+			// resolves "" to the active project's assets dir (the same base the
+			// preview providers use), so the mixer and the preview can never
+			// disagree about a clip. Do not pass a browser-side dir here.
+			await nativeAudioTransport.load("");
+			loadedRevision = getLastSeenNativeRevision();
+			audioLoadCooldownUntilMs = 0;
+			return true;
+		} catch (error: unknown) {
+			reportAudioError(error);
+			audioLoadCooldownUntilMs = Date.now() + 2000;
+			return false;
+		}
+	})().finally(() => {
+		pendingAudioLoad = null;
 	});
+	return pendingAudioLoad;
 }
 
 /**
@@ -145,6 +177,13 @@ export function driveNativeAudio(intent: NativeAudioIntent): Promise<boolean> {
 
 	switch (intent.type) {
 		case "play": {
+			pendingPlayStale = false;
+			// Buffer-load age: transport activation and audible start are NOT
+			// simultaneous (the mix render takes however long it takes), so
+			// the play-after-load below reports how long audio lagged the
+			// visual clock at startup. Compare with the Rust TRANSPORT play
+			// line for the same gesture.
+			const playIssuedAt = Date.now();
 			if (hasDoubleCoveredClips()) {
 				console.error(
 					"[octavius] native audio: a clip carries both a web source and a native path; " +
@@ -158,6 +197,16 @@ export function driveNativeAudio(intent: NativeAudioIntent): Promise<boolean> {
 			}
 			return ensureFreshBuffer().then((fresh) => {
 				if (!fresh) return standDown("native-buffer-unavailable");
+				if (pendingPlayStale) {
+					if (isNativeShell()) {
+						pvLog("audio play dropped (stale: pause/stop landed during buffer load)");
+					}
+					reviseExecution("timeline.audio", "degraded", "stale-play-superseded");
+					return false;
+				}
+				if (isNativeShell()) {
+					pvLog(`audio play issued ${Date.now() - playIssuedAt}ms after intent (buffer load)`);
+				}
 				return nativeAudioTransport
 					.play()
 					.then(() => true)
@@ -168,6 +217,10 @@ export function driveNativeAudio(intent: NativeAudioIntent): Promise<boolean> {
 			});
 		}
 		case "pause":
+			pendingPlayStale = true;
+			if (isNativeShell()) {
+				pvLog("audio pause issued (cancels any play waiting on a buffer load)");
+			}
 			return nativeAudioTransport
 				.pause()
 				.then(() => true)
@@ -184,6 +237,7 @@ export function driveNativeAudio(intent: NativeAudioIntent): Promise<boolean> {
 					return standDown("native-audio-dispatch-failed");
 				});
 		case "stop":
+			pendingPlayStale = true;
 			return Promise.all([nativeAudioTransport.pause(), nativeAudioTransport.seek(0)])
 				.then(() => true)
 				.catch((error) => {
@@ -210,6 +264,9 @@ export function uninstallNativeAudioDriver(): void {
 	if (!installed) return;
 	installed = false;
 	loadedRevision = -1;
+	// A play deferred on a buffer load must not survive teardown: the sink it
+	// would arm no longer belongs to this lifetime.
+	pendingPlayStale = true;
 	void nativeAudioTransport.pause().catch(() => {
 		// Best effort: the webview may already be gone.
 	});
