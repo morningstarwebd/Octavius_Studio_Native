@@ -505,6 +505,36 @@ mod tests {
     }
 
     #[test]
+    fn seek_then_play_rebases_clock_at_new_position() {
+        // Seek-while-playing contract (native `transport_seek_with_origin`
+        // composes exactly these two calls): the clock must continue from
+        // the NEW position, never the old origin, with playing=true.
+        let mut e = PlaybackEngine::new();
+        e.play(10_000.0);
+        e.tick(500.0, 10_000.0);
+        assert!(e.transport.playing);
+        // Seek pauses at the landed position (primitive behavior).
+        e.seek(2000.0, 10_000.0);
+        assert!(!e.transport.playing);
+        assert!((e.transport.playhead_ms - 2000.0).abs() < 1e-9);
+        // Resume re-anchors at the landed position.
+        e.play(10_000.0);
+        assert!(e.transport.playing);
+        assert!(e.transport.anchor_instant.is_some());
+        assert!((e.transport.anchor_playhead_ms - 2000.0).abs() < 1e-9);
+        let now = e.current_playhead_ms(10_000.0);
+        assert!(
+            (2000.0..=2010.0).contains(&now),
+            "resumed clock must read ~2000ms at the new origin; got {now}"
+        );
+        // Paused seek stays paused (the other half of the contract).
+        e.pause();
+        e.seek(3000.0, 10_000.0);
+        assert!(!e.transport.playing);
+        assert!((e.current_playhead_ms(10_000.0) - 3000.0).abs() < 1e-9);
+    }
+
+    #[test]
     fn sync_from_store_with_playing_true_anchors_immediately() {
         // Hydration after load/undo/redo: the store asserts playback truth,
         // and the engine must anchor at that instant so the next tick does
