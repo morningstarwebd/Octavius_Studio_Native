@@ -4,13 +4,37 @@ use std::sync::Arc;
 use anyhow::Result;
 
 /// Wraps a wgpu device and queue with adapter info for diagnostics.
+///
+/// Cloning shares the SAME underlying device: the inner handle block is
+/// reference-counted (wgpu 0.19's `Device`/`Queue` are not `Clone`, so the
+/// sharing lives one level up). A clone therefore never creates a second
+/// device — it is how preview contexts share one warm device instead of each
+/// paying acquisition. Field reads (`device.device`, `.queue`,
+/// `.adapter_info`, `.limits`, `.device_lost`) keep working through the
+/// [`Deref`](std::ops::Deref) impl below.
+#[derive(Clone)]
 pub struct GpuDevice {
-    pub device: wgpu::Device,
-    pub queue: wgpu::Queue,
+    inner: Arc<GpuDeviceInner>,
+}
+
+/// Shared handle block behind [`GpuDevice`]. Public only because it names
+/// the `Deref` target; construct devices via `GpuDevice::new`, never
+/// directly. `adapter_info` stays public (cross-crate diagnostics read it);
+/// everything else is crate-internal.
+pub struct GpuDeviceInner {
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
     pub adapter_info: wgpu::AdapterInfo,
-    pub limits: wgpu::Limits,
+    pub(crate) limits: wgpu::Limits,
     /// Set to true when the device is suspected lost (recovery not yet implemented)
-    pub device_lost: Arc<AtomicBool>,
+    pub(crate) device_lost: Arc<AtomicBool>,
+}
+
+impl std::ops::Deref for GpuDevice {
+    type Target = GpuDeviceInner;
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
 }
 
 impl GpuDevice {
@@ -67,11 +91,13 @@ impl GpuDevice {
         );
 
         Ok(Some(Self {
-            device,
-            queue,
-            adapter_info,
-            limits,
-            device_lost,
+            inner: Arc::new(GpuDeviceInner {
+                device,
+                queue,
+                adapter_info,
+                limits,
+                device_lost,
+            }),
         }))
     }
 
