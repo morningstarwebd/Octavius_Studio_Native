@@ -927,6 +927,29 @@ test("a burst of arrivals before paint delivers only the newest frame", () => {
 	}
 });
 
+test("the overlay decode reports an arrival-to-paint span", () => {
+	// P2: the only UI-display latency number measurable without a shared
+	// clock with Rust — arrival (publish) to image decode (onLoad).
+	reset();
+	const host = installFakeHost();
+	try {
+		installNativePreview();
+		host.completeListen();
+
+		publishNativePreviewImage({ width: 64, height: 36, png_base64: TINY_PNG_B64 });
+		reportNativePreviewDecoded();
+		const { lastArrivalToPaintMs } = getNativePreviewDeliveryStats();
+		assert.equal(typeof lastArrivalToPaintMs, "number");
+		assert.ok(
+			(lastArrivalToPaintMs ?? -1) >= 0,
+			`paint span must be non-negative, got ${lastArrivalToPaintMs}`,
+		);
+	} finally {
+		host.teardown();
+		reset();
+	}
+});
+
 test("production handoff: a late paused response cannot overwrite a newer live frame", async () => {
 	reset();
 	const renders: Array<(frame: NativeRenderedFrame) => void> = [];
