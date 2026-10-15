@@ -8,10 +8,17 @@
 
 use octavius_core::model::{Clip, ClipType, Project, TimeRange, Track, TrackGroup, TrackType};
 
-fn matte(id: &str, color: &str, from: f64, to: f64) -> Clip {
+fn matte(id: &str, color: &str, from: f64, to: f64, canvas_w: u32, canvas_h: u32) -> Clip {
     Clip {
         id: id.to_string(),
-        clip_type: ClipType::ColorMatte,
+        // Typed IMAGE, not ColorMatte: `apply_transition` and the TS reducer
+        // it mirrors (`engine-core.ts` `isVisualTransitionTarget`) accept
+        // video/image only — a matte fixture could not receive a transition at
+        // all, which silently disabled this module's nine tests (they all
+        // failed on the very first `apply_transition` returning false).
+        // Pixels come from the synthetic solid provider below, keyed by
+        // `details.src`, exactly like the scene-parity fixtures.
+        clip_type: ClipType::Image,
         track_id: "v1".to_string(),
         asset_id: None,
         name: id.to_string(),
@@ -21,7 +28,18 @@ fn matte(id: &str, color: &str, from: f64, to: f64) -> Clip {
             to: to - from,
         },
         transform: Default::default(),
-        details: serde_json::json!({"color": color}),
+        details: serde_json::json!({
+            "src": format!("tc-{id}"),
+            // Media box == the project canvas, so a solid frame covers the
+            // whole raster and the channel-mean assertions read the clip's
+            // colour rather than the background's. The empty project's
+            // canvas is PORTRAIT (1080×1920) — a hard-coded landscape box
+            // would cover only part of the raster and every "pure A/B"
+            // mean would fall short.
+            "width": canvas_w,
+            "height": canvas_h,
+            "color": color,
+        }),
         applied_effects: Vec::new(),
         effect_ids: Vec::new(),
         keyframe_ids: Vec::new(),
@@ -42,9 +60,19 @@ fn matte(id: &str, color: &str, from: f64, to: f64) -> Clip {
     }
 }
 
+/// Canvas dimensions of the fixture project (the empty project's default
+/// canvas — portrait), shared by the clip media boxes and the solid provider
+/// so a fixture solid covers the whole raster. Not `#[cfg(test)]`: the
+/// fixture builders below compile in the ordinary lib build too.
+fn canvas_dims(p: &Project) -> (u32, u32) {
+    let state = crate::scene::project_to_state(p);
+    (state.width.max(1), state.height.max(1))
+}
+
 /// Butt-joined red A[0,1000] + blue B[1000,2000] on one track.
 pub fn cut_project() -> Project {
     let mut p = octavius_core::model::create_empty_project("n7");
+    let (cw, ch) = canvas_dims(&p);
     p.tracks.insert(
         "v1".to_string(),
         Track {
@@ -61,26 +89,104 @@ pub fn cut_project() -> Project {
         },
     );
     p.clips
-        .insert("a".to_string(), matte("a", "#ff0000", 0.0, 1000.0));
+        .insert("a".to_string(), matte("a", "#ff0000", 0.0, 1000.0, cw, ch));
     p.clips
-        .insert("b".to_string(), matte("b", "#0000ff", 1000.0, 2000.0));
+        .insert(
+            "b".to_string(),
+            matte("b", "#0000ff", 1000.0, 2000.0, cw, ch),
+        );
     p
 }
 
 #[cfg(test)]
 fn channel_means(project: &Project, time_ms: f64) -> (u64, u64) {
-    use super::scene::render_monitor;
-    let out = render_monitor(project, time_ms, 64, 36).unwrap();
-    let n = out.rgba.len() / 4;
-    let r = out.rgba.chunks_exact(4).map(|px| px[0] as u64).sum::<u64>() / n as u64;
-    let b = out.rgba.chunks_exact(4).map(|px| px[2] as u64).sum::<u64>() / n as u64;
+    let out = render(project, time_ms);
+    let n = out.len() / 4;
+    let r = out.chunks_exact(4).map(|px| px[0] as u64).sum::<u64>() / n as u64;
+    let b = out.chunks_exact(4).map(|px| px[2] as u64).sum::<u64>() / n as u64;
     (r, b)
+}
+
+/// Synthetic solid-colour source for the fixture clips: one per `details.src`,
+/// painted the colour named in that clip's `details.color`. No files, no
+/// ffmpeg — deterministic pixels for the blend assertions.
+#[cfg(test)]
+struct SolidProvider {
+    rgba: [u8; 4],
+    width: u32,
+    height: u32,
+}
+
+#[cfg(test)]
+impl ner_decoder::FrameProvider for SolidProvider {
+    fn dimensions(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    fn get_frame(&self, time_ms: f64) -> anyhow::Result<ner_decoder::VideoFrame> {
+        // Full-canvas solid: the composite destination box is the decoded
+        // frame size times the clip scale (renderer `composite_clip`), so a
+        // frame smaller than the canvas would paint only a patch of it —
+        // every channel-mean assertion would read a background-weighted mix.
+        let mut data = vec![0u8; (self.width * self.height * 4) as usize];
+        for px in data.chunks_exact_mut(4) {
+            px.copy_from_slice(&self.rgba);
+        }
+        Ok(ner_decoder::VideoFrame {
+            width: self.width,
+            height: self.height,
+            data,
+            pts_ms: time_ms,
+        })
+    }
+}
+
+/// Provider map for every media-backed fixture clip in `project`, keyed by
+/// `details.src` (the key the evaluator and renderer both look up).
+#[cfg(test)]
+fn solid_providers(
+    project: &Project,
+) -> std::collections::HashMap<String, std::sync::Arc<dyn ner_decoder::FrameProvider>> {
+    fn parse(color: &str) -> [u8; 4] {
+        let hex = color.trim_start_matches('#');
+        let v = u32::from_str_radix(hex, 16).unwrap_or(0x00_00_00);
+        [((v >> 16) & 0xff) as u8, ((v >> 8) & 0xff) as u8, (v & 0xff) as u8, 255]
+    }
+    let mut out = std::collections::HashMap::new();
+    let (w, h) = canvas_dims(project);
+    for clip in project.clips.values() {
+        let (Some(src), Some(color)) = (
+            clip.details.get("src").and_then(|v| v.as_str()),
+            clip.details.get("color").and_then(|v| v.as_str()),
+        ) else {
+            continue;
+        };
+        out.insert(
+            src.to_string(),
+            std::sync::Arc::new(SolidProvider {
+                rgba: parse(color),
+                width: w,
+                height: h,
+            }) as std::sync::Arc<dyn ner_decoder::FrameProvider>,
+        );
+    }
+    out
+}
+
+/// One fixture render at `time_ms`, through the same monitor entry point the
+/// tests used before the fixture became media-backed.
+#[cfg(test)]
+fn render(project: &Project, time_ms: f64) -> Vec<u8> {
+    let providers = solid_providers(project);
+    super::scene::render_monitor_with_providers(project, time_ms, 64, 36, &providers)
+        .expect("fixture must render")
+        .rgba
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::{evaluate_scene, render_monitor};
+    use crate::scene::evaluate_scene;
     use octavius_core::commands::{
         apply_effect, apply_transition, remove_transition, update_transition,
     };
@@ -128,13 +234,13 @@ mod tests {
         between_fade(&mut p, 500.0);
         // t=1200: under the 750..1250 window p=0.9 (barely A); under the
         // widened 500..1500 window p=0.7 (real blend).
-        let before = render_monitor(&p, 1200.0, 64, 36).unwrap().rgba;
+        let before = render(&p, 1200.0);
         let id = p.transitions.values().next().unwrap().id.clone();
         assert!(reduce(
             &mut p,
             update_transition(&id, serde_json::json!({"durationMs": 1000.0}))
         ));
-        let after = render_monitor(&p, 1200.0, 64, 36).unwrap().rgba;
+        let after = render(&p, 1200.0);
         assert_ne!(before, after);
         let (r, b) = channel_means(&p, 1200.0);
         assert!(r > 10 && b > 10, "inside widened window: blend");
@@ -208,13 +314,13 @@ mod tests {
                 Some(TransitionPlacement::Between),
             ),
         );
-        let left = render_monitor(&p, 1000.0, 64, 36).unwrap().rgba;
+        let left = render(&p, 1000.0);
         let id = p.transitions.values().next().unwrap().id.clone();
         reduce(
             &mut p,
             update_transition(&id, serde_json::json!({"params": {"direction": 1.0}})),
         );
-        let right = render_monitor(&p, 1000.0, 64, 36).unwrap().rgba;
+        let right = render(&p, 1000.0);
         assert_ne!(left, right);
         // Mirrored: left-half red mean with direction 0 equals right-half
         // red mean with direction 1 (same boundary, opposite side).
@@ -242,7 +348,7 @@ mod tests {
     fn removal_restores_the_hard_cut_and_replacement_changes_output() {
         let mut p = cut_project();
         between_fade(&mut p, 500.0);
-        let faded = render_monitor(&p, 1000.0, 64, 36).unwrap().rgba;
+        let faded = render(&p, 1000.0);
         let id = p.transitions.values().next().unwrap().id.clone();
         assert!(reduce(&mut p, remove_transition(&id)));
         assert!(p.transitions.is_empty());
@@ -264,7 +370,7 @@ mod tests {
                 Some(TransitionPlacement::Between),
             ),
         );
-        let wiped = render_monitor(&p, 1000.0, 64, 36).unwrap().rgba;
+        let wiped = render(&p, 1000.0);
         assert_ne!(faded, wiped);
     }
 
@@ -287,9 +393,9 @@ mod tests {
         );
         // OUT window: last 400ms of B (1600..2000) against black.
         let lum = |t: f64| {
-            let out = render_monitor(&p, t, 64, 36).unwrap();
-            let n = out.rgba.len() / 4;
-            out.rgba.chunks_exact(4).map(|px| px[2] as u64).sum::<u64>() / n as u64
+            let out = render(&p, t);
+            let n = out.len() / 4;
+            out.chunks_exact(4).map(|px| px[2] as u64).sum::<u64>() / n as u64
         };
         assert!(lum(1500.0) > 200, "before OUT window: pure B");
         assert!(lum(1990.0) < lum(1500.0) / 2, "OUT tail fades toward black");
@@ -340,8 +446,16 @@ mod tests {
         let mut p = cut_project();
         between_fade(&mut p, 500.0);
         // Mid-gray-red matte so brightness 150% is strictly below clipping
-        // (the clamped #ff0000 would hide the delta).
-        p.clips.get_mut("a").unwrap().details = serde_json::json!({"color": "#800000"});
+        // (the clamped #ff0000 would hide the delta). Mutate only `color`:
+        // replacing `details` wholesale would drop `src` (un-keying the
+        // solid provider — clip a would paint nothing) and the media box.
+        p.clips
+            .get_mut("a")
+            .unwrap()
+            .details
+            .as_object_mut()
+            .unwrap()
+            .insert("color".to_string(), serde_json::json!("#800000"));
         reduce(
             &mut p,
             apply_effect(
@@ -365,7 +479,13 @@ mod tests {
         let plain = {
             let mut q = cut_project();
             between_fade(&mut q, 500.0);
-            q.clips.get_mut("a").unwrap().details = serde_json::json!({"color": "#800000"});
+            q.clips
+                .get_mut("a")
+                .unwrap()
+                .details
+                .as_object_mut()
+                .unwrap()
+                .insert("color".to_string(), serde_json::json!("#800000"));
             q
         };
         let (rp, bp) = channel_means(&plain, 1000.0);
