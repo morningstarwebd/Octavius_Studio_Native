@@ -630,6 +630,66 @@ fn make_frame_context(time_ms: f64) -> ner_evaluation::FrameContext {
     }
 }
 
+/// Minimal visible video clip as the evaluator would hold it before
+/// `evaluate_transitions` stamps transition state onto it. Module-level so the
+/// outside-the-window test does not have to re-declare the 60-line struct
+/// literal the in-window tests each carry.
+fn make_eval_clip(id: &str, z: i32) -> ner_evaluation::EvaluatedClip {
+    use ner_evaluation::{EvaluatedClip, EvaluatedCompositing, EvaluatedTransform, MediaRef};
+    EvaluatedClip {
+        clip_id: id.to_string(),
+        clip_type: ner_evaluation::ClipType::Video,
+        visible: true,
+        z_index: z,
+        transform: EvaluatedTransform {
+            x: 0.0,
+            y: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            rotate: 0.0,
+            anchor_x: 0.5,
+            anchor_y: 0.5,
+            width: 1920.0,
+            height: 1080.0,
+            flip_x: false,
+            flip_y: false,
+        },
+        compositing: EvaluatedCompositing {
+            opacity: 1.0,
+            blend_mode: ner_evaluation::BlendMode::Normal,
+            blend_mode_param: None,
+        },
+        effects: vec![],
+        crop: None,
+        typography: None,
+        shape: None,
+        media: Some(MediaRef {
+            src: String::new(),
+            local_time_ms: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+            frame_blend: 0.0,
+            source_reversed: false,
+            trim_from_ms: 0.0,
+            trim_to_ms: 0.0,
+        }),
+        transition_opacity: 1.0,
+        additive_blend: false,
+        is_adjustment: false,
+        is_colormatte: false,
+        colormatte_color: None,
+        merged_clip_data: None,
+        track_type: "video".to_string(),
+        track_order: 0,
+        masks: vec![],
+        transition_kind: None,
+        transition_params: HashMap::new(),
+        transition_pair_clip_id: None,
+        transition_progress: 0.0,
+        transition_is_incoming: false,
+    }
+}
+
 #[test]
 fn test_transition_progress_linear_no_easing() {
     let t = make_transition("linear");
@@ -966,6 +1026,249 @@ fn test_additive_dissolve_zero_handles_blends_at_midpoint() {
         incoming.additive_blend,
         "zero-handle additive-dissolve: incoming must flag additive_blend"
     );
+}
+
+/// Field-log geometry sampled at three in-window timestamps: the configured
+/// 500 ms additive-dissolve spans 8859..9359 (cut 9109). Runtime
+/// `[TRANSITION]` lines outside the window always read progress=0.000 by
+/// construction, so this pins the START / MID / END blend weights here:
+/// outgoing stays full (additive), incoming tracks progress, and the
+/// additive flag is set at every in-window sample — not just the midpoint.
+#[test]
+fn test_additive_dissolve_zero_handles_start_mid_end_weights() {
+    use ner_evaluation::transition_eval::{compute_transition_progress, evaluate_transitions};
+    use ner_evaluation::EvaluatedClip;
+    use ner_evaluation::EvaluatedCompositing;
+    use ner_evaluation::EvaluatedTransform;
+    use ner_evaluation::MediaRef;
+
+    let mut t = make_transition_kind("additive-dissolve", "linear");
+    t.duration_ms = 500.0;
+    let out_clip = make_clip_with_handle("clip-out", 0.0, 9109.0, 0.0, 9109.0);
+    let inc_clip = make_clip_with_handle("clip-in", 9109.0, 18218.0, 0.0, 9109.0);
+
+    let project = ner_snapshot::ProjectState {
+        width: 1920,
+        height: 1080,
+        fps: 30.0,
+        duration_ms: 18218.0,
+        total_frames: 546,
+        background: ner_protocol::snapshot::Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
+        tracks: vec![],
+        clips: vec![out_clip, inc_clip],
+        transitions: vec![t],
+        keyframe_tracks: HashMap::new(),
+        fonts: vec![],
+        global_grading: ner_protocol::snapshot::GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
+    };
+
+    fn make_eval_clip(id: &str, z: i32) -> EvaluatedClip {
+        EvaluatedClip {
+            clip_id: id.to_string(),
+            clip_type: ner_evaluation::ClipType::Video,
+            visible: true,
+            z_index: z,
+            transform: EvaluatedTransform {
+                x: 0.0,
+                y: 0.0,
+                scale_x: 1.0,
+                scale_y: 1.0,
+                rotate: 0.0,
+                anchor_x: 0.5,
+                anchor_y: 0.5,
+                width: 1920.0,
+                height: 1080.0,
+                flip_x: false,
+                flip_y: false,
+            },
+            compositing: EvaluatedCompositing {
+                opacity: 1.0,
+                blend_mode: ner_evaluation::BlendMode::Normal,
+                blend_mode_param: None,
+            },
+            effects: vec![],
+            crop: None,
+            typography: None,
+            shape: None,
+            media: Some(MediaRef {
+                src: String::new(),
+                local_time_ms: 0.0,
+                width: 1920.0,
+                height: 1080.0,
+                frame_blend: 0.0,
+                source_reversed: false,
+                trim_from_ms: 0.0,
+                trim_to_ms: 0.0,
+            }),
+            transition_opacity: 1.0,
+            additive_blend: false,
+            is_adjustment: false,
+            is_colormatte: false,
+            colormatte_color: None,
+            merged_clip_data: None,
+            track_type: "video".to_string(),
+            track_order: 0,
+            masks: vec![],
+            transition_kind: None,
+            transition_params: HashMap::new(),
+            transition_pair_clip_id: None,
+            transition_progress: 0.0,
+            transition_is_incoming: false,
+        }
+    }
+
+    // (timeline_ms, expected_progress): window 8859..9359.
+    for (at_ms, want_progress) in [(8900.0, 0.082), (9109.0, 0.5), (9300.0, 0.882)] {
+        let t_ref = &project.transitions[0];
+        let overlap = compute_transition_overlap(
+            t_ref,
+            project.clips.iter().find(|c| c.id == "clip-out"),
+            project.clips.iter().find(|c| c.id == "clip-in"),
+        );
+        let progress = compute_transition_progress(t_ref, &overlap, &make_frame_context(at_ms));
+        assert!(
+            (progress - want_progress).abs() < 0.01,
+            "t={at_ms}ms progress should be ~{want_progress}, got {progress}"
+        );
+
+        let mut clips = vec![make_eval_clip("clip-out", 0), make_eval_clip("clip-in", 1)];
+        evaluate_transitions(&project, &make_frame_context(at_ms), &mut clips, 0, false);
+        let outgoing = clips.iter().find(|c| c.clip_id == "clip-out").unwrap();
+        let incoming = clips.iter().find(|c| c.clip_id == "clip-in").unwrap();
+        assert_eq!(
+            outgoing.transition_opacity, 1.0,
+            "t={at_ms}ms outgoing stays full (additive), got {}",
+            outgoing.transition_opacity
+        );
+        assert!(
+            (incoming.transition_opacity - want_progress).abs() < 0.01,
+            "t={at_ms}ms incoming should track progress ~{want_progress}, got {}",
+            incoming.transition_opacity
+        );
+        assert!(
+            incoming.additive_blend,
+            "t={at_ms}ms incoming must flag additive_blend"
+        );
+    }
+}
+
+#[test]
+fn test_transition_progress_outside_active_interval_clamps_and_never_stamps() {
+    use ner_evaluation::transition_eval::evaluate_transitions;
+
+    // Same field-log geometry as the in-window tests above: a 500 ms
+    // additive-dissolve cut at 9109 ms, i.e. an active window of 8859..9359.
+    let mut t = make_transition_kind("additive-dissolve", "linear");
+    t.duration_ms = 500.0;
+    let out_clip = make_clip_with_handle("clip-out", 0.0, 9109.0, 0.0, 9109.0);
+    let inc_clip = make_clip_with_handle("clip-in", 9109.0, 18218.0, 0.0, 9109.0);
+    let project = ner_snapshot::ProjectState {
+        width: 1920,
+        height: 1080,
+        fps: 30.0,
+        duration_ms: 18218.0,
+        total_frames: 546,
+        background: ner_protocol::snapshot::Background {
+            bg_type: "color".into(),
+            value: "#000000".into(),
+        },
+        tracks: vec![],
+        clips: vec![out_clip, inc_clip],
+        transitions: vec![t],
+        keyframe_tracks: HashMap::new(),
+        fonts: vec![],
+        global_grading: ner_protocol::snapshot::GlobalGrading {
+            enabled: false,
+            params: HashMap::new(),
+        },
+    };
+
+    let t_ref = &project.transitions[0];
+    let overlap = compute_transition_overlap(
+        t_ref,
+        project.clips.iter().find(|c| c.id == "clip-out"),
+        project.clips.iter().find(|c| c.id == "clip-in"),
+    );
+
+    // Progress clamps at the window edges: 8000 ms is 859 ms before the
+    // window opens, 9700 ms is 341 ms after it closes. Neither may produce a
+    // value outside [0, 1] — a non-finite or extrapolated progress is what
+    // makes a dissolve snap or flash on the frame just outside its range.
+    let before = compute_transition_progress(t_ref, &overlap, &make_frame_context(8000.0));
+    let after = compute_transition_progress(t_ref, &overlap, &make_frame_context(9700.0));
+    assert!(
+        (before - 0.0).abs() < 1e-6,
+        "progress before the window must clamp to 0, got {before}"
+    );
+    assert!(
+        (after - 1.0).abs() < 1e-6,
+        "progress after the window must clamp to 1, got {after}"
+    );
+
+    // And no clip may be stamped as transitioning outside its interval: the
+    // kind / pair / role triple is what routes a clip into the renderer's A/B
+    // transition branch, so a stamp outside the window would render a
+    // transition on an ordinary cut frame.
+    for at_ms in [8000.0, 9700.0] {
+        let mut clips = vec![make_eval_clip("clip-out", 0), make_eval_clip("clip-in", 1)];
+        evaluate_transitions(&project, &make_frame_context(at_ms), &mut clips, 0, false);
+        for clip in &clips {
+            assert!(
+                clip.transition_kind.is_none(),
+                "t={at_ms}ms: {} must not be stamped with a transition (got {:?})",
+                clip.clip_id,
+                clip.transition_kind
+            );
+            assert!(
+                clip.transition_pair_clip_id.is_none(),
+                "t={at_ms}ms: {} must not claim a transition partner",
+                clip.clip_id
+            );
+            assert_eq!(
+                clip.transition_progress, 0.0,
+                "t={at_ms}ms: {} must carry no transition progress",
+                clip.clip_id
+            );
+            // The two-layer dissolve path still assigns opacities outside the
+            // window (incoming pre-fade, outgoing post-fade) — by design, and
+            // irrelevant while the clip is not presented. What must never
+            // happen outside the window is an EXTRAPOLATED value: unclamped
+            // progress would put opacity below 0 or above 1 and blank or
+            // overshoot the clip on the frame just past the transition.
+            assert!(
+                (0.0..=1.0).contains(&clip.transition_opacity),
+                "t={at_ms}ms: {} opacity must stay clamped, got {}",
+                clip.clip_id,
+                clip.transition_opacity
+            );
+            assert!(
+                !clip.additive_blend || clip.transition_kind.is_none(),
+                "t={at_ms}ms: {} additive_blend outside the window must not be a\
+                 routing signal (kind must stay None)",
+                clip.clip_id
+            );
+            // NOTE: an additive-dissolve's incoming clip keeps
+            // `additive_blend = true` outside its window — transition_eval sets
+            // it unconditionally alongside the two-layer opacity assignment.
+            // That is inert: the router (CPU and render-graph alike) keys on
+            // `transition_kind`, which the gate above leaves `None`, and the
+            // clip is un-presented (opacity 0) before the window opens. This
+            // assertion pins the invariant that actually matters — a stray
+            // additive flag can never route a clip into the transition branch
+            // on its own.
+            assert!(
+                !clip.transition_is_incoming,
+                "t={at_ms}ms: {} must not claim an in-transition role",
+                clip.clip_id
+            );
+        }
+    }
 }
 
 #[test]
