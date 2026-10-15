@@ -519,7 +519,7 @@ impl RenderPipeline {
                 graph_background,
                 self.color_space,
             );
-            let graph_build_ms = t_graph.elapsed().as_millis();
+            let graph_build_us = t_graph.elapsed().as_micros() as u64;
             // Clip coverage for the black-frame signal, computed exactly like
             // the CPU renderer's: `evaluated` = every clip the evaluator
             // produced, `visible` = the painted ones (audio stays audible and
@@ -683,7 +683,7 @@ impl RenderPipeline {
                     if log_timing {
                         tracing::info!(
                             "[PIPELINE_TIMING] frame={} graph_build_ms={} gpu_execute_ms={} backend=GPU",
-                            frame_idx, graph_build_ms, render_ms,
+                            frame_idx, graph_build_us / 1000, render_ms,
                         );
                     }
                     if evaluated.frame_index == 0 {
@@ -701,6 +701,19 @@ impl RenderPipeline {
                     // `[MEDIA_DECODE]`. That makes this the GPU equivalent of
                     // the CPU renderer's `rendered_count`.
                     gpu_timings.rendered_clips = gpu_timings.visible_clips;
+                    // Per-kind node spans from the executor: without these the
+                    // frame summary reports zeroed stages on the GPU path and
+                    // a `decode=0.0` line can hide a hundreds-of-ms provider
+                    // wait inside a Media node. Graph construction has no node
+                    // of its own, so it joins the remainder.
+                    let nodes = gpu.last_node_timings();
+                    gpu_timings.media_fetch_us = nodes.media_us;
+                    gpu_timings.effects_us = nodes.effect_us;
+                    gpu_timings.transition_us = nodes.transition_us;
+                    gpu_timings.composite_us = nodes.composite_us;
+                    gpu_timings.grading_us = nodes.grading_us;
+                    gpu_timings.readback_us = nodes.readback_us;
+                    gpu_timings.other_us = nodes.other_us.saturating_add(graph_build_us);
                     self.last_backend = Backend::Gpu;
                     result = Some(RenderedFrame {
                         width: self.width,
