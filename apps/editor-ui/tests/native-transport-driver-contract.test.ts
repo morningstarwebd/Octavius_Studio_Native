@@ -195,6 +195,31 @@ test("seek with an origin forwards both timeMs and origin", async () => {
 	]);
 });
 
+test("timeline click while playing seeks then resumes (no second Play press)", () => {
+	// Seek-while-playing contract: paused clicks stay paused, playing clicks
+	// resume from the NEW position. The native seek rebases the clock, but the
+	// TS handler must not park-then-leave-paused — it seeks, then plays when
+	// the pre-click state was playing.
+	const src = readFileSync(
+		join(HERE, "../src/features/editor/timeline/timeline.tsx"),
+		"utf8",
+	);
+	assert.ok(
+		src.includes("wasPlaying"),
+		"timeline click handler must capture the pre-click playing state",
+	);
+	assert.ok(
+		src.includes('origin: "timelineClick"'),
+		"timeline clicks must carry the timelineClick origin",
+	);
+	// The old park-then-stay-paused sequence must be gone from the click path.
+	const clickBlock = src.slice(src.indexOf("handleTimelineClick"));
+	assert.ok(
+		!clickBlock.includes('await driveNativeTransport({ type: "pause" })'),
+		"timeline click must not pause-then-leave-paused; it seeks then resumes when wasPlaying",
+	);
+});
+
 test("a timeline empty-area click seeks with the timelineClick origin", async () => {
 	// The 15 Oct capture showed every seek arriving as `origin=unknown`:
 	// timeline empty-area clicks omitted the origin entirely. They now send
