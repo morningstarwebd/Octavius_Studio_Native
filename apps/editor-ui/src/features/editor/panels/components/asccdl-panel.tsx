@@ -12,6 +12,11 @@ import { engineStore } from "../../engine/engine-core";
 import EffectMaskEditor from "./effect-mask-editor";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectCanvasSize } from "../../engine/selectors";
+import {
+  beginEffectDrag,
+  endEffectDrag,
+  tickEffectDrag,
+} from "../../player/effect-drag";
 
 interface ASCCDLPanelProps {
   effect: AppliedEffect;
@@ -47,10 +52,17 @@ const CDLControlRow: React.FC<CDLControlRowProps> = ({
     }
   }, [value]);
 
+  // Unmount mid-drag must not leak the gesture (batch + flag).
+  React.useEffect(() => {
+    return () => {
+      endEffectDrag("asc-cdl unmounted mid-drag");
+    };
+  }, []);
+
   return (
     <div className="flex items-center gap-1.5 group"
-      onPointerUp={() => { isDraggingRef.current = false; }}
-      onPointerLeave={() => { isDraggingRef.current = false; }}
+      onPointerUp={() => { isDraggingRef.current = false; endEffectDrag("asc-cdl"); }}
+      onPointerLeave={() => { isDraggingRef.current = false; endEffectDrag("asc-cdl"); }}
     >
       <span className="text-[9px] text-muted-foreground w-5">{label}</span>
       <div className="flex-1 min-w-0">
@@ -63,7 +75,11 @@ const CDLControlRow: React.FC<CDLControlRowProps> = ({
             isDraggingRef.current = true;
             setLocalValue(v);
             onChange(v);
+            // Preview follow for the gesture (batch holds the native
+            // revision flat, so this rev-less tick moves the image).
+            tickEffectDrag();
           }}
+          onPointerDown={() => beginEffectDrag()}
           className="h-1"
         />
       </div>
