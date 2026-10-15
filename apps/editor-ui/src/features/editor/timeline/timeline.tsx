@@ -1512,7 +1512,7 @@ const Timeline = () => {
         await driveNativeAudio({ type: "pause" });
       }
       dispatch(setPlayhead(clickTime));
-      await driveNativeTransport({ type: "seek", timeMs: clickTime });
+      await driveNativeTransport({ type: "seek", timeMs: clickTime, origin: "timelineClick" });
       await driveNativeAudio({ type: "seek", timeMs: clickTime });
     }
     
@@ -2218,7 +2218,7 @@ const Timeline = () => {
         return;
       }
       dispatch(setPlayhead(clickTime));
-      void driveNativeTransport({ type: "seek", timeMs: clickTime });
+      void driveNativeTransport({ type: "seek", timeMs: clickTime, origin: "timelineClick" });
       void driveNativeAudio({ type: "seek", timeMs: clickTime });
     }
   }, [dispatch, pixelsPerMs, activeTool]);
