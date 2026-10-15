@@ -191,10 +191,22 @@ test("the log's drag timing: 10 ticks in one render, no cancellations, newest st
 		"revision/drag issues must never hard-cancel",
 	);
 
+	// One more tick INSIDE the throttle window: by construction its value is
+	// dropped (the throttle has not elapsed since the last issue), so the
+	// release owes a full-quality render of it. This is the case the original
+	// log showed — a value the interactive throttle never got to.
+	d.advance(DRAG_PREVIEW_THROTTLE_MS - TICK_MS);
+	d.tick();
+	const droppedRev = d.rev();
+	assert.ok(
+		!d.issued().some((o) => o.rev === droppedRev),
+		"the last tick must land inside the throttle window so its revision is dropped",
+	);
+
 	// The executing render finishes at its real cost (~220 ms of virtual time).
-	// Its result is discarded — the 10 later ticks each bumped the request
+	// Its result is discarded — the later ticks each bumped the request
 	// epoch, so it is a stale render by construction, not a cancelled one.
-	d.advance(RENDER_MS - TICK_MS * 10);
+	d.advance(RENDER_MS - DRAG_PREVIEW_THROTTLE_MS);
 	await d.settle();
 	assert.equal(
 		d.executing(),
