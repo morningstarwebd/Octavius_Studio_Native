@@ -321,21 +321,30 @@ impl AppState {
     /// Fire-and-forget from project-prepare paths (new/load/hydrate,
     /// preview-enable): returns immediately, holds no lock while the device
     /// builds, runs on a dedicated short-lived thread (never the UI/IPC
-    /// thread, never the render worker). Idempotent — a warm slot or a `cpu`
-    /// kill-switch makes it a no-op — and failure-safe: no adapter (or any
-    /// init error) logs and leaves the slot empty, so playback stays on the
-    /// proven CPU path. Never creates a second device while one is warm:
-    /// publication is set-if-empty under the slot lock.
+    /// thread, never the render worker). Idempotent — a warm slot, a `cpu`
+    /// kill-switch, or an in-progress build makes it a no-op — and
+    /// failure-safe: no adapter (or any init error) logs and leaves the slot
+    /// empty, so playback stays on the proven CPU path. Single-flight: the
+    /// claim below (not the set-if-empty publish) is what guarantees three
+    /// simultaneous kicks produce exactly ONE device initialization, with
+    /// every waiter receiving the same shared result.
     pub fn kick_gpu_warm(&self) {
         if !gpu_warm_wanted(&self.shared_gpu_device) {
             return;
         }
+        if !self.shared_gpu_device.try_claim_warm() {
+            return;
+        }
         let shared = self.shared_gpu_device.clone();
+        let worker = shared.clone();
         if std::thread::Builder::new()
             .name("octavius-gpu-warm".into())
-            .spawn(move || warm_shared_gpu_device(&shared))
+            .spawn(move || warm_shared_gpu_device_claimed(&worker))
             .is_err()
         {
+            // No worker took the claim: release it so a later kick (or the
+            // live worker's first frame) can still warm.
+            shared.finish_warm();
             tracing::warn!(
                 target: "native_preview",
                 "[NATIVE-PREVIEW][GPU] warm thread failed to spawn; first Play pays cold init",
@@ -541,6 +550,22 @@ impl Default for AppState {
 pub struct Versions {
     pub shell: String,
     pub protocol: String,
+    /// Native build profile that produced the running binary (`release` or
+    /// `debug`). Performance claims are only comparable within one profile:
+    /// a debug build's decode/render timings must never be read as release
+    /// performance (see the 15 Oct capture, which measured a debug binary).
+    /// Defaulted so older frontends keep parsing.
+    #[serde(default = "native_build_profile")]
+    pub profile: String,
+}
+
+/// Compile-time build profile for [`Versions::profile`].
+fn native_build_profile() -> String {
+    if cfg!(debug_assertions) {
+        "debug".to_string()
+    } else {
+        "release".to_string()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -929,6 +954,7 @@ fn octavius_versions() -> Versions {
     Versions {
         shell: env!("CARGO_PKG_VERSION").to_string(),
         protocol: ner_protocol::PROTOCOL_VERSION.to_string(),
+        profile: native_build_profile(),
     }
 }
 
@@ -4681,9 +4707,9 @@ fn octavius_runtime_status() -> RuntimeStatus {
 fn gpu_warm_wanted(shared: &ner_renderer::SharedGpuDevice) -> bool {
     use octavius_playback::scene::GpuBackendPolicy;
     let policy = GpuBackendPolicy::from_env(GpuBackendPolicy::Auto);
-    // A poisoned slot means something already went wrong around the device:
-    // do not pile a speculative warm on top of it.
-    let slot_filled = shared.lock().map(|slot| slot.is_some()).unwrap_or(true);
+    // A poisoned slot reads as filled (conservative): do not pile a
+    // speculative warm on top of a device disagreement.
+    let slot_filled = shared.is_warm();
     gpu_warm_plan(slot_filled, policy)
 }
 
@@ -4700,15 +4726,31 @@ fn gpu_warm_plan(
     !slot_filled && policy != GpuBackendPolicy::Disabled
 }
 
-/// Warm worker body (runs on the `octavius-gpu-warm` thread): build one
-/// pipeline at a thumbnail raster, precompile the base GPU pipelines with a
-/// background-only frame, and publish the device set-if-empty. Device
-/// readiness and shader precompile are timed SEPARATELY so the next field
-/// log shows which half any residual first-play cost belongs to.
+/// Warm worker entry: claims the single-flight build, or returns immediately
+/// when another build owns it (or the slot is already warm). Kept as the
+/// claim-owning entry so direct calls (tests, future triggers) share the
+/// kick path's exactly-once contract instead of re-checking a gate that a
+/// concurrent caller already passed.
 fn warm_shared_gpu_device(shared: &ner_renderer::SharedGpuDevice) {
-    // Re-check: the first Play (or a concurrent warm) may have filled the
-    // slot between the kick and this thread's start.
+    if !shared.try_claim_warm() {
+        return;
+    }
+    warm_shared_gpu_device_claimed(shared);
+}
+
+/// Warm worker body (runs on the `octavius-gpu-warm` thread with the claim
+/// held): build one pipeline at a thumbnail raster, precompile the base GPU
+/// pipelines with a background-only frame, and publish the device
+/// set-if-empty. Device readiness and shader precompile are timed SEPARATELY
+/// so the next field log shows which half any residual first-play cost
+/// belongs to. Always releases the claim at the end (success or failure) so
+/// waiters wake and a failed warm never parks the next first-frame.
+fn warm_shared_gpu_device_claimed(shared: &ner_renderer::SharedGpuDevice) {
+    // Re-check policy under the claim: the first Play (or a concurrent warm)
+    // may have filled the slot between the kick and this thread's start, or
+    // the operator may have flipped the `cpu` kill-switch meanwhile.
     if !gpu_warm_wanted(shared) {
+        shared.finish_warm();
         return;
     }
     tracing::info!(
@@ -4724,23 +4766,17 @@ fn warm_shared_gpu_device(shared: &ner_renderer::SharedGpuDevice) {
             device_us = device_us,
             "[NATIVE-PREVIEW][GPU] warm found no adapter; staying on CPU",
         );
+        shared.finish_warm();
         return;
     }
     let precompile_us = pipeline
         .warm_pipelines()
         .map(|d| d.as_micros() as u64);
     let published = match pipeline.gpu_device() {
-        Some(device) => {
-            let mut slot = shared.lock().unwrap_or_else(|e| e.into_inner());
-            if slot.is_none() {
-                *slot = Some(device);
-                true
-            } else {
-                false
-            }
-        }
+        Some(device) => shared.publish(device),
         None => false,
     };
+    shared.finish_warm();
     tracing::info!(
         target: "native_preview",
         device_us = device_us,
@@ -10898,13 +10934,93 @@ mod tests {
         }
         let shared = ner_renderer::SharedGpuDevice::default();
         warm_shared_gpu_device(&shared);
-        let after_first = shared.lock().map(|s| s.is_some()).unwrap_or(false);
+        let after_first = shared.is_warm();
         warm_shared_gpu_device(&shared);
-        let after_second = shared.lock().map(|s| s.is_some()).unwrap_or(false);
+        let after_second = shared.is_warm();
         assert_eq!(
             after_first, after_second,
             "the second warm must not change the slot (set-if-empty idempotence)"
         );
+    }
+
+    #[test]
+    fn concurrent_warm_builds_run_exactly_one_initialization() {
+        // The 15 Oct capture showed three warm starts each paying a full
+        // 2.4–2.9 s device initialization with only one result published: a
+        // set-if-empty publish cannot prevent the duplicate WORK. Three
+        // simultaneous builds through the single-flight entry must run the
+        // init closure exactly once, and every caller must receive the same
+        // (here: equally empty) result. No adapter touched — the closure
+        // simulates a slow build and reports "no device", which is the
+        // hardest case for counting (no slot fill to serialize on).
+        use std::sync::atomic::{AtomicU64, Ordering};
+        let shared = ner_renderer::SharedGpuDevice::default();
+        let runs = std::sync::Arc::new(AtomicU64::new(0));
+        let handles: Vec<_> = (0..3)
+            .map(|_| {
+                let slot = shared.clone();
+                let counter = runs.clone();
+                std::thread::spawn(move || {
+                    slot.get_or_init_blocking(|| {
+                        counter.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(150));
+                        None
+                    })
+                })
+            })
+            .collect();
+        let mut results = Vec::new();
+        for handle in handles {
+            results.push(handle.join().expect("warm waiter must not panic"));
+        }
+        assert_eq!(
+            runs.load(Ordering::SeqCst),
+            1,
+            "three concurrent builds must initialize exactly once"
+        );
+        assert!(
+            results.iter().all(|r| r.is_none()),
+            "all waiters receive the same shared result"
+        );
+        assert!(
+            !shared.is_warm(),
+            "a build that found no adapter publishes nothing"
+        );
+    }
+
+    #[test]
+    fn warm_claim_is_exclusive_and_released_on_finish() {
+        // try_claim_warm is the gate the kicks serialize on: exactly one
+        // claimant, a failed/duplicate claim changes nothing, and finish_warm
+        // hands the build back so a LATER kick (retry after failure) can run.
+        let shared = ner_renderer::SharedGpuDevice::default();
+        assert!(shared.try_claim_warm(), "first claim owns the build");
+        assert!(
+            !shared.try_claim_warm(),
+            "a second claim while the build owns it must fail"
+        );
+        shared.finish_warm();
+        assert!(
+            shared.try_claim_warm(),
+            "releasing the claim must allow a later retry"
+        );
+        shared.finish_warm();
+    }
+
+    #[test]
+    fn versions_reports_the_native_build_profile() {
+        // The 15 Oct capture was measured on a debug binary while being read
+        // as release performance. `octavius_versions` must name its own
+        // profile so the next capture is attributable to the binary that
+        // produced it.
+        let versions = octavius_versions();
+        let expected = if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        };
+        assert_eq!(versions.profile, expected);
+        assert_eq!(versions.profile, native_build_profile());
     }
 
     #[test]
