@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 use anyhow::Result;
 use ner_decoder::FrameProvider;
@@ -25,7 +26,8 @@ fn should_log_frame(frame_idx: u64) -> bool {
     frame_idx == 0 || frame_idx % 15 == 0
 }
 
-/// One warm GPU device shared by preview contexts.
+/// One warm GPU device shared by preview contexts, with single-flight
+/// initialization.
 ///
 /// `None` means "no warm device": not yet initialized, or initialization
 /// failed (callers fall back to CPU and never retry through this handle).
@@ -33,10 +35,203 @@ fn should_log_frame(frame_idx: u64) -> bool {
 /// never creates a second one — so a context that finds it set skips the
 /// hundreds-of-milliseconds acquisition entirely.
 ///
-/// Locking never blocks on I/O: holders only `lock()` to clone-or-store the
-/// handle. Device acquisition itself always happens outside the lock, on a
-/// worker thread, never on the UI thread.
-pub type SharedGpuDevice = Arc<Mutex<Option<ner_gpu::GpuDevice>>>;
+/// Concurrent warm kicks and cold first-frames rendezvous on the claim/wait
+/// protocol below instead of each paying acquisition and racing to publish:
+/// exactly one initializer runs, every waiter receives the same shared
+/// result. A set-if-empty publish alone could prevent two DEVICES from being
+/// published but never the duplicate 2–3 s initializations themselves (three
+/// warm starts in the 15 Oct capture).
+///
+/// Locking never blocks on I/O except inside [`SharedGpuDevice::wait_for_warm`]
+/// / [`SharedGpuDevice::get_or_init_blocking`], which park on a [`Condvar`]
+/// (never on device acquisition) while one designated initializer builds
+/// outside the lock. Plain `get`/`publish` holders only clone-or-store the
+/// handle.
+#[derive(Clone, Default)]
+pub struct SharedGpuDevice {
+    inner: Arc<SharedGpuDeviceInner>,
+}
+
+#[derive(Default)]
+struct SharedGpuDeviceInner {
+    slot: Mutex<Option<ner_gpu::GpuDevice>>,
+    /// True while one initializer owns the build. Waiters park on `cvar`
+    /// until it flips back; a waiter that observes it false with an empty
+    /// slot claims the build itself (self-heals a died-without-finishing
+    /// owner instead of hanging).
+    warming: Mutex<bool>,
+    cvar: Condvar,
+}
+
+/// How long one waiter parks per round while another build owns the init.
+/// Slices (not one shot to a deadline) so a lost wake costs one slice, and
+/// the whole wait stays bounded by the caller's patience below.
+const WARM_WAIT_SLICE: Duration = Duration::from_millis(100);
+/// Upper bound for joining an in-progress warm build. Ten times the slowest
+/// observed cold init (~3 s): a genuine build always finishes inside it, a
+/// wedged owner stops blocking the playback loop at it.
+const WARM_WAIT_BUDGET: Duration = Duration::from_secs(30);
+
+impl SharedGpuDevice {
+    /// Clone the warm device without ever initializing (`None` = not warm
+    /// yet). Never blocks on I/O.
+    pub fn get(&self) -> Option<ner_gpu::GpuDevice> {
+        self.inner
+            .slot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// True when a warm device is already published. A poisoned slot reads as
+    /// filled (conservative): sharing is best-effort, and a warm must never
+    /// be rebuilt over a lock-reporting disagreement.
+    pub fn is_warm(&self) -> bool {
+        self.inner
+            .slot
+            .lock()
+            .map(|slot| slot.is_some())
+            .unwrap_or(true)
+    }
+
+    /// Set-if-empty publish (best-effort sharing). Returns true when this
+    /// call published; false when the slot already held a device (the
+    /// loser's device drops here — exactly one device survives per process).
+    pub fn publish(&self, device: ner_gpu::GpuDevice) -> bool {
+        let mut slot = self
+            .inner
+            .slot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if slot.is_none() {
+            *slot = Some(device);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Claim the single warm build. True = the caller now owns the init and
+    /// must run it, then call [`SharedGpuDevice::finish_warm`] (success or
+    /// failure — waiters are woken either way). False = the slot is already
+    /// warm or another build owns it; the caller must not initialize.
+    pub fn try_claim_warm(&self) -> bool {
+        // Slot check runs under the warming lock (order warming → slot,
+        // everywhere) so observe-and-claim is one critical section: two
+        // concurrent claims cannot both see "free".
+        let mut warming = self
+            .inner
+            .warming
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if *warming {
+            return false;
+        }
+        let filled = self
+            .inner
+            .slot
+            .lock()
+            .map(|slot| slot.is_some())
+            .unwrap_or(true);
+        if filled {
+            return false;
+        }
+        *warming = true;
+        true
+    }
+
+    /// Release a claim from [`SharedGpuDevice::try_claim_warm`] and wake all
+    /// waiters. Always call after claiming, even when the build failed, so a
+    /// failed warm never parks the next first-frame behind a stale claim.
+    pub fn finish_warm(&self) {
+        *self
+            .inner
+            .warming
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = false;
+        self.inner.cvar.notify_all();
+    }
+
+    /// Park until an in-progress warm finishes (or the budget expires), then
+    /// return whatever is published. Never initializes. `None` on timeout or
+    /// when the build published nothing (no adapter) — the caller stays CPU.
+    pub fn wait_for_warm(&self) -> Option<ner_gpu::GpuDevice> {
+        let budget = std::time::Instant::now() + WARM_WAIT_BUDGET;
+        let mut warming = self
+            .inner
+            .warming
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        loop {
+            if let Some(device) = self
+                .inner
+                .slot
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone()
+            {
+                return Some(device);
+            }
+            if !*warming {
+                return None;
+            }
+            if std::time::Instant::now() >= budget {
+                return None;
+            }
+            let (guard, _) = self
+                .inner
+                .cvar
+                .wait_timeout(warming, WARM_WAIT_SLICE)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            warming = guard;
+        }
+    }
+
+    /// Single-flight get-or-init: a warm slot clones immediately; a build in
+    /// flight is joined (same shared result, zero extra acquisition);
+    /// otherwise THIS caller becomes the initializer — `init` runs OUTSIDE
+    /// the lock, its result publishes set-if-empty, waiters wake, and the
+    /// shared slot's content returns. `init` runs at most once across all
+    /// concurrent callers.
+    pub fn get_or_init_blocking(
+        &self,
+        init: impl FnOnce() -> Option<ner_gpu::GpuDevice>,
+    ) -> Option<ner_gpu::GpuDevice> {
+        if let Some(device) = self.get() {
+            return Some(device);
+        }
+        {
+            let mut warming = self
+                .inner
+                .warming
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if !*warming {
+                if let Some(device) = self
+                    .inner
+                    .slot
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone()
+                {
+                    return Some(device);
+                }
+                *warming = true;
+            } else {
+                // Another build owns it: join it instead of initializing.
+                drop(warming);
+                return self.wait_for_warm();
+            }
+        }
+        // Owner path: build outside the lock, then publish + release + wake.
+        let device = init();
+        if let Some(ref ready) = device {
+            self.publish(ready.clone());
+        }
+        self.finish_warm();
+        self.get()
+    }
+}
 
 /// Backend selection: GPU (wgpu) when available, CPU (software) fallback.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -863,5 +1058,61 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicU64;
+
+    #[test]
+    fn shared_device_starts_cold_and_unclaimed() {
+        let shared = SharedGpuDevice::default();
+        assert!(!shared.is_warm());
+        assert!(shared.get().is_none());
+        // No claim outstanding: waiting returns immediately (no 30 s hang),
+        // still with nothing published.
+        assert!(shared.wait_for_warm().is_none());
+    }
+
+    #[test]
+    fn concurrent_get_or_init_runs_the_build_exactly_once() {
+        // Single-flight contract at the defining crate (no adapter needed:
+        // the build reports "no device", which still must run exactly once
+        // with every waiter receiving the same result).
+        let shared = SharedGpuDevice::default();
+        let runs = Arc::new(AtomicU64::new(0));
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                let slot = shared.clone();
+                let counter = Arc::clone(&runs);
+                std::thread::spawn(move || {
+                    slot.get_or_init_blocking(|| {
+                        counter.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(100));
+                        None
+                    })
+                })
+            })
+            .collect();
+        for handle in handles {
+            assert!(handle.join().expect("waiter panicked").is_none());
+        }
+        assert_eq!(
+            runs.load(Ordering::SeqCst),
+            1,
+            "four concurrent builds must initialize exactly once"
+        );
+    }
+
+    #[test]
+    fn claim_release_allows_exactly_one_owner_then_a_retry() {
+        let shared = SharedGpuDevice::default();
+        assert!(shared.try_claim_warm());
+        assert!(!shared.try_claim_warm());
+        shared.finish_warm();
+        assert!(shared.try_claim_warm());
+        shared.finish_warm();
     }
 }
