@@ -15,6 +15,11 @@ import { useEffectParamKeyframes, ParamStopwatch } from "./effect-keyframe-contr
 import EffectMaskEditor from "./effect-mask-editor";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectCanvasSize } from "../../engine/selectors";
+import {
+  beginEffectDrag,
+  endEffectDrag,
+  tickEffectDrag,
+} from "../../player/effect-drag";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface Props { effect: AppliedEffect; clipId: string; onRemove: () => void; }
@@ -38,6 +43,13 @@ const GaussianBlurPanel: React.FC<Props> = ({ effect, clipId, onRemove }) => {
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, [menuOpen]);
+
+  // Unmount mid-drag must not leak the gesture (batch + flag).
+  useEffect(() => {
+    return () => {
+      endEffectDrag("gaussian blur unmounted mid-drag");
+    };
+  }, []);
 
   const kf = useEffectParamKeyframes(clipId, effect);
 
@@ -120,7 +132,10 @@ const GaussianBlurPanel: React.FC<Props> = ({ effect, clipId, onRemove }) => {
             <span className="text-[9px] text-muted-foreground flex-none truncate">Blurriness</span>
             <div className="flex-1 min-w-0">
               <Slider value={[shownNum("bluriness", bluriness)]} min={0} max={100} step={0.5}
-                onValueChange={([v]) => !isMuted && update("bluriness", v)} disabled={isMuted} className="h-0.5" />
+                onValueChange={([v]) => { if (!isMuted) { update("bluriness", v); tickEffectDrag(); } }}
+                onPointerDown={() => beginEffectDrag()}
+                onValueCommit={() => endEffectDrag("gaussian blur")}
+                disabled={isMuted} className="h-0.5" />
             </div>
             <Input type="number" value={shownNum("bluriness", bluriness).toFixed(1)} min={0} max={100} step={0.5}
               onChange={(e) => { if (!isMuted) { const v = parseFloat(e.target.value); if (!isNaN(v)) update("bluriness", Math.max(0, Math.min(100, v))); } }}
