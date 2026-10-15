@@ -13,6 +13,11 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+	beginEffectDrag,
+	endEffectDrag,
+	tickEffectDrag,
+} from "../../player/effect-drag";
 
 // ───────────────────────────────────────── SubSection ─────────────────────────────────────────
 
@@ -106,17 +111,23 @@ export const ControlRow: React.FC<ControlRowProps> = ({
     pendingRef.current = requestAnimationFrame(() => {
       pendingRef.current = null;
       onChangeRef.current(latestRef.current);
+      // Preview follow for the drag gesture (opened on slider
+      // pointer-down below): rev-less tick, newest-wins, never a full
+      // render mid-drag.
+      tickEffectDrag();
     });
   }, []);
 
   // Flush a pending change synchronously on unmount so the last drag frame
-  // is never dropped when the panel closes mid-drag.
+  // is never dropped when the panel closes mid-drag — and close a gesture
+  // the teardown interrupted, so no batch or gesture flag leaks.
   useEffect(() => {
     return () => {
       if (pendingRef.current !== null) {
         cancelAnimationFrame(pendingRef.current);
         onChangeRef.current(latestRef.current);
       }
+      endEffectDrag("interrupted control-row gesture");
     };
   }, []);
 
@@ -134,6 +145,10 @@ export const ControlRow: React.FC<ControlRowProps> = ({
           max={max}
           step={step}
           onValueChange={([v]) => handleChange(v)}
+          // One drag = one undo entry (batch) + preview follow (ticks) +
+          // one full refresh at release (trailing path). See effect-drag.ts.
+          onPointerDown={() => beginEffectDrag()}
+          onValueCommit={() => endEffectDrag(label)}
           className="h-1"
         />
       </div>
@@ -250,6 +265,7 @@ export const ColorWheel: React.FC<ColorWheelProps> = ({ value, onChange, size = 
     }
     isDraggingRef.current = true;
     setIsDragging(true);
+    beginEffectDrag();
     updateColor(e.clientX, e.clientY);
   };
 
@@ -257,6 +273,7 @@ export const ColorWheel: React.FC<ColorWheelProps> = ({ value, onChange, size = 
     if (!isDraggingRef.current) return;
     e.preventDefault();
     updateColor(e.clientX, e.clientY);
+    tickEffectDrag();
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -272,6 +289,7 @@ export const ColorWheel: React.FC<ColorWheelProps> = ({ value, onChange, size = 
     dragStateRef.current.pointerId = null;
     isDraggingRef.current = false;
     setIsDragging(false);
+    endEffectDrag("color wheel");
   };
 
   const handleDoubleClick = (e: React.MouseEvent) => {
@@ -281,6 +299,7 @@ export const ColorWheel: React.FC<ColorWheelProps> = ({ value, onChange, size = 
     setLocalPosition(zeroPosition);
     if (onPositionChange) onPositionChange(zeroPosition);
     onChange({ r: 0, g: 0, b: 0 });
+    endEffectDrag("color wheel reset");
     dragStateRef.current.rect = null;
     dragStateRef.current.pointerId = null;
     isDraggingRef.current = false;
@@ -297,17 +316,23 @@ export const ColorWheel: React.FC<ColorWheelProps> = ({ value, onChange, size = 
 
   // Global safety net: if pointer capture is lost (e.g. another widget
   // takes focus, or the browser cancels capture), make sure the drag ends
-  // cleanly so the indicator does not get stuck to the cursor.
+  // cleanly so the indicator does not get stuck to the cursor — and the
+  // gesture (batch + flag) does not leak with it. Also runs on unmount.
   useEffect(() => {
     if (!isDragging) return;
     const handlePointerCancel = () => {
       dragStateRef.current.rect = null;
       dragStateRef.current.pointerId = null;
       setIsDragging(false);
+      endEffectDrag("color wheel interrupted");
     };
     window.addEventListener("pointercancel", handlePointerCancel);
     return () => {
       window.removeEventListener("pointercancel", handlePointerCancel);
+      if (isDraggingRef.current) {
+        isDraggingRef.current = false;
+        endEffectDrag("color wheel unmounted mid-drag");
+      }
     };
   }, [isDragging]);
 
@@ -591,7 +616,11 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
   const [activeHandle, setActiveHandle] = React.useState<"min" | "max" | null>(null);
   const isDraggingRef = React.useRef(false);
   React.useEffect(() => {
-    return () => { isDraggingRef.current = false; };
+    return () => {
+      isDraggingRef.current = false;
+      // Unmount mid-drag must not leak the gesture (batch + flag).
+      endEffectDrag("range slider unmounted mid-drag");
+    };
   }, []);
 
   // Clamp to a safe internal range so the highlight never overflows.
@@ -677,6 +706,7 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
         // ignore: capture may not be available in some test envs
       }
       updateFromClientX(e.clientX);
+      beginEffectDrag();
     },
     [pickHandle, updateFromClientX],
   );
@@ -685,6 +715,7 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (!isDraggingRef.current || !activeHandle) return;
       updateFromClientX(e.clientX);
+      tickEffectDrag();
     },
     [activeHandle, updateFromClientX],
   );
@@ -694,6 +725,7 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
       if (!isDraggingRef.current) return;
       isDraggingRef.current = false;
       setActiveHandle(null);
+      endEffectDrag("range slider");
       try {
         (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
       } catch {
@@ -709,6 +741,9 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
   // just double click here it will reset").
   const onDoubleClick = React.useCallback(
     (_e: React.MouseEvent<HTMLDivElement>) => {
+      // A reset is a discrete action with its own undo entry: close any
+      // gesture first so it never joins a drag batch.
+      endEffectDrag("range reset");
       if (onDoubleClickReset) onDoubleClickReset();
     },
     [onDoubleClickReset],
@@ -749,9 +784,11 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
           if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
             e.preventDefault();
             onChange(Math.max(min, valueMin - step), Math.max(min, valueMax - step));
+            tickEffectDrag();
           } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
             e.preventDefault();
             onChange(Math.min(max, valueMin + step), Math.min(max, valueMax + step));
+            tickEffectDrag();
           }
         }}
       >
@@ -834,6 +871,16 @@ export const AmountSlider: React.FC<AmountSliderProps> = ({
     }
   }, [value]);
 
+  // Unmount mid-drag must not leak the gesture (batch + flag).
+  useEffect(() => {
+    return () => {
+      if (isDraggingRef.current) {
+        isDraggingRef.current = false;
+        endEffectDrag("amount slider unmounted mid-drag");
+      }
+    };
+  }, []);
+
   const displayValue = isDragging ? localValue : value;
   const pct = range === 0 ? 0 : ((clamp(displayValue) - min) / range) * 100;
   const zeroPct = range === 0 ? 50 : ((0 - min) / range) * 100;
@@ -859,6 +906,7 @@ export const AmountSlider: React.FC<AmountSliderProps> = ({
     e.stopPropagation();
     isDraggingRef.current = true;
     setIsDragging(true);
+    beginEffectDrag();
     dragStartYRef.current = e.clientY;
     dragStartValueRef.current = displayValue;
     trackRef.current?.setPointerCapture(e.pointerId);
@@ -871,13 +919,21 @@ export const AmountSlider: React.FC<AmountSliderProps> = ({
     const next = valueFromClient(e.clientX, e.clientY);
     setLocalValue(next);
     onChange(next);
+    tickEffectDrag();
   };
   const handlePointerUp = (e: React.PointerEvent) => {
+    if (!isDraggingRef.current) return;
     isDraggingRef.current = false;
     setIsDragging(false);
+    endEffectDrag("amount slider");
     trackRef.current?.releasePointerCapture(e.pointerId);
   };
-  const handleDoubleClick = () => { setLocalValue(0); onChange(0); };
+  const handleDoubleClick = () => {
+    // Discrete reset: own undo entry, never inside a drag batch.
+    endEffectDrag("amount reset");
+    setLocalValue(0);
+    onChange(0);
+  };
   const handleKeyDown = (e: React.KeyboardEvent) => {
     const step = e.shiftKey ? 10 : 1;
     let next = displayValue;
@@ -922,6 +978,9 @@ export const AmountSlider: React.FC<AmountSliderProps> = ({
     const clamped = clamp(next);
     setLocalValue(clamped);
     onChange(clamped);
+    // Keyboard nudge: discrete undo entry (no batch), but still follow the
+    // value with a throttled preview tick.
+    tickEffectDrag();
   };
 
   if (vertical) {
