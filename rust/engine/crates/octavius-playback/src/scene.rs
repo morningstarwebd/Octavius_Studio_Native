@@ -54,21 +54,21 @@ use ner_evaluation::types::{CancellationToken, EvaluatedFrame, FrameContext};
 use ner_evaluation::EvaluationEngine;
 use ner_protocol::snapshot::{Background, Effect, Font, GlobalGrading, TimeRange, Transform};
 use ner_renderer::{
-    fonts::build_font_store, fonts::used_families_for, FontStore, PreviewRenderCancelled,
-    RasterStageTimings, RenderedFrame, TimelineRenderer,
+    fonts::build_font_store, fonts::used_families_for, Backend as RenderBackend, FontStore,
+    PreviewRenderCancelled, RasterStageTimings, RenderPipeline, RenderedFrame, TimelineRenderer,
 };
 use ner_snapshot::{
     Clip as SnapshotClip, ClipType as SnapshotClipType, KeyframeTrack, Track as SnapshotTrack,
     Transition as SnapshotTransition, TransitionPlacement as SnapshotPlacement,
 };
 
+/// Re-exported so the still path can name drained fetch failures without a
+/// direct `ner-renderer` dependency.
+pub use ner_renderer::{FrameFetchFailure, FrameFetchFailureReason, SharedGpuDevice};
 /// Re-exported so the preview pipeline can name the type it caches in
 /// `RenderSnapshot` without taking a direct `ner-snapshot` dependency. It is
 /// the output of [`project_to_state`], which the snapshot build already runs.
 pub use ner_snapshot::ProjectState;
-/// Re-exported so the still path can name drained fetch failures without a
-/// direct `ner-renderer` dependency.
-pub use ner_renderer::{FrameFetchFailure, FrameFetchFailureReason};
 use octavius_core::keyframes::canonical_keyframe_tracks;
 use octavius_core::masks::{canonicalize_clip_masks, canonicalize_effect_masks};
 use octavius_core::model::{
@@ -734,6 +734,12 @@ pub fn render_monitor_with_providers(
 /// evaluation vs rasterization vs scaling without changing any of them.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SceneStageTimings {
+    /// Which renderer produced the raster: the CPU [`TimelineRenderer`] or the
+    /// GPU [`RenderPipeline`]. Reported per frame as `path=cpu|gpu` so a claim
+    /// of "the preview runs on the GPU" is checkable frame by frame — an
+    /// adapter probe or an init log is not evidence that a given frame ran
+    /// there.
+    pub backend: PreviewBackend,
     /// Raster width actually allocated by the renderer. This can differ from
     /// the requested output width: the current renderer rasterizes the full
     /// sequence canvas and then downsamples to the preview size.
@@ -887,6 +893,108 @@ pub fn render_preview_cancellable_with_state(
         raster_scale,
     )
 }
+/// Which renderer produced a preview frame.
+///
+/// Carried out of the render as [`SceneStageTimings::backend`] and logged as
+/// `path=cpu|gpu` on the preview `done` line. `Gpu` means the GPU executor
+/// returned the pixels for THAT frame; an executor that failed per frame and
+/// fell back to its own CPU renderer reports `Cpu`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PreviewBackend {
+    /// The software [`TimelineRenderer`] (pre-integration behaviour).
+    #[default]
+    Cpu,
+    /// The wgpu-backed [`RenderPipeline`] executor.
+    Gpu,
+}
+
+impl PreviewBackend {
+    /// Stable log spelling for `path=...`.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            PreviewBackend::Cpu => "cpu",
+            PreviewBackend::Gpu => "gpu",
+        }
+    }
+}
+
+/// Whether a preview context may build a GPU renderer.
+///
+/// This is the explicit backend selection the GPU integration hangs off:
+/// nothing initializes wgpu unless a context was constructed for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GpuBackendPolicy {
+    /// Never attempt GPU initialization — the CPU path, exactly as before the
+    /// integration. One-shot and throwaway contexts use this: a wgpu device
+    /// costs hundreds of milliseconds to create and no single frame justifies
+    /// owning one (export builds its own [`RenderPipeline`] per job).
+    #[default]
+    Disabled,
+    /// Attempt initialization once, lazily on the first rendered frame, and
+    /// reuse the pipeline for the context's lifetime. No adapter or an init
+    /// failure falls back to the CPU renderer for the whole session (no
+    /// per-frame retry storm); a per-frame executor failure falls back for
+    /// that frame only.
+    Auto,
+    /// Never initialize: use the [`SharedGpuDevice`] only when it already
+    /// holds a warm device, otherwise render on CPU. This is the paused-still
+    /// policy — a one-shot seek must never pay the hundreds-of-milliseconds
+    /// cold acquisition, but once the live worker has warmed the shared
+    /// device, stills reuse it for free.
+    Shared,
+}
+
+impl GpuBackendPolicy {
+    /// `OCTAVIUS_PREVIEW_BACKEND` override.
+    ///
+    /// `cpu` / `off` / `0` → [`GpuBackendPolicy::Disabled`],
+    /// `gpu` / `auto` / `1` → [`GpuBackendPolicy::Auto`],
+    /// `shared` / `warm` → [`GpuBackendPolicy::Shared`],
+    /// unset or unrecognized → `fallback` (what the caller would have chosen
+    /// without the variable). Read per construction, never cached, so tests
+    /// and support engineers can flip it without rebuilding.
+    pub fn from_env(fallback: GpuBackendPolicy) -> GpuBackendPolicy {
+        match std::env::var("OCTAVIUS_PREVIEW_BACKEND") {
+            Ok(value) => Self::parse(&value, fallback),
+            Err(_) => fallback,
+        }
+    }
+
+    /// Parse one `OCTAVIUS_PREVIEW_BACKEND` value. Split out from
+    /// [`GpuBackendPolicy::from_env`] so the mapping is testable without
+    /// touching process-global environment state (tests run in parallel).
+    fn parse(value: &str, fallback: GpuBackendPolicy) -> GpuBackendPolicy {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "cpu" | "off" | "0" => GpuBackendPolicy::Disabled,
+            "gpu" | "auto" | "1" => GpuBackendPolicy::Auto,
+            "shared" | "warm" => GpuBackendPolicy::Shared,
+            _ => fallback,
+        }
+    }
+
+    /// Stable log spelling.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            GpuBackendPolicy::Disabled => "disabled",
+            GpuBackendPolicy::Auto => "auto",
+            GpuBackendPolicy::Shared => "shared",
+        }
+    }
+}
+
+/// Outcome of one GPU-route attempt — see
+/// [`PreviewRenderContext::render_on_gpu`].
+enum GpuRender {
+    /// The GPU pipeline produced the frame (its reported backend may still be
+    /// `Cpu` if the executor fell back for this frame).
+    Frame(RenderedFrame),
+    /// The request was superseded; the caller must serve the newer one.
+    Cancelled,
+    /// No GPU in play (policy, no adapter, or executor error): use the CPU
+    /// renderer.
+    Unavailable,
+}
+
 /// Persistent per-worker render resources for the live preview.
 ///
 /// WHY THIS EXISTS
@@ -910,12 +1018,256 @@ pub struct PreviewRenderContext {
     renderer: Option<TimelineRenderer>,
     raster_w: u32,
     raster_h: u32,
+    /// Backend selection for this context (see [`GpuBackendPolicy`]).
+    gpu_policy: GpuBackendPolicy,
+    /// The GPU pipeline, once initialization succeeded. `None` +
+    /// `gpu_init_attempted == false` means "not tried yet"; `None` + `true`
+    /// means "tried, no adapter" — never retried for this context.
+    gpu: Option<GpuPreviewSlot>,
+    gpu_init_attempted: bool,
+    /// Handle to the process-wide warm device, when this context
+    /// participates in sharing. Read (clone-or-nothing) on first frame;
+    /// published into after a successful cold init. Never blocks on I/O.
+    shared_device: Option<SharedGpuDevice>,
+    /// Wall time of the one-time GPU initialization (diagnostic: proves init
+    /// happened once, not per frame).
+    gpu_init_us: Option<u64>,
+    /// Last backend handed to [`PreviewRenderContext::backend_changed`].
+    last_reported_backend: Option<PreviewBackend>,
+}
+
+/// A [`RenderPipeline`] sized to the current raster, plus the font store it
+/// was last given (so a snapshot-font change is detected by pointer compare
+/// instead of being re-seated — and re-cloned — every frame).
+struct GpuPreviewSlot {
+    pipeline: RenderPipeline,
+    raster_w: u32,
+    raster_h: u32,
+    font_store: Arc<FontStore>,
 }
 
 impl PreviewRenderContext {
     /// Empty context: the engine and renderer materialize on first render.
+    ///
+    /// GPU policy is [`GpuBackendPolicy::Disabled`] — every existing caller
+    /// (one-shot renders, harnesses, tests) keeps the exact CPU behaviour it
+    /// had before the GPU integration. The live render worker opts in through
+    /// [`PreviewRenderContext::new_live_preview`].
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Context with an explicit backend policy (see [`GpuBackendPolicy`]).
+    pub fn new_with_gpu_policy(gpu_policy: GpuBackendPolicy) -> Self {
+        Self {
+            gpu_policy,
+            ..Self::default()
+        }
+    }
+
+    /// Context for the LIVE render worker: the one long-lived preview context
+    /// that renders 30–60 frames/s and therefore the only one where GPU
+    /// initialization pays for itself. Defaults to
+    /// [`GpuBackendPolicy::Auto`] and honours `OCTAVIUS_PREVIEW_BACKEND`.
+    /// Paused stills use [`PreviewRenderContext::new_paused_preview`]
+    /// instead (warm-device reuse, never cold acquisition).
+    pub fn new_live_preview() -> Self {
+        Self::new_with_gpu_policy(GpuBackendPolicy::from_env(GpuBackendPolicy::Auto))
+    }
+
+    /// Live-worker context that publishes its cold-initialized device into
+    /// `shared` (and reuses whatever is already there). Same policy as
+    /// [`PreviewRenderContext::new_live_preview`]; the slot is only ever
+    /// cloned-or-stored, so sharing adds no blocking and no new failure mode.
+    pub fn new_live_preview_shared(shared: SharedGpuDevice) -> Self {
+        let mut ctx = Self::new_live_preview();
+        ctx.shared_device = Some(shared);
+        ctx
+    }
+
+    /// Context for PAUSED stills (seek/scrub/effect-drag renders): policy
+    /// [`GpuBackendPolicy::Shared`], so stills render on the GPU exactly when
+    /// a warm device already exists and stay on the identical CPU path
+    /// otherwise — a one-shot seek never pays cold acquisition. The
+    /// `OCTAVIUS_PREVIEW_BACKEND=cpu` kill switch still forces `Disabled`.
+    pub fn new_paused_preview(shared: SharedGpuDevice) -> Self {
+        let policy = match GpuBackendPolicy::from_env(GpuBackendPolicy::Shared) {
+            GpuBackendPolicy::Disabled => GpuBackendPolicy::Disabled,
+            _ => GpuBackendPolicy::Shared,
+        };
+        Self {
+            gpu_policy: policy,
+            shared_device: Some(shared),
+            ..Self::default()
+        }
+    }
+
+    /// The backend policy this context was constructed with.
+    pub fn gpu_policy(&self) -> GpuBackendPolicy {
+        self.gpu_policy
+    }
+
+    /// Whether this context ever attempted GPU initialization (once per
+    /// context, first rendered frame).
+    pub fn gpu_initialization_attempted(&self) -> bool {
+        self.gpu_init_attempted
+    }
+
+    /// Whether a GPU pipeline is live and can serve the next frame.
+    pub fn gpu_pipeline_ready(&self) -> bool {
+        self.gpu.is_some()
+    }
+
+    /// Wall time of the one-time GPU init, when one happened.
+    pub fn gpu_init_elapsed_us(&self) -> Option<u64> {
+        self.gpu_init_us
+    }
+
+    /// Feed the backend a frame rendered on; returns `true` the first time and
+    /// after every flip, `false` when it is unchanged. Lets the desktop log
+    /// one line per backend transition instead of one per frame.
+    pub fn backend_changed(&mut self, backend: PreviewBackend) -> bool {
+        if self.last_reported_backend == Some(backend) {
+            return false;
+        }
+        self.last_reported_backend = Some(backend);
+        true
+    }
+
+    /// Publish this context's device into the shared slot (set-if-empty), so
+    /// a context that cold-initialized first warms every later context. A
+    /// poisoned or already-filled slot is left alone: sharing is best-effort,
+    /// correctness never depends on it.
+    fn publish_shared_device(&self, pipeline: &RenderPipeline) {
+        let Some(device) = pipeline.gpu_device() else {
+            return;
+        };
+        let Some(shared) = self.shared_device.clone() else {
+            return;
+        };
+        let mut slot = match shared.lock() {
+            Ok(slot) => slot,
+            // Poisoned or otherwise unusable: sharing is best-effort, the
+            // local pipeline keeps working regardless.
+            Err(_) => return,
+        };
+        if slot.is_none() {
+            *slot = Some(device);
+        }
+    }
+
+    /// The GPU route: initialize once, keep the pipeline sized to the current
+    /// raster, render the SAME evaluated frame the CPU path would consume.
+    ///
+    /// Everything that can go wrong maps to [`GpuRender::Unavailable`] so the
+    /// caller falls through to the CPU renderer — the integration adds a fast
+    /// path, never a new way to fail a frame. The only error that propagates
+    /// is one the CPU fallback also could not serve.
+    #[allow(clippy::too_many_arguments)]
+    fn render_on_gpu(
+        &mut self,
+        frame: &EvaluatedFrame,
+        providers: &HashMap<String, Arc<dyn ner_decoder::FrameProvider>>,
+        font_store: &Arc<FontStore>,
+        cancel: &Arc<AtomicBool>,
+        raster_w: u32,
+        raster_h: u32,
+        stages: &mut SceneStageTimings,
+    ) -> anyhow::Result<GpuRender> {
+        use std::sync::atomic::Ordering;
+
+        if self.gpu_policy == GpuBackendPolicy::Disabled {
+            return Ok(GpuRender::Unavailable);
+        }
+        if self.gpu.is_none() {
+            // Warm-device reuse first: cloning a handle out of the shared
+            // slot builds a pipeline synchronously — no acquisition, no
+            // blocking, and `gpu_init_us` stays `None` so warm reuse is
+            // distinguishable from a cold init in diagnostics.
+            let warm = self.shared_device.clone().and_then(|shared| {
+                let slot = shared.lock().ok()?;
+                slot.clone()
+            });
+            if let Some(device) = warm {
+                let mut pipeline = RenderPipeline::with_device(raster_w, raster_h, device);
+                pipeline.set_font_store(Arc::clone(font_store));
+                self.gpu = Some(GpuPreviewSlot {
+                    pipeline,
+                    raster_w,
+                    raster_h,
+                    font_store: Arc::clone(font_store),
+                });
+            } else if self.gpu_policy == GpuBackendPolicy::Shared {
+                // `Shared` stills never pay cold acquisition: without a warm
+                // device this frame is a CPU frame, with the same fail-loudly
+                // verdict the still path has always had.
+                return Ok(GpuRender::Unavailable);
+            } else if !self.gpu_init_attempted {
+                // One-time, first-frame cold initialization. Deliberately
+                // lazy: a context that renders once never owns a device, and
+                // a context that never renders never pays the (hundreds of
+                // ms) adapter/device acquisition.
+                self.gpu_init_attempted = true;
+                let t0 = Instant::now();
+                let mut pipeline = RenderPipeline::with_backend_blocking(raster_w, raster_h, None);
+                self.gpu_init_us = Some(t0.elapsed().as_micros() as u64);
+                if pipeline.has_gpu() {
+                    // Seat the snapshot fonts at construction: the reseat
+                    // check below compares by pointer, so without this the
+                    // first snapshot's frames would render with default
+                    // fonts on both the GPU text path and the CPU fallback.
+                    pipeline.set_font_store(Arc::clone(font_store));
+                    // The adapter's identity is logged by the pipeline itself
+                    // (`[PIPELINE] GPU initialized: <name> (<type>)`).
+                    self.publish_shared_device(&pipeline);
+                    self.gpu = Some(GpuPreviewSlot {
+                        pipeline,
+                        raster_w,
+                        raster_h,
+                        font_store: Arc::clone(font_store),
+                    });
+                }
+                // No adapter: `self.gpu` stays `None` with `gpu_init_attempted`
+                // set, so the session stays on CPU without retrying every frame.
+            }
+        }
+        let Some(slot) = self.gpu.as_mut() else {
+            return Ok(GpuRender::Unavailable);
+        };
+        // Raster size and fonts move with the quality governor and the
+        // snapshot; both are reseated in place. The device — the expensive
+        // part — is initialized exactly once.
+        if slot.raster_w != raster_w || slot.raster_h != raster_h {
+            slot.pipeline.set_size(raster_w, raster_h);
+            slot.raster_w = raster_w;
+            slot.raster_h = raster_h;
+        }
+        if !Arc::ptr_eq(&slot.font_store, font_store) {
+            slot.pipeline.set_font_store(Arc::clone(font_store));
+            slot.font_store = Arc::clone(font_store);
+        }
+        if cancel.load(Ordering::Acquire) {
+            return Ok(GpuRender::Cancelled);
+        }
+        // Sub-stage wall time of the raster pass only: the one-time init above
+        // is reported separately (`gpu_init_elapsed_us`) so it cannot masquerade
+        // as a steady-state frame cost in the percentile window.
+        let t0 = Instant::now();
+        let outcome = slot
+            .pipeline
+            .render_frame_cancellable(frame, providers, cancel);
+        stages.raster_us = t0.elapsed().as_micros() as u64;
+        match outcome? {
+            None => Ok(GpuRender::Cancelled),
+            Some((rendered, raster, backend)) => {
+                stages.raster = raster;
+                stages.backend = match backend {
+                    RenderBackend::Gpu => PreviewBackend::Gpu,
+                    RenderBackend::Cpu => PreviewBackend::Cpu,
+                };
+                Ok(GpuRender::Frame(rendered))
+            }
+        }
     }
 
     /// [`render_preview_cancellable_with_state`] with the engine and renderer
@@ -976,30 +1328,55 @@ impl PreviewRenderContext {
         // Project space → raster space, BEFORE the renderer allocates its canvas.
         // The renderer then works exactly as before, only smaller.
         ner_evaluation::raster_scale::apply_raster_scale(&mut frame, raster_scale);
-        let renderer = match self.renderer.as_mut() {
-            Some(renderer) if self.raster_w == raster_w && self.raster_h == raster_h => renderer,
-            _ => {
-                self.renderer = Some(TimelineRenderer::new(raster_w, raster_h));
-                self.raster_w = raster_w;
-                self.raster_h = raster_h;
-                self.renderer.as_mut().expect("renderer just created")
-            }
-        };
-        renderer.set_font_store(Arc::clone(font_store));
-        renderer.set_cancel_flag(Arc::clone(cancel));
-        let t0 = Instant::now();
-        let (rendered, raster) = match renderer.render_frame_timed(&frame, providers) {
-            Ok(output) => output,
-            Err(error) => {
-                return if error.is::<PreviewRenderCancelled>() {
-                    Ok(None)
-                } else {
-                    Err(error)
+        // GPU route first (live-preview policy only): the SAME evaluated frame
+        // the CPU renderer below would consume, handed to the existing
+        // GPU-capable `RenderPipeline`. The pipeline is initialized once, on
+        // this frame, and reseated — never rebuilt — when the raster size or
+        // the snapshot fonts change. Policy disabled, no adapter, or an
+        // executor error all fall through to the CPU renderer, which is
+        // byte-for-byte the pre-integration path.
+        let rendered = match self.render_on_gpu(
+            &frame,
+            providers,
+            font_store,
+            cancel,
+            raster_w,
+            raster_h,
+            &mut stages,
+        )? {
+            GpuRender::Frame(rendered) => rendered,
+            GpuRender::Cancelled => return Ok(None),
+            GpuRender::Unavailable => {
+                let renderer = match self.renderer.as_mut() {
+                    Some(renderer) if self.raster_w == raster_w && self.raster_h == raster_h => {
+                        renderer
+                    }
+                    _ => {
+                        self.renderer = Some(TimelineRenderer::new(raster_w, raster_h));
+                        self.raster_w = raster_w;
+                        self.raster_h = raster_h;
+                        self.renderer.as_mut().expect("renderer just created")
+                    }
                 };
+                renderer.set_font_store(Arc::clone(font_store));
+                renderer.set_cancel_flag(Arc::clone(cancel));
+                let t0 = Instant::now();
+                let (rendered, raster) = match renderer.render_frame_timed(&frame, providers) {
+                    Ok(output) => output,
+                    Err(error) => {
+                        return if error.is::<PreviewRenderCancelled>() {
+                            Ok(None)
+                        } else {
+                            Err(error)
+                        };
+                    }
+                };
+                stages.raster_us = t0.elapsed().as_micros() as u64;
+                stages.raster = raster;
+                stages.backend = PreviewBackend::Cpu;
+                rendered
             }
         };
-        stages.raster_us = t0.elapsed().as_micros() as u64;
-        stages.raster = raster;
         if cancel.load(Ordering::Acquire) {
             return Ok(None);
         }
@@ -1018,14 +1395,22 @@ impl PreviewRenderContext {
 
     /// Drain the last render's primary-frame fetch failures (clears the
     /// record). Empty when no renderer has materialized yet or the last
-    /// frame fetched cleanly. The still path drains this after every
-    /// successful render and fails loudly on provider-present failures;
-    /// the worker never drains (its hold-last-frame policy is unchanged).
+    /// frame fetched cleanly. Drains BOTH the CPU renderer and the GPU
+    /// slot's pipeline, so a still that rendered on the GPU fails loudly on
+    /// missing media exactly like a CPU still does. The still path drains
+    /// this after every successful render and fails loudly on
+    /// provider-present failures; the worker never drains (its
+    /// hold-last-frame policy is unchanged).
     pub fn take_fetch_failures(&mut self) -> Vec<FrameFetchFailure> {
-        self.renderer
+        let mut failures = self
+            .renderer
             .as_mut()
             .map(|renderer| renderer.take_fetch_failures())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if let Some(slot) = self.gpu.as_mut() {
+            failures.extend(slot.pipeline.take_fetch_failures());
+        }
+        failures
     }
 }
 
@@ -1534,5 +1919,416 @@ mod tests {
             cached.rgba, plain.rgba,
             "cached font store must not change rendered pixels"
         );
+    }
+
+    // --- GPU backend selection / cancellation (Phase 3 integration) ---
+
+    /// `OCTAVIUS_PREVIEW_BACKEND` mapping: explicit CPU forces the CPU path,
+    /// explicit GPU/auto opts in, anything unrecognized keeps the caller's
+    /// default (so a typo can never silently disable a requested GPU).
+    #[test]
+    fn gpu_backend_env_values_map_to_policies() {
+        for value in ["cpu", "CPU", " off ", "0"] {
+            assert_eq!(
+                GpuBackendPolicy::parse(value, GpuBackendPolicy::Auto),
+                GpuBackendPolicy::Disabled,
+                "{value} must force the CPU path"
+            );
+        }
+        for value in ["gpu", "GPU", "auto", "1"] {
+            assert_eq!(
+                GpuBackendPolicy::parse(value, GpuBackendPolicy::Disabled),
+                GpuBackendPolicy::Auto,
+                "{value} must opt in to the GPU path"
+            );
+        }
+        for value in ["shared", "SHARED", " warm "] {
+            assert_eq!(
+                GpuBackendPolicy::parse(value, GpuBackendPolicy::Auto),
+                GpuBackendPolicy::Shared,
+                "{value} must select warm-device reuse without cold init"
+            );
+        }
+        assert_eq!(GpuBackendPolicy::Disabled.as_str(), "disabled");
+        assert_eq!(GpuBackendPolicy::Auto.as_str(), "auto");
+        assert_eq!(GpuBackendPolicy::Shared.as_str(), "shared");
+        for value in ["", "nonsense", "yes"] {
+            assert_eq!(
+                GpuBackendPolicy::parse(value, GpuBackendPolicy::Disabled),
+                GpuBackendPolicy::Disabled,
+                "{value} must keep the caller's default"
+            );
+            assert_eq!(
+                GpuBackendPolicy::parse(value, GpuBackendPolicy::Auto),
+                GpuBackendPolicy::Auto
+            );
+        }
+    }
+
+    /// Backend selection: a `Disabled` context must never probe for an adapter.
+    /// Every one-shot caller (export harnesses, stills, tests) builds its
+    /// context per frame, so an implicit probe would add wgpu device
+    /// acquisition to each of them.
+    #[test]
+    fn gpu_policy_disabled_never_attempts_gpu_initialization() {
+        let p = project_with_clip();
+        let state = project_to_state(&p);
+        let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
+        let font_store = Arc::new(FontStore::new());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut ctx = PreviewRenderContext::new();
+        assert_eq!(ctx.gpu_policy(), GpuBackendPolicy::Disabled);
+        let Some((rendered, stages)) = ctx
+            .render_preview_cancellable_with_state(
+                &state,
+                scene_fps(&p),
+                2000.0,
+                64,
+                36,
+                &providers,
+                &font_store,
+                &cancel,
+                1.0,
+            )
+            .unwrap()
+        else {
+            panic!("unflagged render must complete");
+        };
+        assert_eq!((rendered.width, rendered.height), (64, 36));
+        assert_eq!(stages.backend, PreviewBackend::Cpu);
+        assert_eq!(
+            (stages.internal_width, stages.internal_height),
+            (state.width, state.height),
+            "raster stays full-canvas; the preview downsamples after"
+        );
+        assert!(
+            !ctx.gpu_initialization_attempted(),
+            "Disabled policy must never probe for an adapter"
+        );
+        assert_eq!(ctx.gpu_init_elapsed_us(), None);
+    }
+
+    /// Render helper shared by the sharing tests: one unflagged frame through
+    /// any context, returning its reported backend.
+    fn render_one_frame(
+        ctx: &mut PreviewRenderContext,
+        state: &ProjectState,
+        fps: f64,
+        providers: &HashMap<String, Arc<dyn ner_decoder::FrameProvider>>,
+        font_store: &Arc<FontStore>,
+        cancel: &Arc<AtomicBool>,
+        time_ms: f64,
+    ) -> PreviewBackend {
+        let (rendered, stages) = ctx
+            .render_preview_cancellable_with_state(
+                state, fps, time_ms, 64, 36, providers, font_store, cancel, 1.0,
+            )
+            .unwrap()
+            .expect("unflagged render must complete");
+        assert_eq!((rendered.width, rendered.height), (64, 36));
+        stages.backend
+    }
+
+    /// Warm-device sharing: whichever context initializes first publishes the
+    /// device; a `Shared` still then renders on the GPU WITHOUT a cold init
+    /// (`gpu_init_us` stays `None`, no second acquisition). Without an
+    /// adapter the still stays on CPU and never probes — same pixels policy,
+    /// no new failure mode.
+    #[test]
+    fn shared_policy_reuses_a_warm_device_without_cold_init() {
+        let p = project_with_clip();
+        let state = project_to_state(&p);
+        let fps = scene_fps(&p);
+        let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
+        let font_store = Arc::new(FontStore::new());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let shared = SharedGpuDevice::default();
+
+        let mut warmer = PreviewRenderContext::new_live_preview_shared(shared.clone());
+        let warm_backend = render_one_frame(
+            &mut warmer,
+            &state,
+            fps,
+            &providers,
+            &font_store,
+            &cancel,
+            2000.0,
+        );
+
+        let mut still = PreviewRenderContext::new_paused_preview(shared.clone());
+        assert_eq!(still.gpu_policy(), GpuBackendPolicy::Shared);
+        let still_backend = render_one_frame(
+            &mut still,
+            &state,
+            fps,
+            &providers,
+            &font_store,
+            &cancel,
+            2000.0,
+        );
+
+        if warmer.gpu_pipeline_ready() {
+            println!("sharing test: warm device published, still reuses it (no cold init)");
+            assert_eq!(warm_backend, PreviewBackend::Gpu);
+            assert!(
+                shared.lock().unwrap_or_else(|e| e.into_inner()).is_some(),
+                "the first successful init must publish the warm device"
+            );
+            assert!(
+                still.gpu_pipeline_ready(),
+                "a still must reuse the published device"
+            );
+            assert_eq!(
+                still.gpu_init_elapsed_us(),
+                None,
+                "reuse must not pay cold acquisition"
+            );
+            assert!(
+                !still.gpu_initialization_attempted(),
+                "reuse must not probe for an adapter"
+            );
+            assert_eq!(
+                still_backend,
+                PreviewBackend::Gpu,
+                "the still renders where the worker renders"
+            );
+        } else {
+            println!("sharing test: no adapter, still stays CPU without probing");
+            assert_eq!(warm_backend, PreviewBackend::Cpu);
+            assert!(
+                shared.lock().unwrap_or_else(|e| e.into_inner()).is_none(),
+                "a failed init must publish nothing"
+            );
+            assert_eq!(still_backend, PreviewBackend::Cpu);
+            assert!(
+                !still.gpu_initialization_attempted(),
+                "Shared stills never probe, with or without an adapter"
+            );
+        }
+    }
+
+    /// A `Shared` still with no warm device anywhere renders CPU and probes
+    /// nothing: cold-app seeks stay fast and identical to the old behaviour.
+    #[test]
+    fn shared_policy_without_a_warm_device_is_cpu_and_probes_nothing() {
+        let p = project_with_clip();
+        let state = project_to_state(&p);
+        let fps = scene_fps(&p);
+        let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
+        let font_store = Arc::new(FontStore::new());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut still = PreviewRenderContext::new_paused_preview(SharedGpuDevice::default());
+
+        let backend = render_one_frame(
+            &mut still,
+            &state,
+            fps,
+            &providers,
+            &font_store,
+            &cancel,
+            2000.0,
+        );
+        assert_eq!(backend, PreviewBackend::Cpu);
+        assert!(!still.gpu_initialization_attempted());
+        assert_eq!(still.gpu_init_elapsed_us(), None);
+        assert!(!still.gpu_pipeline_ready());
+    }
+
+    /// Auto policy: initialize ONCE, on the first frame, then reuse — and
+    /// report the backend that ACTUALLY rendered each frame. With an adapter
+    /// present that must be `Gpu`; without one it must be an honest `Cpu`,
+    /// never a `Gpu` claimed on the strength of a probe.
+    #[test]
+    fn auto_gpu_policy_initializes_once_and_reports_the_backend_that_rendered() {
+        let p = project_with_clip();
+        let state = project_to_state(&p);
+        let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
+        let font_store = Arc::new(FontStore::new());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut ctx = PreviewRenderContext::new_with_gpu_policy(GpuBackendPolicy::Auto);
+
+        let render_at = |ctx: &mut PreviewRenderContext, time_ms: f64| {
+            ctx.render_preview_cancellable_with_state(
+                &state,
+                scene_fps(&p),
+                time_ms,
+                64,
+                36,
+                &providers,
+                &font_store,
+                &cancel,
+                1.0,
+            )
+            .unwrap()
+            .expect("unflagged render must complete")
+        };
+
+        let (first, stages) = render_at(&mut ctx, 2000.0);
+        assert_eq!((first.width, first.height), (64, 36));
+        assert!(
+            ctx.gpu_initialization_attempted(),
+            "the first frame pays the one-time initialization"
+        );
+        let init_us = ctx
+            .gpu_init_elapsed_us()
+            .expect("initialization must be timed");
+
+        let (second, stages2) = render_at(&mut ctx, 2033.0);
+        assert_eq!((second.width, second.height), (64, 36));
+        assert_eq!(
+            ctx.gpu_init_elapsed_us(),
+            Some(init_us),
+            "initialization must happen once per context, not per frame"
+        );
+        assert_eq!(
+            stages2.backend, stages.backend,
+            "the backend must not flap between frames"
+        );
+        // Visible with `-- --nocapture`: the machine's actual outcome, so a
+        // green run says WHICH backend was exercised rather than implying one.
+        eprintln!(
+            "gpu policy=auto adapter={} init_us={:?} frame_path={}",
+            ctx.gpu_pipeline_ready(),
+            ctx.gpu_init_elapsed_us(),
+            stages.backend.as_str(),
+        );
+        if ctx.gpu_pipeline_ready() {
+            assert_eq!(
+                stages.backend,
+                PreviewBackend::Gpu,
+                "an available GPU must be the one that renders"
+            );
+        } else {
+            assert_eq!(
+                stages.backend,
+                PreviewBackend::Cpu,
+                "no adapter must be reported as CPU, never as GPU"
+            );
+        }
+        // Accounting stays meaningful on either backend: the raster geometry
+        // (full canvas, then downsampled) and the clip coverage the
+        // black-frame signal reads from.
+        assert_eq!(
+            (stages.internal_width, stages.internal_height),
+            (state.width, state.height),
+            "both backends rasterize the same canvas geometry"
+        );
+        assert!(
+            stages.raster.evaluated_clips >= 1,
+            "clip coverage must be reported on the active backend, got {stages:?}"
+        );
+        assert!(
+            stages.raster.visible_clips >= 1,
+            "the project's clip is visible at 2000ms"
+        );
+    }
+
+    /// A request cancelled before it starts yields no frame AND does no work —
+    /// in particular it never pays for GPU initialization, so a rapid scrub
+    /// cannot stack device acquisitions behind cancelled renders.
+    #[test]
+    fn cancelled_request_returns_no_frame_without_touching_the_gpu() {
+        let p = project_with_clip();
+        let state = project_to_state(&p);
+        let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
+        let font_store = Arc::new(FontStore::new());
+        let cancel = Arc::new(AtomicBool::new(true));
+        let mut ctx = PreviewRenderContext::new_with_gpu_policy(GpuBackendPolicy::Auto);
+        let outcome = ctx
+            .render_preview_cancellable_with_state(
+                &state,
+                scene_fps(&p),
+                2000.0,
+                64,
+                36,
+                &providers,
+                &font_store,
+                &cancel,
+                1.0,
+            )
+            .expect("cancellation is not an error");
+        assert!(outcome.is_none(), "a cancelled request must yield no frame");
+        assert!(
+            !ctx.gpu_initialization_attempted(),
+            "a cancelled request must not pay for GPU initialization"
+        );
+    }
+
+    /// Mid-session supersede on a GPU-enabled context: frame N renders, the
+    /// generation flag flips (seek / transport abort), and frame N+1 with that
+    /// flag must return `None` — the pixels an older generation produced can
+    /// never be handed back after a newer request took over.
+    #[test]
+    fn superseded_render_is_dropped_after_a_successful_frame() {
+        let p = project_with_clip();
+        let state = project_to_state(&p);
+        let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
+        let font_store = Arc::new(FontStore::new());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut ctx = PreviewRenderContext::new_with_gpu_policy(GpuBackendPolicy::Auto);
+
+        let live = ctx
+            .render_preview_cancellable_with_state(
+                &state,
+                scene_fps(&p),
+                2000.0,
+                64,
+                36,
+                &providers,
+                &font_store,
+                &cancel,
+                1.0,
+            )
+            .unwrap()
+            .expect("first, unflagged render must produce a frame");
+        let backend_after_first = live.1.backend;
+        assert!(
+            ctx.backend_changed(backend_after_first),
+            "the first report is always a change"
+        );
+
+        // The supersede: the same flag this render would have used is set.
+        cancel.store(true, std::sync::atomic::Ordering::Release);
+        let superseded = ctx
+            .render_preview_cancellable_with_state(
+                &state,
+                scene_fps(&p),
+                2066.0,
+                64,
+                36,
+                &providers,
+                &font_store,
+                &cancel,
+                1.0,
+            )
+            .expect("cancellation is not an error");
+        assert!(
+            superseded.is_none(),
+            "a superseded render must drop its pixels, not return them"
+        );
+        assert!(
+            ctx.gpu_init_elapsed_us().is_some(),
+            "the first frame still ran and paid the one-time init"
+        );
+        assert!(
+            !ctx.backend_changed(backend_after_first),
+            "a dropped frame reports no backend transition"
+        );
+    }
+
+    /// The transition log only speaks on flips: first report, then only when
+    /// the backend actually changes (CPU→GPU after init, GPU→CPU after a
+    /// fallback).
+    #[test]
+    fn backend_changed_reports_only_flips() {
+        let mut ctx = PreviewRenderContext::new();
+        assert!(
+            ctx.backend_changed(PreviewBackend::Cpu),
+            "the first report is always a change"
+        );
+        assert!(!ctx.backend_changed(PreviewBackend::Cpu));
+        assert!(ctx.backend_changed(PreviewBackend::Gpu));
+        assert!(!ctx.backend_changed(PreviewBackend::Gpu));
+        assert!(ctx.backend_changed(PreviewBackend::Cpu));
     }
 }
