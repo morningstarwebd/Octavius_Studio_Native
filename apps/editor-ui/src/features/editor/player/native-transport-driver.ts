@@ -77,6 +77,21 @@ export type NativeInvoke = <T>(
 ) => Promise<T> | null;
 
 /**
+ * Where a seek was initiated. Recorded on the intent, forwarded to the native
+ * command, and logged on both sides so a "click stopped playback" report can
+ * prove whether the pause came from a ruler click, a drag scrub, or a stale
+ * deferred seek — instead of every seek looking identical in the logs.
+ */
+export type NativeSeekOrigin =
+	| "ruler"
+	| "rulerClick"
+	| "rulerDrag"
+	| "playheadDrag"
+	| "seekBarDrag"
+	| "timelineRuler"
+	| "unknown";
+
+/**
  * Routes transport intents to the native engine.
  *
  * Pure with respect to app state — it only issues commands and returns the
@@ -86,7 +101,7 @@ export interface NativeTransportRouter {
 	play(): Promise<NativePlaybackTransport | null>;
 	pause(): Promise<NativePlaybackTransport | null>;
 	toggle(currentlyPlaying: boolean): Promise<NativePlaybackTransport | null>;
-	seek(timeMs: number): Promise<NativePlaybackTransport | null>;
+	seek(timeMs: number, origin?: NativeSeekOrigin): Promise<NativePlaybackTransport | null>;
 	stepFrames(frames: number): Promise<NativePlaybackTransport | null>;
 	/** Stop: pause + rewind to 0 (no stop button exists yet; API-ready). */
 	stop(): Promise<NativePlaybackTransport | null>;
@@ -131,9 +146,16 @@ export function createNativeTransportRouter(invoke: NativeInvoke): NativeTranspo
 					: invoke<NativePlaybackTransport>("octavius_playback_play"),
 			),
 
-		// `time_ms` on the Rust side; Tauri expects camelCase from JS.
-		seek: (timeMs: number) =>
-			settle(invoke<NativePlaybackTransport>("octavius_playback_seek", { timeMs })),
+	// `time_ms` on the Rust side; Tauri expects camelCase from JS.
+	// `origin` is omitted (not `undefined`) when absent so the wire shape
+	// for legacy callers is bit-identical to before.
+	seek: (timeMs: number, origin?: NativeSeekOrigin) =>
+		settle(
+			invoke<NativePlaybackTransport>(
+				"octavius_playback_seek",
+				origin === undefined ? { timeMs } : { timeMs, origin },
+			),
+		),
 
 		// The native step is ±1 frame, so a multi-frame step is that many steps.
 		// In practice `frames` is ±1 (arrow keys); the loop keeps the result
@@ -388,7 +410,7 @@ export function driveNativeTransport(
 		| { type: "play" }
 		| { type: "pause" }
 		| { type: "toggle"; currentlyPlaying: boolean }
-		| { type: "seek"; timeMs: number }
+		| { type: "seek"; timeMs: number; origin?: NativeSeekOrigin }
 		| { type: "stepFrames"; frames: number }
 		| { type: "rate"; rate: number }
 		// Added for the `loop` AI tool / `/loop`: the native clock owns looping,
@@ -402,8 +424,9 @@ export function driveNativeTransport(
 	// target (seek time, step count, rate). Shell-only so the browser is quiet.
 	if (isNativeShell()) {
 		const detail =
-			intent.type === "seek" ? ` timeMs=${intent.timeMs}`
-			: intent.type === "stepFrames" ? ` frames=${intent.frames}`
+			intent.type === "seek"
+				? ` timeMs=${intent.timeMs} origin=${intent.origin ?? "unknown"}`
+				: intent.type === "stepFrames" ? ` frames=${intent.frames}`
 			: intent.type === "rate" ? ` rate=${intent.rate}`
 			: intent.type === "loop" ? ` in=${intent.inMs} out=${intent.outMs}`
 			: intent.type === "toggle" ? ` currentlyPlaying=${intent.currentlyPlaying}`
@@ -431,7 +454,7 @@ export function driveNativeTransport(
 			case "toggle":
 				return nativeTransportRouter.toggle(intent.currentlyPlaying);
 			case "seek":
-				return nativeTransportRouter.seek(intent.timeMs);
+				return nativeTransportRouter.seek(intent.timeMs, intent.origin);
 			case "stepFrames":
 				return nativeTransportRouter.stepFrames(intent.frames);
 			case "rate":
