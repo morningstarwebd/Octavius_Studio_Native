@@ -9,8 +9,10 @@ import {
 	finishNativeSeek,
 	isNativeTransportDriving,
 	noteNativeSeek,
+	type NativeSeekOrigin,
 } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
+import { pvLog } from "../bridge/preview-diag";
 import { useRafThrottle } from "../hooks/use-raf-throttle";
 
 interface RulerProps {
@@ -262,9 +264,11 @@ const Ruler = ({
   }, [draw, scrollContainerRef]);
 
 	// The synchronous scrub body: one local + native seek at `clientX`.
-	// Shared by the RAF throttle (pointer storms) and the release commit
-	// (which must land the exact drop position, not a throttled sample).
-	const performRulerSeek = (clientX: number): number | null => {
+	// Shared by the press commit, the RAF throttle (pointer storms) and the
+	// release commit (which must land the exact drop position, not a throttled
+	// sample). Every leg commits synchronously so the UI playhead never waits
+	// for a future tick.
+	const performRulerSeek = (clientX: number, origin: NativeSeekOrigin): number | null => {
 		// For rAF mode, read actual scrollLeft at seek time to avoid prop lag
 		const actualScrollLeft = scrollContainerRef?.current?.scrollLeft ?? scrollLeft;
 		const rect = canvasRef.current?.getBoundingClientRect();
@@ -278,35 +282,48 @@ const Ruler = ({
 		const timeMs = pxToMs(clickPosition, pixelsPerMs);
 
 		engineDispatch(setPlayhead(timeMs));
-		void driveNativeTransport({ type: "seek", timeMs });
+		void driveNativeTransport({ type: "seek", timeMs, origin });
 		void driveNativeAudio({ type: "seek", timeMs });
 		noteNativeSeek();
 		return timeMs;
 	};
 
+	// Drag-to-scrub: press and move anywhere on the ruler to scrub the playhead.
+	const dragScrubbingRef = useRef(false);
+	const lastClientXRef = useRef(0);
+	// True once the pointer actually moved: distinguishes a single click
+	// (press + release, no move) from a drag scrub. Decided at release — the
+	// press commit cannot know the future — and used for the release origin.
+	const dragMovedRef = useRef(false);
+
 	// Scrub seek: RAF-throttled so a pointermove storm dispatches at most one
 	// setPlayhead + seek per frame — matching playhead.tsx drag physics. Raw
 	// per-event dispatches here made ruler scrubbing measurably heavier than
 	// playhead dragging even though it's the same gesture.
+	//
+	// The guard below is the click fix: a throttled callback scheduled during
+	// the gesture can fire AFTER the release already committed and resumed
+	// playback. Without the guard that stale seek pauses the transport again —
+	// a ruler click during playback stranded it in pause. The release commit
+	// is authoritative; late throttled samples are dropped.
 	const throttledSeekFromClientX = useRafThrottle((clientX: number) => {
-		performRulerSeek(clientX);
+		if (!dragScrubbingRef.current) return;
+		performRulerSeek(clientX, "ruler");
 	});
 
 	const seekFromClientX = (clientX: number) => {
 		throttledSeekFromClientX(clientX);
 	};
 
-  const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    seekFromClientX(e.clientX);
-  };
-
-	// Drag-to-scrub: press and move anywhere on the ruler to scrub the playhead.
-	const dragScrubbingRef = useRef(false);
-	const lastClientXRef = useRef(0);
-
+	// Press/move/release handlers: pointer events cover mouse, touch and pen.
+	// There is deliberately NO onClick handler — a click is press + release
+	// with no movement, already committed by endDrag. A separate click seek
+	// would be RAF-deferred and land after the release's resume-play,
+	// re-pausing a transport the user never asked to stop.
 	const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
 		e.preventDefault();
 		dragScrubbingRef.current = true;
+		dragMovedRef.current = false;
 		lastClientXRef.current = e.clientX;
 		// Capture whether playback was active so the release can resume it:
 		// every native seek pauses by design.
@@ -316,33 +333,44 @@ const Ruler = ({
 		} catch {
 			/* noop */
 		}
-		seekFromClientX(e.clientX);
+		// Synchronous, NOT throttled: a press is a single event, so throttling
+		// buys nothing — and a deferred press-seek would fire after the
+		// release's resume-play on a click, re-pausing the transport.
+		performRulerSeek(e.clientX, "ruler");
 	};
 
 	const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
 		if (!dragScrubbingRef.current) return;
+		if (e.clientX !== lastClientXRef.current) dragMovedRef.current = true;
 		lastClientXRef.current = e.clientX;
 		seekFromClientX(e.clientX);
 	};
 
-  const endDrag = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!dragScrubbingRef.current) return;
-    dragScrubbingRef.current = false;
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      /* noop */
-    }
-    // Commit the exact drop position synchronously — the throttle may still
-    // hold an older sample — then resume playback when the gesture began
-    // while playing.
-    performRulerSeek(lastClientXRef.current);
-    const { resume } = finishNativeSeek();
-    if (resume && isNativeTransportDriving()) {
-      void driveNativeTransport({ type: "play" });
-      void driveNativeAudio({ type: "play" });
-    }
-  };
+	const endDrag = (e: React.PointerEvent<HTMLCanvasElement>) => {
+		if (!dragScrubbingRef.current) return;
+		// Stand down FIRST: any throttled move-seek still queued on the next
+		// animation frame sees `false` and drops itself instead of pausing a
+		// just-resumed transport.
+		dragScrubbingRef.current = false;
+		try {
+			e.currentTarget.releasePointerCapture(e.pointerId);
+		} catch {
+			/* noop */
+		}
+		// Commit the exact drop position synchronously — the throttle may still
+		// hold an older sample — then resume playback when the gesture began
+		// while playing. A press without movement is a single click: the same
+		// commit runs with the click origin so the logs prove which gesture
+		// the pause-then-resume belongs to.
+		const origin: NativeSeekOrigin = dragMovedRef.current ? "rulerDrag" : "rulerClick";
+		performRulerSeek(lastClientXRef.current, origin);
+		const { resume } = finishNativeSeek();
+		pvLog(`ruler release origin=${origin} resume=${resume}`);
+		if (resume && isNativeTransportDriving()) {
+			void driveNativeTransport({ type: "play" });
+			void driveNativeAudio({ type: "play" });
+		}
+	};
 
   return (
     <div
@@ -364,7 +392,6 @@ const Ruler = ({
       )}
       <canvas
         ref={canvasRef}
-        onClick={handleClick}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={endDrag}
