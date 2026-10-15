@@ -53,6 +53,22 @@ const FORWARD_DISCARD_MAX_FRAMES: i64 = 90;
 /// [`FFMPEG_DECODE_TIMEOUT`] for first-frame arrival instead.
 const STREAM_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// No-arrival cutoff inside the wait episode: when the live child pushes no
+/// frame at all for this long, it is stalled (not slow) — a healthy local
+/// spawn produces its first frame in well under a second, and a flowing
+/// stream pushes constantly even while the waiter discards stale fronts.
+/// Kill + single-frame fallback instead of parking the full 5 s. The outer
+/// `STREAM_READ_TIMEOUT` still bounds slow-but-moving streams; this only
+/// short-circuits the silent child (the 5.3 s mid-clip freeze signature).
+const NO_ARRIVAL_CUTOFF: Duration = Duration::from_millis(600);
+
+/// Wait granularity while watching for arrivals: the waiter parks in slices
+/// of at most this long so the no-arrival cutoff is checked promptly. A
+/// single 5 s park would defer the cutoff to the outer deadline and defeat
+/// it; spurious wakeups at this cadence are a handful of condvar rounds per
+/// request.
+const ARRIVAL_CHECK_SLICE: Duration = Duration::from_millis(250);
+
 /// Wait-episode bound for requests inside the source-boundary dead-zone
 /// (last ~7 frames of the container duration). There the video stream may
 /// already be exhausted while the container claims more media, and a child
@@ -113,10 +129,18 @@ pub struct StreamOpRecord {
     pub wait_rounds: u32,
     /// A wait round exhausted `STREAM_READ_TIMEOUT`.
     pub timed_out: bool,
+    /// The child pushed nothing for `NO_ARRIVAL_CUTOFF` mid-wait (stalled,
+    /// not slow): killed early instead of parking the full timeout.
+    pub stalled: bool,
     /// The stream was observed dead while waiting.
     pub dead_seen: bool,
     /// Served through the single-frame fallback path.
     pub fallback: bool,
+    /// Served through the known-dead-tail short-circuit below (no child was
+    /// spawned, no wait episode ran — the memo already proved the region).
+    /// Counted separately from `fallback` so diagnosis can tell "stream
+    /// repositioned" apart from "dead region skipped outright".
+    pub tail_skip: bool,
     /// Fallback wall time (0 when none).
     pub fallback_us: u64,
     /// PTS handed to the renderer (None on error).
@@ -138,6 +162,11 @@ struct Shared {
     dead: Mutex<bool>,
     /// PTS the stream assigns to the next pushed frame.
     next_pts_ms: Mutex<f64>,
+    /// Frames pushed by the reader since spawn. The waiter's no-arrival
+    /// cutoff keys off this (not the buffer length, which also moves when
+    /// the waiter itself discards stale fronts): only a child producing
+    /// nothing counts as stalled.
+    pushed: Mutex<u64>,
     frame_duration_ms: f64,
     width: u32,
     height: u32,
@@ -188,6 +217,14 @@ pub struct StreamingVideoProvider {
     /// nobody will display. Installed/cleared per render call via
     /// [`FrameProvider::set_cancel_flag`]; `None` (the default) waits normally.
     cancel_flag: Mutex<Option<Weak<AtomicBool>>>,
+    /// Known-dead source tail: the lowest source timestamp at/above which the
+    /// 3-attempt ladder already failed and hold-last-frame rescued (set only
+    /// for rescues inside the source-boundary dead-zone — a mid-clip
+    /// transient must retry the true target next time, never memorize a lie).
+    /// Requests at/above it step back one frame BEFORE the ladder, so a
+    /// repeated tail request (loop replay, scrub) pays one direct decode
+    /// instead of three guaranteed failures.
+    dead_tail_from_ms: Mutex<Option<f64>>,
 }
 
 enum StreamState {
@@ -238,6 +275,7 @@ impl StreamingVideoProvider {
             ops: Mutex::new(std::collections::VecDeque::new()),
             stalls: Mutex::new(crate::DecodeStallSummary::default()),
             cancel_flag: Mutex::new(None),
+            dead_tail_from_ms: Mutex::new(None),
         })
     }
 
@@ -278,7 +316,9 @@ impl StreamingVideoProvider {
         // never loses the only copy of the evidence.
         let mut stalls = self.stalls.lock().unwrap();
         stalls.calls += 1;
-        if rec.cache_hit {
+        if rec.tail_skip {
+            stalls.tail_skips += 1;
+        } else if rec.cache_hit {
             stalls.cache_hits += 1;
         } else if rec.covered {
             stalls.covered += 1;
@@ -287,6 +327,9 @@ impl StreamingVideoProvider {
         }
         if rec.timed_out {
             stalls.timeouts += 1;
+        }
+        if rec.stalled {
+            stalls.stall_cutoffs += 1;
         }
         if rec.fallback {
             stalls.fallbacks += 1;
@@ -437,6 +480,13 @@ impl StreamingVideoProvider {
         }
     }
 
+    /// Stall predicate for the wait episode: the child pushed nothing since
+    /// `last_progress`. Pure so the cutoff wiring is unit-testable without
+    /// spawning ffmpeg.
+    fn arrival_stalled(last_progress: std::time::Instant, now: std::time::Instant) -> bool {
+        now.duration_since(last_progress) > NO_ARRIVAL_CUTOFF
+    }
+
     /// Spawn the ffmpeg child positioned at `seek_ms` and start its reader.
     /// Frame 0 of the pipe is the frame at `seek_ms` (input `-ss`, same
     /// mechanism as the proven single-frame path — verified by oracle tests).
@@ -478,6 +528,7 @@ impl StreamingVideoProvider {
             shutdown: Mutex::new(false),
             dead: Mutex::new(false),
             next_pts_ms: Mutex::new(seek_ms),
+            pushed: Mutex::new(0),
             frame_duration_ms,
             width: self.width,
             height: self.height,
@@ -525,11 +576,67 @@ impl StreamingVideoProvider {
         }
     }
 
+    /// Known-dead tail read: the lowest source timestamp at/above which the
+    /// ladder already failed outright (see `note_dead_tail`).
+    fn dead_tail_from(&self) -> Option<f64> {
+        *self
+            .dead_tail_from_ms
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Remember a genuinely dead tail: `rescued_pts_ms` is the older frame
+    /// hold-last-frame fell back to, so the tail dies just after it. Folds
+    /// with `min` — tails only shrink as more evidence arrives, never grow
+    /// back over a transient.
+    fn note_dead_tail(&self, rescued_pts_ms: f64) {
+        let floor = rescued_pts_ms + self.frame_duration_ms();
+        let mut slot = self
+            .dead_tail_from_ms
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *slot = Some(slot.map_or(floor, |prev| prev.min(floor)));
+    }
+
+    /// Fallback target for a request the dead tail already covers: one frame
+    /// earlier, where a real frame exists. Pure so the step-back is testable
+    /// without spawning ffmpeg.
+    fn dead_tail_step_back(&self, target_ms: f64) -> f64 {
+        (target_ms - self.frame_duration_ms()).max(0.0)
+    }
+
+    /// Pure gate for the known-dead short-circuit in `get_frame`: a request
+    /// at/above the memoized dead-tail floor skips the spawn+wait episode.
+    /// Testable without media.
+    fn tail_wait_skippable(&self, target_ms: f64) -> bool {
+        self.dead_tail_from()
+            .is_some_and(|dead_from| target_ms >= dead_from)
+    }
+
     /// Random-access fallback through the proven single-frame path (same
     /// module tree, so `VideoProvider`'s private decode is directly reusable —
     /// no logic duplicated). Failure surfaces as `Err`: the renderer then
     /// reports the clip skipped instead of painting a fabricated frame.
     fn single_frame_fallback(&self, target_ms: f64) -> Result<VideoFrame> {
+        // Known-dead tail: skip the 3-attempt ladder (every rung is a
+        // guaranteed zero-byte spawn at a timestamp with no frame) and decode
+        // one frame earlier directly. The served PTS names the older frame —
+        // the same approximation hold-last-frame already returns, and the
+        // caller memoizes it under the requested index exactly as before.
+        let eff_target = match self.dead_tail_from() {
+            Some(dead_from) if target_ms >= dead_from => {
+                let stepped = self.dead_tail_step_back(target_ms);
+                debug!(
+                    target: "native_preview",
+                    requested_source_ms = target_ms,
+                    stepped_target_ms = stepped,
+                    dead_tail_from_ms = dead_from,
+                    "video.tail-known-dead-skipping-ladder",
+                );
+                stepped
+            }
+            _ => target_ms,
+        };
         let provider = VideoProvider {
             width: self.width,
             height: self.height,
@@ -539,6 +646,8 @@ impl StreamingVideoProvider {
             cache: Mutex::new(HashMap::new()),
             cache_size: VideoProvider::DEFAULT_CACHE_SIZE,
             cancel_flag: Mutex::new(None),
+            tail_requests: AtomicU64::new(0),
+            tail_resolves: AtomicU64::new(0),
         };
         // The fallback ladder is part of the same supersede-able wait:
         // forward the installed flag so a mid-fallback supersede aborts
@@ -550,7 +659,7 @@ impl StreamingVideoProvider {
             .as_ref()
             .and_then(|weak| weak.upgrade());
         provider.set_cancel_flag(live);
-        provider.decode_frame_sync_with_timeout(target_ms, FFMPEG_DECODE_TIMEOUT)
+        provider.decode_frame_sync_with_timeout(eff_target, FFMPEG_DECODE_TIMEOUT)
     }
 }
 
@@ -588,6 +697,7 @@ fn reader_loop(mut stdout: ChildStdout, shared: Arc<Shared>, frame_bytes: usize)
                         data,
                         pts_ms,
                     });
+                    *shared.pushed.lock().unwrap() += 1;
                 }
                 shared.cvar.notify_one();
             }
@@ -636,7 +746,12 @@ impl FrameProvider for StreamingVideoProvider {
     }
 
     fn get_frame(&self, time_ms: f64) -> Result<VideoFrame> {
-        // Diagnostic reads: a handful of `Instant::now` per call (sub-µs
+        // Cooperative generation boundary at entry: a superseded request must
+        // not even reach the child spawn or wait episode — return the cancel
+        // sentinel immediately, mirroring the rung checks inside decode.
+        if self.cancel_requested() {
+            return Err(crate::preview_cancel_error());
+        }
         // total, no control-flow effect). The record is built and stored only
         // while diagnosis is enabled; production pays one atomic load.
         let diagnose = DIAGNOSE_STREAM.load(std::sync::atomic::Ordering::Relaxed);
@@ -659,8 +774,10 @@ impl FrameProvider for StreamingVideoProvider {
                     wait_us: 0,
                     wait_rounds: 0,
                     timed_out: false,
+                    stalled: false,
                     dead_seen: false,
                     fallback: false,
+                    tail_skip: false,
                     fallback_us: 0,
                     served_pts_ms: Some(hit.pts_ms),
                     total_us: total_t0.elapsed().as_micros() as u64,
@@ -673,6 +790,58 @@ impl FrameProvider for StreamingVideoProvider {
         let target_ms = self.clamp_target(time_ms);
         let restarts_before = self.stream_restarts();
 
+        // Known-dead tail short-circuit (transition-tail stall fix): the
+        // ladder already proved this region holds no frame and
+        // `note_dead_tail` memoized the floor. Spawning a child and waiting
+        // out the stall-cutoff/timeout buys nothing but 600–800 ms per fresh
+        // frame index — during a transition tail that is EVERY tick — and
+        // always ends in the same step-back fallback. Resolve straight
+        // through it: no spawn, no wait, one bounded decode.
+        if self.tail_wait_skippable(target_ms) {
+            let skip_t0 = std::time::Instant::now();
+            let outcome = self.single_frame_fallback(target_ms);
+            let fallback_us = skip_t0.elapsed().as_micros() as u64;
+            let (served_pts_ms, ok, result) = match outcome {
+                Ok(frame) => {
+                    if frame.pts_ms < target_ms - frame_duration_ms * 0.5
+                        && target_ms >= self.duration_ms - frame_duration_ms * 7.0
+                    {
+                        self.note_dead_tail(frame.pts_ms);
+                    }
+                    self.memoize(frame_idx, frame.clone());
+                    (Some(frame.pts_ms), true, Ok(frame))
+                }
+                Err(e) => (None, false, Err(e)),
+            };
+            if diagnose {
+                self.push_op_record(StreamOpRecord {
+                    requested_ms: time_ms,
+                    target_ms,
+                    frame_idx,
+                    cache_hit: false,
+                    covered: false,
+                    restarts_before,
+                    restarts_after: restarts_before,
+                    buf_len_at_entry: 0,
+                    discarded: 0,
+                    kill_us: 0,
+                    spawn_us: 0,
+                    wait_us: 0,
+                    wait_rounds: 0,
+                    timed_out: false,
+                    stalled: false,
+                    dead_seen: false,
+                    fallback: true,
+                    tail_skip: true,
+                    fallback_us,
+                    served_pts_ms,
+                    total_us: total_t0.elapsed().as_micros() as u64,
+                    ok,
+                });
+            }
+            return result;
+        }
+
         // Ensure a live child positioned at (or before) the request.
         let mut kill_us = 0u64;
         let mut spawn_us = 0u64;
@@ -682,6 +851,7 @@ impl FrameProvider for StreamingVideoProvider {
         let wait_us;
         let mut wait_rounds = 0u32;
         let mut timed_out = false;
+        let mut stalled = false;
         let mut dead_seen = false;
         let mut cancelled = false;
         let served = {
@@ -741,6 +911,12 @@ impl FrameProvider for StreamingVideoProvider {
             // the old single-shot timeout semantics.
             let wait_t0 = std::time::Instant::now();
             let deadline = wait_t0 + read_timeout;
+            // No-arrival cutoff: track reader output (not buffer length, which
+            // the discards below also move). A child that pushes nothing for
+            // NO_ARRIVAL_CUTOFF is stalled, not slow — kill it and fall back
+            // instead of parking the full outer timeout.
+            let mut last_pushed = *shared.pushed.lock().unwrap();
+            let mut last_progress = wait_t0;
             let mut buf = shared.buf.lock().unwrap();
             let outcome = loop {
                 // Discard stale frames EVERY round and wake the reader when
@@ -782,6 +958,23 @@ impl FrameProvider for StreamingVideoProvider {
                     cancelled = true;
                     break None;
                 }
+                // Stalled child (not slow stream): nothing pushed since the
+                // cutoff window opened. Kill + fall back now — the outer
+                // deadline stays the bound for streams that ARE moving.
+                let pushed_now = *shared.pushed.lock().unwrap();
+                if pushed_now != last_pushed {
+                    last_pushed = pushed_now;
+                    last_progress = std::time::Instant::now();
+                } else if Self::arrival_stalled(last_progress, std::time::Instant::now()) {
+                    stalled = true;
+                    warn!(
+                        target: "native_preview",
+                        requested_source_ms = target_ms,
+                        silent_ms = last_progress.elapsed().as_millis() as u64,
+                        "video.stream-stall-no-arrival",
+                    );
+                    break None;
+                }
                 wait_rounds += 1;
                 if std::time::Instant::now() >= deadline {
                     timed_out = true;
@@ -792,11 +985,16 @@ impl FrameProvider for StreamingVideoProvider {
                     );
                     break None;
                 }
+                // Park in slices, not one shot to the deadline: a single 5 s
+                // park would defer the cutoff above to the outer deadline and
+                // defeat it. The deadline still bounds the whole episode.
                 let remaining = deadline - std::time::Instant::now();
-                let (guard, _) = shared.cvar.wait_timeout(buf, remaining).unwrap();
+                let park = remaining.min(ARRIVAL_CHECK_SLICE);
+                let (guard, _) = shared.cvar.wait_timeout(buf, park).unwrap();
                 buf = guard;
-                // Any wakeup (reader push, shutdown, dead, spurious) falls
-                // through to the discard/match above; the deadline bounds us.
+                // Any wakeup (reader push, shutdown, dead, spurious, or slice
+                // expiry) falls through to the discard/match above; the
+                // deadline bounds us.
             };
             wait_us = wait_t0.elapsed().as_micros() as u64;
             outcome
@@ -815,11 +1013,20 @@ impl FrameProvider for StreamingVideoProvider {
             }
             None => {
                 if cancelled {
-                    // Superseded mid-wait: fail fast with NO fallback decode.
+                    // Superseded mid-wait: park the (possibly stalled) child
+                    // NOW so the newer request reopens lazily instead of
+                    // inheriting it — then fail fast with NO fallback decode.
                     // A 15 s single-frame rescue for a frame nobody will
                     // display is exactly the worker freeze this observes.
                     // Canonical sentinel (see `crate::preview_cancel_error`)
                     // so renderers recognize cancellation vs failure.
+                    {
+                        let mut state = self.state.lock().unwrap();
+                        if let StreamState::Live(stream) = &mut *state {
+                            Self::kill_stream(stream);
+                        }
+                        *state = StreamState::Idle;
+                    }
                     ok = false;
                     Err(crate::preview_cancel_error())
                 } else {
@@ -839,6 +1046,19 @@ impl FrameProvider for StreamingVideoProvider {
                     fallback_us = fallback_t0.elapsed().as_micros() as u64;
                     match outcome {
                         Ok(frame) => {
+                            // Hold-last rescue (served an older frame than
+                            // asked): the tail at/above the request is dead.
+                            // Memorize it ONLY in the source-boundary
+                            // dead-zone — a mid-clip transient must retry the
+                            // true target next time, never memorize a lie.
+                            // Future tail requests step back BEFORE the
+                            // ladder (see `single_frame_fallback`) instead of
+                            // re-running three guaranteed failures.
+                            if frame.pts_ms < target_ms - frame_duration_ms * 0.5
+                                && target_ms >= self.duration_ms - frame_duration_ms * 7.0
+                            {
+                                self.note_dead_tail(frame.pts_ms);
+                            }
                             self.memoize(frame_idx, frame.clone());
                             served_pts_ms = Some(frame.pts_ms);
                             Ok(frame)
@@ -867,8 +1087,10 @@ impl FrameProvider for StreamingVideoProvider {
                 wait_us,
                 wait_rounds,
                 timed_out,
+                stalled,
                 dead_seen,
                 fallback,
+                tail_skip: false,
                 fallback_us,
                 served_pts_ms,
                 total_us: total_t0.elapsed().as_micros() as u64,
@@ -910,6 +1132,7 @@ mod tests {
             ops: Mutex::new(std::collections::VecDeque::new()),
             stalls: Mutex::new(crate::DecodeStallSummary::default()),
             cancel_flag: Mutex::new(None),
+            dead_tail_from_ms: Mutex::new(None),
         }
     }
 
@@ -937,5 +1160,103 @@ mod tests {
         provider.set_cancel_flag(Some(Arc::clone(&dying)));
         drop(dying);
         assert!(!provider.cancel_requested());
+    }
+
+    #[test]
+    fn arrival_cutoff_fires_only_past_the_silence_window() {
+        let now = std::time::Instant::now();
+        // Just inside the window: a slow-but-moving spawn, not a stall.
+        assert!(!StreamingVideoProvider::arrival_stalled(
+            now,
+            now + NO_ARRIVAL_CUTOFF - std::time::Duration::from_millis(1)
+        ));
+        // Past it: the child produced nothing for the whole window.
+        assert!(StreamingVideoProvider::arrival_stalled(
+            now,
+            now + NO_ARRIVAL_CUTOFF + std::time::Duration::from_millis(1)
+        ));
+    }
+
+    #[test]
+    fn dead_tail_memory_folds_to_the_earliest_floor() {
+        // fps 0 => 33.333 ms fallback frame duration.
+        let provider = unopened_provider();
+        assert_eq!(provider.dead_tail_from(), None);
+        provider.note_dead_tail(100.0);
+        assert!(
+            (provider.dead_tail_from().unwrap() - 133.333).abs() < 0.01,
+            "floor sits one frame past the rescue, got {:?}",
+            provider.dead_tail_from()
+        );
+        // An earlier rescue shrinks the dead region; a later one must not
+        // grow it back over a transient.
+        provider.note_dead_tail(90.0);
+        assert!((provider.dead_tail_from().unwrap() - 123.333).abs() < 0.01);
+        provider.note_dead_tail(200.0);
+        assert!(
+            (provider.dead_tail_from().unwrap() - 123.333).abs() < 0.01,
+            "tails only shrink, got {:?}",
+            provider.dead_tail_from()
+        );
+    }
+
+    #[test]
+    fn dead_tail_step_back_subtracts_exactly_one_frame() {
+        let provider = unopened_provider();
+        assert!((provider.dead_tail_step_back(100.0) - 66.667).abs() < 0.01);
+        assert_eq!(provider.dead_tail_step_back(10.0), 0.0, "clamped at zero");
+    }
+
+    #[test]
+    fn tail_wait_skips_only_at_or_above_the_memoized_floor() {
+        let provider = unopened_provider();
+        assert!(
+            !provider.tail_wait_skippable(500.0),
+            "no memo yet: every request waits normally"
+        );
+        // fps 0 => 33.333 ms frame duration; floor lands at 133.333.
+        provider.note_dead_tail(100.0);
+        assert!(!provider.tail_wait_skippable(100.0));
+        assert!(!provider.tail_wait_skippable(133.0));
+        assert!(provider.tail_wait_skippable(134.0));
+        assert!(provider.tail_wait_skippable(5000.0));
+    }
+
+    #[test]
+    fn tail_skip_folds_into_its_own_counter_not_respawns() {
+        // A skipped wait is evidence the memo absorbed a dead region — it
+        // must not inflate `respawns` (the "fix stream coverage" signal) or
+        // `covered` (the healthy-serve signal).
+        let provider = unopened_provider();
+        provider.push_op_record(StreamOpRecord {
+            requested_ms: 9000.0,
+            target_ms: 9000.0,
+            frame_idx: 270,
+            cache_hit: false,
+            covered: false,
+            restarts_before: 0,
+            restarts_after: 0,
+            buf_len_at_entry: 0,
+            discarded: 0,
+            kill_us: 0,
+            spawn_us: 0,
+            wait_us: 0,
+            wait_rounds: 0,
+            timed_out: false,
+            stalled: false,
+            dead_seen: false,
+            fallback: true,
+            tail_skip: true,
+            fallback_us: 1000,
+            served_pts_ms: Some(8966.0),
+            total_us: 1500,
+            ok: true,
+        });
+        let stalls = provider.stall_summary();
+        assert_eq!(stalls.calls, 1);
+        assert_eq!(stalls.tail_skips, 1, "skips need their own counter");
+        assert_eq!(stalls.respawns, 0, "a skip is not a respawn");
+        assert_eq!(stalls.covered, 0, "a skip is not a healthy serve");
+        assert_eq!(stalls.fallbacks, 1, "the step-back fallback still ran");
     }
 }
