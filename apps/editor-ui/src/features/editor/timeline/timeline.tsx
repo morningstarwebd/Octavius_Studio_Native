@@ -766,7 +766,7 @@ const Timeline = () => {
     // Convert pixels to milliseconds using shared helper
     const timeMs = pxToMs(pixels, pixelsPerMs);
     dispatch(setPlayhead(timeMs));
-    void driveNativeTransport({ type: "seek", timeMs });
+    void driveNativeTransport({ type: "seek", timeMs, origin: "timelineRuler" });
     void driveNativeAudio({ type: "seek", timeMs });
   }, [dispatch, pixelsPerMs]);
 
