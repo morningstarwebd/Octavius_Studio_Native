@@ -538,6 +538,23 @@ impl RenderPipeline {
         self.cancel = Some(cancel);
     }
 
+    /// Enable/disable live non-blocking frame acquisition on both the CPU
+    /// fallback and the GPU executor. The live worker sets this true; paused
+    /// stills and export leave it false for exact-frame behavior.
+    pub fn set_live_nonblocking(&mut self, live: bool) {
+        self.cpu.set_live_nonblocking(live);
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.live_nonblocking = live;
+        }
+    }
+
+    /// Drain this frame's live-underrun count from both renderers (clears).
+    pub fn take_live_underruns(&mut self) -> u64 {
+        let cpu = self.cpu.take_live_underruns();
+        let gpu = self.gpu.as_mut().map(|g| g.take_live_underruns()).unwrap_or(0);
+        cpu + gpu
+    }
+
     fn is_cancelled(&self) -> bool {
         self.cancel
             .as_ref()
