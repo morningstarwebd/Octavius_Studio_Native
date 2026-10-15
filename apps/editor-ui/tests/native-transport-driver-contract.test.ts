@@ -195,6 +195,18 @@ test("seek with an origin forwards both timeMs and origin", async () => {
 	]);
 });
 
+test("a timeline empty-area click seeks with the timelineClick origin", async () => {
+	// The 15 Oct capture showed every seek arriving as `origin=unknown`:
+	// timeline empty-area clicks omitted the origin entirely. They now send
+	// `timelineClick` so the native log attributes the pause to the gesture.
+	const { calls, invoke } = recordingInvoke();
+	await createNativeTransportRouter(invoke).seek(2000, "timelineClick");
+
+	assert.deepEqual(calls, [
+		{ command: "octavius_playback_seek", args: { timeMs: 2000, origin: "timelineClick" } },
+	]);
+});
+
 test("seek without an origin keeps the legacy wire shape exactly", async () => {
 	// Legacy callers must not grow an `origin: undefined` field: Tauri-side
 	// `Option<String>` binding and `deepEqual` wire-shape tests both depend on
