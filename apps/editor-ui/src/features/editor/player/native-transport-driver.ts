@@ -89,6 +89,7 @@ export type NativeSeekOrigin =
 	| "playheadDrag"
 	| "seekBarDrag"
 	| "timelineRuler"
+	| "timelineClick"
 	| "unknown";
 
 /**
