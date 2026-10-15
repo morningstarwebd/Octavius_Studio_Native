@@ -371,6 +371,19 @@ pub struct PreviewTiming {
     composite_us: u64,
     grading_us: u64,
     scale_us: u64,
+    /// Transition-node span (GPU path). Split out because the transition
+    /// overlap is where multi-hundred-ms frames concentrate: a single
+    /// `comp=` number cannot tell "blend shader slow" from "one media leg
+    /// starved the overlap".
+    transition_us: u64,
+    /// GPU→CPU readback span (GPU path; 0 on CPU). The one cost every GPU
+    /// frame pays that no graph node owns.
+    readback_us: u64,
+    /// Desired-frame publish → worker pickup delay, measured by the worker.
+    /// Answers "the frame was slow, or it was delayed behind another
+    /// request": a large queue with a small total is scheduler contention,
+    /// not render cost.
+    queue_us: u64,
     /// End-to-end wall time of `render_frame_cancellable` (Phase 0).
     ///
     /// The stage counters above are the parts; this is the whole. Without it a
@@ -421,6 +434,9 @@ impl PreviewTiming {
             composite_us: stages.raster.composite_us,
             grading_us: stages.raster.grading_us,
             scale_us: stages.scale_us,
+            transition_us: stages.raster.transition_us,
+            readback_us: stages.raster.readback_us,
+            queue_us: 0,
             frame_total_us: 0,
             backend: stages.backend,
             internal_width: stages.internal_width,
@@ -467,14 +483,17 @@ impl PreviewTiming {
     pub(crate) fn stage_summary(&self, extra_us: u64, extra_label: &'static str) -> String {
         let ms = |us: u64| format!("{:.1}", us as f64 / 1000.0);
         format!(
-            "total={}ms snap={} eval={} decode={} fx={} comp={} grade={} scale={} {}={} raster={}x{} out={}x{} clips={}/{}/{} path={}",
+            "total={}ms queue={}ms snap={} eval={} decode={} fx={} trans={} comp={} grade={} readback={} scale={} {}={} raster={}x{} out={}x{} clips={}/{}/{} path={}",
             ms(self.frame_total_us),
+            ms(self.queue_us),
             ms(self.snapshot_us),
             ms(self.eval_us),
             ms(self.decode_us),
             ms(self.effects_us),
+            ms(self.transition_us),
             ms(self.composite_us),
             ms(self.grading_us),
+            ms(self.readback_us),
             ms(self.scale_us),
             extra_label,
             ms(extra_us),
@@ -500,6 +519,13 @@ impl PreviewTiming {
         self
     }
 
+    /// Attach the desired-publish → worker-pickup delay (queue contention,
+    /// not render cost).
+    pub(crate) fn with_queue_us(mut self, queue_us: u64) -> Self {
+        self.queue_us = queue_us;
+        self
+    }
+
     /// Attach the delivered frame's dimensions, so a snapshot can show the
     /// rasterized size and the delivered size side by side.
     pub(crate) fn with_output_size(mut self, width: u32, height: u32) -> Self {
@@ -515,16 +541,19 @@ impl PreviewTiming {
     /// one snapshot should carry the whole frame story, and a caller comparing
     /// `render.frame.total.p95` against a budget needs the raster size that
     /// budget was spent on.
-    pub(crate) fn counter_samples(&self) -> [(&'static str, u64); 14] {
+    pub(crate) fn counter_samples(&self) -> [(&'static str, u64); 17] {
         [
             ("render.scene.snapshot", self.snapshot_us),
             ("render.scene.project-to-state", self.project_to_state_us),
             ("render.scene.eval", self.eval_us),
             ("render.scene.decode", self.decode_us),
             ("render.scene.effects", self.effects_us),
+            ("render.scene.transition", self.transition_us),
             ("render.scene.composite", self.composite_us),
             ("render.scene.grading", self.grading_us),
+            ("render.scene.readback", self.readback_us),
             ("render.scene.scale", self.scale_us),
+            ("render.frame.queue", self.queue_us),
             ("render.frame.total", self.frame_total_us),
             ("render.raster.width", self.internal_width as u64),
             ("render.raster.height", self.internal_height as u64),
@@ -2427,6 +2456,35 @@ mod tests {
         assert!(samples.contains(&("render.scene.composite", 66)));
         assert!(samples.contains(&("render.scene.grading", 77)));
         assert!(samples.contains(&("render.scene.scale", 88)));
+    }
+
+    /// The GPU-path spans must survive `for_render` and appear on the `done`
+    /// line: a summary that cannot show the transition-node cost or the
+    /// readback cost is exactly how `decode=0.0` hid a 234 ms media wait.
+    #[test]
+    fn preview_timing_carries_gpu_spans_to_the_done_line() {
+        let stages = SceneStageTimings {
+            raster: ner_renderer::RasterStageTimings {
+                media_fetch_us: 234_000,
+                transition_us: 12_000,
+                readback_us: 3_000,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let timing = PreviewTiming::for_render(3, 1, stages, false).with_queue_us(1_500);
+        let samples = timing.counter_samples();
+        assert!(samples.contains(&("render.scene.decode", 234_000)));
+        assert!(samples.contains(&("render.scene.transition", 12_000)));
+        assert!(samples.contains(&("render.scene.readback", 3_000)));
+        assert!(samples.contains(&("render.frame.queue", 1_500)));
+        let summary = timing.stage_summary(0, "png");
+        for needle in ["decode=234.0", "trans=12.0", "readback=3.0", "queue=1.5"] {
+            assert!(
+                summary.contains(needle),
+                "done-line summary must carry {needle}, got: {summary}"
+            );
+        }
     }
 
     /// The worker renders only while preview is enabled and transport is
