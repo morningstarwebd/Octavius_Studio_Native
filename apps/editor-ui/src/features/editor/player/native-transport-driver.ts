@@ -48,7 +48,7 @@ import {
 	uninstallNativeTransport,
 	type NativePlaybackTransport,
 } from "./native-transport";
-import { NATIVE_BUILD_REV, clearNativePreviewImage } from "./native-preview";
+import { NATIVE_BUILD_REV } from "./native-preview";
 import {
 	installNativePlayheadClock,
 	pushNativePlayhead,
@@ -260,12 +260,14 @@ export function applyNativeTransport(
 	}
 	// A paused native frame sitting in the mirror would cover the live web
 	// video for the whole of playback when the Rust stream delivers nothing.
-	// Drop it on the transition into playing: the live stream repaints within
-	// a frame when it is healthy, and the web tree shows through when it is
-	// not. Ticks while already playing must NOT clear — that would erase live
-	// stream frames as they arrive.
+	// That was the old reason to drop it on the transition into playing — but
+	// the shell has no web video underneath (the native raster is the sole
+	// program-monitor pixels), so clearing paints "waiting"/black for the
+	// whole worker spin-up (hundreds of ms per frame) instead. The last valid
+	// frame now stays until the stream's first publication replaces it; a
+	// dead stream keeps stale pixels plus the worker's issue-streak warnings
+	// rather than an indefinite black monitor.
 	const wasPlaying = lastAppliedPlaying;
-	const resumedPlaying = t.playing && !wasPlaying;
 	// Outcome record for the intent logged in `driveNativeTransport`: without
 	// this, the log shows what was ASKED (play/pause/seek) but never what
 	// LANDED — the exact gap behind "button says paused, playhead keeps
@@ -294,7 +296,6 @@ export function applyNativeTransport(
 	});
 	setNativePlayheadAuthority(t.playing);
 	pushNativePlayhead(t.playhead_ms);
-	if (resumedPlaying) clearNativePreviewImage();
 	// A tick only carries motion; re-dispatching an unchanged `playing` flag
 	// ~30x/sec wakes every store subscriber for no state change. Transitions
 	// (and the first application) still dispatch.
