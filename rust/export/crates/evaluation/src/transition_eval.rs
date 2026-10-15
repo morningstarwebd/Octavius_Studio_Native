@@ -467,7 +467,15 @@ pub fn evaluate_transitions(
         let pw = &overlap.presentation_window;
         let rw = &overlap.render_window;
 
-        if is_representative {
+        // Blend-active frames log even when they are not sampled representatives:
+        // the sampler (frame 0 or % 68) otherwise prints progress=0.000 far
+        // outside the window and never the midpoint weights. A 500 ms window
+        // at 30 fps is ~15 frames × 3 lines per pass — bounded, and exactly
+        // the start/mid/end evidence a transition diagnosis needs.
+        let in_blend = progress > 0.0 && progress < 1.0;
+        let log_this = is_representative || in_blend;
+
+        if log_this {
             // A zero handle does NOT shrink the window: compute_render_window
             // falls back to the outgoing clip's display duration per side, so
             // `left_handle=0.00 right_handle=0.00` with `rw_status=Renderable`
@@ -593,7 +601,7 @@ pub fn evaluate_transitions(
                 } else {
                     1.0 - progress
                 };
-                if is_representative {
+                if log_this {
                     info!(
                         "[TRANSITION] frame={} outgoing_clip={} opacity: {:.3} -> {:.3} kind={}",
                         frame_idx,
@@ -608,7 +616,7 @@ pub fn evaluate_transitions(
                 let old_opacity = clip.transition_opacity;
                 clip.transition_opacity = progress;
                 clip.additive_blend = transition.kind == "additive-dissolve";
-                if is_representative {
+                if log_this {
                     info!(
                         "[TRANSITION] frame={} incoming_clip={} opacity: {:.3} -> {:.3} kind={} additive_blend={}",
                         frame_idx, clip.clip_id, old_opacity, clip.transition_opacity,
