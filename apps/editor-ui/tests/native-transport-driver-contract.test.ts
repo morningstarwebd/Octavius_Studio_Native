@@ -184,6 +184,26 @@ test("toggle mirrors the current UI state instead of guessing", async () => {
 	assert.equal(paused.calls[0].command, "octavius_playback_play");
 });
 
+test("seek with an origin forwards both timeMs and origin", async () => {
+	// P1: the origin is what lets a "click stopped playback" report prove
+	// whether the pause came from a ruler click or a drag scrub.
+	const { calls, invoke } = recordingInvoke();
+	await createNativeTransportRouter(invoke).seek(1234.5, "rulerClick");
+
+	assert.deepEqual(calls, [
+		{ command: "octavius_playback_seek", args: { timeMs: 1234.5, origin: "rulerClick" } },
+	]);
+});
+
+test("seek without an origin keeps the legacy wire shape exactly", async () => {
+	// Legacy callers must not grow an `origin: undefined` field: Tauri-side
+	// `Option<String>` binding and `deepEqual` wire-shape tests both depend on
+	// the args object staying `{ timeMs }`.
+	const { calls, invoke } = recordingInvoke();
+	await createNativeTransportRouter(invoke).seek(100);
+
+	assert.deepEqual(calls, [{ command: "octavius_playback_seek", args: { timeMs: 100 } }]);
+});
 test("seek sends camelCase timeMs — not the Rust snake_case name", async () => {
 	// Tauri 2 renames command arguments to camelCase by default
 	// (tauri-macros ArgumentCase::Camel), so `time_ms: f64` must arrive as
