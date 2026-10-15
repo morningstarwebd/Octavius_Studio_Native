@@ -665,6 +665,56 @@ fn dead_zone_seek_holds_last_decodable_frame() {
     );
 }
 
+/// 10. The LIVE peek path in a proven dead tail costs nothing on repeat.
+///
+/// This is the transition-tail case: the outgoing clip's last frames sit in a
+/// zone where the container duration overshoots the last decodable video
+/// frame. The first request may still have to discover that (one blocking
+/// ladder on the still/blocking path), but every LATER live peek must serve
+/// the cached final frame with zero child spawns — otherwise each tail tick
+/// repeats the discovery decode, which is what produced the 600 ms frames.
+#[test]
+fn live_peek_in_proven_dead_tail_is_free_on_repeat() {
+    let path = testsrc_deadzone_path();
+    // Discover the dead tail once through the blocking path, exactly as a
+    // paused still or the background warmer would.
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("streaming open");
+    let duration = stream.duration_ms();
+    let dead_t = duration - 20.0;
+    let discovered = stream
+        .get_frame(dead_t)
+        .unwrap_or_else(|e| panic!("first dead-tail request must resolve: {e:#}"));
+    assert!(!discovered.data.is_empty());
+
+    // Now the live path: repeated peeks at (and around) the dead tail.
+    let mut samples = Vec::new();
+    for step in 0..8 {
+        samples.push(dead_t + step as f64 * (1000.0 / FPS));
+    }
+    for (i, t) in samples.iter().enumerate() {
+        let peeked = stream.try_get_frame(*t);
+        assert!(
+            peeked.is_some(),
+            "proven-tail peek #{i} at {t:.1}ms must serve the cached final frame",
+        );
+        assert_eq!(
+            peeked.expect("checked").data,
+            discovered.data,
+            "every tail peek must serve the SAME final frame",
+        );
+    }
+    // And it must be fast: the whole loop is cache bookkeeping, not decode.
+    let t0 = std::time::Instant::now();
+    for t in &samples {
+        let _ = stream.try_get_frame(*t);
+    }
+    assert!(
+        t0.elapsed().as_millis() < 250,
+        "repeated tail peeks must not re-pay discovery: took {:?}",
+        t0.elapsed(),
+    );
+}
+
 /// 9. A request superseded by a newer transport generation fails fast with
 /// the canonical cancel sentinel — no wait episode, no fallback rescue
 /// decode. The flag is pre-set (supersede landed before the worker sampled
