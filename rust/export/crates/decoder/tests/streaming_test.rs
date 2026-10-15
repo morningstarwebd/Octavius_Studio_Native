@@ -272,6 +272,10 @@ fn assert_live_service(recs: &[ner_decoder::StreamOpRecord], label: &str) {
         "{label}: no request may need the single-frame fallback"
     );
     assert!(
+        recs.iter().all(|r| !r.stalled),
+        "{label}: a flowing child must never trip the no-arrival cutoff"
+    );
+    assert!(
         recs.iter().all(|r| r.total_us < 4_000_000),
         "{label}: every request must finish far below the 5 s timeout"
     );
@@ -317,6 +321,30 @@ fn streaming_repeated_large_jumps_never_time_out() {
     assert!(
         stream.stream_restarts() >= 1,
         "backward jumps must still restart the child"
+    );
+}
+
+/// 3b. The no-arrival cutoff never fires on a flowing child: sequential and
+/// jump traffic must show zero stall cutoffs in the lifetime summary.
+#[test]
+fn streaming_flowing_child_never_trips_the_stall_cutoff() {
+    let path = testsrc_video_path();
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("open");
+    let _diag = enable_diagnosis();
+    for k in 0..20 {
+        stream
+            .get_frame(k as f64 * 1000.0 / FPS)
+            .expect("sequential frame");
+    }
+    stream.get_frame(1500.0).expect("forward jump");
+    stream.get_frame(100.0).expect("backward jump");
+    disable_diagnosis();
+    let recs = stream.take_stream_op_records();
+    assert_live_service(&recs, "flowing traffic");
+    assert_eq!(
+        stream.stall_summary().stall_cutoffs,
+        0,
+        "no flowing request may trip the stall cutoff"
     );
 }
 
@@ -634,5 +662,48 @@ fn dead_zone_seek_holds_last_decodable_frame() {
     assert_eq!(
         via_stream.data, held.data,
         "streaming recovery must hold the same last frame as single-frame decode"
+    );
+}
+
+/// 9. A request superseded by a newer transport generation fails fast with
+/// the canonical cancel sentinel — no wait episode, no fallback rescue
+/// decode. The flag is pre-set (supersede landed before the worker sampled
+/// the request); the proof is the error TYPE (cancel, not a decoded frame
+/// or a decode failure) plus a return well inside the 5 s outer deadline.
+#[test]
+fn superseded_request_fails_fast_without_fallback_decode() {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    let path = testsrc_video_path();
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("streaming open");
+    // Flag installed pre-set: the entry check aborts before any spawn.
+    let flag = Arc::new(AtomicBool::new(true));
+    stream.set_cancel_flag(Some(flag.clone()));
+    let _ = &flag; // kept alive
+    let t0 = std::time::Instant::now();
+    let err = stream
+        .get_frame(1900.0)
+        .expect_err("a superseded request must not serve a frame");
+    let elapsed = t0.elapsed();
+    assert!(
+        ner_decoder::is_preview_cancel_error(&err),
+        "must be the canonical cancel sentinel, got: {err:#}"
+    );
+    assert!(
+        elapsed < std::time::Duration::from_secs(5),
+        "cancel must preempt the 5s wait episode, took {elapsed:?}"
+    );
+    // Cancel aborts the in-flight wait and leaves the child parked; clear the
+    // stale weak flag before re-open via a new provider instance.
+    stream.set_cancel_flag(None);
+    let stream2 = StreamingVideoProvider::open_blocking(&path).expect("reopen after cancel");
+    let recovered = stream2
+        .get_frame(1900.0)
+        .expect("post-cancel request must reopen and decode");
+    assert!(
+        !recovered.data.is_empty(),
+        "recovered frame must carry pixels"
     );
 }
