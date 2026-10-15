@@ -19,6 +19,11 @@ import { useEffectParamKeyframes, ParamStopwatch } from "./effect-keyframe-contr
 import EffectMaskEditor from "./effect-mask-editor";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectCanvasSize } from "../../engine/selectors";
+import {
+  beginEffectDrag,
+  endEffectDrag,
+  tickEffectDrag,
+} from "../../player/effect-drag";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -76,6 +81,8 @@ const SliderRow: React.FC<{
   useEffect(() => {
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      // Unmount mid-drag must not leak the gesture (batch + flag).
+      endEffectDrag("extract slider unmounted mid-drag");
     };
   }, []);
 
@@ -83,7 +90,12 @@ const SliderRow: React.FC<{
     isDraggingRef.current = true;
     setLocalValue(v);
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    rafRef.current = requestAnimationFrame(() => onChange(v));
+    rafRef.current = requestAnimationFrame(() => {
+      onChange(v);
+      // Preview follow for the gesture (batch holds the native revision
+      // flat, so this rev-less tick moves the image with the slider).
+      tickEffectDrag();
+    });
   };
 
   return (
@@ -91,9 +103,11 @@ const SliderRow: React.FC<{
       className="flex items-center gap-1.5 px-1.5 py-0.5 hover:bg-white/5 rounded group"
       onPointerUp={() => {
         isDraggingRef.current = false;
+        endEffectDrag("extract slider");
       }}
       onPointerLeave={() => {
         isDraggingRef.current = false;
+        endEffectDrag("extract slider");
       }}
     >
       <ParamStopwatch
@@ -114,6 +128,9 @@ const SliderRow: React.FC<{
           max={max}
           step={step}
           onValueChange={([v]) => !isMuted && handleChange(v)}
+          // One drag = one undo entry (batch opened here, closed on the
+          // row's pointer-up/leave above) + preview follow (ticks).
+          onPointerDown={() => beginEffectDrag()}
           disabled={isMuted}
           className="h-0.5"
         />
