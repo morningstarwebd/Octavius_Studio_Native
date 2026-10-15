@@ -38,6 +38,12 @@ export const REVISION_REFRESH_DEBOUNCE_MS = 120;
 export const DRAG_PREVIEW_THROTTLE_MS = 40;
 
 let revisionRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+/** Open effect-slider gesture (pointer-down → commit). While open, the
+ * trailing full-quality refresh below is deferred: a mid-drag pause must
+ * stay at preview quality, with exactly one full refresh at release. */
+let dragGestureActive = false;
+/** A trailing refresh was deferred by an open gesture and is still owed. */
+let gestureDeferredRefresh = false;
 /** Wall time of the last refresh issued from this module (leading or trailing). */
 let lastIssuedAt = 0;
 /** Native revision of the last refresh issued (`-1` = none yet). */
@@ -129,10 +135,34 @@ export function noteNativeProjectRevision(
 	if (isNativeShell()) {
 		pvLog(`revision [${changed.join(",")}] ${reset ? "reset" : "scheduled"} final refresh in ${REVISION_REFRESH_DEBOUNCE_MS}ms`);
 	}
+	armFinalRefreshTimer(issue, observeRev);
+}
+
+/** (Re)arm the single trailing full-quality refresh. Exactly one timer
+ * exists at a time; a racing end-of-batch native event resets (not joins)
+ * it, so a burst still costs one final refresh, never N. */
+function armFinalRefreshTimer(
+	issue: RevisionIssueFn = defaultIssue,
+	observeRev: () => number = observedRev,
+	// True only for the gesture-release re-arm below: the deferred refresh
+	// is OWED at full quality (the leading drag rendered the same revision
+	// at preview quality), so the already-rendered skip must not apply.
+	// The normal path keeps its exact current skip semantics.
+	forceFull = false,
+): void {
 	revisionRefreshTimer = setTimeout(() => {
 		revisionRefreshTimer = null;
+		// Mid-gesture pause (the evidenced 94–96 ms full renders during a
+		// drag): stay at preview quality and remember the debt. The release
+		// (`setEffectDragGestureActive(false)`) re-arms this same timer, so
+		// the owed refresh fires exactly once, after the gesture ends.
+		if (dragGestureActive) {
+			gestureDeferredRefresh = true;
+			if (isNativeShell()) pvLog(`revision debounce deferred (gesture active; owed at release)`);
+			return;
+		}
 		const finalRev = observeRev();
-		if (finalRev > 0 && finalRev === lastIssuedRev) {
+		if (!forceFull && finalRev > 0 && finalRev === lastIssuedRev) {
 			if (isNativeShell()) pvLog(`revision debounce skipped (rev=${finalRev} already rendered)`);
 			return;
 		}
@@ -155,6 +185,58 @@ export function noteNativeDragRevision(changed: readonly string[], issue: Revisi
 	noteNativeProjectRevision(changed, issue);
 }
 
+/** True while an effect-slider gesture is open (diagnostics and tests). */
+export function isEffectDragGestureActive(): boolean {
+	return dragGestureActive;
+}
+
+/**
+ * Open/close the effect-drag gesture window (called alongside the edit
+ * gesture batch: begin on slider pointer-down, end on value commit).
+ *
+ * While open, trailing full-quality refreshes are deferred, never issued —
+ * a mid-drag pause renders nothing new, and the owed refresh fires exactly
+ * once after release. Closing with a deferred refresh owed re-arms the
+ * standard trailing timer, so it shares one timer with (not one refresh
+ * beside) any racing end-of-batch native event.
+ */
+export function setEffectDragGestureActive(
+	active: boolean,
+	issue: RevisionIssueFn = defaultIssue,
+	observeRev: () => number = observedRev,
+): void {
+	if (active === dragGestureActive) return;
+	dragGestureActive = active;
+	if (active) return;
+	if (gestureDeferredRefresh) {
+		gestureDeferredRefresh = false;
+		if (isNativeShell()) pvLog(`gesture released with a deferred refresh owed → re-arming final refresh`);
+		armFinalRefreshTimer(issue, observeRev, true);
+	}
+}
+
+/**
+ * One gesture tick: issue a throttled preview-quality (`reason: "drag"`)
+ * render for the value the slider holds RIGHT NOW.
+ *
+ * Independent of native revision advancement by construction: a batched
+ * gesture holds the native revision flat (one revision per drag), so ticks
+ * are rev-less and the scrubber serves them newest-wins (single in flight,
+ * newest queued; rev-less requests never dedup while idle). At most one
+ * issue per `DRAG_PREVIEW_THROTTLE_MS`; while playing the live stream
+ * self-heals and ticks are no-ops.
+ */
+export function noteEffectDragTick(issue: RevisionIssueFn = defaultIssue): void {
+	if (getNativeTransport()?.playing === true) return;
+	const now = clock();
+	if (now - lastIssuedAt < DRAG_PREVIEW_THROTTLE_MS) {
+		noteSkipped(now, "drag-tick throttle window");
+		return;
+	}
+	lastIssuedAt = now;
+	issue({ hardCancel: false, reason: "drag" });
+}
+
 /** Test-only reset for the debounce timer and issue watermarks. */
 export function __resetRevisionRefreshForTests(): void {
 	if (revisionRefreshTimer !== null) {
@@ -167,6 +249,8 @@ export function __resetRevisionRefreshForTests(): void {
 	}
 	lastIssuedAt = 0;
 	lastIssuedRev = -1;
+	dragGestureActive = false;
+	gestureDeferredRefresh = false;
 	lastFailureRetryAt = 0;
 	failureRetryIssue = null;
 	dragSkipped = 0;
