@@ -291,13 +291,17 @@ mixer` and the frame still renders, routing works.
 [NATIVE-PREVIEW][TRANSPORT] pause playhead=2510.00ms seq=43 gen=91 audio_parked=true
 [NATIVE-PREVIEW][AUDIO] play received transport_playing=true audio_playing=true
 [NATIVE-PREVIEW][AUDIO] pause received audio_parked=true
-[NATIVE-PREVIEW][TRANSPORT] seek requested=3000ms landed=3000ms playing=false gen=89
+[NATIVE-PREVIEW][TRANSPORT] seek origin=rulerClick requested=3000ms landed=3000ms playing=false was_playing=true audio_parked=true gen=89
 [NATIVE-PREVIEW][TRANSPORT] step dir=1 landed=3033.3ms gen=90
 ```
 
 `requested` vs `landed` proves playhead sync (clamping is visible, not
-silent). Compare `landed` with the UI `transport … playhead=` line — they
-must agree. Every play/pause/seek/step prints exactly one line: a pressed
+silent). `origin=` names the gesture (`rulerClick`, `rulerDrag`,
+`playheadDrag`, `seekBarDrag`, `timelineRuler`, `unknown` for legacy
+callers) — a "click stopped playback" report must show `origin=rulerClick`
+followed by a `play` line; a pause with no following play, or a second
+`seek` after the play, is the stale-seek signature. Compare `landed` with
+the UI `transport … playhead=` line — they must agree. Every play/pause/seek/step prints exactly one line: a pressed
 button with no matching line means the command never reached Rust (check
 the UI `transport intent=` line and any dispatch error). `audio_parked=false`
 on a pause line is a warn AND names the layer that lied — the sink did not
@@ -327,7 +331,7 @@ callers — the UI-driven manual tick must not advance a paused clock).
 [NATIVE-PREVIEW][RENDER] live render FAILED: <error> (monitor keeps last frame)
 [NATIVE-PREVIEW][RENDER] live fetch FAILED: clip=<id> src=<file> t=100.00ms DecodeError (keeping last frame)
 [NATIVE-PREVIEW][RENDER] live BLACK-FRAME evaluated-visible but rendered=0 (published anyway; correlate fetch/[EVAL_DATA] lines)
-[NATIVE-PREVIEW][RENDER] live overrun frame=#412 budget=33ms gov=1 total=412.3ms snap=2.1 eval=9.4 decode=251.0 fx=18.2 comp=121.5 grade=0.0 scale=3.1 loop=7.0 raster=720x1280 out=224x399 clips=3/2/2
+[NATIVE-PREVIEW][RENDER] live overrun frame=#412 budget=33ms gov=1 total=412.3ms queue=1.5 snap=2.1 eval=9.4 decode=251.0 fx=18.2 trans=121.5 comp=8.1 grade=0.0 readback=3.1 scale=3.1 loop=7.0 raster=720x1280 out=224x399 clips=3/2/2
 [NATIVE-PREVIEW][RENDER] no snapshot available (monitor keeps last frame)
 [NATIVE-PREVIEW][RENDER] live decode holding (monitor keeps last frame)
 ```
@@ -336,10 +340,19 @@ The `live overrun` line is the playback-cost signal: it prints at info
 level only for over-budget iterations (steady frames stay quiet), with the
 same stage key as the still `done` line plus `loop=` (iteration wall beyond
 the render pass — sample, cache, publish) and `gov=` (governor multiplier).
+New spans since the Phase-2 instrumentation: `queue=` (desired-publish →
+worker pickup; large queue + small total is scheduler contention, not render
+cost), `trans=` (GPU Transition-node span — the overlap's own cost,
+separate from `comp=`), and `readback=` (GPU→CPU readback every GPU frame
+pays). On the GPU path `decode=` is the Media-node span including provider
+wait — a `decode=0.0` with a large total is no longer possible; if you see
+one, the timings plumbing regressed.
 Compare `raster=` vs `out=` here first: a canvas-sized raster for a tiny
 monitor is the first cost to attack. `decode=` near the total means source
 fetch (not pixels) dominates — check `fetchstat=` on the still path and the
-`[DECODE]` lines before blaming effects.
+`[DECODE]` lines before blaming effects. `trans=` near the total inside an
+overlap means one media leg starved the transition — check both clips'
+fetch lines, not the blend math.
 
 The on-demand still path always failed loudly on unreadable media; the live
 worker used to swallow the same failures silently — a stalled decode could
