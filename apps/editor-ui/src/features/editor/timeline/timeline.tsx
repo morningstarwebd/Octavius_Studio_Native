@@ -1490,7 +1490,7 @@ const Timeline = () => {
     }
   }, [isDraggingClip, dragClipId, previewState.active, previewState.collapsing, previewState.identity, tracks]);
 
-  const handleTimelineClick = useCallback((e: React.MouseEvent) => {
+  const handleTimelineClick = useCallback(async (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
     if (target.closest('.track-header') || target.closest('.clip')) return;
     
@@ -1500,9 +1500,20 @@ const Timeline = () => {
     const clickTime = Math.max(0, (clickX + timelineScrollSync.get()) / pixelsPerMs);
     
     if (clickTime >= 0) {
+      const currentlyPlaying = Boolean(engineStore.getState().ui?.isPlaying);
+      // A timeline click while playing changes the authored playhead. The
+      // transport cannot just seek: it must first park the clock and audio
+      // engine, otherwise sound and playback state keep running while the
+      // preview stays frozen on the old frame (see "seek while playing"
+      // regression). Then move + publish the requested frame while paused.
+      if (currentlyPlaying) {
+        dispatch(setPlaying(false));
+        await driveNativeTransport({ type: "pause" });
+        await driveNativeAudio({ type: "pause" });
+      }
       dispatch(setPlayhead(clickTime));
-      void driveNativeTransport({ type: "seek", timeMs: clickTime });
-      void driveNativeAudio({ type: "seek", timeMs: clickTime });
+      await driveNativeTransport({ type: "seek", timeMs: clickTime });
+      await driveNativeAudio({ type: "seek", timeMs: clickTime });
     }
     
     if (activeTool === "select") {
