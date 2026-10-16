@@ -688,20 +688,50 @@ pub trait FrameProvider: Send + Sync {
 
     /// Non-blocking peek for live playback: the frame for `time_ms` iff it
     /// can be served WITHOUT waiting on decode, running a fallback decode,
-    /// or blocking on stream setup. `None` means "not available right now" —
-    /// the caller must hold its last frame and retry on the next tick, never
-    /// block the render worker.
+    /// blocking on stream setup, spawning or killing a decoder child, or
+    /// blocking on any lock held across a slow operation. `None` means "not
+    /// available right now" — the caller must hold its last frame and retry
+    /// on the next tick, never block the render worker.
     ///
-    /// The default has no buffer to peek (an image, a one-shot decoder), so
-    /// it honestly answers `None` and the caller falls back to
+    /// Spawning, killing, repositioning, and end-of-stream discovery belong
+    /// in [`FrameProvider::prime_for`], which runs on the background warmer
+    /// thread. A peek that spawns synchronously is a blocking decode with a
+    /// non-blocking name — the exact failure this contract exists to prevent.
+    ///
+    /// The default has no buffer to peek (a one-shot decoder), so it honestly
+    /// answers `None` and the caller falls back to
     /// [`FrameProvider::get_frame`]. Object-safe: no generics, `&self`
     /// receiver, so it dispatches through `Arc<dyn FrameProvider>` with no
-    /// downcast. Implementations must return immediately; opening or
-    /// repositioning a live stream inside is allowed only when bounded and
-    /// non-waiting (spawn, never join-and-wait-for-frames).
+    /// downcast. Implementations must return immediately.
     fn try_get_frame(&self, _time_ms: f64) -> Option<VideoFrame> {
         None
     }
+
+    /// Off-loop decode priming for live playback: make a future `time_ms`
+    /// cheaper to serve WITHOUT consuming anything the live tick still needs.
+    /// Runs on the background warmer thread, which has no frame budget, so
+    /// bounded blocking (spawn, EOS discovery) is allowed here — with two
+    /// hard rules:
+    ///
+    /// 1. Never pop, discard, or otherwise consume buffered frames another
+    ///    tick may still read. The live tick consumes in order; a primer that
+    ///    drop-lates the buffer ahead of it starves the very path it warms.
+    /// 2. Never hold a lock the live peek path also takes across a slow
+    ///    operation, or the peek blocks on the primer through the mutex.
+    ///
+    /// The default performs a plain blocking fetch and discards it, which is
+    /// correct for stateless providers (images, synthetics, test fakes) and
+    /// must be overridden by any provider with shared stream state.
+    fn prime_for(&self, time_ms: f64) {
+        let _ = self.get_frame(time_ms);
+    }
+
+    /// Correlated live-tick identifier for Task-1 tracing: the render worker
+    /// stores its per-tick counter here once per tick so every provider-side
+    /// log (peek miss, prime spawn, stall record) carries the same tick the
+    /// worker, render graph, and Media node log. Default: ignored (most
+    /// providers never log). Object-safe (`u64` by value, no generics).
+    fn note_live_tick(&self, _tick: u64) {}
 
     /// Install (or clear with `None`) the current render generation's
     /// cancellation flag. A blocking provider (the streaming wait) aborts as
@@ -957,6 +987,16 @@ impl FrameProvider for ImageProvider {
     fn get_frame(&self, _time_ms: f64) -> Result<VideoFrame> {
         Ok(self.frame.clone())
     }
+    /// Live playback must never hold on a still image: the pixels are fully
+    /// decoded at open, so the peek is a memory clone, not a decode. Without
+    /// this override the default `None` would make every live image clip an
+    /// eternal underrun (frozen picture) even though the frame is free.
+    fn try_get_frame(&self, _time_ms: f64) -> Option<VideoFrame> {
+        Some(self.frame.clone())
+    }
+    /// Nothing to prime: the frame is already in memory. The default (a
+    /// blocking fetch) would be harmless but pointless work per warm tick.
+    fn prime_for(&self, _time_ms: f64) {}
 }
 
 // ─── VideoProvider (ffmpeg CLI) ──────────────────────────────────────────────
