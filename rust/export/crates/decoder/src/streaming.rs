@@ -36,8 +36,8 @@ use anyhow::{Context, Result};
 use tracing::{debug, info, warn};
 
 use super::{
-    find_ffmpeg, kill_child_tree, probe_video_sync_with_timeout, FrameProvider, VideoFrame,
-    VideoProvider, FFMPEG_DECODE_TIMEOUT, FFMPEG_PROBE_TIMEOUT,
+    find_ffmpeg, is_tail_zone, kill_child_tree, probe_video_sync_with_timeout, FrameProvider,
+    VideoFrame, VideoProvider, FFMPEG_DECODE_TIMEOUT, FFMPEG_PROBE_TIMEOUT,
 };
 
 /// Prefetched frames held ahead of consumption. Shallow on purpose (see
@@ -149,6 +149,10 @@ pub struct StreamOpRecord {
     pub total_us: u64,
     /// Whether the call succeeded.
     pub ok: bool,
+    /// Correlated live tick (`FrameProvider::note_live_tick`) at call time:
+    /// which render-loop tick this request belongs to. Zero for stills and
+    /// tests that never noted a tick.
+    pub live_tick: u64,
 }
 
 /// Ring capacity for stall records; oldest evicted first.
@@ -167,6 +171,13 @@ struct Shared {
     /// the waiter itself discards stale fronts): only a child producing
     /// nothing counts as stalled.
     pushed: Mutex<u64>,
+    /// PTS of the last frame handed to (or discarded for) the renderer.
+    /// Lives here — not on `Stream` — so the wait episode and the peek path
+    /// can read/update it from the shared handle WITHOUT holding the
+    /// provider-level `state` lock (which must never be held across a slow
+    /// operation, or the live peek blocks on whoever holds it).
+    /// Initialized to `seek − one frame` so the first request is sequential.
+    last_served_ms: Mutex<f64>,
     frame_duration_ms: f64,
     width: u32,
     height: u32,
@@ -178,9 +189,6 @@ struct Stream {
     reader: Option<JoinHandle<()>>,
     stderr: Option<JoinHandle<()>>,
     shared: Arc<Shared>,
-    /// PTS of the last frame handed to (or discarded for) the renderer.
-    /// Initialized to `seek − one frame` so the first request is sequential.
-    last_served_ms: f64,
 }
 
 /// Long-lived video decoder: one ffmpeg child, sequential reads, seeks by
@@ -201,6 +209,11 @@ pub struct StreamingVideoProvider {
     /// misses held. Exposed for tests and playback-cadence diagnosis.
     try_hits: AtomicU64,
     try_misses: AtomicU64,
+    /// Correlated live-tick identifier (see `FrameProvider::note_live_tick`):
+    /// the render worker's per-tick counter, stored once per tick so every
+    /// log and stall record from this provider carries the same tick the
+    /// worker, graph, and Media node log. Zero when no live tick was noted.
+    live_tick: AtomicU64,
     /// Diagnostic: per-call stall records (populated only while
     /// `set_stream_diagnosis(true)`; ring-capped at `OP_RECORD_CAP`).
     ops: Mutex<std::collections::VecDeque<StreamOpRecord>>,
@@ -232,7 +245,12 @@ pub struct StreamingVideoProvider {
     /// re-ran the full recovery ladder for EVERY frame past the last
     /// decodable timestamp (the 647.9 ms transition frame in the 15 Oct
     /// capture).
-    fallback: Mutex<Option<VideoProvider>>,
+    ///
+    /// Wrapped in `Arc` so the live peek path can clone the handle under a
+    /// microsecond lock and query the EOS memo OUTSIDE it: the slot lock is
+    /// held across whole fallback decodes (serializing same-asset rescues),
+    /// and a peek that waited on it would block on a multi-second decode.
+    fallback: Mutex<Option<Arc<VideoProvider>>>,
 }
 
 enum StreamState {
@@ -280,6 +298,7 @@ impl StreamingVideoProvider {
             restarts: AtomicU64::new(0),
             try_hits: AtomicU64::new(0),
             try_misses: AtomicU64::new(0),
+            live_tick: AtomicU64::new(0),
             ops: Mutex::new(std::collections::VecDeque::new()),
             stalls: Mutex::new(crate::DecodeStallSummary::default()),
             cancel_flag: Mutex::new(None),
@@ -370,14 +389,20 @@ impl StreamingVideoProvider {
     }
 
     /// Exactly one round of the `get_frame` wait loop — discard stale fronts,
-    /// serve an in-tolerance front — with no waiting, no fallback decode, and
-    /// no frame wait after a (re)spawn.
+    /// serve an in-tolerance front — with no waiting, no fallback decode, no
+    /// spawn, no kill, and no join. The `state` lock is held only to clone
+    /// the live child's shared handle (microseconds); every slow operation
+    /// (child spawn/teardown, EOS discovery) belongs to [`Self::prime_for`]
+    /// on the background warmer thread. A peek that spawned or killed inline
+    /// measured hundreds of milliseconds of "decode" on the live render
+    /// thread — the 1,122.5 ms live overrun in the Oct log.
     ///
-    /// Opening or repositioning the child is allowed (bounded spawn, never a
-    /// frame wait); a dead child is parked and reopened lazily while this
-    /// tick reports a miss. A spawn failure is a miss, not an error: the
-    /// generic path still owns loud failure accounting.
+    /// Opening or repositioning the child is FORBIDDEN here. An uncovered,
+    /// dead, or absent child reports a miss so the caller holds its last
+    /// frame; the warmer's prime pass (fed by the same warm queue every live
+    /// tick) performs the kill/spawn off-loop.
     fn try_peek_frame(&self, time_ms: f64) -> Option<VideoFrame> {
+        let tick = self.live_tick.load(Ordering::Relaxed);
         let frame_idx = self.frame_index(time_ms);
         if let Some(hit) = self.cache.lock().unwrap().get(&frame_idx).cloned() {
             self.try_hits.fetch_add(1, Ordering::Relaxed);
@@ -391,14 +416,18 @@ impl StreamingVideoProvider {
         // path resolves through the step-back fallback). Either way this tick
         // costs no child and no decode — without this, every tail tick past
         // coverage killed a healthy stream and spawned a dead child.
+        //
+        // The fallback handle is cloned under a microsecond lock and queried
+        // OUTSIDE it: the slot lock is held across whole fallback decodes by
+        // `single_frame_fallback` (serializing same-asset rescues), and a
+        // peek parked on it would block on a multi-second decode.
         if self.tail_wait_skippable(target_ms) {
-            let held = self
+            let fallback = self
                 .fallback
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .as_ref()
-                .and_then(|fallback| fallback.eos_cached(target_ms));
-            return match held {
+                .clone();
+            return match fallback.and_then(|provider| provider.eos_cached(target_ms)) {
                 Some(frame) => {
                     self.memoize(frame_idx, frame.clone());
                     self.try_hits.fetch_add(1, Ordering::Relaxed);
@@ -406,41 +435,61 @@ impl StreamingVideoProvider {
                 }
                 None => {
                     self.try_misses.fetch_add(1, Ordering::Relaxed);
+                    debug!(
+                        target: "native_preview",
+                        live_tick = tick,
+                        requested_source_ms = time_ms,
+                        target_ms = target_ms,
+                        "video.peek-miss reason=dead-tail-unmemoized",
+                    );
                     None
                 }
             };
         }
-        let mut state = self.state.lock().unwrap();
-        // Dead child: park it now; the reopen below is lazy and this tick
-        // reports a miss (hold-last) rather than blocking on recovery.
-        if let StreamState::Live(stream) = &mut *state {
-            if *stream.shared.dead.lock().unwrap() {
-                Self::kill_stream(stream);
-                *state = StreamState::Idle;
+        // Clone the live handle under a short lock, then work on the clone
+        // with NO provider-level lock held. Uncovered/dead/absent children
+        // are the warmer's job (prime), never this tick's.
+        let shared = {
+            let state = self.state.lock().unwrap();
+            match &*state {
+                StreamState::Live(stream) => {
+                    if *stream.shared.dead.lock().unwrap() {
+                        None
+                    } else if !Self::shared_covers(
+                        &stream.shared,
+                        target_ms,
+                        frame_duration_ms,
+                    ) {
+                        None
+                    } else {
+                        Some(Arc::clone(&stream.shared))
+                    }
+                }
+                StreamState::Idle => None,
             }
-        }
-        if !Self::stream_covers(&state, target_ms, frame_duration_ms) {
-            if let StreamState::Live(stream) = &mut *state {
-                Self::kill_stream(stream);
-            }
-            *state = StreamState::Idle;
-            let stream = self.spawn_stream(target_ms).ok()?;
-            *state = StreamState::Live(stream);
-        }
-        let stream = match &mut *state {
-            StreamState::Live(stream) => stream,
-            StreamState::Idle => return None,
         };
-        let shared = Arc::clone(&stream.shared);
+        let Some(shared) = shared else {
+            self.try_misses.fetch_add(1, Ordering::Relaxed);
+            debug!(
+                target: "native_preview",
+                live_tick = tick,
+                requested_source_ms = time_ms,
+                target_ms = target_ms,
+                "video.peek-miss reason=stream-not-covering",
+            );
+            return None;
+        };
         let tol = frame_duration_ms * 0.5;
         let mut buf = shared.buf.lock().unwrap();
         // Drop-late at the source: fronts older than the request are already
         // late and must never be presented — discard exactly like the wait
         // loop's first round, then serve an in-tolerance front or miss.
+        // Cheap (pointer moves under one short lock); the reader is woken so
+        // freed slots keep it producing toward the target.
         let mut freed = false;
         while buf.front().is_some_and(|f| f.pts_ms < target_ms - tol) {
             if let Some(old) = buf.pop_front() {
-                stream.last_served_ms = old.pts_ms;
+                *shared.last_served_ms.lock().unwrap() = old.pts_ms;
                 freed = true;
             }
         }
@@ -450,7 +499,7 @@ impl StreamingVideoProvider {
         let hit = match buf.front() {
             Some(front) if (front.pts_ms - target_ms).abs() <= tol => {
                 let hit = buf.pop_front().expect("front checked");
-                stream.last_served_ms = hit.pts_ms;
+                *shared.last_served_ms.lock().unwrap() = hit.pts_ms;
                 shared.cvar.notify_one();
                 Some(hit)
             }
@@ -465,7 +514,209 @@ impl StreamingVideoProvider {
             }
             None => {
                 self.try_misses.fetch_add(1, Ordering::Relaxed);
+                debug!(
+                    target: "native_preview",
+                    live_tick = tick,
+                    requested_source_ms = time_ms,
+                    target_ms = target_ms,
+                    "video.peek-miss reason=buffer-empty",
+                );
                 None
+            }
+        }
+    }
+
+    /// Ensure a live child covers `target_ms`, performing kill/spawn work
+    /// OUTSIDE the provider-level lock and swapping under it. Used by the
+    /// blocking path (`get_frame`) and the background primer
+    /// (`prime_for`) — never by the live peek. Returns the shared handle the
+    /// caller then works on lock-free, plus (covered, kill_us, spawn_us) for
+    /// the stall record.
+    ///
+    /// `replace_dead`: the primer passes true (recovering a dead child is
+    /// its job); `get_frame` passes false so a dead child keeps serving its
+    /// buffered frames first and falls back exactly like before — an eager
+    /// respawn here would restart the child at every tail tick (the
+    /// sequential-playback single-child contract) and re-run EOF discovery
+    /// per frame.
+    fn ensure_live_shared(
+        &self,
+        target_ms: f64,
+        frame_duration_ms: f64,
+        replace_dead: bool,
+    ) -> Result<(Arc<Shared>, bool, u64, u64)> {
+        // Fast path: clone the handle and go. A covering child qualifies,
+        // as does a dead one with the request at/after the last served
+        // frame when the caller has no replacement duty: the wait episode
+        // drains the remaining buffer, observes `dead`, and falls back —
+        // an eager respawn here would restart the child at every tail tick
+        // (EOF churn: the sequential-playback single-child contract).
+        // Genuine repositions fall through to the replace path below: an
+        // uncovered live child (a seek), a dead child under the primer, and
+        // a backward seek over a dead child (target behind last served).
+        {
+            let state = self.state.lock().unwrap();
+            if let StreamState::Live(stream) = &*state {
+                let dead = *stream.shared.dead.lock().unwrap();
+                let served = *stream.shared.last_served_ms.lock().unwrap();
+                let diff = target_ms - served;
+                let covers = diff >= -frame_duration_ms * 1.5
+                    && diff <= frame_duration_ms * FORWARD_DISCARD_MAX_FRAMES as f64;
+                let usable = (covers && (!dead || !replace_dead))
+                    || (dead
+                        && !replace_dead
+                        && target_ms >= served - frame_duration_ms * 1.5);
+                if usable {
+                    return Ok((Arc::clone(&stream.shared), true, 0, 0));
+                }
+            }
+        }
+        // Slow path: take the old child out under a short lock, tear it down
+        // with NO lock held (kill joins reader/plumbing threads — that join
+        // on the live thread was part of the 1,122.5 ms overrun), spawn the
+        // replacement likewise, then install it under a short lock.
+        let old = {
+            let mut state = self.state.lock().unwrap();
+            match std::mem::replace(&mut *state, StreamState::Idle) {
+                StreamState::Live(stream) => Some(stream),
+                StreamState::Idle => None,
+            }
+        };
+        let mut kill_us = 0u64;
+        if let Some(mut stream) = old {
+            let kill_t0 = std::time::Instant::now();
+            Self::kill_stream(&mut stream);
+            kill_us = kill_t0.elapsed().as_micros() as u64;
+        }
+        let spawn_t0 = std::time::Instant::now();
+        let stream = self.spawn_stream(target_ms)?;
+        let spawn_us = spawn_t0.elapsed().as_micros() as u64;
+        let shared = Arc::clone(&stream.shared);
+        *self.state.lock().unwrap() = StreamState::Live(stream);
+        debug!(
+            target: "native_preview",
+            live_tick = self.live_tick.load(Ordering::Relaxed),
+            target_ms = target_ms,
+            kill_us = kill_us,
+            spawn_us = spawn_us,
+            restarts = self.stream_restarts(),
+            "video.stream-ensure",
+        );
+        Ok((shared, false, kill_us, spawn_us))
+    }
+
+    /// Park the live child (if any): take it out under a short lock, tear it
+    /// down with no lock held. Used when a wait is superseded or falls back
+    /// so the next request reopens lazily instead of inheriting a dead child
+    /// — without ever parking a lock-holder on thread joins.
+    fn park_stream(&self) {
+        let old = {
+            let mut state = self.state.lock().unwrap();
+            match std::mem::replace(&mut *state, StreamState::Idle) {
+                StreamState::Live(stream) => Some(stream),
+                StreamState::Idle => None,
+            }
+        };
+        if let Some(mut stream) = old {
+            Self::kill_stream(&mut stream);
+        }
+    }
+
+    /// Background priming for the live path (see
+    /// [`FrameProvider::prime_for`]): runs on the warmer thread, which owns
+    /// no frame budget. Two cases:
+    ///
+    /// * Dead tail: run end-of-stream discovery NOW and memoize the held
+    ///   frame under the requested index, so the live peek serves it as a
+    ///   cache HIT instead of missing every tail tick. Skips silently when
+    ///   the index is already memoized (one discovery per index, not one per
+    ///   warmer drain).
+    /// * Live stream: ensure a covering child WITHOUT consuming anything —
+    ///   no buffer pops, no drop-late, no waits. The reader fills the buffer
+    ///   on its own; the live tick consumes in order.
+    fn prime_for_stream(&self, time_ms: f64) {
+        let tick = self.live_tick.load(Ordering::Relaxed);
+        let target_ms = self.clamp_target(time_ms);
+        let frame_idx = self.frame_index(time_ms);
+        // Dead tails go through EOS discovery even before the memo exists:
+        // a dead child in the tail zone would otherwise respawn a doomed
+        // ffmpeg on every warmer drain (EOF churn off-loop instead of
+        // on-loop — still churn). The fallback memoizes the held frame, the
+        // dead-tail floor gets noted, and later ticks serve peek HITS.
+        let dead_child = {
+            let state = self.state.lock().unwrap();
+            matches!(&*state, StreamState::Live(stream) if *stream.shared.dead.lock().unwrap())
+        };
+        if self.tail_wait_skippable(target_ms)
+            || (dead_child && is_tail_zone(target_ms, self.duration_ms, self.fps))
+        {
+            if self.cache.lock().unwrap().contains_key(&frame_idx) {
+                return;
+            }
+            let prime_t0 = std::time::Instant::now();
+            match self.single_frame_fallback(target_ms) {
+                Ok(frame) => {
+                    if frame.pts_ms < target_ms - self.frame_duration_ms() * 0.5
+                        && target_ms >= self.duration_ms - self.frame_duration_ms() * 7.0
+                    {
+                        self.note_dead_tail(frame.pts_ms);
+                    }
+                    self.memoize(frame_idx, frame.clone());
+                    info!(
+                        target: "native_preview",
+                        live_tick = tick,
+                        requested_source_ms = time_ms,
+                        target_ms = target_ms,
+                        served_pts_ms = frame.pts_ms,
+                        prime_us = prime_t0.elapsed().as_micros() as u64,
+                        "video.prime-tail-memoized",
+                    );
+                }
+                Err(e) => {
+                    debug!(
+                        target: "native_preview",
+                        live_tick = tick,
+                        requested_source_ms = time_ms,
+                        target_ms = target_ms,
+                        error = format!("{e:#}"),
+                        "video.prime-tail-failed",
+                    );
+                }
+            }
+            return;
+        }
+        let frame_duration_ms = self.frame_duration_ms();
+        let covered = {
+            let state = self.state.lock().unwrap();
+            matches!(&*state, StreamState::Live(stream)
+                if !*stream.shared.dead.lock().unwrap()
+                    && Self::shared_covers(&stream.shared, target_ms, frame_duration_ms))
+        };
+        if covered {
+            return;
+        }
+        let prime_t0 = std::time::Instant::now();
+        match self.ensure_live_shared(target_ms, frame_duration_ms, true) {
+            Ok(_) => {
+                info!(
+                    target: "native_preview",
+                    live_tick = tick,
+                    requested_source_ms = time_ms,
+                    target_ms = target_ms,
+                    prime_us = prime_t0.elapsed().as_micros() as u64,
+                    restarts = self.stream_restarts(),
+                    "video.prime-stream-ready",
+                );
+            }
+            Err(e) => {
+                warn!(
+                    target: "native_preview",
+                    live_tick = tick,
+                    requested_source_ms = time_ms,
+                    target_ms = target_ms,
+                    error = format!("{e:#}"),
+                    "video.prime-stream-failed",
+                );
             }
         }
     }
@@ -503,15 +754,14 @@ impl StreamingVideoProvider {
     /// sequential next frames, same-frame tolerance, and forward jumps inside
     /// the decode-and-discard window. Anything else (idle, backward, far
     /// forward) needs a fresh child positioned at the request.
-    fn stream_covers(state: &StreamState, target_ms: f64, frame_duration_ms: f64) -> bool {
-        match state {
-            StreamState::Idle => false,
-            StreamState::Live(stream) => {
-                let diff = target_ms - stream.last_served_ms;
-                diff >= -frame_duration_ms * 1.5
-                    && diff <= frame_duration_ms * FORWARD_DISCARD_MAX_FRAMES as f64
-            }
-        }
+    /// Coverage from the shared handle alone (no `state` lock needed): the
+    /// peek path and the primer use this after cloning the `Arc`, so neither
+    /// ever holds the provider-level lock across anything slow.
+    fn shared_covers(shared: &Shared, target_ms: f64, frame_duration_ms: f64) -> bool {
+        let served = *shared.last_served_ms.lock().unwrap();
+        let diff = target_ms - served;
+        diff >= -frame_duration_ms * 1.5
+            && diff <= frame_duration_ms * FORWARD_DISCARD_MAX_FRAMES as f64
     }
 
     /// Stall predicate for the wait episode: the child pushed nothing since
@@ -563,6 +813,7 @@ impl StreamingVideoProvider {
             dead: Mutex::new(false),
             next_pts_ms: Mutex::new(seek_ms),
             pushed: Mutex::new(0),
+            last_served_ms: Mutex::new(seek_ms - frame_duration_ms),
             frame_duration_ms,
             width: self.width,
             height: self.height,
@@ -591,7 +842,6 @@ impl StreamingVideoProvider {
             reader: Some(reader),
             stderr: stderr_handle,
             shared,
-            last_served_ms: seek_ms - frame_duration_ms,
         })
     }
 
@@ -698,11 +948,14 @@ impl StreamingVideoProvider {
                 .fallback
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let persistent = slot.get_or_insert_with(|| provider);
+            let persistent: &Arc<VideoProvider> =
+                slot.get_or_insert_with(|| Arc::new(provider));
             // The slot lock is held across this decode: concurrent fallback
             // decodes for the SAME asset serialize instead of each spawning
             // ffmpeg (thundering herd on one dead tail), while different
-            // assets use different providers and never contend.
+            // assets use different providers and never contend. Live peeks
+            // never take this lock (they clone the Arc out first), so the
+            // serialization cannot stall the render thread.
             persistent.set_cancel_flag(live);
             let outcome =
                 persistent.decode_frame_sync_with_timeout(eff_target, FFMPEG_DECODE_TIMEOUT);
@@ -781,10 +1034,23 @@ impl FrameProvider for StreamingVideoProvider {
         Some(self.stall_summary())
     }
 
-    /// Non-blocking peek for the live fast path: one wait-loop round, never
-    /// a wait. Dispatches through `Arc<dyn FrameProvider>` with no downcast.
+    /// Non-blocking peek for the live fast path: buffer peek only, never a
+    /// spawn, kill, join, fallback decode, or wait. Dispatches through
+    /// `Arc<dyn FrameProvider>` with no downcast.
     fn try_get_frame(&self, time_ms: f64) -> Option<VideoFrame> {
         self.try_peek_frame(time_ms)
+    }
+
+    /// Background priming (warmer thread): EOS discovery for dead tails,
+    /// stream ensure for live ranges — both strictly non-consuming, so the
+    /// primer can never starve the live tick it warms.
+    fn prime_for(&self, time_ms: f64) {
+        self.prime_for_stream(time_ms);
+    }
+
+    /// Store the render worker's per-tick counter for correlated logging.
+    fn note_live_tick(&self, tick: u64) {
+        self.live_tick.store(tick, Ordering::Relaxed);
     }
 
     /// Install (or clear) the render generation's cancellation flag; the
@@ -834,6 +1100,7 @@ impl FrameProvider for StreamingVideoProvider {
                     served_pts_ms: Some(hit.pts_ms),
                     total_us: total_t0.elapsed().as_micros() as u64,
                     ok: true,
+                    live_tick: self.live_tick.load(Ordering::Relaxed),
                 });
             }
             return Ok(hit);
@@ -889,17 +1156,24 @@ impl FrameProvider for StreamingVideoProvider {
                     served_pts_ms,
                     total_us: total_t0.elapsed().as_micros() as u64,
                     ok,
+                    live_tick: self.live_tick.load(Ordering::Relaxed),
                 });
             }
             return result;
         }
 
-        // Ensure a live child positioned at (or before) the request.
-        let mut kill_us = 0u64;
-        let mut spawn_us = 0u64;
+        // Ensure a live child positioned at (or before) the request. The
+        // returned shared handle is worked on WITHOUT the provider-level
+        // `state` lock from here on: the wait episode below parks on the
+        // child's condvar for up to seconds, and any thread holding `state`
+        // across that park (the old code did) blocks every live peek on the
+        // mutex — the 1,122.5 ms "non-blocking" overrun in the Oct log, where
+        // the render thread waited on the warmer's blocking decode.
+        let tick = self.live_tick.load(Ordering::Relaxed);
+        let (shared, covered, kill_us, spawn_us) =
+            self.ensure_live_shared(target_ms, frame_duration_ms, false)?;
         let buf_len_at_entry;
         let mut discarded = 0u64;
-        let mut covered = true;
         let wait_us;
         let mut wait_rounds = 0u32;
         let mut timed_out = false;
@@ -907,7 +1181,6 @@ impl FrameProvider for StreamingVideoProvider {
         let mut dead_seen = false;
         let mut cancelled = false;
         let served = {
-            let mut state = self.state.lock().unwrap();
             // Dead-zone short timeout (source-boundary fix): within ~7
             // frames of the container end the video stream itself may
             // already be exhausted (container duration > stream end —
@@ -920,10 +1193,11 @@ impl FrameProvider for StreamingVideoProvider {
             // already covers the target (sequential tail playback) keeps
             // the full timeout — frames are flowing, nothing is skipped.
             let dead_zone = target_ms >= self.duration_ms - frame_duration_ms * 7.0
-                && !Self::stream_covers(&state, target_ms, frame_duration_ms);
+                && !covered;
             let read_timeout = if dead_zone {
                 debug!(
                     target: "native_preview",
+                    live_tick = tick,
                     requested_source_ms = time_ms,
                     target_ms = target_ms,
                     "video.stream-dead-zone-short-timeout",
@@ -932,24 +1206,6 @@ impl FrameProvider for StreamingVideoProvider {
             } else {
                 STREAM_READ_TIMEOUT
             };
-            if !Self::stream_covers(&state, target_ms, frame_duration_ms) {
-                covered = false;
-                if let StreamState::Live(stream) = &mut *state {
-                    let kill_t0 = std::time::Instant::now();
-                    Self::kill_stream(stream);
-                    kill_us = kill_t0.elapsed().as_micros() as u64;
-                }
-                *state = StreamState::Idle;
-                let spawn_t0 = std::time::Instant::now();
-                let stream = self.spawn_stream(target_ms)?;
-                spawn_us = spawn_t0.elapsed().as_micros() as u64;
-                *state = StreamState::Live(stream);
-            }
-            let stream = match &mut *state {
-                StreamState::Live(stream) => stream,
-                StreamState::Idle => unreachable!("stream ensured live above"),
-            };
-            let shared = Arc::clone(&stream.shared);
             let tol = frame_duration_ms * 0.5;
             // Buffer level at entry (diagnostic only); stale-frame discarding
             // happens inside the wait loop below, every round.
@@ -961,6 +1217,12 @@ impl FrameProvider for StreamingVideoProvider {
             // predicate only exits on match/dead) — the exact 5 s deadlock
             // this diagnoses. One deadline bounds the whole episode, matching
             // the old single-shot timeout semantics.
+            //
+            // NOTE: no provider-level lock is held here (see above). The
+            // episode works purely on the cloned shared handle; a concurrent
+            // prime may replace the child mid-wait, in which case this
+            // waiter observes `dead` and falls back — correct pixels, never
+            // a deadlock.
             let wait_t0 = std::time::Instant::now();
             let deadline = wait_t0 + read_timeout;
             // No-arrival cutoff: track reader output (not buffer length, which
@@ -981,7 +1243,7 @@ impl FrameProvider for StreamingVideoProvider {
                 let mut freed = false;
                 while buf.front().is_some_and(|f| f.pts_ms < target_ms - tol) {
                     if let Some(old) = buf.pop_front() {
-                        stream.last_served_ms = old.pts_ms;
+                        *shared.last_served_ms.lock().unwrap() = old.pts_ms;
                         discarded += 1;
                         freed = true;
                     }
@@ -992,7 +1254,7 @@ impl FrameProvider for StreamingVideoProvider {
                 if let Some(front) = buf.front() {
                     if (front.pts_ms - target_ms).abs() <= tol {
                         let hit = buf.pop_front().expect("front checked");
-                        stream.last_served_ms = hit.pts_ms;
+                        *shared.last_served_ms.lock().unwrap() = hit.pts_ms;
                         // Wake the reader: one slot freed under backpressure.
                         shared.cvar.notify_one();
                         break Some(hit);
@@ -1021,6 +1283,7 @@ impl FrameProvider for StreamingVideoProvider {
                     stalled = true;
                     warn!(
                         target: "native_preview",
+                        live_tick = tick,
                         requested_source_ms = target_ms,
                         silent_ms = last_progress.elapsed().as_millis() as u64,
                         "video.stream-stall-no-arrival",
@@ -1032,6 +1295,7 @@ impl FrameProvider for StreamingVideoProvider {
                     timed_out = true;
                     warn!(
                         target: "native_preview",
+                        live_tick = tick,
                         requested_source_ms = target_ms,
                         "video.stream-read-timeout",
                     );
@@ -1072,26 +1336,16 @@ impl FrameProvider for StreamingVideoProvider {
                     // display is exactly the worker freeze this observes.
                     // Canonical sentinel (see `crate::preview_cancel_error`)
                     // so renderers recognize cancellation vs failure.
-                    {
-                        let mut state = self.state.lock().unwrap();
-                        if let StreamState::Live(stream) = &mut *state {
-                            Self::kill_stream(stream);
-                        }
-                        *state = StreamState::Idle;
-                    }
+                    // Parked with no provider lock held (see `park_stream`),
+                    // so a concurrent live peek never waits on thread joins.
+                    self.park_stream();
                     ok = false;
                     Err(crate::preview_cancel_error())
                 } else {
                     // Dead or stalled stream: park it (reopens lazily on the next
                     // request) and serve this frame through single-frame decode.
                     // A fallback failure returns Err — never a fabricated frame.
-                    {
-                        let mut state = self.state.lock().unwrap();
-                        if let StreamState::Live(stream) = &mut *state {
-                            Self::kill_stream(stream);
-                        }
-                        *state = StreamState::Idle;
-                    }
+                    self.park_stream();
                     fallback = true;
                     let fallback_t0 = std::time::Instant::now();
                     let outcome = self.single_frame_fallback(target_ms);
@@ -1147,6 +1401,7 @@ impl FrameProvider for StreamingVideoProvider {
                 served_pts_ms,
                 total_us: total_t0.elapsed().as_micros() as u64,
                 ok,
+                live_tick: tick,
             });
         }
         result
@@ -1155,11 +1410,7 @@ impl FrameProvider for StreamingVideoProvider {
 
 impl Drop for StreamingVideoProvider {
     fn drop(&mut self) {
-        if let Ok(mut state) = self.state.lock() {
-            if let StreamState::Live(stream) = &mut *state {
-                Self::kill_stream(stream);
-            }
-        }
+        self.park_stream();
     }
 }
 
@@ -1181,6 +1432,7 @@ mod tests {
             restarts: AtomicU64::new(0),
             try_hits: AtomicU64::new(0),
             try_misses: AtomicU64::new(0),
+            live_tick: AtomicU64::new(0),
             ops: Mutex::new(std::collections::VecDeque::new()),
             stalls: Mutex::new(crate::DecodeStallSummary::default()),
             cancel_flag: Mutex::new(None),
@@ -1285,7 +1537,7 @@ mod tests {
         let seed = VideoProvider::from_parts(64, 36, 9110.0, 30.0, PathBuf::from("clip.mp4"));
         {
             let mut slot = provider.fallback.lock().unwrap();
-            slot.get_or_insert_with(|| seed);
+            slot.get_or_insert_with(|| Arc::new(seed));
         }
         // EOS evidence recorded on the persistent instance stays visible to
         // every later tail tick sharing this stream (same asset, same probe).
@@ -1323,6 +1575,7 @@ mod tests {
             restarts: AtomicU64::new(0),
             try_hits: AtomicU64::new(0),
             try_misses: AtomicU64::new(0),
+            live_tick: AtomicU64::new(0),
             ops: Mutex::new(std::collections::VecDeque::new()),
             stalls: Mutex::new(crate::DecodeStallSummary::default()),
             cancel_flag: Mutex::new(None),
@@ -1338,7 +1591,13 @@ mod tests {
         {
             let mut slot = provider.fallback.lock().unwrap();
             let fallback = slot.get_or_insert_with(|| {
-                VideoProvider::from_parts(64, 36, 9110.0, 30.0, PathBuf::from("clip.mp4"))
+                Arc::new(VideoProvider::from_parts(
+                    64,
+                    36,
+                    9110.0,
+                    30.0,
+                    PathBuf::from("clip.mp4"),
+                ))
             });
             fallback.note_success(
                 &crate::VideoFrame {
@@ -1401,6 +1660,7 @@ mod tests {
             served_pts_ms: Some(8966.0),
             total_us: 1500,
             ok: true,
+            live_tick: 7,
         });
         let stalls = provider.stall_summary();
         assert_eq!(stalls.calls, 1);
@@ -1408,5 +1668,46 @@ mod tests {
         assert_eq!(stalls.respawns, 0, "a skip is not a respawn");
         assert_eq!(stalls.covered, 0, "a skip is not a healthy serve");
         assert_eq!(stalls.fallbacks, 1, "the step-back fallback still ran");
+    }
+
+    #[test]
+    fn peek_never_spawns_kills_or_waits_on_the_live_thread() {
+        // Regression for the Oct 1,122.5 ms live overrun: the "non-blocking"
+        // peek killed dead children and spawned replacements inline, so a
+        // supposedly non-blocking live frame paid process spawn + thread
+        // joins on the render thread. The peek must be buffer-only: an Idle
+        // provider (post-seek, pre-prime) misses fast with zero restarts, and
+        // a second peek still spawns nothing — recovery is the primer's job.
+        let provider = stream_tail_provider();
+        for target in [100.0, 500.0, 1000.0] {
+            let t0 = std::time::Instant::now();
+            assert!(
+                provider.try_peek_frame(target).is_none(),
+                "idle stream has no buffered frames to serve"
+            );
+            assert!(
+                t0.elapsed() < std::time::Duration::from_secs(1),
+                "a peek must return promptly, took {:?}",
+                t0.elapsed()
+            );
+        }
+        assert_eq!(
+            provider.stream_restarts(),
+            0,
+            "peeks must never spawn children"
+        );
+        let (hits, misses) = provider.try_peek_stats();
+        assert_eq!(hits, 0);
+        assert_eq!(misses, 3, "every uncovered peek records its miss");
+    }
+
+    #[test]
+    fn prime_note_live_tick_is_observable_in_diagnosis() {
+        // The correlated tick (`FrameProvider::note_live_tick`) must reach
+        // the provider so spawn/stall logs carry the worker's tick.
+        use crate::FrameProvider;
+        let provider = stream_tail_provider();
+        provider.note_live_tick(4242);
+        assert_eq!(provider.live_tick.load(Ordering::Relaxed), 4242);
     }
 }
