@@ -7474,8 +7474,15 @@ fn spawn_render_loop(app: tauri::AppHandle) {
 /// NEXT — and the dead-tail frames the outgoing side of a transition spends
 /// its multi-rung recovery ladder on — must be decoded by somebody else. This
 /// thread is that somebody: it drains the [`WarmRequestQueue`] the render
-/// worker publishes into and performs blocking decodes here, where a 600 ms
-/// ladder costs nothing.
+/// worker publishes into and primes them here, where a 600 ms ladder costs
+/// nothing.
+///
+/// Priming is strictly NON-CONSUMING (`FrameProvider::prime_for`): the old
+/// code called the blocking `get_frame` here, which (a) held the provider's
+/// state lock across multi-second wait episodes that the live peek needed —
+/// the 1,122.5 ms "non-blocking" overrun — and (b) drop-lated the shared
+/// stream buffer ahead of the live tick, discarding the exact frames the
+/// tick was about to display. The warmer starved the path it warmed.
 ///
 /// Deliberately NOT a render-loop inline call and NOT a timeout increase: the
 /// work happens off the time-critical path entirely.
@@ -7502,17 +7509,21 @@ fn spawn_decode_warmer(app: tauri::AppHandle) {
                         let Some(provider) = providers.get(src.as_str()) else {
                             continue;
                         };
-                        // Blocking is fine HERE — this thread has no frame
-                        // budget. A failure is not an error: the render loop
-                        // will simply hold its last frame and try again.
-                        let _ = provider.get_frame(*time_ms);
+                        // Non-consuming prime (see above): safe to run
+                        // concurrently with the live tick on the same
+                        // provider. A failure is not an error: the render
+                        // loop will simply hold its last frame and try again.
+                        provider.prime_for(*time_ms);
                     }
                 }
-                // Park until the render worker pushes more. The timeout is the
-                // backstop for a queue entry produced without a wake.
+                // Park until the render worker pushes more. The 25 ms poll
+                // (not 200 ms) bounds post-seek recovery: after a seek the
+                // live tick misses until this thread respawns the stream, so
+                // every 100 ms of park is ~3 held frames. The drain itself is
+                // a lock + empty-vec check — negligible at 40 Hz.
                 state.preview_waker.wait_for_change_timeout(
                     state.preview_generation.load(Ordering::Acquire),
-                    std::time::Duration::from_millis(200),
+                    std::time::Duration::from_millis(25),
                 );
             }
         })
@@ -7716,6 +7727,12 @@ fn render_worker_main(app: tauri::AppHandle) {
     // Cleared by any successful publication so the lead re-arms as soon as
     // the stream is running ahead again.
     let mut lead_collapsed = false;
+    // Correlated live tick (Task 1): per-render-tick id fanned out to the
+    // render context and every provider before any fetch.
+    let mut live_tick: u64 = 0;
+    // Snapshot revision already variant-warmed (Task 3): `u64::MAX` forces
+    // the first park to warm even when the opening revision is 0.
+    let mut last_warmed_revision: u64 = u64::MAX;
     loop {
         let now = std::time::Instant::now();
         if let Some(remaining) = next_tick.checked_duration_since(now) {
@@ -7746,12 +7763,77 @@ fn render_worker_main(app: tauri::AppHandle) {
             governor_over = 0;
             governor_under = 0;
             render_ema_us = 0.0;
+            // Paused-variant warm (Task 3): while parked, dry-run the
+            // representative frames of a CHANGED snapshot through this same
+            // long-lived context, so the GPU pipeline variants the next Play
+            // needs compile here — off the play path — instead of on the
+            // first live frames. Bounded (a few discarded renders), skipped
+            // while playing, and aborted the moment transport resumes.
+            // Results are discarded (never published, never cached); only
+            // the compiled pipelines survive, which is the entire point.
+            if cfg.enabled {
+                let revision = state.preview_snapshot.revision();
+                if revision != last_warmed_revision {
+                    if let Some(snapshot) = state.preview_snapshot.current() {
+                        let warm_times =
+                            octavius_playback::scene::representative_warm_times(
+                                &snapshot.project,
+                                select_fps(&state.store.lock().project),
+                            );
+                        let warm_cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                        // Blocking fetches (exact pixels through every node)
+                        // so variant coverage is real, not hold-shaped: this
+                        // thread is parked anyway, and Play aborts the loop
+                        // below between renders.
+                        render_ctx.set_live_nonblocking(false);
+                        let mut warmed = 0;
+                        for time_ms in warm_times {
+                            if state.playback.lock().transport.playing {
+                                break;
+                            }
+                            let outcome = preview_pipeline::render_frame_cancellable(
+                                &mut render_ctx,
+                                &snapshot,
+                                time_ms,
+                                cfg.width,
+                                cfg.height,
+                                select_fps(&state.store.lock().project),
+                                &warm_cancel,
+                                0.5,
+                            );
+                            // Drain per-render records so warm misses never
+                            // attribute to the next real frame.
+                            let _ = render_ctx.take_fetch_failures();
+                            let _ = render_ctx.take_live_underruns();
+                            match outcome {
+                                Ok(Some(_)) => warmed += 1,
+                                Ok(None) => {}
+                                Err(_) => break,
+                            }
+                        }
+                        render_ctx.set_live_nonblocking(true);
+                        if warmed > 0 {
+                            tracing::info!(
+                                target: "native_preview",
+                                revision = revision,
+                                renders = warmed,
+                                "[NATIVE-PREVIEW][GPU] paused variant warm done (pipelines compiled off the play path)",
+                            );
+                        }
+                    }
+                    last_warmed_revision = revision;
+                }
+            }
             state.preview_waker.wait_for_change(generation);
             // Re-anchor pacing so a wake doesn't create tick debt.
             next_tick = std::time::Instant::now();
             continue;
         }
         let loop_t0 = std::time::Instant::now();
+        // Correlated live tick (Task 1): one id per worker tick, assigned
+        // before any sampling so every line of this tick names it.
+        live_tick = live_tick.wrapping_add(1);
+        render_ctx.set_live_tick(live_tick);
         // The render generation + snapshot revision this iteration belongs
         // to. A transition or edit that lands mid-render must supersede the
         // result (checked after the render below).
@@ -7877,6 +7959,7 @@ fn render_worker_main(app: tauri::AppHandle) {
         trace_counter(state.inner(), "render-loop.desired-sample");
         tracing::debug!(
             target: "native_preview",
+            live_tick = live_tick,
             desired_frame = desired.frame_index,
             width = desired.width,
             height = desired.height,
@@ -8034,6 +8117,12 @@ fn render_worker_main(app: tauri::AppHandle) {
         let snapshot_us = snapshot_t0.elapsed().as_micros() as u64;
 
         // ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ 4. Render the target frame ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬
+        // Correlated live tick cont'd (Task 1): fan the tick (assigned at
+        // the top of this iteration) out to every provider for decoder-side
+        // logs. Covers the fast path too, which bypasses the render context.
+        for provider in snapshot_arc.providers.values() {
+            provider.note_live_tick(live_tick);
+        }
         // Fast path first: simple single-video scenes skip evaluation +
         // compositing AND never block on decode (peek-or-hold). A hold
         // publishes nothing ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the monitor keeps its last texture, which is
@@ -8393,6 +8482,7 @@ fn render_worker_main(app: tauri::AppHandle) {
                     (loop_t0.elapsed().as_micros() as u64).saturating_sub(timing.frame_total_us());
                 tracing::info!(
                     target: "native_preview",
+                    live_tick = live_tick,
                     "[NATIVE-PREVIEW][RENDER] live overrun frame=#{} budget={}ms gov={} {} queue_wait_def=desired_publish_to_worker_pickup_excluded_from_total",
                     timing.frame_index(),
                     budget.as_millis(),
