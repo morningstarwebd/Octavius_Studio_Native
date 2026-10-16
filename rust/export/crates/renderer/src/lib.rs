@@ -215,6 +215,10 @@ pub struct TimelineRenderer {
     /// `fetch_failures`). The live worker holds its last published frame
     /// when this is non-zero, keeping the playback clock moving.
     live_underruns: std::sync::Mutex<u64>,
+    /// Correlated live-tick identifier (see `FrameProvider::note_live_tick`):
+    /// the render worker's per-tick counter, carried into fetch logs so a
+    /// slow fetch names the worker tick it belongs to.
+    live_tick: std::sync::atomic::AtomicU64,
 }
 
 /// One primary-frame fetch that failed while rendering a frame.
@@ -579,6 +583,7 @@ impl TimelineRenderer {
             fetch_failures: std::sync::Mutex::new(Vec::new()),
             live_nonblocking: std::sync::atomic::AtomicBool::new(false),
             live_underruns: std::sync::Mutex::new(0),
+            live_tick: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
@@ -616,6 +621,16 @@ impl TimelineRenderer {
     fn is_live_nonblocking(&self) -> bool {
         self.live_nonblocking
             .load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Store the render worker's per-tick counter for correlated logging.
+    pub fn set_live_tick(&self, tick: u64) {
+        self.live_tick
+            .store(tick, std::sync::atomic::Ordering::Release);
+    }
+
+    fn live_tick(&self) -> u64 {
+        self.live_tick.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Record one live underrun (non-blocking miss during live playback).
@@ -1073,6 +1088,7 @@ impl TimelineRenderer {
                     self.record_live_underrun();
                     debug!(
                         target: "native_preview",
+                        live_tick = self.live_tick(),
                         frame = frame_idx,
                         clip = clip.clip_id.as_str(),
                         src = media.src.as_str(),
@@ -1137,8 +1153,10 @@ impl TimelineRenderer {
         }
         // Phase 0 frame-identity trace (diagnostic only): timeline frame →
         // requested source time → decoded frame identity. No behavior change.
+        let fetch_us = fetch_t0.elapsed().as_micros() as u64;
         debug!(
             target: "native_preview",
+            live_tick = self.live_tick(),
             timeline_frame = frame_idx,
             clip_id = clip.clip_id.as_str(),
             src = media.src.as_str(),
@@ -1146,10 +1164,28 @@ impl TimelineRenderer {
             decoded_pts_ms = frame.pts_ms,
             decoded_w = frame.width,
             decoded_h = frame.height,
-            fetch_elapsed_us = fetch_t0.elapsed().as_micros() as u64,
+            fetch_elapsed_us = fetch_us,
+            live_mode = self.is_live_nonblocking(),
             "video.frame",
         );
-        timings.media_fetch_us += fetch_t0.elapsed().as_micros() as u64;
+        // Slow-fetch attribution (Task 1): a live fetch that waited is the
+        // blocking-contract violation this log exists to catch. Info-level
+        // (not debug) so a production run shows it without opt-in tracing;
+        // thresholded so healthy streams stay silent.
+        if fetch_us > 50_000 {
+            tracing::warn!(
+                target: "native_preview",
+                live_tick = self.live_tick(),
+                timeline_frame = frame_idx,
+                clip_id = clip.clip_id.as_str(),
+                src = media.src.as_str(),
+                requested_source_ms = media.local_time_ms,
+                fetch_us = fetch_us,
+                live_mode = self.is_live_nonblocking(),
+                "[RENDER] slow media fetch (blocking-contract suspect)",
+            );
+        }
+        timings.media_fetch_us += fetch_us;
 
         // Validate frame data size before any processing
         let expected_bytes = rgba8_len(frame.width, frame.height)?;
@@ -15145,6 +15181,71 @@ mod tests {
                 data: vec![200, 100, 50, 255].repeat(16),
                 pts_ms: time_ms,
             })
+        }
+    }
+
+    /// A provider stalled for a full half-second (the Oct 750 ms
+    /// no-frame-arrival signature at reduced scale): its blocking fetch
+    /// sleeps 500 ms, its peek misses immediately. The live render must
+    /// complete promptly on EVERY tick — the playback clock advances by
+    /// ticking, and a tick that waits is a tick the clock lost.
+    struct StalledProvider;
+    impl FrameProvider for StalledProvider {
+        fn dimensions(&self) -> (u32, u32) {
+            (4, 4)
+        }
+        fn get_frame(&self, _time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            Ok(ner_decoder::VideoFrame {
+                width: 4,
+                height: 4,
+                data: vec![255, 255, 255, 255].repeat(16),
+                pts_ms: _time_ms,
+            })
+        }
+        fn try_get_frame(&self, _time_ms: f64) -> Option<ner_decoder::VideoFrame> {
+            None
+        }
+    }
+
+    #[test]
+    fn live_render_survives_a_500ms_decoder_stall_on_consecutive_ticks() {
+        // Task-2 acceptance: a 500 ms decoder stall must cost the live path
+        // nothing on ANY tick. Two consecutive stalled ticks both complete
+        // promptly (the clock keeps ticking), each records its underrun (the
+        // worker holds the last valid frame instead of a hole), and the
+        // blocking fetch is never issued.
+        let renderer = TimelineRenderer::new(4, 4);
+        renderer.set_live_nonblocking(true);
+        renderer.set_live_tick(99);
+        let provider = Arc::new(StalledProvider);
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert("live://stalled.mp4".to_string(), provider.clone() as Arc<dyn FrameProvider>);
+        let mut clip = temporal_media_clip("live://stalled.mp4", 2500.0, vec![]);
+        clip.clip_id = "clip-stalled".to_string();
+        let frame = EvaluatedFrame {
+            global_grading: Default::default(),
+            clips: vec![clip],
+            frame_index: 7,
+            time_ms: 2500.0,
+            background_color: Some([0, 0, 0, 255]),
+        };
+        for tick in [100u64, 101] {
+            renderer.set_live_tick(tick);
+            let started = std::time::Instant::now();
+            renderer
+                .render_frame_timed(&frame, &providers)
+                .expect("a stalled live tick degrades, it must not fail");
+            let elapsed = started.elapsed();
+            assert!(
+                elapsed < std::time::Duration::from_millis(100),
+                "stalled live tick {tick} must complete promptly: took {elapsed:?}",
+            );
+            assert_eq!(
+                renderer.take_live_underruns(),
+                1,
+                "stalled tick {tick} must record exactly one underrun",
+            );
         }
     }
 
