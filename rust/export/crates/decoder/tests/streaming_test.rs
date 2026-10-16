@@ -757,3 +757,55 @@ fn superseded_request_fails_fast_without_fallback_decode() {
         "recovered frame must carry pixels"
     );
 }
+
+/// 10. The live contract, end to end on real media: the peek path never
+/// spawns (recovery is the primer's job), the primer spawns without
+/// consuming, and a primed stream serves the live tick.
+///
+/// Regression for the Oct 1,122.5 ms live overrun, where the "non-blocking"
+/// peek killed and respawned ffmpeg inline and the warmer's blocking fetch
+/// held the provider lock the peek needed.
+#[test]
+fn live_peek_never_spawns_and_primer_recovers_without_consuming() {
+    let path = testsrc_video_path();
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("streaming open");
+    // Idle provider: peeks miss fast and spawn nothing.
+    for t in [0.0, 33.333, 500.0] {
+        let t0 = std::time::Instant::now();
+        assert!(
+            stream.try_get_frame(t).is_none(),
+            "idle stream has nothing buffered yet"
+        );
+        assert!(
+            t0.elapsed() < std::time::Duration::from_secs(1),
+            "a peek must return promptly, took {:?}",
+            t0.elapsed()
+        );
+    }
+    assert_eq!(
+        stream.stream_restarts(),
+        0,
+        "peeks must never spawn children"
+    );
+    // Prime (the warmer's call): spawns the child off-loop.
+    stream.prime_for(0.0);
+    assert_eq!(
+        stream.stream_restarts(),
+        1,
+        "the primer — not the peek — owns child setup"
+    );
+    // The primed stream serves the live tick; the primer consumed nothing
+    // the tick needed (no drop-late of the live target).
+    let served = stream
+        .get_frame(0.0)
+        .expect("primed stream must serve frame 0");
+    assert!(
+        !served.data.is_empty(),
+        "primed frame must carry pixels"
+    );
+    assert!(
+        served.pts_ms.abs() < 40.0,
+        "primed serve must be the requested frame, got pts {}",
+        served.pts_ms
+    );
+}
