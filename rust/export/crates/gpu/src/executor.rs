@@ -273,6 +273,10 @@ pub struct RenderGraphExecutor {
     /// Live underruns for the CURRENT `execute` call (cleared at start).
     /// Drained via [`RenderGraphExecutor::take_live_underruns`].
     live_underruns: u64,
+    /// Correlated live-tick identifier (see `FrameProvider::note_live_tick`):
+    /// the render worker's per-tick counter, carried into Media-node logs so
+    /// a slow fetch names the worker tick it belongs to.
+    live_tick: u64,
     /// Per-kind node wall times for the CURRENT `execute` call (cleared at
     /// the start of every call). Read via
     /// [`RenderGraphExecutor::last_node_timings`].
@@ -556,6 +560,7 @@ impl RenderGraphExecutor {
             fetch_failures: Vec::new(),
             live_nonblocking: false,
             live_underruns: 0,
+            live_tick: 0,
             pipeline_builds: std::cell::Cell::new(0),
             node_timings: GpuNodeTimings::default(),
             text_supersample: {
@@ -590,6 +595,11 @@ impl RenderGraphExecutor {
         self.cancellation
             .as_ref()
             .map_or(false, |t| t.is_cancelled())
+    }
+
+    /// Store the render worker's per-tick counter for correlated logging.
+    pub fn set_live_tick(&mut self, tick: u64) {
+        self.live_tick = tick;
     }
 
     /// Record a failed primary-frame media fetch. Called at every
@@ -1470,8 +1480,12 @@ impl RenderGraphExecutor {
     ) -> wgpu::RenderPipeline {
         // Counted so a slow frame can be attributed to "this frame compiled
         // N pipeline variants" rather than to the GPU hardware. Compiled once
-        // per variant per executor, cached in the maps above.
+        // per variant per executor, cached in the maps above. Each build is
+        // logged with its variant name and wall time (Task 1/3): a 452 ms
+        // GPU outlier is only "shader compile" if a build line of matching
+        // size exists next to it — otherwise the cause is sync or upload.
         self.pipeline_builds.set(self.pipeline_builds.get() + 1);
+        let build_t0 = std::time::Instant::now();
         let pipeline_layout =
             self.device
                 .device
@@ -1480,7 +1494,7 @@ impl RenderGraphExecutor {
                     bind_group_layouts: &[layout],
                     push_constant_ranges: &[],
                 });
-        self.device
+        let pipeline = self.device
             .device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
@@ -1533,7 +1547,17 @@ impl RenderGraphExecutor {
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
                 multiview: None,
-            })
+            });
+        let build_us = build_t0.elapsed().as_micros() as u64;
+        tracing::info!(
+            target: "native_preview",
+            live_tick = self.live_tick,
+            variant = label,
+            entry = entry_point,
+            build_us = build_us,
+            "[GPU] pipeline first-use compile",
+        );
+        pipeline
     }
 
     // â”€â”€ Copy pipeline â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -1841,6 +1865,13 @@ impl RenderGraphExecutor {
         // live worker additionally holds the full frame so a transition
         // never publishes a half-held blend. Stills use the blocking path.
         // A live hit flows into the SHARED Stage 3 upload below.
+        //
+        // The fetch is timed and slow fetches are logged with the worker
+        // tick (Task 1): a live fetch that waited is the blocking-contract
+        // violation this log exists to catch.
+        let fetch_t0 = std::time::Instant::now();
+        let live_tick = self.live_tick;
+        let live_mode = self.live_nonblocking;
         let frame = if self.live_nonblocking {
             match provider.try_get_frame(local_time_ms) {
                 Some(f)
@@ -1850,6 +1881,16 @@ impl RenderGraphExecutor {
                 }
                 _ => {
                     self.live_underruns += 1;
+                    tracing::debug!(
+                        target: "native_preview",
+                        live_tick = live_tick,
+                        node = node_id,
+                        src = src,
+                        local_ms = local_time_ms,
+                        frame = frame_idx,
+                        fetch_us = fetch_t0.elapsed().as_micros() as u64,
+                        "gpu.media-miss (holding last good, clock continues)",
+                    );
                     if let Some(cached) = self.last_good_media.get(src).cloned() {
                         return Ok(cached);
                     }
@@ -1894,8 +1935,10 @@ impl RenderGraphExecutor {
                 }
                 if frame_idx == 0 || frame_idx % 60 == 0 {
                     tracing::info!(
-                        "[MEDIA_DECODE] node={} src={} frame={} decoded=true local_ms={:.1} {}x{} bytes={}",
-                        node_id, src, frame_idx, local_time_ms, f.width, f.height, f.data.len(),
+                        target: "native_preview",
+                        live_tick = live_tick,
+                        "[MEDIA_DECODE] node={} src={} frame={} decoded=true local_ms={:.1} {}x{} bytes={} live_mode={}",
+                        node_id, src, frame_idx, local_time_ms, f.width, f.height, f.data.len(), live_mode,
                     );
                 }
                 f
@@ -1922,6 +1965,25 @@ impl RenderGraphExecutor {
             }
             }
         };
+        // Slow-fetch attribution (Task 1): a live fetch that waited is the
+        // blocking-contract violation this log exists to catch. Thresholded
+        // so healthy streams stay silent.
+        {
+            let fetch_us = fetch_t0.elapsed().as_micros() as u64;
+            if fetch_us > 50_000 {
+                tracing::warn!(
+                    target: "native_preview",
+                    live_tick = live_tick,
+                    node = node_id,
+                    src = src,
+                    local_ms = local_time_ms,
+                    frame = frame_idx,
+                    fetch_us = fetch_us,
+                    live_mode = live_mode,
+                    "[GPU] slow media fetch (blocking-contract suspect)",
+                );
+            }
+        }
 
         // Stage 3: Upload result
         if frame_idx == 0 {
