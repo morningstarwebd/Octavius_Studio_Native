@@ -548,6 +548,15 @@ impl RenderPipeline {
         }
     }
 
+    /// Store the render worker's per-tick counter on both renderers for
+    /// correlated fetch logging (Task 1).
+    pub fn set_live_tick(&mut self, tick: u64) {
+        self.cpu.set_live_tick(tick);
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.set_live_tick(tick);
+        }
+    }
+
     /// Drain this frame's live-underrun count from both renderers (clears).
     pub fn take_live_underruns(&mut self) -> u64 {
         let cpu = self.cpu.take_live_underruns();
