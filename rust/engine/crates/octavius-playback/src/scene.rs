@@ -165,6 +165,87 @@ impl WarmRequestQueue {
     }
 }
 
+/// Upper bound on dry-run variant-warm renders per snapshot revision (see
+/// [`representative_warm_times`]): each render compiles the pipelines its
+/// frame needs, so a handful covers a project without stalling the worker.
+pub const MAX_VARIANT_WARM_RENDERS: usize = 6;
+
+/// Timeline times whose render compiles the GPU pipeline variants the
+/// ACTIVE project needs (Task 3): one frame inside every effect-bearing
+/// video clip (effect pipelines), every transition midpoint (transition
+/// pipelines), plus the first video frame (media/composite base).
+///
+/// Bounded and project-driven — never "precompile everything": an empty
+/// project yields one time (harmless no-op render), a project with no
+/// effects/transitions yields clip starts only. Sorted, deduped to half a
+/// frame, capped at [`MAX_VARIANT_WARM_RENDERS`]. Pure so the selection is
+/// unit-testable without a GPU.
+pub fn representative_warm_times(project: &Project, fps: f64) -> Vec<f64> {
+    let fps = if fps > 0.0 { fps } else { DEFAULT_FPS };
+    let frame_ms = 1000.0 / fps;
+    let mut times: Vec<f64> = Vec::new();
+    let mut video_clips: Vec<&octavius_core::model::Clip> = project
+        .clips
+        .values()
+        .filter(|clip| matches!(clip.clip_type, ClipType::Video))
+        .collect();
+    video_clips.sort_by(|a, b| {
+        a.display
+            .from
+            .partial_cmp(&b.display.from)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    if let Some(first) = video_clips.first() {
+        times.push((first.display.from + frame_ms).max(0.0));
+    }
+    for clip in &video_clips {
+        if clip.applied_effects.is_empty() && clip.effect_ids.is_empty() {
+            continue;
+        }
+        times.push((clip.display.from + frame_ms).max(0.0));
+    }
+    let mut transitions: Vec<&octavius_core::model::Transition> =
+        project.transitions.values().collect();
+    transitions.sort_by(|a, b| a.id.cmp(&b.id));
+    for transition in transitions {
+        let Some(outgoing) = project.clips.get(&transition.outgoing_clip_id) else {
+            continue;
+        };
+        let incoming = transition
+            .incoming_clip_id
+            .as_ref()
+            .and_then(|id| project.clips.get(id));
+        let (from, to) = octavius_core::model::transition_interval_ms(
+            transition.placement,
+            transition.alignment,
+            transition.duration_ms,
+            outgoing,
+            incoming,
+        );
+        if to > from && transition.duration_ms > 0.0 {
+            times.push((from + to) / 2.0);
+        }
+    }
+    times.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let mut deduped: Vec<f64> = Vec::new();
+    for time in times {
+        if time < 0.0 {
+            continue;
+        }
+        if deduped
+            .last()
+            .is_none_or(|last: &f64| (time - *last).abs() >= frame_ms * 0.5)
+        {
+            deduped.push(time);
+        }
+        if deduped.len() >= MAX_VARIANT_WARM_RENDERS {
+            break;
+        }
+    }
+    deduped
+}
+
 /// Re-exported so the preview pipeline can name the type it caches in
 /// `RenderSnapshot` without taking a direct `ner-snapshot` dependency. It is
 /// the output of [`project_to_state`], which the snapshot build already runs.
@@ -1138,6 +1219,10 @@ pub struct PreviewRenderContext {
     /// [`PreviewRenderContext::set_live_nonblocking`]; stills leave it false
     /// for exact-frame behavior.
     live_nonblocking: bool,
+    /// Correlated live-tick identifier: the render worker's per-tick counter
+    /// (see `FrameProvider::note_live_tick`), forwarded to both renderers
+    /// and every provider each render so fetch logs name the worker tick.
+    live_tick: u64,
     /// Decode-warm sink, installed only by the live worker. When present the
     /// render path notes which frames will be needed next (and which sources
     /// are entering their dead tail) so a background thread can decode them
@@ -1396,6 +1481,18 @@ impl PreviewRenderContext {
             return Ok(None);
         }
         let mut stages = SceneStageTimings::default();
+        // Correlated live tick (Task 1): note the worker's per-tick counter
+        // on every provider before any fetch, so worker, graph, Media node,
+        // and decoder logs name the same tick. Atomic stores only —
+        // negligible next to a frame render. Renderer-side forwarding happens
+        // below next to the live-flag seating (both renderers may be created
+        // lazily there). Stills (tick 0, never set) keep clean logs.
+        if self.live_nonblocking {
+            let tick = self.live_tick;
+            for provider in providers.values() {
+                provider.note_live_tick(tick);
+            }
+        }
         // `project_to_state_us` stays 0 by construction: that work moved to
         // snapshot-build time (a non-zero reading here would mean the hoist
         // was undone).
@@ -1488,8 +1585,10 @@ impl PreviewRenderContext {
         // executor error all fall through to the CPU renderer, which is
         // byte-for-byte the pre-integration path.
         let live = self.live_nonblocking;
+        let live_tick = self.live_tick;
         if let Some(slot) = self.gpu.as_mut() {
             slot.pipeline.set_live_nonblocking(live);
+            slot.pipeline.set_live_tick(live_tick);
         }
         let rendered = match self.render_on_gpu(
             &frame,
@@ -1517,6 +1616,7 @@ impl PreviewRenderContext {
                 renderer.set_font_store(Arc::clone(font_store));
                 renderer.set_cancel_flag(Arc::clone(cancel));
                 renderer.set_live_nonblocking(live);
+                renderer.set_live_tick(live_tick);
                 let t0 = Instant::now();
                 let (rendered, raster) = match renderer.render_frame_timed(&frame, providers) {
                     Ok(output) => output,
@@ -1575,6 +1675,13 @@ impl PreviewRenderContext {
     /// exact-position renders keep blocking behavior.
     pub fn set_live_nonblocking(&mut self, live: bool) {
         self.live_nonblocking = live;
+    }
+
+    /// Store the render worker's per-tick counter for correlated fetch
+    /// logging (Task 1). The worker sets this every tick; the value fans
+    /// out to both renderers and every provider on the next render.
+    pub fn set_live_tick(&mut self, tick: u64) {
+        self.live_tick = tick;
     }
 
     /// Install the decode-warm sink. Only the live worker installs one: the
@@ -1863,6 +1970,96 @@ mod tests {
         p.root_sequence_id = "does-not-exist".to_string();
         assert_eq!(scene_fps(&p), DEFAULT_FPS);
         assert_eq!(project_to_state(&p).fps, DEFAULT_FPS);
+    }
+
+    /// The variant-warm selection (Task 3) is project-driven and bounded: an
+    /// effect-bearing clip contributes its start, a transition contributes
+    /// its midpoint, and the total never exceeds the cap.
+    #[test]
+    fn representative_warm_times_cover_effects_and_transition_midpoints() {
+        use octavius_core::model::{
+            Transition, TransitionAlignment, TransitionEasing, TransitionHandles,
+            TransitionPlacement,
+        };
+        let mut p = create_empty_project("warm-times");
+        let video = |id: &str, from: f64, to: f64, effects: Vec<AppliedEffect>| Clip {
+            id: id.to_string(),
+            clip_type: ClipType::Video,
+            track_id: "v1".to_string(),
+            asset_id: None,
+            name: id.to_string(),
+            display: TimeRange { from, to },
+            trim: TimeRange { from: 0.0, to: to - from },
+            transform: Default::default(),
+            details: serde_json::json!({"src": format!("{id}.mp4")}),
+            applied_effects: effects,
+            effect_ids: Vec::new(),
+            keyframe_ids: Vec::new(),
+            metadata: None,
+            link_group_id: None,
+            is_rotoscope_subject: false,
+            rotoscope_source_track_id: None,
+            rotoscope_matte_set_id: None,
+            rotoscope_matte_version: None,
+            rotoscope_matte_quality: None,
+            label: None,
+            is_merged: false,
+            merged_clip_data: None,
+            source_fps: None,
+            source_duration: None,
+            insertion_in: None,
+            insertion_out: None,
+        };
+        let effect = AppliedEffect {
+            id: "fx1".to_string(),
+            kind: "brightness".to_string(),
+            params: serde_json::json!({}),
+            enabled: true,
+        };
+        p.clips.insert(
+            "a".to_string(),
+            video("a", 0.0, 2000.0, vec![effect]),
+        );
+        p.clips
+            .insert("b".to_string(), video("b", 2000.0, 4000.0, Vec::new()));
+        p.transitions.insert(
+            "t1".to_string(),
+            Transition {
+                id: "t1".to_string(),
+                kind: "additive-dissolve".to_string(),
+                outgoing_clip_id: "a".to_string(),
+                incoming_clip_id: Some("b".to_string()),
+                placement: TransitionPlacement::Between,
+                duration_ms: 500.0,
+                alignment: TransitionAlignment::Center,
+                easing: TransitionEasing::Linear,
+                params: Default::default(),
+                reverse: false,
+                handles: TransitionHandles {
+                    left_available_ms: 500.0,
+                    right_available_ms: 500.0,
+                    warning: false,
+                },
+            },
+        );
+        // 30 fps: clip-a start + one frame, clip-b has no effects (only the
+        // first-frame base time), transition midpoint at 2000.
+        let times = representative_warm_times(&p, 30.0);
+        assert!(
+            times.iter().any(|t| (*t - 33.333).abs() < 1.0),
+            "effect clip start warms its effect pipelines, got {times:?}"
+        );
+        assert!(
+            times.iter().any(|t| (*t - 2000.0).abs() < 1.0),
+            "transition midpoint warms its transition pipeline, got {times:?}"
+        );
+        assert!(
+            times.len() <= MAX_VARIANT_WARM_RENDERS,
+            "warm selection stays bounded, got {times:?}"
+        );
+        let mut sorted = times.clone();
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert_eq!(times, sorted, "warm times render in timeline order");
     }
 
     #[test]
