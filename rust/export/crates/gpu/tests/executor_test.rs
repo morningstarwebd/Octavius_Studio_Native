@@ -1432,6 +1432,104 @@ async fn test_additive_dissolve_transition_half() {
     }
 }
 
+// -- Live non-blocking Media contract ----------------------------------
+
+// A provider stalled for a full half-second: its blocking fetch sleeps
+// 500 ms, its peek misses immediately. The GPU Media node in live mode
+// must use the same non-blocking contract as the CPU renderer: peek or
+// hold, never wait on the decoder.
+struct StalledProvider {
+    blocking_calls: std::sync::Mutex<usize>,
+}
+
+impl ner_decoder::FrameProvider for StalledProvider {
+    fn dimensions(&self) -> (u32, u32) {
+        (4, 4)
+    }
+    fn get_frame(&self, time_ms: f64) -> anyhow::Result<ner_decoder::VideoFrame> {
+        *self.blocking_calls.lock().unwrap() += 1;
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        Ok(ner_decoder::VideoFrame {
+            width: 4,
+            height: 4,
+            data: vec![255u8; 4 * 4 * 4],
+            pts_ms: time_ms,
+        })
+    }
+    fn try_get_frame(&self, _time_ms: f64) -> Option<ner_decoder::VideoFrame> {
+        None
+    }
+}
+
+fn stalled_media_graph(w: u32, h: u32) -> RenderGraph {
+    RenderGraph {
+        nodes: vec![
+            RenderNode::Media {
+                node_id: "media".into(),
+                src: "stalled.mp4".into(),
+                local_time_ms: 1000.0,
+                width: w as f32,
+                height: h as f32,
+            },
+            RenderNode::Output {
+                node_id: "output".into(),
+                input: Port::new("media"),
+            },
+        ],
+        output_node: "output".into(),
+        frame_width: w,
+        frame_height: h,
+        background_color: [0.0, 0.0, 0.0, 1.0],
+        alpha_mode: AlphaMode::Premultiplied,
+        color_space: ColorSpace::Srgb,
+    }
+}
+
+#[tokio::test]
+async fn test_live_media_node_never_waits_on_a_stalled_decoder() {
+    // Task-2 acceptance for the GPU leg: with `live_nonblocking` set, a
+    // 500 ms decoder stall must cost the Media node nothing — it holds
+    // (blank texture, no last good yet) and records the underrun instead
+    // of parking the render thread on FFmpeg.
+    let Some(mut executor) = init_gpu().await.map(RenderGraphExecutor::new) else {
+        return;
+    };
+    executor.live_nonblocking = true;
+    executor.set_live_tick(7);
+    let provider = std::sync::Arc::new(StalledProvider {
+        blocking_calls: std::sync::Mutex::new(0),
+    });
+    let mut providers: HashMap<String, std::sync::Arc<dyn ner_decoder::FrameProvider>> =
+        HashMap::new();
+    providers.insert(
+        "stalled.mp4".to_string(),
+        provider.clone() as std::sync::Arc<dyn ner_decoder::FrameProvider>,
+    );
+    let graph = stalled_media_graph(4, 4);
+    let started = std::time::Instant::now();
+    let pixels = executor.execute(&graph, &providers, 3, 0).unwrap();
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < std::time::Duration::from_millis(500),
+        "live GPU Media node must not wait on the decoder: took {elapsed:?}",
+    );
+    assert_eq!(
+        *provider.blocking_calls.lock().unwrap(),
+        0,
+        "live mode must never issue the blocking fetch",
+    );
+    assert_eq!(
+        executor.take_live_underruns(),
+        1,
+        "the miss must be recorded as an underrun",
+    );
+    assert_eq!(
+        pixels.len(),
+        4 * 4 * 4,
+        "a held (blank) frame still has full output dimensions",
+    );
+}
+
 fn mask_graph(masks: Vec<MaskParams>, w: u32, h: u32) -> RenderGraph {
     RenderGraph {
         nodes: vec![
