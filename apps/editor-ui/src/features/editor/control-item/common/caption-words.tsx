@@ -14,6 +14,7 @@ import { useEngineSelector } from "../../engine/engine-provider";
 import { selectActiveClip, selectCanvasSize } from "../../engine/selectors";
 import { useEngineDispatch } from "../../engine/engine-provider";
 import { updateDetails, updateTransform } from "../../engine/commands";
+import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 import { engineStore } from "../../engine/engine-core";
 import useStore from "../../store/use-store";
 import { groupCaptionItems } from "../floating-controls/caption-preset-picker";
@@ -409,7 +410,10 @@ const CaptionWords = ({
   const handleSetPosition = useCallback(
     debounce((left: number, top: number) => {
       captionsData.forEach((item) => {
-        engineStore.dispatch(updateTransform(item.id, { x: left, y: top }));
+        // Facade-routed: the native preview only reflects caption moves that
+        // reach the Rust store; a direct engineStore write moves the timeline
+        // item but leaves the rendered frame in place.
+        void dispatchEditorCommand(updateTransform(item.id, { x: left, y: top }));
       });
     }, 200),
     [captionsData]
@@ -502,7 +506,8 @@ const CaptionWords = ({
     }, {});
     Object.entries(payload).forEach(([clipId, update]) => {
       if ((update as any)?.details) {
-        engineStore.dispatch(updateDetails(clipId, (update as any).details));
+        // Facade-routed so the animation change reaches the native preview.
+        void dispatchEditorCommand(updateDetails(clipId, (update as any).details));
       }
     });
   };
