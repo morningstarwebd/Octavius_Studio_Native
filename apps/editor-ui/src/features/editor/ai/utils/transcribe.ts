@@ -11,6 +11,8 @@ import {
 	addTrack,
 	setSelection,
 } from "@/features/editor/engine/commands";
+import type { EditorCommand } from "@/features/editor/engine/engine-core";
+import { dispatchEditorCommands } from "@/features/editor/bridge/dispatch-facade";
 import { selectTracksByGroup } from "@/features/editor/engine/selectors";
 import { ensureBackendRunning } from "@/features/editor/utils/caption-backend";
 import { generateCaptions } from "@/features/editor/utils/captions";
@@ -194,9 +196,10 @@ export async function runTranscription(
 			const state = engineStore.getState();
 			const subtitleTracks = selectTracksByGroup("subtitle")(state);
 			let track = subtitleTracks[0];
+			const createCmds: EditorCommand[] = [];
 			if (!track) {
 				track = createTrack("caption", { name: "S1", order: 0 });
-				engineStore.dispatch(addTrack(track));
+				createCmds.push(addTrack(track));
 			}
 			const clipIds: string[] = [];
 			for (const captionItem of captions) {
@@ -245,9 +248,14 @@ export async function runTranscription(
 						words: captionItem.details.words,
 					},
 				};
-				engineStore.dispatch(addClip(clip, track.id));
+				createCmds.push(addClip(clip, track.id));
 				clipIds.push(id);
 			}
+			// One transcription gesture, one ordered native batch: the Rust
+			// reducer declines an ADD_CLIP whose lane does not exist yet, and a
+			// direct engineStore write never reached Rust at all (native preview
+			// rendered no captions while the timeline showed them).
+			void dispatchEditorCommands(createCmds);
 			engineStore.dispatch(setSelection(clipIds));
 			captionCount = clipIds.length;
 		}
