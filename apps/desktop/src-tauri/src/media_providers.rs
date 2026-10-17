@@ -1122,6 +1122,170 @@ mod tests {
         }
     }
 
+    /// END-TO-END for a TWO-VIDEO DISSOLVE through the real provider cache.
+    ///
+    /// `transition_chain` proves blend pixels with synthetic solid-colour
+    /// providers; this proves the runtime path the native preview actually
+    /// uses: `MediaProviderCache::snapshot` must keep TWO independent cursors
+    /// on the one fixture file live across the transition (the
+    /// additive-dissolve defect was a single shared cursor whose reposition
+    /// made the outgoing peek miss), ffmpeg must decode both, and the render
+    /// must blend them. At the exact cut, linear easing means progress is
+    /// precisely 0.5. MEASURED NATIVE BEHAVIOUR (2026-10-18): BETWEEN dissolves
+    /// take the TWO-layer opacity path documented at `transition_eval.rs:561`
+    /// (no Transition node; outgoing opacity (1-p) drawn under incoming
+    /// opacity p), which over the black background composites to EXACTLY
+    /// `M(p) = (1-p)^2*A + p*B` — at the cut that is `0.25*A + 0.5*B`, so the
+    /// monitor loses a `p*(1-p)` energy share and dips ~25% darker mid-window
+    /// (mean luma 127 → 94 → 125 across this fixture's window). The formula
+    /// below pins that native product so any change to the blend math is a
+    /// conscious one; whether the browser reference shares the dip could not
+    /// be measured here (no browser in this environment) and remains an OPEN
+    /// parity question.
+    #[test]
+    fn a_two_video_cross_dissolve_blends_both_decoded_sources_through_the_cache() {
+        require_ffmpeg();
+        let fixture = video_fixture();
+        assert!(
+            fixture.is_file(),
+            "video fixture missing: {}",
+            fixture.display()
+        );
+        let dir = fixture
+            .parent()
+            .expect("fixture has a parent dir")
+            .to_path_buf();
+
+        let project = two_clip_dissolve_project();
+        let cache = MediaProviderCache::new(dir);
+        let providers = cache.snapshot(&project);
+        let key_a = ner_evaluation::provider_key_for(VIDEO_SRC, "a");
+        let key_b = ner_evaluation::provider_key_for(VIDEO_SRC, "b");
+        assert_eq!(
+            cache.failed_count(),
+            0,
+            "no decode failures: {:?}",
+            cache.unresolved_sources()
+        );
+        assert!(
+            providers.contains_key(&key_a),
+            "the outgoing cursor must resolve: {:?}",
+            cache.failure_reason(VIDEO_SRC)
+        );
+        assert!(
+            providers.contains_key(&key_b),
+            "the incoming cursor must resolve independently — this is the \
+             cursor the additive-dissolve defect starved: {:?}",
+            cache.failure_reason(VIDEO_SRC)
+        );
+
+        let render = |p: &Project, t: f64| {
+            octavius_playback::scene::render_monitor_with_providers(
+                p, t, FIXTURE_W, FIXTURE_H, &providers,
+            )
+            .expect("render")
+            .rgba
+        };
+        // Witness project: same clips, no transition — the pure source frames
+        // the window composites. Shares the provider map (keys are per clip).
+        let witness = {
+            let mut w = project.clone();
+            let id = w.transitions.values().next().expect("dissolve").id.clone();
+            octavius_core::reducer::reduce(&mut w, octavius_core::commands::remove_transition(&id));
+            w
+        };
+
+        let dev = |a: &[u8], b: &[u8]| -> f64 {
+            a.iter()
+                .zip(b.iter())
+                .map(|(x, y)| (*x as f64 - *y as f64).abs())
+                .sum::<f64>()
+                / a.len() as f64
+        };
+
+        // Window boundaries: p=0 and p=1 must render the pure sources.
+        let m0 = render(&project, 750.0);
+        let w0 = render(&witness, 750.0);
+        assert!(
+            dev(&m0, &w0) < 0.5,
+            "the window's first frame must be pure outgoing (dev={:.3})",
+            dev(&m0, &w0)
+        );
+        let m1 = render(&project, 1250.0);
+        let w1 = render(&witness, 1250.0);
+        assert!(
+            dev(&m1, &w1) < 0.5,
+            "the window's last frame must be pure incoming (dev={:.3})",
+            dev(&m1, &w1)
+        );
+
+        let wa = render(&witness, 999.0); // outgoing A, last frame before the cut
+        let wb = render(&witness, 1000.0); // incoming B, first frame (media 1500)
+        let m = render(&project, 1000.0); // mid-window: progress exactly 0.5
+
+        let d = dev(&wa, &wb);
+        assert!(
+            d > 2.0,
+            "the two witness frames must genuinely differ or this test cannot \
+             tell a blend from one source (mean |A-B| = {d:.2})"
+        );
+        assert!(
+            dev(&m, &wa) > d * 0.5 && dev(&m, &wb) > d * 0.5,
+            "mid frame must replicate NEITHER source alone: |M-A|={:.2} \
+             |M-B|={:.2} (spread {d:.2})",
+            dev(&m, &wa),
+            dev(&m, &wb)
+        );
+
+        // The two-layer opacity law itself: at p=0.5 over black the native
+        // compositor must produce exactly M = 0.25*A + 0.5*B (measured note
+        // above). A starved incoming cursor, a dropped outgoing layer, or a
+        // switch to ideal equal-parts mixing would all move this number.
+        // Colour channels only: both sources are opaque, but the composite's
+        // stored α at p=0.5 is p+(1-p)^2 = 0.75, which the straight formula
+        // would predict at 191 while the canvas keeps 255 — a constant 64-gap
+        // on one channel of four that swamps the colour residual.
+        let two_layer = m
+            .chunks_exact(4)
+            .zip(wa.chunks_exact(4))
+            .zip(wb.chunks_exact(4))
+            .map(|((mm, aa), bb)| {
+                (0..3)
+                    .map(|c| {
+                        let pred = 0.25 * aa[c] as f64 + 0.5 * bb[c] as f64;
+                        (mm[c] as f64 - pred).abs()
+                    })
+                    .sum::<f64>()
+            })
+            .sum::<f64>()
+            / (wa.len() / 4 * 3) as f64;
+        assert!(
+            two_layer < 2.0,
+            "mid frame must equal the two-layer opacity product 0.25*A + \
+             0.5*B: mean colour |M - pred| = {two_layer:.3}"
+        );
+
+        // The blend must sweep toward B across the back half of the window.
+        let d1000 = dev(&m, &wa);
+        let d1125 = dev(&render(&project, 1125.0), &wa);
+        let d1187 = dev(&render(&project, 1187.0), &wa);
+        assert!(
+            d1000 > d1125 + 2.0 && d1125 > d1187 + 2.0,
+            "progression must move toward the incoming source: |M-a| at \
+             1000/1125/1187 = {d1000:.2}/{d1125:.2}/{d1187:.2}"
+        );
+
+        // Outside the window the dissolve must not touch a single pixel.
+        assert!(
+            dev(&render(&witness, 500.0), &render(&project, 500.0)) < 2.0,
+            "before the window: the dissolve leaves pure A alone"
+        );
+        assert!(
+            dev(&render(&witness, 1600.0), &render(&project, 1600.0)) < 2.0,
+            "after the window: the dissolve leaves pure B alone"
+        );
+    }
+
     /// PROVIDER ALLOCATION — the heart of the additive-dissolve defect.
     ///
     /// Two clips on ONE source may share a decoder cursor only when they can
@@ -1501,6 +1665,67 @@ mod tests {
             .clip_ids
             .push("c1".to_string());
         project.clips.insert("c1".to_string(), clip);
+        project
+    }
+
+    /// Classic two-clip cut from the ONE fixture video, with a linear centre-
+    /// aligned 500ms `cross-dissolve` across the join at 1000ms (window
+    /// 750..1250). A shows source media 0..1000; B is trimmed so its visible
+    /// run starts at media 1500 — the two live frames inside the window are
+    /// then genuinely different content from the same file, which is what lets
+    /// a pixel assertion tell "blended" from "one source painted over the
+    /// other". B's 1500ms trim head also gives the incoming side a real
+    /// handle, the shape a user creates by trimming before overlapping.
+    fn two_clip_dissolve_project() -> Project {
+        let mut project = media_project_with_src(VIDEO_SRC, "video", FIXTURE_W, FIXTURE_H);
+        let track_id = project
+            .tracks
+            .values()
+            .find(|t| t.track_type == octavius_core::model::TrackType::Video)
+            .expect("cold-open V1 track")
+            .id
+            .clone();
+        // Replace the single full-length clip with the two-clip cut.
+        project.tracks.get_mut(&track_id).unwrap().clip_ids.clear();
+        project.clips.clear();
+        for (id, display_from, display_to, trim_from) in [
+            ("a", 0.0, 1000.0, 0.0),
+            ("b", 1000.0, 2000.0, 1500.0),
+        ] {
+            let value = serde_json::json!({
+                "id": id,
+                "type": "video",
+                "trackId": track_id,
+                "display": { "from": display_from, "to": display_to },
+                "trim": { "from": trim_from, "to": 2000.0 },
+                "details": { "src": VIDEO_SRC, "width": FIXTURE_W, "height": FIXTURE_H },
+            });
+            let clip: Clip = serde_json::from_value(value).expect("media clip fixture");
+            project
+                .tracks
+                .get_mut(&track_id)
+                .unwrap()
+                .clip_ids
+                .push(id.to_string());
+            project.clips.insert(id.to_string(), clip);
+        }
+        assert!(
+            octavius_core::reducer::reduce(
+                &mut project,
+                octavius_core::commands::apply_transition(
+                    "a",
+                    Some("b".to_string()),
+                    "cross-dissolve",
+                    500.0,
+                    HashMap::new(),
+                    Some(TransitionAlignment::Center),
+                    Some(TransitionEasing::Linear),
+                    Some(false),
+                    Some(TransitionPlacement::Between),
+                ),
+            ),
+            "the half-second centre cross-dissolve must apply"
+        );
         project
     }
 
