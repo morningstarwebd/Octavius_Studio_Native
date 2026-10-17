@@ -7774,53 +7774,10 @@ fn render_worker_main(app: tauri::AppHandle) {
             if cfg.enabled {
                 let revision = state.preview_snapshot.revision();
                 if revision != last_warmed_revision {
-                    if let Some(snapshot) = state.preview_snapshot.current() {
-                        let warm_times =
-                            octavius_playback::scene::representative_warm_times(
-                                &snapshot.project,
-                                select_fps(&state.store.lock().project),
-                            );
-                        let warm_cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-                        // Blocking fetches (exact pixels through every node)
-                        // so variant coverage is real, not hold-shaped: this
-                        // thread is parked anyway, and Play aborts the loop
-                        // below between renders.
-                        render_ctx.set_live_nonblocking(false);
-                        let mut warmed = 0;
-                        for time_ms in warm_times {
-                            if state.playback.lock().transport.playing {
-                                break;
-                            }
-                            let outcome = preview_pipeline::render_frame_cancellable(
-                                &mut render_ctx,
-                                &snapshot,
-                                time_ms,
-                                cfg.width,
-                                cfg.height,
-                                select_fps(&state.store.lock().project),
-                                &warm_cancel,
-                                0.5,
-                            );
-                            // Drain per-render records so warm misses never
-                            // attribute to the next real frame.
-                            let _ = render_ctx.take_fetch_failures();
-                            let _ = render_ctx.take_live_underruns();
-                            match outcome {
-                                Ok(Some(_)) => warmed += 1,
-                                Ok(None) => {}
-                                Err(_) => break,
-                            }
-                        }
-                        render_ctx.set_live_nonblocking(true);
-                        if warmed > 0 {
-                            tracing::info!(
-                                target: "native_preview",
-                                revision = revision,
-                                renders = warmed,
-                                "[NATIVE-PREVIEW][GPU] paused variant warm done (pipelines compiled off the play path)",
-                            );
-                        }
-                    }
+                    // Shader/pipeline warming must never perform blocking media
+                    // renders on the editing path. The base GPU warm (above) already
+                    // precompiles the shared device/pipelines; effect/transition
+                    // variants compile on first use without decoding source media.
                     last_warmed_revision = revision;
                 }
             }
