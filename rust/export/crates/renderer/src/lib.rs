@@ -232,6 +232,13 @@ pub struct TimelineRenderer {
 pub struct FrameFetchFailure {
     /// Timeline clip that owns the failed fetch.
     pub clip_id: String,
+    /// Graph node that owns the failed fetch (`RenderNode::Media::node_id`),
+    /// when the failure came from the GPU executor. Empty on the CPU path,
+    /// which has no graph nodes (its `clip_id` is already per-clip).
+    ///
+    /// Decisive when two clips share one `src`: `clip_for_src` cannot separate
+    /// them, but the node id can.
+    pub node_id: String,
     /// Media source id handed to the provider map.
     pub src: String,
     /// Source timestamp requested from the provider.
@@ -650,9 +657,14 @@ impl TimelineRenderer {
 
     /// Record one failed primary fetch. Called from the media path only —
     /// never for optional neighbours.
+    ///
+    /// `node_id` is empty on the CPU path (no graph nodes); the GPU path
+    /// supplies the Media node id so a shared-`src` transition attributes the
+    /// miss to the node that actually failed.
     fn record_fetch_failure(
         &self,
         clip_id: &str,
+        node_id: &str,
         src: &str,
         local_time_ms: f64,
         reason: FrameFetchFailureReason,
@@ -660,6 +672,7 @@ impl TimelineRenderer {
         if let Ok(mut failures) = self.fetch_failures.lock() {
             failures.push(FrameFetchFailure {
                 clip_id: clip_id.to_string(),
+                node_id: node_id.to_string(),
                 src: src.to_string(),
                 local_time_ms,
                 reason,
@@ -1060,6 +1073,7 @@ impl TimelineRenderer {
                 );
                 self.record_fetch_failure(
                     &clip.clip_id,
+                    "",
                     &media.src,
                     media.local_time_ms,
                     FrameFetchFailureReason::NoProvider,
@@ -1125,6 +1139,7 @@ impl TimelineRenderer {
                     );
                     self.record_fetch_failure(
                         &clip.clip_id,
+                        "",
                         &media.src,
                         media.local_time_ms,
                         FrameFetchFailureReason::DecodeError,
@@ -1145,6 +1160,7 @@ impl TimelineRenderer {
             );
             self.record_fetch_failure(
                 &clip.clip_id,
+                "",
                 &media.src,
                 media.local_time_ms,
                 FrameFetchFailureReason::DecodeError,
@@ -1196,6 +1212,7 @@ impl TimelineRenderer {
             );
             self.record_fetch_failure(
                 &clip.clip_id,
+                "",
                 &media.src,
                 media.local_time_ms,
                 FrameFetchFailureReason::SizeMismatch,
@@ -2161,6 +2178,7 @@ impl TimelineRenderer {
                             let local = local_time_ms - entry.display.from + entry.trim.from;
                             Some(MediaRef {
                                 src: src.to_string(),
+                                provider_key: src.to_string(),
                                 local_time_ms: local,
                                 width: entry
                                     .details
@@ -11287,6 +11305,7 @@ mod tests {
                 typography: None,
                 media: Some(MediaRef {
                     src: "test://portrait.mp4".to_string(),
+                    provider_key: "test://portrait.mp4".to_string(),
                     local_time_ms: 0.0,
                     width: 720.0,
                     height: 1280.0,
@@ -14783,6 +14802,7 @@ mod tests {
             typography: None,
             media: Some(MediaRef {
                 src: src.to_string(),
+                provider_key: src.to_string(),
                 local_time_ms,
                 width: 4.0,
                 height: 4.0,
