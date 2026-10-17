@@ -19,7 +19,10 @@
 //!
 //! WHAT THIS OWNS
 //! --------------
-//! One cache: `src` string -> live `FrameProvider`. It
+//! One cache: opaque provider key -> live `FrameProvider`. The key is derived
+//! per clip (`ner_evaluation::provider_key_for`), so two clips that share one
+//! source can hold independent decoder cursors — see [`allocate_provider_slots`].
+//! It
 //!
 //! * collects the sources the current project actually needs,
 //! * resolves each through `octavius_media::resolve_media_source` (the single
@@ -34,12 +37,12 @@
 //! documented degraded path (Lock 7): the clip renders transparent and the
 //! failure is logged with the reason, never silently substituted.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use octavius_core::model::{ClipType, Project};
+use octavius_core::model::{Clip, ClipType, Project};
 use parking_lot::Mutex;
 
 /// A live decoder for one media source.
@@ -102,11 +105,27 @@ pub struct MediaProviderCache {
 
 #[derive(Default)]
 struct Inner {
-    /// Live providers, keyed by `src` verbatim (the same key the renderer uses).
-    providers: HashMap<String, Provider>,
+    /// Physical decoder cursors, keyed by an opaque slot token — never a file
+    /// path. One cursor may back several `provider_key`s (see `routes`).
+    cursors: HashMap<String, Provider>,
+    /// `provider_key` (and, per source, the plain-`src` compatibility alias) ->
+    /// the slot token naming the cursor that answers it.
+    routes: HashMap<String, String>,
     /// Sources that failed to open, with the reason. Retrying these every frame
     /// would spawn ffmpeg ~30 times a second for a file that is simply broken.
+    /// Keyed by `src` because a broken file breaks every clip that references it.
     failed: HashMap<String, String>,
+    /// The relative-src base each base-dependent cursor was opened against
+    /// ([`octavius_media::src_resolved_against_assets_dir`]). A cursor for
+    /// `assetsB: clip.mp4` opened while project A owned the active assets dir
+    /// would otherwise survive a project switch and keep serving project A's
+    /// pixels for project B's clip — the relative-src aliasing defect. Absent
+    /// for base-independent sources: their file does not depend on the base.
+    token_base: HashMap<String, PathBuf>,
+    /// The base each base-dependent failure was recorded against, by `src`.
+    /// A failure under project A's base does not condemn the same-named file
+    /// under project B's base.
+    failure_base: HashMap<String, PathBuf>,
 }
 
 impl MediaProviderCache {
@@ -118,8 +137,11 @@ impl MediaProviderCache {
     }
 
     /// Repoint the relative-`src` base at the active project's asset
-    /// directory. Live providers are keyed by `src` verbatim and are
-    /// unaffected; only future opens resolve against the new base.
+    /// directory. Absolute and URL sources are keyed by `src` verbatim and
+    /// are unaffected; base-dependent sources ([`octavius_media::src_resolved_against_assets_dir`])
+    /// are rebuilt by the NEXT snapshot, because a relative `src` now names a
+    /// different file under a different project — reusing the old cursor
+    /// would serve the previous project's pixels for this project's clip.
     pub fn set_assets_dir(&self, assets_dir: PathBuf) {
         *self.assets_dir.lock() = assets_dir;
     }
@@ -162,42 +184,110 @@ impl MediaProviderCache {
     /// exactly like before.
     #[must_use = "timed-out sources must be surfaced (log + skipped_sources), never dropped silently"]
     pub fn snapshot_with_deadline(&self, project: &Project, deadline: Instant) -> MediaSnapshot {
-        let needed = required_sources(project);
+        let slots = allocate_provider_slots(project);
+        let needed_srcs = required_sources(project);
 
-        // Phase 1 — drop providers and failure records for sources the project
-        // no longer references. Bounded memory, and a re-imported file is
+        // Every key that must resolve to a cursor after this snapshot: each
+        // clip's `provider_key`, plus the plain-`src` alias for each source's
+        // primary cursor (so lookups that predate the key migration still work).
+        let mut needed_routes: HashSet<String> =
+            slots.iter().flat_map(|s| s.keys.iter().cloned()).collect();
+        for slot in &slots {
+            if slot.primary {
+                needed_routes.insert(slot.src.clone());
+            }
+        }
+        let needed_cursors: HashSet<String> = slots.iter().map(|s| s.token.clone()).collect();
+
+        // Phase 1 — drop cursors, routes and failure records for anything the
+        // project no longer references. Bounded memory, and a re-imported file is
         // retried instead of being shadowed by a stale failure.
         {
             let mut inner = self.inner.lock();
-            inner.providers.retain(|src, _| needed.contains(src));
-            inner.failed.retain(|src, _| needed.contains(src));
+            inner
+                .cursors
+                .retain(|token, _| needed_cursors.contains(token));
+            inner.routes.retain(|key, _| needed_routes.contains(key));
+            inner.failed.retain(|src, _| needed_srcs.contains(src));
         }
 
-        // Sorted for a deterministic open order (the set iteration order is
-        // random, which made multi-source timeout behavior unreproducible).
-        let mut pending: Vec<String> = needed.into_iter().collect();
-        pending.sort();
-
-        // Phase 2 — open whatever is missing. Done one at a time so a slow or
-        // hanging decoder cannot stall the whole preview: each open is
-        // independent and failures are isolated.
+        // Phase 2 — open whatever is missing. Done one cursor at a time so a
+        // slow or hanging decoder cannot stall the whole preview: each open is
+        // independent and failures are isolated. Slots are already ordered
+        // deterministically by [`allocate_provider_slots`], which makes
+        // multi-source timeout behavior reproducible.
         let mut timed_out = Vec::new();
-        for src in pending {
-            let already = {
-                let inner = self.inner.lock();
-                inner.providers.contains_key(&src) || inner.failed.contains_key(&src)
-            };
-            if already {
-                continue;
+        let current_base = self.assets_dir();
+        let project_is_stable_base = |src: &str| !octavius_media::src_resolved_against_assets_dir(src);
+        for slot in &slots {
+            let base_dependent = !project_is_stable_base(&slot.src);
+            // Phase 2a — is there already a cursor this slot can reuse? A
+            // KEEP decision must consider the base the cursor was opened
+            // against: a base-dependent source opened under a previous
+            // project's assets dir names a different file under the current
+            // project (the relative-src aliasing defect), so it is dropped
+            // and rebuilt below. Absolute/URL sources skip this check.
+            {
+                let mut inner = self.inner.lock();
+                if inner.cursors.contains_key(&slot.token) {
+                    let base_current = match inner.token_base.get(&slot.token) {
+                        Some(bound) if base_dependent => *bound == current_base,
+                        Some(_) | None => true,
+                    };
+                    if base_current || !base_dependent {
+                        continue;
+                    }
+                    // Wrong-project cursor: remove it and every route bound
+                    // to it, so the rebuild below re-binds the keys instead
+                    // of silently serving the previous project's file.
+                    inner.cursors.remove(&slot.token);
+                    inner.token_base.remove(&slot.token);
+                    inner.routes.retain(|_, tok| tok != &slot.token);
+                }
+            }
+            // A broken file is broken for every clip that references it: one
+            // failure record covers all of this source's slots — but only for
+            // the same base. A failure recorded under project A's assets dir
+            // must not poison the same-named file under project B's.
+            {
+                let mut inner = self.inner.lock();
+                if inner.failed.contains_key(&slot.src) {
+                    let failure_current = match inner.failure_base.get(&slot.src) {
+                        Some(bound) if base_dependent => *bound == current_base,
+                        Some(_) | None => true,
+                    };
+                    if failure_current || !base_dependent {
+                        continue;
+                    }
+                    // Failed under a different project's base: retry here.
+                    inner.failed.remove(&slot.src);
+                    inner.failure_base.remove(&slot.src);
+                }
             }
             if Instant::now() >= deadline {
-                timed_out.push(src);
+                if !timed_out.contains(&slot.src) {
+                    timed_out.push(slot.src.clone());
+                }
                 continue;
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
-            match open_provider_with_timeout(&src, &self.assets_dir(), remaining) {
+            match open_provider_with_timeout(&slot.src, &self.assets_dir(), remaining) {
                 Ok(provider) => {
-                    self.inner.lock().providers.insert(src, provider);
+                    let mut inner = self.inner.lock();
+                    inner.cursors.insert(slot.token.clone(), provider);
+                    if base_dependent {
+                        inner
+                            .token_base
+                            .insert(slot.token.clone(), current_base.clone());
+                    } else {
+                        inner.token_base.remove(&slot.token);
+                    }
+                    for key in &slot.keys {
+                        inner.routes.insert(key.clone(), slot.token.clone());
+                    }
+                    if slot.primary {
+                        inner.routes.insert(slot.src.clone(), slot.token.clone());
+                    }
                 }
                 Err(reason) => {
                     // Loud, once per source (Lock 7): a clip that cannot decode
@@ -205,25 +295,45 @@ impl MediaProviderCache {
                     // `RUST_LOG=native_preview=...` isolates the stall.
                     tracing::warn!(
                         target: "native_preview",
-                        src = src.as_str(),
+                        src = slot.src.as_str(),
                         reason = reason.as_str(),
                         "media source unavailable",
                     );
-                    self.inner.lock().failed.insert(src, reason);
+                    let mut inner = self.inner.lock();
+                    inner.failed.insert(slot.src.clone(), reason);
+                    if base_dependent {
+                        inner
+                            .failure_base
+                            .insert(slot.src.clone(), current_base.clone());
+                    } else {
+                        inner.failure_base.remove(&slot.src);
+                    }
                 }
             }
         }
 
-        let providers = self.inner.lock().providers.clone();
+        let providers = self.build_provider_map();
         MediaSnapshot {
             providers,
             timed_out,
         }
     }
 
-    /// How many providers are live. Diagnostics/tests.
+    /// Project the internal `routes -> cursors` indirection into the flat map
+    /// the renderer consumes.
+    fn build_provider_map(&self) -> HashMap<String, Provider> {
+        let inner = self.inner.lock();
+        inner
+            .routes
+            .iter()
+            .filter_map(|(key, token)| inner.cursors.get(token).map(|p| (key.clone(), p.clone())))
+            .collect()
+    }
+
+    /// How many PHYSICAL decoder cursors are live (not the number of keys).
+    /// Diagnostics/tests.
     pub fn provider_count(&self) -> usize {
-        self.inner.lock().providers.len()
+        self.inner.lock().cursors.len()
     }
 
     /// How many sources are recorded as failing. Diagnostics/tests.
@@ -267,6 +377,113 @@ fn required_sources(project: &Project) -> HashSet<String> {
         .filter(|src| !src.trim().is_empty())
         .map(|src| src.to_string())
         .collect()
+}
+
+/// One source's worth of decoder-cursor allocation: the clips that may share a
+/// single cursor, and the opaque id of that cursor.
+struct ProviderSlot {
+    /// The canonical source the clips reference (asset identity).
+    src: String,
+    /// Opaque cursor id. Deterministic per `(src, slot index)` and never a
+    /// filesystem path — the cursor is opened from `src`, never from this.
+    token: String,
+    /// The `provider_key` of every clip this cursor answers for.
+    keys: Vec<String>,
+    /// The first cursor for a source also answers the plain-`src` key, so
+    /// lookups that predate the key migration keep resolving.
+    primary: bool,
+}
+
+/// Decide how many physical decoder cursors each source needs.
+///
+/// Identity (`provider_key`, one per clip) is separate from allocation: two
+/// clips that share a source may share one cursor *unless* they can be live at
+/// the same instant and request different positions. Two clips conflict when
+///
+/// * their `display` ranges overlap, or
+/// * a `Transition` joins them — a transition keeps both clips live across the
+///   overlap window even when their display ranges only touch, so sharing one
+///   cursor there is exactly the ping-pong that starves the outgoing clip.
+///
+/// Conflict groups are coloured greedily in a deterministic order (`display.from`
+/// then `id`), so an unchanged project always yields the same slots and cursors
+/// are reused rather than reopened.
+fn allocate_provider_slots(project: &Project) -> Vec<ProviderSlot> {
+    let mut by_src: BTreeMap<String, Vec<&Clip>> = BTreeMap::new();
+    for clip in project.clips.values() {
+        if !needs_frame_provider(&clip.clip_type) {
+            continue;
+        }
+        let Some(src) = clip.details.get("src").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let src = src.trim();
+        if src.is_empty() {
+            continue;
+        }
+        by_src.entry(src.to_string()).or_default().push(clip);
+    }
+
+    let mut transition_pairs: HashSet<(String, String)> = HashSet::new();
+    for t in project.transitions.values() {
+        if let Some(incoming) = t.incoming_clip_id.as_deref() {
+            transition_pairs.insert(sorted_pair(&t.outgoing_clip_id, incoming));
+        }
+    }
+
+    let mut slots = Vec::new();
+    for (src, mut clips) in by_src {
+        clips.sort_by(|a, b| {
+            a.display
+                .from
+                .partial_cmp(&b.display.from)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+
+        // Greedy colouring: place each clip on the first cursor whose existing
+        // occupants it does not conflict with, else start a new cursor.
+        let mut groups: Vec<Vec<&Clip>> = Vec::new();
+        for clip in clips {
+            match groups.iter_mut().find(|group| {
+                group
+                    .iter()
+                    .all(|other| !clips_conflict(clip, other, &transition_pairs))
+            }) {
+                Some(group) => group.push(clip),
+                None => groups.push(vec![clip]),
+            }
+        }
+
+        for (index, group) in groups.into_iter().enumerate() {
+            slots.push(ProviderSlot {
+                token: format!("{src}\u{2}{index}"),
+                keys: group
+                    .iter()
+                    .map(|clip| ner_evaluation::provider_key_for(&src, &clip.id))
+                    .collect(),
+                primary: index == 0,
+                src: src.clone(),
+            });
+        }
+    }
+
+    slots
+}
+
+/// Order-independent key for a pair of clip ids.
+fn sorted_pair(a: &str, b: &str) -> (String, String) {
+    if a <= b {
+        (a.to_string(), b.to_string())
+    } else {
+        (b.to_string(), a.to_string())
+    }
+}
+
+/// Whether two clips on one source must never share a decoder cursor.
+fn clips_conflict(a: &Clip, b: &Clip, transition_pairs: &HashSet<(String, String)>) -> bool {
+    let display_overlap = a.display.from < b.display.to && b.display.from < a.display.to;
+    display_overlap || transition_pairs.contains(&sorted_pair(&a.id, &b.id))
 }
 
 /// Public version of `required_sources` for callers that want to compute the
@@ -362,7 +579,10 @@ fn open_provider_with_timeout(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use octavius_core::model::Clip;
+    use octavius_core::model::{
+        Clip, Transition, TransitionAlignment, TransitionEasing, TransitionHandles,
+        TransitionPlacement,
+    };
 
     /// The committed H.264/AAC fixture the parity harness also uses: 2.0s,
     /// 320x240, 30fps, 60 frames, with a moving mid-grey pattern (mean luma
@@ -452,15 +672,135 @@ mod tests {
         let cache = MediaProviderCache::new(dir);
         let providers = cache.snapshot(&project);
 
-        assert_eq!(
-            providers.len(),
-            1,
-            "the video must open; recorded failure: {:?}",
+        let key = ner_evaluation::provider_key_for(VIDEO_SRC, "c1");
+        assert!(
+            providers.contains_key(&key),
+            "the video's provider_key must resolve; recorded failure: {:?}",
             cache.failure_reason(VIDEO_SRC)
         );
         assert_eq!(cache.failed_count(), 0);
 
-        (project, providers)
+    (project, providers)
+    }
+
+    /// PROJECT SCOPE ↔ CURSOR IDENTITY: the same relative `src` in two
+    /// projects names two different files, so after `set_assets_dir` the
+    /// cache must rebuild base-dependent cursors — never keep serving the
+    /// previous project's pixels for this project's clip, and never let a
+    /// failure recorded under the previous base poison the new one.
+    #[test]
+    fn project_switch_rebuilds_relative_src_cursors_against_the_new_base() {
+        require_ffmpeg();
+        let fixture = video_fixture();
+        let dir_a = fixture
+            .parent()
+            .expect("fixture has a parent dir")
+            .to_path_buf();
+
+        // Base B: the SAME relative name, undecodable content. If the stale
+        // cursor survived the switch, the next snapshot would silently keep
+        // resolving to A's file instead of surfacing B's broken one.
+        let dir_b = std::env::temp_dir().join(format!(
+            "octavius-scope-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir_b).expect("create project B assets dir");
+        std::fs::write(dir_b.join(VIDEO_SRC), "not a real video file").expect("write decoy");
+
+        let project = media_project_with_src(VIDEO_SRC, "video", FIXTURE_W, FIXTURE_H);
+        let cache = MediaProviderCache::new(dir_a.clone());
+        let providers_a = cache.snapshot(&project);
+        let key = ner_evaluation::provider_key_for(VIDEO_SRC, "c1");
+        assert!(
+            providers_a.contains_key(&key),
+            "project A must open its own file; failure: {:?}",
+            cache.failure_reason(VIDEO_SRC)
+        );
+
+        // Switch scopes: the relative src now names project B's file.
+        cache.set_assets_dir(dir_b.clone());
+        let providers_b = cache.snapshot(&project);
+        assert!(
+            !providers_b.contains_key(&key),
+            "a stale cursor must not survive the project switch"
+        );
+        assert_eq!(
+            cache.failed_count(),
+            1,
+            "project B's decoy file must be the recorded failure"
+        );
+        assert!(
+            cache.failure_reason(VIDEO_SRC).is_some(),
+            "the failure must be attributable to the CURRENT base"
+        );
+
+        // And switch back: the failure was bound to B's base, so it must not
+        // poison project A; the cursor reopens against A's directory.
+        cache.set_assets_dir(dir_a);
+        let providers_a2 = cache.snapshot(&project);
+        assert!(
+            providers_a2.contains_key(&key),
+            "failed-under-B must not condemn the file under A; reason: {:?}",
+            cache.failure_reason(VIDEO_SRC)
+        );
+        assert_eq!(cache.failed_count(), 0);
+
+        std::fs::remove_dir_all(&dir_b).ok();
+    }
+
+    /// The absolute-path counterpart: a base-independent src names the same
+    /// file under any project scope, so its cursor must survive a project
+    /// switch without being rebuilt.
+    #[test]
+    fn base_independent_sources_survive_a_project_switch() {
+        require_ffmpeg();
+        let fixture = video_fixture();
+        let abs_src = fixture.to_string_lossy().to_string();
+        let project = media_project_with_src(&abs_src, "video", FIXTURE_W, FIXTURE_H);
+
+        // Base A: an unrelated (typically nonexistent) directory; the src is
+        // absolute, so the base is irrelevant.
+        let cache = MediaProviderCache::new(std::env::temp_dir());
+        let providers = cache.snapshot(&project);
+        let key = ner_evaluation::provider_key_for(&abs_src, "c1");
+        assert!(
+            providers.contains_key(&key),
+            "absolute src must open; failure: {:?}",
+            cache.failure_reason(&abs_src)
+        );
+        let cursor_count_before = cache.provider_count();
+
+        // Repoint the base: the absolute source must keep its cursor.
+        cache.set_assets_dir(temp_dir_b_for_scope_test());
+        let providers_b = cache.snapshot(&project);
+        assert!(
+            providers_b.contains_key(&key),
+            "base-independent source must survive the switch"
+        );
+        assert_eq!(
+            cache.provider_count(),
+            cursor_count_before,
+            "no rebuild for a source the base does not affect"
+        );
+    }
+
+    /// An empty disposable assets dir for scope-switch tests.
+    fn temp_dir_b_for_scope_test() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "octavius-scope-test-empty-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("create scope dir");
+        std::fs::remove_dir_all(&dir).ok();
+        dir
     }
 
     /// Track 1's reported defect was that a native-imported asset showed no
@@ -470,7 +810,9 @@ mod tests {
     #[test]
     fn a_real_video_source_reports_its_own_dimensions_duration_and_fps() {
         let (_project, providers) = open_fixture();
-        let provider = providers.get(VIDEO_SRC).expect("keyed by src verbatim");
+        let provider = providers
+            .get(&ner_evaluation::provider_key_for(VIDEO_SRC, "c1"))
+            .expect("keyed by the clip's provider_key");
 
         assert_eq!(provider.dimensions(), (FIXTURE_W, FIXTURE_H));
 
@@ -501,12 +843,18 @@ mod tests {
     fn probe_geometry_matches_decoder_output_geometry() {
         require_ffmpeg();
         let fixture = video_fixture();
-        assert!(fixture.is_file(), "video fixture missing: {}", fixture.display());
+        assert!(
+            fixture.is_file(),
+            "video fixture missing: {}",
+            fixture.display()
+        );
 
         let probe = octavius_media::media_probe::probe_file(&fixture)
             .expect("the committed fixture must probe cleanly");
         let (_project, providers) = open_fixture();
-        let provider = providers.get(VIDEO_SRC).expect("keyed by src verbatim");
+        let provider = providers
+            .get(&ner_evaluation::provider_key_for(VIDEO_SRC, "c1"))
+            .expect("keyed by the clip's provider_key");
 
         assert_eq!(
             (probe.width, probe.height),
@@ -656,9 +1004,9 @@ mod tests {
         let cache = MediaProviderCache::new(PathBuf::from("Z:/not-the-assets-dir"));
         let providers = cache.snapshot(&project);
 
-        assert_eq!(
-            providers.len(),
-            1,
+        let key = ner_evaluation::provider_key_for(&src, "c1");
+        assert!(
+            providers.contains_key(&key),
             "the natively-imported asset URL must open a provider. Recorded \
              failure: {:?}\nsrc = {src}",
             cache.failure_reason(&src)
@@ -736,6 +1084,105 @@ mod tests {
         let mut p = octavius_core::model::create_empty_project("providers");
         p.clips = clips.into_iter().collect();
         p
+    }
+
+    /// A media clip fixture with an explicit `display` window.
+    fn clip_at(id: &str, clip_type: &str, src: &str, from: f64, to: f64) -> (String, Clip) {
+        let value = serde_json::json!({
+            "id": id,
+            "type": clip_type,
+            "trackId": "t1",
+            "display": { "from": from, "to": to },
+            "trim": { "from": 0.0, "to": to - from },
+            "details": { "src": src },
+        });
+        (
+            id.to_string(),
+            serde_json::from_value(value).expect("clip fixture"),
+        )
+    }
+
+    fn transition(outgoing: &str, incoming: &str) -> Transition {
+        Transition {
+            id: "t1".to_string(),
+            kind: "additive-dissolve".to_string(),
+            outgoing_clip_id: outgoing.to_string(),
+            incoming_clip_id: Some(incoming.to_string()),
+            placement: TransitionPlacement::Between,
+            duration_ms: 500.0,
+            alignment: TransitionAlignment::Center,
+            easing: TransitionEasing::Linear,
+            params: HashMap::new(),
+            reverse: false,
+            handles: TransitionHandles {
+                left_available_ms: 500.0,
+                right_available_ms: 500.0,
+                warning: false,
+            },
+        }
+    }
+
+    /// PROVIDER ALLOCATION — the heart of the additive-dissolve defect.
+    ///
+    /// Two clips on ONE source may share a decoder cursor only when they can
+    /// never be live together. The defect was a single cursor serving both the
+    /// outgoing and incoming clips of a transition, so the incoming clip's
+    /// `ensure_live_shared` repositioned the one cursor and the outgoing clip's
+    /// peek missed. This pins that overlapping clips — and clips joined by a
+    /// transition — receive independent cursors, while clips that never coexist
+    /// still share one.
+    #[test]
+    fn same_source_clips_get_cursors_by_actual_positional_need() {
+        // Non-overlapping clips on one source: one cursor is enough, and it is
+        // the source's primary (it answers the plain-`src` key too).
+        let project = project_with(vec![
+            clip_at("a", "video", "shared.mp4", 0.0, 1000.0),
+            clip_at("b", "video", "shared.mp4", 2000.0, 3000.0),
+        ]);
+        let slots = allocate_provider_slots(&project);
+        assert_eq!(
+            slots.len(),
+            1,
+            "clips that are never live together must share one cursor"
+        );
+        assert_eq!(slots[0].keys.len(), 2, "both clips route to that cursor");
+        assert!(slots[0].primary, "the only cursor is the source's primary");
+        assert!(slots[0]
+            .keys
+            .contains(&ner_evaluation::provider_key_for("shared.mp4", "a")));
+        assert!(slots[0]
+            .keys
+            .contains(&ner_evaluation::provider_key_for("shared.mp4", "b")));
+
+        // Overlapping clips on one source: independent cursors.
+        let project = project_with(vec![
+            clip_at("a", "video", "shared.mp4", 0.0, 2000.0),
+            clip_at("b", "video", "shared.mp4", 1000.0, 3000.0),
+        ]);
+        let slots = allocate_provider_slots(&project);
+        assert_eq!(
+            slots.len(),
+            2,
+            "overlapping clips must never share a cursor"
+        );
+        assert!(slots[0].primary);
+        assert!(!slots[1].primary, "only one cursor per source is primary");
+
+        // Touching (adjacent) clips joined by a transition: independent cursors,
+        // even though their display ranges only touch. This is the dissolve shape.
+        let mut project = project_with(vec![
+            clip_at("a", "video", "shared.mp4", 0.0, 1000.0),
+            clip_at("b", "video", "shared.mp4", 1000.0, 2000.0),
+        ]);
+        project
+            .transitions
+            .insert("t1".to_string(), transition("a", "b"));
+        let slots = allocate_provider_slots(&project);
+        assert_eq!(
+            slots.len(),
+            2,
+            "a transition keeps both clips concurrently live across the overlap"
+        );
     }
 
     /// The cache must ask for exactly the sources the project references —
@@ -928,10 +1375,15 @@ mod tests {
         let project = project_with(vec![clip_with_src("i1", "image", Some("frame.png"))]);
 
         let providers = cache.snapshot(&project);
-        assert_eq!(providers.len(), 1, "the image must be openable");
-        assert_eq!(cache.provider_count(), 1);
+        assert_eq!(
+            cache.provider_count(),
+            1,
+            "the image must open exactly one cursor"
+        );
         assert_eq!(cache.failed_count(), 0);
-        let provider = providers.get("frame.png").expect("keyed by src verbatim");
+        let provider = providers
+            .get(&ner_evaluation::provider_key_for("frame.png", "i1"))
+            .expect("keyed by the clip's provider_key");
         assert_eq!(provider.dimensions(), (4, 4));
     }
 
