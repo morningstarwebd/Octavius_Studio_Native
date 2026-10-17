@@ -349,6 +349,60 @@ pub(crate) fn deadline_exceeded(start: Instant, fps: f64) -> bool {
     start.elapsed() >= frame_deadline(fps)
 }
 
+/// How many frames the render target leads the scheduler's desired frame by
+/// (PR2 Stage B).
+///
+/// `lead_us` is the measured pipeline delay: render EMA + sink EMA + the
+/// present slack the monitor adds. Pixels paint AFTER they render, so the
+/// monitor trails audio by exactly this much; leading the render target by it
+/// is what puts the presented frame back on the playhead.
+///
+/// Two rules make the lead safe rather than optimistic:
+///
+/// * **Quantized DOWN to whole frames.** The lead target must remain a frame
+///   identity — a fractional lead would ask for a position that is not a frame
+///   boundary, which no cache key or source seek can name.
+/// * **Collapsed while starved.** After an underrun, `collapsed` is true and
+///   the lead is 0: the decoder has not produced the leaded positions yet, so
+///   asking for them guarantees a permanent hold (frozen picture) instead of a
+///   stutter. The lead re-arms only once a leaded target is actually served.
+///   Trailing audio by a frame or two is strictly better than freezing.
+pub(crate) fn lead_frames_for(lead_us: f64, fps: f64, collapsed: bool, max_frames: u64) -> u64 {
+    if collapsed || lead_us <= 0.0 {
+        return 0;
+    }
+    let frame_ms = 1000.0 / fps.max(1e-6);
+    let whole = (lead_us / (frame_ms * 1000.0)).floor().max(0.0) as u64;
+    // The cap belongs HERE, not in the worker: a leaded target more than
+    // `max_frames` ahead is never right (it would be a different shot), and
+    // the decision must be provable in one place.
+    whole.min(max_frames)
+}
+
+/// Resolve the frame index the worker should actually render: the desired
+/// frame led by `lead_frames`, except near the timeline tail where a leaded
+/// target would run past the duration — there the lead is dropped so nothing
+/// ever renders past the end.
+pub(crate) fn leaded_target_index(
+    desired_index: u64,
+    lead_frames: u64,
+    fps: f64,
+    duration_ms: f64,
+) -> u64 {
+    let target = desired_index.saturating_add(lead_frames);
+    if lead_frames == 0 {
+        return desired_index;
+    }
+    let frame_ms = 1000.0 / fps.max(1e-6);
+    if frame_ms > 0.0
+        && crate::compute_time_for_frame(target, fps) + frame_ms > duration_ms
+    {
+        desired_index
+    } else {
+        target
+    }
+}
+
 /// One preview frame’s staged costs, independent of transport encoding.
 ///
 /// Snapshot acquisition is measured by the worker; scene stages come from the
@@ -1039,6 +1093,20 @@ impl PreviewRing {
         Ok(descriptor)
     }
 
+    /// Non-destructive peek at the NEWEST ready frame's descriptor.
+    ///
+    /// The preroll gate must answer "is there a renderable frame of the
+    /// current identity in the ring?" without consuming it: the delivery
+    /// worker is the only consumer by contract, and a preroll that took the
+    /// frame would steal the very pixels it was waiting for. Slots are not
+    /// touched; a later `take_latest` behaves exactly as if the peek had
+    /// never happened.
+    pub fn newest_ready_descriptor(&self) -> Option<FrameDescriptor> {
+        let inner = self.inner.lock();
+        let slot = *inner.ready.back()?;
+        inner.slots[slot].descriptor.clone()
+    }
+
     /// Take the newest ready frame, coalescing older ones. Returns the frame,
     /// its descriptor, and the number of older ready frames discarded.
     pub fn take_latest(&self) -> Option<(RenderedFrame, FrameDescriptor, u64)> {
@@ -1147,6 +1215,41 @@ impl Default for PreviewRing {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// PREROLL READINESS DECISION.
+///
+/// True exactly when the delivery ring holds a published frame whose identity
+/// is the one a play is about to start on:
+///
+/// * `generation` — the frame was rendered for the transport state the play
+///   asserts (a seek/pause/project replacement since arming produces frames
+///   under a newer generation, which these pixels are not),
+/// * `revision` — the frame came from the project content the play starts on
+///   (an edit during preroll moves it; the pixels do not),
+/// * timestamp within `frame_window_ms` of the start playhead — a frame from a
+///   neighboring frame position would show the user content the play does not
+///   actually begin with.
+///
+/// The equality (not ≥) on generation is deliberate: the armed request is
+/// fenced to the generation it was bumped to, so any later transition makes
+/// the whole request stale and the caller abandons it. The decision is pure
+/// over ring state so the preroll loop, the fallback deadline, and the tests
+/// all evaluate the same predicate.
+pub fn preroll_frame_ready(
+    ring: &PreviewRing,
+    generation: u64,
+    revision: u64,
+    time_ms: f64,
+    frame_window_ms: f64,
+) -> bool {
+    let frame_window_us = (frame_window_ms.max(0.0) * 1000.0).round() as i64;
+    let target_us = (time_ms.max(0.0) * 1000.0).round() as i64;
+    ring.newest_ready_descriptor().is_some_and(|d| {
+        d.generation() == generation
+            && d.revision() == revision
+            && (d.timestamp_us() - target_us).abs() <= frame_window_us
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -3121,7 +3224,7 @@ mod tests {
         let cache = MediaProviderCache::new(dir);
         let providers = cache.snapshot(&project);
         assert_eq!(
-            providers.len(),
+            cache.provider_count(),
             1,
             "the fixture must open; failure: {:?}",
             cache.failure_reason("clip.mp4")
@@ -3487,6 +3590,120 @@ mod tests {
         assert!(waker.generation() != before);
         // Must not block: the generation already moved.
         waker.wait_for_change(before);
+    }
+
+    /// The latency lead is quantized DOWN to whole frames (the render target
+    /// must stay a frame identity), collapses to zero while the decoder is
+    /// starved, and honors the cap it is handed.
+    #[test]
+    fn lead_frames_quantize_down_and_collapse_when_starved() {
+        // 30 fps → 33.33 ms cells.
+        assert_eq!(2, lead_frames_for(70_000.0, 30.0, false, 4));
+        // 67.0 ms / 33.33 = 2.01 → floors to 2, never 2.01; and 66.0 ms is
+        // 1.98 cells, which must NOT round up to 2.
+        assert_eq!(2, lead_frames_for(67_000.0, 30.0, false, 4));
+        assert_eq!(1, lead_frames_for(66_000.0, 30.0, false, 4));
+        // Just under one cell must not round UP to a frame the pipeline has
+        // not paid for.
+        assert_eq!(0, lead_frames_for(33_000.0, 30.0, false, 4));
+        assert_eq!(1, lead_frames_for(33_400.0, 30.0, false, 4));
+        // Starved: the lead is exactly 0 however large the measured delay.
+        assert_eq!(0, lead_frames_for(500_000.0, 30.0, true, 4));
+        // A negative/NaN-ish measurement can never produce a negative lead.
+        assert_eq!(0, lead_frames_for(-1.0, 30.0, false, 4));
+    }
+
+    /// The cap is the caller's (`MAX_LEAD_FRAMES`): pure math must not
+    /// exceed it, and the worker must not need to clamp afterwards.
+    #[test]
+    fn lead_frames_respect_the_caller_cap() {
+        // 500 ms of measured delay at 30 fps would be 15 frames uncapped.
+        assert_eq!(4, lead_frames_for(500_000.0, 30.0, false, 4));
+        assert_eq!(1, lead_frames_for(500_000.0, 30.0, false, 1));
+    }
+
+    /// The tail rule: a leaded target that would render past the duration is
+    /// dropped, so the lead never asks for a frame that does not exist. In
+    /// the middle of the timeline the lead applies normally.
+    #[test]
+    fn leaded_target_drops_the_lead_at_the_timeline_tail() {
+        // 1000 ms timeline at 30 fps → frame 29 starts at 966.67 ms; its
+        // cell ends exactly at the duration, so leading by 1 is allowed.
+        assert_eq!(29, leaded_target_index(28, 1, 30.0, 1000.0));
+        // One frame from the very end: frame 30 would start at 1000 ms, past
+        // the duration → the lead is dropped.
+        assert_eq!(29, leaded_target_index(29, 1, 30.0, 1000.0));
+        // A large lead near the end drops entirely rather than clamping to a
+        // frame outside the timeline.
+        assert_eq!(29, leaded_target_index(29, 8, 30.0, 1000.0));
+        // No lead → the target IS the desired frame.
+        assert_eq!(7, leaded_target_index(7, 0, 30.0, 1000.0));
+    }
+
+    /// The preroll decision peeks the delivery ring non-destructively: the
+    /// promotion must be able to ask "is a start frame already on the wire?"
+    /// without stealing it from the delivery worker's consumer queue.
+    #[test]
+    fn newest_ready_descriptor_peeks_without_consuming() {
+        let ring = PreviewRing::new();
+        ring.publish(test_frame(3), FrameControl::new(3, 100_000, 2, 5));
+        ring.publish(test_frame(4), FrameControl::new(4, 133_300, 2, 5));
+        let peeked = ring
+            .newest_ready_descriptor()
+            .expect("published frames are visible to the peek");
+        // The peek lands on the NEWEST descriptor (sequence 4), not the oldest.
+        assert_eq!(peeked.sequence(), 4);
+        // And it consumed nothing: the delivery queue still hands the newest
+        // frame to the real consumer (coalescing the older one exactly as it
+        // would have without the peek).
+        let (frame, descriptor, skipped) = ring
+            .take_latest()
+            .expect("the peek left the frame in the queue");
+        assert_eq!(frame.key.frame_index, 4);
+        assert_eq!(descriptor.sequence(), 4);
+        assert_eq!(skipped, 1, "the older frame is coalesced, not consumed twice");
+        assert!(ring.release(descriptor.slot()));
+        assert!(
+            ring.take_latest().is_none(),
+            "nothing is left after the coalescing take"
+        );
+    }
+
+    /// `preroll_frame_ready` only promotes a frame that identifies as the
+    /// armed play's start frame: same generation, same snapshot revision,
+    /// and a timestamp inside one frame cell of the armed start time. A ring
+    /// frame from another generation or revision (earlier hand-off that
+    /// published under old identity) must not start the transport.
+    #[test]
+    fn preroll_frame_ready_requires_matching_identity_and_window() {
+        let ring = PreviewRing::new();
+        let start_ms = 333.33; // 30 fps timeline
+        let window_ms = 1000.0 / 30.0;
+        // Frame at exactly the start cell with matching identity.
+        ring.publish(
+            test_frame(10),
+            FrameControl::new(10, (333.33 * 1000.0) as i64, 4, 11),
+        );
+        assert!(preroll_frame_ready(&ring, 4, 11, start_ms, window_ms));
+        // Same frame, different generation → not ready (stale relative to a
+        // newer hand-off that bumped the generation).
+        assert!(!preroll_frame_ready(&ring, 5, 11, start_ms, window_ms));
+        // Same frame, different revision → not ready (edit landed after the
+        // play armed; the snapshot must be the armed one).
+        assert!(!preroll_frame_ready(&ring, 4, 12, start_ms, window_ms));
+        // Identity matches but the requested start sits many seconds away
+        // from the only rendered frame — an old frame must not satisfy a
+        // start position outside its own frame cell.
+        assert!(!preroll_frame_ready(&ring, 4, 11, 5000.0, window_ms));
+        // Start time inside the NEXT cell also satisfies the window (the
+        // start may sit between rendered frames; the cell start is within
+        // one frame width).
+        let ring_b = PreviewRing::new();
+        ring_b.publish(
+            test_frame(11),
+            FrameControl::new(11, (366.66 * 1000.0) as i64, 4, 11),
+        );
+        assert!(preroll_frame_ready(&ring_b, 4, 11, 350.0, window_ms));
     }
 
     /// A parked waiter wakes when another thread notifies.
