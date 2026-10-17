@@ -665,6 +665,7 @@ fn make_eval_clip(id: &str, z: i32) -> ner_evaluation::EvaluatedClip {
         shape: None,
         media: Some(MediaRef {
             src: String::new(),
+            provider_key: String::new(),
             local_time_ms: 0.0,
             width: 1920.0,
             height: 1080.0,
@@ -847,6 +848,7 @@ fn test_additive_dissolve_outgoing_stays_full_opacity() {
             shape: None,
             media: Some(MediaRef {
                 src: String::new(),
+                provider_key: String::new(),
                 local_time_ms: 0.0,
                 width: 1920.0,
                 height: 1080.0,
@@ -981,6 +983,7 @@ fn test_additive_dissolve_zero_handles_blends_at_midpoint() {
             shape: None,
             media: Some(MediaRef {
                 src: String::new(),
+                provider_key: String::new(),
                 local_time_ms: 0.0,
                 width: 1920.0,
                 height: 1080.0,
@@ -1098,6 +1101,7 @@ fn test_additive_dissolve_zero_handles_start_mid_end_weights() {
             shape: None,
             media: Some(MediaRef {
                 src: String::new(),
+                provider_key: String::new(),
                 local_time_ms: 0.0,
                 width: 1920.0,
                 height: 1080.0,
