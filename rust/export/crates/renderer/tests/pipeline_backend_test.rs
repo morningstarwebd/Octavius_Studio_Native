@@ -197,6 +197,7 @@ fn failing_frame(clip_id: &str, src: &str, local_ms: f64) -> EvaluatedFrame {
             typography: None,
             media: Some(MediaRef {
                 src: src.to_string(),
+                provider_key: src.to_string(),
                 local_time_ms: local_ms,
                 width: 4.0,
                 height: 4.0,
