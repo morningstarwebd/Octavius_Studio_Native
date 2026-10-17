@@ -495,13 +495,30 @@ pub fn evaluate_transitions(
             } else {
                 clip_display_ms
             };
+            // Resolved source times for BOTH sides of the transition pair.
+            // Observational only: read straight off the already-evaluated
+            // clips (clip_eval computed `media.local_time_ms` against the
+            // transition-adjusted trim). A same-source pair shares one
+            // decoder, so these two numbers name the two concurrent source
+            // positions the single shared child must satisfy.
+            let out_local = clips
+                .iter()
+                .find(|c| c.clip_id == transition.outgoing_clip_id)
+                .and_then(|c| c.media.as_ref().map(|m| m.local_time_ms));
+            let in_local = transition
+                .incoming_clip_id
+                .as_ref()
+                .and_then(|id| clips.iter().find(|c| &c.clip_id == id))
+                .and_then(|c| c.media.as_ref().map(|m| m.local_time_ms));
             info!(
                 "[TRANSITION] frame={} transition={} outgoing={} incoming={:?} kind={} alignment={} duration_ms={:.2} progress={:.3} \
+                 timeline_ms={:.2} out_local={:?} in_local={:?} \
                  pw=({:.2}..{:.2}) rw=({:.2}..{:.2} rw_dur={:.2} rw_status={:?}) \
                  left_handle={:.2} right_handle={:.2} eff_handles=({:.2},{:.2})",
                 frame_idx, transition.id, transition.outgoing_clip_id,
                 transition.incoming_clip_id, transition.kind, transition.alignment,
                 transition.duration_ms, progress,
+                ctx.time_ms, out_local, in_local,
                 pw.start, pw.end, rw.start, rw.end, rw.duration, rw.status,
                 overlap.left_handle, overlap.right_handle, eff_left, eff_right,
             );
