@@ -433,6 +433,7 @@ async fn interaction_cpu_hsl_blend_mode_succeeds() {
         shape: None,
         media: Some(MediaRef {
             src: "dummy".into(),
+            provider_key: "dummy".into(),
             local_time_ms: 0.0,
             width: 2.0,
             height: 2.0,
