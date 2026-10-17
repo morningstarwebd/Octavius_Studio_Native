@@ -458,6 +458,7 @@ mod tests {
         clip.transform.height = layout_h;
         clip.media = Some(MediaRef {
             src: "test://clip.mp4".to_string(),
+            provider_key: "test://clip.mp4".to_string(),
             local_time_ms: 0.0,
             width: 640.0,
             height: 360.0,
@@ -479,6 +480,7 @@ mod tests {
         let mut frame = test_frame();
         frame.clips[0].media = Some(MediaRef {
             src: "test://clip.mp4".to_string(),
+            provider_key: "test://clip.mp4".to_string(),
             local_time_ms: 0.0,
             width: 640.0,
             height: 360.0,
