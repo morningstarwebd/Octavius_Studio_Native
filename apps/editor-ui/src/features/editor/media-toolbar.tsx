@@ -22,7 +22,8 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { engineStore, createTrack, type Clip } from "./engine/engine-core";
+import { engineStore, createTrack, type Clip, type EditorCommand } from "./engine/engine-core";
+import { dispatchEditorCommands } from "./bridge/dispatch-facade";
 import { DEFAULT_CAPTION_SCALE } from "./constants/constants";
 import { addTrack, addClip, selectClip } from "./engine/commands";
 import { selectOrderedTracks } from "./engine/selectors";
@@ -366,6 +367,7 @@ function MediaToolbar() {
     
     let track;
     let startMs = 0;
+    let createdTrack = false;
     
     if (textTracks.length > 0) {
       let bestTrack = textTracks[0];
@@ -389,7 +391,7 @@ function MediaToolbar() {
       startMs = trackClips.length > 0 ? Math.max(...trackClips.map(c => c.display.to)) : 0;
     } else {
       track = createTrack("text", { name: "T1", order: ordered.length });
-      engineStore.dispatch(addTrack(track));
+      createdTrack = true;
     }
     
     const clipId = nanoid();
@@ -401,7 +403,13 @@ function MediaToolbar() {
       details: { text: "New Text", fontSize: 80, color: "#ffffff", fontFamily: "Inter", textAlign: "center" },
       appliedEffects: [], effectIds: [], keyframeIds: [],
     };
-    engineStore.dispatch(addClip(clip, track.id));
+    // Track + clip cross the native boundary together, in order: the Rust
+    // reducer declines an ADD_CLIP whose lane does not exist yet, and a direct
+    // engineStore write never reached Rust at all — which is why the native
+    // preview rendered text=0 while the timeline showed the clip.
+    const createCmds: EditorCommand[] = createdTrack ? [addTrack(track)] : [];
+    createCmds.push(addClip(clip, track.id));
+    void dispatchEditorCommands(createCmds);
     engineStore.dispatch(selectClip(clipId));
   };
 
@@ -412,6 +420,7 @@ function MediaToolbar() {
     
     let track;
     let startMs = 0;
+    let createdTrack = false;
     
     if (captionTracks.length > 0) {
       let bestTrack = captionTracks[0];
@@ -435,7 +444,7 @@ function MediaToolbar() {
       startMs = trackClips.length > 0 ? Math.max(...trackClips.map(c => c.display.to)) : 0;
     } else {
       track = createTrack("caption", { name: "S1", order: ordered.length });
-      engineStore.dispatch(addTrack(track));
+      createdTrack = true;
     }
     
     const clipId = nanoid();
@@ -447,7 +456,10 @@ function MediaToolbar() {
       details: { text: "Caption", fontSize: 60, color: "#ffffff", textAlign: "center", scaleX: DEFAULT_CAPTION_SCALE, scaleY: DEFAULT_CAPTION_SCALE },
       appliedEffects: [], effectIds: [], keyframeIds: [],
     };
-    engineStore.dispatch(addClip(clip, track.id));
+    // Same rule as handleAddText: one gesture, one ordered native batch.
+    const createCmds: EditorCommand[] = createdTrack ? [addTrack(track)] : [];
+    createCmds.push(addClip(clip, track.id));
+    void dispatchEditorCommands(createCmds);
     engineStore.dispatch(selectClip(clipId));
   };
 
