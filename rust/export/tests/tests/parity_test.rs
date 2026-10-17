@@ -930,6 +930,7 @@ fn test_blend_parity(
                 shape: None,
                 media: Some(MediaRef {
                     src: "bg".into(),
+                    provider_key: "bg".into(),
                     local_time_ms: 0.0,
                     width: w as f64,
                     height: h as f64,
@@ -982,6 +983,7 @@ fn test_blend_parity(
                 shape: None,
                 media: Some(MediaRef {
                     src: "fg".into(),
+                    provider_key: "fg".into(),
                     local_time_ms: 0.0,
                     width: w as f64,
                     height: h as f64,
