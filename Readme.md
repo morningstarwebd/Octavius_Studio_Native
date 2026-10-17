@@ -1171,3 +1171,507 @@ Verified defects found while auditing this repository. Listed because a README t
 <sub>Next.js · React · Rust · Tauri · wgpu · ffmpeg · Chromium · WhisperX</sub>
 
 </div>
+
+---
+
+# 📖 PART II — Code-First Deep Dive (read entirely from source, not docs)
+
+> Everything below was read from the working tree (`apps/editor-ui/src/features/editor/**`, `apps/desktop/src-tauri`, `rust/*`, `apps/editor-ui/package.json`). File paths are the citation. Where a count is stated, the deriving file/line is given next to it.
+
+## 📑 Part II Contents
+
+| # | Section |
+|---|---|
+| II.1 | 🏛️ High-level architecture (mermaid) |
+| II.2 | 🗂️ Working tree + file/folder relationship graph (mermaid) |
+| II.3 | 🧱 Technology layers + interconnection (mermaid + pinned versions) |
+| II.4 | 🖥️ Panels · drawers · tabs · sub-tabs (every option, structure, visual map) |
+| II.5 | ✨ Effects system (every category, controls, min/max, GPU vs Rust, example) |
+| II.6 | 🔀 Transitions system (every category, params contract, GLSL, placement) |
+| II.7 | ◆ Keyframing + easing curves + prebuilt presets |
+| II.8 | 🎭 Masking system |
+| II.9 | 📦 Export system (snapshot v2, stages, native adapter) |
+| II.10 | ⚙️ Engine orchestration + preview pipeline (flowcharts) |
+| II.11 | 🦀⇄🟦 Rust vs TypeScript ownership map |
+| II.12 | 🔁 End-to-end workflows (apply effect / transition / keyframe / export) |
+
+---
+
+## II.1 🏛️ High-Level Architecture
+
+```mermaid
+flowchart TB
+    subgraph UI["🖥️ apps/editor-ui — Next.js 16 + React 19 (browser-first authority)"]
+        direction TB
+        PANELS["Panels<br/>project-panel · effects-tab<br/>effect-controls-panel<br/>transition-panel · keyframe-panel<br/>timeline · scene · color-workspace"]
+        STORE["EngineStore<br/>engine-core.ts reducer<br/>EditorCommand union<br/>keyframesByClip · clips · tracks"]
+        KEY["Keyframe engine<br/>keyframe-engine.ts<br/>linear/bezier/hold/ease/preset"]
+        RENDER["Render layer<br/>render-orchestrator<br/>effect-executor (WebGL)<br/>transition-engine (GLSL)<br/>color-grading-engine"]
+        AUDIO["Audio graph<br/>audio-effects buildChain<br/>graph-validator + compiler<br/>preview-mixer · dsp/processors"]
+        CURVES["Curves<br/>easing-catalog 36 presets<br/>curve-evaluator (only easing math)"]
+        EXPORT_SNAP["Export snapshot writer<br/>snapshot.ts + canonicalize<br/>SNAPSHOT_VERSION=2"]
+    end
+    subgraph SHELL["🦀 apps/desktop/src-tauri — Tauri 2 shell (native authority)"]
+        direction TB
+        IPC["Tauri IPC commands<br/>octavius_* surface"]
+        NATPREV["Native preview pipeline<br/>preview_pipeline · preview_sink<br/>preview_scheduler"]
+        NATEXP["Native export runtime client<br/>ner-runtime · ner-renderer<br/>ner-decoder · ner-muxer"]
+        VAULT["AI vault (key never leaves Rust)<br/>ai/credentials · gateway · streaming"]
+        BROWSER["Embedded Chromium<br/>browser/ · CDP client<br/>perception model"]
+    end
+    subgraph RUSTE["🦀 rust/engine — native editing engine (TS-exact port)"]
+        direction TB
+        CORE["octavius-core · octavius-app<br/>Project reducer · undo/redo<br/>transport clock"]
+        MEDIA["octavius-media · octavius-playback<br/>probe · decode strategy<br/>audio-device"]
+    end
+    subgraph RUSTX["🦀 rust/export — frozen headless engine (never forked)"]
+        direction TB
+        PROTO["ner-protocol (snapshot schema)"]
+        EVAL["ner-evaluation (effect_eval.rs)"]
+        REND["ner-renderer (vendor/ kernels)"]
+        DEC["ner-decoder → ner-runtime → ner-muxer"]
+    end
+    PANELS --> STORE
+    STORE --> KEY
+    STORE --> RENDER
+    STORE --> AUDIO
+    STORE --> CURVES
+    STORE --> EXPORT_SNAP
+    RENDER -.->|preview fallback / authority| NATPREV
+    EXPORT_SNAP -->|ws://127.0.0.1:9876 snapshot| NATEXP
+    EXPORT_SNAP -->|canonical names| PROTO
+    PROTO --> EVAL --> REND --> DEC
+    STORE <-->|Tauri IPC mirror| IPC
+    IPC --> NATPREV
+    IPC --> NATEXP
+    STORE <-->|state port| CORE
+    style UI fill:#e8f0fe,stroke:#1a73e8,color:#000
+    style SHELL fill:#fff3cd,stroke:#d39e00,color:#000
+    style RUSTX fill:#f8d7da,stroke:#c82333,color:#000
+    style RUSTE fill:#d4edda,stroke:#155724,color:#000
+```
+
+**Read it as:** the browser owns interactive editing (reducer + preview + audio graph + curves); the Tauri shell owns secrets, native preview presentation, file ingest, and the export runtime client; `rust/export` owns pixel-truth (vendored donor kernels); `rust/engine` mirrors the TS reducer for the native migration path. The export snapshot (`SNAPSHOT_VERSION = 2`, `render/export/types.ts:19`) is the single contract between all four.
+
+---
+
+## II.2 🗂️ Working Tree (code truth)
+
+```
+Octavius_Studio_Native/
+├── apps/editor-ui/src/features/editor/   # ← ~all editing code lives here
+│   ├── engine/      # reducer + commands + keyframes + transition overlap
+│   ├── data/        # video-effects.ts, audio-effects.ts, video-transitions.ts
+│   ├── panels/      # every inspector / browser / queue panel
+│   ├── timeline/    # timeline.tsx (127 KB), header, ruler, playhead, items
+│   ├── player/      # preview, WebGL compositor (84 KB), masks, native drivers
+│   ├── scene/       # preview surface, transport, guides, scale
+│   ├── render/      # orchestrator, executors, shaders, export/, grading/
+│   ├── curves/      # easing-catalog (36 presets), curve-evaluator
+│   ├── audio/       # graph/, dsp/, automation/, loudness/, time-stretch/
+│   ├── store/       # use-keyframe-store, use-preset-store, layout, crop
+│   ├── transitions/ # params.ts contract, pipeline, family-map, parity
+│   ├── motion-presets/  # 18 preset folders + preset-param-editor
+│   ├── control-item/    # per-clip-type inspectors (basic-video/text/…)
+│   ├── menu-item/       # left-rail drawers (videos, images, audios, texts…)
+│   ├── media/ bridge/ ai/ drag/ rotoscope/ interchange/ native-export/
+│   └── preview-readback/ debug/ crop-modal/ hooks/ utils/ types/ constants/
+├── apps/desktop/src-tauri/  # Tauri 2 shell: *.rs + ai/* + browser/* + browser-runtime/
+├── rust/engine/crates/      # octavius-core, octavius-app, octavius-media, octavius-playback
+├── rust/export/crates/      # protocol, evaluation, renderer (vendor/), decoder, runtime, muxer
+├── connector/  power-word-detection/  filmcraft-main/  verify/  tools/  specs/
+```
+
+```mermaid
+flowchart LR
+    VE["data/video-effects.ts<br/>~97 defs · controls[]"] --> ECP["panels/effect-controls-panel.tsx"]
+    AE["data/audio-effects.ts<br/>buildChain pure graph"] --> ECP
+    VT["data/video-transitions.ts<br/>~60+ defs"] --> TRP["panels/transition-panel.tsx"]
+    VT --> ET["panels/effects-tab.tsx"]
+    TP["transitions/params.ts<br/>typed bag → uniforms"] --> WGL["player/webgl-transition-compositor.tsx"]
+    TP --> SNAP["render/export/snapshot.ts<br/>frozen snapshot v2"]
+    ET --> TL["timeline/timeline.tsx"]
+    TL --> CMD["engine/commands.ts"]
+    CMD --> EC["engine-core.ts<br/>Project reducer"]
+    EC --> KE["keyframe-engine.ts"]
+    EC --> ORC["render-orchestrator.ts"]
+    ORC --> EXE["effect-executor.ts WebGL"]
+    ORC --> WGL
+    SHD["render/transition-shaders.ts<br/>GLSL per kind"] --> WGL
+    EC --> SNAP --> ADAPT["native-export-adapter.ts<br/>ws://127.0.0.1:9876"]
+    style EC fill:#fff3cd,stroke:#d39e00,color:#000
+    style SNAP fill:#f8d7da,stroke:#c82333,color:#000
+```
+
+| File (open this) | Depends on | Consumed by |
+|---|---|---|
+| `data/video-effects.ts` | nothing (pure schema + preview `buildFilter`) | `effects-tab.tsx`, `effect-controls-panel.tsx`, `property-registry.ts`, `render/*` |
+| `data/audio-effects.ts` | `audio/graph/types.ts`, `graph-validator.ts` | `effect-controls-panel.tsx` (AudioFxCard), graph compiler, preview-mixer |
+| `data/video-transitions.ts` | `transitions/params.ts` (types) | `effects-tab.tsx`, `transition-panel.tsx`, `snapshot.ts`, WebGL compositor |
+| `transitions/params.ts` | transition control types | `transition-panel.tsx`, `snapshot.ts`, `native-export-adapter.ts` |
+| `engine/engine-core.ts` | `keyframe-engine.ts`, `transition-overlap.ts`, `trim-logic.ts` | every panel, command, snapshot writer |
+| `engine/commands.ts` | `engine-core.ts` types | all panels + timeline + AI tools |
+| `render/transition-shaders.ts` | nothing (GLSL strings) | `transition-engine.ts`, WebGL compositor, snapshot defaults |
+| `render/export/snapshot.ts` | engine state + canonicalizers + `transitions/params.ts` | `native-export-adapter.ts`, FFmpeg-WASM + native runtime |
+| `render/export/export-formats.ts` | mirrors `ner-muxer::profiles` (Rust) | export dialog; parity test asserts equality |
+
+---
+
+## II.3 🧱 Technology Layers (pinned, code truth)
+
+| Layer | Tech (pinned in source) | Owns | Evidence |
+|---|---|---|---|
+| UI framework | **Next.js 16.0.7**, **React 19**, **Tailwind 4** | routes, panels, timeline, preview DOM | `apps/editor-ui/package.json:122,125-126,152` |
+| State | **Zustand 5.0.14**, engine reducer (`engine-core.ts`, 114 KB) | `Project`, `EditorCommand` union, undo/history | `engine-core.ts:749` (`EditorCommand`), `package.json:144` |
+| Preview render | **WebGL2 GLSL** (`transition-shaders.ts`), **CSS filter** approx, canvas pool | interactive preview; `RenderOrchestrator` default `previewBackend: "css"` | `render-orchestrator.ts:44-50`, `transition-shaders.ts:1-13` |
+| Export render | **Rust `ner-*` frozen engine** + FFmpeg | pixel-truth, mux, progress | `native-export-adapter.ts:1-8`, `export-formats.ts:1-29` |
+| Motion/graph | **Remotion 4.0.448**, **Framer Motion 11**, **Lottie 5.13** | presentations, panel animation, MG presets | `package.json:84-92,111,117` |
+| Audio DSP | **Web Audio** (Gain/Biquad/Convolver) + **AudioWorklet** (`dsp/processors.ts`, 42 KB) | limiter, gate, expander, de-esser | `data/audio-effects.ts:20-22`, `audio/dsp/` |
+| Media | **FFmpeg-WASM 0.12** (`@ffmpeg/*`), `mediainfo.js`, Pexels providers | client probe/import/search | `package.json:28-30,119`, `lib/media-search/providers/` |
+| Desktop shell | **Tauri 2** + `protocol-asset`, `windows 0.61.3`, `webview2-com 0.38.2` | IPC, asset URLs, native preview sink | `apps/desktop/src-tauri/Cargo.toml:28,104-110` |
+| Transport/AI | **reqwest 0.12** (rustls), **tokio time/fs**, **keyring 3** + `windows-native`, **zeroize** | SSE gateway, vault, streaming | `Cargo.toml:45-57` |
+| Browser agent | **tungstenite 0.24** raw CDP, packaged Chromium | owned visible Chromium, perception model | `Cargo.toml:102`, `src/browser/` |
+| Captions | **WhisperX** (`power-word-detection/main.py`) | word timing, templates | `data/caption-templates.ts`, `panels/caption-*.tsx` |
+| Validation | **zod 3.25**, `graph-validator.ts`, `export-formats.test.ts` | chain validation, format parity | `package.json:143` |
+
+```mermaid
+flowchart TB
+    R19["React 19 + Next.js 16<br/>panels · timeline · scene"] --> ZUS["Zustand + engine-core reducer<br/>EditorCommand → Project"]
+    ZUS --> CSS["CSS filter preview<br/>buildFilter() per effect"]
+    ZUS --> WGL["WebGL2 preview<br/>effect-executor + transition-shaders"]
+    ZUS --> WAU["Web Audio graph<br/>buildChain() → validator → compiler"]
+    ZUS --> SNAP["Snapshot v2 writer<br/>canonical names only"]
+    SNAP --> RUST["ner-protocol → evaluation → renderer<br/>vendor/ donor kernels"]
+    RUST --> FFM["ner-muxer → ffmpeg args<br/>rulebook refuses illegal pairs"]
+    WGL -.->|in-shell| NAT["Tauri preview_sink<br/>WebView2 SharedBuffer bridge"]
+    SNAP -->|ws 9876| NATEXP["ner-runtime client<br/>native-export-adapter"]
+    VAULT["keyring vault<br/>key never leaves Rust"] --> SSE["reqwest SSE gateway"]
+    CDP["tungstenite CDP<br/>packaged Chromium"] --> PERC["perception PageModel"]
+    style ZUS fill:#fff3cd,stroke:#d39e00,color:#000
+    style RUST fill:#f8d7da,stroke:#c82333,color:#000
+    style SNAP fill:#e8f0fe,stroke:#1a73e8,color:#000
+```
+
+How they interconnect: React dispatches typed `EditorCommand`s into the reducer; the reducer is the only writer of `Project`. Preview reads state three ways — CSS string (`buildFilter`), WebGL uniforms, and Web Audio graphs (`buildChain`). Export never reads live state — it reads the frozen `ExportSnapshot` (v2), whose canonical names in `render/export/types.ts:32-93` are the only names the Rust runtime consumes.
+
+---
+
+## II.4 🖥️ Panels · Drawers · Tabs (code truth)
+
+```mermaid
+flowchart TB
+    LEFT["Left rail menu-item/<br/>videos · images · audios<br/>texts · captions · sfx"] --> PROJ["project-panel.tsx<br/>Media | Effects tabs"]
+    PROJ --> EFF["effects-tab.tsx<br/>effects | transitions | audio"]
+    EFF -->|drag video-effect| TL["timeline/timeline.tsx<br/>127 KB · razor · ripple · link"]
+    EFF -->|drag transition| TL
+    TL --> SCN["scene/scene.tsx<br/>preview + transport"]
+    SCN --> CI["control-item/<br/>basic-video/text/audio/…"]
+    CI --> ECP["effect-controls-panel.tsx 71 KB<br/>sliders · stopwatches · masks"]
+    TL --> TRP["transition-panel.tsx 46 KB<br/>custom controls · handles"]
+    ECP --> KFP["keyframe-panel.tsx 51 KB<br/>dynamic lanes"]
+    style PROJ fill:#e8f0fe,stroke:#1a73e8,color:#000
+    style ECP fill:#fff3cd,stroke:#d39e00,color:#000
+    style TL fill:#d4edda,stroke:#155724,color:#000
+```
+
+| Panel (file) | Tabs / sections | Options & controls |
+|---|---|---|
+| Project panel (`panels/project-panel.tsx`, 44 KB) | **Media \| Effects** tab-bar; search + grid/list + folders + type icons | `+ Create` (video/image/audio/adjustment/colormatte/folder); per-item context menu; drag via `pointer-media-drag` |
+| Effects tab (`panels/effects-tab.tsx`, 34 KB) | Sub-tabs **effects \| transitions \| audio**; search + collapsible categories | `EffectCard` drag (`video-effect` payload) / double-click apply; audio gated to `production` status |
+| Effect Controls (`panels/effect-controls-panel.tsx`, 71 KB) | Per-effect card: bypass eye, reset, delete, reorder → control rows → stopwatch → masks → audio graph | `range \| color \| select \| toggle \| text` + min/max/step/unit; color = OK/Cancel portal; `AudioFxCard`, `AudioHealthBanner`, `EffectMaskEditor` |
+| Transition panel (`panels/transition-panel.tsx`, 46 KB) | **Transition \| Keyframes** tabs; `outgoing → incoming` header → duration → easing → custom controls → handle warnings | duration 0.1–5 s; direction select; easing select; placement `IN \| OUT \| BETWEEN`, alignment `center \| start \| end` via `transitionIntervalMs()` |
+| Keyframe panel (`panels/keyframe-panel.tsx`, 51 KB) | **Motion** (always) → Adjustments → Crop/Audio → **Effects** → per-param lanes (◆) | Position ±4000 px, Scale 1–500 %, Rotation ±360°, Anchor 0–100 %, Opacity 0–100 %; double-click lane = new key; ◆ click = select + seek; gutter `LANE_GUTTER_PX = 80` |
+| Timeline (`timeline/timeline.tsx`, 127 KB) | header (tools/snap/zoom) → track-headers → ruler → clips → playhead; modals (add/delete tracks, auto-caption, auto-cut-silence) | tools `select/trackSelect/rippleEdit/razor/pen/rectangle/hand/text`; context menu (split/link/merge/speed); fades, waveform, `selection-manager` |
+| Scene / preview (`scene/scene.tsx`, `native-preview-surface.tsx`) | surface → transport (rate 0.5/1/2/4, mark in/out) → scale → guides | guides (composition/aspect/safe-zone/PNG); native drivers override in-shell; SVG `mask-overlay` on top |
+| Control-item (`control-item/basic-*.tsx`) | basic-video / image / text / audio / caption / animations | transform `x/y/scale/rotate/anchor/opacity(0–1)`; `clip-compat.ts` gates per clip type; writes `UPDATE_CLIP` |
+| Menu drawers (`menu-item/*.tsx`) | videos · images · audios · sfx · texts · elements · captions · transitions · ai-voice · voice-over | stock/preset browsers; drop onto timeline or preview |
+| Color + scopes (`color-workspace.tsx`, `video-scopes-panel.tsx`) | wheels · curves · HSL + eyedropper · LUT · vignette; waveform/vectorscope/histogram | `ColorGradingEngine` + `grading/*` snippets; `workspace: "edit" \| "color"` |
+| Queues & reviews | `render-queue-panel.tsx` · `caption-review/subtitle-edit` · `timeline-markers.tsx` · `source-control-panel.tsx` | export stages `preparing → loading-fonts → rendering-frames → rendering-audio → muxing-mp4 → done/error` |
+
+---
+
+## II.5 ✨ Effects System (code truth — `data/video-effects.ts`, `data/audio-effects.ts`)
+
+Shape of one effect (the interface every def obeys, `video-effects.ts:96-108`):
+
+```ts
+interface VideoEffectDef {
+  id: string; kind: string; name: string;
+  category: EffectCategory; description: string;
+  controls: EffectControl[];   // ← sliders/pickers in Effect Controls
+  buildFilter: (params) => { filter?: string; style?: Record<string,string|number> };
+  executionProfile?: EffectExecutionProfile; // css | webgl | webgpu + fallback
+}
+interface EffectControl {
+  key: string; label: string; type: "range"|"color"|"select"|"toggle"|"text";
+  default: number|string|boolean; min?: number; max?: number;
+  step?: number; unit?: string; animatable?: boolean;
+}
+```
+
+Apply path (example — Gaussian Blur, `kind: "gaussian-blur"`):
+
+```ts
+// 1. Drop or double-click in effects-tab.tsx → pickApplyTargetClip()
+// 2. Build the command (engine/commands.ts — applyEffect)
+dispatch(EDIT_OBJECT, {
+  payload: { [clipId]: { details: {
+    appliedEffects: [{ kind: "gaussian-blur", params: { radius: 10 } }]
+  } } }
+});
+// 3. Reducer stores AppliedEffect {id, kind, params, enabled} (engine-core.ts:444)
+// 4a. Preview: buildFilter(params) → CSS string merged by applyEffectsToStyle()
+// 4b. Export: canonical params → ner-evaluation effect_eval.rs → vendor/ kernel
+// 5. Animate: stopwatch creates track "effect.{effectId}.radius" (property-registry.ts)
+```
+
+Video categories (19, `EFFECT_CATEGORY_ORDER`, `video-effects.ts:3094-3100`) — **~97 defs** in `VIDEO_EFFECTS_BASE` (`:3179-3208`); **81 carry `[Rust]`** via `RUST_ADOPTED_EFFECT_KINDS` (`:3220-3250`); 4 Film-Impact categories grayed via `DISABLED_EFFECT_CATEGORIES` (`:3172-3177`):
+
+| Category | What lives there (kinds) | Signature controls (min–max, default) |
+|---|---|---|
+| adjust | `extract`, `levels`, `lighting-effects`, `procamp` | Extract black/white 0–255, softness 0–100 %; Levels input/output 0–255, gamma 0.1–4.0 |
+| blur-sharpen | `camera-blur`, `directional-blur`, `gaussian-blur`, `sharpen`, `unsharp-mask`, `bokeh-blur` (shape circle→octagon, 10–500 px), `channel-blur` (per-channel 0–1000 px), `compound-blur`, `focus-blur` | radius/amount px ranges; iris rotation 0–360°; highlight 0–100 % |
+| color-correction | `asc-cdl`, `brightness`, `contrast`, `saturation`, `brightness-contrast`, `color-balance`, `lumetri-color`, `tint` | Lumetri = full pipeline via `ColorGradingEngine`; ASC-CDL slope/offset/power per channel |
+| channel | `black-white`, `color-pass`, `gamma-correction`, `channel-mix`, `color-replace` | per-channel mix matrices; replace tolerance/feather |
+| distort | `lens-distortion`, `magnify`, `mirror`, `offset`, `spherize`, `turbulent-displace`, `twirl`, `wave-warp`, `corner-pin` | amount/angle/radius; corner-pin 4×2 coords |
+| keying | `ultra-key`, `color-key`, `luma-key`, `alpha-adjust`, `logo-cutout` | key color picker; tolerance, edge thin/feather, spill |
+| transform | `grow`, `shrink`, `move`, `spin`, `wiggle` (freq 0–10 Hz, amount 0–200 px), `camera-shake` (complexity 1–6, motion blur 0–100 %), `rotate-3d` (±180°, perspective 0–100), `spacer` | position/rotation/scale amounts + seed 0–9999 |
+| stylize / lights / noise-grain / generate / image-control / immersive / perspective / time / transition-effect / utility | `posterize`, `sepia`, `mosaic`, `glow`, `lens-flare`, `rgb-split`, `vignette`, `noise`, `crop`, `rounded-crop` (radius/feather/border), `clone` (1–16 cols/rows), `auto-align`, `grid/circle/replicate/median/ramp`, `simple-text`, `timecode`, `lightning`, `posterize-time`, `echo`, `linear-wipe` | each def lists exact min/max/step/unit inline — open the `const` in `video-effects.ts` |
+| film-impact-* (grayed) | `fi-*` CSS-FX approximations (16 defs) | visible but `isEffectDisabled()` blocks apply; renderer keeps branches so old projects load |
+
+Audio effects (`data/audio-effects.ts` — every def = schema + pure `buildChain(params) → AudioChainSpec`; categories `volume | eq | dynamics | cleanup | spatial | time-pitch | creative | analysis`):
+
+| Effect (kind) | Chain (nodes) | Controls (min–max) |
+|---|---|---|
+| Amplify/Gain (`amplify-gain`) | linked `gain` **or** splitter → L/R gains → merger (mono upmixed first so Right Gain is never silent) | Linked ±−60–24 dB; L/R ±−60–24 dB; `channelLink` toggle; `requires` gates dead sliders |
+| Normalizer (`normalize`, wasm) | measure → gain → limiter (up to 3 true-peak iterations) | Target −36–−8 LUFS (def −14); ceiling −9–0 dBTP (def −1); tail 0.15 s |
+| Bass & Treble (`bass-treble`) | lowshelf + highshelf Biquad (no fake Q — native shelves have none) | Bass/Treble ±12 dB; Bass 40–400 Hz; Treble 2–16 kHz |
+| + full EQ/dynamics/cleanup/spatial/time-pitch/creative racks | validated chains only — `validateAudioChain` zero-error rule; no lying sliders (every control consumed by its builder); rack presets combine `production`-status only | open each `const` in `audio-effects.ts` for exact ranges |
+
+Execution paths per effect (`EXECUTION_PROFILES`, `video-effects.ts:131-160`; `GPU_CAPABLE_EFFECTS`, `:3135-3159`):
+
+```mermaid
+flowchart LR
+    P["params"] --> BF["buildFilter() → CSS<br/>preview approx"]
+    P --> WGL["WebGL shader<br/>EffectExecutor + grading engine"]
+    P --> RS["Rust vendor/ kernel<br/>[Rust] label · pixel truth"]
+    BF --> MON["Monitor (interactive)"]
+    WGL --> MON
+    RS --> EXP["Export / native preview"]
+    style RS fill:#f8d7da,stroke:#c82333,color:#000
+```
+
+Speciality: preview favours speed (CSS/WebGL approx), export favours truth (Rust kernels). `Extract` is GPU-only (no CSS fallback). Lumetri/ASC-CDL/Tint route through `ColorGradingEngine`. Keyframable controls carry `animatable: true` → track `effect.{effectId}.{param}` → discrete types (toggle/select/color-enum) use hold semantics only.
+
+---
+
+## II.6 🔀 Transitions System (code truth — `data/video-transitions.ts`, `transitions/params.ts`)
+
+Shape (`video-transitions.ts:53-63`): `{id, kind, name, category, description, defaultDuration, hasDirection?, controls: TransitionControl[], preview?}`. Shared controls: `durationControl` (0.1–5 s, step 0.05, def 0.5), `directionControl` (from-left/right/top/bottom), `easingControl` (linear/ease-in/out/in-out/spring), `softnessFactor` (0–100 %).
+
+12 categories (`TRANSITION_CATEGORY_ORDER`, `:687-690`) — **~60+ defs** in `VIDEO_TRANSITIONS` (`:617-635`); smart-tools + transformers grayed (`DISABLED_TRANSITION_CATEGORIES`, `:600-603`):
+
+| Category | Kinds (representative) | Extra params beyond duration |
+|---|---|---|
+| dissolve | `additive-dissolve`, `fade` (= cross-dissolve), `dip-to-black/white`, `film-dissolve`, `non-additive-dissolve` | film look 0–100 %; dip color picker |
+| iris | `iris-box/cross/diamond`, `circle` (= iris-round) | easing + softness 0–100 % |
+| page-peel | `page-peel`, `page-turn` | direction; shadow toggle; back-content select |
+| slide | `band-slide` (bands 2–20), `center-split`, `push`, `slide`, `whip` (blur 0–100 %, def 0.3 s) | direction + easing |
+| wipe | `checkerboard` (block 5–200 px), `clockWipe` (start angle ±180°), `inset`, `pinwheel` (blades 2–12), `radial-wipe` (0–360°), `random-blocks` (5–200 px), `wedge-wipe`, `wipe` | softness where applicable |
+| zoom | `cross-zoom` | intensity |
+| film-impact-animation / distortions / essentials | FI block/flip/fold/pop/pull/spin/spring/typewriter; earthquake/flicker/glitch/liquid/vhs; blur-to-color/burn-chaos/mosaic/star/stretch | per-FX amplitude/slices/orientation |
+| immersive-video | `vr-chroma-leaks/gradient/iris/random-blocks/spherical-blur` | intensity 0–100 % |
+| film-impact smart-tools / transformers (grayed) | motion-camera/tween/shape-flow; 3d-roll/spin/film-roll/louver/mirror/page-peel/panel/plateau/slice/split/stretch/wave | renderer kept for old projects |
+
+Typed params contract (`transitions/params.ts:15-31`) — the bug it kills: strings reaching `gl.uniform1f` and becoming silent NaN:
+
+```mermaid
+flowchart LR
+    S["Project bag TransitionParams<br/>number | string | boolean"] --> E["encodeTransitionParams()<br/>ONLY crossing point"]
+    E -->|range → verbatim| U["UniformBag Record string→number"]
+    E -->|select → option INDEX| U
+    E -->|toggle → 1.0/0.0| U
+    E -->|color → R/G/B 0..255 + N| U
+    U --> GL["gl.uniform1f · WebGL"]
+    U --> RS["Rust WGSL ports"]
+    style E fill:#fff3cd,stroke:#d39e00,color:#000
+```
+
+Placement (`engine-core.ts:308-331`): `IN` = clip.from→from+dur; `OUT` = to−dur→to; `BETWEEN` = centered/started/ended on the cut. Handles validated by `transition-overlap.ts`. Visual-only targets: video/image clips (`isVisualTransitionTarget`, `:340-344`). Aliases in `getTransitionDef()` (`:637-666`).
+
+---
+
+## II.7 ◆ Keyframing + Easing Curves (code truth)
+
+Core (`engine/keyframe-engine.ts:1-14`): times are **clip-local ms**; segment A→B uses A's **outgoing** interpolation; booleans/enums never numerically interpolate (hold); colors lerp per RGB channel with eased progress. Types: `linear | bezier | hold | ease-in | ease-out | ease-in-out | preset` (`:16`); handles `[dx,dy]` in/out (`:28-56`); preset segments carry `presetRef {id, params}` (`:54-55`).
+
+Property identity (`engine/property-registry.ts`): built-ins keep frozen ids (`opacity`, `positionX/Y`, `scale`, `rotation`, `anchorX/Y`, `volume`, … — `BUILTIN_PROPERTIES`, `:77-92`); effect params use `effect.{effectInstanceId}.{paramPath}` (`:14-18`, dotted Lumetri paths supported); booleans/enums are `discrete: true` (hold only, `:50-54`).
+
+```mermaid
+flowchart LR
+    SW["Stopwatch in Effect Controls<br/>beginKeyframeEdit"] --> TRK["Track effect.id.param<br/>SET_KEYFRAME_TRACK"]
+    TRK --> LANE["Keyframe panel lane<br/>diamonds + ruler"]
+    LANE --> SAMP["sampleKeyframeTrack(t)<br/>segmentProgress → curve-evaluator"]
+    SAMP --> PREV["Preview style/uniform<br/>+ export canonical"]
+    style SAMP fill:#fff3cd,stroke:#d39e00,color:#000
+```
+
+Easing catalog (`curves/easing-catalog.ts`): **36 presets** — 24 observed + 12 provisional (`:106-148`); families `linear/polynomial/sine/expo/circ/ease/snappy/back/overshoot/elastic/bounce/bezier` with param contracts (back amount 0–3 def 1.70158; elastic amp/freq/damping; bounce decay/count; spring stiffness 20–600 / damping 0.5–40 / mass 0.1–5). `id` is serialized into snapshots — never reused. Only easing math lives in `curves/curve-evaluator.ts` (hard rule §1.15); physics families are param contract + linear fallback until Phase 5 golden curves. Store: `store/use-keyframe-store.ts` (hot read path, one-way rehydrate on external change); `keyframesByClip: Record<clipId, Record<property, KeyframeTrack>>` (`engine-core.ts:65`); commands `SET_KEYFRAME_TRACK / REMOVE_KEYFRAME_TRACK / CLEAR_KEYFRAMES_FOR_CLIP` (`:926-928`).
+
+---
+
+## II.8 🎭 Masking System (code truth)
+
+Types (`engine-core.ts:451-506`): `MaskType = oval | rectangle | custom`; `MaskShape = circle | ellipse | rect | polygon`; `MaskPoint {x, y, handleIn?, handleOut?}` (bezier); `Mask {id, name, enabled, shape, centerX/Y, radiusX/Y, x/y/width/height, cornerRadius, points[], closed, feather, opacity, expansion, inverted}`; `ClipMasks {masks[], activeMaskId}`.
+
+```mermaid
+flowchart LR
+    DRAW["mask-drawing-context<br/>pen / rect / oval"] --> OV["player/mask-overlay.tsx<br/>SVG handles · feather/expansion"]
+    OV --> ED["control-item/common/mask-editor.tsx<br/>rows · blend modes"]
+    ED --> EC["engine-core ClipMasks<br/>per clip"]
+    EC --> CANON["export/mask-canonicalize.ts<br/>CANONICAL_MASK_KEYS"]
+    CANON --> RUST["Rust renderer mask kernel"]
+    style OV fill:#e8f0fe,stroke:#1a73e8,color:#000
+    style CANON fill:#f8d7da,stroke:#c82333,color:#000
+```
+
+Interaction: drawing mode (`isDrawingMode`, `mask-drawing-context.tsx`) → SVG overlay drag states (`anchor | handle | center | feather | expansion | rectCorner/Edge | polygonPoint | bezierHandleIn/Out` — `mask-overlay.tsx:46-52`); handle sizes 18/16/14 px, colors blue/amber/emerald (`:25-30`); `EffectMaskEditor` in Effect Controls for per-effect masks; `BLEND_MODE_GROUPS` from `color-workspace/blend-modes`; export canonicalizes to `{type: oval|rect|custom, feather px, path [[x,y]…] fractions}` (`export/types.ts:85-90`) so the Rust kernel receives only fractions + px.
+
+---
+
+## II.9 📦 Export System (code truth)
+
+Frozen snapshot (`render/export/snapshot.ts:1-11`): reads full engine state → `ExportSnapshot`; once created, later edits never affect the export; deterministic (same snapshot → same video). Versions: `SNAPSHOT_VERSION = 2`, `EVALUATOR_VERSION = 1` (`export/types.ts:19-21`); v2 freeze = canonical keyframe names, audio block, crop, mask, effect-param keys (`:16-17`).
+
+```mermaid
+flowchart TB
+    LIVE["Live Project<br/>clips · tracks · keyframesByClip"] --> WRAP["createExportSnapshot()<br/>markIn/Out → frame range"]
+    WRAP --> CANONK["canonicalizeClipKeyframes<br/>positionX→x · rotation→rotate"]
+    WRAP --> CANONM["canonicalizeClipMasks<br/>+ canonicalizeEffectMasks"]
+    WRAP --> CANONT["resolveUniformBag()<br/>typed params → uniforms"]
+    CANONK --> SNAP["ExportSnapshot v2<br/>tracks · clips · transitions<br/>keyframes · fonts · grading"]
+    CANONM --> SNAP
+    CANONT --> SNAP
+    SNAP -->|native adapter<br/>ws 127.0.0.1:9876| RUST["ner-runtime<br/>decode → evaluate → render<br/>encode → mux"]
+    SNAP -->|browser fallback| WASM["FFmpeg-WASM<br/>PNG frames → mp4"]
+    style SNAP fill:#f8d7da,stroke:#c82333,color:#000
+    style RUST fill:#fff3cd,stroke:#d39e00,color:#000
+```
+
+Canonical contract (`export/types.ts:31-93`): keyframes `opacity/x/y/scaleX/scaleY/rotate/anchorX/Y/volume/crop*/blur/brightness/contrast/saturation/timeRemap`; audio `{volume 0..1, fadeInMs, fadeOutMs, playbackRate, muted}`; crop fractions; mask `{type, feather px, path fractions}`; effect params `effect.{id}.{param}`. Aliases migrated at the writer (`KEYFRAME_PROPERTY_ALIASES`, `:61-66`; `scale` expands to scaleX+Y). Fonts normalized (weight suffixes stripped, `:25-44`); hidden tracks filtered (`snapshot.ts:74-75`); frame range from markIn/Out else natural end (`:54-68`).
+
+Stages (`ExportStage`, `:248-255`): `preparing → loading-fonts → rendering-frames → rendering-audio → muxing-mp4 → done/error`. Options (`:259-266`): fps, width/height, quality `low|medium|high` (+`ultra` in formats). Native adapter (`native-export-adapter.ts`): port from `?runtime_port=` else `9876` (`:20-28`); SHA-256 asset cache (`runtime://sha256:{hash}`); build label surfaced in progress modal.
+
+Formats (`export-formats.ts` — browser mirror of `ner_muxer::profiles`; rule: *a menu never offers an illegal pair*):
+
+| Container | Legal video codecs | Audio |
+|---|---|---|
+| mp4 / mov | h264, h265, av1, prores*, dnx*, mpeg4, jpeg2000, cineform … | aac, mp3, pcm, flac, alac, ac3/eac3 |
+| mkv / webm (VP8/VP9/AV1 only) | h264/h265/av1/vp9/vp8 (+ webm restricted) | opus, vorbis, flac, pcm |
+| mxf / avi / flv / mpegts / ogg / mpeg2 | dnxhd/dnxhr (mov+mxf), mpeg2, huffyuv, utvideo, uncompressed | pcm, mp3, ac3 |
+| *sequence (png/exr/dpx/jpeg/targa) | png, exr, dpx, jpeg, targa (folder of pictures) | none |
+
+Parity: `tests/export-formats.test.ts` asserts TS catalogue ≡ Rust rulebook (same codecs/containers/pairings) — one side without the other fails CI.
+
+---
+
+## II.10 ⚙️ Engine Orchestration + Preview Pipeline (code truth)
+
+Edit loop: `Component → useEngineDispatch() → EditorCommand → engineStore.dispatch → reducer → new State → subscribers → useEngineSelector(shallowEqual) → re-render`. `MAX_HISTORY = 10` (`engine-core.ts:935`); `skipPlayhead` subscription option. Desktop: `invoke("octavius_dispatch") → Store::dispatch → frame_cache.clear() + preview_snapshot.invalidate() + emit("octavius://project-changed")`.
+
+```mermaid
+flowchart TB
+    CMD["EditorCommand<br/>commands.ts builders"] --> RED["engine-core reducer<br/>explicit case per command"]
+    RED --> ST["Project state<br/>clips · tracks · transitions<br/>keyframesByClip · ui.playheadTime"]
+    ST --> ORC["RenderOrchestrator<br/>compileRenderGraph()"]
+    ORC --> FX["EffectExecutor<br/>WebGL + ColorGradingEngine"]
+    ORC --> TR["TransitionEngine<br/>GLSL u_textureA/B + u_progress"]
+    ORC --> AU["preview-mixer<br/>Web Audio compiled chains"]
+    FX --> MON["Monitor canvas"]
+    TR --> MON
+    AU --> SPK["Speakers"]
+    ST --> NAT["Native preview<br/>revision · scrub · transport"]
+    NAT -.->|in-shell override| MON
+    style RED fill:#fff3cd,stroke:#d39e00,color:#000
+    style ORC fill:#e8f0fe,stroke:#1a73e8,color:#000
+```
+
+```mermaid
+sequenceDiagram
+    participant U as User (panel)
+    participant C as commands.ts
+    participant R as engine-core reducer
+    participant P as Preview (WebGL/CSS)
+    participant S as snapshot.ts
+    participant N as ner-runtime
+    U->>C: applyEffect(kind, params)
+    C->>R: EDIT_OBJECT appliedEffects
+    R-->>P: new state → re-render
+    P->>P: buildFilter() + sampleKeyframeTrack(t)
+    U->>S: Export → createExportSnapshot()
+    S->>S: canonicalize (keyframes/masks/uniforms)
+    S->>N: snapshot via ws 9876
+    N-->>U: progress → done/error
+```
+
+Orchestrator defaults (`render-orchestrator.ts:44-50`): `previewBackend: "css"`, `exportBackend: "webgl"`, caching on (max 100), workers on; canvas pool (max 8). Transition GLSL inputs (`transition-shaders.ts:7-12`): `u_textureA` (outgoing), `u_textureB` (incoming), `u_progress` 0→1 (eased), `u_resolution`, + per-kind uniforms; deterministic `ihash/iinoise` (integer bit math) for cross-backend randomness (`:69-76`). Audio: `buildChain` → `graph-validator` → `graph-compiler` onto AudioContext (preview) or OfflineAudioContext (export) — one compiler, guaranteed parity.
+
+---
+
+## II.11 🦀⇄🟦 Rust vs TypeScript Ownership (code truth)
+
+| Concern | TypeScript owns | Rust owns | Boundary file |
+|---|---|---|---|
+| Project state / undo | `engine-core.ts` reducer, `commands.ts`, `MAX_HISTORY` | `rust/engine` TS-exact port (migration target) | `EditorCommand` union — same shape both sides |
+| Interactive preview | CSS `buildFilter`, WebGL executors, `preview-mixer` | native presentation (`preview_sink.rs`, WebView2 bridge) + `preview_pipeline/scheduler` | Tauri IPC `octavius_dispatch` / `octavius://project-changed` |
+| Pixel truth | preview approximations only | `ner-evaluation` (`effect_eval.rs`) + `ner-renderer/vendor/` donor kernels (81 kinds) | `ExportSnapshot` canonical names |
+| Transition math | `transition-overlap.ts`, `params.ts` encode | WGSL ports of the same shaders; `ihash` parity | `resolveUniformBag()` output |
+| Audio DSP graph | `buildChain` descriptors, validator, compiler, `dsp/processors.ts` worklets | `octavius-playback` (`audio-device`), decode | compiled AudioContext vs native device |
+| Export mux | `export-formats.ts` menu mirror | `ner-muxer::profiles` rulebook + ffmpeg args (authoritative) | parity test |
+| Secrets / AI transport | planner, registry, gateway client (webview) | vault (`credentials.rs`), SSE (`gateway.rs`, `streaming.rs`), trace log | `octavius_ai_stream` (streamId before first byte) |
+| Media bytes | drop payloads, blob URLs | ingest (`octavius_ingest_blob_*`), content-addressed storage, probe | `asset-protocol` URL resolver |
+| Browser | perception consumers, tool profiles | CDP client, Chromium host, `PageModel` validator, budgets | `octavius_browser_perceive` (typed) vs `octavius_browser_command` (passthrough) |
+
+Speciality of the split: anything the user touches at 60 fps stays in TS; anything that must be secret, exact, or audible-identical across machines lives in Rust. The snapshot is the narrow waist — neither side reaches into the other.
+
+---
+
+## II.12 🔁 End-to-End Workflows (code truth)
+
+```mermaid
+flowchart TB
+    subgraph FX["Apply effect"]
+        D1["Drag card / double-click<br/>effects-tab"] --> T1["pickApplyTargetClip()"]
+        T1 --> C1["applyEffect → EDIT_OBJECT"]
+        C1 --> R1["reducer: appliedEffects[]"]
+        R1 --> P1["Preview: buildFilter +<br/>sampleKeyframeTrack"]
+        R1 --> S1["Export: canonical → Rust kernel"]
+    end
+    subgraph TRW["Apply transition"]
+        D2["Drag transition card<br/>onto cut"] --> V2["resolveVisualTransitionTarget"]
+        V2 --> C2["ADD_TRANSITION<br/>placement + alignment"]
+        C2 --> H2["overlap clamp<br/>handles"]
+        H2 --> P2["WebGL compositor<br/>u_progress eased"]
+    end
+    subgraph KFW["Keyframe"]
+        SW["Stopwatch → track<br/>effect.id.param"] --> LANE["Panel lane ◆"]
+        LANE --> DBL["Double-click = key<br/>at exact time"]
+        DBL --> SAMP["sample → preview + export"]
+    end
+    subgraph EXPW["Export"]
+        FR["Mark In/Out or natural end"] --> SN["createExportSnapshot v2"]
+        SN --> CH["canonicalize all"]
+        CH --> RT["ws 9876 → ner-runtime"]
+        RT --> PR["stages → progress modal"]
+    end
+    style R1 fill:#fff3cd,stroke:#d39e00,color:#000
+    style SN fill:#f8d7da,stroke:#c82333,color:#000
+```
+
+How preview stays interconnected: every panel writes only through `EditorCommand`s; the reducer is the single writer; preview (CSS/WebGL/WebAudio), keyframe sampler, and snapshot writer are pure readers of that state. `enabled !== false` bypasses an effect without deleting it; `removeEffect`/`removeTransition` delete; `toggleEffect` flips. Opacity canonical: UI 0–100 → `setOpacity()` → `transform.opacity` 0–1 (`commands.ts:90-93`); `details.opacity` is never written.
+
+> End of Part II. Part I (original README) is untouched above. Re-derive any count by opening the cited file — docs summarize, source decides.
+
+
+
+
