@@ -776,6 +776,8 @@ impl RenderPipeline {
                         ner_render_graph::types::RenderNode::Composite { .. } => "Composite",
                         ner_render_graph::types::RenderNode::EffectStack { .. } => "EffectStack",
                         ner_render_graph::types::RenderNode::Output { .. } => "Output",
+                        ner_render_graph::types::RenderNode::Text { .. } => "Text",
+                        ner_render_graph::types::RenderNode::Media { .. } => "Media",
                         _ => "Other",
                     })
                     .collect();
