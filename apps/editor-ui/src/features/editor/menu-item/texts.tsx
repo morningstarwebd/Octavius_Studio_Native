@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { nanoid } from "nanoid";
 import { engineStore, createTrack, type Clip, type Track } from "../engine/engine-core";
 import { addTrack, addClip, selectClip, setPlayhead, insertTrackBelow } from "../engine/commands";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 import { selectTracksByGroup, selectCanvasSize, selectActiveRotoscopeSubject, selectSendTextBehindRotoscopeSubject, selectRotoscopeSourceTrack, selectTrackAboveRotoscopeSubject } from "../engine/selectors";
 
 function insertClipToEngine(
@@ -44,6 +45,7 @@ function insertClipToEngine(
           type: "INSERT_TRACK_ABOVE",
           payload: { sourceTrackId: sourceTrack.id },
         });
+        void dispatchEditorCommand({ type: "INSERT_TRACK_ABOVE", payload: { sourceTrackId: sourceTrack.id } } as any);
         const after = engineStore.getState();
         const ordered = (after.sequences[after.rootSequenceId]?.trackIds ?? []).map((id) => after.tracks[id]).filter(Boolean) as Track[];
         const srcIdx = ordered.findIndex((t) => t.id === sourceTrack.id);
@@ -62,6 +64,7 @@ function insertClipToEngine(
     if (!track) {
       track = createTrack(clipType === "audio" ? "audio" : clipType === "text" ? "text" : "video", { order: 0 });
       engineStore.dispatch(addTrack(track));
+      void dispatchEditorCommand(addTrack(track));
     }
   }
 
@@ -96,6 +99,8 @@ function insertClipToEngine(
 
   engineStore.dispatch(addClip(clip, track.id));
   engineStore.dispatch(selectClip(clipId));
+  void dispatchEditorCommand(addClip(clip, track.id));
+  void dispatchEditorCommand(selectClip(clipId));
 }
 
 export const Texts = () => {
