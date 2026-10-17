@@ -254,9 +254,17 @@ impl RenderGraphBuilder {
                 build_mask_chain(&source_node_id, source_rect, clip, &mut nodes, &mut next_id);
 
             // Add to composite layers
+            // Additive-dissolve marks the incoming layer with `additive_blend`;
+            // the render graph must turn that into an additive blend mode so
+            // the GPU compositor matches the CPU reference (A + B*progress).
+            let layer_blend_mode = if clip.additive_blend {
+                BlendMode::LinearDodge
+            } else {
+                clip.compositing.blend_mode
+            };
             layers.push(CompositeLayer {
                 input: Port::new(&final_node_id),
-                blend_mode: clip.compositing.blend_mode,
+                blend_mode: layer_blend_mode,
                 opacity: effective_opacity as f64,
                 z_index: clip.z_index,
                 dest_rect: final_rect,
@@ -264,12 +272,42 @@ impl RenderGraphBuilder {
                 // coverage; the compositor must seed the background behind it.
                 source_has_alpha: !clip.masks.is_empty(),
                 blend_mode_param: clip.compositing.blend_mode_param,
+                // The incoming additive-dissolve layer must sort ABOVE its
+                // outgoing partner so the outgoing clip is the opaque seed
+                // (see CompositeLayer::order_rank). Ordinary layers stay 0.
+                order_rank: u8::from(clip.additive_blend),
                 ..CompositeLayer::default()
             });
         }
 
-        // Sort layers by z_index
-        layers.sort_by_key(|l| l.z_index);
+        // Sort layers by z_index, then by the dissolve ordering tiebreaker.
+        // The tiebreaker only separates the incoming additive layer from its
+        // same-band peers; every other collision keeps its prior (stable)
+        // insertion order, so unrelated tracks are never reordered.
+        layers.sort_by_key(|l| (l.z_index, l.order_rank));
+
+        // An empty scene must still composite the project background. A
+        // zero-layer Composite fails graph validation ("Composite node '…' has
+        // no layers") and drops the WHOLE frame to the CPU fallback — a
+        // spurious mid-playback switch. Seed one full-canvas SolidColor layer
+        // with the project background instead, so the GPU path renders the
+        // correct clear and the graph stays valid. The layer is a plain
+        // full-canvas, no-placement entry, so the compositor's opaque seed copy
+        // writes exactly the background.
+        if layers.is_empty() {
+            let bg_id = next_id();
+            nodes.push(RenderNode::SolidColor {
+                node_id: bg_id.clone(),
+                color: background_color,
+                width: width as f32,
+                height: height as f32,
+            });
+            layers.push(CompositeLayer {
+                input: Port::new(&bg_id),
+                opacity: 1.0,
+                ..CompositeLayer::default()
+            });
+        }
 
         // Create the composite node
         let composite_id = next_id();
@@ -399,6 +437,7 @@ fn build_clip_source(
                         nodes.push(RenderNode::Media {
                             node_id: media_id.clone(),
                             src: media.src.clone(),
+                            provider_key: media.provider_key.clone(),
                             local_time_ms: media.local_time_ms,
                             width: media.width as f32,
                             height: media.height as f32,
@@ -418,6 +457,7 @@ fn build_clip_source(
                         nodes.push(RenderNode::Media {
                             node_id: media_id.clone(),
                             src: media.src.clone(),
+                            provider_key: media.provider_key.clone(),
                             local_time_ms: media.local_time_ms,
                             width: media.width as f32,
                             height: media.height as f32,
