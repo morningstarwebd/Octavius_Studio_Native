@@ -2903,8 +2903,25 @@ pub struct Crop {
     pub left: f64,
 }
 
+/// Opaque provider-map token naming a clip's decoder cursor.
+///
+/// This is a stable IDENTITY (`(source, clip)`), not an allocation decision:
+/// the provider cache separately decides how many physical decoder cursors
+/// exist and aliases clips that never need independent positions. The token is
+/// never a filesystem path — the cache resolves the real file from the `src`,
+/// never from this key.
+pub fn provider_key_for(src: &str, clip_id: &str) -> String {
+    // `\u{1}` cannot occur in a file path, so a derived key can never collide
+    // with a bare-`src` alias.
+    format!("{src}\u{1}{clip_id}")
+}
+
 pub struct MediaRef {
     pub src: String,
+    /// Opaque provider-map token naming the decoder CURSOR for this clip. Stable
+    /// identity, produced by [`provider_key_for`]; the provider cache decides
+    /// how many physical cursors exist and aliases non-conflicting clips to one.
+    pub provider_key: String,
     pub local_time_ms: f64,
     pub width: f64,
     pub height: f64,
