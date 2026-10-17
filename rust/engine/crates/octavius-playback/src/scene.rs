@@ -339,6 +339,32 @@ pub fn time_at_frame(frame: u64, fps: f64) -> f64 {
     (frame as f64 / fps.max(1e-6)) * 1000.0
 }
 
+/// The authoritative [`FrameContext`] for monitor rendering (still + live).
+///
+/// Layout parity with export (`ner_runtime::pipeline`): the measurer is
+/// ALWAYS the font store's ab_glyph advance widths, never the heuristic
+/// fallback (`clip_eval.rs` uses `HeuristicTextMeasurer` when `measurer` is
+/// `None`, which re-wrapped text differently from export — the past
+/// wrap-width divergence's sister bug). Text clips therefore wrap identically
+/// in preview and export for the same shared project state.
+pub fn monitor_frame_context(
+    width: u32,
+    height: u32,
+    fps: f64,
+    time_ms: f64,
+    font_store: &Arc<FontStore>,
+) -> FrameContext {
+    FrameContext {
+        frame_index: frame_index_at(time_ms, fps),
+        time_ms,
+        fps,
+        width,
+        height,
+        cancellation: CancellationToken::new(),
+        measurer: Some(Arc::clone(font_store) as _),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Live-project → ner ProjectState bridge
 // (mirrors `LiveEvaluationInput` + the export snapshot writer's type contract)
@@ -890,15 +916,7 @@ pub fn render_monitor_with_providers(
     let cache_dir = font_cache_dir();
     let font_store = std::sync::Arc::new(build_font_store(&state.fonts, &used, &cache_dir));
     let fps = scene_fps(project);
-    let ctx = FrameContext {
-        frame_index: frame_index_at(time_ms, fps),
-        time_ms,
-        fps,
-        width: full_w,
-        height: full_h,
-        cancellation: CancellationToken::new(),
-        measurer: None,
-    };
+    let ctx = monitor_frame_context(full_w, full_h, fps, time_ms, &font_store);
     let frame = EvaluationEngine::new().evaluate(&state, &ctx);
     let rendered = TimelineRenderer::new(full_w, full_h)
         .with_font_store(font_store)
@@ -1507,15 +1525,7 @@ impl PreviewRenderContext {
         let (raster_w, raster_h) = raster_size(full_w, full_h, raster_scale);
         stages.internal_width = raster_w;
         stages.internal_height = raster_h;
-        let ctx = FrameContext {
-            frame_index: frame_index_at(time_ms, fps),
-            time_ms,
-            fps,
-            width: full_w,
-            height: full_h,
-            cancellation: CancellationToken::new(),
-            measurer: None,
-        };
+        let ctx = monitor_frame_context(full_w, full_h, fps, time_ms, font_store);
         let engine = self.engine.get_or_insert_with(EvaluationEngine::new);
         engine.set_cancel_flag(Arc::clone(cancel));
         let t0 = Instant::now();
@@ -1852,6 +1862,34 @@ mod tests {
             "queue must stay bounded, got {}",
             queue.pending_len(),
         );
+    }
+
+    /// Monitor contexts (still + live) carry the export-parity font measurer
+    /// (`monitor_frame_context`), never the heuristic fallback: the same
+    /// shared project state must wrap and lay out text identically in preview
+    /// and export (the wrap-width divergence's sister bug).
+    #[test]
+    fn monitor_frame_context_uses_font_store_measurer_not_heuristic() {
+        use ner_evaluation::text_renderer::fallback_font_bytes;
+        use ner_evaluation::types::HeuristicTextMeasurer;
+        use ner_evaluation::types::TextMeasurer;
+
+        let mut store = FontStore::new();
+        store.load_font("inter", 400, "regular", fallback_font_bytes().to_vec());
+        let store = Arc::new(store);
+        let ctx = monitor_frame_context(64, 36, 30.0, 1000.0, &store);
+        let measurer = ctx.measurer.expect("monitor ctx must carry a measurer");
+        // The font-backed measurer resolves "inter": its advance widths for
+        // "MMM" differ from the heuristic (chars * fontSize * 0.6 = 0.6 * 48
+        // * 3 = 86.4).
+        let measured = measurer.measure("MMM", 48.0, 400, "inter");
+        let heuristic = HeuristicTextMeasurer.measure("MMM", 48.0, 400, "inter");
+        assert_ne!(
+            measured, heuristic,
+            "measurer must be the font store, not the heuristic fallback"
+        );
+        // The store itself agrees (same ab_glyph advance widths).
+        assert_eq!(measured, store.measure("MMM", 48.0, 400, "inter"));
     }
 
     fn project_with_clip() -> Project {
