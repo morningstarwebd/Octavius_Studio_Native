@@ -255,6 +255,17 @@ fn a_malformed_action_is_reported_not_silently_ignored() {
 fn update_transition_round_trips_the_changes_bag() {
     let mut s = store();
     let (out, inc) = add_pair(&mut s);
+    // The fixture pair has zero handles (each clip's trim equals its whole
+    // display window), and the bag below asks for alignment "start" — which
+    // TS bounds by the INCOMING clip's raw source head with no display-
+    // duration fallback (`getEffectiveTransitionSources` "start" branch,
+    // `isRenderable: rightHandleMs > 0`). With no head, TS clamps 900→0 and
+    // the reducer returns `state` unchanged. Give c2 real source media before
+    // its visible start so the bag can genuinely round-trip verbatim.
+    assert!(s.dispatch(parse(json!({
+        k("type"): "UPDATE_CLIP",
+        k("payload"): { k("clipId"): inc, k("trim"): { "from": 1000.0, "to": 2000.0 } }
+    }))));
     assert!(s.dispatch(parse(json!({
         k("type"): "APPLY_TRANSITION",
         k("payload"): {
@@ -291,6 +302,87 @@ fn update_transition_round_trips_the_changes_bag() {
     let t = &s.project.transitions[&id];
     assert_eq!(t.duration_ms, 900.0);
     assert_eq!(t.reverse, true);
+}
+
+#[test]
+fn update_transition_duration_is_rejected_when_it_cannot_be_represented() {
+    // PARITY PIN for the duration clamp. TS gives "start" the raw right
+    // handle (no clip-duration fallback, unlike "center"), so with no
+    // incoming handle `effectiveDuration` is 0 < MIN_TRANSITION_DURATION_MS
+    // and the TS reducer drops the ENTIRE changes bag (`return state`). The
+    // Rust reducer must report the same `false`: storing the merge would
+    // produce a transition the native evaluator reports with zero-width
+    // handles, which is exactly the split this contract exists to catch.
+    let mut s = store();
+    let (out, inc) = add_pair(&mut s);
+    assert!(s.dispatch(parse(json!({
+        k("type"): "APPLY_TRANSITION",
+        k("payload"): {
+            k("outgoingClipId"): out, "incomingClipId": inc,
+            k("kind"): "cross-dissolve", "durationMs": 500.0
+        }
+    }))));
+    let id = s
+        .project
+        .transitions
+        .values()
+        .find(|t| t.outgoing_clip_id == out)
+        .expect("stored")
+        .id
+        .clone();
+
+    let applied = s.dispatch(parse(json!({
+        k("type"): "UPDATE_TRANSITION",
+        k("payload"): {
+            k("transitionId"): id,
+            k("changes"): {
+                k("durationMs"): 900.0,
+                k("alignment"): "start",
+                k("reverse"): true
+            }
+        }
+    })));
+
+    assert!(!applied, "an unrepresentable duration is a `false`, not an Err");
+    let t = &s.project.transitions[&id];
+    assert_eq!(t.duration_ms, 500.0, "stored duration unchanged");
+    assert_eq!(t.reverse, false, "the whole bag is dropped, as in TS");
+}
+
+#[test]
+fn sub_half_millisecond_duration_is_rejected_like_zero() {
+    // TS `MIN_TRANSITION_DURATION_MS` (transition-overlap.ts): below 0.5 ms
+    // a duration cannot play as a transition (one 60 fps frame is 16.7 ms) —
+    // it is float dust from drag/resize math that formats as duration_ms=0.00
+    // in native logs while still taking the nonzero evaluation path. Both
+    // reducers reject it like zero.
+    let mut s = store();
+    let (out, inc) = add_pair(&mut s);
+    assert!(s.dispatch(parse(json!({
+        k("type"): "APPLY_TRANSITION",
+        k("payload"): {
+            k("outgoingClipId"): out, "incomingClipId": inc,
+            k("kind"): "cross-dissolve", "durationMs": 500.0
+        }
+    }))));
+    let id = s
+        .project
+        .transitions
+        .values()
+        .find(|t| t.outgoing_clip_id == out)
+        .expect("stored")
+        .id
+        .clone();
+
+    assert!(!s.dispatch(parse(json!({
+        k("type"): "UPDATE_TRANSITION",
+        k("payload"): { k("transitionId"): id, k("changes"): { k("durationMs"): 0.2 } }
+    }))), "sub-0.5 ms dust is rejected, as the TS reducer does");
+    assert_eq!(
+        s.project.transitions[&id].duration_ms,
+        500.0,
+        "stored duration survives the dust"
+    );
 }
 
 #[test]
