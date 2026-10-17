@@ -889,6 +889,15 @@ pub enum PreviewRingError {
     /// never overwrite a newer seek or transition frame at presentation.
     #[error("preview frame generation {generation} is stale (newest published is {current})")]
     StaleGeneration { generation: u64, current: u64 },
+    /// The frame's content revision is older than the newest revision already
+    /// published WITHIN THE SAME generation: an edit moved the snapshot
+    /// revision without a generation change (the era named by
+    /// `cache_insert_is_current_rejects_frames_of_a_past_era`), a pre-edit
+    /// render finished after the post-edit frame published. Presentation
+    /// takes the newest ready frame with no further identity gate, so this
+    /// straggler must never become newest.
+    #[error("preview frame revision {revision} is stale (newest published is {current})")]
+    StaleRevision { revision: u64, current: u64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -912,6 +921,11 @@ struct RingInner {
     /// pre-publish currency check and the actual publish are two separate
     /// steps, and a seek between them must not let the older frame through.
     newest_generation: u64,
+    /// Newest content revision published within `newest_generation`.
+    /// Same-generation frames from an earlier revision are rejected at
+    /// publish (see `StaleRevision`) so pre-edit pixels can never displace
+    /// post-edit pixels at presentation.
+    newest_revision: u64,
 }
 
 /// Bounded newest-wins ring between the render worker and presentation.
@@ -950,6 +964,7 @@ impl PreviewRing {
                     .collect(),
                 ready: VecDeque::with_capacity(capacity),
                 newest_generation: 0,
+                newest_revision: 0,
             }),
             cvar: Condvar::new(),
             capacity,
@@ -1054,8 +1069,37 @@ impl PreviewRing {
                     current: inner.newest_generation,
                 });
             }
-            if frame_generation > inner.newest_generation {
+            let new_era = frame_generation > inner.newest_generation;
+            if new_era {
                 inner.newest_generation = frame_generation;
+            }
+            // Content fence WITHIN the era: a render of pre-edit pixels that
+            // finished after a newer-revision frame already published (the
+            // revision moved while the generation did not — the exact case
+            // `cache_insert_is_current_rejects_frames_of_a_past_era` names)
+            // must not become the newest ready frame. `take_latest` serves
+            // whatever is newest with no further identity gate, so without
+            // this the presentation path alone could show pre-edit pixels
+            // while the caches and the preroll arm correctly refuse them.
+            // A NEW generation (seek/play/pause boundary) supersedes
+            // regardless of revision, so the fence applies within an era.
+            let frame_revision = control.revision();
+            if !new_era && frame_revision < inner.newest_revision {
+                self.dropped.fetch_add(1, Ordering::Relaxed);
+                tracing::debug!(
+                    target: "native_preview",
+                    stale_revision = frame_revision,
+                    newest_revision = inner.newest_revision,
+                    dropped = self.dropped_count(),
+                    "preview_ring.publish-stale-revision-dropped",
+                );
+                return Err(PreviewRingError::StaleRevision {
+                    revision: frame_revision,
+                    current: inner.newest_revision,
+                });
+            }
+            if frame_revision > inner.newest_revision {
+                inner.newest_revision = frame_revision;
             }
             let ring_sequence = self.published.fetch_add(1, Ordering::Relaxed);
             let slot = self.acquire_slot(&mut inner)?;
@@ -2347,6 +2391,81 @@ mod tests {
             "newest-wins must deliver the newest frame, never the straggler"
         );
         assert_eq!(descriptor.generation(), 5);
+    }
+
+    /// REVISION FENCE (the other half of supersession): same generation,
+    /// past content. An edit can move `SnapshotCache`'s revision WITHOUT a
+    /// generation change — the era `cache_insert_is_current_rejects_frames_of_
+    /// a_past_era` names — so a pre-edit render finishing AFTER the post-edit
+    /// frame already published is a straggler of the era, not a candidate for
+    /// presentation. The caches and the preroll arm already refuse past eras;
+    /// this pins that the RING does too, because `take_latest` serves whatever
+    /// is newest with no further identity gate.
+    #[test]
+    fn preview_ring_rejects_stragglers_of_a_past_revision_same_generation() {
+        fn frame_at(index: u64) -> RenderedFrame {
+            RenderedFrame {
+                key: PreviewFrameKey {
+                    frame_index: index,
+                    width: 4,
+                    height: 4,
+                },
+                time_ms: index as f64 * 33.3,
+                width: 4,
+                height: 4,
+                rgba: vec![index as u8; 4 * 4 * 4],
+                encoded_png: None,
+                skipped_sources: vec![],
+            }
+        }
+        let ring = PreviewRing::new();
+        // The post-edit frame (revision 6) publishes first…
+        let fresh = ring
+            .publish(frame_at(20), FrameControl::new(20, 666_000, 2, 6))
+            .expect("the post-edit frame publishes");
+        assert_eq!(fresh.revision(), 6);
+        // …then the pre-edit render (revision 5, same generation) straggles in.
+        let stale = ring.publish(frame_at(21), FrameControl::new(21, 699_300, 2, 5));
+        assert!(
+            matches!(
+                stale,
+                Err(PreviewRingError::StaleRevision {
+                    revision: 5,
+                    current: 6
+                })
+            ),
+            "a past-revision straggler must be named, got {stale:?}",
+        );
+        // Critically: it must not have displaced the newer frame.
+        let newest = ring
+            .newest_ready_descriptor()
+            .expect("the first publish is still ready");
+        assert_eq!(newest.revision(), 6, "newest stays the post-edit frame");
+        // Steady playback inside one era (same revision) still publishes…
+        ring.publish(frame_at(22), FrameControl::new(22, 732_600, 2, 6))
+            .expect("the same era always passes");
+        // …and a newer revision advances the watermark.
+        ring.publish(frame_at(23), FrameControl::new(23, 766_000, 2, 7))
+            .expect("a newer revision advances");
+        let stale_again =
+            ring.publish(frame_at(24), FrameControl::new(24, 799_300, 2, 6));
+        assert!(
+            matches!(
+                stale_again,
+                Err(PreviewRingError::StaleRevision {
+                    revision: 6,
+                    current: 7
+                })
+            ),
+            "after the watermark moved, got {stale_again:?}",
+        );
+        // A NEW generation (a seek boundary) supersedes regardless — the
+        // generation gate above owns that axis — and stamps the new era.
+        ring.publish(frame_at(30), FrameControl::new(30, 999_000, 3, 7))
+            .expect("a new generation advances");
+        let (_, descriptor, _) = ring.take_latest().expect("a frame is ready");
+        assert_eq!(descriptor.frame_index(), 30);
+        assert_eq!(descriptor.generation(), 3);
     }
 
     /// The tap starts empty: no delivered frame means no readback, never a
