@@ -200,6 +200,18 @@ pub fn compile_fast_plan(
         return None;
     }
     static_rate_factor(&clip.details)?;
+    // `details.reverse` is evaluated by mirroring source time in the
+    // evaluator (`clip_eval.rs` static branch reverse mirror); the linear
+    // mapping below would play such a clip forward, so it must take the
+    // generic path. Refuse rather than reimplement the mirror.
+    let reversed = clip
+        .details
+        .get("reverse")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    if reversed {
+        return None;
+    }
     let src = clip.details.get("src")?.as_str()?;
     if src.trim().is_empty() {
         return None;
@@ -429,6 +441,36 @@ mod tests {
             .details
             .insert("playbackRate".to_string(), serde_json::Value::from(2.0));
         let state = state_with(vec![rated], vec![track("t1", false)]);
+        assert!(compile_fast_plan(&state, 360, 640).is_none());
+
+        // A reversed plain video plays forward under the linear mapping, so
+        // it must be refused: the generic path mirrors source time.
+        let mut reversed_clip = video_clip("v1", "t1");
+        reversed_clip
+            .details
+            .insert("reverse".to_string(), serde_json::Value::from(true));
+        let state = state_with(vec![reversed_clip], vec![track("t1", false)]);
+        assert!(compile_fast_plan(&state, 360, 640).is_none());
+
+        // timeRemap alone at 1.0 effective rate stays eligible (the static
+        // branch factor is exactly 1.0 — the mapping is a no-op mirror of it).
+        let mut remapped = video_clip("v1", "t1");
+        remapped
+            .details
+            .insert("timeRemap".to_string(), serde_json::Value::from(100.0));
+        let state = state_with(vec![remapped], vec![track("t1", false)]);
+        assert!(compile_fast_plan(&state, 360, 640).is_some());
+
+        // timeRemap × rate ≠ 1.0 refuses (already impossible via
+        // static_rate_factor; pinned here alongside reverse).
+        let mut remap_x_rate = video_clip("v1", "t1");
+        remap_x_rate
+            .details
+            .insert("timeRemap".to_string(), serde_json::Value::from(50.0));
+        remap_x_rate
+            .details
+            .insert("reverse".to_string(), serde_json::Value::from(false));
+        let state = state_with(vec![remap_x_rate], vec![track("t1", false)]);
         assert!(compile_fast_plan(&state, 360, 640).is_none());
     }
 
