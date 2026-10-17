@@ -75,8 +75,16 @@ pub enum RenderNode {
     /// A decoded media frame (video or image) sourced from a FrameProvider
     Media {
         node_id: String,
-        /// Source identifier matching the FrameProvider map key
+        /// Canonical source identifier (the file the clip references). Used for
+        /// asset identity, failure attribution, and diagnostics — NOT for the
+        /// provider lookup.
         src: String,
+        /// Opaque provider-map token naming the decoder CURSOR this node uses.
+        /// Equals `src` for a single-owner source; a distinct token when two
+        /// concurrent clips share one source and need independent decoder
+        /// positions (see `ner_evaluation::provider_key_for`). NEVER a
+        /// filesystem path and never used to resolve a file.
+        provider_key: String,
         /// Media-local time in ms for seeking
         local_time_ms: f64,
         /// Native dimensions of the decoded frame
@@ -312,6 +320,17 @@ pub struct CompositeLayer {
     /// Blend-mode param: for Dissolve carries per-clip hash seed 0..1; for HSL formerly 0.5 (now unused but kept for compat).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blend_mode_param: Option<f64>,
+    /// Composite ordering tiebreaker WITHIN an equal `z_index` band. `0` for
+    /// ordinary layers — a stable sort then preserves their insertion order
+    /// exactly as before. `1` for the incoming additive-dissolve layer, which
+    /// MUST sort ABOVE its outgoing partner so the outgoing clip is always the
+    /// opaque seed the additive mix (A + B·progress) depends on. Same-track
+    /// clips collide on `z_index` (track_order·1000); without this tiebreaker
+    /// the pair's order falls to insertion order and the incoming side can be
+    /// captured as the seed, collapsing the dissolve. Not serialized — golden
+    /// graph shapes are unchanged.
+    #[serde(skip)]
+    pub order_rank: u8,
 }
 
 fn is_false(v: &bool) -> bool {
@@ -330,6 +349,7 @@ impl Default for CompositeLayer {
             transform: None,
             source_has_alpha: false,
             blend_mode_param: None,
+            order_rank: 0,
         }
     }
 }
