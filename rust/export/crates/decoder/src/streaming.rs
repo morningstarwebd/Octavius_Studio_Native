@@ -638,6 +638,18 @@ impl StreamingVideoProvider {
         let tick = self.live_tick.load(Ordering::Relaxed);
         let target_ms = self.clamp_target(time_ms);
         let frame_idx = self.frame_index(time_ms);
+        // Memo-availability short-circuit: the live peek serves a cached
+        // frame WITHOUT touching the shared child, so priming for one is pure
+        // wasted work. Critically, when two clips share one provider across a
+        // transition, the outgoing side clamps to a constant source time: once
+        // its frame is memoized, re-priming it would drag the single shared
+        // child back to the outgoing position every warmer drain, then the
+        // incoming request drags it forward again — an endless ping-pong that
+        // starves both. Skipping cached frames leaves the child tracking only
+        // the side that actually advances.
+        if self.cache.lock().unwrap().contains_key(&frame_idx) {
+            return;
+        }
         // Dead tails go through EOS discovery even before the memo exists:
         // a dead child in the tail zone would otherwise respawn a doomed
         // ffmpeg on every warmer drain (EOF churn off-loop instead of
@@ -1709,5 +1721,55 @@ mod tests {
         let provider = stream_tail_provider();
         provider.note_live_tick(4242);
         assert_eq!(provider.live_tick.load(Ordering::Relaxed), 4242);
+    }
+
+    fn tiny_frame(pts_ms: f64) -> crate::VideoFrame {
+        crate::VideoFrame {
+            width: 2,
+            height: 1,
+            data: vec![7u8; 8],
+            pts_ms,
+        }
+    }
+
+    #[test]
+    fn shared_decoder_retains_both_transition_frames() {
+        // One provider serves two clips of the SAME source across a
+        // transition: the outgoing clamps to the tail (high frame index), the
+        // incoming advances from the head (low indices). Min-key eviction must
+        // retain BOTH, or the incoming loses its frame and the outgoing frame
+        // silently substitutes for it.
+        let provider = stream_tail_provider(); // 30 fps, cache_size 8
+        provider.memoize(272, tiny_frame(9066.666)); // ~tail (outgoing)
+        for idx in 2..8 {
+            provider.memoize(idx, tiny_frame(idx as f64 * 1000.0 / 30.0)); // incoming head advancing
+        }
+        let cache = provider.cache.lock().unwrap();
+        assert!(
+            cache.contains_key(&272),
+            "min-key eviction must not drop the outgoing tail frame"
+        );
+        assert!(
+            cache.contains_key(&2),
+            "the incoming head frame must survive alongside the outgoing frame"
+        );
+    }
+
+    #[test]
+    fn priming_an_already_memoized_frame_never_touches_the_shared_child() {
+        // Regression for the shared-decoder ping-pong: the warmer used to
+        // reposition the single shared child for the outgoing's CACHED frame
+        // every drain, then drag it back for the incoming. A cached frame is
+        // served by the live peek, so priming it must return immediately
+        // without opening/repositioning the stream.
+        let provider = stream_tail_provider();
+        // frame_index(60.0) = round(60 * 30 / 1000) = round(1.8) = 2.
+        provider.memoize(2, tiny_frame(60.0));
+        provider.prime_for_stream(60.0);
+        assert!(
+            matches!(*provider.state.lock().unwrap(), StreamState::Idle),
+            "priming a cached frame must not open the stream"
+        );
+        assert_eq!(provider.stream_restarts(), 0);
     }
 }
