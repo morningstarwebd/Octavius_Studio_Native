@@ -153,6 +153,34 @@ pub fn resolve_media_source(src: &str, assets_dir: &Path) -> Option<PathBuf> {
     candidate.is_file().then_some(candidate)
 }
 
+/// True when `resolve_media_source(src, dir)` joins `src` with `assets_dir`
+/// (case 2 and case 4 with a relative path): the reference means a DIFFERENT
+/// file under a different asset base, so any decoded state opened for it is
+/// bound to the base it was opened against. False for base-independent
+/// references (asset URLs, `file://` URLs, absolute paths) — those name the
+/// same file regardless of the active project scope.
+///
+/// Outputs the same result as the four arms of [`resolve_media_source`] on
+/// use — callers couple this to caching decisions for sources keyed by the
+/// raw `src` string.
+pub fn src_resolved_against_assets_dir(src: &str) -> bool {
+    let trimmed = src.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if decode_asset_url(trimmed).is_some() {
+        return false;
+    }
+    // runtime:// joins the stored hash onto the assets dir.
+    if trimmed.starts_with("runtime://sha256:") {
+        return true;
+    }
+    if trimmed.starts_with("file://") {
+        return false;
+    }
+    !PathBuf::from(trimmed).is_absolute()
+}
+
 /// Tidy a decoded URL path into a filesystem path.
 ///
 /// On Windows an asset URL decodes to `/C:/x/y.mp4` when the encoder kept a
