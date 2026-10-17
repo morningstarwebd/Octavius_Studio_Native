@@ -10,16 +10,27 @@ import {
   nanoid,
   type Clip,
 } from "@/features/editor/engine";
+import type { EditorCommand } from "@/features/editor/engine/engine-core";
+import {
+  dispatchEditorCommand,
+  dispatchEditorCommands,
+} from "@/features/editor/bridge/dispatch-facade";
 import { resolveClipStrict, resolutionError } from "./resolve";
 import { requiresApproval } from "./approval-policy";
 
-/** Build a caption clip on the subtitle (S) track, auto-creating the track if needed. */
-function ensureCaptionTrack(): string {
+/**
+ * Build a caption clip on the subtitle (S) track, auto-creating the track if
+ * needed. The ADD_TRACK command (when one is minted) is PUSHED into `cmds`
+ * rather than dispatched immediately, so the caller can send track + clip as
+ * ONE ordered native batch — the Rust reducer declines an ADD_CLIP whose lane
+ * does not exist yet, and a direct engineStore write never reached Rust at all.
+ */
+function ensureCaptionTrack(cmds: EditorCommand[]): string {
   const state = engineStore.getState();
   const existing = Object.values(state.tracks).find((t) => t.type === "caption" || t.group === "subtitle");
   if (existing) return existing.id;
   const track = createTrack("caption", { name: "S1", order: 0 });
-  engineStore.dispatch(addTrack(track));
+  cmds.push(addTrack(track));
   return track.id;
 }
 
@@ -44,7 +55,8 @@ export function buildCaptionTools() {
       needsApproval: requiresApproval("add_caption"),
       execute: async ({ text, startMs, durationMs, fontSize, color, fontFamily, textAlign, background, backgroundEnabled }) => {
         const state = engineStore.getState();
-        const trackId = ensureCaptionTrack();
+        const createCmds: EditorCommand[] = [];
+        const trackId = ensureCaptionTrack(createCmds);
         const from = startMs ?? state.ui?.playheadTime ?? 0;
         const dur = durationMs ?? 3000;
         const clipId = nanoid();
@@ -69,7 +81,8 @@ export function buildCaptionTools() {
           effectIds: [],
           keyframeIds: [],
         };
-        engineStore.dispatch(addClip(clip, trackId));
+        createCmds.push(addClip(clip, trackId));
+        void dispatchEditorCommands(createCmds);
         engineStore.dispatch(setSelection([clipId]));
         const added = engineStore.getState().clips[clipId];
         return { ok: true, verified: Boolean(added), clipId, trackId, display: { from, to: from + dur } };
@@ -113,7 +126,9 @@ export function buildCaptionTools() {
           }
         }
         const existing = (engineStore.getState().clips[r.match.id]?.details ?? {}) as Record<string, unknown>;
-        engineStore.dispatch(updateDetails(r.match.id, { ...existing, ...patch }));
+        // Routed through the facade so the native preview sees the caption
+        // edit; a direct engineStore write updates the timeline only.
+        void dispatchEditorCommand(updateDetails(r.match.id, { ...existing, ...patch }));
         return { ok: true, verified: true, clipId: r.match.id, updated: patch };
       },
     }),
