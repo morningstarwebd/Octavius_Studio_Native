@@ -417,6 +417,7 @@ pub fn evaluate_clip(
                 .unwrap_or(fallback.1);
             MediaRef {
                 src: src.to_string(),
+                provider_key: crate::types::provider_key_for(&src, &clip.id),
                 local_time_ms,
                 width,
                 height,
