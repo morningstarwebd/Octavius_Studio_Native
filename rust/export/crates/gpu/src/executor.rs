@@ -153,6 +153,13 @@ fn min_max_rgba(pixels: &[u8]) -> (u8, u8, u8, u8, u8, u8, u8, u8) {
 /// equivalent of the CPU renderer's `FrameFetchFailure`.
 #[derive(Debug, Clone)]
 pub struct GpuFetchFailure {
+    /// Graph node that owns the failed fetch (`RenderNode::Media::node_id`).
+    ///
+    /// This is the DECISIVE identity when two clips share one `src`: the
+    /// provider key is the `src`, so `src` alone cannot say which of two
+    /// concurrent Media nodes missed. The node id is unique per Media node and
+    /// survives into the failure record, so attribution is never ambiguous.
+    pub node_id: String,
     /// Source identifier matching the FrameProvider map key.
     pub src: String,
     /// Media-local time in ms requested from the provider.
@@ -258,9 +265,14 @@ pub struct RenderGraphExecutor {
     transform_pipelines: HashMap<String, Arc<PipelinePair>>,
     cancellation: Option<tokio_util::sync::CancellationToken>,
     debug_first_frame: bool,
-    /// Last successfully decoded media texture per src — used to hold the last
-    /// real frame when a transition-window seek fails (mirrors preview's
-    /// HTMLVideoElement hold-last-frame / trim clamp).
+    /// Last successfully decoded media texture keyed by Media NODE id (one
+    /// node per clip) — used to hold the last real frame when a
+    /// transition-window seek fails (mirrors preview's HTMLVideoElement
+    /// hold-last-frame / trim clamp). Keyed by node, NOT src: two clips that
+    /// reference the same source share one decoder, so a src key would let the
+    /// outgoing clip's held frame silently become the incoming clip's frame
+    /// during an additive-dissolve. Per-node isolation guarantees a miss on one
+    /// side can only ever replay that side's own previous frame.
     last_good_media: HashMap<String, Arc<wgpu::Texture>>,
     /// Primary-frame fetch failures for the CURRENT `execute` call (cleared
     /// at the start of every call). Drained via
@@ -606,13 +618,19 @@ impl RenderGraphExecutor {
     /// hold-last-good / blank-fallback site in `decode_and_upload`, next to
     /// the `[MEDIA_DECODE]` log line, so the record and the log can never
     /// disagree about what failed.
+    ///
+    /// `node_id` is carried so a shared-`src` transition attributes the miss to
+    /// the Media node that actually failed, not to whichever clip happens to
+    /// share the source.
     fn record_fetch_failure(
         &mut self,
+        node_id: &str,
         src: &str,
         local_time_ms: f64,
         reason: GpuFetchFailureReason,
     ) {
         self.fetch_failures.push(GpuFetchFailure {
+            node_id: node_id.to_string(),
             src: src.to_string(),
             local_time_ms,
             reason,
@@ -1050,12 +1068,14 @@ impl RenderGraphExecutor {
             RenderNode::Media {
                 node_id,
                 src,
+                provider_key,
                 local_time_ms,
                 width,
                 height,
             } => self.decode_and_upload(
                 node_id,
                 src,
+                provider_key,
                 *local_time_ms,
                 *width,
                 *height,
@@ -1808,6 +1828,7 @@ impl RenderGraphExecutor {
         &mut self,
         node_id: &str,
         src: &str,
+        provider_key: &str,
         local_time_ms: f64,
         width: f32,
         height: f32,
@@ -1819,7 +1840,23 @@ impl RenderGraphExecutor {
 
         // Stage 1: Provider lookup — hold last good frame on failure so
         // transition-window dead-zone seeks show real content, not black.
-        let provider = match providers.get(src) {
+        //
+        // Lookup is by the opaque `provider_key` (the decoder CURSOR identity);
+        // `src` is the canonical file identity used for attribution. The `src`
+        // fallback keeps unmigrated snapshots/tests working and is logged so an
+        // incomplete migration is visible rather than silent.
+        let provider = match providers.get(provider_key).or_else(|| {
+            if provider_key != src {
+                tracing::debug!(
+                    target: "native_preview",
+                    node = node_id,
+                    src = src,
+                    provider_key = provider_key,
+                    "media-provider-key-miss (falling back to src lookup)",
+                );
+            }
+            providers.get(src)
+        }) {
             Some(p) => {
                 if frame_idx == 0 || frame_idx % 60 == 0 {
                     tracing::info!(
@@ -1833,12 +1870,13 @@ impl RenderGraphExecutor {
             }
             None => {
                 // Loud on every occurrence (was frame_idx==0 only — hid transition failures).
-                if let Some(cached) = self.last_good_media.get(src).cloned() {
+                if let Some(cached) = self.last_good_media.get(node_id).cloned() {
                     tracing::error!(
                         "[MEDIA_DECODE] node={} src={} frame={} provider_missing — holding last good frame ({}x{})",
                         node_id, src, frame_idx, cached.size().width, cached.size().height,
                     );
                     self.record_fetch_failure(
+                        node_id,
                         src,
                         local_time_ms,
                         GpuFetchFailureReason::ProviderNotFound,
@@ -1851,6 +1889,7 @@ impl RenderGraphExecutor {
                     node_id, src, frame_idx, providers.len(), available,
                 );
                 self.record_fetch_failure(
+                    node_id,
                     src,
                     local_time_ms,
                     GpuFetchFailureReason::ProviderNotFound,
@@ -1891,10 +1930,11 @@ impl RenderGraphExecutor {
                         fetch_us = fetch_t0.elapsed().as_micros() as u64,
                         "gpu.media-miss (holding last good, clock continues)",
                     );
-                    if let Some(cached) = self.last_good_media.get(src).cloned() {
+                    if let Some(cached) = self.last_good_media.get(node_id).cloned() {
                         return Ok(cached);
                     }
                     self.record_fetch_failure(
+                        node_id,
                         src,
                         local_time_ms,
                         GpuFetchFailureReason::DecodeFailed,
@@ -1910,12 +1950,13 @@ impl RenderGraphExecutor {
                 // Treat it as a failure and hold the last good frame.
                 let is_gray_fallback = !f.data.is_empty() && f.data.iter().all(|&b| b == 16);
                 if is_gray_fallback {
-                    if let Some(cached) = self.last_good_media.get(src).cloned() {
+                    if let Some(cached) = self.last_good_media.get(node_id).cloned() {
                         tracing::error!(
                             "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} got gray-16 fallback — holding last good frame",
                             node_id, src, frame_idx, local_time_ms,
                         );
                         self.record_fetch_failure(
+                            node_id,
                             src,
                             local_time_ms,
                             GpuFetchFailureReason::DecodeFailed,
@@ -1927,6 +1968,7 @@ impl RenderGraphExecutor {
                         node_id, src, frame_idx, local_time_ms,
                     );
                     self.record_fetch_failure(
+                        node_id,
                         src,
                         local_time_ms,
                         GpuFetchFailureReason::DecodeFailed,
@@ -1944,12 +1986,13 @@ impl RenderGraphExecutor {
                 f
             }
             Err(e) => {
-                if let Some(cached) = self.last_good_media.get(src).cloned() {
+                if let Some(cached) = self.last_good_media.get(node_id).cloned() {
                     tracing::error!(
                         "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} decode_failed={:?} — holding last good frame",
                         node_id, src, frame_idx, local_time_ms, e,
                     );
                     self.record_fetch_failure(
+                        node_id,
                         src,
                         local_time_ms,
                         GpuFetchFailureReason::DecodeFailed,
@@ -1960,7 +2003,12 @@ impl RenderGraphExecutor {
                     "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} decoded=false error={:?} fallback=create_blank_texture reason=decode_failed",
                     node_id, src, frame_idx, local_time_ms, e,
                 );
-                self.record_fetch_failure(src, local_time_ms, GpuFetchFailureReason::DecodeFailed);
+                self.record_fetch_failure(
+                    node_id,
+                    src,
+                    local_time_ms,
+                    GpuFetchFailureReason::DecodeFailed,
+                );
                 return self.create_blank_texture(w, h);
             }
             }
@@ -1983,6 +2031,37 @@ impl RenderGraphExecutor {
                     "[GPU] slow media fetch (blocking-contract suspect)",
                 );
             }
+        }
+
+        // Phase 1.2 diagnostic (gated by NATIVE_DIAG): name the provider
+        // instance, the requested vs SERVED source timestamp, and a CPU-side
+        // frame identity. `served_pts_ms - requested_ms` is the ground truth
+        // for "did this clip actually get the frame it asked for, or a held
+        // neighbor?" and `checksum` distinguishes a genuinely new frame from a
+        // replayed one. STRICTLY observational: reads the already-resident
+        // pixel buffer (no GPU readback, no extra decode, no pipeline change).
+        if std::env::var("NATIVE_DIAG").is_ok() {
+            let checksum = frame
+                .data
+                .iter()
+                .step_by((frame.data.len() / 4096).max(1))
+                .fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
+                    (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+                });
+            tracing::info!(
+                target: "native_preview",
+                "[MEDIA_FETCH_DIAG] node={} src={} provider={:p} requested_ms={:.1} served_pts_ms={:.1} delta_ms={:.1} checksum={:#018x} len={} synthetic={} live_mode={}",
+                node_id,
+                src,
+                Arc::as_ptr(provider) as *const (),
+                local_time_ms,
+                frame.pts_ms,
+                frame.pts_ms - local_time_ms,
+                checksum,
+                frame.data.len(),
+                ner_decoder::is_synthetic_fallback(&frame),
+                live_mode,
+            );
         }
 
         // Stage 3: Upload result
@@ -2064,7 +2143,8 @@ impl RenderGraphExecutor {
                 }
             }
             let arc = Arc::new(texture);
-            self.last_good_media.insert(src.to_string(), arc.clone());
+            self.last_good_media
+                .insert(node_id.to_string(), arc.clone());
             return Ok(arc);
         }
 
@@ -2135,7 +2215,8 @@ impl RenderGraphExecutor {
         }
 
         let arc = Arc::new(texture);
-        self.last_good_media.insert(src.to_string(), arc.clone());
+        self.last_good_media
+            .insert(node_id.to_string(), arc.clone());
         Ok(arc)
     }
 
@@ -5248,6 +5329,49 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         let placed_seed = layers[0].dest_rect.is_some()
             || layers[0].source_rect.is_some()
             || layers[0].source_has_alpha;
+
+        // Phase 1.3 diagnostic (gated by NATIVE_DIAG): state the composite
+        // CONTRACT per layer — which layer is the opaque/bg SEED and which are
+        // blended — alongside its z_index, opacity and blend_mode. A dissolve
+        // pair must present the OUTGOING clip as the seed (idx 0, opacity 1.0,
+        // Normal) and the INCOMING clip as a blended layer (opacity=progress,
+        // LinearDodge). If the incoming ever shows up as the seed, or the
+        // outgoing as the blend, this line names it. Emitted on frame 0 and on
+        // any frame whose stack actually blends, so a 30 fps transition does
+        // not flood the log once it settles.
+        if std::env::var("NATIVE_DIAG").is_ok() {
+            let any_blend = layers
+                .iter()
+                .skip(1)
+                .any(|l| l.opacity < 0.999 || l.blend_mode != BlendMode::Normal);
+            if frame_idx == 0 || any_blend {
+                for (idx, layer) in layers.iter().enumerate() {
+                    let role = if idx == 0 {
+                        if placed_seed {
+                            "seed-cleared-bg"
+                        } else {
+                            "seed-opaque-copy"
+                        }
+                    } else {
+                        "blend"
+                    };
+                    tracing::info!(
+                        target: "native_preview",
+                        "[COMPOSITE_CONTRACT_DIAG] node={} frame={} idx={} role={} input_node={} z_index={} opacity={:.3} blend={:?} blend_param={:?} src_has_alpha={}",
+                        node_id,
+                        frame_idx,
+                        idx,
+                        role,
+                        layer.input.node_id,
+                        layer.z_index,
+                        layer.opacity,
+                        layer.blend_mode,
+                        layer.blend_mode_param,
+                        layer.source_has_alpha,
+                    );
+                }
+            }
+        }
 
         let (mut accum, mut accum_view) = self.create_render_target(
             frame_width,
