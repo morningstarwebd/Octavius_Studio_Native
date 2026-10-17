@@ -14,7 +14,8 @@ import { ITrackItem, ITrackItemsMap } from "../types";
 import { millisecondsToHHMMSS } from "../utils/format";
 import { useEngineSelector } from "../engine/engine-provider";
 import { selectAllClips } from "../engine/selectors";
-import { engineStore, createTrack, nanoid, type Clip } from "../engine/engine-core";
+import { engineStore, createTrack, nanoid, type Clip, type EditorCommand } from "../engine/engine-core";
+import { dispatchEditorCommands } from "../bridge/dispatch-facade";
 import { addTrack, addClip, setSelection, setPlayhead } from "../engine/commands";
 import { selectTracksByGroup } from "../engine/selectors";
 import { driveNativeTransport } from "../player/native-transport-driver";
@@ -101,9 +102,10 @@ export const Captions = () => {
       const subtitleTracks = selectTracksByGroup("subtitle")(state);
       
       let track = subtitleTracks[0];
+      const createCmds: EditorCommand[] = [];
       if (!track) {
         track = createTrack("caption", { name: "S1", order: 0 });
-        engineStore.dispatch(addTrack(track));
+        createCmds.push(addTrack(track));
       }
       
       const clipIds: string[] = [];
@@ -126,10 +128,15 @@ export const Captions = () => {
           keyframeIds: [],
           metadata: captionItem.metadata,
         };
-        engineStore.dispatch(addClip(clip, track.id));
+        createCmds.push(addClip(clip, track.id));
         clipIds.push(id);
       }
       
+      // One generated-subtitles gesture, one ordered native batch: the Rust
+      // reducer declines an ADD_CLIP whose lane does not exist yet, and a
+      // direct engineStore write never reached Rust at all — the native
+      // preview rendered no captions while the timeline showed them.
+      void dispatchEditorCommands(createCmds);
       engineStore.dispatch(setSelection(clipIds));
     } catch (error) {
       console.error("Error generating captions:", error instanceof Error ? error.message : String(error));
