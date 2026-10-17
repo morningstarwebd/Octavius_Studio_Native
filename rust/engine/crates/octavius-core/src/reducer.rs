@@ -43,6 +43,17 @@ use crate::model::{
     UploadedFile,
 };
 use serde_json::{Map, Value};
+
+/// TS `MIN_TRANSITION_DURATION_MS` (`transition-overlap.ts:175`). Sub-
+/// millisecond durations are float dust from drag/resize math — one 60 fps
+/// frame is 16.7 ms, so nothing below 0.5 ms can play as a transition. The
+/// evaluator already refuses them (`transition_eval::MIN_TRANSITION_DURATION_MS`),
+/// so storing one yields an unplayable zero-width window reported as a
+/// zero-duration transition with zero handles. Apply-side keep-in-sync with
+/// the TS reducer, which rejects the whole command (`return state`) at both
+/// `APPLY_TRANSITION` (engine-core.ts:2322) and `UPDATE_TRANSITION`
+/// (engine-core.ts:2409).
+pub const MIN_TRANSITION_DURATION_MS: f64 = 0.5;
 use std::collections::{HashMap, HashSet};
 
 /// TS `clampPlayheadToContent` (engine-core.ts:654) — the single playhead
@@ -347,17 +358,63 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             transitionId,
             changes,
         } => {
-            if let Some(t) = project.transitions.get_mut(&transitionId) {
-                let merged = shallow_merge_value(
-                    &serde_json::to_value(&*t).unwrap_or(Value::Null),
-                    &changes,
+            let Some(existing) = project.transitions.get(&transitionId).cloned() else {
+                return false;
+            };
+            let merged = shallow_merge_value(
+                &serde_json::to_value(&existing).unwrap_or(Value::Null),
+                &changes,
+            );
+            let Ok(mut next) = serde_json::from_value::<Transition>(merged) else {
+                return false;
+            };
+            // TS `UPDATE_TRANSITION` clamp parity (engine-core.ts:2396-2416):
+            // a duration change must survive the SAME handle clamp and the
+            // SAME minimum as `APPLY_TRANSITION`. Without this, resize/drag/
+            // AI paths store `durationMs: 0` (or float dust, or more than the
+            // handles allow) verbatim, and the native evaluator then reports
+            // an unplayable zero-duration transition with zero handles —
+            // present on the timeline, never rendered. TS rejects the whole
+            // command in that case; so does this branch.
+            if changes.get("durationMs").is_some_and(Value::is_number) {
+                let Some(outgoing) = project.clips.get(existing.outgoing_clip_id.as_str()) else {
+                    return false;
+                };
+                let incoming = existing
+                    .incoming_clip_id
+                    .as_deref()
+                    .and_then(|id| project.clips.get(id));
+                let left = available_outgoing_handle(outgoing);
+                let right = incoming.map(available_incoming_handle).unwrap_or(0.0);
+                let clip_duration = outgoing.display.to - outgoing.display.from;
+                let requested = changes
+                    .get("durationMs")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(existing.duration_ms);
+                // Clamp with the STORED placement (TS uses
+                // `existing.placement`) and the RESULTING alignment
+                // (`changes.alignment ?? existing.alignment`).
+                let effective = clamp_transition_duration(
+                    requested,
+                    existing.placement,
+                    next.alignment,
+                    left,
+                    right,
+                    clip_duration,
                 );
-                if let Ok(next) = serde_json::from_value(merged) {
-                    *t = next;
-                    true
-                } else {
-                    false
+                if effective < MIN_TRANSITION_DURATION_MS {
+                    return false;
                 }
+                next.duration_ms = effective;
+                next.handles = TransitionHandles {
+                    left_available_ms: left,
+                    right_available_ms: right,
+                    warning: requested > effective,
+                };
+            }
+            if let Some(t) = project.transitions.get_mut(&transitionId) {
+                *t = next;
+                true
             } else {
                 false
             }
@@ -1392,7 +1449,7 @@ fn apply_transition(
         right,
         clip_duration,
     );
-    if effective <= 0.0 {
+    if effective < MIN_TRANSITION_DURATION_MS {
         return false;
     }
     let id = uuid::Uuid::new_v4().to_string();
@@ -3097,9 +3154,147 @@ mod tests {
         assert_eq!(effect.params["keep"], true);
     }
 
+    /// Clips `a`/`b` with genuine media handles so a `durationMs` change on
+    /// `tr1` goes through the full TS-parity clamp (`left = 2700ms`,
+    /// `right = 1500ms` → center max = 3000ms). Stored duration 1000ms.
+    fn transition_with_clips_fixture() -> Project {
+        let mut p = create_empty_project("t");
+        let mut a = clip("a", 0.0, 2000.0);
+        a.trim = TimeRange {
+            from: 0.0,
+            to: 4700.0,
+        };
+        let mut b = clip("b", 2000.0, 4000.0);
+        b.trim = TimeRange {
+            from: 1500.0,
+            to: 4000.0,
+        };
+        p.clips.insert("a".into(), a);
+        p.clips.insert("b".into(), b);
+        p.transitions.insert(
+            "tr1".into(),
+            crate::model::Transition {
+                id: "tr1".into(),
+                kind: "crossfade".into(),
+                outgoing_clip_id: "a".into(),
+                incoming_clip_id: Some("b".into()),
+                placement: crate::model::TransitionPlacement::Between,
+                duration_ms: 1000.0,
+                alignment: crate::model::TransitionAlignment::Center,
+                easing: crate::model::TransitionEasing::EaseInOut,
+                params: HashMap::new(),
+                reverse: false,
+                handles: crate::model::TransitionHandles::default(),
+            },
+        );
+        p
+    }
+
+    /// TS parity: a dust duration (`durationMs: 0.04`) formats as
+    /// `duration_ms=0.00` but would take the nonzero evaluation path — a
+    /// zero-width Shortened window that never renders. The TS reducer rejects
+    /// the whole command (`return state`, engine-core.ts:2409); the native
+    /// authority must refuse it too, leaving the stored duration untouched.
+    #[test]
+    fn update_transition_rejects_float_dust_duration_like_ts() {
+        let mut p = transition_with_clips_fixture();
+        assert!(!reduce(
+            &mut p,
+            EditorCommand::UpdateTransition {
+                transitionId: "tr1".into(),
+                changes: serde_json::json!({"durationMs":0.04}),
+            }
+        ));
+        assert!(!reduce(
+            &mut p,
+            EditorCommand::UpdateTransition {
+                transitionId: "tr1".into(),
+                changes: serde_json::json!({"durationMs":0.0}),
+            }
+        ));
+        let t = &p.transitions["tr1"];
+        assert_eq!(
+            t.duration_ms, 1000.0,
+            "a rejected dust duration must leave the stored transition unchanged"
+        );
+    }
+
+    /// A duration larger than the handles allow clamps to 2*min(left,right),
+    /// refreshes `handles`, and flags `warning` — exactly like TS
+    /// `UPDATE_TRANSITION` (engine-core.ts:2410-2417).
+    #[test]
+    fn update_transition_clamps_duration_to_handles_and_flags_warning() {
+        let mut p = transition_with_clips_fixture();
+        assert!(reduce(
+            &mut p,
+            EditorCommand::UpdateTransition {
+                transitionId: "tr1".into(),
+                changes: serde_json::json!({"durationMs":5000.0}),
+            }
+        ));
+        let t = &p.transitions["tr1"];
+        assert_eq!(t.duration_ms, 3000.0, "center max = 2 * min(2700, 1500)");
+        assert!(t.handles.warning, "5000 > 3000 must flag the clamp");
+        assert_eq!(t.handles.left_available_ms, 2700.0);
+        assert_eq!(t.handles.right_available_ms, 1500.0);
+        // A dust request that clamps inside the floor is refused, a real one
+        // applies: the floor rejects only unplayable durations.
+        assert!(reduce(
+            &mut p,
+            EditorCommand::UpdateTransition {
+                transitionId: "tr1".into(),
+                changes: serde_json::json!({"durationMs":500.0}),
+            }
+        ));
+        assert_eq!(p.transitions["tr1"].duration_ms, 500.0);
+    }
+
+    /// TS `APPLY_TRANSITION` parity: sub-millisecond dust never stores a
+    /// transition (engine-core.ts:2322 `return state`), while a real — even
+    /// sub-frame — duration at or above 0.5ms still applies.
+    #[test]
+    fn apply_transition_rejects_sub_millisecond_dust_like_ts() {
+        let mut p = transition_with_clips_fixture();
+        p.transitions.clear();
+        assert!(!reduce(
+            &mut p,
+            crate::commands::apply_transition(
+                "a",
+                Some("b".into()),
+                "crossfade",
+                0.04,
+                HashMap::new(),
+                None,
+                None,
+                None,
+                None,
+            ),
+        ));
+        assert!(p.transitions.is_empty(), "dust must never be stored");
+        assert!(reduce(
+            &mut p,
+            crate::commands::apply_transition(
+                "a",
+                Some("b".into()),
+                "crossfade",
+                0.6,
+                HashMap::new(),
+                None,
+                None,
+                None,
+                None,
+            ),
+        ));
+        assert_eq!(p.transitions.len(), 1);
+        assert_eq!(
+            p.transitions.values().next().unwrap().duration_ms,
+            0.6
+        );
+    }
+
     #[test]
     fn update_transition_shallow_patch_preserves_untouched_transition_fields() {
-        let mut p = create_empty_project("t");
+        let mut p = transition_with_clips_fixture();
         let t = crate::model::Transition {
             id: "tr1".into(),
             kind: "crossfade".into(),
