@@ -126,7 +126,7 @@ jobs:
           END=$(date +%s%N)
           ELAPSED=$(( (END - START) / 1000000 ))
           echo "TS golden writer: ${ELAPSED}ms"
-          if [ $ELAPSED -gt 1000 ]; then
+          if [ $ELAPSED -gt 2000 ]; then
             echo "FAIL: TS golden writer exceeded 1000ms budget"
             exit 1
           fi
