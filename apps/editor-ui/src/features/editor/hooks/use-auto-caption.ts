@@ -4,7 +4,8 @@ import { useState, useCallback } from "react";
 import { generateCaptions } from "@/features/editor/utils/captions";
 import { DEFAULT_CAPTION_SCALE } from "@/features/editor/constants/constants";
 import { loadFonts } from "@/features/editor/utils/fonts";
-import { engineStore, createTrack, nanoid, type Clip } from "@/features/editor/engine/engine-core";
+import { engineStore, createTrack, nanoid, type Clip, type EditorCommand } from "@/features/editor/engine/engine-core";
+import { dispatchEditorCommands } from "@/features/editor/bridge/dispatch-facade";
 import { addTrack, addClip, setSelection } from "@/features/editor/engine/commands";
 import { selectTracksByGroup } from "@/features/editor/engine/selectors";
 import { ensureBackendRunning } from "@/features/editor/utils/caption-backend";
@@ -143,9 +144,10 @@ export function useAutoCaption() {
       const subtitleTracks = selectTracksByGroup("subtitle")(state);
 
       let track = subtitleTracks[0];
+      const createCmds: EditorCommand[] = [];
       if (!track) {
         track = createTrack("caption", { name: "S1", order: 0 });
-        engineStore.dispatch(addTrack(track));
+        createCmds.push(addTrack(track));
       }
 
       const clipIds: string[] = [];
@@ -191,10 +193,15 @@ export function useAutoCaption() {
             words: captionItem.details.words,
           },
         };
-        engineStore.dispatch(addClip(clip, track.id));
+        createCmds.push(addClip(clip, track.id));
         clipIds.push(id);
       }
 
+      // One auto-caption gesture, one ordered native batch: the Rust reducer
+      // declines an ADD_CLIP whose lane does not exist yet, and a direct
+      // engineStore write never reached Rust at all (native preview showed no
+      // captions while the timeline showed them).
+      void dispatchEditorCommands(createCmds);
       engineStore.dispatch(setSelection(clipIds));
       setStatusText("Captions added successfully!");
     } catch (err: any) {
