@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { engineStore, type Clip } from "../engine/engine-core";
+import { engineStore, type Clip, type EditorCommand } from "../engine/engine-core";
+import { dispatchEditorCommand, dispatchEditorCommands } from "../bridge/dispatch-facade";
+import { editGestureBatch } from "../bridge/native-gesture-batch";
 import { 
   setSelection, 
   setPlayhead, 
@@ -74,7 +76,10 @@ export function useToolBehavior(activeTool: EditorTool) {
         
         const playheadTime = state.ui?.playheadTime ?? 0;
         if (playheadTime > clip.display.from && playheadTime < clip.display.to) {
-          engineStore.dispatch(splitClip(clipId, playheadTime));
+          // Facade-routed: a razor split that only lands in the TS store is
+          // erased from the timeline (but not the native preview) at the next
+          // hydrate boundary.
+          void dispatchEditorCommand(splitClip(clipId, playheadTime));
         }
         break;
       }
@@ -121,8 +126,11 @@ export function useToolBehavior(activeTool: EditorTool) {
     const clip = state.clips[clipId];
     if (!clip) return;
 
-    // Batch the whole drag so one gesture = one undo step (initial → final).
-    engineStore.beginBatch();
+    // Batch the whole drag so one gesture = one undo step (initial → final),
+    // on BOTH stacks: the gesture batch opens the local batch and the native
+    // octavius_batch together, so the drag's MOVE_CLIP mirrors join one undo
+    // entry instead of flooding native history.
+    editGestureBatch.begin();
     toolState.current = {
       isDragging: true,
       dragStartX: x,
@@ -147,15 +155,17 @@ export function useToolBehavior(activeTool: EditorTool) {
     const duration = clip.display.to - clip.display.from;
     
     if (activeTool === "select" || activeTool === "hand") {
-      engineStore.dispatch(moveClip(toolState.current.dragClipId, newStart));
+      // Facade-routed so the native preview follows the drag; the gesture
+      // batch opened on drag start collapses these into one native undo step.
+      void dispatchEditorCommand(moveClip(toolState.current.dragClipId, newStart));
     }
   }, [activeTool]);
 
   const handleClipDragEnd = useCallback(() => {
     // No-op if no batch is open; collapses the drag's MOVE_CLIP dispatches
-    // into a single history entry. Skipped if the drag never started (no
-    // batch was opened) or nothing moved (state unchanged).
-    engineStore.endBatch("Move clip");
+    // into a single history entry on BOTH stacks. Skipped if the drag never
+    // started (no batch was opened) or nothing moved (state unchanged).
+    editGestureBatch.end("Move clip");
     toolState.current = {
       isDragging: false,
       dragStartX: 0,
@@ -172,6 +182,7 @@ export function useToolBehavior(activeTool: EditorTool) {
     if (activeTool === "text") {
       const ordered = selectOrderedTracks(state);
       let track = ordered.find(t => t.type === "text");
+      const createCmds: EditorCommand[] = [];
       
       if (!track) {
         const textGroup = selectTracksByGroup("text")(state);
@@ -189,7 +200,7 @@ export function useToolBehavior(activeTool: EditorTool) {
             muted: false,
             hidden: false,
           };
-          engineStore.dispatch(addTrack(track));
+          createCmds.push(addTrack(track));
         }
       }
       
@@ -210,11 +221,19 @@ export function useToolBehavior(activeTool: EditorTool) {
         keyframeIds: [],
       };
       
-      engineStore.dispatch(addClip(clip, track.id));
+      // ONE gesture, ONE ordered batch across the native boundary. The Rust
+      // reducer declines an ADD_CLIP whose lane does not exist yet, so the
+      // track and the clip must cross in order (dispatch-facade batch
+      // dispatcher). These text/shape clips previously reached only the TS
+      // store — which is why they never appeared in the native preview
+      // (EVAL_DATA text=0).
+      createCmds.push(addClip(clip, track.id));
+      void dispatchEditorCommands(createCmds);
       engineStore.dispatch(setSelection([clipId]));
     } else if (activeTool === "rectangle") {
       const ordered = selectOrderedTracks(state);
       let track = ordered.find(t => t.type === "text");
+      const createCmds: EditorCommand[] = [];
       
       if (!track) {
         const textGroup = selectTracksByGroup("text")(state);
@@ -232,7 +251,7 @@ export function useToolBehavior(activeTool: EditorTool) {
             muted: false,
             hidden: false,
           };
-          engineStore.dispatch(addTrack(track));
+          createCmds.push(addTrack(track));
         }
       }
       
@@ -266,7 +285,9 @@ export function useToolBehavior(activeTool: EditorTool) {
         keyframeIds: [],
       };
       
-      engineStore.dispatch(addClip(clip, track.id));
+      // Same rule as the text tool: track+clip cross together, in order.
+      createCmds.push(addClip(clip, track.id));
+      void dispatchEditorCommands(createCmds);
       engineStore.dispatch(setSelection([clipId]));
     }
   }, [activeTool]);
@@ -303,7 +324,10 @@ export function useToolBehavior(activeTool: EditorTool) {
         for (const followingClip of followingClips) {
           const newStart = followingClip.display.from + durationDiff;
           if (newStart >= 0) {
-            engineStore.dispatch(moveClip(followingClip.id, newStart));
+            // Facade-routed like every other content mutation here: a local-
+            // only ripple move leaves the companion clip behind in the native
+            // store (and the next hydrate snaps it back).
+            void dispatchEditorCommand(moveClip(followingClip.id, newStart));
           }
         }
       }
