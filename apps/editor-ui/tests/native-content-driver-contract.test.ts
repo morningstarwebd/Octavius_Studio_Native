@@ -371,6 +371,34 @@ test("facade-backed sites route once; nothing outside the bridge mirrors", () =>
 		);
 	}
 
+	// Text/caption creation and edit sites (the "EVAL_DATA text=0" regression):
+	// these historically wrote ADD_TRACK/ADD_CLIP/UPDATE_CLIP straight into the
+	// TS store, so subtitles existed in the timeline but never reached the Rust
+	// store and the native preview rendered none. They may still raw-dispatch
+	// UI-only state (setSelection), but CONTENT commands must go through the
+	// facade — asserted here so the bypass cannot silently return.
+	const TEXT_CAPTION_SITES: Array<{ file: string; label: string }> = [
+		{ file: "src/features/editor/hooks/use-tool-behavior.ts", label: "text/rectangle tools" },
+		{ file: "src/features/editor/media-toolbar.tsx", label: "media toolbar" },
+		{ file: "src/features/editor/menu-item/captions.tsx", label: "captions menu" },
+		{ file: "src/features/editor/hooks/use-auto-caption.ts", label: "auto-caption hook" },
+		{ file: "src/features/editor/timeline/header.tsx", label: "timeline header captions" },
+		{ file: "src/features/editor/ai/utils/transcribe.ts", label: "AI transcribe" },
+		{ file: "src/features/editor/ai/tools/caption-tools.ts", label: "AI caption tools" },
+		{ file: "src/features/editor/control-item/common/caption-words.tsx", label: "caption words panel" },
+	];
+	const RAW_CONTENT_COMMAND =
+		/engineStore\.dispatch\(\s*(addTrack|addClip|updateDetails|updateTransform|deleteClip|deleteClips|splitClip|moveClip)\(/;
+	for (const { file, label } of TEXT_CAPTION_SITES) {
+		const src = readFileSync(join(HERE, "..", file), "utf8")
+			.replace(/\/\*[\s\S]*?\*\//g, "")
+			.replace(/\/\/.*$/gm, "");
+		assert.ok(
+			!RAW_CONTENT_COMMAND.test(src),
+			`${label} (${file}) must route content mutations through the facade, not engineStore.dispatch`,
+		);
+	}
+
 	// THE STRONGER INVARIANT (Lock 1): the native mirror lives in exactly one
 	// module. Anything outside `bridge/` that names it is a hand-rolled second
 	// dispatch boundary waiting to drift.
