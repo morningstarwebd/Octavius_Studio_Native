@@ -443,7 +443,14 @@ impl RenderPipeline {
 
     /// Owning clip for a provider `src` from the last rendered frame. Empty
     /// when the `src` belonged to no evaluated clip (defensive: a failure
-    /// record still carries `src` + time + reason, which is actionable).
+    /// record still carries `src` + `node_id` + time + reason, which is
+    /// actionable).
+    ///
+    /// BEST-EFFORT ONLY: keyed by `src`, so when two clips share a source this
+    /// returns the FIRST clip carrying that src — not necessarily the node that
+    /// failed. [`FrameFetchFailure::node_id`] is the decisive identity in that
+    /// case; this is kept for the common (single-owner) case and for clip-level
+    /// reporting.
     fn clip_for_src(&self, src: &str) -> String {
         self.last_src_clips
             .iter()
@@ -480,6 +487,7 @@ impl RenderPipeline {
                 let clip_id = self.clip_for_src(&failure.src);
                 FrameFetchFailure {
                     clip_id,
+                    node_id: failure.node_id,
                     src: failure.src,
                     local_time_ms: failure.local_time_ms,
                     reason,
@@ -497,7 +505,12 @@ impl RenderPipeline {
                     FrameFetchFailureReason::DecodeError => 1u8,
                     FrameFetchFailureReason::SizeMismatch => 2u8,
                 };
-                seen.insert((failure.src.clone(), failure.local_time_ms.to_bits(), reason))
+                seen.insert((
+                    failure.node_id.clone(),
+                    failure.src.clone(),
+                    failure.local_time_ms.to_bits(),
+                    reason,
+                ))
             })
             .collect()
     }
