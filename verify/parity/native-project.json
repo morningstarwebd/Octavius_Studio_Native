@@ -1,11 +1,11 @@
 {
-  "id": "50a2d6fb-13ee-4690-8ef7-c5135b94d4ae",
+  "id": "0ab7226f-4c9e-4bd3-b3d9-697256d88ea4",
   "name": "Untitled video",
   "version": 1,
-  "rootSequenceId": "b7d07b4f-9772-4169-ab15-44d5319850a1",
+  "rootSequenceId": "7962b66e-d32d-48d1-a655-30b4b1bfb8ac",
   "sequences": {
-    "b7d07b4f-9772-4169-ab15-44d5319850a1": {
-      "id": "b7d07b4f-9772-4169-ab15-44d5319850a1",
+    "7962b66e-d32d-48d1-a655-30b4b1bfb8ac": {
+      "id": "7962b66e-d32d-48d1-a655-30b4b1bfb8ac",
       "name": "Main",
       "duration": 10000.0,
       "fps": 24.0,
@@ -14,8 +14,8 @@
         "height": 1080
       },
       "trackIds": [
-        "68575f87-9143-4ecd-a0cc-39835b482a4e",
-        "a3491eb1-475c-450b-b6ac-98cfc6bd6fbf"
+        "b69677b7-27e9-45ea-bb49-30260b729279",
+        "5122a671-3dc9-44d0-8f9b-eebab41799e7"
       ],
       "background": {
         "type": "color",
@@ -24,8 +24,8 @@
     }
   },
   "tracks": {
-    "68575f87-9143-4ecd-a0cc-39835b482a4e": {
-      "id": "68575f87-9143-4ecd-a0cc-39835b482a4e",
+    "b69677b7-27e9-45ea-bb49-30260b729279": {
+      "id": "b69677b7-27e9-45ea-bb49-30260b729279",
       "type": "video",
       "group": "video",
       "name": "V1",
@@ -35,13 +35,13 @@
       "hidden": false,
       "clipIds": [
         "c2",
-        "42d991a6-63ab-4c0d-af35-01fe13e9fce1",
-        "5b9b8be9-1cf9-42e4-a34a-e13a0a55ec9a"
+        "37a09d5b-c9ce-4ed8-a701-4762879ebda4",
+        "803c8877-2cfd-4059-951b-c84b06664da9"
       ],
-      "pairedTrackId": "a3491eb1-475c-450b-b6ac-98cfc6bd6fbf"
+      "pairedTrackId": "5122a671-3dc9-44d0-8f9b-eebab41799e7"
     },
-    "a3491eb1-475c-450b-b6ac-98cfc6bd6fbf": {
-      "id": "a3491eb1-475c-450b-b6ac-98cfc6bd6fbf",
+    "5122a671-3dc9-44d0-8f9b-eebab41799e7": {
+      "id": "5122a671-3dc9-44d0-8f9b-eebab41799e7",
       "type": "audio",
       "group": "audio",
       "name": "A1",
@@ -52,47 +52,14 @@
       "clipIds": [
         "a1"
       ],
-      "pairedTrackId": "68575f87-9143-4ecd-a0cc-39835b482a4e"
+      "pairedTrackId": "b69677b7-27e9-45ea-bb49-30260b729279"
     }
   },
   "clips": {
-    "42d991a6-63ab-4c0d-af35-01fe13e9fce1": {
-      "id": "42d991a6-63ab-4c0d-af35-01fe13e9fce1",
-      "type": "video",
-      "trackId": "68575f87-9143-4ecd-a0cc-39835b482a4e",
-      "name": "Clip A (1)",
-      "display": {
-        "from": 0.0,
-        "to": 800.0
-      },
-      "trim": {
-        "from": 0.0,
-        "to": 800.0
-      },
-      "transform": {
-        "x": 0.0,
-        "y": 0.0,
-        "scaleX": 1.0,
-        "scaleY": 1.0,
-        "rotate": 0.0,
-        "opacity": 1.0,
-        "flipX": false,
-        "flipY": false,
-        "anchorX": 0.5,
-        "anchorY": 0.5
-      },
-      "details": {},
-      "appliedEffects": [],
-      "effectIds": [],
-      "keyframeIds": [],
-      "label": "aqua",
-      "sourceFps": 30.0,
-      "sourceDuration": 30.0
-    },
     "c2": {
       "id": "c2",
       "type": "video",
-      "trackId": "68575f87-9143-4ecd-a0cc-39835b482a4e",
+      "trackId": "b69677b7-27e9-45ea-bb49-30260b729279",
       "name": "Clip B",
       "display": {
         "from": 3500.0,
@@ -133,7 +100,7 @@
     "a1": {
       "id": "a1",
       "type": "audio",
-      "trackId": "a3491eb1-475c-450b-b6ac-98cfc6bd6fbf",
+      "trackId": "5122a671-3dc9-44d0-8f9b-eebab41799e7",
       "name": "Audio A",
       "display": {
         "from": 0.0,
@@ -160,10 +127,43 @@
       "effectIds": [],
       "keyframeIds": []
     },
-    "5b9b8be9-1cf9-42e4-a34a-e13a0a55ec9a": {
-      "id": "5b9b8be9-1cf9-42e4-a34a-e13a0a55ec9a",
+    "37a09d5b-c9ce-4ed8-a701-4762879ebda4": {
+      "id": "37a09d5b-c9ce-4ed8-a701-4762879ebda4",
       "type": "video",
-      "trackId": "68575f87-9143-4ecd-a0cc-39835b482a4e",
+      "trackId": "b69677b7-27e9-45ea-bb49-30260b729279",
+      "name": "Clip A (1)",
+      "display": {
+        "from": 0.0,
+        "to": 800.0
+      },
+      "trim": {
+        "from": 0.0,
+        "to": 800.0
+      },
+      "transform": {
+        "x": 0.0,
+        "y": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "rotate": 0.0,
+        "opacity": 1.0,
+        "flipX": false,
+        "flipY": false,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      },
+      "details": {},
+      "appliedEffects": [],
+      "effectIds": [],
+      "keyframeIds": [],
+      "label": "aqua",
+      "sourceFps": 30.0,
+      "sourceDuration": 30.0
+    },
+    "803c8877-2cfd-4059-951b-c84b06664da9": {
+      "id": "803c8877-2cfd-4059-951b-c84b06664da9",
+      "type": "video",
+      "trackId": "b69677b7-27e9-45ea-bb49-30260b729279",
       "name": "Clip A (2)",
       "display": {
         "from": 800.0,
@@ -197,8 +197,8 @@
   "assets": {},
   "effects": {},
   "transitions": {
-    "87ced128-9aea-4e4c-8ab0-14812b102e8a": {
-      "id": "87ced128-9aea-4e4c-8ab0-14812b102e8a",
+    "f0b459fb-10fd-4614-a4a7-37cab383195f": {
+      "id": "f0b459fb-10fd-4614-a4a7-37cab383195f",
       "kind": "cross-dissolve",
       "outgoingClipId": "c1",
       "incomingClipId": "c2",
