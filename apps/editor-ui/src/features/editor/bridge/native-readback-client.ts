@@ -78,6 +78,49 @@ export interface NativeReadbackClient {
 	 * decode.
 	 */
 	setDecodeDiagnosis(enabled: boolean): Promise<void>;
+	/**
+	 * Structured diagnostic snapshot of the whole native preview chain.
+	 *
+	 * This is the only way to split "the render worker produced nothing" from
+	 * "the ring/sink dropped it": the page-side counters stop at the WebView2
+	 * boundary, so `sharedReceived: 0` is equally consistent with a dead
+	 * render loop and a full ring. `diag.render_requests` climbing with
+	 * `diag.ring_published` flat means the loop is alive and dropping; both
+	 * flat means the loop never ran.
+	 *
+	 * It also carries what `octavius_perf_snapshot` structurally cannot (that
+	 * command is typed `HashMap<String, u64>`): the worker lifecycle STATE,
+	 * its last error, and a bounded time-ordered event history.
+	 */
+	readPreviewDiag(): Promise<PreviewDiagSnapshot | null>;
+}
+
+/** Worker lifecycle state reported by the native render worker. */
+export type PreviewWorkerState =
+	| "unknown"
+	| "starting"
+	| "running"
+	| "waiting"
+	| "exited"
+	| "panicked";
+
+/** One bounded event-history entry from the native chain. */
+export interface PreviewDiagEvent {
+	at_ms: number;
+	stage: string;
+	kind: string;
+	frame: number;
+	seq: number;
+	gen: number;
+	rev: number;
+	time_us: number;
+	detail: number;
+	message: string | null;
+}
+
+export interface PreviewDiagSnapshot {
+	counters: Record<string, string>;
+	events: PreviewDiagEvent[];
 }
 
 /** `AudioSourceReport` wire shape (camelCase, per the Rust serde rename). */
@@ -135,6 +178,8 @@ export function createNativeReadbackClient(
 			settle(invoke<void>("octavius_preview_decode_diagnosis", { enabled })).then(
 				() => undefined,
 			),
+		readPreviewDiag: () =>
+			settle(invoke<PreviewDiagSnapshot>("octavius_preview_diag")),
 	};
 }
 
