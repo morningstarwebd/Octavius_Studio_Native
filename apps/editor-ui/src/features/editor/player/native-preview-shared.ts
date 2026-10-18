@@ -189,7 +189,29 @@ export interface SharedPreviewStats {
 	coalesced: number;
 	/** Invalid descriptors, upload failures, context loss. */
 	errors: number;
+	/**
+	 * Whether the `sharedbufferreceived` listener is actually attached.
+	 *
+	 * This exists because `installSharedPreviewBridge` used to fail OPEN and
+	 * silent: a missing/incomplete WebView2 host returned a no-op disposer, so
+	 * "the shell posted N frames and the page received 0" was indistinguishable
+	 * from "the page was never listening". The shell treats a successful COM
+	 * post as delivered, so the two states are NOT equivalent and must not be
+	 * reported as one.
+	 */
+	bridge: SharedPreviewBridgeState;
 }
+
+/** Why the shared bridge is (not) listening. */
+export type SharedPreviewBridgeState =
+	/** Listener attached to a complete WebView2 host. */
+	| "installed"
+	/** Listener was attached and has since been detached. */
+	| "uninstalled"
+	/** `window.chrome.webview` is absent — running outside the Tauri shell. */
+	| "host-missing"
+	/** The host exists but does not satisfy the required surface. */
+	| "host-incomplete";
 
 let receivedCount = 0;
 let uploadedCount = 0;
@@ -197,6 +219,10 @@ let presentedCount = 0;
 let releasedCount = 0;
 let coalescedCount = 0;
 let errorCount = 0;
+/** Install outcome; see {@link SharedPreviewBridgeState}. */
+let bridgeState: SharedPreviewBridgeState = "uninstalled";
+/** One-shot guard so a missing host cannot spam the console per frame. */
+let bridgeWarned = false;
 
 // ── Frame RATE (Phase 0) ────────────────────────────────────────────────────
 //
@@ -334,6 +360,7 @@ export function getSharedPreviewStats(): SharedPreviewStats {
 		released: releasedCount,
 		coalesced: coalescedCount,
 		errors: errorCount,
+		bridge: bridgeState,
 	};
 }
 
@@ -352,6 +379,8 @@ export function __resetSharedPreviewForTests(): void {
 	uploadScheduled = false;
 	canvas = null;
 	changeListeners.clear();
+	bridgeState = "uninstalled";
+	bridgeWarned = false;
 	resetRateState();
 }
 
@@ -373,17 +402,31 @@ export interface WebView2Host {
 	releaseBuffer(buffer: ArrayBuffer): void;
 }
 
+/**
+ * Resolve the WebView2 shared-buffer host, recording WHY it was rejected.
+ *
+ * The distinction matters: a shell whose COM post succeeds is counting a
+ * delivery that a page without a listener can never observe, so the install
+ * outcome has to be reportable rather than an anonymous no-op.
+ */
 function getWebView2Host(): WebView2Host | null {
-	if (typeof window === "undefined") return null;
+	if (typeof window === "undefined") {
+		bridgeState = "host-missing";
+		return null;
+	}
 	const webview = (
 		window as unknown as { chrome?: { webview?: Partial<WebView2Host> } }
 	).chrome?.webview;
+	if (!webview) {
+		bridgeState = "host-missing";
+		return null;
+	}
 	if (
-		!webview ||
 		typeof webview.addEventListener !== "function" ||
 		typeof webview.removeEventListener !== "function" ||
 		typeof webview.releaseBuffer !== "function"
 	) {
+		bridgeState = "host-incomplete";
 		return null;
 	}
 	return webview as WebView2Host;
@@ -559,8 +602,18 @@ function onSharedBuffer(event: WebView2SharedBufferEvent): void {
 export function installSharedPreviewBridge(onChange?: () => void): () => void {
 	if (installed) return uninstallSharedPreviewBridge;
 	const host = getWebView2Host();
-	if (!host) return () => {};
+	if (!host) {
+		if (!bridgeWarned) {
+			bridgeWarned = true;
+			console.warn(
+				`[octavius] shared preview bridge NOT installed (${bridgeState}); ` +
+					"the shell will post shared buffers this page cannot observe",
+			);
+		}
+		return () => {};
+	}
 	installed = true;
+	bridgeState = "installed";
 	const notify = onChange ? () => onChange() : () => {};
 	const stop = subscribeSharedPreviewChange(notify);
 	hostListener = (event) => onSharedBuffer(event);
@@ -591,6 +644,7 @@ export function uninstallSharedPreviewBridge(): void {
 	lastKey = null;
 	lastMetadata = null;
 	installed = false;
+	bridgeState = "uninstalled";
 	setActive(false);
 }
 
