@@ -8,9 +8,9 @@ import useLayoutStore from "../../store/use-layout-store";
 import useClickOutside from "../../hooks/useClickOutside";
 import { PresetName } from "../../player/animated/presets";
 import { groupCaptionItems } from "./caption-preset-picker";
+import { dispatchEditorCommands } from "../../bridge/dispatch-facade";
 import { useEngineDispatch } from "../../engine/engine-provider";
 import { updateDetails, updateTransform } from "../../engine/commands";
-import { engineStore } from "../../engine/engine-core";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectActiveClip, selectCanvasSize } from "../../engine/selectors";
 import useStore from "../../store/use-store";
@@ -50,26 +50,11 @@ const AnimationCaption = () => {
       }
     ];
 
-    const payload = captionItemIds.reduce((acc, id) => {
-      return {
-        ...acc,
-        [id]: {
-          animations: {
-            [type]: {
-              name: presetName,
-              composition
-            }
-          }
-        }
-      };
-    }, {});
-
-    // Route through engine: payload shape is { [clipId]: { details: {...} } }
-    Object.entries(payload).forEach(([clipId, update]) => {
-      if ((update as any)?.details) {
-        engineStore.dispatch(updateDetails(clipId, (update as any).details));
-      }
-    });
+    // Each clip carries the animation under `details`; send the group as one
+    // ordered native batch so Rust and the optimistic UI stay in sync.
+    void dispatchEditorCommands(captionItemIds.map((id) => updateDetails(id, {
+      animations: { [type]: { name: presetName, composition } },
+    })));
   };
 
   const createPresetButtons = (
