@@ -5,7 +5,7 @@ import { EDIT_OBJECT } from "../../store/use-store";
 import { useState } from "react";
 import { useEngineDispatch } from "../../engine/engine-provider";
 import { updateDetails, updateTransform } from "../../engine/commands";
-import { engineStore } from "../../engine/engine-core";
+import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 
 export default function Flip({
   trackItem
@@ -19,12 +19,12 @@ export default function Flip({
 
   const handleFlip = (value: string) => {
     if (value === "x") {
-      engineStore.dispatch(updateDetails(trackItem.id, {
+      void dispatchEditorCommand(updateDetails(trackItem.id, {
               flipX: !flip.flipX
             }));
       setFlip({ ...flip, flipX: !flip.flipX });
     } else if (value === "y") {
-      engineStore.dispatch(updateDetails(trackItem.id, {
+      void dispatchEditorCommand(updateDetails(trackItem.id, {
               flipY: !flip.flipY
             }));
       setFlip({ ...flip, flipY: !flip.flipY });
