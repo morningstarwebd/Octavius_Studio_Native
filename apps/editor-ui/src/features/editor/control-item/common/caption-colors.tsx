@@ -13,7 +13,7 @@ import useLayoutStore from "../../store/use-layout-store";
 import { useIsLargeScreen } from "@/hooks/use-media-query";
 import { useEngineDispatch } from "../../engine/engine-provider";
 import { updateDetails, updateTransform } from "../../engine/commands";
-import { engineStore } from "../../engine/engine-core";
+import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 import { Switch } from "@/components/ui/switch";
 
 interface ICaptionColors {
@@ -54,34 +54,34 @@ const CaptionColors = ({
 
   const onChangeAppearedColor = (v: string) => {
     setLocalAppearedColor(v);
-    engineStore.dispatch(updateDetails(id, {
+    void dispatchEditorCommand(updateDetails(id, {
             appearedColor: v
           }));
   };
 
   const onChangeActiveColor = (v: string) => {
     setLocalActiveColor(v);
-    engineStore.dispatch(updateDetails(id, {
+    void dispatchEditorCommand(updateDetails(id, {
             activeColor: v
           }));
   };
 
   const onChangeActiveFillColor = (v: string) => {
     setLocalActiveFillColor(v);
-    engineStore.dispatch(updateDetails(id, {
+    void dispatchEditorCommand(updateDetails(id, {
             activeFillColor: v
           }));
   };
   const onChangeEmphasizeColor = (v: string) => {
     setLocalEmphasizeColor(v);
-    engineStore.dispatch(updateDetails(id, {
+    void dispatchEditorCommand(updateDetails(id, {
             isKeywordColor: v
           }));
   };
 
   const onChangePreservedColor = (v: boolean) => {
     setLocalPreservedColor(v);
-    engineStore.dispatch(updateDetails(id, {
+    void dispatchEditorCommand(updateDetails(id, {
             preservedColorKeyWord: v
           }));
   };
