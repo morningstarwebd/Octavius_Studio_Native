@@ -14,7 +14,8 @@ import { PresetName } from "../../player/animated/presets";
 import { ensureKeyframesInjected } from "../../player/animated/css-keyframes";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AnimationDuration } from "../common/animation-duration";
-import { engineStore, updateDetails } from "../../engine";
+import { updateDetails } from "../../engine";
+import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 
 // Map preset names to the CSS keyframe name registered in
 // `css-keyframes.ts`. When a preset has an empty `previewUrl` we render
@@ -210,7 +211,7 @@ const clearAnimation = (
   activeIds: string[]
 ) => {
   if (!activeIds.length) return;
-  engineStore.dispatch(
+  void dispatchEditorCommand(
     updateDetails(activeIds[0], {
       animations: { [type]: null },
     })
