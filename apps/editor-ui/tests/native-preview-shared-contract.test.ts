@@ -227,6 +227,43 @@ function reset(): void {
 		.requestAnimationFrame;
 }
 
+test("a complete WebView2 host reports the bridge as installed", () => {
+	reset();
+	const fake = installFakeWebview();
+	try {
+		installSharedPreviewBridge();
+		assert.equal(getSharedPreviewStats().bridge, "installed");
+		assert.notEqual(fake.listener, null, "the listener is actually attached");
+	} finally {
+		reset();
+	}
+});
+
+test("an incomplete WebView2 host is reported, not silently ignored", () => {
+	reset();
+	// Present but missing `releaseBuffer` — every other member is valid.
+	(globalThis as unknown as { window: unknown }).window = {
+		chrome: {
+			webview: {
+				addEventListener: () => {},
+				removeEventListener: () => {},
+			},
+		},
+	};
+	try {
+		const stop = installSharedPreviewBridge();
+		assert.equal(typeof stop, "function", "still inert, never throwing");
+		assert.equal(
+			getSharedPreviewStats().bridge,
+			"host-incomplete",
+			"a host that cannot release buffers must be named, so a shell that posts into a void is attributable",
+		);
+		assert.equal(getSharedPreviewActive(), false);
+	} finally {
+		reset();
+	}
+});
+
 test("a newer arrival sheds the pending frame before upload", () => {
 	reset();
 	const fake = installFakeWebview();
@@ -312,7 +349,7 @@ test("a fallback frame clears the shared surface", () => {
 	}
 });
 
-test("inert without a WebView2 host", () => {
+test("inert without a WebView2 host, and REPORTS that it is not listening", () => {
 	reset();
 	assert.equal(typeof (globalThis as { window?: unknown }).window, "undefined");
 	const stop = installSharedPreviewBridge();
@@ -325,6 +362,12 @@ test("inert without a WebView2 host", () => {
 		released: 0,
 		coalesced: 0,
 		errors: 0,
+		// The shell counts a successful COM post as a delivery, so a page that
+		// never attached the listener must be distinguishable from a page that
+		// attached it and received nothing. Before this field, both read as
+		// `received: 0` and a missing subscription looked like a presentation
+		// fault.
+		bridge: "host-missing",
 	});
 	reset();
 });
