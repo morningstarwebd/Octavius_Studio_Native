@@ -8,7 +8,7 @@ import useClickOutside from "../../hooks/useClickOutside";
 import Draggable from "react-draggable";
 import { useEngineDispatch } from "../../engine/engine-provider";
 import { updateDetails, updateTransform } from "../../engine/commands";
-import { engineStore } from "../../engine/engine-core";
+import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 
 interface IBoxShadow {
   color: string;
@@ -242,7 +242,7 @@ export const applyPreset = (preset: any, trackItem: any) => {
   details.wordStrokes = {};
   details.wordOutlines = {};
 
-  engineStore.dispatch(updateDetails(trackItem.id, details));
+  void dispatchEditorCommand(updateDetails(trackItem.id, details));
 };
 export default function TextPresetPicker({
   trackItem
