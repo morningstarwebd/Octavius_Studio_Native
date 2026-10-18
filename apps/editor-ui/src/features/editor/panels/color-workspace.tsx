@@ -27,7 +27,7 @@ import { Palette, RotateCcw, Power } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 import { useEngineSelector } from "../engine/engine-provider";
-import { engineStore } from "../engine/engine-core";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 import { toggleEffect, updateEffectParams, removeEffect } from "../engine/commands";
 import { selectActiveClip, selectSelection } from "../engine/selectors";
 import type { Clip } from "../engine/engine-core";
@@ -70,7 +70,7 @@ export default function ColorWorkspace({ sceneRef }: { sceneRef: React.RefObject
 
   const handleToggleEnabled = useCallback(() => {
     if (!activeClip || !bridge.effect) return;
-    engineStore.dispatch(toggleEffect(activeClip.id, bridge.effect.id, !bridge.effect.enabled));
+    void dispatchEditorCommand(toggleEffect(activeClip.id, bridge.effect.id, !bridge.effect.enabled));
   }, [activeClip, bridge.effect]);
 
   const handleResetAll = useCallback(() => {
