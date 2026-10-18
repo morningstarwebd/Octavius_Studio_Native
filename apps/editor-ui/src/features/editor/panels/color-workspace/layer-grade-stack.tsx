@@ -10,7 +10,7 @@
 import { useMemo } from "react";
 import { useEngineClips, useEngineSelector } from "../../engine";
 import { selectActiveClip, selectSelection } from "../../engine/selectors";
-import { engineStore } from "../../engine/engine-core";
+import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 import { applyEffect, updateEffectParams } from "../../engine/commands";
 import { createLumetriColorParams } from "../../engine/lumetri-types";
 import { Eye, Plus, Blend } from "lucide-react";
@@ -127,7 +127,7 @@ export function LayerGradeStack() {
     const exists = activeClip.appliedEffects.some((e) => e.kind === "lumetri-color" || e.kind === "cc-lumetri");
     if (!exists) {
       const defaultsParams = createLumetriColorParams() as unknown as Record<string, unknown>;
-      engineStore.dispatch(applyEffect(activeClip.id, "lumetri-color", defaultsParams));
+      void dispatchEditorCommand(applyEffect(activeClip.id, "lumetri-color", defaultsParams));
     }
   };
 
@@ -136,7 +136,7 @@ export function LayerGradeStack() {
     const lumEff = activeClip.appliedEffects.find((e) => e.kind === "lumetri-color" || e.kind === "cc-lumetri");
     if (lumEff) {
       const def = createLumetriColorParams() as unknown as Record<string, unknown>;
-      engineStore.dispatch(updateEffectParams(activeClip.id, lumEff.id, def));
+      void dispatchEditorCommand(updateEffectParams(activeClip.id, lumEff.id, def));
     }
   };
 
@@ -175,7 +175,7 @@ export function LayerGradeStack() {
                 </div>
                 <select
                   value={blendMode}
-                  onChange={(e) => engineStore.dispatch(updateDetails(c.id, { [BLEND_MODE_DETAIL_KEY]: e.target.value }))}
+                  onChange={(e) => void dispatchEditorCommand(updateDetails(c.id, { [BLEND_MODE_DETAIL_KEY]: e.target.value }))}
                   onClick={(e) => e.stopPropagation()}
                   className="h-5 max-w-[90px] rounded border border-border/40 bg-background px-1 text-[8px] text-muted-foreground focus:border-primary/50 focus:outline-none"
                   title="Blend mode — 27 Premiere modes"
