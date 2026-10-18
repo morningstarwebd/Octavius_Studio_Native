@@ -25,6 +25,7 @@
 import { useCallback, useMemo } from "react";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { engineStore } from "../../engine/engine-core";
+import { dispatchEditorCommand, dispatchEditorCommands } from "../../bridge/dispatch-facade";
 import {
   applyEffect,
   updateEffectParams,
@@ -201,16 +202,21 @@ export function useLumetriBridge(clipId: string | null) {
       let eff = findLumetriEffect(currentClip);
       if (!eff) {
         const defaultParams = createLumetriColorParams() as unknown as Record<string, unknown>;
-        engineStore.dispatch(applyEffect(clipId, LUMETRI_KIND, defaultParams));
+        const addCommand = applyEffect(clipId, LUMETRI_KIND, defaultParams);
         // Re-read to get the new effect id
-        const refreshed = (engineStore.getState() as unknown as { clips: Record<string, Clip> }).clips[clipId];
-        eff = findLumetriEffect(refreshed);
-        if (!eff) return;
+        const effectId = (addCommand.payload as { effect: { id: string } }).effect.id;
+        const effectPath = translateToLumetriPath(path);
+        const patch = setNestedValue({}, effectPath, value);
+        void dispatchEditorCommands([
+          addCommand,
+          updateEffectParams(clipId, effectId, patch as Record<string, unknown>),
+        ]);
+        return;
       }
 
       const effectPath = translateToLumetriPath(path);
       const patch = setNestedValue({}, effectPath, value);
-      engineStore.dispatch(updateEffectParams(clipId, eff.id, patch as Record<string, unknown>));
+      void dispatchEditorCommand(updateEffectParams(clipId, eff.id, patch as Record<string, unknown>));
     },
     [clipId]
   );
@@ -218,7 +224,7 @@ export function useLumetriBridge(clipId: string | null) {
   const handleResetLumetri = useCallback(() => {
     if (!clipId || !lumetriEffect) return;
     const defaults = createLumetriColorParams() as unknown as Record<string, unknown>;
-    engineStore.dispatch(updateEffectParams(clipId, lumetriEffect.id, defaults));
+    void dispatchEditorCommand(updateEffectParams(clipId, lumetriEffect.id, defaults));
   }, [clipId, lumetriEffect]);
 
   return { params, rawParams, effect: lumetriEffect, onUpdate: handleUpdate, onResetAll: handleResetLumetri };
@@ -252,13 +258,17 @@ export function useAscCdlBridge(clipId: string | null) {
       const currentClip = (engineStore.getState() as unknown as { clips: Record<string, Clip> }).clips[clipId];
       let eff = findAscCdlEffect(currentClip);
       if (!eff) {
-        engineStore.dispatch(applyEffect(clipId, ASC_CDL_KIND, {}));
-        const refreshed = (engineStore.getState() as unknown as { clips: Record<string, Clip> }).clips[clipId];
-        eff = findAscCdlEffect(refreshed);
-        if (!eff) return;
+        const addCommand = applyEffect(clipId, ASC_CDL_KIND, {});
+        const effectId = (addCommand.payload as { effect: { id: string } }).effect.id;
+        const patch = setNestedValue({}, path, value);
+        void dispatchEditorCommands([
+          addCommand,
+          updateEffectParams(clipId, effectId, patch as Record<string, unknown>),
+        ]);
+        return;
       }
       const patch = setNestedValue({}, path, value);
-      engineStore.dispatch(updateEffectParams(clipId, eff.id, patch as Record<string, unknown>));
+      void dispatchEditorCommand(updateEffectParams(clipId, eff.id, patch as Record<string, unknown>));
     },
     [clipId]
   );
