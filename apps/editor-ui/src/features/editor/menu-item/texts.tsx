@@ -12,13 +12,13 @@ import { TEXT_ADD_PAYLOAD } from "../constants/payload";
 import { cn } from "@/lib/utils";
 import { nanoid } from "nanoid";
 import { engineStore, createTrack, type Clip, type Track } from "../engine/engine-core";
-import { addTrack, addClip, selectClip, setPlayhead, insertTrackBelow } from "../engine/commands";
-import { dispatchEditorCommand } from "../bridge/dispatch-facade";
+import { addTrack, addClip, selectClip, insertTrackAbove } from "../engine/commands";
+import { dispatchEditorCommand, dispatchEditorCommands } from "../bridge/dispatch-facade";
 import { selectTracksByGroup, selectCanvasSize, selectActiveRotoscopeSubject, selectSendTextBehindRotoscopeSubject, selectRotoscopeSourceTrack, selectTrackAboveRotoscopeSubject } from "../engine/selectors";
 
-function insertClipToEngine(
+async function insertClipToEngine(
   clipPartial: Pick<Clip, "type" | "name" | "display" | "trim" | "details"> & Partial<Clip>
-): void {
+): Promise<void> {
   const state = engineStore.getState();
   const clipType = clipPartial.type as Clip["type"];
 
@@ -41,11 +41,7 @@ function insertClipToEngine(
         // We want the new text track to sit between source video and
         // the rotoscope subject. The cleanest way: insert a fresh
         // track directly above the source.
-        engineStore.dispatch({
-          type: "INSERT_TRACK_ABOVE",
-          payload: { sourceTrackId: sourceTrack.id },
-        });
-        void dispatchEditorCommand({ type: "INSERT_TRACK_ABOVE", payload: { sourceTrackId: sourceTrack.id } } as any);
+        await dispatchEditorCommand(insertTrackAbove(sourceTrack.id));
         const after = engineStore.getState();
         const ordered = (after.sequences[after.rootSequenceId]?.trackIds ?? []).map((id) => after.tracks[id]).filter(Boolean) as Track[];
         const srcIdx = ordered.findIndex((t) => t.id === sourceTrack.id);
@@ -63,8 +59,7 @@ function insertClipToEngine(
     track = textTracks[0] ?? null;
     if (!track) {
       track = createTrack(clipType === "audio" ? "audio" : clipType === "text" ? "text" : "video", { order: 0 });
-      engineStore.dispatch(addTrack(track));
-      void dispatchEditorCommand(addTrack(track));
+      await dispatchEditorCommand(addTrack(track));
     }
   }
 
@@ -97,18 +92,14 @@ function insertClipToEngine(
     display: { from: startMs, to: startMs + dur },
   };
 
-  engineStore.dispatch(addClip(clip, track.id));
-  engineStore.dispatch(selectClip(clipId));
-  void dispatchEditorCommand(addClip(clip, track.id));
-  void dispatchEditorCommand(selectClip(clipId));
+  await dispatchEditorCommands([addClip(clip, track.id), selectClip(clipId)]);
 }
 
 export const Texts = () => {
   const isDraggingOverTimeline = useIsDraggingOverTimeline();
 
   const handleAddText = () => {
-    const id = nanoid();
-    insertClipToEngine({
+    void insertClipToEngine({
       type: "text",
       name: "Text",
       display: { from: 0, to: 5000 },
@@ -121,7 +112,7 @@ export const Texts = () => {
   };
 
   const handleAddAudio = () => {
-    insertClipToEngine({
+    void insertClipToEngine({
       type: "audio",
       name: "Music",
       display: { from: 0, to: 10000 },
@@ -131,7 +122,7 @@ export const Texts = () => {
   };
 
   const handleAddImage = () => {
-    insertClipToEngine({
+    void insertClipToEngine({
       type: "image",
       name: "Shape",
       display: { from: 0, to: 5000 },
