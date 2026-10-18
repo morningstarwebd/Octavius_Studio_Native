@@ -147,7 +147,7 @@ const NativePreviewOverlay: React.FC = () => {
 			{...{ [NATIVE_PREVIEW_OVERLAY_ATTR]: "" }}
 			alt=""
 			draggable={false}
-			onLoad={() => reportNativePreviewDecoded(frame.revision)}
+			onLoad={() => reportNativePreviewDecoded(frame)}
 			onError={() => reportNativePreviewDecodeError()}
 			// Async decode: the browser may decode the PNG off the critical
 			// paint path instead of blocking compositing on it. Combined with
