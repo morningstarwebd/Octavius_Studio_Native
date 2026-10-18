@@ -182,6 +182,12 @@ function usePreviewExecutionProof(): void {
 					sharedPresented: shared.presented,
 					sharedCoalesced: shared.coalesced,
 					sharedErrors: shared.errors,
+					// Whether the `sharedbufferreceived` listener was ever
+					// attached. `sharedReceived: 0` means "producer failed OR the
+					// page was never listening"; this field separates the two in
+					// a single reading, which is the whole producer-vs-
+					// presentation question.
+					sharedBridge: shared.bridge,
 					sharedArrivalsPerSec: rate.arrivalsPerSec,
 					sharedUploadsPerSec: rate.uploadsPerSec,
 					sharedCoalescedPerSec: rate.coalescedPerSec,
@@ -189,6 +195,102 @@ function usePreviewExecutionProof(): void {
 					presentGapP95: rate.presentGapP95,
 					presentGapMaxMs: rate.presentGapMaxMs,
 				});
+				// Native-side execution chain, pulled alongside. The page-side
+				// numbers above stop at the WebView2 boundary, so a single
+				// `sharedReceived: 0` cannot say which of seven boundaries
+				// broke. This snapshot separates all of them.
+				void nativeReadbackClient
+					.readPreviewDiag()
+					.then((diag) => {
+						if (!diag) return;
+						const c = diag.counters ?? {};
+						diagnostics.emit("native-preview-stage", {
+							stage: String(c["diag.active_stage"] ?? "unknown"),
+							stageMs: Number(c["diag.active_stage_ms"] ?? 0),
+							frame: Number(c["diag.active_stage_frame"] ?? 0),
+							sequence: Number(c["diag.active_stage_seq"] ?? 0),
+							generation: Number(c["diag.active_stage_gen"] ?? 0),
+							revision: Number(c["diag.active_stage_rev"] ?? 0),
+							timeUs: Number(c["diag.active_stage_time_us"] ?? 0),
+						});
+						const lastSinkError = [...(diag.events ?? [])]
+							.reverse()
+							.find((event) => event.stage === "sink" && event.message);
+						diagnostics.emit("native-preview-sink", {
+							sharedOk: Number(c["diag.sink_shared_ok"] ?? 0),
+							sharedErrors: Number(c["diag.sink_shared_err"] ?? 0),
+							pngOk: Number(c["diag.sink_png_ok"] ?? 0),
+							pngErrors: Number(c["diag.sink_png_err"] ?? 0),
+							stickySkips: Number(c["diag.sink_sticky_skip"] ?? 0),
+							lastFailure: lastSinkError?.message ?? "",
+							lastFailureFrame: lastSinkError?.frame ?? 0,
+						});
+						diagnostics.emit("native-preview-perf", {
+							// Worker lifecycle: parked vs panicked vs never spawned.
+							workerState: c["diag.worker_state"] ?? "unknown",
+							workerMsSinceProgress: Number(
+								c["diag.worker_ms_since_progress"] ?? 0,
+							),
+							workerLoops: Number(c["diag.worker_loops"] ?? 0),
+							workerWaits: Number(c["diag.worker_waits"] ?? 0),
+							workerLastWaitUs: Number(
+								c["diag.worker_last_wait_us"] ?? 0,
+							),
+							lastError: c["diag.last_error"] ?? "",
+							// Clock / scheduler / wake protocol.
+							clockTicks: Number(c["diag.clock_ticks"] ?? 0),
+							schedPublished: Number(c["diag.sched_published"] ?? 0),
+							workerDesiredSeen: Number(
+								c["diag.worker_desired_seen"] ?? 0,
+							),
+							workerDesiredEmpty: Number(
+								c["diag.worker_desired_empty"] ?? 0,
+							),
+							wakeNotify: Number(c["diag.wake_notify"] ?? 0),
+							// Render / decode outcomes, kept distinct.
+							renderRequest: Number(c["diag.render_requests"] ?? 0),
+							renderCompleted: Number(c["diag.render_completed"] ?? 0),
+							renderFastHold: Number(c["diag.render_fast_hold"] ?? 0),
+							renderUnderrun: Number(
+								c["diag.render_live_underrun"] ?? 0,
+							),
+							renderHardFetch: Number(
+								c["diag.render_hard_fetch_failure"] ?? 0,
+							),
+							renderCancelled: Number(c["diag.render_cancelled"] ?? 0),
+							renderError: Number(c["diag.render_errors"] ?? 0),
+							renderSuperseded: Number(
+								c["diag.render_superseded"] ?? 0,
+							),
+							decodeError: Number(c["diag.decode_error"] ?? 0),
+							decodeCancelled: Number(c["diag.decode_cancelled"] ?? 0),
+							lockPoisonRecovered: Number(
+								c["diag.lock_poison_recovered"] ?? 0,
+							),
+							// Ring / delivery / sink.
+							ringPublished: Number(c["diag.ring_published"] ?? 0),
+							ringStaleGeneration: Number(
+								c["diag.ring_reject_stale_generation"] ?? 0,
+							),
+							ringDepth: Number(c["diag.ring_depth"] ?? 0),
+							deliveryTakes: Number(c["diag.delivery_takes"] ?? 0),
+							sinkSharedOk: Number(c["diag.sink_shared_ok"] ?? 0),
+							sinkSharedErr: Number(c["diag.sink_shared_err"] ?? 0),
+							sinkPngOk: Number(c["diag.sink_png_ok"] ?? 0),
+							// Latest correlated identity.
+							lastPublishedFrame: Number(
+								c["diag.last_published_frame"] ?? 0,
+							),
+							lastConsumedFrame: Number(
+								c["diag.last_consumed_frame"] ?? 0,
+							),
+							// Bounded causal history, newest last.
+							recentEvents: (diag.events ?? []).slice(-12),
+						});
+					})
+					.catch(() => {
+						/* diagnostics must never break the surface */
+					});
 			}
 		};
 		report();
