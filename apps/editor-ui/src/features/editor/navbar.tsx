@@ -37,6 +37,7 @@ import MenuBar from "./menu-bar";
 import { usePanelVisibility } from "./panel-visibility-context";
 import { handleFileUpload } from "@/store/upload-store";
 import { engineStore } from "./engine/engine-core";
+import { dispatchEditorCommand } from "./bridge/dispatch-facade";
 import { setCanvas, setRotoscopePanelOpen, setShowVideoScopes, setWorkspace } from "./engine/commands";
 import { useEngineSelector } from "./engine/engine-provider";
 import { useCanUndo, useCanRedo } from "./engine/engine-hooks";
@@ -544,7 +545,7 @@ const RESIZE_OPTIONS: ResizeOptionProps[] = [
 
 const ResizeVideo = () => {
   const handleResize = (options: ResizeValue) => {
-    engineStore.dispatch(setCanvas(options.width, options.height));
+    void dispatchEditorCommand(setCanvas(options.width, options.height));
   };
   return (
     <Popover>
