@@ -257,6 +257,9 @@ pub enum FrameFetchFailureReason {
     /// Decoded bytes do not match the advertised frame dimensions.
     /// Actionable: byte counts travel in the log line at the push site.
     SizeMismatch,
+    /// The request was cancelled by a newer preview generation. This is
+    /// expected during seeks and must not be reported as a media failure.
+    Cancelled,
 }
 
 // ─── Shared temporal frame-access foundation (Phase 6) ────────────────────
