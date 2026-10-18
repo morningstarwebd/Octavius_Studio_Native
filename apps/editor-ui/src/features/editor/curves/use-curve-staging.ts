@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { engineStore } from "../engine/engine-core";
 import { setKeyframeTrack } from "../engine/commands";
+import { nativeContentRouter } from "../bridge/native-content-driver";
 import type { KeyframeTrack, Keyframe, InterpolationType, EasingPresetRef } from "../engine/keyframe-engine";
 import {
   updateKeyframeHandle as applyHandle,
@@ -73,6 +74,18 @@ export function useCurveStaging(
   const batchOpenRef = useRef(false);
   const batchBeforeRef = useRef<ReturnType<typeof engineStore.captureForBatch> | null>(null);
 
+  const mirrorNativeBatch = useCallback((operation: Promise<unknown>, action: string) => {
+    void operation
+      .then((result) => {
+        if (result === false) {
+          throw new Error(`native reducer declined ${action}`);
+        }
+      })
+      .catch((error: unknown) => {
+        console.error(`[curve-staging] native ${action} failed`, error);
+      });
+  }, []);
+
   // When clip/property changes, reset staging
   useEffect(() => {
     setStaged(null);
@@ -80,19 +93,21 @@ export function useCurveStaging(
     // Abort any open batch from previous property
     if (batchOpenRef.current) {
       engineStore.cancelBatch(batchBeforeRef.current ?? undefined);
+      mirrorNativeBatch(nativeContentRouter.batchCancel(true), "batch cancel");
       batchOpenRef.current = false;
       batchBeforeRef.current = null;
     }
-  }, [clipId, property]);
+  }, [clipId, property, mirrorNativeBatch]);
 
   // Open a batch on first staged mutation; keep it open until commit/revert
   const ensureBatch = useCallback(() => {
     if (!batchOpenRef.current) {
       batchBeforeRef.current = engineStore.captureForBatch();
       engineStore.beginBatch();
+      mirrorNativeBatch(nativeContentRouter.batchBegin(), "batch begin");
       batchOpenRef.current = true;
     }
-  }, []);
+  }, [mirrorNativeBatch]);
 
   const displayTrack = staged ?? committed;
   const hasStaged = staged !== null;
@@ -101,8 +116,12 @@ export function useCurveStaging(
     (track: KeyframeTrack) => {
       if (!clipId || !property) return;
       engineStore.dispatch(setKeyframeTrack(clipId, property, track));
+      mirrorNativeBatch(
+        nativeContentRouter.dispatch(setKeyframeTrack(clipId, property, track)),
+        "track update",
+      );
     },
-    [clipId, property],
+    [clipId, property, mirrorNativeBatch],
   );
 
   const stageHandle = useCallback(
@@ -182,12 +201,13 @@ export function useCurveStaging(
     (label = "curve edit") => {
       if (!batchOpenRef.current) return;
       engineStore.endBatch(label);
+      mirrorNativeBatch(nativeContentRouter.batchEnd(), "batch end");
       batchOpenRef.current = false;
       batchBeforeRef.current = null;
       stagedRef.current = null;
       setStaged(null);
     },
-    [],
+    [mirrorNativeBatch],
   );
 
   const revert = useCallback(() => {
@@ -198,11 +218,12 @@ export function useCurveStaging(
     }
     const before = batchBeforeRef.current;
     engineStore.cancelBatch(before ?? undefined);
+    mirrorNativeBatch(nativeContentRouter.batchCancel(true), "batch cancel");
     batchOpenRef.current = false;
     batchBeforeRef.current = null;
     stagedRef.current = null;
     setStaged(null);
-  }, []);
+  }, [mirrorNativeBatch]);
 
   const resetToCommitted = useCallback(() => {
     if (!committed) return;
@@ -218,10 +239,11 @@ export function useCurveStaging(
     return () => {
       if (batchOpenRef.current) {
         engineStore.cancelBatch(batchBeforeRef.current ?? undefined);
+        mirrorNativeBatch(nativeContentRouter.batchCancel(true), "batch cancel");
         batchOpenRef.current = false;
       }
     };
-  }, []);
+  }, [mirrorNativeBatch]);
 
   return {
     displayTrack,
