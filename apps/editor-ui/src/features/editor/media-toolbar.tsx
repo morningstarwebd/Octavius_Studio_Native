@@ -23,7 +23,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { engineStore, createTrack, type Clip, type EditorCommand } from "./engine/engine-core";
-import { dispatchEditorCommands } from "./bridge/dispatch-facade";
+import { dispatchEditorCommand, dispatchEditorCommands } from "./bridge/dispatch-facade";
+import { nativeContentRouter } from "./bridge/native-content-driver";
 import { DEFAULT_CAPTION_SCALE } from "./constants/constants";
 import { addTrack, addClip, selectClip } from "./engine/commands";
 import { selectOrderedTracks } from "./engine/selectors";
@@ -269,7 +270,7 @@ function MediaToolbar() {
     const targets = selectAudibleVolumeTargets(engineStore.getState() as unknown as Parameters<typeof selectAudibleVolumeTargets>[0]);
     const ids = targets.length > 0 ? targets : volumeTargetIds;
     for (const cid of ids) {
-      engineStore.dispatch(setVolume(cid, clamped));
+      void dispatchEditorCommand(setVolume(cid, clamped));
     }
   }, [volumeTargetIds]);
 
@@ -278,10 +279,16 @@ function MediaToolbar() {
   const handleVolumeDragStart = useCallback(() => {
     engineStore.beginBatch();
     volumeBatchOpenRef.current = true;
+    void nativeContentRouter.batchBegin().catch((error) => {
+      console.error("[media-toolbar] could not begin native volume batch", error);
+    });
   }, []);
   const handleVolumeDragEnd = useCallback(() => {
     engineStore.endBatch("Volume");
     volumeBatchOpenRef.current = false;
+    void nativeContentRouter.batchEnd().catch((error) => {
+      console.error("[media-toolbar] could not end native volume batch", error);
+    });
   }, []);
 
   // If the slider unmounts mid-drag (e.g. an outside click closes it while a
