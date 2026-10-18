@@ -223,6 +223,14 @@ let lastAppliedPlayheadMs = 0;
 let lastAppliedPlaying = false;
 let lastAppliedLoop: { enabled: boolean; inMs: number; outMs: number } | null =
 	null;
+// Rust keeps `playing=false` while it renders the start frame for PR2
+// preroll. The paused-frame scrubber must not interpret that short accepted
+// Play window as a real pause and issue a competing still render.
+let nativePlayPending = false;
+
+export function isNativeTransportPlayPending(): boolean {
+	return nativePlayPending;
+}
 
 function transportSequence(t: NativePlaybackTransport): number | null {
 	return typeof t.sequence === "number" && Number.isFinite(t.sequence) ? t.sequence : null;
@@ -310,6 +318,7 @@ export function applyNativeTransport(
 		inMs: t.loop_in_ms,
 		outMs: t.loop_out_ms,
 	};
+	if (t.playing) nativePlayPending = false;
 	adoptTransportAnchor({
 		sequence: sequence ?? 0,
 		anchor_playhead_ms: t.playhead_ms,
@@ -330,7 +339,7 @@ export function applyNativeTransport(
 	// refreshes it on demand, and its trigger is exactly "not playing" — so pause,
 	// seek-while-paused and step-while-paused are all covered by this one call,
 	// whether the snapshot came from a command response or the clock's final tick.
-	noteNativePreviewTransport(t);
+	noteNativePreviewTransport(t, nativePlayPending);
 	return true;
 }
 
@@ -444,6 +453,16 @@ export function driveNativeTransport(
 		);
 		return Promise.resolve(null);
 	}
+	const startsPlayback =
+		intent.type === "play" ||
+		(intent.type === "toggle" && !intent.currentlyPlaying);
+	const abandonsPendingPlay =
+		intent.type === "pause" ||
+		(intent.type === "toggle" && intent.currentlyPlaying) ||
+		intent.type === "seek" ||
+		intent.type === "stepFrames";
+	if (startsPlayback) nativePlayPending = true;
+	else if (abandonsPendingPlay) nativePlayPending = false;
 	recordExecution("timeline.transport", "native", `intent:${intent.type}`);
 
 	const route = (): Promise<NativePlaybackTransport | null> => {
@@ -471,7 +490,13 @@ export function driveNativeTransport(
 		return Promise.resolve(null);
 	};
 
-	return adoptResponse(route(), reportTransportError);
+	return adoptResponse(route(), reportTransportError).then((t) => {
+		// A paused response is expected while preroll is rendering. Only a
+		// missing/failed dispatch releases the pending intent; the first
+		// authoritative playing event clears it in applyNativeTransport.
+		if (startsPlayback && !t) nativePlayPending = false;
+		return t;
+	});
 }
 
 function reportTransportError(err: unknown): void {
@@ -557,6 +582,7 @@ export function uninstallNativeTransportDriver(): void {
 	lastAppliedPlayheadMs = 0;
 	lastAppliedPlaying = false;
 	lastAppliedLoop = null;
+	nativePlayPending = false;
 	uninstallNativePlayheadClock();
 	unsubscribeAuthority?.();
 	unsubscribeAuthority = null;
