@@ -30,6 +30,7 @@ import {
 	applyNativeTransport,
 	driveNativeTransport,
 	installNativeTransportDriver,
+	isNativeTransportPlayPending,
 	isNativeTransportDriving,
 	uninstallNativeTransportDriver,
 	type NativeInvoke,
@@ -104,11 +105,13 @@ const absentInvoke: NativeInvoke = () => null;
 function installFakeHost(): {
 	completeListen(eventId?: number): void;
 	deliver(payload: NativePlaybackTransport): void;
+	setResponse(payload: NativePlaybackTransport): void;
 	teardown(): void;
 } {
 	const callbacks = new Map<number, (data: unknown) => void>();
 	let nextCallbackId = 1;
 	let pendingListen: ((id: number) => void) | null = null;
+	let response: NativePlaybackTransport = SAMPLE;
 
 	(globalThis as unknown as { window: unknown }).window = {
 		__TAURI_INTERNALS__: {
@@ -118,7 +121,7 @@ function installFakeHost(): {
 						pendingListen = resolve;
 					});
 				}
-				return Promise.resolve(undefined);
+				return Promise.resolve(response);
 			},
 			transformCallback(callback: (data: unknown) => void): number {
 				const id = nextCallbackId++;
@@ -142,6 +145,9 @@ function installFakeHost(): {
 			for (const callback of callbacks.values()) {
 				callback({ event: "octavius://playback-tick", payload, id: 1 });
 			}
+		},
+		setResponse(payload) {
+			response = payload;
 		},
 		teardown() {
 			delete (globalThis as unknown as { window?: unknown }).window;
@@ -172,6 +178,27 @@ test('pause issues exactly "octavius_playback_pause"', async () => {
 	const { calls, invoke } = recordingInvoke();
 	await createNativeTransportRouter(invoke).pause();
 	assert.deepEqual(calls, [{ command: "octavius_playback_pause", args: undefined }]);
+});
+
+test("a paused Play response keeps preroll pending until native playback starts", async () => {
+	uninstallNativeTransportDriver();
+	const host = installFakeHost();
+	try {
+		installNativeTransportDriver();
+		host.completeListen(1);
+		await flush();
+		host.setResponse({ ...SAMPLE, sequence: 12, playing: false, playhead_ms: 800 });
+
+		await driveNativeTransport({ type: "play" });
+		assert.equal(isNativeTransportPlayPending(), true);
+
+		host.deliver({ ...SAMPLE, sequence: 13, playing: true, playhead_ms: 800 });
+		assert.equal(isNativeTransportPlayPending(), false);
+	} finally {
+		host.teardown();
+		uninstallNativeTransportDriver();
+		setNativePlayheadAuthority(false);
+	}
 });
 
 test("toggle mirrors the current UI state instead of guessing", async () => {
