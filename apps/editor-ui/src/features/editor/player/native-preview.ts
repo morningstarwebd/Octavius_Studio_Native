@@ -102,7 +102,7 @@ export {
  * one definition without widening any ban.
  */
 export const NATIVE_BUILD_REV =
-	"transport-trace+livefetch-guard+stream-rev+audio-stale-guard+pause-dedup+resume-keep+audio-age+dec-stall+blit-lut/2026-10-14" as const;
+	"transport-trace+livefetch-guard+stream-rev+audio-stale-guard+pause-dedup+resume-keep+audio-age+dec-stall+blit-lut+frame-id/2026-10-18" as const;
 
 /**
  * The native event name. Kept as a named constant so the surface is declared
@@ -153,6 +153,16 @@ export interface NativePreviewImage {
 	 * the screen, not just that the renderer ran.
 	 */
 	revision?: number;
+	/** Native ring frame identity; absent for on-demand scrub renders. */
+	frame_index?: number;
+	/** Native transport sequence that owns this frame's playback session. */
+	transport_sequence?: number;
+	/** Ring publication identity, unique within this process. */
+	ring_sequence?: number;
+	/** Preview generation used by stale-work fencing. */
+	generation?: number;
+	/** Requested timeline timestamp in microseconds. */
+	timestamp_us?: number;
 }
 
 /**
@@ -177,12 +187,17 @@ export interface NativePreviewFrame extends NativePreviewImage {
 	revision?: number;
 }
 
-/** The six wire fields, used by the contract test to detect drift. */
+/** Wire fields, used by the contract test to detect drift. */
 export const NATIVE_PREVIEW_FRAME_FIELDS = [
 	"transport",
 	"width",
 	"height",
 	"png_base64",
+	"frame_index",
+	"transport_sequence",
+	"ring_sequence",
+	"generation",
+	"timestamp_us",
 	"skipped_sources",
 	"revision",
 ] as const satisfies readonly (keyof NativePreviewFrame)[];
@@ -192,6 +207,11 @@ export const NATIVE_PREVIEW_IMAGE_FIELDS = [
 	"width",
 	"height",
 	"png_base64",
+	"frame_index",
+	"transport_sequence",
+	"ring_sequence",
+	"generation",
+	"timestamp_us",
 	"skipped_sources",
 	"revision",
 ] as const satisfies readonly (keyof NativePreviewImage)[];
@@ -418,7 +438,7 @@ let arrivalsSinceDiag = 0;
 /**
  * Wall time (`performance.now`) of the most recent arrival. Compared against
  * the overlay's image `onLoad` in `reportNativePreviewDecoded` to measure
- * the arrival→paint span — the only UI-display latency number that is
+ * the arrival→decode span — the only UI-display latency number that is
  * measurable without a shared clock with the Rust side.
  */
 let lastArrivalMs = 0;
@@ -427,10 +447,10 @@ let lastArrivalMs = 0;
  * Most recent arrival→decode span in ms (`null` = no decode reported yet).
  * Approximate by construction: newest-wins coalescing means the decoded
  * frame may be newer than some arrivals counted against it, so this reads as
- * "how long the freshest painted pixels took to reach the screen", never as
+ * "how long the freshest image took to decode after arrival", never as
  * a per-frame pipeline stage.
  */
-let lastArrivalToPaintMs: number | null = null;
+let lastArrivalToDecodeMs: number | null = null;
 
 function flushCoalesced(): void {
 	flushScheduled = false;
@@ -475,9 +495,9 @@ export interface NativePreviewDeliveryStats {
 	coalesced: number;
 	/**
 	 * Most recent arrival→decode span in ms (`null` = no decode reported
-	 * yet). Approximate by construction — see `lastArrivalToPaintMs`.
+	 * yet). Approximate by construction — see `lastArrivalToDecodeMs`.
 	 */
-	lastArrivalToPaintMs: number | null;
+	lastArrivalToDecodeMs: number | null;
 }
 
 export function getNativePreviewDeliveryStats(): NativePreviewDeliveryStats {
@@ -487,7 +507,7 @@ export function getNativePreviewDeliveryStats(): NativePreviewDeliveryStats {
 		decoded: decodedCount,
 		decodeErrors: decodeErrorCount,
 		coalesced: arrivalCount - deliveredCount,
-		lastArrivalToPaintMs,
+		lastArrivalToDecodeMs,
 	};
 }
 
@@ -497,11 +517,25 @@ export function getNativePreviewDeliveryStats(): NativePreviewDeliveryStats {
  * proves WHICH slider value reached the screen: compare with the scrub
  * `done … rev=<n> PUBLISHED` line for the same revision.
  */
-export function reportNativePreviewDecoded(revision?: number): void {
+export function reportNativePreviewDecoded(image?: NativePreviewImage): void {
 	decodedCount += 1;
-	if (typeof revision === "number") lastDecodedRevision = revision;
+	if (typeof image?.revision === "number") lastDecodedRevision = image.revision;
 	if (lastArrivalMs > 0) {
-		lastArrivalToPaintMs = performance.now() - lastArrivalMs;
+		lastArrivalToDecodeMs = performance.now() - lastArrivalMs;
+	}
+	if (typeof image?.frame_index === "number" && isNativeShell()) {
+		pvLog(
+			"preview-frame decoded",
+			`session=${image.transport_sequence ?? "-"}`,
+			`frame=${image.frame_index}`,
+			`ring=${image.ring_sequence ?? "-"}`,
+			`generation=${image.generation ?? "-"}`,
+			`timestamp_us=${image.timestamp_us ?? "-"}`,
+			`projrev=${image.revision ?? "-"}`,
+			lastArrivalToDecodeMs === null
+				? "arrival-to-decode=-"
+				: `arrival-to-decode=${lastArrivalToDecodeMs.toFixed(1)}ms`,
+		);
 	}
 }
 
@@ -547,11 +581,14 @@ export function publishNativePreviewImage(image: NativePreviewImage): void {
 				`${image.width}x${image.height}`,
 				`skipped=${(image.skipped_sources ?? []).length}`,
 				(image.skipped_sources ?? []).join(",") || "-",
+				typeof image.frame_index === "number"
+					? `session=${image.transport_sequence ?? "-"} frame=${image.frame_index} ring=${image.ring_sequence ?? "-"} gen=${image.generation ?? "-"} timestamp_us=${image.timestamp_us ?? "-"}`
+					: "frame_identity=-",
 				`x${arrivalsSinceDiag}`,
 				typeof image.revision === "number" ? `projrev=${image.revision}` : "projrev=-",
-				lastArrivalToPaintMs === null
-					? "paintlag=-"
-					: `paintlag=${lastArrivalToPaintMs.toFixed(1)}ms`,
+				lastArrivalToDecodeMs === null
+					? "decodelag=-"
+					: `decodelag=${lastArrivalToDecodeMs.toFixed(1)}ms`,
 			);
 			lastDiagDims = dims;
 			lastDiagMs = now;
@@ -623,6 +660,11 @@ function subscribePreviewStream(myGeneration: number): void {
 				width: frame.width,
 				height: frame.height,
 				png_base64: frame.png_base64,
+				frame_index: frame.frame_index,
+				transport_sequence: frame.transport_sequence,
+				ring_sequence: frame.ring_sequence,
+				generation: frame.generation,
+				timestamp_us: frame.timestamp_us,
 				skipped_sources: frame.skipped_sources,
 				...(typeof frame.revision === "number" ? { revision: frame.revision } : {}),
 			});
