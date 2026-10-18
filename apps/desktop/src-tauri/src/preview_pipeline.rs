@@ -2029,6 +2029,28 @@ pub struct FastPathCache {
     consecutive_misses: u32,
 }
 
+fn queue_fast_path_warm_requests(
+    plan: &octavius_playback::fast_path::FastPathPlan,
+    target_ms: f64,
+    fps: f64,
+    duration_ms: f64,
+    warm_requests: &octavius_playback::scene::WarmRequestQueue,
+) {
+    let raw = plan.trim_from + (target_ms - plan.display_from);
+    let local_ms = if plan.trim_to > plan.trim_from {
+        raw.clamp(plan.trim_from, plan.trim_to)
+    } else {
+        raw.max(plan.trim_from)
+    };
+    let frame_duration_ms = 1000.0 / fps.max(1.0);
+    for step in 1..=3 {
+        let source_ms = local_ms + frame_duration_ms * f64::from(step);
+        if duration_ms <= 0.0 || source_ms < duration_ms {
+            warm_requests.push(&plan.src, source_ms);
+        }
+    }
+}
+
 impl FastPathCache {
     /// Empty cache: the plan compiles on the first live tick.
     pub fn new() -> Self {
@@ -2082,6 +2104,7 @@ pub fn render_frame_fast(
     raster_h: u32,
     cancel: &Arc<AtomicBool>,
     snapshot_us: u64,
+    warm_requests: Option<&octavius_playback::scene::WarmRequestQueue>,
 ) -> FastTickOutcome {
     use octavius_playback::fast_path::{
         compile_fast_plan, render_fast, FastOutcome, FAST_PATH_MAX_MISSES,
@@ -2109,6 +2132,22 @@ pub fn render_frame_fast(
     let Some(plan) = cache.plan.clone() else {
         return FastTickOutcome::Fallback;
     };
+    // This path bypasses EvaluationEngine, which normally discovers visible
+    // media and feeds the decode warmer. Keep that same prefetch contract for
+    // fast-path scenes, including misses: without it a seek/underflow can
+    // leave the non-blocking decoder permanently behind while every tick only
+    // returns HoldLast.
+    if let Some(warm_requests) = warm_requests {
+        if let Some(provider) = snapshot.providers.get(&plan.src) {
+            queue_fast_path_warm_requests(
+                &plan,
+                time_ms,
+                fps,
+                provider.duration_ms(),
+                warm_requests,
+            );
+        }
+    }
     match render_fast(&plan, &snapshot.providers, time_ms, cancel) {
         FastOutcome::Presented {
             width: out_w,
@@ -2244,6 +2283,27 @@ fn unrenderable_clip_type(clip_type: &ClipType) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fast_path_feeds_the_decode_warmer_for_the_next_visible_source_frames() {
+        let plan = octavius_playback::fast_path::FastPathPlan {
+            src: "asset://clip.mp4".to_string(),
+            display_from: 1_000.0,
+            display_to: 2_000.0,
+            trim_from: 5_000.0,
+            trim_to: 6_000.0,
+            raster_w: 320,
+            raster_h: 180,
+        };
+        let warm = octavius_playback::scene::WarmRequestQueue::new();
+        queue_fast_path_warm_requests(&plan, 1_100.0, 30.0, 5_150.0, &warm);
+        let mut requests = Vec::new();
+        warm.drain_into(&mut requests);
+
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].0, "asset://clip.mp4");
+        assert!((requests[0].1 - (5_100.0 + 1_000.0 / 30.0)).abs() < 0.01);
+    }
 
     /// The scheduler is empty by default; a fresh publish is readable.
     #[test]
