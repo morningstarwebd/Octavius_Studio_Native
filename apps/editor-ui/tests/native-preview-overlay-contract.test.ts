@@ -127,6 +127,11 @@ const SAMPLE_FRAME: NativePreviewFrame = {
 	width: 640,
 	height: 360,
 	png_base64: TINY_PNG_B64,
+	frame_index: 37,
+	transport_sequence: 7,
+	ring_sequence: 92,
+	generation: 4,
+	timestamp_us: 1_234_500,
 };
 
 /** Render the consumer the way React would, with no DOM available. */
@@ -238,7 +243,7 @@ test("paints a streamed frame as an <img>", () => {
 test("reports the image lifecycle instead of assuming delivery painted", () => {
 	const source = code(OVERLAY_SRC);
 	assert.ok(
-		source.includes("onLoad={() => reportNativePreviewDecoded(frame.revision)}"),
+		source.includes("onLoad={() => reportNativePreviewDecoded(frame)}"),
 		"successful image loads must be reported with the frame revision",
 	);
 	assert.ok(
