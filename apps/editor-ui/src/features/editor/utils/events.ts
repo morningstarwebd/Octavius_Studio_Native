@@ -1,4 +1,5 @@
-import { engineStore, updateDetails } from "../engine";
+import { updateDetails } from "../engine";
+import { dispatchEditorCommand, dispatchEditorCommands } from "../bridge/dispatch-facade";
 
 type EventCallback = (data: any) => void;
 const listeners: Map<string, EventCallback[]> = new Map();
@@ -6,7 +7,7 @@ const listeners: Map<string, EventCallback[]> = new Map();
 export const dispatch = (event: string, data?: any) => {
   if (event === "ADD_ANIMATION") {
     const { id, animations } = data.payload;
-    engineStore.dispatch(updateDetails(id, { animations }));
+    void dispatchEditorCommand(updateDetails(id, { animations }));
     return;
   }
 
@@ -14,14 +15,14 @@ export const dispatch = (event: string, data?: any) => {
     const payload = data.payload;
     // Support both formats: { id: { details } } (crop-modal) and { id, details }
     if (payload.id && payload.details) {
-      engineStore.dispatch(updateDetails(payload.id, payload.details));
+      void dispatchEditorCommand(updateDetails(payload.id, payload.details));
     } else {
       // { [clipId]: { details: {...} } } format
-      Object.entries(payload).forEach(([clipId, update]) => {
-        if ((update as any)?.details) {
-          engineStore.dispatch(updateDetails(clipId, (update as any).details));
-        }
-      });
+      const commands = Object.entries(payload).flatMap(([clipId, update]) =>
+        (update as any)?.details ? [updateDetails(clipId, (update as any).details)] : [],
+      );
+      if (commands.length > 1) void dispatchEditorCommands(commands);
+      else if (commands.length === 1) void dispatchEditorCommand(commands[0]);
     }
     return;
   }
