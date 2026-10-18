@@ -21,6 +21,7 @@ import { test } from "node:test";
 
 import type { NativeInvoke } from "../src/features/editor/bridge/native-media-client";
 import { createNativeReadbackClient } from "../src/features/editor/bridge/native-readback-client";
+import type { PreviewDiagSnapshot } from "../src/features/editor/bridge/native-readback-client";
 import type { NativePreviewReadback } from "../src/features/editor/bridge/native-readback-client";
 import {
 	__resetReadbackMemoForTests,
@@ -101,6 +102,61 @@ test("off-shell the leg resolves null and issues nothing", async () => {
 
 	assert.equal(await client.readPreviewFrame(), null);
 	assert.equal(calls.length, 0);
+});
+
+test("readPreviewDiag issues the octavius_preview_diag literal with no arguments", async () => {
+	const calls: Call[] = [];
+	const view: PreviewDiagSnapshot = {
+		counters: {
+			"diag.worker_state": "waiting",
+			"diag.worker_ms_since_progress": "1500",
+			"diag.render_requests": "3",
+			"diag.ring_published": "1",
+			"diag.delivery_takes": "1",
+			"diag.last_error": "",
+		},
+		events: [
+			{
+				at_ms: 10,
+				stage: "worker",
+				kind: "wait-enter",
+				frame: 0,
+				seq: 0,
+				gen: 4,
+				rev: 1,
+				time_us: 0,
+				detail: 4,
+				message: null,
+			},
+		],
+	};
+	const client = createNativeReadbackClient(recordingInvoke(calls, view));
+
+	assert.deepEqual(await client.readPreviewDiag(), view);
+	assert.deepEqual(calls, [
+		{ command: "octavius_preview_diag", args: undefined },
+	]);
+});
+
+test("a PANICKED worker state survives the diag leg verbatim", async () => {
+	// The whole point of this surface: a worker that unwound is reported as
+	// `panicked` with its error, which is indistinguishable from `waiting`
+	// unless the state name is carried across the IPC boundary intact.
+	const view: PreviewDiagSnapshot = {
+		counters: {
+			"diag.worker_state": "panicked",
+			"diag.last_error": "called `Option::unwrap()` on a `None` value",
+		},
+		events: [],
+	};
+	const client = createNativeReadbackClient(recordingInvoke([], view));
+
+	const got = await client.readPreviewDiag();
+	assert.equal(got?.counters["diag.worker_state"], "panicked");
+	assert.ok(
+		(got?.counters["diag.last_error"] ?? "").includes("unwrap()"),
+		"the panic message must survive the IPC boundary",
+	);
 });
 
 test("the diagnostics leg issues its literal and is inert off-shell", async () => {
