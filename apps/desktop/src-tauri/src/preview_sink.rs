@@ -437,6 +437,11 @@ impl PreviewSink for PngPreviewSink {
             width: frame.width,
             height: frame.height,
             png_base64,
+            frame_index: descriptor.frame_index(),
+            transport_sequence: descriptor.sequence(),
+            ring_sequence: descriptor.ring_sequence(),
+            generation: descriptor.generation(),
+            timestamp_us: descriptor.timestamp_us(),
             skipped_sources: frame.skipped_sources,
             // The same revision the render worker stamped on the ring
             // descriptor: lets the UI attribute a delivered playback frame to
@@ -444,9 +449,30 @@ impl PreviewSink for PngPreviewSink {
             revision: descriptor.revision(),
         };
         let _emit_t0 = Instant::now();
-        let _ = app.emit("octavius://preview-frame", payload);
+        // The emit RESULT was previously discarded (`let _ = ...`) while
+        // `render-loop.emitted` was incremented unconditionally and `Ok(Png)`
+        // returned either way. An emit that never reached the page was
+        // therefore reported to the terminal as a successful fallback, which
+        // is exactly how a dead producer and a dead transport looked
+        // identical. Delivery policy is unchanged: a failed emit is still not
+        // escalated into a delivery failure (there is no further fallback for
+        // this frame), but it is now counted and named for what it is.
+        match app.emit("octavius://preview-frame", payload) {
+            Ok(()) => super::trace_counter(state, "render-loop.emitted"),
+            Err(error) => {
+                super::trace_counter(state, "render-loop.emit-failed");
+                tracing::warn!(
+                    target: "native_preview",
+                    frame = delivered_frame_index,
+                    generation = descriptor.generation(),
+                    revision = descriptor.revision(),
+                    ring_sequence = descriptor.ring_sequence(),
+                    error = %error,
+                    "[NATIVE-PREVIEW][SINK] PNG fallback emit FAILED; the frame did not reach the page",
+                );
+            }
+        }
         super::trace_perf(state, "render-loop.emit", _emit_t0);
-        super::trace_counter(state, "render-loop.emitted");
         super::trace_perf(state, "render-loop.encoded", _t0);
         // Start (or restart) the emit interval only when a frame actually
         // travelled — an encode failure must not postpone the next attempt.
@@ -787,7 +813,26 @@ impl PreviewSink for PreviewSinkSelector {
                                 frame, descriptor, error,
                             )));
                         }
+                        tracing::warn!(
+                            target: "native_preview",
+                            frame = descriptor.frame_index(),
+                            sequence = descriptor.sequence(),
+                            ring_sequence = descriptor.ring_sequence(),
+                            generation = descriptor.generation(),
+                            revision = descriptor.revision(),
+                            error = %error,
+                            "[NATIVE-PREVIEW][SINK] shared-buffer post failed; using PNG fallback",
+                        );
+                        let was_sticky = stickiness.sticky;
                         stickiness.on_shared_failed();
+                        if !was_sticky && stickiness.sticky {
+                            tracing::warn!(
+                                target: "native_preview",
+                                frame = descriptor.frame_index(),
+                                failures = STICKY_AFTER_FAILURES,
+                                "[NATIVE-PREVIEW][SINK] PNG fallback latched after repeated shared-buffer failures",
+                            );
+                        }
                         return fallback.present(app, state, frame, descriptor);
                     }
                 }
