@@ -10,7 +10,7 @@ import { loadFonts } from "../../utils/fonts";
 import { dispatch } from "../../utils/events";
 import { useEngineDispatch } from "../../engine/engine-provider";
 import { updateDetails, updateTransform } from "../../engine/commands";
-import { engineStore } from "../../engine/engine-core";
+import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 import { EDIT_OBJECT } from "../../store/use-store";
 
 export const onChangeFontFamily = async (
@@ -29,7 +29,8 @@ export const onChangeFontFamily = async (
     ]);
   }
 
-  engineStore.dispatch(updateDetails(trackItem?.id as string, {
+  if (!trackItem?.id) return;
+  void dispatchEditorCommand(updateDetails(trackItem.id, {
           fontFamily: fontName,
           fontUrl: fontUrl
         }));
