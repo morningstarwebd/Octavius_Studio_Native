@@ -7,7 +7,7 @@ import { dispatch } from "../../utils/events";
 import { EDIT_OBJECT } from "../../store/use-store";
 import { useEngineDispatch } from "../../engine/engine-provider";
 import { updateDetails, updateTransform } from "../../engine/commands";
-import { engineStore } from "../../engine/engine-core";
+import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 
 function formatearNumero(num: number): number {
   return Number.isInteger(num) ? num : parseFloat(num.toFixed(2));
@@ -44,7 +44,7 @@ export const AnimationDuration = () => {
     (type: "in" | "out" | "loop", duration: number) => {
       if (!item) return;
 
-      engineStore.dispatch(updateDetails(activeIds[0], {
+      void dispatchEditorCommand(updateDetails(activeIds[0], {
             animations: {
               [type]: {
                 name: item.animations?.[type]?.name,
