@@ -13,7 +13,7 @@ import { useEffect, useState } from "react";
 import Opacity from "./opacity";
 import { useEngineDispatch } from "../../engine/engine-provider";
 import { updateDetails, updateTransform } from "../../engine/commands";
-import { engineStore } from "../../engine/engine-core";
+import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import ColorPicker from "@/components/color-picker";
@@ -610,7 +610,7 @@ const FontCase = ({ id }: { id: string }) => {
   const [value, setValue] = useState("none");
   const onChangeFontCase = (value: string) => {
     setValue(value);
-    engineStore.dispatch(updateDetails(id, {
+    void dispatchEditorCommand(updateDetails(id, {
             textTransform: value
           }));
   };
