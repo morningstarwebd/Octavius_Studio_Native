@@ -144,6 +144,16 @@ test("does NOT request while playing — the stream already covers it", () => {
 	);
 });
 
+test("does not issue a paused still request while Play preroll is pending", () => {
+	const h = harness();
+	createNativePreviewScrubber(h.deps).noteTransport(transport(false, 1234.5), true);
+	assert.deepEqual(
+		h.requests,
+		[],
+		"Rust intentionally reports paused until the preroll frame is ready; a still render here can cancel that preroll",
+	);
+});
+
 test("does not request when preview is switched off", () => {
 	const h = harness({ isEnabled: () => false });
 	const scrubber = createNativePreviewScrubber(h.deps);
@@ -357,8 +367,8 @@ test("the scrubber never writes the playhead, the store or the project", () => {
 test("the transport driver feeds the scrubber from the one place a transport lands", () => {
 	const source = readFileSync(TRANSPORT_DRIVER_SRC, "utf8");
 	assert.ok(
-		source.includes("noteNativePreviewTransport(t)"),
-		"applyNativeTransport must notify the scrubber",
+		source.includes("noteNativePreviewTransport(t, nativePlayPending)"),
+		"applyNativeTransport must tell the scrubber when native preroll owns the pixels",
 	);
 	// One call site, so pause / seek-while-paused / step-while-paused are all
 	// covered by the same rule rather than by three hand-written hooks.
@@ -431,6 +441,17 @@ test("a superseded render arriving as a raw string is equally benign", async () 
 	await flush();
 	assert.deepEqual(h.errors, []);
 	assert.deepEqual(h.published, []);
+});
+
+test("a decode rejection from a request invalidated by Play is treated as superseded", async () => {
+	const h = harness();
+	const scrubber = createNativePreviewScrubber(h.deps);
+	scrubber.refreshAt(1234.5);
+	scrubber.noteTransport(transport(true, 1234.5));
+	h.reject(0, new Error("DecodeError: preview generation superseded mid-wait"));
+	await flush();
+	assert.deepEqual(h.errors, [], "a stale seek's decode cancellation is not a live playback failure");
+	assert.deepEqual(h.published, [], "the cancelled seek frame must not paint over the stream");
 });
 
 test("a queued target cancels the in-flight render exactly once per wait", async () => {
