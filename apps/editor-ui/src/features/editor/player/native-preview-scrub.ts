@@ -250,7 +250,10 @@ export function createNativePreviewScrubber(
 					// either an `Error` or a raw string, so check both.
 					const message =
 						err instanceof Error ? err.message : typeof err === "string" ? err : "";
-					if (message.includes(SUPERSEDED_RENDER_MESSAGE)) {
+					if (
+						message.includes(SUPERSEDED_RENDER_MESSAGE) ||
+						(startedEpoch !== requestEpoch && queued === null)
+					) {
 						if (isNativeShell()) {
 							pvLog(`req=${requestId} reason=${reason} superseded (newer request won)`);
 						}
@@ -409,15 +412,22 @@ export function createNativePreviewScrubber(
 	return {
 		refreshAt,
 
-		noteTransport(transport: NativePlaybackTransport): void {
+		noteTransport(
+			transport: NativePlaybackTransport,
+			playPending = false,
+		): void {
 			// While playing the stream is authoritative and already delivering; an
 			// on-demand request would render the same pixels twice. Invalidate
 			// any paused request so a late response cannot overwrite the stream.
 			// A failed subscription is also retried here, once per transition, so
 			// playback itself restores live delivery instead of leaving it silent.
-			if (transport.playing) {
+			if (transport.playing || playPending) {
 				if (isNativeShell()) {
-					pvLog(`transport playing seq=${transport.sequence} playhead=${transport.playhead_ms}ms (stream owns pixels, scrub idle)`);
+					pvLog(
+						playPending && !transport.playing
+							? `transport play pending seq=${transport.sequence} playhead=${transport.playhead_ms}ms (preroll owns pixels, scrub idle)`
+							: `transport playing seq=${transport.sequence} playhead=${transport.playhead_ms}ms (stream owns pixels, scrub idle)`,
+					);
 				}
 				invalidateRequests();
 				lastPausedSequence = null;
@@ -495,6 +505,9 @@ export function refreshNativePreviewNow(opts?: PreviewRefreshOpts): void {
  * it covers every route into a paused state — command, seek, step, or the clock's
  * own final tick — without a second subscription.
  */
-export function noteNativePreviewTransport(transport: NativePlaybackTransport): void {
-	nativePreviewScrubber.noteTransport(transport);
+export function noteNativePreviewTransport(
+	transport: NativePlaybackTransport,
+	playPending = false,
+): void {
+	nativePreviewScrubber.noteTransport(transport, playPending);
 }
