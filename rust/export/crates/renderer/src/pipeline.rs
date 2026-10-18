@@ -26,6 +26,14 @@ fn should_log_frame(frame_idx: u64) -> bool {
     frame_idx == 0 || frame_idx % 15 == 0
 }
 
+fn gpu_failure_reason(reason: GpuFetchFailureReason) -> FrameFetchFailureReason {
+    match reason {
+        GpuFetchFailureReason::ProviderNotFound => FrameFetchFailureReason::NoProvider,
+        GpuFetchFailureReason::DecodeFailed => FrameFetchFailureReason::DecodeError,
+        GpuFetchFailureReason::Cancelled => FrameFetchFailureReason::Cancelled,
+    }
+}
+
 /// One warm GPU device shared by preview contexts, with single-flight
 /// initialization.
 ///
@@ -480,10 +488,7 @@ impl RenderPipeline {
         let gpu_failures: Vec<FrameFetchFailure> = raw_gpu
             .into_iter()
             .map(|failure| {
-                let reason = match failure.reason {
-                    GpuFetchFailureReason::ProviderNotFound => FrameFetchFailureReason::NoProvider,
-                    GpuFetchFailureReason::DecodeFailed => FrameFetchFailureReason::DecodeError,
-                };
+                let reason = gpu_failure_reason(failure.reason);
                 let clip_id = self.clip_for_src(&failure.src);
                 FrameFetchFailure {
                     clip_id,
@@ -504,6 +509,7 @@ impl RenderPipeline {
                     FrameFetchFailureReason::NoProvider => 0u8,
                     FrameFetchFailureReason::DecodeError => 1u8,
                     FrameFetchFailureReason::SizeMismatch => 2u8,
+                    FrameFetchFailureReason::Cancelled => 3u8,
                 };
                 seen.insert((
                     failure.node_id.clone(),
@@ -1106,6 +1112,18 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicU64;
+
+    #[test]
+    fn gpu_cancellation_stays_distinct_from_real_decode_failure() {
+        assert_eq!(
+            gpu_failure_reason(GpuFetchFailureReason::Cancelled),
+            FrameFetchFailureReason::Cancelled,
+        );
+        assert_eq!(
+            gpu_failure_reason(GpuFetchFailureReason::DecodeFailed),
+            FrameFetchFailureReason::DecodeError,
+        );
+    }
 
     #[test]
     fn shared_device_starts_cold_and_unclaimed() {
