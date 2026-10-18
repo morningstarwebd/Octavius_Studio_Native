@@ -176,6 +176,10 @@ pub enum GpuFetchFailureReason {
     /// A provider exists but `get_frame` failed, or it returned the
     /// decoder's gray-16 fallback pixels (the outgoing-tail dead zone).
     DecodeFailed,
+    /// A preview request was cancelled because a newer generation replaced it.
+    /// This is control flow, not media corruption, and must never be surfaced
+    /// to the editor as a decoder failure.
+    Cancelled,
 }
 
 /// Per-kind wall times (microseconds) accumulated over one [`RenderGraphExecutor::execute`] call.
@@ -1986,28 +1990,52 @@ impl RenderGraphExecutor {
                 f
             }
             Err(e) => {
+                let cancelled = ner_decoder::is_preview_cancel_error(&e);
+                let failure_reason = if cancelled {
+                    GpuFetchFailureReason::Cancelled
+                } else {
+                    GpuFetchFailureReason::DecodeFailed
+                };
                 if let Some(cached) = self.last_good_media.get(node_id).cloned() {
-                    tracing::error!(
-                        "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} decode_failed={:?} — holding last good frame",
-                        node_id, src, frame_idx, local_time_ms, e,
-                    );
+                    if cancelled {
+                        tracing::debug!(
+                            target: "native_preview",
+                            node = node_id,
+                            frame = frame_idx,
+                            "GPU media request cancelled by a newer preview generation; holding last good frame",
+                        );
+                    } else {
+                        tracing::error!(
+                            "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} decode_failed={:?} — holding last good frame",
+                            node_id, src, frame_idx, local_time_ms, e,
+                        );
+                    }
                     self.record_fetch_failure(
                         node_id,
                         src,
                         local_time_ms,
-                        GpuFetchFailureReason::DecodeFailed,
+                        failure_reason,
                     );
                     return Ok(cached);
                 }
-                tracing::error!(
-                    "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} decoded=false error={:?} fallback=create_blank_texture reason=decode_failed",
-                    node_id, src, frame_idx, local_time_ms, e,
-                );
+                if cancelled {
+                    tracing::debug!(
+                        target: "native_preview",
+                        node = node_id,
+                        frame = frame_idx,
+                        "GPU media request cancelled by a newer preview generation; no frame published",
+                    );
+                } else {
+                    tracing::error!(
+                        "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} decoded=false error={:?} fallback=create_blank_texture reason=decode_failed",
+                        node_id, src, frame_idx, local_time_ms, e,
+                    );
+                }
                 self.record_fetch_failure(
                     node_id,
                     src,
                     local_time_ms,
-                    GpuFetchFailureReason::DecodeFailed,
+                    failure_reason,
                 );
                 return self.create_blank_texture(w, h);
             }
