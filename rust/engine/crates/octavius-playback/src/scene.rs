@@ -1366,6 +1366,17 @@ impl PreviewRenderContext {
     ) -> anyhow::Result<GpuRender> {
         use std::sync::atomic::Ordering;
 
+        // The GPU pipeline is created lazily below. The caller configures an
+        // already-existing GPU slot before entering this function, but on the
+        // first live frame there is no slot yet, so that configuration cannot
+        // reach the newly constructed pipeline. Reapply the context's live
+        // policy after lazy initialization and after any size reseat. Without
+        // this, the first GPU render uses still-frame (blocking) decode and
+        // reports live_tick=0, which can stall Play on the exact frame that
+        // should preroll playback.
+        let live_nonblocking = self.live_nonblocking;
+        let live_tick = self.live_tick;
+
         if self.gpu_policy == GpuBackendPolicy::Disabled {
             return Ok(GpuRender::Unavailable);
         }
@@ -1453,6 +1464,8 @@ impl PreviewRenderContext {
             slot.pipeline.set_font_store(Arc::clone(font_store));
             slot.font_store = Arc::clone(font_store);
         }
+        slot.pipeline.set_live_nonblocking(live_nonblocking);
+        slot.pipeline.set_live_tick(live_tick);
         if cancel.load(Ordering::Acquire) {
             return Ok(GpuRender::Cancelled);
         }
@@ -2677,6 +2690,95 @@ mod tests {
             stages.raster.visible_clips >= 1,
             "the project's clip is visible at 2000ms"
         );
+    }
+
+    #[test]
+    fn first_lazy_gpu_frame_uses_live_nonblocking_media_fetch() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct LiveProbe {
+            blocking_fetches: AtomicUsize,
+            live_fetches: AtomicUsize,
+            live_tick: AtomicUsize,
+        }
+
+        impl ner_decoder::FrameProvider for LiveProbe {
+            fn dimensions(&self) -> (u32, u32) {
+                (64, 36)
+            }
+
+            fn get_frame(&self, time_ms: f64) -> anyhow::Result<ner_decoder::VideoFrame> {
+                self.blocking_fetches.fetch_add(1, Ordering::Relaxed);
+                Ok(frame(time_ms))
+            }
+
+            fn try_get_frame(&self, time_ms: f64) -> Option<ner_decoder::VideoFrame> {
+                self.live_fetches.fetch_add(1, Ordering::Relaxed);
+                Some(frame(time_ms))
+            }
+
+            fn note_live_tick(&self, tick: u64) {
+                self.live_tick.store(tick as usize, Ordering::Relaxed);
+            }
+        }
+
+        fn frame(time_ms: f64) -> ner_decoder::VideoFrame {
+            let mut data = vec![0; 64 * 36 * 4];
+            for pixel in data.chunks_exact_mut(4) {
+                pixel.copy_from_slice(&[180, 32, 16, 255]);
+            }
+            ner_decoder::VideoFrame {
+                width: 64,
+                height: 36,
+                data,
+                pts_ms: time_ms,
+            }
+        }
+
+        let mut project = project_with_clip();
+        let clip = project.clips.get_mut("c1").expect("fixture clip");
+        clip.clip_type = ClipType::Video;
+        clip.details = serde_json::json!({"src": "live-probe.mp4", "width": 64, "height": 36});
+        let state = project_to_state(&project);
+        let probe = Arc::new(LiveProbe {
+            blocking_fetches: AtomicUsize::new(0),
+            live_fetches: AtomicUsize::new(0),
+            live_tick: AtomicUsize::new(0),
+        });
+        let provider: Arc<dyn ner_decoder::FrameProvider> = probe.clone();
+        let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> =
+            HashMap::from([("live-probe.mp4".to_string(), provider)]);
+        let font_store = Arc::new(FontStore::new());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut context = PreviewRenderContext::new_with_gpu_policy(GpuBackendPolicy::Auto);
+        context.set_live_nonblocking(true);
+        context.set_live_tick(4242);
+
+        context
+            .render_preview_cancellable_with_state(
+                &state,
+                scene_fps(&project),
+                2000.0,
+                64,
+                36,
+                &providers,
+                &font_store,
+                &cancel,
+                1.0,
+            )
+            .expect("live render must not fail")
+            .expect("live frame must render");
+
+        assert_eq!(
+            probe.blocking_fetches.load(Ordering::Relaxed),
+            0,
+            "the first lazily-created GPU pipeline must not use still-mode decoding"
+        );
+        assert!(
+            probe.live_fetches.load(Ordering::Relaxed) > 0,
+            "the first live frame must use the non-blocking provider path"
+        );
+        assert_eq!(probe.live_tick.load(Ordering::Relaxed), 4242);
     }
 
     /// A request cancelled before it starts yields no frame AND does no work —
