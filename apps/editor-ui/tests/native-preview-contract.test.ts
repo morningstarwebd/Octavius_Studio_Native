@@ -227,6 +227,11 @@ const SAMPLE_FRAME: NativePreviewFrame = {
 	width: 640,
 	height: 360,
 	png_base64: TINY_PNG_B64,
+	frame_index: 37,
+	transport_sequence: 7,
+	ring_sequence: 92,
+	generation: 4,
+	timestamp_us: 1_234_500,
 	skipped_sources: SKIPPED_SOURCES,
 	// The live stream carries the worker's snapshot revision (playback-path
 	// stale-frame diagnosis) — same field the scrub path already sent.
@@ -250,6 +255,11 @@ const SAMPLE_IMAGE: NativePreviewImage = {
 	width: SAMPLE_FRAME.width,
 	height: SAMPLE_FRAME.height,
 	png_base64: SAMPLE_FRAME.png_base64,
+	frame_index: SAMPLE_FRAME.frame_index,
+	transport_sequence: SAMPLE_FRAME.transport_sequence,
+	ring_sequence: SAMPLE_FRAME.ring_sequence,
+	generation: SAMPLE_FRAME.generation,
+	timestamp_us: SAMPLE_FRAME.timestamp_us,
 	skipped_sources: SAMPLE_FRAME.skipped_sources,
 	// The stream revision narrows into the mirror with the pixels (stale
 	// playback frames stay attributable). A scrub frame WITH a revision must
@@ -402,10 +412,22 @@ test("the handler receives the {event, payload, id} envelope and unwraps the pay
 // the payload contract (Rust `PreviewFrame`)
 // ---------------------------------------------------------------------------
 
-test("the wire shape is exactly the six Rust `PreviewFrame` fields", () => {
+test("the wire shape is exactly the Rust `PreviewFrame` fields", () => {
 	assert.deepEqual(
 		[...NATIVE_PREVIEW_FRAME_FIELDS],
-		["transport", "width", "height", "png_base64", "skipped_sources", "revision"],
+		[
+			"transport",
+			"width",
+			"height",
+			"png_base64",
+			"frame_index",
+			"transport_sequence",
+			"ring_sequence",
+			"generation",
+			"timestamp_us",
+			"skipped_sources",
+			"revision",
+		],
 		"a renamed Rust field must break this, not arrive as undefined",
 	);
 	// The declared field list must match the interface at runtime.
@@ -927,7 +949,7 @@ test("a burst of arrivals before paint delivers only the newest frame", () => {
 	}
 });
 
-test("the overlay decode reports an arrival-to-paint span", () => {
+test("the overlay decode reports an arrival-to-decode span", () => {
 	// P2: the only UI-display latency number measurable without a shared
 	// clock with Rust — arrival (publish) to image decode (onLoad).
 	reset();
@@ -938,11 +960,11 @@ test("the overlay decode reports an arrival-to-paint span", () => {
 
 		publishNativePreviewImage({ width: 64, height: 36, png_base64: TINY_PNG_B64 });
 		reportNativePreviewDecoded();
-		const { lastArrivalToPaintMs } = getNativePreviewDeliveryStats();
-		assert.equal(typeof lastArrivalToPaintMs, "number");
+		const { lastArrivalToDecodeMs } = getNativePreviewDeliveryStats();
+		assert.equal(typeof lastArrivalToDecodeMs, "number");
 		assert.ok(
-			(lastArrivalToPaintMs ?? -1) >= 0,
-			`paint span must be non-negative, got ${lastArrivalToPaintMs}`,
+			(lastArrivalToDecodeMs ?? -1) >= 0,
+			`decode span must be non-negative, got ${lastArrivalToDecodeMs}`,
 		);
 	} finally {
 		host.teardown();
