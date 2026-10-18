@@ -5,6 +5,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useEngineSelector } from "../engine/engine-provider";
 import { selectActiveClip, selectSelection } from "../engine/selectors";
 import { engineStore, updateDetails } from "../engine";
+import { dispatchEditorCommands } from "../bridge/dispatch-facade";
 import { computeFrameBasedStyle, resolveGalleryAnimation } from "../player/animated/css-keyframes";
 
 type AnimKind = {
@@ -466,7 +467,7 @@ const AnimationGalleryPanel: React.FC = () => {
   const handleApply = (key: string) => {
     if (captionClipIds.length === 0) return;
     const item = ANIMATIONS.find((a) => a.key === key);
-    for (const id of captionClipIds) {
+    void dispatchEditorCommands(captionClipIds.map((id) => {
       const animations = item?.loop
         ? { in: null, out: null, loop: { name: key } }
         : {
@@ -474,54 +475,38 @@ const AnimationGalleryPanel: React.FC = () => {
             out: null,
             loop: null,
           };
-      engineStore.dispatch(
-        updateDetails(id, {
-          animations,
-          perWordStaggerMs: item?.defaultStaggerMs ?? 40,
-          animDurationMs: item?.defaultDurationMs ?? 250,
-        }),
-      );
-    }
+      return updateDetails(id, {
+        animations,
+        perWordStaggerMs: item?.defaultStaggerMs ?? 40,
+        animDurationMs: item?.defaultDurationMs ?? 250,
+      });
+    }));
   };
 
   const handleDurationChange = (ms: number) => {
-    for (const id of captionClipIds) {
-      engineStore.dispatch(updateDetails(id, { animDurationMs: ms }));
-    }
+    void dispatchEditorCommands(captionClipIds.map((id) => updateDetails(id, { animDurationMs: ms })));
   };
 
   const handleStaggerChange = (ms: number) => {
-    for (const id of captionClipIds) {
-      engineStore.dispatch(updateDetails(id, { perWordStaggerMs: ms }));
-    }
+    void dispatchEditorCommands(captionClipIds.map((id) => updateDetails(id, { perWordStaggerMs: ms })));
   };
 
   const handleImpactChange = (v: number) => {
-    for (const id of captionClipIds) {
-      engineStore.dispatch(updateDetails(id, { impactIntensity: v }));
-    }
+    void dispatchEditorCommands(captionClipIds.map((id) => updateDetails(id, { impactIntensity: v })));
   };
 
   const handleVariableChange = (v: number) => {
-    for (const id of captionClipIds) {
-      engineStore.dispatch(updateDetails(id, { motionVariability: v }));
-    }
+    void dispatchEditorCommands(captionClipIds.map((id) => updateDetails(id, { motionVariability: v })));
   };
 
   const handleWordSelectionChange = (indices: number[]) => {
-    for (const id of captionClipIds) {
-      engineStore.dispatch(updateDetails(id, { animatedWordIndices: indices }));
-    }
+    void dispatchEditorCommands(captionClipIds.map((id) => updateDetails(id, { animatedWordIndices: indices })));
   };
 
   const handleClearAnimation = () => {
-    for (const id of captionClipIds) {
-      engineStore.dispatch(
-        updateDetails(id, {
-          animations: { in: null, out: null, loop: null },
-        }),
-      );
-    }
+    void dispatchEditorCommands(captionClipIds.map((id) => updateDetails(id, {
+      animations: { in: null, out: null, loop: null },
+    })));
   };
 
   if (captionClipIds.length === 0) {
