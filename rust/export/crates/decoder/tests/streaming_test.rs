@@ -45,6 +45,33 @@ fn testsrc_video_path() -> PathBuf {
     path
 }
 
+fn testsrc_long_video_path() -> PathBuf {
+    let dir = std::env::temp_dir().join("ner_stream_test");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("testsrc-long.mp4");
+    if path.is_file() {
+        return path;
+    }
+    let ffmpeg = find_ffmpeg().expect("ffmpeg not found for test video generation");
+    let status = std::process::Command::new(&ffmpeg)
+        .arg("-y")
+        .arg("-f")
+        .arg("lavfi")
+        .arg("-i")
+        .arg("testsrc=s=64x64:d=8:r=30")
+        .arg("-c:v")
+        .arg("libx264")
+        .arg("-pix_fmt")
+        .arg("yuv420p")
+        .arg(path.to_str().unwrap())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("ffmpeg spawn failed");
+    assert!(status.success(), "ffmpeg could not generate the long testsrc fixture");
+    path
+}
+
 fn open_pair(path: &std::path::Path) -> (StreamingVideoProvider, VideoProvider) {
     let stream = StreamingVideoProvider::open_blocking(path).expect("streaming open");
     let oracle = VideoProvider::open_blocking(path).expect("oracle open");
@@ -208,6 +235,46 @@ fn try_get_far_ahead_miss_is_immediate_and_stream_survives() {
     // The stale discards must not corrupt the stream: the next exact frame
     // still serves (respawning if the discards moved the window).
     assert_same_frame(33.333, &stream, &oracle);
+}
+
+#[test]
+fn one_source_keeps_independent_live_cursors_for_overlapping_clip_positions() {
+    let stream = StreamingVideoProvider::open_blocking(&testsrc_long_video_path())
+        .expect("open long stream fixture");
+
+    // Two timeline clips may reference the same source while their trims map
+    // the current playhead to distant media positions (for example an outgoing
+    // frame near 0 s and an incoming frame near 6.5 s during a dissolve).
+    stream.prime_for(0.0);
+    stream.prime_for(6_500.0);
+    assert_eq!(
+        stream.stream_restarts(),
+        2,
+        "the provider must retain both source windows instead of seeking one child back and forth"
+    );
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut first = None;
+    let mut second = None;
+    while std::time::Instant::now() < deadline && (first.is_none() || second.is_none()) {
+        first = first.or_else(|| stream.try_get_frame(0.0));
+        second = second.or_else(|| stream.try_get_frame(6_500.0));
+        if first.is_none() || second.is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    let first = first.expect("the outgoing clip cursor must keep serving frames");
+    let second = second.expect("the incoming clip cursor must keep serving frames");
+    assert!(
+        first.pts_ms.abs() < 1.0,
+        "outgoing cursor served the wrong frame: {}ms",
+        first.pts_ms
+    );
+    assert!(
+        (second.pts_ms - 6_500.0).abs() < 1.0,
+        "incoming cursor served the wrong frame: {}ms",
+        second.pts_ms
+    );
 }
 
 /// Whatever a peek returns for a live position is either a miss or the exact
