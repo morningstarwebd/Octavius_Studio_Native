@@ -4,11 +4,11 @@ import { dispatch } from "../../utils/events";
 import { EDIT_OBJECT } from "../../store/use-store";
 import { useEngineDispatch } from "../../engine/engine-provider";
 import { updateDetails, updateTransform } from "../../engine/commands";
-import { engineStore } from "../../engine/engine-core";
+import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 
 export default function PlaybackRate({ trackItem }: { trackItem: any }) {
   const handleChangePlaybackRate = (value: number) => {
-    engineStore.dispatch(updateDetails(trackItem.id, { playbackRate: value }));
+    void dispatchEditorCommand(updateDetails(trackItem.id, { playbackRate: value }));
   };
   return (
     <div className="flex flex-col gap-2 py-4">
