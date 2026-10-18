@@ -203,6 +203,9 @@ pub struct StreamingVideoProvider {
     cache: Mutex<HashMap<i64, VideoFrame>>,
     cache_size: usize,
     state: Mutex<StreamState>,
+    /// Serializes slow stream-pool reconfiguration while keeping the state
+    /// mutex free during process spawn/teardown and live peeks.
+    ensure_lock: Mutex<()>,
     /// Diagnostic: how often the child was (re)spawned. Exposed for tests.
     restarts: AtomicU64,
     /// Non-blocking peek outcomes (`try_get_frame`): hits served a frame,
@@ -255,7 +258,47 @@ pub struct StreamingVideoProvider {
 
 enum StreamState {
     Idle,
-    Live(Stream),
+    Live(Vec<Stream>),
+}
+
+/// A transition may have two clip instances backed by the same source but
+/// positioned at unrelated source times. One sequential FFmpeg cursor cannot
+/// serve both; retain a cursor per visible side and recycle stale windows.
+const MAX_LIVE_STREAMS: usize = 2;
+
+/// Acquire the stream-state lock, RECORDING poison evidence without changing
+/// the existing lock semantics.
+///
+/// # Why this exists
+///
+/// `state` is taken by the live render peek, the blocking `get_frame`, AND
+/// the warmer's `prime_for`. A panic while any of them holds the mutex
+/// poisons it, and every later `state.lock().unwrap()` then panics too —
+/// silently killing the render loop and the warmer together, with no further
+/// output.
+///
+/// # Semantics preserved
+///
+/// This does NOT recover a poisoned lock and does NOT change what happens
+/// next: the `.unwrap()` still runs and still panics. All it adds is one
+/// `ERROR` line naming the exact operation that hit the poison, so the
+/// originating operation is identifiable instead of inferred.
+fn lock_state<'a>(
+    lock: &'a std::sync::Mutex<StreamState>,
+    at: &str,
+) -> std::sync::MutexGuard<'a, StreamState> {
+    // `is_poisoned` is a non-locking query, so this adds evidence without
+    // changing what the `.unwrap()` below does or panics with.
+    if lock.is_poisoned() {
+        tracing::error!(
+            target: "native_preview",
+            provider = "StreamingVideoProvider",
+            operation = at,
+            "[NATIVE-PREVIEW][DIAG] poisoned stream-state lock at {at}; \
+             an earlier panic held this mutex. Propagating unchanged.",
+        );
+    }
+    lock.lock().unwrap()
 }
 
 impl StreamingVideoProvider {
@@ -295,6 +338,7 @@ impl StreamingVideoProvider {
             cache: Mutex::new(HashMap::new()),
             cache_size: VideoProvider::DEFAULT_CACHE_SIZE,
             state: Mutex::new(StreamState::Idle),
+            ensure_lock: Mutex::new(()),
             restarts: AtomicU64::new(0),
             try_hits: AtomicU64::new(0),
             try_misses: AtomicU64::new(0),
@@ -450,21 +494,13 @@ impl StreamingVideoProvider {
         // with NO provider-level lock held. Uncovered/dead/absent children
         // are the warmer's job (prime), never this tick's.
         let shared = {
-            let state = self.state.lock().unwrap();
+            let state = lock_state(&self.state, "try_get_frame.peek");
             match &*state {
-                StreamState::Live(stream) => {
-                    if *stream.shared.dead.lock().unwrap() {
-                        None
-                    } else if !Self::shared_covers(
-                        &stream.shared,
-                        target_ms,
-                        frame_duration_ms,
-                    ) {
-                        None
-                    } else {
-                        Some(Arc::clone(&stream.shared))
-                    }
-                }
+                StreamState::Live(streams) => streams.iter().find_map(|stream| {
+                    (!*stream.shared.dead.lock().unwrap()
+                        && Self::shared_covers(&stream.shared, target_ms, frame_duration_ms))
+                    .then(|| Arc::clone(&stream.shared))
+                }),
                 StreamState::Idle => None,
             }
         };
@@ -544,7 +580,9 @@ impl StreamingVideoProvider {
         target_ms: f64,
         frame_duration_ms: f64,
         replace_dead: bool,
+        allow_concurrent_windows: bool,
     ) -> Result<(Arc<Shared>, bool, u64, u64)> {
+        let _ensure = self.ensure_lock.lock().unwrap_or_else(|p| p.into_inner());
         // Fast path: clone the handle and go. A covering child qualifies,
         // as does a dead one with the request at/after the last served
         // frame when the caller has no replacement duty: the wait episode
@@ -555,44 +593,72 @@ impl StreamingVideoProvider {
         // uncovered live child (a seek), a dead child under the primer, and
         // a backward seek over a dead child (target behind last served).
         {
-            let state = self.state.lock().unwrap();
-            if let StreamState::Live(stream) = &*state {
-                let dead = *stream.shared.dead.lock().unwrap();
-                let served = *stream.shared.last_served_ms.lock().unwrap();
-                let diff = target_ms - served;
-                let covers = diff >= -frame_duration_ms * 1.5
-                    && diff <= frame_duration_ms * FORWARD_DISCARD_MAX_FRAMES as f64;
-                let usable = (covers && (!dead || !replace_dead))
-                    || (dead
-                        && !replace_dead
-                        && target_ms >= served - frame_duration_ms * 1.5);
-                if usable {
+            let state = lock_state(&self.state, "ensure_live_shared.fast-path");
+            if let StreamState::Live(streams) = &*state {
+                if let Some(stream) = streams.iter().find(|stream| {
+                    let dead = *stream.shared.dead.lock().unwrap();
+                    let served = *stream.shared.last_served_ms.lock().unwrap();
+                    let diff = target_ms - served;
+                    let covers = diff >= -frame_duration_ms * 1.5
+                        && diff <= frame_duration_ms * FORWARD_DISCARD_MAX_FRAMES as f64;
+                    (covers && (!dead || !replace_dead))
+                        || (dead
+                            && !replace_dead
+                            && target_ms >= served - frame_duration_ms * 1.5)
+                }) {
                     return Ok((Arc::clone(&stream.shared), true, 0, 0));
                 }
             }
         }
-        // Slow path: take the old child out under a short lock, tear it down
-        // with NO lock held (kill joins reader/plumbing threads — that join
-        // on the live thread was part of the 1,122.5 ms overrun), spawn the
-        // replacement likewise, then install it under a short lock.
+        // The live primer may keep a second stream for the two sides of a
+        // transition that map to distant timestamps in the same source. The
+        // blocking random-access path retains the original single-cursor
+        // behavior: each uncovered seek replaces the child, preserving its
+        // exact seek/PTS semantics.
         let old = {
-            let mut state = self.state.lock().unwrap();
-            match std::mem::replace(&mut *state, StreamState::Idle) {
-                StreamState::Live(stream) => Some(stream),
+            let mut state = lock_state(&self.state, "ensure_live_shared.slow-path");
+            match &mut *state {
+                StreamState::Live(streams)
+                    if allow_concurrent_windows && streams.len() < MAX_LIVE_STREAMS => None,
+                StreamState::Live(streams) if allow_concurrent_windows => {
+                    let victim = streams
+                        .iter()
+                        .enumerate()
+                        .max_by(|(_, a), (_, b)| {
+                            let da = (*a.shared.last_served_ms.lock().unwrap() - target_ms).abs();
+                            let db = (*b.shared.last_served_ms.lock().unwrap() - target_ms).abs();
+                            da.total_cmp(&db)
+                        })
+                        .map(|(index, _)| index)
+                        .expect("a full stream pool is non-empty");
+                    Some(vec![streams.remove(victim)])
+                }
+                StreamState::Live(_) => match std::mem::replace(&mut *state, StreamState::Idle) {
+                    StreamState::Live(streams) => Some(streams),
+                    StreamState::Idle => None,
+                },
                 StreamState::Idle => None,
             }
         };
         let mut kill_us = 0u64;
-        if let Some(mut stream) = old {
+        if let Some(mut stream_or_streams) = old {
             let kill_t0 = std::time::Instant::now();
-            Self::kill_stream(&mut stream);
+            for stream in &mut stream_or_streams {
+                Self::kill_stream(stream);
+            }
             kill_us = kill_t0.elapsed().as_micros() as u64;
         }
         let spawn_t0 = std::time::Instant::now();
         let stream = self.spawn_stream(target_ms)?;
         let spawn_us = spawn_t0.elapsed().as_micros() as u64;
         let shared = Arc::clone(&stream.shared);
-        *self.state.lock().unwrap() = StreamState::Live(stream);
+        {
+            let mut state = lock_state(&self.state, "ensure_live_shared.install");
+            match &mut *state {
+                StreamState::Idle => *state = StreamState::Live(vec![stream]),
+                StreamState::Live(streams) => streams.push(stream),
+            }
+        }
         debug!(
             target: "native_preview",
             live_tick = self.live_tick.load(Ordering::Relaxed),
@@ -610,15 +676,18 @@ impl StreamingVideoProvider {
     /// so the next request reopens lazily instead of inheriting a dead child
     /// — without ever parking a lock-holder on thread joins.
     fn park_stream(&self) {
+        let _ensure = self.ensure_lock.lock().unwrap_or_else(|p| p.into_inner());
         let old = {
-            let mut state = self.state.lock().unwrap();
+            let mut state = lock_state(&self.state, "park_stream");
             match std::mem::replace(&mut *state, StreamState::Idle) {
-                StreamState::Live(stream) => Some(stream),
+                StreamState::Live(streams) => Some(streams),
                 StreamState::Idle => None,
             }
         };
-        if let Some(mut stream) = old {
-            Self::kill_stream(&mut stream);
+        if let Some(mut streams) = old {
+            for stream in &mut streams {
+                Self::kill_stream(stream);
+            }
         }
     }
 
@@ -656,8 +725,9 @@ impl StreamingVideoProvider {
         // on-loop — still churn). The fallback memoizes the held frame, the
         // dead-tail floor gets noted, and later ticks serve peek HITS.
         let dead_child = {
-            let state = self.state.lock().unwrap();
-            matches!(&*state, StreamState::Live(stream) if *stream.shared.dead.lock().unwrap())
+            let state = lock_state(&self.state, "prime_for.dead-child");
+            matches!(&*state, StreamState::Live(streams)
+                if streams.iter().any(|stream| *stream.shared.dead.lock().unwrap()))
         };
         if self.tail_wait_skippable(target_ms)
             || (dead_child && is_tail_zone(target_ms, self.duration_ms, self.fps))
@@ -699,16 +769,16 @@ impl StreamingVideoProvider {
         }
         let frame_duration_ms = self.frame_duration_ms();
         let covered = {
-            let state = self.state.lock().unwrap();
-            matches!(&*state, StreamState::Live(stream)
-                if !*stream.shared.dead.lock().unwrap()
-                    && Self::shared_covers(&stream.shared, target_ms, frame_duration_ms))
+            let state = lock_state(&self.state, "prime_for.covered");
+            matches!(&*state, StreamState::Live(streams)
+                if streams.iter().any(|stream| !*stream.shared.dead.lock().unwrap()
+                    && Self::shared_covers(&stream.shared, target_ms, frame_duration_ms)))
         };
         if covered {
             return;
         }
         let prime_t0 = std::time::Instant::now();
-        match self.ensure_live_shared(target_ms, frame_duration_ms, true) {
+        match self.ensure_live_shared(target_ms, frame_duration_ms, true, true) {
             Ok(_) => {
                 info!(
                     target: "native_preview",
@@ -1183,7 +1253,7 @@ impl FrameProvider for StreamingVideoProvider {
         // the render thread waited on the warmer's blocking decode.
         let tick = self.live_tick.load(Ordering::Relaxed);
         let (shared, covered, kill_us, spawn_us) =
-            self.ensure_live_shared(target_ms, frame_duration_ms, false)?;
+            self.ensure_live_shared(target_ms, frame_duration_ms, false, false)?;
         let buf_len_at_entry;
         let mut discarded = 0u64;
         let wait_us;
@@ -1441,6 +1511,7 @@ mod tests {
             cache: Mutex::new(HashMap::new()),
             cache_size: 0,
             state: Mutex::new(StreamState::Idle),
+            ensure_lock: Mutex::new(()),
             restarts: AtomicU64::new(0),
             try_hits: AtomicU64::new(0),
             try_misses: AtomicU64::new(0),
@@ -1584,6 +1655,7 @@ mod tests {
             cache: Mutex::new(HashMap::new()),
             cache_size: 8,
             state: Mutex::new(StreamState::Idle),
+            ensure_lock: Mutex::new(()),
             restarts: AtomicU64::new(0),
             try_hits: AtomicU64::new(0),
             try_misses: AtomicU64::new(0),
