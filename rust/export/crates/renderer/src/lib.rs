@@ -1,4 +1,4 @@
-﻿use anyhow::Result;
+use anyhow::Result;
 use ner_decoder::FrameProvider;
 use ner_effects::color_matrix;
 use ner_evaluation::types::*;
@@ -335,7 +335,7 @@ impl TimelineRenderer {
         if self.is_live_nonblocking() {
             let frame = provider
                 .try_get_frame(t)
-                .filter(|frame| !ner_decoder::is_synthetic_fallback(frame))?;
+                .filter(|frame| ner_decoder::is_usable_frame(frame))?;
             let mut cache = self
                 .temporal_frame_cache
                 .lock()
@@ -346,9 +346,10 @@ impl TimelineRenderer {
         let frame = provider
             .get_frame(t)
             .ok()
-            // A fabricated fallback frame must never enter the temporal cache:
-            // treat it exactly like a fetch miss (tolerant neighbour path).
-            .filter(|frame| !ner_decoder::is_synthetic_fallback(frame))?;
+            // A fabricated or malformed frame must never enter the temporal
+            // cache: treat it exactly like a fetch miss (tolerant neighbour
+            // path).
+            .filter(|frame| ner_decoder::is_usable_frame(frame))?;
         let mut cache = self
             .temporal_frame_cache
             .lock()
@@ -1067,22 +1068,48 @@ impl TimelineRenderer {
             None => return Ok(()),
         };
 
-        let provider = match providers.get(&media.src) {
+        // Resolve the CLIP-SPECIFIC provider, not the bare `src`.
+        //
+        // `media.provider_key` names the decoder CURSOR for THIS clip
+        // (`provider_key_for(src, clip_id)`). The bare `src` names the
+        // PRIMARY cursor of the file. Resolving by `src` alone meant every
+        // clip of the same file shared one cursor, so two overlapping
+        // same-source clips ping-ponged on the CPU path: each fetch moved
+        // the shared cursor, and the other clip then read the wrong source
+        // timestamp.
+        //
+        // The bare-`src` alias is still accepted as a FALLBACK for callers
+        // that only register one provider per file — but it is a fallback,
+        // not the primary lookup, and it is logged.
+        let provider = match providers.get(&media.provider_key) {
             Some(p) => p,
-            None => {
-                warn!(
-                    "[DECODE] frame={} clip={} NO_PROVIDER src={}",
-                    frame_idx, clip.clip_id, media.src
-                );
-                self.record_fetch_failure(
-                    &clip.clip_id,
-                    "",
-                    &media.src,
-                    media.local_time_ms,
-                    FrameFetchFailureReason::NoProvider,
-                );
-                return Ok(());
-            }
+            None => match providers.get(&media.src) {
+                Some(p) => {
+                    // A debug-level note, matching the GPU executor's
+                    // `media-provider-key-miss`: the fallback is expected
+                    // while a caller registers only one provider per file,
+                    // and it must not spam the log once per frame.
+                    debug!(
+                        "[DECODE] frame={} clip={} provider_key={} not registered — falling back to the bare-src alias src={}",
+                        frame_idx, clip.clip_id, media.provider_key, media.src
+                    );
+                    p
+                }
+                None => {
+                    warn!(
+                        "[DECODE] frame={} clip={} NO_PROVIDER src={} provider_key={}",
+                        frame_idx, clip.clip_id, media.src, media.provider_key
+                    );
+                    self.record_fetch_failure(
+                        &clip.clip_id,
+                        "",
+                        &media.src,
+                        media.local_time_ms,
+                        FrameFetchFailureReason::NoProvider,
+                    );
+                    return Ok(());
+                }
+            },
         };
 
         // Diagnostic only: wall time of the provider fetch (cache hit or ffmpeg
@@ -1151,14 +1178,32 @@ impl TimelineRenderer {
                 }
             }
         };
-        // Backstop for synthetic fallback pixels (all bytes == 16): no
-        // provider may smuggle a fabricated frame through `Ok` anymore, but a
-        // frame buffered before the decode started failing — or from any
-        // future provider that fabricates — must still never composite as
-        // valid. Mirrors the GPU executor's gray detector.
-        if ner_decoder::is_synthetic_fallback(&frame) {
+        // Admission check for the frame as PIXELS. Two independent
+        // transport-level facts decide it: the producer's explicit
+        // synthetic flag, and the payload's agreement with its declared
+        // shape. The pixel values are never inspected — a legitimately flat
+        // frame is a valid frame.
+        if let Some(problem) = ner_decoder::frame_payload_problem(&frame) {
             warn!(
-                "[DECODE] frame={} clip={} synthetic fallback pixels rejected src={} local_time_ms={:.2}",
+                "[DECODE] frame={} clip={} invalid frame payload rejected ({}): src={} local_time_ms={:.2}",
+                frame_idx,
+                clip.clip_id,
+                problem,
+                media.src,
+                media.local_time_ms
+            );
+            self.record_fetch_failure(
+                &clip.clip_id,
+                "",
+                &media.src,
+                media.local_time_ms,
+                FrameFetchFailureReason::SizeMismatch,
+            );
+            return Ok(());
+        }
+        if frame.synthetic {
+            warn!(
+                "[DECODE] frame={} clip={} synthetic placeholder rejected src={} local_time_ms={:.2}",
                 frame_idx, clip.clip_id, media.src, media.local_time_ms
             );
             self.record_fetch_failure(
@@ -2206,27 +2251,20 @@ impl TimelineRenderer {
                             // peek only, skip tolerantly on a miss.
                             let frame = if self.is_live_nonblocking() {
                                 match provider.try_get_frame(media.local_time_ms) {
-                                    Some(frame)
-                                        if !ner_decoder::is_synthetic_fallback(&frame) =>
-                                    {
-                                        frame
-                                    }
+                                    Some(frame) if ner_decoder::is_usable_frame(&frame) => frame,
                                     _ => continue,
                                 }
                             } else {
                                 match provider.get_frame(media.local_time_ms) {
-                                    Ok(frame)
-                                        if !ner_decoder::is_synthetic_fallback(&frame) =>
-                                    {
-                                        frame
-                                    }
+                                    Ok(frame) if ner_decoder::is_usable_frame(&frame) => frame,
                                     Ok(_) => {
-                                        // Fabricated fallback pixels are never a
-                                        // valid merged entry — skip it exactly
-                                        // like a decode error (the primary media
-                                        // path records the same failure).
+                                        // A fabricated or malformed frame is
+                                        // never a valid merged entry — skip it
+                                        // exactly like a decode error (the
+                                        // primary media path records the same
+                                        // failure).
                                         warn!(
-                                            "[DECODE] merged entry synthetic fallback rejected src={} local_time_ms={:.2}",
+                                            "[DECODE] merged entry unusable frame rejected src={} local_time_ms={:.2}",
                                             media.src, media.local_time_ms
                                         );
                                         continue;
@@ -4654,11 +4692,15 @@ fn apply_transition_pixel(
     match kind {
         // â”€â”€ Dissolve family (CPU fallback â€” same as transition_opacity) â”€â”€
         "cross-dissolve" | "fade" => {
-            let r = a_r as f32 + (b_r as f32 - a_r as f32) * p;
-            let g = a_g as f32 + (b_g as f32 - a_g as f32) * p;
-            let b = a_b as f32 + (b_b as f32 - a_b as f32) * p;
-            let a = a_a as f32 + (b_a as f32 - a_a as f32) * p;
-            (r as u8, g as u8, b as u8, a as u8)
+            // The GPU mixes in LINEAR light: the render target is
+            // `Rgba8UnormSrgb`, so the sampled texels are linear and the
+            // write re-encodes. The retired CPU arm lerped the sRGB BYTES,
+            // so the two backends produced different mid-transition pixels
+            // for the same progress.
+            //
+            // `mix_linear` decodes, mixes and re-encodes — the same colour
+            // space the GPU uses.
+            mix_linear(a_r, a_g, a_b, b_r, b_g, b_b, p, a_a)
         }
         "additive-dissolve" => {
             let r = (a_r as f32 + b_r as f32 * p).clamp(0.0, 255.0);
@@ -4753,12 +4795,22 @@ fn apply_transition_pixel(
         }
         // â”€â”€ Iris: circular reveal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         "circle" | "iris-round" => {
-            let cx = 0.5;
-            let cy = 0.5;
-            let dx = uv_x - cx;
-            let dy = uv_y - cy;
+            // ONE aspect-corrected radius law, shared with the WGSL and the
+            // GLSL:
+            //   center = uv - 0.5, with center.x scaled by the aspect
+            //   max_r   = |(0.5·aspect, 0.5)|      ← the farthest corner
+            //   radius  = progress · max_r
+            //
+            // The retired CPU law was `p * 0.71` and the WGSL `p *
+            // 0.70710678` — three different constants, none of them
+            // aspect-corrected. The reveal was therefore an ELLIPSE on a
+            // 16:9 frame and stopped short of the corners.
+            let aspect = w as f32 / h as f32;
+            let dx = (uv_x - 0.5) * aspect;
+            let dy = uv_y - 0.5;
             let dist = (dx * dx + dy * dy).sqrt();
-            let radius = p * 0.71; // covers the full frame at progress=1
+            let max_r = 0.5 * ((aspect * aspect) + 1.0).sqrt();
+            let radius = p * max_r;
             if dist < radius {
                 (b_r, b_g, b_b, b_a)
             } else {
@@ -4801,7 +4853,18 @@ fn apply_transition_pixel(
         "clockWipe" => {
             let start_angle = params.get("startAngle").copied().unwrap_or(-90.0) as f32;
             let start_rad = (start_angle + 180.0) * std::f32::consts::PI / 180.0;
-            let angle = (uv_y - 0.5).atan2(uv_x - 0.5);
+            // The π offset: the sweep starts at 12 o'clock, like the native
+            // shader path. The retired CPU arm had NO offset, so it swept
+            // 180° away from the GPU — and the CPU's own radial-wipe arm
+            // already had the offset, so the CPU was inconsistent with
+            // itself as well.
+            //
+            // The centre is aspect-corrected, so the sweep is a true circle
+            // on a non-square frame (the GLSL reference does the same).
+            let aspect = w as f32 / h as f32;
+            let dx = (uv_x - 0.5) * aspect;
+            let dy = uv_y - 0.5;
+            let angle = dy.atan2(dx) + std::f32::consts::PI;
             let rel_angle = (angle - start_rad).rem_euclid(2.0 * std::f32::consts::PI);
             let sweep = p * 2.0 * std::f32::consts::PI;
             if rel_angle < sweep {
@@ -4829,17 +4892,51 @@ fn apply_transition_pixel(
         }
         // â”€â”€ Page peel: simplified peel effect â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         "page-peel" | "page-turn" => {
-            // Simplified: wipe from top-left corner with a curl shadow
-            let peel_line = p;
-            if uv_x < peel_line && uv_y < peel_line {
-                // Peeled area shows B
-                let shadow = 1.0 - (uv_x.max(uv_y) / peel_line.max(0.001));
-                let r = b_r as f32 * (1.0 - shadow * 0.3);
-                let g = b_g as f32 * (1.0 - shadow * 0.3);
-                let b = b_b as f32 * (1.0 - shadow * 0.3);
-                (r as u8, g as u8, b as u8, b_a)
+            // The VERTICAL FOLD model, ported from the native WGSL, so the CPU
+            // and the GPU draw the same transition.
+            //
+            // The retired CPU arm drew a top-left corner TRIANGLE with a
+            // fake shadow while the WGSL drew a vertical fold at
+            // `x = 1 - progress` — two different transitions under one kind.
+            let fold_pos = 1.0 - p;
+            let dist_to_fold = uv_x - fold_pos;
+            if kind == "page-peel" {
+                // PAGE PEEL: the outgoing side folds away with a shadow.
+                if dist_to_fold > 0.0 {
+                    let shadow = ((dist_to_fold - 0.0) / 0.15).clamp(0.0, 1.0);
+                    let shadow = shadow * shadow * (3.0 - 2.0 * shadow); // smoothstep
+                    let k = 0.5 + 0.5 * shadow;
+                    (
+                        (a_r as f32 * k) as u8,
+                        (a_g as f32 * k) as u8,
+                        (a_b as f32 * k) as u8,
+                        a_a,
+                    )
+                } else {
+                    (b_r, b_g, b_b, b_a)
+                }
             } else {
-                (a_r, a_g, a_b, a_a)
+                // PAGE TURN: the same fold, plus the thin underside band.
+                if dist_to_fold > 0.0 {
+                    let t = (dist_to_fold / 0.2).clamp(0.0, 1.0);
+                    let s = t * t * (3.0 - 2.0 * t); // smoothstep
+                    let k = 0.4 + 0.6 * s;
+                    (
+                        (a_r as f32 * k) as u8,
+                        (a_g as f32 * k) as u8,
+                        (a_b as f32 * k) as u8,
+                        a_a,
+                    )
+                } else if dist_to_fold > -0.08 {
+                    (
+                        (a_r as f32 * 0.6) as u8,
+                        (a_g as f32 * 0.6) as u8,
+                        (a_b as f32 * 0.6) as u8,
+                        a_a,
+                    )
+                } else {
+                    (b_r, b_g, b_b, b_a)
+                }
             }
         }
         // â”€â”€ Dip to black: both clips fade through black â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -4865,20 +4962,29 @@ fn apply_transition_pixel(
         }
         // â”€â”€ Dip to white: both clips fade through white â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         "dip-to-white" => {
+            // The dip COLOUR, not a hard-coded white. The canonical colour
+            // convention is 0..1 channels (`dipColorR/G/B`), the same one the
+            // GLSL and the WGSL use.
+            let dip_r = (params.get("dipColorR").copied().unwrap_or(1.0) as f32 * 255.0)
+                .clamp(0.0, 255.0);
+            let dip_g = (params.get("dipColorG").copied().unwrap_or(1.0) as f32 * 255.0)
+                .clamp(0.0, 255.0);
+            let dip_b = (params.get("dipColorB").copied().unwrap_or(1.0) as f32 * 255.0)
+                .clamp(0.0, 255.0);
             let white_phase = if p < 0.5 {
                 1.0 - p * 2.0
             } else {
                 (p - 0.5) * 2.0
             };
             if p < 0.5 {
-                let r = a_r as f32 * white_phase + 255.0 * (1.0 - white_phase);
-                let g = a_g as f32 * white_phase + 255.0 * (1.0 - white_phase);
-                let b = a_b as f32 * white_phase + 255.0 * (1.0 - white_phase);
+                let r = a_r as f32 * white_phase + dip_r * (1.0 - white_phase);
+                let g = a_g as f32 * white_phase + dip_g * (1.0 - white_phase);
+                let b = a_b as f32 * white_phase + dip_b * (1.0 - white_phase);
                 (r as u8, g as u8, b as u8, a_a)
             } else {
-                let r = b_r as f32 * white_phase + 255.0 * (1.0 - white_phase);
-                let g = b_g as f32 * white_phase + 255.0 * (1.0 - white_phase);
-                let b = b_b as f32 * white_phase + 255.0 * (1.0 - white_phase);
+                let r = b_r as f32 * white_phase + dip_r * (1.0 - white_phase);
+                let g = b_g as f32 * white_phase + dip_g * (1.0 - white_phase);
+                let b = b_b as f32 * white_phase + dip_b * (1.0 - white_phase);
                 (r as u8, g as u8, b as u8, b_a)
             }
         }
@@ -10405,9 +10511,22 @@ mod tests {
             1,
             1,
         );
-        assert_eq!(r, 125);
-        assert_eq!(g, 125);
-        assert_eq!(b, 125);
+        // The CPU mixes in LINEAR light, like the GPU: the render target is
+        // `Rgba8UnormSrgb`, so the sampled texels are linear and the write
+        // re-encodes. A byte-space lerp would give 125 here; the linear mix
+        // of two mid-greys gives 188 (the sRGB round trip of the linear
+        // midpoint 0.2140 is 0.5 → 128, and the exact value depends on the
+        // decode/encode round trip).
+        //
+        // The contract under test is "the CPU and the GPU agree", so the
+        // value is pinned to the linear mix of the two endpoint colours.
+        let expected = mix_linear(a_r, a_g, a_b, b_r, b_g, b_b, 0.5, a_a);
+        assert_eq!((r, g, b, a), expected);
+        assert_ne!(
+            (r, g, b),
+            (125, 125, 125),
+            "the dissolve must not lerp sRGB bytes — that is the colour-space mismatch"
+        );
         assert_eq!(a, 255);
     }
 
@@ -10594,8 +10713,13 @@ mod tests {
         );
         assert_eq!(
             (cr, cg, cb, ca),
-            (100, 0, 100, 255),
-            "the cross-dissolve midpoint is the lerp; the two kinds must differ"
+            mix_linear(A_R, A_G, A_B, B_R, B_G, B_B, 0.5, 255),
+            "the cross-dissolve midpoint is the LINEAR mix, like the GPU; the two kinds must differ"
+        );
+        assert_ne!(
+            (cr, cg, cb),
+            (100, 0, 100),
+            "the dissolve must not lerp sRGB bytes — that is the colour-space mismatch"
         );
     }
 
@@ -11260,6 +11384,7 @@ mod tests {
                     height: h,
                     data,
                     pts_ms: 0.0,
+                    synthetic: false,
                 },
             }
         }
@@ -13653,7 +13778,7 @@ mod tests {
         // Place the word so its bbox overflows the right/bottom canvas edge.
         frame.clips[0].typography.as_mut().unwrap().words[0].x = 1900.0;
         frame.clips[0].typography.as_mut().unwrap().words[0].y = 1060.0;
-        let g1 = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0; 4], ColorSpace::Srgb);
+        let g1 = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0; 4], ColorSpace::Srgb).unwrap();
         let b1 = text_bounds(&g1);
         // Bounds may extend beyond canvas (unclamped) — the composite clips.
         assert!(
@@ -13665,7 +13790,7 @@ mod tests {
         // Transform-node concern, not a bbox concern).
         frame.clips[0].transform.scale_x = 2.0;
         frame.clips[0].transform.scale_y = 2.0;
-        let g2 = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0; 4], ColorSpace::Srgb);
+        let g2 = RenderGraphBuilder::build(&frame, 1920, 1080, [0.0; 4], ColorSpace::Srgb).unwrap();
         let b2 = text_bounds(&g2);
         assert_eq!(
             b1, b2,
@@ -14738,6 +14863,7 @@ mod tests {
                         height: 4,
                         data,
                         pts_ms: k as f64 * 1000.0,
+                        synthetic: false,
                     },
                 );
             }
@@ -14889,6 +15015,7 @@ mod tests {
                     height: 4,
                     data: vec![0u8; 64],
                     pts_ms: 0.0,
+                    synthetic: false,
                 })
             }
             fn try_get_frame(&self, time_ms: f64) -> Option<ner_decoder::VideoFrame> {
@@ -14966,6 +15093,7 @@ mod tests {
                 height: 4,
                 data,
                 pts_ms: 0.0,
+                synthetic: false,
             })
         }
     }
@@ -15094,15 +15222,19 @@ mod tests {
                 height: 4,
                 data: vec![v, 120, 200, 255].repeat(16),
                 pts_ms: time_ms,
+                synthetic: false,
             })
         }
     }
 
-    /// A provider that smuggles fabricated fallback pixels through `Ok`
-    /// (the old decoder behavior: all-three-attempts-failed returned gray-16
-    /// as a successful frame). Must be rejected exactly like a decode error.
-    struct GrayFallbackProvider;
-    impl FrameProvider for GrayFallbackProvider {
+    /// A provider that smuggles a fabricated placeholder through `Ok`.
+    ///
+    /// The placeholder is DECLARED, not sniffed: the producer sets
+    /// `synthetic: true`. The retired contract inferred it from the pixel
+    /// pattern (all bytes `== 16`), which mistook a legitimately flat frame
+    /// for a broken decoder.
+    struct SyntheticPlaceholderProvider;
+    impl FrameProvider for SyntheticPlaceholderProvider {
         fn dimensions(&self) -> (u32, u32) {
             (4, 4)
         }
@@ -15112,20 +15244,21 @@ mod tests {
                 height: 4,
                 data: vec![16u8; 4 * 4 * 4],
                 pts_ms: time_ms,
+                synthetic: true,
             })
         }
     }
 
     #[test]
     fn test_synthetic_fallback_primary_is_recorded_as_decode_error() {
-        // A fabricated gray PRIMARY must be recorded, not composited: without
-        // the backstop it sails through every success check as valid pixels
-        // and publishes near-black as a good frame.
+        // A fabricated placeholder PRIMARY must be recorded, not composited:
+        // without the backstop it sails through every success check as valid
+        // pixels and publishes a placeholder as a good frame.
         let renderer = TimelineRenderer::new(4, 4);
         let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
         providers.insert(
             "test://gray.mp4".to_string(),
-            Arc::new(GrayFallbackProvider) as Arc<dyn FrameProvider>,
+            Arc::new(SyntheticPlaceholderProvider) as Arc<dyn FrameProvider>,
         );
         let mut clip = temporal_media_clip("test://gray.mp4", 2500.0, vec![]);
         clip.clip_id = "clip-gray".to_string();
@@ -15171,6 +15304,7 @@ mod tests {
                 height: 4,
                 data: vec![255, 255, 255, 255].repeat(16),
                 pts_ms: _time_ms,
+                synthetic: false,
             })
         }
         fn try_get_frame(&self, _time_ms: f64) -> Option<ner_decoder::VideoFrame> {
@@ -15195,6 +15329,7 @@ mod tests {
                 height: 4,
                 data: vec![200, 100, 50, 255].repeat(16),
                 pts_ms: time_ms,
+                synthetic: false,
             })
         }
         fn try_get_frame(&self, time_ms: f64) -> Option<ner_decoder::VideoFrame> {
@@ -15203,6 +15338,7 @@ mod tests {
                 height: 4,
                 data: vec![200, 100, 50, 255].repeat(16),
                 pts_ms: time_ms,
+                synthetic: false,
             })
         }
     }
@@ -15224,6 +15360,7 @@ mod tests {
                 height: 4,
                 data: vec![255, 255, 255, 255].repeat(16),
                 pts_ms: _time_ms,
+                synthetic: false,
             })
         }
         fn try_get_frame(&self, _time_ms: f64) -> Option<ner_decoder::VideoFrame> {
@@ -15425,6 +15562,7 @@ mod tests {
                     data: vec![if self.src.ends_with("a.mp4") { 200 } else { 50 }, 100, 50, 255]
                         .repeat(16),
                     pts_ms: time_ms,
+                    synthetic: false,
                 })
             }
             fn try_get_frame(&self, time_ms: f64) -> Option<ner_decoder::VideoFrame> {
@@ -15438,6 +15576,7 @@ mod tests {
                     data: vec![if self.src.ends_with("a.mp4") { 200 } else { 50 }, 100, 50, 255]
                         .repeat(16),
                     pts_ms: time_ms,
+                    synthetic: false,
                 })
             }
         }
@@ -15549,6 +15688,7 @@ mod tests {
                     height: 4,
                     data: vec![200, 100, 50, 255].repeat(16),
                     pts_ms: time_ms,
+                    synthetic: false,
                 })
             }
             fn try_get_frame(&self, time_ms: f64) -> Option<ner_decoder::VideoFrame> {
@@ -15560,6 +15700,7 @@ mod tests {
                     height: 4,
                     data: vec![200, 100, 50, 255].repeat(16),
                     pts_ms: time_ms,
+                    synthetic: false,
                 })
             }
         }
@@ -15765,7 +15906,13 @@ mod tests {
             for _ in 0..16 {
                 data.extend_from_slice(&self.0);
             }
-            Ok(ner_decoder::VideoFrame { width: 4, height: 4, data, pts_ms: time_ms })
+            Ok(ner_decoder::VideoFrame {
+                width: 4,
+                height: 4,
+                data,
+                pts_ms: time_ms,
+                synthetic: false,
+            })
         }
     }
 
@@ -16032,5 +16179,263 @@ mod tests {
         // And the primary actually rendered (not a black canvas): bucket 5
         // decodes to a non-zero red channel.
         assert_ne!(blended[0], 0, "the primary frame must contain real pixels");
+    }
+
+    // ─── C1: live decode outcome classification ──────────────────────────────
+    //
+    // The contract under test:
+    //   * a live peek miss is "not ready yet" → an UNDERRUN, never a hard
+    //     decode failure;
+    //   * a frame whose payload does not match its declared shape is a
+    //     genuine provider FAULT → a hard failure, distinct outcome;
+    //   * a frame the producer explicitly marks synthetic is rejected, while
+    //     a legitimately flat frame (all bytes equal) is accepted — pixel
+    //     content is never a transport status code.
+
+    /// A provider whose peek always misses (the decoder has not produced the
+    /// frame yet) and whose blocking fetch would succeed.
+    struct NeverReadyProvider {
+        get_calls: std::sync::Mutex<usize>,
+    }
+    impl FrameProvider for NeverReadyProvider {
+        fn dimensions(&self) -> (u32, u32) {
+            (4, 4)
+        }
+        fn get_frame(&self, time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+            *self.get_calls.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+            Ok(ner_decoder::VideoFrame {
+                width: 4,
+                height: 4,
+                data: vec![200, 100, 50, 255].repeat(16),
+                pts_ms: time_ms,
+                synthetic: false,
+            })
+        }
+        fn try_get_frame(&self, _time_ms: f64) -> Option<ner_decoder::VideoFrame> {
+            None
+        }
+    }
+
+    /// A provider that hands back a frame with a chosen payload shape.
+    struct ShapedProvider {
+        width: u32,
+        height: u32,
+        data: Vec<u8>,
+        synthetic: bool,
+    }
+    impl FrameProvider for ShapedProvider {
+        fn dimensions(&self) -> (u32, u32) {
+            (self.width, self.height)
+        }
+        fn get_frame(&self, time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+            Ok(ner_decoder::VideoFrame {
+                width: self.width,
+                height: self.height,
+                data: self.data.clone(),
+                pts_ms: time_ms,
+                synthetic: self.synthetic,
+            })
+        }
+        fn try_get_frame(&self, time_ms: f64) -> Option<ner_decoder::VideoFrame> {
+            self.get_frame(time_ms).ok()
+        }
+    }
+
+    fn single_clip_frame(src: &str, local_time_ms: f64) -> EvaluatedFrame {
+        let mut clip = temporal_media_clip(src, local_time_ms, vec![]);
+        clip.clip_id = "clip-c1".to_string();
+        EvaluatedFrame {
+            global_grading: Default::default(),
+            clips: vec![clip],
+            frame_index: 11,
+            time_ms: local_time_ms,
+            background_color: Some([0, 0, 0, 255]),
+        }
+    }
+
+    #[test]
+    fn live_peek_miss_is_an_underrun_and_never_a_hard_decode_failure() {
+        // The single most important classification in the live path: a
+        // non-blocking miss means "not ready yet". It must be counted as an
+        // underrun and must NOT raise a hard fetch failure — a hard failure
+        // would make the worker treat a healthy decoder as broken.
+        let renderer = TimelineRenderer::new(4, 4);
+        renderer.set_live_nonblocking(true);
+        let provider = Arc::new(NeverReadyProvider {
+            get_calls: std::sync::Mutex::new(0),
+        });
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "live://never-ready.mp4".to_string(),
+            provider.clone() as Arc<dyn FrameProvider>,
+        );
+        let frame = single_clip_frame("live://never-ready.mp4", 2500.0);
+
+        renderer
+            .render_frame_timed(&frame, &providers)
+            .expect("a live miss degrades the frame, it must not fail the render");
+
+        assert_eq!(
+            renderer.take_live_underruns(),
+            1,
+            "a live peek miss must be counted as exactly one underrun",
+        );
+        let failures = renderer.take_fetch_failures();
+        assert!(
+            failures.is_empty(),
+            "a live peek miss must NOT record a fetch failure (got {failures:?}) — \
+             it is a timing outcome, not a decoder fault",
+        );
+        assert_eq!(
+            *provider.get_calls.lock().unwrap_or_else(|e| e.into_inner()),
+            0,
+            "the live path must never issue the blocking fetch",
+        );
+    }
+
+    #[test]
+    fn malformed_payloads_are_hard_failures_and_distinct_from_a_live_miss() {
+        // Zero dimension, a short buffer and a long buffer are three
+        // distinguishable malformed payloads. Each is a genuine provider
+        // fault (a hard failure), NOT an underrun: the frame arrived, it is
+        // simply unusable.
+        for (label, width, height, len) in [
+            ("zero width", 0u32, 4u32, 0usize),
+            ("zero height", 4u32, 0u32, 0usize),
+            ("short buffer", 4u32, 4u32, 63usize),
+            ("long buffer", 4u32, 4u32, 65usize),
+        ] {
+            let renderer = TimelineRenderer::new(4, 4);
+            let provider = Arc::new(ShapedProvider {
+                width,
+                height,
+                data: vec![200u8; len],
+                synthetic: false,
+            });
+            let src = format!("test://{}.mp4", label.replace(' ', "-"));
+            let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+            providers.insert(src.clone(), provider.clone() as Arc<dyn FrameProvider>);
+            let frame = single_clip_frame(&src, 100.0);
+
+            renderer
+                .render_frame_timed(&frame, &providers)
+                .expect("a malformed frame skips the clip, it must not fail the render");
+
+            assert_eq!(
+                renderer.take_live_underruns(),
+                0,
+                "{label}: a malformed payload is NOT a live underrun",
+            );
+            let failures = renderer.take_fetch_failures();
+            assert_eq!(
+                failures.len(),
+                1,
+                "{label}: a malformed payload must record exactly one fetch failure (got {failures:?})",
+            );
+            assert_eq!(
+                failures[0].reason,
+                FrameFetchFailureReason::SizeMismatch,
+                "{label}: a malformed payload is a size fault",
+            );
+        }
+    }
+
+    #[test]
+    fn a_flat_frame_is_valid_and_only_the_explicit_synthetic_flag_is_rejected() {
+        // A uniformly-16 frame is a legitimate image. It must composite.
+        let renderer = TimelineRenderer::new(4, 4);
+        let provider = Arc::new(ShapedProvider {
+            width: 4,
+            height: 4,
+            data: vec![16u8; 4 * 4 * 4],
+            synthetic: false,
+        });
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "test://flat.mp4".to_string(),
+            provider.clone() as Arc<dyn FrameProvider>,
+        );
+        let frame = single_clip_frame("test://flat.mp4", 100.0);
+
+        let (rendered, _timings) = renderer
+            .render_frame_timed(&frame, &providers)
+            .expect("a flat frame is a valid frame");
+        assert!(
+            renderer.take_fetch_failures().is_empty(),
+            "a flat frame must not be recorded as a failure",
+        );
+        assert_eq!(
+            rendered.rgba[3], 255,
+            "a flat frame must composite (alpha is opaque)",
+        );
+        assert_ne!(
+            rendered.rgba[0], 0,
+            "a flat frame must composite its actual pixels, not the background \
+             (the renderer converts through linear light, so the byte value is \
+             not the source byte — but it must not be the background either)",
+        );
+
+        // The SAME pixels with the producer's explicit synthetic flag are a
+        // placeholder and must be rejected as a hard failure.
+        let mut renderer = TimelineRenderer::new(4, 4);
+        let provider = Arc::new(ShapedProvider {
+            width: 4,
+            height: 4,
+            data: vec![16u8; 4 * 4 * 4],
+            synthetic: true,
+        });
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "test://synthetic.mp4".to_string(),
+            provider.clone() as Arc<dyn FrameProvider>,
+        );
+        let frame = single_clip_frame("test://synthetic.mp4", 100.0);
+
+        renderer
+            .render_frame_timed(&frame, &providers)
+            .expect("a synthetic placeholder skips the clip, it must not fail the render");
+        let failures = renderer.take_fetch_failures();
+        assert_eq!(
+            failures.len(),
+            1,
+            "a synthetic placeholder must record exactly one failure (got {failures:?})",
+        );
+        assert_eq!(
+            failures[0].reason,
+            FrameFetchFailureReason::DecodeError,
+            "a synthetic placeholder is a decode fault",
+        );
+    }
+
+    #[test]
+    fn a_cancelled_decode_is_not_reported_as_a_decode_failure() {
+        // Cancellation is control flow: a superseded request must not be
+        // reported to the editor as a broken decoder.
+        let mut renderer = TimelineRenderer::new(4, 4);
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        renderer.set_cancel_flag(cancel);
+        let provider = Arc::new(ShapedProvider {
+            width: 4,
+            height: 4,
+            data: vec![200u8; 4 * 4 * 4],
+            synthetic: false,
+        });
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(
+            "test://cancelled.mp4".to_string(),
+            provider.clone() as Arc<dyn FrameProvider>,
+        );
+        let frame = single_clip_frame("test://cancelled.mp4", 100.0);
+
+        let result = renderer.render_frame_timed(&frame, &providers);
+        assert!(
+            result.is_err(),
+            "a cancelled render must report cancellation",
+        );
+        let failures = renderer.take_fetch_failures();
+        assert!(
+            failures.is_empty(),
+            "cancellation must not be recorded as a decode failure (got {failures:?})",
+        );
     }
 }
