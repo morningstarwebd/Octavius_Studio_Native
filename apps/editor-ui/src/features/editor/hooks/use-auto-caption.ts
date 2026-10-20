@@ -5,7 +5,7 @@ import { generateCaptions } from "@/features/editor/utils/captions";
 import { DEFAULT_CAPTION_SCALE } from "@/features/editor/constants/constants";
 import { loadFonts } from "@/features/editor/utils/fonts";
 import { engineStore, createTrack, nanoid, type Clip, type EditorCommand } from "@/features/editor/engine/engine-core";
-import { dispatchEditorCommands } from "@/features/editor/bridge/dispatch-facade";
+import { dispatchEditorCommand, dispatchEditorCommands } from "@/features/editor/bridge/dispatch-facade";
 import { addTrack, addClip, setSelection } from "@/features/editor/engine/commands";
 import { selectTracksByGroup } from "@/features/editor/engine/selectors";
 import { ensureBackendRunning } from "@/features/editor/utils/caption-backend";
@@ -202,7 +202,7 @@ export function useAutoCaption() {
       // engineStore write never reached Rust at all (native preview showed no
       // captions while the timeline showed them).
       void dispatchEditorCommands(createCmds);
-      engineStore.dispatch(setSelection(clipIds));
+      void dispatchEditorCommand(setSelection(clipIds));
       setStatusText("Captions added successfully!");
     } catch (err: any) {
       console.error("Auto Caption failed:", err);
