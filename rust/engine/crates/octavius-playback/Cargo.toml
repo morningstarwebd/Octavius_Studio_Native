@@ -28,3 +28,11 @@ cpal = { workspace = true, optional = true }
 # stack and no device is required. The Tauri shell enables it (see its manifest).
 default = []
 audio-device = ["cpal"]
+
+[dev-dependencies]
+# DEV-ONLY. The memory-budget parity test below compares the SHARED PREVIEW
+# (CPU) budget against the GPU-side budget, which lives in `ner-gpu`. The
+# production dependency direction forbids a real edge from the engine
+# workspace into the export workspace for this purpose, so the edge stays
+# dev-only — the same pattern the keyframe easing mirror uses.
+ner-gpu.workspace = true
