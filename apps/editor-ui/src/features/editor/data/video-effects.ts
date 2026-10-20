@@ -341,6 +341,17 @@ const DIRECTIONAL_BLUR: VideoEffectDef = {
   },
 };
 
+/**
+ * Canonical default for the Gaussian Blur "repeat edge pixels" option.
+ *
+ * The catalogue, the Rust evaluator (`effect_eval.rs` → a missing value maps
+ * to 1.0) and the browser GPU wrapper (`!== false ? 1 : 0`) all treat a
+ * MISSING value as TRUE. The Gaussian Blur panel fallback used to say FALSE,
+ * so an effect with no explicit value behaved differently in the panel than
+ * in every renderer.
+ */
+export const GAUSSIAN_BLUR_REPEAT_EDGE_DEFAULT = true;
+
 const GAUSSIAN_BLUR: VideoEffectDef = {
   id: "blur-gaussian",
   kind: "gaussian-blur",
@@ -350,7 +361,7 @@ const GAUSSIAN_BLUR: VideoEffectDef = {
   controls: [
     { key: "bluriness", label: "Bluriness", type: "range", default: 0, min: 0, max: 100, step: 0.5, unit: "px", animatable: true },
     { key: "dimensions", label: "Dimensions", type: "select", default: "both", options: [{ label: "Both", value: "both" }, { label: "Horizontal", value: "horizontal" }, { label: "Vertical", value: "vertical" }] },
-    { key: "repeatEdgePixels", label: "Repeat Edge Pixels", type: "toggle", default: true },
+    { key: "repeatEdgePixels", label: "Repeat Edge Pixels", type: "toggle", default: GAUSSIAN_BLUR_REPEAT_EDGE_DEFAULT },
   ],
   buildFilter: (params) => {
     const v = p(params, "bluriness", 0);
@@ -783,6 +794,9 @@ const LUMETRI_COLOR: VideoEffectDef = {
     { key: "hslSecondary.selector.lumaRange.max", label: "Luma Max", type: "range", default: 100, min: 0, max: 100, step: 1, animatable: true },
     { key: "hslSecondary.refine.denoise", label: "Denoise", type: "range", default: 0, min: 0, max: 100, step: 1, animatable: true },
     { key: "hslSecondary.refine.blur", label: "Blur", type: "range", default: 0, min: 0, max: 100, step: 1, animatable: true },
+    // Feather is a PERCENTAGE OF THE KEY RANGE WIDTH. The default (2) is the
+    // value the renderers used to hard-code, so the shipped look is unchanged.
+    { key: "hslSecondary.refine.feather", label: "Feather", type: "range", default: 2, min: 0, max: 100, step: 1, animatable: true },
     { key: "hslSecondary.correction.showMask", label: "Show Mask", type: "toggle", default: false },
     { key: "hslSecondary.correction.colorOrGray", label: "Color/Gray", type: "select", default: "color", options: [{ label: "Color", value: "color" }, { label: "Gray", value: "gray" }, { label: "Colored", value: "colored" }]},
     { key: "hslSecondary.correction.invertMask", label: "Invert Mask", type: "toggle", default: false },
@@ -826,11 +840,12 @@ buildFilter: (params) => {
     const vignetteEnabled = p(params, "vignette.enabled", true);
     const maskEnabled = p(params, "mask.enabled", false);
     
-    // Always apply at least a default effect so we can see it working
-    // If no params, apply a default warm tint
+    // An effect with no parameters is the CANONICAL NEUTRAL look: no filter
+    // at all. The retired branch returned a hard-coded `sepia(0.3)
+    // saturate(1.1)` warm tint, so an unconfigured Lumetri effect rendered a
+    // sepia picture in the CSS fallback while the native renderer showed the
+    // unmodified frame — two different truths for the same project.
     if (Object.keys(params).length === 0) {
-      filters.push("sepia(0.3)");
-      filters.push("saturate(1.1)");
       return { filter: filters.join(" "), style };
     }
 
