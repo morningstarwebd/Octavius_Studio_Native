@@ -16,6 +16,7 @@ import { z } from "zod";
 import { requiresApproval } from "./approval-policy";
 import { resolvePlacementInput } from "./placement";
 import { needsInputResult } from "./preconditions";
+import { dispatchEditorCommand } from "@/features/editor/bridge/dispatch-facade";
 
 /**
  * Octavius Media Workflow v1 — the user-visible layer over frozen
@@ -657,7 +658,7 @@ export function ensureAgentBrowserFolder(): string {
 			folder.name === AGENT_BROWSER_FOLDER_NAME,
 	);
 	if (existing) return existing.id;
-	engineStore.dispatch(
+	void dispatchEditorCommand(
 		addFolder({
 			id: AGENT_BROWSER_FOLDER_ID,
 			name: AGENT_BROWSER_FOLDER_NAME,
@@ -685,7 +686,7 @@ export async function mirrorLibraryRowForAgentBrowser(
 	const upload = state.uploads?.find((item) => item.id === assetId);
 	if (hasAsset && upload) {
 		if (upload.folderId !== folderId) {
-			engineStore.dispatch(moveFileToFolder(assetId, folderId));
+			void dispatchEditorCommand(moveFileToFolder(assetId, folderId));
 		}
 		return true;
 	}
@@ -696,12 +697,12 @@ export async function mirrorLibraryRowForAgentBrowser(
 	const mirrored = mirrorNativeRow(row, probe);
 	if ("error" in mirrored) return false;
 	if (!hasAsset) {
-		engineStore.dispatch(addMediaAsset(mirrored.asset));
+		void dispatchEditorCommand(addMediaAsset(mirrored.asset));
 	}
 	if (!upload) {
-		engineStore.dispatch(addUpload({ ...mirrored.upload, folderId }));
+		void dispatchEditorCommand(addUpload({ ...mirrored.upload, folderId }));
 	} else if (upload.folderId !== folderId) {
-		engineStore.dispatch(moveFileToFolder(assetId, folderId));
+		void dispatchEditorCommand(moveFileToFolder(assetId, folderId));
 	}
 	return true;
 }
@@ -905,15 +906,15 @@ export function buildMediaWorkflowTools() {
 						const state = engineStore.getState();
 						const folderId = ensureAgentBrowserFolder();
 						if (!state.mediaAssets?.some((asset) => asset.id === row.id)) {
-							engineStore.dispatch(addMediaAsset(mirroredRows.asset));
+							void dispatchEditorCommand(addMediaAsset(mirroredRows.asset));
 						}
 						const upload = state.uploads?.find((item) => item.id === row.id);
 						if (!upload) {
-							engineStore.dispatch(
+							void dispatchEditorCommand(
 								addUpload({ ...mirroredRows.upload, folderId }),
 							);
 						} else if (upload.folderId !== folderId) {
-							engineStore.dispatch(moveFileToFolder(row.id, folderId));
+							void dispatchEditorCommand(moveFileToFolder(row.id, folderId));
 						}
 						mirrored = true;
 					}
