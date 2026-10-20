@@ -522,6 +522,7 @@ uniform float u_hslInvert;
 uniform float u_hslShowMaskOpacity;    // 0-1
 uniform float u_hslDenoise;            // 0-100
 uniform float u_hslBlur;               // 0-100
+uniform float u_hslFeather;            // 0-100 (% of the key range width)
 
 // Extract helper: smoothstep for luminance window masking
 float extractSmoothstep(float edge0, float edge1, float x) {
@@ -1590,14 +1591,15 @@ float gHSLKeyMask(vec2 uv) {
   // the range, which made the mask drop to 0 at the exact range
   // bounds and gave an essentially zero mask for any narrow user-
   // picked range. Feather is proportional to the range width
-  // (2 % of width, minimum 0.005 of the full range) so tight ranges
-  // still produce a usable mask and wide ranges get a visible soft
-  // edge.
+  // (u_hslFeather percent of the width, minimum 0.005 of the full
+  // range) so tight ranges still produce a usable mask and wide
+  // ranges get a visible soft edge.
+  float featherPct = u_hslFeather * 0.01;
   float hMn = u_hslHueMin / 360.0;
   float hMx = u_hslHueMax / 360.0;
   float hWidth = abs(hMx - hMn);
   if (hWidth > 0.999) hWidth = 1.0; // full range = no feather
-  float hFeather = max(0.005, hWidth * 0.02);
+  float hFeather = max(0.005, hWidth * featherPct);
   float hMask;
   if (hMx >= hMn) {
     hMask = smoothstep(hMn - hFeather, hMn, pH) *
@@ -1614,14 +1616,14 @@ float gHSLKeyMask(vec2 uv) {
   float sMx = u_hslSatMax / 100.0;
   float sWidth = abs(sMx - sMn);
   if (sWidth > 0.999) sWidth = 1.0;
-  float sFeather = max(0.005, sWidth * 0.02);
+  float sFeather = max(0.005, sWidth * featherPct);
   float sMask = smoothstep(sMn - sFeather, sMn, pS) *
                 (1.0 - smoothstep(sMx, sMx + sFeather, pS));
   float lMn = u_hslLumMin / 100.0;
   float lMx = u_hslLumMax / 100.0;
   float lWidth = abs(lMx - lMn);
   if (lWidth > 0.999) lWidth = 1.0;
-  float lFeather = max(0.005, lWidth * 0.02);
+  float lFeather = max(0.005, lWidth * featherPct);
   float lMask = smoothstep(lMn - lFeather, lMn, pY) *
                 (1.0 - smoothstep(lMx, lMx + lFeather, pY));
   return hMask * sMask * lMask;
@@ -2444,16 +2446,19 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
       float gRecLuma = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
 
       // Hue mask: boundary-feathered window with wraparound support.
-      // Feather is proportional to the range width (2 % of width,
-      // minimum 0.005 of full range) so narrow user-picked ranges
+      // Feather is proportional to the range width (u_hslFeather percent of
+      // the width, minimum 0.005 of full range) so narrow user-picked ranges
       // still produce a usable mask. The old formula had the
       // feathers inside the range which ate the inside and made
       // the mask drop to 0 at the exact range bounds.
+      // u_hslFeather is the canonical hslSecondary.refine.feather field:
+      // 2 (the default) is the 2 % that used to be hard-coded here.
+      float gFeatherPct = u_hslFeather * 0.01;
       float gHMn = u_hslHueMin / 360.0;
       float gHMx = u_hslHueMax / 360.0;
       float gHWidth = abs(gHMx - gHMn);
       if (gHWidth > 0.999) gHWidth = 1.0;
-      float gHFeather = max(0.005, gHWidth * 0.02);
+      float gHFeather = max(0.005, gHWidth * gFeatherPct);
       float gHueMask;
       if (gHMx >= gHMn) {
         gHueMask = smoothstep(gHMn - gHFeather, gHMn, gPixH) *
@@ -2471,7 +2476,7 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
       float gSMx = u_hslSatMax / 100.0;
       float gSWidth = abs(gSMx - gSMn);
       if (gSWidth > 0.999) gSWidth = 1.0;
-      float gSFeather = max(0.005, gSWidth * 0.02);
+      float gSFeather = max(0.005, gSWidth * gFeatherPct);
       float gSatMask = smoothstep(gSMn - gSFeather, gSMn, gPixS) *
                         (1.0 - smoothstep(gSMx, gSMx + gSFeather, gPixS));
       // Luma mask: same boundary-feathered window (Rec.709 luma).
@@ -2479,7 +2484,7 @@ if (u_effectCount <= 0.0 && u_globalEnabled <= 0.5) {
       float gLMx = u_hslLumMax / 100.0;
       float gLWidth = abs(gLMx - gLMn);
       if (gLWidth > 0.999) gLWidth = 1.0;
-      float gLFeather = max(0.005, gLWidth * 0.02);
+      float gLFeather = max(0.005, gLWidth * gFeatherPct);
       float gLumMask = smoothstep(gLMn - gLFeather, gLMn, gRecLuma) *
                         (1.0 - smoothstep(gLMx, gLMx + gLFeather, gRecLuma));
 
@@ -2743,7 +2748,7 @@ export type EffectPassUniforms = Pick<ReturnType<typeof makeBaseEffectUniforms>,
   | "hslLumMin" | "hslLumMax" | "hslColorR" | "hslColorG" | "hslColorB"
   | "hslSaturation" | "hslContrast" | "hslTemperature" | "hslTint" | "hslSharpen"
   | "hslShowMask" | "hslColorOrGray" | "hslInvert" | "hslShowMaskOpacity"
-  | "hslDenoise" | "hslBlur" | "hslKeyColorR" | "hslKeyColorG" | "hslKeyColorB"
+  | "hslDenoise" | "hslBlur" | "hslFeather" | "hslKeyColorR" | "hslKeyColorG" | "hslKeyColorB"
   | "vignetteEnabled" | "vignetteAmount" | "vignetteMidpoint" | "vignetteRoundness"
   | "vignetteFeather" | "vignetteInvert"
   | "asccdlEnabled" | "asccdlSlopeR" | "asccdlSlopeG" | "asccdlSlopeB"
@@ -2796,7 +2801,7 @@ function makeBaseEffectUniforms() {
     hslColorR: 0, hslColorG: 0, hslColorB: 0,
     hslSaturation: 0, hslContrast: 0, hslTemperature: 0, hslTint: 0, hslSharpen: 0,
     hslShowMask: 0, hslColorOrGray: 0, hslInvert: 0, hslShowMaskOpacity: 0.85,
-    hslDenoise: 0, hslBlur: 0,
+    hslDenoise: 0, hslBlur: 0, hslFeather: 2,
     hslKeyColorR: 1, hslKeyColorG: 0, hslKeyColorB: 1,
     vignetteEnabled: 0, vignetteAmount: 0, vignetteMidpoint: 50,
     vignetteRoundness: 0, vignetteFeather: 50, vignetteInvert: false,
@@ -3110,6 +3115,10 @@ export function getOneEffectUniforms(e: NonNullable<GpuVideoWrapperProps["effect
       r.hslShowMaskOpacity = 1.0;
       r.hslDenoise = hsl.refine?.denoise ?? 0;
       r.hslBlur = hsl.refine?.blur ?? 0;
+      // Feather is a percentage of the key range width. The default (2) is
+      // the value the shader used to hard-code, so the shipped look is
+      // unchanged; old saves without the field fall back to the same number.
+      r.hslFeather = hsl.refine?.feather ?? 2;
       // The Colored preview tints the mask with the actual Set key
       // colour (or the most recent Add colour as a fallback).
       // We parse the CSS hex string once on the JS side so the
@@ -3629,6 +3638,7 @@ function uploadEffectPassUniforms(
   gl.uniform3f(loc("u_hslKeyColor"), p.hslKeyColorR, p.hslKeyColorG, p.hslKeyColorB);
   f("u_hslInvert", p.hslInvert); f("u_hslShowMaskOpacity", p.hslShowMaskOpacity);
   f("u_hslDenoise", p.hslDenoise); f("u_hslBlur", p.hslBlur);
+  f("u_hslFeather", p.hslFeather);
 
   // Vignette
   f("u_vignetteEnabled", p.vignetteEnabled);
