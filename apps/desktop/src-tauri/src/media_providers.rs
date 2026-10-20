@@ -875,13 +875,39 @@ pub fn resolve_clip_asset_in_project(
     let reference = clip_asset_reference(clip);
 
     if let Some(reference) = reference.as_deref() {
-        let asset = registered_asset(project, reference).ok_or_else(|| {
-            AssetResolutionError::AssetNotFoundInProject {
-                clip_id: clip.id.clone(),
-                asset_id: reference.to_string(),
-                project_id: project_id.to_string(),
+        let asset = match registered_asset(project, reference) {
+            Some(asset) => asset,
+            None => {
+                // The registry lost this row — a restore that dropped it, a
+                // re-import under a new id, a project swap — but the clip's
+                // OWN stored path may still name a file this project owns.
+                //
+                // The project scope is a CONTAINMENT check, not a
+                // referential-integrity check: a path that canonicalises
+                // inside the assets dir IS this project's file, whoever
+                // registered it. So a clip whose asset record went missing
+                // can still be served from its own path instead of being
+                // bricked forever with a "clip not shown" frame.
+                //
+                // The cross-project guarantee is untouched: a path that
+                // escapes the assets dir is still refused, exactly as above.
+                if let Some(path) = project_owned_fallback_path(clip, assets_dir) {
+                    tracing::warn!(
+                        target: "native_preview",
+                        clip_id = clip.id.as_str(),
+                        asset_id = reference,
+                        reason = "the media asset record is missing; resolved through the clip's project-owned path",
+                        "clip media asset record missing",
+                    );
+                    return Ok(path);
+                }
+                return Err(AssetResolutionError::AssetNotFoundInProject {
+                    clip_id: clip.id.clone(),
+                    asset_id: reference.to_string(),
+                    project_id: project_id.to_string(),
+                });
             }
-        })?;
+        };
         if let Some(native_path) = asset
             .native_path
             .as_deref()
@@ -955,6 +981,44 @@ pub fn resolve_clip_asset_in_project(
             reference: redacted_reference(src),
         }
     })
+}
+
+/// The clip's OWN stored reference, when it names a file THIS project owns.
+///
+/// This is the repair path for a clip whose asset *record* is gone but whose
+/// *file* is still here:
+///
+/// 1. `details.nativePath` — containment-checked against the assets dir, so
+///    only a file this project owns is accepted.
+/// 2. `details.src` — resolved through the shared resolver and THEN
+///    containment-checked, because the resolver happily answers for an
+///    absolute path outside the project.
+///
+/// Both answers must canonicalise INSIDE the assets dir. A file outside it is
+/// not this project's file, and the cross-project refusal stands.
+fn project_owned_fallback_path(clip: &Clip, assets_dir: &Path) -> Option<PathBuf> {
+    if let Some(native_path) = clip_native_path(clip) {
+        if let Ok(path) = octavius_media::contain_native_asset(native_path, assets_dir) {
+            return Some(path);
+        }
+    }
+    let src = clip
+        .details
+        .get("src")
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .unwrap_or_default();
+    if src.is_empty() {
+        return None;
+    }
+    let candidate = octavius_media::resolve_media_source(src, assets_dir)?;
+    let base = assets_dir.canonicalize().ok()?;
+    let resolved = candidate.canonicalize().ok()?;
+    if resolved.starts_with(&base) {
+        Some(resolved)
+    } else {
+        None
+    }
 }
 
 /// How a slot's source resolves inside the active project.
@@ -2859,6 +2923,88 @@ mod tests {
             provider.dimensions(),
             (8, 8),
             "the project's OWN file must be decoded, not the clip's stale path"
+        );
+    }
+
+    /// A LOST ASSET RECORD MUST NOT BRICK A CLIP WHOSE FILE IS STILL HERE.
+    ///
+    /// The registry lost the row — a restore that dropped it, a re-import
+    /// under a new id, a project swap — but the clip still names a file that
+    /// lives INSIDE this project's assets dir. The scope rule is a
+    /// containment check, so that file IS this project's file and the clip can
+    /// be served from it. Refusing here produced a blank frame with a
+    /// "clip not shown" badge while the file sat untouched in the project.
+    #[test]
+    fn a_clip_whose_asset_record_was_lost_still_resolves_through_its_project_owned_path() {
+        let root = scope_test_root("lost-record");
+        let dir = project_assets_dir_for(&root, "project-a");
+
+        let media = dir.join("clip.png");
+        write_png(&media, 4, 4, [255, 0, 0, 255]);
+
+        // The clip names an asset the project does NOT have, and stores the
+        // project-owned path as its own native path.
+        let clip = clip_with_asset(
+            "c1",
+            Some("asset-that-was-lost"),
+            &media.to_string_lossy(),
+            Some(&media.to_string_lossy()),
+        );
+        let project = project_with_assets("project-a", vec![], vec![clip]);
+
+        let resolved = resolve_clip_asset_in_project(&project, &project.clips["c1"], &dir)
+            .expect("a clip whose file is inside the project must still resolve");
+        assert_eq!(
+            resolved,
+            media.canonicalize().expect("canonical"),
+            "the resolution must be the project's OWN file"
+        );
+    }
+
+    /// The repair is a REPAIR, not a hole in the scope rule: a clip whose
+    /// asset record is lost AND whose path points into another project is
+    /// still refused. The cross-project guarantee is untouched.
+    #[test]
+    fn a_lost_asset_record_does_not_unlock_a_foreign_path() {
+        let root = scope_test_root("lost-record-foreign");
+        let dir_a = project_assets_dir_for(&root, "project-a");
+        let dir_b = project_assets_dir_for(&root, "project-b");
+
+        let media_b = dir_b.join("clip.png");
+        write_png(&media_b, 4, 4, [255, 0, 0, 255]);
+
+        let clip = clip_with_asset(
+            "c1",
+            Some("asset-that-was-lost"),
+            &media_b.to_string_lossy(),
+            Some(&media_b.to_string_lossy()),
+        );
+        let project = project_with_assets("project-a", vec![], vec![clip]);
+
+        let error = resolve_clip_asset_in_project(&project, &project.clips["c1"], &dir_a)
+            .expect_err("a foreign path must stay refused");
+        assert!(
+            matches!(error, AssetResolutionError::AssetNotFoundInProject { .. }),
+            "the refusal must stay the project-scoped one, got: {error}"
+        );
+    }
+
+    /// A clip whose asset record was lost and which stores NO path at all
+    /// cannot be repaired: there is nothing to open. It must still be
+    /// refused, loudly, rather than silently resolved to a same-named file.
+    #[test]
+    fn a_lost_asset_record_with_no_path_at_all_is_refused() {
+        let root = scope_test_root("lost-record-no-path");
+        let dir = project_assets_dir_for(&root, "project-a");
+
+        let clip = clip_with_asset("c1", Some("asset-that-was-lost"), "", None);
+        let project = project_with_assets("project-a", vec![], vec![clip]);
+
+        let error = resolve_clip_asset_in_project(&project, &project.clips["c1"], &dir)
+            .expect_err("with nothing to open the clip must be refused");
+        assert!(
+            matches!(error, AssetResolutionError::AssetNotFoundInProject { .. }),
+            "the refusal must name the missing record, got: {error}"
         );
     }
 
