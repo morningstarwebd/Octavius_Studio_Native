@@ -7,6 +7,7 @@
 
 import type { TransitionPass, RenderSize } from "./render-types";
 import { createWebGLBackend, type WebGLBackend } from "./backends/webgl";
+import { applyTransitionEasing } from "../transitions/easing";
 
 export interface TransitionInput {
   currentClip: HTMLCanvasElement | HTMLVideoElement;
@@ -353,22 +354,11 @@ export class TransitionExecutor {
     progress: number,
     easing: string
   ): number {
-    switch (easing) {
-      case "ease-in":
-        return progress * progress;
-      case "ease-out":
-        return 1 - (1 - progress) * (1 - progress);
-      case "ease-in-out":
-        return progress < 0.5
-          ? 2 * progress * progress
-          : 1 - Math.pow(-2 * progress + 2, 2) / 2;
-      case "ease-in-out-cubic":
-        return progress < 0.5
-          ? 4 * progress * progress * progress
-          : 1 - Math.pow(-2 * progress + 2, 3) / 2;
-      default:
-        return progress;
-    }
+    // The canonical easing contract lives in `transitions/easing.ts`. The copy
+    // that used to live here used the QUADRATIC ease-in-out AND had no
+    // `spring` case, so a transition the UI offers as "Spring" was silently
+    // rendered linear here.
+    return applyTransitionEasing(progress, easing);
   }
 
   destroy(): void {
