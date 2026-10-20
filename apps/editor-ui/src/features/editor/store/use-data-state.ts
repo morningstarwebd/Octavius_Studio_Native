@@ -6,9 +6,10 @@
  * (ICompactFont[]) is derived — never dispatched, never persisted.
  */
 
-import { useFonts, useCompactFonts, engineStore } from "../engine";
+import { useFonts, useCompactFonts } from "../engine";
 import { setFonts as setFontsCmd } from "../engine/commands";
 import type { FontData } from "../engine/engine-core";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 
 export function useDataState() {
   const fonts = useFonts();
@@ -17,7 +18,7 @@ export function useDataState() {
   return {
     fonts,
     compactFonts,
-    setFonts: (fonts: FontData[]) => engineStore.dispatch(setFontsCmd(fonts)),
+    setFonts: (fonts: FontData[]) => void dispatchEditorCommand(setFontsCmd(fonts)),
   };
 }
 
