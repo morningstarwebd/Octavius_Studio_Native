@@ -5,9 +5,10 @@
 
 import { useState, useCallback } from "react";
 import type { Moveable } from "@interactify/toolkit";
-import { useBackground, useViewTimeline, engineStore } from "../engine";
+import { useBackground, useViewTimeline } from "../engine";
 import { setBackground as setBackgroundCmd, setViewTimeline as setViewTimelineCmd } from "../engine/commands";
 import { useEngineZoom } from "../engine/engine-provider";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 
 export const EDIT_OBJECT   = "EDIT_OBJECT";
 export const ADD_ANIMATION = "ADD_ANIMATION";
@@ -62,11 +63,11 @@ export function useStore() {
   }, []);
   
   const setBackgroundWrapper = useCallback((bg: { type: "color" | "image"; value: string }) => {
-    engineStore.dispatch(setBackgroundCmd(bg));
+    void dispatchEditorCommand(setBackgroundCmd(bg));
   }, []);
   
   const setViewTimelineWrapper = useCallback((visible: boolean) => {
-    engineStore.dispatch(setViewTimelineCmd(visible));
+    void dispatchEditorCommand(setViewTimelineCmd(visible));
   }, []);
 
   const engineZoom = useEngineZoom();
