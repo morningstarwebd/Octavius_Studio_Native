@@ -282,6 +282,7 @@ impl FrameProvider for SolidProvider {
             height: self.height,
             data,
             pts_ms: 0.0,
+            synthetic: false,
         })
     }
 }
