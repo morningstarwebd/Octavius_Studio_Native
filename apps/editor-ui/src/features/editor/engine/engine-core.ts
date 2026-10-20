@@ -515,6 +515,29 @@ export function nanoid(): string {
   return `id_${Date.now()}_${++idCounter}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
+/**
+ * Mint a collision-resistant id for an EFFECT INSTANCE.
+ *
+ * The retired sites minted `${kind}_${Date.now()}`. Two effects created
+ * inside the same millisecond therefore shared an id — and the engine's
+ * `UPDATE_EFFECT` reducer drops an effect whose id already exists, so the
+ * user's second effect was silently lost.
+ *
+ * The instance id is also the keyframe address (`effect.{id}.{paramPath}`),
+ * the removal key and the export identity, so it must stay stable for the
+ * life of the instance.
+ *
+ * The `effect_` prefix is deliberate: the adjustment module owns instances
+ * whose id starts with `{kind}_` (see `adjustment-effects.ts`), so a generic
+ * effect must NOT carry that prefix — otherwise an adjustment write can
+ * capture and rewrite an unrelated generic effect of the same kind.
+ *
+ * The `factory` parameter makes the id deterministic in tests.
+ */
+export function newEffectId(kind: string, factory: () => string = nanoid): string {
+  return `effect_${kind}_${factory()}`;
+}
+
 // ─── Factories ────────────────────────────────────────────────────────────────
 
 export function createEmptyProject(overrides?: Partial<Project>): Project {
@@ -1393,6 +1416,29 @@ export function migrateAudioSaturationKinds(project: Project): Project {
   return changed ? { ...project, clips } : project;
 }
 
+/**
+ * Is the track a clip lives on locked?
+ *
+ * A locked track is the editor's promise that its contents do not move.
+ * The lock used to be honoured by exactly ONE code path (the ripple-delete
+ * scope), so a drag, a trim, a paste or a drop could rewrite a locked track
+ * anyway. The guard lives in the REDUCER, not in the interaction layer,
+ * because the interaction layer is not the only writer: the AI tools, the
+ * clipboard and the native mirror all dispatch the same commands.
+ */
+function trackIsLocked(state: Project, trackId: string | undefined): boolean {
+	if (!trackId) return false;
+	return state.tracks[trackId]?.locked === true;
+}
+
+/** Refuse a clip mutation whose clip sits on a locked track. */
+function clipIsLocked(state: Project, clipId: string | null | undefined): boolean {
+	if (!clipId) return false;
+	const clip = state.clips[clipId];
+	if (!clip) return false;
+	return trackIsLocked(state, clip.trackId);
+}
+
 function reducer(state: Project, command: EditorCommand): Project {
   switch (command.type) {
 
@@ -1632,6 +1678,8 @@ function reducer(state: Project, command: EditorCommand): Project {
       const tid = trackId ?? clip.trackId;
       const track = state.tracks[tid];
       if (!tid || !track) return state;
+      // A paste or a drop may not add to a locked track.
+      if (trackIsLocked(state, tid)) return state;
       const newClip: Clip = {
         ...clip,
         appliedEffects: clip.appliedEffects ?? [],
@@ -1651,6 +1699,12 @@ function reducer(state: Project, command: EditorCommand): Project {
       const idSet = new Set<string>();
       for (const id of requested) {
         for (const linkedId of getLinkedClipIds(state, id)) idSet.add(linkedId);
+      }
+      // A delete is atomic: if ANY clip it would remove (including a linked
+      // companion) sits on a locked track, the whole delete is refused. A
+      // partial delete would leave the link group half-alive.
+      for (const id of idSet) {
+        if (clipIsLocked(state, id)) return state;
       }
       const newClips = { ...state.clips };
       const affectedTracks = new Set<string>();
@@ -1715,6 +1769,7 @@ function reducer(state: Project, command: EditorCommand): Project {
       const { clipId, splitTimeMs } = command.payload;
       const clip = state.clips[clipId];
       if (!clip) return state;
+      if (clipIsLocked(state, clipId)) return state;
 
       const splitPoint = splitTimeMs;
       if (splitPoint <= clip.display.from || splitPoint >= clip.display.to) {
@@ -2045,6 +2100,10 @@ function reducer(state: Project, command: EditorCommand): Project {
       const { clipId, newStart, newTrackId } = command.payload;
       const clip = state.clips[clipId];
       if (!clip) return state;
+      // A locked track does not move — neither the clip on it, nor the clip
+      // onto a locked target track.
+      if (clipIsLocked(state, clipId)) return state;
+      if (newTrackId && trackIsLocked(state, newTrackId)) return state;
       
       // Validate track change - prevent moving clips to incompatible track types
       if (newTrackId && newTrackId !== clip.trackId) {
@@ -2112,6 +2171,7 @@ function reducer(state: Project, command: EditorCommand): Project {
       const { clipId, display, trim } = command.payload;
       const clip = state.clips[clipId];
       if (!clip) return state;
+      if (clipIsLocked(state, clipId)) return state;
       return {
         ...state,
         clips: {
@@ -2125,6 +2185,11 @@ function reducer(state: Project, command: EditorCommand): Project {
     case "TRIM_CLIP_EDGE": {
       const { clips: nextClips, transitions: nextTransitions, removedTransitionIds } =
         computeTrimEdge(state.clips, state.transitions, command.payload);
+      // The edge trim ripples to every clip it reaches, so the lock check
+      // covers the whole affected set, not just the dragged clip.
+      for (const id of Object.keys(nextClips)) {
+        if (clipIsLocked(state, id)) return state;
+      }
       if (Object.keys(nextClips).length === 0 && removedTransitionIds.length === 0) {
         return state;
       }
@@ -2381,6 +2446,14 @@ function reducer(state: Project, command: EditorCommand): Project {
       const { transitionId, changes } = command.payload;
       const existing = state.transitions[transitionId];
       if (!existing) return state;
+      // A transition belongs to the tracks of the clips it joins; editing it
+      // on a locked track would change that track's content.
+      if (
+        clipIsLocked(state, existing.outgoingClipId) ||
+        clipIsLocked(state, existing.incomingClipId)
+      ) {
+        return state;
+      }
 
       let updated = { ...existing, ...changes };
 
