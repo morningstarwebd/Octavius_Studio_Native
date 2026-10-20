@@ -412,7 +412,13 @@ fn fs_mask_wipe(input: VertexOutput) -> @location(0) vec4<f32> {
     let color_b = textureSample(texture_b, input_sampler, uv);
     let p = clamp(params.progress, 0.0, 1.0);
     let v = u32(params.variant + 0.5);
-    let s = params.softness / 100.0;
+    // `params.softness` is the canonical softness BAND (0..0.15): the
+    // snapshot boundary already converted the panel's percent. Undo that
+    // scale to recover the 0..1 normalized softness the per-variant edge
+    // factors below were written against. A backend must NOT divide the
+    // band by 100 again â€” that double conversion is what made the native
+    // wipe 666x too wide.
+    let s = params.softness / 0.15;
     let aspect = max(params.aspect, 0.0001);
     var res = vec2<f32>(max(params.res_x, 1.0), max(params.res_y, 1.0));
 
@@ -1344,7 +1350,7 @@ fn fs_transform_core(input: VertexOutput) -> @location(0) vec4<f32> {
     } else if (v == 2u) {
         // WHIP: high-speed slide with directional motion blur
         let dir = hw_dir(params.direction);
-        let blurPx = params.softness / 100.0 * 20.0;
+        let blurPx = params.softness / 0.15 / 100.0 * 20.0;
         var acc = vec4<f32>(0.0, 0.0, 0.0, 0.0);
         var total = 0.0;
         for (var i: f32 = -4.0; i <= 4.0; i = i + 1.0) {
@@ -2031,6 +2037,9 @@ pub const IRIS_CIRCLE_FRAGMENT: &str = r"
 
 struct IrisParams {
     progress: f32,
+    /// The output aspect ratio (width / height). The reveal is a CIRCLE, so
+    /// the radius has to be measured in an aspect-corrected space.
+    aspect: f32,
 };
 @group(0) @binding(3) var<uniform> params: IrisParams;
 
@@ -2041,10 +2050,21 @@ struct VertexOutput {
 
 @fragment
 fn fs_iris_circle(input: VertexOutput) -> @location(0) vec4<f32> {
-    let dx = input.uv.x - 0.5;
+    // ONE aspect-corrected radius law, shared with the CPU renderer and the
+    // GLSL reference:
+    //   center = uv - 0.5, with center.x scaled by the aspect
+    //   max_r   = |(0.5·aspect, 0.5)|      ← the farthest corner
+    //   radius  = progress · max_r
+    //
+    // The retired law was `progress * 0.70710678`: not aspect-corrected, so
+    // the reveal was an ELLIPSE on a 16:9 frame and stopped short of the
+    // corners.
+    let aspect = max(params.aspect, 0.0001);
+    let dx = (input.uv.x - 0.5) * aspect;
     let dy = input.uv.y - 0.5;
     let dist = sqrt(dx * dx + dy * dy);
-    let radius = params.progress * 0.70710678;
+    let max_r = 0.5 * sqrt(aspect * aspect + 1.0);
+    let radius = params.progress * max_r;
     if (dist <= radius) {
         return textureSample(texture_b, input_sampler, input.uv);
     } else {
@@ -2089,6 +2109,9 @@ pub const CLOCK_WIPE_FRAGMENT: &str = r"
 struct ClockWipeParams {
     progress: f32,
     start_angle: f32,
+    /// The output aspect ratio (width / height). The sweep is a circle, so
+    /// the angle has to be measured in an aspect-corrected space.
+    aspect: f32,
 };
 @group(0) @binding(3) var<uniform> params: ClockWipeParams;
 
@@ -2100,7 +2123,13 @@ struct VertexOutput {
 @fragment
 fn fs_clock_wipe(input: VertexOutput) -> @location(0) vec4<f32> {
     let start_rad = (params.start_angle + 180.0) * 3.14159265 / 180.0;
-    let angle = atan2(input.uv.y - 0.5, input.uv.x - 0.5) + 3.14159265;
+    // The π offset puts the sweep's start at 12 o'clock, and the centre is
+    // aspect-corrected so the sweep is a true circle on a non-square frame.
+    // The CPU renderer uses the same law.
+    let aspect = max(params.aspect, 0.0001);
+    let dx = (input.uv.x - 0.5) * aspect;
+    let dy = input.uv.y - 0.5;
+    let angle = atan2(dy, dx) + 3.14159265;
     let rel_angle = (angle - start_rad - (2.0 * 3.14159265 * floor((angle - start_rad) / (2.0 * 3.14159265))));
     let sweep = params.progress * 2.0 * 3.14159265;
     if (rel_angle <= sweep) {
@@ -2165,6 +2194,10 @@ pub const DIP_TO_WHITE_FRAGMENT: &str = r"
 
 struct DipWhiteParams {
     progress: f32,
+    /// The dip colour, 0..1 channels — the canonical colour convention.
+    dip_r: f32,
+    dip_g: f32,
+    dip_b: f32,
 };
 @group(0) @binding(3) var<uniform> params: DipWhiteParams;
 
@@ -2176,18 +2209,20 @@ struct VertexOutput {
 @fragment
 fn fs_dip_to_white(input: VertexOutput) -> @location(0) vec4<f32> {
     let white_phase = select(1.0 - params.progress * 2.0, (params.progress - 0.5) * 2.0, params.progress >= 0.5);
-    let white = vec3<f32>(1.0, 1.0, 1.0);
+    // The dip COLOUR, not a hard-coded white. The retired shader always
+    // dipped through white, so the `dipColor` control did nothing.
+    let dip = vec3<f32>(params.dip_r, params.dip_g, params.dip_b);
     if (params.progress < 0.5) {
         let a = textureSample(texture_a, input_sampler, input.uv);
-        let r = a.r * white_phase + white.r * (1.0 - white_phase);
-        let g = a.g * white_phase + white.g * (1.0 - white_phase);
-        let b = a.b * white_phase + white.b * (1.0 - white_phase);
+        let r = a.r * white_phase + dip.r * (1.0 - white_phase);
+        let g = a.g * white_phase + dip.g * (1.0 - white_phase);
+        let b = a.b * white_phase + dip.b * (1.0 - white_phase);
         return vec4(r, g, b, a.a);
     } else {
         let b = textureSample(texture_b, input_sampler, input.uv);
-        let r = b.r * white_phase + white.r * (1.0 - white_phase);
-        let g = b.g * white_phase + white.g * (1.0 - white_phase);
-        let b2 = b.b * white_phase + white.b * (1.0 - white_phase);
+        let r = b.r * white_phase + dip.r * (1.0 - white_phase);
+        let g = b.g * white_phase + dip.g * (1.0 - white_phase);
+        let b2 = b.b * white_phase + dip.b * (1.0 - white_phase);
         return vec4(r, g, b2, b.a);
     }
 }
