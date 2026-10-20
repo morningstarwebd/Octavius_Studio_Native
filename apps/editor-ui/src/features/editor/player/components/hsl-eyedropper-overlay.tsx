@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef } from "react";
-import { useHSLEyedropper } from "../../panels/hsl-eyedropper-context";
-import { engineStore, type Project } from "../../engine/engine-core";
+import { useOptionalHSLEyedropper } from "../../panels/hsl-eyedropper-context";
+import { engineStore, type EditorCommand, type Project } from "../../engine/engine-core";
+import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 
 interface HSLEyedropperOverlayProps {
   canvasWidth: number;
@@ -16,28 +17,35 @@ interface HSLEyedropperOverlayProps {
  * mask result on the video itself, not extra decoration on top of it.
  * Escape still cancels; clicks still sample the underlying pixel and
  * dispatch the new H/S/L range into the targeted effect.
+ *
+ * The overlay is MOUNTED by the Program Monitor (`scene/scene.tsx`) on top
+ * of the monitor's own geometry: the box it covers is exactly the canvas
+ * box the native surface paints into, so the normalized click maps 1:1
+ * onto the frame the user is looking at. Without this mount the eyedropper
+ * was DEAD — the panel armed it, nothing captured the click.
  */
 export const HSLEyedropperOverlay: React.FC<HSLEyedropperOverlayProps> = ({
   canvasWidth,
   canvasHeight,
 }) => {
-  const eyedropper = useHSLEyedropper();
+  const eyedropper = useOptionalHSLEyedropper();
+  const active = eyedropper?.active ?? false;
   const overlayRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!eyedropper.active) return;
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        eyedropper.cancel();
+        eyedropper?.cancel();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [eyedropper.active, eyedropper]);
+  }, [active, eyedropper]);
 
   const handleClick = useCallback(
     async (e: React.MouseEvent<HTMLDivElement>) => {
-      if (!eyedropper.active || !eyedropper.target) return;
+      if (!active || !eyedropper?.target) return;
       e.preventDefault();
       e.stopPropagation();
 
@@ -127,22 +135,27 @@ export const HSLEyedropperOverlay: React.FC<HSLEyedropperOverlayProps> = ({
               showMask: true,
               colorOrGray: "gray",
             };
-            newHsl.refine = existingHsl.refine ?? { denoise: 0, blur: 0 };
+            newHsl.refine = existingHsl.refine ?? { denoise: 0, blur: 0, feather: 2 };
             newHsl.enabled = existingHsl.enabled ?? true;
 
             const params: Record<string, any> = { hslSecondary: newHsl };
-            engineStore.dispatch({
+            // Route the write through the shared dispatch facade. A direct
+            // `engineStore.dispatch` mutates only the TypeScript mirror: the
+            // Rust store never sees the new key, the project revision never
+            // advances, and the native Program Monitor keeps rendering the
+            // OLD key while the panel shows the new one.
+            void dispatchEditorCommand({
               type: "UPDATE_EFFECT",
               payload: { clipId, effectId, params },
-            });
+            } as unknown as EditorCommand);
           }
         }
       }
     },
-    [eyedropper],
+    [active, eyedropper],
   );
 
-  if (!eyedropper.active) return null;
+  if (!active) return null;
 
   return (
     <div
