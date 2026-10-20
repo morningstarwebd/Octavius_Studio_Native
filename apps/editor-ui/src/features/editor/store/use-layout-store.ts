@@ -4,70 +4,71 @@
  */
 
 import { useMemo, useCallback } from "react";
-import { useLayoutState, useEngineSelector, engineStore, selectActiveClip } from "../engine";
+import { useLayoutState, useEngineSelector, selectActiveClip } from "../engine";
 import { setLayout as setLayoutCmd, setCropTarget as setCropTargetCmd, setSelection as setSelectionCmd, setWorkspace as setWorkspaceCmd } from "../engine/commands";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 
 export function useLayoutStore() {
   const state = useLayoutState();
   const activeClip = useEngineSelector(selectActiveClip);
 
   const setCropTarget = useCallback((target: string | null) => {
-    engineStore.dispatch(setCropTargetCmd(target));
+    void dispatchEditorCommand(setCropTargetCmd(target));
   }, []);
 
   const setActiveMenuItem = useCallback((activeMenuItem: string | null) => {
-    engineStore.dispatch(setLayoutCmd({ activeMenuItem }));
+    void dispatchEditorCommand(setLayoutCmd({ activeMenuItem }));
   }, []);
 
   const setShowVideoScopes = useCallback((showVideoScopes: boolean) => {
-    engineStore.dispatch(setLayoutCmd({ showVideoScopes }));
+    void dispatchEditorCommand(setLayoutCmd({ showVideoScopes }));
   }, []);
 
   const setWorkspace = useCallback((workspace: "edit" | "color") => {
-    engineStore.dispatch(setWorkspaceCmd(workspace));
+    void dispatchEditorCommand(setWorkspaceCmd(workspace));
   }, []);
   
   const setShowMenuItem = useCallback((showMenuItem: boolean) => {
-    engineStore.dispatch(setLayoutCmd({ showMenuItem }));
+    void dispatchEditorCommand(setLayoutCmd({ showMenuItem }));
   }, []);
   
   const setShowControlItem = useCallback((showControlItem: boolean) => {
-    engineStore.dispatch(setLayoutCmd({ showControlItem }));
+    void dispatchEditorCommand(setLayoutCmd({ showControlItem }));
   }, []);
   
   const setShowToolboxItem = useCallback((showToolboxItem: boolean) => {
-    engineStore.dispatch(setLayoutCmd({ showToolboxItem }));
+    void dispatchEditorCommand(setLayoutCmd({ showToolboxItem }));
   }, []);
   
   const setActiveToolboxItem = useCallback((activeToolboxItem: string | null) => {
-    engineStore.dispatch(setLayoutCmd({ activeToolboxItem }));
+    void dispatchEditorCommand(setLayoutCmd({ activeToolboxItem }));
   }, []);
   
   const setFloatingControl = useCallback((floatingControl: string | null) => {
-    engineStore.dispatch(setLayoutCmd({ floatingControl }));
+    void dispatchEditorCommand(setLayoutCmd({ floatingControl }));
   }, []);
   
   const setDrawerOpen = useCallback((drawerOpen: boolean) => {
-    engineStore.dispatch(setLayoutCmd({ drawerOpen }));
+    void dispatchEditorCommand(setLayoutCmd({ drawerOpen }));
   }, []);
   
   const setControItemDrawerOpen = useCallback((controItemDrawerOpen: boolean) => {
-    engineStore.dispatch(setLayoutCmd({ controItemDrawerOpen }));
+    void dispatchEditorCommand(setLayoutCmd({ controItemDrawerOpen }));
   }, []);
   
   const setTypeControlItem = useCallback((typeControlItem: string) => {
-    engineStore.dispatch(setLayoutCmd({ typeControlItem }));
+    void dispatchEditorCommand(setLayoutCmd({ typeControlItem }));
   }, []);
   
   const setLabelControlItem = useCallback((labelControlItem: string) => {
-    engineStore.dispatch(setLayoutCmd({ labelControlItem }));
+    void dispatchEditorCommand(setLayoutCmd({ labelControlItem }));
   }, []);
   
   const setTrackItem = useCallback((item: any) => {
     if (item?.id) {
-      engineStore.dispatch(setSelectionCmd([item.id]));
+      void dispatchEditorCommand(setSelectionCmd([item.id]));
     } else {
-      engineStore.dispatch(setSelectionCmd([]));
+      void dispatchEditorCommand(setSelectionCmd([]));
     }
   }, []);
 
