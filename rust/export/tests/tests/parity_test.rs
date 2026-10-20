@@ -863,6 +863,7 @@ fn test_blend_parity(
                 height: self.h,
                 data,
                 pts_ms: 0.0,
+                synthetic: false,
             })
         }
     }
