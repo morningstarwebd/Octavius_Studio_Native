@@ -129,6 +129,10 @@ pub fn default_transition_params(kind: &str) -> HashMap<String, serde_json::Valu
     let mut out = HashMap::new();
     if let Some(def) = transition_by_kind(kind) {
         for c in def.controls {
+            // A structural key is not a uniform — it must not be in the bag.
+            if is_structural_transition_key(c.key) {
+                continue;
+            }
             let v = match c.default {
                 TransitionDefault::Num(n) => Value::from(n),
                 TransitionDefault::Str(s) => Value::from(s),
@@ -141,14 +145,64 @@ pub fn default_transition_params(kind: &str) -> HashMap<String, serde_json::Valu
     out
 }
 
+/// Control keys that live ON the transition, not in its shader uniforms.
+///
+/// `duration`, `easing`, `alignment` and `reverse` are STRUCTURAL: they
+/// describe the transition's own timing and shape. `placement` decides WHICH
+/// interval the transition occupies. None of them is a shader input.
+///
+/// The retired encoder emitted them anyway — `duration` is a Range control on
+/// every one of the 67 definitions and `easing` a Select on most — so a
+/// shader that happened to declare a `duration` uniform picked up a value it
+/// never asked for, and the uniform bag carried fields the renderer does not
+/// read.
+pub const STRUCTURAL_TRANSITION_KEYS: &[&str] =
+    &["duration", "easing", "alignment", "reverse", "placement"];
+
+/// Is `key` a structural (non-uniform) transition control?
+pub fn is_structural_transition_key(key: &str) -> bool {
+    STRUCTURAL_TRANSITION_KEYS.contains(&key)
+}
+
+/// The canonical softness band scale.
+///
+/// The panel controls softness in PERCENT (0..100); the render backends
+/// consume a BAND — the smoothstep half-width around the progress edge, in
+/// normalised progress space:
+///
+/// ```text
+/// s_band = clamp(s_ui, 0, 100) / 100 × 0.15
+/// ```
+///
+/// The conversion happens ONCE, here, at the boundary. A backend consumes the
+/// band directly and must not divide by 100 again.
+///
+/// This mirrors `ner_evaluation::transition_eval::softness_band`; the two are
+/// pinned together by the parity test in this module's test block (the
+/// production dependency direction forbids a real edge).
+pub const SOFTNESS_BAND_SCALE: f64 = 0.15;
+
+/// The canonical softness band for a UI softness value (percent).
+#[inline]
+pub fn softness_band(softness_ui: f64) -> f64 {
+    if !softness_ui.is_finite() {
+        return 0.0;
+    }
+    (softness_ui.clamp(0.0, 100.0) / 100.0) * SOFTNESS_BAND_SCALE
+}
+
 /// Encode a typed transition-param bag into shader uniforms — the Rust
 /// counterpart of `transitions/params.ts::encodeTransitionParams` and the
 /// single sanctioned crossing into `HashMap<String, f64>`.
 ///
-///   range  → number verbatim
+///   range  → number verbatim, EXCEPT `softness`, which is converted to the
+///            canonical softness BAND
 ///   select → option INDEX (numeric values are already an index)
 ///   toggle → 1.0 / 0.0
-///   color  → `<key>R` / `<key>G` / `<key>B` (0..255)
+///   color  → `<key>R` / `<key>G` / `<key>B` in 0..1
+///
+/// Structural keys (`duration`, `easing`, `alignment`, `reverse`,
+/// `placement`) are NEVER emitted: they are not shader inputs.
 ///
 /// Non-numeric values are dropped rather than emitted, so no string can
 /// ever reach a numeric consumer (the WebGL/CPU preview paths both treat
@@ -162,13 +216,21 @@ pub fn encode_transition_params(
     let def = transition_by_kind(kind);
     let mut out = HashMap::new();
     for (key, value) in params {
+        // A structural key is not a shader input, whatever the value is.
+        if is_structural_transition_key(key) {
+            continue;
+        }
         let ctrl = def.and_then(|d| d.controls.iter().find(|c| c.key == key));
         if let Some(c) = ctrl {
             match c.kind {
                 TransitionControlType::Range => {
                     if let Some(n) = value.as_f64() {
                         if n.is_finite() {
-                            out.insert(key.clone(), n);
+                            if key == "softness" {
+                                out.insert(key.clone(), softness_band(n));
+                            } else {
+                                out.insert(key.clone(), n);
+                            }
                         }
                     }
                 }
@@ -209,9 +271,14 @@ pub fn encode_transition_params(
                                 _ => "#000000".to_string(),
                             });
                     let (r, g, b) = parse_hex_rgb(&hex);
-                    out.insert(format!("{key}R"), r);
-                    out.insert(format!("{key}G"), g);
-                    out.insert(format!("{key}B"), b);
+                    // Canonical colour convention: 0..1 channels, matching the
+                    // GLSL uniforms (`u_dipColor_r` and friends) and the WGSL
+                    // dip colour. The retired 0..255 convention did not match
+                    // the only consumer, so a non-white dip colour was
+                    // clamped to white.
+                    out.insert(format!("{key}R"), r / 255.0);
+                    out.insert(format!("{key}G"), g / 255.0);
+                    out.insert(format!("{key}B"), b / 255.0);
                 }
             }
             continue;
@@ -264,6 +331,91 @@ pub fn enabled_transitions() -> Vec<&'static VideoTransitionDef> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The canonical softness band table.
+    ///
+    /// `s_band = clamp(s_ui, 0, 100) / 100 × 0.15`.
+    ///
+    /// The same table is pinned on the TypeScript side
+    /// (`apps/editor-ui/tests/transition-params.test.ts`) and in the native
+    /// renderer (`ner_evaluation::transition_eval::softness_band`). The
+    /// production dependency direction forbids a real edge between this
+    /// crate and `ner-evaluation`, so the three are locked together by
+    /// these tests instead.
+    #[test]
+    fn softness_band_follows_the_canonical_table() {
+        let table = [(0.0, 0.0), (1.0, 0.0015), (50.0, 0.075), (100.0, 0.15)];
+        for (ui, band) in table {
+            assert!(
+                (softness_band(ui) - band).abs() < 1e-12,
+                "softness {ui} % must encode to the band {band}, got {}",
+                softness_band(ui)
+            );
+        }
+        // Out-of-range clamps; a non-finite value is zero.
+        assert_eq!(softness_band(-10.0), 0.0);
+        assert_eq!(softness_band(250.0), 0.15);
+        assert_eq!(softness_band(f64::NAN), 0.0);
+    }
+
+    #[test]
+    fn the_encoder_emits_the_softness_band_not_the_percent() {
+        let mut params = HashMap::new();
+        params.insert("softness".to_string(), serde_json::json!(50.0));
+        let out = encode_transition_params("wipe", &params);
+        assert_eq!(
+            out.get("softness").copied(),
+            Some(0.075),
+            "the encoder must convert the percent to the band ONCE"
+        );
+    }
+
+    #[test]
+    fn structural_keys_never_become_uniforms() {
+        // `duration` is a Range control on every definition and `easing` a
+        // Select on most, so without this filter they leaked into the
+        // uniform bag.
+        let mut params = HashMap::new();
+        params.insert("duration".to_string(), serde_json::json!(0.5));
+        params.insert("easing".to_string(), serde_json::json!("ease-in-out"));
+        params.insert("alignment".to_string(), serde_json::json!("center"));
+        params.insert("reverse".to_string(), serde_json::json!(true));
+        params.insert("placement".to_string(), serde_json::json!("IN"));
+        let out = encode_transition_params("wipe", &params);
+        assert!(
+            out.is_empty(),
+            "structural keys must not reach the uniform bag, got {out:?}"
+        );
+        for key in STRUCTURAL_TRANSITION_KEYS {
+            assert!(
+                is_structural_transition_key(key),
+                "{key} must be structural"
+            );
+        }
+    }
+
+    #[test]
+    fn the_encoder_emits_colour_channels_in_zero_to_one() {
+        // The canonical colour convention: 0..1 channels, matching the GLSL
+        // (`u_dipColor_r`) and the WGSL dip colour. The retired 0..255
+        // convention did not match the only consumer.
+        let mut params = HashMap::new();
+        params.insert("dipColor".to_string(), serde_json::json!("#ff0000"));
+        let out = encode_transition_params("dip-to-white", &params);
+        assert_eq!(out.get("dipColorR").copied(), Some(1.0));
+        assert_eq!(out.get("dipColorG").copied(), Some(0.0));
+        assert_eq!(out.get("dipColorB").copied(), Some(0.0));
+    }
+
+    #[test]
+    fn default_params_omit_the_structural_keys() {
+        // `duration` and `easing` are first-class transition fields, not
+        // params — the TypeScript twin omits them too.
+        let params = default_transition_params("cross-zoom");
+        assert!(!params.contains_key("duration"));
+        assert!(!params.contains_key("easing"));
+        assert!(params.contains_key("zoomAmount"));
+    }
 
     #[test]
     fn registry_count_matches_ts_video_transitions() {
