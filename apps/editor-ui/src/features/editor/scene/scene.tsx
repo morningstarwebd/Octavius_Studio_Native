@@ -19,6 +19,11 @@ import {
 import { useEngineSelector } from "../engine/engine-provider";
 import { selectCanvasSize, selectClipCount } from "../engine/selectors";
 import useZoom from "../hooks/use-zoom";
+import {
+	MonitorCompareProvider,
+	type MonitorCompareSide,
+} from "../player/monitor-compare";
+import { HSLEyedropperOverlay } from "../player/components/hsl-eyedropper-overlay";
 import { PreviewDrawingOverlay } from "../player/preview-drawing-overlay";
 import Board from "./board";
 import SceneEmpty from "./empty";
@@ -32,9 +37,27 @@ import NativePreviewSurface from "./native-preview-surface";
 import PreviewTransport from "./preview-transport";
 import { SceneRef } from "./scene.types";
 
-const Scene = forwardRef<SceneRef>((props, ref) => {
+export interface SceneProps {
+	/**
+	 * The render input of this surface. "graded" (the default) renders the
+	 * clip's grade as authored; "original" asks the render layer for the
+	 * SAME source frame without the grade. A compare view mounts one
+	 * surface per side — see `player/monitor-compare.tsx`.
+	 */
+	grade?: MonitorCompareSide;
+	/**
+	 * Whether to draw the monitor's chrome (the transport strip and the
+	 * reference grid). A compare view mounts TWO surfaces, so the chrome
+	 * would be drawn twice; the viewer there draws its own transport.
+	 */
+	chrome?: boolean;
+}
+
+const Scene = forwardRef<SceneRef, SceneProps>((props, ref) => {
 	const videoAreaRef = useRef<HTMLDivElement>(null);
 	const playerContainerRef = useRef<HTMLDivElement>(null);
+	const grade = props.grade ?? "graded";
+	const showChrome = props.chrome ?? true;
 
 	// Monitor reference grid — cycled from the transport row
 	// (none → thirds → center → grid)
@@ -57,18 +80,19 @@ const Scene = forwardRef<SceneRef>((props, ref) => {
 	const hasClips = engineClipCount > 0;
 
 	return (
-		<div
-			style={{
-				width: "100%",
-				height: "100%",
-				position: "relative",
-				flex: 1,
-				overflow: "hidden",
-				background: "transparent",
-				display: "flex",
-				flexDirection: "column",
-			}}
-		>
+		<MonitorCompareProvider side={grade}>
+			<div
+				style={{
+					width: "100%",
+					height: "100%",
+					position: "relative",
+					flex: 1,
+					overflow: "hidden",
+					background: "transparent",
+					display: "flex",
+					flexDirection: "column",
+				}}
+			>
 			{/* Video stage — controlled breathing room around the canvas (spec §4-5) */}
 			<div
 				ref={videoAreaRef}
@@ -85,7 +109,7 @@ const Scene = forwardRef<SceneRef>((props, ref) => {
 				{/* Monitor reference grid — BEHIND the canvas (DOM order paints the
 				    player container above it); belongs to the stage, not the
 				    footage (spec §5). Cycled from the transport row. */}
-				<MonitorGrid mode={gridMode} />
+				{showChrome && <MonitorGrid mode={gridMode} />}
 				{!hasClips && <SceneEmpty />}
 				<div
 					style={{
@@ -134,11 +158,24 @@ const Scene = forwardRef<SceneRef>((props, ref) => {
 					</Board>
 					{/* Composition guide overlays — project-resolution SVG, zoom-inherited, UI-only */}
 					<GuideLayer />
+					{/* HSL Secondary eyedropper — click capture over the MONITOR.
+					    The player container is exactly `canvasWidth × canvasHeight`
+					    and carries the SAME zoom transform as the native surface
+					    inside it, so the overlay's box IS the monitor's box: the
+					    normalized click it samples maps 1:1 onto the frame the
+					    user sees. */}
+					<HSLEyedropperOverlay
+						canvasWidth={canvasSize.width}
+						canvasHeight={canvasSize.height}
+					/>
 				</div>
 			</div>
 			{/* Integrated monitor controls (spec §6-22) — compact strip, not a panel */}
-			<PreviewTransport gridMode={gridMode} onCycleGrid={cycleGrid} />
-		</div>
+			{showChrome && (
+				<PreviewTransport gridMode={gridMode} onCycleGrid={cycleGrid} />
+			)}
+			</div>
+		</MonitorCompareProvider>
 	);
 });
 
