@@ -96,7 +96,11 @@ test("toolbar volume slider mirrors each coalesced sample inside one native gest
 test("staged curve tracks reach the native preview within a matching undo batch", () => {
 	const code = readFileSync(join(HERE, "../src/features/editor/curves/use-curve-staging.ts"), "utf8");
 	assert.match(code, /nativeContentRouter\.batchBegin\(\)/);
-	assert.match(code, /nativeContentRouter\.dispatch\(setKeyframeTrack/);
+	// The staged track crosses the boundary through the shared facade, which
+	// mirrors the SAME command into the native store (and therefore into the
+	// open native batch) — the contract is "the staged track reaches Rust",
+	// not "which function issues the IPC".
+	assert.match(code, /dispatchEditorCommand\(setKeyframeTrack/);
 	assert.match(code, /nativeContentRouter\.batchEnd\(\)/);
 	assert.match(code, /nativeContentRouter\.batchCancel\(true\)/);
 });
