@@ -10,12 +10,13 @@
 //! render_monitor_with_providers(project, time_ms, w, h, &providers)
 //! ```
 //!
-//! `ner_renderer` looks a media clip's pixels up by `media.src` in that map and
-//! **skips the clip when the key is absent** — by design, so a missing decoder
-//! never turns into invented pixels. The consequence was that every media clip
-//! rasterized transparent, so turning Native Preview on produced a black
-//! program monitor for *any* clip, native-imported or not. The renderer was
-//! never broken; it was never given anything to render.
+//! `ner_renderer` looks a media clip's pixels up in that map — by the clip's
+//! OWN `provider_key` first, and by the bare `src` only as a fallback — and
+//! **skips the clip when neither key is present** — by design, so a missing
+//! decoder never turns into invented pixels. The consequence was that every
+//! media clip rasterized transparent, so turning Native Preview on produced a
+//! black program monitor for *any* clip, native-imported or not. The renderer
+//! was never broken; it was never given anything to render.
 //!
 //! WHAT THIS OWNS
 //! --------------
@@ -26,7 +27,9 @@
 //!
 //! * collects the sources the current project actually needs,
 //! * resolves each through `octavius_media::resolve_media_source` (the single
-//!   interpretation of `details.src` — see that module),
+//!   interpretation of `details.src` — see that module) **and** through the
+//!   PROJECT-SCOPED asset resolution below (a clip's media must belong to the
+//!   project being edited),
 //! * opens the provider **outside any store lock** (Lock 4: opening a provider
 //!   spawns ffmpeg, which must never happen while the project is locked),
 //! * remembers failures so a broken file is attempted once, not once per frame,
@@ -36,13 +39,25 @@
 //! A source that cannot be resolved is reported and then skipped. That is the
 //! documented degraded path (Lock 7): the clip renders transparent and the
 //! failure is logged with the reason, never silently substituted.
+//!
+//! PROJECT SCOPE
+//! -------------
+//! Resolving a clip's media by PATH STRING alone is not enough: a clip whose
+//! stored `nativePath` points into ANOTHER project's assets directory was
+//! happily opened, which is how a waveform came to show another project's
+//! audio (or to go silent while the mixer played a different file). Every
+//! source is therefore resolved *inside the active project* first — through
+//! the clip's asset identity when it has one, and otherwise through a path
+//! that must be contained in the project's own assets directory. A source
+//! that belongs to another project is REFUSED with a typed error, never
+//! substituted.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use octavius_core::model::{Clip, ClipType, Project};
+use octavius_core::model::{Clip, ClipType, MediaAsset, Project};
 use parking_lot::Mutex;
 
 /// A live decoder for one media source.
@@ -204,11 +219,34 @@ impl MediaProviderCache {
         // retried instead of being shadowed by a stale failure.
         {
             let mut inner = self.inner.lock();
+            // A dropped cursor is a DROPPED DECODER: its `Drop` kills the
+            // ffmpeg child and joins the reader thread. That must not happen
+            // while the cache mutex is held — a process teardown under a lock
+            // can block every other consumer of the cache for as long as the
+            // OS takes to reap the child. The handles are moved OUT and
+            // dropped after the lock is released.
+            let mut retired: Vec<Provider> = Vec::new();
+            inner.cursors.retain(|token, provider| {
+                if needed_cursors.contains(token) {
+                    true
+                } else {
+                    retired.push(provider.clone());
+                    false
+                }
+            });
+            // A route is only usable if the cursor it names is STILL LIVE.
+            // Pruning on the key alone kept routes pointing at cursors that
+            // had just been dropped, and the flat map then silently dropped
+            // that key — a clip whose provider had just been re-allocated
+            // would lose its decoder and render transparent.
+            let live_cursors: HashSet<String> = inner.cursors.keys().cloned().collect();
             inner
-                .cursors
-                .retain(|token, _| needed_cursors.contains(token));
-            inner.routes.retain(|key, _| needed_routes.contains(key));
+                .routes
+                .retain(|key, token| needed_routes.contains(key) && live_cursors.contains(token));
             inner.failed.retain(|src, _| needed_srcs.contains(src));
+            // Retire the handles outside the lock (see above).
+            drop(inner);
+            drop(retired);
         }
 
         // Phase 2 — open whatever is missing. Done one cursor at a time so a
@@ -220,48 +258,89 @@ impl MediaProviderCache {
         let current_base = self.assets_dir();
         let project_is_stable_base = |src: &str| !octavius_media::src_resolved_against_assets_dir(src);
         for slot in &slots {
-            let base_dependent = !project_is_stable_base(&slot.src);
-            // Phase 2a — is there already a cursor this slot can reuse? A
-            // KEEP decision must consider the base the cursor was opened
-            // against: a base-dependent source opened under a previous
-            // project's assets dir names a different file under the current
-            // project (the relative-src aliasing defect), so it is dropped
-            // and rebuilt below. Absolute/URL sources skip this check.
-            {
-                let mut inner = self.inner.lock();
-                if inner.cursors.contains_key(&slot.token) {
-                    let base_current = match inner.token_base.get(&slot.token) {
-                        Some(bound) if base_dependent => *bound == current_base,
-                        Some(_) | None => true,
-                    };
-                    if base_current || !base_dependent {
-                        continue;
-                    }
-                    // Wrong-project cursor: remove it and every route bound
-                    // to it, so the rebuild below re-binds the keys instead
-                    // of silently serving the previous project's file.
-                    inner.cursors.remove(&slot.token);
-                    inner.token_base.remove(&slot.token);
-                    inner.routes.retain(|_, tok| tok != &slot.token);
+            // PROJECT SCOPE — resolve the source INSIDE the active project
+            // before anything is reused or opened. A clip whose media belongs
+            // to another project is refused HERE, loudly, and never served
+            // from this project's cache.
+            let source = resolve_slot_source(project, slot, &current_base);
+            let resolved = match &source {
+                SlotSource::Resolved { path, project_scoped } => {
+                    Some((path.clone(), *project_scoped))
                 }
-            }
-            // A broken file is broken for every clip that references it: one
-            // failure record covers all of this source's slots — but only for
-            // the same base. A failure recorded under project A's assets dir
-            // must not poison the same-named file under project B's.
-            {
-                let mut inner = self.inner.lock();
-                if inner.failed.contains_key(&slot.src) {
-                    let failure_current = match inner.failure_base.get(&slot.src) {
-                        Some(bound) if base_dependent => *bound == current_base,
-                        Some(_) | None => true,
-                    };
-                    if failure_current || !base_dependent {
-                        continue;
+                SlotSource::Failed(_) => None,
+            };
+            // A source resolved through the project's own asset records
+            // depends on the ACTIVE PROJECT, not only on the `src` string, so
+            // its cursor must be rebuilt when the project changes — exactly
+            // like a base-dependent relative `src`.
+            let base_dependent = !project_is_stable_base(&slot.src)
+                || resolved.as_ref().is_some_and(|(_, scoped)| *scoped);
+            if resolved.is_some() {
+                // Phase 2a — is there already a cursor this slot can reuse? A
+                // KEEP decision must consider the base the cursor was opened
+                // against: a base-dependent source opened under a previous
+                // project's assets dir names a different file under the current
+                // project (the relative-src aliasing defect), so it is dropped
+                // and rebuilt below. Absolute/URL sources skip this check.
+                {
+                    let mut inner = self.inner.lock();
+                    if inner.cursors.contains_key(&slot.token) {
+                        let base_current = match inner.token_base.get(&slot.token) {
+                            Some(bound) if base_dependent => *bound == current_base,
+                            Some(_) | None => true,
+                        };
+                        if base_current || !base_dependent {
+                            // Reused: RE-BIND the slot's keys.
+                            //
+                            // The slot's MEMBERSHIP can change between
+                            // snapshots without the token changing: a clip
+                            // that stopped overlapping another joins this
+                            // slot, and the clip that left it now belongs
+                            // elsewhere. A key left pointing at its old token
+                            // would resolve to a cursor this project no
+                            // longer justifies — or to one that was dropped,
+                            // leaving the clip with no decoder at all.
+                            for key in &slot.keys {
+                                inner.routes.insert(key.clone(), slot.token.clone());
+                            }
+                            if slot.primary || !inner.routes.contains_key(&slot.src) {
+                                inner.routes.insert(slot.src.clone(), slot.token.clone());
+                            }
+                            continue;
+                        }
+                        // Wrong-project cursor: remove it and every route bound
+                        // to it, so the rebuild below re-binds the keys instead
+                        // of silently serving the previous project's file.
+                        //
+                        // The handle is moved OUT of the map and dropped AFTER
+                        // the lock is released: dropping a decoder kills a
+                        // process and joins a thread, and that must never
+                        // happen under the cache mutex.
+                        let retired = inner.cursors.remove(&slot.token);
+                        inner.token_base.remove(&slot.token);
+                        inner.routes.retain(|_, tok| tok != &slot.token);
+                        drop(inner);
+                        drop(retired);
                     }
-                    // Failed under a different project's base: retry here.
-                    inner.failed.remove(&slot.src);
-                    inner.failure_base.remove(&slot.src);
+                }
+                // A broken file is broken for every clip that references it: one
+                // failure record covers all of this source's slots — but only for
+                // the same base. A failure recorded under project A's assets dir
+                // must not poison the same-named file under project B's.
+                {
+                    let mut inner = self.inner.lock();
+                    if inner.failed.contains_key(&slot.src) {
+                        let failure_current = match inner.failure_base.get(&slot.src) {
+                            Some(bound) if base_dependent => *bound == current_base,
+                            Some(_) | None => true,
+                        };
+                        if failure_current || !base_dependent {
+                            continue;
+                        }
+                        // Failed under a different project's base: retry here.
+                        inner.failed.remove(&slot.src);
+                        inner.failure_base.remove(&slot.src);
+                    }
                 }
             }
             if Instant::now() >= deadline {
@@ -271,7 +350,44 @@ impl MediaProviderCache {
                 continue;
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
-            match open_provider_with_timeout(&slot.src, &self.assets_dir(), remaining) {
+            let path = match resolved {
+                Some((path, _)) => path,
+                None => {
+                    // The source does not belong to this project (or names no
+                    // file at all). Record it ONCE and drop any cursor that was
+                    // serving it: a foreign file must never keep a live
+                    // decoder, and the reason must name the project, the clip
+                    // and the asset.
+                    let error = match source {
+                        SlotSource::Failed(error) => error,
+                        SlotSource::Resolved { .. } => {
+                            unreachable!("a resolved source takes the other arm")
+                        }
+                    };
+                    let reason = error.to_string();
+                    tracing::warn!(
+                        target: "native_preview",
+                        src = slot.src.as_str(),
+                        reason = reason.as_str(),
+                        "media source is outside the active project",
+                    );
+                    let mut inner = self.inner.lock();
+                    inner.cursors.remove(&slot.token);
+                    inner.token_base.remove(&slot.token);
+                    inner.routes.retain(|_, tok| tok != &slot.token);
+                    inner.failed.insert(slot.src.clone(), reason);
+                    if base_dependent {
+                        inner
+                            .failure_base
+                            .insert(slot.src.clone(), current_base.clone());
+                    } else {
+                        inner.failure_base.remove(&slot.src);
+                    }
+                    continue;
+                }
+            };
+            let clip_id = slot.clip_ids.first().cloned().unwrap_or_default();
+            match open_provider_with_timeout(&path, remaining, &clip_id) {
                 Ok(provider) => {
                     let mut inner = self.inner.lock();
                     inner.cursors.insert(slot.token.clone(), provider);
@@ -285,14 +401,20 @@ impl MediaProviderCache {
                     for key in &slot.keys {
                         inner.routes.insert(key.clone(), slot.token.clone());
                     }
-                    if slot.primary {
+                    if slot.primary || !inner.routes.contains_key(&slot.src) {
+                        // The plain-`src` alias answers the lookups that predate
+                        // the key migration. It must point at a cursor that
+                        // actually opened, so a REFUSED source never inherits
+                        // the alias of a sibling slot.
                         inner.routes.insert(slot.src.clone(), slot.token.clone());
                     }
                 }
-                Err(reason) => {
+                Err(error) => {
                     // Loud, once per source (Lock 7): a clip that cannot decode
-                    // must be attributable, not just black. Structured so
-                    // `RUST_LOG=native_preview=...` isolates the stall.
+                    // must be attributable, not just black. The typed error
+                    // carries the clip, the asset and the project, and its
+                    // Display is what the failure map records.
+                    let reason = error.to_string();
                     tracing::warn!(
                         target: "native_preview",
                         src = slot.src.as_str(),
@@ -389,101 +511,86 @@ struct ProviderSlot {
     token: String,
     /// The `provider_key` of every clip this cursor answers for.
     keys: Vec<String>,
+    /// The ids of the clips in this slot. The project-scoped resolution is
+    /// per CLIP (each clip names its own asset), so the slot needs to know
+    /// whose media it is about to open.
+    clip_ids: Vec<String>,
     /// The first cursor for a source also answers the plain-`src` key, so
     /// lookups that predate the key migration keep resolving.
     primary: bool,
+}
+
+/// The clips that need a decoder cursor, expressed as NEUTRAL candidates.
+///
+/// The CONFLICT RULE itself lives in [`ner_evaluation::cursor_slots`] — one
+/// implementation, shared with the export runtime, so the two cannot drift.
+/// This function only adapts the shell's project model to it.
+fn cursor_candidates(project: &Project) -> Vec<ner_evaluation::cursor_slots::CursorCandidate> {
+    project
+        .clips
+        .values()
+        .filter(|clip| needs_frame_provider(&clip.clip_type))
+        .filter_map(|clip| {
+            let src = clip.details.get("src").and_then(|v| v.as_str())?.trim();
+            if src.is_empty() {
+                return None;
+            }
+            Some(ner_evaluation::cursor_slots::CursorCandidate::new(
+                src,
+                clip.id.clone(),
+                clip.display.from,
+                clip.display.to,
+            ))
+        })
+        .collect()
+}
+
+/// The clip pairs joined by a transition.
+///
+/// A transition keeps both clips live across the overlap window even when
+/// their display ranges only touch, so the two must never share a cursor.
+fn transition_pairs(project: &Project) -> Vec<(String, String)> {
+    project
+        .transitions
+        .values()
+        .filter_map(|t| {
+            t.incoming_clip_id
+                .as_deref()
+                .map(|incoming| (t.outgoing_clip_id.clone(), incoming.to_string()))
+        })
+        .collect()
 }
 
 /// Decide how many physical decoder cursors each source needs.
 ///
 /// Identity (`provider_key`, one per clip) is separate from allocation: two
 /// clips that share a source may share one cursor *unless* they can be live at
-/// the same instant and request different positions. Two clips conflict when
+/// the same instant and request different positions, or a transition joins
+/// them.
 ///
-/// * their `display` ranges overlap, or
-/// * a `Transition` joins them — a transition keeps both clips live across the
-///   overlap window even when their display ranges only touch, so sharing one
-///   cursor there is exactly the ping-pong that starves the outgoing clip.
+/// The rule is [`ner_evaluation::cursor_slots::allocate_cursor_slots`] —
+/// SHARED with the export runtime, so the desktop preview and the export
+/// cannot disagree about which clips may share a cursor. That matters
+/// because a disagreement is not a performance difference: it is one preview
+/// serving a cursor-shared frame that the export renders correctly.
 ///
 /// Conflict groups are coloured greedily in a deterministic order (`display.from`
 /// then `id`), so an unchanged project always yields the same slots and cursors
 /// are reused rather than reopened.
 fn allocate_provider_slots(project: &Project) -> Vec<ProviderSlot> {
-    let mut by_src: BTreeMap<String, Vec<&Clip>> = BTreeMap::new();
-    for clip in project.clips.values() {
-        if !needs_frame_provider(&clip.clip_type) {
-            continue;
-        }
-        let Some(src) = clip.details.get("src").and_then(|v| v.as_str()) else {
-            continue;
-        };
-        let src = src.trim();
-        if src.is_empty() {
-            continue;
-        }
-        by_src.entry(src.to_string()).or_default().push(clip);
-    }
-
-    let mut transition_pairs: HashSet<(String, String)> = HashSet::new();
-    for t in project.transitions.values() {
-        if let Some(incoming) = t.incoming_clip_id.as_deref() {
-            transition_pairs.insert(sorted_pair(&t.outgoing_clip_id, incoming));
-        }
-    }
-
-    let mut slots = Vec::new();
-    for (src, mut clips) in by_src {
-        clips.sort_by(|a, b| {
-            a.display
-                .from
-                .partial_cmp(&b.display.from)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.id.cmp(&b.id))
-        });
-
-        // Greedy colouring: place each clip on the first cursor whose existing
-        // occupants it does not conflict with, else start a new cursor.
-        let mut groups: Vec<Vec<&Clip>> = Vec::new();
-        for clip in clips {
-            match groups.iter_mut().find(|group| {
-                group
-                    .iter()
-                    .all(|other| !clips_conflict(clip, other, &transition_pairs))
-            }) {
-                Some(group) => group.push(clip),
-                None => groups.push(vec![clip]),
-            }
-        }
-
-        for (index, group) in groups.into_iter().enumerate() {
-            slots.push(ProviderSlot {
-                token: format!("{src}\u{2}{index}"),
-                keys: group
-                    .iter()
-                    .map(|clip| ner_evaluation::provider_key_for(&src, &clip.id))
-                    .collect(),
-                primary: index == 0,
-                src: src.clone(),
-            });
-        }
-    }
-
-    slots
-}
-
-/// Order-independent key for a pair of clip ids.
-fn sorted_pair(a: &str, b: &str) -> (String, String) {
-    if a <= b {
-        (a.to_string(), b.to_string())
-    } else {
-        (b.to_string(), a.to_string())
-    }
-}
-
-/// Whether two clips on one source must never share a decoder cursor.
-fn clips_conflict(a: &Clip, b: &Clip, transition_pairs: &HashSet<(String, String)>) -> bool {
-    let display_overlap = a.display.from < b.display.to && b.display.from < a.display.to;
-    display_overlap || transition_pairs.contains(&sorted_pair(&a.id, &b.id))
+    ner_evaluation::cursor_slots::allocate_cursor_slots(
+        &cursor_candidates(project),
+        &transition_pairs(project),
+    )
+    .into_iter()
+    .map(|slot| ProviderSlot {
+        src: slot.src,
+        token: slot.token,
+        keys: slot.keys,
+        clip_ids: slot.clip_ids,
+        primary: slot.primary,
+    })
+    .collect()
 }
 
 /// Public version of `required_sources` for callers that want to compute the
@@ -518,17 +625,19 @@ fn streaming_decode_enabled() -> bool {
 /// Open a decoder for one source, choosing by the file that `src` names,
 /// with a caller-supplied ffmpeg budget.
 ///
+/// The file is ALREADY resolved — and already checked against the active
+/// project — by [`resolve_slot_source`]. This function only opens it, and
+/// reports a failure as the typed [`AssetResolutionError`]: an open that
+/// cannot happen must still say WHICH clip, WHICH file and WHY.
+///
 /// Only the video arm consumes `timeout` (image opens are local disk decodes
 /// with no child process). The video probe is clamped to `timeout`, so this
 /// open can never outlive the snapshot's remaining budget.
 fn open_provider_with_timeout(
-    src: &str,
-    assets_dir: &Path,
+    path: &Path,
     timeout: Duration,
-) -> Result<Provider, String> {
-    let path = octavius_media::resolve_media_source(src, assets_dir)
-        .ok_or_else(|| "source does not name a readable file".to_string())?;
-
+    clip_id: &str,
+) -> Result<Provider, AssetResolutionError> {
     // The extension decides only WHICH decoder to try first. It is never a
     // permission gate, and there is deliberately no rejection arm: an
     // unrecognised name falls through to the magic-byte sniffer, and whatever
@@ -537,14 +646,14 @@ fn open_provider_with_timeout(
     // `m2ts`, `mxf`, `flv`, `f4v`, `wmv`, `asf`, `vob`, `ogv`, `dv`, `dif`,
     // `3gp`, `3g2`, `divx`, `y4m` — instead of the nineteen extensions the old
     // `match ext` list allowed.
-    let (class, detected_by) = ner_decoder::class_for_path_or_content(&path);
+    let (class, detected_by) = ner_decoder::class_for_path_or_content(path);
 
     match class {
         // A still picture. `ImageProvider` runs the in-process `image` crate
         // first and falls back to ffmpeg, which is what makes AVIF, HEIC, JPEG
         // XL, PSD/PSB, EXR, Radiance HDR, DDS, QOI, PCX and TGA editable rather
         // than merely recognised.
-        ner_decoder::MediaClass::Image => ner_decoder::ImageProvider::open(&path)
+        ner_decoder::MediaClass::Image => ner_decoder::ImageProvider::open(path)
             .map(|p| Arc::new(p) as Provider)
             .map_err(|e| format!("{e:#}")),
         // Everything else that can produce pixels. ffmpeg opens all of it, and
@@ -552,28 +661,421 @@ fn open_provider_with_timeout(
         // instead of a hardcoded "unsupported media extension".
         _ => {
             if streaming_decode_enabled() {
-                ner_decoder::StreamingVideoProvider::open_blocking_with_timeout(&path, timeout)
+                ner_decoder::StreamingVideoProvider::open_blocking_with_timeout(path, timeout)
                     .map(|p| Arc::new(p) as Provider)
                     .map_err(|e| format!("{e:#}"))
             } else {
-                ner_decoder::VideoProvider::open_blocking_with_timeout(&path, timeout)
+                ner_decoder::VideoProvider::open_blocking_with_timeout(path, timeout)
                     .map(|p| Arc::new(p) as Provider)
                     .map_err(|e| format!("{e:#}"))
             }
         }
     }
     .map_err(|err| {
-        format!(
-            "cannot open {} as {}{}: {err}",
-            path.display(),
-            class.as_str(),
-            match detected_by {
-                ner_decoder::DetectionSource::Extension => " (detected from file name)",
-                ner_decoder::DetectionSource::Magic => " (detected from file content)",
-                ner_decoder::DetectionSource::Fallback => " (format assumed from media default)",
-            }
-        )
+        AssetResolutionError::MediaOpenFailed {
+            clip_id: clip_id.to_string(),
+            path: redacted_name(path),
+            reason: format!(
+                "cannot open {} as {}{}: {}",
+                redacted_name(path),
+                class.as_str(),
+                match detected_by {
+                    ner_decoder::DetectionSource::Extension => " (detected from file name)",
+                    ner_decoder::DetectionSource::Magic => " (detected from file content)",
+                    ner_decoder::DetectionSource::Fallback => {
+                        " (format assumed from media default)"
+                    }
+                },
+                // ffmpeg's own message quotes the file it choked on, so the
+                // full user path is scrubbed out of it here too: the error
+                // text is a log line.
+                scrub_path(&err.to_string(), path),
+            ),
+        }
     })
+}
+
+/// Replace every occurrence of a path in a message with the path's file NAME.
+///
+/// A decoder error quotes the file it failed on, and that file lives under the
+/// user's directory tree. The NAME is enough to identify it.
+fn scrub_path(message: &str, path: &Path) -> String {
+    let full = path.to_string_lossy().to_string();
+    if full.is_empty() {
+        return message.to_string();
+    }
+    message.replace(full.as_str(), &redacted_name(path))
+}
+
+// ---------------------------------------------------------------------------
+// Project-scoped asset resolution
+// ---------------------------------------------------------------------------
+
+/// Why a clip's media could not be resolved INSIDE the project being edited.
+///
+/// A file on disk is only meaningful RELATIVE TO A PROJECT: two projects can
+/// hold the same physical media under different asset records, and a clip
+/// whose stored path points into ANOTHER project's assets directory must
+/// never be opened as if it were this project's media. That mistake is what
+/// made a waveform show another project's audio — or go silent while the
+/// mixer played a different file.
+///
+/// These errors are the EXPLICIT refusal that replaces the old silent
+/// behaviour. Every variant carries the clip id, the asset id and the project
+/// id, so a refusal is attributable instead of merely "black".
+///
+/// The `path` / `assets_dir` fields carry a NAME, never a full absolute path:
+/// an error message is a log line, and a log line must not carry a user's
+/// directory tree.
+#[derive(Debug, thiserror::Error)]
+pub enum AssetResolutionError {
+    /// The clip names an asset this project does not know.
+    #[error(
+        "clip {clip_id} references asset {asset_id}, which is not registered in project {project_id}"
+    )]
+    AssetNotFoundInProject {
+        clip_id: String,
+        asset_id: String,
+        project_id: String,
+    },
+    /// The asset's file is not inside this project's assets directory.
+    #[error(
+        "clip {clip_id} references asset {asset_id}, whose file {path} is outside project {project_id}'s assets dir"
+    )]
+    AssetPathMismatch {
+        clip_id: String,
+        asset_id: String,
+        project_id: String,
+        /// The file NAME only — never the full user path.
+        path: String,
+        /// The assets dir's NAME only — never the full user path.
+        assets_dir: String,
+    },
+    /// The clip's asset reference names no file: the clip carries no
+    /// reference at all, or the record it names stores no path.
+    #[error("clip {clip_id} has no asset reference (project {project_id})")]
+    MissingAssetReference { clip_id: String, project_id: String },
+    /// The reference names no readable file.
+    #[error("clip {clip_id} references {reference}, which does not name a readable file")]
+    SourceNotReadable {
+        clip_id: String,
+        /// The reference, redacted: an absolute path becomes its file NAME.
+        reference: String,
+    },
+    /// The file IS in scope, but it could not be opened as media.
+    #[error("clip {clip_id} references {path}, which could not be opened as media: {reason}")]
+    MediaOpenFailed {
+        clip_id: String,
+        /// The file NAME only — never the full user path.
+        path: String,
+        reason: String,
+    },
+}
+
+/// The asset id reported for a clip that names no asset at all.
+const NO_ASSET_ID: &str = "unregistered";
+
+/// The clip id reported when no clip in the project owns the reference.
+const NO_CLIP_ID: &str = "unknown";
+
+/// The file NAME of a path — the redacted form used in error text.
+///
+/// A full absolute path is a user's directory tree; an error message is a log
+/// line, so only the name travels.
+fn redacted_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "<unnamed>".to_string())
+}
+
+/// The redacted form of a media reference.
+///
+/// An absolute path becomes its file NAME (a user path must not travel in an
+/// error message), while a URL or a bare file name keeps its shape: a
+/// `blob:` reference is exactly the diagnostic that matters, and it names no
+/// directory.
+fn redacted_reference(reference: &str) -> String {
+    let trimmed = reference.trim();
+    let path = Path::new(trimmed);
+    if path.is_absolute() {
+        redacted_name(path)
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// The asset identity a clip carries: its `assetId`, or the content-addressed
+/// `assetRef` in its details.
+fn clip_asset_reference(clip: &Clip) -> Option<String> {
+    clip.asset_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            clip.details
+                .get("assetRef")
+                .and_then(|value| value.as_str())
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+        })
+}
+
+/// The absolute path a clip stored for its media, if it carries one.
+fn clip_native_path(clip: &Clip) -> Option<&str> {
+    clip.details
+        .get("nativePath")
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
+/// The project's OWN record for an asset id (or content-addressed ref).
+///
+/// "Registered for THIS project" is the whole scope check: the record lives
+/// in the project being edited, so its file belongs to that project.
+fn registered_asset<'a>(project: &'a Project, reference: &str) -> Option<&'a MediaAsset> {
+    project.media_assets.iter().find(|asset| {
+        asset.id == reference
+            || asset
+                .asset_ref
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|value| value == reference)
+    })
+}
+
+/// Resolve one clip's media to a real file INSIDE the project being edited.
+///
+/// The order IS the scope rule:
+///
+/// 1. **The clip's asset identity wins.** A clip that names an asset is
+///    resolved through THIS project's record for that asset, and that record
+///    must exist: a clip whose asset id belongs to another project is refused
+///    ([`AssetResolutionError::AssetNotFoundInProject`]), never resolved
+///    through whatever path the clip happens to carry.
+/// 2. **The stored path is the fallback**, and only for a clip that names no
+///    asset. That path must live inside the project's assets directory
+///    ([`AssetResolutionError::AssetPathMismatch`]) — a path pointing into
+///    another project is refused, never opened and never silently replaced by
+///    a same-named file.
+/// 3. **A clip with no project asset at all** keeps the historical
+///    interpretation: its `src` is resolved by the shared resolver
+///    ([`octavius_media::resolve_media_source`]), which knows the asset-protocol
+///    round trip. Such a clip carries no project identity, so there is no
+///    project scope to check.
+pub fn resolve_clip_asset_in_project(
+    project: &Project,
+    clip: &Clip,
+    assets_dir: &Path,
+) -> Result<PathBuf, AssetResolutionError> {
+    let project_id = project.id.as_str();
+    let reference = clip_asset_reference(clip);
+
+    if let Some(reference) = reference.as_deref() {
+        let asset = registered_asset(project, reference).ok_or_else(|| {
+            AssetResolutionError::AssetNotFoundInProject {
+                clip_id: clip.id.clone(),
+                asset_id: reference.to_string(),
+                project_id: project_id.to_string(),
+            }
+        })?;
+        if let Some(native_path) = asset
+            .native_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            // The record is this project's own registration, so its file IS
+            // this project's file. No path substitution happens here: the
+            // record is the authority, not the clip's stale absolute path.
+            //
+            // A stored path is absolute. A relative one could only be
+            // resolved against the process working directory — exactly the
+            // "resolve against the wrong base" failure the project scope
+            // exists to prevent — so it is refused rather than guessed at.
+            if !Path::new(native_path).is_absolute() {
+                return Err(AssetResolutionError::AssetPathMismatch {
+                    clip_id: clip.id.clone(),
+                    asset_id: reference.to_string(),
+                    project_id: project_id.to_string(),
+                    path: redacted_name(Path::new(native_path)),
+                    assets_dir: redacted_name(assets_dir),
+                });
+            }
+            return Ok(PathBuf::from(native_path));
+        }
+        // The record names no file (a web-authored asset carries no native
+        // path). The clip's own stored path is then the only reference, and
+        // it is containment-checked like any other.
+    }
+
+    if let Some(native_path) = clip_native_path(clip) {
+        // A path that names NO file is a different problem from a path that
+        // names a file in ANOTHER project, and the two must not be reported
+        // as one.
+        if !Path::new(native_path).is_file() {
+            return Err(AssetResolutionError::SourceNotReadable {
+                clip_id: clip.id.clone(),
+                reference: redacted_name(Path::new(native_path)),
+            });
+        }
+        // `contain_native_asset` canonicalizes and requires the file to live
+        // inside the project's assets dir. A path that escapes is refused.
+        return octavius_media::contain_native_asset(native_path, assets_dir).map_err(|_| {
+            AssetResolutionError::AssetPathMismatch {
+                clip_id: clip.id.clone(),
+                asset_id: reference.unwrap_or_else(|| NO_ASSET_ID.to_string()),
+                project_id: project_id.to_string(),
+                path: redacted_name(Path::new(native_path)),
+                assets_dir: redacted_name(assets_dir),
+            }
+        });
+    }
+
+    // No project asset identity and no stored path: the `src` is the only
+    // reference, and it is resolved exactly as it always was.
+    let src = clip
+        .details
+        .get("src")
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .unwrap_or_default();
+    if src.is_empty() {
+        return Err(AssetResolutionError::MissingAssetReference {
+            clip_id: clip.id.clone(),
+            project_id: project_id.to_string(),
+        });
+    }
+    octavius_media::resolve_media_source(src, assets_dir).ok_or_else(|| {
+        AssetResolutionError::SourceNotReadable {
+            clip_id: clip.id.clone(),
+            reference: redacted_reference(src),
+        }
+    })
+}
+
+/// How a slot's source resolves inside the active project.
+enum SlotSource {
+    /// The file to open.
+    Resolved {
+        path: PathBuf,
+        /// True when the answer came from the project's own asset records (or
+        /// from a path contained in the project's assets dir), so it depends on
+        /// the ACTIVE PROJECT and not only on the `src` string.
+        project_scoped: bool,
+    },
+    /// The source does not belong to this project, or names no file.
+    Failed(AssetResolutionError),
+}
+
+/// Resolve one slot's source inside the active project.
+///
+/// A slot groups the clips that share one `src`, but the project-scoped answer
+/// is per CLIP: a clip that names a project asset is resolved through that
+/// project's record, and a clip that only stores a path is resolved through a
+/// path contained in the project's assets dir. The first clip that carries
+/// such an identity decides the slot; a slot whose clips carry none keeps the
+/// historical `src` interpretation.
+fn resolve_slot_source(
+    project: &Project,
+    slot: &ProviderSlot,
+    assets_dir: &Path,
+) -> SlotSource {
+    for clip_id in &slot.clip_ids {
+        let Some(clip) = project.clips.get(clip_id) else {
+            continue;
+        };
+        if clip_asset_reference(clip).is_none() && clip_native_path(clip).is_none() {
+            continue;
+        }
+        return match resolve_clip_asset_in_project(project, clip, assets_dir) {
+            Ok(path) => SlotSource::Resolved {
+                path,
+                project_scoped: true,
+            },
+            Err(error) => SlotSource::Failed(error),
+        };
+    }
+
+    for clip_id in &slot.clip_ids {
+        let Some(clip) = project.clips.get(clip_id) else {
+            continue;
+        };
+        return match resolve_clip_asset_in_project(project, clip, assets_dir) {
+            Ok(path) => SlotSource::Resolved {
+                path,
+                project_scoped: false,
+            },
+            Err(error) => SlotSource::Failed(error),
+        };
+    }
+
+    SlotSource::Failed(AssetResolutionError::MissingAssetReference {
+        clip_id: slot.clip_ids.first().cloned().unwrap_or_default(),
+        project_id: project.id.clone(),
+    })
+}
+
+/// Resolve a stored native path for a waveform read INSIDE the active project.
+///
+/// The webview asks for one clip's audio by the `nativePath` the clip stores.
+/// That path must name a file in THIS project's assets directory.
+///
+/// The old behaviour silently substituted "the same file NAME inside the
+/// current assets dir" when the stored path pointed into another project.
+/// That substitution is the defect: it makes a waveform show (or omit) audio
+/// for a file the mixer is not playing. It is gone — the refusal is explicit
+/// and names the clip, the asset and the project.
+pub fn resolve_waveform_asset_path(
+    project: &Project,
+    native_path: &str,
+    assets_dir: &Path,
+) -> Result<PathBuf, AssetResolutionError> {
+    let (clip_id, asset_id) = waveform_owners(project, native_path);
+    // A path that names NO file is a different problem from a path that names
+    // a file in ANOTHER project, and the two must not be reported as one.
+    if !Path::new(native_path.trim()).is_file() {
+        return Err(AssetResolutionError::SourceNotReadable {
+            clip_id,
+            reference: redacted_name(Path::new(native_path.trim())),
+        });
+    }
+    octavius_media::contain_native_asset(native_path, assets_dir).map_err(|_| {
+        AssetResolutionError::AssetPathMismatch {
+            clip_id,
+            asset_id,
+            project_id: project.id.clone(),
+            path: redacted_name(Path::new(native_path.trim())),
+            assets_dir: redacted_name(assets_dir),
+        }
+    })
+}
+
+/// The clip and the asset that own a stored native path, for diagnostics.
+fn waveform_owners(project: &Project, native_path: &str) -> (String, String) {
+    let wanted = native_path.trim();
+    let asset_id = project
+        .media_assets
+        .iter()
+        .find(|asset| {
+            asset
+                .native_path
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|path| path == wanted)
+        })
+        .map(|asset| asset.id.clone())
+        .unwrap_or_else(|| NO_ASSET_ID.to_string());
+    let clip_id = project
+        .clips
+        .values()
+        .find(|clip| clip_native_path(clip) == Some(wanted))
+        .map(|clip| clip.id.clone())
+        .unwrap_or_else(|| NO_CLIP_ID.to_string());
+    (clip_id, asset_id)
 }
 
 #[cfg(test)]
@@ -1084,6 +1586,175 @@ mod tests {
         let mut p = octavius_core::model::create_empty_project("providers");
         p.clips = clips.into_iter().collect();
         p
+    }
+
+    /// THE PROVIDER MAP, NOT THE KEY GENERATOR.
+    ///
+    /// The allocator test above proves the SLOTS are right. This proves the
+    /// MAP the renderer actually consumes is right: two clips that conflict
+    /// must resolve to DIFFERENT provider instances, because a decoder that
+    /// keeps a cursor can serve one source position at a time — sharing one
+    /// moves each clip along, and the frame that gets published is the WRONG
+    /// source timestamp.
+    ///
+    /// A correct key does not prove this. Only the map does.
+    #[test]
+    fn conflicting_same_source_clips_resolve_to_independent_providers() {
+        require_ffmpeg();
+        let fixture = video_fixture();
+        let dir = fixture.parent().expect("fixture has a parent dir").to_path_buf();
+        let cache = MediaProviderCache::new(dir);
+
+        let project = project_with(vec![
+            clip_at("a", "video", VIDEO_SRC, 0.0, 2000.0),
+            clip_at("b", "video", VIDEO_SRC, 1000.0, 3000.0),
+        ]);
+        let providers = cache.snapshot(&project);
+        assert_eq!(
+            cache.failed_count(),
+            0,
+            "recorded failure: {:?}",
+            cache.failure_reason(VIDEO_SRC)
+        );
+
+        let key_a = ner_evaluation::provider_key_for(VIDEO_SRC, "a");
+        let key_b = ner_evaluation::provider_key_for(VIDEO_SRC, "b");
+        let provider_a = providers
+            .get(&key_a)
+            .expect("clip a resolves by its own provider key");
+        let provider_b = providers
+            .get(&key_b)
+            .expect("clip b resolves by its own provider key");
+        assert!(
+            !Arc::ptr_eq(provider_a, provider_b),
+            "overlapping clips of one source must not share a decoder cursor"
+        );
+    }
+
+    /// The inverse: clips that can NEVER be live together may share one
+    /// cursor, and sharing is the cheaper, correct choice.
+    #[test]
+    fn non_overlapping_same_source_clips_share_one_provider() {
+        require_ffmpeg();
+        let fixture = video_fixture();
+        let dir = fixture.parent().expect("fixture has a parent dir").to_path_buf();
+        let cache = MediaProviderCache::new(dir);
+
+        let project = project_with(vec![
+            clip_at("a", "video", VIDEO_SRC, 0.0, 1000.0),
+            clip_at("b", "video", VIDEO_SRC, 2000.0, 3000.0),
+        ]);
+        let providers = cache.snapshot(&project);
+        assert_eq!(cache.failed_count(), 0);
+
+        let key_a = ner_evaluation::provider_key_for(VIDEO_SRC, "a");
+        let key_b = ner_evaluation::provider_key_for(VIDEO_SRC, "b");
+        let provider_a = providers.get(&key_a).expect("clip a resolves");
+        let provider_b = providers.get(&key_b).expect("clip b resolves");
+        assert!(
+            Arc::ptr_eq(provider_a, provider_b),
+            "clips that are never live together may share one cursor"
+        );
+    }
+
+    /// The dissolve shape: two clips of one source whose display ranges only
+    /// TOUCH, joined by a transition. The transition keeps both live across
+    /// the overlap window, so they must not share a cursor.
+    #[test]
+    fn a_transition_pair_resolves_to_independent_providers() {
+        require_ffmpeg();
+        let fixture = video_fixture();
+        let dir = fixture.parent().expect("fixture has a parent dir").to_path_buf();
+        let cache = MediaProviderCache::new(dir);
+
+        let mut project = project_with(vec![
+            clip_at("a", "video", VIDEO_SRC, 0.0, 1000.0),
+            clip_at("b", "video", VIDEO_SRC, 1000.0, 2000.0),
+        ]);
+        project
+            .transitions
+            .insert("t1".to_string(), transition("a", "b"));
+        let providers = cache.snapshot(&project);
+        assert_eq!(cache.failed_count(), 0);
+
+        let key_a = ner_evaluation::provider_key_for(VIDEO_SRC, "a");
+        let key_b = ner_evaluation::provider_key_for(VIDEO_SRC, "b");
+        let provider_a = providers.get(&key_a).expect("clip a resolves");
+        let provider_b = providers.get(&key_b).expect("clip b resolves");
+        assert!(
+            !Arc::ptr_eq(provider_a, provider_b),
+            "a transition keeps both clips concurrently live — they must not share a cursor"
+        );
+    }
+
+    /// "One clip finishes while the other remains active": the remaining
+    /// consumer RETAINS its provider.
+    ///
+    /// An unchanged project must hand back the SAME provider instances — a
+    /// cursor reopened on every snapshot is a decoder restarted on every
+    /// snapshot, and the frame it is decoding is the one being asked for.
+    #[test]
+    fn an_unchanged_project_reuses_its_cursors() {
+        require_ffmpeg();
+        let fixture = video_fixture();
+        let dir = fixture.parent().expect("fixture has a parent dir").to_path_buf();
+        let cache = MediaProviderCache::new(dir);
+
+        let project = project_with(vec![
+            clip_at("a", "video", VIDEO_SRC, 0.0, 2000.0),
+            clip_at("b", "video", VIDEO_SRC, 1000.0, 3000.0),
+        ]);
+        let first = cache.snapshot(&project);
+        let second = cache.snapshot(&project);
+        assert_eq!(cache.failed_count(), 0);
+
+        let key_a = ner_evaluation::provider_key_for(VIDEO_SRC, "a");
+        let key_b = ner_evaluation::provider_key_for(VIDEO_SRC, "b");
+        for key in [&key_a, &key_b] {
+            let before = first.get(key).expect("resolves in the first snapshot");
+            let after = second.get(key).expect("resolves in the second snapshot");
+            assert!(
+                Arc::ptr_eq(before, after),
+                "the remaining consumer must retain its provider across snapshots"
+            );
+        }
+    }
+
+    /// The re-binding case: once the first clip stops overlapping the second,
+    /// the two may share ONE cursor — and the map must re-bind BOTH keys to
+    /// it. A stale binding would leave the second clip on a cursor that the
+    /// project no longer justifies (or, worse, on the wrong one).
+    #[test]
+    fn a_clip_that_stops_overlapping_shares_the_remaining_consumer_s_cursor() {
+        require_ffmpeg();
+        let fixture = video_fixture();
+        let dir = fixture.parent().expect("fixture has a parent dir").to_path_buf();
+        let cache = MediaProviderCache::new(dir);
+
+        let overlapping = project_with(vec![
+            clip_at("a", "video", VIDEO_SRC, 0.0, 2000.0),
+            clip_at("b", "video", VIDEO_SRC, 1000.0, 3000.0),
+        ]);
+        let first = cache.snapshot(&overlapping);
+        let key_a = ner_evaluation::provider_key_for(VIDEO_SRC, "a");
+        let key_b = ner_evaluation::provider_key_for(VIDEO_SRC, "b");
+        assert!(!Arc::ptr_eq(
+            first.get(&key_a).expect("a resolves"),
+            first.get(&key_b).expect("b resolves"),
+        ));
+
+        // Clip "a" moves away: the two no longer conflict.
+        let apart = project_with(vec![
+            clip_at("a", "video", VIDEO_SRC, 0.0, 1000.0),
+            clip_at("b", "video", VIDEO_SRC, 2000.0, 3000.0),
+        ]);
+        let second = cache.snapshot(&apart);
+        let provider_a = second.get(&key_a).expect("a still resolves");
+        let provider_b = second.get(&key_b).expect("b still resolves");
+        assert!(
+            Arc::ptr_eq(provider_a, provider_b),
+            "once the clips no longer overlap they may share one cursor, and the map must re-bind both keys"
+        );
     }
 
     /// A media clip fixture with an explicit `display` window.
@@ -1791,6 +2462,404 @@ mod tests {
             b = (b + a) % 65521;
         }
         (b << 16) | a
+    }
+
+    // ── Project-scoped asset resolution ───────────────────────────────────
+
+    /// A disposable root for the project-scope tests. Unique per call, so two
+    /// tests never share a project directory.
+    fn scope_test_root(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "octavius-scope-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).expect("create scope root");
+        root
+    }
+
+    /// One project's asset storage: `<root>/project-<id>/assets`, the layout
+    /// `project_assets_dir` produces.
+    fn project_assets_dir_for(root: &Path, project_id: &str) -> PathBuf {
+        let dir = root.join(format!("project-{project_id}")).join("assets");
+        std::fs::create_dir_all(&dir).expect("create project assets dir");
+        dir
+    }
+
+    /// A project with the given id, registered assets and clips.
+    fn project_with_assets(
+        id: &str,
+        assets: Vec<MediaAsset>,
+        clips: Vec<(String, Clip)>,
+    ) -> Project {
+        let mut project = octavius_core::model::create_empty_project(id);
+        project.id = id.to_string();
+        project.media_assets = assets;
+        project.clips = clips.into_iter().collect();
+        project
+    }
+
+    /// A registered media asset pointing at one stored file.
+    fn media_asset(id: &str, native_path: &Path) -> MediaAsset {
+        MediaAsset {
+            id: id.to_string(),
+            name: "clip.png".to_string(),
+            kind: "image".to_string(),
+            duration: None,
+            width: None,
+            height: None,
+            fps: None,
+            probe: None,
+            persist_status: None,
+            asset_ref: None,
+            decode_strategy: None,
+            native_path: Some(native_path.to_string_lossy().into_owned()),
+            source_url: None,
+            provenance: None,
+        }
+    }
+
+    /// A media clip that may name a project asset and/or store a native path.
+    fn clip_with_asset(
+        id: &str,
+        asset_id: Option<&str>,
+        src: &str,
+        native_path: Option<&str>,
+    ) -> (String, Clip) {
+        let mut details = serde_json::Map::new();
+        details.insert("src".to_string(), serde_json::Value::String(src.to_string()));
+        if let Some(native_path) = native_path {
+            details.insert(
+                "nativePath".to_string(),
+                serde_json::Value::String(native_path.to_string()),
+            );
+        }
+        let mut value = serde_json::json!({
+            "id": id,
+            "type": "image",
+            "trackId": "t1",
+            "display": { "from": 0.0, "to": 1000.0 },
+            "trim": { "from": 0.0, "to": 1000.0 },
+        });
+        value["details"] = serde_json::Value::Object(details);
+        if let Some(asset_id) = asset_id {
+            value["assetId"] = serde_json::Value::String(asset_id.to_string());
+        }
+        (
+            id.to_string(),
+            serde_json::from_value(value).expect("clip fixture"),
+        )
+    }
+
+    /// TWO PROJECTS, ONE PHYSICAL MEDIA. The same media stored in each
+    /// project's own assets dir under its OWN asset record.
+    ///
+    /// Resolving a clip must answer with the record of the project being
+    /// edited — never with the other project's file, and never with a file
+    /// chosen by NAME.
+    #[test]
+    fn each_project_resolves_its_own_record_for_the_same_physical_media() {
+        let root = scope_test_root("own-record");
+        let dir_a = project_assets_dir_for(&root, "project-a");
+        let dir_b = project_assets_dir_for(&root, "project-b");
+
+        // The same media (same name, same content) stored by both projects.
+        let media_a = dir_a.join("clip.png");
+        let media_b = dir_b.join("clip.png");
+        write_png(&media_a, 4, 4, [255, 0, 0, 255]);
+        write_png(&media_b, 4, 4, [255, 0, 0, 255]);
+
+        let clip_a = clip_with_asset(
+            "c1",
+            Some("asset-a"),
+            &media_a.to_string_lossy(),
+            Some(&media_a.to_string_lossy()),
+        );
+        let clip_b = clip_with_asset(
+            "c1",
+            Some("asset-b"),
+            &media_b.to_string_lossy(),
+            Some(&media_b.to_string_lossy()),
+        );
+        let project_a = project_with_assets("project-a", vec![media_asset("asset-a", &media_a)], vec![clip_a]);
+        let project_b = project_with_assets("project-b", vec![media_asset("asset-b", &media_b)], vec![clip_b]);
+
+        let resolved_a = resolve_clip_asset_in_project(
+            &project_a,
+            &project_a.clips["c1"],
+            &dir_a,
+        )
+        .expect("clip A must resolve inside project A");
+        let resolved_b = resolve_clip_asset_in_project(
+            &project_b,
+            &project_b.clips["c1"],
+            &dir_b,
+        )
+        .expect("clip B must resolve inside project B");
+
+        assert_eq!(resolved_a, media_a, "project A resolves to project A's file");
+        assert_eq!(resolved_b, media_b, "project B resolves to project B's file");
+        assert_ne!(
+            resolved_a, resolved_b,
+            "each project must answer with its OWN record, never the other's file"
+        );
+    }
+
+    /// A clip whose stored path points into ANOTHER project is REFUSED, and
+    /// the same-named file inside the active project is NOT substituted for
+    /// it. The substitution is the defect: it made a waveform show (or omit)
+    /// audio for a file the mixer was not playing.
+    #[test]
+    fn a_path_pointing_into_another_project_is_refused_not_substituted() {
+        let root = scope_test_root("foreign-path");
+        let dir_a = project_assets_dir_for(&root, "project-a");
+        let dir_b = project_assets_dir_for(&root, "project-b");
+
+        let media_a = dir_a.join("clip.png");
+        write_png(&media_a, 4, 4, [255, 0, 0, 255]);
+        // The SAME NAME inside the active project — the file the old code
+        // silently substituted.
+        let media_b = dir_b.join("clip.png");
+        write_png(&media_b, 8, 8, [0, 255, 0, 255]);
+        assert!(
+            media_b.is_file(),
+            "the file the old code would have substituted must exist, or this \
+             test cannot detect the substitution"
+        );
+
+        let clip = clip_with_asset(
+            "c1",
+            None,
+            &media_a.to_string_lossy(),
+            Some(&media_a.to_string_lossy()),
+        );
+        let project_b = project_with_assets("project-b", vec![], vec![clip]);
+
+        let error = resolve_clip_asset_in_project(&project_b, &project_b.clips["c1"], &dir_b)
+            .expect_err("a path from another project must be refused");
+        match &error {
+            AssetResolutionError::AssetPathMismatch {
+                clip_id,
+                asset_id,
+                path,
+                ..
+            } => {
+                assert_eq!(clip_id, "c1", "the refusal must name the clip");
+                assert_eq!(asset_id, NO_ASSET_ID);
+                assert_eq!(path, "clip.png", "only the file NAME may travel");
+            }
+            other => panic!("expected AssetPathMismatch, got {other:?}"),
+        }
+        let message = error.to_string();
+        assert!(
+            !message.contains(&media_a.to_string_lossy().to_string()),
+            "the refusal must not carry the foreign path: {message}"
+        );
+        assert!(
+            !message.contains(&dir_b.to_string_lossy().to_string()),
+            "the refusal must not carry the assets dir path: {message}"
+        );
+    }
+
+    /// A clip that names an asset this project does not know is refused with
+    /// the asset id and the project id — the asset belongs to another
+    /// project, and opening it here would be exactly the defect.
+    #[test]
+    fn an_asset_id_that_is_not_registered_in_the_active_project_is_refused() {
+        let root = scope_test_root("unregistered-asset");
+        let dir_a = project_assets_dir_for(&root, "project-a");
+        let dir_b = project_assets_dir_for(&root, "project-b");
+
+        let media_a = dir_a.join("clip.png");
+        write_png(&media_a, 4, 4, [255, 0, 0, 255]);
+
+        // The clip names project A's asset; project B is the active one.
+        let clip = clip_with_asset(
+            "c1",
+            Some("asset-a"),
+            &media_a.to_string_lossy(),
+            Some(&media_a.to_string_lossy()),
+        );
+        let project_b = project_with_assets("project-b", vec![], vec![clip]);
+
+        let error = resolve_clip_asset_in_project(&project_b, &project_b.clips["c1"], &dir_b)
+            .expect_err("an asset from another project must be refused");
+        match error {
+            AssetResolutionError::AssetNotFoundInProject {
+                clip_id,
+                asset_id,
+                project_id,
+            } => {
+                assert_eq!(clip_id, "c1");
+                assert_eq!(asset_id, "asset-a");
+                assert_eq!(project_id, "project-b");
+            }
+            other => panic!("expected AssetNotFoundInProject, got {other:?}"),
+        }
+    }
+
+    /// A path that escapes the project's assets dir altogether is refused.
+    #[test]
+    fn a_path_escaping_the_project_assets_dir_is_refused() {
+        let root = scope_test_root("escaping-path");
+        let dir_b = project_assets_dir_for(&root, "project-b");
+
+        // Outside every project: the read path must never become an arbitrary
+        // file reader.
+        let outside = root.join("outside.png");
+        write_png(&outside, 4, 4, [255, 0, 0, 255]);
+
+        let clip = clip_with_asset(
+            "c1",
+            None,
+            &outside.to_string_lossy(),
+            Some(&outside.to_string_lossy()),
+        );
+        let project_b = project_with_assets("project-b", vec![], vec![clip]);
+
+        let error = resolve_clip_asset_in_project(&project_b, &project_b.clips["c1"], &dir_b)
+            .expect_err("a path outside the assets dir must be refused");
+        assert!(
+            matches!(error, AssetResolutionError::AssetPathMismatch { .. }),
+            "expected AssetPathMismatch, got {error:?}"
+        );
+    }
+
+    /// THE WAVEFORM DEFECT. The webview asks for a clip's audio by the
+    /// `nativePath` the clip stores. When that path points into another
+    /// project, the old code quietly served "the same file NAME inside the
+    /// current assets dir" — a file the mixer was not playing. The refusal
+    /// must be explicit, and the same-named file must NOT be served.
+    #[test]
+    fn the_waveform_path_is_never_replaced_by_a_same_named_file_in_the_current_project() {
+        let root = scope_test_root("waveform-scope");
+        let dir_a = project_assets_dir_for(&root, "project-a");
+        let dir_b = project_assets_dir_for(&root, "project-b");
+
+        let media_a = dir_a.join("clip.wav");
+        std::fs::write(&media_a, b"RIFF").expect("write decoy");
+        // The same name inside the active project: the substitution the old
+        // code performed.
+        let media_b = dir_b.join("clip.wav");
+        std::fs::write(&media_b, b"RIFF-other").expect("write decoy");
+
+        let clip = clip_with_asset(
+            "c1",
+            None,
+            &media_a.to_string_lossy(),
+            Some(&media_a.to_string_lossy()),
+        );
+        let project_b = project_with_assets("project-b", vec![], vec![clip]);
+
+        let error = resolve_waveform_asset_path(
+            &project_b,
+            &media_a.to_string_lossy(),
+            &dir_b,
+        )
+        .expect_err("a waveform path from another project must be refused");
+        match &error {
+            AssetResolutionError::AssetPathMismatch { clip_id, path, .. } => {
+                assert_eq!(clip_id, "c1", "the refusal must name the clip");
+                assert_eq!(path, "clip.wav", "only the file NAME may travel");
+            }
+            other => panic!("expected AssetPathMismatch, got {other:?}"),
+        }
+        assert!(
+            !error.to_string().contains(&media_b.to_string_lossy().to_string()),
+            "the refusal must not point at the substituted file: {error}"
+        );
+
+        // And the file that DOES belong to this project is still readable.
+        let inside = resolve_waveform_asset_path(&project_b, &media_b.to_string_lossy(), &dir_b)
+            .expect("this project's own file must still resolve");
+        assert_eq!(inside, media_b.canonicalize().expect("canonical"));
+    }
+
+    /// The provider path must not open another project's file either. The
+    /// decoy is a real, decodable PNG, so a pass here cannot be an accident
+    /// of the file being unreadable.
+    #[test]
+    fn a_clip_pointing_at_another_project_is_not_opened_by_the_provider_cache() {
+        let root = scope_test_root("provider-scope");
+        let dir_a = project_assets_dir_for(&root, "project-a");
+        let dir_b = project_assets_dir_for(&root, "project-b");
+
+        let media_a = dir_a.join("clip.png");
+        write_png(&media_a, 4, 4, [255, 0, 0, 255]);
+
+        let clip = clip_with_asset(
+            "c1",
+            None,
+            &media_a.to_string_lossy(),
+            Some(&media_a.to_string_lossy()),
+        );
+        let project_b = project_with_assets("project-b", vec![], vec![clip]);
+
+        let cache = MediaProviderCache::new(dir_b.clone());
+        let providers = cache.snapshot(&project_b);
+
+        assert!(
+            providers.is_empty(),
+            "another project's file must not be opened: {:?}",
+            providers.keys().collect::<Vec<_>>()
+        );
+        assert_eq!(cache.failed_count(), 1, "the refusal must be recorded once");
+        let reason = cache
+            .failure_reason(&media_a.to_string_lossy())
+            .expect("the refusal must be attributable");
+        assert!(
+            reason.contains("project-b"),
+            "the refusal must name the active project: {reason}"
+        );
+    }
+
+    /// The project's OWN record wins over the clip's stale absolute path. A
+    /// duplicated project keeps the old `nativePath` on its clips, and the
+    /// record is what says which file this project means.
+    ///
+    /// The two files have different sizes, so the decoded dimensions prove
+    /// WHICH file was opened.
+    #[test]
+    fn a_registered_asset_is_opened_from_the_projects_own_record() {
+        let root = scope_test_root("record-wins");
+        let dir_a = project_assets_dir_for(&root, "project-a");
+        let dir_b = project_assets_dir_for(&root, "project-b");
+
+        let media_a = dir_a.join("clip.png");
+        write_png(&media_a, 4, 4, [255, 0, 0, 255]);
+        let media_b = dir_b.join("clip.png");
+        write_png(&media_b, 8, 8, [0, 255, 0, 255]);
+
+        // The clip still carries project A's absolute path, but names the
+        // asset this project registered.
+        let clip = clip_with_asset(
+            "c1",
+            Some("asset-b"),
+            &media_a.to_string_lossy(),
+            Some(&media_a.to_string_lossy()),
+        );
+        let project_b = project_with_assets(
+            "project-b",
+            vec![media_asset("asset-b", &media_b)],
+            vec![clip],
+        );
+
+        let cache = MediaProviderCache::new(dir_b.clone());
+        let providers = cache.snapshot(&project_b);
+        assert_eq!(cache.failed_count(), 0, "the project's own record must open");
+
+        let key = ner_evaluation::provider_key_for(&media_a.to_string_lossy(), "c1");
+        let provider = providers
+            .get(&key)
+            .expect("the provider must be keyed by the clip's provider_key");
+        assert_eq!(
+            provider.dimensions(),
+            (8, 8),
+            "the project's OWN file must be decoded, not the clip's stale path"
+        );
     }
 
     struct Crc32(u32);
