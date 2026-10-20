@@ -17,6 +17,7 @@ import { tool, zodSchema } from "ai";
 import { z } from "zod";
 import { requiresApproval } from "./approval-policy";
 import { resolutionError, resolveClipStrict } from "./resolve";
+import { dispatchEditorCommand } from "@/features/editor/bridge/dispatch-facade";
 
 function getMasks(clipId: string): ClipMasks {
 	const clip = engineStore.getState().clips[clipId];
@@ -27,7 +28,7 @@ function getMasks(clipId: string): ClipMasks {
 }
 
 function commitMasks(clipId: string, cm: ClipMasks) {
-	engineStore.dispatch(updateDetails(clipId, { masks: cm }));
+	void dispatchEditorCommand(updateDetails(clipId, { masks: cm }));
 }
 
 /** Build a full Mask from normalized shape params (percent of frame). */
