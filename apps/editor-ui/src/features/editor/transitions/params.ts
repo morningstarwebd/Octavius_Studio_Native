@@ -40,8 +40,48 @@ export type TransitionParams = Record<string, TransitionParamValue>;
 /** The renderer/native bridge bag: shader uniforms only. */
 export type TransitionUniformBag = Record<string, number>;
 
-/** Control keys that are NOT shader uniforms (they live on the transition itself). */
-const STRUCTURAL_KEYS = new Set(["duration", "easing", "alignment", "reverse"]);
+/**
+ * Control keys that are NOT shader uniforms (they live on the transition
+ * itself as first-class fields: `duration`, `easing`, `alignment`,
+ * `reverse`, `placement`).
+ *
+ * The Rust encoder (`octavius_core::transitions::STRUCTURAL_TRANSITION_KEYS`)
+ * filters the same set, so the two boundaries cannot drift.
+ */
+const STRUCTURAL_KEYS = new Set([
+  "duration",
+  "easing",
+  "alignment",
+  "reverse",
+  "placement",
+]);
+
+/**
+ * The canonical softness band scale.
+ *
+ * The panel controls softness in PERCENT (0..100); every render backend
+ * consumes a BAND — the smoothstep half-width around the progress edge, in
+ * normalised progress space:
+ *
+ * ```text
+ * s_band = clamp(s_ui, 0, 100) / 100 × 0.15
+ * ```
+ *
+ * The conversion happens ONCE, here, at the boundary. A backend consumes the
+ * band directly and must not divide by 100 again — that double conversion is
+ * what made the native wipe 666× too wide.
+ *
+ * Mirrors `octavius_core::transitions::SOFTNESS_BAND_SCALE` and
+ * `ner_evaluation::transition_eval::softness_band`; the three are pinned
+ * together by the parity test.
+ */
+export const SOFTNESS_BAND_SCALE = 0.15;
+
+/** The canonical softness band for a UI softness value (percent). */
+export function softnessBand(softnessUi: number): number {
+  if (!Number.isFinite(softnessUi)) return 0;
+  return (Math.min(100, Math.max(0, softnessUi)) / 100) * SOFTNESS_BAND_SCALE;
+}
 
 /**
  * Default params for a transition def, with each control's real default
@@ -155,7 +195,9 @@ export function encodeTransitionParams(
       switch (ctrl.type) {
         case "range":
           if (typeof value === "number" && Number.isFinite(value)) {
-            out[key] = value;
+            // Softness is the one range whose unit changes at the boundary:
+            // the panel speaks percent, the backends speak the band.
+            out[key] = ctrl.key === "softness" ? softnessBand(value) : value;
           }
           break;
         case "select": {
@@ -179,12 +221,13 @@ export function encodeTransitionParams(
                 ? ctrl.default
                 : "#000000";
           const [r, g, b] = hexToRgb(hex);
-          out[`${key}R`] = r;
-          out[`${key}G`] = g;
-          out[`${key}B`] = b;
-          // Also expose the packed 0..1 triplet for shaders that declare
-          // a `vec3`-like convention via three uniforms.
-          out[`${key}N`] = r / 255;
+          // Canonical colour convention: 0..1 channels, matching the GLSL
+          // uniforms (`u_dipColor_r` and friends) and the WGSL dip colour.
+          // The retired 0..255 convention did not match the only consumer,
+          // so any non-white dip colour was clamped to white.
+          out[`${key}R`] = r / 255;
+          out[`${key}G`] = g / 255;
+          out[`${key}B`] = b / 255;
           break;
         }
       }
