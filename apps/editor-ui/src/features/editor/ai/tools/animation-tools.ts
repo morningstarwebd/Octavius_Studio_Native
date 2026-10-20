@@ -9,6 +9,7 @@ import { tool, zodSchema } from "ai";
 import { z } from "zod";
 import { requiresApproval } from "./approval-policy";
 import { resolutionError, resolveClipStrict } from "./resolve";
+import { dispatchEditorCommand } from "@/features/editor/bridge/dispatch-facade";
 
 export const ANIM_KEYS = ANIMATIONS.map((a) => a.key);
 
@@ -49,7 +50,7 @@ export function buildAnimationTools() {
 							out: null,
 							loop: null,
 						};
-				engineStore.dispatch(
+				void dispatchEditorCommand(
 					updateDetails(r.match.id, {
 						animations,
 						perWordStaggerMs: staggerMs ?? item?.defaultStaggerMs ?? 40,
@@ -102,7 +103,7 @@ export function buildAnimationTools() {
 					patch.animatedWordIndices = animatedWordIndices;
 				if (!Object.keys(patch).length)
 					return { ok: false, error: "Nothing to change." };
-				engineStore.dispatch(updateDetails(r.match.id, patch));
+				void dispatchEditorCommand(updateDetails(r.match.id, patch));
 				return {
 					ok: true,
 					verified: true,
@@ -121,7 +122,7 @@ export function buildAnimationTools() {
 				const r = resolveClipStrict(clipId);
 				if (r.status === "ambiguous") return resolutionError(r, "clips");
 				if (!r.match) return { ok: false, error: "Clip not found." };
-				engineStore.dispatch(
+				void dispatchEditorCommand(
 					updateDetails(r.match.id, {
 						animations: { in: null, out: null, loop: null },
 					}),
