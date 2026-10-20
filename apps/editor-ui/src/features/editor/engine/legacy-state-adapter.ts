@@ -14,6 +14,7 @@ import {
   fromTrack,
   fromTrackItem,
 } from "./mappers";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 import {
   selectLegacyTrackItemIds,
   selectLegacyTrackItemsMap,
@@ -385,21 +386,25 @@ export class LegacyStateAdapter {
     const state = engineStore.getState();
 
     if (Array.isArray((patch as any).activeIds)) {
-      engineStore.dispatch(
+      // Facade-routed: the view-state translation also reaches the native
+      // store, so the shell's selection cannot drift from the editor's.
+      void dispatchEditorCommand(
         { type: "SET_SELECTION", payload: { clipIds: (patch as any).activeIds as string[] } },
         { skipHistory: !!opts?.skipHistory }
       );
     }
 
     if (Array.isArray((patch as any).selection)) {
-      engineStore.dispatch(
+      // Facade-routed: the view-state translation also reaches the native
+      // store, so the shell's selection cannot drift from the editor's.
+      void dispatchEditorCommand(
         { type: "SET_SELECTION", payload: { clipIds: (patch as any).selection as string[] } },
         { skipHistory: !!opts?.skipHistory }
       );
     }
 
     if (typeof (patch as any).scrollX === "number" || typeof (patch as any).scrollY === "number") {
-      engineStore.dispatch(
+      void dispatchEditorCommand(
         {
           type: "SET_SCROLL",
           payload: {
@@ -412,14 +417,14 @@ export class LegacyStateAdapter {
     }
 
     if (typeof (patch as any).zoom === "number") {
-      engineStore.dispatch(
+      void dispatchEditorCommand(
         { type: "SET_ZOOM", payload: { zoom: (patch as any).zoom } },
         { skipHistory: !!opts?.skipHistory }
       );
     }
 
     if (typeof (patch as any).playheadTime === "number") {
-      engineStore.dispatch(
+      void dispatchEditorCommand(
         { type: "SET_PLAYHEAD", payload: { timeMs: (patch as any).playheadTime } },
         { skipHistory: !!opts?.skipHistory }
       );
@@ -449,6 +454,12 @@ export class LegacyStateAdapter {
         activeIds: (patch as any).activeIds ?? state.ui.selection,
       });
 
+      // DELIBERATELY direct: the Rust reducer DECLINES LoadProject by
+      // design ("full replace handled by the loader"), so a mirrored
+      // LOAD_PROJECT would be reported as a decline and would trigger the
+      // facade's reconcile — re-hydrating the round-tripped project from the
+      // native store. The view-state translations above DO cross the
+      // boundary, because Rust has those commands.
       engineStore.dispatch(
         { type: "LOAD_PROJECT", payload: { project: next } },
         { skipHistory: !!opts?.skipHistory }
