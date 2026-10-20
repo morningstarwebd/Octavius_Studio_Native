@@ -44,15 +44,26 @@ fn default_transform() -> Transform {
     }
 }
 
-fn colormatte_clip(id: &str, color: &str, display: TimeRange, handle: f64) -> ExportClip {
+/// A VISUAL clip the evaluator will actually route into a transition.
+///
+/// The retired fixture used `colormatte` clips. The evaluator deliberately
+/// refuses to route a non-visual clip into a video transition
+/// (`transition_eval.rs`: only `Video | Image` are visual transition
+/// targets), so the transition was SKIPPED — the frame was a plain hard cut
+/// between the two clips, and this matrix never measured a transition at
+/// all. Every kind reported "no interior activity (hard cut)".
+///
+/// A `video` clip with a `src` IS a visual transition target, so the
+/// evaluator routes it and the renderer composites the real A/B chains.
+fn video_clip(id: &str, src: &str, display: TimeRange, handle: f64) -> ExportClip {
     let mut details = HashMap::new();
-    details.insert("color".into(), serde_json::Value::String(color.into()));
+    details.insert("src".into(), serde_json::Value::String(src.into()));
     let trim_len = display.to - display.from;
     ExportClip {
         id: id.into(),
-        clip_type: "colormatte".into(),
+        clip_type: "video".into(),
         track_id: "track-1".into(),
-        name: format!("CM {}", id),
+        name: format!("V {}", id),
         display: display.clone(),
         trim: TimeRange {
             from: handle,
@@ -69,19 +80,77 @@ fn colormatte_clip(id: &str, color: &str, display: TimeRange, handle: f64) -> Ex
     }
 }
 
+/// The media source of the outgoing clip (red).
+const OUT_SRC: &str = "test://matrix-out.mp4";
+/// The media source of the incoming clip (blue).
+const IN_SRC: &str = "test://matrix-in.mp4";
+/// The media source of the single clip in an edge placement (red).
+const EDGE_SRC: &str = "test://matrix-edge.mp4";
+
+/// A provider that returns a solid colour frame.
+///
+/// The matrix needs REAL content: with no provider the frame is black, and
+/// "an interior frame differs from the endpoints" would be measured against
+/// nothing.
+struct SolidProvider {
+    color: [u8; 3],
+}
+
+impl FrameProvider for SolidProvider {
+    fn dimensions(&self) -> (u32, u32) {
+        (W, H)
+    }
+
+    fn get_frame(&self, _time_ms: f64) -> anyhow::Result<ner_decoder::VideoFrame> {
+        let mut data = Vec::with_capacity((W * H * 4) as usize);
+        for _ in 0..(W * H) {
+            data.extend_from_slice(&[self.color[0], self.color[1], self.color[2], 255]);
+        }
+        Ok(ner_decoder::VideoFrame {
+            width: W,
+            height: H,
+            data,
+            pts_ms: 0.0,
+            synthetic: false,
+        })
+    }
+
+    fn duration_ms(&self) -> f64 {
+        1000.0
+    }
+}
+
+/// The provider map: the outgoing side is red, the incoming side is blue.
+fn solid_providers() -> HashMap<String, Arc<dyn FrameProvider>> {
+    let mut map: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+    map.insert(
+        OUT_SRC.to_string(),
+        Arc::new(SolidProvider { color: [255, 0, 0] }),
+    );
+    map.insert(
+        IN_SRC.to_string(),
+        Arc::new(SolidProvider { color: [0, 0, 255] }),
+    );
+    map.insert(
+        EDGE_SRC.to_string(),
+        Arc::new(SolidProvider { color: [255, 0, 0] }),
+    );
+    map
+}
+
 fn between_snapshot(kind: &str) -> ExportSnapshot {
-    let out = colormatte_clip(
+    let out = video_clip(
         "out",
-        "#FF0000",
+        OUT_SRC,
         TimeRange {
             from: 0.0,
             to: 200.0,
         },
         200.0,
     );
-    let inc = colormatte_clip(
+    let inc = video_clip(
         "inc",
-        "#0000FF",
+        IN_SRC,
         TimeRange {
             from: 200.0,
             to: 400.0,
@@ -143,9 +212,9 @@ fn between_snapshot(kind: &str) -> ExportSnapshot {
 
 fn edge_snapshot(kind: &str, placement: &str) -> ExportSnapshot {
     // Single clip 0..400ms; edge window 160ms at the corresponding edge.
-    let clip = colormatte_clip(
+    let clip = video_clip(
         "clip",
-        "#FF0000",
+        EDGE_SRC,
         TimeRange {
             from: 0.0,
             to: 400.0,
@@ -224,7 +293,7 @@ async fn render_pipe_frame(
     let rendered = pipe
         .render_frame(
             &evaluated,
-            &HashMap::<String, Arc<dyn FrameProvider>>::new(),
+            &solid_providers(),
         )
         .expect("render_frame");
     rendered.rgba
@@ -356,7 +425,7 @@ fn transition_export_matrix_between_never_fails_and_sweeps() {
                 let rendered = pipe
                     .render_frame(
                         &evaluated,
-                        &HashMap::<String, Arc<dyn FrameProvider>>::new(),
+                        &solid_providers(),
                     )
                     .expect("render_frame must not fail (never-fail contract)");
                 let rgba = rendered.rgba.clone();
@@ -366,7 +435,7 @@ fn transition_export_matrix_between_never_fails_and_sweeps() {
                 let rendered2 = pipe
                     .render_frame(
                         &evaluated2,
-                        &HashMap::<String, Arc<dyn FrameProvider>>::new(),
+                        &solid_providers(),
                     )
                     .unwrap();
                 if rgba != rendered2.rgba {
