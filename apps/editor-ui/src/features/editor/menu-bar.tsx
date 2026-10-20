@@ -708,8 +708,8 @@ export default function MenuBar({
     const idx = cycle ? (findIndex + 1) % matches.length : 0;
     setFindIndex(idx);
     const target = matches[idx];
-    engineStore.dispatch(setSelection([target.id]));
-    engineStore.dispatch({ type: "SET_PLAYHEAD", payload: { timeMs: target.display.from } });
+    dispatch(setSelection([target.id]));
+    dispatch({ type: "SET_PLAYHEAD", payload: { timeMs: target.display.from } });
     void driveNativeTransport({ type: "seek", timeMs: target.display.from });
     driveNativeAudio({ type: "seek", timeMs: target.display.from });
   }, [findIndex]);
@@ -792,7 +792,7 @@ export default function MenuBar({
           }
         },
         onRotoscope: () => {
-          engineStore.dispatch(setRotoscopePanelOpen(true));
+          dispatch(setRotoscopePanelOpen(true));
         },
         onAddTrack: onCreateTrack ?? (() => window.dispatchEvent(new CustomEvent("opentrackmodal"))),
       }
@@ -820,6 +820,10 @@ export default function MenuBar({
       const newTo = newFrom + dur;
       const clip: Clip = { ...JSON.parse(JSON.stringify(src)), id: newId, display: { from: newFrom, to: newTo }, linkGroupId: undefined as any } as Clip;
       const cmd = { type: "ADD_CLIP", payload: { clip, trackId: src.trackId } } as EditorCommand;
+      // DELIBERATELY direct: this is the LOCAL half of the hand-rolled native
+      // batch mirror below (one native undo entry). Routing it through the
+      // facade would mirror every ADD_CLIP outside that batch, and the native
+      // reducer declines an ADD_CLIP whose lane does not exist yet.
       engineStore.dispatch(cmd);
       nativeCmds.push(cmd);
       newIds.push(newId);
@@ -949,14 +953,14 @@ export default function MenuBar({
     onFind: () => setFindOpen(true),
     onMarkIn: () => {
       const ph = engineStore.getState().ui?.playheadTime ?? 0;
-      engineStore.dispatch(setMarkIn(ph));
+      dispatch(setMarkIn(ph));
     },
     onMarkOut: () => {
       const ph = engineStore.getState().ui?.playheadTime ?? 0;
-      engineStore.dispatch(setMarkOut(ph));
+      dispatch(setMarkOut(ph));
     },
     onClearMarks: () => {
-      engineStore.dispatch(clearMarks());
+      dispatch(clearMarks());
     },
   };
 
@@ -964,7 +968,7 @@ export default function MenuBar({
     onAddMarker: () => {
       const ph = engineStore.getState().ui?.playheadTime ?? 0;
       const id = crypto.randomUUID();
-      engineStore.dispatch({
+      dispatch({
         type: "ADD_MARKER",
         payload: {
           marker: {
@@ -982,7 +986,7 @@ export default function MenuBar({
     },
     onClearAll: () => {
       if (engineStore.getState().timelineMarkers?.length) {
-        engineStore.dispatch({ type: "CLEAR_MARKERS", payload: undefined });
+        dispatch({ type: "CLEAR_MARKERS", payload: undefined });
       }
     },
     onNextMarker: () => {
@@ -1013,21 +1017,21 @@ export default function MenuBar({
   const viewActions = {
     onZoomIn: () => {
       const newZoom = Math.min(ZOOM_MAX, zoom * 1.5);
-      engineStore.dispatch(setZoom(newZoom));
+      dispatch(setZoom(newZoom));
     },
     onZoomOut: () => {
       const newZoom = Math.max(ZOOM_MIN, zoom * 0.75);
-      engineStore.dispatch(setZoom(newZoom));
+      dispatch(setZoom(newZoom));
     },
     onZoomFit: () => {
       const duration = selectDuration(engineStore.getState());
       const targetWidth = 2000;
       const durationSeconds = duration / 1000;
       const newZoom = targetWidth / (durationSeconds * 1000);
-      engineStore.dispatch(setZoom(newZoom));
+      dispatch(setZoom(newZoom));
     },
     onZoom100: () => {
-      engineStore.dispatch(setZoom(1.0));
+      dispatch(setZoom(1.0));
     },
     showRulers,
     onToggleRulers: () => {
@@ -1052,7 +1056,7 @@ export default function MenuBar({
       const tracks = selectOrderedTracks(state);
       const videoCount = tracks.filter((t) => t.type === "video").length;
       const track = createTrack("video", { name: `V${videoCount + 1}`, order: tracks.length });
-      engineStore.dispatch(addTrack(track));
+      dispatch(addTrack(track));
     },
     onDeleteTrack: () => {
       window.dispatchEvent(new CustomEvent("opendeletetrackmodal"));
