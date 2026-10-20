@@ -15,6 +15,7 @@ import {
   isAudioEffectChainable,
   defaultAudioParams,
 } from "@/features/editor/data/audio-effects";
+import { dispatchEditorCommand } from "@/features/editor/bridge/dispatch-facade";
 
 type AnyEffectDef = VideoEffectDef | NonNullable<ReturnType<typeof getAudioEffectDef>>;
 
@@ -137,7 +138,7 @@ export function buildEffectsTools() {
         if (!v.ok) return { ok: false, error: v.error };
 
         const effectId = nanoid();
-        engineStore.dispatch(applyEffect(r.match.id, kind, clean, effectId));
+        void dispatchEditorCommand(applyEffect(r.match.id, kind, clean, effectId));
         const clip = engineStore.getState().clips[r.match.id];
         const applied = clip?.appliedEffects?.some((e) => e.id === effectId);
         return {
@@ -176,7 +177,7 @@ export function buildEffectsTools() {
           const v = validateParams(def, params);
           if (!v.ok) return { ok: false, error: v.error };
         }
-        engineStore.dispatch(updateEffectParams(r.match.id, targetId, params));
+        void dispatchEditorCommand(updateEffectParams(r.match.id, targetId, params));
         return { ok: true, verified: true, clipId: r.match.id, effectId: targetId, params };
       },
     }),
@@ -199,7 +200,7 @@ export function buildEffectsTools() {
           effectId ??
           (kind ? r.match.appliedEffects.find((e) => e.kind === kind)?.id : r.match.appliedEffects[0]?.id);
         if (!targetId) return { ok: false, error: "No matching effect found." };
-        engineStore.dispatch(removeEffect(r.match.id, targetId));
+        void dispatchEditorCommand(removeEffect(r.match.id, targetId));
         const clip = engineStore.getState().clips[r.match.id];
         return {
           ok: true,
