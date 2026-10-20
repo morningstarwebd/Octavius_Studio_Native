@@ -13,10 +13,14 @@
 //! `octavius-playback::export_chain` hard-`bail!` behavior differs and must be
 //! retired, not copied — one policy, one pipeline.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
+
+/// The provider map is built by `crate::provider_map`; the flat `HashMap`
+/// import is only needed by the tests below.
+#[cfg(test)]
+use std::collections::HashMap;
 
 use ner_audio::AudioMixer;
 use ner_decoder::AssetStore;
@@ -363,43 +367,40 @@ pub async fn run_export_job(
     crate::export_diag::log_project_state(&job_id, &project).await;
 
     // ── Providers (populated — never the empty-map shortcut) ────────────
-    let mut providers = HashMap::new();
-    let (mut provider_ok, mut provider_fail) = (0u32, 0u32);
-    let mut failed_sources: Vec<String> = Vec::new();
-    for clip in &project.clips {
-        if clip.clip_type == ner_snapshot::ClipType::Audio {
-            continue;
-        }
-        if let Some(src) = clip.details.get("src").and_then(|s| s.as_str()) {
-            if !providers.contains_key(src) {
-                match asset_store.get_provider(src).await {
-                    Ok(p) => {
-                        providers.insert(src.to_string(), p);
-                        provider_ok += 1;
-                    }
-                    Err(e) => {
-                        provider_fail += 1;
-                        failed_sources.push(src.to_string());
-                        log(
-                            sink,
-                            &job_id,
-                            None,
-                            "assets",
-                            Level::Warning,
-                            format!("provider failed for {src}: {e}"),
-                        );
-                    }
-                }
-            }
-        }
-    }
+    //
+    // Keyed by each CLIP's provider key, not by the file: the renderer
+    // resolves the clip's own decoder cursor first, and two clips of one file
+    // that CONFLICT (overlapping, or joined by a transition) get independent
+    // cursors. See `provider_map` for why sharing one cursor there is the
+    // wrong-picture failure mode.
+    let provider_build = crate::provider_map::build_provider_map(&mut asset_store, &project).await;
+    let providers = provider_build.providers;
+    let provider_ok = provider_build.cursors_opened as u32;
+    let provider_fail = provider_build.failed.len() as u32;
+    let failed_sources: Vec<String> = provider_build
+        .failed
+        .iter()
+        .map(|(src, reason)| {
+            log(
+                sink,
+                &job_id,
+                None,
+                "assets",
+                Level::Warning,
+                format!("provider failed for {src}: {reason}"),
+            );
+            src.clone()
+        })
+        .collect();
     log(
         sink,
         &job_id,
         None,
         "diagnostic",
         Level::Info,
-        format!("[VERIFY-2] Providers: {provider_ok} created, {provider_fail} failed"),
+        format!(
+            "[VERIFY-2] Providers: {provider_ok} cursor(s) created, {provider_fail} source(s) failed"
+        ),
     );
     crate::export_diag::log_asset_validation(&job_id, &snapshot, &providers).await;
 
@@ -427,9 +428,9 @@ pub async fn run_export_job(
         blocking.sort();
         blocking.dedup();
         if !blocking.is_empty() {
-            return Err(ExportError::Asset(crate::error::AssetError::MissingSources(
-                blocking,
-            )));
+            return Err(ExportError::Asset(
+                crate::error::AssetError::MissingSources(blocking),
+            ));
         }
     }
 
@@ -462,15 +463,16 @@ pub async fn run_export_job(
         };
         let evaluated = eval_engine.evaluate(&project, &ctx);
         if crate::export_diag::diag_enabled() && (frame_idx == 0 || frame_idx % 15 == 0) {
-            let diag_graph = pipeline.graph_for(&evaluated);
-            crate::export_diag::log_typography_property_trace(
-                &job_id,
-                frame_idx,
-                &project,
-                &evaluated,
-                &diag_graph,
-            )
-            .await;
+            if let Ok(diag_graph) = pipeline.graph_for(&evaluated) {
+                crate::export_diag::log_typography_property_trace(
+                    &job_id,
+                    frame_idx,
+                    &project,
+                    &evaluated,
+                    &diag_graph,
+                )
+                .await;
+            }
         }
         let rendered = pipeline
             .render_frame(&evaluated, &providers)
@@ -648,10 +650,10 @@ pub fn discard_partial_output(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ner_decoder::FrameProvider;
     use ner_protocol::messages::{
         AudioCodec, ColorRange, Container, ExportSettings, Quality, VideoCodec,
     };
-    use ner_decoder::FrameProvider;
     use ner_protocol::snapshot::{
         ExportClip, ExportSnapshot, ExportTrack, TimeRange, Transform, SNAPSHOT_VERSION,
     };
@@ -744,7 +746,10 @@ mod tests {
             track_id: track.into(),
             name: id.into(),
             display: TimeRange { from, to },
-            trim: TimeRange { from: 0.0, to: to - from },
+            trim: TimeRange {
+                from: 0.0,
+                to: to - from,
+            },
             transform: identity_transform(),
             details,
             applied_effects: vec![],
@@ -805,7 +810,15 @@ mod tests {
         let dir = std::env::temp_dir().join("ner-stage4-missing");
         std::fs::create_dir_all(&dir).unwrap();
         let snapshot = snapshot_with_clips(
-            vec![clip_with_src("c1", "video", "v1", "gone.mp4", &[], 0.0, 1000.0)],
+            vec![clip_with_src(
+                "c1",
+                "video",
+                "v1",
+                "gone.mp4",
+                &[],
+                0.0,
+                1000.0,
+            )],
             vec![video_track()],
             2,
             66.7,
@@ -848,7 +861,15 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         // Colormatte covers the whole export; the broken clip sits far outside it.
         let mut snapshot = snapshot_with_clips(
-            vec![clip_with_src("c1", "video", "v1", "gone.mp4", &[], 5000.0, 6000.0)],
+            vec![clip_with_src(
+                "c1",
+                "video",
+                "v1",
+                "gone.mp4",
+                &[],
+                5000.0,
+                6000.0,
+            )],
             vec![video_track()],
             2,
             66.7,
@@ -866,8 +887,14 @@ mod tests {
             clip_type: "colormatte".into(),
             track_id: "v1".into(),
             name: "bg".into(),
-            display: TimeRange { from: 0.0, to: 66.7 },
-            trim: TimeRange { from: 0.0, to: 66.7 },
+            display: TimeRange {
+                from: 0.0,
+                to: 66.7,
+            },
+            trim: TimeRange {
+                from: 0.0,
+                to: 66.7,
+            },
             transform: identity_transform(),
             details,
             applied_effects: vec![],
@@ -903,15 +930,31 @@ mod tests {
         for (args, out) in [
             (
                 vec![
-                    "-y", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=30:duration=1",
-                    "-c:v", "mpeg4", "-pix_fmt", "yuv420p",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc=size=64x64:rate=30:duration=1",
+                    "-c:v",
+                    "mpeg4",
+                    "-pix_fmt",
+                    "yuv420p",
                 ],
                 &video,
             ),
             (
                 vec![
-                    "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
-                    "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=440:duration=1",
+                    "-ar",
+                    "44100",
+                    "-ac",
+                    "2",
+                    "-c:a",
+                    "pcm_s16le",
                 ],
                 &audio,
             ),
@@ -921,7 +964,11 @@ mod tests {
                 .arg(out)
                 .status()
                 .unwrap_or_else(|e| panic!("run ffmpeg for {}: {e}", out.display()));
-            assert!(status.success(), "fixture generation failed for {}", out.display());
+            assert!(
+                status.success(),
+                "fixture generation failed for {}",
+                out.display()
+            );
         }
         (video, audio)
     }
@@ -955,12 +1002,22 @@ mod tests {
         let snapshot = snapshot_with_clips(
             vec![
                 clip_with_src(
-                    "c1", "video", "v1",
-                    &video_src.to_string_lossy(), &[], 0.0, 1000.0,
+                    "c1",
+                    "video",
+                    "v1",
+                    &video_src.to_string_lossy(),
+                    &[],
+                    0.0,
+                    1000.0,
                 ),
                 clip_with_src(
-                    "a1", "audio", "a1t",
-                    &audio_src.to_string_lossy(), &[], 0.0, 1000.0,
+                    "a1",
+                    "audio",
+                    "a1t",
+                    &audio_src.to_string_lossy(),
+                    &[],
+                    0.0,
+                    1000.0,
                 ),
             ],
             vec![video_track(), audio_track()],
@@ -981,10 +1038,9 @@ mod tests {
             output_path: out.clone(),
             diagnostic: false,
         };
-        let summary =
-            run_export_job(input, &crate::events::NullSink, &CancellationToken::new())
-                .await
-                .expect("media export must succeed");
+        let summary = run_export_job(input, &crate::events::NullSink, &CancellationToken::new())
+            .await
+            .expect("media export must succeed");
         assert_eq!(summary.output_path, out);
         assert!(out.is_file(), "validated output must be promoted");
         // No temp siblings left behind.
@@ -994,7 +1050,10 @@ mod tests {
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .filter(|n| n.contains(".part-"))
             .collect();
-        assert!(leftovers.is_empty(), "temp files must not linger: {leftovers:?}");
+        assert!(
+            leftovers.is_empty(),
+            "temp files must not linger: {leftovers:?}"
+        );
 
         // Exported pixels at t must match the SOURCE pixels at the same t:
         // re-encode is lossy, so bounded — not exact — but a provider-less
@@ -1027,10 +1086,7 @@ mod tests {
         // by the container-level `has_audio` validation above — not papering
         // over it here with a decoder that cannot read it).
         let audio = ner_decoder::decode_audio_via_ffmpeg(&out).expect("decode export audio");
-        let peak = audio
-            .data
-            .iter()
-            .fold(0.0f32, |m, &s| m.max(s.abs()));
+        let peak = audio.data.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
         assert!(
             peak > 0.05,
             "exported file must contain audible audio (peak {peak})"
