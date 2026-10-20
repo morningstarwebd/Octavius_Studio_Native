@@ -4,14 +4,15 @@
  */
 
 import { useState, useCallback, useEffect } from "react";
-import { useCropState, engineStore } from "../engine";
-import { 
-  setCropTarget, 
-  setCropArea, 
-  setCropSrc, 
-  setCropState, 
-  clearCrop 
+import { useCropState } from "../engine";
+import {
+  setCropTarget,
+  setCropArea,
+  setCropSrc,
+  setCropState,
+  clearCrop
 } from "../engine/commands";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 
 type Area = [x: number, y: number, width: number, height: number];
 
@@ -27,33 +28,33 @@ interface CropStateLocal {
 
 export function useCropStore() {
   const cropState = useCropState();
-  
+
   const [area, setAreaState] = useState<Area>(cropState.cropArea);
   const [step, setStepState] = useState(cropState.cropStep);
   const [element, setElement] = useState<HTMLImageElement | HTMLVideoElement | undefined>(undefined);
-  
+
   useEffect(() => {
     setAreaState(cropState.cropArea);
   }, [cropState.cropArea]);
-  
+
   useEffect(() => {
     setStepState(cropState.cropStep);
   }, [cropState.cropStep]);
 
   const setArea = useCallback((newArea: Area) => {
     setAreaState(newArea);
-    engineStore.dispatch(setCropArea(newArea));
+    void dispatchEditorCommand(setCropArea(newArea));
   }, []);
 
   const setStep = useCallback((newStep: number) => {
     setStepState(newStep);
-    engineStore.dispatch(setCropState({ step: newStep }));
+    void dispatchEditorCommand(setCropState({ step: newStep }));
   }, []);
 
   const loadImage = useCallback((src: string) => {
-    engineStore.dispatch(setCropSrc(src));
-    engineStore.dispatch(setCropState({ fileLoading: true }));
-    
+    void dispatchEditorCommand(setCropSrc(src));
+    void dispatchEditorCommand(setCropState({ fileLoading: true }));
+
     const image = document.createElement("img");
     image.setAttribute("crossOrigin", "anonymous");
     image.setAttribute("src", src);
@@ -66,16 +67,16 @@ export function useCropStore() {
       const widthScale = maxWidth / imageWidth;
       const heightScale = maxHeight / imageHeight;
       const scaleFactor = Math.min(widthScale, heightScale);
-      
+
       const newArea: Area = [0, 0, imageWidth * scaleFactor, imageHeight * scaleFactor];
-      
+
       setAreaState(newArea);
       setElement(image);
       setStepState(1);
-      
-      engineStore.dispatch(setCropArea(newArea));
-      engineStore.dispatch(setCropState({ 
-        scale: scaleFactor, 
+
+      void dispatchEditorCommand(setCropArea(newArea));
+      void dispatchEditorCommand(setCropState({
+        scale: scaleFactor,
         size: { width: imageWidth, height: imageHeight },
         fileLoading: false,
       }));
@@ -85,9 +86,9 @@ export function useCropStore() {
 
   const loadVideo = useCallback((src: string) => {
     setAreaState([0, 0, 0, 0]);
-    engineStore.dispatch(setCropSrc(src));
-    engineStore.dispatch(setCropArea([0, 0, 0, 0]));
-    engineStore.dispatch(setCropState({ fileLoading: true }));
+    void dispatchEditorCommand(setCropSrc(src));
+    void dispatchEditorCommand(setCropArea([0, 0, 0, 0]));
+    void dispatchEditorCommand(setCropState({ fileLoading: true }));
 
     const video = document.createElement("video");
 
@@ -109,20 +110,20 @@ export function useCropStore() {
       const scaleFactor = Math.min(widthScale, heightScale);
 
       const newArea: Area = [0, 0, videoWidth * scaleFactor, videoHeight * scaleFactor];
-      
+
       setElement(video);
       setAreaState(newArea);
-      
-      engineStore.dispatch(setCropState({ 
-        scale: scaleFactor, 
+
+      void dispatchEditorCommand(setCropState({
+        scale: scaleFactor,
         size: { width: videoWidth, height: videoHeight },
       }));
-      engineStore.dispatch(setCropArea(newArea));
+      void dispatchEditorCommand(setCropArea(newArea));
     });
 
     video.addEventListener("canplay", () => {
       setStepState(1);
-      engineStore.dispatch(setCropState({ fileLoading: false, step: 1 }));
+      void dispatchEditorCommand(setCropState({ fileLoading: false, step: 1 }));
     });
 
     video.addEventListener("ended", () => {
@@ -150,14 +151,14 @@ export function useCropStore() {
     }
     const newArea: Area = [0, 0, cropState.cropSize.width * cropState.cropScale, cropState.cropSize.height * cropState.cropScale];
     setAreaState(newArea);
-    engineStore.dispatch(setCropArea(newArea));
+    void dispatchEditorCommand(setCropArea(newArea));
   }, [element, cropState.cropSize, cropState.cropScale]);
 
   const clear = useCallback(() => {
     setAreaState([0, 0, 0, 0]);
     setElement(undefined);
     setStepState(0);
-    engineStore.dispatch(clearCrop());
+    void dispatchEditorCommand(clearCrop());
   }, []);
 
   return {
