@@ -153,6 +153,17 @@ export interface HSLSelectorsParams {
 export interface RefineParams {
   denoise: number;  // 0 to 100
   blur: number;      // 0 to 100
+  /**
+   * Mask edge feather, 0 to 100.
+   *
+   * Expressed as a PERCENTAGE OF THE KEY RANGE WIDTH: 2 means "feather the
+   * hue/saturation/luma selection edges by 2 % of the selected range". It is
+   * the canonical form of what the renderers used to hard-code (a 2 % of range
+   * width feather, floored at 0.005 of the full range), so the default below
+   * reproduces the previous rendering EXACTLY — same pixels, but the value is
+   * now a real, editable field instead of a constant buried in a shader.
+   */
+  feather: number;
 }
 
 export interface HSLCorrectionParams {
@@ -264,6 +275,8 @@ export const LUMETRI_DEFAULTS: LumetriColorParams = {
     refine: {
       denoise: 0,
       blur: 0,
+      // 2 % of the key range width — the value the renderers hard-coded.
+      feather: 2,
     },
     correction: {
       enabled: true,
@@ -478,6 +491,7 @@ export function clampLumetriParams(params: LumetriColorParams): LumetriColorPara
   result.hslSecondary.selector.lumaRange.max = clampLumetriValue(result.hslSecondary.selector.lumaRange.max, 0, 100);
   result.hslSecondary.refine.denoise = clampLumetriValue(result.hslSecondary.refine.denoise, 0, 100);
   result.hslSecondary.refine.blur = clampLumetriValue(result.hslSecondary.refine.blur, 0, 100);
+  result.hslSecondary.refine.feather = clampLumetriValue(result.hslSecondary.refine.feather, 0, 100);
   result.hslSecondary.correction.temperature = clampLumetriValue(result.hslSecondary.correction.temperature, -100, 100);
   result.hslSecondary.correction.tint = clampLumetriValue(result.hslSecondary.correction.tint, -100, 100);
   result.hslSecondary.correction.contrast = clampLumetriValue(result.hslSecondary.correction.contrast, -100, 100);
