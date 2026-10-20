@@ -6762,10 +6762,25 @@ fn octavius_audio_load(state: State<'_, AppState>, assets_dir: String) -> Result
     // anywhere. `resolve_clip_media` prefers the clip's own `nativePath`, then
     // the src round trip, then the stored file NAME inside the assets dir, so a
     // native reader never depends on the browser's asset authorization.
-    let mut report: Vec<AudioSourceReport> = Vec::new();
-    for clip in project.clips.values_mut() {
-        // Only media clips carry a file reference; text/shape clips do not and
-        // must not be reported as failures.
+    // Pass 1 (immutable): resolve every media clip's media to a REAL FILE,
+    // PROJECT-SCOPED. The resolution needs `&project`; the rewrite below
+    // needs `&mut project`, so the two cannot be the same pass.
+    //
+    // `resolve_clip_media` resolves by PATH: it prefers the clip's own
+    // `nativePath` and accepts any absolute path. A clip whose stored path
+    // points into ANOTHER project's assets directory was therefore opened by
+    // the mixer while the preview and the waveform refused it — the same
+    // clip, two truths, and the audio that played was not the audio on
+    // screen.
+    //
+    // `resolve_clip_asset_in_project` resolves by ASSET IDENTITY when the
+    // clip has one (the record must be registered in THIS project) and
+    // otherwise requires the path to be CONTAINED in this project's assets
+    // directory.
+    let mut resolved_sources: Vec<(String, Result<PathBuf, String>)> = Vec::new();
+    for clip in project.clips.values() {
+        // Only media clips carry a file reference; text/shape clips do not
+        // and must not be reported as failures.
         let is_media = matches!(
             clip.clip_type,
             ClipType::Video | ClipType::Audio | ClipType::Image
@@ -6773,27 +6788,48 @@ fn octavius_audio_load(state: State<'_, AppState>, assets_dir: String) -> Result
         if !is_media {
             continue;
         }
-        let resolved = octavius_media::resolve_clip_media(&clip.details, &dir);
-        if let Some(path) = resolved.path.as_ref() {
-            let rewritten = path.to_string_lossy().into_owned();
-            if let Some(obj) = clip.details.as_object_mut() {
-                obj.insert(
-                    "src".to_string(),
-                    serde_json::Value::String(rewritten.clone()),
-                );
+        let outcome = media_providers::resolve_clip_asset_in_project(&project, clip, &dir)
+            .map_err(|e| e.to_string());
+        resolved_sources.push((clip.id.clone(), outcome));
+    }
+
+    // Pass 2 (mutable): apply the resolved paths and record what happened.
+    let mut report: Vec<AudioSourceReport> = Vec::new();
+    for (clip_id, outcome) in resolved_sources {
+        let Some(clip) = project.clips.get_mut(&clip_id) else {
+            continue;
+        };
+        match outcome {
+            Ok(path) => {
+                let rewritten = path.to_string_lossy().into_owned();
+                if let Some(obj) = clip.details.as_object_mut() {
+                    obj.insert(
+                        "src".to_string(),
+                        serde_json::Value::String(rewritten.clone()),
+                    );
+                }
+                report.push(AudioSourceReport {
+                    clip_id,
+                    resolved: true,
+                    via: "project-scoped".to_string(),
+                    reference: String::new(),
+                    path: Some(rewritten),
+                    reason: None,
+                });
+            }
+            Err(reason) => {
+                // A refused source is REPORTED, never substituted: the mixer
+                // must not silently play a different file.
+                report.push(AudioSourceReport {
+                    clip_id,
+                    resolved: false,
+                    via: "refused".to_string(),
+                    reference: String::new(),
+                    path: None,
+                    reason: Some(reason),
+                });
             }
         }
-        report.push(AudioSourceReport {
-            clip_id: clip.id.clone(),
-            resolved: resolved.path.is_some(),
-            via: resolved.via.to_string(),
-            reference: resolved.reference,
-            path: resolved
-                .path
-                .as_ref()
-                .map(|p| p.to_string_lossy().into_owned()),
-            reason: resolved.reason,
-        });
     }
     // Publish the report BEFORE loading, so a mixer failure and a resolution
     // failure are distinguishable from one another at the call site.
@@ -6872,6 +6908,12 @@ fn waveform_mime(path: &std::path::Path) -> &'static str {
 /// assets dir ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â never a browser URL, never an arbitrary path) and hands the
 /// bytes to the UI, which decodes them into `AudioData` exactly as before.
 /// A missing waveform therefore still means missing audio, not a 403.
+///
+/// PROJECT SCOPE: a stored `nativePath` that points into ANOTHER project's
+/// assets dir is REFUSED (a typed error naming the clip, the asset and the
+/// project), never quietly replaced by the same file name inside this
+/// project's dir. The timeline and the mixer must agree about which file a
+/// clip means, and a substitution is how they stopped agreeing.
 #[tauri::command]
 fn octavius_audio_waveform_bytes(
     state: State<'_, AppState>,
@@ -6879,62 +6921,31 @@ fn octavius_audio_waveform_bytes(
 ) -> Result<WaveformBytesView, String> {
     // Same base the mixer resolves against: one interpretation of storage.
     let dir = state.sync_project_assets()?;
-    let path = match octavius_media::contain_native_asset(&native_path, &dir) {
-        Ok(path) => path,
-        Err(escape)
-            if escape.contains("escapes the project assets dir")
-                && std::path::Path::new(native_path.trim()).is_absolute() =>
-        {
-            // Project-identity move: the stored nativePath names a real file
-            // under a DIFFERENT project id (duplicate/relocate keeps the old
-            // absolute path) while the active scope points at this project's
-            // dir. The mixer (`resolve_clip_media`) still plays the old file
-            // by its absolute path, so the waveform would go silent while
-            // audio plays — same clip, two truths. Fall back to the SAME file
-            // NAME inside the CURRENT assets dir when it exists there
-            // (re-import/copy lands it there); the fallback is still
-            // contained, so the path-safety check is not weakened. Otherwise
-            // return the original escape error, naming both dirs.
-            let name = std::path::Path::new(native_path.trim())
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let candidate = dir.join(&name);
-            if !name.is_empty() && candidate.is_file() {
-                let resolved = candidate.canonicalize().map_err(|e| {
-                    format!("nativePath does not name a file: {}: {e}", candidate.display())
-                })?;
-                let base = dir.canonicalize().map_err(|e| {
-                    format!("project assets dir is unreadable ({}): {e}", dir.display())
-                })?;
-                if !resolved.starts_with(&base) {
-                    return Err(escape);
-                }
-                tracing::info!(
-                    target: "native_preview",
-                    "[NATIVE-PREVIEW][WAVEFORM] nativePath moved projects, using {} instead of {}",
-                    resolved.display(),
-                    native_path.trim(),
-                );
-                resolved
-            } else {
-                return Err(format!(
-                    "{escape} (active scope {}; hint: the file lives under another project id — re-import or copy it into this project's assets dir)",
-                    dir.display(),
-                ));
-            }
-        }
-        Err(other) => return Err(other),
+    // PROJECT SCOPE: the stored `nativePath` must name a file in THIS
+    // project's assets dir.
+    //
+    // The old behaviour silently substituted "the same file NAME inside the
+    // CURRENT assets dir" when the stored path pointed into another project.
+    // That substitution is the defect this removes: it made a waveform show
+    // (or omit) audio for a file the mixer is not playing, so the timeline and
+    // the mixer disagreed about the same clip. A path that belongs to another
+    // project is now REFUSED with a typed error that names the clip, the asset
+    // and the project — loud, and never a substitution.
+    let project = {
+        let store = state.store.lock();
+        store.project.clone()
     };
+    let path = media_providers::resolve_waveform_asset_path(&project, &native_path, &dir)
+        .map_err(|error| error.to_string())?;
     let size_bytes = std::fs::metadata(&path)
-        .map_err(|e| format!("cannot stat {}: {e}", path.display()))?
+        .map_err(|e| format!("cannot stat the stored waveform: {e}"))?
         .len();
     if size_bytes > WAVEFORM_BYTES_MAX {
         return Err(format!(
-            "refusing to ship {size_bytes} bytes over IPC (cap {WAVEFORM_BYTES_MAX}): {native_path}"
+            "refusing to ship {size_bytes} bytes over IPC (cap {WAVEFORM_BYTES_MAX})"
         ));
     }
-    let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let bytes = std::fs::read(&path).map_err(|e| format!("cannot read the stored waveform: {e}"))?;
     Ok(WaveformBytesView {
         base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
         mime_type: waveform_mime(&path).to_string(),
@@ -8054,11 +8065,16 @@ fn spawn_decode_warmer(app: tauri::AppHandle) {
                         .preview_snapshot
                         .current()
                         .map(|snapshot| Arc::clone(&snapshot.providers));
-                    for (src, time_ms) in requests.iter() {
+                    for (provider_key, time_ms) in requests.iter() {
                         let Some(providers) = providers.as_ref() else {
                             break;
                         };
-                        let Some(provider) = providers.get(src.as_str()) else {
+                        // The request names the CLIP-SPECIFIC provider key, so
+                        // the warm-up lands on the decoder CURSOR that clip
+                        // actually reads from — not on the source's primary
+                        // cursor, which is a different cursor when the clip
+                        // conflicts with another clip of the same file.
+                        let Some(provider) = providers.get(provider_key.as_str()) else {
                             continue;
                         };
                         // Non-consuming prime (see above): safe to run
@@ -8821,7 +8837,57 @@ fn render_worker_main(app: tauri::AppHandle) {
                         trace_counter(state.inner(), "render-loop.render-error");
                         // Drain partial failure records: without this they
                         // would be attributed to the NEXT frame's guard below.
-                        render_ctx.take_fetch_failures();
+                        let fetch_failures = render_ctx.take_fetch_failures();
+                        // A render that failed because the live decoder had
+                        // not produced the frame YET is an UNDERRUN, not a
+                        // renderer fault. The gate order below is the same
+                        // one the successful-render path uses: a genuine hard
+                        // fetch failure first, then the underrun.
+                        let underruns = render_ctx.take_live_underruns();
+                        if let Some(detail) =
+                            AppState::hard_fetch_failure_detail(&fetch_failures)
+                        {
+                            preview_diag::diag()
+                                .render_outcome("hard-fetch-failure", 0, diag_corr);
+                            preview_diag::diag()
+                                .set_last_error(format!("hard fetch failure: {detail}"));
+                            consecutive_issues += 1;
+                            if warn_on_issue_streak(consecutive_issues) {
+                                tracing::warn!(
+                                    target: "native_preview",
+                                    desired_frame = desired.frame_index,
+                                    time_ms = time_ms,
+                                    issues = consecutive_issues,
+                                    "[NATIVE-PREVIEW][RENDER] live fetch FAILED: {detail} (keeping last frame)",
+                                );
+                            }
+                            continue;
+                        }
+                        if underruns > 0 {
+                            live_underrun_total += underruns;
+                            live_underrun_streak += 1;
+                            lead_collapsed = true;
+                            state
+                                .perf
+                                .increment_by("render.live.underruns", underruns);
+                            trace_counter(state.inner(), "render-loop.live-underrun");
+                            preview_diag::diag().render_underruns(underruns);
+                            preview_diag::diag().render_outcome("live-underrun", 0, diag_corr);
+                            hold_streak += 1;
+                            if info_on_hold_streak(hold_streak) {
+                                tracing::info!(
+                                    target: "native_preview",
+                                    hold_iters = hold_streak,
+                                    underruns_this_frame = underruns,
+                                    underruns_total = live_underrun_total,
+                                    underrun_streak = live_underrun_streak,
+                                    time_ms = time_ms,
+                                    frame = desired.frame_index,
+                                    "[NATIVE-PREVIEW][RENDER] live frame unavailable (holding last frame; clock continues)",
+                                );
+                            }
+                            continue;
+                        }
                         consecutive_issues += 1;
                         if warn_on_issue_streak(consecutive_issues) {
                             tracing::warn!(
@@ -9274,23 +9340,34 @@ fn render_worker_main(app: tauri::AppHandle) {
                 let _ = render_ctx.take_live_underruns();
                 match primed {
                     Ok(Some((frame, _prime_timing))) => {
-                        if state.cache_insert_is_current(tick_generation, tick_revision) {
-                            state.frame_cache.lock().insert(
-                                prime_key,
-                                RgbaFrame::new(frame.width, frame.height, frame.rgba),
-                                fps,
-                            );
-                            trace_counter(state.inner(), "render-loop.primed");
-                            tracing::debug!(
-                                target: "native_preview",
-                                primed_frame = prime_index,
-                                target_frame = target.frame_index,
-                                kind = ?plan,
-                                prime_ms = prime_t0.elapsed().as_micros() as u64,
-                                "render.primed",
-                            );
-                        } else {
-                            trace_counter(state.inner(), "render-loop.prime-superseded");
+                        // The currentness test and the insert must be ONE
+                        // atomic step. `cache_insert_is_current` takes the
+                        // cache lock, releases it, and the insert takes it
+                        // again — an edit landing in that window would slip a
+                        // pre-edit frame into the post-edit era, which is
+                        // exactly the defect `live_cache_insert` exists to
+                        // prevent. Use the atomic helper.
+                        match state.live_cache_insert(
+                            prime_key,
+                            RgbaFrame::new(frame.width, frame.height, frame.rgba),
+                            fps,
+                            tick_generation,
+                            tick_revision,
+                        ) {
+                            LiveCacheInsert::Inserted => {
+                                trace_counter(state.inner(), "render-loop.primed");
+                                tracing::debug!(
+                                    target: "native_preview",
+                                    primed_frame = prime_index,
+                                    target_frame = target.frame_index,
+                                    kind = ?plan,
+                                    prime_ms = prime_t0.elapsed().as_micros() as u64,
+                                    "render.primed",
+                                );
+                            }
+                            LiveCacheInsert::Superseded { .. } => {
+                                trace_counter(state.inner(), "render-loop.prime-superseded");
+                            }
                         }
                     }
                     Ok(None) => {
@@ -11328,6 +11405,69 @@ mod tests {
         assert!(
             app.frame_cache.lock().contains(FrameKey::new(0, 64, 64)),
             "the guarded insert must have reached the cache"
+        );
+    }
+
+    /// The insert and the era check must be ONE atomic step.
+    ///
+    /// The retired implementation sampled the era, RELEASED the cache lock,
+    /// and then took it again to insert. An edit landing in that window
+    /// slipped a pre-edit frame into the post-edit era — the exact defect
+    /// `live_cache_insert` exists to prevent.
+    ///
+    /// This test is deterministic, not timing-based: whatever the
+    /// interleaving of the two threads is, the cache must not hold a frame
+    /// from the pre-edit era at the end.
+    ///   * the insert lands BEFORE the edit → the edit clears the cache;
+    ///   * the insert lands AFTER the edit → the stale identity is refused.
+    /// The broken implementation had a third outcome: the insert lands
+    /// AFTER the check but BEFORE the edit's clear... which the clear also
+    /// removes — but the broken window is the one where the check passes,
+    /// the edit clears, and THEN the stale frame is inserted. That frame
+    /// survives in the post-edit era, and this test fails.
+    #[test]
+    fn a_revision_change_during_the_insert_never_commits_a_stale_entry() {
+        use std::sync::Arc;
+
+        let app = Arc::new(seeded_app());
+        let generation = app.preview_generation.load(std::sync::atomic::Ordering::Acquire);
+        let revision = app.preview_snapshot.revision();
+        let key = FrameKey::new(3, 64, 64);
+
+        let inserter = {
+            let app = Arc::clone(&app);
+            std::thread::spawn(move || {
+                app.live_cache_insert(
+                    key,
+                    RgbaFrame::new(64, 64, vec![9u8; 64 * 64 * 4]),
+                    30.0,
+                    generation,
+                    revision,
+                )
+            })
+        };
+
+        // The editor lands a content edit while the insert is in flight.
+        app.note_preview_content_edit();
+        let new_revision = app.preview_snapshot.revision();
+        let outcome = inserter.join().expect("the insert thread must not panic");
+
+        assert!(
+            new_revision > revision,
+            "the content edit must have advanced the project revision"
+        );
+        assert!(
+            matches!(
+                outcome,
+                LiveCacheInsert::Inserted | LiveCacheInsert::Superseded { .. }
+            ),
+            "the insert must resolve to exactly one of the two defined outcomes"
+        );
+        let cache = app.frame_cache.lock();
+        assert!(
+            !cache.contains(key),
+            "a pre-edit frame must never survive in the post-edit cache era \
+             (the era check and the insert must be one atomic step)"
         );
     }
 
