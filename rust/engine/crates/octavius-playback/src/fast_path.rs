@@ -68,6 +68,16 @@ pub const FAST_PATH_MAX_MISSES: u32 = 30;
 pub struct FastPathPlan {
     /// Provider map key (`details.src` verbatim).
     pub src: String,
+    /// The CLIP-SPECIFIC provider key (`provider_key_for(src, clip_id)`).
+    ///
+    /// This names the decoder CURSOR this clip reads from. The bare `src`
+    /// names the source's PRIMARY cursor, which is a DIFFERENT cursor
+    /// whenever this clip conflicts with another clip of the same file (an
+    /// overlapping clip, or one joined to it by a transition). Resolving by
+    /// `src` alone would hand both clips the primary cursor — the shared
+    /// cursor whose whole failure mode is serving one clip the other clip's
+    /// source timestamp.
+    pub provider_key: String,
     /// Timeline window where the clip is visible (mirrors the evaluator's
     /// `time >= display.from && time < display.to`).
     pub display_from: f64,
@@ -218,6 +228,7 @@ pub fn compile_fast_plan(
     }
     Some(FastPathPlan {
         src: src.to_string(),
+        provider_key: ner_evaluation::provider_key_for(src, &clip.id),
         display_from: clip.display.from,
         display_to: clip.display.to,
         trim_from: clip.trim.from,
@@ -248,21 +259,26 @@ pub fn render_fast(
     } else {
         raw.max(plan.trim_from)
     };
-    let provider = match providers.get(&plan.src) {
+    // Resolve the CLIP-SPECIFIC provider first — the key names the decoder
+    // CURSOR this clip reads from. The bare `src` is the source's PRIMARY
+    // cursor and is accepted only as a fallback, for callers that register
+    // one provider per file.
+    let provider = match providers.get(&plan.provider_key) {
         Some(provider) => provider,
-        None => return FastOutcome::Fallback,
+        None => match providers.get(&plan.src) {
+            Some(provider) => provider,
+            None => return FastOutcome::Fallback,
+        },
     };
     let frame = match provider.try_get_frame(local_ms) {
         Some(frame) => frame,
         None => return FastOutcome::HoldLast,
     };
-    if frame.width == 0
-        || frame.height == 0
-        || frame.data.is_empty()
-        || ner_decoder::is_synthetic_fallback(&frame)
-    {
-        // Empty, degenerate, or fabricated fallback frames all hold the last
-        // valid frame — a failed decode must never present near-black.
+    if !ner_decoder::is_usable_frame(&frame) {
+        // Degenerate, malformed, or fabricated frames all hold the last valid
+        // frame — a failed decode must never present near-black. The check is
+        // transport metadata (shape + byte count) plus the producer's
+        // explicit synthetic flag, never the pixel pattern.
         return FastOutcome::HoldLast;
     }
     // Aspect guard: the generic path owns letterboxing. Cross-multiplied so
@@ -501,6 +517,9 @@ mod tests {
         width: u32,
         height: u32,
         rgba: [u8; 4],
+        /// Marks the frame as a synthetic placeholder (the producer states it;
+        /// the pixel pattern is never inspected).
+        synthetic: bool,
     }
 
     impl FrameProvider for SolidProvider {
@@ -514,6 +533,7 @@ mod tests {
                 height: self.height,
                 data: self.rgba.repeat((self.width * self.height) as usize),
                 pts_ms: 0.0,
+                synthetic: self.synthetic,
             })
         }
 
@@ -541,6 +561,7 @@ mod tests {
             width: 720,
             height: 1280,
             rgba: [200, 10, 10, 255],
+            synthetic: false,
         });
         match render_fast(&plan, &providers, 100.0, &cancel) {
             FastOutcome::Presented {
@@ -559,6 +580,7 @@ mod tests {
             width: 360,
             height: 640,
             rgba: [10, 200, 10, 255],
+            synthetic: false,
         });
         match render_fast(&plan, &providers, 100.0, &cancel) {
             FastOutcome::Presented { rgba, .. } => {
@@ -579,6 +601,7 @@ mod tests {
             width: 640,
             height: 360,
             rgba: [10, 10, 200, 255],
+            synthetic: false,
         });
         assert!(matches!(
             render_fast(&plan, &providers, 100.0, &cancel),
@@ -613,9 +636,10 @@ mod tests {
 
     #[test]
     fn synthetic_fallback_frame_holds_without_presenting() {
-        // A peeked frame of uniform-16 fallback pixels must hold the last
-        // valid frame — presenting it would flash near-black on every failed
-        // decode during playback.
+        // A frame the producer DECLARES synthetic must hold the last valid
+        // frame — presenting it would flash a placeholder on every failed
+        // decode during playback. The signal is the explicit flag, never the
+        // pixel pattern: a legitimately flat frame is a valid frame.
         let state = state_with(vec![video_clip("v1", "t1")], vec![track("t1", false)]);
         let plan = compile_fast_plan(&state, 360, 640).expect("plan");
         let cancel = Arc::new(AtomicBool::new(false));
@@ -623,10 +647,27 @@ mod tests {
             width: 720,
             height: 1280,
             rgba: [16, 16, 16, 16],
+            synthetic: true,
         });
         assert!(matches!(
             render_fast(&plan, &providers, 100.0, &cancel),
             FastOutcome::HoldLast
         ));
+
+        // The SAME pixels without the flag are a valid frame and must be
+        // presented: the fast path must not sniff pixel content.
+        let providers = providers_with(SolidProvider {
+            width: 720,
+            height: 1280,
+            rgba: [16, 16, 16, 16],
+            synthetic: false,
+        });
+        assert!(
+            matches!(
+                render_fast(&plan, &providers, 100.0, &cancel),
+                FastOutcome::Presented { .. }
+            ),
+            "a flat frame without the synthetic flag is a valid frame",
+        );
     }
 }
