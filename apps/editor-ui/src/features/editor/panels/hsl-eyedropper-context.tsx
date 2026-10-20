@@ -60,6 +60,25 @@ interface HSLEyedropperContextValue {
 
 const HSLEyedropperContext = createContext<HSLEyedropperContextValue | null>(null);
 
+/**
+ * The context object, exported so that surfaces which may be mounted OUTSIDE
+ * the provider (the Program Monitor's eyedropper overlay is mounted by
+ * `scene/scene.tsx`, which is also rendered by the Color Workspace and by
+ * tests) can read it without throwing.
+ */
+export { HSLEyedropperContext };
+
+/**
+ * Non-throwing variant of {@link useHSLEyedropper}.
+ *
+ * Returns `null` when no provider is mounted. Use it for surfaces that are
+ * optionally mounted; use {@link useHSLEyedropper} where a missing provider
+ * is a programming error.
+ */
+export function useOptionalHSLEyedropper(): HSLEyedropperContextValue | null {
+  return useContext(HSLEyedropperContext);
+}
+
 export const HSLEyedropperProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [active, setActive] = useState(false);
   const [mode, setMode] = useState<HSLEyedropperMode>("set");
