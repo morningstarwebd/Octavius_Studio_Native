@@ -86,7 +86,8 @@ fn simple_video_frame() -> EvaluatedFrame {
 fn test_builder_produces_valid_graph() {
     let frame = simple_video_frame();
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
 
     // Should have: Media + Transform + EffectStack + Composite + Output = 5 nodes
     assert_eq!(
@@ -106,7 +107,8 @@ fn test_builder_produces_valid_graph() {
 fn test_builder_media_node_fields() {
     let frame = simple_video_frame();
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
 
     // Find Media node
     let media_node = graph
@@ -136,7 +138,8 @@ fn test_builder_media_node_fields() {
 fn test_builder_transform_node_fields() {
     let frame = simple_video_frame();
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
 
     let transform_node = graph
         .nodes
@@ -175,7 +178,8 @@ fn test_builder_transform_node_fields() {
 fn test_builder_effect_stack_fields() {
     let frame = simple_video_frame();
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
 
     let effect_node = graph
         .nodes
@@ -198,7 +202,8 @@ fn test_builder_effect_stack_fields() {
 fn test_builder_composite_has_layers() {
     let frame = simple_video_frame();
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
 
     let composite_node = graph
         .nodes
@@ -221,7 +226,8 @@ fn test_builder_composite_has_layers() {
 fn test_builder_output_node() {
     let frame = simple_video_frame();
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
 
     let output_node = graph
         .nodes
@@ -424,7 +430,8 @@ fn test_builder_text_clip_preserves_words() {
     };
 
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
 
     // Should have: Text + Composite + Output = 3 nodes
     assert_eq!(graph.nodes.len(), 3);
@@ -622,7 +629,8 @@ fn test_builder_text_layer_dest_rect_matches_glyph_bounds() {
     };
 
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
 
     let text_node = graph
         .nodes
@@ -862,7 +870,8 @@ fn test_builder_transformed_text_emits_transform_node() {
     };
 
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
 
     // Text + Transform + Composite + Output = 4 nodes.
     assert_eq!(
@@ -1026,7 +1035,8 @@ fn test_builder_colormatte_clip() {
     };
 
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
 
     let matte_node = graph
         .nodes
@@ -1167,7 +1177,8 @@ fn test_builder_invisible_clip_skipped() {
     };
 
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
 
     // Should only have 1 clip's worth of nodes + Composite + Output
     let media_count = graph
@@ -1496,7 +1507,8 @@ fn test_builder_caption_clip_preserves_every_field() {
     };
 
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
 
     let text_node = graph
         .nodes
@@ -1576,7 +1588,8 @@ fn test_builder_inserts_grading_node_only_when_enabled() {
     // Disabled (default): no GlobalGrading node, graph shape stays 5 nodes.
     let frame = simple_video_frame();
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
     assert!(
         !graph
             .nodes
@@ -1600,7 +1613,8 @@ fn test_builder_inserts_grading_node_only_when_enabled() {
         1080,
         [0.0, 0.0, 0.0, 1.0],
         ColorSpace::Srgb,
-    );
+    )
+    .unwrap();
     assert_eq!(
         graph.nodes.len(),
         6,
@@ -1838,7 +1852,8 @@ fn test_build_graph_bounds_independent_of_raster_scale() {
         };
 
         let graph =
-            RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+            RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+                .unwrap();
         let node = graph
             .nodes
             .iter()
@@ -2040,7 +2055,8 @@ fn test_renderer_input_invariant_passes_for_verbatim_graph() {
     // must match the evaluated frame verbatim — the invariant's positive path.
     let frame = d4_text_frame();
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
     validate::validate_renderer_input(&graph.nodes, &frame)
         .expect("verbatim graph must not drift from the evaluated IR");
     ner_render_graph::builder::assert_renderer_input_matches_ir(&graph.nodes, &frame);
@@ -2053,7 +2069,8 @@ fn test_renderer_input_invariant_panics_on_field_drift() {
     // the assert must fail with the [RENDERER_INPUT] diagnostic.
     let frame = d4_text_frame();
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
     let nodes = d4_drift_node(graph.nodes.clone(), |node| {
         if let RenderNode::Text { typography, .. } = node {
             typography.font_size = 999.0;
@@ -2068,7 +2085,8 @@ fn test_renderer_input_invariant_reports_drifted_field_and_node() {
     // so drift points straight at the culprit (renderer=edited value).
     let frame = d4_text_frame();
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
     let nodes = d4_drift_node(graph.nodes.clone(), |node| {
         if let RenderNode::Text { typography, .. } = node {
             typography.color = "#112233".to_string();
@@ -2102,7 +2120,8 @@ fn test_renderer_input_invariant_reports_orphaned_text_node() {
     // orphaned renderer input — must be reported with missing_source_clip.
     let frame = d4_text_frame();
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
     let nodes = d4_drift_node(graph.nodes.clone(), |node| {
         if let RenderNode::Text { clip_id, .. } = node {
             *clip_id = "no_such_clip".to_string();
@@ -2221,7 +2240,8 @@ fn additive_dissolve_seed_is_outgoing_even_when_incoming_is_listed_first() {
     let frame = dissolve_frame(vec![incoming, outgoing]);
 
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
     validate::validate(&graph).expect("graph must remain valid");
 
     let layers = composite_layers(&graph);
@@ -2252,7 +2272,8 @@ fn unrelated_same_band_layers_keep_insertion_order() {
     let frame = dissolve_frame(vec![a, b]);
 
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
     let layers = composite_layers(&graph);
     assert_eq!(layers.len(), 2);
     assert!(
@@ -2272,7 +2293,8 @@ fn empty_scene_composites_background_instead_of_failing_validation() {
     // full-canvas background SolidColor layer.
     let frame = dissolve_frame(vec![]);
     let graph =
-        RenderGraphBuilder::build(&frame, 1920, 1080, [0.1, 0.2, 0.3, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&frame, 1920, 1080, [0.1, 0.2, 0.3, 1.0], ColorSpace::Srgb)
+            .unwrap();
     validate::validate(&graph).expect("an empty scene must still produce a valid graph");
 
     let layers = composite_layers(&graph);
