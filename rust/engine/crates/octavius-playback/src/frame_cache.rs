@@ -117,6 +117,23 @@ impl FrameKey {
 /// Default number of frames retained (~55 MB at 640×360 RGBA).
 pub const DEFAULT_FRAME_CACHE_CAPACITY: usize = 60;
 
+/// The DEFAULT byte budget for the frame cache.
+///
+/// The count capacity alone is not a memory bound: a 640×360 RGBA frame is
+/// ~0.9 MB, but a 1920×1080 one is ~8.3 MB, and each cached frame may also
+/// carry a PNG encoding. 60 frames is therefore ~55 MB at the small raster
+/// and ~500 MB at HD — the same "capacity" number, a 9× different
+/// footprint.
+///
+/// The byte budget is the real bound. The count capacity stays as a
+/// secondary limit so the small-raster case does not keep hundreds of
+/// tiny frames alive.
+///
+/// This is the SHARED PREVIEW budget (C9.9/C9.11). The GPU-side budget is
+/// separate and lives with the renderer — the two must not be conflated,
+/// because the GPU holds textures and mapped buffers, not decoded RGBA.
+pub const DEFAULT_FRAME_CACHE_BYTE_BUDGET: usize = 128 * 1024 * 1024;
+
 /// Bounded, keyed frame store with tier reporting and edit invalidation.
 #[derive(Debug)]
 pub struct FrameCache {
@@ -124,6 +141,11 @@ pub struct FrameCache {
     /// Insertion order, used for FIFO eviction.
     order: VecDeque<FrameKey>,
     capacity: usize,
+    /// The byte budget: the cache evicts until the total held bytes fit.
+    byte_budget: usize,
+    /// The running total of the bytes held, so eviction does not have to
+    /// re-sum the whole map on every insert.
+    bytes_held: usize,
     baked_up_to_ms: f64,
     cached_ranges: Vec<(f64, f64)>,
     /// Project revision; bumping it invalidates everything (native stand-in for
@@ -139,10 +161,17 @@ impl Default for FrameCache {
 
 impl FrameCache {
     pub fn new(capacity: usize) -> Self {
+        Self::with_byte_budget(capacity, DEFAULT_FRAME_CACHE_BYTE_BUDGET)
+    }
+
+    /// A cache with an explicit count capacity AND an explicit byte budget.
+    pub fn with_byte_budget(capacity: usize, byte_budget: usize) -> Self {
         Self {
             frames: HashMap::new(),
             order: VecDeque::new(),
             capacity: capacity.max(1),
+            byte_budget: byte_budget.max(1),
+            bytes_held: 0,
             baked_up_to_ms: 0.0,
             cached_ranges: Vec::new(),
             revision: 0,
@@ -151,6 +180,17 @@ impl FrameCache {
 
     pub fn capacity(&self) -> usize {
         self.capacity
+    }
+
+    /// The byte budget this cache enforces.
+    pub fn byte_budget(&self) -> usize {
+        self.byte_budget
+    }
+
+    /// Change the byte budget, evicting oldest entries if it shrank.
+    pub fn set_byte_budget(&mut self, byte_budget: usize) {
+        self.byte_budget = byte_budget.max(1);
+        self.evict_if_needed();
     }
 
     pub fn len(&self) -> usize {
@@ -234,9 +274,18 @@ impl FrameCache {
     /// entry for a frame it did not render (that would break eviction ordering,
     /// since `order` is only appended in [`FrameCache::insert`]).
     pub fn set_encoded(&mut self, key: FrameKey, png: Vec<u8>) -> bool {
+        let png_len = png.len();
         match self.frames.get_mut(&key) {
             Some(entry) => {
+                // The encoding ADDS to the entry's footprint: the old one
+                // leaves the running total and the new one enters it.
+                if let Some(old) = entry.png.as_ref() {
+                    self.bytes_held = self.bytes_held.saturating_sub(old.len());
+                }
                 entry.png = Some(png);
+                self.bytes_held = self.bytes_held.saturating_add(png_len);
+                // A PNG can push the cache over its budget on its own.
+                self.evict_if_needed();
                 true
             }
             None => false,
@@ -253,10 +302,19 @@ impl FrameCache {
         let end = (key.frame_index + 1) as f64 / safe_fps * 1000.0;
 
         let entry = CacheEntry { frame, png: None };
-        if self.frames.insert(key, entry).is_none() {
-            // New key: track it for eviction. Re-inserts keep their position.
+        let incoming = entry.frame.byte_len();
+        if let Some(old) = self.frames.insert(key, entry) {
+            // A re-insert replaces the old frame: the old bytes leave the
+            // running total, the new ones enter it. The ORDER is unchanged
+            // (a re-insert keeps its position).
+            self.bytes_held = self
+                .bytes_held
+                .saturating_sub(old.frame.byte_len() + old.png.as_ref().map_or(0, |p| p.len()));
+        } else {
+            // New key: track it for eviction.
             self.order.push_back(key);
         }
+        self.bytes_held = self.bytes_held.saturating_add(incoming);
         self.mark_cached(start, end);
         self.evict_if_needed();
     }
@@ -265,6 +323,7 @@ impl FrameCache {
     pub fn clear(&mut self) {
         self.frames.clear();
         self.order.clear();
+        self.bytes_held = 0;
         self.baked_up_to_ms = 0.0;
         self.cached_ranges.clear();
     }
@@ -275,7 +334,17 @@ impl FrameCache {
         self.baked_up_to_ms = self.baked_up_to_ms.min(t_ms);
         self.cached_ranges.retain(|(_, b)| *b <= t_ms);
         let idx = FrameKey::at_time(t_ms, fps, 0, 0).frame_index;
-        self.frames.retain(|k, _| k.frame_index < idx);
+        // The dropped frames' bytes leave the running total.
+        self.frames.retain(|k, e| {
+            if k.frame_index < idx {
+                true
+            } else {
+                self.bytes_held = self
+                    .bytes_held
+                    .saturating_sub(e.frame.byte_len() + e.png.as_ref().map_or(0, |p| p.len()));
+                false
+            }
+        });
         self.order.retain(|k| k.frame_index < idx);
     }
 
@@ -304,11 +373,20 @@ impl FrameCache {
     }
 
     fn evict_if_needed(&mut self) {
-        while self.frames.len() > self.capacity {
+        // Evict oldest-first until BOTH limits hold: the count capacity and
+        // the byte budget.
+        //
+        // The byte budget is the one that matters for memory: the count
+        // capacity means ~55 MB at 640×360 and ~500 MB at 1920×1080.
+        while self.frames.len() > self.capacity || self.bytes_held > self.byte_budget {
             let Some(key) = self.order.pop_front() else {
                 break;
             };
-            self.frames.remove(&key);
+            if let Some(entry) = self.frames.remove(&key) {
+                self.bytes_held = self.bytes_held.saturating_sub(
+                    entry.frame.byte_len() + entry.png.as_ref().map_or(0, |p| p.len()),
+                );
+            }
         }
     }
 
@@ -342,6 +420,94 @@ mod tests {
 
     fn frame(w: u32, h: u32, fill: u8) -> RgbaFrame {
         RgbaFrame::new(w, h, vec![fill; (w * h * 4) as usize])
+    }
+
+    /// The byte budget is a REAL bound: the count capacity alone lets the
+    /// cache hold ~55 MB at 640×360 and ~500 MB at 1920×1080 with the SAME
+    /// "60 frames".
+    #[test]
+    fn the_byte_budget_evicts_before_the_count_capacity_does() {
+        // A 1 MB budget, and frames that are 1 MB each.
+        let mut cache = FrameCache::with_byte_budget(60, 1024 * 1024);
+        // 512×512×4 = 1 048 576 bytes exactly.
+        for i in 0..10 {
+            cache.insert(FrameKey::new(i, 512, 512), frame(512, 512, i as u8), 30.0);
+        }
+        assert!(
+            cache.byte_len() <= 1024 * 1024,
+            "the cache must stay inside its byte budget, held {}",
+            cache.byte_len()
+        );
+        assert!(
+            cache.len() < 10,
+            "the byte budget must have evicted, held {} frames",
+            cache.len()
+        );
+        // The OLDEST frames are the ones that went: FIFO.
+        assert!(!cache.contains(FrameKey::new(0, 512, 512)));
+        // And the NEWEST is still there.
+        assert!(cache.contains(FrameKey::new(9, 512, 512)));
+    }
+
+    /// The running total must agree with the recomputed total, or the budget
+    /// is being enforced against a wrong number.
+    #[test]
+    fn the_running_byte_total_matches_the_recomputed_one() {
+        let mut cache = FrameCache::with_byte_budget(60, 1024 * 1024);
+        for i in 0..5 {
+            cache.insert(FrameKey::new(i, 64, 64), frame(64, 64, i as u8), 30.0);
+        }
+        cache.set_encoded(FrameKey::new(0, 64, 64), vec![7; 1000]);
+        assert_eq!(cache.byte_len(), cache.bytes_held);
+        cache.invalidate_from_ms(100.0, 30.0);
+        assert_eq!(cache.byte_len(), cache.bytes_held);
+        cache.clear();
+        assert_eq!(0, cache.bytes_held);
+    }
+
+    /// A PNG encoding counts against the budget too — it is the reason a
+    /// "60 frame" cache could hold half a gigabyte.
+    #[test]
+    fn a_png_encoding_counts_against_the_budget() {
+        let mut cache = FrameCache::with_byte_budget(60, 100_000);
+        cache.insert(FrameKey::new(0, 64, 64), frame(64, 64, 1), 30.0);
+        assert!(cache.set_encoded(FrameKey::new(0, 64, 64), vec![0; 90_000]));
+        assert!(
+            cache.byte_len() <= 100_000,
+            "the encoding must count, held {}",
+            cache.byte_len()
+        );
+    }
+
+    /// The CPU (shared preview) budget and the GPU budget are SEPARATE
+    /// constants with SEPARATE scopes.
+    ///
+    /// The shared preview budget bounds decoded RGBA frames and their PNG
+    /// encodings — CPU memory. The GPU budget bounds GPU textures and mapped
+    /// buffers — VRAM. They are different kinds of memory in different
+    /// memory spaces with different lifetimes, so one shared number would
+    /// let a CPU-side budget silently starve the GPU side (or the reverse)
+    /// and would make it impossible to reason about either.
+    ///
+    /// This test fails if someone collapses them into one constant.
+    #[test]
+    fn the_cpu_and_gpu_budgets_are_separate_constants() {
+        use ner_gpu::resource_budget::{
+            GPU_LAST_GOOD_MEDIA_MAX_ENTRIES, GPU_MEDIA_TEXTURE_BUDGET_BYTES,
+        };
+
+        // Both exist and both are real bounds.
+        assert!(DEFAULT_FRAME_CACHE_BYTE_BUDGET > 0);
+        assert!(GPU_MEDIA_TEXTURE_BUDGET_BYTES > 0);
+        assert!(GPU_LAST_GOOD_MEDIA_MAX_ENTRIES > 0);
+
+        // They are NOT the same number: one shared budget would couple the
+        // CPU and the GPU memory ceilings.
+        assert_ne!(
+            DEFAULT_FRAME_CACHE_BYTE_BUDGET, GPU_MEDIA_TEXTURE_BUDGET_BYTES,
+            "the shared preview (CPU) budget and the GPU texture budget must be \
+             two independently tuned constants"
+        );
     }
 
     #[test]
