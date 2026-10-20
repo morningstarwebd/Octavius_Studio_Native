@@ -215,10 +215,16 @@ fn hue_weight(pts: &[f32], count: usize, pixel_hue: f32) -> f32 {
 }
 
 /// HSL key mask — port of the preview's gHSLKeyMask: boundary-feathered
-/// hue/sat/luma windows (feather = 2% of range width, floor 0.005 in fraction
-/// space), hue wraps. Selector ranges in UI units (hue 0..360, sat/luma
-/// 0..100) normalized exactly like the preview shader.
-fn hsl_key_mask(rgb: &[f32; 3], ranges: &[f32; 6]) -> f32 {
+/// hue/sat/luma windows (feather = a percentage of the range width, floor
+/// 0.005 in fraction space), hue wraps. Selector ranges in UI units (hue
+/// 0..360, sat/luma 0..100) normalized exactly like the preview shader.
+///
+/// `feather_pct` is the canonical `hslSecondary.refine.feather` control
+/// (0..100). It was hard-coded to 2 % here, in the WGSL kernel and in the
+/// browser GLSL, so the slider the panel exposes did nothing on the native
+/// path. The default of 2 reproduces the retired behaviour exactly.
+fn hsl_key_mask(rgb: &[f32; 3], ranges: &[f32; 6], feather_pct: f32) -> f32 {
+    let feather = (feather_pct.clamp(0.0, 100.0) / 100.0) as f32;
     let rec_luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
     let hsl = rgb2hsl(*rgb);
     let pix_h = hsl[0];
@@ -232,7 +238,7 @@ fn hsl_key_mask(rgb: &[f32; 3], ranges: &[f32; 6]) -> f32 {
     let l_mx = ranges[5] / 100.0;
 
     let h_width = h_mx - h_mn;
-    let h_feather = (h_width * 0.02).max(0.005);
+    let h_feather = (h_width * feather).max(0.005);
     let hue_mask = if h_mn > h_mx {
         smoothstep(h_mn - h_feather, h_mn, pix_h)
             .max(1.0 - smoothstep(h_mx, h_mx + h_feather, pix_h))
@@ -241,11 +247,11 @@ fn hsl_key_mask(rgb: &[f32; 3], ranges: &[f32; 6]) -> f32 {
             * (1.0 - smoothstep(h_mx, h_mx + h_feather, pix_h))
     };
     let s_width = s_mx - s_mn;
-    let s_feather = (s_width * 0.02).max(0.005);
+    let s_feather = (s_width * feather).max(0.005);
     let sat_mask = smoothstep(s_mn - s_feather, s_mn, pix_s)
         * (1.0 - smoothstep(s_mx, s_mx + s_feather, pix_s));
     let l_width = l_mx - l_mn;
-    let l_feather = (l_width * 0.02).max(0.005);
+    let l_feather = (l_width * feather).max(0.005);
     let lum_mask = smoothstep(l_mn - l_feather, l_mn, rec_luma)
         * (1.0 - smoothstep(l_mx, l_mx + l_feather, rec_luma));
     hue_mask * sat_mask * lum_mask
@@ -303,7 +309,7 @@ pub fn apply_lumetri_full(pixels: &mut [u8], width: u32, height: u32, p: &Effect
                     c[1] as f32 / 255.0,
                     c[2] as f32 / 255.0,
                 ];
-                hsl_key_mask(&rgb, &p.lumetri_hsl_ranges)
+                hsl_key_mask(&rgb, &p.lumetri_hsl_ranges, p.lumetri_hsl_feather)
             })
             .collect();
         let total_r = ((p.lumetri_hsl_denoise * 0.25).floor()
