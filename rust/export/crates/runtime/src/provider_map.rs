@@ -1,0 +1,242 @@
+//! The export's provider map: one entry per CLIP, not per FILE.
+//!
+//! WHY THE MAP IS KEYED BY THE CLIP
+//! ---------------------------------
+//! The renderer resolves a media clip's decoder by the clip's OWN
+//! `provider_key` (`ner_evaluation::provider_key_for(src, clip_id)`), and
+//! falls back to the bare `src` only when that key is absent. A map keyed by
+//! `src` therefore never exercises the real contract: every lookup takes the
+//! fallback, and the map cannot express "these two clips of one file must not
+//! share a decoder".
+//!
+//! So the map is built from the CONFLICT-BASED cursor allocation
+//! (`ner_evaluation::cursor_slots` — the SAME rule the desktop preview uses):
+//!
+//! * clips that can never be live together share one cursor, and one provider
+//!   instance;
+//! * clips whose display ranges overlap, or that a transition joins, get
+//!   INDEPENDENT cursor slots and therefore independent provider instances.
+//!
+//! Why independence matters: a decoder that keeps a cursor can serve one
+//! source position at a time. Two clips sharing one cursor move each other
+//! along, and the frame that gets published is the wrong source timestamp —
+//! not a slow frame, the WRONG picture.
+//!
+//! The bare `src` is still registered, pointing at the source's PRIMARY
+//! cursor, so a lookup that predates the key migration keeps resolving.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use ner_decoder::{AssetStore, FrameProvider};
+use ner_evaluation::cursor_slots::{allocate_cursor_slots, CursorCandidate};
+use ner_snapshot::{ClipType, ProjectState};
+
+/// The provider map the renderer consumes: `provider_key` → provider, plus
+/// each source's bare `src` alias → its primary cursor.
+pub type ProviderMap = HashMap<String, Arc<dyn FrameProvider>>;
+
+/// What a provider-map build produced.
+#[derive(Default)]
+pub struct ProviderMapBuild {
+    /// The map itself.
+    pub providers: ProviderMap,
+    /// Sources that could not be opened, with the reason. Named per SOURCE,
+    /// not per cursor: a broken file breaks every clip that references it.
+    pub failed: Vec<(String, String)>,
+    /// How many PHYSICAL cursors were opened. More than the number of
+    /// sources means the project has conflicting same-source clips.
+    pub cursors_opened: usize,
+}
+
+/// The clips that need a decoder, as neutral cursor candidates.
+///
+/// Audio is excluded: the audio path owns its own decoding. Everything else
+/// with a `src` keeps the behaviour the export had before — a procedural clip
+/// that names a file still gets one provider attempt.
+fn cursor_candidates(project: &ProjectState) -> Vec<CursorCandidate> {
+    project
+        .clips
+        .iter()
+        .filter(|clip| clip.clip_type != ClipType::Audio)
+        .filter_map(|clip| {
+            let src = clip.details.get("src").and_then(|v| v.as_str())?.trim();
+            if src.is_empty() {
+                return None;
+            }
+            Some(CursorCandidate::new(
+                src,
+                clip.id.clone(),
+                clip.display.from,
+                clip.display.to,
+            ))
+        })
+        .collect()
+}
+
+/// The clip pairs joined by a transition.
+fn transition_pairs(project: &ProjectState) -> Vec<(String, String)> {
+    project
+        .transitions
+        .iter()
+        .filter_map(|t| {
+            t.incoming_clip_id
+                .as_deref()
+                .map(|incoming| (t.outgoing_clip_id.clone(), incoming.to_string()))
+        })
+        .collect()
+}
+
+/// Build the provider map for a project.
+///
+/// One provider instance per CURSOR SLOT, not per source: two clips of one
+/// file that conflict must not share a decoder.
+pub async fn build_provider_map(
+    asset_store: &mut AssetStore,
+    project: &ProjectState,
+) -> ProviderMapBuild {
+    let mut build = ProviderMapBuild::default();
+    let slots = allocate_cursor_slots(&cursor_candidates(project), &transition_pairs(project));
+
+    for slot in slots {
+        // A NEW instance per slot — the per-source cache would hand the
+        // second cursor the first one's provider.
+        match asset_store.open_provider(&slot.src).await {
+            Ok(provider) => {
+                build.cursors_opened += 1;
+                for key in &slot.keys {
+                    build.providers.insert(key.clone(), provider.clone());
+                }
+                if slot.primary {
+                    // The bare-`src` alias points at the source's PRIMARY
+                    // cursor — the one that actually opened.
+                    build.providers.insert(slot.src.clone(), provider.clone());
+                }
+            }
+            Err(error) => {
+                let reason = format!("{error:#}");
+                tracing::warn!("Failed to create provider for {}: {}", slot.src, reason);
+                // One failure record per SOURCE: a broken file breaks every
+                // clip that references it, and the reason is reported once.
+                if !build.failed.iter().any(|(src, _)| src == &slot.src) {
+                    build.failed.push((slot.src.clone(), reason));
+                }
+            }
+        }
+    }
+
+    build
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn clip(id: &str, src: &str, from: f64, to: f64) -> ner_snapshot::Clip {
+        let mut details = HashMap::new();
+        details.insert(
+            "src".to_string(),
+            serde_json::Value::String(src.to_string()),
+        );
+        ner_snapshot::Clip {
+            id: id.to_string(),
+            name: id.to_string(),
+            clip_type: ClipType::Video,
+            track_id: "t1".to_string(),
+            display: ner_protocol::snapshot::TimeRange { from, to },
+            trim: ner_protocol::snapshot::TimeRange { from, to },
+            transform: ner_protocol::snapshot::Transform::default(),
+            details,
+            effects: Vec::new(),
+            keyframe_ids: Vec::new(),
+            source_fps: None,
+            source_duration: None,
+            is_merged: false,
+            merged_clip_data: Vec::new(),
+            colormatte_color: None,
+        }
+    }
+
+    fn project(clips: Vec<ner_snapshot::Clip>) -> ProjectState {
+        ProjectState {
+            width: 1920,
+            height: 1080,
+            fps: 30.0,
+            duration_ms: 10_000.0,
+            background: Default::default(),
+            tracks: Vec::new(),
+            clips,
+            transitions: Vec::new(),
+            keyframe_tracks: HashMap::new(),
+            fonts: Vec::new(),
+            global_grading: Default::default(),
+            total_frames: 100,
+        }
+    }
+
+    /// The allocation, without opening anything: the map's SHAPE is what
+    /// decides whether two clips can share a decoder.
+    fn slot_keys(project: &ProjectState) -> Vec<(String, Vec<String>, bool)> {
+        allocate_cursor_slots(&cursor_candidates(project), &transition_pairs(project))
+            .into_iter()
+            .map(|slot| (slot.token, slot.keys, slot.primary))
+            .collect()
+    }
+
+    #[test]
+    fn a_non_overlapping_pair_shares_one_cursor() {
+        let project = project(vec![
+            clip("a", "shared.mp4", 0.0, 1000.0),
+            clip("b", "shared.mp4", 2000.0, 3000.0),
+        ]);
+        let slots = slot_keys(&project);
+        assert_eq!(slots.len(), 1, "one cursor is enough");
+        assert_eq!(slots[0].1.len(), 2, "both clips route to it");
+        assert!(slots[0].2, "the only cursor is the primary");
+    }
+
+    #[test]
+    fn an_overlapping_pair_gets_two_cursors() {
+        let project = project(vec![
+            clip("a", "shared.mp4", 0.0, 2000.0),
+            clip("b", "shared.mp4", 1000.0, 3000.0),
+        ]);
+        let slots = slot_keys(&project);
+        assert_eq!(slots.len(), 2, "overlapping clips never share a cursor");
+        assert!(slots[0].2 && !slots[1].2, "exactly one primary per source");
+        for (_, keys, _) in &slots {
+            assert_eq!(keys.len(), 1, "no cursor serves two conflicting clips");
+        }
+    }
+
+    #[test]
+    fn every_clips_provider_key_is_registered() {
+        let project = project(vec![
+            clip("a", "shared.mp4", 0.0, 2000.0),
+            clip("b", "shared.mp4", 1000.0, 3000.0),
+            clip("c", "other.mp4", 0.0, 2000.0),
+        ]);
+        let slots = slot_keys(&project);
+        let registered: Vec<&String> = slots.iter().flat_map(|(_, keys, _)| keys).collect();
+        for id in ["a", "b", "c"] {
+            let src = if id == "c" { "other.mp4" } else { "shared.mp4" };
+            assert!(
+                registered.contains(&&ner_evaluation::provider_key_for(src, id)),
+                "clip {id} must have its own provider key registered"
+            );
+        }
+    }
+
+    #[test]
+    fn an_audio_clip_never_consumes_a_cursor() {
+        let mut audio = clip("au", "sound.mp3", 0.0, 5000.0);
+        audio.clip_type = ClipType::Audio;
+        let project = project(vec![audio, clip("v", "video.mp4", 0.0, 1000.0)]);
+        let slots = slot_keys(&project);
+        assert_eq!(slots.len(), 1, "only the video clip consumes a cursor");
+        assert_eq!(
+            slots[0].1,
+            vec![ner_evaluation::provider_key_for("video.mp4", "v")]
+        );
+    }
+}
