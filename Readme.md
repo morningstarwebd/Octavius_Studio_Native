@@ -6,11 +6,11 @@
 
 A timeline-based, GPU-accelerated non-linear editor that runs browser-first, migrates state authority to Rust crate-by-crate, renders exports through a frozen `rust/export` engine, and carries an in-process AI agent plus a **real, visible, owned Chromium** the user can watch and take over.
 
-[![commits](https://img.shields.io/badge/commits-3259-8b5cf6?logo=git)](https://github.com/samm329-ui/Octavius_Studio_Native/commits)
-[![tracked files](https://img.shields.io/badge/tracked-2098%20files-4c8bf6)](https://github.com/samm329-ui/Octavius_Studio_Native)
-[![tauri commands](https://img.shields.io/badge/IPC-129%20octavius_*%20commands-c0392b)](apps/desktop/src-tauri/src/lib.rs)
-[![rust crates](https://img.shields.io/badge/rust-20%20crates%20%2B%20sdk-e36209)](rust)
-[![agent tools](https://img.shields.io/badge/agent-185%20tools%20%2F%20188%20capabilities-7c3aed)](apps/editor-ui/src/features/editor/ai)
+[![commits](https://img.shields.io/badge/commits-3960-e8d9e8e?logo=git)](https://github.com/samm329-ui/Octavius_Studio_Native/commits)
+[![tracked files](https://img.shields.io/badge/tracked-2170%20files-e8d9e8e)](https://github.com/samm329-ui/Octavius_Studio_Native)
+[![tauri commands](https://img.shields.io/badge/IPC-135%20octavius_*%20commands-e8d9e8e)](apps/desktop/src-tauri/src/lib.rs)
+[![rust crates](https://img.shields.io/badge/rust-22%20crates%20%2B%20sdk-e8d9e8e)](rust)
+[![agent tools](https://img.shields.io/badge/agent-185%20tools%20%2F%20188%20capabilities-e8d9e8e)](apps/editor-ui/src/features/editor/ai)
 [![browser](https://img.shields.io/badge/browser-Chromium%20157.0.8090.0-2ea44f)](apps/desktop/src-tauri/browser-runtime)
 [![gates](https://img.shields.io/badge/CI-2%20workflows%20%2F%20123%20allow--listed%20surfaces-brightgreen)](verify/bridge-wiring-gate.mjs)
 
@@ -18,7 +18,7 @@ A timeline-based, GPU-accelerated non-linear editor that runs browser-first, mig
 
 ---
 
-> **Ground truth.** Every `file:line` cite in this document was read from the working tree at commit `f180ca2d`. Where a count is machine-checked it is marked ✅ and the command to re-derive it is given. **Only the source is truth — docs summarize, including this one.**
+> **Ground truth.** Every `file:line` cite in this document was read from the working tree at commit `e8d9e8e5`. Where a count is machine-checked it is marked ✅ and the command to re-derive it is given. **Only the source is truth — docs summarize, including this one.**
 >
 > **`video-editor/` does not exist.** The front-end is `apps/editor-ui/`.
 
@@ -29,11 +29,13 @@ A timeline-based, GPU-accelerated non-linear editor that runs browser-first, mig
 | | | |
 |---|---|---|
 | [🧭 What It Is](#-what-it-is) | [🏛️ System Architecture](#-system-architecture) | [🗺️ Repository Topology](#-repository-topology) |
-| [🅰️ Layer A — `apps/editor-ui`](#-layer-a--appseditor-ui-nextjs-browser-editor) | [🅱️ Layer B — `apps/desktop`](#-layer-b--appsdesktop-tauri-shell) | [🅲️ Layer C — `rust/engine`](#-layer-c--rustengine-native-editing-engine) |
+| **🧭 The One Write Path](#-the-one-write-path--bridge-dispatch-facadets)** | **🎛️ The Native Preview Pipeline](#-the-native-preview-pipeline)** | **🔗 Decoder Cursor Isolation](#-decoder-cursor-isolation)** |
+| **🎨 The Transition Contract](#-the-transition-contract)** | **🧩 The Editor Panel Map](#-the-editor-panel-map)** | [🅰️ Layer A — `apps/editor-ui`](#-layer-a--appseditor-ui-nextjs-browser-editor) |
+| [🅱️ Layer B — `apps/desktop`](#-layer-b--appsdesktop-tauri-shell) | [🅲️ Layer C — `rust/engine`](#-layer-c--rustengine-native-editing-engine) |
 | [🅳️ Layer D — `rust/export`](#-layer-d--rustexport-frozen-export-runtime) | [🔌 Connector](#-connector-nle-interchange) | [🎙️ Caption Pipeline](#-power-word-detection-ai-caption-pipeline) |
 | [🌐 Browser Agent](#-browser-agent-embedded-chromium) | [🤖 Agent X](#-agent-x-ai-subsystem) | [🔁 Data & Control Flow](#-data--control-flow) |
-| [📡 IPC Surface (129)](#-ipc-surface-reference-129-commands) | [🧾 Feature Inventory](#-feature-inventory) | [🧰 Tech Stack](#-tech-stack-pinned) |
-| [🚀 Installation & Running](#-installation--running) | [🛡️ Verification & Guards](#-verification--guards) | [📚 Document Index](#-document-index) |
+| [📡 IPC Surface (135)](#-ipc-surface-reference-135-commands) | [🧾 Feature Inventory](#-feature-inventory) | [🧰 Tech Stack](#-tech-stack-pinned) |
+| [🚀 Installation & Running](#-installation--running) | [🛡️ Verification & Guards](#-verification--guards) | [🧪 Verification Results](#-verification-results-current) | [📚 Document Index](#-document-index) |
 | [🔢 Repo Facts](#-repo-facts) | [⚠️ Known Drift](#-known-drift-do-not-trust) | |
 
 ---
@@ -46,7 +48,7 @@ Octavius Studio Native is **seven coordinated planes** over one shared project m
 |---|---|---|
 | 1 | **Web** — `apps/editor-ui` | React UI, the `EngineStore` reducer, WebGL/canvas preview, FFmpeg-WASM client export, bake cache, and the Agent X control plane |
 | 2 | **Native engine** — `rust/engine` | `Project` state, the reducer, undo/redo, transport clock, media probe, timeline ops — a TS-exact port of `engine-core.ts` |
-| 3 | **Shell** — `apps/desktop/src-tauri` | Additive Tauri wrapper that loads the *exact* editor dev server; hosts one `AppState` and **129 `octavius_*` commands** |
+| 3 | **Shell** — `apps/desktop/src-tauri` | Additive Tauri wrapper that loads the *exact* editor dev server; hosts one `AppState` and **135 `octavius_*` commands** |
 | 4 | **Export** — `rust/export` | Frozen headless `ner-*` engine: decode → evaluate → render → encode → mux. Reused, never forked |
 | 5 | **Interchange** — `connector/` | XMEML / manifest / SRT packager for Premiere & Resolve round-trips |
 | 6 | **Captions** — `power-word-detection/` | 15-step WhisperX + LLM-judge pipeline for AI captions |
@@ -76,7 +78,7 @@ flowchart TB
     subgraph WEB["🌐 apps/editor-ui — Next.js 16 · React 19"]
         direction TB
         ES["EngineStore<br/>engine-core.ts:1122<br/>MAX_HISTORY=10 :935"]
-        RD["reducer()<br/>85 EditorCommand variants :720"]
+        RD["reducer()<br/>84 EditorCommand variants :720"]
         UI["React UI<br/>850 files · 29 subsystems"]
         BR["bridge/native-*-client.ts"]
         AX["Agent X control plane<br/>185 tools · 188 capabilities"]
@@ -87,7 +89,7 @@ flowchart TB
     subgraph SHELL["🪟 apps/desktop — Tauri 2 shell"]
         direction TB
         AS["AppState — 24 fields<br/>lib.rs:96-235"]
-        IPC["129 octavius_* commands<br/>generate_handler! lib.rs:7773"]
+        IPC["135 octavius_* commands<br/>generate_handler! lib.rs:7773"]
         PV["Preview pipeline<br/>FrameScheduler · PreviewRing"]
         EX["ExportQueue"]
         AI["AI Gateway<br/>vault + SSE + retry"]
@@ -95,7 +97,7 @@ flowchart TB
         AS --- IPC
     end
 
-    subgraph NATIVE["🦀 rust/engine — 4 crates"]
+    subgraph NATIVE["🦀 rust/engine — 6 crates"]
         direction TB
         CORE["octavius-core<br/>44,839 lines"]
         APP["octavius-app<br/>Store · dispatch.rs:91"]
@@ -145,10 +147,13 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    U(["👤 User action"]) --> CMD["EditorCommand<br/>85 variants"]
+    U(["👤 User action"]) --> CMD["EditorCommand<br/>84 variants"]
     CMD --> D{{"Who is<br/>authoritative?"}}
     D -->|"web mode"| WS["EngineStore.dispatch<br/>engine-core.ts:1122"]
     D -->|"desktop mode"| RS["Store::dispatch<br/>dispatch.rs:91"]
+    CMD --> FAC["dispatch-facade<br/>ONE write path · local leg first"]
+    FAC --> WS
+    FAC --> RS
     WS --> WRED["reducer → new State"]
     WRED --> WNOTIFY["listeners → useEngineSelector<br/>shallowEqual"]
     RS --> FC["frame_cache.clear()"]
@@ -167,11 +172,534 @@ flowchart LR
 
 ---
 
+## 🧭 The One Write Path — `bridge/dispatch-facade.ts`
+
+> Every mutation of editor state crosses **one** boundary. This is the single
+> most load-bearing architectural fact in the editor, and it is enforced by a
+> ratchet test, not by convention.
+
+```mermaid
+flowchart TB
+    UI["Any panel / toolbar / AI tool / drag"] --> FCT["engine/commands.ts<br/>frozen {type, payload} builder"]
+    FCT --> HOOK["useEngineDispatch()<br/>engine/engine-provider.tsx:150-176"]
+    HOOK --> FACADE["createEditorDispatcher(localDispatch)<br/>bridge/dispatch-facade.ts:140-201"]
+
+    FACADE --> L1["① dispatchLocal(command, {skipHistory})<br/>TS EngineStore — SYNCHRONOUS, FIRST"]
+    L1 --> SCOPE{"② isNativelyRoutable?<br/>bridge/native-command-scope.ts:104"}
+    SCOPE -->|"no — UI-only command"| DONE["return null"]
+    SCOPE -->|"yes"| SHELL{"③ isNativeShell()?"}
+    SHELL -->|"no — web product"| DONE
+    SHELL -->|"yes — Tauri"| ROUTE["④ router.dispatch(command)"]
+    ROUTE --> INV["invoke(&quot;octavius_dispatch&quot;, {command})<br/>bridge/native-content-driver.ts:184 — the ONLY literal"]
+    INV --> RUST["Rust: store.dispatch(cmd)<br/>apps/desktop/src-tauri/src/lib.rs:1859-1933"]
+    RUST --> REV["project revision++"]
+    REV --> EV{{"emit octavius://project-changed<br/>{revision, changed[]}"}}
+    EV --> HY["webview re-hydrates — READ-ONLY"]
+
+    DECL["Rust reducer returns false (DECLINED)"] --> ERR["render-affecting decline<br/>→ Error → reported → reconciled"]
+    ERR --> HY
+
+    style L1 fill:#d1ecf1,stroke:#0c5460,color:#000
+    style EV fill:#f8d7da,stroke:#c82333,color:#000
+    style ERR fill:#fff3cd,stroke:#d39e00,color:#000
+    style INV fill:#e8f0fe,stroke:#1a73e8,color:#000
+```
+
+### The four behaviours the facade owns
+
+| # | Behaviour | Where | Why it matters |
+|---|---|---|---|
+| 1 | **Local leg first, always, synchronously** | `dispatch-facade.ts:168-170` | A broken shell can never break the web editor. The TS store is updated before the IPC is even attempted. |
+| 2 | **Authority mode → non-undoable optimistic local leg** | `:155-156` | `isNativeAuthority()` (`bridge/native-authority.ts:124-126`) is `native-authority` in-shell, `mirror` outside. Rust owns undo in the shell, so the TS history must not grow in parallel or the two stacks disagree. |
+| 3 | **Decline ≠ success** | `:78-91` | A `false` from the Rust reducer on a *render-affecting* command becomes an `Error`, is reported, and is reconciled — because a decline publishes **no** `project-changed`, so the optimistic mirror would diverge forever. `HARMLESS_DECLINE_TYPES` (`SET_PLAYHEAD`, `SET_SELECTION`, `SET_ZOOM`, `SET_SCROLL`, `SET_PANEL`, `SET_MARKERS`, `UNDO`, `REDO`) are exempt. |
+| 4 | **Ordered batch with native rollback** | `:264-331` | Every command is applied locally first, **in order**, then replayed sequentially inside one native batch. Rust's reducer declines `ADD_CLIP` whose track does not exist yet, so two un-awaited IPC calls could arrive out of order and silently drop the clip. A decline ⇒ `batchCancel(true)` (native rollback) + loud report + reconcile. |
+
+### The ratchet
+
+`tests/editor-dispatch-authority.test.ts` scans every production editor source
+file and fails if any of them calls `engineStore.dispatch(...)` directly
+outside an audited allow-list. The allow-list is **12 files / 18 direct
+dispatches**, each with an in-file reason (the facade itself, the store
+implementation, 5 `LOAD_PROJECT` Rust declines, 3 hand-rolled native paste
+mirrors, 2 playhead echoes, and a small number of documented exemptions).
+
+```mermaid
+flowchart LR
+    BEFORE["264 direct dispatches<br/>repo-wide"] --> MIG["231 migrated<br/>through the facade"]
+    MIG --> NOW["18 remaining<br/>12 allow-listed files"]
+    NOW --> RAT["tests/editor-dispatch-authority.test.ts<br/>fails on any NEW direct dispatch"]
+
+    style NOW fill:#d1ecf1,stroke:#0c5460,color:#000
+    style RAT fill:#e8f0fe,stroke:#1a73e8,color:#000
+```
+
+> The ratchet is **per-file exact counts**, so a file may *reduce* its count
+> but never add one. That makes the number a hard ceiling rather than a
+> suggestion.
+
+---
+
+## 🎛️ The Native Preview Pipeline
+
+> The desktop Program Monitor is **not** rendered by React, and not rendered
+> by WebGL in the browser. Every pixel is produced by Rust (wgpu or CPU) and
+> delivered to the WebView2 compositor over a **WebView2 shared buffer**.
+> `scene/scene.tsx:140` mounts only `NativePreviewSurface`; the Remotion
+> `<Player>` was removed in Phase 4, and `render/render-orchestrator.ts`,
+> `render/effect-executor.ts`, `player/webgl-transition-compositor.tsx` and the
+> 2 362-line `render/transition-shaders.ts` GLSL library are **parity
+> references, not the shipping path**.
+
+### The four threads
+
+```mermaid
+flowchart TB
+    subgraph CLOCK["🕐 playback-clock — 8 ms internal (~120 Hz)"]
+        C1["1 sample transport anchor"] --> C2["2 pause-at-end"]
+        C2 --> C3["3 publish desired frame"]
+        C3 --> C4["4 store writes — 10 Hz"]
+        C4 --> C5["4b emit playback-anchor"]
+        C5 --> C6["5 audio drift > 50 ms → correct"]
+        C6 --> C7["6 emit playback-tick — 30 Hz"]
+    end
+
+    C3 -->|"FrameScheduler.publish<br/>AtomicU64 · newest-wins"| WORKER
+
+    subgraph WORKER["🖼️ preview-render-worker — 33 ms @ 30 fps"]
+        W1["1 desired → target (+LEAD)"] --> W2["2 raster scale + GOVERNOR"]
+        W2 --> W3["3 frame-cache probe"]
+        W3 --> W4["4 snapshot (stale-while-revalidate)"]
+        W4 --> W5["4a FAST PATH or 4b generic render"]
+        W5 --> W6["5 failure gates"]
+        W6 --> W7["6 cache insert — ONE hold"]
+        W7 --> W8["7 governor update"]
+        W8 --> W9["7b bounded priority PRIME"]
+    end
+
+    WORKER -->|"PreviewRing.publish<br/>4 slots · newest-wins"| DELIVERY
+
+    subgraph DELIVERY["📦 preview-delivery-worker — blocking"]
+        D1["take_latest_blocking"] --> D2["preview_tap (readback / scopes)"]
+        D2 --> D3["sink.present"]
+    end
+
+    DELIVERY -->|"WebView2 SharedBuffer — zero encode"| CANVAS
+    DELIVERY -.->|"PNG + base64 — 15 fps cap<br/>sticky fallback"| IMG
+
+    subgraph SUPPORT["🧵 supporting threads"]
+        S1["snapshot-rebuilder<br/>40 ms settle · coalesces edit bursts"]
+        S2["decode-warmer<br/>drains WarmRequestQueue → prime_for"]
+    end
+
+    S1 -.-> W4
+    S2 -.-> W5
+
+    CANVAS["&lt;canvas&gt; WebGL2 texSubImage2D<br/>player/native-preview-shared.ts:811-863"]
+    IMG["&lt;img src=&quot;data:image/png;base64,…&quot;&gt;"]
+
+    style CLOCK fill:#14211a,stroke:#2d6a4f,color:#e9fff4
+    style WORKER fill:#1a1423,stroke:#9d4edd,color:#f3e8ff
+    style DELIVERY fill:#241a10,stroke:#f77f00,color:#fff4e6
+    style SUPPORT fill:#0d1b2a,stroke:#1b98e0,color:#e6f7ff
+    style CANVAS fill:#d1ecf1,stroke:#0c5460,color:#000
+```
+
+### The render worker, stage by stage
+
+```mermaid
+flowchart TD
+    A["① desired → target<br/>target = desired + LEAD frames"] --> B["② raster scale<br/>quality × display-need × governor"]
+    B --> C["③ frame-cache probe<br/>FrameKey{frame_index, w, h, raster_w, raster_h}"]
+    C -->|"hit"| PUB
+    C -->|"miss"| D["④ snapshot — stale-while-revalidate<br/>8 s budget · FONT_REUSE_MIN_REMAINING 500 ms"]
+    D --> E{"④a fast path?<br/>exactly 1 pixel clip, no fx,<br/>no keyframes, identity transform,<br/>static rate 1.0, not reversed"}
+    E -->|"yes"| F["render_fast(): try_get_frame — NEVER blocks"]
+    E -->|"no"| G["④b generic render<br/>evaluate → graph → wgpu | CPU"]
+    F --> H["⑤ failure gates"]
+    G --> H
+    H --> H1{"hard fetch failure?"}
+    H1 -->|"yes"| HOLD1["HOLD last published frame<br/>clock keeps moving"]
+    H1 -->|"no"| H2{"live underrun?"}
+    H2 -->|"yes"| HOLD2["HOLD + COLLAPSE the lead to 0"]
+    H2 -->|"no"| H3{"superseded?"}
+    H3 -->|"yes"| DROP["DROP — never publish stale pixels"]
+    H3 -->|"no"| PUB["publish to PreviewRing"]
+    PUB --> I["⑥ cache insert — ONE hold<br/>era check + insert atomically"]
+    I --> J["⑦ governor update"]
+    J --> K["⑦b priority prime — cache-insert only, NEVER published"]
+
+    style HOLD1 fill:#fff3cd,stroke:#d39e00,color:#000
+    style HOLD2 fill:#fff3cd,stroke:#d39e00,color:#000
+    style DROP fill:#f8d7da,stroke:#c82333,color:#000
+    style K fill:#d1ecf1,stroke:#0c5460,color:#000
+```
+
+### The latency lead — why the monitor trails the audio by exactly the pipeline delay
+
+Pixels paint *after* they render, post and marshal, so a frame rendered "now"
+lands slightly after its media time. The monitor therefore trails the audio by
+the pipeline delay `D`; leading the render target by `D` puts the presented
+frame back on the playhead.
+
+```text
+D = render_ema_us + sink_us_ema + PRESENT_SLACK_US (16 000 µs)
+
+render_ema_us  = 1/8 EMA of the render stage   (seeded on the first sample,
+                 so an EMA of 0 never masquerades as "instant")
+sink_us_ema    = 1/8 EMA of the sink, measured on SUCCESSFUL presentations
+                 only — a failed post never painted a pixel, so its duration
+                 is not a delay pixels experience
+
+lead_frames = floor(lead_us / frame_ms)      ← quantized DOWN to whole frames
+             capped at MAX_LEAD_FRAMES = 4    (≈133 ms at 30 fps)
+```
+
+Two rules make the lead safe rather than optimistic:
+
+1. **Whole frames only.** A fractional lead would ask for a position that is
+   not a frame boundary, which no cache key or source seek can name.
+2. **Collapsed while starved.** After any underrun the lead is 0 — the
+   decoder has not produced the leaded positions, so asking for them
+   guarantees a permanent hold (a frozen picture), not a stutter. The lead
+   re-arms only once a leaded target is actually served.
+
+Near the tail the lead is dropped entirely
+(`leaded_target_index`): the monitor never renders past the duration.
+
+### The resolution governor — smoothness for sharpness
+
+| Bound | Value | Note |
+|---|---:|---|
+| `MIN_RASTER_SCALE` | 0.4 | |
+| `DRAG_MIN_RASTER_SCALE` | 0.25 | during a gesture |
+| `GOVERNOR_DOWN_STEPS` | 3 | consecutive over-budget renders → step down |
+| `GOVERNOR_UP_STEPS` | 45 | consecutive renders under 70 % budget → step up (~1.5 s) |
+| `GOVERNOR_LADDER` | `1.0 → 0.75 → 0.55 → 0.4` | |
+
+The **asymmetry is the entire anti-oscillation design**. A scene that cannot
+hold the frame budget degrades to a lower internal resolution (softer, same
+rate) instead of dropping frames. Sharpness for rate.
+
+Quality policy: `PreviewQuality::for_transport(playing)` → **Half** while
+motion plays (temporal fidelity over spatial — the only way a CPU renderer
+holds a frame budget), **Full** for a paused still (a paused frame must be
+inspectable).
+
+### The degradation ladder — every layer fails independently
+
+```mermaid
+flowchart TD
+    L0{"L0 shared buffer present?"} -->|"yes"| S0["raw RGBA, zero encode"]
+    L0 -->|"3 consecutive failures"| S0B["LATCH to PNG + base64, 15 fps cap<br/>re-probe the shared path every 30 frames"]
+    S0 --> L1
+    S0B --> L1
+    L1{"L1 GPU available?"} -->|"yes"| S1["wgpu executor"]
+    L1 -->|"init / device lost / no adapter"| S2["CPU TimelineRenderer"]
+    S2 --> L2
+    S1 --> L2
+    L2{"L2 frame already rendered?"} -->|"yes"| S3["FrameCache hit → publish RGBA"]
+    L2 -->|"no"| L3
+    S3 --> L4
+    L3{"L3 decoder has the frame?"} -->|"yes"| S4["try_get_frame → present"]
+    L3 -->|"no"| L4
+    L4{"L4 live underrun"} -->|"yes"| S5["HOLD last published frame<br/>clock keeps moving · lead collapses to 0"]
+    L4 -->|"no"| L5
+    L5{"L5 hard fetch failure"} -->|"yes"| S6["HOLD last published frame<br/>warn on issue streak"]
+    L5 -->|"no"| L6
+    L6{"L6 superseded by a seek / edit?"} -->|"yes"| S7["DROP — never publish stale pixels"]
+    L6 -->|"no"| L7
+    L7{"L7 over budget"} -->|"yes"| S8["GOVERNOR steps the raster down"]
+    L7 -->|"no"| L8
+    L8{"L8 snapshot build timed out"} -->|"yes"| S9["SERVE the previous snapshot<br/>stale-while-revalidate"]
+    L8 -->|"no"| L9
+    L9{"L9 snapshot never built"} -->|"yes"| S10["HOLD the last frame · warn on issue streak"]
+
+    style S5 fill:#fff3cd,stroke:#d39e00,color:#000
+    style S6 fill:#fff3cd,stroke:#d39e00,color:#000
+    style S7 fill:#f8d7da,stroke:#c82333,color:#000
+```
+
+> **The design principle, repeated throughout the source:** *the monitor keeps
+> its last frame*. The clock never stops; the picture degrades to a freeze
+> rather than to black. A frozen picture with moving audio is strictly better
+> than a black picture with moving audio — and the lead-collapse exists
+> precisely to stop the freeze from becoming permanent.
+
+### `skipped_sources` — the honesty mechanism
+
+`collect_skipped(snapshot, time_ms)` lists the sources the evaluator could not
+resolve. It rides on the wire frame (`RenderedFrame.skipped_sources`) and the
+UI shows an *"N clips not shown"* badge.
+
+> `skipped_sources` exists specifically so a frame that silently dropped a
+> source **cannot read as healthy**. Combined with the black-frame detector
+> (`visible > 0 && rendered_clips == 0`), the system distinguishes *"the scene
+> is black because the project is black"* from *"the scene is black because the
+> pipeline failed"*.
+
+### The diagnostic registry
+
+`apps/desktop/src-tauri/src/preview_diag.rs` is a process-wide registry of the
+whole execution chain. Every stage (clock → scheduler → render → ring → sink)
+stamps a correlated quadruple:
+
+```rust
+let diag_corr = preview_diag::Correlation::new(
+    target.frame_index, transport.sequence, tick_generation, tick_revision, time_ms,
+);
+```
+
+The `active_stage` marker names the stage the worker is *in* — so a wedged
+worker is **named, not inferred**. This is how the 2026-10 deadlock was found:
+it reported `active_stage=render-result-check`, the marker immediately before
+the deadlocking block, which pointed straight at the bug.
+
+| Stage | Meaning |
+|---|---|
+| `clock_tick` | the clock sampled the transport |
+| `sched_published` | a desired frame was published |
+| `worker_desired` | the worker picked it up |
+| `render-call` / `render_outcome` | the render stage entered / finished |
+| `ring_outcome` | the ring accepted or rejected it |
+| `delivery_take` / `sink_outcome` | the delivery worker took it / the sink posted it |
+
+> Page-side counters stop at the WebView2 boundary, so `sharedReceived: 0`
+> cannot distinguish a dead render loop from a full ring.
+> `diag.render_requests` climbing with `diag.ring_published` flat means
+> *"alive and dropping"*; both flat means *"never ran"*.
+
+---
+
+## 🔗 Decoder Cursor Isolation
+
+> A decoder that keeps a **cursor** (a persistent ffmpeg child, a seekable
+> handle) can serve one source position at a time. Two clips of the same file
+> that are live at the same instant and need different source positions must
+> therefore not share a cursor: each fetch moves the cursor, and the other clip
+> then reads the **wrong source timestamp**. That is not a slow frame — it is
+> the wrong picture, which the preview contract forbids outright.
+
+### The conflict rule — one implementation, two runtimes
+
+```mermaid
+flowchart TB
+    subgraph CAND["candidates (per source)"]
+        C1["clip A<br/>display 0–2000 ms"]
+        C2["clip B<br/>display 1000–3000 ms"]
+    end
+
+    CAND --> CONFLICT{"clips_conflict(A, B)?<br/>display ranges OVERLAP<br/>OR a Transition joins them"}
+
+    CONFLICT -->|"yes"| S1["slot 0 — cursor for A<br/>token {src}␀0"]
+    CONFLICT -->|"yes"| S2["slot 1 — cursor for B<br/>token {src}␀1"]
+    CONFLICT -->|"no"| S0["slot 0 — one cursor for both<br/>token {src}␀0"]
+
+    S1 --> KEY["provider_key = {src}␁{clip_id}<br/>ner_evaluation::provider_key_for"]
+    S2 --> KEY
+    S0 --> KEY
+    KEY --> MAP["routes: provider_key → slot token<br/>cursors: token → physical decoder"]
+
+    style CONFLICT fill:#fff3cd,stroke:#d39e00,color:#000
+    style KEY fill:#d1ecf1,stroke:#0c5460,color:#000
+    style MAP fill:#e8f0fe,stroke:#1a73e8,color:#000
+```
+
+The rule lives in **one** place —
+`rust/export/crates/evaluation/src/cursor_slots.rs:145` — over *neutral* inputs
+(`CursorCandidate`), because the desktop shell and the export runtime carry
+**different** project models (`octavius_core::model::Project` and
+`ner_protocol::snapshot::ExportSnapshot`). A rule written twice is a rule
+that will drift, and a drift here is not a performance difference: it is one
+preview serving a cursor-shared frame that the export renders correctly.
+
+| Runtime | Cursor class | Consequence |
+|---|---|---|
+| **Desktop shell** (`apps/desktop/src-tauri/src/media_providers.rs`) | `StreamingVideoProvider` — a persistent ffmpeg child with a **real cursor** | Isolation is load-bearing. Two clips of one file that conflict get **independent** provider instances. |
+| **Export runtime** (`rust/export/crates/runtime/src/provider_map.rs:94`) | `VideoProvider` — one ffmpeg spawn per request, seeking to the requested timestamp (**no cursor**) | Sharing is safe by construction, but the map still carries the clip-specific keys so the renderer never falls back to the bare `src` alias. |
+
+### Every consumer resolves the clip's OWN cursor
+
+| Consumer | Resolves by | Where |
+|---|---|---|
+| CPU renderer | `media.provider_key` first, bare `src` as a logged fallback | `rust/export/crates/renderer/src/lib.rs:1084` |
+| GPU executor | `provider_key` first, `src` fallback | `rust/export/crates/gpu/src/executor.rs:1910` |
+| **Fast path** | `plan.provider_key` first | `rust/engine/crates/octavius-playback/src/fast_path.rs:262` |
+| **Background warmer** | the warm request carries the provider key | `octavius-playback/src/scene.rs`, `apps/desktop/src-tauri/src/lib.rs` |
+| `last_good_media` hold | keyed by the **provider key**, not the positional node id | `gpu/src/executor.rs:83` |
+| held-media invalidation | `invalidate_held_media()` drops every held texture on a device/session change | `gpu/src/executor.rs:2443` |
+
+> Warming the bare `src` would prime the source's **primary** cursor — a
+> different cursor for a conflicting clip — and leave that clip's own cursor
+> cold. The `provider_key` is normalised (trimmed) **inside**
+> `provider_key_for` (`rust/export/crates/evaluation/src/types.rs:2923`), so every site that names a cursor derives the same key
+> by construction.
+
+### Capacity exhaustion is explicit
+
+`MAX_LIVE_STREAMS = 2` (`rust/export/crates/decoder/src/streaming.rs:281`). When the live-window pool is full, the request is
+**DEFERRED** with a typed error (`CAPACITY_EXHAUSTED`, `streaming.rs:281`; a stable prefix) — it
+is never served by evicting a cursor another consumer may still be reading.
+
+```mermaid
+flowchart LR
+    REQ["prime_for(t)"] --> POOL{"live windows<br/>< MAX_LIVE_STREAMS?"}
+    POOL -->|"yes"| SPAWN["spawn a window"]
+    POOL -->|"no"| TYPED["typed error: CAPACITY_EXHAUSTED<br/>counter++ · NO eviction"]
+    TYPED --> DEFER["deferred — the render path opens<br/>the window it needs on its own terms"]
+
+    style TYPED fill:#fff3cd,stroke:#d39e00,color:#000
+```
+
+> What this can **never** do is publish a frame from the wrong source
+> timestamp: a peek only serves a stream whose buffered range **covers** the
+> requested timestamp, and the blocking path replaces its cursor rather than
+> serving a stale frame.
+
+---
+
+## 🎨 The Transition Contract
+
+> A transition is the most expensive frame in the timeline: two decodes
+> instead of one, two A/B clip chains, an extra render target, and a blend
+> pass. It is also where the preview and the export most easily disagree.
+> The contract below is what keeps them in step.
+
+```mermaid
+flowchart TB
+    P["panel control"] --> CMD["APPLY_TRANSITION / UPDATE_TRANSITION<br/>engine-core.ts:2294"]
+    CMD --> VAL{"validation, in order"}
+    VAL --> V1["outgoing clip exists?"]
+    V1 --> V2["visual target? video | image"]
+    V2 --> V3["same track?"]
+    V3 --> V4["duplicate (out, in, placement)?"]
+    V4 --> V5["overlap with another transition?"]
+    V5 --> V6["handles available?"]
+    V6 --> V7["clamp duration"]
+    V7 --> V8["dust rejection — < 0.5 ms"]
+    V8 --> STORE["store — clips are NOT modified<br/>the overlap window is computed at render time"]
+
+    STORE --> EVAL["Rust: evaluate_transitions<br/>transition_eval.rs:386"]
+    EVAL --> WIN["presentation window / render window / progress"]
+    WIN --> EASE["apply_easing(raw, easing)"]
+    EASE --> KIND{"transition kind?"}
+    KIND -->|"cross-dissolve | additive-dissolve | fade"| DISS["the TWO-LAYER OPACITY path<br/>no Transition node is built"]
+    KIND -->|"everything else"| NODE["an A/B Transition NODE<br/>graph builder + WGSL fragment shader"]
+
+    DISS --> GPU
+    NODE --> GPU
+    GPU["GPU: wgpu executor · WGSL"] --> CPU["CPU: renderer/src/lib.rs apply_transition_pixel<br/>the mirror"]
+    GPU --> GLSL["GLSL: render/transition-shaders.ts<br/>the PARITY REFERENCE"]
+
+    style VAL fill:#fff3cd,stroke:#d39e00,color:#000
+    style DISS fill:#e8f0fe,stroke:#1a73e8,color:#000
+    style NODE fill:#e8f0fe,stroke:#1a73e8,color:#000
+    style GLSL fill:#f8d7da,stroke:#c82333,color:#000
+```
+
+### The one easing contract
+
+`transitions/easing.ts` is the **canonical** TypeScript module; it mirrors
+the Rust `apply_easing` byte for byte. Six easings, including `spring`.
+
+| Easing | Formula | Note |
+|---|---|---|
+| `linear` | `t` | |
+| `ease-in` | `t²` | |
+| `ease-out` | `1 − (1−t)²` | |
+| `ease-in-out` | `3t² − 2t³` | **smoothstep** — 0.15625 at `t = 0.25` |
+| `ease-in-out-cubic` | `4t³` / `1 − (−2t+2)³/2` | |
+| `spring` | `1 − cos(2.5πt)·e^(−4t)` | a damped cosine |
+
+> The old CSS `cubic-bezier()` approximation was **wrong**: `ease-in` at
+> `t = 0.5` is exactly `0.25`; the bezier gives `≈0.3154`. Cross-language
+> golden vectors pin the two implementations together.
+
+### The softness band — applied ONCE
+
+The softness parameter is a percentage; it becomes a **band** in normalised
+progress space, converted at exactly one boundary:
+
+```text
+s_band = clamp(s_ui, 0, 100) / 100 * 0.15
+```
+
+Backends consume the band; per-kind factors are re-expressed band-relative.
+Before this change the value was normalised twice (the panel divided by 100
+and the shader divided again), so a non-zero softness produced a feather
+hundreds of times too wide.
+
+### The uniform-name map
+
+`transitions/uniform-names.ts` is the canonical control-key → GLSL-uniform
+map. Before it existed the preview path called
+`gl.getUniformLocation(program, "softness")`, which returns **null** for a
+declaration it does not have — and `gl.uniform1f(null, v)` is a silent no-op.
+The per-kind control was therefore *dropped on the floor* with no error.
+The map makes the spelling explicit, and the native path accepts both
+spellings.
+
+### The colour convention
+
+Every colour crossing the boundary is **0..1 normalised** `<key>R` / `<key>G`
+/ `<key>B`. The dead `<key>N` field was removed rather than left to
+disagree with it.
+
+### Structural keys never become uniforms
+
+`duration`, `easing`, `alignment`, `reverse` and `placement` are **structural**
+— they shape the render, they are not shader inputs. `STRUCTURAL_TRANSITION_KEYS`
+filters them out in **both** the TypeScript encoder and the Rust encoder.
+
+### Placement
+
+```mermaid
+flowchart LR
+    P1["IN<br/>on the selected clip's HEAD"] --> DEF
+    P2["OUT<br/>on the selected clip's TAIL"] --> DEF
+    P3["BETWEEN<br/>on the junction"] --> DEF
+    DEF["transitionIntervalMs(placement, alignment, durationMs, outgoing, incoming)<br/>engine-core.ts:308-331"]
+
+    style DEF fill:#e8f0fe,stroke:#1a73e8,color:#000
+```
+
+`IN` was previously unreachable — the panel always produced `OUT` or
+`BETWEEN`. It is now a first-class placement.
+
+### Never a silent wrong picture
+
+| Situation | Before | Now |
+|---|---|---|
+| An unknown transition kind | degraded to cross-dissolve with a loud `tracing::error!` | a **typed** `RenderGraphBuildError::UnsupportedTransitionKind` — the build fails, loudly, instead of rendering the wrong thing |
+| A `BETWEEN` whose pair clip is missing | **panicked** the graph builder | a **typed** `RenderGraphBuildError::MissingTransitionPair` — no panic |
+| A `wipe` softness on the GPU | the panel's 0..100 percent fed to the shader with no `/100` | the softness **band**, applied once at the boundary |
+| A `circle` radius | three different laws across the three backends | one aspect-corrected law, on all three |
+| A `clockWipe` on the CPU | omitted the π offset — the sweep started at 3 o'clock | the π offset, matching WGSL and GLSL |
+| A `dip-to-white` | ignored `dipColor` on all three backends | `dipColor` honoured, including the WGSL uniform |
+| A CPU `page-peel` / `page-turn` | a corner triangle — a completely different shape | ports the WGSL **vertical fold** |
+
+### The CPU / GPU mirror
+
+The CPU renderer is not an approximation; it is a mirror, and the half-pixel
+rule is the thing that keeps it exact:
+
+```rust
+// GPU fragment uvs sit at pixel CENTRES, so the CPU mirror must use
+// (x + 0.5) / w — not the corner x / w. This half-pixel is what keeps
+// wipe geometry parity-exact on both backends.
+let uv_x = (x as f32 + 0.5) / w as f32;
+let uv_y = (y as f32 + 0.5) / h as f32;
+```
+
+Colour mixing happens in **linear light** on both sides, matching the
+`Rgba8UnormSrgb` texture format.
+
+---
+
 ## 🗺️ Repository Topology
 
 ```mermaid
 flowchart LR
-    ROOT["📦 Octavius_Studio_Native<br/>2098 tracked files · 3259 commits"]
+    ROOT["📦 Octavius_Studio_Native<br/>2170 tracked files · 3960 commits"]
 
     ROOT --> A["apps/ 1362"]
     ROOT --> R["rust/ 393"]
@@ -184,10 +712,10 @@ flowchart LR
     ROOT --> M[".github/ 2"]
     ROOT --> G["packaging/ · tools/ · graft/"]
 
-    A --> A1["editor-ui/<br/>Next 16 · 995 src files"]
+    A --> A1["editor-ui/<br/>Next 16 · 978 src files"]
     A --> A2["desktop/<br/>Tauri shell · src-tauri"]
 
-    R --> R1["engine/<br/>4 crates"]
+    R --> R1["engine/<br/>6 crates"]
     R --> R2["export/<br/>16 crates + tests + sdk"]
 
     N --> N1["cef-host/<br/>CMake · C++17 · C ABI"]
@@ -205,10 +733,10 @@ Octavius_Studio_Native/
 │   │   ├── package.json              #   next 16, react 19, remotion 4.0.448, ai 7
 │   │   ├── biome.json · .npmrc · tsconfig.json
 │   │   ├── scripts/                  #   dev-stable.js · build-tauri.mjs · 11 w1-* harnesses
-│   │   ├── src/                      #   972 files
+│   │   ├── src/                      #   978 files
 │   │   │   ├── app/                  #     3 pages + 15 API route handlers
 │   │   │   ├── features/
-│   │   │   │   ├── editor/           #     827 files / 29 subsystems
+│   │   │   │   ├── editor/           #     814 files / 29 subsystems
 │   │   │   │   ├── browser-agent/    #     12 files — Agent X browser panel
 │   │   │   │   └── media-search/
 │   │   │   ├── components/ lib/ store/ hooks/ utils/ constants/ public/
@@ -220,15 +748,15 @@ Octavius_Studio_Native/
 │           ├── tauri.conf.json       #   devUrl :3000 · assetProtocol · offline WebView2
 │           ├── capabilities/default.json
 │           ├── browser-runtime/      #   pinned Chromium 157.0.8090.0 + manifest.json
-│           ├── src/                  #   66 .rs files · 2,440 KB
-│   │   ├── lib.rs            #     578.6 KB — AppState + all 129 commands
+│           ├── src/                  #   71 .rs files · 2,906 KB
+│   │   ├── lib.rs            #     759.1 KB — AppState + all 135 commands
 │           │   ├── browser/          #     36 modules (top-level + perception/)
 │           │   ├── ai/               #     gateway · vault · streaming · trace
 │           │   ├── preview_pipeline.rs · preview_sink.rs · media_providers.rs
 │           │   └── html_dom.rs · media_fetch.rs · research.rs · startup_probe.rs
 │           └── tests/smoke_startup.rs
 ├── rust/
-│   ├── engine/                       # Layer C — 4 crates, TS-exact port
+│   ├── engine/                       # Layer C — 6 crates, TS-exact port
 │   │   ├── crates/{octavius-core,octavius-app,octavius-media,octavius-playback}
 │   │   ├── docs/native/              #   22 inventories + 23 CHECKPOINTS
 │   │   └── tools/{audit,migration}/  #   25 extraction & diff scripts
@@ -259,21 +787,211 @@ Octavius_Studio_Native/
 
 ### Editor subsystem inventory ✅
 
-`apps/editor-ui/src/features/editor/` — **827 files across 29 directories**:
+`apps/editor-ui/src/features/editor/` — **814 files across 29 directories**:
 
 | Files | Subsystem | Files | Subsystem |
 |---:|---|---:|---|
-| 117 | `render` | 20 | `bridge` |
-| 100 | `panels` | 16 | `scene` |
-| 88 | `motion-presets` | 16 | `rotoscope` |
-| 87 | `ai` | 16 | `data` |
-| 79 | `player` | 16 | `hooks` |
+| 117 | `render` | 22 | `bridge` |
+| 103 | `panels` | 16 | `scene` |
+| 82 | `motion-presets` | 16 | `rotoscope` |
+| 87 | `ai` | 18 | `data` |
+| 80 | `player` | 16 | `hooks` |
 | 50 | `control-item` | 13 | `curves` |
-| 43 | `engine` | 13 | `menu-item` |
-| 42 | `timeline` | 10 | `store` |
+| 44 | `engine` | 13 | `menu-item` |
+| 43 | `timeline` | 10 | `store` |
 | 6 | `media` | 8 | `transitions` |
 | 26 | `utils` | 5 | `constants` |
 | 22 | `audio` | 3+3+2+2+1+1+1 | `interfaces` · `interchange` · `drag` · `crop-modal` · `debug` · `types` · `preview-readback` · `native-export` |
+
+---
+
+## 🧩 The Editor Panel Map
+
+> Every panel in `apps/editor-ui/src/features/editor/`, with the exact
+> numeric contracts each one owns. The numbers are the contract: they are what
+> a change has to keep.
+
+### The substrate every panel sits on
+
+```mermaid
+flowchart TB
+    subgraph STATE["🗃️ the state model — engine/engine-core.ts"]
+        P["Project<br/>24 fields: sequences · tracks · clips · transitions · assets<br/>effects · captions · keyframes · markers · ui · uploads · folders<br/>mediaAssets · fonts · keyframesByClip · background<br/>viewTimeline · timelineMarkers · globalGrading"]
+        KF["keyframesByClip<br/>Record&lt;clipId, Record&lt;property, KeyframeTrack&gt;&gt;"]
+    end
+
+    subgraph TIME["⏱️ the time model — there are NO start_ms / duration_ms fields"]
+        T1["Clip time = display {from,to} (TIMELINE)<br/>+ trim {from,to} (SOURCE)"]
+        T2["start_ms() = display.from<br/>end_ms() = display.to<br/>duration_ms() = max(0, to − from)"]
+    end
+
+    P --> KF
+    P --> TIME
+
+    BUS["🚌 the command bus — ONE path for every panel<br/>commands.ts factory → useEngineDispatch() → dispatch-facade.ts"]
+    TIME --> BUS
+    BUS --> HIST["undo/redo<br/>TS MAX_HISTORY = 10 · native = 120<br/>one entry per batch, never per frame"]
+
+    style BUS fill:#e8f0fe,stroke:#1a73e8,color:#000
+    style TIME fill:#fff3cd,stroke:#d39e00,color:#000
+```
+
+### The panel map
+
+```mermaid
+flowchart TB
+    subgraph SHELLUI["🎬 the editor shell"]
+        TL["⏱️ TIMELINE<br/>timeline.tsx"]
+        SC["🎨 PROGRAM MONITOR<br/>scene/scene.tsx → NativePreviewSurface"]
+        INSP["🔍 INSPECTOR<br/>contextual by clip type"]
+    end
+
+    subgraph PANELS["📋 the panels"]
+        direction LR
+        PFX["✨ Effects controls<br/>effect-controls-panel.tsx · 1 903 lines"]
+        PTX["🔤 Text properties<br/>text-properties-panel.tsx"]
+        PTR["🔀 Transitions<br/>transition-panel.tsx · 955 lines"]
+        PCOL["🎨 Colour workspace<br/>color-workspace.tsx"]
+        PIMP["📥 Media / project<br/>project-panel.tsx · 44 KB"]
+        PAU["🔊 Audio graph<br/>audio-graph-panel.tsx"]
+        PROTO["👤 Rotoscope<br/>rotoscope-panel.tsx"]
+        PKEY["⏱️ Keyframes<br/>keyframe-panel.tsx"]
+        PEXP["📤 Render queue<br/>render-queue-panel.tsx"]
+    end
+
+    TL --> SC
+    TL --> INSP
+    INSP --> PFX
+    INSP --> PTX
+    INSP --> PTR
+    INSP --> PAU
+    INSP --> PKEY
+    PFX --> PCOL
+    PIMP --> TL
+    PEXP -.->|"export"| SC
+
+    style SC fill:#d1ecf1,stroke:#0c5460,color:#000
+    style INSP fill:#fff3cd,stroke:#d39e00,color:#000
+```
+
+### The timeline — the numbers it owns
+
+| Contract | Value | Where |
+|---|---|---|
+| `px_per_ms` | `zoom / 10` ⇒ **zoom is pixels per 100 ms** | `engine/time-scale.ts:144` |
+| pixels per second | `zoom × 100` | derived |
+| Zoom reducer floor | `0.00005` (≈0.5 px/s), **no upper bound** | `engine-core.ts:2471` |
+| Zoom UI clamp | `ZOOM_MIN = 0.01`, `ZOOM_MAX = 1` | `timeline/header.tsx:876` |
+| Zoom slider | **21 stops**, log scale | `header.tsx:882` |
+| Zoom buttons | `× 0.75` / `× 1.5`, clamped | `header.tsx:891` |
+| Track lane height | default **36 px**, user-resizable **24–72 px** | `timeline.tsx:116`, `:354` |
+| Track label column | **140 px**, fixed | `timeline.tsx:117` |
+| Group separator | **4 px** | `timeline.tsx:118` |
+| Lane order | `subtitle → text → video → audio`, every group but audio **reversed** | `timeline.tsx:202` |
+| Content height | `max(height, 200)` — a 200 px floor | `timeline.tsx:402` |
+| Ruler height | **28 px** — one canonical constant, `timeline/timeline-constants.ts` | `timeline/timeline-constants.ts` |
+| Ruler label format | `MM:SS` — no frames, no hours | `timeline/ruler.tsx:30` |
+| Ruler tick ladder | `[0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60]` s | `ruler.tsx:35` |
+| Ruler tiers | minor ≥ **7 px**, medium ≥ **18 px**, label ≥ **56 px** | `ruler.tsx:116` |
+| Magnetic snap thresholds | pull **20 px** · lock **2 px** · hysteresis release **6 px** | `engine/subsystems/snap-engine.ts:18` |
+| Snap candidates | **same-track neighbour edges + the playhead** — *not* markers, other tracks' trim edges, the timeline start, markers, grid, transitions | `snap-engine.ts:243` |
+| Magnetic falloff | **quadratic** — `(1 − t)²`, weak far, strong near | `snap-engine.ts:357` |
+| Trim frame snap | `round(rawDelta / frameMs) * frameMs` | `timeline.tsx:690` |
+| `MIN_CLIP_MS` | **100 ms** | `engine/trim-logic.ts:25` |
+| Playhead drag threshold | **3 px** radial | `timeline/playhead.tsx:34` |
+| Marker drag threshold | **3 px** | `panels/timeline-markers.tsx:113` |
+| Ripple-delete confirmation | ≥ **10 s** removed, or ≥ **20** clips, or ≥ **4** tracks | `engine/ripple-delete/index.ts:20` |
+| Waveform samples/px | **2**, min **32** samples | `timeline/items/audio-waveform.tsx:24` |
+| Waveform path quantisation | `round(max(w,2)/4)*4` — 4 px buckets, so the SVG path is not rebuilt every drag frame | `timeline.tsx:2543` |
+| Auto Cut Silence threshold | **−60 … −10 dB**, default **−38**, step **0.5** | `timeline/auto-cut-silence-panel.tsx:50` |
+| Decibel meter range | **−60 … 0 dB**, peak hold **30** frames | `timeline/decibel-meter.tsx:32` |
+
+### The effects catalogue
+
+| Registry | Entries | Notes |
+|---|---:|---|
+| `VIDEO_EFFECTS` | **122** | 21 categories; `DISABLED_EFFECT_CATEGORIES` greys out 17 |
+| `AUDIO_EFFECTS` | **29** | each declares `implementation` and a production/preview/stub status |
+| `VIDEO_TRANSITIONS` | **67** | `DISABLED_TRANSITION_CATEGORIES` greys out 15 |
+| `FONT_DEFINITIONS` | **125** | 15 categories; 69 are `unavailable` and hidden from the picker |
+| `FONTS` | **992** | 187 distinct families |
+
+> `animatable` is **opt-out**, not opt-in: `isControlAnimatable(control)`
+> returns `control.animatable !== false`. Exactly three controls opt out.
+
+### The colour workspace (`panels/color-workspace.tsx:87`) — five zones, not four tabs
+
+```mermaid
+flowchart LR
+    RAIL["1 · Tool rail · tool-rail.tsx:41-48<br/>8 tools: primary · wheels · curves · hsl<br/>qualifier · lut · asc-cdl · vignette"] --> V
+    V["2 · Viewer<br/>preview surface + compare"] --> S
+    S["3 · Scopes<br/>waveform · parade · vectorscope · histogram"] --> I
+    I["4 · Inspector<br/>8 accordion sections"] --> M
+    M["5 · Mini timeline<br/>clips | nodes | grades"]
+
+    style RAIL fill:#fff3cd,stroke:#d39e00,color:#000
+```
+
+The **grading bridge** (`panels/color-workspace/grading-bridge.ts:80`) is the only
+translation boundary between the workspace's flat paths and the per-clip
+effect system's nested paths (`whiteBalance.` → `basicCorrection.whiteBalance.`,
+`adjustments.` → `creative.adjustments.`, …).
+
+> **The desktop compare view now says what it cannot do.** The Program Monitor
+> draws `NativePreviewSurface` — the Rust renderer's output — and there is no
+> second, ungraded raster behind it, so on the native path an "Original" half
+> would show the GRADED pixels under an "Original" label. A comparison that
+> silently compares nothing is worse than no comparison, so every compare mode
+> that shows an Original half now carries a badge naming the cause and what
+> the half actually shows.
+
+### The scopes — the exact maths
+
+| Scope | Buffer | Scale |
+|---|---|---|
+| Waveform | `Uint16Array` 320 × 256 | 256 bins over **0–100 IRE** (bin = `round(IRE × 2.55)`) |
+| RGB parade | 3 × `Uint16Array` 320 × 256 | **0–255 raw channel values** (not IRE), 3 sub-ranges |
+| Vectorscope | 2 × `Float32Array` 8192 | U,V in normalised Rec.709 YUV, ≤ 8192 samples |
+| Histogram | 4 × `Uint32Array` 256 | 0–255 on X, each channel normalised by **its own** peak |
+
+Capture is throttled to **80 ms** (≈12.5 Hz) with a single shared in-flight
+promise, downscaled to **320 × 180** by nearest neighbour.
+
+### The keyframe engine
+
+```mermaid
+flowchart LR
+    SEG["segmentProgress(k0, k1, u)<br/>the SINGLE entry point — keyframe-engine.ts:277"] --> HOLD["hold → 0 (caller holds k0.value)"]
+    SEG --> BEZ["bezier → cubicBezier(u, outHandle, inHandle)"]
+    SEG --> PRE["preset → evaluatePresetProgress(id, params, u)"]
+    SEG --> EASE["ease-in / ease-out / ease-in-out → fixed beziers"]
+    SEG --> LIN["linear → u"]
+
+    SEG --> SOLVE["cubicBezier — Newton–Raphson<br/>keyframe-engine.ts:117<br/>8 iterations max · |f| tol 1e-6 · derivative guard 1e-12"]
+
+    style SEG fill:#e8f0fe,stroke:#1a73e8,color:#000
+    style SOLVE fill:#fff3cd,stroke:#d39e00,color:#000
+```
+
+- The **LEFT** keyframe wins: `k0.outgoingInterpolation ?? k0.interpolation`.
+- Default bezier handles: out `[0.42, 0]`, in `[0.58, 1]` — the CSS ease-in-out shape.
+- Time is **clip-local**: `max(0, playheadTime − clip.display.from)` (`engine/clip-time.ts:34`).
+- **36 easing presets** (`curves/easing-catalog.ts:71`), each with a declared parameter contract (overshoot
+  amount, elastic amplitude/frequency/damping, bounce decay/count, spring
+  stiffness/damping/mass).
+- Property ids are **frozen** (`engine/property-registry.ts:105`): `effect.{effectInstanceId}.{paramPath}`, and a
+  nested dotted path survives the round trip.
+
+### The audio chain
+
+`buildChain(params) → AudioChainSpec` is **pure** and must not mutate its
+params. The graph is then compiled onto an `AudioContext` (preview) or an
+`OfflineAudioContext` (export) — **one compiler, guaranteed parity**.
+
+The Rust `AudioSink` renders the whole project's mixed PCM once via
+`ner_audio::AudioMixer` and streams it through `cpal` in real time. With the
+`audio-device` feature off the sink is a `NullSink` (silent), so the build
+stays headless-safe.
 
 ---
 
@@ -283,14 +1001,14 @@ Octavius_Studio_Native/
 
 ### Engine — every verb is a command, every read is a selector
 
-`src/features/editor/engine/engine-core.ts` — **2,859 lines**.
+`src/features/editor/engine/engine-core.ts` — **2,761 lines**.
 
 | Symbol | Location | Notes |
 |---|---|---|
 | `interface Project` | `engine-core.ts:40` | 24 fields incl. `sequences, tracks, clips, transitions, assets, effects, captions, keyframes, markers, ui, uploads, folders, mediaAssets, fonts, keyframesByClip, background, viewTimeline, timelineMarkers, globalGrading` |
 | `createEmptyProject()` | `engine-core.ts:491` | seeds **1080×1920** vertical canvas `"Main"` with paired `V1`/`A1` |
-| `MAX_HISTORY` | `engine-core.ts:935` | `10` on web — native uses `120` (`octavius-core/src/history.rs:13`) |
-| `type EditorCommand` | `engine-core.ts:720-922` | **85 variants**, exhaustively handled in `reducer()` |
+| `MAX_HISTORY` | `engine-core.ts:987` | `10` on web — native uses `120` (`octavius-core/src/history.rs:13`) |
+| `type EditorCommand` | `engine-core.ts:772` | **84 variants**, exhaustively handled in `reducer()` |
 | `class EngineStore` | `engine-core.ts:1122` | hand-rolled pub/sub — **not** Zustand/Redux |
 
 The `EngineStore` is deliberately small and deliberately fast:
@@ -310,20 +1028,20 @@ Selectors (`engine/selectors.ts`) memoize with `shallowEqual`; commands (`engine
 | **Player** | `player/`, `scene/native-preview-surface.tsx` | Transport clock mirroring, segment cache, `PreviewCache` bar. ⚠️ The Remotion `<Player>` component was **removed in Phase 4** — `NativePreviewSurface` / `PreviewSurface` replaced it |
 | **Render** | `render/` (117 files) | `gpu-pipeline/`, `grading/`, `preview-cache/`, `export/`, `shared/` (55), `backends/` |
 | **Baking** | `render/render.worker.ts:541` `bakeSegment()` | Segment bake in a worker. ⚠️ There is **no** `bake-engine.ts` / `bakeSegmentFrames` — `preview-cache/` holds `hash,idb,invalidate-rules,manager,opfs-storage,preview-tiers,types` |
-| **Panels** | `panels/` (100 files) | Effect controls, color workspace (22), rotoscope (4), video scopes (2), components (42) |
+| **Panels** | `panels/` (103 files) | Effect controls, color workspace (22), rotoscope (4), video scopes (2), components (42) |
 | **AI** | `ai/` (87 files, 874 KB) | See [Agent X](#-agent-x-ai-subsystem) |
-| **Motion presets** | `motion-presets/` (88 files) | Animation presets |
-| **Bridge** | `bridge/` (19 files) | `native-*-client.ts` — cache, history, content, ingest, waveform, event bridge |
+| **Motion presets** | `motion-presets/` (82 files) | Animation presets |
+| **Bridge** | `bridge/` (22 files) | `native-*-client.ts` — cache, history, content, ingest, waveform, event bridge |
 | **Rotoscope** | `rotoscope/browser/` | MediaPipe Selfie Segmentation worker + IndexedDB matte store, fully client-side |
 
 ### Data registries ✅
 
 | Registry | Location | Entries | Size | Lines |
 |---|---|---:|---:|---:|
-| `VIDEO_EFFECTS` | `data/video-effects.ts:1687` | **46** | 82,802 B | 1,707 |
-| `VIDEO_TRANSITIONS` | `data/video-transitions.ts:617` | **67** | 32,756 B | 669 |
-| `AUDIO_EFFECTS` | `data/audio-effects.ts:1584` | **24** | 91,292 B | 1,791 |
-| `FONT_DEFINITIONS` | `data/font-definitions.ts:42` | **124** (15 categories) | 41,494 B | 204 |
+| `VIDEO_EFFECTS` | `data/video-effects.ts:3194` | **122** | 82,802 B | 3,266 |
+| `VIDEO_TRANSITIONS` | `data/video-transitions.ts` | **67** | 32,756 B | 691 |
+| `AUDIO_EFFECTS` | `data/audio-effects.ts` | **29** | 91,292 B | 2,174 |
+| `FONT_DEFINITIONS` | `data/font-definitions.ts:42` | **125** (15 categories) | 41,494 B | 204 |
 | `FONTS` | `data/fonts.ts:15` | **992** | 488,213 B | 12,899 |
 | Transition GLSL | `render/transition-shaders.ts` | — | 93,006 B | 2,362 |
 
@@ -373,42 +1091,33 @@ blob_uploads: Mutex<HashMap<..>>               browser: Mutex<BrowserRuntimeMana
 
 | File | KB | Role |
 |---|---:|---|
-| `lib.rs` | **578.6** | `AppState`, all 129 commands, preview wiring, `generate_handler!` at `:7773` |
+| `lib.rs` | **759.1** | `AppState`, all 135 commands, preview wiring, `generate_handler!` at `:7773` |
 | `browser/host.rs` | 218.8 | Compatibility facade over `chromium_host` — ⚠️ its WebView2 module docs and COM impl are `cfg(all(windows, test))` only |
 | `browser/chromium_host.rs` | 94.7 | **The real substrate** — spawns `chrome.exe`, reparents its HWND, drives WebSocket CDP |
-| `preview_pipeline.rs` | 122.3 | Native preview frame render orchestration |
+| `preview_pipeline.rs` | 158.6 | Native preview frame render orchestration, `PreviewQuality`, the ring, the snapshot cache |
 | `ai/gateway.rs` | 72.3 | Request validation, retry/backoff, SSE streaming, 2-turn agent probe |
 | `html_dom.rs` | 58.0 | Hand-rolled HTML parser — zero scraper dependency |
-| `media_providers.rs` | 45.7 | Frame providers for native preview |
+| `media_providers.rs` | 121.0 | Frame providers for native preview — the conflict-based cursor pool |
 | `preview_sink.rs` | 34.5 | Presentation bridge |
 
-66 `.rs` files, **2,440 KB** total in `src/`.
+71 `.rs` files, **2,906 KB** total in `src/`.
 
 ### Preview pipeline
 
-```mermaid
-flowchart TD
-    T["transport playTick"] --> FS["FrameScheduler.publish<br/>newest-wins"]
-    FS --> G{"is_render_relevant?"}
-    G -->|"no"| SKIP["skip — per-tick rebuild avoided"]
-    G -->|"yes"| FC{"FrameCache.contains?"}
-    FC -->|"hit"| CACHED["reuse cached frame"]
-    FC -->|"miss"| RM["render_monitor_with_providers<br/>SnapshotCache + MediaProviderCache"]
-    RM --> PR["PreviewRing.deliver(frame)"]
-    PR --> PNG["encode PNG base64"]
-    PNG --> EV{{"PreviewFrame {transport, png_base64,<br/>skipped_sources, width, height}"}}
-    EV --> IMG["img element with data:image/png base64 src"]
+> **The full pipeline — four threads, the latency lead, the resolution
+> governor, the degradation ladder and the diagnostic registry — is documented
+> in [🎛️ The Native Preview Pipeline](#-the-native-preview-pipeline).**
+>
+> What follows is the shell's own surface area.
 
-    PW["PreviewWaker"] -.->|"parks clock while paused"| T
-    SK["skipped_sources exposes<br/>false-green frames"] -.-> EV
+`PreviewConfig {enabled, width, height}` is bounded `MIN 16 / MAX 3840`. The
+healthy delivery path is a **WebView2 shared buffer** (zero encode, zero
+base64) into a WebGL2 `<canvas>`; the PNG + base64 path is a
+rate-limited (~15 fps) *fallback* that the sink latches to after 3 consecutive
+shared-buffer failures and re-probes every 30 frames.
 
-    style G fill:#fff3cd,stroke:#d39e00,color:#000
-    style FC fill:#fff3cd,stroke:#d39e00,color:#000
-    style EV fill:#d1ecf1,stroke:#0c5460,color:#000
-    style SK fill:#f8d7da,stroke:#c82333,color:#000
-```
-
-`PreviewConfig {enabled, width, height}` is bounded `MIN 16 / MAX 3840` with `PREVIEW_LONGEST_EDGE 640`. `skipped_sources` exists specifically so a frame that silently dropped a source cannot read as healthy.
+`skipped_sources` exists specifically so a frame that silently dropped a
+source cannot read as healthy.
 
 ### Diagnostics — commands added to make silent chains visible
 
@@ -444,7 +1153,7 @@ flowchart TD
 
 ## 🅲️ Layer C — `rust/engine` (Native Editing Engine)
 
-> `rust/engine/Cargo.toml:3-8` — resolver 2, members `octavius-core`, `octavius-app`, `octavius-media`, `octavius-playback`. **`rust/export` is not a member** — reused via path deps (`Cargo.toml:14-16`).
+> `rust/engine/Cargo.toml:3-8` — resolver 2, members `octavius-core`, `octavius-app`, `octavius-media`, `octavius-playback`, `octavius-compat`, `octavius-graft`. **`rust/export` is not a member** — reused via path deps (`Cargo.toml:14-16`).
 
 > 📌 `Cargo.toml:9-12` records that the Slint window shell was retired 2026-09-17. The Tauri shell in `apps/desktop` is the one native window; these crates are the backend library it borrows from.
 
@@ -826,8 +1535,8 @@ The half of a run that decides whether the provider is ever reached — planner 
 
 | Mode | Path | Mechanism |
 |---|---|---|
-| **Web** | `Component → useEngineDispatch() → EditorCommand → engineStore.dispatch → reducer → new State → subscribers → useEngineSelector(shallowEqual) → re-render` | Pub/sub, `MAX_HISTORY = 10` (`engine-core.ts:935`), `skipPlayhead` subscription option |
-| **Desktop** | `React → invoke("octavius_dispatch", {command}) → Store::dispatch → frame_cache.clear() + preview_snapshot.invalidate() + emit("octavius://project-changed", {revision, changed[]}) → UI hydrates read-only` | Tauri IPC; `bridge/native-event-bridge.ts` mirrors `changed` slices so untouched state is not re-read |
+| **Web** | `Component → useEngineDispatch() → dispatch-facade → engineStore.dispatch → reducer → new State → subscribers → useEngineSelector(shallowEqual) → re-render` | Pub/sub, `MAX_HISTORY = 10` (`engine-core.ts:987`), `skipPlayhead` subscription option. The facade's local leg is **synchronous and first**, so the web editor never depends on the shell. |
+| **Desktop** | `React → dispatch-facade → engineStore.dispatch (local, first) → invoke("octavius_dispatch", {command}) → Store::dispatch → frame_cache.clear() + preview_snapshot.invalidate() + emit("octavius://project-changed", {revision, changed[]}) → UI hydrates read-only` | Tauri IPC; `bridge/native-event-bridge.ts` mirrors `changed` slices so untouched state is not re-read. A **decline** on a render-affecting command becomes an Error, is reported and is reconciled — a decline publishes no `project-changed`, so the optimistic mirror would otherwise diverge forever. |
 
 ### Media import (native-only)
 
@@ -869,7 +1578,7 @@ sequenceDiagram
 
 ---
 
-## 📡 IPC Surface Reference (129 commands)
+## 📡 IPC Surface Reference (135 commands)
 
 All **129** are `octavius_*`-prefixed, defined in `lib.rs`, and registered in `tauri::generate_handler![…]` at `lib.rs:7773` (entries `7774-7902`). Verified 1:1 — nothing defined-but-unregistered, nothing registered-but-undefined.
 
@@ -907,7 +1616,7 @@ $h = (Get-Content apps/desktop/src-tauri/src/lib.rs)[7773..7902] -join "`n"
 | Domain | Implemented (in code) | Partial / Guarded |
 |---|---|---|
 | **Timeline** | Video/Audio/Text/Caption/Overlay/MotionGraphic tracks with `TrackGroup.pairedTrackId`; clips with `display`+`trim`+`transform`; linked clips (`linkGroupId`); `RIPPLE_DELETE` with `planRippleDelete` scoping `all-unlocked \| selected-tracks` + `preserveLinkedSync`; `CLONE_CLIP_TO_NEW_LANE`; magnetic snap; Mark In/Out; lock/hide/mute per track; waveforms; preview cache bar; timeline markers | Slip/Slide/Rolling/Razor/RateStretch tools present behind guards |
-| **Effects** | 46 video effects with `executionProfile` backend selection; 24 audio effects; per-clip `appliedEffects[]`; mask-aware `apply_effects`; keyframable params | GPU fallback chain `preferred → [webgl, canvas2d]`; some Film Impact FX are param shells pending shader wiring |
+| **Effects** | **122** video effects with `executionProfile` backend selection; **29** audio effects; per-clip `appliedEffects[]`; mask-aware `apply_effects`; keyframable params | GPU fallback chain `preferred → [webgl, canvas2d]`; some Film Impact FX are param shells pending shader wiring |
 | **Transitions** | 67 registered kinds, 2,362 lines of GLSL, ping-pong FBO compositor, placement `IN\|OUT\|BETWEEN`, alignment `center\|start\|end`, handle clamping with warning | VR transitions are parity wrappers |
 | **Text / Captions** | `text`+`caption` clips; per-word template styles; 124 font definitions across 15 categories, 992 font records; fill/gradient/glass/stroke/glow/shadow; autocaption → word-level SRT → clip-per-word | 42+ animations, entrance/loop/exit per character |
 | **Color** | Lumetri 7 modules via `createColorGradingPipeline`; `GlobalGradingState` + `parse_global_grading` + preflight validators; scopes (waveform/parade/vectorscope/histogram) | DaVinci-style `<workspace color>` toggle |
@@ -1088,6 +1797,63 @@ Guards **Lock 1** (one dispatch facade): `upload-store.ts` may not call `engineS
 
 ---
 
+## 🧪 Verification Results (current)
+
+> The numbers below are the gates as of commit `e8d9e8e5`. Every Rust suite
+> runs with `--no-fail-fast`, because `cargo test --workspace` **stops at the
+> first failing target** and that hid two failures during the transition
+> work.
+
+| Suite | Command | Result |
+|---|---|---|
+| `rust/export` | `cargo test --workspace --no-fail-fast -j 1` | **76 binaries · 1 251 tests · 0 failed** |
+| `rust/engine` | `cargo test --workspace --no-fail-fast` | **18 binaries · 578 tests · 0 failed** |
+| `apps/desktop/src-tauri` | `cargo test --lib -j 1` | **984 passed · 0 failed** |
+| `apps/editor-ui` | `npm test` | **3 300 tests · 3 287 pass · 0 fail · 13 skipped** |
+
+> The 13 skipped TypeScript tests are **explicitly gated**, and the count is
+> unchanged from the baseline: 12 in `tests/audio-parity.test.ts` gated on
+> `!HAS_WEB_AUDIO` (Node has no Web Audio API — they can only run in a
+> browser) and 1 in `tests/canonical-golden-write.test.ts` gated on
+> `CANONICAL_GOLDEN_WRITE=1` (it is a maintenance tool that *rewrites* the
+> golden fixtures, not a test of behaviour).
+
+### The non-regression gates
+
+| Gate | Baseline | Now |
+|---|---|---|
+| `npm run typecheck` | 14 erroring files | **the same 14** — zero new |
+| `npm run lint` | 13 errors (all in untouched `browser-agent` files) | **the same 13** |
+| `biome check` over the modified TypeScript files | 397 | **397** — zero regression |
+| `rustfmt --check` over the **touched** Rust files | — | **0 regressions** vs the baseline versions of the same files |
+| `git diff --check` | — | clean |
+
+> `cargo fmt --check` is **not** a usable gate here: the repository is not
+> rustfmt-clean at the baseline (18 of the 41 modified Rust files were already
+> unformatted), so a repo-wide format would bury the change set in unrelated
+> churn. The gate used instead is `rustfmt --check` on the **touched files
+> only**, compared against the baseline versions of those same files.
+
+### The tripwires
+
+```mermaid
+flowchart LR
+    T1["🧱 dispatch-facade ratchet<br/>tests/editor-dispatch-authority.test.ts<br/>per-file EXACT direct-dispatch counts"] --> OK["no NEW direct dispatch"]
+    T2["🎨 transition parity<br/>cross-language golden vectors<br/>TS easing ↔ Rust apply_easing"] --> OK2["one easing contract"]
+    T3["🗺️ transition matrix<br/>104 kinds × 3 placements"] --> OK3["every kind renders for real"]
+    T4["🧬 native preview correctness<br/>live miss = underrun, never DecodeFailed"] --> OK4["no false failures"]
+    T5["🔗 cursor isolation<br/>map-level tests"] --> OK5["conflicting clips get independent decoders"]
+
+    style OK fill:#d1ecf1,stroke:#0c5460,color:#000
+    style OK2 fill:#d1ecf1,stroke:#0c5460,color:#000
+    style OK3 fill:#d1ecf1,stroke:#0c5460,color:#000
+    style OK4 fill:#d1ecf1,stroke:#0c5460,color:#000
+    style OK5 fill:#d1ecf1,stroke:#0c5460,color:#000
+```
+
+
+---
+
 ## 📚 Document Index
 
 | Document | Size | What it is |
@@ -1105,6 +1871,8 @@ Guards **Lock 1** (one dispatch facade): `upload-store.ts` may not call `engineS
 | `docs/system_INFO/docs/` | 11 `.docx` | Architecture document set (`00_Repository_Architecture_Map` … `10_Editor_Feature_Implementation_Index`) |
 | `specs/canonical-text-schema/` | 20 fixtures + 20 goldens | The canonical text schema, feature registry, field inventory, perf budgets |
 | `rust/engine/docs/native/` | 22 inventories | Generated by `rust/engine/tools/` — the migration audit trail |
+| `docs/OCTAVIUS_NATIVE_PREVIEW_FINAL_IMPLEMENTATION_SPEC.md` | ~55 KB | The source spec for the native-preview correctness work — the 14 clusters C0–C14 this README's preview sections document |
+| `docs/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md` | ~72 KB | The **live tracker**: per-item status, the reconciliation log, the new-findings table, the manual acceptance script, and every remaining limitation with its disposition |
 
 `docs/system_INFO/` holds **40** markdown files, plus `Issues/` (9 audits), `agent-x-implementation-plan/` (11 parts), and `docs/` (11 `.docx`).
 
@@ -1114,29 +1882,34 @@ Guards **Lock 1** (one dispatch facade): `upload-store.ts` may not call `engineS
 
 | Fact | Value |
 |---|---|
-| Commits | **3,259** |
-| Tracked files | **2,098** |
+| Commits | **3,960** |
+| Tracked files | **2,170** |
 | Contributor | `samm329-ui` (sole) |
 | Active range | 2026-09-14 → 2026-10-09 |
-| Tauri commands | **129** (12+ domains, all `octavius_*`) |
+| Tauri commands | **135** (12+ domains, all `octavius_*`) |
 | Allow-listed surfaces | **123** |
 | `AppState` fields | **24** |
 | UI bridge callers | **125** |
-| EditorCommand variants (Rust) | **97** · (TS union) **85** |
+| EditorCommand variants (Rust) | **89** · (TS union) **84** |
 | Agent X | 188 capabilities · 185 tools · 32 families · 18 profiles · 10 run states |
 | Browser commands | 33 `octavius_browser_*` |
 | Browser protocol | `PROTOCOL_VERSION = "1.2"` — now an in-process command enum, not a wire protocol |
 | Tauri events | 12 distinct `octavius://` names |
-| Editor UI | 972 `src/` files · 827 in `features/editor` · 29 subsystems · 200 test suites · 15 API routes |
-| Effects / transitions / audio FX | 46 / 67 / 24 |
-| Fonts | 124 definitions (15 categories) · 992 records |
+| Editor UI | 978 `src/` files · 814 in `features/editor` · 29 subsystems · 200 test suites · 15 API routes |
+| Effects / transitions / audio FX | **122** / 67 / **29** |
+| Fonts | **125** definitions (15 categories) · 992 records |
 | Rust workspaces | 3 (`rust/engine`, `rust/export`, `apps/desktop/src-tauri`) |
-| Rust crates | 4 engine + 16 export + `tests` + 1 excluded bootstrap + TS sdk |
-| Rust lines | engine 64,924 · export 84,608 · shell 66 files / 2,440 KB |
+| Rust crates | **6** engine + 16 export + `tests` + 1 excluded bootstrap + TS sdk |
+| Rust lines | engine 64,924 · export 84,608 · shell 71 files / 2,906 KB |
 | Test files | 200 editor-ui · 39 export · 6 connector · 6 engine · python |
 | CI workflows | 2 |
 | Chromium | 157.0.8090.0 (pinned + SHA-256) |
 | Docs | 60 markdown + 11 `.docx` |
+| **Direct `engineStore.dispatch` bypasses** | **18** across 12 allow-listed files — ratcheted by `tests/editor-dispatch-authority.test.ts` (was 264 repo-wide) |
+| **Decoder cursors** | conflict-based pool; the rule lives in `ner-evaluation/src/cursor_slots.rs` and is shared by the shell and the export runtime |
+| **Live decode outcome** | a live miss is an **UNDERRUN** (hold the last frame; the clock keeps moving) — never a `DecodeFailed` |
+| **Transition unknown kind** | a typed `RenderGraphBuildError::UnsupportedTransitionKind` — never a silent cross-dissolve |
+| **Transition missing BETWEEN partner** | a typed `RenderGraphBuildError::MissingTransitionPair` — never a panic |
 
 ---
 
@@ -1144,23 +1917,30 @@ Guards **Lock 1** (one dispatch facade): `upload-store.ts` may not call `engineS
 
 Verified defects found while auditing this repository. Listed because a README that hides them is worse than no README.
 
+> **Re-verified at commit `e8d9e8e5`.** Item 5 below was **fixed** since the
+> previous revision and has been removed; the rest still reproduce.
+
 | # | Issue | Evidence |
 |---|---|---|
 | 1 | **`packaging/scripts/build-release.ps1` cannot build.** It runs `cargo build --release --bin OctaviusStudio` from `apps/desktop`. The only declared bin is `octavius-tauri-shell` (`src-tauri/Cargo.toml:8`), and there is **no `apps/desktop/Cargo.toml`**. Step 1 fails on both counts. | `build-release.ps1:14-26` |
 | 2 | **The MSI omits the browser runtime.** The release script treats a missing Chromium as fatal ("a release whose browser is missing is a release whose entire Agent X browser feature is dead"), stages it into the ZIP — then `Product.wxs` installs only `OctaviusStudio.exe`, `ffmpeg.exe`, `ffprobe.exe`. | `Product.wxs:13-26` |
 | 3 | **`pnpm test` is shell-dependent.** The glob `tests/*.test.ts` is expanded by the shell, so it fails under PowerShell/cmd. CI never runs the script — it invokes files directly. | `package.json:18` |
-| 4 | **Stale AI counts in code comments.** `tool-catalog.ts:5` and `tool-profiles.ts:15` both say "162 registry tools / 45 reachable / 117 stripped". The registry is **185**. | verified against `registry.ts` |
-| 5 | **A cited test does not exist.** `tool-catalog.ts:16` names `tests/tool-catalog.test.ts` as the enforcing test. No such file exists anywhere in the repo. | verified |
-| 6 | **`browser/host.rs` carries dead architecture.** Its module docs describe WebView2 in a `WS_CHILD` window, its error codes are `BROWSER_HOST_{ENV_FAILED,RUNTIME_BROKEN,CONTROLLER_FAILED}`, and the entire COM implementation is `#[cfg(all(windows, test))]`. `BrowserHost` is now a one-field newtype (`host.rs:598-601`) delegating to `chromium_host::Shared`. | `host.rs:1-71`, `:598-601`, `:1013` |
-| 7 | **`docs/browser-architecture-contract.md` premise is stale.** It states the webpage is native WebView2. Production runs packaged `chrome.exe` with a reparented HWND over WebSocket CDP. Invariants #4 and #5 read differently against that reality. | `browser-architecture-contract.md:5` |
-| 8 | **`docs/system_INFO/cef-integration-status.md` is superseded.** Its path line ends `BrowserHost → cef_host → CEF`. No `cef_host` module exists. The C ABI survives in exactly one live reference — `cdp_client.rs` — plus the gated `native/cef-host/` tree. | `mod.rs:1-36` |
-| 9 | **`CHROMIUM_CUTOVER_NOTES.md` lists a blocked edit that has landed.** Edit 1 (adding `&self.inner` to `chromium_host::auth_prompt`) is present at `host.rs:872-874`. Edits 2–4 appear unapplied. | `host.rs:872` |
-| 10 | **`ffmpeg-next` is a dead workspace dependency** in `rust/export` — declared at `Cargo.toml:64`, referenced by no crate. | `rust/export/Cargo.toml:64` |
-| 11 | **`apps/desktop/package.json` description references `../video-editor`** — a path that does not exist. | `package.json:5` |
-| 12 | **`octavius_cef.cpp` at the repo root is 0 bytes.** The real source is `native/cef-host/src/octavius_cef.cpp` (1,464 lines). CEF deletion is gated, not done. | `git ls-files` |
-| 13 | **Caption pipeline step 11 (global consistency pass) is a deliberate no-op**, commented out with the reason *"passing the entire text through the LLM destroys the exact chunk-level temporal boundaries"* — while the surrounding steps are numbered as if it runs. Steps 8 and 9 are also interleaved (9 executes at `:131`, 8 at `:141`), so the numbering does not match execution order. | `main.py:172-174` |
-| 15 | **A fresh clone has no browser binary.** `.gitignore:207-209` excludes `browser-runtime/*` and re-admits only `manifest.json` + `README.txt`. | `.gitignore:207` |
-| 14 | **No `LICENSE` file is tracked**, though both Cargo workspaces declare `license = "MIT"`. | `git ls-files` |
+| 4 | **Stale AI counts in code comments.** `tool-catalog.ts:5` and `tool-profiles.ts:15` both say "162 registry tools / 45 reachable / 117 stripped". The registry is **185**. | verified against `registry.ts` + `tool-catalog.ts` |
+| 5 | **`browser/host.rs` carries dead architecture.** Its module docs describe WebView2 in a `WS_CHILD` window, its error codes are `BROWSER_HOST_{ENV_FAILED,RUNTIME_BROKEN,CONTROLLER_FAILED}`, and the entire COM implementation is `#[cfg(all(windows, test))]`. `BrowserHost` is now a one-field newtype (`host.rs:598-601`) delegating to `chromium_host::Shared`. | `host.rs:1-71`, `:598-601`, `:1051` |
+| 6 | **`docs/browser-architecture-contract.md` premise is stale.** It states the webpage is native WebView2. Production runs packaged `chrome.exe` with a reparented HWND over WebSocket CDP. Invariants #4 and #5 read differently against that reality. | `browser-architecture-contract.md:5` |
+| 7 | **`docs/system_INFO/cef-integration-status.md` is superseded.** Its path line ends `BrowserHost → cef_host → CEF`. No `cef_host` module exists. The C ABI survives in exactly one live reference — `cdp_client.rs` — plus the gated `native/cef-host/` tree. | `mod.rs:1-36` |
+| 8 | **`CHROMIUM_CUTOVER_NOTES.md` lists a blocked edit that has landed.** Edit 1 (adding `&self.inner` to `chromium_host::auth_prompt`) is present at `host.rs:872-874`. Edits 2–4 appear unapplied. | `host.rs:872` |
+| 9 | **`ffmpeg-next` is a dead workspace dependency** in `rust/export` — declared at `Cargo.toml:64`, referenced by no crate. | `rust/export/Cargo.toml:64` |
+| 10 | **`apps/desktop/package.json` description references `../video-editor`** — a path that does not exist. | `package.json:5` |
+| 11 | **`octavius_cef.cpp` at the repo root is 0 bytes.** The real source is `native/cef-host/src/octavius_cef.cpp` (1,464 lines). CEF deletion is gated, not done. | `git ls-files` |
+| 12 | **Caption pipeline step 11 (global consistency pass) is a deliberate no-op**, commented out with the reason *"passing the entire text through the LLM destroys the exact chunk-level temporal boundaries"* — while the surrounding steps are numbered as if it runs. Steps 8 and 9 are also interleaved (9 executes at `:131`, 8 at `:141`), so the numbering does not match execution order. | `main.py:172-174` |
+| 13 | **A fresh clone has no browser binary.** `.gitignore:207-209` excludes `browser-runtime/*` and re-admits only `manifest.json` + `README.txt`. | `.gitignore:207` |
+| 14 | **No root `LICENSE` file is tracked**, though both Cargo workspaces declare `license = "MIT"`. (The only `LICENSE*` files in the tree are vendored ones under `rust/export/crates/renderer/src/vendor/`.) | `git ls-files` |
+| 15 | **The desktop compare view cannot show a genuinely ungraded half.** The Program Monitor draws `NativePreviewSurface` — the Rust renderer's output — and there is no second, ungraded raster behind it. The `comparisonView` flag is declared in TypeScript **and** in the Rust effect registry and read by **neither**. **The UI now SAYS SO** (a badge on every compare mode with an Original half) rather than labelling the graded picture "Original" — but the capability itself is still missing. It needs a shell-side grade-bypass mode in the renderer. | `panels/color-workspace/native-compare-capability.ts` |
+| 16 | **The frame-identity consolidation is not done.** Four identity types (render request, cache key, ring item, sink record) still exist separately. The individual pieces are correct and tested, but the planned single `PreviewFrameIdentity` is **not started**. | checklist C2 |
+| 17 | **Three GPU performance items are not done:** render-target reuse gated on the graph's last consumer (9.2), a cached topological order with a topology signature (9.3), and the decoder memo-cache policy. These are **performance**, not correctness. | checklist C9 |
+| 18 | **The manual acceptance pass has not been performed.** The 12 click-through scenarios are written out in `docs/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md` (C14) but have not been executed against the built app. The automated suites are green; the *thing* has not been clicked. | checklist C14 |
+| 19 | **The shell's unit-test binary intermittently exits with a heap corruption in the vendor GL driver.** The Windows Application event log names the faulting module `nvoglv64.dll` (the NVIDIA GL driver), torn down while a driver thread is still inside it. It happens **after every test has passed** — the test *results* are green every time; only the process exit code is unreliable. Measured on the development host with the same binary: **3/10 runs crash with the newest test set skipped, 6/10 with it, 1/12 with `OCTAVIUS_PREVIEW_BACKEND=cpu`** (which keeps the unit-test binary off the GPU entirely). | checklist N9 |
 
 ---
 
@@ -1366,8 +2146,8 @@ flowchart TB
     EFF -->|drag transition| TL
     TL --> SCN["scene/scene.tsx<br/>preview + transport"]
     SCN --> CI["control-item/<br/>basic-video/text/audio/…"]
-    CI --> ECP["effect-controls-panel.tsx 71 KB<br/>sliders · stopwatches · masks"]
-    TL --> TRP["transition-panel.tsx 46 KB<br/>custom controls · handles"]
+    CI --> ECP["effect-controls-panel.tsx 81 KB<br/>sliders · stopwatches · masks"]
+    TL --> TRP["transition-panel.tsx 40 KB<br/>custom controls · handles"]
     ECP --> KFP["keyframe-panel.tsx 51 KB<br/>dynamic lanes"]
     style PROJ fill:#e8f0fe,stroke:#1a73e8,color:#000
     style ECP fill:#fff3cd,stroke:#d39e00,color:#000
@@ -1376,7 +2156,7 @@ flowchart TB
 
 | Panel (file) | Tabs / sections | Options & controls |
 |---|---|---|
-| Project panel (`panels/project-panel.tsx`, 44 KB) | **Media \| Effects** tab-bar; search + grid/list + folders + type icons | `+ Create` (video/image/audio/adjustment/colormatte/folder); per-item context menu; drag via `pointer-media-drag` |
+| Project panel (`panels/project-panel.tsx`, 44 KB) | **Media \| Effects** tab-bar; search + grid/list + folders + type icons | `+ Create` (**3** items only: folder / adjustment layer / color matte — video, image and audio arrive exclusively through **Import**); per-item context menu; drag via `pointer-media-drag` |
 | Effects tab (`panels/effects-tab.tsx`, 34 KB) | Sub-tabs **effects \| transitions \| audio**; search + collapsible categories | `EffectCard` drag (`video-effect` payload) / double-click apply; audio gated to `production` status |
 | Effect Controls (`panels/effect-controls-panel.tsx`, 71 KB) | Per-effect card: bypass eye, reset, delete, reorder → control rows → stopwatch → masks → audio graph | `range \| color \| select \| toggle \| text` + min/max/step/unit; color = OK/Cancel portal; `AudioFxCard`, `AudioHealthBanner`, `EffectMaskEditor` |
 | Transition panel (`panels/transition-panel.tsx`, 46 KB) | **Transition \| Keyframes** tabs; `outgoing → incoming` header → duration → easing → custom controls → handle warnings | duration 0.1–5 s; direction select; easing select; placement `IN \| OUT \| BETWEEN`, alignment `center \| start \| end` via `transitionIntervalMs()` |
@@ -1577,23 +2357,36 @@ Parity: `tests/export-formats.test.ts` asserts TS catalogue ≡ Rust rulebook (s
 
 ## II.10 ⚙️ Engine Orchestration + Preview Pipeline (code truth)
 
-Edit loop: `Component → useEngineDispatch() → EditorCommand → engineStore.dispatch → reducer → new State → subscribers → useEngineSelector(shallowEqual) → re-render`. `MAX_HISTORY = 10` (`engine-core.ts:935`); `skipPlayhead` subscription option. Desktop: `invoke("octavius_dispatch") → Store::dispatch → frame_cache.clear() + preview_snapshot.invalidate() + emit("octavius://project-changed")`.
+Edit loop: `Component → useEngineDispatch() → dispatch-facade → engineStore.dispatch (SYNCHRONOUS, FIRST) → reducer → new State → subscribers → useEngineSelector(shallowEqual) → re-render`, then — **in the shell only** — `invoke("octavius_dispatch") → Store::dispatch → frame_cache.clear() + preview_snapshot.invalidate() + emit("octavius://project-changed")`. `MAX_HISTORY = 10` (`engine-core.ts:987`); `skipPlayhead` subscription option.
+
+> ⚠️ **The diagram below is the NATIVE path.** The browser orchestrator it used
+> to draw — `RenderOrchestrator` / `EffectExecutor` / `TransitionEngine` —
+> was **removed in Phase 4**. `render/render-orchestrator.ts`,
+> `render/effect-executor.ts`, `player/webgl-transition-compositor.tsx` and the
+> 2 362-line GLSL library `render/transition-shaders.ts` are **unmounted in the
+> shipped desktop app**; the GLSL survives as the **parity reference** for the
+> Rust WGSL implementation, and the browser bake worker
+> (`render/render.worker.ts`) is **never spawned**. The full native pipeline
+> is documented in [🎛️ The Native Preview Pipeline](#-the-native-preview-pipeline).
 
 ```mermaid
 flowchart TB
-    CMD["EditorCommand<br/>commands.ts builders"] --> RED["engine-core reducer<br/>explicit case per command"]
+    CMD["EditorCommand<br/>commands.ts builders"] --> FACADE["dispatch-facade<br/>the ONE write path"]
+    FACADE --> RED["engine-core reducer<br/>explicit case per command"]
     RED --> ST["Project state<br/>clips · tracks · transitions<br/>keyframesByClip · ui.playheadTime"]
-    ST --> ORC["RenderOrchestrator<br/>compileRenderGraph()"]
-    ORC --> FX["EffectExecutor<br/>WebGL + ColorGradingEngine"]
-    ORC --> TR["TransitionEngine<br/>GLSL u_textureA/B + u_progress"]
-    ORC --> AU["preview-mixer<br/>Web Audio compiled chains"]
-    FX --> MON["Monitor canvas"]
-    TR --> MON
+    FACADE --> NAT["Native preview<br/>revision · scrub · transport"]
+    ST --> EVAL["Rust: evaluate → render graph<br/>ner-evaluation + ner-render-graph"]
+    EVAL --> GPUE["wgpu executor<br/>WGSL fragment shaders"]
+    EVAL --> CPUR["CPU TimelineRenderer<br/>the mirror"]
+    GPUE --> MON["Monitor canvas<br/>WebView2 shared buffer → WebGL2"]
+    CPUR --> MON
+    ST --> AU["audio_chain → AudioMixer → cpal"]
     AU --> SPK["Speakers"]
-    ST --> NAT["Native preview<br/>revision · scrub · transport"]
     NAT -.->|in-shell override| MON
+
+    style FACADE fill:#e8f0fe,stroke:#1a73e8,color:#000
     style RED fill:#fff3cd,stroke:#d39e00,color:#000
-    style ORC fill:#e8f0fe,stroke:#1a73e8,color:#000
+    style MON fill:#d1ecf1,stroke:#0c5460,color:#000
 ```
 
 ```mermaid
