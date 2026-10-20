@@ -864,7 +864,7 @@ const updateParam = useCallback((key: string, value: any) => {
         saturationRange: { min: 0, max: 100 },
         lumaRange: { min: 0, max: 100 },
       },
-      refine: { denoise: 0, blur: 0 },
+      refine: { denoise: 0, blur: 0, feather: 2 },
       correction: {
         enabled: true,
         color: { r: 0, g: 0, b: 0 },
@@ -1739,6 +1739,9 @@ const updateParam = useCallback((key: string, value: any) => {
             <div className="text-[8px] text-muted-foreground font-medium mt-2 mb-1">Refine</div>
             <ControlRow label="Denoise" value={getParam("hslSecondary.refine.denoise", 0)} min={0} max={100} onChange={(v) => updateParam("hslSecondary.refine.denoise", v)} onReset={() => { updateParam("hslSecondary.refine.denoise", 0); setRefreshKey(k => k + 1); }} />
             <ControlRow label="Blur" value={getParam("hslSecondary.refine.blur", 0)} min={0} max={100} onChange={(v) => updateParam("hslSecondary.refine.blur", v)} onReset={() => { updateParam("hslSecondary.refine.blur", 0); setRefreshKey(k => k + 1); }} />
+            {/* Feather = % of the key range width. Default 2 is what the
+                renderers used to hard-code, so the shipped look is unchanged. */}
+            <ControlRow label="Feather" value={getParam("hslSecondary.refine.feather", 2)} min={0} max={100} onChange={(v) => updateParam("hslSecondary.refine.feather", v)} onReset={() => { updateParam("hslSecondary.refine.feather", 2); setRefreshKey(k => k + 1); }} />
             
             {/* Correction */}
             <div className="text-[8px] text-muted-foreground font-medium mt-2 mb-1">Correction</div>
