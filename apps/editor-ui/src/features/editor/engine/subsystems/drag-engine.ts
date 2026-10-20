@@ -7,6 +7,7 @@
 
 import { engineStore, type Clip } from "../engine-core";
 import { moveClip } from "../commands";
+import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 
 export interface DragState {
   clipId: string;
@@ -43,7 +44,10 @@ class DragEngine {
     const deltaMs = deltaX / pixelsPerMs;
     const newFrom = Math.max(0, this.activeDrag.originalDisplay.from + deltaMs);
 
-    engineStore.dispatch(
+    // A clip drag is render-affecting: the move must reach the native store
+    // so the Program Monitor shows the clip where the editor shows it. A
+    // direct `engineStore.dispatch` would move the TypeScript mirror only.
+    void dispatchEditorCommand(
       moveClip(this.activeDrag.clipId, newFrom, this.activeDrag.trackId)
     );
 
