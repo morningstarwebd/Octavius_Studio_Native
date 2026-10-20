@@ -31,6 +31,10 @@ fn gpu_failure_reason(reason: GpuFetchFailureReason) -> FrameFetchFailureReason 
         GpuFetchFailureReason::ProviderNotFound => FrameFetchFailureReason::NoProvider,
         GpuFetchFailureReason::DecodeFailed => FrameFetchFailureReason::DecodeError,
         GpuFetchFailureReason::Cancelled => FrameFetchFailureReason::Cancelled,
+        // A frame that arrived with the wrong shape or a broken byte count is
+        // a genuine provider fault, exactly like a decode error: it must fail
+        // the frame loudly instead of being published as pixels.
+        GpuFetchFailureReason::InvalidFrame => FrameFetchFailureReason::DecodeError,
     }
 }
 
@@ -476,6 +480,20 @@ impl RenderPipeline {
     /// contract as the CPU renderer's, so the still verdict treats GPU and
     /// CPU frames identically. A fetch both renderers attempted (GPU fails,
     /// CPU fallback retries) is reported once.
+    /// Drop every held "last good" media texture.
+    ///
+    /// The hold replays the previous frame when a live fetch misses. That is
+    /// only correct within ONE session and ONE device: after a project change
+    /// the held frame is foreign, and after a device change it belongs to a
+    /// dead device. The export runtime creates a fresh pipeline per job, so
+    /// the hold never crosses a session boundary there; this is the explicit
+    /// hook for a pipeline that outlives one.
+    pub fn invalidate_held_media(&mut self) {
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.invalidate_held_media();
+        }
+    }
+
     pub fn take_fetch_failures(&mut self) -> Vec<FrameFetchFailure> {
         // Drain the executor first and collect eagerly: the conversion below
         // borrows `self` for the clip index while the CPU drain needs `&mut`,
@@ -608,7 +626,14 @@ impl RenderPipeline {
     /// Build the exact RenderGraph this pipeline would render for an evaluated
     /// frame, using the pipeline's configured canvas geometry. Diagnostic-only:
     /// never rendered, so the CPU/GPU path and the executor are untouched.
-    pub fn graph_for(&self, evaluated: &EvaluatedFrame) -> ner_render_graph::types::RenderGraph {
+    ///
+    /// Returns the typed build error when the frame cannot be built honestly
+    /// (a BETWEEN transition without its partner, an unknown kind).
+    pub fn graph_for(
+        &self,
+        evaluated: &EvaluatedFrame,
+    ) -> Result<ner_render_graph::types::RenderGraph, ner_render_graph::types::RenderGraphBuildError>
+    {
         RenderGraphBuilder::build(
             evaluated,
             self.width,
@@ -752,13 +777,38 @@ impl RenderPipeline {
                 bg[2] as f32 / 255.0,
                 bg[3] as f32 / 255.0,
             ];
-            let graph = RenderGraphBuilder::build(
+            // A frame that cannot be built honestly (a BETWEEN transition
+            // without its partner, an unknown transition kind) is an ERROR,
+            // not a cross-dissolve and not a panic. The caller holds its
+            // last complete frame and reports the problem.
+            let graph = match RenderGraphBuilder::build(
                 evaluated,
                 self.width,
                 self.height,
                 graph_background,
                 self.color_space,
-            );
+            ) {
+                Ok(graph) => graph,
+                Err(e) => {
+                    tracing::error!(
+                        "[RENDER_PIPELINE] cannot build the render graph: {e}"
+                    );
+                    // Fall through to the CPU renderer, which evaluates the
+                    // same frame without a graph. If it cannot either, its
+                    // own error propagates.
+                    self.last_backend = Backend::Cpu;
+                    let t_cpu = std::time::Instant::now();
+                    let result = self.cpu.render_frame_timed(evaluated, providers);
+                    if log_timing {
+                        tracing::info!(
+                            "[PIPELINE_TIMING] frame={} backend=CPU render_ms={}",
+                            frame_idx,
+                            t_cpu.elapsed().as_millis(),
+                        );
+                    }
+                    return result.map(|(rendered, timings)| (rendered, timings, Backend::Cpu));
+                }
+            };
             let graph_build_us = t_graph.elapsed().as_micros() as u64;
             // Clip coverage for the black-frame signal, computed exactly like
             // the CPU renderer's: `evaluated` = every clip the evaluator
