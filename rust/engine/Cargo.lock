@@ -2149,6 +2149,7 @@ dependencies = [
  "ner-decoder",
  "ner-encoder",
  "ner-evaluation",
+ "ner-gpu",
  "ner-muxer",
  "ner-protocol",
  "ner-renderer",
