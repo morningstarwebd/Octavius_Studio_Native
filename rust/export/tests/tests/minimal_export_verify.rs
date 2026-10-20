@@ -927,7 +927,7 @@ async fn media_transform_geometry_four_quadrant() {
     //    (320,180) and the composite layer's dest_rect must be (0,0,640,360).
     {
         let pipeline = RenderPipeline::with_backend(CANVAS_W, CANVAS_H, Some(Backend::Cpu)).await;
-        let graph = pipeline.graph_for(&evaluated);
+        let graph = pipeline.graph_for(&evaluated).expect("graph builds");
         let mut transform_pivot: Option<(f64, f64)> = None;
         let mut media_rect: Option<ner_render_graph::types::LayerRect> = None;
         for node in &graph.nodes {
