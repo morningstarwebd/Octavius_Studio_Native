@@ -109,13 +109,20 @@ impl WarmRequestQueue {
         Self::default()
     }
 
-    /// Note that the frames around `time_ms` of `src` will be needed soon.
+    /// Note that the frames around `time_ms` of the source behind
+    /// `provider_key` will be needed soon.
+    ///
+    /// The key is the CLIP-SPECIFIC provider key, not the bare `src`: the key
+    /// names the decoder CURSOR the clip reads from, and the bare `src` names
+    /// the source's PRIMARY cursor — a different cursor whenever the clip
+    /// conflicts with another clip of the same file.
+    ///
     /// Cheap enough to call per rendered clip: one lock, one hash probe.
-    pub fn push(&self, src: &str, time_ms: f64) {
+    pub fn push(&self, provider_key: &str, time_ms: f64) {
         // 100 ms bucket: two requests inside one bucket are the same frame
         // for every practical purpose, and the bucket keeps `recent` bounded
         // by the number of distinct frames in flight.
-        let key = (src.to_string(), (time_ms / 100.0).round() as i64);
+        let key = (provider_key.to_string(), (time_ms / 100.0).round() as i64);
         {
             let mut recent = self
                 .recent
@@ -136,10 +143,10 @@ impl WarmRequestQueue {
             .pending
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if pending.iter().any(|(s, t)| s == src && (*t - time_ms).abs() < 1.0) {
+        if pending.iter().any(|(s, t)| s == provider_key && (*t - time_ms).abs() < 1.0) {
             return;
         }
-        pending.push_back((src.to_string(), time_ms));
+        pending.push_back((provider_key.to_string(), time_ms));
         while pending.len() > WARM_QUEUE_LIMIT {
             pending.pop_front();
         }
@@ -1571,20 +1578,34 @@ impl PreviewRenderContext {
                     let Some(media) = clip.media.as_ref() else {
                         continue;
                     };
-                    if !providers.contains_key(&media.src) {
+                    // The CLIP-SPECIFIC provider key, not the bare `src`.
+                    //
+                    // The key names the decoder CURSOR this clip reads from.
+                    // The bare `src` names the source's PRIMARY cursor, which
+                    // is a DIFFERENT cursor whenever this clip conflicts with
+                    // another clip of the same file (an overlapping clip, or
+                    // one joined to it by a transition). Warming the bare
+                    // `src` would therefore prime the WRONG decoder and leave
+                    // this clip's own cursor cold.
+                    let warm_key: &str = if media.provider_key.is_empty() {
+                        media.src.as_str()
+                    } else {
+                        media.provider_key.as_str()
+                    };
+                    if !providers.contains_key(warm_key) {
                         continue;
                     }
                     // A few frames ahead of the playhead: covers the clip
                     // boundary and any stream respawn in between.
                     for step in 1..=WARM_AHEAD_FRAMES {
-                        warm.push(&media.src, media.local_time_ms + frame_dur * f64::from(step));
+                        warm.push(warm_key, media.local_time_ms + frame_dur * f64::from(step));
                     }
                     // Dead-tail warm: the outgoing side of a transition lives
                     // here, and its first-ever discovery is a multi-rung
                     // blocking ladder. Doing it here moves that cost off the
                     // render loop entirely.
                     let duration = providers
-                        .get(&media.src)
+                        .get(warm_key)
                         .map(|provider| provider.duration_ms())
                         .unwrap_or(0.0);
                     if duration > 0.0
@@ -1592,7 +1613,7 @@ impl PreviewRenderContext {
                     {
                         for step in 0..=WARM_TAIL_FRAMES {
                             warm.push(
-                                &media.src,
+                                warm_key,
                                 media.local_time_ms + frame_dur * f64::from(step),
                             );
                         }
@@ -2732,6 +2753,7 @@ mod tests {
                 height: 36,
                 data,
                 pts_ms: time_ms,
+                synthetic: false,
             }
         }
 
