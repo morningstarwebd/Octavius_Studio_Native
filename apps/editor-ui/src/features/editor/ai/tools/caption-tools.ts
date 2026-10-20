@@ -83,7 +83,7 @@ export function buildCaptionTools() {
         };
         createCmds.push(addClip(clip, trackId));
         void dispatchEditorCommands(createCmds);
-        engineStore.dispatch(setSelection([clipId]));
+        void dispatchEditorCommand(setSelection([clipId]));
         const added = engineStore.getState().clips[clipId];
         return { ok: true, verified: Boolean(added), clipId, trackId, display: { from, to: from + dur } };
       },
