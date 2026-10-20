@@ -9,6 +9,7 @@ import {
 } from "@/features/editor/engine";
 import { resolveClipStrict, resolutionError } from "./resolve";
 import { requiresApproval } from "./approval-policy";
+import { dispatchEditorCommand } from "@/features/editor/bridge/dispatch-facade";
 
 export function buildTransformTools() {
   return {
@@ -65,7 +66,7 @@ export function buildTransformTools() {
         if (anchorX !== undefined) transformPatch.anchorX = anchorX;
         if (anchorY !== undefined) transformPatch.anchorY = anchorY;
         if (Object.keys(transformPatch).length) {
-          engineStore.dispatch(updateTransform(id, transformPatch as never));
+          void dispatchEditorCommand(updateTransform(id, transformPatch as never));
         }
 
         // Flip + crop + adjustments + timeRemap live on details (the renderer reads details.flipX/Y).
@@ -84,7 +85,7 @@ export function buildTransformTools() {
         if (fadeInMs !== undefined) detailsPatch.fadeInMs = fadeInMs;
         if (fadeOutMs !== undefined) detailsPatch.fadeOutMs = fadeOutMs;
         if (Object.keys(detailsPatch).length) {
-          engineStore.dispatch(updateDetails(id, detailsPatch));
+          void dispatchEditorCommand(updateDetails(id, detailsPatch));
         }
 
         // Engine stores volume 0-100 in details.volume (see setVolume; the
@@ -93,10 +94,10 @@ export function buildTransformTools() {
         let volumeApplied: number | undefined;
         if (volume !== undefined) {
           const percent = Math.max(0, Math.min(100, volume * 100));
-          engineStore.dispatch(setVolume(id, percent));
+          void dispatchEditorCommand(setVolume(id, percent));
           volumeApplied = percent;
         }
-        if (playbackRate !== undefined) engineStore.dispatch(setPlaybackRate(id, playbackRate));
+        if (playbackRate !== undefined) void dispatchEditorCommand(setPlaybackRate(id, playbackRate));
 
         const after = engineStore.getState().clips[id];
         return {
