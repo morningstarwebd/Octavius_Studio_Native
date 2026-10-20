@@ -2200,6 +2200,25 @@ static CTL_LUMETRI_COLOR: &[EffectControl] = &[
         animatable: true,
     },
     EffectControl {
+        // The HSL key-mask feather, as a PERCENTAGE of the range width.
+        //
+        // It was hard-coded to 2 % in the CPU renderer, in the WGSL kernel
+        // and in the browser GLSL, so this control had no effect on the
+        // native render. The canonical field is `hslSecondary.refine.feather`
+        // (the TypeScript model owns it); the default of 2 reproduces the
+        // retired hard-coded behaviour exactly.
+        key: "hslSecondary.refine.feather",
+        label: "Feather",
+        kind: EffectControlType::Range,
+        default: EffectDefault::Num(2.0),
+        min: Some(0.0),
+        max: Some(100.0),
+        step: Some(1.0),
+        unit: Some("%"),
+        options: &[],
+        animatable: true,
+    },
+    EffectControl {
         key: "hslSecondary.correction.showMask",
         label: "Show Mask",
         kind: EffectControlType::Toggle,
