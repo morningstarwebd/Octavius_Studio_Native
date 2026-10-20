@@ -3,6 +3,7 @@ import {
 	removeKeyframeTrack,
 	setKeyframeTrack,
 	updateDetails,
+	type EditorCommand,
 } from "@/features/editor/engine";
 import {
 	type KeyframeTrack,
@@ -26,6 +27,7 @@ import {
 import { buildProjectDigest, digestTokenCost } from "../runtime/context-digest";
 import { requiresApproval } from "./approval-policy";
 import { resolutionError, resolveClipStrict } from "./resolve";
+import { dispatchEditorCommands } from "@/features/editor/bridge/dispatch-facade";
 
 export function buildAgentTools() {
 	return {
@@ -194,18 +196,23 @@ export function buildAgentTools() {
 
 				engineStore.beginBatch();
 				try {
+					// ONE gesture, ONE ordered native batch: the ramp replaces the
+					// existing timeRemap track and neutralises the static rate, so
+					// they must cross the boundary together (and as one undo entry).
+					const rampCmds: EditorCommand[] = [];
 					// Replace any existing timeRemap track with the ramp.
 					if (engineStore.getState().keyframesByClip?.[clip.id]?.timeRemap) {
-						engineStore.dispatch(removeKeyframeTrack(clip.id, "timeRemap"));
+						rampCmds.push(removeKeyframeTrack(clip.id, "timeRemap"));
 					}
-					engineStore.dispatch(setKeyframeTrack(clip.id, "timeRemap", track));
+					rampCmds.push(setKeyframeTrack(clip.id, "timeRemap", track));
 					// Neutral static rate so the keyframe ramp is the single source of truth.
 					if (
 						clip.details?.playbackRate !== undefined &&
 						clip.details.playbackRate !== 1
 					) {
-						engineStore.dispatch(updateDetails(clip.id, { playbackRate: 1 }));
+						rampCmds.push(updateDetails(clip.id, { playbackRate: 1 }));
 					}
+					void dispatchEditorCommands(rampCmds);
 				} finally {
 					engineStore.endBatch(`Speed ramp (${mode})`);
 				}
