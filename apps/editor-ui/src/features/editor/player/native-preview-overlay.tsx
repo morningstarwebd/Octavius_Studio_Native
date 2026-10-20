@@ -51,7 +51,7 @@
  * quality decision now that base64-over-IPC is no longer the live transport.
  */
 
-import React, { useEffect, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import {
 	deactivateSharedPreview,
 	getVisibleNativePreviewImage,
@@ -63,6 +63,7 @@ import {
 	reportNativePreviewDecodeError,
 	reportNativePreviewDecoded,
 	subscribeNativePreviewChange,
+	unregisterSharedPreviewCanvas,
 } from "./native-preview";
 
 /**
@@ -116,6 +117,21 @@ const NativePreviewOverlay: React.FC = () => {
 		if (!gateOpen) deactivateSharedPreview();
 	}, [gateOpen]);
 
+	// The shared canvas registry holds MORE THAN ONE canvas (a compare view
+	// mounts an original surface and a graded surface), so this component
+	// must deregister ITS OWN canvas on unmount. React's ref callback only
+	// reports `null` on unmount, which does not say which canvas went away —
+	// hence the element captured here.
+	const canvasElRef = useRef<HTMLCanvasElement | null>(null);
+	const registerCanvas = useCallback((el: HTMLCanvasElement | null) => {
+		const previous = canvasElRef.current;
+		if (previous && previous !== el) {
+			unregisterSharedPreviewCanvas(previous);
+		}
+		canvasElRef.current = el;
+		registerSharedPreviewCanvas(el);
+	}, []);
+
 	// No VISIBLE native pixels → paint nothing and let the layers below show.
 	// This is the normal state in the browser, in the shell until the user
 	// enables preview, and — since P1 — at all times while preview is OFF,
@@ -127,7 +143,7 @@ const NativePreviewOverlay: React.FC = () => {
 		return (
 			<canvas
 				{...{ [NATIVE_SHARED_PREVIEW_CANVAS_ATTR]: "" }}
-				ref={registerSharedPreviewCanvas}
+				ref={registerCanvas}
 				style={{
 					position: "absolute",
 					inset: 0,
