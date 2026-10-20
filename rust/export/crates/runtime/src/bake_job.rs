@@ -192,20 +192,11 @@ async fn render_bake_to_prores(
 
     let mut encoder = VideoEncoder::new(width, height, fps);
 
-    // Build providers for all kept clips
-    let mut providers = std::collections::HashMap::new();
-    for clip in &project.clips {
-        if clip.clip_type == ner_snapshot::ClipType::Audio {
-            continue;
-        }
-        if let Some(src) = clip.details.get("src").and_then(|s| s.as_str()) {
-            if !providers.contains_key(src) {
-                if let Ok(p) = asset_store.get_provider(src).await {
-                    providers.insert(src.to_string(), p);
-                }
-            }
-        }
-    }
+    // Build providers for all kept clips, keyed by each CLIP's provider key
+    // (see `provider_map`): two clips of one file that conflict get
+    // independent decoder cursors.
+    let provider_build = crate::provider_map::build_provider_map(&mut asset_store, &project).await;
+    let providers = provider_build.providers;
 
     // Frame loop — bake-local time 0 == original windowFrom (pruned display rebased)
     for frame_idx in 0..total_frames {
