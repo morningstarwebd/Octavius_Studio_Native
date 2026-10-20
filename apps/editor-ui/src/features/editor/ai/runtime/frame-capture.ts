@@ -23,6 +23,7 @@ import {
 } from "@/features/editor/preview-readback/preview-readback";
 import { driveNativeTransport } from "@/features/editor/player/native-transport-driver";
 import { driveNativeAudio } from "@/features/editor/player/native-audio-driver";
+import { dispatchEditorCommand } from "@/features/editor/bridge/dispatch-facade";
 
 export interface QueuedVisionFrame {
 	id: string;
@@ -124,7 +125,7 @@ export async function captureFrameAt(
 	const beforeSequence = before?.sequence ?? null;
 
 	if ((engineStore.getState() as any).ui?.playheadTime !== t) {
-		engineStore.dispatch(setPlayhead(t));
+		void dispatchEditorCommand(setPlayhead(t));
 		await driveNativeTransport({ type: "seek", timeMs: t });
 		driveNativeAudio({ type: "seek", timeMs: t });
 	}
