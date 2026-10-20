@@ -3,8 +3,9 @@
  * Now uses engine store instead of Zustand
  */
 
-import { useFolderState, engineStore } from "../engine";
+import { useFolderState } from "../engine";
 import { setFolderState as setFolderStateCmd } from "../engine/commands";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 
 interface IFolderStore {
   valueFolder: string;
@@ -18,13 +19,13 @@ export function useFolderStore(): IFolderStore {
   
   return {
     valueFolder,
-    setValueFolder: (valueFolder: string) => engineStore.dispatch(setFolderStateCmd({ valueFolder })),
+    setValueFolder: (valueFolder: string) => void dispatchEditorCommand(setFolderStateCmd({ valueFolder })),
     videos: folderVideos,
     setVideos: (videosOrUpdater: any[] | ((prev: any[]) => any[])) => {
       const videos = typeof videosOrUpdater === "function" 
         ? videosOrUpdater(folderVideos) 
         : videosOrUpdater;
-      engineStore.dispatch(setFolderStateCmd({ folderVideos: videos }));
+      void dispatchEditorCommand(setFolderStateCmd({ folderVideos: videos }));
     },
   };
 }
