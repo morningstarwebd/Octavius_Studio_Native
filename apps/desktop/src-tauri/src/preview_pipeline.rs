@@ -394,9 +394,7 @@ pub(crate) fn leaded_target_index(
         return desired_index;
     }
     let frame_ms = 1000.0 / fps.max(1e-6);
-    if frame_ms > 0.0
-        && crate::compute_time_for_frame(target, fps) + frame_ms > duration_ms
-    {
+    if frame_ms > 0.0 && crate::compute_time_for_frame(target, fps) + frame_ms > duration_ms {
         desired_index
     } else {
         target
@@ -2043,10 +2041,20 @@ fn queue_fast_path_warm_requests(
         raw.max(plan.trim_from)
     };
     let frame_duration_ms = 1000.0 / fps.max(1.0);
+    // The CLIP-SPECIFIC provider key, not the bare `src`: the key names the
+    // decoder CURSOR this clip reads from. Warming the bare `src` would prime
+    // the source's PRIMARY cursor — a different cursor when this clip
+    // conflicts with another clip of the same file — and leave this clip's own
+    // cursor cold.
+    let warm_key = if plan.provider_key.is_empty() {
+        plan.src.as_str()
+    } else {
+        plan.provider_key.as_str()
+    };
     for step in 1..=3 {
         let source_ms = local_ms + frame_duration_ms * f64::from(step);
         if duration_ms <= 0.0 || source_ms < duration_ms {
-            warm_requests.push(&plan.src, source_ms);
+            warm_requests.push(warm_key, source_ms);
         }
     }
 }
@@ -2138,7 +2146,14 @@ pub fn render_frame_fast(
     // leave the non-blocking decoder permanently behind while every tick only
     // returns HoldLast.
     if let Some(warm_requests) = warm_requests {
-        if let Some(provider) = snapshot.providers.get(&plan.src) {
+        // The CLIP-SPECIFIC provider first — the key names the decoder CURSOR
+        // this clip reads from. The bare `src` is the source's PRIMARY cursor
+        // and is a fallback only.
+        let provider = snapshot
+            .providers
+            .get(&plan.provider_key)
+            .or_else(|| snapshot.providers.get(&plan.src));
+        if let Some(provider) = provider {
             queue_fast_path_warm_requests(
                 &plan,
                 time_ms,
@@ -2288,6 +2303,7 @@ mod tests {
     fn fast_path_feeds_the_decode_warmer_for_the_next_visible_source_frames() {
         let plan = octavius_playback::fast_path::FastPathPlan {
             src: "asset://clip.mp4".to_string(),
+            provider_key: ner_evaluation::provider_key_for("asset://clip.mp4", "clip-1"),
             display_from: 1_000.0,
             display_to: 2_000.0,
             trim_from: 5_000.0,
@@ -2301,7 +2317,8 @@ mod tests {
         warm.drain_into(&mut requests);
 
         assert_eq!(requests.len(), 1);
-        assert_eq!(requests[0].0, "asset://clip.mp4");
+        // The warm request names the CLIP'S cursor, not the bare `src`.
+        assert_eq!(requests[0].0, plan.provider_key);
         assert!((requests[0].1 - (5_100.0 + 1_000.0 / 30.0)).abs() < 0.01);
     }
 
@@ -2507,8 +2524,7 @@ mod tests {
         // …and a newer revision advances the watermark.
         ring.publish(frame_at(23), FrameControl::new(23, 766_000, 2, 7))
             .expect("a newer revision advances");
-        let stale_again =
-            ring.publish(frame_at(24), FrameControl::new(24, 799_300, 2, 6));
+        let stale_again = ring.publish(frame_at(24), FrameControl::new(24, 799_300, 2, 6));
         assert!(
             matches!(
                 stale_again,
@@ -3840,7 +3856,10 @@ mod tests {
             .expect("the peek left the frame in the queue");
         assert_eq!(frame.key.frame_index, 4);
         assert_eq!(descriptor.sequence(), 4);
-        assert_eq!(skipped, 1, "the older frame is coalesced, not consumed twice");
+        assert_eq!(
+            skipped, 1,
+            "the older frame is coalesced, not consumed twice"
+        );
         assert!(ring.release(descriptor.slot()));
         assert!(
             ring.take_latest().is_none(),
