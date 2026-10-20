@@ -377,7 +377,7 @@ export function __resetSharedPreviewForTests(): void {
 	lastMetadata = null;
 	active = false;
 	uploadScheduled = false;
-	canvas = null;
+	canvases.clear();
 	changeListeners.clear();
 	bridgeState = "uninstalled";
 	bridgeWarned = false;
@@ -443,8 +443,16 @@ let lastKey: { sequence: number; ringSequence: number } | null = null;
 let lastMetadata: SharedPreviewFrameMetadata | null = null;
 /** True once a shared frame has arrived and no fallback/error cleared it. */
 let active = false;
-/** The registered persistent canvas, or `null` before it mounts. */
-let canvas: HTMLCanvasElement | null = null;
+/**
+ * The registered persistent canvases.
+ *
+ * There is normally exactly ONE program monitor, but a compare view mounts
+ * two surfaces (the original half and the graded half) and BOTH must show
+ * the frame. A single slot would let the second registration steal the
+ * frames from the first — the un-upgraded half would go black — so the
+ * registry is a set and every registered canvas receives every frame.
+ */
+const canvases = new Set<HTMLCanvasElement>();
 let uploadScheduled = false;
 let installed = false;
 let hostListener: ((event: WebView2SharedBufferEvent) => void) | null = null;
@@ -501,7 +509,7 @@ function isNewerThanLast(metadata: SharedPreviewFrameMetadata): boolean {
 }
 
 function scheduleUpload(): void {
-	if (uploadScheduled || !pending || !canvas) return;
+	if (uploadScheduled || !pending || canvases.size === 0) return;
 	if (typeof requestAnimationFrame !== "function") return;
 	uploadScheduled = true;
 	requestAnimationFrame(() => {
@@ -514,7 +522,7 @@ function scheduleUpload(): void {
 function flushPending(): void {
 	const job = pending;
 	pending = null;
-	if (!job || !canvas) {
+	if (!job || canvases.size === 0) {
 		pending = job;
 		return;
 	}
@@ -522,19 +530,24 @@ function flushPending(): void {
 	// call on the main thread, so it is a candidate for a long task and must be
 	// attributable. Off by default, in which case this is one boolean read.
 	markSpan("preview.shared.upload", () => {
-		if (
-			uploadSharedPreviewFrame(
-				canvas as HTMLCanvasElement,
-				job.buffer,
-				job.metadata,
-			)
-		) {
+		// Every registered surface gets the frame: a compare view mounts two
+		// monitors (original + graded) and both must show the same frame.
+		let delivered = 0;
+		for (const target of [...canvases]) {
+			if (
+				uploadSharedPreviewFrame(target, job.buffer, job.metadata)
+			) {
+				delivered += 1;
+			} else {
+				errorCount += 1;
+			}
+		}
+		if (delivered > 0) {
 			uploadedCount += 1;
 			presentedCount += 1;
 			notePresent();
 			setActive(true);
 		} else {
-			errorCount += 1;
 			setActive(false);
 		}
 	});
@@ -659,7 +672,7 @@ export function noteSharedPreviewFallback(): void {
 		releaseBuffer(pending.buffer);
 		pending = null;
 	}
-	if (canvas) clearSharedPreviewCanvas(canvas);
+	for (const target of [...canvases]) clearSharedPreviewCanvas(target);
 	setActive(false);
 }
 
@@ -674,17 +687,35 @@ export function deactivateSharedPreview(): void {
 
 /**
  * Register the persistent program-monitor canvas. The ref callback form
- * (`ref={registerSharedPreviewCanvas}`) registers on mount and unregisters
- * on unmount; a pending frame uploads as soon as the canvas exists.
+ * (`ref={registerSharedPreviewCanvas}`) registers on mount; a pending frame
+ * uploads as soon as a canvas exists.
+ *
+ * More than one canvas may be registered at a time (a compare view mounts
+ * an original surface and a graded surface); every registered canvas
+ * receives every frame. Unmounting a canvas must go through
+ * `unregisterSharedPreviewCanvas` with the element itself — React's ref
+ * callback only hands back `null` on unmount, which says nothing about
+ * WHICH canvas went away.
  */
 export function registerSharedPreviewCanvas(
 	next: HTMLCanvasElement | null,
 ): void {
-	canvas = next;
-	if (canvas) {
-		canvas.addEventListener("webglcontextlost", onContextLost);
-		scheduleUpload();
-	}
+	if (!next) return;
+	if (canvases.has(next)) return;
+	canvases.add(next);
+	next.addEventListener("webglcontextlost", onContextLost);
+	scheduleUpload();
+}
+
+/**
+ * Drop a canvas from the registry. The canvas keeps its last frame; the
+ * next frame simply stops arriving.
+ */
+export function unregisterSharedPreviewCanvas(
+	target: HTMLCanvasElement,
+): void {
+	if (!canvases.delete(target)) return;
+	target.removeEventListener("webglcontextlost", onContextLost);
 }
 
 function onContextLost(event: Event): void {
