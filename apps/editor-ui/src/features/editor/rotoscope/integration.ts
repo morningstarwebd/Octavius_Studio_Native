@@ -27,6 +27,7 @@ import {
 	selectRotoscopeSubjectTrack,
 	selectTrackAboveRotoscopeSubject,
 } from "../engine/selectors";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 export interface ApplyRotoscopeArgs {
 	sourceVideoClipId: string;
 	sourceTrackId: string;
@@ -86,7 +87,7 @@ export function applyRotoscopeToTimeline(
 	// 1. Insert a fresh track immediately above the source. The reducer
 	//    creates the new track with the right type/group/order; we then
 	//    read it back as the new subject track.
-	engineStore.dispatch(insertTrackAbove(sourceTrackId));
+	void dispatchEditorCommand(insertTrackAbove(sourceTrackId));
 	const afterInsert = engineStore.getState();
 	const ordered = selectOrderedTracks(afterInsert);
 	const srcIdx = ordered.findIndex((t) => t.id === sourceTrackId);
@@ -136,11 +137,11 @@ export function applyRotoscopeToTimeline(
 		effectIds: [],
 		keyframeIds: [],
 	};
-  engineStore.dispatch(addClip(subjectClip, subjectTrackId));
+  void dispatchEditorCommand(addClip(subjectClip, subjectTrackId));
 
   // Hide the original source segment so only the cutout is visible; it stays on the
   // timeline (linked) and can be re-enabled from the clip menu.
-  engineStore.dispatch({
+  void dispatchEditorCommand({
     type: "UPDATE_CLIP",
     payload: { clipId: args.sourceVideoClipId, details: { enabled: false } },
   });
@@ -150,7 +151,7 @@ export function applyRotoscopeToTimeline(
   //    rotoscopeMatteSetId + rotoscopeMatteVersion to composite the
   //    IndexedDB-stored matte via player/items/roto-subject.tsx +
   //    rotoscope/render/matte-source.ts; no server artifact is referenced.
-	engineStore.dispatch(
+	void dispatchEditorCommand(
 		setClipRotoscopeFlags(subjectClipId, {
 			isRotoscopeSubject: true,
 			rotoscopeSourceTrackId: sourceTrackId,
@@ -160,7 +161,7 @@ export function applyRotoscopeToTimeline(
 	);
 
 	// 4. Link the subject to the source so they move together.
-	engineStore.dispatch(linkClips([args.sourceVideoClipId, subjectClipId]));
+	void dispatchEditorCommand(linkClips([args.sourceVideoClipId, subjectClipId]));
 
 	return { subjectClipId, subjectTrackId };
 }
@@ -192,7 +193,7 @@ export function resolveTextInsertTrack(): Track | null {
 	if (!sourceTrack) {
 		// No source track we can target. Fall back to placing below subject.
 		if (subjectTrack) {
-			engineStore.dispatch(insertTrackBelow(subjectTrack.id));
+			void dispatchEditorCommand(insertTrackBelow(subjectTrack.id));
 			const after = engineStore.getState();
 			const ordered = selectOrderedTracks(after);
 			const sIdx = ordered.findIndex((t) => t.id === subjectTrack.id);
@@ -207,7 +208,7 @@ export function resolveTextInsertTrack(): Track | null {
 	// new text track BELOW that text and ABOVE the subject. Simpler:
 	// insertTrackBelow(sourceTrackId), which always lands between the
 	// source and whatever is directly above it.
-	engineStore.dispatch(insertTrackBelow(sourceTrack.id));
+	void dispatchEditorCommand(insertTrackBelow(sourceTrack.id));
 	const after = engineStore.getState();
 	const ordered = selectOrderedTracks(after);
 	const sIdx = ordered.findIndex((t) => t.id === sourceTrack.id);
