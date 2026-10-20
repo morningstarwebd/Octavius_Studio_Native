@@ -8,8 +8,7 @@ import {
   setSelection, 
   setPlayhead, 
   moveClip, 
-  splitClip, 
-  setScroll, 
+  splitClip,
   addClip,
   selectClip,
   addTrack
@@ -46,12 +45,12 @@ export function useToolBehavior(activeTool: EditorTool) {
         if (e.shiftKey || e.ctrlKey || e.metaKey) {
           const currentSelection = state.ui?.selection ?? [];
           if (currentSelection.includes(clipId)) {
-            engineStore.dispatch(setSelection(currentSelection.filter(id => id !== clipId)));
+            void dispatchEditorCommand(setSelection(currentSelection.filter(id => id !== clipId)));
           } else {
-            engineStore.dispatch(setSelection([...currentSelection, clipId]));
+            void dispatchEditorCommand(setSelection([...currentSelection, clipId]));
           }
         } else {
-          engineStore.dispatch(setSelection([clipId]));
+          void dispatchEditorCommand(setSelection([clipId]));
         }
         break;
       }
@@ -65,7 +64,7 @@ export function useToolBehavior(activeTool: EditorTool) {
           allTracks: e.shiftKey,
         });
         if (ids.length > 0) {
-          engineStore.dispatch(setSelection(ids));
+          void dispatchEditorCommand(setSelection(ids));
         }
         break;
       }
@@ -98,7 +97,7 @@ export function useToolBehavior(activeTool: EditorTool) {
     switch (activeTool) {
       case "select":
         if ((e.target as HTMLElement).classList.contains('timeline-area')) {
-          engineStore.dispatch(setSelection([]));
+          void dispatchEditorCommand(setSelection([]));
         }
         break;
         
@@ -108,7 +107,7 @@ export function useToolBehavior(activeTool: EditorTool) {
           allTracks: true,
         });
         if (ids.length > 0) {
-          engineStore.dispatch(setSelection(ids));
+          void dispatchEditorCommand(setSelection(ids));
         }
         break;
       }
@@ -229,7 +228,7 @@ export function useToolBehavior(activeTool: EditorTool) {
       // (EVAL_DATA text=0).
       createCmds.push(addClip(clip, track.id));
       void dispatchEditorCommands(createCmds);
-      engineStore.dispatch(setSelection([clipId]));
+      void dispatchEditorCommand(setSelection([clipId]));
     } else if (activeTool === "rectangle") {
       const ordered = selectOrderedTracks(state);
       let track = ordered.find(t => t.type === "text");
@@ -288,20 +287,7 @@ export function useToolBehavior(activeTool: EditorTool) {
       // Same rule as the text tool: track+clip cross together, in order.
       createCmds.push(addClip(clip, track.id));
       void dispatchEditorCommands(createCmds);
-      engineStore.dispatch(setSelection([clipId]));
-    }
-  }, [activeTool]);
-
-  const handlePan = useCallback((deltaX: number, deltaY: number) => {
-    if (activeTool === "hand") {
-      const state = engineStore.getState();
-      const currentScrollX = state.ui?.scrollX ?? 0;
-      const currentScrollY = state.ui?.scrollY ?? 0;
-      
-      engineStore.dispatch(setScroll(
-        Math.max(0, currentScrollX - deltaX),
-        Math.max(0, currentScrollY - deltaY)
-      ));
+      void dispatchEditorCommand(setSelection([clipId]));
     }
   }, [activeTool]);
 
@@ -341,7 +327,6 @@ export function useToolBehavior(activeTool: EditorTool) {
     handleClipDrag,
     handleClipDragEnd,
     handleCanvasClick,
-    handlePan,
     handleTrim,
     isDragging,
   };
