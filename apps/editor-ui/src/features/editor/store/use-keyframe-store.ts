@@ -40,6 +40,7 @@ import {
 import { engineStore } from "../engine";
 import { setKeyframeTrack, removeKeyframeTrack, clearKeyframesForClip } from "../engine/commands";
 import { nativeContentRouter } from "../bridge/native-content-driver";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 import {
   BUILTIN_PROPERTIES,
   resolvePropertyDefinition,
@@ -223,14 +224,13 @@ function trackKey(track: KeyframeTrack | undefined, id: string) {
  * ran via syncToEngine; this is the fire-and-forget native leg over the
  * matching octavius_keyframe_* endpoint. Whole-track ops (handles, presets,
  * enable/disable, clip removal) have no per-key native counterpart and ride
- * SET_KEYFRAME_TRACK-family commands through octavius_dispatch instead.
+ * SET_KEYFRAME_TRACK-family commands through the dispatch facade instead.
  */
 function mirrorKeyframeOp(
-  leg: "add" | "remove" | "move" | "update" | "track",
+  leg: "add" | "remove" | "move" | "update",
   clipId: string,
   property: PropertyId,
   key?: { id: string; time: number; value: KeyValue; interpolation: InterpolationType },
-  track?: KeyframeTrack,
 ) {
   const base = { clipId, property: property as string };
   const pending = (() => {
@@ -258,9 +258,6 @@ function mirrorKeyframeOp(
           value: key.value,
           interpolation: key.interpolation,
         });
-      case "track":
-        if (!track) return null;
-        return nativeContentRouter.dispatch(setKeyframeTrack(clipId, property, track));
     }
   })();
   if (pending) void pending.catch(reportMirrorError(`keyframe-${leg}`));
@@ -270,7 +267,10 @@ function mirrorKeyframeOp(
 function syncToEngine(clipId: string, property: PropertyId) {
   const track = _keyframesByClip[clipId]?.[property];
   if (track) {
-    engineStore.dispatch(setKeyframeTrack(clipId, property, track));
+    // Facade-routed: the local leg applies synchronously and the SAME
+    // command crosses into the native store, so the native keyframe
+    // track can never lag behind the editor's.
+    void dispatchEditorCommand(setKeyframeTrack(clipId, property, track));
     // Capture AFTER dispatch: the reducer produces a new keyframesByClip
     // object; marking THAT as our last-pushed reference is what tells the
     // hydration subscriber "this external-looking change was ours".
@@ -421,7 +421,7 @@ export function removeEffectParamTracks(clipId: string, effectId?: string): void
   _keyframesByClip = { ..._keyframesByClip, [clipId]: rest };
   emitChange();
   for (const p of doomed) {
-    engineStore.dispatch(removeKeyframeTrack(clipId, p));
+    void dispatchEditorCommand(removeKeyframeTrack(clipId, p));
   }
   const s = engineStore.getState() as { keyframesByClip?: Record<string, ClipKeyframes> };
   _lastPushedEngineKeyframes = s.keyframesByClip;
@@ -591,9 +591,6 @@ export function useKeyframeStore() {
     };
     emitChange();
     syncToEngine(clipId, property);
-    // No per-key native op carries bezier handles: mirror the whole track so
-    // handle edits (any wire shape) still reach native state.
-    mirrorKeyframeOp("track", clipId, property, undefined, updated);
   }, []);
 
   const updatePreset = useCallback((
@@ -613,8 +610,6 @@ export function useKeyframeStore() {
     };
     emitChange();
     syncToEngine(clipId, property);
-    // Presets have no per-key native op: whole-track mirror (see updateHandle).
-    mirrorKeyframeOp("track", clipId, property, undefined, updated);
   }, []);
 
   const getValue = useCallback((
@@ -663,9 +658,6 @@ export function useKeyframeStore() {
     };
     emitChange();
     syncToEngine(clipId, property);
-    // Empty track has no keys: whole-track mirror creates it natively too.
-    const created = _keyframesByClip[clipId]?.[property];
-    if (created) mirrorKeyframeOp("track", clipId, property, undefined, created);
   }, []);
 
   /**
@@ -686,11 +678,9 @@ export function useKeyframeStore() {
       [clipId]: rest,
     };
     emitChange();
-    engineStore.dispatch(removeKeyframeTrack(clipId, property));
-    // Whole-track removal has no per-key form: mirror the command natively.
-    void nativeContentRouter
-      .dispatch(removeKeyframeTrack(clipId, property))
-      .catch(reportMirrorError("keyframe-track-remove"));
+    // Facade-routed: the whole-track removal crosses into the native store
+    // with the same command, so no separate native mirror is needed.
+    void dispatchEditorCommand(removeKeyframeTrack(clipId, property));
     const s = engineStore.getState() as { keyframesByClip?: Record<string, ClipKeyframes> };
     _lastPushedEngineKeyframes = s.keyframesByClip;
   }, []);
@@ -700,10 +690,9 @@ export function useKeyframeStore() {
     const { [clipId]: _, ...rest } = _keyframesByClip;
     _keyframesByClip = rest;
     emitChange();
-    engineStore.dispatch(clearKeyframesForClip(clipId));
-    void nativeContentRouter
-      .dispatch(clearKeyframesForClip(clipId))
-      .catch(reportMirrorError("keyframe-clip-clear"));
+    // Facade-routed: the whole-clip clear crosses into the native store with
+    // the same command, so no separate native mirror is needed.
+    void dispatchEditorCommand(clearKeyframesForClip(clipId));
     const s = engineStore.getState() as { keyframesByClip?: Record<string, ClipKeyframes> };
     _lastPushedEngineKeyframes = s.keyframesByClip;
   }, []);
@@ -743,9 +732,6 @@ export function useKeyframeStore() {
     };
     emitChange();
     syncToEngine(clipId, property);
-    // Multi-key paste (fresh ids minted inside pasteKfs): whole-track mirror
-    // keeps native state exact without id bookkeeping.
-    mirrorKeyframeOp("track", clipId, property, undefined, updated);
     return _clipboard.keyframes.length;
   }, []);
 
