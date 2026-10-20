@@ -25,6 +25,7 @@ pub mod events;
 pub mod export_diag;
 pub mod native_config;
 pub mod pipeline;
+pub mod provider_map;
 pub mod service;
 pub(crate) mod validate;
 
