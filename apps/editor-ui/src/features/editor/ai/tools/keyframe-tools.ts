@@ -27,6 +27,7 @@ import { getEffectDef } from "@/features/editor/data/video-effects";
 import { getAudioEffectDef } from "@/features/editor/data/audio-effects";
 import { resolveClipStrict, resolutionError } from "./resolve";
 import { requiresApproval } from "./approval-policy";
+import { dispatchEditorCommand } from "@/features/editor/bridge/dispatch-facade";
 
 const Interp = z.enum(["linear", "bezier", "hold", "ease-in", "ease-out", "ease-in-out"]);
 
@@ -138,7 +139,7 @@ export function buildKeyframeTools() {
           };
         }
 
-        engineStore.dispatch(setKeyframeTrack(clip.id, track.property, track));
+        void dispatchEditorCommand(setKeyframeTrack(clip.id, track.property, track));
         const after = engineStore.getState().keyframesByClip?.[clip.id]?.[track.property];
         const saved = after?.keyframes.find((k) => k.time === local);
         return {
@@ -182,7 +183,7 @@ export function buildKeyframeTools() {
         if (interpolation !== undefined) track = updateKeyframeInterpolation(track, kf.id, interpolation);
         if (handleIn) track = updateKeyframeHandle(track, kf.id, "in", handleIn[0], handleIn[1]);
         if (handleOut) track = updateKeyframeHandle(track, kf.id, "out", handleOut[0], handleOut[1]);
-        engineStore.dispatch(setKeyframeTrack(r.match.id, track.property, track));
+        void dispatchEditorCommand(setKeyframeTrack(r.match.id, track.property, track));
         return { ok: true, verified: true, clipId: r.match.id, property: track.property, keyframe: { timeMs: kf.time, updated: { value, interpolation, handleIn, handleOut } } };
       },
     }),
@@ -206,14 +207,14 @@ export function buildKeyframeTools() {
         if (error) return { ok: false, error };
         if (!existing) return { ok: false, error: `No keyframe track for "${property}" on this clip.` };
         if (removeAll) {
-          engineStore.dispatch(removeKeyframeTrack(r.match.id, existing.property));
+          void dispatchEditorCommand(removeKeyframeTrack(r.match.id, existing.property));
           return { ok: true, verified: !engineStore.getState().keyframesByClip?.[r.match.id]?.[existing.property], clipId: r.match.id, property: existing.property, removed: "track" };
         }
         if (timeMs === undefined) return { ok: false, error: "Pass timeMs (ms from clip start) or removeAll=true." };
         const kf = existing.keyframes.reduce((best, k) =>
           best == null || Math.abs(k.time - timeMs) < Math.abs(best.time - timeMs) ? k : best, null as Keyframe | null);
         if (!kf) return { ok: false, error: "No keyframes on this track." };
-        engineStore.dispatch(setKeyframeTrack(r.match.id, existing.property, removeKeyframe(existing, kf.id)));
+        void dispatchEditorCommand(setKeyframeTrack(r.match.id, existing.property, removeKeyframe(existing, kf.id)));
         return { ok: true, verified: true, clipId: r.match.id, property: existing.property, removedAt: kf.time };
       },
     }),
@@ -292,7 +293,7 @@ export function buildKeyframeTools() {
         } as KeyframeTrack;
         // Paste starts at offsetMs (or 0) within the clip.
         const pasted = pasteKeyframes(target, keyframeClipboard.copied, Math.max(0, offsetMs));
-        engineStore.dispatch(setKeyframeTrack(r.match.id, targetProp, pasted));
+        void dispatchEditorCommand(setKeyframeTrack(r.match.id, targetProp, pasted));
         return { ok: true, verified: true, clipId: r.match.id, property: targetProp, pasted: pasted.keyframes.length };
       },
     }),
@@ -306,7 +307,7 @@ export function buildKeyframeTools() {
         if (r.status === "ambiguous") return resolutionError(r, "clips");
         if (!r.match) return { ok: false, error: "Clip not found." };
         const before = Object.keys(engineStore.getState().keyframesByClip?.[r.match.id] ?? {}).length;
-        engineStore.dispatch(clearKeyframesForClip(r.match.id));
+        void dispatchEditorCommand(clearKeyframesForClip(r.match.id));
         const after = Object.keys(engineStore.getState().keyframesByClip?.[r.match.id] ?? {}).length;
         return { ok: true, verified: after === 0, clipId: r.match.id, removedTracks: before };
       },
