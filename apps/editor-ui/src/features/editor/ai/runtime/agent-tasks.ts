@@ -197,6 +197,10 @@ export function undoLastAgentTask(): {
 		return { ok: false, error: "No completed agent task to undo." };
 	internalUndoOp = true;
 	try {
+		// DELIBERATELY direct: the Rust reducer DECLINES LoadProject by design
+		// ("full replace handled by the loader"). A mirrored LOAD_PROJECT would
+		// be reported as a decline and would trigger the facade's reconcile,
+		// re-hydrating the restored snapshot from the native store.
 		engineStore.dispatch(
 			{ type: "LOAD_PROJECT", payload: { project: last.before } } as never,
 			{
@@ -223,6 +227,9 @@ export function redoAgentTask(): {
 		return { ok: false, error: "No agent task to redo." };
 	internalUndoOp = true;
 	try {
+		// DELIBERATELY direct: see undoLastAgentTask above — the Rust reducer
+		// declines LoadProject, so this snapshot replay cannot cross the
+		// boundary through the facade.
 		engineStore.dispatch(
 			{ type: "LOAD_PROJECT", payload: { project: next.after } } as never,
 			{
