@@ -28,6 +28,7 @@ import {
   useEngineZoom,
 } from "../engine/engine-provider";
 import { zoomToPixelsPerMs } from "../engine/time-scale";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 
 // â”€â”€â”€ Premium Marker Colors â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Designed for dark UI â€” high saturation, strong contrast, accessible on #0B0B0E
@@ -60,13 +61,13 @@ export function useMarkerStore() {
     addMarker: (marker: Omit<TimelineMarker, "id">) => {
       const id = crypto.randomUUID();
       const newMarker: TimelineMarker = { id, ...marker };
-      engineStore.dispatch(addMarker(newMarker));
+      void dispatchEditorCommand(addMarker(newMarker));
       return newMarker;
     },
-    removeMarker: (id: string) => engineStore.dispatch(removeMarkerCmd(id)),
+    removeMarker: (id: string) => void dispatchEditorCommand(removeMarkerCmd(id)),
     updateMarker: (id: string, updates: Partial<TimelineMarker>) =>
-      engineStore.dispatch(updateMarker(id, updates)),
-    clearAll: () => engineStore.dispatch(clearMarkers()),
+      void dispatchEditorCommand(updateMarker(id, updates)),
+    clearAll: () => void dispatchEditorCommand(clearMarkers()),
     getMarkersInRange: (fromMs: number, toMs: number) =>
       markers.filter((m) => m.timeMs >= fromMs && m.timeMs <= toMs),
     getMarkerTimes: () => markers.map((m) => m.timeMs),
@@ -527,7 +528,7 @@ export function goToNextMarker(): void {
   const sorted = [...markers].sort((a, b) => a.timeMs - b.timeMs);
   const next = sorted.find((m) => m.timeMs > playhead + 0.5);
   if (next) {
-    engineStore.dispatch({ type: "SET_PLAYHEAD", payload: { timeMs: next.timeMs } });
+    void dispatchEditorCommand({ type: "SET_PLAYHEAD", payload: { timeMs: next.timeMs } });
   }
 }
 
@@ -537,14 +538,14 @@ export function goToPreviousMarker(): void {
   const sorted = [...markers].sort((a, b) => b.timeMs - a.timeMs);
   const prev = sorted.find((m) => m.timeMs < playhead - 0.5);
   if (prev) {
-    engineStore.dispatch({ type: "SET_PLAYHEAD", payload: { timeMs: prev.timeMs } });
+    void dispatchEditorCommand({ type: "SET_PLAYHEAD", payload: { timeMs: prev.timeMs } });
   }
 }
 
 export function deleteSelectedMarker(): void {
   const sel = (window as any).__timelineMarkerSelectedId as string | undefined;
   if (sel) {
-    engineStore.dispatch(removeMarkerCmd(sel));
+    void dispatchEditorCommand(removeMarkerCmd(sel));
   }
 }
 
