@@ -1913,6 +1913,7 @@ mod typography_trace_tests {
 
     fn build_graph(frame: &EvaluatedFrame) -> ner_render_graph::RenderGraph {
         RenderGraphBuilder::build(frame, 1920, 1080, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap()
     }
 
     /// Mutate the graph's caption text node (simulates a lossy stage) and
