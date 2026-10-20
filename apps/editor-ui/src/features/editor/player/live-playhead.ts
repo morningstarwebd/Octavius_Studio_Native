@@ -164,6 +164,10 @@ export function stepNativePlayheadClock(nowMs: number): number | null {
   livePlayheadRef.current = continuous;
   if (nowMs - clockLastStoreWrite >= NATIVE_CLOCK_STORE_INTERVAL_MS) {
     clockLastStoreWrite = nowMs;
+    // DELIBERATELY direct: see dispatchStoreThrottled above — this is the
+    // anchor clock's echo of the native clock's own playhead, and mirroring
+    // it back would re-anchor the Rust clock and cancel in-flight preview
+    // renders.
     engineStore.dispatch(setPlayhead(continuous), { skipHistory: true });
   }
   return continuous;
