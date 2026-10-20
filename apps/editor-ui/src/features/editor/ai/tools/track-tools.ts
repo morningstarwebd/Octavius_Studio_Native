@@ -1,8 +1,9 @@
 import { tool, zodSchema } from "ai";
 import { z } from "zod";
-import { engineStore, addTrack, createTrack, removeTrack, updateTrack, getTrackGroup } from "@/features/editor/engine";
+import { engineStore, addTrack, createTrack, removeTrack, updateTrack, getTrackGroup, type EditorCommand } from "@/features/editor/engine";
 import { resolveTrackStrict, resolutionError } from "./resolve";
 import { requiresApproval } from "./approval-policy";
+import { dispatchEditorCommand, dispatchEditorCommands } from "@/features/editor/bridge/dispatch-facade";
 
 const TYPE_TO_PREFIX: Record<string, string> = {
   video: "V",
@@ -77,12 +78,15 @@ function renumberGroup(group: string) {
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const prefix = lanes[0] ? TYPE_TO_PREFIX[lanes[0].type] ?? "V" : "V";
   let autoNum = 1;
+  const renumberCmds: EditorCommand[] = [];
   lanes.forEach((t, i) => {
     const isAutoNamed = new RegExp(`^${TYPE_TO_PREFIX[t.type] ?? prefix}\\d+$`).test(String(t.name ?? ""));
     const patch: { order: number; name?: string } = { order: i };
     if (isAutoNamed) patch.name = `${TYPE_TO_PREFIX[t.type] ?? prefix}${autoNum++}`;
-    engineStore.dispatch(updateTrack(t.id, patch));
+    renumberCmds.push(updateTrack(t.id, patch));
   });
+  // ONE ordered native batch: the group's lanes renumber as one gesture.
+  void dispatchEditorCommands(renumberCmds);
 }
 
 export function buildTrackTools() {
@@ -102,7 +106,7 @@ export function buildTrackTools() {
         // track can never land on order 0 and collide with V1's ordering.
         const placement = nextTrackNameAndOrder(type);
         const track = createTrack(type, { name: name || placement.name, order: placement.order });
-        engineStore.dispatch(addTrack(track));
+        void dispatchEditorCommand(addTrack(track));
         return { ok: true, verified: !!engineStore.getState().tracks[track.id], trackId: track.id, name: track.name, order: track.order };
       },
     }),
@@ -131,7 +135,7 @@ export function buildTrackTools() {
           for (let i = 0; i < count; i++) {
             const placement = nextTrackNameAndOrder(type);
             const track = createTrack(type, placement);
-            engineStore.dispatch(addTrack(track));
+            void dispatchEditorCommand(addTrack(track));
             created.push({ trackId: track.id, name: track.name });
           }
           if (anchorId) {
@@ -147,7 +151,10 @@ export function buildTrackTools() {
             const rest = lanes.filter((t) => !createdIds.has(t.id));
             const anchorIdx = rest.findIndex((t) => t.id === anchorId);
             const next = [...rest.slice(0, anchorIdx + 1), ...block, ...rest.slice(anchorIdx + 1)];
-            next.forEach((t, i) => engineStore.dispatch(updateTrack(t.id, { order: i })));
+            const reorderCmds: EditorCommand[] = [];
+            next.forEach((t, i) => reorderCmds.push(updateTrack(t.id, { order: i })));
+            // ONE ordered native batch: the group re-sorts as one gesture.
+            void dispatchEditorCommands(reorderCmds);
           }
         } finally {
           engineStore.endBatch(`Add ${count} ${type} track(s)`);
@@ -166,7 +173,7 @@ export function buildTrackTools() {
         if (r.ok === false) return r;
         const id = (r as any).id as string;
         const before = Object.keys(engineStore.getState().tracks).length;
-        engineStore.dispatch(removeTrack(id));
+        void dispatchEditorCommand(removeTrack(id));
         const after = Object.keys(engineStore.getState().tracks).length;
         return { ok: true, verified: after === before - 1, trackId: id, removedTracks: before - after };
       },
@@ -195,7 +202,7 @@ export function buildTrackTools() {
         // fixes contiguity. Custom names on OTHER tracks are preserved.
         const placement = nextTrackNameAndOrder(newType);
         const newTrack = createTrack(newType, { name: placement.name, order: Number.MAX_SAFE_INTEGER });
-        engineStore.dispatch(addTrack(newTrack));
+        void dispatchEditorCommand(addTrack(newTrack));
 
         // Re-sort the group with the new track placed adjacent to the anchor,
         // then rebuild contiguous orders (and auto-names only).
@@ -206,9 +213,12 @@ export function buildTrackTools() {
         const srcIdx = withoutNew.findIndex((t) => t.id === id);
         const insertAt = position === "above" ? srcIdx : srcIdx + 1;
         withoutNew.splice(insertAt, 0, newTrack);
+        const insertOrderCmds: EditorCommand[] = [];
         withoutNew.forEach((t, i) => {
-          engineStore.dispatch(updateTrack(t.id, { order: i }));
+          insertOrderCmds.push(updateTrack(t.id, { order: i }));
         });
+        // ONE ordered native batch: the group re-sorts as one gesture.
+        void dispatchEditorCommands(insertOrderCmds);
         renumberGroup(newTrack.group);
         const final = engineStore.getState().tracks[newTrack.id];
         return { ok: true, verified: !!final, trackId: newTrack.id, name: final?.name, order: final?.order };
@@ -241,9 +251,12 @@ export function buildTrackTools() {
         const [moved] = lanes.splice(fromIdx, 1);
         const clamped = Math.max(0, Math.min(toIndex, lanes.length));
         lanes.splice(clamped, 0, moved);
+        const reorderCmds: EditorCommand[] = [];
         lanes.forEach((t, i) => {
-          engineStore.dispatch(updateTrack(t.id, { order: i }));
+          reorderCmds.push(updateTrack(t.id, { order: i }));
         });
+        // ONE ordered native batch: the group re-sorts as one gesture.
+        void dispatchEditorCommands(reorderCmds);
         renumberGroup(target.group);
         return { ok: true, verified: true, trackId: id, order: clamped };
       },
