@@ -291,7 +291,7 @@ void main() {
   vec4 b = texture(u_textureB, v_uv);
   vec2 uv = v_uv;
   float edge;
-  float s = u_softness / 100.0 * 0.15;
+  float s = u_softness;
   if (u_direction < 0.5) {
     edge = smoothstep(u_progress - s, u_progress + s, uv.x);
   } else if (u_direction < 1.5) {
@@ -341,7 +341,7 @@ void main() {
   float startRad = (u_startAngle + 180.0) * 3.14159265 / 180.0;
   float relAngle = mod(angle - startRad, 6.2831853);
   float sweepAngle = u_progress * 6.2831853;
-  float s = u_softness / 100.0 * 0.3;
+  float s = u_softness * 2.0;
   float edge = s > 0.0
     ? smoothstep(sweepAngle - s, sweepAngle + s, relAngle)
     : step(relAngle, sweepAngle);
@@ -358,7 +358,7 @@ void main() {
   vec2 halfSize = vec2(scale * 0.5);
   vec2 center = vec2(0.5);
   vec2 dist = abs(v_uv - center);
-  float s = u_softness / 100.0 * 0.08;
+  float s = u_softness * 0.53333333;
   float edgeX = s > 0.0 ? smoothstep(halfSize.x - s, halfSize.x + s, dist.x) : step(dist.x, halfSize.x);
   float edgeY = s > 0.0 ? smoothstep(halfSize.y - s, halfSize.y + s, dist.y) : step(dist.y, halfSize.y);
   float edge = edgeX * edgeY;
@@ -378,7 +378,7 @@ void main() {
   float bladeAngle = 6.2831853 / u_blades;
   float relAngle = mod(angle, bladeAngle);
   float bladeP = relAngle / bladeAngle;
-  float s = u_softness / 100.0 * 0.15;
+  float s = u_softness;
   float edge = s > 0.0
     ? smoothstep(u_progress - s, u_progress + s, bladeP)
     : step(bladeP, u_progress);
@@ -398,7 +398,7 @@ void main() {
   float startRad = u_angle * 3.14159265 / 180.0;
   float relAngle = mod(theta - startRad, 6.2831853);
   float sweep = u_progress * 6.2831853;
-  float s = u_softness / 100.0 * 0.3;
+  float s = u_softness * 2.0;
   float edge = s > 0.0
     ? smoothstep(sweep - s, sweep + s, relAngle)
     : step(relAngle, sweep);
@@ -459,7 +459,7 @@ void main() {
   float angle = atan(center.y, center.x);
   float wedge = abs(sin(angle));
   // Professional addition: feather the wedge edge
-  float s = u_softness / 100.0 * 0.2;
+  float s = u_softness * 1.33333333;
   float edge = s > 0.0
     ? smoothstep(u_progress - s, u_progress + s, wedge)
     : step(wedge, u_progress);
@@ -545,7 +545,7 @@ void main() {
   vec4 a = texture(u_textureA, v_uv);
   vec4 b = texture(u_textureB, v_uv);
   float split = u_progress * 0.5;
-  float s = u_softness / 100.0 * 0.05;
+  float s = u_softness * 0.33333333;
   float edge;
   if (u_splitDir < 0.5) {
     float leftEdge = 0.5 - split;
@@ -644,7 +644,7 @@ void main() {
   float maxR = length(vec2(0.5 * u_resolution.x / u_resolution.y, 0.5));
   float r = length(center);
   float radius = u_progress * maxR;
-  float s = u_softness / 100.0 * maxR * 0.15;
+  float s = u_softness * maxR;
   float edge = s > 0.0
     ? smoothstep(radius - s, radius + s, r)
     : step(r, radius);
@@ -659,7 +659,7 @@ void main() {
   vec4 b = texture(u_textureB, v_uv);
   vec2 center = abs(v_uv - 0.5);
   float size = u_progress * 0.5;
-  float s = u_softness / 100.0 * 0.1;
+  float s = u_softness * 0.66666667;
   float edgeX = s > 0.0 ? smoothstep(size - s, size + s, center.x) : step(center.x, size);
   float edgeY = s > 0.0 ? smoothstep(size - s, size + s, center.y) : step(center.y, size);
   float edge = edgeX * edgeY;
@@ -675,7 +675,7 @@ void main() {
   vec2 center = abs(v_uv - 0.5);
   float dist = center.x + center.y;
   float radius = u_progress * 1.0;
-  float s = u_softness / 100.0 * 0.15;
+  float s = u_softness;
   float edge = s > 0.0
     ? smoothstep(radius - s, radius + s, dist)
     : step(dist, radius);
@@ -690,7 +690,7 @@ void main() {
   vec4 b = texture(u_textureB, v_uv);
   vec2 center = abs(v_uv - 0.5);
   float width = u_progress * 0.5;
-  float s = u_softness / 100.0 * 0.1;
+  float s = u_softness * 0.66666667;
   float hBar = s > 0.0 ? smoothstep(width - s, width + s, center.y) : step(center.y, width);
   float vBar = s > 0.0 ? smoothstep(width - s, width + s, center.x) : step(center.x, width);
   float edge = max(hBar, vBar);
