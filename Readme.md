@@ -75,50 +75,50 @@ Native rendering is **opt-in** until the GATE 2 proof run is recorded. Flipping 
 
 ```mermaid
 flowchart TB
-    subgraph WEB["🌐 apps/editor-ui — Next.js 16 · React 19"]
+    subgraph WEB["🌐 apps/editor-ui - Next.js 16 | React 19"]
         direction TB
         ES["EngineStore<br/>engine-core.ts:1122<br/>MAX_HISTORY=10 :935"]
         RD["reducer()<br/>84 EditorCommand variants :720"]
-        UI["React UI<br/>850 files · 29 subsystems"]
+        UI["React UI<br/>850 files | 29 subsystems"]
         BR["bridge/native-*-client.ts"]
-        AX["Agent X control plane<br/>185 tools · 188 capabilities"]
+        AX["Agent X control plane<br/>185 tools | 188 capabilities"]
         ES --> RD --> UI
         UI --> ES
     end
 
-    subgraph SHELL["🪟 apps/desktop — Tauri 2 shell"]
+    subgraph SHELL["🪟 apps/desktop - Tauri 2 shell"]
         direction TB
-        AS["AppState — 24 fields<br/>lib.rs:96-235"]
+        AS["AppState - 24 fields<br/>lib.rs:96-235"]
         IPC["135 octavius_* commands<br/>generate_handler! lib.rs:7773"]
-        PV["Preview pipeline<br/>FrameScheduler · PreviewRing"]
+        PV["Preview pipeline<br/>FrameScheduler | PreviewRing"]
         EX["ExportQueue"]
         AI["AI Gateway<br/>vault + SSE + retry"]
-        BRS["BrowserRuntimeManager<br/>browser/ — 36 modules"]
+        BRS["BrowserRuntimeManager<br/>browser/ - 36 modules"]
         AS --- IPC
     end
 
-    subgraph NATIVE["🦀 rust/engine — 6 crates"]
+    subgraph NATIVE["🦀 rust/engine - 6 crates"]
         direction TB
         CORE["octavius-core<br/>44,839 lines"]
-        APP["octavius-app<br/>Store · dispatch.rs:91"]
-        MEDIA["octavius-media<br/>probe · hash · thumb"]
-        PB["octavius-playback<br/>clock · FrameCache"]
+        APP["octavius-app<br/>Store | dispatch.rs:91"]
+        MEDIA["octavius-media<br/>probe | hash | thumb"]
+        PB["octavius-playback<br/>clock | FrameCache"]
         APP --> CORE
     end
 
-    subgraph EXPORT["🎞️ rust/export — 16 crates + tests (frozen)"]
+    subgraph EXPORT["🎞️ rust/export - 16 crates + tests (frozen)"]
         direction LR
         EV["evaluation"] --> RG["render-graph"] --> RD2["renderer + gpu"]
         DEC["decoder"] --> ENC["encoder"] --> MUX["muxer"] --> AUD["audio"]
     end
 
     subgraph SIDECAR["🔌 Sidecars"]
-        CON["connector/<br/>XMEML · manifest · SRT"]
+        CON["connector/<br/>XMEML | manifest | SRT"]
         PWD["power-word-detection/<br/>FastAPI :8000 + Next 14"]
     end
 
     subgraph CHROME["🌐 Owned Chromium 157.0.8090.0"]
-        WIN["reparented HWND<br/>real tabs · omnibox · downloads"]
+        WIN["reparented HWND<br/>real tabs | omnibox | downloads"]
     end
 
     UI -- "invoke octavius_dispatch" --> IPC
@@ -151,11 +151,11 @@ flowchart LR
     CMD --> D{{"Who is<br/>authoritative?"}}
     D -->|"web mode"| WS["EngineStore.dispatch<br/>engine-core.ts:1122"]
     D -->|"desktop mode"| RS["Store::dispatch<br/>dispatch.rs:91"]
-    CMD --> FAC["dispatch-facade<br/>ONE write path · local leg first"]
+    CMD --> FAC["dispatch-facade<br/>ONE write path | local leg first"]
     FAC --> WS
     FAC --> RS
-    WS --> WRED["reducer → new State"]
-    WRED --> WNOTIFY["listeners → useEngineSelector<br/>shallowEqual"]
+    WS --> WRED["reducer -> new State"]
+    WRED --> WNOTIFY["listeners -> useEngineSelector<br/>shallowEqual"]
     RS --> FC["frame_cache.clear()"]
     RS --> PS["preview_snapshot.invalidate()"]
     RS --> EV{{"emit octavius://project-changed<br/>{revision, changed[]}"}}
@@ -184,19 +184,19 @@ flowchart TB
     FCT --> HOOK["useEngineDispatch()<br/>engine/engine-provider.tsx:150-176"]
     HOOK --> FACADE["createEditorDispatcher(localDispatch)<br/>bridge/dispatch-facade.ts:140-201"]
 
-    FACADE --> L1["① dispatchLocal(command, {skipHistory})<br/>TS EngineStore — SYNCHRONOUS, FIRST"]
-    L1 --> SCOPE{"② isNativelyRoutable?<br/>bridge/native-command-scope.ts:104"}
-    SCOPE -->|"no — UI-only command"| DONE["return null"]
-    SCOPE -->|"yes"| SHELL{"③ isNativeShell()?"}
-    SHELL -->|"no — web product"| DONE
-    SHELL -->|"yes — Tauri"| ROUTE["④ router.dispatch(command)"]
-    ROUTE --> INV["invoke(&quot;octavius_dispatch&quot;, {command})<br/>bridge/native-content-driver.ts:184 — the ONLY literal"]
+    FACADE --> L1["1 dispatchLocal(command, {skipHistory})<br/>TS EngineStore - SYNCHRONOUS, FIRST"]
+    L1 --> SCOPE{"2 isNativelyRoutable?<br/>bridge/native-command-scope.ts:104"}
+    SCOPE -->|"no - UI-only command"| DONE["return null"]
+    SCOPE -->|"yes"| SHELL{"3 isNativeShell()?"}
+    SHELL -->|"no - web product"| DONE
+    SHELL -->|"yes - Tauri"| ROUTE["4 router.dispatch(command)"]
+    ROUTE --> INV["invoke('octavius_dispatch', {command})<br/>bridge/native-content-driver.ts:184 - the ONLY literal"]
     INV --> RUST["Rust: store.dispatch(cmd)<br/>apps/desktop/src-tauri/src/lib.rs:1859-1933"]
     RUST --> REV["project revision++"]
     REV --> EV{{"emit octavius://project-changed<br/>{revision, changed[]}"}}
-    EV --> HY["webview re-hydrates — READ-ONLY"]
+    EV --> HY["webview re-hydrates - READ-ONLY"]
 
-    DECL["Rust reducer returns false (DECLINED)"] --> ERR["render-affecting decline<br/>→ Error → reported → reconciled"]
+    DECL["Rust reducer returns false (DECLINED)"] --> ERR["render-affecting decline<br/>-> Error -> reported -> reconciled"]
     ERR --> HY
 
     style L1 fill:#d1ecf1,stroke:#0c5460,color:#000
@@ -254,48 +254,48 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    subgraph CLOCK["🕐 playback-clock — 8 ms internal (~120 Hz)"]
+    subgraph CLOCK["🕐 playback-clock - 8 ms internal (~120 Hz)"]
         C1["1 sample transport anchor"] --> C2["2 pause-at-end"]
         C2 --> C3["3 publish desired frame"]
-        C3 --> C4["4 store writes — 10 Hz"]
+        C3 --> C4["4 store writes - 10 Hz"]
         C4 --> C5["4b emit playback-anchor"]
-        C5 --> C6["5 audio drift > 50 ms → correct"]
-        C6 --> C7["6 emit playback-tick — 30 Hz"]
+        C5 --> C6["5 audio drift > 50 ms -> correct"]
+        C6 --> C7["6 emit playback-tick - 30 Hz"]
     end
 
-    C3 -->|"FrameScheduler.publish<br/>AtomicU64 · newest-wins"| WORKER
+    C3 -->|"FrameScheduler.publish<br/>AtomicU64 | newest-wins"| WORKER
 
-    subgraph WORKER["🖼️ preview-render-worker — 33 ms @ 30 fps"]
-        W1["1 desired → target (+LEAD)"] --> W2["2 raster scale + GOVERNOR"]
+    subgraph WORKER["🖼️ preview-render-worker - 33 ms @ 30 fps"]
+        W1["1 desired -> target (+LEAD)"] --> W2["2 raster scale + GOVERNOR"]
         W2 --> W3["3 frame-cache probe"]
         W3 --> W4["4 snapshot (stale-while-revalidate)"]
         W4 --> W5["4a FAST PATH or 4b generic render"]
         W5 --> W6["5 failure gates"]
-        W6 --> W7["6 cache insert — ONE hold"]
+        W6 --> W7["6 cache insert - ONE hold"]
         W7 --> W8["7 governor update"]
         W8 --> W9["7b bounded priority PRIME"]
     end
 
-    WORKER -->|"PreviewRing.publish<br/>4 slots · newest-wins"| DELIVERY
+    WORKER -->|"PreviewRing.publish<br/>4 slots | newest-wins"| DELIVERY
 
-    subgraph DELIVERY["📦 preview-delivery-worker — blocking"]
+    subgraph DELIVERY["📦 preview-delivery-worker - blocking"]
         D1["take_latest_blocking"] --> D2["preview_tap (readback / scopes)"]
         D2 --> D3["sink.present"]
     end
 
-    DELIVERY -->|"WebView2 SharedBuffer — zero encode"| CANVAS
-    DELIVERY -.->|"PNG + base64 — 15 fps cap<br/>sticky fallback"| IMG
+    DELIVERY -->|"WebView2 SharedBuffer - zero encode"| CANVAS
+    DELIVERY -.->|"PNG + base64 - 15 fps cap<br/>sticky fallback"| IMG
 
     subgraph SUPPORT["🧵 supporting threads"]
-        S1["snapshot-rebuilder<br/>40 ms settle · coalesces edit bursts"]
-        S2["decode-warmer<br/>drains WarmRequestQueue → prime_for"]
+        S1["snapshot-rebuilder<br/>40 ms settle | coalesces edit bursts"]
+        S2["decode-warmer<br/>drains WarmRequestQueue -> prime_for"]
     end
 
     S1 -.-> W4
     S2 -.-> W5
 
-    CANVAS["&lt;canvas&gt; WebGL2 texSubImage2D<br/>player/native-preview-shared.ts:811-863"]
-    IMG["&lt;img src=&quot;data:image/png;base64,…&quot;&gt;"]
+    CANVAS["canvas WebGL2 texSubImage2D<br/>player/native-preview-shared.ts:811-863"]
+    IMG["img src='data:image/png;base64,…'"]
 
     style CLOCK fill:#14211a,stroke:#2d6a4f,color:#e9fff4
     style WORKER fill:#1a1423,stroke:#9d4edd,color:#f3e8ff
@@ -308,13 +308,13 @@ flowchart TB
 
 ```mermaid
 flowchart TD
-    A["① desired → target<br/>target = desired + LEAD frames"] --> B["② raster scale<br/>quality × display-need × governor"]
-    B --> C["③ frame-cache probe<br/>FrameKey{frame_index, w, h, raster_w, raster_h}"]
+    A["1 desired -> target<br/>target = desired + LEAD frames"] --> B["2 raster scale<br/>quality × display-need × governor"]
+    B --> C["3 frame-cache probe<br/>FrameKey{frame_index, w, h, raster_w, raster_h}"]
     C -->|"hit"| PUB
-    C -->|"miss"| D["④ snapshot — stale-while-revalidate<br/>8 s budget · FONT_REUSE_MIN_REMAINING 500 ms"]
-    D --> E{"④a fast path?<br/>exactly 1 pixel clip, no fx,<br/>no keyframes, identity transform,<br/>static rate 1.0, not reversed"}
-    E -->|"yes"| F["render_fast(): try_get_frame — NEVER blocks"]
-    E -->|"no"| G["④b generic render<br/>evaluate → graph → wgpu | CPU"]
+    C -->|"miss"| D["4 snapshot - stale-while-revalidate<br/>8 s budget | FONT_REUSE_MIN_REMAINING 500 ms"]
+    D --> E{"4a fast path?<br/>exactly 1 pixel clip, no fx,<br/>no keyframes, identity transform,<br/>static rate 1.0, not reversed"}
+    E -->|"yes"| F["render_fast(): try_get_frame - NEVER blocks"]
+    E -->|"no"| G["4b generic render<br/>evaluate -> graph -> wgpu | CPU"]
     F --> H["⑤ failure gates"]
     G --> H
     H --> H1{"hard fetch failure?"}
@@ -322,11 +322,11 @@ flowchart TD
     H1 -->|"no"| H2{"live underrun?"}
     H2 -->|"yes"| HOLD2["HOLD + COLLAPSE the lead to 0"]
     H2 -->|"no"| H3{"superseded?"}
-    H3 -->|"yes"| DROP["DROP — never publish stale pixels"]
+    H3 -->|"yes"| DROP["DROP - never publish stale pixels"]
     H3 -->|"no"| PUB["publish to PreviewRing"]
-    PUB --> I["⑥ cache insert — ONE hold<br/>era check + insert atomically"]
+    PUB --> I["⑥ cache insert - ONE hold<br/>era check + insert atomically"]
     I --> J["⑦ governor update"]
-    J --> K["⑦b priority prime — cache-insert only, NEVER published"]
+    J --> K["⑦b priority prime - cache-insert only, NEVER published"]
 
     style HOLD1 fill:#fff3cd,stroke:#d39e00,color:#000
     style HOLD2 fill:#fff3cd,stroke:#d39e00,color:#000
@@ -397,22 +397,22 @@ flowchart TD
     L1 -->|"init / device lost / no adapter"| S2["CPU TimelineRenderer"]
     S2 --> L2
     S1 --> L2
-    L2{"L2 frame already rendered?"} -->|"yes"| S3["FrameCache hit → publish RGBA"]
+    L2{"L2 frame already rendered?"} -->|"yes"| S3["FrameCache hit -> publish RGBA"]
     L2 -->|"no"| L3
     S3 --> L4
-    L3{"L3 decoder has the frame?"} -->|"yes"| S4["try_get_frame → present"]
+    L3{"L3 decoder has the frame?"} -->|"yes"| S4["try_get_frame -> present"]
     L3 -->|"no"| L4
-    L4{"L4 live underrun"} -->|"yes"| S5["HOLD last published frame<br/>clock keeps moving · lead collapses to 0"]
+    L4{"L4 live underrun"} -->|"yes"| S5["HOLD last published frame<br/>clock keeps moving | lead collapses to 0"]
     L4 -->|"no"| L5
     L5{"L5 hard fetch failure"} -->|"yes"| S6["HOLD last published frame<br/>warn on issue streak"]
     L5 -->|"no"| L6
-    L6{"L6 superseded by a seek / edit?"} -->|"yes"| S7["DROP — never publish stale pixels"]
+    L6{"L6 superseded by a seek / edit?"} -->|"yes"| S7["DROP - never publish stale pixels"]
     L6 -->|"no"| L7
     L7{"L7 over budget"} -->|"yes"| S8["GOVERNOR steps the raster down"]
     L7 -->|"no"| L8
     L8{"L8 snapshot build timed out"} -->|"yes"| S9["SERVE the previous snapshot<br/>stale-while-revalidate"]
     L8 -->|"no"| L9
-    L9{"L9 snapshot never built"} -->|"yes"| S10["HOLD the last frame · warn on issue streak"]
+    L9{"L9 snapshot never built"} -->|"yes"| S10["HOLD the last frame | warn on issue streak"]
 
     style S5 fill:#fff3cd,stroke:#d39e00,color:#000
     style S6 fill:#fff3cd,stroke:#d39e00,color:#000
@@ -490,14 +490,14 @@ flowchart TB
 
     CAND --> CONFLICT{"clips_conflict(A, B)?<br/>display ranges OVERLAP<br/>OR a Transition joins them"}
 
-    CONFLICT -->|"yes"| S1["slot 0 — cursor for A<br/>token {src}␀0"]
-    CONFLICT -->|"yes"| S2["slot 1 — cursor for B<br/>token {src}␀1"]
-    CONFLICT -->|"no"| S0["slot 0 — one cursor for both<br/>token {src}␀0"]
+    CONFLICT -->|"yes"| S1["slot 0 - cursor for A<br/>token {src}␀0"]
+    CONFLICT -->|"yes"| S2["slot 1 - cursor for B<br/>token {src}␀1"]
+    CONFLICT -->|"no"| S0["slot 0 - one cursor for both<br/>token {src}␀0"]
 
     S1 --> KEY["provider_key = {src}␁{clip_id}<br/>ner_evaluation::provider_key_for"]
     S2 --> KEY
     S0 --> KEY
-    KEY --> MAP["routes: provider_key → slot token<br/>cursors: token → physical decoder"]
+    KEY --> MAP["routes: provider_key -> slot token<br/>cursors: token -> physical decoder"]
 
     style CONFLICT fill:#fff3cd,stroke:#d39e00,color:#000
     style KEY fill:#d1ecf1,stroke:#0c5460,color:#000
@@ -544,8 +544,8 @@ is never served by evicting a cursor another consumer may still be reading.
 flowchart LR
     REQ["prime_for(t)"] --> POOL{"live windows<br/>< MAX_LIVE_STREAMS?"}
     POOL -->|"yes"| SPAWN["spawn a window"]
-    POOL -->|"no"| TYPED["typed error: CAPACITY_EXHAUSTED<br/>counter++ · NO eviction"]
-    TYPED --> DEFER["deferred — the render path opens<br/>the window it needs on its own terms"]
+    POOL -->|"no"| TYPED["typed error: CAPACITY_EXHAUSTED<br/>counter++ | NO eviction"]
+    TYPED --> DEFER["deferred - the render path opens<br/>the window it needs on its own terms"]
 
     style TYPED fill:#fff3cd,stroke:#d39e00,color:#000
 ```
@@ -575,8 +575,8 @@ flowchart TB
     V4 --> V5["overlap with another transition?"]
     V5 --> V6["handles available?"]
     V6 --> V7["clamp duration"]
-    V7 --> V8["dust rejection — < 0.5 ms"]
-    V8 --> STORE["store — clips are NOT modified<br/>the overlap window is computed at render time"]
+    V7 --> V8["dust rejection - < 0.5 ms"]
+    V8 --> STORE["store - clips are NOT modified<br/>the overlap window is computed at render time"]
 
     STORE --> EVAL["Rust: evaluate_transitions<br/>transition_eval.rs:386"]
     EVAL --> WIN["presentation window / render window / progress"]
@@ -587,7 +587,7 @@ flowchart TB
 
     DISS --> GPU
     NODE --> GPU
-    GPU["GPU: wgpu executor · WGSL"] --> CPU["CPU: renderer/src/lib.rs apply_transition_pixel<br/>the mirror"]
+    GPU["GPU: wgpu executor | WGSL"] --> CPU["CPU: renderer/src/lib.rs apply_transition_pixel<br/>the mirror"]
     GPU --> GLSL["GLSL: render/transition-shaders.ts<br/>the PARITY REFERENCE"]
 
     style VAL fill:#fff3cd,stroke:#d39e00,color:#000
@@ -699,7 +699,7 @@ Colour mixing happens in **linear light** on both sides, matching the
 
 ```mermaid
 flowchart LR
-    ROOT["📦 Octavius_Studio_Native<br/>2170 tracked files · 3960 commits"]
+    ROOT["📦 Octavius_Studio_Native<br/>2170 tracked files | 3960 commits"]
 
     ROOT --> A["apps/ 1362"]
     ROOT --> R["rust/ 393"]
@@ -710,15 +710,15 @@ flowchart LR
     ROOT --> S["specs/ 53"]
     ROOT --> N["native/ 6"]
     ROOT --> M[".github/ 2"]
-    ROOT --> G["packaging/ · tools/ · graft/"]
+    ROOT --> G["packaging/ | tools/ | graft/"]
 
-    A --> A1["editor-ui/<br/>Next 16 · 978 src files"]
-    A --> A2["desktop/<br/>Tauri shell · src-tauri"]
+    A --> A1["editor-ui/<br/>Next 16 | 978 src files"]
+    A --> A2["desktop/<br/>Tauri shell | src-tauri"]
 
     R --> R1["engine/<br/>6 crates"]
     R --> R2["export/<br/>16 crates + tests + sdk"]
 
-    N --> N1["cef-host/<br/>CMake · C++17 · C ABI"]
+    N --> N1["cef-host/<br/>CMake | C++17 | C ABI"]
 
     style ROOT fill:#1a1a2e,stroke:#e94560,color:#fff
     style A fill:#0d1b2a,stroke:#1b98e0,color:#e6f7ff
@@ -815,12 +815,12 @@ Octavius_Studio_Native/
 
 ```mermaid
 flowchart TB
-    subgraph STATE["🗃️ the state model — engine/engine-core.ts"]
-        P["Project<br/>24 fields: sequences · tracks · clips · transitions · assets<br/>effects · captions · keyframes · markers · ui · uploads · folders<br/>mediaAssets · fonts · keyframesByClip · background<br/>viewTimeline · timelineMarkers · globalGrading"]
-        KF["keyframesByClip<br/>Record&lt;clipId, Record&lt;property, KeyframeTrack&gt;&gt;"]
+    subgraph STATE["🗃️ the state model - engine/engine-core.ts"]
+        P["Project<br/>24 fields: sequences | tracks | clips | transitions | assets<br/>effects | captions | keyframes | markers | ui | uploads | folders<br/>mediaAssets | fonts | keyframesByClip | background<br/>viewTimeline | timelineMarkers | globalGrading"]
+        KF["keyframesByClip<br/>RecordclipId, Recordproperty, KeyframeTrack"]
     end
 
-    subgraph TIME["⏱️ the time model — there are NO start_ms / duration_ms fields"]
+    subgraph TIME["⏱️ the time model - there are NO start_ms / duration_ms fields"]
         T1["Clip time = display {from,to} (TIMELINE)<br/>+ trim {from,to} (SOURCE)"]
         T2["start_ms() = display.from<br/>end_ms() = display.to<br/>duration_ms() = max(0, to − from)"]
     end
@@ -828,9 +828,9 @@ flowchart TB
     P --> KF
     P --> TIME
 
-    BUS["🚌 the command bus — ONE path for every panel<br/>commands.ts factory → useEngineDispatch() → dispatch-facade.ts"]
+    BUS["🚌 the command bus - ONE path for every panel<br/>commands.ts factory -> useEngineDispatch() -> dispatch-facade.ts"]
     TIME --> BUS
-    BUS --> HIST["undo/redo<br/>TS MAX_HISTORY = 10 · native = 120<br/>one entry per batch, never per frame"]
+    BUS --> HIST["undo/redo<br/>TS MAX_HISTORY = 10 | native = 120<br/>one entry per batch, never per frame"]
 
     style BUS fill:#e8f0fe,stroke:#1a73e8,color:#000
     style TIME fill:#fff3cd,stroke:#d39e00,color:#000
@@ -842,17 +842,17 @@ flowchart TB
 flowchart TB
     subgraph SHELLUI["🎬 the editor shell"]
         TL["⏱️ TIMELINE<br/>timeline.tsx"]
-        SC["🎨 PROGRAM MONITOR<br/>scene/scene.tsx → NativePreviewSurface"]
+        SC["🎨 PROGRAM MONITOR<br/>scene/scene.tsx -> NativePreviewSurface"]
         INSP["🔍 INSPECTOR<br/>contextual by clip type"]
     end
 
     subgraph PANELS["📋 the panels"]
         direction LR
-        PFX["✨ Effects controls<br/>effect-controls-panel.tsx · 1 903 lines"]
+        PFX["✨ Effects controls<br/>effect-controls-panel.tsx | 1 903 lines"]
         PTX["🔤 Text properties<br/>text-properties-panel.tsx"]
-        PTR["🔀 Transitions<br/>transition-panel.tsx · 955 lines"]
+        PTR["🔀 Transitions<br/>transition-panel.tsx | 955 lines"]
         PCOL["🎨 Colour workspace<br/>color-workspace.tsx"]
-        PIMP["📥 Media / project<br/>project-panel.tsx · 44 KB"]
+        PIMP["📥 Media / project<br/>project-panel.tsx | 44 KB"]
         PAU["🔊 Audio graph<br/>audio-graph-panel.tsx"]
         PROTO["👤 Rotoscope<br/>rotoscope-panel.tsx"]
         PKEY["⏱️ Keyframes<br/>keyframe-panel.tsx"]
@@ -923,11 +923,11 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    RAIL["1 · Tool rail · tool-rail.tsx:41-48<br/>8 tools: primary · wheels · curves · hsl<br/>qualifier · lut · asc-cdl · vignette"] --> V
-    V["2 · Viewer<br/>preview surface + compare"] --> S
-    S["3 · Scopes<br/>waveform · parade · vectorscope · histogram"] --> I
-    I["4 · Inspector<br/>8 accordion sections"] --> M
-    M["5 · Mini timeline<br/>clips | nodes | grades"]
+    RAIL["1 | Tool rail | tool-rail.tsx:41-48<br/>8 tools: primary | wheels | curves | hsl<br/>qualifier | lut | asc-cdl | vignette"] --> V
+    V["2 | Viewer<br/>preview surface + compare"] --> S
+    S["3 | Scopes<br/>waveform | parade | vectorscope | histogram"] --> I
+    I["4 | Inspector<br/>8 accordion sections"] --> M
+    M["5 | Mini timeline<br/>clips | nodes | grades"]
 
     style RAIL fill:#fff3cd,stroke:#d39e00,color:#000
 ```
@@ -961,13 +961,13 @@ promise, downscaled to **320 × 180** by nearest neighbour.
 
 ```mermaid
 flowchart LR
-    SEG["segmentProgress(k0, k1, u)<br/>the SINGLE entry point — keyframe-engine.ts:277"] --> HOLD["hold → 0 (caller holds k0.value)"]
-    SEG --> BEZ["bezier → cubicBezier(u, outHandle, inHandle)"]
-    SEG --> PRE["preset → evaluatePresetProgress(id, params, u)"]
-    SEG --> EASE["ease-in / ease-out / ease-in-out → fixed beziers"]
-    SEG --> LIN["linear → u"]
+    SEG["segmentProgress(k0, k1, u)<br/>the SINGLE entry point - keyframe-engine.ts:277"] --> HOLD["hold -> 0 (caller holds k0.value)"]
+    SEG --> BEZ["bezier -> cubicBezier(u, outHandle, inHandle)"]
+    SEG --> PRE["preset -> evaluatePresetProgress(id, params, u)"]
+    SEG --> EASE["ease-in / ease-out / ease-in-out -> fixed beziers"]
+    SEG --> LIN["linear -> u"]
 
-    SEG --> SOLVE["cubicBezier — Newton–Raphson<br/>keyframe-engine.ts:117<br/>8 iterations max · |f| tol 1e-6 · derivative guard 1e-12"]
+    SEG --> SOLVE["cubicBezier - Newton–Raphson<br/>keyframe-engine.ts:117<br/>8 iterations max | |f| tol 1e-6 | derivative guard 1e-12"]
 
     style SEG fill:#e8f0fe,stroke:#1a73e8,color:#000
     style SOLVE fill:#fff3cd,stroke:#d39e00,color:#000
@@ -1243,10 +1243,10 @@ source cannot read as healthy.
 
 ```mermaid
 flowchart LR
-    CLI(["Export request"]) --> EM["ExportManager<br/>queue · single-flight<br/>cooperative cancel"]
+    CLI(["Export request"]) --> EM["ExportManager<br/>queue | single-flight<br/>cooperative cancel"]
     EM --> SNAP["snapshot::from_snapshot"]
     SNAP --> PI["PipelineInput"]
-    PI --> EV["evaluation<br/>clip · effect · grading · typography"]
+    PI --> EV["evaluation<br/>clip | effect | grading | typography"]
     EV --> RG["render-graph<br/>build + validate"]
     RG --> RE{"backend"}
     RE -->|"wgpu"| GPU["gpu executor<br/>+ WGSL shaders"]
@@ -1254,7 +1254,7 @@ flowchart LR
     GPU --> ENC["encoder"]
     CPU --> ENC
     DEC["decoder<br/>frame providers"] --> RE
-    ENC --> AUD["audio<br/>mixdown · rubato · symphonia"]
+    ENC --> AUD["audio<br/>mixdown | rubato | symphonia"]
     ENC --> MUX["muxer<br/>mp4 0.14"]
     AUD --> MUX
     MUX --> OUT["native-export/{job}.mp4"]
@@ -1294,13 +1294,13 @@ flowchart LR
 ```mermaid
 flowchart LR
     SNAP(["ExportSnapshot"]) --> CLS["classify"]
-    CLS --> PLAN["TransferPlan<br/>native · translate · baked · manual"]
+    CLS --> PLAN["TransferPlan<br/>native | translate | baked | manual"]
     PLAN --> BG["buildBakeGroups<br/>R-001, R-002…"]
     BG --> PRUNE["buildPrunedSnapshot<br/>transparent isolated scene"]
-    PRUNE --> SUB["ConnectorBakeSubmit<br/>prores4444 · alpha · handles"]
-    SUB --> BAKE["runtime bake_inner<br/>→ verify_bake_output"]
+    PRUNE --> SUB["ConnectorBakeSubmit<br/>prores4444 | alpha | handles"]
+    SUB --> BAKE["runtime bake_inner<br/>-> verify_bake_output"]
     BAKE --> PKG["package_inner<br/>sha256 media + baked/*.mov"]
-    PKG --> ZIP["project.xml + captions.srt<br/>+ manifest.json + media/ + baked/<br/>→ .zip"]
+    PKG --> ZIP["project.xml + captions.srt<br/>+ manifest.json + media/ + baked/<br/>-> .zip"]
 
     style PLAN fill:#fff3cd,stroke:#d39e00,color:#000
     style ZIP fill:#d4edda,stroke:#155724,color:#000
@@ -1373,26 +1373,26 @@ Next.js **14.2.29** (exact pin) · React 18.3.1 · Tailwind 3.4.17 · zustand 5 
 
 ```mermaid
 flowchart TB
-    subgraph WEBVIEW["🅰️ Webview — React"]
+    subgraph WEBVIEW["🅰️ Webview - React"]
         ESURF["embedded-surface.ts<br/>React owns layout<br/>reports rect in CSS px"]
         HSTATE["host-state.ts<br/>running derives from host liveness<br/>events, never polling"]
-        PANEL["browser-agent-window.tsx<br/>+ activity-feed · ownership<br/>+ perception-projection"]
+        PANEL["browser-agent-window.tsx<br/>+ activity-feed | ownership<br/>+ perception-projection"]
     end
 
-    subgraph RUST["🅱️ Rust — 36 modules in src/browser/"]
+    subgraph RUST["🅱️ Rust - 36 modules in src/browser/"]
         BRM["BrowserRuntimeManager<br/>runtime.rs:94<br/>request_embedded() :549"]
         ET["EmbeddedTransport<br/>embedded.rs:82"]
         PROTO["WorkerRequest enum<br/>protocol.rs:127<br/>PROTOCOL_VERSION 1.2 :11"]
         BH["BrowserHost<br/>host.rs:599<br/>delegating facade"]
-        CH["chromium_host.rs<br/>spawn · reparent · CDP"]
+        CH["chromium_host.rs<br/>spawn | reparent | CDP"]
         CDP["cdp_client.rs<br/>tungstenite WebSocket CDP"]
-        PERC["perception/<br/>cdp::observe · ax · dom<br/>geometry · PageModel"]
-        POL["policy: chord · upload · research_budget"]
+        PERC["perception/<br/>cdp::observe | ax | dom<br/>geometry | PageModel"]
+        POL["policy: chord | upload | research_budget"]
     end
 
     subgraph NATIVE["🌐 Owned Chromium 157.0.8090.0"]
         HWND["reparented HWND<br/>Chrome_WidgetWin_1"]
-        UI["real tabs · omnibox<br/>downloads · popup policy"]
+        UI["real tabs | omnibox<br/>downloads | popup policy"]
     end
 
     PANEL --> HSTATE
@@ -1462,13 +1462,13 @@ flowchart TB
     TS --> GS["gatewayStream({messages, tools, stream:true})"]
     GS --> INV{{"invoke octavius_ai_stream<br/>streamId registered BEFORE first byte"}}
     INV --> VAULT["Rust: vault attaches bearer auth"]
-    VAULT --> SSE["provider /chat/completions — SSE"]
-    SSE --> CH["Channel&lt;GatewayEvent&gt;<br/>text_delta · reasoning<br/>tool_call_delta · usage · error · done"]
-    CH --> RUN["agent-run state machine — 10 states"]
+    VAULT --> SSE["provider /chat/completions - SSE"]
+    SSE --> CH["ChannelGatewayEvent<br/>text_delta | reasoning<br/>tool_call_delta | usage | error | done"]
+    CH --> RUN["agent-run state machine - 10 states"]
     RUN --> TC{"tool_call_delta?"}
-    TC -->|"yes"| PRE["preconditions → approval-policy"]
+    TC -->|"yes"| PRE["preconditions -> approval-policy"]
     PRE --> HANDLER["registry tool handler"]
-    HANDLER --> TR["tool_result → next turn"]
+    HANDLER --> TR["tool_result -> next turn"]
     TR --> GS
     TC -->|"no"| DONE["done {finish_reason}"]
 
@@ -1476,7 +1476,7 @@ flowchart TB
     CANC -.->|"ACTION_CANCELLED + channel disposed"| GS
 
     TRACE["ai-trace.ts webview"] -.-> TRC{{"octavius_ai_trace"}}
-    TRC -.-> LOG["ai-trace.log — redacted, 8 MiB ring"]
+    TRC -.-> LOG["ai-trace.log - redacted, 8 MiB ring"]
 
     style PLAN fill:#fff3cd,stroke:#d39e00,color:#000
     style INV fill:#d1ecf1,stroke:#0c5460,color:#000
@@ -1981,35 +1981,35 @@ Verified defects found while auditing this repository. Listed because a README t
 
 ```mermaid
 flowchart TB
-    subgraph UI["🖥️ apps/editor-ui — Next.js 16 + React 19 (browser-first authority)"]
+    subgraph UI["🖥️ apps/editor-ui - Next.js 16 + React 19 (browser-first authority)"]
         direction TB
-        PANELS["Panels<br/>project-panel · effects-tab<br/>effect-controls-panel<br/>transition-panel · keyframe-panel<br/>timeline · scene · color-workspace"]
-        STORE["EngineStore<br/>engine-core.ts reducer<br/>EditorCommand union<br/>keyframesByClip · clips · tracks"]
+        PANELS["Panels<br/>project-panel | effects-tab<br/>effect-controls-panel<br/>transition-panel | keyframe-panel<br/>timeline | scene | color-workspace"]
+        STORE["EngineStore<br/>engine-core.ts reducer<br/>EditorCommand union<br/>keyframesByClip | clips | tracks"]
         KEY["Keyframe engine<br/>keyframe-engine.ts<br/>linear/bezier/hold/ease/preset"]
         RENDER["Render layer<br/>render-orchestrator<br/>effect-executor (WebGL)<br/>transition-engine (GLSL)<br/>color-grading-engine"]
-        AUDIO["Audio graph<br/>audio-effects buildChain<br/>graph-validator + compiler<br/>preview-mixer · dsp/processors"]
+        AUDIO["Audio graph<br/>audio-effects buildChain<br/>graph-validator + compiler<br/>preview-mixer | dsp/processors"]
         CURVES["Curves<br/>easing-catalog 36 presets<br/>curve-evaluator (only easing math)"]
         EXPORT_SNAP["Export snapshot writer<br/>snapshot.ts + canonicalize<br/>SNAPSHOT_VERSION=2"]
     end
-    subgraph SHELL["🦀 apps/desktop/src-tauri — Tauri 2 shell (native authority)"]
+    subgraph SHELL["🦀 apps/desktop/src-tauri - Tauri 2 shell (native authority)"]
         direction TB
         IPC["Tauri IPC commands<br/>octavius_* surface"]
-        NATPREV["Native preview pipeline<br/>preview_pipeline · preview_sink<br/>preview_scheduler"]
-        NATEXP["Native export runtime client<br/>ner-runtime · ner-renderer<br/>ner-decoder · ner-muxer"]
-        VAULT["AI vault (key never leaves Rust)<br/>ai/credentials · gateway · streaming"]
-        BROWSER["Embedded Chromium<br/>browser/ · CDP client<br/>perception model"]
+        NATPREV["Native preview pipeline<br/>preview_pipeline | preview_sink<br/>preview_scheduler"]
+        NATEXP["Native export runtime client<br/>ner-runtime | ner-renderer<br/>ner-decoder | ner-muxer"]
+        VAULT["AI vault (key never leaves Rust)<br/>ai/credentials | gateway | streaming"]
+        BROWSER["Embedded Chromium<br/>browser/ | CDP client<br/>perception model"]
     end
-    subgraph RUSTE["🦀 rust/engine — native editing engine (TS-exact port)"]
+    subgraph RUSTE["🦀 rust/engine - native editing engine (TS-exact port)"]
         direction TB
-        CORE["octavius-core · octavius-app<br/>Project reducer · undo/redo<br/>transport clock"]
-        MEDIA["octavius-media · octavius-playback<br/>probe · decode strategy<br/>audio-device"]
+        CORE["octavius-core | octavius-app<br/>Project reducer | undo/redo<br/>transport clock"]
+        MEDIA["octavius-media | octavius-playback<br/>probe | decode strategy<br/>audio-device"]
     end
-    subgraph RUSTX["🦀 rust/export — frozen headless engine (never forked)"]
+    subgraph RUSTX["🦀 rust/export - frozen headless engine (never forked)"]
         direction TB
         PROTO["ner-protocol (snapshot schema)"]
         EVAL["ner-evaluation (effect_eval.rs)"]
         REND["ner-renderer (vendor/ kernels)"]
-        DEC["ner-decoder → ner-runtime → ner-muxer"]
+        DEC["ner-decoder -> ner-runtime -> ner-muxer"]
     end
     PANELS --> STORE
     STORE --> KEY
@@ -2064,11 +2064,11 @@ Octavius_Studio_Native/
 
 ```mermaid
 flowchart LR
-    VE["data/video-effects.ts<br/>~97 defs · controls[]"] --> ECP["panels/effect-controls-panel.tsx"]
+    VE["data/video-effects.ts<br/>~97 defs | controls[]"] --> ECP["panels/effect-controls-panel.tsx"]
     AE["data/audio-effects.ts<br/>buildChain pure graph"] --> ECP
     VT["data/video-transitions.ts<br/>~60+ defs"] --> TRP["panels/transition-panel.tsx"]
     VT --> ET["panels/effects-tab.tsx"]
-    TP["transitions/params.ts<br/>typed bag → uniforms"] --> WGL["player/webgl-transition-compositor.tsx"]
+    TP["transitions/params.ts<br/>typed bag -> uniforms"] --> WGL["player/webgl-transition-compositor.tsx"]
     TP --> SNAP["render/export/snapshot.ts<br/>frozen snapshot v2"]
     ET --> TL["timeline/timeline.tsx"]
     TL --> CMD["engine/commands.ts"]
@@ -2116,13 +2116,13 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    R19["React 19 + Next.js 16<br/>panels · timeline · scene"] --> ZUS["Zustand + engine-core reducer<br/>EditorCommand → Project"]
+    R19["React 19 + Next.js 16<br/>panels | timeline | scene"] --> ZUS["Zustand + engine-core reducer<br/>EditorCommand -> Project"]
     ZUS --> CSS["CSS filter preview<br/>buildFilter() per effect"]
     ZUS --> WGL["WebGL2 preview<br/>effect-executor + transition-shaders"]
-    ZUS --> WAU["Web Audio graph<br/>buildChain() → validator → compiler"]
+    ZUS --> WAU["Web Audio graph<br/>buildChain() -> validator -> compiler"]
     ZUS --> SNAP["Snapshot v2 writer<br/>canonical names only"]
-    SNAP --> RUST["ner-protocol → evaluation → renderer<br/>vendor/ donor kernels"]
-    RUST --> FFM["ner-muxer → ffmpeg args<br/>rulebook refuses illegal pairs"]
+    SNAP --> RUST["ner-protocol -> evaluation -> renderer<br/>vendor/ donor kernels"]
+    RUST --> FFM["ner-muxer -> ffmpeg args<br/>rulebook refuses illegal pairs"]
     WGL -.->|in-shell| NAT["Tauri preview_sink<br/>WebView2 SharedBuffer bridge"]
     SNAP -->|ws 9876| NATEXP["ner-runtime client<br/>native-export-adapter"]
     VAULT["keyring vault<br/>key never leaves Rust"] --> SSE["reqwest SSE gateway"]
@@ -2140,14 +2140,14 @@ How they interconnect: React dispatches typed `EditorCommand`s into the reducer;
 
 ```mermaid
 flowchart TB
-    LEFT["Left rail menu-item/<br/>videos · images · audios<br/>texts · captions · sfx"] --> PROJ["project-panel.tsx<br/>Media | Effects tabs"]
+    LEFT["Left rail menu-item/<br/>videos | images | audios<br/>texts | captions | sfx"] --> PROJ["project-panel.tsx<br/>Media | Effects tabs"]
     PROJ --> EFF["effects-tab.tsx<br/>effects | transitions | audio"]
-    EFF -->|drag video-effect| TL["timeline/timeline.tsx<br/>127 KB · razor · ripple · link"]
+    EFF -->|drag video-effect| TL["timeline/timeline.tsx<br/>127 KB | razor | ripple | link"]
     EFF -->|drag transition| TL
     TL --> SCN["scene/scene.tsx<br/>preview + transport"]
     SCN --> CI["control-item/<br/>basic-video/text/audio/…"]
-    CI --> ECP["effect-controls-panel.tsx 81 KB<br/>sliders · stopwatches · masks"]
-    TL --> TRP["transition-panel.tsx 40 KB<br/>custom controls · handles"]
+    CI --> ECP["effect-controls-panel.tsx 81 KB<br/>sliders | stopwatches | masks"]
+    TL --> TRP["transition-panel.tsx 40 KB<br/>custom controls | handles"]
     ECP --> KFP["keyframe-panel.tsx 51 KB<br/>dynamic lanes"]
     style PROJ fill:#e8f0fe,stroke:#1a73e8,color:#000
     style ECP fill:#fff3cd,stroke:#d39e00,color:#000
@@ -2232,9 +2232,9 @@ Execution paths per effect (`EXECUTION_PROFILES`, `video-effects.ts:131-160`; `G
 
 ```mermaid
 flowchart LR
-    P["params"] --> BF["buildFilter() → CSS<br/>preview approx"]
+    P["params"] --> BF["buildFilter() -> CSS<br/>preview approx"]
     P --> WGL["WebGL shader<br/>EffectExecutor + grading engine"]
-    P --> RS["Rust vendor/ kernel<br/>[Rust] label · pixel truth"]
+    P --> RS["Rust vendor/ kernel<br/>[Rust] label | pixel truth"]
     BF --> MON["Monitor (interactive)"]
     WGL --> MON
     RS --> EXP["Export / native preview"]
@@ -2268,11 +2268,11 @@ Typed params contract (`transitions/params.ts:15-31`) — the bug it kills: stri
 ```mermaid
 flowchart LR
     S["Project bag TransitionParams<br/>number | string | boolean"] --> E["encodeTransitionParams()<br/>ONLY crossing point"]
-    E -->|range → verbatim| U["UniformBag Record string→number"]
-    E -->|select → option INDEX| U
-    E -->|toggle → 1.0/0.0| U
-    E -->|color → R/G/B 0..255 + N| U
-    U --> GL["gl.uniform1f · WebGL"]
+    E -->|range -> verbatim| U["UniformBag Record string->number"]
+    E -->|select -> option INDEX| U
+    E -->|toggle -> 1.0/0.0| U
+    E -->|color -> R/G/B 0..255 + N| U
+    U --> GL["gl.uniform1f | WebGL"]
     U --> RS["Rust WGSL ports"]
     style E fill:#fff3cd,stroke:#d39e00,color:#000
 ```
@@ -2291,7 +2291,7 @@ Property identity (`engine/property-registry.ts`): built-ins keep frozen ids (`o
 flowchart LR
     SW["Stopwatch in Effect Controls<br/>beginKeyframeEdit"] --> TRK["Track effect.id.param<br/>SET_KEYFRAME_TRACK"]
     TRK --> LANE["Keyframe panel lane<br/>diamonds + ruler"]
-    LANE --> SAMP["sampleKeyframeTrack(t)<br/>segmentProgress → curve-evaluator"]
+    LANE --> SAMP["sampleKeyframeTrack(t)<br/>segmentProgress -> curve-evaluator"]
     SAMP --> PREV["Preview style/uniform<br/>+ export canonical"]
     style SAMP fill:#fff3cd,stroke:#d39e00,color:#000
 ```
@@ -2306,8 +2306,8 @@ Types (`engine-core.ts:451-506`): `MaskType = oval | rectangle | custom`; `MaskS
 
 ```mermaid
 flowchart LR
-    DRAW["mask-drawing-context<br/>pen / rect / oval"] --> OV["player/mask-overlay.tsx<br/>SVG handles · feather/expansion"]
-    OV --> ED["control-item/common/mask-editor.tsx<br/>rows · blend modes"]
+    DRAW["mask-drawing-context<br/>pen / rect / oval"] --> OV["player/mask-overlay.tsx<br/>SVG handles | feather/expansion"]
+    OV --> ED["control-item/common/mask-editor.tsx<br/>rows | blend modes"]
     ED --> EC["engine-core ClipMasks<br/>per clip"]
     EC --> CANON["export/mask-canonicalize.ts<br/>CANONICAL_MASK_KEYS"]
     CANON --> RUST["Rust renderer mask kernel"]
@@ -2325,15 +2325,15 @@ Frozen snapshot (`render/export/snapshot.ts:1-11`): reads full engine state → 
 
 ```mermaid
 flowchart TB
-    LIVE["Live Project<br/>clips · tracks · keyframesByClip"] --> WRAP["createExportSnapshot()<br/>markIn/Out → frame range"]
-    WRAP --> CANONK["canonicalizeClipKeyframes<br/>positionX→x · rotation→rotate"]
+    LIVE["Live Project<br/>clips | tracks | keyframesByClip"] --> WRAP["createExportSnapshot()<br/>markIn/Out -> frame range"]
+    WRAP --> CANONK["canonicalizeClipKeyframes<br/>positionX->x | rotation->rotate"]
     WRAP --> CANONM["canonicalizeClipMasks<br/>+ canonicalizeEffectMasks"]
-    WRAP --> CANONT["resolveUniformBag()<br/>typed params → uniforms"]
-    CANONK --> SNAP["ExportSnapshot v2<br/>tracks · clips · transitions<br/>keyframes · fonts · grading"]
+    WRAP --> CANONT["resolveUniformBag()<br/>typed params -> uniforms"]
+    CANONK --> SNAP["ExportSnapshot v2<br/>tracks | clips | transitions<br/>keyframes | fonts | grading"]
     CANONM --> SNAP
     CANONT --> SNAP
-    SNAP -->|native adapter<br/>ws 127.0.0.1:9876| RUST["ner-runtime<br/>decode → evaluate → render<br/>encode → mux"]
-    SNAP -->|browser fallback| WASM["FFmpeg-WASM<br/>PNG frames → mp4"]
+    SNAP -->|native adapter<br/>ws 127.0.0.1:9876| RUST["ner-runtime<br/>decode -> evaluate -> render<br/>encode -> mux"]
+    SNAP -->|browser fallback| WASM["FFmpeg-WASM<br/>PNG frames -> mp4"]
     style SNAP fill:#f8d7da,stroke:#c82333,color:#000
     style RUST fill:#fff3cd,stroke:#d39e00,color:#000
 ```
@@ -2373,14 +2373,14 @@ Edit loop: `Component → useEngineDispatch() → dispatch-facade → engineStor
 flowchart TB
     CMD["EditorCommand<br/>commands.ts builders"] --> FACADE["dispatch-facade<br/>the ONE write path"]
     FACADE --> RED["engine-core reducer<br/>explicit case per command"]
-    RED --> ST["Project state<br/>clips · tracks · transitions<br/>keyframesByClip · ui.playheadTime"]
-    FACADE --> NAT["Native preview<br/>revision · scrub · transport"]
-    ST --> EVAL["Rust: evaluate → render graph<br/>ner-evaluation + ner-render-graph"]
+    RED --> ST["Project state<br/>clips | tracks | transitions<br/>keyframesByClip | ui.playheadTime"]
+    FACADE --> NAT["Native preview<br/>revision | scrub | transport"]
+    ST --> EVAL["Rust: evaluate -> render graph<br/>ner-evaluation + ner-render-graph"]
     EVAL --> GPUE["wgpu executor<br/>WGSL fragment shaders"]
     EVAL --> CPUR["CPU TimelineRenderer<br/>the mirror"]
-    GPUE --> MON["Monitor canvas<br/>WebView2 shared buffer → WebGL2"]
+    GPUE --> MON["Monitor canvas<br/>WebView2 shared buffer -> WebGL2"]
     CPUR --> MON
-    ST --> AU["audio_chain → AudioMixer → cpal"]
+    ST --> AU["audio_chain -> AudioMixer -> cpal"]
     AU --> SPK["Speakers"]
     NAT -.->|in-shell override| MON
 
@@ -2399,12 +2399,12 @@ sequenceDiagram
     participant N as ner-runtime
     U->>C: applyEffect(kind, params)
     C->>R: EDIT_OBJECT appliedEffects
-    R-->>P: new state → re-render
+    R-->>P: new state -> re-render
     P->>P: buildFilter() + sampleKeyframeTrack(t)
-    U->>S: Export → createExportSnapshot()
+    U->>S: Export -> createExportSnapshot()
     S->>S: canonicalize (keyframes/masks/uniforms)
     S->>N: snapshot via ws 9876
-    N-->>U: progress → done/error
+    N-->>U: progress -> done/error
 ```
 
 Orchestrator defaults (`render-orchestrator.ts:44-50`): `previewBackend: "css"`, `exportBackend: "webgl"`, caching on (max 100), workers on; canvas pool (max 8). Transition GLSL inputs (`transition-shaders.ts:7-12`): `u_textureA` (outgoing), `u_textureB` (incoming), `u_progress` 0→1 (eased), `u_resolution`, + per-kind uniforms; deterministic `ihash/iinoise` (integer bit math) for cross-backend randomness (`:69-76`). Audio: `buildChain` → `graph-validator` → `graph-compiler` onto AudioContext (preview) or OfflineAudioContext (export) — one compiler, guaranteed parity.
@@ -2435,10 +2435,10 @@ Speciality of the split: anything the user touches at 60 fps stays in TS; anythi
 flowchart TB
     subgraph FX["Apply effect"]
         D1["Drag card / double-click<br/>effects-tab"] --> T1["pickApplyTargetClip()"]
-        T1 --> C1["applyEffect → EDIT_OBJECT"]
+        T1 --> C1["applyEffect -> EDIT_OBJECT"]
         C1 --> R1["reducer: appliedEffects[]"]
         R1 --> P1["Preview: buildFilter +<br/>sampleKeyframeTrack"]
-        R1 --> S1["Export: canonical → Rust kernel"]
+        R1 --> S1["Export: canonical -> Rust kernel"]
     end
     subgraph TRW["Apply transition"]
         D2["Drag transition card<br/>onto cut"] --> V2["resolveVisualTransitionTarget"]
@@ -2447,15 +2447,15 @@ flowchart TB
         H2 --> P2["WebGL compositor<br/>u_progress eased"]
     end
     subgraph KFW["Keyframe"]
-        SW["Stopwatch → track<br/>effect.id.param"] --> LANE["Panel lane ◆"]
+        SW["Stopwatch -> track<br/>effect.id.param"] --> LANE["Panel lane ◆"]
         LANE --> DBL["Double-click = key<br/>at exact time"]
-        DBL --> SAMP["sample → preview + export"]
+        DBL --> SAMP["sample -> preview + export"]
     end
     subgraph EXPW["Export"]
         FR["Mark In/Out or natural end"] --> SN["createExportSnapshot v2"]
         SN --> CH["canonicalize all"]
-        CH --> RT["ws 9876 → ner-runtime"]
-        RT --> PR["stages → progress modal"]
+        CH --> RT["ws 9876 -> ner-runtime"]
+        RT --> PR["stages -> progress modal"]
     end
     style R1 fill:#fff3cd,stroke:#d39e00,color:#000
     style SN fill:#f8d7da,stroke:#c82333,color:#000
