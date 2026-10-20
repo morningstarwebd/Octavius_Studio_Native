@@ -2,12 +2,8 @@
 import { LAYER_DELETE, ACTIVE_SPLIT, LAYER_CLONE, PLAYER_PAUSE, PLAYER_PLAY } from "../constants/events";
 import { frameToTimeString, getCurrentTime, timeToString } from "../utils/time";
 import { SquareSplitHorizontal, Trash, ZoomIn, ZoomOut, ChevronLeft, ChevronRight, XCircle } from "lucide-react";
-import {
-  getFitZoomLevel,
-  getNextZoomLevel,
-  getPreviousZoomLevel,
-  getZoomByIndex
-} from "../utils/timeline";
+import { getNextZoomLevel, getPreviousZoomLevel } from "../utils/timeline";
+import { fitZoom, ZOOM_MAX, ZOOM_MIN } from "../engine/time-scale";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useIsLargeScreen } from "@/hooks/use-media-query";
 import { useTimelineOffsetX } from "../hooks/use-timeline-offset";
@@ -445,7 +441,7 @@ const Header = () => {
       // direct engineStore write never reached Rust at all (native preview
       // rendered no captions while the timeline showed them).
       void dispatchEditorCommands(createCmds);
-      engineStore.dispatch(setSelection(clipIds));
+      engineDispatch(setSelection(clipIds));
       setGenerationStatus("Captions added successfully!");
       setGenerationProgress(100);
 
@@ -479,16 +475,16 @@ const handlePlay = () => {
     // If before markIn, snap to markIn. If past markOut, snap to markIn.
     // Otherwise play from current position.
     if (inMs != null && ph < inMs) {
-      engineStore.dispatch(setPlayhead(inMs), { skipHistory: true });
+      engineDispatch(setPlayhead(inMs), { skipHistory: true });
       void driveNativeTransport({ type: "seek", timeMs: inMs });
       void driveNativeAudio({ type: "seek", timeMs: inMs });
     } else if (outMs != null && ph >= outMs) {
       const restartMs = inMs ?? 0;
-      engineStore.dispatch(setPlayhead(restartMs), { skipHistory: true });
+      engineDispatch(setPlayhead(restartMs), { skipHistory: true });
       void driveNativeTransport({ type: "seek", timeMs: restartMs });
       void driveNativeAudio({ type: "seek", timeMs: restartMs });
     }
-    engineStore.dispatch(setEnginePlaying(true), { skipHistory: true });
+    engineDispatch(setEnginePlaying(true), { skipHistory: true });
     // W7.1 — make the Rust engine the transport authority when in the native
     // shell. Additive: the web play path above still drives the player element
     // for pixels; this additionally puts the native clock in charge so the
@@ -504,7 +500,7 @@ const handlePlay = () => {
   };
 
   const handlePause = () => {
-    engineStore.dispatch(setEnginePlaying(false), { skipHistory: true });
+    engineDispatch(setEnginePlaying(false), { skipHistory: true });
     driveNativeTransport({ type: "pause" });
     driveNativeAudio({ type: "pause" });
   };
@@ -617,7 +613,7 @@ const handleFrameBack = () => {
       const updatedOut = ui.markOut;
       const updatedIn = ui.markIn ?? null;
       if (updatedOut != null && ph >= updatedOut && updatedIn != null) {
-        engineStore.dispatch(setPlayhead(updatedIn), { skipHistory: true });
+        engineDispatch(setPlayhead(updatedIn), { skipHistory: true });
       }
     });
     return unsub;
@@ -877,8 +873,6 @@ const ZoomControl = ({
   // zoom = pixels per 100ms, so zoom=1 means 1000 pixels/second
   // We map this to an index for the slider
   
-  const ZOOM_MIN = 0.01;
-  const ZOOM_MAX = 1;
   const zoomIndex = Math.round((Math.log10(zoom) - Math.log10(ZOOM_MIN)) / (Math.log10(ZOOM_MAX) - Math.log10(ZOOM_MIN)) * 20);
 
   const handleSliderChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -899,11 +893,11 @@ const ZoomControl = ({
   };
 
   const handleZoomFit = () => {
-    // Fit to duration: show entire duration in ~2000 pixels
-    const targetWidth = 2000;
-    const durationSeconds = duration / 1000;
-    const newZoom = targetWidth / (durationSeconds * 1000);
-    onZoomChange(newZoom);
+    // Fit to duration: the canonical math lives in engine/time-scale.ts so
+    // the header, the AI tool and the tests all agree.
+    //   pixelsPerSecond = zoom × 100
+    //   zoom = targetWidthPx / (100 × durationSeconds)
+    onZoomChange(fitZoom(duration));
   };
 
   return (
