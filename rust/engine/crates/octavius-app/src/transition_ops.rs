@@ -271,12 +271,18 @@ mod tests {
     #[test]
     fn typed_defaults_keep_each_controls_authored_type() {
         let params = default_transition_params("cross-zoom");
-        assert_eq!(params.get("duration"), Some(&serde_json::json!(0.5)));
+        // Structural keys are FIRST-CLASS transition fields (`duration_ms`,
+        // `easing`), not params — the bag must not duplicate them, and they
+        // must never reach the shader uniforms. The TypeScript twin
+        // (`transitions/params.ts::defaultTransitionParams`) omits them too.
+        assert_eq!(params.get("duration"), None);
+        assert_eq!(params.get("easing"), None);
         assert_eq!(params.get("zoomAmount"), Some(&serde_json::json!(200.0)));
         // Select defaults keep their string value (no 0.0 coercion).
+        let split = default_transition_params("center-split");
         assert_eq!(
-            params.get("easing"),
-            Some(&serde_json::json!("ease-in-out"))
+            split.get("splitDirection"),
+            Some(&serde_json::json!("horizontal"))
         );
         // A colour control keeps its hex string.
         let dip = default_transition_params("dip-to-white");
