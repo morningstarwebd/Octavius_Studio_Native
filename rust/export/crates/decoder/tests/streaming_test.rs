@@ -6,7 +6,9 @@
 //! in the shell measures that; these tests pin correctness (review
 //! modification 4: pixel correctness matters more than the speed number).
 
-use ner_decoder::{find_ffmpeg, FrameProvider, StreamingVideoProvider, VideoProvider};
+use ner_decoder::{
+    find_ffmpeg, FrameProvider, StreamingVideoProvider, VideoProvider, CAPACITY_EXHAUSTED,
+};
 use std::path::PathBuf;
 
 const FPS: f64 = 30.0;
@@ -68,7 +70,10 @@ fn testsrc_long_video_path() -> PathBuf {
         .stderr(std::process::Stdio::null())
         .status()
         .expect("ffmpeg spawn failed");
-    assert!(status.success(), "ffmpeg could not generate the long testsrc fixture");
+    assert!(
+        status.success(),
+        "ffmpeg could not generate the long testsrc fixture"
+    );
     path
 }
 
@@ -273,6 +278,77 @@ fn one_source_keeps_independent_live_cursors_for_overlapping_clip_positions() {
     assert!(
         (second.pts_ms - 6_500.0).abs() < 1.0,
         "incoming cursor served the wrong frame: {}ms",
+        second.pts_ms
+    );
+}
+
+/// CAPACITY EXHAUSTION IS EXPLICIT, AND IT EVICTS NOTHING.
+///
+/// A cursor that already holds two live source windows cannot open a third.
+/// The old behaviour killed the "furthest" window to make room — a SILENT
+/// eviction of a cursor whose owner this provider does not know, and whose
+/// frames another consumer may still be reading.
+///
+/// The request is now DEFERRED with a typed error, and neither live window
+/// is touched. What this can never do is publish a frame from the wrong
+/// source timestamp: a peek only serves a stream whose buffered range COVERS
+/// the requested timestamp.
+#[test]
+fn a_third_source_window_is_deferred_and_evicts_nothing() {
+    let stream = StreamingVideoProvider::open_blocking(&testsrc_long_video_path())
+        .expect("open long stream fixture");
+
+    // Two windows, exactly as a dissolve's two sides need.
+    stream.prime_for(0.0);
+    stream.prime_for(6_500.0);
+    assert_eq!(stream.live_window_count(), 2, "two windows are open");
+    assert_eq!(
+        stream.capacity_deferrals(),
+        0,
+        "two windows fit — nothing was deferred"
+    );
+
+    // The third window cannot be served.
+    let error = stream
+        .ensure_source_window(3_000.0)
+        .expect_err("a third concurrent window must be refused, not silently served");
+    assert!(
+        error.to_string().contains(CAPACITY_EXHAUSTED),
+        "the refusal must be a TYPED capacity outcome, got: {error:#}"
+    );
+    assert_eq!(
+        stream.capacity_deferrals(),
+        1,
+        "the exhaustion must be counted, not swallowed"
+    );
+    assert_eq!(
+        stream.live_window_count(),
+        2,
+        "a deferred request must not evict a live window another consumer may hold"
+    );
+
+    // Both windows still serve their OWN frames — the deferral did not move
+    // either cursor.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut first = None;
+    let mut second = None;
+    while std::time::Instant::now() < deadline && (first.is_none() || second.is_none()) {
+        first = first.or_else(|| stream.try_get_frame(0.0));
+        second = second.or_else(|| stream.try_get_frame(6_500.0));
+        if first.is_none() || second.is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    let first = first.expect("the first window must still serve");
+    let second = second.expect("the second window must still serve");
+    assert!(
+        first.pts_ms.abs() < 1.0,
+        "the first window served the wrong frame: {}ms",
+        first.pts_ms
+    );
+    assert!(
+        (second.pts_ms - 6_500.0).abs() < 1.0,
+        "the second window served the wrong frame: {}ms",
         second.pts_ms
     );
 }
@@ -866,10 +942,7 @@ fn live_peek_never_spawns_and_primer_recovers_without_consuming() {
     let served = stream
         .get_frame(0.0)
         .expect("primed stream must serve frame 0");
-    assert!(
-        !served.data.is_empty(),
-        "primed frame must carry pixels"
-    );
+    assert!(!served.data.is_empty(), "primed frame must carry pixels");
     assert!(
         served.pts_ms.abs() < 40.0,
         "primed serve must be the requested frame, got pts {}",
