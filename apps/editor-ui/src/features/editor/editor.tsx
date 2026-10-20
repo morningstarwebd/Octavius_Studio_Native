@@ -1568,6 +1568,40 @@ function EditorShell() {
 				} catch (error: unknown) {
 					console.error("[editor] native media migration failed", error);
 				}
+
+				// Phase 0D: reconcile the media library against the ACTIVE project.
+				//
+				// The first `assetsInit` ran BEFORE the hydrate, so it named the
+				// pre-hydrate project's directory. The project changed under it, so
+				// ask again now that the hydrated project is the live one — every
+				// comparison below is against the directory the renderer will use.
+				//
+				// A row whose file lives outside the project is adopted into project
+				// storage and the clips that referenced it are re-pointed. Without
+				// this, such a clip names an asset the project never registered and
+				// the renderer refuses it: a blank frame with a "clip not shown"
+				// badge, while the audio companion (registered) still plays.
+				try {
+					const { nativeMediaClient } = await import("./bridge/native-media-client");
+					const assetsDir = await nativeMediaClient.assetsInit();
+					if (assetsDir) {
+						const { reconcileProjectMedia } = await import("./bridge/media-reconciliation");
+						const outcome = await reconcileProjectMedia(assetsDir);
+						const left = outcome.skipped.length;
+						console.log(
+							`[editor] media reconciliation: ${outcome.adoptedUploads} uploads adopted into the project, ${outcome.relinkedClips} clips re-pointed${left > 0 ? `, ${left} left behind` : ""}`,
+						);
+						for (const skip of outcome.skipped) {
+							console.warn(
+								"[editor] media left outside the project:",
+								skip.id,
+								skip.reason,
+							);
+						}
+					}
+				} catch (error: unknown) {
+					console.error("[editor] media reconciliation failed", error);
+				}
 			})();
 	}
 
