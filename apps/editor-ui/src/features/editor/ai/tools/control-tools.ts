@@ -21,6 +21,7 @@ import {
   driveNativeTransport,
 } from "@/features/editor/player/native-transport-driver";
 import { driveNativeAudio } from "@/features/editor/player/native-audio-driver";
+import { dispatchEditorCommand } from "@/features/editor/bridge/dispatch-facade";
 
 /** Read the project fps so frame-stepping converts ms -> frame durations. */
 function projectFps(): number {
@@ -38,13 +39,13 @@ export function buildControlTools() {
       needsApproval: requiresApproval("select_clip"),
       execute: async ({ clipId }) => {
         if (!clipId) {
-          engineStore.dispatch(setSelection([]));
+          void dispatchEditorCommand(setSelection([]));
           return { ok: true, verified: (engineStore.getState().ui?.selection?.length ?? 0) === 0, selection: [] };
         }
         const r = resolveClipStrict(clipId);
         if (r.status === "ambiguous") return resolutionError(r, "clips");
         if (!r.match) return { ok: false, error: "Clip not found." };
-        engineStore.dispatch(setSelection([r.match.id]));
+        void dispatchEditorCommand(setSelection([r.match.id]));
         return {
           ok: true,
           verified: engineStore.getState().ui?.selection?.[0] === r.match.id,
@@ -58,7 +59,7 @@ export function buildControlTools() {
       inputSchema: zodSchema(z.object({ timeMs: z.number() })),
       needsApproval: requiresApproval("set_playhead"),
       execute: async ({ timeMs }) => {
-        engineStore.dispatch(setPlayhead(timeMs));
+        void dispatchEditorCommand(setPlayhead(timeMs));
         await driveNativeTransport({ type: "seek", timeMs });
         driveNativeAudio({ type: "seek", timeMs });
         return { ok: true, verified: engineStore.getState().ui?.playheadTime === timeMs, playheadMs: timeMs };
@@ -92,7 +93,7 @@ export function buildControlTools() {
       inputSchema: zodSchema(z.object({})),
       needsApproval: requiresApproval("play"),
       execute: async () => {
-        engineStore.dispatch(setPlaying(true));
+        void dispatchEditorCommand(setPlaying(true));
         // The native clock is the playhead authority, so a store-only dispatch
         // flipped the icon while nothing actually played. Drive both legs and
         // verify against the NATIVE transport, not the store we just wrote.
@@ -115,7 +116,7 @@ export function buildControlTools() {
       inputSchema: zodSchema(z.object({})),
       needsApproval: requiresApproval("pause"),
       execute: async () => {
-        engineStore.dispatch(setPlaying(false));
+        void dispatchEditorCommand(setPlaying(false));
         const [transport] = await Promise.all([
           driveNativeTransport({ type: "pause" }),
           Promise.resolve(driveNativeAudio({ type: "pause" })),
@@ -137,8 +138,8 @@ export function buildControlTools() {
       inputSchema: zodSchema(z.object({})),
       needsApproval: requiresApproval("stop"),
       execute: async () => {
-        engineStore.dispatch(setPlaying(false));
-        engineStore.dispatch(setPlayhead(0));
+        void dispatchEditorCommand(setPlaying(false));
+        void dispatchEditorCommand(setPlayhead(0));
         await driveNativeTransport({ type: "pause" });
         await driveNativeTransport({ type: "seek", timeMs: 0 });
         driveNativeAudio({ type: "pause" });
@@ -159,14 +160,14 @@ export function buildControlTools() {
       execute: async ({ markInMs, markOutMs }) => {
         // Explicit null on BOTH clears the work area; individual nulls leave the other side alone.
         if (markInMs === null && markOutMs === null) {
-          engineStore.dispatch(clearMarks());
+          void dispatchEditorCommand(clearMarks());
           // The native clock owns looping; a store-only clear never reached it.
           await driveNativeTransport({ type: "loop", enabled: false, inMs: 0, outMs: 0 });
           const ui = engineStore.getState().ui;
           return { ok: true, verified: ui?.markIn == null && ui?.markOut == null, markInMs: null, markOutMs: null, cleared: true };
         }
-        if (markInMs != null) engineStore.dispatch(setMarkIn(markInMs));
-        if (markOutMs != null) engineStore.dispatch(setMarkOut(markOutMs));
+        if (markInMs != null) void dispatchEditorCommand(setMarkIn(markInMs));
+        if (markOutMs != null) void dispatchEditorCommand(setMarkOut(markOutMs));
         const ui = engineStore.getState().ui;
         const inMs = ui?.markIn ?? 0;
         const outMs = ui?.markOut ?? 0;
@@ -192,7 +193,7 @@ export function buildControlTools() {
         const frameMs = 1000 / fps;
         const cur = engineStore.getState().ui?.playheadTime ?? 0;
         const next = Math.max(0, cur + direction * frames * frameMs);
-        engineStore.dispatch(setPlayhead(next));
+        void dispatchEditorCommand(setPlayhead(next));
         await driveNativeTransport({ type: "seek", timeMs: next });
         driveNativeAudio({ type: "seek", timeMs: next });
         return { ok: true, verified: engineStore.getState().ui?.playheadTime === next, playheadMs: next };
@@ -221,7 +222,7 @@ export function buildControlTools() {
         if (locked !== undefined) patch.locked = locked;
         if (hidden !== undefined) patch.hidden = hidden;
         if (name !== undefined) patch.name = name;
-        engineStore.dispatch(updateTrack(r.match.id, patch));
+        void dispatchEditorCommand(updateTrack(r.match.id, patch));
         return { ok: true, verified: true, trackId: r.match.id, patch };
       },
     }),
@@ -235,7 +236,7 @@ export function buildControlTools() {
         const bad = resolved.find((r) => !r.match);
         if (bad) return { ok: false, error: "One of the clips was not found." };
         const ids = resolved.map((r) => r.match!.id);
-        engineStore.dispatch(linkClips(ids));
+        void dispatchEditorCommand(linkClips(ids));
         return { ok: true, verified: true, linked: ids };
       },
     }),
@@ -249,7 +250,7 @@ export function buildControlTools() {
         const bad = resolved.find((r) => !r.match);
         if (bad) return { ok: false, error: "One of the clips was not found." };
         const ids = resolved.map((r) => r.match!.id);
-        engineStore.dispatch(unlinkClips(ids));
+        void dispatchEditorCommand(unlinkClips(ids));
         return { ok: true, verified: true, unlinked: ids };
       },
     }),
