@@ -14,6 +14,10 @@ import {
 import { driveNativeAudio } from "../player/native-audio-driver";
 import { pvLog } from "../bridge/preview-diag";
 import { useRafThrottle } from "../hooks/use-raf-throttle";
+import {
+	TIMELINE_RULER_HEIGHT,
+	timelineRulerHeight,
+} from "./timeline-constants";
 
 interface RulerProps {
   scrollLeft?: number;
@@ -29,7 +33,8 @@ function formatRulerLabel(seconds: number): string {
   return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
 }
 
-const RULER_HEIGHT = 28;
+// The ruler height is CANONICAL and shared - see 	imeline-constants.ts.
+// It used to be declared here AND (unused) in playhead.tsx.
 
 // Nice-interval ladder in seconds — every value *100 is integer for exact modulo
 const LADDER: number[] = [0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60];
@@ -50,7 +55,7 @@ const Ruler = ({
 }: RulerProps) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [dimensions, setDimensions] = useState({ width: 0, height: RULER_HEIGHT });
+  const [dimensions, setDimensions] = useState({ width: 0, height: TIMELINE_RULER_HEIGHT });
 
   const engineDispatch = useEngineDispatch();
   const sequenceDuration = useEngineSelector(selectDuration);
@@ -74,7 +79,7 @@ const Ruler = ({
     const updateDimensions = () => {
       if (containerRef.current) {
         const rect = containerRef.current.getBoundingClientRect();
-        setDimensions({ width: rect.width, height: RULER_HEIGHT });
+        setDimensions({ width: rect.width, height: TIMELINE_RULER_HEIGHT });
       }
     };
 
@@ -96,7 +101,7 @@ const Ruler = ({
 
       const dpr = window.devicePixelRatio || 1;
       const canvasWidth = Math.max(dimensions.width - trackLabelWidth, 100);
-      const canvasHeight = RULER_HEIGHT;
+      const canvasHeight = TIMELINE_RULER_HEIGHT;
 
       // Only recreate bitmap when size or DPR actually changed — scrolling must not reallocate
       const needResize = lastWRef.current !== canvasWidth || lastHRef.current !== canvasHeight || dprRef.current !== dpr;
@@ -378,7 +383,14 @@ const Ruler = ({
       className="shrink-0 bg-[#0e0f10] border-b border-border/30 flex relative"
       style={{
         width: "100%",
-        height: visible ? `${RULER_HEIGHT}px` : "0px",
+        // The COLLAPSED geometry: a collapsed ruler has NO height, so the
+        // track workspace gets the space back.
+        //
+        // The canvas inside keeps its full height (it is clipped by the
+        // container's `overflow: hidden`), because resizing the canvas to
+        // zero would destroy the measurement the resize observer took and
+        // make the expand glitch.
+        height: `${timelineRulerHeight(visible)}px`,
         cursor: "pointer",
         overflow: "hidden",
         transition: "height 0.15s ease",
