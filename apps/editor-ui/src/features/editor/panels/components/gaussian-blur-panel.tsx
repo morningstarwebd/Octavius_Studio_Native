@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { AppliedEffect } from "../../data/video-effects";
-import { getEffectDef } from "../../data/video-effects";
+import { getEffectDef, GAUSSIAN_BLUR_REPEAT_EDGE_DEFAULT } from "../../data/video-effects";
 import { useEngineDispatch } from "../../engine/engine-provider";
 import { useKeyframeStore } from "../../store/use-keyframe-store";
 import { useEffectParamKeyframes, ParamStopwatch } from "./effect-keyframe-control";
@@ -32,7 +32,13 @@ const GaussianBlurPanel: React.FC<Props> = ({ effect, clipId, onRemove }) => {
   const isMuted = !!effect.params?.__muted;
   const bluriness: number = (effect.params?.bluriness as number) ?? 0;
   const dimensions: string = (effect.params?.dimensions as string) ?? "both";
-  const repeatEdge: boolean = (effect.params?.repeatEdgePixels as boolean) ?? false;
+  // Canonical default is TRUE (see GAUSSIAN_BLUR_REPEAT_EDGE_DEFAULT): the
+  // effect catalogue, the Rust evaluator and the browser GPU wrapper all
+  // treat "missing" as true. This panel fallback said false, so a Gaussian
+  // Blur with no explicit value behaved differently in the panel than in
+  // every renderer.
+  const repeatEdge: boolean =
+    (effect.params?.repeatEdgePixels as boolean) ?? GAUSSIAN_BLUR_REPEAT_EDGE_DEFAULT;
   const [collapsed, setCollapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -181,7 +187,7 @@ const GaussianBlurPanel: React.FC<Props> = ({ effect, clipId, onRemove }) => {
               disabled={isMuted}
               className="w-3 h-3 rounded border-border/40 accent-white cursor-pointer disabled:opacity-50"
             />
-            <button onClick={() => update("repeatEdgePixels", false)}
+            <button onClick={() => update("repeatEdgePixels", true)}
               className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground/50 hover:text-white w-3 h-3 flex items-center justify-center shrink-0"
               title="Reset Repeat Edge Pixels">
               <RotateCcw className="w-2 h-2" />
