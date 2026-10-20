@@ -417,7 +417,7 @@ function MediaToolbar() {
     const createCmds: EditorCommand[] = createdTrack ? [addTrack(track)] : [];
     createCmds.push(addClip(clip, track.id));
     void dispatchEditorCommands(createCmds);
-    engineStore.dispatch(selectClip(clipId));
+    void dispatchEditorCommand(selectClip(clipId));
   };
 
   const handleAddCaption = () => {
@@ -467,7 +467,7 @@ function MediaToolbar() {
     const createCmds: EditorCommand[] = createdTrack ? [addTrack(track)] : [];
     createCmds.push(addClip(clip, track.id));
     void dispatchEditorCommands(createCmds);
-    engineStore.dispatch(selectClip(clipId));
+    void dispatchEditorCommand(selectClip(clipId));
   };
 
   const videoUploads = uploads.filter((u) => u.type === "video");
