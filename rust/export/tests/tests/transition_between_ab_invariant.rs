@@ -91,21 +91,69 @@ fn colormatte_clip(id: &str, color: &str, display: TimeRange, handle: f64) -> Ex
     }
 }
 
+/// A VISUAL clip the evaluator will actually route into a transition.
+///
+/// The retired fixture used `colormatte` clips. The evaluator deliberately
+/// refuses to route a non-visual clip into a video transition
+/// (`transition_eval.rs`: only `Video | Image` are visual transition
+/// targets), so the transition was SKIPPED — no `transition_kind` was ever
+/// set, no Transition node was ever built, and the invariant this file
+/// exists to prove was never actually exercised for 68 of the 71 catalog
+/// kinds. The test still "passed" for the dissolve trio (the opacity path)
+/// and reported the rest as failures that nobody read, because
+/// `cargo test --workspace` stops at the first failing target.
+///
+/// A `video` clip with a `src` IS a visual transition target, so the
+/// evaluator routes it and the builder wires the real A/B chains.
+fn video_clip(id: &str, src: &str, display: TimeRange, handle: f64) -> ExportClip {
+    let mut details = HashMap::new();
+    details.insert("src".into(), serde_json::Value::String(src.into()));
+    details.insert(
+        "color".into(),
+        serde_json::Value::String(if id == "out" { "#FF0000" } else { "#0000FF" }.into()),
+    );
+    let trim_len = display.to - display.from;
+    ExportClip {
+        id: id.into(),
+        clip_type: "video".into(),
+        track_id: "track-1".into(),
+        name: format!("V {}", id),
+        display: display.clone(),
+        trim: TimeRange {
+            from: handle,
+            to: handle + 2.0 * trim_len,
+        },
+        transform: default_transform(),
+        details,
+        applied_effects: vec![],
+        keyframe_ids: vec![],
+        source_fps: None,
+        source_duration: None,
+        is_merged: Some(false),
+        merged_clip_data: None,
+    }
+}
+
+/// The media source of the outgoing clip.
+const OUT_SRC: &str = "test://between-out.mp4";
+/// The media source of the incoming clip.
+const IN_SRC: &str = "test://between-in.mp4";
+
 fn between_snapshot(kind: &str) -> ExportSnapshot {
     // Two colormatte clips butt-joined at 200ms, center-aligned 160ms window.
     // Interior frame = mid-window at 200ms (progress ~0.5).
-    let out = colormatte_clip(
+    let out = video_clip(
         "out",
-        "#FF0000",
+        OUT_SRC,
         TimeRange {
             from: 0.0,
             to: 200.0,
         },
         200.0,
     );
-    let inc = colormatte_clip(
+    let inc = video_clip(
         "inc",
-        "#0000FF",
+        IN_SRC,
         TimeRange {
             from: 200.0,
             to: 400.0,
@@ -257,7 +305,8 @@ fn between_invariant_every_catalog_kind_resolves_to_canonical_pipeline() {
 
         // Build the render graph for this frame
         let graph =
-            RenderGraphBuilder::build(&evaluated, W, H, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+            RenderGraphBuilder::build(&evaluated, W, H, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+                .unwrap();
 
         let transition_nodes: Vec<&RenderNode> = graph
             .nodes
@@ -468,6 +517,65 @@ fn between_invariant_every_catalog_kind_resolves_to_canonical_pipeline() {
     );
 }
 
+/// A provider that returns a solid colour frame.
+///
+/// The pixels test needs REAL content on both sides of the transition: with
+/// no provider at all the frame is black, and "not black" would then be
+/// vacuously true for the wrong reason (there is nothing to blend).
+struct SolidProvider {
+    color: [u8; 3],
+    width: u32,
+    height: u32,
+}
+
+impl ner_decoder::FrameProvider for SolidProvider {
+    fn dimensions(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    fn get_frame(&self, _time_ms: f64) -> anyhow::Result<ner_decoder::VideoFrame> {
+        let mut data = Vec::with_capacity((self.width * self.height * 4) as usize);
+        for _ in 0..(self.width * self.height) {
+            data.extend_from_slice(&[self.color[0], self.color[1], self.color[2], 255]);
+        }
+        Ok(ner_decoder::VideoFrame {
+            width: self.width,
+            height: self.height,
+            data,
+            pts_ms: 0.0,
+            synthetic: false,
+        })
+    }
+
+    fn duration_ms(&self) -> f64 {
+        1000.0
+    }
+}
+
+/// The provider map for the fixture: the outgoing side is red, the incoming
+/// side is blue, so a rendered interior blend is visibly a MIX of the two
+/// rather than one side or the other.
+fn solid_providers() -> HashMap<String, Arc<dyn ner_decoder::FrameProvider>> {
+    let mut map: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
+    map.insert(
+        OUT_SRC.to_string(),
+        Arc::new(SolidProvider {
+            color: [255, 0, 0],
+            width: W,
+            height: H,
+        }),
+    );
+    map.insert(
+        IN_SRC.to_string(),
+        Arc::new(SolidProvider {
+            color: [0, 0, 255],
+            width: W,
+            height: H,
+        }),
+    );
+    map
+}
+
 /// Graph-level render check: at interior frames, every BETWEEN kind's pixels are
 /// produced via the canonical pipeline and show an interior blend (not black).
 /// This validates the full path from evaluation → RenderGraph → CPU renderer.
@@ -539,10 +647,7 @@ fn between_invariant_pixels_show_interior_blend() {
                 measurer: None,
             };
             let evaluated = EvaluationEngine::new().evaluate(&project, &ctx);
-            let rendered = match pipe.render_frame(
-                &evaluated,
-                &HashMap::<String, Arc<dyn FrameProvider>>::new(),
-            ) {
+            let rendered = match pipe.render_frame(&evaluated, &solid_providers()) {
                 Ok(r) => r,
                 Err(e) => {
                     failures.push(format!("{kind}: render_frame failed at interior: {e}"));
