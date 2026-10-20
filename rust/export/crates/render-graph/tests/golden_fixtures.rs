@@ -615,7 +615,8 @@ fn run(fx: &Fixture, time_ms: f64) -> (ner_render_graph::types::RenderGraph, Vec
         clips: vec![evaluated],
         background_color: Some([0, 0, 0, 255]),
     };
-    let graph = RenderGraphBuilder::build(&frame, CW, CH, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+    let graph =
+        RenderGraphBuilder::build(&frame, CW, CH, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb).unwrap();
 
     // D4 renderer-input invariant: the Text node's typography is the
     // EvaluatedTypography itself, verbatim — no secondary parser anywhere.
