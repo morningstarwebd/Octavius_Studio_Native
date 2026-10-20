@@ -52,29 +52,37 @@ fn clip_name_override() -> String {
 /// Non-drop timecode `HH:MM:SS:FF` from clip-local ms (donor `cx.timecode`
 /// display for the Timecode effect).
 pub fn format_timecode(time_ms: f64, fps: f64) -> String {
-    let fps = if fps.is_finite() && fps > 0.0 { fps } else { 30.0 };
+    let fps = if fps.is_finite() && fps > 0.0 {
+        fps
+    } else {
+        30.0
+    };
     let fps_u = fps.round() as u64;
     let total_frames = (time_ms.max(0.0) / 1000.0 * fps).floor() as u64;
     let ff = total_frames % fps_u;
     let s = total_frames / fps_u;
-    format!("{:02}:{:02}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60, ff)
+    format!(
+        "{:02}:{:02}:{:02}:{:02}",
+        s / 3600,
+        (s / 60) % 60,
+        s % 60,
+        ff
+    )
 }
 
 /// Metadata burn-in body (donor `burnin_text`, `vfx/text.rs:57-71`): the
 /// sources needing timeline env (media timecode, file/sequence names) are
 /// NOT exposed — the panel offers only sequence timecode, clip name and
 /// frame number, which need no env.
-pub fn burnin_text(
-    time_ms: f64,
-    fps: f64,
-    clip_name: &str,
-    prefix: &str,
-    source: &str,
-) -> String {
+pub fn burnin_text(time_ms: f64, fps: f64, clip_name: &str, prefix: &str, source: &str) -> String {
     let body = match source {
         "clip-name" => clip_name.to_string(),
         "frame-number" => {
-            let fps = if fps.is_finite() && fps > 0.0 { fps } else { 30.0 };
+            let fps = if fps.is_finite() && fps > 0.0 {
+                fps
+            } else {
+                30.0
+            };
             format!("{}", (time_ms.max(0.0) / 1000.0 * fps).round() as i64)
         }
         _ => format_timecode(time_ms, fps),
@@ -98,6 +106,399 @@ fn clip_progress(clip_time_ms: f64) -> f64 {
         return 0.0;
     }
     (clip_time_ms / dur).clamp(0.0, 1.0)
+}
+
+/// Resolve a (possibly dotted) parameter path against an effect's NESTED
+/// params bag.
+///
+/// The canonical property name is `effect.{effectId}.{paramPath}` where
+/// `paramPath` may itself be dotted (`basicCorrection.whiteBalance.temperature`
+/// — Lumetri stores nested objects). The path is resolved against the NESTED
+/// params, NEVER against a flattened leaf name: `temperature` alone cannot
+/// tell the white-balance temperature apart from another module's
+/// temperature.
+///
+/// Returns `None` when the path does not exist or does not address a number
+/// (booleans / strings / selects are discrete and are never interpolated).
+pub fn resolve_effect_param(
+    params: &HashMap<String, serde_json::Value>,
+    path: &str,
+) -> Option<f64> {
+    let mut segments = path.split('.');
+    let first = segments.next()?;
+    let mut current = params.get(first)?;
+    for segment in segments {
+        current = current.as_object()?.get(segment)?;
+    }
+    current.as_f64()
+}
+
+/// Write a value into an effect's NESTED params bag at a (possibly dotted)
+/// path, creating the intermediate objects. Returns `false` when the path
+/// cannot be written (a segment is occupied by a non-object), in which case
+/// the params bag is left untouched.
+fn set_effect_param(
+    params: &mut HashMap<String, serde_json::Value>,
+    path: &str,
+    value: f64,
+) -> bool {
+    let segments: Vec<&str> = path.split('.').collect();
+    if segments.is_empty() {
+        return false;
+    }
+    if segments.len() == 1 {
+        params.insert(segments[0].to_string(), serde_json::Value::from(value));
+        return true;
+    }
+    let key = segments[0].to_string();
+    let entry = params
+        .entry(key)
+        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+    match entry {
+        serde_json::Value::Object(child) => {
+            set_effect_param_in(child, &segments[1..], serde_json::Value::from(value))
+        }
+        _ => false,
+    }
+}
+
+fn set_effect_param_in(
+    params: &mut serde_json::Map<String, serde_json::Value>,
+    segments: &[&str],
+    value: serde_json::Value,
+) -> bool {
+    match segments.split_first() {
+        None => false,
+        Some((last, [])) => {
+            params.insert((*last).to_string(), value);
+            true
+        }
+        Some((head, rest)) => {
+            let entry = params
+                .entry((*head).to_string())
+                .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+            match entry {
+                serde_json::Value::Object(child) => set_effect_param_in(child, rest, value),
+                _ => false,
+            }
+        }
+    }
+}
+
+/// Whether the native pipeline can execute an effect kind.
+///
+/// The policy is explicit: a kind the native pipeline does not know is
+/// UNSUPPORTED. It is never silently replaced by a browser approximation
+/// (wrong pixels are worse than a reported gap).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EffectSupport {
+    /// The kind is dispatched natively (pixels, samples, clip time or
+    /// analysis).
+    Supported,
+    /// No native implementation exists for this kind.
+    Unsupported { reason: &'static str },
+}
+
+impl EffectSupport {
+    /// True for the supported variant.
+    pub fn is_supported(&self) -> bool {
+        matches!(self, EffectSupport::Supported)
+    }
+}
+
+/// Classify an effect kind against the native pipeline.
+///
+/// The classification is the evaluation boundary's authority
+/// (`effect_domain`): an unknown kind is reported as unsupported instead of
+/// defaulting to "a pixel effect that renders as a no-op".
+pub fn effect_support(kind: &str) -> EffectSupport {
+    match super::effect_domain::effect_domain(kind) {
+        super::effect_domain::EffectDomain::VideoPixel
+        | super::effect_domain::EffectDomain::AudioDsp
+        | super::effect_domain::EffectDomain::ClipTime
+        | super::effect_domain::EffectDomain::AnalysisOnly => EffectSupport::Supported,
+        super::effect_domain::EffectDomain::Unknown => EffectSupport::Unsupported {
+            reason: "no native implementation for this effect kind",
+        },
+    }
+}
+
+/// Flatten the NESTED Lumetri params into the flat canonical param map.
+///
+/// The Lumetri panel deep-merges nested objects into `effect.params`
+/// (`basicCorrection.whiteBalance.temperature` etc.), which the flat f64
+/// param map cannot see. This is the ONE nested -> flat mapping: the static
+/// values and the KEYFRAMED ones go through it, so an animated nested
+/// parameter lands on exactly the canonical key its static counterpart would.
+///
+/// Browser-space values are normalised exactly once, here and in
+/// `EffectParams::from_browser` (1.0 = identity).
+fn flatten_lumetri_params(
+    nested: &HashMap<String, serde_json::Value>,
+    out: &mut HashMap<String, f64>,
+) {
+    // LumetriColorPanel deep-merges NESTED objects into effect.params
+    // (basicCorrection.light.exposure etc.), which the f64 filter drops.
+    // Flatten the nested basic-correction schema into the flat keys
+    // from_browser reads. Nested values win over legacy flat keys only
+    // when present, so old flat saves keep working.
+    if let Some(basic) = nested.get("basicCorrection").and_then(|v| v.as_object()) {
+        if let Some(wb) = basic.get("whiteBalance").and_then(|v| v.as_object()) {
+            if let Some(t) = wb.get("temperature").and_then(|v| v.as_f64()) {
+                out.insert("temperature".to_string(), t);
+            }
+            if let Some(t) = wb.get("tint").and_then(|v| v.as_f64()) {
+                out.insert("tint".to_string(), t);
+            }
+            if let Some(s) = wb.get("saturation").and_then(|v| v.as_f64()) {
+                // Browser stores 0..200 percent; canonical saturation is a
+                // factor (1.0 = identity).
+                out.insert("saturation".to_string(), s / 100.0);
+            }
+        }
+        if let Some(light) = basic.get("light").and_then(|v| v.as_object()) {
+            for (src, dst) in [
+                ("exposure", "exposure"),
+                ("contrast", "contrast"),
+                ("highlights", "highlights"),
+                ("shadows", "shadows"),
+                ("whites", "whites"),
+                ("blacks", "blacks"),
+            ] {
+                if let Some(v) = light.get(src).and_then(|v| v.as_f64()) {
+                    out.insert(dst.to_string(), v);
+                }
+            }
+        }
+    }
+
+    // ── Phase B: wheels / creative / vignette / HSL secondary / curves ──
+    // Same nested → flat strategy. Booleans encode as 1.0/0.0; ABSENT
+    // section-enabled keys default to enabled in from_browser (the panel
+    // displays `true` as fallback and only persists on toggle).
+    if let Some(wheels) = nested
+        .get("colorWheelsAndMatch")
+        .and_then(|v| v.as_object())
+    {
+        for (section, prefix) in [
+            ("shadows", "wheelShadow"),
+            ("midtones", "wheelMidtone"),
+            ("highlights", "wheelHighlight"),
+        ] {
+            if let Some(w) = wheels.get(section).and_then(|v| v.as_object()) {
+                for (src, dst) in [("r", "R"), ("g", "G"), ("b", "B")] {
+                    if let Some(v) = w.get(src).and_then(|v| v.as_f64()) {
+                        out.insert(format!("{prefix}{dst}"), v);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(creative) = nested.get("creative").and_then(|v| v.as_object()) {
+        if let Some(adj) = creative.get("adjustments").and_then(|v| v.as_object()) {
+            for (src, dst) in [
+                ("saturation", "creativeSaturation"),
+                ("vibrance", "creativeVibrance"),
+                ("fadedFilm", "creativeFadedFilm"),
+                ("sharpen", "creativeSharpen"),
+            ] {
+                if let Some(v) = adj.get(src).and_then(|v| v.as_f64()) {
+                    out.insert(dst.to_string(), v);
+                }
+            }
+        }
+        for (section, prefix) in [
+            ("shadowTint", "shadowTint"),
+            ("highlightTint", "highlightTint"),
+        ] {
+            if let Some(t) = creative.get(section).and_then(|v| v.as_object()) {
+                for (src, dst) in [("r", "R"), ("g", "G"), ("b", "B")] {
+                    if let Some(v) = t.get(src).and_then(|v| v.as_f64()) {
+                        out.insert(format!("{prefix}{dst}"), v);
+                    }
+                }
+            }
+        }
+        if let Some(v) = creative.get("tintBalance").and_then(|v| v.as_f64()) {
+            out.insert("tintBalance".to_string(), v);
+        }
+    }
+    if let Some(vig) = nested.get("vignette").and_then(|v| v.as_object()) {
+        out.insert(
+            "vignetteEnabled".to_string(),
+            match vig.get("enabled") {
+                Some(serde_json::Value::Bool(false)) => 0.0,
+                _ => 1.0,
+            },
+        );
+        for key in ["amount", "midpoint", "roundness", "feather"] {
+            if let Some(v) = vig.get(key).and_then(|v| v.as_f64()) {
+                out.insert(format!("vignette_{key}"), v);
+            }
+        }
+        out.insert(
+            "vignette_invert".to_string(),
+            match vig.get("invert") {
+                Some(serde_json::Value::Bool(true)) => 1.0,
+                _ => 0.0,
+            },
+        );
+    }
+    if let Some(hsl) = nested.get("hslSecondary").and_then(|v| v.as_object()) {
+        out.insert(
+            "hslEnabled".to_string(),
+            match hsl.get("enabled") {
+                Some(serde_json::Value::Bool(false)) => 0.0,
+                _ => 1.0,
+            },
+        );
+        if let Some(sel) = hsl.get("selector").and_then(|v| v.as_object()) {
+            if let Some(r) = sel.get("hueRange").and_then(|v| v.as_object()) {
+                if let Some(v) = r.get("min").and_then(|v| v.as_f64()) {
+                    out.insert("hslHueMin".to_string(), v);
+                }
+                if let Some(v) = r.get("max").and_then(|v| v.as_f64()) {
+                    out.insert("hslHueMax".to_string(), v);
+                }
+            }
+            if let Some(r) = sel.get("saturationRange").and_then(|v| v.as_object()) {
+                if let Some(v) = r.get("min").and_then(|v| v.as_f64()) {
+                    out.insert("hslSatMin".to_string(), v);
+                }
+                if let Some(v) = r.get("max").and_then(|v| v.as_f64()) {
+                    out.insert("hslSatMax".to_string(), v);
+                }
+            }
+            if let Some(r) = sel.get("lumaRange").and_then(|v| v.as_object()) {
+                if let Some(v) = r.get("min").and_then(|v| v.as_f64()) {
+                    out.insert("hslLumMin".to_string(), v);
+                }
+                if let Some(v) = r.get("max").and_then(|v| v.as_f64()) {
+                    out.insert("hslLumMax".to_string(), v);
+                }
+            }
+        }
+        if let Some(corr) = hsl.get("correction").and_then(|v| v.as_object()) {
+            if let Some(c) = corr.get("color").and_then(|v| v.as_object()) {
+                for (src, dst) in [("r", "hslColorR"), ("g", "hslColorG"), ("b", "hslColorB")] {
+                    if let Some(v) = c.get(src).and_then(|v| v.as_f64()) {
+                        out.insert(dst.to_string(), v);
+                    }
+                }
+            }
+            for (src, dst) in [
+                ("saturation", "hslSaturation"),
+                ("contrast", "hslContrast"),
+                ("temperature", "hslTemperature"),
+                ("tint", "hslTint"),
+                ("sharpen", "hslSharpen"),
+            ] {
+                if let Some(v) = corr.get(src).and_then(|v| v.as_f64()) {
+                    out.insert(dst.to_string(), v);
+                }
+            }
+        }
+        if let Some(refine) = hsl.get("refine").and_then(|v| v.as_object()) {
+            if let Some(v) = refine.get("denoise").and_then(|v| v.as_f64()) {
+                out.insert("hslDenoise".to_string(), v);
+            }
+            if let Some(v) = refine.get("blur").and_then(|v| v.as_f64()) {
+                out.insert("hslBlur".to_string(), v);
+            }
+            // The HSL key-mask FEATHER, as a percentage of the range
+            // width. It was hard-coded to 2 % in the CPU renderer, in the
+            // WGSL kernel and in the browser GLSL, so the control the
+            // panel exposes had no effect on the native render.
+            //
+            // The canonical field is `hslSecondary.refine.feather`
+            // (0..100), matching the TypeScript model
+            // (`engine/lumetri-types.ts`). The default of 2 reproduces
+            // the retired hard-coded behaviour exactly.
+            if let Some(v) = refine.get("feather").and_then(|v| v.as_f64()) {
+                out.insert("hslFeather".to_string(), v.clamp(0.0, 100.0));
+            }
+        }
+        out.insert(
+            "hslInvert".to_string(),
+            match hsl.get("invertMask") {
+                Some(serde_json::Value::Bool(true)) => 1.0,
+                _ => 0.0,
+            },
+        );
+    }
+
+    // RGB curves (true per-channel piecewise-linear): flatten each
+    // channel's sorted points into __lc_rgb_<ch>_<i>_<x|y> keys with a
+    // __lc_rgb_<ch>_n count. Points arrive in 0..255 UI space; normalize
+    // to 0..1 here. Cap 8 points per channel (sorted by input).
+    if let Some(curves) = nested.get("curves").and_then(|v| v.as_object()) {
+        if let Some(rgb) = curves.get("rgbCurves").and_then(|v| v.as_object()) {
+            for (ch, name) in [(0usize, "master"), (1, "red"), (2, "green"), (3, "blue")] {
+                if let Some(c) = rgb.get(name).and_then(|v| v.as_object()) {
+                    if let Some(pts) = c.get("points").and_then(|v| v.as_array()) {
+                        let mut norm: Vec<(f64, f64)> = pts
+                            .iter()
+                            .filter_map(|p| {
+                                let x = p.get("x").and_then(|v| v.as_f64())? / 255.0;
+                                let y = p.get("y").and_then(|v| v.as_f64())? / 255.0;
+                                Some((x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)))
+                            })
+                            .collect();
+                        norm.sort_by(|a, b| {
+                            a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
+                        });
+                        norm.truncate(8);
+                        if norm.is_empty() {
+                            continue;
+                        }
+                        out.insert(format!("__lc_rgb_{ch}_n"), norm.len() as f64);
+                        for (i, (x, y)) in norm.iter().enumerate() {
+                            out.insert(format!("__lc_rgb_{ch}_{i}_x"), *x);
+                            out.insert(format!("__lc_rgb_{ch}_{i}_y"), *y);
+                        }
+                    }
+                }
+            }
+        }
+        // Hue/sat curves: 5 types × up to 10 points in RAW 0..255 UI
+        // space (the preview interpolation math is defined in that space).
+        if let Some(hs) = curves.get("hueSatCurves").and_then(|v| v.as_object()) {
+            if hs.get("enabled").and_then(|v| v.as_bool()) != Some(false) {
+                for (ci, name) in [
+                    (0usize, "hueVsSat"),
+                    (1, "hueVsHue"),
+                    (2, "hueVsLuma"),
+                    (3, "lumaVsSat"),
+                    (4, "satVsSat"),
+                ] {
+                    if let Some(c) = hs.get(name).and_then(|v| v.as_object()) {
+                        if let Some(pts) = c.get("points").and_then(|v| v.as_array()) {
+                            let mut sorted: Vec<(f64, f64)> = pts
+                                .iter()
+                                .filter_map(|p| {
+                                    let x = p.get("x").and_then(|v| v.as_f64())?;
+                                    let y = p.get("y").and_then(|v| v.as_f64())?;
+                                    Some((x, y))
+                                })
+                                .collect();
+                            sorted.sort_by(|a, b| {
+                                a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
+                            });
+                            sorted.truncate(10);
+                            if sorted.is_empty() {
+                                continue;
+                            }
+                            out.insert(format!("__lc_hs_{ci}_n"), sorted.len() as f64);
+                            for (i, (x, y)) in sorted.iter().enumerate() {
+                                out.insert(format!("__lc_hs_{ci}_{i}_x"), *x);
+                                out.insert(format!("__lc_hs_{ci}_{i}_y"), *y);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 pub fn evaluate_effect(
@@ -208,271 +609,19 @@ pub fn evaluate_effect(
         params.insert("__gb_repeat_edge".to_string(), repeat);
     }
     if effect.kind == "lumetri-color" {
-        // LumetriColorPanel deep-merges NESTED objects into effect.params
-        // (basicCorrection.light.exposure etc.), which the f64 filter drops.
-        // Flatten the nested basic-correction schema into the flat keys
-        // from_browser reads. Nested values win over legacy flat keys only
-        // when present, so old flat saves keep working.
-        if let Some(basic) = effect
-            .params
-            .get("basicCorrection")
-            .and_then(|v| v.as_object())
-        {
-            if let Some(wb) = basic.get("whiteBalance").and_then(|v| v.as_object()) {
-                if let Some(t) = wb.get("temperature").and_then(|v| v.as_f64()) {
-                    params.insert("temperature".to_string(), t);
-                }
-                if let Some(t) = wb.get("tint").and_then(|v| v.as_f64()) {
-                    params.insert("tint".to_string(), t);
-                }
-                if let Some(s) = wb.get("saturation").and_then(|v| v.as_f64()) {
-                    // Browser stores 0..200 percent; canonical saturation is a
-                    // factor (1.0 = identity).
-                    params.insert("saturation".to_string(), s / 100.0);
-                }
-            }
-            if let Some(light) = basic.get("light").and_then(|v| v.as_object()) {
-                for (src, dst) in [
-                    ("exposure", "exposure"),
-                    ("contrast", "contrast"),
-                    ("highlights", "highlights"),
-                    ("shadows", "shadows"),
-                    ("whites", "whites"),
-                    ("blacks", "blacks"),
-                ] {
-                    if let Some(v) = light.get(src).and_then(|v| v.as_f64()) {
-                        params.insert(dst.to_string(), v);
-                    }
-                }
-            }
-        }
-
-        // ── Phase B: wheels / creative / vignette / HSL secondary / curves ──
-        // Same nested → flat strategy. Booleans encode as 1.0/0.0; ABSENT
-        // section-enabled keys default to enabled in from_browser (the panel
-        // displays `true` as fallback and only persists on toggle).
-        if let Some(wheels) = effect
-            .params
-            .get("colorWheelsAndMatch")
-            .and_then(|v| v.as_object())
-        {
-            for (section, prefix) in [
-                ("shadows", "wheelShadow"),
-                ("midtones", "wheelMidtone"),
-                ("highlights", "wheelHighlight"),
-            ] {
-                if let Some(w) = wheels.get(section).and_then(|v| v.as_object()) {
-                    for (src, dst) in [("r", "R"), ("g", "G"), ("b", "B")] {
-                        if let Some(v) = w.get(src).and_then(|v| v.as_f64()) {
-                            params.insert(format!("{prefix}{dst}"), v);
-                        }
-                    }
-                }
-            }
-        }
-        if let Some(creative) = effect.params.get("creative").and_then(|v| v.as_object()) {
-            if let Some(adj) = creative.get("adjustments").and_then(|v| v.as_object()) {
-                for (src, dst) in [
-                    ("saturation", "creativeSaturation"),
-                    ("vibrance", "creativeVibrance"),
-                    ("fadedFilm", "creativeFadedFilm"),
-                    ("sharpen", "creativeSharpen"),
-                ] {
-                    if let Some(v) = adj.get(src).and_then(|v| v.as_f64()) {
-                        params.insert(dst.to_string(), v);
-                    }
-                }
-            }
-            for (section, prefix) in [
-                ("shadowTint", "shadowTint"),
-                ("highlightTint", "highlightTint"),
-            ] {
-                if let Some(t) = creative.get(section).and_then(|v| v.as_object()) {
-                    for (src, dst) in [("r", "R"), ("g", "G"), ("b", "B")] {
-                        if let Some(v) = t.get(src).and_then(|v| v.as_f64()) {
-                            params.insert(format!("{prefix}{dst}"), v);
-                        }
-                    }
-                }
-            }
-            if let Some(v) = creative.get("tintBalance").and_then(|v| v.as_f64()) {
-                params.insert("tintBalance".to_string(), v);
-            }
-        }
-        if let Some(vig) = effect.params.get("vignette").and_then(|v| v.as_object()) {
-            params.insert(
-                "vignetteEnabled".to_string(),
-                match vig.get("enabled") {
-                    Some(serde_json::Value::Bool(false)) => 0.0,
-                    _ => 1.0,
-                },
-            );
-            for key in ["amount", "midpoint", "roundness", "feather"] {
-                if let Some(v) = vig.get(key).and_then(|v| v.as_f64()) {
-                    params.insert(format!("vignette_{key}"), v);
-                }
-            }
-            params.insert(
-                "vignette_invert".to_string(),
-                match vig.get("invert") {
-                    Some(serde_json::Value::Bool(true)) => 1.0,
-                    _ => 0.0,
-                },
-            );
-        }
-        if let Some(hsl) = effect
-            .params
-            .get("hslSecondary")
-            .and_then(|v| v.as_object())
-        {
-            params.insert(
-                "hslEnabled".to_string(),
-                match hsl.get("enabled") {
-                    Some(serde_json::Value::Bool(false)) => 0.0,
-                    _ => 1.0,
-                },
-            );
-            if let Some(sel) = hsl.get("selector").and_then(|v| v.as_object()) {
-                if let Some(r) = sel.get("hueRange").and_then(|v| v.as_object()) {
-                    if let Some(v) = r.get("min").and_then(|v| v.as_f64()) {
-                        params.insert("hslHueMin".to_string(), v);
-                    }
-                    if let Some(v) = r.get("max").and_then(|v| v.as_f64()) {
-                        params.insert("hslHueMax".to_string(), v);
-                    }
-                }
-                if let Some(r) = sel.get("saturationRange").and_then(|v| v.as_object()) {
-                    if let Some(v) = r.get("min").and_then(|v| v.as_f64()) {
-                        params.insert("hslSatMin".to_string(), v);
-                    }
-                    if let Some(v) = r.get("max").and_then(|v| v.as_f64()) {
-                        params.insert("hslSatMax".to_string(), v);
-                    }
-                }
-                if let Some(r) = sel.get("lumaRange").and_then(|v| v.as_object()) {
-                    if let Some(v) = r.get("min").and_then(|v| v.as_f64()) {
-                        params.insert("hslLumMin".to_string(), v);
-                    }
-                    if let Some(v) = r.get("max").and_then(|v| v.as_f64()) {
-                        params.insert("hslLumMax".to_string(), v);
-                    }
-                }
-            }
-            if let Some(corr) = hsl.get("correction").and_then(|v| v.as_object()) {
-                if let Some(c) = corr.get("color").and_then(|v| v.as_object()) {
-                    for (src, dst) in [("r", "hslColorR"), ("g", "hslColorG"), ("b", "hslColorB")] {
-                        if let Some(v) = c.get(src).and_then(|v| v.as_f64()) {
-                            params.insert(dst.to_string(), v);
-                        }
-                    }
-                }
-                for (src, dst) in [
-                    ("saturation", "hslSaturation"),
-                    ("contrast", "hslContrast"),
-                    ("temperature", "hslTemperature"),
-                    ("tint", "hslTint"),
-                    ("sharpen", "hslSharpen"),
-                ] {
-                    if let Some(v) = corr.get(src).and_then(|v| v.as_f64()) {
-                        params.insert(dst.to_string(), v);
-                    }
-                }
-            }
-            if let Some(refine) = hsl.get("refine").and_then(|v| v.as_object()) {
-                if let Some(v) = refine.get("denoise").and_then(|v| v.as_f64()) {
-                    params.insert("hslDenoise".to_string(), v);
-                }
-                if let Some(v) = refine.get("blur").and_then(|v| v.as_f64()) {
-                    params.insert("hslBlur".to_string(), v);
-                }
-            }
-            params.insert(
-                "hslInvert".to_string(),
-                match hsl.get("invertMask") {
-                    Some(serde_json::Value::Bool(true)) => 1.0,
-                    _ => 0.0,
-                },
-            );
-        }
-
-        // RGB curves (true per-channel piecewise-linear): flatten each
-        // channel's sorted points into __lc_rgb_<ch>_<i>_<x|y> keys with a
-        // __lc_rgb_<ch>_n count. Points arrive in 0..255 UI space; normalize
-        // to 0..1 here. Cap 8 points per channel (sorted by input).
-        if let Some(curves) = effect.params.get("curves").and_then(|v| v.as_object()) {
-            if let Some(rgb) = curves.get("rgbCurves").and_then(|v| v.as_object()) {
-                for (ch, name) in [(0usize, "master"), (1, "red"), (2, "green"), (3, "blue")] {
-                    if let Some(c) = rgb.get(name).and_then(|v| v.as_object()) {
-                        if let Some(pts) = c.get("points").and_then(|v| v.as_array()) {
-                            let mut norm: Vec<(f64, f64)> = pts
-                                .iter()
-                                .filter_map(|p| {
-                                    let x = p.get("x").and_then(|v| v.as_f64())? / 255.0;
-                                    let y = p.get("y").and_then(|v| v.as_f64())? / 255.0;
-                                    Some((x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)))
-                                })
-                                .collect();
-                            norm.sort_by(|a, b| {
-                                a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
-                            });
-                            norm.truncate(8);
-                            if norm.is_empty() {
-                                continue;
-                            }
-                            params.insert(format!("__lc_rgb_{ch}_n"), norm.len() as f64);
-                            for (i, (x, y)) in norm.iter().enumerate() {
-                                params.insert(format!("__lc_rgb_{ch}_{i}_x"), *x);
-                                params.insert(format!("__lc_rgb_{ch}_{i}_y"), *y);
-                            }
-                        }
-                    }
-                }
-            }
-            // Hue/sat curves: 5 types × up to 10 points in RAW 0..255 UI
-            // space (the preview interpolation math is defined in that space).
-            if let Some(hs) = curves.get("hueSatCurves").and_then(|v| v.as_object()) {
-                if hs.get("enabled").and_then(|v| v.as_bool()) != Some(false) {
-                    for (ci, name) in [
-                        (0usize, "hueVsSat"),
-                        (1, "hueVsHue"),
-                        (2, "hueVsLuma"),
-                        (3, "lumaVsSat"),
-                        (4, "satVsSat"),
-                    ] {
-                        if let Some(c) = hs.get(name).and_then(|v| v.as_object()) {
-                            if let Some(pts) = c.get("points").and_then(|v| v.as_array()) {
-                                let mut sorted: Vec<(f64, f64)> = pts
-                                    .iter()
-                                    .filter_map(|p| {
-                                        let x = p.get("x").and_then(|v| v.as_f64())?;
-                                        let y = p.get("y").and_then(|v| v.as_f64())?;
-                                        Some((x, y))
-                                    })
-                                    .collect();
-                                sorted.sort_by(|a, b| {
-                                    a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
-                                });
-                                sorted.truncate(10);
-                                if sorted.is_empty() {
-                                    continue;
-                                }
-                                params.insert(format!("__lc_hs_{ci}_n"), sorted.len() as f64);
-                                for (i, (x, y)) in sorted.iter().enumerate() {
-                                    params.insert(format!("__lc_hs_{ci}_{i}_x"), *x);
-                                    params.insert(format!("__lc_hs_{ci}_{i}_y"), *y);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        // Nested values win over legacy flat keys (old flat saves keep
+        // working).
+        flatten_lumetri_params(&effect.params, &mut params);
     }
 
     // Sample keyframes for effect parameters
     // Keyframe property convention: effect.{effectId}.{paramName}
     if let Some(tracks) = keyframe_tracks {
         for (prop_name, _default_val) in params.clone().iter() {
+            // Dotted paths are resolved against the nested params below.
+            if prop_name.contains('.') {
+                continue;
+            }
             let kf_property = format!("effect.{}.{}", effect.id, prop_name);
             if let Some(track) = tracks.get(&kf_property) {
                 // Preset-aware sampling. The legacy tuple shim
@@ -494,6 +643,62 @@ pub fn evaluate_effect(
                 }
                 params.insert(prop_name.clone(), resolved);
             }
+        }
+    }
+
+    // ── Keyframe sampling for NESTED (dotted) parameter paths ─────────────
+    //
+    // The canonical property name is `effect.{effectId}.{paramPath}` where
+    // `paramPath` may itself be dotted (nested params — Lumetri stores
+    // `basicCorrection.whiteBalance.temperature`). Such a path is resolved
+    // against the effect's NESTED params — NEVER against a flattened leaf
+    // name: `temperature` alone cannot tell the white-balance temperature
+    // apart from another module's temperature.
+    //
+    // The sampled value is written back into the nested params and the
+    // canonical flattening is re-run for them, so the animated value lands on
+    // exactly the key its static counterpart occupies (and a legacy flat
+    // track with the same leaf name can never shadow it).
+    let mut nested_override: Option<HashMap<String, serde_json::Value>> = None;
+    if let Some(tracks) = keyframe_tracks {
+        let prefix = format!("effect.{}.", effect.id);
+        for (prop_name, track) in tracks.iter() {
+            let Some(param_path) = prop_name.strip_prefix(prefix.as_str()) else {
+                continue;
+            };
+            // Flat paths address the flat param map and were sampled above.
+            if !param_path.contains('.') {
+                continue;
+            }
+            // An empty track animates nothing (the browser preview skips it
+            // too) — the static value must survive.
+            if track.keyframes.is_empty() {
+                continue;
+            }
+            // The path must address a REAL numeric parameter of this effect.
+            let nested_now = nested_override.as_ref().unwrap_or(&effect.params);
+            if resolve_effect_param(nested_now, param_path).is_none() {
+                continue;
+            }
+            let resolved = keyframe_eval::sample_track(track, clip_time_ms);
+            let nested = nested_override.get_or_insert_with(|| effect.params.clone());
+            set_effect_param(nested, param_path, resolved);
+            // The flat map keeps the value under its full dotted path too
+            // (the generic location for a nested value of ANY kind).
+            params.insert(param_path.to_string(), resolved);
+            if is_representative {
+                tracing::info!(
+                    "[EFFECT_KEYFRAME_NESTED] frame={} clip={} effect={} param={} time_ms={:.2} resolved={}",
+                    frame_idx, clip_id, effect.id, param_path, clip_time_ms, resolved
+                );
+            }
+        }
+    }
+    if let Some(ref nested) = nested_override {
+        // Re-flatten with the animated nested values: they are canonical and
+        // therefore win over a legacy flat key of the same leaf name.
+        if effect.kind == "lumetri-color" {
+            flatten_lumetri_params(nested, &mut params);
         }
     }
 
@@ -559,7 +764,8 @@ pub fn evaluate_effect(
         };
         params.insert("__echo_operator".to_string(), op);
     }
-    if kind == "metadata-burnin" {        // Exposed sources only (env-backed ones stay out): sequence
+    if kind == "metadata-burnin" {
+        // Exposed sources only (env-backed ones stay out): sequence
         // timecode, clip name, frame number -> 0, 1, 2.
         let source = match effect.params.get("source").and_then(|v| v.as_str()) {
             Some("clip-name") => 1.0,
@@ -613,7 +819,8 @@ pub fn evaluate_effect(
         };
         params.insert("__cell_overflow".to_string(), ov);
     }
-    if kind == "paint-bucket" {        // Donor selector (vfx.rs:890) and mode (vfx.rs:895).
+    if kind == "paint-bucket" {
+        // Donor selector (vfx.rs:890) and mode (vfx.rs:895).
         let sel = match effect.params.get("selector").and_then(|v| v.as_str()) {
             Some("straight-color") => 1.0,
             Some("transparency") => 2.0,
@@ -647,8 +854,13 @@ pub fn evaluate_effect(
         };
         params.insert("__mag_mode".to_string(), mode);
     }
-    if kind == "turbulent-displace" {        // Donor displacement 9-way (vfx.rs:342-357), default Turbulent (0).
-        let tk = match effect.params.get("displacementKind").and_then(|v| v.as_str()) {
+    if kind == "turbulent-displace" {
+        // Donor displacement 9-way (vfx.rs:342-357), default Turbulent (0).
+        let tk = match effect
+            .params
+            .get("displacementKind")
+            .and_then(|v| v.as_str())
+        {
             Some("bulge") => 1.0,
             Some("twist") => 2.0,
             Some("turbulent-smoother") => 3.0,
@@ -1166,11 +1378,25 @@ pub fn evaluate_effect(
                 clip_time_ms,
                 sequence_fps(),
                 &clip_name_override(),
-                &effect.params.get("prefix").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                effect.params.get("source").and_then(|v| v.as_str()).unwrap_or("sequence-timecode"),
+                &effect
+                    .params
+                    .get("prefix")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                effect
+                    .params
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("sequence-timecode"),
             )
         } else {
-            effect.params.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string()
+            effect
+                .params
+                .get("text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string()
         },
         order,
         technology_family: TechnologyFamily::classify(&kind),
@@ -1270,7 +1496,15 @@ mod tests {
     #[test]
     fn timecode_text_comes_from_clip_time_and_fps() {
         set_sequence_fps(25.0);
-        let out = evaluate_effect(&named_effect("timecode", serde_json::Map::new()), 0, None, 2000.0, "clip-1", 7, false);
+        let out = evaluate_effect(
+            &named_effect("timecode", serde_json::Map::new()),
+            0,
+            None,
+            2000.0,
+            "clip-1",
+            7,
+            false,
+        );
         assert_eq!(out.text, "00:00:02:00", "got {}", out.text);
         set_sequence_fps(30.0);
     }
@@ -1281,7 +1515,10 @@ mod tests {
         p.insert("text".to_string(), json!("Hello"));
         let out = eval_static(&named_effect("simple-text", p));
         assert_eq!(out.text, "Hello");
-        assert_eq!(eval_static(&named_effect("simple-text", serde_json::Map::new())).text, "");
+        assert_eq!(
+            eval_static(&named_effect("simple-text", serde_json::Map::new())).text,
+            ""
+        );
     }
 
     #[test]
@@ -1299,11 +1536,27 @@ mod tests {
         let mut p = serde_json::Map::new();
         p.insert("source".to_string(), json!("frame-number"));
         p.insert("prefix".to_string(), json!("F"));
-        let out = evaluate_effect(&named_effect("metadata-burnin", p), 0, None, 1000.0, "clip-1", 7, false);
+        let out = evaluate_effect(
+            &named_effect("metadata-burnin", p),
+            0,
+            None,
+            1000.0,
+            "clip-1",
+            7,
+            false,
+        );
         assert_eq!(out.text, "F 30", "got {}", out.text);
         let mut q = serde_json::Map::new();
         q.insert("source".to_string(), json!("clip-name"));
-        let out = evaluate_effect(&named_effect("metadata-burnin", q), 0, None, 1000.0, "clip-1", 7, false);
+        let out = evaluate_effect(
+            &named_effect("metadata-burnin", q),
+            0,
+            None,
+            1000.0,
+            "clip-1",
+            7,
+            false,
+        );
         assert_eq!(out.text, "Scene 1", "got {}", out.text);
         set_clip_name("");
     }
@@ -1780,5 +2033,224 @@ mod tests {
         assert_eq!(out.effect_id, "fx-42");
         assert_eq!(out.kind, "brightness");
         assert_eq!(out.order, 3);
+    }
+
+    // ── Nested (dotted) Lumetri parameter paths ─────────────────────────────
+
+    /// A Lumetri effect whose params are NESTED, exactly as the panel stores
+    /// them (`basicCorrection.whiteBalance.temperature`).
+    fn lumetri_effect(effect_id: &str, temperature: f64) -> Effect {
+        let mut params = serde_json::Map::new();
+        let mut white_balance = serde_json::Map::new();
+        white_balance.insert("temperature".to_string(), json!(temperature));
+        white_balance.insert("tint".to_string(), json!(0.0));
+        let mut basic = serde_json::Map::new();
+        basic.insert("whiteBalance".to_string(), json!(white_balance));
+        params.insert("basicCorrection".to_string(), json!(basic));
+        Effect {
+            id: effect_id.to_string(),
+            kind: "lumetri-color".to_string(),
+            params: params.into_iter().collect(),
+            enabled: true,
+        }
+    }
+
+    #[test]
+    fn a_nested_lumetri_path_resolves_against_the_nested_params() {
+        // The canonical track name is `effect.{id}.{dotted.path}`. It must
+        // resolve against the NESTED params — the flattened leaf lookup
+        // ("effect.{id}.temperature") never matched it, so nested Lumetri
+        // keyframes never animated natively.
+        let effect = lumetri_effect("fx-lum", 10.0);
+        let key = prop("fx-lum", "basicCorrection.whiteBalance.temperature");
+        let t = track(
+            &key,
+            0.0,
+            vec![
+                kf(0.0, 0.0, "linear", None),
+                kf(1000.0, 100.0, "linear", None),
+            ],
+        );
+        let out = evaluate_effect(
+            &effect,
+            0,
+            Some(&tracks_with(key, t)),
+            500.0,
+            "clip-1",
+            15,
+            false,
+        );
+        assert!(
+            (out.params.lumetri_temperature - 50.0).abs() < 1e-6,
+            "the nested temperature must follow its ramp, got {}",
+            out.params.lumetri_temperature
+        );
+    }
+
+    #[test]
+    fn a_nested_path_is_evaluated_at_the_clip_local_time() {
+        // The track times are CLIP-LOCAL milliseconds: the evaluator is
+        // handed the clip-local time (the clip's `display.from` offset is
+        // already subtracted by the caller), so a ramp authored at 500 ms
+        // must be at its midpoint for a clip-local time of 500 ms.
+        let effect = lumetri_effect("fx-lum", 0.0);
+        let key = prop("fx-lum", "basicCorrection.whiteBalance.temperature");
+        let t = track(
+            &key,
+            0.0,
+            vec![
+                kf(0.0, 0.0, "linear", None),
+                kf(1000.0, 100.0, "linear", None),
+            ],
+        );
+        let tracks = tracks_with(key, t);
+        let before = evaluate_effect(&effect, 0, Some(&tracks), 0.0, "clip-1", 15, false);
+        let at = evaluate_effect(&effect, 0, Some(&tracks), 500.0, "clip-1", 15, false);
+        let after = evaluate_effect(&effect, 0, Some(&tracks), 1000.0, "clip-1", 15, false);
+        assert!(before.params.lumetri_temperature.abs() < 1e-6);
+        assert!((at.params.lumetri_temperature - 50.0).abs() < 1e-6);
+        assert!((after.params.lumetri_temperature - 100.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_nested_path_does_not_collide_with_another_modules_leaf() {
+        // `basicCorrection.whiteBalance.temperature` and
+        // `hslSecondary.correction.temperature` are DIFFERENT parameters.
+        // Resolving a path by its leaf name alone would animate both.
+        let mut params = serde_json::Map::new();
+        let mut white_balance = serde_json::Map::new();
+        white_balance.insert("temperature".to_string(), json!(0.0));
+        let mut basic = serde_json::Map::new();
+        basic.insert("whiteBalance".to_string(), json!(white_balance));
+        params.insert("basicCorrection".to_string(), json!(basic));
+        let mut correction = serde_json::Map::new();
+        correction.insert("temperature".to_string(), json!(0.0));
+        let mut hsl = serde_json::Map::new();
+        hsl.insert("correction".to_string(), json!(correction));
+        params.insert("hslSecondary".to_string(), json!(hsl));
+        let effect = Effect {
+            id: "fx-lum".to_string(),
+            kind: "lumetri-color".to_string(),
+            params: params.into_iter().collect(),
+            enabled: true,
+        };
+
+        let wb_key = prop("fx-lum", "basicCorrection.whiteBalance.temperature");
+        let wb_track = track(
+            &wb_key,
+            0.0,
+            vec![
+                kf(0.0, 0.0, "linear", None),
+                kf(1000.0, 100.0, "linear", None),
+            ],
+        );
+        let hsl_key = prop("fx-lum", "hslSecondary.correction.temperature");
+        let hsl_track = track(
+            &hsl_key,
+            0.0,
+            vec![
+                kf(0.0, 0.0, "linear", None),
+                kf(1000.0, 40.0, "linear", None),
+            ],
+        );
+        let mut tracks = HashMap::new();
+        tracks.insert(wb_key, wb_track);
+        tracks.insert(hsl_key, hsl_track);
+
+        let out = evaluate_effect(&effect, 0, Some(&tracks), 500.0, "clip-1", 15, false);
+        assert!(
+            (out.params.lumetri_temperature - 50.0).abs() < 1e-6,
+            "the white-balance temperature must follow its own track, got {}",
+            out.params.lumetri_temperature
+        );
+        assert!(
+            (out.params.lumetri_hsl_temperature - 20.0).abs() < 1e-6,
+            "the HSL temperature must follow its own track, got {}",
+            out.params.lumetri_hsl_temperature
+        );
+    }
+
+    #[test]
+    fn a_nested_path_that_addresses_no_parameter_is_ignored() {
+        // A track for a path the effect does not have must not invent a
+        // value (and must not disturb the static one).
+        let effect = lumetri_effect("fx-lum", 12.0);
+        let key = prop("fx-lum", "basicCorrection.whiteBalance.noSuchParam");
+        let t = track(
+            &key,
+            0.0,
+            vec![
+                kf(0.0, 0.0, "linear", None),
+                kf(1000.0, 100.0, "linear", None),
+            ],
+        );
+        let out = evaluate_effect(
+            &effect,
+            0,
+            Some(&tracks_with(key, t)),
+            500.0,
+            "clip-1",
+            15,
+            false,
+        );
+        assert!(
+            (out.params.lumetri_temperature - 12.0).abs() < 1e-6,
+            "an unknown nested path must leave the static value alone, got {}",
+            out.params.lumetri_temperature
+        );
+    }
+
+    #[test]
+    fn an_empty_nested_track_leaves_the_static_value_alone() {
+        // An empty track animates nothing — the browser preview skips it too.
+        let effect = lumetri_effect("fx-lum", 12.0);
+        let key = prop("fx-lum", "basicCorrection.whiteBalance.temperature");
+        let t = track(&key, 0.0, vec![]);
+        let out = evaluate_effect(
+            &effect,
+            0,
+            Some(&tracks_with(key, t)),
+            500.0,
+            "clip-1",
+            15,
+            false,
+        );
+        assert!(
+            (out.params.lumetri_temperature - 12.0).abs() < 1e-6,
+            "an empty track must not reset the static value, got {}",
+            out.params.lumetri_temperature
+        );
+    }
+
+    #[test]
+    fn an_unknown_effect_kind_is_unsupported_not_silently_rendered() {
+        // The policy: an unimplemented kind produces an EXPLICIT unsupported
+        // result — never a fallback render (wrong pixels are worse than a
+        // reported gap).
+        match effect_support("no-such-effect") {
+            EffectSupport::Unsupported { reason } => assert!(!reason.is_empty()),
+            other => panic!("an unknown kind must be unsupported, got {:?}", other),
+        }
+        assert!(effect_support("lumetri-color").is_supported());
+        assert!(effect_support("compressor").is_supported());
+    }
+
+    #[test]
+    fn the_nested_resolver_reads_the_nested_branch_only() {
+        let effect = lumetri_effect("fx-lum", 7.0);
+        assert_eq!(
+            resolve_effect_param(&effect.params, "basicCorrection.whiteBalance.temperature"),
+            Some(7.0)
+        );
+        assert_eq!(
+            resolve_effect_param(&effect.params, "basicCorrection.whiteBalance.tint"),
+            Some(0.0)
+        );
+        // A leaf name alone does NOT resolve against the nested branch.
+        assert_eq!(resolve_effect_param(&effect.params, "temperature"), None);
+        assert_eq!(
+            resolve_effect_param(&effect.params, "basicCorrection.missing.temperature"),
+            None
+        );
     }
 }
