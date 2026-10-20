@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { engineStore } from "../engine/engine-core";
 import { setKeyframeTrack } from "../engine/commands";
 import { nativeContentRouter } from "../bridge/native-content-driver";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 import type { KeyframeTrack, Keyframe, InterpolationType, EasingPresetRef } from "../engine/keyframe-engine";
 import {
   updateKeyframeHandle as applyHandle,
@@ -115,9 +116,11 @@ export function useCurveStaging(
   const syncToEngine = useCallback(
     (track: KeyframeTrack) => {
       if (!clipId || !property) return;
-      engineStore.dispatch(setKeyframeTrack(clipId, property, track));
+      // Facade-routed: the local leg applies synchronously and the SAME
+      // command crosses into the native store (inside the open native batch),
+      // so a staged curve is never local-only.
       mirrorNativeBatch(
-        nativeContentRouter.dispatch(setKeyframeTrack(clipId, property, track)),
+        dispatchEditorCommand(setKeyframeTrack(clipId, property, track)),
         "track update",
       );
     },
