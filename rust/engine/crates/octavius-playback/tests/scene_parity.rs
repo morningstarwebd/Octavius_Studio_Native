@@ -46,6 +46,7 @@ impl ner_decoder::FrameProvider for SolidFrameProvider {
             height: self.height,
             data,
             pts_ms: time_ms,
+            synthetic: false,
         })
     }
 }
