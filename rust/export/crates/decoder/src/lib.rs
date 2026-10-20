@@ -29,6 +29,7 @@ pub use prefetch::{PrefetchBuffer, PrefetchProvider};
 pub mod streaming;
 pub use streaming::{
     set_stream_diagnosis, streaming_diagnosis_enabled, StreamOpRecord, StreamingVideoProvider,
+    CAPACITY_EXHAUSTED,
 };
 
 // ─── Frame data types ────────────────────────────────────────────────────────
@@ -39,17 +40,95 @@ pub struct VideoFrame {
     pub height: u32,
     pub data: Vec<u8>,
     pub pts_ms: f64,
+    /// True when this frame is a synthetic placeholder rather than decoded
+    /// pixels.
+    ///
+    /// This is an EXPLICIT producer-set flag, never inferred from pixel
+    /// content. The previous contract sniffed the RGBA bytes for a uniform
+    /// `16` sentinel, which mistook a genuinely flat frame for a decoder
+    /// failure and could not distinguish "not ready" from "corrupt". A
+    /// producer that has no pixels to give says so here.
+    pub synthetic: bool,
 }
 
-/// True when `frame` is the distinguishable synthetic fallback (all bytes
-/// `== 16`) rather than decoded pixels. Mirrors the GPU executor's detector:
-/// no real decoder emits a full frame of uniform 16, so consumers can reject
-/// it without fearing false positives on camera footage. (Solid-color
-/// generators never pass through providers, so they cannot trip this.)
-/// Prefer avoiding fallback frames at the source (decode returns `Err`);
-/// this is the backstop for frames already buffered before the fix.
+/// Why a frame's pixel payload cannot be used as an image.
+///
+/// This is a METADATA contract: the transport tells us the frame's shape and
+/// the byte count it promised. A visual pixel pattern is never part of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FramePayloadProblem {
+    /// The frame claims a zero width.
+    ZeroWidth,
+    /// The frame claims a zero height.
+    ZeroHeight,
+    /// The frame carries no bytes at all.
+    Empty,
+    /// The byte count does not match `width * height * 4`.
+    LengthMismatch { expected: usize, actual: usize },
+}
+
+impl std::fmt::Display for FramePayloadProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ZeroWidth => write!(f, "frame width is zero"),
+            Self::ZeroHeight => write!(f, "frame height is zero"),
+            Self::Empty => write!(f, "frame carries no pixel data"),
+            Self::LengthMismatch { expected, actual } => {
+                write!(f, "frame carries {actual} bytes, expected {expected}")
+            }
+        }
+    }
+}
+
+/// Bytes an RGBA8 frame of this shape must carry.
+#[inline]
+pub fn expected_rgba_bytes(width: u32, height: u32) -> usize {
+    width as usize * height as usize * 4
+}
+
+/// Validate a frame's transport metadata. `None` means the frame is usable.
+///
+/// The three checks are: a positive width, a positive height, and exactly
+/// `width * height * 4` bytes of RGBA8 data.
+pub fn frame_payload_problem(frame: &VideoFrame) -> Option<FramePayloadProblem> {
+    if frame.width == 0 {
+        return Some(FramePayloadProblem::ZeroWidth);
+    }
+    if frame.height == 0 {
+        return Some(FramePayloadProblem::ZeroHeight);
+    }
+    let expected = expected_rgba_bytes(frame.width, frame.height);
+    if frame.data.len() != expected {
+        return Some(FramePayloadProblem::LengthMismatch {
+            expected,
+            actual: frame.data.len(),
+        });
+    }
+    None
+}
+
+/// True when the frame's payload is a well-formed RGBA8 image.
+#[inline]
+pub fn is_valid_frame(frame: &VideoFrame) -> bool {
+    frame_payload_problem(frame).is_none()
+}
+
+/// True when the frame may be used AS PIXELS: it is not a synthetic
+/// placeholder and its payload matches its declared shape.
+///
+/// This is the single admission check every consumer of a decoded frame
+/// should use. It never inspects pixel content.
+#[inline]
+pub fn is_usable_frame(frame: &VideoFrame) -> bool {
+    !frame.synthetic && frame_payload_problem(frame).is_none()
+}
+
+/// True when `frame` is a synthetic placeholder rather than decoded pixels.
+///
+/// Backed by the producer-set [`VideoFrame::synthetic`] flag: the transport
+/// states it, the pixels are never inspected.
 pub fn is_synthetic_fallback(frame: &VideoFrame) -> bool {
-    !frame.data.is_empty() && frame.data.iter().all(|&b| b == 16)
+    frame.synthetic
 }
 
 #[derive(Debug, Clone)]
@@ -804,6 +883,7 @@ impl ImageProvider {
                 height: h,
                 data: rgba.into_raw(),
                 pts_ms: 0.0,
+                synthetic: false,
             },
         })
     }
@@ -1398,6 +1478,7 @@ impl VideoProvider {
                     height: self.height,
                     data: frame_data,
                     pts_ms: target_ms,
+                    synthetic: false,
                 };
                 self.note_success(&served, original_target_ms);
                 return Ok(served);
@@ -1435,6 +1516,7 @@ impl VideoProvider {
                 height: self.height,
                 data: data[..expected].to_vec(),
                 pts_ms: target_ms,
+                synthetic: false,
             };
             self.note_success(&served, original_target_ms);
             return Ok(served);
@@ -1533,6 +1615,7 @@ impl VideoProvider {
                             height: self.height,
                             data: output.stdout[..expected].to_vec(),
                             pts_ms: retry_ms,
+                            synthetic: false,
                         };
                         self.note_success(&served, original_target_ms);
                         return Ok(served);
@@ -1597,6 +1680,7 @@ impl VideoProvider {
                         height: self.height,
                         data: output.stdout[..expected].to_vec(),
                         pts_ms: target_ms,
+                        synthetic: false,
                     });
                 }
                 Ok(output) => {
@@ -2231,6 +2315,24 @@ impl AssetStore {
             tracing::info!("[ASSET_PROVIDER] uri={} lookup=true cached=true", src);
             return Ok(p.clone());
         }
+        let provider = self.open_provider(src).await?;
+        self.providers.insert(src.to_string(), provider.clone());
+        Ok(provider)
+    }
+
+    /// Open a NEW provider instance for `src`, bypassing the per-source cache.
+    ///
+    /// The cache holds ONE provider per source. Two clips of the same file
+    /// that CONFLICT — they can be live at the same instant and need
+    /// different source positions — must not share a decoder cursor, so the
+    /// second cursor needs its OWN instance. Sharing one is the failure mode
+    /// where each clip's fetch moves the other's cursor and a frame is
+    /// published from the wrong source timestamp.
+    ///
+    /// The allocation itself lives in `ner_evaluation::cursor_slots`, so the
+    /// desktop preview and the export cannot disagree about which clips
+    /// conflict.
+    pub async fn open_provider(&mut self, src: &str) -> Result<Arc<dyn FrameProvider>> {
         let resolved = self.resolve_path(src);
         match &resolved {
             Some(path) => {
@@ -2268,7 +2370,6 @@ impl AssetStore {
             class.as_str(),
             detected_by.as_str()
         );
-        self.providers.insert(src.to_string(), provider.clone());
         Ok(provider)
     }
 
@@ -2314,21 +2415,92 @@ mod tests {
     use super::*;
 
     #[test]
-    fn synthetic_fallback_detector_accepts_only_uniform_16_frames() {        // The all-16 frame is the retired gray fallback's signature: the
-        // detector must catch it while never tripping on real pixels, solid
-        // black (decode of actual black), or empty buffers.
-        let gray = VideoFrame { width: 2, height: 2, data: vec![16u8; 16], pts_ms: 0.0 };
-        assert!(is_synthetic_fallback(&gray));
-        for data in [
-            vec![0u8; 16],
-            vec![255u8; 16],
-            vec![16u8; 15].into_iter().chain([17u8]).collect::<Vec<_>>(),
-            [0u8].into_iter().chain(vec![16u8; 15]).collect::<Vec<_>>(),
-            Vec::new(),
-        ] {
-            let frame = VideoFrame { width: 2, height: 2, data, pts_ms: 0.0 };
-            assert!(!is_synthetic_fallback(&frame), "must not flag real pixels");
-        }
+    fn synthetic_flag_is_producer_declared_not_pixel_inferred() {
+        // The synthetic signal is EXPLICIT: the producer sets the flag. A
+        // uniformly-16 frame is a legitimate image unless the producer says
+        // otherwise — pixel content is never the transport status code.
+        let gray = VideoFrame {
+            width: 2,
+            height: 2,
+            data: vec![16u8; 16],
+            pts_ms: 0.0,
+            synthetic: false,
+        };
+        assert!(!is_synthetic_fallback(&gray));
+        assert!(is_valid_frame(&gray));
+        assert!(is_usable_frame(&gray));
+
+        let flagged = VideoFrame {
+            width: 2,
+            height: 2,
+            data: vec![16u8; 16],
+            pts_ms: 0.0,
+            synthetic: true,
+        };
+        assert!(is_synthetic_fallback(&flagged));
+        assert!(!is_usable_frame(&flagged));
+    }
+
+    #[test]
+    fn frame_payload_validation_uses_metadata_not_pixels() {
+        // Zero dimensions.
+        assert_eq!(
+            frame_payload_problem(&VideoFrame {
+                width: 0,
+                height: 2,
+                data: vec![0u8; 16],
+                pts_ms: 0.0,
+                synthetic: false,
+            }),
+            Some(FramePayloadProblem::ZeroWidth)
+        );
+        assert_eq!(
+            frame_payload_problem(&VideoFrame {
+                width: 2,
+                height: 0,
+                data: vec![0u8; 16],
+                pts_ms: 0.0,
+                synthetic: false,
+            }),
+            Some(FramePayloadProblem::ZeroHeight)
+        );
+        // Short buffer.
+        assert_eq!(
+            frame_payload_problem(&VideoFrame {
+                width: 2,
+                height: 2,
+                data: vec![0u8; 15],
+                pts_ms: 0.0,
+                synthetic: false,
+            }),
+            Some(FramePayloadProblem::LengthMismatch {
+                expected: 16,
+                actual: 15
+            })
+        );
+        // Long buffer.
+        assert_eq!(
+            frame_payload_problem(&VideoFrame {
+                width: 2,
+                height: 2,
+                data: vec![0u8; 17],
+                pts_ms: 0.0,
+                synthetic: false,
+            }),
+            Some(FramePayloadProblem::LengthMismatch {
+                expected: 16,
+                actual: 17
+            })
+        );
+        // Exactly-sized payload is valid whatever the pixels are.
+        assert!(is_valid_frame(&VideoFrame {
+            width: 2,
+            height: 2,
+            data: vec![16u8; 16],
+            pts_ms: 0.0,
+            synthetic: false,
+        }));
+        assert_eq!(expected_rgba_bytes(1920, 1080), 8_294_400);
     }
 
     #[test]
@@ -2447,6 +2619,7 @@ mod tests {
             height: 2,
             data: vec![7u8; 16],
             pts_ms: 9043.27,
+            synthetic: false,
         };
         provider.note_success(&last, 9076.63);
         assert!(
@@ -2481,6 +2654,7 @@ mod tests {
             height: 2,
             data: vec![9u8; 16],
             pts_ms: max_ms,
+            synthetic: false,
         };
         provider.note_success(&frame, max_ms);
         assert!(
@@ -2526,12 +2700,14 @@ mod tests {
             height: 2,
             data: vec![5u8; 16],
             pts_ms: 9010.0,
+            synthetic: false,
         };
         let rescue = VideoFrame {
             width: 2,
             height: 2,
             data: vec![6u8; 16],
             pts_ms: 9043.27,
+            synthetic: false,
         };
         {
             let mut cache = provider.cache.lock().unwrap();
