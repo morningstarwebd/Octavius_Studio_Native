@@ -9,6 +9,7 @@ import {
 } from "@/features/editor/engine";
 import { requiresApproval } from "./approval-policy";
 import { driveNativeTransport } from "@/features/editor/player/native-transport-driver";
+import { dispatchEditorCommand } from "@/features/editor/bridge/dispatch-facade";
 
 export function buildSequenceTools() {
   return {
@@ -23,7 +24,7 @@ export function buildSequenceTools() {
       ),
       needsApproval: requiresApproval("set_canvas_size"),
       execute: async ({ width, height }) => {
-        engineStore.dispatch(setCanvas(width, height));
+        void dispatchEditorCommand(setCanvas(width, height));
         return { ok: true, verified: true, width, height };
       },
     }),
@@ -35,7 +36,7 @@ export function buildSequenceTools() {
       ),
       needsApproval: requiresApproval("set_fps"),
       execute: async ({ fps }) => {
-        engineStore.dispatch(setFps(fps));
+        void dispatchEditorCommand(setFps(fps));
         return { ok: true, verified: true, fps };
       },
     }),
@@ -59,7 +60,7 @@ export function buildSequenceTools() {
           if (!upload) return { ok: false, error: `No media asset named "${value}" — use a fileName from get_media_assets.` };
           resolved = upload.url ?? upload.src ?? value;
         }
-        engineStore.dispatch(setBackground({ type, value: resolved }));
+        void dispatchEditorCommand(setBackground({ type, value: resolved }));
         return { ok: true, verified: true, type, value: resolved };
       },
     }),
@@ -72,7 +73,7 @@ export function buildSequenceTools() {
       ),
       needsApproval: requiresApproval("set_timeline_playback_rate"),
       execute: async ({ rate }) => {
-        engineStore.dispatch(setTimelinePlaybackRate(rate));
+        void dispatchEditorCommand(setTimelinePlaybackRate(rate));
         // Phase 3: the native clock holds its own rate — drive it too.
         driveNativeTransport({ type: "rate", rate });
         return { ok: true, verified: true, rate };
