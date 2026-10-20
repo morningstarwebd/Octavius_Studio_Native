@@ -14,10 +14,19 @@
  * original clip and creates new ones with different IDs.
  *
  * The entire operation is wrapped in beginBatch/endBatch for single-undo.
+ *
+ * Every edit is expressed as an ENGINE COMMAND and dispatched through the
+ * shared dispatch facade (`bridge/dispatch-facade.ts`). The retired version
+ * called `engineStore.dispatch` directly, so the whole cut was TS-only: the
+ * Rust store never saw it, the project revision never advanced, and the
+ * native Program Monitor kept rendering the UNCUT timeline while the editor
+ * showed the cut. A render-affecting edit that bypasses the facade is a
+ * silent divergence, not a local optimisation.
  */
 
 import type { CutPlan } from "./silence-types";
-import { nanoid, type EditorCommand, type Clip, engineStore } from "./engine-core";
+import { nanoid, type EditorCommand, type Clip } from "./engine-core";
+import { dispatchEditorCommands } from "../bridge/dispatch-facade";
 
 interface ClipSlice {
   id: string;
@@ -44,22 +53,20 @@ interface LinkedClip extends ClipSlice {
  * Also handles linked companion clips (e.g., video+audio pairs): when cutting
  * a video clip, the linked audio clip is cut with the same plan, and vice versa.
  *
- * The caller must wrap this in beginBatch/endBatch.
+ * The edits are returned as an ORDERED command list so the caller can send
+ * them through the dispatch facade as ONE batch (one undo entry on both
+ * stacks, one native transaction). The caller must wrap the dispatch in
+ * beginBatch/endBatch for the local history to be a single entry.
  */
-export function applyAutoCutSilence(
+export function planAutoCutSilence(
   clip: ClipSlice,
   cutPlan: CutPlan,
-  engineStore: {
-    getState: () => any;
-    beginBatch: () => void;
-    endBatch: (description?: string) => void;
-    dispatch: (command: any, opts?: { skipHistory?: boolean }) => void;
-  },
-): void {
+  state: { clips: Record<string, ClipSlice & { linkGroupId?: string }> },
+): EditorCommand[] {
+  const commands: EditorCommand[] = [];
+
   // ── Find linked companion clips ──────────────────────────────────────
-  const stateBefore = engineStore.getState() as {
-    clips: Record<string, ClipSlice & { linkGroupId?: string }>;
-  };
+  const stateBefore = state;
 
   const linkedClips: LinkedClip[] = [];
   if (clip.linkGroupId) {
@@ -91,11 +98,11 @@ export function applyAutoCutSilence(
   // If nothing to keep, delete all clips
   if (keepRegions.length === 0) {
     const idsToDelete = allClipsToCut.map((c) => c.id);
-    engineStore.dispatch({
+    commands.push({
       type: "DELETE_CLIP",
       payload: { clipIds: idsToDelete },
-    });
-    return;
+    } as unknown as EditorCommand);
+    return commands;
   }
 
   // ── Get later clips on ALL affected tracks (for ripple shift) ────────
@@ -113,10 +120,10 @@ export function applyAutoCutSilence(
 
   // ── Delete all original clips ────────────────────────────────────────
   const idsToDelete = allClipsToCut.map((c) => c.id);
-  engineStore.dispatch({
+  commands.push({
     type: "DELETE_CLIP",
     payload: { clipIds: idsToDelete },
-  });
+  } as unknown as EditorCommand);
 
   // ── Create new clips for each keep region, for each affected clip ────
   let timelineCursor = clip.display.from;
@@ -128,7 +135,6 @@ export function applyAutoCutSilence(
     for (const cutClip of allClipsToCut) {
       // Compute the trim offset for this linked clip
       // Linked clips share the same timeline position but may have different trim ranges
-      const linkedTimeOffset = cutClip.display.from - cutClip.trim.from;
       const linkedStartMs = keep.startMs;
       const linkedEndMs = keep.endMs;
 
@@ -153,10 +159,10 @@ export function applyAutoCutSilence(
         keyframeIds: (cutClip.keyframeIds ?? []) as Clip["keyframeIds"],
       };
 
-      engineStore.dispatch({
+      commands.push({
         type: "ADD_CLIP",
         payload: { clip: newClip, trackId: cutClip.trackId },
-      });
+      } as unknown as EditorCommand);
 
       allNewClipIds.push(newClipId);
     }
@@ -170,10 +176,10 @@ export function applyAutoCutSilence(
     const clipsPerGroup = allClipsToCut.length;
     for (let i = 0; i < allNewClipIds.length; i += clipsPerGroup) {
       const group = allNewClipIds.slice(i, i + clipsPerGroup);
-      engineStore.dispatch({
+      commands.push({
         type: "LINK_CLIPS",
         payload: { clipIds: group },
-      });
+      } as unknown as EditorCommand);
     }
   }
 
@@ -187,15 +193,35 @@ export function applyAutoCutSilence(
 
   if (totalRemoved > 0) {
     for (const lc of laterClips) {
-      engineStore.dispatch({
+      commands.push({
         type: "MOVE_CLIP",
         payload: {
           clipId: lc.id,
           newStart: lc.display.from - totalRemoved,
         },
-      });
+      } as unknown as EditorCommand);
     }
   }
+
+  return commands;
+}
+
+/**
+ * Apply auto-cut silence through the shared dispatch facade.
+ *
+ * The commands are sent as ONE ordered batch: the native reducer applies
+ * them in order inside a single native transaction, so the cut is one undo
+ * entry on both stacks and Rust ends up with exactly the timeline the editor
+ * shows.
+ */
+export async function applyAutoCutSilence(
+  clip: ClipSlice,
+  cutPlan: CutPlan,
+  store: { getState: () => any },
+): Promise<boolean | null> {
+  const commands = planAutoCutSilence(clip, cutPlan, store.getState());
+  if (commands.length === 0) return null;
+  return dispatchEditorCommands(commands);
 }
 
 /**
