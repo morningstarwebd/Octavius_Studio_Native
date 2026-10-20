@@ -71,6 +71,7 @@ import {
 	registerSharedPreviewCanvas,
 	subscribeSharedPreviewChange,
 	uninstallSharedPreviewBridge,
+	unregisterSharedPreviewCanvas,
 } from "./native-preview-shared";
 import type { NativePlaybackTransport } from "./native-transport";
 
@@ -85,6 +86,7 @@ export {
 	noteSharedPreviewFallback,
 	registerSharedPreviewCanvas,
 	subscribeSharedPreviewChange,
+	unregisterSharedPreviewCanvas,
 	type SharedPreviewRate,
 	type SharedPreviewStats,
 };
