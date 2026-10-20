@@ -15,6 +15,8 @@
  * are not supported by these helpers.
  */
 
+import { applyTransitionEasing } from "../transitions/easing";
+
 // ── Types ───────────────────────────────────────────────────────
 
 export type Easing =
@@ -22,7 +24,8 @@ export type Easing =
   | "ease-in"
   | "ease-out"
   | "ease-in-out"
-  | "ease-in-out-cubic";
+  | "ease-in-out-cubic"
+  | "spring";
 
 export type RenderWindowStatus =
   | "renderable"        // handles sufficient, blend normally
@@ -64,22 +67,10 @@ export interface TransitionOverlap {
 
 // ── Easing ──────────────────────────────────────────────────────
 
-function applyEasing(raw: number, easing: Easing): number {
-  switch (easing) {
-    case "ease-in":
-      return raw * raw;
-    case "ease-out":
-      return 1 - (1 - raw) * (1 - raw);
-    case "ease-in-out":
-      return 3 * raw * raw - 2 * raw * raw * raw;
-    case "ease-in-out-cubic":
-      return raw < 0.5
-        ? 4 * raw * raw * raw
-        : 1 - Math.pow(-2 * raw + 2, 3) / 2;
-    default:
-      return raw;
-  }
-}
+// The canonical easing contract lives in `transitions/easing.ts` — one
+// implementation, shared with the preview context, the WebGL transition
+// engine and the legacy executor, and mirrored by the Rust evaluator.
+const applyEasing = applyTransitionEasing;
 
 // ── Handle Computation ──────────────────────────────────────────
 
