@@ -19,28 +19,18 @@ import {
 } from "./transition-shaders";
 import { webglTracker } from "./webgl-tracker";
 import { TransitionTrace } from "./transition-debug";
+import { applyTransitionEasing } from "../transitions/easing";
+import { transitionUniformName } from "../transitions/uniform-names";
 
 // ─────────────────────────────────────────────────────────────
 // EASING FUNCTIONS (applied to progress before shader)
 // ─────────────────────────────────────────────────────────────
 
-function applyEasing(progress: number, easing: string): number {
-  const p = Math.max(0, Math.min(1, progress));
-  switch (easing) {
-    case "ease-in":
-      return p * p;
-    case "ease-out":
-      return 1 - (1 - p) * (1 - p);
-    case "ease-in-out":
-      return p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-    case "ease-in-out-cubic":
-      return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-    case "spring":
-      return 1 - Math.cos(p * Math.PI * 2.5) * Math.exp(-p * 4);
-    default:
-      return p; // linear
-  }
-}
+// The canonical easing contract lives in `transitions/easing.ts`. The copy
+// that used to live here used the QUADRATIC ease-in-out (`2t²`), so the
+// browser preview and the native renderer computed different blend curves
+// for the same transition.
+const applyEasing = applyTransitionEasing;
 
 // ─────────────────────────────────────────────────────────────
 // TRANSITION ENGINE
@@ -56,6 +46,12 @@ interface CachedUniforms {
   u_progress: WebGLUniformLocation | null;
   u_resolution: WebGLUniformLocation | null;
   defaults: Map<string, WebGLUniformLocation | null>;
+  /**
+   * Control-key → uniform location, resolved through the canonical
+   * mapping. Cached because `getUniformLocation` is a driver round-trip and
+   * this runs per frame per control.
+   */
+  controls: Map<string, WebGLUniformLocation | null>;
 }
 
 interface CompiledProgram {
@@ -228,6 +224,7 @@ export class TransitionEngine {
       u_progress: gl.getUniformLocation(program, "u_progress"),
       u_resolution: gl.getUniformLocation(program, "u_resolution"),
       defaults: new Map(),
+      controls: new Map(),
     };
     for (const key of Object.keys(def.defaultUniforms)) {
       uniforms.defaults.set(key, gl.getUniformLocation(program, key));
@@ -269,6 +266,30 @@ export class TransitionEngine {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     }
+  }
+
+  // ─── UNIFORM RESOLUTION ──────────────────────────────────────────────
+
+  /**
+   * The uniform location a CONTROL key is written to.
+   *
+   * The control key is mapped to the shader's uniform name through the
+   * canonical mapping (`transitions/uniform-names.ts`) and the location is
+   * cached (including a `null` result, so a control the shader does not
+   * declare is only looked up once).
+   */
+  private uniformLocation(
+    program: WebGLProgram,
+    uniforms: CachedUniforms,
+    controlKey: string,
+  ): WebGLUniformLocation | null {
+    const cached = uniforms.controls.get(controlKey);
+    if (cached !== undefined) return cached;
+    const loc = this.gl
+      ? this.gl.getUniformLocation(program, transitionUniformName(controlKey))
+      : null;
+    uniforms.controls.set(controlKey, loc);
+    return loc;
   }
 
   // ─── CREATE TEXTURE FROM SOURCE (legacy, returns reusable texture) ──
@@ -419,9 +440,17 @@ export class TransitionEngine {
       }
     }
 
-    // Apply runtime control overrides
+    // Apply runtime control overrides.
+    //
+    // The uniform name is resolved through the canonical mapping
+    // (`transitions/uniform-names.ts`): the GLSL declares `u_softness`,
+    // `u_direction`, `u_dipColor_r`…, while the control keys are
+    // `softness`, `direction`, `dipColorR`…. The retired code looked the
+    // RAW control key up, got `null` for every one of them, and SKIPPED the
+    // write — so a transition's softness and direction never reached the GPU
+    // and the preview always drew the shader's default.
     for (const [key, value] of Object.entries(controls)) {
-      const loc = gl.getUniformLocation(program, key);
+      const loc = this.uniformLocation(program, uniforms, key);
       if (loc !== null) {
         gl.uniform1f(loc, value);
       }
