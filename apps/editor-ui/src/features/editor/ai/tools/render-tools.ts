@@ -1,8 +1,9 @@
 import { tool, zodSchema } from "ai";
 import { z } from "zod";
-import { engineStore, applySegmentCache, invalidateSegmentCache, setSelection } from "@/features/editor/engine";
+import { engineStore, applySegmentCache, invalidateSegmentCache, setSelection, type EditorCommand } from "@/features/editor/engine";
 import { resolveClipStrict, resolutionError } from "./resolve";
 import { requiresApproval } from "./approval-policy";
+import { dispatchEditorCommand, dispatchEditorCommands } from "@/features/editor/bridge/dispatch-facade";
 
 // ── Effect clipboard (mirrors use-effect-clipboard.ts) ────────────────────────
 let attributesClipboard: { clipId: string; effects: any[] } | null = null;
@@ -65,22 +66,26 @@ export function buildRenderTools() {
         const applied: string[] = [];
         engineStore.beginBatch();
         try {
+          // ONE ordered native batch: the whole attribute paste crosses the
+          // boundary together, so the native history gets one entry too.
+          const pasteCmds: EditorCommand[] = [];
           if (replace) {
             for (const e of target.appliedEffects) {
               const { removeEffect } = await import("@/features/editor/engine/commands");
-              engineStore.dispatch(removeEffect(target.id, e.id));
+              pasteCmds.push(removeEffect(target.id, e.id));
             }
           }
           for (const e of attributesClipboard.effects) {
             // Fresh ids so multiple pastes don't collide with the source clip's effect ids.
             const fresh = { ...e, id: `fx-${Math.random().toString(36).slice(2, 10)}` };
-            engineStore.dispatch(applyEffect(target.id, e.kind, e.params ?? {}, fresh.id));
+            pasteCmds.push(applyEffect(target.id, e.kind, e.params ?? {}, fresh.id));
             applied.push(e.kind);
           }
           if (includeTransform) {
             const src = engineStore.getState().clips[attributesClipboard.clipId];
-            if (src?.transform) engineStore.dispatch(updateTransform(target.id, { ...src.transform }));
+            if (src?.transform) pasteCmds.push(updateTransform(target.id, { ...src.transform }));
           }
+          void dispatchEditorCommands(pasteCmds);
         } finally {
           engineStore.endBatch("Paste attributes");
         }
@@ -102,7 +107,7 @@ export function buildRenderTools() {
         // host picks clips whose previewCacheId is set but hash is pending.
         const cacheId = `agent-seg-${r.match.id}-${Date.now()}`;
         const compositionHash = `agent-${cacheId}`;
-        engineStore.dispatch(applySegmentCache([r.match.id], cacheId, compositionHash));
+        void dispatchEditorCommand(applySegmentCache([r.match.id], cacheId, compositionHash));
         return {
           ok: true,
           verified: Boolean(engineStore.getState().clips[r.match.id]?.details?.previewCacheId),
@@ -122,7 +127,7 @@ export function buildRenderTools() {
         const r = resolveClipStrict(clipId);
         if (r.status === "ambiguous") return resolutionError(r, "clips");
         if (!r.match) return { ok: false, error: "Clip not found." };
-        engineStore.dispatch(invalidateSegmentCache([r.match.id]));
+        void dispatchEditorCommand(invalidateSegmentCache([r.match.id]));
         return { ok: true, verified: true, clipId: r.match.id };
       },
     }),
