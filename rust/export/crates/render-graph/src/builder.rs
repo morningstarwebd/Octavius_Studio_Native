@@ -1,6 +1,5 @@
 use ner_evaluation::types::{
     resolve_transition_kind, ClipType, EvaluatedEffect, EvaluatedFrame, MaskShape,
-    FALLBACK_TRANSITION_KIND,
 };
 
 use crate::types::*;
@@ -31,13 +30,18 @@ impl RenderGraphBuilder {
     /// width/height: output canvas dimensions.
     /// background_color: RGBA [0..1] for the clear color.
     /// color_space: working color space for the render pipeline.
+    ///
+    /// Returns a typed error instead of panicking when the frame cannot be
+    /// built honestly — a BETWEEN transition without its partner, or a
+    /// transition kind the renderer does not know. The caller holds its last
+    /// complete frame and reports the error.
     pub fn build(
         evaluated: &EvaluatedFrame,
         width: u32,
         height: u32,
         background_color: [f32; 4],
         color_space: ColorSpace,
-    ) -> RenderGraph {
+    ) -> Result<RenderGraph, RenderGraphBuildError> {
         let mut nodes: Vec<RenderNode> = Vec::new();
         let mut node_counter: u64 = 0;
 
@@ -107,10 +111,19 @@ impl RenderGraphBuilder {
                             // pair was culled as invisible), the transition
                             // window visibility is broken and the export would
                             // otherwise produce a black/transparent hole.
-                            panic!(
-                                "[RENDER_GRAPH] BETWEEN transition missing paired clip: clip_id='{}' kind='{}' expected_pair='{}' time_ms={} frame={} — evaluator must emit both sides of every BETWEEN transition in its presentation window",
-                                clip.clip_id, trans_kind, expect_id, evaluated.time_ms, evaluated.frame_index,
-                            );
+                            //
+                            // This used to `panic!`, which killed the live
+                            // render worker outright. It is a TYPED error
+                            // now: the preview holds its last complete frame
+                            // and reports the problem.
+                            return Err(RenderGraphBuildError::MissingTransitionPair {
+                                transition_id: clip.clip_id.clone(),
+                                kind: trans_kind.clone(),
+                                expected_pair: expect_id.clone(),
+                                missing_clip_id: clip.clip_id.clone(),
+                                frame_index: evaluated.frame_index,
+                                time_ms: evaluated.time_ms,
+                            });
                         }
                     }
                 } else {
@@ -190,17 +203,23 @@ impl RenderGraphBuilder {
                 };
 
                 let trans_id = next_id();
-                // LOUD fallback (never silent): unknown kinds degrade to
-                // cross-dissolve per the NEVER-FAIL contract, but always with
-                // an error diagnostic — the job also emits [TRANSITION-DEGRADE].
+                // An UNKNOWN kind is a typed error, not a cross-dissolve.
+                //
+                // The retired code degraded to `FALLBACK_TRANSITION_KIND`
+                // ("cross-dissolve") with a loud log. That published a
+                // DIFFERENT transition than the user chose, and it looked
+                // like it worked — the exact "silent wrong fallback" the
+                // contract forbids. The caller holds its last complete frame
+                // and reports the error instead.
                 let resolved_kind = match resolve_transition_kind(trans_kind) {
                     Some(k) => k,
                     None => {
-                        tracing::error!(
-                            "[RENDER_GRAPH] unsupported transition kind='{}' clip_id='{}' time_ms={} frame={} — degrading to '{}' fallback (export continues, NEVER-FAIL contract)",
-                            trans_kind, clip.clip_id, evaluated.time_ms, evaluated.frame_index, FALLBACK_TRANSITION_KIND,
-                        );
-                        FALLBACK_TRANSITION_KIND
+                        return Err(RenderGraphBuildError::UnsupportedTransitionKind {
+                            transition_id: clip.clip_id.clone(),
+                            kind: trans_kind.clone(),
+                            frame_index: evaluated.frame_index,
+                            time_ms: evaluated.time_ms,
+                        });
                     }
                 };
                 nodes.push(RenderNode::Transition {
@@ -344,7 +363,7 @@ impl RenderGraphBuilder {
         // built, with a field-level diagnostic.
         assert_renderer_input_matches_ir(&nodes, evaluated);
 
-        RenderGraph {
+        Ok(RenderGraph {
             nodes,
             output_node: output_id,
             frame_width: width,
@@ -352,7 +371,7 @@ impl RenderGraphBuilder {
             background_color,
             alpha_mode: AlphaMode::Premultiplied,
             color_space,
-        }
+        })
     }
 }
 
