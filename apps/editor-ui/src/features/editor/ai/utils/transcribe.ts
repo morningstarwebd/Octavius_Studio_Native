@@ -12,7 +12,7 @@ import {
 	setSelection,
 } from "@/features/editor/engine/commands";
 import type { EditorCommand } from "@/features/editor/engine/engine-core";
-import { dispatchEditorCommands } from "@/features/editor/bridge/dispatch-facade";
+import { dispatchEditorCommand, dispatchEditorCommands } from "@/features/editor/bridge/dispatch-facade";
 import { selectTracksByGroup } from "@/features/editor/engine/selectors";
 import { ensureBackendRunning } from "@/features/editor/utils/caption-backend";
 import { generateCaptions } from "@/features/editor/utils/captions";
@@ -256,7 +256,7 @@ export async function runTranscription(
 			// direct engineStore write never reached Rust at all (native preview
 			// rendered no captions while the timeline showed them).
 			void dispatchEditorCommands(createCmds);
-			engineStore.dispatch(setSelection(clipIds));
+			void dispatchEditorCommand(setSelection(clipIds));
 			captionCount = clipIds.length;
 		}
 
