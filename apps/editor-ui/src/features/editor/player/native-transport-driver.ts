@@ -69,6 +69,7 @@ import {
 	noteNativeSeekTarget,
 	__resetNativeSeekSessionForTests,
 } from "./native-seek-session";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 
 /** The injectable IPC entry point, so the router is testable without Tauri. */
 export type NativeInvoke = <T>(
@@ -332,7 +333,7 @@ export function applyNativeTransport(
 	// ~30x/sec wakes every store subscriber for no state change. Transitions
 	// (and the first application) still dispatch.
 	if (t.playing !== wasPlaying) {
-		engineStore.dispatch(setPlaying(t.playing), { skipHistory: true });
+		void dispatchEditorCommand(setPlaying(t.playing), { skipHistory: true });
 	}
 	// The frame stream is silent while paused, so the monitor would otherwise sit
 	// on the last frame of the last playing moment. `noteNativePreviewTransport`
