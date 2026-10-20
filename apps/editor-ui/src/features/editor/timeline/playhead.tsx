@@ -32,7 +32,10 @@ interface PlayheadProps {
 }
 
 const DRAG_THRESHOLD = 3; // pixels — radial distance before a mousedown becomes a drag
-const RULER_H = 28;
+// The ruler height is CANONICAL and lives in `timeline-constants.ts`. This
+// file used to carry its own copy (`RULER_H = 28`) which nothing read — a
+// second declaration of one number is a second number the day one of them
+// changes.
 const CACHE_BAR_H = 4;
 
 /**
