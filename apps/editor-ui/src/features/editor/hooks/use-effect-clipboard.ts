@@ -12,6 +12,7 @@
 
 import { useState, useCallback, useEffect } from "react";
 import { AppliedEffect } from "../data/video-effects";
+import { newEffectId } from "../engine/engine-core";
 
 /**
  * Clipboard data structure
@@ -23,10 +24,16 @@ export interface EffectClipboardData {
 }
 
 /**
- * Generate unique effect ID
+ * Generate a collision-resistant effect ID.
+ *
+ * The retired implementation mixed `Date.now()` with a random suffix. It was
+ * already collision-resistant in practice, but it minted a DIFFERENT id
+ * scheme from every other effect-creation site — so a pasted effect and a
+ * tab-created effect did not share one identity contract. `newEffectId` is
+ * the single factory.
  */
-function generateEffectId(): string {
-  return `effect_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+function generateEffectId(kind: string): string {
+  return newEffectId(kind);
 }
 
 /**
@@ -89,7 +96,7 @@ export function useEffectClipboard() {
       // Create new effect with new ID
       const newEffect: AppliedEffect = {
         ...effect,
-        id: generateEffectId(),
+        id: generateEffectId(effect.kind),
       };
 
       return newEffect;
