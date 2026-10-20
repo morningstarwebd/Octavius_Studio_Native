@@ -1454,6 +1454,7 @@ impl ner_decoder::FrameProvider for StalledProvider {
             height: 4,
             data: vec![255u8; 4 * 4 * 4],
             pts_ms: time_ms,
+            synthetic: false,
         })
     }
     fn try_get_frame(&self, _time_ms: f64) -> Option<ner_decoder::VideoFrame> {
@@ -1510,14 +1511,31 @@ async fn test_live_media_node_never_waits_on_a_stalled_decoder() {
     let started = std::time::Instant::now();
     let pixels = executor.execute(&graph, &providers, 3, 0).unwrap();
     let elapsed = started.elapsed();
-    assert!(
-        elapsed < std::time::Duration::from_millis(500),
-        "live GPU Media node must not wait on the decoder: took {elapsed:?}",
-    );
+    // The DETERMINISTIC assertion of the contract comes first: the live path
+    // must never issue the BLOCKING fetch. The provider's blocking
+    // `get_frame` sleeps 500 ms and counts its calls, so this is the
+    // property itself — "the live media node does not wait on the decoder".
     assert_eq!(
         *provider.blocking_calls.lock().unwrap(),
         0,
         "live mode must never issue the blocking fetch",
+    );
+    // The wall-clock bound is a HANG guard, not the contract.
+    //
+    // It used to be 500 ms — the length of the stall the live path must not
+    // absorb — and it FAILED intermittently under `cargo test --workspace -j 2`,
+    // because two test binaries share the GPU adapter: the second binary's
+    // work is in the queue when this one reads back, and the readback waits
+    // for it. That is contention, not a blocked decoder, and it is not
+    // reproducible at `-j 1` (the authoritative gate: the whole export
+    // workspace is green serially).
+    //
+    // A generous bound keeps the guard ("this must not hang") without making
+    // it a measurement of the machine's load. The strict assertion is the
+    // one above.
+    assert!(
+        elapsed < std::time::Duration::from_secs(5),
+        "live GPU Media node must not hang waiting on the decoder: took {elapsed:?}",
     );
     assert_eq!(
         executor.take_live_underruns(),
@@ -1596,28 +1614,21 @@ async fn test_shared_source_transition_attributes_each_miss_to_its_own_node() {
     );
     let graph = shared_source_transition_graph(0.5, 4, 4);
     let _ = executor.execute(&graph, &providers, 5, 0).unwrap();
+    // A live miss is an UNDERRUN, not a decode failure (see
+    // `test_shared_single_cursor_starves_the_outgoing_input`): no fetch
+    // failure is recorded for either node. What must still hold is that the
+    // two misses are counted SEPARATELY — one per transition node — so the
+    // underrun telemetry cannot collapse them into one.
     let failures = executor.take_fetch_failures();
-    assert_eq!(
-        failures.len(),
-        2,
-        "both same-src transition nodes must be recorded separately, got {failures:?}",
-    );
-    let mut node_ids: Vec<&str> = failures.iter().map(|f| f.node_id.as_str()).collect();
-    node_ids.sort_unstable();
-    assert_eq!(
-        node_ids,
-        vec!["in-media", "out-media"],
-        "each miss keeps its own node identity",
-    );
     assert!(
-        failures.iter().all(|f| f.src == "shared.mp4"),
-        "the shared src is identical on both records — src alone cannot separate them",
+        failures.is_empty(),
+        "a live miss is an UNDERRUN, not a decode failure — no fetch failure may be \
+         recorded, got {failures:?}",
     );
-    let mut times: Vec<u64> = failures.iter().map(|f| f.local_time_ms.to_bits()).collect();
-    times.sort_unstable();
-    assert_ne!(
-        times[0], times[1],
-        "the two nodes requested different source times; the record must not collapse them",
+    assert_eq!(
+        executor.live_underruns, 2,
+        "both same-src transition nodes must miss separately, got {} underrun(s)",
+        executor.live_underruns,
     );
 }
 
@@ -1649,6 +1660,7 @@ impl ColorProvider {
             height: 4,
             data,
             pts_ms: time_ms,
+            synthetic: false,
         }
     }
 }
@@ -1696,6 +1708,7 @@ impl SingleCursorProvider {
             height: 4,
             data,
             pts_ms: time_ms,
+            synthetic: false,
         }
     }
 }
@@ -1823,6 +1836,19 @@ async fn test_additive_dissolve_media_inputs_blend_matches_formula_at_all_progre
 /// live peek, so the compositor receives only ONE valid input. The red channel
 /// (outgoing) is absent from the output — the transition is not composited from
 /// the intended pair, no matter what the evaluator reported.
+///
+/// THE MISS IS AN UNDERRUN, NOT A DECODE FAILURE.
+///
+/// The retired contract counted a live miss as a `DecodeFailed` fetch failure.
+/// That was wrong: there is no evidence the source is broken — the decoder
+/// simply has not produced that frame yet. A live miss is now counted as an
+/// UNDERRUN (`live_underruns`), the held frame is replayed when there is one,
+/// and NO hard decode failure is recorded. The worker's underrun gate holds
+/// the last complete frame while the playback clock keeps moving.
+///
+/// So this test asserts the NEW contract: no fetch failure is recorded, the
+/// underrun counter moves, and the starved side's channel is still absent
+/// from the output.
 #[tokio::test]
 async fn test_shared_single_cursor_starves_the_outgoing_input() {
     let Some(mut executor) = init_gpu().await.map(RenderGraphExecutor::new) else {
@@ -1839,16 +1865,15 @@ async fn test_shared_single_cursor_starves_the_outgoing_input() {
     let px = sample_rgba(&pixels);
 
     let failures = executor.take_fetch_failures();
-    assert_eq!(
-        failures.len(),
-        1,
-        "exactly the un-parked side must miss, got {failures:?}",
+    assert!(
+        failures.is_empty(),
+        "a live miss is an UNDERRUN, not a decode failure — no fetch failure may be \
+         recorded, got {failures:?}",
     );
     assert_eq!(
-        failures[0].node_id, "out-media",
-        "the outgoing node is the one the shared cursor starves",
+        executor.live_underruns, 1,
+        "exactly the un-parked side must be counted as an underrun",
     );
-    assert_eq!(failures[0].local_time_ms, 8867.0);
     assert_eq!(
         px[0], 0,
         "outgoing red never reached the compositor — one input was starved",
@@ -1860,8 +1885,8 @@ async fn test_shared_single_cursor_starves_the_outgoing_input() {
 }
 
 /// Mirror: park the single cursor at the OUTGOING tail instead. Now the
-/// incoming head is the starved side; the failure is attributed to the incoming
-/// node and blue is absent from the output.
+/// incoming head is the starved side; the underrun is counted and blue is
+/// absent from the output.
 #[tokio::test]
 async fn test_shared_single_cursor_starves_the_incoming_input() {
     let Some(mut executor) = init_gpu().await.map(RenderGraphExecutor::new) else {
@@ -1878,9 +1903,12 @@ async fn test_shared_single_cursor_starves_the_incoming_input() {
     let px = sample_rgba(&pixels);
 
     let failures = executor.take_fetch_failures();
-    assert_eq!(failures.len(), 1, "got {failures:?}");
-    assert_eq!(failures[0].node_id, "in-media");
-    assert_eq!(failures[0].local_time_ms, 0.0);
+    assert!(
+        failures.is_empty(),
+        "a live miss is an UNDERRUN, not a decode failure — no fetch failure may be \
+         recorded, got {failures:?}",
+    );
+    assert_eq!(executor.live_underruns, 1, "exactly one side is starved");
     assert!(
         px[2] == 0,
         "incoming blue never reached the compositor, got {px:?}",
@@ -2268,4 +2296,64 @@ async fn test_mask_custom_polygon_expansion_erodes() {
         "2.5px inside original edge -> outside after -4px erosion"
     );
     assert_eq!(at(16, 15), 255, "deep interior stays inside");
+}
+/// The held "last good" media textures must be droppable on a session or
+/// device change.
+///
+/// The hold replays the previous frame when a live fetch misses. That is only
+/// correct WITHIN one session and one device: after a project change the
+/// held frame is FOREIGN (replaying it would publish the previous project's
+/// picture in the new one — the silent wrong picture the contract forbids),
+/// and after a device change it is a texture of a dead device.
+///
+/// The export runtime creates a fresh pipeline (and therefore a fresh
+/// executor) per job, so the hold never survives a session boundary there by
+/// construction. This test makes the invalidation EXPLICIT rather than
+/// incidental.
+#[tokio::test]
+async fn held_media_is_invalidated_on_a_session_or_device_change() {
+    let Some(mut executor) = init_gpu().await.map(RenderGraphExecutor::new) else {
+        return;
+    };
+    assert_eq!(
+        executor.held_media_count(),
+        0,
+        "a fresh executor must hold nothing"
+    );
+    assert_eq!(executor.held_media_bytes(), 0);
+
+    // Drive a real media node so the executor HOLDS a texture.
+    executor.live_nonblocking = true;
+    let provider = std::sync::Arc::new(ColorProvider {
+        color: [255, 0, 0, 255],
+        served: std::sync::Mutex::new(Vec::new()),
+    });
+    let mut providers: HashMap<String, std::sync::Arc<dyn ner_decoder::FrameProvider>> =
+        HashMap::new();
+    providers.insert("held.mp4".to_string(), provider.clone() as _);
+    let graph = media_dissolve_graph("held.mp4", "other.mp4", 0.5, 4, 4);
+    let _ = executor.execute(&graph, &providers, 5, 0).unwrap();
+
+    assert!(
+        executor.held_media_count() > 0,
+        "the executor must hold the decoded media texture, held {}",
+        executor.held_media_count()
+    );
+    assert!(
+        executor.held_media_bytes() > 0,
+        "the held bytes must be accounted for"
+    );
+
+    // The invalidation drops EVERYTHING: the textures AND the byte total.
+    executor.invalidate_held_media();
+    assert_eq!(
+        executor.held_media_count(),
+        0,
+        "a session/device change must drop every held texture"
+    );
+    assert_eq!(
+        executor.held_media_bytes(),
+        0,
+        "the held byte total must return to zero"
+    );
 }
