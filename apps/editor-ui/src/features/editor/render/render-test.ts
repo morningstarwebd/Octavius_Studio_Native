@@ -316,7 +316,7 @@ export async function testGradingPipeline(): Promise<boolean> {
         enabled: false,
         key: { setColor: null, addColors: [], removeColors: [] },
         selector: { hueRange: { min: 0, max: 360 }, saturationRange: { min: 0, max: 100 }, lumaRange: { min: 0, max: 100 } },
-        refine: { denoise: 0, blur: 0 },
+        refine: { denoise: 0, blur: 0, feather: 2 },
         correction: {
           enabled: true,
           color: { r: 0, g: 0, b: 0 },
