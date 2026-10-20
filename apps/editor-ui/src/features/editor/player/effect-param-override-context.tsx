@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useRef, useState } from "react";
 import type { KeyValue } from "../engine/keyframe-engine";
+import { setEffectParamValue } from "../engine/property-registry";
 
 /** effectId → param → evaluated value */
 export type EffectRuntimeParams = Record<string, Record<string, KeyValue>>;
@@ -69,6 +70,13 @@ export function useEffectParamOverridesBump(): (() => void) | null {
 /**
  * Merge helper used by player items: returns the params for one effect with
  * any evaluated overrides layered over the static params.
+ *
+ * A parameter path may be DOTTED (`basicCorrection.whiteBalance.temperature`)
+ * because the effect's params bag is a nested object. A shallow spread would
+ * let the nested object WIN over the dotted override key — the animated value
+ * would never reach the renderer. The overrides are therefore written through
+ * the canonical dotted-path resolver, so the nested branch is replaced (not
+ * shadowed) by the evaluated value.
  */
 export function mergeEffectParams(
   overridesRef: EffectParamOverridesRef | null,
@@ -80,5 +88,9 @@ export function mergeEffectParams(
   if (!overridesRef || !clipId) return base;
   const override = overridesRef.current.get(clipId)?.[effectId];
   if (!override || Object.keys(override).length === 0) return base;
-  return { ...base, ...override };
+  let merged: Record<string, unknown> = base;
+  for (const paramKey of Object.keys(override)) {
+    merged = setEffectParamValue(merged, paramKey, override[paramKey]);
+  }
+  return merged;
 }
