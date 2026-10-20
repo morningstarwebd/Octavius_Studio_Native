@@ -9,8 +9,9 @@
  * This module does NOT auto-detect — it executes the native backend.
  */
 
-import { useDownloadState as useDownloadStateEngine, engineStore } from "../engine";
+import { useDownloadState as useDownloadStateEngine } from "../engine";
 import { setExportState as setExportStateCmd } from "../engine/commands";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 
 interface Output {
   url: string;
@@ -70,7 +71,7 @@ async function runNativeExport(snapshot: any): Promise<void> {
     console.log(
       `[Export Native] ${progress.state}: ${progress.percent.toFixed(1)}% — ${progress.message}`,
     );
-    engineStore.dispatch(
+    void dispatchEditorCommand(
       setExportStateCmd({
         exportProgress: Math.round(progress.percent),
         exportStage: mapNativeState(progress.state),
@@ -92,7 +93,7 @@ async function runNativeExport(snapshot: any): Promise<void> {
   // Use the download URL from the runtime (already points to HTTP file server)
   const url = result.downloadUrl;
 
-  engineStore.dispatch(
+  void dispatchEditorCommand(
     setExportStateCmd({
       exporting: false,
       exportOutput: { url, type: "mp4" },
@@ -122,19 +123,19 @@ export function useDownloadState() {
     exportCurrentFrame: engineState.exportCurrentFrame,
     actions: {
       setProjectId: (projectId: string) =>
-        engineStore.dispatch(setExportStateCmd({ projectId })),
+        void dispatchEditorCommand(setExportStateCmd({ projectId })),
       setExporting: (exporting: boolean) =>
-        engineStore.dispatch(setExportStateCmd({ exporting })),
+        void dispatchEditorCommand(setExportStateCmd({ exporting })),
       setExportType: (exportType: "json" | "mp4") =>
-        engineStore.dispatch(setExportStateCmd({ exportType })),
+        void dispatchEditorCommand(setExportStateCmd({ exportType })),
       setProgress: (progress: number) =>
-        engineStore.dispatch(setExportStateCmd({ exportProgress: progress })),
+        void dispatchEditorCommand(setExportStateCmd({ exportProgress: progress })),
       setState: (state: Partial<DownloadState>) =>
-        engineStore.dispatch(setExportStateCmd(state as any)),
+        void dispatchEditorCommand(setExportStateCmd(state as any)),
       setOutput: (output: Output) =>
-        engineStore.dispatch(setExportStateCmd({ exportOutput: output })),
+        void dispatchEditorCommand(setExportStateCmd({ exportOutput: output })),
       setDisplayProgressModal: (displayProgressModal: boolean) =>
-        engineStore.dispatch(setExportStateCmd({ displayProgressModal })),
+        void dispatchEditorCommand(setExportStateCmd({ displayProgressModal })),
 
       /**
        * Start export via the native Rust backend.
@@ -147,7 +148,7 @@ export function useDownloadState() {
         const { createExportSnapshot } = await import("../render/export/snapshot");
         const snapshot = createExportSnapshot();
 
-        engineStore.dispatch(
+        void dispatchEditorCommand(
           setExportStateCmd({
             exporting: true,
             displayProgressModal: true,
@@ -167,7 +168,7 @@ export function useDownloadState() {
           await runNativeExport(snapshot);
         } catch (error: any) {
           console.error(`[Export ${backend}] Failed:`, error);
-          engineStore.dispatch(
+          void dispatchEditorCommand(
             setExportStateCmd({
               exporting: false,
               exportStage: "error",
