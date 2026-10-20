@@ -63,7 +63,7 @@ import { useEngineSelection, useEngineDispatch, useEngineSelector } from "../eng
 import { selectActiveClip, selectClipAtPlayhead } from "../engine/selectors";
 import { pickApplyTargetClip } from "../utils/effect-apply-target";
 import { updateDetails, applyTransition, removeTransition, updateTransition } from "../engine/commands";
-import { engineStore } from "../engine/engine-core";
+import { engineStore, newEffectId } from "../engine/engine-core";
 import type { Clip, Transition } from "../engine/engine-core";
 import { selectSelectedTransition } from "../engine/selectors";
 import { getTransitionDef } from "../data/video-transitions";
@@ -276,7 +276,7 @@ const EffectsSubTab: React.FC<{ search: string }> = ({ search }) => {
         payload: {
           clipId,
           effect: {
-            id: `${effect.kind}_${Date.now()}`,
+            id: newEffectId(effect.kind),
             kind: effect.kind,
             params,
             enabled: true,
@@ -332,7 +332,7 @@ const EffectsSubTab: React.FC<{ search: string }> = ({ search }) => {
       payload: {
         clipId,
         effect: {
-          id: `${preset.effectKind}_${Date.now()}`,
+          id: newEffectId(preset.effectKind),
           kind: preset.effectKind,
           params: { ...preset.params },
           enabled: true,
@@ -587,7 +587,7 @@ const AudioSubTab: React.FC<{ search: string }> = ({ search }) => {
       if (def.status === "stub" || def.status === "analysis") return;
       const clipId = applyClipId;
       if (!clipId) return;
-      const effectId = `${def.kind}_${Date.now()}`;
+      const effectId = newEffectId(def.kind);
       const targetClip = allClips[clipId];
       console.log("[AUDIO EFFECT APPLY]", {
         selection: activeIds,
