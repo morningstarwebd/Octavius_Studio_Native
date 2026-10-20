@@ -2,16 +2,38 @@
  * ColorGradingEngine.ts
  * ─────────────────────────────────────────────────────────────
  * GPU-based color grading engine following OpenReel architecture.
- * 
+ *
  * IMPORTANT: This file is being migrated to use shared grading helpers.
  * The grading/* modules contain canonical math for:
  * - Color wheel transformations
  * - Tonal masks (shadow/midtone/highlight weights)
  * - HSL secondary masking
  * - Vignette computation
- * 
+ *
  * All new shader code should use the canonical grading snippets.
  * Legacy shaders will be migrated in phases.
+ *
+ * ══════════════════════════════════════════════════════════════════════
+ * DEPRECATED — REFERENCE ONLY. THE LIVE RENDERER IS THE AUTHORITY.
+ * ══════════════════════════════════════════════════════════════════════
+ *
+ * This engine is NOT the rendering path. The shipped desktop app renders
+ * through Rust: the CPU renderer (`rust/export/crates/renderer/src/lumetri.rs`)
+ * and the WGSL kernel (`rust/export/crates/gpu/src/executor.rs`) own the
+ * grading, and they execute the passes IN THE RIGHT ORDER — including
+ * Curves, which the live path really does run.
+ *
+ * This module is a REFERENCE IMPLEMENTATION kept for the parts of the
+ * codebase that still import it (`render/effect-executor.ts` and the boot
+ * hook in `editor.tsx`). Nothing in the mounted program-monitor path calls
+ * `process()` and uses its result: `EffectExecutor.executeLumetriEffect`
+ * fires `process()` and then renders the STANDARD effect pass, and the
+ * browser monitor itself paints native pixels.
+ *
+ * Consequence: the pass order in `process()` below is NOT the product's
+ * pass order, and this file must not be treated as a specification. Do not
+ * "fix" it into a second source of truth — change the Rust renderer, which
+ * is the authority.
  */
 
 import type { LumetriColorParams } from "../engine/lumetri-types";
@@ -463,6 +485,10 @@ export class ColorGradingEngine {
     );
 
     // Compile grading shaders
+    // NOTE: the "curves" shader is compiled but never RUN by this engine
+    // (see the deprecation note at the top of this file and the Pass 4
+    // comment in `process()`); it is kept so the reference implementation
+    // stays complete.
     this.compileShader("basic", VERTEX_SHADER, BASIC_SHADER);
     this.compileShader("colorWheels", VERTEX_SHADER, COLOR_WHEELS_SHADER);
     this.compileShader("curves", VERTEX_SHADER, CURVES_SHADER);
@@ -579,10 +605,19 @@ export class ColorGradingEngine {
         }, outputSize);
       }
 
-      // Pass 4: Curves (simplified)
-      if (params.curves?.enabled !== false) {
-        // Would need curve LUT texture - simplified pass
-      }
+      // Pass 4: Curves — NOT IMPLEMENTED IN THIS ENGINE, BY DESIGN.
+      //
+      // The pass order here mirrors the live renderer's (Curves sit between
+      // the colour wheels and the HSL secondary), but the CURVES_SHADER
+      // needs a curve-LUT texture that this engine never builds, so running
+      // it would produce garbage rather than a curve. The previous code
+      // left an EMPTY `if` block here, which read like "curves are applied"
+      // while doing nothing.
+      //
+      // Curves ARE applied by the live renderer (the Rust CPU renderer and
+      // the WGSL kernel both execute them in this position). This reference
+      // engine simply does not implement them. See the deprecation note at
+      // the top of this file.
 
       // Pass 5: HSL Secondary
       if (params.hslSecondary?.enabled !== false && params.hslSecondary) {
