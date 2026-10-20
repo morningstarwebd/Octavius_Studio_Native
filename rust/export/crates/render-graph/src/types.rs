@@ -268,8 +268,54 @@ pub use ner_evaluation::types::EffectParams;
 /// Re-use PipelineStage from evaluation to maintain a single canonical definition
 pub use ner_evaluation::types::PipelineStage;
 
-// ─── Composite layer ──────────────────────────────────────────────────────────
+// ─── Build errors ────────────────────────────────────────────────────────────
 
+/// Why a render graph could not be built for an evaluated frame.
+///
+/// The builder used to `panic!` when a BETWEEN transition's partner clip was
+/// missing, and to silently substitute a cross-dissolve when the transition
+/// kind was not recognised. Both are wrong in a live preview: the first kills
+/// the render worker, the second publishes a DIFFERENT transition than the
+/// user chose while looking like the frame worked.
+///
+/// Every variant carries the identity needed to find the offending object in
+/// the project: the transition, the clips involved, and the frame.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum RenderGraphBuildError {
+    /// A BETWEEN transition's partner clip is not in the evaluated frame.
+    ///
+    /// A BETWEEN transition must always wire two REAL clip chains — never an
+    /// opaque-black or transparent placeholder — so the frame cannot be
+    /// built at all. The caller holds its last complete frame and reports
+    /// the error.
+    #[error(
+        "BETWEEN transition {transition_id} (kind '{kind}') is missing its paired clip: expected '{expected_pair}', found '{missing_clip_id}' (frame {frame_index}, t={time_ms:.2}ms)"
+    )]
+    MissingTransitionPair {
+        transition_id: String,
+        kind: String,
+        expected_pair: String,
+        missing_clip_id: String,
+        frame_index: u64,
+        time_ms: f64,
+    },
+    /// The transition kind is not one the renderer knows.
+    ///
+    /// Substituting a cross-dissolve here would publish a transition the user
+    /// did not choose. The caller holds its last complete frame and reports
+    /// the error.
+    #[error(
+        "unsupported transition kind '{kind}' on transition {transition_id} (frame {frame_index}, t={time_ms:.2}ms)"
+    )]
+    UnsupportedTransitionKind {
+        transition_id: String,
+        kind: String,
+        frame_index: u64,
+        time_ms: f64,
+    },
+}
+
+// ─── Composite layer ──────────────────────────────────────────────────────────
 /// Placement of one source texture onto the output canvas. `None` means
 /// "cover the whole texture / whole frame" — the pre-placement default.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
