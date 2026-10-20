@@ -40,6 +40,9 @@ export function HSLSecondary({ params, onUpdate }: HSLSecondaryProps) {
           <span className="text-[8px] text-muted-foreground font-medium">Refine</span>
           <ControlRow label="Denoise" value={getNum(refine, "denoise", 0)} onChange={(v) => onUpdate("refine.denoise", v)} min={0} max={100} onReset={() => onUpdate("refine.denoise", 0)} />
           <ControlRow label="Blur" value={getNum(refine, "blur", 0)} onChange={(v) => onUpdate("refine.blur", v)} min={0} max={100} onReset={() => onUpdate("refine.blur", 0)} />
+          {/* Feather = % of the key range width. 2 is the canonical default
+              (the value the renderers used to hard-code). */}
+          <ControlRow label="Feather" value={getNum(refine, "feather", 2)} onChange={(v) => onUpdate("refine.feather", v)} min={0} max={100} onReset={() => onUpdate("refine.feather", 2)} />
         </div>
 
         <div className="border-t border-border/20 pt-2">
