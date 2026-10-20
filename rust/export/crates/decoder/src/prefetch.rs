@@ -219,6 +219,7 @@ mod tests {
                 height: self.height,
                 data: vec![0; (self.width * self.height * 4) as usize],
                 pts_ms: time_ms,
+                synthetic: false,
             })
         }
 
