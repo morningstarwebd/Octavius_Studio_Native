@@ -12,6 +12,7 @@ import {
 } from "@/features/editor/engine";
 import { resolveClipStrict, resolutionError } from "./resolve";
 import { requiresApproval } from "./approval-policy";
+import { dispatchEditorCommand } from "@/features/editor/bridge/dispatch-facade";
 
 export function buildTextTools() {
   return {
@@ -36,7 +37,7 @@ export function buildTextTools() {
         let targetTrackId = trackId ?? Object.values(state.tracks).find((t) => t.type === "text" || t.group === "text")?.id;
         if (!targetTrackId) {
           const track = createTrack("text", { name: "T1", order: 0 });
-          engineStore.dispatch(addTrack(track));
+          void dispatchEditorCommand(addTrack(track));
           targetTrackId = track.id;
         }
 
@@ -62,8 +63,8 @@ export function buildTextTools() {
           effectIds: [],
           keyframeIds: [],
         };
-        engineStore.dispatch(addClip(clip, trackId));
-        engineStore.dispatch(setSelection([clipId]));
+        void dispatchEditorCommand(addClip(clip, trackId));
+        void dispatchEditorCommand(setSelection([clipId]));
         const added = engineStore.getState().clips[clipId];
         return {
           ok: true,
@@ -117,7 +118,7 @@ export function buildTextTools() {
         if (details !== undefined) Object.assign(patch, details);
         // Merge with existing details so we don't clobber other text properties.
         const existing = (engineStore.getState().clips[r.match.id]?.details ?? {}) as Record<string, unknown>;
-        engineStore.dispatch(updateDetails(r.match.id, { ...existing, ...patch }));
+        void dispatchEditorCommand(updateDetails(r.match.id, { ...existing, ...patch }));
         return { ok: true, verified: true, clipId: r.match.id, updated: patch };
       },
     }),
