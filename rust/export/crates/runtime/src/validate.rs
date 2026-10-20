@@ -67,9 +67,8 @@ pub(crate) async fn validate_export_output(
         )))
     };
 
-    let meta = std::fs::metadata(path).map_err(|_| {
-        fail(format!("validated file missing: {}", path.display()))
-    })?;
+    let meta = std::fs::metadata(path)
+        .map_err(|_| fail(format!("validated file missing: {}", path.display())))?;
     if meta.len() <= 1000 {
         return Err(fail(format!(
             "validated file too small to be usable ({} bytes): {}",
@@ -130,8 +129,8 @@ struct ContainerProbe {
 }
 
 fn probe_container(path: &Path) -> Result<ContainerProbe, String> {
-    let ffprobe =
-        ner_decoder::find_ffprobe().map_err(|e| format!("ffprobe unavailable for validation: {e}"))?;
+    let ffprobe = ner_decoder::find_ffprobe()
+        .map_err(|e| format!("ffprobe unavailable for validation: {e}"))?;
     let output = std::process::Command::new(&ffprobe)
         .arg("-v")
         .arg("error")
@@ -184,7 +183,11 @@ fn probe_container(path: &Path) -> Result<ContainerProbe, String> {
     probe.duration_ms = v
         .get("format")
         .and_then(|f| f.get("duration"))
-        .and_then(|d| d.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| d.as_f64()))
+        .and_then(|d| {
+            d.as_str()
+                .and_then(|s| s.parse::<f64>().ok())
+                .or_else(|| d.as_f64())
+        })
         .filter(|d| d.is_finite() && *d > 0.0)
         .map(|d| d * 1000.0);
     Ok(probe)
