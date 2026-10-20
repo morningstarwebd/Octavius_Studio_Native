@@ -82,14 +82,14 @@ import { hydrateFromNativeProject } from "../bridge/native-authority-hydrate";
 import { isNativeShell } from "../bridge/native-event-bridge";
 import { showEditorNotice } from "../editor-notice";
 import { preferredMediaSrc } from "../bridge/native-asset-url";
-import { setSelection, setPlayhead, splitClip, moveClip, setScroll, linkClips, unlinkClips, addTrack, addClip, selectClip, setClipLabel, setRotoscopePanelOpen, setPlaying, mergeClips, unmergeClip, setPlaybackRate, updateDetails, updateTransform, removeTrack, rippleDelete } from "../engine/commands";
+import { setSelection, setPlayhead, splitClip, moveClip, linkClips, unlinkClips, addTrack, addClip, selectClip, setClipLabel, setRotoscopePanelOpen, setPlaying, mergeClips, unmergeClip, setPlaybackRate, updateDetails, updateTransform, removeTrack, rippleDelete } from "../engine/commands";
 import { planRippleDelete, shouldConfirmRippleDelete, type RipplePlan } from "../engine/ripple-delete";
 import { toast } from "sonner";
 import { msToPx, pxToMs, zoomToPixelsPerMs } from "../engine/time-scale";
 import { driveNativeTransport } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
 import { getToolCursor } from "../utils/cursors";
-import { engineStore, nanoid, validateClipMoveToTrack, getTrackGroup, getLinkedClipIds, createTrack, type Clip, type Project, type EditorCommand } from "../engine/engine-core";
+import { engineStore, nanoid, newEffectId, validateClipMoveToTrack, getTrackGroup, getLinkedClipIds, createTrack, type Clip, type Project, type EditorCommand } from "../engine/engine-core";
 import { snapEngine } from "../engine/subsystems/snap-engine";
 import RippleDeletePreviewPanel from "../panels/ripple-delete-preview-panel";
 import { computeTrackForwardSelection } from "../engine/track-select";
@@ -535,6 +535,10 @@ const Timeline = () => {
         linkGroupId: undefined as any,
       } as Clip;
       const cmd = addClip(clip, src.trackId);
+      // DELIBERATELY direct: this is the LOCAL half of the hand-rolled native
+      // batch mirror below (one native undo entry). Routing it through the
+      // facade would mirror every ADD_CLIP outside that batch, and the native
+      // reducer declines an ADD_CLIP whose lane does not exist yet.
       engineStore.dispatch(cmd);
       nativeCmds.push(cmd);
       newIds.push(newId);
@@ -1416,11 +1420,22 @@ const Timeline = () => {
     panPendingDeltaRef.current = 0;
     panLastXRef.current = null;
     if (delta === 0) return;
-    // Read fresh scroll from the store (render-time value would be stale
-    // across multiple coalesced events).
-    const current = engineStore.getState().ui?.scrollX ?? 0;
-    dispatch(setScroll(Math.max(0, current - delta), undefined));
-  }, [dispatch]);
+    // Pan the REAL viewport: the timeline's horizontal scroll lives on the
+    // scroll container's `scrollLeft`, mirrored into the external
+    // scroll-sync store (the same path the zoom anchor and the playhead
+    // auto-follow use).
+    //
+    // The retired implementation wrote `ui.scrollX` through the engine
+    // store. That field has no render consumer, so the hand tool moved
+    // nothing: a write-only value that looked like it worked.
+    const el = timelineRef.current;
+    if (!el) return;
+    // Dragging right moves the content right, i.e. the viewport scrolls left.
+    const next = Math.max(0, el.scrollLeft - delta);
+    el.scrollLeft = next;
+    scrollLeftRef.current = el.scrollLeft;
+    timelineScrollSync.set(el.scrollLeft);
+  }, []);
   const panFlushRef = useRef<() => void>(() => {});
   panFlushRef.current = runPanFlush;
   const panFlushRafRef = useRef<number | null>(null);
@@ -1947,7 +1962,7 @@ const Timeline = () => {
         payload: {
           clipId,
           effect: {
-            id: `${kind}_${Date.now()}`,
+            id: newEffectId(kind),
             kind,
             params,
             enabled: true,
@@ -2474,6 +2489,14 @@ const Timeline = () => {
                       e.stopPropagation();
                       const startClientX = e.clientX;
                       const startDuration = t.durationMs;
+                      // One drag = ONE undo entry on both stacks. Without the
+                      // batch every mousemove pushed its own history entry
+                      // (locally and natively), so undoing a resize took as
+                      // many presses as the drag had frames.
+                      engineStore.beginBatch();
+                      void nativeContentRouter.batchBegin().catch((error: unknown) => {
+                        console.error("[timeline] native transition-resize batch begin failed", error);
+                      });
                       const onMouseMove = (me: MouseEvent) => {
                         const deltaMs = (me.clientX - startClientX) / pixelsPerMs;
                         const newDuration = Math.max(100, startDuration + deltaMs);
@@ -2484,6 +2507,10 @@ const Timeline = () => {
                       const onMouseUp = () => {
                         window.removeEventListener('mousemove', onMouseMove);
                         window.removeEventListener('mouseup', onMouseUp);
+                        engineStore.endBatch("Resize transition");
+                        void nativeContentRouter.batchEnd().catch((error: unknown) => {
+                          console.error("[timeline] native transition-resize batch end failed", error);
+                        });
                       };
                       window.addEventListener('mousemove', onMouseMove);
                       window.addEventListener('mouseup', onMouseUp);
@@ -2495,6 +2522,10 @@ const Timeline = () => {
                       e.stopPropagation();
                       const startClientX = e.clientX;
                       const startDuration = t.durationMs;
+                      engineStore.beginBatch();
+                      void nativeContentRouter.batchBegin().catch((error: unknown) => {
+                        console.error("[timeline] native transition-resize batch begin failed", error);
+                      });
                       const onMouseMove = (me: MouseEvent) => {
                         const deltaMs = -(me.clientX - startClientX) / pixelsPerMs;
                         const newDuration = Math.max(100, startDuration + deltaMs);
@@ -2505,6 +2536,10 @@ const Timeline = () => {
                       const onMouseUp = () => {
                         window.removeEventListener('mousemove', onMouseMove);
                         window.removeEventListener('mouseup', onMouseUp);
+                        engineStore.endBatch("Resize transition");
+                        void nativeContentRouter.batchEnd().catch((error: unknown) => {
+                          console.error("[timeline] native transition-resize batch end failed", error);
+                        });
                       };
                       window.addEventListener('mousemove', onMouseMove);
                       window.addEventListener('mouseup', onMouseUp);
