@@ -241,25 +241,29 @@ fn gpu_text_node_succeeds_with_blank_output() {
 }
 
 #[test]
-fn gpu_unknown_transition_degrades_to_cross_dissolve() {
+fn gpu_unknown_transition_is_an_error_not_a_cross_dissolve() {
     let device = match maybe_gpu_device() {
         Some(d) => d,
         None => return,
     };
     let graph = unknown_transition_graph();
     let mut executor = ner_gpu::RenderGraphExecutor::new(device);
-    // Defensive safety net contract (gpu/executor.rs render_transition): an
-    // unknown transition kind is normalized to cross-dissolve so a corrupted
-    // kind degrades the visual instead of failing the whole export. It must
-    // succeed and still emit a full frame.
+    // An unknown transition kind must NOT be silently rendered as a
+    // cross-dissolve: the user would see a transition they never chose, and
+    // the frame would look like it worked.
+    //
+    // The retired contract was "degrade the visual instead of failing the
+    // whole export", which is exactly the silent-wrong-fallback the
+    // transition contract forbids. The frame now FAILS, and the caller holds
+    // its last complete frame.
     let result = executor.execute(&graph, &HashMap::new(), 0, 0);
+    let err =
+        result.expect_err("an unknown transition kind must not be rendered as a cross-dissolve");
+    let message = err.to_string();
     assert!(
-        result.is_ok(),
-        "GPU unknown transition should degrade to cross-dissolve, got: {:?}",
-        result.err()
+        message.contains("unsupported transition kind"),
+        "the error must name the problem, got: {message}"
     );
-    let rgba = result.unwrap();
-    assert_eq!(rgba.len(), 2 * 2 * 4, "Output should be 2x2 RGBA");
 }
 
 #[test]
@@ -316,6 +320,7 @@ impl FrameProvider for DummyFrameProvider {
             height: self.height,
             data,
             pts_ms: 0.0,
+            synthetic: false,
         })
     }
 }
