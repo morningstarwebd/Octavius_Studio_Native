@@ -13,6 +13,7 @@ import {
 	setKeyframeTrack,
 	updateDetails,
 	updateEffectParams,
+	type EditorCommand,
 } from "@/features/editor/engine";
 import {
 	type KeyframeTrack,
@@ -32,6 +33,7 @@ import {
 	resolveClipStrict,
 	resolveTrackStrict,
 } from "./resolve";
+import { dispatchEditorCommand, dispatchEditorCommands } from "@/features/editor/bridge/dispatch-facade";
 
 function controlOptionValues(control: { options?: unknown }):
 	| string[]
@@ -187,7 +189,7 @@ export function buildAudioTools() {
 				const v = validateAudioParams(def, clean);
 				if (!v.ok) return { ok: false, error: v.error };
 				const effectId = nanoid();
-				engineStore.dispatch(applyEffect(r.match.id, kind, clean, effectId));
+				void dispatchEditorCommand(applyEffect(r.match.id, kind, clean, effectId));
 				const clip = engineStore.getState().clips[r.match.id];
 				const applied = clip?.appliedEffects?.some((e) => e.id === effectId);
 				return {
@@ -232,7 +234,7 @@ export function buildAudioTools() {
 					const v = validateAudioParams(def, params);
 					if (!v.ok) return { ok: false, error: v.error };
 				}
-				engineStore.dispatch(updateEffectParams(r.match.id, target.id, params));
+				void dispatchEditorCommand(updateEffectParams(r.match.id, target.id, params));
 				return {
 					ok: true,
 					verified: true,
@@ -265,7 +267,7 @@ export function buildAudioTools() {
 						: r.match.appliedEffects.find((e) => getAudioEffectDef(e.kind));
 				if (!target)
 					return { ok: false, error: "No matching audio effect found." };
-				engineStore.dispatch(removeEffect(r.match.id, target.id));
+				void dispatchEditorCommand(removeEffect(r.match.id, target.id));
 				return {
 					ok: true,
 					verified: true,
@@ -330,7 +332,7 @@ export function buildAudioTools() {
 						ok: false,
 						error: "Provide fadeInMs and/or fadeOutMs (0 to remove).",
 					};
-				engineStore.dispatch(updateDetails(r.match.id, patch));
+				void dispatchEditorCommand(updateDetails(r.match.id, patch));
 				const d = engineStore.getState().clips[r.match.id].details as any;
 				return {
 					ok: true,
@@ -471,9 +473,9 @@ export function buildAudioTools() {
 							push(mTo, 100, "hold");
 						}
 						if (engineStore.getState().keyframesByClip?.[mc.id]?.volume) {
-							engineStore.dispatch(removeKeyframeTrack(mc.id, "volume"));
+							void dispatchEditorCommand(removeKeyframeTrack(mc.id, "volume"));
 						}
-						engineStore.dispatch(setKeyframeTrack(mc.id, "volume", track));
+						void dispatchEditorCommand(setKeyframeTrack(mc.id, "volume", track));
 						keyed++;
 					}
 				} finally {
@@ -516,12 +518,16 @@ export function buildAudioTools() {
 				let cleared = 0;
 				engineStore.beginBatch();
 				try {
+					// ONE ordered native batch: every cleared lane crosses the
+					// boundary together, so the native history gets one entry.
+					const clearCmds: EditorCommand[] = [];
 					for (const c of clips) {
 						if (s.keyframesByClip?.[c.id]?.volume) {
-							engineStore.dispatch(removeKeyframeTrack(c.id, "volume"));
+							clearCmds.push(removeKeyframeTrack(c.id, "volume"));
 							cleared++;
 						}
 					}
+					void dispatchEditorCommands(clearCmds);
 				} finally {
 					engineStore.endBatch("Reset audio ducking");
 				}
