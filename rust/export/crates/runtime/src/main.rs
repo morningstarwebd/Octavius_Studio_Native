@@ -5,6 +5,7 @@ mod http_server;
 mod job;
 mod lifecycle;
 mod package_job;
+mod provider_map;
 mod registration;
 mod server;
 mod session;
