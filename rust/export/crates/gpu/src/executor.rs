@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
@@ -30,9 +30,10 @@ fn scale_box_geometry(b: &mut ner_evaluation::types::WordBox, rs: f64) {
 }
 
 use crate::device::GpuDevice;
+use crate::readback_ring::ReadbackRing;
+use crate::resource_budget::{GPU_LAST_GOOD_MEDIA_MAX_ENTRIES, GPU_MEDIA_TEXTURE_BUDGET_BYTES};
 use crate::shader_cache::ShaderCache;
 use crate::shaders;
-use crate::texture::TextureCache;
 
 fn diag_enabled() -> bool {
     std::env::var("EXPORT_DIAG")
@@ -65,6 +66,26 @@ fn rounded_rect_hit(px: f64, py: f64, w: f64, h: f64, radius_px: f64) -> bool {
 
 fn should_log_frame(frame_idx: u64) -> bool {
     frame_idx == 0 || frame_idx % 15 == 0
+}
+
+/// Stable identity of a media node's held (last-good) frame.
+///
+/// The graph's node ids are POSITIONAL: `render-graph`'s builder numbers the
+/// visible clips of THIS frame (`__node_7` = "the 7th visible clip"), so the
+/// same id denotes a different clip the moment the visible-clip set changes.
+/// Keying the held frame by node id would therefore let one clip replay
+/// another clip's pixels.
+///
+/// The provider key IS the clip's identity (`{src}\u{1}{clip_id}`, built by
+/// `ner_evaluation::types::provider_key_for`) and is stable across frames, so
+/// it is the correct hold key. The node id remains the fallback for graphs
+/// that carry no provider key (legacy snapshots and unit-test graphs).
+fn media_hold_key(provider_key: &str, node_id: &str) -> String {
+    if provider_key.is_empty() {
+        node_id.to_string()
+    } else {
+        provider_key.to_string()
+    }
 }
 
 fn full_checksum(data: &[u8]) -> u32 {
@@ -180,6 +201,14 @@ pub enum GpuFetchFailureReason {
     /// This is control flow, not media corruption, and must never be surfaced
     /// to the editor as a decoder failure.
     Cancelled,
+    /// The provider returned a frame whose PAYLOAD is unusable: a zero
+    /// dimension, a byte count that does not match `width * height * 4`, or an
+    /// explicitly synthetic placeholder.
+    ///
+    /// This is a genuine provider fault, unlike a live miss: a frame that is
+    /// "not ready yet" is a timing outcome, while a frame that arrives with
+    /// the wrong shape is broken data and must be reported as such.
+    InvalidFrame,
 }
 
 /// Per-kind wall times (microseconds) accumulated over one [`RenderGraphExecutor::execute`] call.
@@ -220,8 +249,14 @@ pub struct GpuNodeTimings {
 
 pub struct RenderGraphExecutor {
     pub device: GpuDevice,
-    pub textures: TextureCache,
     pub shaders: ShaderCache,
+    /// The bounded pool of GPU-mappable readback buffers.
+    ///
+    /// The retired path allocated a fresh buffer for every readback and
+    /// dropped it right after unmapping. The ring keeps a small, bounded set
+    /// alive and reuses them, so the steady state allocates nothing and the
+    /// GPU memory footprint does not grow with the frame rate.
+    readback_ring: ReadbackRing,
     sampler: wgpu::Sampler,
     /// Font store for CPU text rasterization. Text nodes are rasterized on
     /// CPU (ab_glyph) and uploaded as GPU textures â€” the executor composites
@@ -269,15 +304,29 @@ pub struct RenderGraphExecutor {
     transform_pipelines: HashMap<String, Arc<PipelinePair>>,
     cancellation: Option<tokio_util::sync::CancellationToken>,
     debug_first_frame: bool,
-    /// Last successfully decoded media texture keyed by Media NODE id (one
-    /// node per clip) — used to hold the last real frame when a
-    /// transition-window seek fails (mirrors preview's HTMLVideoElement
-    /// hold-last-frame / trim clamp). Keyed by node, NOT src: two clips that
-    /// reference the same source share one decoder, so a src key would let the
-    /// outgoing clip's held frame silently become the incoming clip's frame
-    /// during an additive-dissolve. Per-node isolation guarantees a miss on one
-    /// side can only ever replay that side's own previous frame.
+    /// Last successfully decoded media texture keyed by the media node's
+    /// STABLE identity — the provider key (`{src}\u{1}{clip_id}`), i.e. the
+    /// clip's own cursor identity.
+    ///
+    /// Keyed by clip, NOT src: two clips that reference the same source share
+    /// one decoder, so a src key would let the outgoing clip's held frame
+    /// silently become the incoming clip's frame during an additive-dissolve.
+    /// Per-clip isolation guarantees a miss on one side can only ever replay
+    /// that side's own previous frame.
+    ///
+    /// NOT keyed by the graph's node id: those are POSITIONAL (`__node_7` is
+    /// "the 7th visible clip in THIS frame"), so a node key lets whichever
+    /// clip happens to land on that index inherit a different clip's pixels
+    /// the moment the visible-clip set changes.
     last_good_media: HashMap<String, Arc<wgpu::Texture>>,
+    /// LRU order for `last_good_media`: front = least recently used.
+    ///
+    /// The map used to be UNBOUNDED, so a project with many media sources
+    /// grew VRAM without limit — each entry is a full-resolution GPU texture
+    /// (~8.3 MB at 1920×1080) that was never released.
+    last_good_media_order: VecDeque<String>,
+    /// The bytes of GPU texture memory currently held by `last_good_media`.
+    last_good_media_bytes: usize,
     /// Primary-frame fetch failures for the CURRENT `execute` call (cleared
     /// at the start of every call). Drained via
     /// [`RenderGraphExecutor::take_fetch_failures`].
@@ -288,7 +337,11 @@ pub struct RenderGraphExecutor {
     pub live_nonblocking: bool,
     /// Live underruns for the CURRENT `execute` call (cleared at start).
     /// Drained via [`RenderGraphExecutor::take_live_underruns`].
-    live_underruns: u64,
+    ///
+    /// Public so the underrun telemetry can be asserted directly: a live miss
+    /// is an UNDERRUN (a timing outcome), not a decode failure, and this
+    /// counter is the evidence of that.
+    pub live_underruns: u64,
     /// Correlated live-tick identifier (see `FrameProvider::note_live_tick`):
     /// the render worker's per-tick counter, carried into Media-node logs so
     /// a slow fetch names the worker tick it belongs to.
@@ -532,8 +585,8 @@ impl RenderGraphExecutor {
         });
         Self {
             device,
-            textures: TextureCache::new(),
             shaders: ShaderCache::new(),
+            readback_ring: ReadbackRing::new(),
             sampler,
             font_store: std::sync::Arc::new(ner_evaluation::text_renderer::FontStore::new()),
             copy_pipeline: None,
@@ -573,6 +626,8 @@ impl RenderGraphExecutor {
             cancellation: None,
             debug_first_frame: false,
             last_good_media: HashMap::new(),
+            last_good_media_order: VecDeque::new(),
+            last_good_media_bytes: 0,
             fetch_failures: Vec::new(),
             live_nonblocking: false,
             live_underruns: 0,
@@ -1841,6 +1896,9 @@ impl RenderGraphExecutor {
     ) -> Result<Arc<wgpu::Texture>> {
         let w = width.max(1.0) as u32;
         let h = height.max(1.0) as u32;
+        // Stable per-clip identity for the held (last-good) frame. The
+        // graph's node ids are POSITIONAL, so they are NOT a valid hold key.
+        let hold_key = media_hold_key(provider_key, node_id);
 
         // Stage 1: Provider lookup — hold last good frame on failure so
         // transition-window dead-zone seeks show real content, not black.
@@ -1874,7 +1932,7 @@ impl RenderGraphExecutor {
             }
             None => {
                 // Loud on every occurrence (was frame_idx==0 only — hid transition failures).
-                if let Some(cached) = self.last_good_media.get(node_id).cloned() {
+                if let Some(cached) = self.last_good_media_for(&hold_key) {
                     tracing::error!(
                         "[MEDIA_DECODE] node={} src={} frame={} provider_missing — holding last good frame ({}x{})",
                         node_id, src, frame_idx, cached.size().width, cached.size().height,
@@ -1917,12 +1975,62 @@ impl RenderGraphExecutor {
         let live_mode = self.live_nonblocking;
         let frame = if self.live_nonblocking {
             match provider.try_get_frame(local_time_ms) {
-                Some(f)
-                    if !(f.data.is_empty() || f.data.iter().all(|&b| b == 16)) =>
-                {
+                Some(f) => {
+                    // The frame ARRIVED. It is either usable, or the provider
+                    // handed back broken data — which is a genuine fault and
+                    // must be reported as one. Frame validity is decided by
+                    // TRANSPORT METADATA (dimensions + byte count) and by the
+                    // producer's explicit synthetic flag, never by the pixel
+                    // pattern: a legitimately flat frame is not a failure.
+                    if let Some(problem) = ner_decoder::frame_payload_problem(&f) {
+                        tracing::error!(
+                            "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} invalid frame payload: {}",
+                            node_id, src, frame_idx, local_time_ms, problem,
+                        );
+                        self.record_fetch_failure(
+                            node_id,
+                            src,
+                            local_time_ms,
+                            GpuFetchFailureReason::InvalidFrame,
+                        );
+                        if let Some(cached) = self.last_good_media_for(&hold_key) {
+                            return Ok(cached);
+                        }
+                        return Err(anyhow::anyhow!(
+                            "[MEDIA_DECODE] node={} src={} frame={} invalid frame payload: {}",
+                            node_id, src, frame_idx, problem,
+                        ));
+                    }
+                    if f.synthetic {
+                        tracing::error!(
+                            "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} provider returned a synthetic placeholder",
+                            node_id, src, frame_idx, local_time_ms,
+                        );
+                        self.record_fetch_failure(
+                            node_id,
+                            src,
+                            local_time_ms,
+                            GpuFetchFailureReason::InvalidFrame,
+                        );
+                        if let Some(cached) = self.last_good_media_for(&hold_key) {
+                            return Ok(cached);
+                        }
+                        return Err(anyhow::anyhow!(
+                            "[MEDIA_DECODE] node={} src={} frame={} provider returned a synthetic placeholder",
+                            node_id, src, frame_idx,
+                        ));
+                    }
                     f
                 }
-                _ => {
+                None => {
+                    // NOT READY — the decoder has not produced this frame yet.
+                    //
+                    // This is a TIMING outcome, not a decoder fault: there is
+                    // no evidence that the source is broken. It is counted as
+                    // a live underrun, the held frame is replayed when there
+                    // is one, and NO hard decode failure is recorded — the
+                    // worker's underrun gate holds the last complete frame
+                    // while the playback clock keeps moving.
                     self.live_underruns += 1;
                     tracing::debug!(
                         target: "native_preview",
@@ -1932,16 +2040,23 @@ impl RenderGraphExecutor {
                         local_ms = local_time_ms,
                         frame = frame_idx,
                         fetch_us = fetch_t0.elapsed().as_micros() as u64,
-                        "gpu.media-miss (holding last good, clock continues)",
+                        "gpu.media-not-ready (holding last good, clock continues)",
                     );
-                    if let Some(cached) = self.last_good_media.get(node_id).cloned() {
+                    if let Some(cached) = self.last_good_media_for(&hold_key) {
                         return Ok(cached);
                     }
-                    self.record_fetch_failure(
-                        node_id,
-                        src,
-                        local_time_ms,
-                        GpuFetchFailureReason::DecodeFailed,
+                    // Nothing to hold and nothing to show. The placeholder is
+                    // TRANSPARENT (not opaque black) so a composite that does
+                    // escape the worker's underrun gate degrades to "missing
+                    // layer", never to a wrong black picture.
+                    tracing::warn!(
+                        target: "native_preview",
+                        live_tick = live_tick,
+                        node = node_id,
+                        src = src,
+                        frame = frame_idx,
+                        local_ms = local_time_ms,
+                        "gpu.media-not-ready with no held frame; layer left empty (worker holds the last complete frame)",
                     );
                     return self.create_blank_texture(w, h);
                 }
@@ -1949,35 +2064,47 @@ impl RenderGraphExecutor {
         } else {
             match provider.get_frame(local_time_ms) {
             Ok(f) => {
-                // Detect the decoder's gray-16 fallback (all bytes == 16) — the
-                // outgoing tail dead-zone returns this when ffmpeg finds nothing.
-                // Treat it as a failure and hold the last good frame.
-                let is_gray_fallback = !f.data.is_empty() && f.data.iter().all(|&b| b == 16);
-                if is_gray_fallback {
-                    if let Some(cached) = self.last_good_media.get(node_id).cloned() {
-                        tracing::error!(
-                            "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} got gray-16 fallback — holding last good frame",
-                            node_id, src, frame_idx, local_time_ms,
-                        );
-                        self.record_fetch_failure(
-                            node_id,
-                            src,
-                            local_time_ms,
-                            GpuFetchFailureReason::DecodeFailed,
-                        );
+                // Metadata validation: the shape the transport promised must
+                // match the bytes it delivered. A synthetic placeholder is
+                // rejected explicitly (the producer says so) — neither check
+                // looks at the pixel values.
+                if let Some(problem) = ner_decoder::frame_payload_problem(&f) {
+                    tracing::error!(
+                        "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} invalid frame payload: {} — holding last good frame",
+                        node_id, src, frame_idx, local_time_ms, problem,
+                    );
+                    self.record_fetch_failure(
+                        node_id,
+                        src,
+                        local_time_ms,
+                        GpuFetchFailureReason::InvalidFrame,
+                    );
+                    if let Some(cached) = self.last_good_media_for(&hold_key) {
                         return Ok(cached);
                     }
+                    return Err(anyhow::anyhow!(
+                        "[MEDIA_DECODE] node={} src={} frame={} invalid frame payload: {}",
+                        node_id, src, frame_idx, problem,
+                    ));
+                }
+                if f.synthetic {
                     tracing::error!(
-                        "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} gray-16 fallback with no last good — returning blank",
+                        "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} provider returned a synthetic placeholder — holding last good frame",
                         node_id, src, frame_idx, local_time_ms,
                     );
                     self.record_fetch_failure(
                         node_id,
                         src,
                         local_time_ms,
-                        GpuFetchFailureReason::DecodeFailed,
+                        GpuFetchFailureReason::InvalidFrame,
                     );
-                    return self.create_blank_texture(w, h);
+                    if let Some(cached) = self.last_good_media_for(&hold_key) {
+                        return Ok(cached);
+                    }
+                    return Err(anyhow::anyhow!(
+                        "[MEDIA_DECODE] node={} src={} frame={} provider returned a synthetic placeholder",
+                        node_id, src, frame_idx,
+                    ));
                 }
                 if frame_idx == 0 || frame_idx % 60 == 0 {
                     tracing::info!(
@@ -1996,7 +2123,7 @@ impl RenderGraphExecutor {
                 } else {
                     GpuFetchFailureReason::DecodeFailed
                 };
-                if let Some(cached) = self.last_good_media.get(node_id).cloned() {
+                if let Some(cached) = self.last_good_media_for(&hold_key) {
                     if cancelled {
                         tracing::debug!(
                             target: "native_preview",
@@ -2171,8 +2298,7 @@ impl RenderGraphExecutor {
                 }
             }
             let arc = Arc::new(texture);
-            self.last_good_media
-                .insert(node_id.to_string(), arc.clone());
+            self.hold_last_good_media(hold_key.clone(), arc.clone());
             return Ok(arc);
         }
 
@@ -2243,9 +2369,94 @@ impl RenderGraphExecutor {
         }
 
         let arc = Arc::new(texture);
-        self.last_good_media
-            .insert(node_id.to_string(), arc.clone());
+        self.hold_last_good_media(hold_key.clone(), arc.clone());
         Ok(arc)
+    }
+
+    /// Hold a decoded media texture as the "last good" frame for `hold_key`.
+    ///
+    /// The hold is what keeps the preview from going black when a live fetch
+    /// fails. The map is BOUNDED: by entry count and by the GPU texture
+    /// byte budget, because each entry is a full-resolution GPU texture that
+    /// the old unbounded map never released.
+    fn hold_last_good_media(&mut self, hold_key: String, texture: Arc<wgpu::Texture>) {
+        let bytes = Self::texture_bytes(&texture);
+        if let Some(old) = self.last_good_media.insert(hold_key.clone(), texture) {
+            // A re-hold replaces the old texture: the old bytes leave the
+            // running total.
+            self.last_good_media_bytes =
+                self.last_good_media_bytes.saturating_sub(Self::texture_bytes(&old));
+            self.last_good_media_order.retain(|k| k != &hold_key);
+        }
+        self.last_good_media_bytes = self.last_good_media_bytes.saturating_add(bytes);
+        self.last_good_media_order.push_back(hold_key);
+
+        // Evict least-recently-used until BOTH bounds hold.
+        while self.last_good_media.len() > GPU_LAST_GOOD_MEDIA_MAX_ENTRIES
+            || self.last_good_media_bytes > GPU_MEDIA_TEXTURE_BUDGET_BYTES
+        {
+            let Some(oldest) = self.last_good_media_order.pop_front() else {
+                break;
+            };
+            if let Some(evicted) = self.last_good_media.remove(&oldest) {
+                self.last_good_media_bytes =
+                    self.last_good_media_bytes.saturating_sub(Self::texture_bytes(&evicted));
+            }
+        }
+    }
+
+    /// The GPU memory a texture holds: RGBA8, four bytes per pixel.
+    fn texture_bytes(texture: &wgpu::Texture) -> usize {
+        let size = texture.size();
+        (size.width as usize) * (size.height as usize) * 4
+    }
+
+    /// Read the held "last good" texture for `hold_key`, marking it as the
+    /// most recently used.
+    fn last_good_media_for(&mut self, hold_key: &str) -> Option<Arc<wgpu::Texture>> {
+        let texture = self.last_good_media.get(hold_key).cloned()?;
+        // LRU bump: the most recently read hold is the one most likely to be
+        // needed next, so it must not be the next eviction.
+        self.last_good_media_order.retain(|k| k != hold_key);
+        self.last_good_media_order.push_back(hold_key.to_string());
+        Some(texture)
+    }
+
+    /// Drop every held "last good" media texture.
+    ///
+    /// The hold exists so a failed live fetch replays the previous frame
+    /// instead of going black. That is only correct WITHIN one session and
+    /// one device:
+    ///
+    ///   * a SESSION change (a different project) makes every held frame
+    ///     foreign — replaying it would publish the previous project's
+    ///     picture in the new one, which is the "silent wrong picture" the
+    ///     contract forbids;
+    ///   * a DEVICE change (a lost adapter, a recreated device) makes every
+    ///     held texture a texture of a dead device.
+    ///
+    /// Today the export runtime creates a fresh `RenderPipeline` — and
+    /// therefore a fresh executor — per job, so the hold never survives a
+    /// session boundary by construction. This method makes that explicit
+    /// rather than incidental, and gives a long-lived pipeline the hook it
+    /// would need.
+    pub fn invalidate_held_media(&mut self) {
+        self.last_good_media.clear();
+        self.last_good_media_order.clear();
+        self.last_good_media_bytes = 0;
+        // The readback ring holds buffers of the SAME device; drop them too
+        // so a recreated device is not served the old device's buffers.
+        self.readback_ring.clear();
+    }
+
+    /// How many "last good" media textures are currently held.
+    pub fn held_media_count(&self) -> usize {
+        self.last_good_media.len()
+    }
+
+    /// The GPU texture bytes currently held by the "last good" cache.
+    pub fn held_media_bytes(&self) -> usize {
+        self.last_good_media_bytes
     }
 
     fn create_solid_color(
@@ -3505,19 +3716,23 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         let (target, target_view) =
             self.create_render_target(w, h, &format!("transition_out_{}", node_id));
 
-        // Defensive safety net: never crash the export on an unknown transition
-        // kind (NEVER-FAIL contract). The builder already degrades unknown kinds
-        // with a loud error, but if any slip through (e.g. corrupted/empty kind)
-        // we degrade here LOUDLY instead of bailing or substituting silently.
-        // Cross-dissolve preserves duration/timing/overlap.
+        // An unknown transition kind is an EXPLICIT outcome, never a
+        // cross-dissolve.
+        //
+        // The retired code degraded to `FALLBACK_TRANSITION_KIND` with a loud
+        // log. That published a DIFFERENT transition than the user chose, and
+        // it looked like it worked — the "silent wrong fallback" the contract
+        // forbids. The render graph builder now rejects an unknown kind
+        // before it reaches here; this is the second line of defence for a
+        // kind that slips through (a corrupted or empty kind), and it fails
+        // the frame so the caller holds its last complete frame.
         let kind = match ner_evaluation::types::resolve_transition_kind(kind) {
             Some(k) => k,
             None => {
-                tracing::error!(
-                    "[RENDERER_TRANSITION_DEGRADE] unsupported transition kind='{}' node='{}' — degrading to cross-dissolve fallback (export continues)",
-                    kind, node_id,
+                anyhow::bail!(
+                    "[RENDERER_TRANSITION] unsupported transition kind '{kind}' on node '{node_id}' — \
+                     the frame is not rendered (the caller holds its last complete frame)"
                 );
-                ner_evaluation::types::FALLBACK_TRANSITION_KIND
             }
         };
 
@@ -4367,10 +4582,14 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                     .as_ref()
                     .context("Iris circle pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
-                let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
+                // The aspect ratio, so the reveal is a CIRCLE and reaches the
+                // farthest corner at progress 1 (the CPU renderer and the
+                // GLSL reference use the same law).
+                let aspect = if h > 0 { w as f32 / h as f32 } else { 1.0 };
+                let pp: [f32; 2] = [progress.clamp(0.0, 1.0) as f32, aspect];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("iris_circle_ubo_{}", node_id)),
-                    size: 4,
+                    size: 8,
                     usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
@@ -4462,10 +4681,17 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                     .context("Clock wipe pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 let start_angle = params.get("startAngle").copied().unwrap_or(-90.0);
-                let pp: [f32; 2] = [progress.clamp(0.0, 1.0) as f32, start_angle as f32];
+                // The aspect ratio, so the sweep is a true circle (the CPU
+                // renderer and the GLSL reference use the same law).
+                let aspect = if h > 0 { w as f32 / h as f32 } else { 1.0 };
+                let pp: [f32; 3] = [
+                    progress.clamp(0.0, 1.0) as f32,
+                    start_angle as f32,
+                    aspect,
+                ];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("clock_wipe_ubo_{}", node_id)),
-                    size: 8,
+                    size: 12,
                     usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
@@ -4556,10 +4782,21 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                     .as_ref()
                     .context("Dip to white pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
-                let pp: [f32; 1] = [progress.clamp(0.0, 1.0) as f32];
+                // The dip COLOUR (0..1 channels — the canonical convention).
+                // The retired shader always dipped through white, so the
+                // `dipColor` control did nothing.
+                let dip_r = params.get("dipColorR").copied().unwrap_or(1.0) as f32;
+                let dip_g = params.get("dipColorG").copied().unwrap_or(1.0) as f32;
+                let dip_b = params.get("dipColorB").copied().unwrap_or(1.0) as f32;
+                let pp: [f32; 4] = [
+                    progress.clamp(0.0, 1.0) as f32,
+                    dip_r.clamp(0.0, 1.0),
+                    dip_g.clamp(0.0, 1.0),
+                    dip_b.clamp(0.0, 1.0),
+                ];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("dip_to_white_ubo_{}", node_id)),
-                    size: 4,
+                    size: 16,
                     usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
@@ -6754,10 +6991,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
     // ── HSL Secondary: key mask + correction (export applies corrections;
     // the preview's Show-Mask visualizations are editor-only) ──
     if (params.l_vig_b.w > 0.5) {
-        var mask = lc_hsl_key_mask(input.uv, params.l_hsl_a.z, params.l_hsl_a.w, params.l_hsl_b.x, params.l_hsl_b.y, params.l_hsl_b.z, params.l_hsl_b.w);
+        var mask = lc_hsl_key_mask(input.uv, params.l_hsl_a.z, params.l_hsl_a.w, params.l_hsl_b.x, params.l_hsl_b.y, params.l_hsl_b.z, params.l_hsl_b.w, params.l_hsl_d.y);
         let total_r = min(floor(params.l_hsl_c.w * 0.25) + floor(params.l_hsl_d.x * 0.25), 25.0);
         if (total_r > 0.5) {
-            mask = lc_hsl_cleaned_mask(input.uv, total_r, params.l_hsl_a.z, params.l_hsl_a.w, params.l_hsl_b.x, params.l_hsl_b.y, params.l_hsl_b.z, params.l_hsl_b.w);
+            mask = lc_hsl_cleaned_mask(input.uv, total_r, params.l_hsl_a.z, params.l_hsl_a.w, params.l_hsl_b.x, params.l_hsl_b.y, params.l_hsl_b.z, params.l_hsl_b.w, params.l_hsl_d.y);
         }
         let effective_mask = select(mask, 1.0 - mask, params.l_hsl_a.x > 0.5);
         if (mask > 0.001) {
@@ -7406,11 +7643,16 @@ fn lc_hue_weight(v0: vec4<f32>, v1: vec4<f32>, v2: vec4<f32>, v3: vec4<f32>, v4:
 }
 
 // HSL key mask at an arbitrary uv — port of the preview's gHSLKeyMask:
-// boundary-feathered hue/sat/luma windows (feather = 2% of range width,
-// floor 0.005 in fraction space), hue wraps. Selector ranges arrive in
-// UI units (hue 0..360, sat/luma 0..100) and are normalized here, exactly
-// like the preview shader.
-fn lc_hsl_key_mask(uv: vec2<f32>, hueMin: f32, hueMax: f32, satMin: f32, satMax: f32, lumMin: f32, lumMax: f32) -> f32 {
+// boundary-feathered hue/sat/luma windows (feather = a percentage of the
+// range width, floor 0.005 in fraction space), hue wraps. Selector ranges
+// arrive in UI units (hue 0..360, sat/luma 0..100) and are normalized here,
+// exactly like the preview shader.
+//
+// `feather` is the canonical `hslSecondary.refine.feather` control as a
+// FRACTION (0..1). It was hard-coded to 0.02 here, in the CPU renderer and
+// in the browser GLSL, so the slider the panel exposes did nothing on the
+// native path. The default of 0.02 reproduces the retired behaviour exactly.
+fn lc_hsl_key_mask(uv: vec2<f32>, hueMin: f32, hueMax: f32, satMin: f32, satMax: f32, lumMin: f32, lumMax: f32, feather: f32) -> f32 {
     let px = sample_byte(uv).rgb;
     let recLuma = dot(px, vec3<f32>(0.2126, 0.7152, 0.0722));
     let hsl = lc_rgb2hsl(px);
@@ -7426,7 +7668,7 @@ fn lc_hsl_key_mask(uv: vec2<f32>, hueMin: f32, hueMax: f32, satMin: f32, satMax:
 
     // Hue window with wraparound support.
     let hWidth = hMx - hMn;
-    let hFeather = max(0.005, hWidth * 0.02);
+    let hFeather = max(0.005, hWidth * feather);
     var hueMask: f32;
     if (hMn > hMx) {
         // Wrapped range (e.g. 300..60): inside = pH >= min OR pH <= max.
@@ -7440,12 +7682,12 @@ fn lc_hsl_key_mask(uv: vec2<f32>, hueMin: f32, hueMax: f32, satMin: f32, satMax:
     }
     // Saturation window (0..1).
     let sWidth = sMx - sMn;
-    let sFeather = max(0.005, sWidth * 0.02);
+    let sFeather = max(0.005, sWidth * feather);
     let satMask = smoothstep(sMn - sFeather, sMn, pixS) *
                   (1.0 - smoothstep(sMx, sMx + sFeather, pixS));
     // Luma window uses Rec.709 luma (0..1).
     let lWidth = lMx - lMn;
-    let lFeather = max(0.005, lWidth * 0.02);
+    let lFeather = max(0.005, lWidth * feather);
     let lumMask = smoothstep(lMn - lFeather, lMn, recLuma) *
                   (1.0 - smoothstep(lMx, lMx + lFeather, recLuma));
     return hueMask * satMask * lumMask;
@@ -7453,9 +7695,9 @@ fn lc_hsl_key_mask(uv: vec2<f32>, hueMin: f32, hueMax: f32, satMin: f32, satMax:
 
 // Box-blur the key mask over a (2r+1)^2 neighborhood — port of the preview's
 // gHSLCleanedMask (denoise + refine blur).
-fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, satMin: f32, satMax: f32, lumMin: f32, lumMax: f32) -> f32 {
+fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, satMin: f32, satMax: f32, lumMin: f32, lumMax: f32, feather: f32) -> f32 {
     if (radius < 0.5) {
-        return lc_hsl_key_mask(uv, hueMin, hueMax, satMin, satMax, lumMin, lumMax);
+        return lc_hsl_key_mask(uv, hueMin, hueMax, satMin, satMax, lumMin, lumMax, feather);
     }
     let tex_size = vec2<f32>(textureDimensions(input_texture));
     let px = 1.0 / tex_size;
@@ -7466,11 +7708,11 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
         for (var dx = -r; dx <= r; dx = dx + 1) {
             let nuv = uv + vec2<f32>(f32(dx), f32(dy)) * px;
             let cuv = clamp(nuv, vec2<f32>(0.0), vec2<f32>(1.0));
-            sum = sum + lc_hsl_key_mask(cuv, hueMin, hueMax, satMin, satMax, lumMin, lumMax);
+            sum = sum + lc_hsl_key_mask(cuv, hueMin, hueMax, satMin, satMax, lumMin, lumMax, feather);
             count = count + 1.0;
         }
     }
-    return select(lc_hsl_key_mask(uv, hueMin, hueMax, satMin, satMax, lumMin, lumMax), sum / count, count > 0.0);
+    return select(lc_hsl_key_mask(uv, hueMin, hueMax, satMin, satMax, lumMin, lumMax, feather), sum / count, count > 0.0);
 }
 "
         } else {
@@ -7603,6 +7845,10 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
                 params[66] = p.lumetri_hsl_tint;
                 params[67] = p.lumetri_hsl_denoise;
                 params[68] = p.lumetri_hsl_blur;
+                // The HSL key-mask feather as a FRACTION (0..1) — the canonical
+                // hslSecondary.refine.feather control. It lives in the
+                // l_hsl_d padding slot, so the uniform does not grow.
+                params[69] = (p.lumetri_hsl_feather.clamp(0.0, 100.0) / 100.0) as f32;
                 for i in 0..4 {
                     params[72 + i] = p.lumetri_rgb_curve_counts[i];
                 }
@@ -9020,16 +9266,14 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
         let readback_h = height.min(tex_h).max(1);
 
         let row_pitch = readback_w * 4;
-        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let padded_row_pitch = ((row_pitch + align - 1) / align) * align;
-        let buffer_size = (padded_row_pitch * readback_h) as u64;
 
-        let buffer = self.device.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readback"),
-            size: buffer_size,
-            usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        // A REUSABLE slot from the bounded ring, instead of a fresh buffer
+        // per readback. The slot is only released back AFTER the map has
+        // resolved and the bytes have been copied out, so it can never be
+        // reused before the GPU has finished with it.
+        let (buffer, padded_row_pitch) =
+            self.readback_ring
+                .acquire(&self.device.device, readback_w, readback_h);
 
         let mut encoder = self
             .device
@@ -9067,8 +9311,64 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
         buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
             tx.send(result).ok();
         });
-        self.device.device.poll(wgpu::Maintain::Wait);
-        rx.recv().context("Failed to receive map notification")??;
+
+        // A BOUNDED POLL LOOP, not `poll(Maintain::Wait)`.
+        //
+        // `Maintain::Wait` blocks the CPU until the ENTIRE device queue is
+        // idle — including work that has nothing to do with this readback —
+        // so a preview frame waits on the whole pipeline. `Maintain::Poll`
+        // returns as soon as the queue has been ticked, which keeps the CPU
+        // responsive and lets the loop observe the map callback as soon as
+        // the copy completes.
+        //
+        // The loop is also BOUNDED: a lost device, a reset adapter or a
+        // stuck queue must not hang the render thread forever. The timeout
+        // turns a hang into an error the caller can report — and the
+        // retired `rx.recv()` had no timeout at all.
+        //
+        // The sleep BACKS OFF. A fixed 200 µs sleep means ~5000 driver polls
+        // per second of GPU time, and each poll is a driver round-trip: under
+        // load that overhead was visible as a half-second stall on a 4×4
+        // readback. A short first sleep keeps the common case tight, and the
+        // backoff bounds the number of polls for a slow copy.
+        const READBACK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+        const POLL_BACKOFF: [std::time::Duration; 4] = [
+            std::time::Duration::from_micros(50),
+            std::time::Duration::from_micros(200),
+            std::time::Duration::from_micros(1000),
+            std::time::Duration::from_micros(5000),
+        ];
+        let deadline = std::time::Instant::now() + READBACK_TIMEOUT;
+        let mut map_result = None;
+        let mut attempt: u32 = 0;
+        loop {
+            self.device.device.poll(wgpu::Maintain::Poll);
+            match rx.try_recv() {
+                Ok(result) => {
+                    map_result = Some(result);
+                    break;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    anyhow::bail!(
+                        "[GPU_READBACK] the map callback channel closed before the readback resolved (frame {frame_idx})"
+                    );
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    if std::time::Instant::now() >= deadline {
+                        anyhow::bail!(
+                            "[GPU_READBACK] timed out after {READBACK_TIMEOUT:?} waiting for the GPU readback (frame {frame_idx})"
+                        );
+                    }
+                    // A short sleep, not a hot spin: the GPU needs wall time
+                    // to finish the copy.
+                    std::thread::sleep(POLL_BACKOFF[(attempt / 8) as usize % POLL_BACKOFF.len()]);
+                    attempt = attempt.saturating_add(1);
+                }
+            }
+        }
+        map_result
+            .context("Failed to receive map notification")?
+            .context("Failed to map the readback buffer")?;
 
         let data = buffer_slice.get_mapped_range();
         let mut rgba = Vec::with_capacity((row_pitch * readback_h) as usize);
@@ -9078,6 +9378,11 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
         }
         drop(data);
         buffer.unmap();
+
+        // The slot is free again now: the map resolved, the bytes were copied
+        // out and the buffer is unmapped.
+        self.readback_ring
+            .release(buffer, readback_w, readback_h, padded_row_pitch);
 
         // Stage 10: Final Output texture stats
         log_texture_diag(
