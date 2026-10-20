@@ -20,7 +20,21 @@ import { useEngineSelector } from "../../engine/engine-provider";
 import { selectClipById, isSelfAudioMuted } from "../../engine/selectors";
 import { AdjustmentLayerContext } from "../adjustment-layer-context";
 import { useEffectParamOverrides, useEffectParamOverridesVersion, mergeEffectParams } from "../effect-param-override-context";
+import { useMonitorCompare } from "../monitor-compare";
 import { sampleRuntimeClipValues } from "../sample-clip-values";
+
+/**
+ * The effect kinds that constitute "the grade".
+ *
+ * A compare view's "original" half is the same source frame with these
+ * removed from the render input — the frame before the colourist touched
+ * it. Everything else (blur, lighting, masks) is not a grade and stays.
+ */
+const GRADING_EFFECT_KINDS = new Set([
+  "lumetri-color",
+  "asc-cdl",
+  "color-balance",
+]);
 
 const handleVideoError = (e: any, ctx?: { clipId?: string; src?: string }) => {
   // Remotion's onError fires for unsupported codecs, missing blob URLs,
@@ -847,12 +861,28 @@ export const Video = ({
             ? { ...eff, params: { ...eff.params, ...cssOverride[eff.id] } }
             : eff
         );
+  // ── Compare view: the "original" half ─────────────────────────────────
+  // A compare view renders the SAME source frame twice: graded and
+  // ungraded. The ungraded half is a DIFFERENT RENDER INPUT — the effect
+  // stack without the grade — not a copy of the graded one. See
+  // `player/monitor-compare.tsx`.
+  const compareUngraded = useMonitorCompare().side === "original";
+  const renderEffects = useMemo(
+    () =>
+      compareUngraded
+        ? (allAppliedEffects ?? []).filter(
+            (eff) => !GRADING_EFFECT_KINDS.has(eff.kind),
+          )
+        : allAppliedEffects,
+    [allAppliedEffects, compareUngraded],
+  );
+
   // Memoize effect processing: builds CSS filter chains and inline styles.
   // Without this, every render of the video clip rebuilds the filter string,
   // which is wasted work when appliedEffects hasn'''t changed.
   const effectResult = useMemo(
-    () => computeFilterChain(allAppliedEffects, details, rtValues),
-    [allAppliedEffects, (details as any).brightness, (details as any).contrast, (details as any).saturation, rtValues]
+    () => computeFilterChain(renderEffects, details, rtValues),
+    [renderEffects, (details as any).brightness, (details as any).contrast, (details as any).saturation, rtValues]
   );
 
   const combinedFilter = effectResult.combinedFilter;
@@ -1035,15 +1065,17 @@ transformOrigin: "center center",
   // values reach the GPU pipeline without React state updates.
   const effectOverridesRef = useEffectParamOverrides();
 	useEffectParamOverridesVersion(); // paused-scrub re-render subscription
-  const gpuEffects = allAppliedEffects?.map(eff => ({
+
+  const gpuEffects = renderEffects?.map(eff => ({
     id: eff.id,
     kind: eff.kind,
     params: mergeEffectParams(effectOverridesRef, item.id, eff.id, eff.params),
     enabled: eff.enabled !== false && !(eff.params?.__muted),
   })) || [];
 
-  // Global grading state
-  const globalGrading = useEngineSelector((s) => s.globalGrading);
+  // Global grading state — OFF on the ungraded half of a compare view.
+  const globalGradingState = useEngineSelector((s) => s.globalGrading);
+  const globalGrading = compareUngraded ? undefined : globalGradingState;
 
   // Early return AFTER all hooks — React Rules of Hooks satisfied
   if (isDisabled) return null;
@@ -1054,7 +1086,7 @@ transformOrigin: "center center",
   // entirely. This is the smooth-playback fast path the
   // timeline Render action enables.
   const isLocallyRendered = (details as any)?.rendered === true;
-  const effectiveEffects = isLocallyRendered ? [] : allAppliedEffects;
+  const effectiveEffects = isLocallyRendered ? [] : renderEffects;
 
   const useGpu = !isLocallyRendered && (globalGrading?.enabled || (effectiveEffects && effectiveEffects.length > 0 && effectiveEffects.some(eff => isGpuCapable(eff.kind))));
 
@@ -1076,14 +1108,14 @@ transformOrigin: "center center",
     const isActiveFx = (eff: any) =>
       (eff as any).enabled !== false && !eff.params?.__muted && !!bagOf(eff)?.masks?.some(m => m.enabled);
     // At most 3 masked effects per clip (each adds one GPU context + media element).
-    const activeMasked = (allAppliedEffects || []).filter(isActiveFx).slice(0, 3);
+    const activeMasked = (renderEffects || []).filter(isActiveFx).slice(0, 3);
     if (activeMasked.length === 0) return [];
     const maskedIds = new Set(activeMasked.map(e => e.id));
     return activeMasked.map((masked, idx) => {
       // Cumulative stack for this layer: every effect except LATER masked
       // effects (earlier masked effects included). Stacking these layers over
       // the base reproduces sequential mix() semantics for the whole stack.
-      const fxList = (allAppliedEffects || []).filter(
+      const fxList = (renderEffects || []).filter(
         e => !maskedIds.has(e.id) ||
           activeMasked.findIndex(m => m.id === e.id) <= idx
       );
@@ -1116,17 +1148,17 @@ transformOrigin: "center center",
         maskCss,
       };
     });
-  }, [allAppliedEffects, isLocallyRendered, hasSpeedKeyframes, details, rtValues, effectOverridesRef, item.id, width, height]);
+  }, [renderEffects, isLocallyRendered, hasSpeedKeyframes, details, rtValues, effectOverridesRef, item.id, width, height]);
 
   // Base-layer effect list: every effect except the masked ones.
   const baseLayerEffects = useMemo(() => {
-    if (effectMaskLayers.length === 0) return allAppliedEffects;
-    const maskedIds = new Set((allAppliedEffects || []).filter(eff =>
+    if (effectMaskLayers.length === 0) return renderEffects;
+    const maskedIds = new Set((renderEffects || []).filter(eff =>
       (eff as any).enabled !== false && !eff.params?.__muted &&
       !!((eff.params as any)?.effectMasks as ClipMasks | undefined)?.masks?.some(m => m.enabled)
     ).map(e => e.id));
-    return (allAppliedEffects || []).filter(e => !maskedIds.has(e.id));
-  }, [allAppliedEffects, effectMaskLayers]);
+    return (renderEffects || []).filter(e => !maskedIds.has(e.id));
+  }, [renderEffects, effectMaskLayers]);
 
   const children = (() => {
     // Layered compositing path (only when at least one effect carries masks).
