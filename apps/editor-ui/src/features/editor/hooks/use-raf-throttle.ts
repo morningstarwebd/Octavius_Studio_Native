@@ -9,7 +9,7 @@ import { useCallback, useRef } from "react";
  *
  * Usage:
  *   const throttledDispatch = useRafThrottle((value) => {
- *     engineStore.dispatch(updateDetails(id, { prop: value }));
+ *     void dispatchEditorCommand(updateDetails(id, { prop: value }));
  *   });
  *
  *   // In a drag handler:
