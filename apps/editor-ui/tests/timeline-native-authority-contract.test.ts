@@ -1,0 +1,152 @@
+/**
+ * timeline-native-authority-contract.test.ts
+ *
+ * Timeline gestures are ONE user intent. The contract they must keep:
+ *
+ *   1. a gesture that touches many timeline objects (a transition resize, an
+ *      add-tracks modal, a delete-tracks modal) costs ONE undo entry on the
+ *      local stack AND one on the native stack — not one per mousemove, not
+ *      one per renamed track;
+ *   2. the render-affecting part of a gesture reaches RUST. A local-only
+ *      write makes the editor show the edit and the Program Monitor show the
+ *      old timeline, silently;
+ *   3. the timeline's zoom Fit uses ONE canonical formula, shared by the
+ *      header and the AI tool, so the two can never disagree;
+ *   4. the hand tool moves the REAL viewport. `ui.scrollX` has no render
+ *      consumer, so writing it moved nothing.
+ *
+ * These are source-level contracts (the repo's idiom for gesture wiring —
+ * see `text-native-dispatch-contract.test.ts`): the behaviour is a DOM
+ * gesture, and the property under test is the WIRING.
+ */
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const editor = join(HERE, "../src/features/editor");
+
+function source(path: string): string {
+	return readFileSync(join(editor, path), "utf8");
+}
+
+// ─── 1. one gesture = one undo entry ─────────────────────────────────────────
+
+test("a transition resize is one batch, not one history entry per mousemove", () => {
+	const code = source("timeline/timeline.tsx");
+	// The resize handles open a batch on pointer-down and close it on
+	// pointer-up, on BOTH stacks.
+	const resizeBlock = code.slice(
+		code.indexOf("cursor-ew-resize"),
+		code.indexOf("cursor-ew-resize") + 4000,
+	);
+	assert.match(resizeBlock, /engineStore\.beginBatch\(\)/, "the resize opens a local batch");
+	assert.match(resizeBlock, /nativeContentRouter\.batchBegin\(\)/, "the resize opens a native batch");
+	assert.match(resizeBlock, /engineStore\.endBatch\("Resize transition"\)/, "the resize closes the local batch once");
+	assert.match(resizeBlock, /nativeContentRouter\.batchEnd\(\)/, "the resize closes the native batch");
+});
+
+test("the add-tracks modal is one atomic history entry", () => {
+	const code = source("timeline/track-headers.tsx");
+	assert.match(code, /engineStore\.beginBatch\(\)/, "adding tracks opens a local batch");
+	assert.match(code, /engineStore\.endBatch\("Add tracks"\)/, "adding tracks closes it once");
+	assert.match(code, /nativeContentRouter\.batchBegin\(\)/, "adding tracks opens a native batch");
+	assert.match(code, /nativeContentRouter\.batchEnd\(\)/, "adding tracks closes the native batch");
+});
+
+test("the delete-tracks modal is one atomic history entry", () => {
+	const code = source("timeline/track-headers.tsx");
+	assert.match(code, /engineStore\.endBatch\("Delete tracks"\)/, "deleting tracks closes the local batch once");
+	assert.match(code, /nativeContentRouter\.batchBegin\(\)/, "deleting tracks opens a native batch");
+});
+
+// ─── 2. render-affecting timeline edits reach Rust ────────────────────────────
+
+test("Auto Cut Silence reaches the native store as one ordered batch", () => {
+	const code = source("engine/silence-apply.ts");
+	assert.match(code, /dispatch-facade/, "the cut imports the dispatch facade");
+	assert.doesNotMatch(
+		code,
+		/engineStore\.dispatch\(/,
+		"the cut must not bypass Rust — the native monitor would keep the uncut timeline",
+	);
+	assert.match(code, /dispatchEditorCommands\(/, "the cut is one ordered native batch");
+	assert.match(code, /planAutoCutSilence/, "the cut is planned as an ordered command list");
+});
+
+test("the Lumetri eyedropper writes through the dispatch facade", () => {
+	const code = source("player/components/hsl-eyedropper-overlay.tsx");
+	assert.match(code, /dispatch-facade/, "the eyedropper imports the dispatch facade");
+	assert.match(code, /dispatchEditorCommand\(/, "the eyedropper colour write goes through the facade");
+	assert.doesNotMatch(
+		code,
+		/engineStore\.dispatch\(/,
+		"the eyedropper must not bypass Rust",
+	);
+});
+
+test("a clip drag move reaches the native store", () => {
+	const code = source("engine/subsystems/drag-engine.ts");
+	assert.match(code, /dispatch-facade/, "the drag engine imports the dispatch facade");
+	assert.match(code, /dispatchEditorCommand\(/, "the clip move goes through the facade");
+	assert.doesNotMatch(code, /engineStore\.dispatch\(/, "the clip move must not bypass Rust");
+});
+
+// ─── 3. one canonical zoom Fit formula ────────────────────────────────────────
+
+test("the zoom Fit formula lives in exactly one place and both callers use it", () => {
+	const scale = source("engine/time-scale.ts");
+	assert.match(
+		scale,
+		/export function fitZoom\(/,
+		"the canonical Fit lives in engine/time-scale.ts",
+	);
+	assert.match(
+		scale,
+		/targetWidthPx\s*\/\s*\(100\s*\*\s*durationSeconds\)/,
+		"zoom = targetWidthPx / (100 × durationSeconds) — pixelsPerSecond = zoom × 100",
+	);
+	// The retired formula divided by 1000, which pinned the span at 200 px.
+	assert.doesNotMatch(
+		scale,
+		/durationSeconds\s*\*\s*1000/,
+		"the retired /1000 formula must not come back",
+	);
+
+	for (const path of ["timeline/header.tsx", "ai/tools/view-tools.ts"]) {
+		const code = source(path);
+		assert.match(code, /fitZoom\(/, `${path} uses the canonical Fit`);
+		assert.doesNotMatch(
+			code,
+			/durationSeconds\s*\*\s*1000/,
+			`${path} must not keep its own Fit formula`,
+		);
+	}
+});
+
+// ─── 4. the hand tool moves the real viewport ─────────────────────────────────
+
+test("the hand tool pans the viewport, not a write-only store field", () => {
+	const code = source("timeline/timeline.tsx");
+	const panBlock = code.slice(
+		code.indexOf("const runPanFlush"),
+		code.indexOf("const runPanFlush") + 1200,
+	);
+	assert.match(panBlock, /timelineRef\.current/, "the pan reads the scroll container");
+	assert.match(panBlock, /\.scrollLeft\s*=/, "the pan writes the real scroll offset");
+	assert.match(panBlock, /timelineScrollSync\.set\(/, "the pan mirrors into the scroll-sync store");
+	assert.doesNotMatch(
+		panBlock,
+		/setScroll\(/,
+		"the pan must not write ui.scrollX — nothing reads it for the viewport",
+	);
+});
+
+test("the dead write-only pan helper is gone", () => {
+	const code = source("hooks/use-tool-behavior.ts");
+	assert.doesNotMatch(code, /handlePan/, "the inert hand-tool pan helper was removed");
+	assert.doesNotMatch(code, /setScroll\(/, "the dead helper must not keep the write-only scroll write");
+});
