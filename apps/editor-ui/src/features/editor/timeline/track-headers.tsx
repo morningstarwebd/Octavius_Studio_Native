@@ -6,7 +6,8 @@ import { Lock, Unlock, Eye, EyeOff, VolumeX, Volume2 } from "lucide-react";
 import { useEngineDispatch, useEngineSelector } from "../engine/engine-provider";
 import { updateTrack, addTrack, removeTrack } from "../engine/commands";
 import type { Track } from "../engine/engine-core";
-import { createTrack, getTrackGroup } from "../engine/engine-core";
+import { createTrack, getTrackGroup, engineStore } from "../engine/engine-core";
+import { nativeContentRouter } from "../bridge/native-content-driver";
 import ContextMenu from "./context-menu";
 import AddTracksModal from "./add-tracks-modal";
 import DeleteTrackModal from "./delete-track-modal";
@@ -146,6 +147,13 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, onSegmentRes
     text: { enabled: boolean; tracksToDelete: string[] };
     subtitle: { enabled: boolean; tracksToDelete: string[] };
   }) => {
+    // Deleting tracks (and the renumbering that follows) is ONE gesture:
+    // one undo entry on both stacks, not one per rename plus one per delete.
+    engineStore.beginBatch();
+    void nativeContentRouter.batchBegin().catch((error: unknown) => {
+      console.error("[timeline] native delete-tracks batch begin failed", error);
+    });
+    try {
     // Delete tracks for each type with smart renaming
     const deleteTracksOfType = (group: string, trackIds: string[]) => {
       if (trackIds.length === 0) return;
@@ -197,6 +205,12 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, onSegmentRes
     }
     if (config.subtitle.enabled && config.subtitle.tracksToDelete.length > 0) {
       deleteTracksOfType("subtitle", config.subtitle.tracksToDelete);
+    }
+    } finally {
+      engineStore.endBatch("Delete tracks");
+      void nativeContentRouter.batchEnd().catch((error: unknown) => {
+        console.error("[timeline] native delete-tracks batch end failed", error);
+      });
     }
   }, [dispatch, allTracks]);
 
@@ -373,6 +387,16 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, onSegmentRes
         <AddTracksModal
           onClose={() => setShowAddTracksModal(false)}
           onAddTracks={(config) => {
+            // Adding N tracks is ONE user gesture: it must cost one undo
+            // entry on both stacks, not one per rename plus one per create.
+            // The local batch collapses the local history; the native batch
+            // collapses the native one (the dispatches below already flow
+            // through the facade).
+            engineStore.beginBatch();
+            void nativeContentRouter.batchBegin().catch((error: unknown) => {
+              console.error("[timeline] native add-tracks batch begin failed", error);
+            });
+            try {
             // Parse placement and add tracks with smart renaming
             const addTracksOfType = (type: "video" | "audio" | "submix", amount: number, placement: string) => {
               const tracksOfType = Object.values(allTracks).filter(t => 
@@ -463,6 +487,12 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, onSegmentRes
                 });
                 dispatch(addTrack(newTrack));
               }
+            }
+            } finally {
+              engineStore.endBatch("Add tracks");
+              void nativeContentRouter.batchEnd().catch((error: unknown) => {
+                console.error("[timeline] native add-tracks batch end failed", error);
+              });
             }
           }}
           tracks={tracks}
