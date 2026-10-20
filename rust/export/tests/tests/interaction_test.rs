@@ -400,6 +400,7 @@ async fn interaction_cpu_hsl_blend_mode_succeeds() {
                 height: 2,
                 data: vec![128u8; 16],
                 pts_ms: 0.0,
+                synthetic: false,
             })
         }
     }
