@@ -145,6 +145,59 @@ export const zoomToPixelsPerMs = (zoom: number): number => {
   return zoom / 10;
 };
 
+// ─── Zoom bounds and Fit ──────────────────────────────────────────────────────
+
+/**
+ * Zoom bounds.
+ *
+ * Zoom is "pixels per 100 ms", so `pixelsPerSecond = zoom × 100` (see
+ * {@link zoomToPixelsPerMs}). The upper bound therefore has to be large
+ * enough for a Fit to be representable: a 10 s project fitted into 2000 px
+ * needs `zoom = 20 / 10 = 2`, i.e. 200 px/s.
+ */
+export const ZOOM_MIN = 0.01;
+/** 100 ⇒ 10 000 pixels per second. */
+export const ZOOM_MAX = 100;
+
+/**
+ * Target width (px) the Fit action aims for.
+ *
+ * The timeline viewport is wider than this on a large monitor, so a Fit is
+ * "the whole duration at a readable scale", not "the exact viewport width".
+ */
+export const ZOOM_FIT_TARGET_PX = 2000;
+
+/**
+ * The zoom that fits `durationMs` into `targetWidthPx`.
+ *
+ * The zoom model is `pixelsPerSecond = zoom × 100`, and a span of
+ * `durationSeconds` occupies `durationSeconds × pixelsPerSecond` pixels, so:
+ *
+ * ```text
+ * targetWidthPx = durationSeconds × zoom × 100
+ *              ⇒ zoom = targetWidthPx / (100 × durationSeconds)
+ * ```
+ *
+ * The retired formula divided by `1000` instead of `100`, which made the
+ * resulting span a constant 200 px regardless of the duration — the whole
+ * project fitted into a sliver of the viewport, ten times too far out.
+ */
+export function fitZoom(durationMs: number, targetWidthPx: number = ZOOM_FIT_TARGET_PX): number {
+	const durationSeconds = durationMs / 1000;
+	if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return ZOOM_MIN;
+	const zoom = targetWidthPx / (100 * durationSeconds);
+	return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
+}
+
+/**
+ * The pixel span a duration occupies at a given zoom.
+ *
+ * The inverse of {@link fitZoom}: `durationSeconds × zoom × 100`.
+ */
+export function zoomSpanPx(durationMs: number, zoom: number): number {
+	return (durationMs / 1000) * zoom * 100;
+}
+
 // ─── Display formatting ───────────────────────────────────────────────────────
 
 /**
