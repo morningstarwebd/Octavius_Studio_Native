@@ -439,22 +439,30 @@ export default function AutoCutSilencePanel({
 			await new Promise((r) => setTimeout(r, 120));
 		}
 
+		// The cut is ONE user gesture: it must cost one undo entry on both
+		// stacks and reach the native store as ONE ordered batch. The local
+		// begin/end pair gives the browser build a single history entry; the
+		// facade's batch dispatcher replays the same commands, in order,
+		// inside a single native transaction.
 		engineStore.beginBatch();
-		applyAutoCutSilence(
-			{
-				id: clip.id,
-				display: clip.display,
-				trim: clip.trim,
-				trackId: clip.trackId,
-				name: clip.name || "",
-				type: clip.type,
-				details: clip.details as Record<string, unknown>,
-				linkGroupId: clip.linkGroupId,
-			},
-			cutPlan,
-			engineStore,
-		);
-		engineStore.endBatch("Auto Cut Silence");
+		try {
+			await applyAutoCutSilence(
+				{
+					id: clip.id,
+					display: clip.display,
+					trim: clip.trim,
+					trackId: clip.trackId,
+					name: clip.name || "",
+					type: clip.type,
+					details: clip.details as Record<string, unknown>,
+					linkGroupId: clip.linkGroupId,
+				},
+				cutPlan,
+				engineStore,
+			);
+		} finally {
+			engineStore.endBatch("Auto Cut Silence");
+		}
 
 		onClose();
 	}, [clip, result, cutPlan, onClose, stopAllPlayback]);
