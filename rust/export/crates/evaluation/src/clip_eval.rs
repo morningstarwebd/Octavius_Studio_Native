@@ -252,8 +252,11 @@ pub fn evaluate_clip(
             if !audio.is_empty() {
                 let seen = LOGGED_AUDIO_KINDS.get_or_init(Default::default);
                 let mut seen = seen.lock().unwrap_or_else(|e| e.into_inner());
-                let fresh: Vec<String> =
-                    audio.iter().map(|k| k.to_string()).filter(|k| seen.insert(k.clone())).collect();
+                let fresh: Vec<String> = audio
+                    .iter()
+                    .map(|k| k.to_string())
+                    .filter(|k| seen.insert(k.clone()))
+                    .collect();
                 if !fresh.is_empty() {
                     tracing::info!(
                         target: "native_preview",
