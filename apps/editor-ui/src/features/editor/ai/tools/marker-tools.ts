@@ -4,6 +4,7 @@ import { engineStore, addMarker, updateMarker, removeMarker, clearMarkers, setPl
 import { selectTimelineMarkers } from "@/features/editor/engine/selectors";
 import type { MarkerColor } from "@/features/editor/engine";
 import { requiresApproval } from "./approval-policy";
+import { dispatchEditorCommand } from "@/features/editor/bridge/dispatch-facade";
 
 const MARKER_COLORS: MarkerColor[] = ["color1", "color2", "color3", "color4", "color5", "color6", "color7", "color8", "color9", "color10"];
 
@@ -24,7 +25,7 @@ export function buildMarkerTools() {
       execute: async ({ timeMs, label, colorIndex, clipId }) => {
         const id = nanoid();
         const color: MarkerColor = MARKER_COLORS[(colorIndex ?? 1) - 1] ?? "color1";
-        engineStore.dispatch(
+        void dispatchEditorCommand(
           addMarker({
             id,
             timeMs,
@@ -44,7 +45,7 @@ export function buildMarkerTools() {
       inputSchema: zodSchema(z.object({ markerId: z.string() })),
       needsApproval: requiresApproval("remove_marker"),
       execute: async ({ markerId }) => {
-        engineStore.dispatch(removeMarker(markerId));
+        void dispatchEditorCommand(removeMarker(markerId));
         const exists = selectTimelineMarkers(engineStore.getState()).some((m) => m.id === markerId);
         return { ok: true, verified: !exists, markerId };
       },
@@ -82,7 +83,7 @@ export function buildMarkerTools() {
         if (timeMs !== undefined) updates.timeMs = timeMs;
         if (label !== undefined) updates.label = label;
         if (colorIndex !== undefined) updates.color = MARKER_COLORS[colorIndex - 1] ?? "color1";
-        engineStore.dispatch(updateMarker(markerId, updates as never));
+        void dispatchEditorCommand(updateMarker(markerId, updates as never));
         const after = selectTimelineMarkers(engineStore.getState()).find((m) => m.id === markerId);
         return {
           ok: true,
@@ -104,7 +105,7 @@ export function buildMarkerTools() {
           .filter((m) => m.timeMs > ph)
           .sort((a, b) => a.timeMs - b.timeMs)[0];
         if (!next) return { ok: false, error: "No marker after the playhead." };
-        engineStore.dispatch(setPlayhead(next.timeMs));
+        void dispatchEditorCommand(setPlayhead(next.timeMs));
         return { ok: true, verified: engineStore.getState().ui?.playheadTime === next.timeMs, markerId: next.id, timeMs: next.timeMs, label: next.label };
       },
     }),
@@ -120,7 +121,7 @@ export function buildMarkerTools() {
           .filter((m) => m.timeMs < ph)
           .sort((a, b) => b.timeMs - a.timeMs)[0];
         if (!prev) return { ok: false, error: "No marker before the playhead." };
-        engineStore.dispatch(setPlayhead(prev.timeMs));
+        void dispatchEditorCommand(setPlayhead(prev.timeMs));
         return { ok: true, verified: engineStore.getState().ui?.playheadTime === prev.timeMs, markerId: prev.id, timeMs: prev.timeMs, label: prev.label };
       },
     }),
@@ -131,7 +132,7 @@ export function buildMarkerTools() {
       needsApproval: requiresApproval("clear_markers"),
       execute: async () => {
         const before = selectTimelineMarkers(engineStore.getState()).length;
-        engineStore.dispatch(clearMarkers());
+        void dispatchEditorCommand(clearMarkers());
         const after = selectTimelineMarkers(engineStore.getState()).length;
         return { ok: true, verified: after === 0, removed: before };
       },
