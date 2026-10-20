@@ -715,6 +715,31 @@ pub fn get_adjusted_trim_from(clip: &ner_snapshot::Clip, project: &ProjectState)
 ///
 /// `t` is expected to be pre-clamped to `[0,1]` by the caller
 /// (`compute_transition_progress`), matching TS `evaluateProgress`.
+/// The canonical softness band scale.
+///
+/// The panel controls softness in PERCENT (0..100). Every render backend
+/// consumes a BAND: the smoothstep half-width around the progress edge, in
+/// normalised progress space.
+///
+/// ```text
+/// s_band = clamp(s_ui, 0, 100) / 100 × 0.15
+/// ```
+///
+/// The conversion happens ONCE, at the snapshot boundary (the transition
+/// param encoder). A backend that receives a softness value consumes it as
+/// a band and must NOT divide by 100 again — that double conversion is what
+/// made the native wipe 666× too wide.
+pub const SOFTNESS_BAND_SCALE: f64 = 0.15;
+
+/// The canonical softness band for a UI softness value (percent).
+#[inline]
+pub fn softness_band(softness_ui: f64) -> f64 {
+    if !softness_ui.is_finite() {
+        return 0.0;
+    }
+    (softness_ui.clamp(0.0, 100.0) / 100.0) * SOFTNESS_BAND_SCALE
+}
+
 pub fn apply_easing(t: f64, easing: &str) -> f64 {
     match easing {
         "linear" => t,
@@ -763,6 +788,90 @@ mod tests {
     use super::*;
     use ner_protocol::snapshot::{TimeRange, Transform as SnapshotTransform};
     use ner_snapshot::ClipType;
+
+    /// The canonical transition easing contract.
+    ///
+    /// These vectors are the cross-language golden set: the TypeScript
+    /// mirror (`apps/editor-ui/src/features/editor/transitions/easing.ts`)
+    /// is pinned to the SAME numbers in
+    /// `apps/editor-ui/tests/transition-easing-parity.test.ts`. If either
+    /// side changes a formula, one of the two suites fails.
+    ///
+    /// Note `ease-in-out` is the SMOOTHSTEP (3t² − 2t³): at t = 0.25 it is
+    /// 0.15625, where the quadratic ease-in-out (2t²) would be 0.125. The
+    /// browser preview used to implement the quadratic form, so the preview
+    /// and the native renderer drew different blend curves.
+    #[test]
+    fn transition_easing_matches_the_canonical_vectors() {
+        const T: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
+
+        for t in T {
+            let expect = |want: f64| {
+                assert!(
+                    (apply_easing(t, "linear") - want).abs() < 1e-12,
+                    "linear({t}) = {} != {want}",
+                    apply_easing(t, "linear")
+                );
+            };
+            expect(t);
+        }
+
+        // ease-in: t²
+        for t in T {
+            let got = apply_easing(t, "ease-in");
+            assert!((got - t * t).abs() < 1e-12, "ease-in({t}) = {got}");
+        }
+        // ease-out: 1 − (1 − t)²
+        for t in T {
+            let got = apply_easing(t, "ease-out");
+            let want = 1.0 - (1.0 - t) * (1.0 - t);
+            assert!(
+                (got - want).abs() < 1e-12,
+                "ease-out({t}) = {got} != {want}"
+            );
+        }
+        // ease-in-out: 3t² − 2t³ (smoothstep)
+        for t in T {
+            let got = apply_easing(t, "ease-in-out");
+            let want = 3.0 * t * t - 2.0 * t * t * t;
+            assert!(
+                (got - want).abs() < 1e-12,
+                "ease-in-out({t}) = {got} != {want}"
+            );
+        }
+        assert!(
+            (apply_easing(0.25, "ease-in-out") - 0.15625).abs() < 1e-12,
+            "smoothstep ease-in-out at 0.25 is 0.15625, not the quadratic 0.125"
+        );
+        // ease-in-out-cubic: 4t³ below the midpoint, 1 − (−2t + 2)³/2 above
+        for t in T {
+            let got = apply_easing(t, "ease-in-out-cubic");
+            let want = if t < 0.5 {
+                4.0 * t * t * t
+            } else {
+                1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
+            };
+            assert!(
+                (got - want).abs() < 1e-12,
+                "ease-in-out-cubic({t}) = {got} != {want}"
+            );
+        }
+        // spring: 1 − cos(2.5πt)·e^(−4t)
+        for t in T {
+            let got = apply_easing(t, "spring");
+            let want = 1.0 - (t * std::f64::consts::PI * 2.5).cos() * (-t * 4.0).exp();
+            assert!((got - want).abs() < 1e-12, "spring({t}) = {got} != {want}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_easing_falls_through_unchanged() {
+        // An unknown easing is never silently turned into a DIFFERENT curve.
+        for t in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            assert!((apply_easing(t, "not-an-easing") - t).abs() < 1e-12);
+            assert!((apply_easing(t, "") - t).abs() < 1e-12);
+        }
+    }
 
     fn make_clip(id: &str, display: (f64, f64), trim: (f64, f64)) -> ner_snapshot::Clip {
         ner_snapshot::Clip {
