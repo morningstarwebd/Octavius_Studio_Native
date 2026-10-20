@@ -19,6 +19,7 @@ import {
   type Easing,
   type TransitionOverlap,
 } from "./transition-overlap";
+import { applyTransitionEasing } from "../transitions/easing";
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -78,22 +79,8 @@ export interface TransitionContext {
 
 // ── Helpers ─────────────────────────────────────────────────────
 
-function applyEasing(raw: number, easing: Easing): number {
-  switch (easing) {
-    case "ease-in":
-      return raw * raw;
-    case "ease-out":
-      return 1 - (1 - raw) * (1 - raw);
-    case "ease-in-out":
-      return 3 * raw * raw - 2 * raw * raw * raw;
-    case "ease-in-out-cubic":
-      return raw < 0.5
-        ? 4 * raw * raw * raw
-        : 1 - Math.pow(-2 * raw + 2, 3) / 2;
-    default:
-      return raw;
-  }
-}
+// The canonical easing contract lives in `transitions/easing.ts`.
+const applyEasing = applyTransitionEasing;
 
 // ── Factory ─────────────────────────────────────────────────────
 
