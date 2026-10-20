@@ -2,7 +2,9 @@ import { tool, zodSchema } from "ai";
 import { z } from "zod";
 import { engineStore } from "@/features/editor/engine";
 import { setZoom, setScroll } from "@/features/editor/engine/commands";
+import { fitZoom } from "@/features/editor/engine/time-scale";
 import { requiresApproval } from "./approval-policy";
+import { dispatchEditorCommand } from "@/features/editor/bridge/dispatch-facade";
 
 export function buildViewTools() {
   return {
@@ -17,11 +19,16 @@ export function buildViewTools() {
           const s = engineStore.getState() as any;
           const seq = s.sequences?.[s.rootSequenceId];
           const durationMs = seq?.duration ?? 0;
-          const width = (s.ui?.timelineWidth as number) ?? 1200;
-          target = durationMs > 0 ? width / durationMs : 1;
+          // The canonical Fit math lives in engine/time-scale.ts: zoom is
+          // "pixels per 100 ms", so pixelsPerSecond = zoom × 100 and
+          //   zoom = targetWidthPx / (100 × durationSeconds).
+          // The retired formula divided by the duration in MILLISECONDS,
+          // which produced a zoom 10× too small (the project fitted into a
+          // sliver of the viewport).
+          target = fitZoom(durationMs);
         }
         if (!target || target <= 0) return { ok: false, error: "No zoom or fit duration available." };
-        engineStore.dispatch(setZoom(target));
+        void dispatchEditorCommand(setZoom(target));
         return { ok: true, verified: engineStore.getState().ui?.zoom === target, zoom: target };
       },
     }),
@@ -31,7 +38,7 @@ export function buildViewTools() {
       inputSchema: zodSchema(z.object({ x: z.number().optional(), y: z.number().optional() })),
       needsApproval: requiresApproval("set_scroll"),
       execute: async ({ x, y }) => {
-        engineStore.dispatch(setScroll(x, y));
+        void dispatchEditorCommand(setScroll(x, y));
         const ui = engineStore.getState().ui;
         return { ok: true, verified: true, scroll: { x: ui?.scrollX ?? 0, y: ui?.scrollY ?? 0 } };
       },
