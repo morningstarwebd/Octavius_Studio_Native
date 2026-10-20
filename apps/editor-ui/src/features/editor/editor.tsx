@@ -201,7 +201,7 @@ import FloatingControl from "./control-item/floating-controls/floating-control";
 import VideoScopesPanel from "./panels/video-scopes-panel";
 import ColorWorkspace from "./panels/color-workspace";
 import { AIPanel } from "./ai/ui/ai-panel";
-import { useEngineSelector } from "./engine/engine-provider";
+import { useEngineSelector, useEngineDispatch } from "./engine/engine-provider";
 import MediaToolbar from "./media-toolbar";
 import ProjectPanel from "./panels/project-panel";
 import EffectControlsPanel from "./panels/effect-controls-panel";
@@ -1330,14 +1330,15 @@ const TimelineContainer = () => (
 );
 
 const VideoScopesPanelWrapper = () => {
+	const dispatch = useEngineDispatch();
 	const { panelVisibility } = usePanelVisibility();
 	const engineShow = useEngineSelector((s: any) => s.ui?.showVideoScopes ?? false);
 	const shouldShow = panelVisibility.videoScopes;
 	useEffect(() => {
 		if (shouldShow !== engineShow) {
-			engineStore.dispatch(setShowVideoScopes(shouldShow));
+			dispatch(setShowVideoScopes(shouldShow));
 		}
-	}, [shouldShow, engineShow]);
+	}, [shouldShow, engineShow, dispatch]);
 	if (!shouldShow) return null;
 	return (
 		<GeniePanel panel="videoScopes">
@@ -1347,14 +1348,15 @@ const VideoScopesPanelWrapper = () => {
 };
 
 const RotoscopePanelWrapper = () => {
+	const dispatch = useEngineDispatch();
 	const { panelVisibility } = usePanelVisibility();
 	const engineOpen = useEngineSelector(selectRotoscopePanelOpen);
 	const shouldShow = panelVisibility.rotoscopePanel;
 	useEffect(() => {
 		if (shouldShow !== engineOpen) {
-			engineStore.dispatch(setRotoscopePanelOpen(shouldShow));
+			dispatch(setRotoscopePanelOpen(shouldShow));
 		}
-	}, [shouldShow, engineOpen]);
+	}, [shouldShow, engineOpen, dispatch]);
 	if (!shouldShow) return null;
 	return (
 		<GeniePanel panel="rotoscopePanel">
@@ -1446,6 +1448,7 @@ function VerticalTimelineMeter() {
 // Editor shell
 
 function EditorShell() {
+	const dispatch = useEngineDispatch();
 	const { setFonts } = useDataState();
 	const { setTrackItem } = useLayoutStore();
 	const sceneRef = useRef<SceneRef>(null);
@@ -1482,6 +1485,13 @@ function EditorShell() {
 			console.log(success ? "âœ… Grading ready" : "âš ï¸ Grading fallback mode");
 		});
 
+		// NOT facade-routed on purpose: the Rust reducer DECLINES LoadProject by
+		// design ("full replace handled by the loader"), so a mirrored
+		// LOAD_PROJECT would be reported as a decline and would trigger the
+		// facade's reconcile — re-hydrating the just-loaded project from the
+		// (still empty) native store. The project reaches Rust through the
+		// native persistence hydrate below, which is the load path the shell
+		// actually owns.
 		engineStore.dispatch({ type: "LOAD_PROJECT", payload: { project } });
 
 		// Boot hydrate (native-preview reload fix): the dispatch above restores
@@ -1703,14 +1713,14 @@ function EditorShell() {
 	const globalGrading = useEngineSelector((s) => s.globalGrading);
 	useEffect(() => {
 		if (workspace === "edit" && globalGrading?.enabled) {
-			engineStore.dispatch(setGlobalGrading({ enabled: false }));
+			dispatch(setGlobalGrading({ enabled: false }));
 		} else if (
 			workspace === "color" &&
 			!globalGrading?.enabled &&
 			globalGrading?.params &&
 			Object.keys(globalGrading.params).length > 0
 		) {
-			engineStore.dispatch(setGlobalGrading({ enabled: true }));
+			dispatch(setGlobalGrading({ enabled: true }));
 		}
 	}, [workspace]); // only run when workspace changes
 
