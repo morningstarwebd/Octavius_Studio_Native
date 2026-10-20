@@ -437,6 +437,7 @@ mod tests {
                     height: h as u32,
                     data,
                     pts_ms: k as f64 * 33.333,
+                    synthetic: false,
                 });
             }
             Self { frames: out }
@@ -546,6 +547,7 @@ mod tests {
                     height: h as u32,
                     data,
                     pts_ms: k as f64 * 33.333,
+                    synthetic: false,
                 });
             }
             frames
