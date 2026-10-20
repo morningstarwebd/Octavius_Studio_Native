@@ -5,6 +5,7 @@ import { engineStore } from "../engine/engine-core";
 import { rippleDelete } from "../engine/commands";
 import { planRippleDelete, shouldConfirmRippleDelete } from "../engine/ripple-delete";
 import type { Interval } from "../engine/ripple-delete/intervals";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 
 export function useRippleDelete() {
   const canRippleDelete = useCallback(() => {
@@ -53,7 +54,7 @@ export function useRippleDelete() {
       if (!plan.valid) return { ok: false as const, error: plan.validationErrors.join("; ") };
       const needsConfirm = shouldConfirmRippleDelete(plan);
       // Caller can check needsConfirm before dispatching
-      engineStore.dispatch(rippleDelete(r, s, { preserveLinkedSync: true }));
+      void dispatchEditorCommand(rippleDelete(r, s, { preserveLinkedSync: true }));
       return { ok: true as const, plan, needsConfirm };
     },
     []
