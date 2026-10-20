@@ -236,6 +236,7 @@ fn render_graph_for_snapshot(snapshot: &ExportSnapshot) -> ner_render_graph::typ
         [0.0, 0.0, 0.0, 1.0],
         ColorSpace::Srgb,
     )
+    .unwrap()
 }
 
 // ─── Test 1: Supported effects survive the chain ───
@@ -435,7 +436,8 @@ fn audit_text_caption_produces_text_node() {
     assert!(evaluated.clips[0].visible);
 
     let graph =
-        RenderGraphBuilder::build(&evaluated, 640, 360, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&evaluated, 640, 360, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
     // Graph should have a Text node
     let has_text = graph
         .nodes
@@ -473,7 +475,8 @@ fn audit_colormatte_produces_solid_color_node() {
     let evaluated = engine.evaluate(&project, &ctx);
 
     let graph =
-        RenderGraphBuilder::build(&evaluated, 640, 360, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&evaluated, 640, 360, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
     let has_solid = graph
         .nodes
         .iter()
@@ -513,7 +516,8 @@ fn audit_adjustment_produces_adjustment_node() {
     let evaluated = engine.evaluate(&project, &ctx);
 
     let graph =
-        RenderGraphBuilder::build(&evaluated, 640, 360, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&evaluated, 640, 360, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
     let has_adjustment = graph
         .nodes
         .iter()
@@ -566,7 +570,8 @@ fn audit_mask_produces_mask_node() {
     let evaluated = engine.evaluate(&project, &ctx);
 
     let graph =
-        RenderGraphBuilder::build(&evaluated, 640, 360, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb);
+        RenderGraphBuilder::build(&evaluated, 640, 360, [0.0, 0.0, 0.0, 1.0], ColorSpace::Srgb)
+            .unwrap();
     let has_mask = graph
         .nodes
         .iter()
