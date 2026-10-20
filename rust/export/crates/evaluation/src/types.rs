@@ -1094,6 +1094,10 @@ pub struct EffectParams {
     pub lumetri_hsl_sharpen: f32,
     pub lumetri_hsl_denoise: f32,
     pub lumetri_hsl_blur: f32,
+    /// The HSL key-mask feather, as a PERCENTAGE of the range width
+    /// (0..100). The canonical field is hslSecondary.refine.feather;
+    /// the default of 2 reproduces the retired hard-coded 2 % exactly.
+    pub lumetri_hsl_feather: f32,
     /// RGB curves (TRUE per-channel piecewise-linear — locked decision):
     /// per-channel control points normalized to 0..1 (input AND output),
     /// sorted ascending by x, up to 8 per channel; count 0 = identity.
@@ -1667,6 +1671,7 @@ impl Default for EffectParams {
             lumetri_hsl_sharpen: 0.0,
             lumetri_hsl_denoise: 0.0,
             lumetri_hsl_blur: 0.0,
+            lumetri_hsl_feather: 2.0,
             lumetri_rgb_curve_counts: [0.0; 4],
             lumetri_rgb_curves: [0.0; 64],
             lumetri_hue_sat_counts: [0.0; 5],
@@ -1828,6 +1833,9 @@ impl EffectParams {
                 p.lumetri_hsl_sharpen = get("hslSharpen", 0.0) as f32;
                 p.lumetri_hsl_denoise = get("hslDenoise", 0.0) as f32;
                 p.lumetri_hsl_blur = get("hslBlur", 0.0) as f32;
+                // The key-mask feather, a percentage of the range width. The
+                // default of 2 reproduces the retired hard-coded 2 %.
+                p.lumetri_hsl_feather = (get("hslFeather", 2.0) as f32).clamp(0.0, 100.0);
 
                 // RGB curve points (normalized 0..1, sorted, capped at 8 per
                 // channel by the flattener).
@@ -2563,7 +2571,8 @@ impl EffectParams {
                 p.clipname_pos_y_pct = get("positionY", 50.0).clamp(0.0, 100.0) as f32;
                 p.clipname_size_pct = get("size", 15.0).clamp(0.0, 100.0) as f32;
             }
-            "lightning" => {                p.lightning_start_x_pct = get("startX", 10.0).clamp(0.0, 100.0) as f32;
+            "lightning" => {
+                p.lightning_start_x_pct = get("startX", 10.0).clamp(0.0, 100.0) as f32;
                 p.lightning_start_y_pct = get("startY", 10.0).clamp(0.0, 100.0) as f32;
                 p.lightning_end_x_pct = get("endX", 90.0).clamp(0.0, 100.0) as f32;
                 p.lightning_end_y_pct = get("endY", 90.0).clamp(0.0, 100.0) as f32;
@@ -2740,7 +2749,8 @@ impl EffectParams {
                 p.transform_opacity_pct = get("opacity", 100.0).clamp(0.0, 100.0) as f32;
             }
             // ── Batch-5 generate adoptions (vendor/adopted.rs) ──
-            "grid" => {                p.grid_size_px = get("size", 60.0).max(1.0) as f32;
+            "grid" => {
+                p.grid_size_px = get("size", 60.0).max(1.0) as f32;
                 p.grid_border_px = get("border", 2.0).max(0.0) as f32;
                 p.grid_color = [
                     get("colorR", 255.0).clamp(0.0, 255.0) as f32,
@@ -2911,6 +2921,16 @@ pub struct Crop {
 /// never a filesystem path — the cache resolves the real file from the `src`,
 /// never from this key.
 pub fn provider_key_for(src: &str, clip_id: &str) -> String {
+    // The src is NORMALISED here, so that EVERY site that names a decoder
+    // cursor derives the SAME key: the evaluator, the conflict-based slot
+    // allocator, the export runtime's provider map, and the fast path.
+    //
+    // Without this, a clip whose `details.src` carried a stray space produced
+    // a key the provider map did not hold — the renderer fell back to the
+    // bare-`src` alias, which is the source's PRIMARY cursor, and the shared
+    // cursor the per-clip key exists to avoid. The mismatch was silent: the
+    // fallback is a documented, logged path.
+    let src = src.trim();
     // `\u{1}` cannot occur in a file path, so a derived key can never collide
     // with a bare-`src` alias.
     format!("{src}\u{1}{clip_id}")
@@ -4168,6 +4188,54 @@ pub fn is_cpu_implemented_transition_kind(kind: &str) -> bool {
 }
 
 pub use crate::transition_catalog::{capability_report, family_of, TransitionCapabilityReport};
+
+#[cfg(test)]
+mod provider_key_tests {
+    use super::*;
+
+    /// The provider key is the IDENTITY of a clip's decoder cursor, and
+    /// every site that names one derives it here. A src that differs only by
+    /// surrounding whitespace must therefore produce the SAME key — otherwise
+    /// the provider map holds a key the renderer never asks for, the lookup
+    /// falls back to the bare-`src` alias, and the clip is served the
+    /// source's PRIMARY cursor: the shared cursor the per-clip key exists to
+    /// avoid.
+    #[test]
+    fn a_padded_src_names_the_same_cursor_as_a_trimmed_one() {
+        assert_eq!(
+            provider_key_for("  clip.mp4  ", "c1"),
+            provider_key_for("clip.mp4", "c1"),
+            "a stray space must not move a clip onto another cursor"
+        );
+    }
+
+    /// The key must still separate different clips and different sources.
+    #[test]
+    fn the_key_separates_clips_and_sources() {
+        assert_ne!(
+            provider_key_for("a.mp4", "c1"),
+            provider_key_for("a.mp4", "c2")
+        );
+        assert_ne!(
+            provider_key_for("a.mp4", "c1"),
+            provider_key_for("b.mp4", "c1")
+        );
+    }
+
+    /// The derived key can never collide with the bare-`src` alias it falls
+    /// back to: the separator cannot occur in a path, so a key always
+    /// contains it and a bare src never does.
+    #[test]
+    fn the_key_never_collides_with_the_bare_src_alias() {
+        let key = provider_key_for("clip.mp4", "c1");
+        assert!(
+            key.contains('\u{1}'),
+            "the key must carry the separator that no path can contain"
+        );
+        assert_eq!(key, "clip.mp4\u{1}c1");
+        assert_ne!(key, "clip.mp4", "a key is never a bare src");
+    }
+}
 
 #[cfg(test)]
 mod transition_support_tests {
