@@ -10,7 +10,6 @@ use ner_protocol::messages::*;
 use ner_protocol::snapshot::ExportSnapshot;
 use ner_renderer::{Backend, FontStore, RenderPipeline};
 use ner_snapshot::ProjectState;
-use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -898,31 +897,17 @@ pub(crate) async fn run_export_pipeline(
     // Stage 5: ProjectState
     export_diag::log_project_state(&job_id, &project).await;
 
-    // Build provider map for all clip sources before rendering
-    let mut providers = HashMap::new();
-    let mut provider_ok = 0u32;
-    let mut provider_fail = 0u32;
-    for clip in &project.clips {
-        if clip.clip_type == ner_snapshot::ClipType::Audio {
-            continue;
-        }
-        if let Some(src) = clip.details.get("src") {
-            if let Some(src_str) = src.as_str() {
-                if !providers.contains_key(src_str) {
-                    match asset_store.get_provider(src_str).await {
-                        Ok(p) => {
-                            providers.insert(src_str.to_string(), p);
-                            provider_ok += 1;
-                        }
-                        Err(e) => {
-                            tracing::warn!("Failed to create provider for {}: {}", src_str, e);
-                            provider_fail += 1;
-                        }
-                    }
-                }
-            }
-        }
-    }
+    // Build the provider map for all clip sources before rendering.
+    //
+    // The map is keyed by each CLIP's provider key, not by the file: the
+    // renderer resolves the clip's own decoder cursor first, and two clips of
+    // one file that CONFLICT (overlapping, or joined by a transition) get
+    // independent cursors. See `provider_map` for why sharing one cursor
+    // there is the wrong-picture failure mode.
+    let provider_build = crate::provider_map::build_provider_map(&mut asset_store, &project).await;
+    let providers = provider_build.providers;
+    let provider_ok = provider_build.cursors_opened as u32;
+    let provider_fail = provider_build.failed.len() as u32;
 
     send_log(
         &log_tx,
@@ -931,7 +916,7 @@ pub(crate) async fn run_export_pipeline(
         "diagnostic",
         LogLevel::Info,
         &format!(
-            "[VERIFY-2] Providers: {} created, {} failed",
+            "[VERIFY-2] Providers: {} cursor(s) created, {} source(s) failed",
             provider_ok, provider_fail
         ),
     )
@@ -1039,15 +1024,16 @@ pub(crate) async fn run_export_pipeline(
         // caption property across Snapshot â†’ Evaluator â†’ RenderGraph, flagging
         // any value that is lost or drifts. Observational only â€” never renders.
         if export_diag::diag_enabled() && (frame_idx == 0 || frame_idx % 15 == 0) {
-            let diag_graph = pipeline.graph_for(&evaluated);
-            export_diag::log_typography_property_trace(
-                &job_id,
-                frame_idx,
-                &project,
-                &evaluated,
-                &diag_graph,
-            )
-            .await;
+            if let Ok(diag_graph) = pipeline.graph_for(&evaluated) {
+                export_diag::log_typography_property_trace(
+                    &job_id,
+                    frame_idx,
+                    &project,
+                    &evaluated,
+                    &diag_graph,
+                )
+                .await;
+            }
         }
 
         let t_render = std::time::Instant::now();
