@@ -231,7 +231,8 @@ fn torture_text_full_pipeline() {
         project.height,
         bg,
         ner_render_graph::ColorSpace::Srgb,
-    );
+    )
+    .unwrap();
     banner("RENDER_GRAPH_NODE");
     println!("graph nodes: {}", graph.nodes.len());
     println!("{:#?}", graph);
