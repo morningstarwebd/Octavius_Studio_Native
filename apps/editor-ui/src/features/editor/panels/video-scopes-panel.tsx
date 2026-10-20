@@ -16,7 +16,6 @@ import React, { useState, useRef, useEffect, useCallback, useMemo } from "react"
 import { X, Settings, Move } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useEngineSelector } from "../engine/engine-provider";
-import { engineStore } from "../engine/engine-core";
 import { setShowVideoScopes } from "../engine/commands";
 import { usePanelSelection } from "../editor";
 import { usePanelVisibility } from "../panel-visibility-context";
@@ -27,6 +26,7 @@ import {
   drawVectorscope,
   drawHistogram,
 } from "./video-scopes/render-scopes";
+import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 
 type LayoutMode = "2x2" | "horizontal" | "vertical" | "single";
 
@@ -87,7 +87,7 @@ export default function VideoScopesPanel() {
     try {
       togglePanelAnimated("videoScopes");
     } catch {
-      engineStore.dispatch(setShowVideoScopes(false));
+      void dispatchEditorCommand(setShowVideoScopes(false));
       setPanelVisible("videoScopes", false);
     }
   }, [togglePanelAnimated, setPanelVisible]);
