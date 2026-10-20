@@ -254,6 +254,12 @@ pub struct StreamingVideoProvider {
     /// held across whole fallback decodes (serializing same-asset rescues),
     /// and a peek that waited on it would block on a multi-second decode.
     fallback: Mutex<Option<Arc<VideoProvider>>>,
+    /// How often a request was DEFERRED because the live-window pool was
+    /// full. Exposed for tests and for the capacity diagnosis: a non-zero
+    /// count says the project asked for more concurrent source windows than
+    /// one cursor can serve, and the answer was a typed deferral rather than
+    /// a silent eviction of somebody else's cursor.
+    capacity_deferrals: AtomicU64,
 }
 
 enum StreamState {
@@ -265,6 +271,14 @@ enum StreamState {
 /// positioned at unrelated source times. One sequential FFmpeg cursor cannot
 /// serve both; retain a cursor per visible side and recycle stale windows.
 const MAX_LIVE_STREAMS: usize = 2;
+
+/// The stable prefix of the typed capacity error.
+///
+/// A caller can recognise the outcome by this prefix without matching the
+/// whole message, and the message never changes meaning: the request was
+/// DEFERRED because every live window slot is taken. It was not served from
+/// the wrong timestamp, and no cursor was evicted to make room.
+pub const CAPACITY_EXHAUSTED: &str = "decoder-cursor-capacity-exhausted";
 
 /// Acquire the stream-state lock, RECORDING poison evidence without changing
 /// the existing lock semantics.
@@ -348,6 +362,7 @@ impl StreamingVideoProvider {
             cancel_flag: Mutex::new(None),
             dead_tail_from_ms: Mutex::new(None),
             fallback: Mutex::new(None),
+            capacity_deferrals: AtomicU64::new(0),
         })
     }
 
@@ -430,6 +445,43 @@ impl StreamingVideoProvider {
             self.try_hits.load(Ordering::Relaxed),
             self.try_misses.load(Ordering::Relaxed),
         )
+    }
+
+    /// How many live source windows this cursor currently holds.
+    ///
+    /// One cursor can hold more than one window when a transition's two sides
+    /// map to distant timestamps in the same source. The count is the
+    /// capacity that [`Self::capacity_deferrals`] measures against.
+    pub fn live_window_count(&self) -> usize {
+        match &*lock_state(&self.state, "live_window_count") {
+            StreamState::Live(streams) => streams.len(),
+            StreamState::Idle => 0,
+        }
+    }
+
+    /// How many requests were DEFERRED because the live-window pool was full.
+    ///
+    /// A non-zero count is the capacity diagnosis: the project asked for more
+    /// concurrent source windows than one cursor can serve. The answer was a
+    /// typed deferral — never an eviction of a cursor another consumer may
+    /// still be reading, and never a frame from the wrong timestamp.
+    pub fn capacity_deferrals(&self) -> u64 {
+        self.capacity_deferrals.load(Ordering::Relaxed)
+    }
+
+    /// Open (or reuse) the live source window for `time_ms`.
+    ///
+    /// Returns the typed capacity error ([`CAPACITY_EXHAUSTED`]) when every
+    /// live-window slot is already taken. The caller can recognise the
+    /// outcome by the error's prefix — the request was DEFERRED, not served
+    /// from the wrong timestamp, and no cursor was evicted to make room.
+    ///
+    /// This is the same path the background warmer takes; it is public so the
+    /// capacity contract can be asserted directly rather than inferred from a
+    /// log line.
+    pub fn ensure_source_window(&self, time_ms: f64) -> Result<()> {
+        self.ensure_live_shared(time_ms, self.frame_duration_ms(), true, true)
+            .map(|_| ())
     }
 
     /// Exactly one round of the `get_frame` wait loop — discard stale fronts,
@@ -615,23 +667,37 @@ impl StreamingVideoProvider {
         // blocking random-access path retains the original single-cursor
         // behavior: each uncovered seek replaces the child, preserving its
         // exact seek/PTS semantics.
+        //
+        // CAPACITY EXHAUSTION IS EXPLICIT. When the pool is full, the request
+        // is DEFERRED with a typed error — never served by evicting a cursor
+        // that another consumer may still be reading.
+        //
+        // The old behaviour killed the "furthest" stream and spawned a new
+        // one in its place. That is a silent eviction of a resource whose
+        // owner is not known to this provider: the stream that was killed may
+        // be the one the render is currently reading, and the next frame of
+        // that clip pays a full respawn. Deferring is honest — the request
+        // simply is not warmed, and the render path opens the window it needs
+        // on its own terms.
+        //
+        // What this can NEVER do is publish a frame from the wrong source
+        // timestamp: `try_peek_frame` only serves a stream whose buffered
+        // range COVERS the requested timestamp, and the blocking path
+        // replaces its cursor rather than serving a stale frame.
         let old = {
             let mut state = lock_state(&self.state, "ensure_live_shared.slow-path");
             match &mut *state {
                 StreamState::Live(streams)
                     if allow_concurrent_windows && streams.len() < MAX_LIVE_STREAMS => None,
                 StreamState::Live(streams) if allow_concurrent_windows => {
-                    let victim = streams
-                        .iter()
-                        .enumerate()
-                        .max_by(|(_, a), (_, b)| {
-                            let da = (*a.shared.last_served_ms.lock().unwrap() - target_ms).abs();
-                            let db = (*b.shared.last_served_ms.lock().unwrap() - target_ms).abs();
-                            da.total_cmp(&db)
-                        })
-                        .map(|(index, _)| index)
-                        .expect("a full stream pool is non-empty");
-                    Some(vec![streams.remove(victim)])
+                    let open = streams.len();
+                    drop(state);
+                    self.capacity_deferrals.fetch_add(1, Ordering::Relaxed);
+                    return Err(anyhow::anyhow!(
+                        "{CAPACITY_EXHAUSTED}: {open} live source windows are already open \
+                         (max {MAX_LIVE_STREAMS}); the request for {target_ms} ms is DEFERRED, \
+                         not served by evicting a cursor another consumer may still be reading",
+                    ));
                 }
                 StreamState::Live(_) => match std::mem::replace(&mut *state, StreamState::Idle) {
                     StreamState::Live(streams) => Some(streams),
@@ -778,7 +844,7 @@ impl StreamingVideoProvider {
             return;
         }
         let prime_t0 = std::time::Instant::now();
-        match self.ensure_live_shared(target_ms, frame_duration_ms, true, true) {
+        match self.ensure_source_window(target_ms) {
             Ok(_) => {
                 info!(
                     target: "native_preview",
@@ -1083,6 +1149,7 @@ fn reader_loop(mut stdout: ChildStdout, shared: Arc<Shared>, frame_bytes: usize)
                         height: shared.height,
                         data,
                         pts_ms,
+                        synthetic: false,
                     });
                     *shared.pushed.lock().unwrap() += 1;
                 }
@@ -1521,6 +1588,7 @@ mod tests {
             cancel_flag: Mutex::new(None),
             dead_tail_from_ms: Mutex::new(None),
             fallback: Mutex::new(None),
+            capacity_deferrals: AtomicU64::new(0),
         }
     }
 
@@ -1629,6 +1697,7 @@ mod tests {
             height: 36,
             data: vec![3u8; 64 * 36 * 4],
             pts_ms: 9043.27,
+            synthetic: false,
         };
         {
             let slot = provider.fallback.lock().unwrap();
@@ -1665,6 +1734,7 @@ mod tests {
             cancel_flag: Mutex::new(None),
             dead_tail_from_ms: Mutex::new(None),
             fallback: Mutex::new(None),
+            capacity_deferrals: AtomicU64::new(0),
         }
     }
 
@@ -1689,6 +1759,7 @@ mod tests {
                     height: 36,
                     data: vec![3u8; 64 * 36 * 4],
                     pts_ms: 9043.27,
+                    synthetic: false,
                 },
                 9076.63,
             );
@@ -1801,6 +1872,7 @@ mod tests {
             height: 1,
             data: vec![7u8; 8],
             pts_ms,
+            synthetic: false,
         }
     }
 
