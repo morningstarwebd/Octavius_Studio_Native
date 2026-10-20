@@ -30,6 +30,8 @@ import { transitionIntervalMs, resolveVisualTransitionTarget, isVisualTransition
 import {
   computeAvailableOutgoingHandle,
   computeAvailableIncomingHandle,
+  clampTransitionDuration,
+  MIN_TRANSITION_DURATION_MS,
 } from "../engine/transition-overlap";
 import {
   getTransitionDef,
@@ -548,13 +550,20 @@ const TransitionBrowser: React.FC = () => {
       let incomingClipId: string | null = null;
 
       if (place === "start") {
-        if (previous) {
-          outgoingClipId = previous.id;
-          incomingClipId = targetClip.id;
-        } else {
-          outgoingClipId = targetClip.id;
-          incomingClipId = null;
-        }
+        // "Start" = a fade-IN at the START of the selected clip.
+        //
+        // The transition belongs to the TARGET clip with placement IN: the
+        // window sits inside the clip's own display range and the second
+        // side is black.
+        //
+        // The retired code took the PREVIOUS clip as the outgoing side (and
+        // so produced a junction BETWEEN transition), or — when there was no
+        // previous clip — kept the placement at OUT, which put the fade at
+        // the clip's TAIL. Either way the stored placement never recorded
+        // that the user asked for an IN, and the interval did not match the
+        // control's own label ("Fade-in at start of selected clip").
+        outgoingClipId = targetClip.id;
+        incomingClipId = null;
       } else if (place === "end") {
         outgoingClipId = targetClip.id;
         incomingClipId = null;
@@ -597,8 +606,23 @@ const TransitionBrowser: React.FC = () => {
       }
 
       const incoming = incomingClipId ? state.clips[incomingClipId] : null;
-      const effectivePlacement: TransitionPlacement =
-        incomingClipId ? "BETWEEN" : "OUT";
+      // The user's chosen placement decides the interval.
+      //
+      // "Start" is a fade-IN at the head of the selected clip, "End" is a
+      // fade-OUT at its tail, and a junction is BETWEEN. The retired code
+      // collapsed every single-edge transition to OUT, so an IN was
+      // unreachable and the stored placement never matched the control.
+      //
+      // The model, the engine and the native evaluator all support IN: the
+      // window sits inside the clip's own display range and the second side
+      // is black (`engine-core.ts::transitionIntervalMs`,
+      // `engine/transition-overlap.ts::getEffectiveTransitionSources`,
+      // `ner-evaluation/src/transition_eval.rs`).
+      const effectivePlacement: TransitionPlacement = incomingClipId
+        ? "BETWEEN"
+        : place === "start"
+          ? "IN"
+          : "OUT";
 
       // Check: both clips must be on the same track for BETWEEN transitions.
       if (effectivePlacement === "BETWEEN" && incoming && outgoing.trackId !== incoming.trackId) {
@@ -663,23 +687,34 @@ const TransitionBrowser: React.FC = () => {
         return;
       }
 
-      // Check: zero available handles after clamping.
+      // Clamp the duration with the CANONICAL function.
+      //
+      // The panel used to keep its own copy of the BETWEEN formula, which
+      // had no `start`/`end` alignment branches (it hard-coded "center"), no
+      // `IN` branch, no 0 floor and no 0.5 ms floor. The reducer clamps
+      // again on apply, so the two could disagree: the panel accepted a
+      // 0.2 ms transition that the reducer then rejected silently.
       const leftHandleMs = computeAvailableOutgoingHandle(outgoing as Clip);
       const rightHandleMs = incoming ? computeAvailableIncomingHandle(incoming as Clip) : 0;
       const clipDisplayDurationMs = (outgoing as Clip).display.to - (outgoing as Clip).display.from;
-      const maxDuration = effectivePlacement === "OUT"
-        ? Math.min(durationMs, clipDisplayDurationMs)
-        : (() => {
-            // For BETWEEN transitions, use handles when available, fall back to
-            // display duration when handles are 0 (e.g., clips with trim.from = 0).
-            const effectiveLeft = leftHandleMs > 0 ? leftHandleMs : clipDisplayDurationMs;
-            const effectiveRight = rightHandleMs > 0 ? rightHandleMs : clipDisplayDurationMs;
-            return Math.min(durationMs, 2 * Math.min(effectiveLeft, effectiveRight));
-          })();
+      const maxDuration = clampTransitionDuration(
+        durationMs,
+        effectivePlacement,
+        alignment,
+        leftHandleMs,
+        rightHandleMs,
+        clipDisplayDurationMs,
+      );
 
       if (maxDuration <= 0) {
         toast.error("Cannot apply transition", {
           description: "This clip has no available handles. Try trimming less or using a shorter transition.",
+        });
+        return;
+      }
+      if (maxDuration < MIN_TRANSITION_DURATION_MS) {
+        toast.error("Cannot apply transition", {
+          description: `A transition must be at least ${MIN_TRANSITION_DURATION_MS} ms long.`,
         });
         return;
       }
