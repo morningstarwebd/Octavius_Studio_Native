@@ -131,6 +131,79 @@ export function isEffectPropertyId(id: string): boolean {
   return parseEffectPropertyId(id) !== null;
 }
 
+// ─── Canonical Dotted-Path Resolver ───────────────────────────────────────────
+//
+// An effect parameter path may be DOTTED (`basicCorrection.whiteBalance.temperature`)
+// because the effect's params bag is a NESTED object (Lumetri). The canonical
+// property id keeps that path intact (`effect.{effectId}.{dotted.path}`), so
+// every layer that reads or writes a nested effect parameter must resolve it
+// the same way. These three helpers are THE resolver — the panel, the browser
+// preview merge and the native evaluator all agree on the path semantics:
+//
+//   - a path segment addresses one level of the params bag,
+//   - a missing segment resolves to `undefined` (never a throw),
+//   - writing a nested path CREATES the intermediate objects and preserves
+//     every sibling branch.
+//
+// A path is NEVER flattened to a leaf name: `temperature` alone cannot
+// distinguish `basicCorrection.whiteBalance.temperature` from another
+// module's `temperature`.
+
+/** Separator between the segments of a (possibly nested) param path. */
+export const EFFECT_PARAM_PATH_SEPARATOR = ".";
+
+/** True when the path addresses a NESTED parameter (more than one segment). */
+export function isNestedEffectParamPath(paramPath: string): boolean {
+  return paramPath.includes(EFFECT_PARAM_PATH_SEPARATOR);
+}
+
+/**
+ * Read a (possibly dotted) parameter path out of an effect's params bag.
+ * Returns `undefined` when the path does not exist.
+ */
+export function getEffectParamValue(
+  params: Record<string, unknown> | undefined | null,
+  paramPath: string
+): unknown {
+  if (!params) return undefined;
+  if (!isNestedEffectParamPath(paramPath)) return params[paramPath];
+  let current: unknown = params;
+  for (const segment of paramPath.split(EFFECT_PARAM_PATH_SEPARATOR)) {
+    if (current === null || typeof current !== "object") return undefined;
+    current = (current as Record<string, unknown>)[segment];
+  }
+  return current;
+}
+
+/**
+ * Write a (possibly dotted) parameter path into an effect's params bag and
+ * return a NEW bag. The input bag is never mutated.
+ */
+export function setEffectParamValue(
+  params: Record<string, unknown> | undefined | null,
+  paramPath: string,
+  value: unknown
+): Record<string, unknown> {
+  const base = params ?? {};
+  if (!isNestedEffectParamPath(paramPath)) {
+    return { ...base, [paramPath]: value };
+  }
+  const segments = paramPath.split(EFFECT_PARAM_PATH_SEPARATOR);
+  const root: Record<string, unknown> = { ...base };
+  let current = root;
+  for (let i = 0; i < segments.length - 1; i++) {
+    const segment = segments[i];
+    const existing = current[segment];
+    current[segment] =
+      existing && typeof existing === "object" && !Array.isArray(existing)
+        ? { ...(existing as Record<string, unknown>) }
+        : {};
+    current = current[segment] as Record<string, unknown>;
+  }
+  current[segments[segments.length - 1]] = value;
+  return root;
+}
+
 /**
  * Derive a PropertyDefinition from an EffectControl schema entry.
  *
