@@ -16,6 +16,7 @@ import { tool, zodSchema } from "ai";
 import { z } from "zod";
 import { requiresApproval } from "./approval-policy";
 import { resolutionError, resolveClipStrict } from "./resolve";
+import { dispatchEditorCommand } from "@/features/editor/bridge/dispatch-facade";
 
 export const BLEND_MODES = [
 	"normal",
@@ -63,7 +64,7 @@ export function buildStyleTools() {
 				const r = resolveClipStrict(clipId);
 				if (r.status === "ambiguous") return resolutionError(r, "clips");
 				if (!r.match) return { ok: false, error: "Clip not found." };
-				engineStore.dispatch(updateDetails(r.match.id, { blendMode: mode }));
+				void dispatchEditorCommand(updateDetails(r.match.id, { blendMode: mode }));
 				const after = (engineStore.getState().clips[r.match.id].details as any)
 					?.blendMode;
 				return {
@@ -104,7 +105,7 @@ export function buildStyleTools() {
 			),
 			needsApproval: requiresApproval("set_global_grading"),
 			execute: async ({ enabled, params }) => {
-				engineStore.dispatch(
+				void dispatchEditorCommand(
 					setGlobalGrading({ enabled, params: params ?? {} }),
 				);
 				const state = engineStore.getState() as any;
@@ -157,7 +158,7 @@ export function buildStyleTools() {
 						error: `Effect not found. Applied effects: ${r.match.appliedEffects.map((e) => `${e.kind}(${e.id})`).join(", ") || "none"}`,
 					};
 				}
-				engineStore.dispatch(toggleEffect(r.match.id, target.id, enabled));
+				void dispatchEditorCommand(toggleEffect(r.match.id, target.id, enabled));
 				const after = engineStore
 					.getState()
 					.clips[r.match.id]?.appliedEffects.find((e) => e.id === target.id);
