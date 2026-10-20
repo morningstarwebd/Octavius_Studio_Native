@@ -80,7 +80,7 @@ export default function Navbar({
   // explicit notices (Lock 7), never silent.
   const handleUndo = useCallback(async () => {
     if (!isNativeShell()) {
-      // engineStore.dispatch(undo()) is a no-op: the reducer returns the same
+      // dispatching UNDO is a no-op: the reducer returns the same
       // state for UNDO/REDO, and dispatch() then early-returns. The actual
       // history logic lives in engineStore.undo()/redo() which is what we want.
       engineStore.undo();
@@ -210,11 +210,11 @@ export default function Navbar({
   };
 
   const handleShowColor = () => {
-    engineStore.dispatch(setWorkspace("color"));
+    void dispatchEditorCommand(setWorkspace("color"));
   };
 
   const handleShowEdit = () => {
-    engineStore.dispatch(setWorkspace("edit"));
+    void dispatchEditorCommand(setWorkspace("edit"));
   };
 
   const handleImport = useCallback(() => {
@@ -228,7 +228,7 @@ export default function Navbar({
     } catch (error) {
       console.error("Export failed:", error instanceof Error ? error.message : "Unknown error");
       const { setExportState: setExportStateCmd } = await import("./engine/commands");
-      engineStore.dispatch(setExportStateCmd({ exporting: false, exportStage: "error" }));
+      void dispatchEditorCommand(setExportStateCmd({ exporting: false, exportStage: "error" }));
     }
   }, []);
 
