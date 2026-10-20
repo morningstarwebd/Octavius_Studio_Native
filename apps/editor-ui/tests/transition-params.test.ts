@@ -106,15 +106,57 @@ test("encodeTransitionParams emits only finite numeric uniforms", () => {
     dipColor: "#ff0000",
     enabled: true,
   });
+  // The canonical contracts:
+  //   * softness is converted to the BAND at this boundary —
+  //     `s_band = clamp(s_ui, 0, 100) / 100 × 0.15` — so 42 % is 0.063;
+  //   * a colour control emits 0..1 channels, matching the GLSL
+  //     (`u_dipColor_r`) and the WGSL dip colour.
+  //
+  // The retired values were `softness: 42` (raw percent) and
+  // `dipColorR: 255` (raw byte), which the backends then had to
+  // reinterpret — the native wipe consumed the percent as a band and was
+  // 666× too wide.
   assert.deepEqual(out, {
-    softness: 42,
+    softness: 42 / 100 * 0.15,
     direction: 1,
-    dipColorR: 255,
+    dipColorR: 1,
     dipColorG: 0,
     dipColorB: 0,
-    dipColorN: 1,
     enabled: 1,
   });
+});
+
+test("the softness band follows the canonical table", () => {
+  // The contract: s_band = clamp(s_ui, 0, 100) / 100 × 0.15.
+  const table: Array<[number, number]> = [
+    [0, 0],
+    [1, 0.0015],
+    [50, 0.075],
+    [100, 0.15],
+  ];
+  for (const [ui, band] of table) {
+    assert.equal(
+      encodeTransitionParams(def, { softness: ui }).softness,
+      band,
+      `softness ${ui} % must encode to the band ${band}`,
+    );
+  }
+  // Out-of-range values clamp rather than overflow.
+  assert.equal(encodeTransitionParams(def, { softness: -10 }).softness, 0);
+  assert.equal(encodeTransitionParams(def, { softness: 250 }).softness, 0.15);
+  assert.equal(encodeTransitionParams(def, { softness: Number.NaN }).softness, undefined);
+});
+
+test("the colour convention is 0..1 channels", () => {
+  const out = encodeTransitionParams(def, { dipColor: "#ffffff" });
+  assert.equal(out.dipColorR, 1);
+  assert.equal(out.dipColorG, 1);
+  assert.equal(out.dipColorB, 1);
+  const half = encodeTransitionParams(def, { dipColor: "#808080" });
+  assert.ok(
+    Math.abs((half.dipColorR ?? 0) - 128 / 255) < 1e-9,
+    "a mid grey must encode to its 0..1 value",
+  );
 });
 
 test("garbage values can never become NaN uniforms", () => {
@@ -138,7 +180,11 @@ test("legacy numeric uniforms pass through; non-numeric ones are dropped", () =>
 });
 
 test("structural keys are not uniforms", () => {
-  assert.deepEqual(encodeTransitionParams(def, { duration: 0.5, easing: "ease-in" }), {});
+  assert.deepEqual(
+    encodeTransitionParams(def, { duration: 0.5, easing: "ease-in", placement: "IN" }),
+    {},
+    "duration, easing and placement describe the transition itself, not the shader",
+  );
 });
 
 test("normalizeLegacyParams keeps only finite numbers", () => {
@@ -148,5 +194,7 @@ test("normalizeLegacyParams keeps only finite numbers", () => {
 
 test("resolveUniformBag layers user values over shader defaults", () => {
   const out = resolveUniformBag(def, { softness: 10 }, { softness: 99, extra: 1 });
-  assert.deepEqual(out, { softness: 10, extra: 1 });
+  // The user's value wins, and it wins in the CANONICAL UNIT (the band), not
+  // in the panel's percent: 10 % → 0.015.
+  assert.deepEqual(out, { softness: 10 / 100 * 0.15, extra: 1 });
 });
