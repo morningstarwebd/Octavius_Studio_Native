@@ -38,7 +38,7 @@ import {
   useEngineDispatch,
 } from "../engine/engine-provider";
 import { selectFps, selectActiveClip, selectSelection, selectAudibleVolumeTargets } from "../engine/selectors";
-import { engineStore } from "../engine/engine-core";
+import { engineStore, newEffectId } from "../engine/engine-core";
 import type { Clip } from "../engine/engine-core";
 import { updateTransform } from "../engine/commands";
 import { PresetDropdown } from "./components/preset-dropdown";
@@ -58,6 +58,8 @@ import {
 	endEffectDrag,
 	tickEffectDrag,
 } from "../player/effect-drag";
+import { EffectParamGesture } from "../engine/effect-param-coalescer";
+import { setEffectParamValue } from "../engine/property-registry";
 import { getAudioEffectDef } from "../data/audio-effects";
 import { getAudioPresets } from "../data/audio-presets";
 import { bindingRequirementsMet } from "../audio/automation/types";
@@ -252,6 +254,9 @@ const PropertyRow: React.FC<PropertyRowProps> = ({
   const [localValue, setLocalValue] = useState(safeKfValue);
   const rafRef = useRef<number | null>(null);
   const pendingRef = useRef<number | null>(null);
+  // The latest callback, so the unmount flush never writes a stale value.
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   useEffect(() => {
     setLocalValue(safeKfValue);
@@ -259,7 +264,18 @@ const PropertyRow: React.FC<PropertyRowProps> = ({
 
   useEffect(() => {
     return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      // Teardown order that matters: flush the last committed value FIRST,
+      // cancel the scheduled animation frame SECOND. The gesture itself is
+      // closed by the panel's unmount cleanup, so no batch can leak.
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      if (pendingRef.current !== null) {
+        const pending = pendingRef.current;
+        pendingRef.current = null;
+        onChangeRef.current(pending);
+      }
     };
   }, []);
 
@@ -375,6 +391,107 @@ interface AppliedEffectRowProps {
   bypassAll?: boolean;
 }
 
+/**
+ * A range control (slider + numeric field) for one effect parameter.
+ *
+ * The thumb follows the pointer through a LOCAL DRAFT, so the control stays
+ * responsive while the value itself is coalesced into the store at most once
+ * per animation frame. The draft is dropped again as soon as the store value
+ * moves somewhere else (undo / redo / another writer), so the control never
+ * shows a stale value.
+ */
+const EffectParamRangeControl: React.FC<{
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  disabled?: boolean;
+  label: string;
+  /** Queue the value (coalesced to one state command per frame). */
+  onChange: (value: number) => void;
+  /** Open the gesture batch (slider pointer-down). */
+  onGestureBegin: () => void;
+  /** Commit the gesture: flush the final value, then close the batch. */
+  onGestureEnd: (label: string) => void;
+  /** Discrete reset to the control default. */
+  onReset: () => void;
+}> = ({
+  value,
+  min,
+  max,
+  step = 1,
+  disabled,
+  label,
+  onChange,
+  onGestureBegin,
+  onGestureEnd,
+  onReset,
+}) => {
+  const [draft, setDraft] = useState<number | null>(null);
+  const lastEmittedRef = useRef<number | null>(null);
+
+  // Adopt an external change (undo / redo / another writer): the draft only
+  // survives while it still matches what this control last emitted.
+  useEffect(() => {
+    if (lastEmittedRef.current === null) return;
+    if (value === lastEmittedRef.current) return;
+    lastEmittedRef.current = null;
+    setDraft(null);
+  }, [value]);
+
+  const shown = draft ?? value;
+
+  const emit = useCallback(
+    (v: number) => {
+      lastEmittedRef.current = v;
+      setDraft(v);
+      onChange(v);
+    },
+    [onChange]
+  );
+
+  return (
+    <>
+      <Slider
+        value={[shown]}
+        min={min}
+        max={max}
+        step={step}
+        onValueChange={([v]) => emit(v)}
+        // Same gesture as PropertyRow rows: one drag = one undo entry on
+        // both stacks, one full refresh at release.
+        onPointerDown={() => onGestureBegin()}
+        onValueCommit={() => onGestureEnd(label)}
+        disabled={disabled}
+        className="flex-1 h-1"
+      />
+      <Input
+        type="number"
+        value={shown}
+        onChange={(e) => {
+          // A cleared field means 0 (the historical behaviour of this
+          // control) — the value is coalesced like every other change.
+          const v = parseFloat(e.target.value);
+          emit(Number.isFinite(v) ? v : 0);
+        }}
+        disabled={disabled}
+        // w-14 + tabular-nums: every value in the declared ranges
+        // (e.g. "-24", "-60.0", "16000") fits fully â€” the old w-8
+        // clipped negatives/decimals on both sides. Spin buttons
+        // are hidden: they eat width the value needs.
+        className="w-14 h-5 text-[10px] px-1.5 py-0 text-right tabular-nums bg-zinc-900/60 border-border/40 shrink-0 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+      />
+      <button
+        onClick={onReset}
+        title={`Reset ${label}`}
+        className="text-muted-foreground/50 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity w-4 shrink-0"
+      >
+        <RotateCcw className="w-2 h-2" />
+      </button>
+    </>
+  );
+};
+
 const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({ effect, clipId, onRemove, onCopy, bypassAll }) => {
   const engineDispatch = useEngineDispatch();
   const videoDef = getEffectDef(effect.kind);
@@ -394,28 +511,89 @@ const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({ effect, clipId, onR
   // Use bypassAll prop OR individual effect's __muted state
   const isMuted = bypassAll || !!effect.params?.__muted;
 
-  const handleParamChange = useCallback(
-    (key: string, value: unknown) => {
-      // Any manual parameter edit invalidates the applied-preset claim — the
+  /**
+   * Apply one or more parameter changes as ONE state command.
+   *
+   * The parameter path may be DOTTED (nested params, e.g. Lumetri's
+   * `basicCorrection.whiteBalance.temperature`), so the value is written
+   * through the canonical dotted-path resolver: a literal dotted key would
+   * SHADOW the nested object instead of replacing the branch it addresses.
+   */
+  const applyParamChanges = useCallback(
+    (entries: Array<{ key: string; value: unknown }>) => {
+      if (entries.length === 0) return;
+      // Any manual parameter edit invalidates the applied-preset claim â€” the
       // dropdown must never show a preset the current values no longer match.
       const { __preset: _stalePreset, ...restParams } = (effect.params ?? {}) as Record<string, unknown>;
       void _stalePreset;
-      if (isNativeShell()) {
-        pvLog(`fx-param clip=${clipId} kind=${effect.kind} id=${effect.id} ${key}=${typeof value === "number" ? Math.round(value * 1000) / 1000 : typeof value}`);
+      let params: Record<string, unknown> = restParams;
+      for (const entry of entries) {
+        params = setEffectParamValue(params, entry.key, entry.value);
+        if (isNativeShell()) {
+          pvLog(`fx-param clip=${clipId} kind=${effect.kind} id=${effect.id} ${entry.key}=${typeof entry.value === "number" ? Math.round(entry.value * 1000) / 1000 : typeof entry.value}`);
+        }
       }
       engineDispatch({
         type: "UPDATE_EFFECT",
-        payload: { clipId, effectId: effect.id, params: { ...restParams, [key]: value } }
+        payload: { clipId, effectId: effect.id, params },
       });
       // Auto-keyframe policy (spec Phase 25). EffectMaskEditor can pass
       // non-primitive values (e.g. effectMasks objects); those are never
       // animatable keys, so only forward primitives to the keyframe layer.
-      if (typeof value === "number" || typeof value === "string" || typeof value === "boolean") {
-        kf.autoKeyframeIfAnimated(key, value);
+      for (const entry of entries) {
+        const value = entry.value;
+        if (typeof value === "number" || typeof value === "string" || typeof value === "boolean") {
+          kf.autoKeyframeIfAnimated(entry.key, value);
+        }
       }
+      // Preview follow for the batched gesture (rev-less tick, newest-wins,
+      // never a full render mid-drag).
+      tickEffectDrag();
     },
     [clipId, effect, engineDispatch, kf]
   );
+
+  const handleParamChange = useCallback(
+    (key: string, value: unknown) => {
+      applyParamChanges([{ key, value }]);
+    },
+    [applyParamChanges]
+  );
+
+  /**
+   * One drag = one undo entry + one trailing full-quality refresh.
+   *
+   * The gesture coalesces the slider's per-move updates into ONE state
+   * command per animation frame (keyed by clip / effect / param, so two
+   * controls moved in the same frame never overwrite each other) and flushes
+   * the final value SYNCHRONOUSLY before the batch closes.
+   */
+  const applyParamChangesRef = useRef(applyParamChanges);
+  applyParamChangesRef.current = applyParamChanges;
+  const gestureRef = useRef<EffectParamGesture | null>(null);
+  if (!gestureRef.current) {
+    gestureRef.current = new EffectParamGesture({
+      onUpdate: (updates) => {
+        applyParamChangesRef.current(
+          updates.map((u) => ({ key: u.paramKey, value: u.value })),
+        );
+      },
+      beginGesture: () => beginEffectDrag(),
+      endGesture: (label) => endEffectDrag(label),
+    });
+  }
+  const gesture = gestureRef.current;
+
+  // Teardown: flush the last committed value FIRST, cancel the scheduled
+  // animation frame SECOND, close the gesture LAST â€” so a torn-down panel
+  // can neither lose a value nor leak an open batch (a leaked batch would
+  // swallow the NEXT gesture's undo entry).
+  useEffect(() => {
+    const owned = gestureRef.current;
+    return () => {
+      owned?.dispose("interrupted effect parameter gesture");
+    };
+  }, []);
 
 
   const handleToggleMute = useCallback(() => {
@@ -726,45 +904,41 @@ const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({ effect, clipId, onR
               )}
               <span className="text-[9px] text-muted-foreground/70 w-14 shrink-0">{ctrl.label}</span>
               {ctrl.type === "range" && (
-                <>
-                  <Slider
-                    value={[typeof shownValue === "number" ? shownValue : Number(shownValue)]}
-                    min={ctrl.min ?? 0}
-                    max={ctrl.max ?? 100}
-                    step={ctrl.step ?? 1}
-                    onValueChange={([v]) => {
-                      if (isDisabled) return;
-                      handleParamChange(ctrl.key, v);
-                      // Preview follow (see PropertyRow above): rev-less
-                      // tick, newest-wins, never a full render mid-drag.
-                      tickEffectDrag();
-                    }}
-                    // Same gesture as PropertyRow rows: one drag = one undo
-                    // entry on both stacks, one full refresh at release.
-                    onPointerDown={() => beginEffectDrag()}
-                    onValueCommit={() => endEffectDrag(ctrl.label)}
-                    disabled={isDisabled}
-                    className="flex-1 h-1"
-                  />
-                  <Input
-                    type="number"
-                    value={typeof shownValue === "boolean" ? 0 : shownValue}
-                    onChange={(e) => !isDisabled && handleParamChange(ctrl.key, parseFloat(e.target.value) || 0)}
-                    disabled={isDisabled}
-                    // w-14 + tabular-nums: every value in the declared ranges
-                    // (e.g. "-24", "-60.0", "16000") fits fully â€” the old w-8
-                    // clipped negatives/decimals on both sides. Spin buttons
-                    // are hidden: they eat width the value needs.
-                    className="w-14 h-5 text-[10px] px-1 py-0 text-right tabular-nums bg-zinc-900/60 border-border/40 shrink-0 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  />
-                  <button
-                    onClick={() => !isDisabled && handleParamChange(ctrl.key, ctrl.default)}
-                    title={`Reset ${ctrl.label}`}
-                    className="text-muted-foreground/50 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity w-4 shrink-0"
-                  >
-                    <RotateCcw className="w-2.5 h-2.5" />
-                  </button>
-                </>
+                <EffectParamRangeControl
+                  value={
+                    typeof shownValue === "number" ? shownValue : Number(shownValue) || 0
+                  }
+                  min={ctrl.min ?? 0}
+                  max={ctrl.max ?? 100}
+                  step={ctrl.step ?? 1}
+                  disabled={isDisabled}
+                  label={ctrl.label}
+                  // The value is COALESCED: at most one state command per
+                  // animation frame, keyed by (clip, effect, param) so two
+                  // controls moved in the same frame never overwrite each
+                  // other. The thumb itself follows the pointer through the
+                  // control's local draft.
+                  onChange={(v) => {
+                    if (isDisabled) return;
+                    gesture.change({
+                      clipId,
+                      effectId: effect.id,
+                      paramKey: ctrl.key,
+                      value: v,
+                    });
+                  }}
+                  onGestureBegin={() => gesture.begin()}
+                  // Commit: flush the final value SYNCHRONOUSLY, then close
+                  // the batch (one drag = one undo entry).
+                  onGestureEnd={(label) => gesture.commit(label)}
+                  onReset={() => {
+                    if (isDisabled) return;
+                    // A reset is discrete: flush any pending drag value first
+                    // so it cannot land AFTER the reset and undo it.
+                    gesture.flushPending();
+                    handleParamChange(ctrl.key, ctrl.default);
+                  }}
+                />
               )}
               {ctrl.type === "color" && (
                 <EffectColorControl
@@ -1131,7 +1305,7 @@ const EffectControlsPanel: React.FC = () => {
             payload: {
               clipId: id,
               effect: {
-                id: `${effectKind}_${Date.now()}`,
+                id: newEffectId(effectKind),
                 kind: effectKind,
                 params: validatedParams,
                 enabled: true,
