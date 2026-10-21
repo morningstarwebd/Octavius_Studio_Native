@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { previewDiagEnabled } from "../bridge/preview-diag";
+
 interface ISize {
   width: number;
   height: number;
@@ -19,7 +21,9 @@ function useZoom(containerRef: React.RefObject<HTMLDivElement>, size: ISize) {
     const { width, height } = size;
 
     if (width <= 0 || height <= 0) {
-      console.log("Zoom: invalid size", width, height);
+      if (previewDiagEnabled()) {
+        console.log("Zoom: invalid size", width, height);
+      }
       return;
     }
 
@@ -29,7 +33,11 @@ function useZoom(containerRef: React.RefObject<HTMLDivElement>, size: ISize) {
     
     // Ensure minimum useful zoom
     const finalZoom = Math.max(0.1, Math.min(desiredZoom, 1));
-    console.log("Zoom calculated:", finalZoom, "for canvas:", width, "x", height, "container:", containerWidth, "x", containerHeight);
+    // Gated: this sits in a render path, and in the dev build an unguarded
+    // console.log is forwarded to the browser on every recalculation.
+    if (previewDiagEnabled()) {
+      console.log("Zoom calculated:", finalZoom, "for canvas:", width, "x", height, "container:", containerWidth, "x", containerHeight);
+    }
     currentZoomRef.current = finalZoom;
     setZoom(finalZoom);
   }, [containerRef, size]);
