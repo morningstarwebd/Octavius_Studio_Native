@@ -270,7 +270,10 @@ pub fn render_fast(
             None => return FastOutcome::Fallback,
         },
     };
-    let frame = match provider.try_get_frame(local_ms) {
+    // The consumer-aware peek: only the window OWNED by this clip's cursor
+    // may answer the request (a provider can hold one source window per
+    // clip of the same file).
+    let frame = match provider.try_get_frame_for(&plan.provider_key, local_ms) {
         Some(frame) => frame,
         None => return FastOutcome::HoldLast,
     };
