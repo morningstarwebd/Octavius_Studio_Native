@@ -70,6 +70,61 @@ export function pvLog(message: string, ...rest: unknown[]): void {
 	console.log(`[PV] ${message}`, ...rest);
 }
 
+/**
+ * Last print time per throttle key.
+ *
+ * Keyed by the caller's own key so two different call sites never share a
+ * budget, and so a key that stops firing does not hold a slot forever (the
+ * map is pruned on write).
+ */
+const throttleLastPrint = new Map<string, number>();
+
+/**
+ * A diagnostic line that repeats — at most once per `minIntervalMs`.
+ *
+ * WHY THIS EXISTS
+ * ---------------
+ * A per-frame trace (`transport playing seq=… playhead=…`) fires 30-60 times
+ * a second during playback. In the DEV build every `console.log` is
+ * intercepted by the Next.js dev overlay and forwarded to the browser over the
+ * dev server, and the WebView2 UI thread is the SAME thread that has to
+ * acknowledge the shared-buffer presentation post. A saturated UI thread makes
+ * that ack miss its 100 ms deadline, the sink latches the PNG fallback, and
+ * every frame then pays a PNG encode it did not need — the trace becomes the
+ * stutter it was meant to diagnose.
+ *
+ * The heartbeat keeps the line (a human still needs to see the playhead
+ * advance) without the flood. `key` namespaces the budget: the same key from
+ * two call sites would share one interval.
+ *
+ * The FIRST call for a key always prints: a diagnostic that is silent until
+ * the second occurrence is worse than useless.
+ */
+export function pvLogThrottled(
+	key: string,
+	minIntervalMs: number,
+	message: string,
+	...rest: unknown[]
+): void {
+	if (!previewDiagEnabled()) return;
+	const now = Date.now();
+	const last = throttleLastPrint.get(key);
+	if (last !== undefined && now - last < minIntervalMs) return;
+	// Prune so a long session cannot grow this map without bound.
+	if (throttleLastPrint.size > 256) {
+		for (const [k, t] of throttleLastPrint) {
+			if (now - t >= minIntervalMs) throttleLastPrint.delete(k);
+		}
+	}
+	throttleLastPrint.set(key, now);
+	console.log(`[PV] ${message}`, ...rest);
+}
+
+/** Test seam: forget every throttle budget. */
+export function __resetPreviewDiagThrottleForTests(): void {
+	throttleLastPrint.clear();
+}
+
 /** Diagnostic warning. Honors the same mute switch as `pvLog`. */
 export function pvWarn(message: string, ...rest: unknown[]): void {
 	if (!previewDiagEnabled()) return;
