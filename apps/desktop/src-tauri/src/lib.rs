@@ -41,6 +41,7 @@ pub mod mask_tracking;
 pub mod media_fetch;
 pub mod media_providers;
 pub mod media_search;
+mod preview_perf;
 pub mod preview_pipeline;
 mod preview_diag;
 mod preview_scheduler;
@@ -328,6 +329,16 @@ pub enum LiveCacheInsert {
 
 impl AppState {
     pub fn new() -> Self {
+        // THE SHELL IS THE PER-FRAME SAMPLE PRODUCER in this process. The
+        // renderer would otherwise record the same frame too, and two samples
+        // for one frame corrupt every percentile. The shell claims the role
+        // because it owns the stages the renderer cannot see — the queue wait,
+        // the snapshot, the PNG encode and the delivery.
+        //
+        // The EXPORT runtime is a different process with no shell, so there
+        // the renderer claims the role and the bake is measured by the same
+        // schema.
+        ner_protocol::perf::perf().claim_producer();
         // The ONE warm-device slot, built before the struct literal so both
         // the field and the paused context below reference the SAME `Arc`.
         let shared_gpu_device = octavius_playback::scene::SharedGpuDevice::default();
@@ -6027,6 +6038,21 @@ impl AppState {
                 skipped.len(),
             );
         }
+        // Into the shared performance ring: the on-demand (scrub / seek)
+        // frame's stage breakdown, with the PNG encode attributed to its own
+        // stage. The live worker records the same way, so the two paths are
+        // comparable.
+        preview_perf::record_sample(
+            &preview_diag::Correlation::new(timing.frame_index(), 0, generation, revision, time_ms),
+            &timing
+                .with_snapshot_us(snapshot_us)
+                .with_output_size(rendered.width, rendered.height),
+            "png",
+            png_us,
+            true,
+            false,
+            preview_perf::DEFAULT_BUDGET_US,
+        );
         tracing::info!(
             target: "native_preview",
             "[NATIVE-PREVIEW][RENDER] {} done frame=#{} {} png={png_kb}KB skipped={} {skipped:?}{}",
@@ -6735,8 +6761,31 @@ fn octavius_preview_get_config(state: State<'_, AppState>) -> PreviewConfig {
 ///
 /// Best-effort: on any error the sink stays silent and playback continues
 /// without audio.
+// THE MIX RENDER MUST NOT RUN ON THE TAURI MAIN THREAD.
+//
+// A SYNC `#[tauri::command]` runs ON THE MAIN THREAD (an `async fn` command is
+// spawned onto the async runtime instead — `tauri::ipc` calls
+// `crate::async_runtime::spawn` for it). That matters here because:
+//
+//   1. `load()` renders the WHOLE PROJECT's audio into one PCM buffer before
+//      any sample can be played. For the captured 18.22 s project that is
+//      1 748 944 samples and ~2.6 s of CPU.
+//   2. The preview delivers pixels through `with_webview`, which (wry 0.55.1,
+//      `dispatch_handler`) POSTS a message to the HOST WINDOW and runs the
+//      closure on that window's thread — the Tauri main thread. If the main
+//      thread is busy, the closure never runs, the sink's 100 ms
+//      `SHARED_POST_TIMEOUT` expires, and the frame falls back to PNG.
+//   3. So a synchronous audio load STARVES THE PRESENTATION PATH: the
+//      captured session shows exactly that — "shared-buffer post failed; using
+//      PNG fallback ... error=shared presentation post timed out" landing
+//      INSIDE the audio-load window (play armed 17:07:59.010, mix completed
+//      17:08:01.625, post timed out 17:07:59.887).
+//
+// The fix is to take the render off the main thread. The wire shape is
+// unchanged (same command name, same argument), so the TS contract tests and
+// the bridge-wiring gate are unaffected.
 #[tauri::command]
-fn octavius_audio_load(state: State<'_, AppState>, assets_dir: String) -> Result<(), String> {
+async fn octavius_audio_load(state: State<'_, AppState>, assets_dir: String) -> Result<(), String> {
     // Phase 0: the live caller
     // passes "" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â and "" now means the active project's asset directory, not
     // the process working directory. Audio and preview resolve against the
@@ -6959,8 +7008,13 @@ fn octavius_audio_waveform_bytes(
 /// a buffer load, so a play that arrives while the transport is NOT playing
 /// is the stale-play signature (a pause landed mid-load and must win — the
 /// TS driver drops it, and this line is the receipt that proves it arrived).
+// Async for the same reason as `octavius_audio_load`: these take the SAME
+// `state.audio` mutex that the load holds for the whole mix render. Left
+// synchronous, a `play`/`pause`/`seek` that lands while a load is in flight
+// blocks the TAURI MAIN THREAD for the rest of that render — which is exactly
+// the window in which the presentation path must not be starved.
 #[tauri::command]
-fn octavius_audio_play(state: State<'_, AppState>) {
+async fn octavius_audio_play(state: State<'_, AppState>) -> Result<(), String> {
     let transport_playing = state.playback.lock().transport.playing;
     state.audio.lock().play();
     tracing::info!(
@@ -6969,49 +7023,146 @@ fn octavius_audio_play(state: State<'_, AppState>) {
         audio_playing = state.audio.lock().is_playing(),
         "[NATIVE-PREVIEW][AUDIO] play received",
     );
+    Ok(())
 }
 
 /// Pause native audio (the device keeps running and emits silence).
 #[tauri::command]
-fn octavius_audio_pause(state: State<'_, AppState>) {
+async fn octavius_audio_pause(state: State<'_, AppState>) -> Result<(), String> {
     state.audio.lock().pause();
     tracing::info!(
         target: "native_preview",
         audio_parked = !state.audio.lock().is_playing(),
         "[NATIVE-PREVIEW][AUDIO] pause received",
     );
+    Ok(())
 }
 
 /// Seek the native audio sink to an absolute playhead (ms).
 #[tauri::command]
-fn octavius_audio_seek(state: State<'_, AppState>, time_ms: f64) {
+async fn octavius_audio_seek(state: State<'_, AppState>, time_ms: f64) -> Result<(), String> {
     state.audio.lock().seek(time_ms);
+    Ok(())
 }
 
 /// Set native audio output volume (0..1; clamped up to 4ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â inside the sink).
 #[tauri::command]
-fn octavius_audio_set_volume(state: State<'_, AppState>, volume_0_1: f32) {
+async fn octavius_audio_set_volume(
+    state: State<'_, AppState>,
+    volume_0_1: f32,
+) -> Result<(), String> {
     state.audio.lock().set_volume(volume_0_1);
+    Ok(())
 }
 
 /// Transport-gain fade ramps (ms, negatives clamped to 0 inside the sink).
 /// Linear in/out applied per frame on pull ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the native side of the TS
 /// `audio-renderer` `linearRamp` preview fades. Rack DSP stays parked.
 #[tauri::command]
-fn octavius_audio_set_fade(state: State<'_, AppState>, fade_in_ms: f64, fade_out_ms: f64) {
+async fn octavius_audio_set_fade(
+    state: State<'_, AppState>,
+    fade_in_ms: f64,
+    fade_out_ms: f64,
+) -> Result<(), String> {
     state.audio.lock().set_fade(fade_in_ms, fade_out_ms);
+    Ok(())
 }
 
 /// Current audio playhead in ms (the sink's device-derived clock).
+///
+/// Async for the same mutex reason as the other audio commands: this reads
+/// `state.audio`, which a mix render holds for its whole duration. It is
+/// called at most once per play gesture, so the thread hop costs nothing.
 #[tauri::command]
-fn octavius_audio_playhead(state: State<'_, AppState>) -> f64 {
-    state.audio.lock().current_playhead_ms()
+async fn octavius_audio_playhead(state: State<'_, AppState>) -> Result<f64, String> {
+    Ok(state.audio.lock().current_playhead_ms())
 }
 
 /// Whether a real PCM buffer is loaded (so the UI can show an audio meter).
 #[tauri::command]
-fn octavius_audio_is_active(state: State<'_, AppState>) -> bool {
-    state.audio.lock().is_active()
+async fn octavius_audio_is_active(state: State<'_, AppState>) -> Result<bool, String> {
+    Ok(state.audio.lock().is_active())
+}
+
+// ---------------------------------------------------------------------------
+// Preview performance diagnostics
+//
+// A MEASURED baseline, not a second guess. The schema lives in
+// `ner-protocol::perf` — the crate every engine crate depends on — so the
+// desktop shell and the export engine fill ONE definition and the report
+// reads the same either way.
+//
+// The per-frame ring is OPT-IN: it is off until the UI opens the diagnostics
+// panel (which calls the reset command) or the process is started with
+// `OCTAVIUS_PREVIEW_PERF=1`. When it is off the render thread reads ONE
+// relaxed atomic and returns; the resource counters are always on.
+// ---------------------------------------------------------------------------
+
+/// A session label that distinguishes two runs of the app on one machine.
+fn perf_session_id() -> String {
+    format!("native-preview-{}", std::process::id())
+}
+
+/// The measured performance report: per-stage percentiles, the deadline-miss
+/// rate, the dominant stage, the resource-lifecycle counters, and the
+/// retained per-frame samples.
+#[tauri::command]
+async fn octavius_preview_perf_snapshot() -> Result<serde_json::Value, String> {
+    let report = preview_perf::snapshot(&perf_session_id(), preview_perf::DEFAULT_BUDGET_US);
+    serde_json::to_value(report)
+        .map_err(|e| format!("cannot serialise the performance report: {e}"))
+}
+
+/// Write the performance report as JSON and return the path it was written
+/// to. One file per test run is what makes two runs comparable.
+#[tauri::command]
+async fn octavius_preview_perf_export(
+    app: tauri::AppHandle,
+    file_name: Option<String>,
+) -> Result<serde_json::Value, String> {
+    use tauri::Manager as _;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join("perf-reports");
+    let path = preview_perf::export_report(
+        &perf_session_id(),
+        preview_perf::DEFAULT_BUDGET_US,
+        &dir,
+        file_name.as_deref(),
+    )?;
+    serde_json::to_value(serde_json::json!({ "path": path.to_string_lossy() }))
+        .map_err(|e| format!("cannot serialise the export result: {e}"))
+}
+
+/// Clear the retained frame samples and TURN THE COLLECTION ON.
+///
+/// The collection is opt-IN by this call: the diagnostics panel calls it when
+/// it opens, so opening the panel is what starts a measurement, and the
+/// "reset" button is what starts the NEXT one. The resource counters are NOT
+/// reset — a "reset the samples" and a "reset the counters" are different
+/// operations, and conflating them would make a before/after comparison
+/// meaningless.
+#[tauri::command]
+async fn octavius_preview_perf_reset() -> Result<serde_json::Value, String> {
+    preview_perf::reset_samples(Some(true));
+    Ok(serde_json::json!({
+        "ok": true,
+        "enabled": preview_perf::perf().is_enabled(),
+    }))
+}
+
+/// The WHOLE-SYSTEM telemetry, kept separate from the application report.
+///
+/// Application counters cannot see the rest of the machine. "Is VS Code
+/// stealing the CPU?" is a system question, so it gets system telemetry:
+/// total/available RAM, commit, this process's own usage, the heaviest
+/// processes by working set, and the GPU's VRAM.
+#[tauri::command]
+async fn octavius_system_telemetry() -> Result<serde_json::Value, String> {
+    serde_json::to_value(preview_perf::capture_system_telemetry())
+        .map_err(|e| format!("cannot serialise the system telemetry: {e}"))
 }
 
 // ---------------------------------------------------------------------------
@@ -8027,6 +8178,74 @@ fn spawn_render_loop(app: tauri::AppHandle) {
     spawn_delivery_worker(app);
 }
 
+/// The transport/render line, printed at most once a second.
+///
+/// WHY THIS EXISTS
+/// ---------------
+/// "Is the preview frozen because frames are not produced, or because
+/// produced frames are not presented?" is answerable only if ONE line says
+/// what the transport asked for, what the render did, and what happened to
+/// the result — with the same frame index the decoder's lines carry.
+///
+/// The line is THROTTLED to one per second on purpose: the N14 finding was
+/// that a per-frame `console.log` flood saturated the WebView2 UI thread,
+/// which is the same thread that must acknowledge the shared-buffer
+/// presentation post. The trace became the stutter it was meant to diagnose.
+/// A diagnostic that changes the behaviour it measures is worse than none.
+struct TickLineState {
+    last_printed: Option<std::time::Instant>,
+    last_tick: Option<std::time::Instant>,
+}
+
+impl TickLineState {
+    fn new() -> Self {
+        Self {
+            last_printed: None,
+            last_tick: None,
+        }
+    }
+}
+
+/// Print the transport/render line for one iteration, at most once a second.
+#[allow(clippy::too_many_arguments)]
+fn report_tick_line(
+    state: &mut TickLineState,
+    transport_sequence: u64,
+    frame_index: u64,
+    time_ms: f64,
+    playing: bool,
+    tick_start: std::time::Instant,
+    render_us: u64,
+    outcome: &'static str,
+) {
+    let now = std::time::Instant::now();
+    let interval_ms = state
+        .last_tick
+        .replace(now)
+        .map(|last| now.duration_since(last).as_millis() as u64)
+        .unwrap_or(0);
+    let due = state
+        .last_printed
+        .map(|last| now.duration_since(last).as_millis() >= 1000)
+        .unwrap_or(true);
+    if !due {
+        return;
+    }
+    state.last_printed = Some(now);
+    tracing::info!(
+        target: "native_preview",
+        transport_seq = transport_sequence,
+        frame = frame_index,
+        playhead_ms = time_ms,
+        playing = playing,
+        tick_interval_ms = interval_ms,
+        render_us = render_us,
+        outcome = outcome,
+        "[NATIVE-PREVIEW][TICK] transport -> render -> publish",
+    );
+    let _ = tick_start;
+}
+
 /// Background decode warmer.
 ///
 /// The live render path never waits on FFmpeg (see
@@ -8081,7 +8300,15 @@ fn spawn_decode_warmer(app: tauri::AppHandle) {
                         // concurrently with the live tick on the same
                         // provider. A failure is not an error: the render
                         // loop will simply hold its last frame and try again.
-                        provider.prime_for(*time_ms);
+                        //
+                        // The consumer-aware prime matters: the provider may
+                        // hold source windows for more than one clip of the
+                        // same file, and this request belongs to ONE of them.
+                        // Priming "the provider" (rather than "this clip's
+                        // window") could move the cursor another clip is
+                        // reading — or, worse, leave the pool full and defer
+                        // the request forever.
+                        provider.prime_for_consumer(provider_key.as_str(), *time_ms);
                     }
                 }
                 // Park until the render worker pushes more. The 25 ms poll
@@ -8178,6 +8405,75 @@ const GOVERNOR_DOWN_STEPS: u32 = 3;
 const GOVERNOR_UP_STEPS: u32 = 45;
 /// Quality ladder, sharpest first. One rung per step.
 const GOVERNOR_LADDER: [f64; 4] = [1.0, 0.75, 0.55, 0.4];
+
+/// Monotonic timestamp of the last `[RENDER] live overrun` info line.
+///
+/// The overrun line carries a full stage breakdown, and the worker was
+/// overrunning on essentially EVERY frame. A per-frame line buried the
+/// terminal and spent worker time the frame did not have. One line per second
+/// keeps the signal without the flood; the per-frame `tracing::debug!` above
+/// it still carries every occurrence for a debug build.
+static LAST_OVERRUN_LINE_MS: AtomicU64 = AtomicU64::new(0);
+
+/// The quality governor's decision for one frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GovernorDecision {
+    /// The pixel work is the bottleneck: step the raster down one rung.
+    StepDown,
+    /// The pixel work is comfortably inside budget: step the raster back up.
+    StepUp,
+    /// Inconclusive, or the hysteresis streak has not been met: hold.
+    Hold,
+}
+
+/// Decide the quality governor's move from the cost model.
+///
+/// THE MODEL
+/// ---------
+/// `resolution_sensitive_us` is the part of the frame that a smaller raster
+/// would actually make cheaper (per-pixel work — see
+/// [`preview_pipeline::PreviewTiming::resolution_sensitive_us`]). FIXED
+/// overhead is deliberately excluded: graph construction, per-node dispatch,
+/// and the source-rate decode do not get cheaper when the preview shrinks.
+///
+/// A frame that overruns purely on fixed overhead therefore CANNOT be helped
+/// by a resolution change, and must not trigger one.
+///
+/// THE SAME MODEL DRIVES BOTH DIRECTIONS
+/// -------------------------------------
+///   - step DOWN when the sensitive cost is persistently ABOVE its threshold
+///     (the pixel work is what is overrunning);
+///   - step UP   when the sensitive cost is persistently BELOW its threshold
+///     (there is room to give back);
+///   - hold      when the measurement is inconclusive.
+///
+/// Using total elapsed time for the recovery direction — as the previous
+/// implementation did — made recovery unreachable whenever fixed overhead
+/// alone consumed most of the budget: the governor could never give the
+/// resolution back, because the total never fell below 70% of budget even
+/// when every pixel-cost stage was nearly free.
+fn governor_decision(
+    resolution_sensitive_us: u64,
+    budget_us: u64,
+    over_streak: u32,
+    under_streak: u32,
+    can_step_up: bool,
+) -> GovernorDecision {
+    // Sensitive cost above 80% of budget: the pixel work is the problem.
+    let over_threshold = budget_us.saturating_mul(8) / 10;
+    // Sensitive cost below 50% of budget: there is room to give back.
+    let under_threshold = budget_us.saturating_mul(5) / 10;
+    if resolution_sensitive_us > over_threshold && over_streak >= GOVERNOR_DOWN_STEPS {
+        GovernorDecision::StepDown
+    } else if resolution_sensitive_us < under_threshold
+        && under_streak >= GOVERNOR_UP_STEPS
+        && can_step_up
+    {
+        GovernorDecision::StepUp
+    } else {
+        GovernorDecision::Hold
+    }
+}
 
 /// Next rung DOWN from `current`, or `None` at [`MIN_RASTER_SCALE`].
 fn governor_step_down(current: f64) -> Option<f64> {
@@ -8315,6 +8611,16 @@ fn render_worker_main(app: tauri::AppHandle) {
     // Correlated live tick (Task 1): per-render-tick id fanned out to the
     // render context and every provider before any fetch.
     let mut live_tick: u64 = 0;
+    let mut tick_line_state = TickLineState::new();
+    // Run-gate visibility (frozen-live-preview guard). The gate is the FIRST
+    // stage of the live chain: if it is closed while the transport is playing,
+    // no tick, render, or presentation can happen — the picture freezes while
+    // the audio clock keeps advancing. That failure used to be silent (the
+    // worker simply parked), so it is now a state-transition log with the two
+    // inputs that decide it. `last_gate_open` is `None` until the first
+    // evaluation, so app startup does not log a spurious park.
+    let mut last_gate_open: Option<bool> = None;
+    let mut warned_parked_while_playing = false;
     // Snapshot revision already variant-warmed (Task 3): `u64::MAX` forces
     // the first park to warm even when the opening revision is 0.
     let mut last_warmed_revision: u64 = u64::MAX;
@@ -8374,6 +8680,32 @@ fn render_worker_main(app: tauri::AppHandle) {
                     last_warmed_revision = revision;
                 }
             }
+            // Run-gate diagnostic: the FIRST stage of the live chain. ONE line
+            // per closed interval (never per wake), because a play command
+            // bumps the waker — so a playing transport found here means the
+            // gate itself is refusing the live path.
+            if transport.playing && !cfg.enabled && !warned_parked_while_playing {
+                warned_parked_while_playing = true;
+                tracing::warn!(
+                    target: "native_preview",
+                    cfg_enabled = cfg.enabled,
+                    transport_playing = transport.playing,
+                    preroll_render = preroll_render,
+                    width = cfg.width,
+                    height = cfg.height,
+                    "[NATIVE-PREVIEW][TICK] worker PARKED while transport is PLAYING but preview is DISABLED (cfg.enabled=false) — the live path cannot render. This is the moving-audio/frozen-picture signature. A config write replayed a stale enabled=false; the UI must send its requested state, not a superseded confirmed one."
+                );
+            }
+            if last_gate_open == Some(true) {
+                tracing::info!(
+                    target: "native_preview",
+                    cfg_enabled = cfg.enabled,
+                    transport_playing = transport.playing,
+                    preroll_render = preroll_render,
+                    "[NATIVE-PREVIEW][TICK] worker parked (run gate closed)"
+                );
+            }
+            last_gate_open = Some(false);
             // Diagnostic: park is a state TRANSITION, recorded once per park,
             // never per loop iteration. `diag.worker_ms_since_progress` going
             // unbounded while this counter is flat is the exact signature of
@@ -8388,6 +8720,18 @@ fn render_worker_main(app: tauri::AppHandle) {
             continue;
         }
         preview_diag::diag().worker_loop();
+        if last_gate_open != Some(true) {
+            last_gate_open = Some(true);
+            warned_parked_while_playing = false;
+            tracing::info!(
+                target: "native_preview",
+                cfg_enabled = cfg.enabled,
+                transport_playing = transport.playing,
+                preroll_render = preroll_render,
+                desired = ?state.preview_scheduler.desired_index(),
+                "[NATIVE-PREVIEW][TICK] worker RUNNING (live path open)"
+            );
+        }
         preview_diag::diag().active_stage("worker-loop", preview_diag::Correlation::default());
         let loop_t0 = std::time::Instant::now();
         // Correlated live tick (Task 1): one id per worker tick, assigned
@@ -8410,14 +8754,34 @@ fn render_worker_main(app: tauri::AppHandle) {
             None => {
                 // Boundary 1: the worker is running but the scheduler holds no
                 // desired frame. Counted so "clock ran, worker ran, no request"
-                // is distinguishable from "worker never ran".
+                // is distinguishable from "worker never ran" — and reported on
+                // the correlated tick line so a running-but-starving loop is
+                // never silent again.
                 preview_diag::diag().worker_desired_empty();
+                report_tick_line(
+                    &mut tick_line_state,
+                    transport.sequence,
+                    0,
+                    transport.playhead_ms,
+                    transport.playing,
+                    loop_t0,
+                    0,
+                    "no-desired",
+                );
                 next_tick = loop_t0 + std::time::Duration::from_millis(33);
                 continue;
             }
         };
         // Boundary 4: worker woke and consumed the scheduler request.
         preview_diag::diag().worker_desired(desired.frame_index);
+        // The TRANSPORT frame index, handed to the render context so every
+        // provider-side log line (a peek miss, a tail resolution, a prime)
+        // names the same frame this render does. Without it the decoder's
+        // lines carry a worker tick counter while the shell's carry the
+        // transport's frame index, and the two logs cannot be joined — which
+        // is exactly what made "the frame was never produced" and "the frame
+        // was produced but never presented" indistinguishable.
+        render_ctx.set_frame_index(desired.frame_index);
         // Queue-delay span (diagnostic only): desired-publish on the clock
         // thread → worker pickup here. A large queue with a small frame
         // total is scheduler contention (or a previous frame still holding
@@ -8576,6 +8940,16 @@ fn render_worker_main(app: tauri::AppHandle) {
         if cache_hit {
             if !state.preview_scheduler.is_current(desired) {
                 trace_counter(state.inner(), "render-loop.dropped-stale");
+                report_tick_line(
+                    &mut tick_line_state,
+                    transport.sequence,
+                    desired.frame_index,
+                    time_ms,
+                    transport.playing,
+                    loop_t0,
+                    0,
+                    "dropped-stale",
+                );
                 tracing::debug!(
                     target: "native_preview",
                     desired_frame = desired.frame_index,
@@ -8616,6 +8990,16 @@ fn render_worker_main(app: tauri::AppHandle) {
                     Ok(descriptor) => {
                         trace_counter(state.inner(), "render-loop.published");
                         preview_diag::diag().render_outcome("cache-hit", 0, diag_corr);
+                        report_tick_line(
+                            &mut tick_line_state,
+                            transport.sequence,
+                            descriptor.frame_index(),
+                            time_ms,
+                            transport.playing,
+                            loop_t0,
+                            0,
+                            "published-cache",
+                        );
                         preview_diag::diag().ring_outcome(
                             "published",
                             preview_diag::Correlation::new(
@@ -8658,6 +9042,16 @@ fn render_worker_main(app: tauri::AppHandle) {
                         // it cannot overwrite the newer frame. Expected during
                         // seeks — its own counter, never the render-error one.
                         trace_counter(state.inner(), "render-loop.stale-published-dropped");
+                        report_tick_line(
+                            &mut tick_line_state,
+                            transport.sequence,
+                            desired.frame_index,
+                            time_ms,
+                            transport.playing,
+                            loop_t0,
+                            0,
+                            "stale-publish-dropped",
+                        );
                         tracing::debug!(
                             target: "native_preview",
                             generation = generation,
@@ -8667,8 +9061,34 @@ fn render_worker_main(app: tauri::AppHandle) {
                     }
                     Err(_) => {
                         trace_counter(state.inner(), "render-loop.render-error");
+                        report_tick_line(
+                            &mut tick_line_state,
+                            transport.sequence,
+                            desired.frame_index,
+                            time_ms,
+                            transport.playing,
+                            loop_t0,
+                            0,
+                            "render-error",
+                        );
                     }
                 }
+            } else {
+                // The key vanished between the `contains` probe and the lookup
+                // (a concurrent eviction/supersede). It is not a miss that the
+                // generic path will immediately retry, so say so instead of
+                // ending the tick silently.
+                trace_counter(state.inner(), "render-loop.cache-vanished");
+                report_tick_line(
+                    &mut tick_line_state,
+                    transport.sequence,
+                    desired.frame_index,
+                    time_ms,
+                    transport.playing,
+                    loop_t0,
+                    0,
+                    "cache-vanished",
+                );
             }
             trace_perf(state.inner(), "render-loop.cache-serve", _serve_t0);
             continue;
@@ -8693,7 +9113,17 @@ fn render_worker_main(app: tauri::AppHandle) {
                 Some(s) => s,
                 None => {
                     trace_counter(state.inner(), "render-loop.snapshot-error");
-                        preview_diag::diag().render_outcome("snapshot-missing", 0, diag_corr);
+                    preview_diag::diag().render_outcome("snapshot-missing", 0, diag_corr);
+                    report_tick_line(
+                        &mut tick_line_state,
+                        transport.sequence,
+                        desired.frame_index,
+                        time_ms,
+                        transport.playing,
+                        loop_t0,
+                        0,
+                        "snapshot-missing",
+                    );
                     consecutive_issues += 1;
                     if warn_on_issue_streak(consecutive_issues) {
                         tracing::warn!(
@@ -8755,6 +9185,16 @@ fn render_worker_main(app: tauri::AppHandle) {
                     ),
                 );
                 hold_streak += 1;
+                report_tick_line(
+                    &mut tick_line_state,
+                    transport.sequence,
+                    desired.frame_index,
+                    time_ms,
+                    transport.playing,
+                    loop_t0,
+                    0,
+                    "held-fast",
+                );
                 if info_on_hold_streak(hold_streak) {
                     tracing::info!(
                         target: "native_preview",
@@ -8825,6 +9265,16 @@ fn render_worker_main(app: tauri::AppHandle) {
                     }
                     Ok(None) => {
                         trace_counter(state.inner(), "render-loop.dropped-superseded");
+                        report_tick_line(
+                            &mut tick_line_state,
+                            transport.sequence,
+                            desired.frame_index,
+                            time_ms,
+                            transport.playing,
+                            loop_t0,
+                            0,
+                            "superseded",
+                        );
                         tracing::debug!(
                             target: "native_preview",
                             desired_frame = desired.frame_index,
@@ -8851,6 +9301,16 @@ fn render_worker_main(app: tauri::AppHandle) {
                                 .render_outcome("hard-fetch-failure", 0, diag_corr);
                             preview_diag::diag()
                                 .set_last_error(format!("hard fetch failure: {detail}"));
+                            report_tick_line(
+                                &mut tick_line_state,
+                                transport.sequence,
+                                desired.frame_index,
+                                time_ms,
+                                transport.playing,
+                                loop_t0,
+                                0,
+                                "hard-fetch-failure",
+                            );
                             consecutive_issues += 1;
                             if warn_on_issue_streak(consecutive_issues) {
                                 tracing::warn!(
@@ -8873,6 +9333,16 @@ fn render_worker_main(app: tauri::AppHandle) {
                             trace_counter(state.inner(), "render-loop.live-underrun");
                             preview_diag::diag().render_underruns(underruns);
                             preview_diag::diag().render_outcome("live-underrun", 0, diag_corr);
+                            report_tick_line(
+                                &mut tick_line_state,
+                                transport.sequence,
+                                desired.frame_index,
+                                time_ms,
+                                transport.playing,
+                                loop_t0,
+                                0,
+                                "held-underrun",
+                            );
                             hold_streak += 1;
                             if info_on_hold_streak(hold_streak) {
                                 tracing::info!(
@@ -8889,6 +9359,16 @@ fn render_worker_main(app: tauri::AppHandle) {
                             continue;
                         }
                         consecutive_issues += 1;
+                        report_tick_line(
+                            &mut tick_line_state,
+                            transport.sequence,
+                            desired.frame_index,
+                            time_ms,
+                            transport.playing,
+                            loop_t0,
+                            0,
+                            "render-error",
+                        );
                         if warn_on_issue_streak(consecutive_issues) {
                             tracing::warn!(
                                 target: "native_preview",
@@ -8920,6 +9400,16 @@ fn render_worker_main(app: tauri::AppHandle) {
         if let Some(detail) = AppState::hard_fetch_failure_detail(&fetch_failures) {
             preview_diag::diag().render_outcome("hard-fetch-failure", 0, diag_corr);
             preview_diag::diag().set_last_error(format!("hard fetch failure: {detail}"));
+            report_tick_line(
+                &mut tick_line_state,
+                transport.sequence,
+                desired.frame_index,
+                time_ms,
+                transport.playing,
+                loop_t0,
+                0,
+                "hard-fetch-failure",
+            );
             consecutive_issues += 1;
             if warn_on_issue_streak(consecutive_issues) {
                 tracing::warn!(
@@ -8953,6 +9443,18 @@ fn render_worker_main(app: tauri::AppHandle) {
             preview_diag::diag().render_underruns(live_underruns);
             preview_diag::diag().render_outcome("live-underrun", 0, diag_corr);
             hold_streak += 1;
+            // The frame was NOT produced. Say so in the same correlated line
+            // the published path uses, so the two are directly comparable.
+            report_tick_line(
+                &mut tick_line_state,
+                transport.sequence,
+                desired.frame_index,
+                time_ms,
+                transport.playing,
+                loop_t0,
+                0,
+                "held-underrun",
+            );
             if info_on_hold_streak(hold_streak) {
                 tracing::info!(
                     target: "native_preview",
@@ -9013,6 +9515,16 @@ fn render_worker_main(app: tauri::AppHandle) {
         if !state.render_output_is_current(tick_generation, tick_revision) {
             trace_counter(state.inner(), "render-loop.dropped-superseded");
             preview_diag::diag().render_outcome("superseded", 0, diag_corr);
+            report_tick_line(
+                &mut tick_line_state,
+                transport.sequence,
+                desired.frame_index,
+                time_ms,
+                transport.playing,
+                loop_t0,
+                0,
+                "superseded",
+            );
             tracing::debug!(
                 target: "native_preview",
                 desired_frame = desired.frame_index,
@@ -9123,6 +9635,19 @@ fn render_worker_main(app: tauri::AppHandle) {
                 trace_counter(state.inner(), "render-loop.published");
                 consecutive_issues = 0;
                 hold_streak = 0;
+                // ONE correlated line per second: the frame was PRODUCED and
+                // PUBLISHED. The decoder's lines carry the same frame index,
+                // so "produced" and "presented" can be read as one story.
+                report_tick_line(
+                    &mut tick_line_state,
+                    transport.sequence,
+                    desired.frame_index,
+                    time_ms,
+                    transport.playing,
+                    loop_t0,
+                    frame_total_us,
+                    "published",
+                );
                 // A real publication proves the decoder served the target we
                 // asked for: re-arm the A/V latency lead for the next frame.
                 if lead_collapsed {
@@ -9134,6 +9659,20 @@ fn render_worker_main(app: tauri::AppHandle) {
                 // the WebView received; this counts what the renderer produced,
                 // so the two together localise a shortfall to one side.
                 state.perf.note_publish();
+                // Into the shared performance ring: this frame's stage
+                // breakdown, with the delivery size attached. The ring is
+                // opt-in, so when it is off this is ONE relaxed atomic read
+                // and a return — the render thread is never blocked by a
+                // reader.
+                preview_perf::record_sample(
+                    &diag_corr,
+                    &timing.with_output_size(pub_w, pub_h),
+                    "png",
+                    0,
+                    true,
+                    false,
+                    budget.as_micros() as u64,
+                );
                 tracing::debug!(
                     target: "native_preview",
                     frame = descriptor.frame_index(),
@@ -9154,6 +9693,16 @@ fn render_worker_main(app: tauri::AppHandle) {
                 // seek bumped the generation mid-render. Dropped by the ring,
                 // counted separately from genuine render errors.
                 trace_counter(state.inner(), "render-loop.stale-published-dropped");
+                report_tick_line(
+                    &mut tick_line_state,
+                    transport.sequence,
+                    desired.frame_index,
+                    time_ms,
+                    transport.playing,
+                    loop_t0,
+                    0,
+                    "stale-publish-dropped",
+                );
                 preview_diag::diag().ring_outcome(
                     "stale-generation",
                     diag_corr,
@@ -9172,10 +9721,32 @@ fn render_worker_main(app: tauri::AppHandle) {
                     current = current,
                     "[NATIVE-PREVIEW][PRODUCER] render dropped (stale generation)",
                 );
+                // The frame was rendered but never published: it is a
+                // SUPERSEDED frame, not a delivered one, and the report must
+                // say so rather than counting it as presented.
+                preview_perf::record_sample(
+                    &diag_corr,
+                    &timing.with_output_size(pub_w, pub_h),
+                    "png",
+                    0,
+                    false,
+                    true,
+                    budget.as_micros() as u64,
+                );
                 continue;
             }
             Err(_) => {
                 trace_counter(state.inner(), "render-loop.render-error");
+                report_tick_line(
+                    &mut tick_line_state,
+                    transport.sequence,
+                    desired.frame_index,
+                    time_ms,
+                    transport.playing,
+                    loop_t0,
+                    0,
+                    "render-error",
+                );
                 preview_diag::diag().ring_outcome(
                     "invalid",
                     diag_corr,
@@ -9187,7 +9758,19 @@ fn render_worker_main(app: tauri::AppHandle) {
         }
         {
             let budget_us = budget.as_micros() as u64;
-            let elapsed_us = loop_t0.elapsed().as_micros() as u64;
+            // THE COST THE GOVERNOR IS ALLOWED TO ACT ON: the part of this
+            // frame that a SMALLER RASTER would actually make cheaper
+            // (per-pixel work).
+            //
+            // Fixed overhead — graph construction, per-node dispatch, the
+            // source-rate decode — is EXCLUDED on purpose: shrinking the
+            // preview cannot recover it, so a frame that overruns purely on
+            // fixed overhead must NOT step the resolution down. The same
+            // model drives the recovery direction, so the policy is
+            // consistent in both directions.
+            let sensitive_us = timing.resolution_sensitive_us();
+            let sensitive_over_budget = sensitive_us > budget_us.saturating_mul(8) / 10;
+            let sensitive_under_budget = sensitive_us < budget_us.saturating_mul(5) / 10;
             if preview_pipeline::deadline_exceeded(loop_t0, fps) {
                 trace_counter(state.inner(), "render-loop.overrun");
                 tracing::debug!(
@@ -9196,15 +9779,14 @@ fn render_worker_main(app: tauri::AppHandle) {
                     elapsed_ms = loop_t0.elapsed().as_millis() as u64,
                     raster_scale = raster_scale,
                     governor_m = governor_m,
+                    sensitive_ms = sensitive_us as f64 / 1000.0,
                     "render.overrun",
                 );
-                // Over-budget iterations are the playback-cost signal: one
-                // info line with the full stage breakdown, so before/after
-                // comparisons never need a debug build. Bounded by
-                // construction — only overruns log, never steady frames.
-                // `loop=` is iteration wall beyond the render pass (sample,
-                // cache, publish): it separates "renderer slow" from "loop
-                // slow somewhere else".
+                // ONE info line per second, not one per over-budget frame.
+                // `sensitive=` is the governor's basis — the cost a smaller
+                // raster would have reduced — so a reader can see WHY the
+                // governor did or did not act, instead of having to infer it
+                // from the stage breakdown.
                 //
                 // `queue_wait_def` names what `queue=` MEASURES, because a
                 // line that says only "queue=27ms" invites the reader to add
@@ -9212,43 +9794,68 @@ fn render_worker_main(app: tauri::AppHandle) {
                 // enqueue wait: desired-publish on the clock thread → this
                 // worker's pickup, so it is reported NEXT TO the render time
                 // and deliberately OUTSIDE it.
-                let loop_extra_us =
-                    (loop_t0.elapsed().as_micros() as u64).saturating_sub(timing.frame_total_us());
-                tracing::info!(
-                    target: "native_preview",
-                    live_tick = live_tick,
-                    "[NATIVE-PREVIEW][RENDER] live overrun frame=#{} budget={}ms gov={} {} queue_wait_def=desired_publish_to_worker_pickup_excluded_from_total",
-                    timing.frame_index(),
-                    budget.as_millis(),
-                    governor_m,
-                    timing
-                        .with_output_size(pub_w, pub_h)
-                        .stage_summary(loop_extra_us, "loop"),
-                );
+                let now_ms = preview_diag::now_ms();
+                let last_line_ms = LAST_OVERRUN_LINE_MS.load(Ordering::Relaxed);
+                if now_ms.saturating_sub(last_line_ms) >= 1000 {
+                    LAST_OVERRUN_LINE_MS.store(now_ms, Ordering::Relaxed);
+                    let loop_extra_us =
+                        (loop_t0.elapsed().as_micros() as u64).saturating_sub(timing.frame_total_us());
+                    tracing::info!(
+                        target: "native_preview",
+                        live_tick = live_tick,
+                        "[NATIVE-PREVIEW][RENDER] live overrun frame=#{} budget={}ms gov={} sensitive={}ms {} queue_wait_def=desired_publish_to_worker_pickup_excluded_from_total",
+                        timing.frame_index(),
+                        budget.as_millis(),
+                        governor_m,
+                        sensitive_us as f64 / 1000.0,
+                        timing
+                            .with_output_size(pub_w, pub_h)
+                            .stage_summary(loop_extra_us, "loop"),
+                    );
+                }
+            }
+            // ── Governor streaks: driven by the RESOLUTION-SENSITIVE cost ──
+            //
+            // Over:  the pixel work is the bottleneck.
+            // Under: the pixel work has room, so the resolution can go back.
+            // Neither: inconclusive — hold, and reset both streaks so the
+            // hysteresis cannot accumulate across unrelated conditions.
+            if sensitive_over_budget {
                 governor_over = governor_over.saturating_add(1);
                 governor_under = 0;
-            } else if elapsed_us.saturating_mul(10) < budget_us.saturating_mul(7) {
-                // Sustained headroom (< 70% of budget): step back up. The
-                // long streak (45 renders ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â°Ãƒâ€¹Ã¢â‚¬Â  1.5 s at 30 fps) is the
-                // hysteresis that stops the governor oscillating.
+            } else if sensitive_under_budget {
+                // Sustained headroom in the cost the governor can actually
+                // change: step back up. The long streak (45 renders is about
+                // 1.5 s at 30 fps) is the hysteresis that stops the governor
+                // oscillating.
                 governor_under = governor_under.saturating_add(1);
                 governor_over = 0;
             } else {
                 governor_over = 0;
                 governor_under = 0;
             }
-            // Three over-budget renders in a row: soften ONE rung. Quality
-            // counters make the trade visible in `octavius_perf_snapshot`.
-            if governor_over >= GOVERNOR_DOWN_STEPS {
-                governor_over = 0;
-                if let Some(next) = governor_step_down(governor_m) {
-                    governor_m = next;
-                    trace_counter(state.inner(), "render-loop.quality-down");
+            // One decision, one cost model, both directions. Quality counters
+            // make the trade visible in `octavius_perf_snapshot`.
+            match governor_decision(
+                sensitive_us,
+                budget_us,
+                governor_over,
+                governor_under,
+                governor_m < 1.0,
+            ) {
+                GovernorDecision::StepDown => {
+                    governor_over = 0;
+                    if let Some(next) = governor_step_down(governor_m) {
+                        governor_m = next;
+                        trace_counter(state.inner(), "render-loop.quality-down");
+                    }
                 }
-            } else if governor_under >= GOVERNOR_UP_STEPS && governor_m < 1.0 {
-                governor_under = 0;
-                governor_m = governor_step_up(governor_m);
-                trace_counter(state.inner(), "render-loop.quality-up");
+                GovernorDecision::StepUp => {
+                    governor_under = 0;
+                    governor_m = governor_step_up(governor_m);
+                    trace_counter(state.inner(), "render-loop.quality-up");
+                }
+                GovernorDecision::Hold => {}
             }
         }
         // ------------------------------------------------------------------
@@ -9530,6 +10137,8 @@ fn spawn_delivery_worker(app: tauri::AppHandle) {
 }
 
 fn delivery_worker_main(app: tauri::AppHandle) {
+    // The throttle stamp for the PRESENTATION line (one per second).
+    let last_present_line_ms = std::sync::Mutex::new(0u64);
     loop {
         let state = app.state::<AppState>();
         let _take_t0 = std::time::Instant::now();
@@ -9646,6 +10255,49 @@ fn delivery_worker_main(app: tauri::AppHandle) {
                 state.perf.increment("render-loop.shared-posted");
                 preview_diag::diag()
                     .sink_outcome("shared-ok", _deliv_corr, receipt.bytes() as i64, None);
+                // The PRESENTATION line: which frame reached the screen, and
+                // how old it was when it got there. Throttled to one per second
+                // for the N14 reason (a per-frame flood saturated the UI
+                // thread that must acknowledge the post).
+                //
+                // THREE DISTINCT QUANTITIES, deliberately kept apart:
+                //
+                //   age_ms             — FRAME AGE: receipt → presentation for
+                //                       THIS frame, measured in one monotonic
+                //                       clock domain (both stamps ride on the
+                //                       receipt). This is per-frame latency.
+                //   present_interval_ms— PRESENTATION INTERVAL: time since the
+                //                       previous presented frame. A low
+                //                       presentation rate shows up HERE, and
+                //                       must never be read as frame latency.
+                //   coalesced          — frames superseded before presentation.
+                {
+                    let now_ms = preview_diag::now_ms();
+                    // Frame age: THIS frame's receipt → presentation interval.
+                    let age_ms = receipt.age_ms();
+                    // Presentation interval: time since the last [PRESENT] line.
+                    let present_interval_ms = now_ms.saturating_sub(
+                        *last_present_line_ms
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                    );
+                    let due = present_interval_ms >= 1000;
+                    if due {
+                        *last_present_line_ms
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner()) = now_ms;
+                        tracing::info!(
+                            target: "native_preview",
+                            frame = receipt.frame_index(),
+                            transport_seq = receipt.sequence(),
+                            age_ms = age_ms,
+                            present_interval_ms = present_interval_ms,
+                            bytes = receipt.bytes(),
+                            coalesced = coalesced,
+                            "[NATIVE-PREVIEW][PRESENT] frame presented",
+                        );
+                    }
+                }
                 tracing::debug!(
                     target: "native_preview",
                     frame = receipt.frame_index(),
@@ -10397,6 +11049,10 @@ pub fn run() {
         octavius_audio_is_active,
         octavius_audio_diagnose,
         octavius_audio_waveform_bytes,
+        octavius_preview_perf_snapshot,
+        octavius_preview_perf_export,
+        octavius_preview_perf_reset,
+        octavius_system_telemetry,
         octavius_cache_stats,
         octavius_cache_clear,
         octavius_cache_set_capacity,
@@ -10531,6 +11187,143 @@ mod tests {
     #[test]
     fn ping_is_stable() {
         assert_eq!(octavius_ping(), "octavius-ok");
+    }
+
+    // ── Quality governor: stage-aware gating ─────────────────────────────
+    //
+    // THE REGRESSION THIS PINS
+    // --------------------------
+    // The governor used to respond to the TOTAL frame time. The total
+    // includes FIXED overhead (graph construction, per-node dispatch, the
+    // source-rate decode) that a smaller raster cannot make cheaper, so the
+    // governor used to shrink the resolution for a frame it could not fix —
+    // trading image quality for nothing. In the same breath, its RECOVERY
+    // direction compared the total against 70% of budget, so whenever fixed
+    // overhead alone consumed most of the budget the governor could never
+    // give the resolution back.
+    //
+    // Both directions now use ONE cost model: the resolution-SENSITIVE cost
+    // (per-pixel work).
+
+    /// A 33 ms frame budget, in microseconds.
+    const TEST_BUDGET_US: u64 = 33_000;
+
+    #[test]
+    fn fixed_overhead_alone_cannot_step_the_resolution_down() {
+        // The sensitive (per-pixel) cost is nearly free: 2 ms of a 33 ms
+        // budget. Even with a long over-streak — the shape a frame that
+        // overruns purely on fixed overhead produces — the governor must
+        // HOLD. Shrinking the raster cannot recover fixed overhead.
+        assert_eq!(
+            governor_decision(
+                /* resolution_sensitive_us */ 2_000,
+                TEST_BUDGET_US,
+                /* over_streak */ 30,
+                /* under_streak */ 0,
+                /* can_step_up */ true,
+            ),
+            GovernorDecision::Hold,
+            "fixed overhead must never trigger a resolution reduction"
+        );
+    }
+
+    #[test]
+    fn sustained_resolution_sensitive_overload_steps_the_resolution_down() {
+        // The per-pixel work is 30 ms of a 33 ms budget (91% > the 80%
+        // threshold) and has persisted for the required streak: this is the
+        // case a resolution reduction genuinely helps.
+        assert_eq!(
+            governor_decision(
+                /* resolution_sensitive_us */ 30_000,
+                TEST_BUDGET_US,
+                /* over_streak */ GOVERNOR_DOWN_STEPS,
+                /* under_streak */ 0,
+                /* can_step_up */ true,
+            ),
+            GovernorDecision::StepDown,
+            "sustained per-pixel overload must step the raster down"
+        );
+    }
+
+    #[test]
+    fn the_recovery_direction_uses_the_same_cost_model() {
+        // THE RECOVERY FIX: the per-pixel cost is 5 ms of a 33 ms budget —
+        // comfortably free — so the resolution can go back UP even though
+        // the TOTAL frame time is still dominated by fixed overhead and
+        // would never have fallen below 70% of budget.
+        assert_eq!(
+            governor_decision(
+                /* resolution_sensitive_us */ 5_000,
+                TEST_BUDGET_US,
+                /* over_streak */ 0,
+                /* under_streak */ GOVERNOR_UP_STEPS,
+                /* can_step_up */ true,
+            ),
+            GovernorDecision::StepUp,
+            "recovery must follow the resolution-sensitive cost, not the total"
+        );
+    }
+
+    #[test]
+    fn the_hysteresis_streaks_are_preserved() {
+        // Below the required streak: hold, in BOTH directions. This is the
+        // safeguard that stops the governor oscillating.
+        assert_eq!(
+            governor_decision(
+                30_000,
+                TEST_BUDGET_US,
+                /* over_streak */ GOVERNOR_DOWN_STEPS - 1,
+                0,
+                true,
+            ),
+            GovernorDecision::Hold,
+            "a step down must wait for the full streak"
+        );
+        assert_eq!(
+            governor_decision(
+                5_000,
+                TEST_BUDGET_US,
+                0,
+                /* under_streak */ GOVERNOR_UP_STEPS - 1,
+                true,
+            ),
+            GovernorDecision::Hold,
+            "a step up must wait for the full streak"
+        );
+    }
+
+    #[test]
+    fn the_governor_never_steps_up_past_full_scale() {
+        // Already at the top of the ladder: no step up, even when the cost
+        // model says there is room.
+        assert_eq!(
+            governor_decision(
+                5_000,
+                TEST_BUDGET_US,
+                0,
+                GOVERNOR_UP_STEPS,
+                /* can_step_up */ false,
+            ),
+            GovernorDecision::Hold,
+            "the governor must not step up past full scale"
+        );
+    }
+
+    #[test]
+    fn an_inconclusive_measurement_holds() {
+        // The sensitive cost sits between the two thresholds (60% of budget):
+        // neither over nor under. The governor must hold rather than guess.
+        assert_eq!(
+            governor_decision(
+                /* resolution_sensitive_us */ 20_000,
+                TEST_BUDGET_US,
+                /* over_streak */ GOVERNOR_DOWN_STEPS,
+                /* under_streak */ GOVERNOR_UP_STEPS,
+                true,
+            ),
+            GovernorDecision::Hold,
+            "an inconclusive measurement must hold"
+        );
     }
 
     #[test]
@@ -10987,6 +11780,59 @@ mod tests {
             !app.audio.lock().is_playing(),
             "pause must leave the sink parked (the pause-path assertion reads this)"
         );
+    }
+
+    /// THE AUDIO COMMANDS MUST NOT RUN ON THE TAURI MAIN THREAD.
+    ///
+    /// A SYNCHRONOUS `#[tauri::command]` runs ON THE MAIN THREAD; an `async
+    /// fn` command is spawned onto the async runtime instead (`tauri::ipc`
+    /// calls `crate::async_runtime::spawn` for it). That distinction is
+    /// load-bearing here, not a style choice:
+    ///
+    /// * `octavius_audio_load` renders the WHOLE PROJECT's audio mix into one
+    ///   PCM buffer (the captured 18.22 s project = 1 748 944 samples) and
+    ///   holds `state.audio` for the whole render.
+    /// * The preview delivers pixels through `with_webview`, which (wry
+    ///   0.55.1, `dispatch_handler`) POSTs a message to the HOST WINDOW and
+    ///   runs the closure on that window's thread — the Tauri main thread.
+    ///   A busy main thread means the closure never runs, the sink's 100 ms
+    ///   `SHARED_POST_TIMEOUT` expires, and the frame falls back to PNG.
+    ///
+    /// The captured session shows exactly that: "shared-buffer post failed;
+    /// using PNG fallback ... shared presentation post timed out" landing
+    /// INSIDE the audio-load window (play armed 17:07:59.010, mix completed
+    /// 17:08:01.625, post timed out 17:07:59.887).
+    ///
+    /// Every command that takes `state.audio` is async for the same reason: a
+    /// `play`/`pause`/`seek` that lands while a load is in flight would
+    /// otherwise block the main thread for the rest of that render.
+    ///
+    /// This scans the source so the fix cannot be silently reverted by a
+    /// "make it consistent again" edit.
+    #[test]
+    fn the_audio_commands_are_async_so_they_never_block_the_main_thread() {
+        let source = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"),
+        )
+        .expect("the shell source must be readable");
+        for command in [
+            "octavius_audio_load",
+            "octavius_audio_play",
+            "octavius_audio_pause",
+            "octavius_audio_seek",
+            "octavius_audio_playhead",
+            "octavius_audio_is_active",
+            "octavius_audio_set_volume",
+            "octavius_audio_set_fade",
+        ] {
+            let needle = format!("async fn {command}(");
+            assert!(
+                source.contains(&needle),
+                "{command} must be an `async fn` command: a synchronous one runs on \
+                 the Tauri main thread, and the shared-buffer presentation path \
+                 needs that thread to stay free"
+            );
+        }
     }
 
     /// The rolling rate must read zero before any traffic, then report a real
