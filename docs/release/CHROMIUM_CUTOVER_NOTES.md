@@ -47,7 +47,7 @@ plan's §6 build/run order exactly.
 
 | Item | Result |
 |---|---|
-| D.1 CEF deletion | **GATED — not done.** `octavius_cef.cpp` and `native/cef-host/` still exist. The plan is explicit: delete only after the §43 manual acceptance matrix passes |
+| D.1 CEF deletion | **GATED — not done.** The 0-byte `octavius_cef.cpp` stub at the repo root has been removed; `native/cef-host/` still exists. The plan is explicit: delete the tree only after the §43 manual acceptance matrix passes |
 | D.2/D.4 Terminology | `browser/embedded.rs` and `browser/search.rs` now say "owned Chromium browser". The remaining hits in `lib.rs` and `host.rs` are pending the unblock below |
 
 ### Stage E — packaging and tests
@@ -211,7 +211,7 @@ $env:OCTAVIUS_BROWSER_SMOKE=1; cargo test --manifest-path apps/desktop/src-tauri
 
 ## 4. Gated: CEF removal (D.1) and release (E.5)
 
-Per the plan, **do not delete** `octavius_cef.cpp` or `native/cef-host/`
+Per the plan, **do not delete** `native/cef-host/`
 until the §43 manual acceptance checklist passes with the populated runtime
 and the screenshot is captured to `docs/release/`. Then:
 
@@ -219,7 +219,7 @@ and the screenshot is captured to `docs/release/`. Then:
    chrome, `Ctrl+T`, `Ctrl+L`, takeover/resume, auth persistence, download
    with a non-empty originating tab, restart, profile persistence).
 2. Save the screenshot as `docs/release/v0.2.0-browser-acceptance.png`.
-3. Delete `octavius_cef.cpp` and `native/cef-host/`; confirm
+3. Delete `native/cef-host/`; confirm
    `rg -n 'octavius_cef|cef-host' apps/ native/` returns nothing.
 4. Bump `apps/desktop/src-tauri/tauri.conf.json` `version` to `0.2.0` and run
    `packaging/scripts/build-release.ps1 -Version 0.2.0`.
