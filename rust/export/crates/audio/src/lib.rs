@@ -39,6 +39,11 @@ impl AudioMixer {
 
     /// Render all audio from the snapshot into a single mixed output.
     pub fn render_audio(&self, snapshot: &ExportSnapshot, assets_dir: &Path) -> Result<MixedAudio> {
+        // The mix is a WHOLE-TIMELINE render: the cost scales with project
+        // length, so it is the number that decides whether "press play" can
+        // be instantaneous. It is measured here, at the one place that knows
+        // the whole cost.
+        let mix_started = std::time::Instant::now();
         let mut all_l: Vec<f32> = Vec::new();
         let mut all_r: Vec<f32> = Vec::new();
         let mut max_duration_secs: f64 = 0.0;
@@ -265,6 +270,15 @@ impl AudioMixer {
             self.target_channels,
             max_duration_secs,
             tail_seconds
+        );
+
+        // The mix cost, into the shared performance registry: mixes and the
+        // microseconds each one took. A report can then say "audio mix: 3
+        // mixes, 7.9 s total" instead of leaving the play-latency mystery
+        // unattributed.
+        ner_protocol::perf::perf().audio_mixed(
+            mix_started.elapsed().as_micros() as u64,
+            samples.len() as u64,
         );
 
         // Stage 15: Audio mix log (diag)
