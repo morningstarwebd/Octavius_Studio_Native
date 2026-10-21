@@ -892,13 +892,22 @@ pub fn resolve_clip_asset_in_project(
                 // The cross-project guarantee is untouched: a path that
                 // escapes the assets dir is still refused, exactly as above.
                 if let Some(path) = project_owned_fallback_path(clip, assets_dir) {
-                    tracing::warn!(
-                        target: "native_preview",
-                        clip_id = clip.id.as_str(),
-                        asset_id = reference,
-                        reason = "the media asset record is missing; resolved through the clip's project-owned path",
-                        "clip media asset record missing",
-                    );
+                    // A REPAIR IS A PERSISTENT CONDITION, not an event. The
+                    // clip keeps naming an id the project does not have
+                    // until the project is edited, so reporting it on every
+                    // render request floods the terminal (two clips × thirty
+                    // requests a second) and buries the lines that matter.
+                    // One line a minute per clip is the honest report; the
+                    // repair itself still runs every time.
+                    if !repair_reported_recently(project_id, clip.id.as_str(), reference) {
+                        tracing::warn!(
+                            target: "native_preview",
+                            clip_id = clip.id.as_str(),
+                            asset_id = reference,
+                            reason = "the media asset record is missing; resolved through the clip's project-owned path",
+                            "clip media asset record missing",
+                        );
+                    }
                     return Ok(path);
                 }
                 return Err(AssetResolutionError::AssetNotFoundInProject {
@@ -981,6 +990,34 @@ pub fn resolve_clip_asset_in_project(
             reference: redacted_reference(src),
         }
     })
+}
+
+/// True when this clip's missing media-asset record was already reported
+/// within the last minute.
+///
+/// The repair path is taken on every render request, so an unconditional
+/// `warn!` turns one stale registry entry into a log flood. The report is
+/// rate-limited PER (project, clip, asset) rather than suppressed forever,
+/// so a clip that is fixed and then broken again still says so.
+fn repair_reported_recently(project_id: &str, clip_id: &str, asset_id: &str) -> bool {
+    /// How long one report stands in for the same condition.
+    const REPORT_INTERVAL: Duration = Duration::from_secs(60);
+    static REPORTED: std::sync::OnceLock<Mutex<HashMap<String, Instant>>> =
+        std::sync::OnceLock::new();
+    let reported = REPORTED.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = format!("{project_id}|{clip_id}|{asset_id}");
+    let now = Instant::now();
+    let mut reported = reported.lock();
+    if let Some(last) = reported.get(&key) {
+        if now.duration_since(*last) < REPORT_INTERVAL {
+            return true;
+        }
+    }
+    reported.insert(key, now);
+    if reported.len() > 256 {
+        reported.retain(|_, at| now.duration_since(*at) < REPORT_INTERVAL);
+    }
+    false
 }
 
 /// The clip's OWN stored reference, when it names a file THIS project owns.
@@ -3005,6 +3042,128 @@ mod tests {
         assert!(
             matches!(error, AssetResolutionError::AssetNotFoundInProject { .. }),
             "the refusal must name the missing record, got: {error}"
+        );
+    }
+
+    /// THE REPAIR REPORT IS RATE-LIMITED, NOT SUPPRESSED.
+    ///
+    /// The repair path runs on every render request, so an unconditional
+    /// warning turns one stale registry entry into a terminal flood. The
+    /// report stands for a minute per (project, clip, asset) — and a clip
+    /// that is fixed and then broken again still says so afterwards.
+    #[test]
+    fn a_missing_asset_record_is_reported_once_per_minute_not_never() {
+        // The FIRST report for a condition is not a repeat.
+        assert!(
+            !repair_reported_recently("project-a", "clip-1", "asset-1"),
+            "the first report of a missing record must not be suppressed"
+        );
+        // The SAME condition is a repeat right after.
+        assert!(
+            repair_reported_recently("project-a", "clip-1", "asset-1"),
+            "the same missing record must not be reported again immediately"
+        );
+        // A DIFFERENT clip is a different condition.
+        assert!(
+            !repair_reported_recently("project-a", "clip-2", "asset-1"),
+            "a different clip must get its own report"
+        );
+        // A DIFFERENT asset id is a different condition.
+        assert!(
+            !repair_reported_recently("project-a", "clip-1", "asset-2"),
+            "a different asset id must get its own report"
+        );
+        // A DIFFERENT project is a different condition.
+        assert!(
+            !repair_reported_recently("project-b", "clip-1", "asset-1"),
+            "a different project must get its own report"
+        );
+    }
+
+    /// THE PASS CONDITION: AN APPLIED EFFECT MUST REACH THE NATIVE RENDER
+    /// GRAPH AND CHANGE THE PRESENTED PIXELS.
+    ///
+    /// The chain under test:
+    ///
+    ///     reducer (ApplyEffect)
+    ///       -> project.clips[].applied_effects
+    ///       -> project_to_state -> snapshot_effects
+    ///       -> ner-evaluation -> EvaluatedClip.effects
+    ///       -> RenderGraphBuilder -> an EffectStack node
+    ///       -> the GPU executor -> the presented pixels
+    ///
+    /// Every link is tested SOMEWHERE (the reducer in octavius-core, the
+    /// evaluation in octavius-playback, the builder in ner-render-graph).
+    /// This is the ONE test that proves they are CONNECTED. A clip whose
+    /// effect the UI reports as applied while the Program Monitor renders the
+    /// un-effected frame is invisible to a per-link test -- and it is the
+    /// exact shape of the "the effect is on, nothing changes" report.
+    ///
+    /// The effect is applied through the REAL reducer, so this is the same
+    /// path a dispatched APPLY_EFFECT command takes on its way into Rust.
+    #[test]
+    fn an_applied_effect_reaches_the_graph_and_changes_the_pixels() {
+        const SIDE: u32 = 32;
+
+        let dir = std::env::temp_dir().join("octavius-preview-effect");
+        std::fs::create_dir_all(&dir).unwrap();
+        write_png(&dir.join("solid-red.png"), SIDE, SIDE, [255, 0, 0, 255]);
+
+        let mut project = media_project_with_src("solid-red.png", "image", SIDE, SIDE);
+        let cache = MediaProviderCache::new(dir.clone());
+        let providers = cache.snapshot(&project);
+
+        // Mean red over the whole frame. Typed on &[u8] so this test does
+        // not need a renderer type by name.
+        let mean_red = |rgba: &[u8]| -> f64 {
+            rgba.chunks_exact(4).map(|px| px[0] as f64).sum::<f64>() / (rgba.len() / 4) as f64
+        };
+
+        // BEFORE: a solid red frame.
+        let before = octavius_playback::scene::render_monitor_with_providers(
+            &project, 500.0, SIDE, SIDE, &providers,
+        )
+        .expect("render");
+        let red_before = mean_red(&before.rgba);
+        assert!(
+            red_before > 200.0,
+            "the fixture must paint solid red first (mean red {red_before:.1})"
+        );
+
+        // APPLY: through the real reducer, the same path the dispatched
+        // command takes.
+        let applied = octavius_core::reducer::reduce(
+            &mut project,
+            octavius_core::commands::EditorCommand::ApplyEffect {
+                clipId: "c1".to_string(),
+                effect: octavius_core::model::AppliedEffect {
+                    id: "fx-invert".to_string(),
+                    kind: "invert".to_string(),
+                    params: serde_json::json!({ "amount": 1.0 }),
+                    enabled: true,
+                },
+            },
+        );
+        assert!(applied, "the reducer must accept the effect");
+        assert_eq!(
+            project.clips["c1"].applied_effects.len(),
+            1,
+            "the effect must be ON THE CLIP: a clip whose effect list is empty \
+             renders un-effected no matter what the graph builder does"
+        );
+
+        // AFTER: inverted red is cyan, so the RED channel must collapse.
+        let after = octavius_playback::scene::render_monitor_with_providers(
+            &project, 500.0, SIDE, SIDE, &providers,
+        )
+        .expect("render");
+        let red_after = mean_red(&after.rgba);
+        assert!(
+            red_after < 80.0,
+            "the applied effect must REACH THE PIXELS: red was {red_before:.1} and is {red_after:.1}. \
+             A graph with no EffectStack node -- or an effect the executor skipped -- leaves the \
+             frame untouched, and that is the 'the UI says the effect is on, the monitor shows \
+             nothing' defect"
         );
     }
 
