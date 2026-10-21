@@ -1126,17 +1126,39 @@ impl TimelineRenderer {
         // agree by construction.
         let fetch_t0 = std::time::Instant::now();
         let frame = if self.is_live_nonblocking() {
-            match provider.try_get_frame(media.local_time_ms) {
+            match provider.try_get_frame_for(&media.provider_key, media.local_time_ms) {
                 Some(f) => f,
                 None => {
                     self.record_live_underrun();
+                    // WHY the frame was missing — the provider knows, and the
+                    // terminal must not have to guess (see the GPU executor's
+                    // identical block).
+                    let diag_summary = match provider.stream_diagnostics() {
+                        Some(d) => format!(
+                            "windows={} deferrals={} recycled={} restarts={} hits={} misses={} last_miss={}",
+                            d.live_windows,
+                            d.capacity_deferrals,
+                            d.recycled_windows,
+                            d.restarts,
+                            d.try_hits,
+                            d.try_misses,
+                            if d.last_miss_reason.is_empty() {
+                                "-"
+                            } else {
+                                d.last_miss_reason.as_str()
+                            }
+                        ),
+                        None => "provider=diagnostics-unavailable".to_string(),
+                    };
                     debug!(
                         target: "native_preview",
                         live_tick = self.live_tick(),
                         frame = frame_idx,
                         clip = clip.clip_id.as_str(),
                         src = media.src.as_str(),
+                        provider_key = media.provider_key.as_str(),
                         local_time_ms = media.local_time_ms,
+                        diag = diag_summary.as_str(),
                         "live underrun (frame not yet decoded; holding last frame, clock continues)",
                     );
                     return Ok(());
@@ -2249,8 +2271,9 @@ impl TimelineRenderer {
                         if let Some(provider) = providers.get(&media.src) {
                             // Live playback never blocks on a merged entry:
                             // peek only, skip tolerantly on a miss.
+                            let consumer = media.provider_key.clone();
                             let frame = if self.is_live_nonblocking() {
-                                match provider.try_get_frame(media.local_time_ms) {
+                                match provider.try_get_frame_for(&consumer, media.local_time_ms) {
                                     Some(frame) if ner_decoder::is_usable_frame(&frame) => frame,
                                     _ => continue,
                                 }
