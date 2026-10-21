@@ -209,3 +209,24 @@ apps/desktop/src-tauri/browser-runtime/*
 !apps/desktop/src-tauri/browser-runtime/README.txt
 
 filmcraft-main
+
+# ============================================
+# Generated / throwaway artifacts — never commit
+# ============================================
+# Code4AI context bundles: machine-generated dumps of the source tree used to
+# feed an LLM. 20MB+ of duplicated source, regenerated on demand.
+**/CODE4AI_CONTEXT.md
+# Manual verification frame dumps captured under a preset's verify/ folder.
+# These are one-off screenshots, not test fixtures.
+apps/editor-ui/src/features/editor/motion-presets/presets/*/verify/
+# CMake/MSVC output from the (gated) CEF host tree.
+native/cef-host/build/
+native/cef-host/CMakeFiles/
+native/cef-host/x64/
+native/cef-host/Release/
+# Scratch working directories.
+docs/.zwork/
+# Local agent scratch logs.
+apps/desktop/src-tauri/fmt.log
+# One-off probe scripts.
+apps/editor-ui/probe-tmp.cjs
