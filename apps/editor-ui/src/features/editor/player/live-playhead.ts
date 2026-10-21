@@ -162,14 +162,12 @@ export function stepNativePlayheadClock(nowMs: number): number | null {
   const continuous = readNativePlayheadAt(nowMs);
   if (continuous === null || !Number.isFinite(continuous)) return null;
   livePlayheadRef.current = continuous;
-  if (nowMs - clockLastStoreWrite >= NATIVE_CLOCK_STORE_INTERVAL_MS) {
-    clockLastStoreWrite = nowMs;
-    // DELIBERATELY direct: see dispatchStoreThrottled above — this is the
-    // anchor clock's echo of the native clock's own playhead, and mirroring
-    // it back would re-anchor the Rust clock and cancel in-flight preview
-    // renders.
-    engineStore.dispatch(setPlayhead(continuous), { skipHistory: true });
-  }
+  // Use the shared store-throttle budget so SET_PLAYHEAD dispatches respect
+  // the same 100 ms window as pushPlayheadStore and other clock writes,
+  // preventing redundant React-cascade wakeups while the native clock still
+  // drives livePlayheadRef.current at per-frame rate for UI components that
+  // require smoother movement.
+  dispatchStoreThrottled(continuous, false);
   return continuous;
 }
 
