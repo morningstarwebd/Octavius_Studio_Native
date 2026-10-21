@@ -183,9 +183,70 @@ export const nativePreviewRouter = createNativePreviewRouter(invokeNative);
  */
 let previewEnabled = false;
 
+/**
+ * The last state the UI **requested**, as opposed to the last state the shell
+ * confirmed.
+ *
+ * WHY THIS IS SEPARATE FROM `previewEnabled`
+ * ------------------------------------------
+ * `octavius_preview_config` is a WRITE of all three fields, including
+ * `enabled`. The surface also uses it to push a new display size (zoom, DPR,
+ * monitor resize), and the cancel path uses it to bump the shell's render
+ * generation. Those calls were replaying `previewEnabled` — the last CONFIRMED
+ * value — which is stale until the enable round-trip resolves.
+ *
+ * The failure that shipped: the always-on enable (`enabled=true`) and the
+ * surface's first resize (`enabled=<stale false>`) were in flight together on
+ * two Tauri command threads. The resize's write landed last, so the shell held
+ * `enabled=false` while the UI believed `true`. The render worker then parked
+ * forever (`workerLoops: 0`) while the transport played: audio advanced, the
+ * picture froze, and a pause repainted only because the pause path renders on
+ * demand outside the worker.
+ *
+ * So: a resize/cancel must replay the REQUESTED state (set synchronously before
+ * the IPC is issued), never a confirmed answer that the request has already
+ * superseded. Size writes can then never turn the stream off behind the user's
+ * back.
+ *
+ * INITIAL VALUE: `true`, matching the shell's Lock 6 `NativeOnly` policy and the
+ * always-on starter. This matters because React runs CHILD effects before
+ * parent effects — the surface's first resize can be issued before
+ * `startNativePreviewAlwaysOn()` has sent its enable. With a `false` initial
+ * value that resize would be the first write and could land after the enable,
+ * parking the worker from the very first play. The confirmed belief
+ * (`previewEnabled`) still starts `false`, so nothing is painted until the shell
+ * actually answers.
+ */
+let previewRequested = true;
+
+/**
+ * Epoch of the newest explicit enable/disable call. An older call's answer must
+ * not overwrite a newer call's answer when two round-trips resolve out of
+ * order (same class of race as above, on the belief rather than the shell).
+ */
+let explicitEpoch = 0;
+
 /** True once `octavius_preview_config` has confirmed `enabled: true`. */
 export function isNativePreviewEnabled(): boolean {
 	return previewEnabled;
+}
+
+/**
+ * The state a non-toggle configure (resize/cancel) must replay: the requested
+ * state, and — when the shell has confirmed ON — ON. It is deliberately
+ * impossible for this to be `false` while the shell is known to be streaming.
+ */
+function replayedEnabled(): boolean {
+	return previewRequested || previewEnabled;
+}
+
+/**
+ * Test seam: the value a non-toggle configure (resize/cancel/adoption probe)
+ * replays. Exposed so the contract test can assert the replay rule without
+ * reaching into module state.
+ */
+export function __nativePreviewReplayStateForTests(): boolean {
+	return replayedEnabled();
 }
 
 /**
@@ -198,10 +259,11 @@ export function isNativePreviewEnabled(): boolean {
  * from the shell rather than assume a value, or the toggle would paint a state
  * the shell is not in.
  *
- * Called once on mount when the shell is present. Never issues a mutation: the
- * probe re-sends the state we already believe, so the shell answers with what it
- * holds and nothing changes on its side. `probe` is injectable so the adoption
- * rule is testable without Tauri.
+ * Called once on mount when the shell is present. Never issues a *change*: it
+ * re-sends the state we want to hold, and the shell answers with what it holds.
+ * A pending enable is already the intent, so the probe replays that intent
+ * rather than a stale confirmed value (`previewRequested`). `probe` is
+ * injectable so the adoption rule is testable without Tauri.
  *
  * The outcome of one probe: the belief, plus whether it came from the shell.
  * `fromShell: false` means nobody answered (IPC failure / no host), so a
@@ -233,9 +295,12 @@ export async function adoptNativePreviewDefaultDetailed(
 			displaySize?.height ?? 0,
 		),
 ): Promise<NativePreviewAdoption> {
-	const config = await probe(isNativePreviewEnabled()).catch(() => null);
+	// The probe is a write, not a read: send the state we want to keep. Using a
+	// bare `previewEnabled` here could disable a preview whose enable is still
+	// in flight (the confirmed answer is stale until it resolves).
+	const config = await probe(replayedEnabled()).catch(() => null);
 	// The shell answers with whatever it actually holds; mirror that, never the
-	// argument we probed with.
+	// argument we probed with. A failed probe keeps the previous belief.
 	previewEnabled = config?.enabled ?? previewEnabled;
 	return { enabled: previewEnabled, fromShell: config !== null };
 }
@@ -262,6 +327,12 @@ export async function setNativePreviewEnabled(
 	width = 0,
 	height = 0,
 ): Promise<NativePreviewConfig | null> {
+	// Record the intent SYNCHRONOUSLY, before the IPC is issued: a resize that
+	// runs while this round-trip is still in flight must replay `true`, not the
+	// stale confirmed `false` (that race is the frozen-live-preview bug — see
+	// `previewRequested`).
+	previewRequested = enabled;
+	const epoch = ++explicitEpoch;
 	// A bare call (both sizes `0`) replays the geometry the surface asked for:
 	// re-deriving would silently swap the screen back to the preview-budget
 	// resolution every time the control is flipped. Before the first resize
@@ -270,9 +341,25 @@ export async function setNativePreviewEnabled(
 	const w = explicit ? width : (displaySize?.width ?? 0);
 	const h = explicit ? height : (displaySize?.height ?? 0);
 	const config = await nativePreviewRouter.configure(enabled, w, h);
-	// Mirror the shell's answer, never the request: a command that resolved with
-	// `enabled: false` — or `null`, outside the shell — must leave this off.
-	previewEnabled = config?.enabled ?? false;
+	// Mirror the shell's answer, never the request — but only for the NEWEST
+	// explicit call. An older round-trip resolving late must not overwrite a
+	// newer decision (out-of-order IPC responses).
+	if (epoch === explicitEpoch) {
+		previewEnabled = config?.enabled ?? false;
+		if (isNativeShell()) {
+			if (!config) {
+				// No shell answered. The intent stays armed so the always-on
+				// retry (and any resize in between) keeps asking for ON.
+				pvLog(
+					`ipc preview_config enabled=${enabled} -> no answer (intent kept=${previewRequested})`,
+				);
+			} else {
+				pvLog(
+					`ipc preview_config enabled=${enabled} -> shell enabled=${config.enabled} ${config.width}x${config.height}`,
+				);
+			}
+		}
+	}
 	return config;
 }
 
@@ -315,7 +402,27 @@ export function getNativePreviewDisplaySize(): { width: number; height: number }
 export function resizeNativePreview(width: number, height: number): void {
 	displaySize = { width, height };
 	if (!isNativeShell()) return;
-	void nativePreviewRouter.configure(previewEnabled, width, height);
+	// This is a SIZE write, so it must never be able to disable the stream. It
+	// replays the requested state (synchronously armed by the enable call),
+	// not the possibly-stale confirmed answer — see `previewRequested`.
+	const intent = replayedEnabled();
+	void nativePreviewRouter
+		.configure(intent, width, height)
+		.then((config) => {
+			// A confirmed ON is a fact and may be adopted. A `false` answer to a
+			// size write is not: it can only be the race this guard exists for,
+			// and lowering the belief here would make the scrub path stop
+			// rendering while the shell is still streaming.
+			if (config?.enabled) previewEnabled = true;
+			if (isNativeShell()) {
+				pvLog(
+					`ipc preview_config resize ${width}x${height} enabled=${config?.enabled ?? "null"} intent=${intent}`,
+				);
+			}
+		})
+		.catch(() => {
+			/* a size write is best-effort; the enable retry owns recovery */
+		});
 }
 
 /**
@@ -334,14 +441,20 @@ export function resizeNativePreview(width: number, height: number): void {
  */
 export function cancelInFlightNativePreviewRender(): void {
 	if (!isNativeShell()) return;
+	// Generation bump only. Like a resize, it must never be able to turn the
+	// stream off because a stale confirmed answer was replayed.
+	const intent = replayedEnabled();
 	pvLog(
-		`ipc preview-cancel enabled=${previewEnabled} ${displaySize?.width ?? 0}x${displaySize?.height ?? 0}`,
+		`ipc preview-cancel enabled=${intent} ${displaySize?.width ?? 0}x${displaySize?.height ?? 0}`,
 	);
-	void nativePreviewRouter.configure(
-		previewEnabled,
-		displaySize?.width ?? 0,
-		displaySize?.height ?? 0,
-	);
+	void nativePreviewRouter
+		.configure(intent, displaySize?.width ?? 0, displaySize?.height ?? 0)
+		.then((config) => {
+			if (config?.enabled) previewEnabled = true;
+		})
+		.catch(() => {
+			/* best-effort: the newer request still wins the generation race */
+		});
 }
 
 /**
