@@ -806,6 +806,20 @@ impl RenderGraphExecutor {
         self.node_timings.readback_us += t_readback.elapsed().as_micros() as u64;
         self.node_timings.pipeline_builds = self.pipeline_builds.get();
 
+        // Into the shared performance registry: this frame's pipeline builds
+        // and its live decode underruns. Both are the numbers that separate
+        // "the GPU is slow" from "this frame compiled a shader" and from "the
+        // decoder was not ready".
+        {
+            let perf = ner_protocol::perf::perf();
+            if self.node_timings.pipeline_builds > 0 {
+                perf.pipelines_built(self.node_timings.pipeline_builds as u64);
+            }
+            if self.live_underruns > 0 {
+                perf.live_underruns(self.live_underruns as u64);
+            }
+        }
+
         // GPU outlier attribution. A frame that takes hundreds of
         // milliseconds has exactly three possible causes: this frame compiled
         // pipeline variants (first use of an effect/transition variant), a
@@ -1974,7 +1988,7 @@ impl RenderGraphExecutor {
         let live_tick = self.live_tick;
         let live_mode = self.live_nonblocking;
         let frame = if self.live_nonblocking {
-            match provider.try_get_frame(local_time_ms) {
+            match provider.try_get_frame_for(provider_key, local_time_ms) {
                 Some(f) => {
                     // The frame ARRIVED. It is either usable, or the provider
                     // handed back broken data — which is a genuine fault and
@@ -2032,11 +2046,39 @@ impl RenderGraphExecutor {
                     // worker's underrun gate holds the last complete frame
                     // while the playback clock keeps moving.
                     self.live_underruns += 1;
+                    // WHY the frame was missing — not just THAT it was.
+                    //
+                    // The provider knows: how many source windows it holds,
+                    // whether the pool deferred a request, whether a window
+                    // was recycled, and the exact reason the last peek
+                    // missed. Without it the terminal could only say
+                    // "media-not-ready", and the reader had to guess whether
+                    // the decoder was dead, starved, mis-positioned, or
+                    // simply had no window for this source position.
+                    let diagnostics = provider.stream_diagnostics();
+                    let diag_summary = match &diagnostics {
+                        Some(d) => format!(
+                            "windows={} deferrals={} recycled={} restarts={} hits={} misses={} last_miss={}",
+                            d.live_windows,
+                            d.capacity_deferrals,
+                            d.recycled_windows,
+                            d.restarts,
+                            d.try_hits,
+                            d.try_misses,
+                            if d.last_miss_reason.is_empty() {
+                                "-"
+                            } else {
+                                d.last_miss_reason.as_str()
+                            }
+                        ),
+                        None => "provider=diagnostics-unavailable".to_string(),
+                    };
                     tracing::debug!(
                         target: "native_preview",
                         live_tick = live_tick,
                         node = node_id,
                         src = src,
+                        provider_key = provider_key,
                         local_ms = local_time_ms,
                         frame = frame_idx,
                         fetch_us = fetch_t0.elapsed().as_micros() as u64,
@@ -2054,8 +2096,10 @@ impl RenderGraphExecutor {
                         live_tick = live_tick,
                         node = node_id,
                         src = src,
+                        provider_key = provider_key,
                         frame = frame_idx,
                         local_ms = local_time_ms,
+                        diag = diag_summary.as_str(),
                         "gpu.media-not-ready with no held frame; layer left empty (worker holds the last complete frame)",
                     );
                     return self.create_blank_texture(w, h);
@@ -2171,19 +2215,34 @@ impl RenderGraphExecutor {
         // Slow-fetch attribution (Task 1): a live fetch that waited is the
         // blocking-contract violation this log exists to catch. Thresholded
         // so healthy streams stay silent.
+        //
+        // The PATH matters as much as the duration: the live path must never
+        // block (a live miss returns "not ready" and the worker holds its
+        // last frame), while a PAUSED still legitimately decodes — a still
+        // has to produce real pixels NOW. Saying which path it was turns
+        // "a slow media fetch" from an accusation into a measurement.
         {
             let fetch_us = fetch_t0.elapsed().as_micros() as u64;
             if fetch_us > 50_000 {
+                let path = if live_mode {
+                    "LIVE (a blocking fetch here is a CONTRACT VIOLATION)"
+                } else {
+                    "PAUSED still (a blocking decode is expected here)"
+                };
+                let frame_index = provider.frame_context();
                 tracing::warn!(
                     target: "native_preview",
                     live_tick = live_tick,
                     node = node_id,
                     src = src,
+                    provider_key = provider_key,
                     local_ms = local_time_ms,
                     frame = frame_idx,
+                    transport_frame = frame_index.unwrap_or(0),
                     fetch_us = fetch_us,
                     live_mode = live_mode,
-                    "[GPU] slow media fetch (blocking-contract suspect)",
+                    path = path,
+                    "[GPU] slow media fetch ({path})",
                 );
             }
         }
