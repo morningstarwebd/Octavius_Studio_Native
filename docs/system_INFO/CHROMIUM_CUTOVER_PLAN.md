@@ -997,10 +997,12 @@ ownership flips. Confirm by grep:
 
 **Files to delete**
 
-- `octavius_cef.cpp` (top-level stub)
+- `octavius_cef.cpp` (top-level stub) — **already removed** (was 0 bytes)
 - `native/cef-host/` (whole tree: `CMakeLists.txt`, `src/octavius_cef.cpp`,
   `include/octavius_cef.h`, `poc/poc_win.cpp`, `win/*.manifest`,
-  `build/`, `CMakeFiles/`, `Release/`, `x64/`)
+  `build/`, `CMakeFiles/`, `Release/`, `x64/`) — `build/` and the other
+  generated CMake output are **already removed**; the source tree remains
+  gated on the §43 manual acceptance checklist.
 
 **Files to edit**
 
