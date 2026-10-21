@@ -199,6 +199,24 @@ test("reconcileProjectMedia: a row outside the project is adopted and its clip r
 		),
 		"the clip's src must name the stored copy",
 	);
+
+	// THE MEDIA ASSET IS REGISTERED UNDER THE ROW'S ID — the id the clip
+	// already names. A clip's `assetId` is the upload row's id, so
+	// registering the adopted copy under the import's fresh uuid would leave
+	// the clip pointing at an id the project does not have, and the renderer
+	// would fall back to the repair path on every render request.
+	const assets = engineStore.getState().mediaAssets ?? [];
+	const registered = assets.find((a) => a.id === "row-outside");
+	assert.ok(
+		registered,
+		"the adopted copy must be registered under the row's id",
+	);
+	assert.equal(registered?.nativePath, storedPath);
+	assert.equal(
+		assets.filter((a) => a.id === "asset-adopted").length,
+		0,
+		"the import's own uuid must not become a second library row",
+	);
 });
 
 test("reconcileProjectMedia: a row that cannot be adopted is reported, never deleted", async () => {
