@@ -81,6 +81,17 @@ const WARM_AHEAD_FRAMES: u32 = 3;
 /// hundreds-of-milliseconds transition frames were made of.
 const WARM_TAIL_FRAMES: u32 = 3;
 
+/// How far BEFORE a transition's presentation window the incoming clip's
+/// first frame is warmed.
+///
+/// The incoming clip is invisible until the window opens, so nothing else
+/// warms it: at the window's first tick the decoder had no frame for it and
+/// the blend ran against an empty layer. A lead of a few frames is enough for
+/// the decoder to open the clip's own cursor and decode its first frame
+/// before the blend starts — and it costs nothing when the transition is far
+/// away, because the request is only issued inside the lead window.
+const WARM_TRANSITION_LEAD_FRAMES: u32 = 6;
+
 /// One warm request is not re-issued for the same (source, ~time) inside this
 /// window. Requests are produced every rendered frame; without the cooldown
 /// the queue would be dominated by repeats of the frame being decoded now.
@@ -176,6 +187,138 @@ impl WarmRequestQueue {
 /// [`representative_warm_times`]): each render compiles the pipelines its
 /// frame needs, so a handful covers a project without stalling the worker.
 pub const MAX_VARIANT_WARM_RENDERS: usize = 6;
+
+/// Every decode-warm target the CURRENT frame needs, as
+/// `(provider_key, source_ms)`.
+///
+/// PURE, and therefore unit-testable without a GPU or a decoder: the warm
+/// policy is exactly where "the transition never happens" was decided, and
+/// a policy that cannot be asserted is a policy that will regress.
+///
+/// Three families of target:
+///
+/// 1. **The visible clips' CURRENT position.** The decoder child is opened
+///    exactly where the frame is needed. Warming only AHEAD (the old
+///    policy) opened the child one frame PAST the requested position — and a
+///    child seeked forward can never produce the frame before its seek
+///    point, so the frame the renderer asked for was never decoded. That is
+///    precisely the transition's incoming side: the clip is pulled back to
+///    the window start and the evaluator freezes its source time at the
+///    in-point, so the request stayed at 0 ms while the child sat at 33 ms,
+///    and the incoming layer stayed empty for the whole first half of the
+///    blend. Step 0 is also what makes a BACKWARD seek work: the child is
+///    repositioned at the requested position instead of playing forward and
+///    never arriving.
+/// 2. **A few frames ahead**, to cover a clip boundary or a stream respawn.
+/// 3. **The INCOMING side of a transition whose window is about to open.**
+///    The incoming clip is INVISIBLE until the presentation window starts,
+///    so family 1 never reaches it. Its source position at the window's
+///    first frame is fully determined NOW (the window and the compensated
+///    trim are known), so the warmer can open that clip's own cursor in
+///    advance — and the blend has a real incoming picture to work with.
+pub fn decode_warm_targets(
+    frame: &ner_evaluation::types::EvaluatedFrame,
+    state: &ProjectState,
+    providers: &HashMap<String, Arc<dyn ner_decoder::FrameProvider>>,
+    time_ms: f64,
+    fps: f64,
+) -> Vec<(String, f64)> {
+    let frame_dur = 1000.0 / fps.max(1.0);
+    let mut targets: Vec<(String, f64)> = Vec::new();
+    for clip in frame.clips.iter().filter(|clip| clip.visible) {
+        if !matches!(
+            clip.clip_type,
+            ner_evaluation::types::ClipType::Video | ner_evaluation::types::ClipType::Image
+        ) {
+            continue;
+        }
+        let Some(media) = clip.media.as_ref() else {
+            continue;
+        };
+        // The CLIP-SPECIFIC provider key, not the bare `src`.
+        //
+        // The key names the decoder CURSOR this clip reads from. The bare
+        // `src` names the source's PRIMARY cursor, which is a DIFFERENT
+        // cursor whenever this clip conflicts with another clip of the same
+        // file (an overlapping clip, or one joined to it by a transition).
+        // Warming the bare `src` would therefore prime the WRONG decoder and
+        // leave this clip's own cursor cold.
+        let warm_key: &str = if media.provider_key.is_empty() {
+            media.src.as_str()
+        } else {
+            media.provider_key.as_str()
+        };
+        if !providers.contains_key(warm_key) {
+            continue;
+        }
+        for step in 0..=WARM_AHEAD_FRAMES {
+            targets.push((
+                warm_key.to_string(),
+                media.local_time_ms + frame_dur * f64::from(step),
+            ));
+        }
+        // Dead-tail warm: the outgoing side of a transition lives here, and
+        // its first-ever discovery is a multi-rung blocking ladder. Doing it
+        // here moves that cost off the render loop entirely.
+        let duration = providers
+            .get(warm_key)
+            .map(|provider| provider.duration_ms())
+            .unwrap_or(0.0);
+        if duration > 0.0
+            && media.local_time_ms >= duration - frame_dur * f64::from(WARM_TAIL_FRAMES)
+        {
+            for step in 0..=WARM_TAIL_FRAMES {
+                targets.push((
+                    warm_key.to_string(),
+                    media.local_time_ms + frame_dur * f64::from(step),
+                ));
+            }
+        }
+    }
+    // The INCOMING side of a transition, primed BEFORE the window opens.
+    for transition in &state.transitions {
+        let Some(incoming_id) = transition.incoming_clip_id.as_deref() else {
+            continue;
+        };
+        let Some(incoming) = state.clips.iter().find(|c| c.id == incoming_id) else {
+            continue;
+        };
+        let outgoing = state
+            .clips
+            .iter()
+            .find(|c| c.id == transition.outgoing_clip_id);
+        let overlap = ner_evaluation::transition_eval::compute_transition_overlap(
+            transition,
+            outgoing,
+            Some(incoming),
+        );
+        let pw = &overlap.presentation_window;
+        if pw.end <= pw.start {
+            continue;
+        }
+        // The lead window: start priming before the window opens, and keep
+        // the request alive until the window's own warm loop takes over.
+        let lead = frame_dur * f64::from(WARM_TRANSITION_LEAD_FRAMES);
+        if time_ms > pw.start + frame_dur || time_ms < pw.start - lead {
+            continue;
+        }
+        let (effective_from, effective_trim) =
+            ner_evaluation::transition_eval::adjusted_incoming(incoming, &overlap);
+        // The source position the incoming clip asks for at the window's
+        // first frame (a negative display-relative time is clamped to zero:
+        // the clip holds its first frame).
+        let local_ms = (pw.start - effective_from).max(0.0) + effective_trim;
+        let Some(src) = incoming.details.get("src").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let key = ner_evaluation::types::provider_key_for(src, &incoming.id);
+        if !providers.contains_key(&key) {
+            continue;
+        }
+        targets.push((key, local_ms));
+    }
+    targets
+}
 
 /// Timeline times whose render compiles the GPU pipeline variants the
 /// ACTIVE project needs (Task 3): one frame inside every effect-bearing
@@ -1248,6 +1391,10 @@ pub struct PreviewRenderContext {
     /// (see `FrameProvider::note_live_tick`), forwarded to both renderers
     /// and every provider each render so fetch logs name the worker tick.
     live_tick: u64,
+    /// The TRANSPORT frame index of the frame being rendered. Fanned out to
+    /// every provider so a decoder-side log line names the same frame the
+    /// shell's lines do.
+    frame_index: u64,
     /// Decode-warm sink, installed only by the live worker. When present the
     /// render path notes which frames will be needed next (and which sources
     /// are entering their dead tail) so a background thread can decode them
@@ -1531,6 +1678,16 @@ impl PreviewRenderContext {
                 provider.note_live_tick(tick);
             }
         }
+        // The TRANSPORT frame index, fanned out to every provider (live AND
+        // still). A provider-side log line then names the same frame the
+        // shell's lines do — the join that makes "was the frame produced?"
+        // and "was it presented?" answerable from ONE log.
+        {
+            let frame_index = self.frame_index;
+            for provider in providers.values() {
+                provider.note_frame_index(frame_index);
+            }
+        }
         // `project_to_state_us` stays 0 by construction: that work moved to
         // snapshot-build time (a non-zero reading here would mean the hoist
         // was undone).
@@ -1566,58 +1723,8 @@ impl PreviewRenderContext {
         // that ends up superseded — the work is useful regardless.
         if let Some(warm) = self.warm_sink.as_ref() {
             if !cancel.load(Ordering::Acquire) {
-                let frame_dur = 1000.0 / fps.max(1.0);
-                for clip in frame.clips.iter().filter(|clip| clip.visible) {
-                    if !matches!(
-                        clip.clip_type,
-                        ner_evaluation::types::ClipType::Video
-                            | ner_evaluation::types::ClipType::Image
-                    ) {
-                        continue;
-                    }
-                    let Some(media) = clip.media.as_ref() else {
-                        continue;
-                    };
-                    // The CLIP-SPECIFIC provider key, not the bare `src`.
-                    //
-                    // The key names the decoder CURSOR this clip reads from.
-                    // The bare `src` names the source's PRIMARY cursor, which
-                    // is a DIFFERENT cursor whenever this clip conflicts with
-                    // another clip of the same file (an overlapping clip, or
-                    // one joined to it by a transition). Warming the bare
-                    // `src` would therefore prime the WRONG decoder and leave
-                    // this clip's own cursor cold.
-                    let warm_key: &str = if media.provider_key.is_empty() {
-                        media.src.as_str()
-                    } else {
-                        media.provider_key.as_str()
-                    };
-                    if !providers.contains_key(warm_key) {
-                        continue;
-                    }
-                    // A few frames ahead of the playhead: covers the clip
-                    // boundary and any stream respawn in between.
-                    for step in 1..=WARM_AHEAD_FRAMES {
-                        warm.push(warm_key, media.local_time_ms + frame_dur * f64::from(step));
-                    }
-                    // Dead-tail warm: the outgoing side of a transition lives
-                    // here, and its first-ever discovery is a multi-rung
-                    // blocking ladder. Doing it here moves that cost off the
-                    // render loop entirely.
-                    let duration = providers
-                        .get(warm_key)
-                        .map(|provider| provider.duration_ms())
-                        .unwrap_or(0.0);
-                    if duration > 0.0
-                        && media.local_time_ms >= duration - frame_dur * f64::from(WARM_TAIL_FRAMES)
-                    {
-                        for step in 0..=WARM_TAIL_FRAMES {
-                            warm.push(
-                                warm_key,
-                                media.local_time_ms + frame_dur * f64::from(step),
-                            );
-                        }
-                    }
+                for (key, time) in decode_warm_targets(&frame, state, providers, time_ms, fps) {
+                    warm.push(&key, time);
                 }
             }
         }
@@ -1726,6 +1833,17 @@ impl PreviewRenderContext {
     /// out to both renderers and every provider on the next render.
     pub fn set_live_tick(&mut self, tick: u64) {
         self.live_tick = tick;
+    }
+
+    /// Store the TRANSPORT frame index of the frame being rendered.
+    ///
+    /// The provider-side log lines (a peek miss, a tail resolution, a prime)
+    /// carry it, so a decoder line and the shell's line for the same frame can
+    /// be read as ONE story. The worker tick counter is a different number and
+    /// cannot be joined with the shell's `frame=` lines — which is why the
+    /// decoder's lines and the renderer's lines could never be correlated.
+    pub fn set_frame_index(&mut self, frame_index: u64) {
+        self.frame_index = frame_index;
     }
 
     /// Install the decode-warm sink. Only the live worker installs one: the
@@ -2042,6 +2160,141 @@ mod tests {
         p.root_sequence_id = "does-not-exist".to_string();
         assert_eq!(scene_fps(&p), DEFAULT_FPS);
         assert_eq!(project_to_state(&p).fps, DEFAULT_FPS);
+    }
+
+    /// THE WARM POLICY MUST COVER THE CURRENT POSITION AND THE INCOMING
+    /// SIDE OF A TRANSITION.
+    ///
+    /// This is the transition that "never happens", pinned as a policy:
+    ///
+    /// 1. The CURRENT source position is warmed (not only the frames ahead).
+    ///    A child opened one frame AHEAD of the request can never produce the
+    ///    requested frame, so the incoming layer of a blend stayed empty for
+    ///    the whole first half of the window.
+    /// 2. The INCOMING clip's own cursor is warmed BEFORE the window opens.
+    ///    The incoming clip is invisible until the window starts, so nothing
+    ///    else ever warmed it — and at the window's first tick the decoder
+    ///    had no frame for it.
+    #[test]
+    fn the_warm_policy_covers_the_current_position_and_the_incoming_side() {
+        use octavius_core::model::{
+            Transition, TransitionAlignment, TransitionEasing, TransitionHandles,
+            TransitionPlacement,
+        };
+
+        struct WarmProbe;
+        impl ner_decoder::FrameProvider for WarmProbe {
+            fn dimensions(&self) -> (u32, u32) {
+                (64, 36)
+            }
+            fn get_frame(&self, time_ms: f64) -> anyhow::Result<ner_decoder::VideoFrame> {
+                Ok(ner_decoder::VideoFrame {
+                    width: 64,
+                    height: 36,
+                    data: vec![0; 64 * 36 * 4],
+                    pts_ms: time_ms,
+                    synthetic: false,
+                })
+            }
+        }
+
+        let mut p = create_empty_project("warm-policy");
+        p.tracks.clear();
+        for seq in p.sequences.values_mut() {
+            seq.track_ids.clear();
+        }
+        p.tracks.insert(
+            "v1".to_string(),
+            Track {
+                id: "v1".to_string(),
+                track_type: TrackType::Video,
+                group: TrackGroup::Video,
+                name: "V1".to_string(),
+                order: 0,
+                locked: false,
+                muted: false,
+                hidden: false,
+                clip_ids: vec!["a".to_string(), "b".to_string()],
+                paired_track_id: None,
+            },
+        );
+        let video = |id: &str, from: f64, to: f64| Clip {
+            id: id.to_string(),
+            clip_type: ClipType::Video,
+            track_id: "v1".to_string(),
+            asset_id: None,
+            name: id.to_string(),
+            display: TimeRange { from, to },
+            trim: TimeRange { from: 0.0, to: to - from },
+            transform: Default::default(),
+            details: serde_json::json!({"src": format!("{id}.mp4")}),
+            applied_effects: Vec::new(),
+            effect_ids: Vec::new(),
+            keyframe_ids: Vec::new(),
+            metadata: None,
+            link_group_id: None,
+            is_rotoscope_subject: false,
+            rotoscope_source_track_id: None,
+            rotoscope_matte_set_id: None,
+            rotoscope_matte_version: None,
+            rotoscope_matte_quality: None,
+            label: None,
+            is_merged: false,
+            merged_clip_data: None,
+            source_fps: None,
+            source_duration: None,
+            insertion_in: None,
+            insertion_out: None,
+        };
+        p.clips.insert("a".to_string(), video("a", 0.0, 1000.0));
+        p.clips.insert("b".to_string(), video("b", 1000.0, 2000.0));
+        p.transitions.insert(
+            "t1".to_string(),
+            Transition {
+                id: "t1".to_string(),
+                kind: "additive-dissolve".to_string(),
+                outgoing_clip_id: "a".to_string(),
+                incoming_clip_id: Some("b".to_string()),
+                placement: TransitionPlacement::Between,
+                duration_ms: 500.0,
+                alignment: TransitionAlignment::Center,
+                easing: TransitionEasing::Linear,
+                params: Default::default(),
+                reverse: false,
+                handles: TransitionHandles {
+                    left_available_ms: 500.0,
+                    right_available_ms: 500.0,
+                    warning: false,
+                },
+            },
+        );
+
+        let state = project_to_state(&p);
+        let key_a = ner_evaluation::types::provider_key_for("a.mp4", "a");
+        let key_b = ner_evaluation::types::provider_key_for("b.mp4", "b");
+        let probe: Arc<dyn ner_decoder::FrameProvider> = Arc::new(WarmProbe);
+        let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> =
+            HashMap::from([(key_a.clone(), probe.clone()), (key_b.clone(), probe)]);
+
+        // One frame BEFORE the transition window opens (the window is
+        // [750, 1250] for a centred 500 ms transition at the 1000 ms cut).
+        let time_ms = 700.0;
+        let frame = evaluate_scene(&p, time_ms);
+        let targets = decode_warm_targets(&frame, &state, &providers, time_ms, 30.0);
+
+        assert!(
+            targets
+                .iter()
+                .any(|(key, at)| key == &key_a && (*at - time_ms).abs() < 0.001),
+            "the CURRENT source position must be warmed, got {targets:?}"
+        );
+        assert!(
+            targets
+                .iter()
+                .any(|(key, at)| key == &key_b && at.abs() < 0.001),
+            "the INCOMING clip's first source frame must be warmed before the \
+             window opens, got {targets:?}"
+        );
     }
 
     /// The variant-warm selection (Task 3) is project-driven and bounded: an
