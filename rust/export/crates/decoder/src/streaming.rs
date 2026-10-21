@@ -178,6 +178,32 @@ struct Shared {
     /// operation, or the live peek blocks on whoever holds it).
     /// Initialized to `seek − one frame` so the first request is sequential.
     last_served_ms: Mutex<f64>,
+    /// PTS of the FIRST frame this child can ever produce: the position the
+    /// ffmpeg child was seeked to.
+    ///
+    /// WHY THIS EXISTS — the coverage bug it closes
+    /// -----------------------------------------
+    /// `last_served_ms` starts at `seek − one frame`, so the old coverage
+    /// test (`target − last_served` inside `[-1.5 frames, +90 frames]`)
+    /// claimed that a child seeked to 33 ms COVERED a request for 0 ms. It
+    /// never could: the child's first frame IS 33 ms, and ffmpeg will not
+    /// produce anything before its seek position. A warmer that believed the
+    /// child covered the request therefore never repositioned it, and the
+    /// live peek missed the frame forever.
+    ///
+    /// That is exactly the transition's incoming side: the clip is pulled
+    /// back to the window start, the evaluator freezes its source time at
+    /// the in-point (0 ms), and the warmer had already opened the child one
+    /// frame ahead — so the incoming layer stayed empty for the whole first
+    /// half of the blend.
+    ///
+    /// With `first_pts_ms` the coverage test is honest: a child can serve
+    /// `[first_pts − half a frame, …]` and nothing before it.
+    first_pts_ms: f64,
+    /// Monotonic counter of frames this child has handed to the renderer.
+    /// Read by the pool's recycling rule to tell "a consumer is reading
+    /// this window" from "this window is stale".
+    served_count: Mutex<u64>,
     frame_duration_ms: f64,
     width: u32,
     height: u32,
@@ -189,6 +215,21 @@ struct Stream {
     reader: Option<JoinHandle<()>>,
     stderr: Option<JoinHandle<()>>,
     shared: Arc<Shared>,
+    /// The CONSUMER this window belongs to — the clip's own provider key
+    /// (`{src}\u{1}{clip_id}`), or an empty string for the legacy
+    /// consumer-less path.
+    ///
+    /// One window per consumer is what makes a cursor safe to share: two
+    /// clips of the same file that are live at the same instant need two
+    /// source positions, and each consumer owns the window that serves it.
+    /// A window is only ever repositioned for ITS OWN consumer, so a
+    /// reposition can never move the cursor another clip is reading.
+    consumer: String,
+    /// The provider-wide read counter's value when this window was opened.
+    /// The window is QUIET (safe to recycle) while its own served count has
+    /// not advanced past this mark — i.e. nobody has read it since it was
+    /// opened.
+    opened_at_read_seq: u64,
 }
 
 /// Long-lived video decoder: one ffmpeg child, sequential reads, seeks by
@@ -199,6 +240,14 @@ pub struct StreamingVideoProvider {
     height: u32,
     duration_ms: f64,
     fps: f64,
+    /// The media's REAL last frame (the last video packet's PTS), when the
+    /// probe established it.
+    ///
+    /// The container's duration is NOT this: it routinely overshoots the
+    /// video stream's end. The tail seek lands HERE, so the tail resolves in
+    /// ONE spawn to the real last frame instead of a zero-byte seek plus a
+    /// step-back (the 341 ms / 449 ms media fetch).
+    last_pts_ms: Option<f64>,
     path: PathBuf,
     cache: Mutex<HashMap<i64, VideoFrame>>,
     cache_size: usize,
@@ -260,6 +309,36 @@ pub struct StreamingVideoProvider {
     /// one cursor can serve, and the answer was a typed deferral rather than
     /// a silent eviction of somebody else's cursor.
     capacity_deferrals: AtomicU64,
+    /// How often a window was RECYCLED to make room for a request the pool
+    /// could not otherwise serve.
+    ///
+    /// A recycle is only ever applied to a window that no consumer has read
+    /// since it was opened (see [`Stream::opened_at_read_seq`]), so it can
+    /// never move a cursor another clip is reading. Without it, a full pool
+    /// is a PERMANENT starvation: the live path never opens a window (it
+    /// only peeks), so a deferred warm request meant the frame never
+    /// arrived — for the rest of the session.
+    window_recycles: AtomicU64,
+    /// The most recent peek-miss reason, as a short stable token
+    /// (`stream-not-covering`, `buffer-empty`, `dead-tail-unmemoized`,
+    /// `no-window`). The GPU media node reads it through
+    /// [`crate::FrameProvider::stream_diagnostics`] so the terminal can say
+    /// WHY a frame was missing instead of only THAT it was.
+    last_miss_reason: Mutex<String>,
+    /// Provider-wide monotonic counter of frames handed to the renderer.
+    /// Each window remembers the counter value at the moment it was opened;
+    /// a window whose own served count has not moved past that mark is
+    /// QUIET — nobody has read it since it was opened — and is therefore
+    /// safe to recycle.
+    read_seq: AtomicU64,
+    /// The transport frame index the next request belongs to.
+    ///
+    /// Installed by the shell before every render so a provider-side log
+    /// line can be joined with the shell's line for the SAME frame — the
+    /// decoder's lines used to carry a worker tick counter while the
+    /// shell's carried the transport's frame index, so the two logs could
+    /// not be read as one story.
+    frame_index: AtomicU64,
 }
 
 enum StreamState {
@@ -348,6 +427,7 @@ impl StreamingVideoProvider {
             height: info.height,
             duration_ms: info.duration_ms,
             fps: info.fps,
+            last_pts_ms: info.last_pts_ms,
             path: path.to_path_buf(),
             cache: Mutex::new(HashMap::new()),
             cache_size: VideoProvider::DEFAULT_CACHE_SIZE,
@@ -363,6 +443,10 @@ impl StreamingVideoProvider {
             dead_tail_from_ms: Mutex::new(None),
             fallback: Mutex::new(None),
             capacity_deferrals: AtomicU64::new(0),
+            window_recycles: AtomicU64::new(0),
+            last_miss_reason: Mutex::new(String::new()),
+            read_seq: AtomicU64::new(0),
+            frame_index: AtomicU64::new(0),
         })
     }
 
@@ -469,6 +553,33 @@ impl StreamingVideoProvider {
         self.capacity_deferrals.load(Ordering::Relaxed)
     }
 
+    /// How often a window was recycled to make room for a request the pool
+    /// could not otherwise serve. A non-zero count means the pool WAS full
+    /// at least once and the request was rescued instead of being deferred
+    /// forever (see [`Self::window_recycles`]).
+    pub fn recycled_windows(&self) -> u64 {
+        self.window_recycles.load(Ordering::Relaxed)
+    }
+
+    /// The most recent peek-miss reason, as a short stable token.
+    pub fn last_miss_reason(&self) -> String {
+        self.last_miss_reason
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// Record a peek-miss reason so the next diagnostic read can name it.
+    fn note_miss_reason(&self, reason: &str) {
+        let mut slot = self
+            .last_miss_reason
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if *slot != reason {
+            *slot = reason.to_string();
+        }
+    }
+
     /// Open (or reuse) the live source window for `time_ms`.
     ///
     /// Returns the typed capacity error ([`CAPACITY_EXHAUSTED`]) when every
@@ -480,7 +591,19 @@ impl StreamingVideoProvider {
     /// capacity contract can be asserted directly rather than inferred from a
     /// log line.
     pub fn ensure_source_window(&self, time_ms: f64) -> Result<()> {
-        self.ensure_live_shared(time_ms, self.frame_duration_ms(), true, true)
+        self.ensure_live_shared(time_ms, self.frame_duration_ms(), true, true, "")
+            .map(|_| ())
+    }
+
+    /// Open (or reuse) the live source window for `time_ms` on behalf of a
+    /// named consumer (the clip's own provider key).
+    ///
+    /// The consumer's OWN window is repositioned for it; another consumer's
+    /// window is never moved. This is the contract the preview relies on:
+    /// two clips of the same file that are live at the same instant each
+    /// hold a source position, and neither may steal the other's cursor.
+    pub fn ensure_source_window_for(&self, consumer: &str, time_ms: f64) -> Result<()> {
+        self.ensure_live_shared(time_ms, self.frame_duration_ms(), true, true, consumer)
             .map(|_| ())
     }
 
@@ -497,7 +620,14 @@ impl StreamingVideoProvider {
     /// dead, or absent child reports a miss so the caller holds its last
     /// frame; the warmer's prime pass (fed by the same warm queue every live
     /// tick) performs the kill/spawn off-loop.
-    fn try_peek_frame(&self, time_ms: f64) -> Option<VideoFrame> {
+    ///
+    /// `consumer` names the clip this peek belongs to (its provider key).
+    /// When the provider holds windows for more than one consumer, only the
+    /// window OWNED by this consumer may serve the request — otherwise a peek
+    /// could read another clip's cursor and return the wrong source
+    /// timestamp. An empty consumer keeps the legacy "any window may serve"
+    /// behaviour.
+    fn try_peek_frame(&self, time_ms: f64, consumer: &str) -> Option<VideoFrame> {
         let tick = self.live_tick.load(Ordering::Relaxed);
         let frame_idx = self.frame_index(time_ms);
         if let Some(hit) = self.cache.lock().unwrap().get(&frame_idx).cloned() {
@@ -517,13 +647,13 @@ impl StreamingVideoProvider {
         // OUTSIDE it: the slot lock is held across whole fallback decodes by
         // `single_frame_fallback` (serializing same-asset rescues), and a
         // peek parked on it would block on a multi-second decode.
-        if self.tail_wait_skippable(target_ms) {
+        if self.tail_wait_skippable(time_ms) {
             let fallback = self
                 .fallback
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .clone();
-            return match fallback.and_then(|provider| provider.eos_cached(target_ms)) {
+            return match fallback.and_then(|provider| provider.eos_cached(time_ms)) {
                 Some(frame) => {
                     self.memoize(frame_idx, frame.clone());
                     self.try_hits.fetch_add(1, Ordering::Relaxed);
@@ -531,11 +661,14 @@ impl StreamingVideoProvider {
                 }
                 None => {
                     self.try_misses.fetch_add(1, Ordering::Relaxed);
+                    self.note_miss_reason("dead-tail-unmemoized");
                     debug!(
                         target: "native_preview",
                         live_tick = tick,
+                        frame_index = self.frame_index.load(Ordering::Relaxed),
                         requested_source_ms = time_ms,
                         target_ms = target_ms,
+                        consumer = consumer,
                         "video.peek-miss reason=dead-tail-unmemoized",
                     );
                     None
@@ -545,24 +678,49 @@ impl StreamingVideoProvider {
         // Clone the live handle under a short lock, then work on the clone
         // with NO provider-level lock held. Uncovered/dead/absent children
         // are the warmer's job (prime), never this tick's.
+        //
+        // WINDOW OWNERSHIP: when this provider holds a window OWNED by this
+        // consumer, only that window may answer — another clip's window may
+        // sit at a different source timestamp. When it holds none (a
+        // provider serving a single position, or a caller that never named a
+        // consumer), any covering window may answer, exactly as before: the
+        // coverage check still guarantees the frame comes from the requested
+        // source timestamp.
         let shared = {
             let state = lock_state(&self.state, "try_get_frame.peek");
             match &*state {
-                StreamState::Live(streams) => streams.iter().find_map(|stream| {
-                    (!*stream.shared.dead.lock().unwrap()
-                        && Self::shared_covers(&stream.shared, target_ms, frame_duration_ms))
-                    .then(|| Arc::clone(&stream.shared))
-                }),
+                StreamState::Live(streams) => {
+                    let owned_exists = !consumer.is_empty()
+                        && streams.iter().any(|stream| stream.consumer == consumer);
+                    streams
+                        .iter()
+                        .filter(|stream| !owned_exists || stream.consumer == consumer)
+                        .find_map(|stream| {
+                            (!*stream.shared.dead.lock().unwrap()
+                                && Self::shared_covers(
+                                    &stream.shared,
+                                    target_ms,
+                                    frame_duration_ms,
+                                ))
+                            .then(|| Arc::clone(&stream.shared))
+                        })
+                }
                 StreamState::Idle => None,
             }
         };
         let Some(shared) = shared else {
             self.try_misses.fetch_add(1, Ordering::Relaxed);
+            self.note_miss_reason("stream-not-covering");
             debug!(
                 target: "native_preview",
                 live_tick = tick,
+                frame_index = self.frame_index.load(Ordering::Relaxed),
                 requested_source_ms = time_ms,
                 target_ms = target_ms,
+                consumer = consumer,
+                live_windows = self.live_window_count(),
+                capacity_deferrals = self.capacity_deferrals(),
+                restarts = self.stream_restarts(),
                 "video.peek-miss reason=stream-not-covering",
             );
             return None;
@@ -588,6 +746,10 @@ impl StreamingVideoProvider {
             Some(front) if (front.pts_ms - target_ms).abs() <= tol => {
                 let hit = buf.pop_front().expect("front checked");
                 *shared.last_served_ms.lock().unwrap() = hit.pts_ms;
+                {
+                    let mut served = shared.served_count.lock().unwrap();
+                    *served += 1;
+                }
                 shared.cvar.notify_one();
                 Some(hit)
             }
@@ -602,11 +764,14 @@ impl StreamingVideoProvider {
             }
             None => {
                 self.try_misses.fetch_add(1, Ordering::Relaxed);
+                self.note_miss_reason("buffer-empty");
                 debug!(
                     target: "native_preview",
                     live_tick = tick,
+                    frame_index = self.frame_index.load(Ordering::Relaxed),
                     requested_source_ms = time_ms,
                     target_ms = target_ms,
+                    consumer = consumer,
                     "video.peek-miss reason=buffer-empty",
                 );
                 None
@@ -633,6 +798,7 @@ impl StreamingVideoProvider {
         frame_duration_ms: f64,
         replace_dead: bool,
         allow_concurrent_windows: bool,
+        consumer: &str,
     ) -> Result<(Arc<Shared>, bool, u64, u64)> {
         let _ensure = self.ensure_lock.lock().unwrap_or_else(|p| p.into_inner());
         // Fast path: clone the handle and go. A covering child qualifies,
@@ -647,17 +813,28 @@ impl StreamingVideoProvider {
         {
             let state = lock_state(&self.state, "ensure_live_shared.fast-path");
             if let StreamState::Live(streams) = &*state {
-                if let Some(stream) = streams.iter().find(|stream| {
-                    let dead = *stream.shared.dead.lock().unwrap();
-                    let served = *stream.shared.last_served_ms.lock().unwrap();
-                    let diff = target_ms - served;
-                    let covers = diff >= -frame_duration_ms * 1.5
-                        && diff <= frame_duration_ms * FORWARD_DISCARD_MAX_FRAMES as f64;
-                    (covers && (!dead || !replace_dead))
-                        || (dead
-                            && !replace_dead
-                            && target_ms >= served - frame_duration_ms * 1.5)
-                }) {
+                // The consumer's OWN window answers its request; a window
+                // owned by another consumer is used only when this consumer
+                // has none yet (a single-position provider, or a first prime).
+                let owned_exists = !consumer.is_empty()
+                    && streams.iter().any(|stream| stream.consumer == consumer);
+                if let Some(stream) = streams
+                    .iter()
+                    .filter(|stream| !owned_exists || stream.consumer == consumer)
+                    .find(|stream| {
+                        let dead = *stream.shared.dead.lock().unwrap();
+                        // The coverage test is the ONE test — it knows the
+                        // child's first frame, so it never claims to cover a
+                        // request the child cannot produce.
+                        let covers =
+                            Self::shared_covers(&stream.shared, target_ms, frame_duration_ms);
+                        let served = *stream.shared.last_served_ms.lock().unwrap();
+                        (covers && (!dead || !replace_dead))
+                            || (dead
+                                && !replace_dead
+                                && target_ms >= served - frame_duration_ms * 1.5)
+                    })
+                {
                     return Ok((Arc::clone(&stream.shared), true, 0, 0));
                 }
             }
@@ -684,20 +861,85 @@ impl StreamingVideoProvider {
         // timestamp: `try_peek_frame` only serves a stream whose buffered
         // range COVERS the requested timestamp, and the blocking path
         // replaces its cursor rather than serving a stale frame.
+        //
+        // ONE WINDOW PER CONSUMER (the `consumer` argument)
+        // ---------------------------------------------------
+        // When the caller names a consumer (the clip's own provider key), the
+        // pool becomes OWNED: the consumer's own window is repositioned for
+        // it, never another consumer's. Without that, a provider serving two
+        // clips of the same file kept BOTH windows forever, the pool filled
+        // up, and every later request was deferred — a permanent starvation,
+        // because the live path only peeks and never opens a window.
+        //
+        // RECYCLING (the escape hatch)
+        // ----------------------------
+        // When the pool is full and the consumer has no window of its own,
+        // a window that NOBODY has read since it was opened is recycled: it
+        // cannot be the cursor the render is reading, so taking it cannot
+        // move a live picture. The count of recycles is exposed so the
+        // terminal can show that the pool was rescued rather than starved.
+        let mut recycled: Option<Stream> = None;
+        let mut repositioned = false;
         let old = {
             let mut state = lock_state(&self.state, "ensure_live_shared.slow-path");
             match &mut *state {
+                // PER-CONSUMER POOL: the consumer's OWN window is repositioned
+                // for it — never another consumer's. Without this a provider
+                // serving two clips of the same file kept BOTH windows
+                // forever, the pool filled up, and every later request was
+                // deferred: a permanent starvation, because the live path
+                // only peeks and never opens a window.
                 StreamState::Live(streams)
-                    if allow_concurrent_windows && streams.len() < MAX_LIVE_STREAMS => None,
+                    if allow_concurrent_windows && !consumer.is_empty() =>
+                {
+                    if let Some(index) = streams
+                        .iter()
+                        .position(|stream| stream.consumer == consumer)
+                    {
+                        // The consumer's own window: moving it cannot disturb
+                        // another clip.
+                        recycled = Some(streams.remove(index));
+                        repositioned = true;
+                        None
+                    } else if streams.len() < MAX_LIVE_STREAMS {
+                        // Room for one more window: open one for this consumer.
+                        None
+                    } else if let Some(index) = streams
+                        .iter()
+                        .position(|stream| Self::window_is_quiet(stream))
+                    {
+                        // The pool is full and no window of ours exists: take
+                        // one that NOBODY has read since it was opened. It
+                        // cannot be the cursor the render is reading, so
+                        // taking it cannot move a picture that is on screen.
+                        recycled = Some(streams.remove(index));
+                        None
+                    } else {
+                        let open = streams.len();
+                        drop(state);
+                        self.capacity_deferrals.fetch_add(1, Ordering::Relaxed);
+                        ner_protocol::perf::perf().decoder_capacity_deferred();
+                        return Err(anyhow::anyhow!(
+                            "{CAPACITY_EXHAUSTED}: {open} live source windows are already open \
+                             (max {MAX_LIVE_STREAMS}); the request for {target_ms} ms is DEFERRED, \
+                             not served by evicting a cursor another consumer may still be reading",
+                        ));
+                    }
+                }
                 StreamState::Live(streams) if allow_concurrent_windows => {
-                    let open = streams.len();
-                    drop(state);
-                    self.capacity_deferrals.fetch_add(1, Ordering::Relaxed);
-                    return Err(anyhow::anyhow!(
-                        "{CAPACITY_EXHAUSTED}: {open} live source windows are already open \
-                         (max {MAX_LIVE_STREAMS}); the request for {target_ms} ms is DEFERRED, \
-                         not served by evicting a cursor another consumer may still be reading",
-                    ));
+                    if streams.len() < MAX_LIVE_STREAMS {
+                        None
+                    } else {
+                        let open = streams.len();
+                        drop(state);
+                        self.capacity_deferrals.fetch_add(1, Ordering::Relaxed);
+                        ner_protocol::perf::perf().decoder_capacity_deferred();
+                        return Err(anyhow::anyhow!(
+                            "{CAPACITY_EXHAUSTED}: {open} live source windows are already open \
+                             (max {MAX_LIVE_STREAMS}); the request for {target_ms} ms is DEFERRED, \
+                             not served by evicting a cursor another consumer may still be reading",
+                        ));
+                    }
                 }
                 StreamState::Live(_) => match std::mem::replace(&mut *state, StreamState::Idle) {
                     StreamState::Live(streams) => Some(streams),
@@ -714,8 +956,32 @@ impl StreamingVideoProvider {
             }
             kill_us = kill_t0.elapsed().as_micros() as u64;
         }
+        if let Some(mut victim) = recycled.take() {
+            let kill_t0 = std::time::Instant::now();
+            Self::kill_stream(&mut victim);
+            kill_us += kill_t0.elapsed().as_micros() as u64;
+            if repositioned {
+                debug!(
+                    target: "native_preview",
+                    live_tick = self.live_tick.load(Ordering::Relaxed),
+                    consumer = consumer,
+                    target_ms = target_ms,
+                    "video.window-repositioned (the consumer's own window)",
+                );
+            } else {
+                self.window_recycles.fetch_add(1, Ordering::Relaxed);
+                ner_protocol::perf::perf().decoder_window_recycled();
+                info!(
+                    target: "native_preview",
+                    live_tick = self.live_tick.load(Ordering::Relaxed),
+                    consumer = consumer,
+                    target_ms = target_ms,
+                    "video.window-recycled (the recycled window had not been read since it was opened)",
+                );
+            }
+        }
         let spawn_t0 = std::time::Instant::now();
-        let stream = self.spawn_stream(target_ms)?;
+        let stream = self.spawn_stream(target_ms, consumer)?;
         let spawn_us = spawn_t0.elapsed().as_micros() as u64;
         let shared = Arc::clone(&stream.shared);
         {
@@ -724,17 +990,67 @@ impl StreamingVideoProvider {
                 StreamState::Idle => *state = StreamState::Live(vec![stream]),
                 StreamState::Live(streams) => streams.push(stream),
             }
+            ner_protocol::perf::perf().decoder_windows_live(Self::streams_len(&state));
         }
         debug!(
             target: "native_preview",
             live_tick = self.live_tick.load(Ordering::Relaxed),
             target_ms = target_ms,
+            consumer = consumer,
             kill_us = kill_us,
             spawn_us = spawn_us,
             restarts = self.stream_restarts(),
+            live_windows = self.live_window_count(),
             "video.stream-ensure",
         );
         Ok((shared, false, kill_us, spawn_us))
+    }
+
+    /// The media's REAL last frame (the last video packet's PTS), when the
+    /// probe established it.
+    ///
+    /// This is the media's actual decoded frame range — the bound a request
+    /// must be clamped to. The container's duration is NOT it: the container
+    /// routinely overshoots the video stream's end (observed 9.11 s container
+    /// vs 9.0757 s last packet, and a longer audio track makes the gap
+    /// arbitrary).
+    pub fn last_frame_pts_ms(&self) -> Option<f64> {
+        self.last_pts_ms
+    }
+
+    /// How many ffmpeg seeks the PERSISTENT single-frame fallback spent on
+    /// tail-zone requests.
+    ///
+    /// One per tail request is the target; two means the first seek landed in
+    /// the container's dead zone and a second spawn had to step back to a
+    /// frame that exists — the 341 ms / 449 ms media fetch that turned one
+    /// transition frame into a 936 ms render.
+    pub fn fallback_tail_attempts(&self) -> u64 {
+        self.fallback
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .map(|provider| provider.tail_attempts())
+            .unwrap_or(0)
+    }
+
+    /// True when nobody has read this window since it was opened.
+    ///
+    /// A window whose own served count has not advanced past the
+    /// provider-wide read counter it was opened at is provably not the
+    /// cursor the live tick is reading — so recycling it cannot move a
+    /// picture that is on screen.
+    fn window_is_quiet(stream: &Stream) -> bool {
+        let served = *stream.shared.served_count.lock().unwrap();
+        served == 0
+    }
+
+    /// How many source windows the provider currently holds.
+    fn streams_len(state: &StreamState) -> u64 {
+        match state {
+            StreamState::Live(streams) => streams.len() as u64,
+            StreamState::Idle => 0,
+        }
     }
 
     /// Park the live child (if any): take it out under a short lock, tear it
@@ -769,7 +1085,11 @@ impl StreamingVideoProvider {
     /// * Live stream: ensure a covering child WITHOUT consuming anything —
     ///   no buffer pops, no drop-late, no waits. The reader fills the buffer
     ///   on its own; the live tick consumes in order.
-    fn prime_for_stream(&self, time_ms: f64) {
+    ///
+    /// `consumer` names the clip the request belongs to. The consumer's own
+    /// window is repositioned for it; another consumer's window is never
+    /// touched (see [`Self::ensure_live_shared`]).
+    fn prime_for_stream(&self, time_ms: f64, consumer: &str) {
         let tick = self.live_tick.load(Ordering::Relaxed);
         let target_ms = self.clamp_target(time_ms);
         let frame_idx = self.frame_index(time_ms);
@@ -795,64 +1115,69 @@ impl StreamingVideoProvider {
             matches!(&*state, StreamState::Live(streams)
                 if streams.iter().any(|stream| *stream.shared.dead.lock().unwrap()))
         };
-        if self.tail_wait_skippable(target_ms)
-            || (dead_child && is_tail_zone(target_ms, self.duration_ms, self.fps))
+        if self.tail_wait_skippable(time_ms)
+            || (dead_child && is_tail_zone(time_ms, self.effective_duration_ms(), self.fps))
         {
-            if self.cache.lock().unwrap().contains_key(&frame_idx) {
-                return;
-            }
-            let prime_t0 = std::time::Instant::now();
-            match self.single_frame_fallback(target_ms) {
-                Ok(frame) => {
-                    if frame.pts_ms < target_ms - self.frame_duration_ms() * 0.5
-                        && target_ms >= self.duration_ms - self.frame_duration_ms() * 7.0
-                    {
-                        self.note_dead_tail(frame.pts_ms);
-                    }
-                    self.memoize(frame_idx, frame.clone());
-                    info!(
-                        target: "native_preview",
-                        live_tick = tick,
-                        requested_source_ms = time_ms,
-                        target_ms = target_ms,
-                        served_pts_ms = frame.pts_ms,
-                        prime_us = prime_t0.elapsed().as_micros() as u64,
-                        "video.prime-tail-memoized",
-                    );
-                }
-                Err(e) => {
-                    debug!(
-                        target: "native_preview",
-                        live_tick = tick,
-                        requested_source_ms = time_ms,
-                        target_ms = target_ms,
-                        error = format!("{e:#}"),
-                        "video.prime-tail-failed",
-                    );
-                }
-            }
+            self.prime_tail_frame(time_ms, target_ms, frame_idx, consumer, tick);
             return;
         }
         let frame_duration_ms = self.frame_duration_ms();
+        // Coverage is judged against the CONSUMER's own window when the
+        // caller named one: another clip's window may sit at a different
+        // source position, and "some window covers it" is not the same
+        // answer as "MY window covers it".
         let covered = {
             let state = lock_state(&self.state, "prime_for.covered");
-            matches!(&*state, StreamState::Live(streams)
-                if streams.iter().any(|stream| !*stream.shared.dead.lock().unwrap()
-                    && Self::shared_covers(&stream.shared, target_ms, frame_duration_ms)))
+            match &*state {
+                StreamState::Live(streams) => {
+                    let owned_exists = !consumer.is_empty()
+                        && streams.iter().any(|stream| stream.consumer == consumer);
+                    streams.iter().any(|stream| {
+                        if owned_exists && stream.consumer != consumer {
+                            return false;
+                        }
+                        !*stream.shared.dead.lock().unwrap()
+                            && Self::shared_covers(&stream.shared, target_ms, frame_duration_ms)
+                    })
+                }
+                StreamState::Idle => false,
+            }
         };
         if covered {
             return;
         }
+        // A REQUEST IN THE SOURCE TAIL THAT NO LIVE CHILD COVERS CANNOT BE
+        // SERVED BY A STREAMING CHILD AT ALL.
+        //
+        // The child's first frame would be at the seek position, which is past
+        // the last decodable packet: ffmpeg produces ZERO bytes, the child
+        // dies, and the request is never served. The render path then
+        // discovers the tail ITSELF, on the render thread, through the
+        // multi-spawn recovery ladder. That is the 341 ms / 449 ms media
+        // fetch, and two of them are an 824 ms frame.
+        //
+        // The warmer is the right place for that discovery: it has no frame
+        // budget, and the frame it memoizes here reaches the render as a
+        // CACHE HIT. The outgoing side of a transition lives exactly here —
+        // its source time is clamped to the media's tail — so this is the
+        // path that decides whether the transition's outgoing layer has a
+        // picture at all.
+        if is_tail_zone(time_ms, self.effective_duration_ms(), self.fps) {
+            self.prime_tail_frame(time_ms, target_ms, frame_idx, consumer, tick);
+            return;
+        }
         let prime_t0 = std::time::Instant::now();
-        match self.ensure_source_window(target_ms) {
+        match self.ensure_live_shared(target_ms, frame_duration_ms, true, true, consumer) {
             Ok(_) => {
                 info!(
                     target: "native_preview",
                     live_tick = tick,
                     requested_source_ms = time_ms,
                     target_ms = target_ms,
+                    consumer = consumer,
                     prime_us = prime_t0.elapsed().as_micros() as u64,
                     restarts = self.stream_restarts(),
+                    live_windows = self.live_window_count(),
                     "video.prime-stream-ready",
                 );
             }
@@ -862,8 +1187,166 @@ impl StreamingVideoProvider {
                     live_tick = tick,
                     requested_source_ms = time_ms,
                     target_ms = target_ms,
+                    consumer = consumer,
+                    live_windows = self.live_window_count(),
+                    capacity_deferrals = self.capacity_deferrals(),
+                    recycled = self.recycled_windows(),
                     error = format!("{e:#}"),
                     "video.prime-stream-failed",
+                );
+            }
+        }
+    }
+
+    /// True when a live child can serve `target_ms` right now.
+    ///
+    /// The blocking path asks this BEFORE it opens a child: a request in the
+    /// source tail that no child covers has no streaming answer (the child's
+    /// first frame would be past the end of the stream), so it goes straight
+    /// to the single-frame path instead of paying for a doomed spawn.
+    fn has_covering_window(&self, target_ms: f64) -> bool {
+        let frame_duration_ms = self.frame_duration_ms();
+        let state = lock_state(&self.state, "has_covering_window");
+        match &*state {
+            StreamState::Live(streams) => streams.iter().any(|stream| {
+                !*stream.shared.dead.lock().unwrap()
+                    && Self::shared_covers(&stream.shared, target_ms, frame_duration_ms)
+            }),
+            StreamState::Idle => false,
+        }
+    }
+
+    /// Remember the proven end-of-stream floor on the PERSISTENT fallback.
+    ///
+    /// The one-shot leg is handed an already-clamped position, so it cannot
+    /// see the container's overshoot and cannot prove the tail is dead. The
+    /// streaming leg CAN see it (it knows the raw request), so it pushes the
+    /// evidence down here — and every later tail request is then served from
+    /// the held final frame with ZERO spawns.
+    fn note_fallback_eos(&self, rescued_pts_ms: f64) {
+        let fallback = self
+            .fallback
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if let Some(provider) = fallback {
+            provider.note_eos_floor(rescued_pts_ms);
+        }
+    }
+
+    /// Resolve a request in the source tail through the single-frame path.
+    ///
+    /// The tail frame is memoized under the REQUESTED index, so the next
+    /// request for the same position is a cache hit — the tail is paid for
+    /// once per provider, not once per frame.
+    fn resolve_tail_frame(
+        &self,
+        requested_ms: f64,
+        target_ms: f64,
+        frame_idx: i64,
+        tick: u64,
+    ) -> Result<crate::VideoFrame> {
+        let t0 = std::time::Instant::now();
+        let outcome = self.single_frame_fallback(target_ms);
+        match outcome {
+            Ok(frame) => {
+                // The dead-tail floor is judged against the RAW request, not
+                // the clamped decode position: the clamp erased exactly the
+                // overshoot that proves the tail is dead. The floor is what
+                // lets every LATER tail request be served from the held frame
+                // with zero spawns.
+                if frame.pts_ms < requested_ms - self.frame_duration_ms() * 0.5
+                    && requested_ms >= self.effective_duration_ms() - self.frame_duration_ms() * 7.0
+                {
+                    self.note_dead_tail(frame.pts_ms);
+                    self.note_fallback_eos(frame.pts_ms);
+                }
+                self.memoize(frame_idx, frame.clone());
+                info!(
+                    target: "native_preview",
+                    live_tick = tick,
+                    frame_index = self.frame_index.load(Ordering::Relaxed),
+                    requested_source_ms = requested_ms,
+                    target_ms = target_ms,
+                    served_pts_ms = frame.pts_ms,
+                    tail_us = t0.elapsed().as_micros() as u64,
+                    "video.tail-resolved-offline",
+                );
+                Ok(frame)
+            }
+            Err(e) => {
+                warn!(
+                    target: "native_preview",
+                    live_tick = tick,
+                    frame_index = self.frame_index.load(Ordering::Relaxed),
+                    requested_source_ms = requested_ms,
+                    target_ms = target_ms,
+                    tail_us = t0.elapsed().as_micros() as u64,
+                    error = format!("{e:#}"),
+                    "video.tail-resolve-failed",
+                );
+                Err(e)
+            }
+        }
+    }
+
+    /// Decode the source TAIL off the render thread and memoize it.
+    ///
+    /// A tail request (at/after the container's last-decodable estimate) has
+    /// no streaming answer: the child's first frame would be past the end of
+    /// the stream, so ffmpeg returns zero bytes. The only way to get the
+    /// frame is a one-shot decode through the proven single-frame path — and
+    /// that path is EXPENSIVE (an ffmpeg spawn, plus the recovery ladder
+    /// when the container's estimate overshoots the real last packet).
+    ///
+    /// Doing it here, on the warmer thread, moves the whole cost off the
+    /// render thread: the frame is memoized under the requested index, and
+    /// the render's next request is a CACHE HIT. The render thread never
+    /// pays for the tail — which is what turned a transition's outgoing
+    /// side into an 824 ms frame.
+    fn prime_tail_frame(
+        &self,
+        requested_ms: f64,
+        target_ms: f64,
+        frame_idx: i64,
+        consumer: &str,
+        tick: u64,
+    ) {
+        if self.cache.lock().unwrap().contains_key(&frame_idx) {
+            return;
+        }
+        let prime_t0 = std::time::Instant::now();
+        match self.single_frame_fallback(target_ms) {
+            Ok(frame) => {
+                if frame.pts_ms < target_ms - self.frame_duration_ms() * 0.5
+                    && target_ms >= self.effective_duration_ms() - self.frame_duration_ms() * 7.0
+                {
+                    self.note_dead_tail(frame.pts_ms);
+                    self.note_fallback_eos(frame.pts_ms);
+                }
+                self.memoize(frame_idx, frame.clone());
+                info!(
+                    target: "native_preview",
+                    live_tick = tick,
+                    frame_index = self.frame_index.load(Ordering::Relaxed),
+                    requested_source_ms = requested_ms,
+                    target_ms = target_ms,
+                    consumer = consumer,
+                    served_pts_ms = frame.pts_ms,
+                    prime_us = prime_t0.elapsed().as_micros() as u64,
+                    "video.prime-tail-memoized",
+                );
+            }
+            Err(e) => {
+                debug!(
+                    target: "native_preview",
+                    live_tick = tick,
+                    frame_index = self.frame_index.load(Ordering::Relaxed),
+                    requested_source_ms = requested_ms,
+                    target_ms = target_ms,
+                    consumer = consumer,
+                    error = format!("{e:#}"),
+                    "video.prime-tail-failed",
                 );
             }
         }
@@ -883,9 +1366,27 @@ impl StreamingVideoProvider {
 
     /// Same EOF clamp as the single-frame path: never ask ffmpeg for a
     /// timestamp past the last decodable frame.
+    ///
+    /// With the probe's last-packet PTS this is the media's REAL last frame;
+    /// without it, the container's estimate (one frame back).
     fn clamp_target(&self, target_ms: f64) -> f64 {
-        let max_ms = (self.duration_ms - self.frame_duration_ms()).max(0.0);
+        let max_ms = self
+            .last_pts_ms
+            .unwrap_or_else(|| (self.duration_ms - self.frame_duration_ms()).max(0.0));
         target_ms.min(max_ms)
+    }
+
+    /// The media's effective duration: the VIDEO stream's real end when the
+    /// probe established it, otherwise the container's duration.
+    ///
+    /// Every "how close to the end are we?" question must be asked about the
+    /// VIDEO: a file with a longer audio track has a container that runs on
+    /// past the last picture.
+    fn effective_duration_ms(&self) -> f64 {
+        match self.last_pts_ms {
+            Some(last) => (last + self.frame_duration_ms()).max(0.0),
+            None => self.duration_ms,
+        }
     }
 
     fn memoize(&self, frame_idx: i64, frame: VideoFrame) {
@@ -905,11 +1406,23 @@ impl StreamingVideoProvider {
     /// Coverage from the shared handle alone (no `state` lock needed): the
     /// peek path and the primer use this after cloning the `Arc`, so neither
     /// ever holds the provider-level lock across anything slow.
+    ///
+    /// The child's FIRST frame is its seek position — it can never produce
+    /// anything earlier. That lower bound is enforced here (see
+    /// [`Shared::first_pts_ms`]): without it a child seeked one frame ahead
+    /// claimed to cover the frame the renderer was asking for, so the
+    /// warmer never repositioned it and the frame never arrived.
     fn shared_covers(shared: &Shared, target_ms: f64, frame_duration_ms: f64) -> bool {
         let served = *shared.last_served_ms.lock().unwrap();
         let diff = target_ms - served;
-        diff >= -frame_duration_ms * 1.5
-            && diff <= frame_duration_ms * FORWARD_DISCARD_MAX_FRAMES as f64
+        if diff < -frame_duration_ms * 1.5
+            || diff > frame_duration_ms * FORWARD_DISCARD_MAX_FRAMES as f64
+        {
+            return false;
+        }
+        // The child can only ever produce frames at or after its seek
+        // position. Half a frame of slack absorbs the seek's own rounding.
+        target_ms >= shared.first_pts_ms - frame_duration_ms * 0.5
     }
 
     /// Stall predicate for the wait episode: the child pushed nothing since
@@ -922,7 +1435,10 @@ impl StreamingVideoProvider {
     /// Spawn the ffmpeg child positioned at `seek_ms` and start its reader.
     /// Frame 0 of the pipe is the frame at `seek_ms` (input `-ss`, same
     /// mechanism as the proven single-frame path — verified by oracle tests).
-    fn spawn_stream(&self, seek_ms: f64) -> Result<Stream> {
+    ///
+    /// `consumer` names the clip the window belongs to; an empty string is
+    /// the legacy, consumer-less window.
+    fn spawn_stream(&self, seek_ms: f64, consumer: &str) -> Result<Stream> {
         let ffmpeg = find_ffmpeg()?;
         let seek_sec = (seek_ms / 1000.0).max(0.0);
         let mut cmd = StdCommand::new(&ffmpeg);
@@ -962,6 +1478,8 @@ impl StreamingVideoProvider {
             next_pts_ms: Mutex::new(seek_ms),
             pushed: Mutex::new(0),
             last_served_ms: Mutex::new(seek_ms - frame_duration_ms),
+            first_pts_ms: seek_ms,
+            served_count: Mutex::new(0),
             frame_duration_ms,
             width: self.width,
             height: self.height,
@@ -978,10 +1496,21 @@ impl StreamingVideoProvider {
                 return Err(e).context("streaming reader spawn failed");
             }
         };
+        // The provider's own restart counter counts every spawn, including the
+        // first. The GLOBAL counter separates the two: an open is a stream
+        // coming up, a restart is an open that replaces a previous one. That
+        // distinction is what makes "the live path kills and respawns the
+        // child" visible as a number instead of an inference.
+        let prior_restarts = self.restarts.load(Ordering::Relaxed);
         self.restarts.fetch_add(1, Ordering::Relaxed);
+        ner_protocol::perf::perf().decoder_opened();
+        if prior_restarts > 0 {
+            ner_protocol::perf::perf().decoder_restarted();
+        }
         debug!(
             target: "native_preview",
             seek_ms = seek_ms,
+            consumer = consumer,
             restarts = self.stream_restarts(),
             "video.stream-open",
         );
@@ -990,6 +1519,8 @@ impl StreamingVideoProvider {
             reader: Some(reader),
             stderr: stderr_handle,
             shared,
+            consumer: consumer.to_string(),
+            opened_at_read_seq: self.read_seq.load(Ordering::Relaxed),
         })
     }
 
@@ -1006,6 +1537,10 @@ impl StreamingVideoProvider {
         if let Some(handle) = stream.stderr.take() {
             let _ = handle.join();
         }
+        // The decoder cursor is gone: the child is dead and the reader has
+        // stopped. The live level drops here so a report shows decoders that
+        // are ACTUALLY open, not decoders that were ever opened.
+        ner_protocol::perf::perf().decoder_closed();
     }
 
     /// Known-dead tail read: the lowest source timestamp at/above which the
@@ -1075,12 +1610,13 @@ impl StreamingVideoProvider {
             }
             _ => target_ms,
         };
-        let provider = VideoProvider::from_parts(
+        let provider = VideoProvider::from_parts_with_last_pts(
             self.width,
             self.height,
             self.duration_ms,
             self.fps,
             self.path.clone(),
+            self.last_pts_ms,
         );
         // The fallback ladder is part of the same supersede-able wait:
         // forward the installed flag so a mid-fallback supersede aborts
@@ -1187,19 +1723,61 @@ impl FrameProvider for StreamingVideoProvider {
     /// spawn, kill, join, fallback decode, or wait. Dispatches through
     /// `Arc<dyn FrameProvider>` with no downcast.
     fn try_get_frame(&self, time_ms: f64) -> Option<VideoFrame> {
-        self.try_peek_frame(time_ms)
+        self.try_peek_frame(time_ms, "")
+    }
+
+    /// Non-blocking peek for a NAMED consumer (the clip's own provider key).
+    ///
+    /// Only the window OWNED by that consumer may answer the request. A
+    /// provider that holds windows for several clips must never let one
+    /// clip read another clip's cursor: that cursor may sit at a different
+    /// source timestamp, and the renderer would publish the wrong picture.
+    fn try_get_frame_for(&self, consumer: &str, time_ms: f64) -> Option<VideoFrame> {
+        self.try_peek_frame(time_ms, consumer)
     }
 
     /// Background priming (warmer thread): EOS discovery for dead tails,
     /// stream ensure for live ranges — both strictly non-consuming, so the
     /// primer can never starve the live tick it warms.
     fn prime_for(&self, time_ms: f64) {
-        self.prime_for_stream(time_ms);
+        self.prime_for_stream(time_ms, "");
+    }
+
+    /// Background priming for a NAMED consumer (the clip's own provider
+    /// key). The consumer's own window is opened/repositioned for it; no
+    /// other consumer's window is touched.
+    fn prime_for_consumer(&self, consumer: &str, time_ms: f64) {
+        self.prime_for_stream(time_ms, consumer);
+    }
+
+    /// The provider's live-stream diagnostics, so a caller holding
+    /// `Arc<dyn FrameProvider>` can explain a missing frame without a
+    /// downcast.
+    fn stream_diagnostics(&self) -> Option<crate::StreamDiagnostics> {
+        Some(crate::StreamDiagnostics {
+            live_windows: self.live_window_count(),
+            capacity_deferrals: self.capacity_deferrals(),
+            recycled_windows: self.recycled_windows(),
+            restarts: self.stream_restarts(),
+            try_hits: self.try_hits.load(Ordering::Relaxed),
+            try_misses: self.try_misses.load(Ordering::Relaxed),
+            last_miss_reason: self.last_miss_reason(),
+        })
     }
 
     /// Store the render worker's per-tick counter for correlated logging.
     fn note_live_tick(&self, tick: u64) {
         self.live_tick.store(tick, Ordering::Relaxed);
+    }
+
+    /// The transport frame index the next request belongs to.
+    fn frame_context(&self) -> Option<u64> {
+        Some(self.frame_index.load(Ordering::Relaxed))
+    }
+
+    /// Install the transport frame index of the frame being rendered.
+    fn note_frame_index(&self, frame_index: u64) {
+        self.frame_index.store(frame_index, Ordering::Relaxed);
     }
 
     /// Install (or clear) the render generation's cancellation flag; the
@@ -1265,14 +1843,14 @@ impl FrameProvider for StreamingVideoProvider {
         // frame index — during a transition tail that is EVERY tick — and
         // always ends in the same step-back fallback. Resolve straight
         // through it: no spawn, no wait, one bounded decode.
-        if self.tail_wait_skippable(target_ms) {
+        if self.tail_wait_skippable(time_ms) {
             let skip_t0 = std::time::Instant::now();
             let outcome = self.single_frame_fallback(target_ms);
             let fallback_us = skip_t0.elapsed().as_micros() as u64;
             let (served_pts_ms, ok, result) = match outcome {
                 Ok(frame) => {
-                    if frame.pts_ms < target_ms - frame_duration_ms * 0.5
-                        && target_ms >= self.duration_ms - frame_duration_ms * 7.0
+                    if frame.pts_ms < time_ms - frame_duration_ms * 0.5
+                        && time_ms >= self.effective_duration_ms() - frame_duration_ms * 7.0
                     {
                         self.note_dead_tail(frame.pts_ms);
                     }
@@ -1319,8 +1897,25 @@ impl FrameProvider for StreamingVideoProvider {
         // mutex — the 1,122.5 ms "non-blocking" overrun in the Oct log, where
         // the render thread waited on the warmer's blocking decode.
         let tick = self.live_tick.load(Ordering::Relaxed);
+        // A TAIL REQUEST WITH NO COVERING CHILD HAS NO STREAMING ANSWER.
+        //
+        // The child's first frame would be at the seek position, which is
+        // past the last decodable packet: ffmpeg produces ZERO bytes, the
+        // child dies, and the request STILL has to fall back — after paying
+        // for a doomed spawn plus the fallback. The single-frame path
+        // resolves the same request in one spawn, because it can step the
+        // seek back to a frame that exists (see the tail seek position).
+        //
+        // A child that already covers the request is a different case: it is
+        // playing forward and will deliver the frame from its buffer, so the
+        // streaming path stays.
+        if is_tail_zone(time_ms, self.effective_duration_ms(), self.fps)
+            && !self.has_covering_window(target_ms)
+        {
+            return self.resolve_tail_frame(time_ms, target_ms, frame_idx, tick);
+        }
         let (shared, covered, kill_us, spawn_us) =
-            self.ensure_live_shared(target_ms, frame_duration_ms, false, false)?;
+            self.ensure_live_shared(target_ms, frame_duration_ms, false, false, "")?;
         let buf_len_at_entry;
         let mut discarded = 0u64;
         let wait_us;
@@ -1574,6 +2169,7 @@ mod tests {
             height: 0,
             duration_ms: 0.0,
             fps: 0.0,
+            last_pts_ms: None,
             path: PathBuf::new(),
             cache: Mutex::new(HashMap::new()),
             cache_size: 0,
@@ -1589,7 +2185,70 @@ mod tests {
             dead_tail_from_ms: Mutex::new(None),
             fallback: Mutex::new(None),
             capacity_deferrals: AtomicU64::new(0),
+            window_recycles: AtomicU64::new(0),
+            last_miss_reason: Mutex::new(String::new()),
+            read_seq: AtomicU64::new(0),
+            frame_index: AtomicU64::new(0),
         }
+    }
+
+    /// A live child that was seeked to `seek_ms`, with nothing read yet.
+    fn shared_seeked_to(seek_ms: f64, frame_duration_ms: f64) -> Shared {
+        Shared {
+            buf: Mutex::new(VecDeque::new()),
+            cvar: Condvar::new(),
+            shutdown: Mutex::new(false),
+            dead: Mutex::new(false),
+            next_pts_ms: Mutex::new(seek_ms),
+            pushed: Mutex::new(0),
+            last_served_ms: Mutex::new(seek_ms - frame_duration_ms),
+            first_pts_ms: seek_ms,
+            served_count: Mutex::new(0),
+            frame_duration_ms,
+            width: 64,
+            height: 36,
+        }
+    }
+
+    /// A CHILD SEEKED AHEAD MUST NOT CLAIM TO COVER AN EARLIER REQUEST.
+    ///
+    /// This is the defect that emptied the transition's incoming layer: the
+    /// warmer opened the child one frame ahead of the requested position,
+    /// the coverage test said "covered" (because `last_served_ms` starts one
+    /// frame BEFORE the seek), so the child was never repositioned — and a
+    /// child seeked forward can never produce the frame before its seek
+    /// point. The renderer therefore missed the frame forever.
+    #[test]
+    fn a_child_seeked_ahead_does_not_cover_an_earlier_request() {
+        let frame_duration_ms = 1000.0 / 30.0;
+        let shared = shared_seeked_to(frame_duration_ms, frame_duration_ms);
+
+        assert!(
+            !StreamingVideoProvider::shared_covers(&shared, 0.0, frame_duration_ms),
+            "a child seeked to {frame_duration_ms} ms cannot serve a request for 0 ms"
+        );
+        assert!(
+            StreamingVideoProvider::shared_covers(&shared, frame_duration_ms, frame_duration_ms),
+            "the child CAN serve the frame it was seeked to"
+        );
+        assert!(
+            StreamingVideoProvider::shared_covers(
+                &shared,
+                frame_duration_ms * 2.0,
+                frame_duration_ms
+            ),
+            "the child plays forward and can serve later frames"
+        );
+        // Half a frame of slack: the seek's own rounding must not make the
+        // very frame it was opened for look unreachable.
+        assert!(
+            StreamingVideoProvider::shared_covers(
+                &shared,
+                frame_duration_ms - frame_duration_ms * 0.5,
+                frame_duration_ms
+            ),
+            "half a frame of slack must be enough for the child's own first frame"
+        );
     }
 
     #[test]
@@ -1720,6 +2379,7 @@ mod tests {
             height: 36,
             duration_ms: 9110.0,
             fps: 30.0,
+            last_pts_ms: None,
             path: PathBuf::from("clip.mp4"),
             cache: Mutex::new(HashMap::new()),
             cache_size: 8,
@@ -1735,6 +2395,10 @@ mod tests {
             dead_tail_from_ms: Mutex::new(None),
             fallback: Mutex::new(None),
             capacity_deferrals: AtomicU64::new(0),
+            window_recycles: AtomicU64::new(0),
+            last_miss_reason: Mutex::new(String::new()),
+            read_seq: AtomicU64::new(0),
+            frame_index: AtomicU64::new(0),
         }
     }
 
@@ -1765,7 +2429,7 @@ mod tests {
             );
         }
         let hit = provider
-            .try_peek_frame(9080.0)
+            .try_peek_frame(9080.0, "")
             .expect("a proven tail peeks the held final frame");
         assert_eq!(hit.pts_ms, 9043.27);
         assert_eq!(
@@ -1782,7 +2446,7 @@ mod tests {
         // holds — and still spawns nothing.
         let provider = stream_tail_provider();
         provider.note_dead_tail(9043.27);
-        assert!(provider.try_peek_frame(9080.0).is_none());
+        assert!(provider.try_peek_frame(9080.0, "").is_none());
         assert_eq!(provider.stream_restarts(), 0);
     }
 
@@ -1837,7 +2501,7 @@ mod tests {
         for target in [100.0, 500.0, 1000.0] {
             let t0 = std::time::Instant::now();
             assert!(
-                provider.try_peek_frame(target).is_none(),
+                provider.try_peek_frame(target, "").is_none(),
                 "idle stream has no buffered frames to serve"
             );
             assert!(
@@ -1909,7 +2573,7 @@ mod tests {
         let provider = stream_tail_provider();
         // frame_index(60.0) = round(60 * 30 / 1000) = round(1.8) = 2.
         provider.memoize(2, tiny_frame(60.0));
-        provider.prime_for_stream(60.0);
+        provider.prime_for_stream(60.0, "");
         assert!(
             matches!(*provider.state.lock().unwrap(), StreamState::Idle),
             "priming a cached frame must not open the stream"
