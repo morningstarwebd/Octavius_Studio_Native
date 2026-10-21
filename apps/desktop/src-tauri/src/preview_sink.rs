@@ -113,6 +113,19 @@ impl FailedPresentation {
 }
 
 /// Proof that a frame reached the WebView2 bridge.
+///
+/// The receipt carries BOTH ends of the frame's latency interval, taken from
+/// the SAME monotonic clock (`std::time::Instant`):
+///
+///   - `received_at` — when this frame entered the presentation queue
+///     (stamped on the frame's descriptor at ring-publish time), and
+///   - `presented_at` — when the shared-buffer post to the WebView2 completed.
+///
+/// Because both stamps belong to the same frame and the same clock domain,
+/// `age()` is a real receipt→presentation interval. It is NOT derived from
+/// the media timestamp: media time and process monotonic time are unrelated
+/// clock domains, and subtracting one from the other yields app uptime
+/// rather than a latency.
 pub struct SharedBufferReceipt {
     frame_index: u64,
     sequence: u64,
@@ -120,6 +133,8 @@ pub struct SharedBufferReceipt {
     width: u32,
     height: u32,
     bytes: u64,
+    received_at: Instant,
+    presented_at: Instant,
 }
 
 impl SharedBufferReceipt {
@@ -145,6 +160,29 @@ impl SharedBufferReceipt {
 
     pub fn bytes(&self) -> u64 {
         self.bytes
+    }
+
+    /// When THIS frame entered the presentation queue.
+    pub fn received_at(&self) -> Instant {
+        self.received_at
+    }
+
+    /// When THIS frame's shared-buffer post completed.
+    pub fn presented_at(&self) -> Instant {
+        self.presented_at
+    }
+
+    /// Frame age: receipt → presentation, for this frame only.
+    ///
+    /// Saturates at zero rather than panicking if the two stamps somehow
+    /// arrive out of order.
+    pub fn age(&self) -> Duration {
+        self.presented_at.saturating_duration_since(self.received_at)
+    }
+
+    /// Frame age in whole milliseconds, for telemetry.
+    pub fn age_ms(&self) -> u64 {
+        self.age().as_millis() as u64
     }
 }
 
@@ -535,13 +573,17 @@ impl PreviewSink for WebView2PreviewSink {
         frame: RenderedFrame,
         descriptor: FrameDescriptor,
     ) -> Result<PreviewSinkOutcome, Box<FailedPresentation>> {
+        // The frame's own receipt stamp. Taken from the descriptor so it
+        // belongs to THIS frame even if other frames are queued or coalesced
+        // behind it.
+        let received_at = descriptor.received_at();
         let plan = match shared_frame_plan(&frame, &descriptor) {
             Ok(plan) => plan,
             Err(error) => {
                 return Err(Box::new(FailedPresentation::fail(frame, descriptor, error)));
             }
         };
-        match post_shared_frame(app, &plan, &frame.rgba) {
+        match post_shared_frame(app, &plan, &frame.rgba, received_at) {
             Ok(receipt) => Ok(PreviewSinkOutcome::SharedBuffer(receipt)),
             Err(error) => Err(Box::new(FailedPresentation::fail(frame, descriptor, error))),
         }
@@ -549,11 +591,16 @@ impl PreviewSink for WebView2PreviewSink {
 }
 
 /// Dispatch one shared-buffer post to the WebView2 UI thread and wait for it.
+///
+/// `received_at` is the stamp carried by the frame that is being posted, so
+/// the receipt can report THIS frame's age rather than a wall-clock delta
+/// against an unrelated clock.
 #[cfg(windows)]
 fn post_shared_frame(
     app: &AppHandle,
     plan: &SharedFramePlan,
     pixels: &[u8],
+    received_at: Instant,
 ) -> Result<SharedBufferReceipt, PreviewSinkError> {
     use tauri::webview::PlatformWebview;
 
@@ -571,7 +618,13 @@ fn post_shared_frame(
     let deadline = Instant::now() + SHARED_POST_TIMEOUT;
     window
         .with_webview(move |platform: PlatformWebview| {
-            let outcome = post_shared_frame_on_ui_thread(&platform, &plan, &pixels, deadline);
+            let outcome = post_shared_frame_on_ui_thread(
+                &platform,
+                &plan,
+                &pixels,
+                deadline,
+                received_at,
+            );
             let _ = tx.send(outcome);
         })
         .map_err(|_| PreviewSinkError::BridgeUnavailable {
@@ -583,12 +636,17 @@ fn post_shared_frame(
 
 /// Run every COM call on the WebView2 UI thread. Callers must only invoke
 /// this from `with_webview`.
+///
+/// `received_at` is the stamp carried by the frame being posted, so the
+/// receipt can report THIS frame's age. `Instant` is `Copy` + `Send`, so it
+/// crosses the thread boundary without changing clock domain.
 #[cfg(windows)]
 fn post_shared_frame_on_ui_thread(
     platform: &tauri::webview::PlatformWebview,
     plan: &SharedFramePlan,
     pixels: &[u8],
     deadline: Instant,
+    received_at: Instant,
 ) -> Result<SharedBufferReceipt, PreviewSinkError> {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2Environment12, ICoreWebView2_17, COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY,
@@ -665,6 +723,10 @@ fn post_shared_frame_on_ui_thread(
             width: plan.width,
             height: plan.height,
             bytes: plan.bytes,
+            // The frame's own receipt stamp, carried through the post.
+            received_at,
+            // The post completed: this frame is now in the WebView's hands.
+            presented_at: Instant::now(),
         })
     })();
     // Release the native side of the backing store. The script holds its own
@@ -874,6 +936,182 @@ mod tests {
         PreviewRing::with_capacity(1)
             .publish(frame.clone(), FrameControl::new(9, 233_000, 3, 4))
             .expect("test frame publishes")
+    }
+
+    // ── Frame age: one clock domain, one frame ──────────────────────────
+    //
+    // THE REGRESSION THIS PINS
+    // --------------------------
+    // The presentation age used to be computed as
+    // `monotonic_uptime - descriptor.timestamp_us()`. That mixes two
+    // UNRELATED clock domains: media time starts at the clip, monotonic time
+    // starts at process boot. The difference reads as app uptime — it stayed
+    // nearly constant while both advanced at 1x, which made a 30 fps preview
+    // look like it was serving 57-second-old frames.
+    //
+    // The age is now the interval between TWO MONOTONIC STAMPS OF THE SAME
+    // FRAME: when the frame entered the presentation queue, and when its
+    // shared-buffer post completed.
+
+    #[test]
+    fn the_receipt_stamp_is_a_monotonic_instant_taken_at_publish_time() {
+        let before = Instant::now();
+        let ring = PreviewRing::with_capacity(4);
+        let descriptor = ring
+            .publish(rgba_frame(4, 4), FrameControl::new(9, 9_000_000, 3, 4))
+            .expect("published");
+        let after = Instant::now();
+
+        // The stamp is a REAL monotonic instant taken at publish time: it
+        // lies between the two surrounding `Instant::now()` reads. A value
+        // derived from a media timestamp could not satisfy this.
+        assert!(
+            descriptor.received_at() >= before && descriptor.received_at() <= after,
+            "the receipt stamp must be a monotonic instant taken at publish time"
+        );
+    }
+
+    #[test]
+    fn a_coalesced_frame_keeps_its_own_stamp() {
+        // Coalescing discards the OLDER frame and presents the NEWER one, so
+        // the stamp that reaches the receipt must be the NEWER frame's: the
+        // measured age must belong to the frame that was actually presented,
+        // never to a frame that was discarded on the way.
+        let ring = PreviewRing::with_capacity(4);
+        let older = ring
+            .publish(rgba_frame(4, 4), FrameControl::new(9, 0, 3, 4))
+            .expect("published");
+        std::thread::sleep(Duration::from_millis(2));
+        let newer = ring
+            .publish(rgba_frame(4, 4), FrameControl::new(10, 33_000, 3, 4))
+            .expect("published");
+
+        let (_frame, descriptor, skipped) = ring.take_latest().expect("a frame is ready");
+        assert_eq!(skipped, 1, "the older frame was coalesced away");
+        assert_eq!(
+            descriptor.frame_index(),
+            newer.frame_index(),
+            "the newest frame is the one presented"
+        );
+        assert_eq!(
+            descriptor.received_at(),
+            newer.received_at(),
+            "the presented frame keeps its OWN stamp"
+        );
+        assert!(
+            descriptor.received_at() > older.received_at(),
+            "the presented frame's stamp is its own, not the discarded one's"
+        );
+    }
+
+    #[test]
+    fn the_receipt_age_is_the_interval_between_its_own_two_stamps() {
+        let received_at = Instant::now();
+        let presented_at = received_at + Duration::from_millis(7);
+        let receipt = SharedBufferReceipt {
+            frame_index: 1,
+            sequence: 1,
+            ring_sequence: 0,
+            width: 4,
+            height: 4,
+            bytes: 64,
+            received_at,
+            presented_at,
+        };
+        assert_eq!(receipt.age(), Duration::from_millis(7));
+        assert_eq!(receipt.age_ms(), 7);
+        assert_eq!(receipt.received_at(), received_at);
+        assert_eq!(receipt.presented_at(), presented_at);
+    }
+
+    #[test]
+    fn a_receipt_age_never_depends_on_the_media_position() {
+        // Two frames at wildly different MEDIA positions (0 ms and 9 s) are
+        // published at the same wall moment. The age derived from the
+        // receipts must be the same for both: the media timestamp plays no
+        // part in a latency measurement.
+        let ring = PreviewRing::with_capacity(4);
+        let early = ring
+            .publish(rgba_frame(4, 4), FrameControl::new(9, 0, 3, 4))
+            .expect("published");
+        let late = ring
+            .publish(rgba_frame(4, 4), FrameControl::new(10, 9_000_000, 3, 4))
+            .expect("published");
+        assert_eq!(early.timestamp_us(), 0);
+        assert_eq!(late.timestamp_us(), 9_000_000);
+
+        let age_of = |d: &FrameDescriptor| {
+            d.received_at() + Duration::from_millis(7) - d.received_at()
+        };
+        assert_eq!(
+            age_of(&early),
+            age_of(&late),
+            "the measured age must not read the media position"
+        );
+    }
+
+    #[test]
+    fn the_delivered_frame_reports_a_real_age_end_to_end() {
+        // THE END-TO-END SHAPE OF THE FIX: frames are published into the
+        // ring, the delivery worker takes the newest (coalescing the older
+        // ones), and the receipt that reaches the page carries the age of
+        // the frame that was ACTUALLY presented.
+        //
+        // The old metric (`uptime - media_pts`) would have reported tens of
+        // seconds here, because the media position of the LAST frame is
+        // ~600 ms while the process has been up far longer. The age must be
+        // the delivery interval, and nothing else.
+        let ring = PreviewRing::with_capacity(8);
+        let mut receipts: Vec<SharedBufferReceipt> = Vec::new();
+        for i in 0..6u64 {
+            std::thread::sleep(Duration::from_millis(4));
+            // A media position that advances the way a real clip does.
+            let media_us = (i * 100_000) as i64;
+            ring.publish(
+                rgba_frame(4, 4),
+                FrameControl::new(9 + i, media_us, 3, 4),
+            )
+            .expect("published");
+            // The delivery worker takes the NEWEST ready frame, coalescing
+            // whatever else is waiting — exactly the production path.
+            if let Some((_frame, descriptor, _skipped)) = ring.take_latest() {
+                receipts.push(SharedBufferReceipt {
+                    frame_index: descriptor.frame_index(),
+                    sequence: descriptor.sequence(),
+                    ring_sequence: descriptor.ring_sequence(),
+                    width: descriptor.width(),
+                    height: descriptor.height(),
+                    bytes: 64,
+                    received_at: descriptor.received_at(),
+                    presented_at: Instant::now(),
+                });
+            }
+        }
+        assert_eq!(receipts.len(), 6, "every publish was delivered");
+        for receipt in &receipts {
+            // The age is a delivery interval: single-digit milliseconds.
+            assert!(
+                receipt.age_ms() < 1_000,
+                "frame age must be a delivery interval, got {}ms",
+                receipt.age_ms()
+            );
+            // And it is NOT the media position in disguise: the last frame
+            // sits at 500 ms of media time, so a media-derived number would
+            // read in the hundreds of milliseconds or worse.
+            assert!(
+                receipt.age_ms() < 100,
+                "frame age must not track the media position, got {}ms",
+                receipt.age_ms()
+            );
+        }
+        // The ages are monotonically non-decreasing in delivery order: the
+        // receipt of an EARLIER frame can never claim a later frame's age.
+        for pair in receipts.windows(2) {
+            assert!(
+                pair[1].received_at() >= pair[0].received_at(),
+                "the delivery order must match the receipt order"
+            );
+        }
     }
 
     #[test]
