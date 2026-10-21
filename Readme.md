@@ -1145,7 +1145,7 @@ source cannot read as healthy.
 
 ### `tauri.conf.json`
 
-`devUrl: http://localhost:3000` · `frontendDist: ../../editor-ui/out` · `beforeDevCommand: pnpm --dir ../editor-ui dev` · `assetProtocol.enable: true` scoped to `$APPDATA/Octavius/**` + `$HOME/{Videos,Pictures,Music,Downloads}/**` · `bundle.resources: browser-runtime/**/* → browser/` · `webviewInstallMode.type: "offlineInstaller"`.
+`devUrl: http://localhost:3000` · `frontendDist: ../../editor-ui/out` · `beforeDevCommand: pnpm --dir ../editor-ui dev` · `assetProtocol.enable: true` scoped to `$APPDATA/Octavius/**` + `$HOME/{Videos,Pictures,Music,Downloads}/**` · `bundle.resources: browser-runtime → browser/` (directory source, NOT a glob — a glob flattens the tree and collides Chromium's four `manifest.json` files into one MSI component, ICE30) · `webviewInstallMode.type: "offlineInstaller"`.
 
 > ⚠️ `beforeBuildCommand` is only `pnpm --dir ../editor-ui build:tauri`. The Chromium staging step that older docs describe no longer exists.
 
