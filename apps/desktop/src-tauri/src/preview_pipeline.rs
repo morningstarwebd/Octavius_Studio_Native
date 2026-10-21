@@ -514,6 +514,45 @@ impl PreviewTiming {
         self.frame_total_us
     }
 
+    /// The part of this frame's cost that a SMALLER RASTER would actually
+    /// make cheaper.
+    ///
+    /// INCLUDED (per-pixel work at the raster resolution):
+    ///   - `effects_us`    — per-pixel effect work
+    ///   - `composite_us`  — per-pixel compositing
+    ///   - `grading_us`    — full-frame grading pass
+    ///   - `transition_us` — per-pixel blend
+    ///   - `readback_us`   — GPU→CPU copy of the composited frame (bytes scale
+    ///                       with pixel count)
+    ///   - `scale_us`      — the output scale
+    ///
+    /// EXCLUDED, and why:
+    ///   - `decode_us` — the provider fetch plus the SOURCE decode. Its cost
+    ///     is bound by the SOURCE resolution, not by the preview's raster
+    ///     size, so shrinking the preview does not make the decoder faster.
+    ///     (On the GPU path the Media node also contains the texture upload,
+    ///     which IS resolution-sensitive — but that share is not separable
+    ///     from the fetch with the timings available today, so the stage is
+    ///     treated as NOT PROVABLY resolution-sensitive and must not drive a
+    ///     resolution change. Treat it as UNKNOWN and gather attribution
+    ///     rather than assuming resolution is the remedy.)
+    ///   - `snapshot_us`, `eval_us`, `queue_us` — evaluation and scheduling,
+    ///     not pixel work.
+    ///   - the `other_us` remainder — graph construction, per-node dispatch
+    ///     and loop overhead: fixed per frame.
+    ///
+    /// The quality governor uses this to decide whether reducing the raster
+    /// can help at all. A frame that overruns purely on fixed overhead must
+    /// NOT step the resolution down: there is nothing to recover.
+    pub(crate) fn resolution_sensitive_us(&self) -> u64 {
+        self.effects_us
+            .saturating_add(self.composite_us)
+            .saturating_add(self.grading_us)
+            .saturating_add(self.transition_us)
+            .saturating_add(self.readback_us)
+            .saturating_add(self.scale_us)
+    }
+
     pub(crate) fn dropped(&self) -> bool {
         self.dropped
     }
@@ -584,6 +623,52 @@ impl PreviewTiming {
         self.output_width = width;
         self.output_height = height;
         self
+    }
+
+    // ── The performance-report view ───────────────────────────────────────
+    //
+    // ONE place names the stages, so the performance report and the terminal
+    // line can never disagree about which number is "the decode time".
+
+    /// The per-stage times, in the canonical `ner-protocol::perf` stage order.
+    pub(crate) fn perf_stage_times(&self) -> [(&'static str, u64); 9] {
+        [
+            ("snapshot", self.snapshot_us),
+            ("evaluation", self.eval_us),
+            ("decode", self.decode_us),
+            ("effect", self.effects_us),
+            ("transition", self.transition_us),
+            ("composite", self.composite_us),
+            ("grade", self.grading_us),
+            ("readback", self.readback_us),
+            ("scale", self.scale_us),
+        ]
+    }
+
+    /// Desired-publish → worker-pickup delay (scheduler contention, not render
+    /// cost).
+    pub(crate) fn queue_us(&self) -> u64 {
+        self.queue_us
+    }
+
+    /// The raster the scene was actually rendered at.
+    pub(crate) fn internal_width(&self) -> u32 {
+        self.internal_width
+    }
+
+    /// The raster the scene was actually rendered at.
+    pub(crate) fn internal_height(&self) -> u32 {
+        self.internal_height
+    }
+
+    /// The size the frame was delivered at.
+    pub(crate) fn output_width(&self) -> u32 {
+        self.output_width
+    }
+
+    /// The size the frame was delivered at.
+    pub(crate) fn output_height(&self) -> u32 {
+        self.output_height
     }
 
     /// Perf-counter samples for this frame. The caller owns aggregation and
@@ -803,6 +888,20 @@ impl FrameControl {
 /// A future presentation bridge can transfer this small metadata record while
 /// pixels stay in the ring/shared surface. `slot` identifies the ring slot the
 /// frame occupies until the consumer releases it.
+///
+/// `received_at` is the MONOTONIC instant the frame entered the presentation
+/// queue (the ring). It travels WITH the frame, so a coalesced or queued frame
+/// can never be attributed another frame's timestamp: the value is a property
+/// of this frame, not of "the frame currently being presented".
+///
+/// WHY A MONOTONIC INSTANT AND NOT THE MEDIA TIMESTAMP
+/// ----------------------------------------------------
+/// `timestamp_us` is the frame's position in the MEDIA timeline. Subtracting
+/// it from a wall clock mixes two unrelated clock domains: media time starts
+/// at the clip, monotonic time starts at process boot, so the difference
+/// reads as app uptime and grows with neither latency nor age. `Instant` is
+/// process-wide monotonic, so `presented_at - received_at` is a real
+/// interval between two events on the same frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FrameDescriptor {
     sequence: u64,
@@ -816,6 +915,7 @@ pub struct FrameDescriptor {
     revision: u64,
     pixel_source: PreviewPixelSource,
     slot: u32,
+    received_at: std::time::Instant,
 }
 
 impl FrameDescriptor {
@@ -861,6 +961,16 @@ impl FrameDescriptor {
 
     pub fn slot(&self) -> u32 {
         self.slot
+    }
+
+    /// The monotonic instant this frame entered the presentation queue.
+    ///
+    /// Travels with the frame so the presentation path can measure THIS
+    /// frame's age (receipt → presentation) without ever borrowing another
+    /// frame's timestamp. See the struct docs for why the media timestamp
+    /// cannot be used for this.
+    pub fn received_at(&self) -> std::time::Instant {
+        self.received_at
     }
 }
 
@@ -1114,6 +1224,10 @@ impl PreviewRing {
                 revision: control.revision(),
                 pixel_source,
                 slot: slot_id,
+                // The frame ENTERS the presentation queue here. This stamp
+                // travels with the frame so the sink can measure THIS frame's
+                // age (receipt → presentation) in one monotonic clock domain.
+                received_at: std::time::Instant::now(),
             };
             inner.slots[slot].state = PreviewSlotState::Ready;
             inner.slots[slot].frame = Some(frame);
@@ -1411,10 +1525,24 @@ impl PreviewWaker {
     /// preview-configure). Wakes all parked workers; they re-check their run
     /// conditions and either proceed or park again.
     pub fn notify(&self) {
-        // Two separate statements: `parking_lot::Mutex` is not reentrant,
-        // so the read guard must drop before the write guard is acquired.
-        let next = self.generation.lock().wrapping_add(1);
-        *self.generation.lock() = next;
+        // ONE lock acquisition for the whole read-modify-write.
+        //
+        // The previous form took TWO separate locks: a read that computed
+        // `next`, then a write that stored it. Two concurrent notifies could
+        // therefore read the SAME generation and write the SAME next value,
+        // so the counter advanced by 1 instead of 2. A worker that had
+        // snapshotted the intermediate generation and was parked on it
+        // would never see the counter move again — a LOST WAKEUP, which is
+        // the same failure shape as N38: a worker that parks and never
+        // wakes, with no log to say why.
+        //
+        // A single guard is not reentrant, because it is only ever taken
+        // once here: the increment happens under the lock and the guard is
+        // dropped before `notify_all` (which must not be called while
+        // holding it).
+        let mut generation = self.generation.lock();
+        *generation = (*generation).wrapping_add(1);
+        drop(generation);
         self.cvar.notify_all();
     }
 
@@ -2051,7 +2179,7 @@ fn queue_fast_path_warm_requests(
     } else {
         plan.provider_key.as_str()
     };
-    for step in 1..=3 {
+    for step in 0..=3 {
         let source_ms = local_ms + frame_duration_ms * f64::from(step);
         if duration_ms <= 0.0 || source_ms < duration_ms {
             warm_requests.push(warm_key, source_ms);
@@ -2299,6 +2427,69 @@ fn unrenderable_clip_type(clip_type: &ClipType) -> Option<&'static str> {
 mod tests {
     use super::*;
 
+    /// ── The resolution-sensitive cost model ────────────────────────────
+    ///
+    /// The quality governor may only change the raster when a smaller raster
+    /// would actually make the frame cheaper. This pins WHICH stages count
+    /// as per-pixel work and which do not.
+    #[test]
+    fn the_resolution_sensitive_cost_is_the_per_pixel_work_only() {
+        let mut timing = PreviewTiming {
+            frame_index: 1,
+            // Per-pixel work: a smaller raster reduces all of these.
+            effects_us: 1_000,
+            composite_us: 2_000,
+            grading_us: 3_000,
+            transition_us: 4_000,
+            readback_us: 5_000,
+            scale_us: 6_000,
+            // NOT per-pixel: a smaller raster changes none of these.
+            decode_us: 7_000,
+            snapshot_us: 8_000,
+            eval_us: 9_000,
+            queue_us: 10_000,
+            frame_total_us: 55_000,
+            ..Default::default()
+        };
+        assert_eq!(
+            timing.resolution_sensitive_us(),
+            21_000,
+            "only the per-pixel stages count as resolution-sensitive"
+        );
+
+        // A frame whose cost is ENTIRELY fixed (source decode plus fixed
+        // overhead) has NO resolution-sensitive cost at all: shrinking the
+        // raster cannot recover any of it.
+        timing.effects_us = 0;
+        timing.composite_us = 0;
+        timing.grading_us = 0;
+        timing.transition_us = 0;
+        timing.readback_us = 0;
+        timing.scale_us = 0;
+        assert_eq!(
+            timing.resolution_sensitive_us(),
+            0,
+            "a purely fixed-cost frame must report zero resolution-sensitive cost"
+        );
+    }
+
+    #[test]
+    fn the_source_decode_is_not_counted_as_resolution_sensitive() {
+        // The decode's cost is bound by the SOURCE resolution. Lowering the
+        // preview's raster does not make ffmpeg decode fewer source pixels,
+        // so the decode must not drive a resolution change.
+        let timing = PreviewTiming {
+            decode_us: 25_000,
+            composite_us: 1_000,
+            ..Default::default()
+        };
+        assert_eq!(
+            timing.resolution_sensitive_us(),
+            1_000,
+            "the source decode must not be treated as resolution-sensitive"
+        );
+    }
+
     #[test]
     fn fast_path_feeds_the_decode_warmer_for_the_next_visible_source_frames() {
         let plan = octavius_playback::fast_path::FastPathPlan {
@@ -2316,10 +2507,23 @@ mod tests {
         let mut requests = Vec::new();
         warm.drain_into(&mut requests);
 
+        // The CURRENT source position is what is requested: the decoder child
+        // is opened exactly where the frame is needed. A child opened one
+        // frame AHEAD of the request can never produce the requested frame —
+        // it does not exist before the child's seek point — so warming only
+        // ahead starved the very frame the renderer was about to ask for.
+        //
+        // (The queue buckets requests 100 ms wide, so the current position
+        // and the next frame collapse into ONE request — at the current
+        // position, which is the one that matters.)
         assert_eq!(requests.len(), 1);
         // The warm request names the CLIP'S cursor, not the bare `src`.
         assert_eq!(requests[0].0, plan.provider_key);
-        assert!((requests[0].1 - (5_100.0 + 1_000.0 / 30.0)).abs() < 0.01);
+        assert!(
+            (requests[0].1 - 5_100.0).abs() < 0.01,
+            "the current source position must be the request, got {}",
+            requests[0].1
+        );
     }
 
     /// The scheduler is empty by default; a fresh publish is readable.
@@ -2647,6 +2851,7 @@ mod tests {
             revision: 0,
             pixel_source: PreviewPixelSource::Rgba,
             slot: 0,
+            received_at: std::time::Instant::now(),
         };
         tap.tap(&frame, &descriptor);
         let tapped = tap.snapshot().expect("tap");
@@ -3918,12 +4123,77 @@ mod tests {
         waiter.join().expect("waiter thread must not panic");
     }
 
+    /// CONCURRENT NOTIFIES MUST NOT LOSE A WAKEUP.
+    ///
+    /// `notify()` used to read the generation and write the next value under
+    /// TWO separate locks. Two concurrent notifies could therefore read the
+    /// same value and write the same next value: the counter advanced by 1
+    /// instead of 2. A worker that had snapshotted the intermediate
+    /// generation and was parked on it would then never see the counter move
+    /// again - a lost wakeup, the same failure shape as N38 (a worker that
+    /// parks and never wakes, with no log to say why).
+    ///
+    /// The fix is one lock acquisition for the whole read-modify-write.
+    #[test]
+    fn concurrent_notifies_advance_the_generation_by_one_each() {
+        const THREADS: u64 = 8;
+        let waker = Arc::new(PreviewWaker::new());
+        let start = waker.generation();
+        std::thread::scope(|s| {
+            for _ in 0..THREADS {
+                let waker = Arc::clone(&waker);
+                s.spawn(move || {
+                    for _ in 0..25 {
+                        waker.notify();
+                    }
+                });
+            }
+        });
+        assert_eq!(
+            waker.generation().wrapping_sub(start),
+            THREADS * 25,
+            "every notify must advance the generation exactly once"
+        );
+    }
+
+    /// A worker parked on a generation must wake for EVERY notify that lands
+    /// after it parked - including one that races with another notify.
+    #[test]
+    fn a_parked_worker_wakes_for_every_concurrent_notify() {
+        let waker = Arc::new(PreviewWaker::new());
+        for round in 0..25u64 {
+            let parked_on = waker.generation();
+            let waiter_waker = Arc::clone(&waker);
+            let waiter = std::thread::spawn(move || {
+                waiter_waker.wait_for_change(parked_on);
+            });
+            // Two concurrent notifies, so the counter must advance by 2 and
+            // the worker's single wakeup must not be the only thing that
+            // moves it.
+            let a = Arc::clone(&waker);
+            let b = Arc::clone(&waker);
+            let ta = std::thread::spawn(move || {
+                a.notify();
+                a.notify();
+            });
+            let tb = std::thread::spawn(move || {
+                b.notify();
+            });
+            ta.join().expect("notifier A must not panic");
+            tb.join().expect("notifier B must not panic");
+            waiter.join().expect("the parked worker must wake");
+            assert!(
+                waker.generation() > parked_on,
+                "round {round}: the generation must have moved"
+            );
+        }
+    }
+
     /// The timed wait gives up on its deadline (`false`) so a rebuilder can
     /// re-check `rebuild_due` even though no notify ever lands for the
-    /// retry interval — but a notify still wins the race and returns `true`.
+    /// retry interval - but a notify still wins the race and returns `true`.
     #[test]
-    fn waker_timed_wait_times_out_and_still_honors_notify() {
-        let waker = PreviewWaker::new();
+    fn waker_timed_wait_times_out_and_still_honors_notify() {        let waker = PreviewWaker::new();
         let generation = waker.generation();
         let t0 = std::time::Instant::now();
         assert!(
