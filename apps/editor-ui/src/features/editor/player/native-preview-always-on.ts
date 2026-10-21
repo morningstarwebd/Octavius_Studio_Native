@@ -6,8 +6,12 @@
  * offered a way back off. Mirrors the shell's answer, never the request —
  * a rejected enable leaves the gate closed rather than painting optimistically.
  *
- * Retry (late shell): a probe no shell answered is not an answer. Keeps
- * asking with bounded backoff for as long as the editor is mounted.
+ * Retry (late shell, rejected/raced enable): a probe no shell answered is not
+ * an answer, and an `enabled=false` answer is never a user decision here (there
+ * is no off switch). Both are retried with bounded backoff for as long as the
+ * editor is mounted, because a single stale write that disables the shell parks
+ * the render worker while audio keeps playing — a frozen picture that looks
+ * exactly like a decoder stall.
  */
 
 import { isNativeShell } from "../bridge/native-event-bridge";
@@ -52,9 +56,24 @@ export function startNativePreviewAlwaysOn(): () => void {
 				const enabled = config.enabled;
 				setNativePreviewGate(enabled);
 				if (!enabled) {
+					// The shell answered OFF. With no toggle in the product this
+					// is never a user decision: it is a stale/racing write (or a
+					// rejection) that would park the render worker while the
+					// transport keeps playing — the frozen-picture, moving-audio
+					// signature. Do NOT give up; re-assert the always-on intent
+					// with backoff so the pipeline heals itself.
 					clearNativePreviewImage();
+					pvLog(
+						`preview always-on NOT confirmed (shell enabled=false) attempt=${attempt} — retrying`,
+					);
+					timer = setTimeout(
+						enable,
+						Math.min(RETRY_BASE_MS * 2 ** attempt, RETRY_MAX_MS),
+					);
+					attempt += 1;
 					return;
 				}
+				attempt = 0;
 				if ((getNativeTransport()?.playing ?? false) === false) {
 					// The render worker only streams while playing; on a fresh
 					// launch (enabled, paused, nothing played) one on-demand
