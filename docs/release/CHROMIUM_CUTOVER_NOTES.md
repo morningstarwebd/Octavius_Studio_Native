@@ -54,7 +54,7 @@ plan's §6 build/run order exactly.
 
 | Item | Result |
 |---|---|
-| E.1 `tauri.conf.json` resources | Confirmed correct: `"browser-runtime/*": "browser/"` |
+| E.1 `tauri.conf.json` resources | Corrected 2026-10-21: `"browser-runtime": "browser/"` — a **directory** source, not a glob. `browser-runtime/*` and `browser-runtime/**/*` both fail: the first ships no subdirectories at all (Chromium needs `locales/en-US.pak`), the second flattens the whole tree so Chromium's four `manifest.json` files (root, `IwaKeyDistribution/`, `MEIPreload/`, `hyphen-data/`) collide in `browser\` and WiX ICE30 aborts the MSI with `LGHT0204`. A directory source is walked and keeps the tree intact. |
 | E.2 `build.rs` gate | Shipped; see A.2 |
 | E.3 Unit tests | New tests added in `chromium_host.rs`: auth prompt, download origin tab, unmapped-download refusal, `Target.targetCreated` tab + worker ignore, detached frame mapping, native-input promotion / lone scroll / agent suppression, runtime path shape |
 | E.4 Native smoke | New `tests/smoke_browser.rs` (gated on `OCTAVIUS_BROWSER_SMOKE=1`) verifies manifest pinning, required files, `chrome.exe` version, and CDP `/json/version` |
