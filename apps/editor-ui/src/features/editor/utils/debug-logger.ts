@@ -70,9 +70,27 @@ function videoDebugAllowed(): boolean {
 let _frameCount = 0;
 let _lastFrameTime = 0;
 
-// RenderMs bridge: composition.tsx writes the PRIOR commit's React Profiler
-// actualDuration to window.__compositionRenderMs on every render; this reads it
-// for FRAME SKIP lines so a single capture filter carries both numbers.
+// Aggregated frame-skip state — one summary line per second.
+let _frameSkipCounterAtLastSummary = 0;
+let _worstDeltaSinceLastSummary = 0;
+
+/**
+ * The last time the per-event FRAME SKIP warn was printed.
+ *
+ * SEPARATE from `_lastFrameSkipSummary`: the warn and the aggregate summary
+ * have independent cadences, and sharing one timestamp made them mutually
+ * exclusive — the warn consumed the window, so the summary never fired.
+ */
+let _lastFrameSkipConsole: number = 0;
+/** The last time the aggregated FRAME SKIP SUMMARY was printed. */
+let _lastFrameSkipSummary: number = 0;
+const FRAME_SKIP_CONSOLE_INTERVAL = 1000; // ms
+
+/**
+ * RenderMs bridge: composition.tsx writes the PRIOR commit's React Profiler
+ * actualDuration to window.__compositionRenderMs on every render; this reads it
+ * for FRAME SKIP lines so a single capture filter carries both numbers.
+ */
 function __readRenderMs(): number {
   if (typeof window === "undefined") return 0;
   const n = (window as any).__compositionRenderMs;
@@ -101,22 +119,58 @@ export function getFrameCount(): number {
   return _frameCount;
 }
 
+/** Test-only: clear the frame-skip throttle and its accumulators. */
+export function __resetFrameSkipThrottleForTests(): void {
+  _lastFrameTime = 0;
+  _lastFrameSkipConsole = 0;
+  _lastFrameSkipSummary = 0;
+  _frameSkipCounterAtLastSummary = 0;
+  _worstDeltaSinceLastSummary = 0;
+}
+
 // Call this from the playhead RAF loop to increment the frame counter
 export function tickFrame(): number {
   const now = performance.now();
   if (_lastFrameTime > 0) {
     const delta = now - _lastFrameTime;
     const perf = `renderMs:${__readRenderMs()}ms ${__readStorePerf()} ${__readMediaPerf()}`;
-    if (delta > 33) {
-      // >2 frames worth at 30fps
-      console.warn(
-        `[VideoDebug:raf] FRAME SKIP #${_frameCount}: ${delta.toFixed(1)}ms gap (expected ~33ms at 30fps) @${now.toFixed(0)}ms ${perf}`,
+    // Track the worst gap seen in the current summary window.
+    if (delta > _worstDeltaSinceLastSummary) {
+      _worstDeltaSinceLastSummary = delta;
+    }
+    // ── Per-event throttling: at most one console.warn per second ───────────
+    if (delta > 33 || delta > 50) {
+      if (now - _lastFrameSkipConsole >= FRAME_SKIP_CONSOLE_INTERVAL) {
+        _lastFrameSkipConsole = now;
+        if (delta > 33) {
+          // >2 frames worth at 30fps
+          console.warn(
+            `[VideoDebug:raf] FRAME SKIP #${_frameCount}: ${delta.toFixed(1)}ms gap (expected ~33ms at 30fps) @${now.toFixed(0)}ms ${perf}`,
+          );
+        } else if (delta > 50) {
+          // Large skip — likely a major thread block
+          console.warn(
+            `[VideoDebug:raf] LARGE FRAME SKIP #${_frameCount}: ${delta.toFixed(1)}ms gap @${now.toFixed(0)}ms ${perf}`,
+          );
+        }
+      }
+    }
+    // ── Aggregated 1/s summary ────────────────────────────────────────────
+    // Track skipped-frame count and worst delta since last summary using
+    // module-level accumulators. Emit one consolidated line per second so the
+    // UI thread is not flooded with per-task output.
+    if (now - _lastFrameSkipSummary >= FRAME_SKIP_CONSOLE_INTERVAL) {
+      const framesSinceLast = _frameCount - _frameSkipCounterAtLastSummary;
+      const worst = _worstDeltaSinceLastSummary;
+      console.log(
+        `[VideoDebug:raf] FRAME SKIP SUMMARY: framesSinceLast=${framesSinceLast} worstDeltaMs=${worst.toFixed(
+          1,
+        )}ms frameCount=${_frameCount} @${now.toFixed(0)}ms`,
       );
-    } else if (delta > 50) {
-      // Large skip — likely a major thread block
-      console.warn(
-        `[VideoDebug:raf] LARGE FRAME SKIP #${_frameCount}: ${delta.toFixed(1)}ms gap @${now.toFixed(0)}ms ${perf}`,
-      );
+      // Reset accumulators for the next second
+      _frameSkipCounterAtLastSummary = _frameCount;
+      _worstDeltaSinceLastSummary = 0;
+      _lastFrameSkipSummary = now;
     }
   }
   _lastFrameTime = now;
