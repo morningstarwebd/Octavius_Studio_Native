@@ -300,6 +300,14 @@ pub struct RenderPipeline {
     /// `clip_id` the still fail-loudly verdict needs without the executor
     /// having to know about timeline clips.
     last_src_clips: Vec<(String, String)>,
+    /// Whether THIS pipeline records the per-frame performance samples.
+    ///
+    /// The desktop shell records them itself — it has the queue and delivery
+    /// stages the renderer cannot see — so it claims the producer role at
+    /// startup and the renderer stays quiet. In the EXPORT runtime there is
+    /// no shell, so the renderer claims the role and the bake is measured by
+    /// the same schema the preview uses.
+    perf_producer: bool,
 }
 
 impl RenderPipeline {
@@ -341,6 +349,10 @@ impl RenderPipeline {
                         cancel: None,
                         last_backend: Backend::Gpu,
                         last_src_clips: Vec::new(),
+                        // The renderer is the sample producer only when nothing
+                        // else claimed the role first (the desktop shell does,
+                        // because it owns the queue and delivery stages).
+                        perf_producer: ner_protocol::perf::perf().claim_producer(),
                     };
                 }
                 Ok(None) => {
@@ -365,6 +377,10 @@ impl RenderPipeline {
             cancel: None,
             last_backend: Backend::Cpu,
             last_src_clips: Vec::new(),
+            // The renderer is the sample producer only when nothing
+            // else claimed the role first (the desktop shell does,
+            // because it owns the queue and delivery stages).
+            perf_producer: ner_protocol::perf::perf().claim_producer(),
         }
     }
 
@@ -406,6 +422,10 @@ impl RenderPipeline {
             cancel: None,
             last_backend: Backend::Gpu,
             last_src_clips: Vec::new(),
+            // The renderer is the sample producer only when nothing
+            // else claimed the role first (the desktop shell does,
+            // because it owns the queue and delivery stages).
+            perf_producer: ner_protocol::perf::perf().claim_producer(),
         }
     }
 
@@ -1006,6 +1026,35 @@ impl RenderPipeline {
                     gpu_timings.grading_us = nodes.grading_us;
                     gpu_timings.readback_us = nodes.readback_us;
                     gpu_timings.other_us = nodes.other_us.saturating_add(graph_build_us);
+                    // Into the shared performance ring, when this process has
+                    // no other sample producer. The desktop shell claims the
+                    // role first (it owns the queue and delivery stages), so
+                    // there the shell records and this stays quiet; in the
+                    // EXPORT runtime the renderer records the bake with the
+                    // SAME schema the preview uses.
+                    if self.perf_producer {
+                        let total_us = nodes.media_us
+                            + nodes.effect_us
+                            + nodes.transition_us
+                            + nodes.composite_us
+                            + nodes.grading_us
+                            + nodes.readback_us
+                            + nodes.other_us;
+                        let sample = ner_protocol::perf::FrameSampleBuilder::new()
+                            .identity(evaluated.frame_index, 0, 0, 0, 0)
+                            .sizes(self.width, self.height, self.width, self.height)
+                            .stage("decode", nodes.media_us)
+                            .stage("effect", nodes.effect_us)
+                            .stage("transition", nodes.transition_us)
+                            .stage("composite", nodes.composite_us)
+                            .stage("grade", nodes.grading_us)
+                            .stage("readback", nodes.readback_us)
+                            .stage("gpu_execute", total_us)
+                            .timing(total_us, 0)
+                            .counts(gpu_timings.visible_clips, 0, 0, 0, 0)
+                            .build();
+                        ner_protocol::perf::perf().record(sample);
+                    }
                     self.last_backend = Backend::Gpu;
                     result = Some(RenderedFrame {
                         width: self.width,
