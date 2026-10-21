@@ -353,6 +353,254 @@ fn a_third_source_window_is_deferred_and_evicts_nothing() {
     );
 }
 
+/// THE FRAME THE RENDERER ASKED FOR MUST ARRIVE — EVEN WHEN THE CHILD WAS
+/// OPENED AHEAD OF IT.
+///
+/// This is the transition's incoming side, in one test. The warmer opens the
+/// child at the position it was asked to warm; the renderer then asks for a
+/// position the child cannot reach (a child seeked forward never produces a
+/// frame before its seek point). The old coverage test claimed the child
+/// "covered" the earlier request, so the child was never repositioned and the
+/// frame never arrived — the incoming layer of the blend stayed empty.
+///
+/// The contract this pins:
+/// 1. a request the child cannot serve is a MISS (never a wrong frame);
+/// 2. priming the CURRENT position repositions the consumer's own window;
+/// 3. after that, the requested frame is served.
+#[test]
+fn a_frame_requested_at_the_current_position_is_served_after_the_current_position_is_primed() {
+    let stream = StreamingVideoProvider::open_blocking(&testsrc_long_video_path())
+        .expect("open long stream fixture");
+
+    // The warmer opens the child ONE FRAME AHEAD of the requested position
+    // (the old warm policy warmed "the next frames", never "this frame").
+    stream.prime_for_consumer("clip-a", 33.333);
+    assert_eq!(
+        stream.live_window_count(),
+        1,
+        "the consumer's window is open — and it is the consumer's OWN window"
+    );
+
+    // The renderer asks for the CURRENT frame (0 ms). The child was seeked
+    // to 33.333 ms, so it can never produce it: the answer must be a MISS,
+    // never a frame from the wrong timestamp.
+    let early = stream.try_get_frame_for("clip-a", 0.0);
+    assert!(
+        early.is_none(),
+        "a child seeked past the request must miss, never serve a wrong frame"
+    );
+
+    // Now the current position is primed: the consumer's own window is
+    // repositioned onto it.
+    stream.prime_for_consumer("clip-a", 0.0);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut hit = None;
+    while std::time::Instant::now() < deadline && hit.is_none() {
+        hit = stream.try_get_frame_for("clip-a", 0.0);
+        if hit.is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    let hit = hit.expect("the frame the renderer asked for must arrive");
+    assert!(
+        hit.pts_ms.abs() < 1.0,
+        "the served frame must be the requested one, got {} ms",
+        hit.pts_ms
+    );
+}
+
+/// THE POOL MUST NOT STARVE.
+///
+/// A full window pool used to defer every further request FOREVER: the live
+/// path only peeks and never opens a window, so a deferred warm request
+/// meant the frame never arrived — for the rest of the session. A window
+/// nobody has read since it was opened cannot be the cursor the render is
+/// reading, so it may be recycled instead.
+#[test]
+fn a_full_window_pool_is_rescued_by_recycling_a_window_nobody_read() {
+    let stream = StreamingVideoProvider::open_blocking(&testsrc_long_video_path())
+        .expect("open long stream fixture");
+
+    stream.prime_for_consumer("clip-a", 0.0);
+    stream.prime_for_consumer("clip-b", 6_500.0);
+    assert_eq!(stream.live_window_count(), 2, "two windows are open");
+    assert_eq!(
+        stream.capacity_deferrals(),
+        0,
+        "two windows fit — nothing was deferred"
+    );
+
+    // A third consumer: the pool is full and no window of ours exists. The
+    // two open windows have never been read, so one of them is recycled.
+    // (4 000 ms is outside BOTH windows' reach: window A plays forward from
+    // 0 ms for at most three seconds, and window B sits at 6 500 ms.)
+    stream.prime_for_consumer("clip-c", 4_000.0);
+    assert_eq!(
+        stream.capacity_deferrals(),
+        0,
+        "a full pool must be rescued by recycling, not by deferring forever"
+    );
+    assert_eq!(
+        stream.recycled_windows(),
+        1,
+        "exactly one window was recycled"
+    );
+    assert_eq!(
+        stream.live_window_count(),
+        2,
+        "the pool stays bounded after the recycle"
+    );
+}
+
+/// A WINDOW THAT A CONSUMER IS READING MUST NEVER BE RECYCLED.
+///
+/// The recycle rule is "nobody has read it since it was opened". A window
+/// that IS being read belongs to a live consumer, and taking it would move
+/// the cursor under a picture that is on screen. The typed deferral is the
+/// honest answer in that case — and it is the answer a caller can recognise.
+#[test]
+fn a_window_that_was_read_is_not_recycled() {
+    let stream = StreamingVideoProvider::open_blocking(&testsrc_long_video_path())
+        .expect("open long stream fixture");
+
+    stream.prime_for_consumer("clip-a", 0.0);
+    stream.prime_for_consumer("clip-b", 6_500.0);
+
+    // READ from both windows: both are now live cursors.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut read_a = false;
+    let mut read_b = false;
+    while std::time::Instant::now() < deadline && !(read_a && read_b) {
+        read_a = read_a || stream.try_get_frame_for("clip-a", 0.0).is_some();
+        read_b = read_b || stream.try_get_frame_for("clip-b", 6_500.0).is_some();
+        if !(read_a && read_b) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    assert!(read_a && read_b, "both windows must serve their own frames");
+
+    // A third consumer with the pool full: both windows are being read, so
+    // neither may be recycled — the request is DEFERRED with a typed error.
+    // (4 000 ms is outside BOTH windows' reach: window A plays forward from
+    // 0 ms for at most three seconds, and window B sits at 6 500 ms.)
+    let error = stream
+        .ensure_source_window_for("clip-c", 4_000.0)
+        .expect_err("a third window must be refused while both cursors are read");
+    assert!(
+        error.to_string().contains(CAPACITY_EXHAUSTED),
+        "the refusal must be a TYPED capacity outcome, got: {error:#}"
+    );
+    assert_eq!(
+        stream.recycled_windows(),
+        0,
+        "a window a consumer is reading must never be recycled"
+    );
+    assert_eq!(stream.capacity_deferrals(), 1);
+    assert_eq!(
+        stream.live_window_count(),
+        2,
+        "a deferred request must not evict a live window another consumer may hold"
+    );
+}
+
+/// THE LAST VALID FRAME — THE ZERO-BYTE NEAR-END DECODE, PINNED.
+///
+/// The transition's outgoing side asks for the media's TAIL: a source time
+/// at (or past) the last decodable packet. The container's duration
+/// overshoots that packet (observed 9.11 s container vs 9.0757 s last
+/// packet), and ffmpeg's `-ss T` DISCARDS every frame before T — so a seek
+/// at the container's estimate lands 0.04 ms past the real last packet and
+/// yields ZERO bytes ("frame_too_small: 0 bytes").
+///
+/// The old behaviour then spent a SECOND spawn stepping back a WHOLE frame,
+/// and served a frame one frame earlier than the last valid one. The seek
+/// now steps back HALF a frame, which lands ON the real last frame (ffmpeg
+/// emits the first frame at or after the seek point) — one spawn, and the
+/// last VALID frame.
+#[test]
+fn a_request_past_the_end_resolves_to_the_last_valid_frame() {
+    // The DEAD-ZONE fixture is the production case: the container duration
+    // overshoots the video stream's end (2.0 s of picture inside a 2.09 s
+    // container), so a request for the container's tail has NO frame at that
+    // position at all.
+    let path = testsrc_deadzone_path();
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("open dead-zone fixture");
+    let duration = stream.duration_ms();
+    let frame_dur = 1000.0 / stream.fps();
+    let last_frame = stream
+        .last_frame_pts_ms()
+        .expect("the probe must establish the media's real last frame");
+
+    // Past the end of the media — the transition's outgoing side.
+    let requested = duration + 100.0;
+    let frame = stream
+        .get_frame(requested)
+        .expect("a request past the end must resolve to a real frame");
+    assert!(
+        !frame.synthetic,
+        "the tail must be a real frame, never a placeholder"
+    );
+    assert_eq!(
+        frame.data.len(),
+        (64 * 64 * 4) as usize,
+        "the tail frame must carry real pixels, never a zero-byte decode"
+    );
+    assert!(
+        (frame.pts_ms - last_frame).abs() <= frame_dur,
+        "the tail must resolve to the media's LAST VALID frame ({} ms), not a \
+         fabricated one (served {} ms)",
+        last_frame,
+        frame.pts_ms
+    );
+    assert_eq!(
+        stream.fallback_tail_attempts(),
+        1,
+        "the tail must resolve in ONE seek: the seek position has to land on a \
+         frame that exists, not in the container's dead zone (a second spawn is \
+         the 341 ms / 449 ms media fetch)"
+    );
+}
+
+/// THE RENDER MUST NOT PAY FOR THE TAIL.
+///
+/// The tail has no streaming answer (a child seeked there produces zero
+/// bytes), so the tail frame is resolved ONCE by the warmer and memoized;
+/// the render's request is then a cache hit. Without the memo the render
+/// thread spawns a decoder for every tail frame it is asked for — the
+/// 341 ms / 449 ms media fetches that made one frame cost 936 ms.
+#[test]
+fn the_warmer_resolves_the_tail_so_the_render_never_spawns_for_it() {
+    let path = testsrc_deadzone_path();
+    let stream = StreamingVideoProvider::open_blocking(&path).expect("open dead-zone fixture");
+    let duration = stream.duration_ms();
+    let tail = duration + 100.0;
+
+    // The warmer (off the render thread) resolves the tail.
+    stream.prime_for_consumer("clip-a", tail);
+    let restarts_after_prime = stream.stream_restarts();
+
+    // The render asks for the same position.
+    let frame = stream
+        .get_frame(tail)
+        .expect("the memoized tail frame must be served");
+    assert_eq!(
+        stream.stream_restarts(),
+        restarts_after_prime,
+        "the render must NOT spawn a decoder for a memoized tail frame"
+    );
+    let last_frame = stream
+        .last_frame_pts_ms()
+        .expect("the probe must establish the media's real last frame");
+    assert!(
+        (frame.pts_ms - last_frame).abs() <= 1000.0 / stream.fps(),
+        "the memoized tail frame must be the last VALID frame, got {} ms (the \
+         media's last frame is {} ms)",
+        frame.pts_ms,
+        last_frame
+    );
+}
+
 /// Whatever a peek returns for a live position is either a miss or the exact
 /// frame — never a wrong frame.
 #[test]
