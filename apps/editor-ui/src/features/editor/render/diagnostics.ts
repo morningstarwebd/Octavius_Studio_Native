@@ -28,6 +28,10 @@ export enum DiagLevel {
 }
 
 let currentLevel: DiagLevel = DiagLevel.BASIC;
+// Throttle long-task console output to 1/s so the UI thread is not flooded
+// per-task; aggregated reports remain available via the ring buffer and
+// the per-second flushLongTaskWindow() console line.
+let _lastLongTaskConsole: number = 0;
 
 export function getDiagLevel(): DiagLevel {
   return currentLevel;
@@ -418,16 +422,21 @@ function emit(type: string, data?: unknown): void {
   }
   eventIndex++;
 
-  // Console output gated by level
+  // Console output gated by level; long-task events are aggregated per-second
+  // via flushLongTaskWindow() — do not emit per-task console lines to avoid
+  // UI-thread flood. The ring buffer and perf-probe aggregation remain active.
   if (currentLevel >= DiagLevel.BASIC) {
     const ctxStr = event.ctx.segmentId ? ` seg=${event.ctx.segmentId}` : "";
     const prefix = `[${sessionId}] ${(t / 1000).toFixed(3)}s`;
     const dataStr = data ? ` ${JSON.stringify(data).slice(0, 200)}` : "";
-    if (type === "snapshot-suppressed" || type === "failure" || type === "session-start" || type.includes("STARVATION") || type.includes("DRIFT") || type.includes("ERROR") || type.includes("LOST")) {
-      console.warn(`${prefix} ${type}${ctxStr}${dataStr}`);
-    } else {
-      console.log(`${prefix} ${type}${ctxStr}${dataStr}`);
+    if (type !== "long-task") {
+      if (type === "snapshot-suppressed" || type === "failure" || type === "session-start" || type.includes("STARVATION") || type.includes("DRIFT") || type.includes("ERROR") || type.includes("LOST")) {
+        console.warn(`${prefix} ${type}${ctxStr}${dataStr}`);
+      } else {
+        console.log(`${prefix} ${type}${ctxStr}${dataStr}`);
+      }
     }
+    // long-task aggregated output is handled in flushLongTaskWindow()
   }
 
   // Notify subscribers
@@ -556,17 +565,68 @@ function flushLongTaskWindow(): void {
   if (now - _longTaskWindow.windowStart < 1000) return;
   _longTaskWindow.windowStart = now;
   if (_longTaskWindow.count === 0) return;
+  const count = _longTaskWindow.count;
+  const totalMs = _longTaskWindow.totalMs;
+  const worstMs = _longTaskWindow.worstMs;
+  const worstMarks = _longTaskWindow.worstMarks;
   mergePerfSection("long-tasks", {
     windowMs: 1000,
-    count: _longTaskWindow.count,
-    totalMs: Math.round(_longTaskWindow.totalMs * 100) / 100,
-    worstMs: Math.round(_longTaskWindow.worstMs * 100) / 100,
-    worstMarks: _longTaskWindow.worstMarks,
+    count,
+    totalMs: Math.round(totalMs * 100) / 100,
+    worstMs: Math.round(worstMs * 100) / 100,
+    worstMarks,
   });
+  // Consolidated console output: one line per second, replacing per-task logs.
+  const worstMarkNames = worstMarks.map((m) => m.name).join(", ");
+  console.log(
+    `[${sessionId}] long-tasks: count=${count} totalMs=${totalMs.toFixed(
+      1,
+    )}ms worstMs=${worstMs.toFixed(1)}ms worstMarks=${worstMarkNames || "none"}`,
+  );
   _longTaskWindow.count = 0;
   _longTaskWindow.totalMs = 0;
   _longTaskWindow.worstMs = 0;
   _longTaskWindow.worstMarks = [];
+}
+
+/**
+ * Accumulate one observed long task into the rolling 1-second window and
+ * flush it when the window is due.
+ *
+ * Extracted so the Long Tasks observer and the tests drive the SAME
+ * aggregation: the window arithmetic and the summary line are the production
+ * path, not a test-only re-implementation.
+ */
+export function noteLongTask(
+  duration: number,
+  marks: { name: string; duration: number }[],
+): void {
+  _longTaskWindow.count++;
+  _longTaskWindow.totalMs += duration;
+  if (duration > _longTaskWindow.worstMs) {
+    _longTaskWindow.worstMs = duration;
+    _longTaskWindow.worstMarks = marks.map((m) => ({
+      name: m.name,
+      duration: m.duration,
+    }));
+  }
+  flushLongTaskWindow();
+}
+
+/** Test-only: force the 1-second long-task aggregate window to flush. */
+export function __flushLongTaskWindowForTests(): void {
+  // Pretend the window started a second ago, so the flush is due.
+  _longTaskWindow.windowStart = performance.now() - 1001;
+  flushLongTaskWindow();
+}
+
+/** Test-only: clear the long-task window so one test cannot leak into the next. */
+export function __resetLongTaskWindowForTests(): void {
+  _longTaskWindow.count = 0;
+  _longTaskWindow.totalMs = 0;
+  _longTaskWindow.worstMs = 0;
+  _longTaskWindow.worstMarks = [];
+  _longTaskWindow.windowStart = performance.now();
 }
 
 function initLongTaskObserver(): void {
@@ -601,16 +661,10 @@ function initLongTaskObserver(): void {
           startTime - LONG_TASK_MARK_PAD_MS,
           startTime + duration,
         );
-        _longTaskWindow.count++;
-        _longTaskWindow.totalMs += duration;
-        if (duration > _longTaskWindow.worstMs) {
-          _longTaskWindow.worstMs = duration;
-          _longTaskWindow.worstMarks = marks.map((m) => ({
-            name: m.name,
-            duration: m.duration,
-          }));
-        }
-        flushLongTaskWindow();
+        // The rolling 1-second window: ONE console line per second replaces
+        // one line per task. The per-task evidence still reaches the ring
+        // buffer and every subscriber below.
+        noteLongTask(duration, marks);
 
         emit("long-task", {
           duration,
