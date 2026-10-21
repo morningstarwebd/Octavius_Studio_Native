@@ -146,6 +146,19 @@ struct VideoInfo {
     height: u32,
     fps: f64,
     duration_ms: f64,
+    /// The PTS of the LAST video packet — the media's real decoded frame
+    /// range, in milliseconds.
+    ///
+    /// The container's duration is NOT this: it routinely overshoots the
+    /// video stream's end (observed 9.11 s container vs 9.0757 s last
+    /// packet, and a longer audio track makes the gap arbitrary). A seek at
+    /// the container's estimate therefore lands PAST the last frame, ffmpeg
+    /// discards every earlier frame and returns ZERO bytes, and the decoder
+    /// has to spend another spawn stepping back to a frame that exists.
+    ///
+    /// `None` when ffprobe could not answer (the container estimate is then
+    /// used, and the tail ladder covers the gap).
+    last_pts_ms: Option<f64>,
 }
 
 /// Upper bound for one synchronous ffmpeg probe (`-i` header read).
@@ -528,7 +541,72 @@ fn probe_video_sync_with_timeout(path: &Path, timeout: Duration) -> Result<Video
     let output = run_ffmpeg_bounded(&mut cmd, timeout.min(FFMPEG_PROBE_TIMEOUT), "probe", path, &|| false)
         .context("Failed to run ffmpeg")?;
     let stderr = String::from_utf8_lossy(&output.stderr);
-    parse_video_info(&stderr)
+    let mut info = parse_video_info(&stderr)?;
+    // The media's REAL last frame. Best-effort: a failure here must not fail
+    // the open — the container estimate plus the tail ladder still resolve the
+    // tail, just with one more spawn.
+    info.last_pts_ms = probe_last_video_pts(path, info.duration_ms, timeout);
+    Ok(info)
+}
+
+/// The PTS of the media's last video packet, in milliseconds.
+///
+/// WHY
+/// ---
+/// The container's duration is the max over the tracks, so it routinely
+/// overshoots the VIDEO stream's end — by one frame in the common case, and
+/// by an arbitrary amount when the file carries a longer audio track. A seek
+/// at the container's estimate lands past the last frame; ffmpeg's `-ss T`
+/// discards every frame before T, so the decode returns ZERO bytes and the
+/// decoder has to spend another spawn stepping back.
+///
+/// Reading the last packet's PTS gives the media's real decoded frame range,
+/// so the tail seek can land ON the last frame — one spawn, exact pixels.
+///
+/// The read is bounded to the file's LAST TWO SECONDS (`-read_intervals`),
+/// so it does not walk a long file's whole packet index.
+fn probe_last_video_pts(path: &Path, duration_ms: f64, timeout: Duration) -> Option<f64> {
+    let ffprobe = find_ffprobe().ok()?;
+    let start_sec = (duration_ms / 1000.0 - 2.0).max(0.0);
+    let mut cmd = StdCommand::new(&ffprobe);
+    cmd.arg("-v")
+        .arg("error")
+        .arg("-read_intervals")
+        // `start` (no duration): ffprobe seeks to the keyframe before it and
+        // reads to the end of the file. A `%` duration would be a PERCENTAGE
+        // of the file, not seconds — `6.000%2` reads 2 % of the file, which
+        // is how this probe first answered with a packet from 1.8 s.
+        .arg(format!("{start_sec:.3}"))
+        .arg("-select_streams")
+        .arg("v:0")
+        .arg("-show_entries")
+        .arg("packet=pts_time")
+        .arg("-of")
+        .arg("csv=p=0")
+        .arg(path);
+    let output = run_ffmpeg_bounded(
+        &mut cmd,
+        timeout.min(FFMPEG_PROBE_TIMEOUT),
+        "probe-last-pts",
+        path,
+        &|| false,
+    )
+    .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout
+        .lines()
+        .filter_map(|line| line.trim().parse::<f64>().ok())
+        .filter(|pts| pts.is_finite() && *pts >= 0.0)
+        .fold(None::<f64>, |acc, pts| {
+            Some(match acc {
+                Some(best) if best >= pts => best,
+                _ => pts,
+            })
+        })
+        .map(|pts| pts * 1000.0)
 }
 
 fn parse_video_info(output: &str) -> Result<VideoInfo> {
@@ -599,6 +677,7 @@ fn parse_video_info(output: &str) -> Result<VideoInfo> {
         height,
         fps,
         duration_ms,
+        last_pts_ms: None,
     })
 }
 
@@ -721,6 +800,37 @@ pub struct DecodeStallSummary {
     pub max_total_us: u64,
 }
 
+/// The live-stream state of one frame provider, readable through
+/// [`FrameProvider::stream_diagnostics`] without a downcast.
+///
+/// WHY IT EXISTS
+/// -------------
+/// A media node that could not get its frame used to report only THAT it
+/// missed. The terminal then showed "media-not-ready" and left the reader
+/// to guess whether the decoder was dead, starved, mis-positioned, or
+/// simply had no window for that source position. This snapshot answers the
+/// "why" with numbers, so the log line can name the cause instead of the
+/// symptom.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StreamDiagnostics {
+    /// Live source windows this provider currently holds.
+    pub live_windows: usize,
+    /// Requests DEFERRED because the window pool was full.
+    pub capacity_deferrals: u64,
+    /// Windows RECYCLED (re-opened for another position) to rescue a request
+    /// the full pool could not serve.
+    pub recycled_windows: u64,
+    /// How often the ffmpeg child was (re)spawned.
+    pub restarts: u64,
+    /// Live peeks that served a frame.
+    pub try_hits: u64,
+    /// Live peeks that could not serve a frame.
+    pub try_misses: u64,
+    /// The most recent peek-miss reason, as a short stable token
+    /// (`stream-not-covering`, `buffer-empty`, `dead-tail-unmemoized`).
+    pub last_miss_reason: String,
+}
+
 /// Marker text for preview-generation cancellation errors.
 ///
 /// A provider whose installed cancel flag is set (the worker already targets
@@ -786,6 +896,19 @@ pub trait FrameProvider: Send + Sync {
         None
     }
 
+    /// Non-blocking peek for a NAMED consumer — the clip's own provider key
+    /// (`{src}\u{1}{clip_id}`).
+    ///
+    /// A provider that holds source windows for more than one clip must not
+    /// let one clip read another clip's window: that window may sit at a
+    /// different source timestamp, and the renderer would publish the wrong
+    /// picture. The default delegates to [`FrameProvider::try_get_frame`],
+    /// which is correct for every provider that serves one position at a
+    /// time.
+    fn try_get_frame_for(&self, _consumer: &str, time_ms: f64) -> Option<VideoFrame> {
+        self.try_get_frame(time_ms)
+    }
+
     /// Off-loop decode priming for live playback: make a future `time_ms`
     /// cheaper to serve WITHOUT consuming anything the live tick still needs.
     /// Runs on the background warmer thread, which has no frame budget, so
@@ -803,6 +926,50 @@ pub trait FrameProvider: Send + Sync {
     /// must be overridden by any provider with shared stream state.
     fn prime_for(&self, time_ms: f64) {
         let _ = self.get_frame(time_ms);
+    }
+
+    /// Off-loop priming for a NAMED consumer — the clip's own provider key.
+    ///
+    /// The consumer's own source window is opened (or repositioned) for it;
+    /// no other consumer's window is touched. This is what lets two clips of
+    /// the same file that are live at the same instant each hold their own
+    /// source position without stealing each other's cursor.
+    ///
+    /// The default delegates to [`FrameProvider::prime_for`].
+    fn prime_for_consumer(&self, _consumer: &str, time_ms: f64) {
+        self.prime_for(time_ms);
+    }
+
+    /// The transport frame index the NEXT request belongs to.
+    ///
+    /// The shell installs it before every render, so a provider-side log
+    /// line (a peek miss, a tail resolution, a prime) can be joined with the
+    /// shell's own line for the same frame. Without it the decoder's lines
+    /// carry a WORKER tick counter while the shell's carry the transport's
+    /// frame index — two different numbers, so the two logs cannot be read
+    /// as one story.
+    ///
+    /// `None` for a provider nobody installed a frame index on.
+    fn frame_context(&self) -> Option<u64> {
+        None
+    }
+
+    /// Install the transport frame index of the frame being rendered.
+    ///
+    /// The default does nothing; a provider that logs needs it.
+    fn note_frame_index(&self, _frame_index: u64) {}
+
+    /// The provider's live-stream state, when it has one.    ///
+    /// Diagnostic only. A caller that missed a frame asks the provider WHY
+    /// (`last_miss_reason`) and what the pool looked like
+    /// (`live_windows`, `capacity_deferrals`, `recycled_windows`), so the
+    /// terminal can name the cause instead of only the symptom.
+    ///
+    /// The default is `None` so a provider with no stream (an image, a
+    /// one-shot decoder, a test fake) answers honestly instead of reporting
+    /// zeroes that look like a healthy stream.
+    fn stream_diagnostics(&self) -> Option<StreamDiagnostics> {
+        None
     }
 
     /// Correlated live-tick identifier for Task-1 tracing: the render worker
@@ -1101,6 +1268,14 @@ pub struct VideoProvider {
     /// Tail-zone requests resolved to a real frame (rung-1 hit or hold-last
     /// rescue). Read via `stall_summary` as `fallbacks`.
     tail_resolves: AtomicU64,
+    /// EVERY ffmpeg seek spent on a tail-zone request.
+    ///
+    /// The honest cost of a tail: one spawn is the target (the seek lands on
+    /// a frame that exists). Two means the first seek hit the container's
+    /// dead zone and a second spawn had to step back to a real frame — the
+    /// 341 ms / 449 ms media fetch that turned one transition frame into a
+    /// 936 ms render.
+    tail_attempts: AtomicU64,
     /// Lowest source timestamp at/above which decode already proved there is
     /// no frame (end-of-stream floor, per asset). Requests here return the
     /// cached final frame with zero ffmpeg spawns instead of re-running the
@@ -1111,10 +1286,38 @@ pub struct VideoProvider {
     /// verbatim for requests at/above [`Self::eos_from_ms`]; updated on every
     /// successful decode so the held frame is always the freshest real one.
     last_good: std::sync::Mutex<Option<VideoFrame>>,
+    /// The media's REAL last frame (the last video packet's PTS), when the
+    /// probe could establish it.
+    ///
+    /// The tail seek lands HERE, so it lands on a frame that exists. Without
+    /// it the tail seek uses the container's estimate, which routinely
+    /// overshoots the video stream's end and makes ffmpeg return zero bytes.
+    last_pts_ms: Option<f64>,
 }
 
 impl VideoProvider {
     const DEFAULT_CACHE_SIZE: usize = 32;
+
+    /// How many ffmpeg seeks this provider spent on tail-zone requests.
+    ///
+    /// One per tail request is the target; two means the first seek landed in
+    /// the container's dead zone and a second spawn had to step back to a
+    /// frame that exists — the 341 ms / 449 ms media fetch that turned one
+    /// transition frame into a 936 ms render.
+    pub fn tail_attempts(&self) -> u64 {
+        self.tail_attempts.load(Ordering::Relaxed)
+    }
+
+    /// Remember a proven end-of-stream floor for this asset.
+    ///
+    /// The floor is what lets every request at/above it be served from the
+    /// held final frame with ZERO ffmpeg spawns. The streaming leg knows the
+    /// overshoot (it sees the raw request); the one-shot leg does not,
+    /// because it is handed an already-clamped position — so the streaming
+    /// leg pushes the evidence down here.
+    pub fn note_eos_floor(&self, rescued_pts_ms: f64) {
+        self.note_eos(rescued_pts_ms);
+    }
 
     /// Build without probing (probe already done at open): the streaming
     /// fallback's persistent instance and unit tests share this so every
@@ -1125,6 +1328,22 @@ impl VideoProvider {
         duration_ms: f64,
         fps: f64,
         path: PathBuf,
+    ) -> Self {
+        Self::from_parts_with_last_pts(width, height, duration_ms, fps, path, None)
+    }
+
+    /// [`Self::from_parts`] with the media's real last frame.
+    ///
+    /// `last_pts_ms` is the last video packet's PTS: the tail seek lands on
+    /// it, so the tail resolves in ONE spawn instead of a zero-byte seek plus
+    /// a step-back.
+    pub(crate) fn from_parts_with_last_pts(
+        width: u32,
+        height: u32,
+        duration_ms: f64,
+        fps: f64,
+        path: PathBuf,
+        last_pts_ms: Option<f64>,
     ) -> Self {
         Self {
             width,
@@ -1137,8 +1356,10 @@ impl VideoProvider {
             cancel_flag: std::sync::Mutex::new(None),
             tail_requests: AtomicU64::new(0),
             tail_resolves: AtomicU64::new(0),
+            tail_attempts: AtomicU64::new(0),
             eos_from_ms: std::sync::Mutex::new(None),
             last_good: std::sync::Mutex::new(None),
+            last_pts_ms,
         }
     }
 
@@ -1151,12 +1372,13 @@ impl VideoProvider {
             info.fps,
             info.duration_ms / 1000.0
         );
-        Ok(Self::from_parts(
+        Ok(Self::from_parts_with_last_pts(
             info.width,
             info.height,
             info.duration_ms,
             info.fps,
             path.to_path_buf(),
+            info.last_pts_ms,
         ))
     }
 
@@ -1223,19 +1445,37 @@ impl VideoProvider {
         }
     }
 
-    /// Last timestamp the container duration math still considers decodable.
-    /// This is a CONTAINER bound, not a stream bound: the video stream
-    /// routinely ends several frames earlier (observed 9.11 s container vs
-    /// 9.0757 s last packet), so hitting it proves nothing about the stream.
+    /// Last timestamp the source can actually produce.
+    ///
+    /// With the probe's last-packet PTS this is the media's REAL last frame.
+    /// Without it, this is a CONTAINER bound — the video stream routinely ends
+    /// several frames earlier (observed 9.11 s container vs 9.0757 s last
+    /// packet), so hitting it proves nothing about the stream.
     fn last_decodable_ms(&self) -> f64 {
-        (self.duration_ms - self.frame_duration_ms()).max(0.0)
+        self.last_pts_ms
+            .unwrap_or_else(|| (self.duration_ms - self.frame_duration_ms()).max(0.0))
+    }
+
+    /// The media's effective duration: the VIDEO stream's real end when the
+    /// probe established it, otherwise the container's duration.
+    ///
+    /// Every "how close to the end are we?" question must be asked about the
+    /// VIDEO, not the container: a file with a longer audio track has a
+    /// container that runs on past the last picture, and asking about the
+    /// container would put the whole last second of the picture into the
+    /// "source tail" fast path.
+    fn effective_duration_ms(&self) -> f64 {
+        match self.last_pts_ms {
+            Some(last) => (last + self.frame_duration_ms()).max(0.0),
+            None => self.duration_ms,
+        }
     }
 
     /// True only inside the source-boundary dead zone where a hold rescue is
     /// evidence of end-of-stream rather than a mid-file transient (same guard
     /// the streaming leg uses before memoizing a dead tail).
     fn in_eos_dead_zone(&self, requested_ms: f64) -> bool {
-        requested_ms >= self.duration_ms - self.frame_duration_ms() * 7.0
+        requested_ms >= self.effective_duration_ms() - self.frame_duration_ms() * 7.0
     }
 
     /// End-of-stream fast path: a request at/above the memoized floor returns
@@ -1330,7 +1570,7 @@ impl VideoProvider {
         // the same dead tail. Runs 2 and 3 do exactly that, so on this path
         // they are guaranteed zero-byte spawns on the render-critical path:
         // run the direct seek once, then step back to the last real frame.
-        let tail_zone = is_tail_zone(original_target_ms, self.duration_ms, self.fps);
+        let tail_zone = is_tail_zone(original_target_ms, self.effective_duration_ms(), self.fps);
         let near_end = tail_zone;
         if tail_zone {
             self.tail_requests.fetch_add(1, Ordering::Relaxed);
@@ -1363,7 +1603,41 @@ impl VideoProvider {
         // real frame.
         let target_ms = original_target_ms.min(max_ms);
 
-        let time_sec = target_ms / 1000.0;
+        // THE TAIL SEEK POSITION — the fix for the zero-byte near-end decode.
+        //
+        // `max_ms` is the last timestamp the source can produce: the media's
+        // REAL last frame when the probe established it, otherwise the
+        // container's estimate (which routinely overshoots the video stream's
+        // end — observed 9.11 s container vs 9.0757 s last packet).
+        //
+        // ffmpeg's `-ss T` DISCARDS every frame whose PTS is before T, so a
+        // seek at the container's estimate lands 0.04 ms PAST the real last
+        // packet and yields ZERO bytes — the observed "frame_too_small: 0
+        // bytes" — and the ladder has to spend ANOTHER spawn stepping back
+        // to a frame that exists.
+        //
+        // The seek position therefore depends on WHICH bound applies:
+        //
+        // * With the real last frame known: seek a hair BEFORE it (50 µs, so
+        //   the packet's own rounding can never discard it). One spawn, and
+        //   the served PTS is the media's real last frame.
+        // * Without it: step back half a frame from the container's estimate,
+        //   which lands inside the last frame for the usual one-frame
+        //   overshoot. ffmpeg emits the first frame at or after the seek
+        //   point, so the real last frame is still what comes out.
+        //
+        // The step applies ONLY when the request was actually clamped to the
+        // end. A request inside the file seeks exactly, as before.
+        let seek_ms = if tail_zone && original_target_ms >= max_ms {
+            match self.last_pts_ms {
+                Some(last) => (last - 0.05).max(0.0),
+                None => (max_ms - frame_duration_ms * 0.5).max(0.0),
+            }
+        } else {
+            target_ms
+        };
+
+        let time_sec = seek_ms / 1000.0;
 
         // Attempt 1: direct input seek (fast, works for most keyframe-aligned seeks)
         // Attempt 2: two-stage seek (0.5s earlier input + output seek forward)
@@ -1375,6 +1649,14 @@ impl VideoProvider {
         let rung_total = if tail_zone { 1 } else { offsets.len() };
 
         for (attempt, offset) in offsets.iter().enumerate().take(rung_total) {
+            if tail_zone {
+                // EVERY seek in the tail zone is a spawn. The count is the
+                // honest measure of what a tail request costs: the tail seek
+                // position must land on a frame that EXISTS, or the request
+                // pays for a zero-byte spawn and then a second one stepping
+                // back to a real frame.
+                self.tail_attempts.fetch_add(1, Ordering::Relaxed);
+            }
             // Cooperative generation boundary: a superseded request must not
             // burn another (up to 15 s) ffmpeg spawn for a frame nobody will
             // display. Checked per rung — and now also INSIDE each run via
@@ -1542,6 +1824,8 @@ impl VideoProvider {
             const HOLD_LAST_STEPS: usize = 6;
             for step in 1..=HOLD_LAST_STEPS {
                 let retry_ms = (max_ms - frame_duration_ms * step as f64).max(0.0);
+                // Another spawn (see `tail_attempts` above).
+                self.tail_attempts.fetch_add(1, Ordering::Relaxed);
                 if self.cancel_requested() {
                     debug!(
                         target: "native_preview",
