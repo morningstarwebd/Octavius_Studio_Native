@@ -33,6 +33,7 @@ import {
 	type NativePreviewConfig,
 	type NativePreviewInvoke,
 	type NativeRenderedFrame,
+	__nativePreviewReplayStateForTests,
 	__resetNativePreviewDisplayForTests,
 	adoptNativePreviewDefault,
 	adoptNativePreviewDefaultDetailed,
@@ -313,8 +314,8 @@ test("Lock 6: adopting the shell default mirrors the shell's answer, not the pro
 	const adoptedOn = await adoptNativePreviewDefault((enabled) => {
 		assert.equal(
 			enabled,
-			isNativePreviewEnabled(),
-			"probe sends current belief",
+			__nativePreviewReplayStateForTests(),
+			"probe sends the replay intent (pending enable included), never a stale confirmed value",
 		);
 		return Promise.resolve({ enabled: true, width: 640, height: 360 });
 	});
@@ -396,12 +397,58 @@ test("resize records the display size and forwards it through configure", async 
 		await Promise.resolve();
 		assert.equal(calls[0].command, "octavius_preview_config");
 		assert.deepEqual(calls[0].args, {
-			enabled: isNativePreviewEnabled(),
+			enabled: __nativePreviewReplayStateForTests(),
 			width: 1920,
 			height: 1080,
 		});
 	} finally {
 		restore();
+	}
+});
+
+test("a resize cannot disable a preview whose enable is still in flight", async () => {
+	// REGRESSION: the first surface resize races the mount-time enable. Both are
+	// `octavius_preview_config` writes; if the resize replays the last CONFIRMED
+	// value it carries `enabled=false` and lands after the enable, parking the
+	// render worker while the transport plays (audio advances, picture freezes).
+	// The resize must replay the REQUESTED state, armed synchronously.
+	await setNativePreviewEnabled(false); // known OFF belief, no window: inert
+
+	const calls: RecordedCall[] = [];
+	let release!: (config: NativePreviewConfig) => void;
+	const pending = new Promise<NativePreviewConfig>((resolve) => {
+		release = resolve;
+	});
+	const previous = (globalThis as { window?: unknown }).window;
+	(globalThis as { window: unknown }).window = {
+		__TAURI_INTERNALS__: {
+			invoke(command: string, args?: Record<string, unknown>) {
+				calls.push({ command, args });
+				return command === "octavius_preview_config"
+					? pending
+					: Promise.resolve(SAMPLE_FRAME);
+			},
+			transformCallback: () => 1,
+			unregisterCallback: () => {},
+		},
+	};
+	try {
+		const enable = setNativePreviewEnabled(true); // intentionally not awaited
+		resizeNativePreview(800, 450);
+		await Promise.resolve();
+		assert.equal(calls.length, 2, "enable + resize must both reach the wire");
+		assert.equal(calls[0].args?.enabled, true);
+		assert.deepEqual(
+			calls[1].args,
+			{ enabled: true, width: 800, height: 450 },
+			"a size write during an in-flight enable must replay the INTENT (true), not the stale confirmed false",
+		);
+		release(SAMPLE_CONFIG);
+		await enable;
+		// Restore the geometry the later tests replay (displaySize is module state).
+		resizeNativePreview(1920, 1080);
+	} finally {
+		(globalThis as { window?: unknown }).window = previous;
 	}
 });
 
@@ -427,7 +474,7 @@ test("a bare adoption probe replays the display size too", async () => {
 		await adoptNativePreviewDefault();
 		assert.equal(calls[0].command, "octavius_preview_config");
 		assert.deepEqual(calls[0].args, {
-			enabled: isNativePreviewEnabled(),
+			enabled: __nativePreviewReplayStateForTests(),
 			width: 1920,
 			height: 1080,
 		});
