@@ -220,11 +220,20 @@ export async function reconcileProjectMedia(
 			continue;
 		}
 
-		// The project's own record for the stored copy. Without it the clip's
-		// asset identity names nothing, and the renderer refuses the clip.
+		// The project's own record for the stored copy.
+		//
+		// THE ID IS THE ROW'S ID, NOT THE IMPORT'S. A clip names its media by
+		// `assetId`, and `addFileToTimeline` sets that to the UPLOAD ROW's id.
+		// Registering the adopted copy under the import's fresh uuid would
+		// leave every clip pointing at an id the project does not have, and
+		// the renderer would fall back to the repair path — correct pixels,
+		// but one WARN per clip per render request, forever.
+		//
+		// Registering under the ROW's id keeps the identity the clips already
+		// carry, so the clip resolves through the normal registered path.
 		await dispatchEditorCommand(
 			addMediaAsset({
-				id: imported.id,
+				id: upload.id,
 				name:
 					imported.source_name || imported.name || upload.fileName || "Media",
 				kind:
