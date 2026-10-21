@@ -725,6 +725,26 @@ impl PreviewDiag {
             }
             _ => {}
         }
+        // The SAME outcomes, into the shared performance registry. The sink is
+        // the only place that knows whether a frame reached the screen, so it
+        // is the only place that can count PRESENTED frames — and a frame
+        // that fell back to PNG is a frame that cost MORE, not one that was
+        // delivered.
+        {
+            let perf = ner_protocol::perf::perf();
+            match outcome {
+                "shared-ok" => {
+                    perf.shared_post_ok();
+                    perf.frame_presented();
+                }
+                "shared-err" => perf.shared_post_err(),
+                "png-ok" => {
+                    perf.png_fallback();
+                    perf.frame_presented();
+                }
+                _ => {}
+            }
+        }
         if outcome != "shared-ok" && outcome != "png-ok" {
             self.event("sink", outcome, corr, detail, message);
         }
