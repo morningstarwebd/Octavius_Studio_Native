@@ -17,7 +17,9 @@ import {
 	previewDiagEnabled,
 	setPreviewDiagMuted,
 	__resetPreviewDiagForTests,
+	__resetPreviewDiagThrottleForTests,
 	pvLog,
+	pvLogThrottled,
 	pvError,
 } from "../src/features/editor/bridge/preview-diag";
 import {
@@ -108,6 +110,50 @@ test("pvLog lines carry the [PV] tag", async () => {
 		lines.some((l) => l.includes("[PV] req=7 reason=drag request t=1200ms")),
 		lines.join("\n"),
 	);
+});
+
+// ---------------------------------------------------------------------------
+// The throttled line: a per-frame trace must not become the stutter
+// ---------------------------------------------------------------------------
+
+test("pvLogThrottled prints the first call and then holds the line", async () => {
+	resetDiagFlag();
+	__resetPreviewDiagThrottleForTests();
+	const lines = await captureConsole(() => {
+		// A per-frame trace: 60 calls inside one interval.
+		for (let i = 0; i < 60; i++) {
+			pvLogThrottled("transport-playing-1", 1000, `tick ${i}`);
+		}
+	});
+	assert.equal(
+		lines.length,
+		1,
+		`a per-frame trace must print once per interval, got ${lines.length}`,
+	);
+	assert.ok(lines[0].includes("[PV] tick 0"), lines.join("\n"));
+});
+
+test("pvLogThrottled gives every key its own budget", async () => {
+	resetDiagFlag();
+	__resetPreviewDiagThrottleForTests();
+	const lines = await captureConsole(() => {
+		pvLogThrottled("transport-playing-1", 1000, "seq 1");
+		pvLogThrottled("transport-playing-2", 1000, "seq 2");
+		pvLogThrottled("transport-playing-1", 1000, "seq 1 again");
+	});
+	assert.equal(lines.length, 2, lines.join("\n"));
+	assert.ok(lines[0].includes("seq 1"), lines.join("\n"));
+	assert.ok(lines[1].includes("seq 2"), lines.join("\n"));
+});
+
+test("pvLogThrottled honours the mute switch", async () => {
+	resetDiagFlag();
+	__resetPreviewDiagThrottleForTests();
+	G.__OCTAVIUS_NATIVE_DIAG__ = false;
+	const lines = await captureConsole(() => {
+		pvLogThrottled("muted-key", 1000, "must-not-appear");
+	});
+	assert.ok(!lines.some((l) => l.includes("must-not-appear")), lines.join("\n"));
 });
 
 // ---------------------------------------------------------------------------
