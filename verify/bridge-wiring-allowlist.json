@@ -771,6 +771,30 @@
       "ledger": "AGENT_X_BROWSER_IMPLEMENTATION_PLAN.md §23 (Floating Browser UX — tabs are React-owned); §27 (Error Model)",
       "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
       "wiredOn": "2026-10-06"
+    },
+    "octavius_preview_perf_snapshot": {
+      "reason": "Preview Performance Diagnostics — read the retained frame samples, the per-stage timing statistics, the resource counters and the shell's own verdict. Called by the preview-performance panel (panels/preview-performance-panel.tsx) once a second and by the console summary (bridge/preview-perf-console.ts). READ-ONLY: it starts nothing, renders nothing and mutates no project state. The verdict and the dominant stage are passed through verbatim — the shell owns the attribution, so a second attribution on the UI side could only disagree with it.",
+      "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; NATIVE_PARITY_MEMORY.md Phase 1 (preview diagnostics)",
+      "contractTest": "apps/editor-ui/tests/preview-perf-contract.test.ts",
+      "wiredOn": "2026-10-20"
+    },
+    "octavius_preview_perf_export": {
+      "reason": "Preview Performance Diagnostics — write the current performance report to a JSON file and return the absolute path written, so a slow session can be examined after the fact instead of only while it happens. The optional camelCase `fileName` argument names the file (Rust `file_name`); when it is omitted the shell applies its own default. The only WRITE in this surface, and it writes a diagnostics file — never project state.",
+      "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; NATIVE_PARITY_MEMORY.md Phase 1 (preview diagnostics)",
+      "contractTest": "apps/editor-ui/tests/preview-perf-contract.test.ts",
+      "wiredOn": "2026-10-20"
+    },
+    "octavius_preview_perf_reset": {
+      "reason": "Preview Performance Diagnostics — clear the RETAINED FRAME SAMPLES so the next measurement window starts empty. The lifetime counters are deliberately NOT reset: a counter that reset would hide the decoder restarts and cache misses that explain the slowness being diagnosed. It touches the sample ring only, never project state or the transport.",
+      "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; NATIVE_PARITY_MEMORY.md Phase 1 (preview diagnostics)",
+      "contractTest": "apps/editor-ui/tests/preview-perf-contract.test.ts",
+      "wiredOn": "2026-10-20"
+    },
+    "octavius_system_telemetry": {
+      "reason": "Preview Performance Diagnostics — host memory, CPU, GPU-adapter and per-process readings for the same moment as the preview report, so a decode-bound verdict can be told apart from a machine that is out of memory or the GPU is busy. READ-ONLY, one snapshot per request, never sampled continuously by the UI.",
+      "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; NATIVE_PARITY_MEMORY.md Phase 1 (preview diagnostics)",
+      "contractTest": "apps/editor-ui/tests/preview-perf-contract.test.ts",
+      "wiredOn": "2026-10-20"
     }
   }
 }
