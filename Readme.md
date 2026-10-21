@@ -1932,7 +1932,7 @@ Verified defects found while auditing this repository. Listed because a README t
 | 8 | **`CHROMIUM_CUTOVER_NOTES.md` lists a blocked edit that has landed.** Edit 1 (adding `&self.inner` to `chromium_host::auth_prompt`) is present at `host.rs:872-874`. Edits 2–4 appear unapplied. | `host.rs:872` |
 | 9 | **`ffmpeg-next` is a dead workspace dependency** in `rust/export` — declared at `Cargo.toml:64`, referenced by no crate. | `rust/export/Cargo.toml:64` |
 | 10 | **`apps/desktop/package.json` description references `../video-editor`** — a path that does not exist. | `package.json:5` |
-| 11 | **`octavius_cef.cpp` at the repo root is 0 bytes.** The real source is `native/cef-host/src/octavius_cef.cpp` (1,464 lines). CEF deletion is gated, not done. | `git ls-files` |
+| 11 | **CEF deletion is gated, not done.** The real source is `native/cef-host/src/octavius_cef.cpp` (1,464 lines). The 0-byte `octavius_cef.cpp` stub at the repo root has since been removed; the gated `native/cef-host/` tree remains. | `git ls-files` |
 | 12 | **Caption pipeline step 11 (global consistency pass) is a deliberate no-op**, commented out with the reason *"passing the entire text through the LLM destroys the exact chunk-level temporal boundaries"* — while the surrounding steps are numbered as if it runs. Steps 8 and 9 are also interleaved (9 executes at `:131`, 8 at `:141`), so the numbering does not match execution order. | `main.py:172-174` |
 | 13 | **A fresh clone has no browser binary.** `.gitignore:207-209` excludes `browser-runtime/*` and re-admits only `manifest.json` + `README.txt`. | `.gitignore:207` |
 | 14 | **No root `LICENSE` file is tracked**, though both Cargo workspaces declare `license = "MIT"`. (The only `LICENSE*` files in the tree are vendored ones under `rust/export/crates/renderer/src/vendor/`.) | `git ls-files` |
@@ -2059,7 +2059,7 @@ Octavius_Studio_Native/
 ├── apps/desktop/src-tauri/  # Tauri 2 shell: *.rs + ai/* + browser/* + browser-runtime/
 ├── rust/engine/crates/      # octavius-core, octavius-app, octavius-media, octavius-playback
 ├── rust/export/crates/      # protocol, evaluation, renderer (vendor/), decoder, runtime, muxer
-├── connector/  power-word-detection/  filmcraft-main/  verify/  tools/  specs/
+├── connector/  power-word-detection/  verify/  tools/  specs/
 ```
 
 ```mermaid
