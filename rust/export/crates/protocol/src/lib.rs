@@ -2,6 +2,7 @@ pub mod capabilities;
 pub mod error;
 pub mod handshake;
 pub mod messages;
+pub mod perf;
 pub mod snapshot;
 
 /// Protocol version — incremented on breaking changes.
