@@ -272,6 +272,7 @@ export interface SharedPreviewRate {
 	presentGapSamples: number;
 }
 
+/** The `q` quantile of an ascending-sorted array, by linear index. */
 function percentileOfSorted(sorted: number[], q: number): number {
 	if (sorted.length === 0) return 0;
 	const index = Math.min(
@@ -383,6 +384,11 @@ export function __resetSharedPreviewForTests(): void {
 	bridgeWarned = false;
 	resetRateState();
 }
+
+// The time (ms since epoch) when the current pending frame was received,
+// so the scheduler can choose between immediate upload (thread busy) and
+// RAF coalescing (thread free).
+let pendingReceiveTime: number = 0;
 
 /** The subset of `window.chrome.webview` this bridge uses. */
 export interface WebView2SharedBufferEvent {
@@ -509,7 +515,14 @@ function isNewerThanLast(metadata: SharedPreviewFrameMetadata): boolean {
 }
 
 function scheduleUpload(): void {
+	// Immediate upload if the pending frame has been waiting for > 1 frame period
+	// (33 ms at 30 fps). This prevents frames from piling up when the RAF loop
+	// is blocked, while still using RAF coalescing when the thread is free.
 	if (uploadScheduled || !pending || canvases.size === 0) return;
+	if (performance.now() - pendingReceiveTime > 33) {
+		flushPending();
+		return;
+	}
 	if (typeof requestAnimationFrame !== "function") return;
 	uploadScheduled = true;
 	requestAnimationFrame(() => {
@@ -589,6 +602,7 @@ function onSharedBuffer(event: WebView2SharedBufferEvent): void {
 		releaseBuffer(pending.buffer);
 	}
 	pending = { buffer, metadata };
+	pendingReceiveTime = performance.now();
 	lastKey = {
 		sequence: metadata.sequence,
 		ringSequence: metadata.ringSequence,
@@ -780,6 +794,9 @@ function createCanvasState(
 	gl.attachShader(program, vert);
 	gl.attachShader(program, frag);
 	gl.linkProgram(program);
+	// The program owns the compiled shader objects once they are attached and
+	// linked; releasing them here frees the shader slots without touching the
+	// linked program.
 	gl.deleteShader(vert);
 	gl.deleteShader(frag);
 	if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
