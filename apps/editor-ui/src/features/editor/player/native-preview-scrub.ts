@@ -44,7 +44,7 @@
  */
 
 import { isNativeShell } from "../bridge/native-event-bridge";
-import { pvLog, pvWarn } from "../bridge/preview-diag";
+import { pvLog, pvLogThrottled, pvWarn } from "../bridge/preview-diag";
 import { livePlayheadRef } from "./live-playhead";
 import {
 	type NativePreviewImage,
@@ -169,8 +169,13 @@ export interface NativePreviewScrubber {
 	/**
 	 * React to an applied transport snapshot. Requests a frame **only when it is
 	 * not playing**, which is the whole trigger rule.
+	 *
+	 * `playPending` covers the window between a Play command being issued and
+	 * the transport snapshot that says `playing: true`: the preroll owns the
+	 * pixels then, so the paused on-demand path must already be idle (otherwise
+	 * it would race the first stream frame).
 	 */
-	noteTransport(transport: NativePlaybackTransport): void;
+	noteTransport(transport: NativePlaybackTransport, playPending?: boolean): void;
 	/** Request a frame at the current authoritative playhead. */
 	refreshNow(opts?: PreviewRefreshOpts): void;
 	/** True while a request is in flight (diagnostics and tests). */
@@ -423,11 +428,27 @@ export function createNativePreviewScrubber(
 			// playback itself restores live delivery instead of leaving it silent.
 			if (transport.playing || playPending) {
 				if (isNativeShell()) {
-					pvLog(
-						playPending && !transport.playing
-							? `transport play pending seq=${transport.sequence} playhead=${transport.playhead_ms}ms (preroll owns pixels, scrub idle)`
-							: `transport playing seq=${transport.sequence} playhead=${transport.playhead_ms}ms (stream owns pixels, scrub idle)`,
-					);
+					if (playPending && !transport.playing) {
+						pvLog(
+							`transport play pending seq=${transport.sequence} playhead=${transport.playhead_ms}ms (preroll owns pixels, scrub idle)`,
+						);
+					} else {
+						// HEARTBEAT, NOT A TRACE. This line used to print on
+						// every transport tick — 30-60 times a second during
+						// playback. In the dev build every console.log is
+						// forwarded to the browser by the Next dev overlay,
+						// and the WebView2 UI thread is the same thread that
+						// must acknowledge the shared-buffer presentation post.
+						// The flood made that ack miss its deadline, the sink
+						// latched the PNG fallback, and the trace became the
+						// stutter it was meant to diagnose. One line per
+						// second still shows the playhead advancing.
+						pvLogThrottled(
+							`transport-playing-${transport.sequence}`,
+							1000,
+							`transport playing seq=${transport.sequence} playhead=${transport.playhead_ms}ms (stream owns pixels, scrub idle)`,
+						);
+					}
 				}
 				invalidateRequests();
 				lastPausedSequence = null;
