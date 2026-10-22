@@ -35,6 +35,8 @@
  * removable in one commit once it has done its job.
  */
 
+import { perfModeEnabled } from "../utils/perf-mode";
+
 type PerfSection = Record<string, unknown>;
 
 interface ProbeState {
@@ -63,8 +65,14 @@ function sections(): Map<string, PerfSection> {
  * Reading the window flag directly (rather than a module-local boolean) is
  * deliberate: it lets a probe be turned on from DevTools *after* boot, with no
  * reload and no dispatch through the app.
+ *
+ * The performance mode overrides it OFF. The probe brackets the
+ * shared-buffer upload - a per-frame path - and the mode exists so a
+ * developer can measure playback without the instrumentation's own cost.
+ * `perfModeEnabled()` is a single property read, so this stays cheap.
  */
 export function perfProbeEnabled(): boolean {
+	if (perfModeEnabled()) return false;
 	return globalRef.__octaviusPerf === true;
 }
 
