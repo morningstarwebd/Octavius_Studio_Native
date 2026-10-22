@@ -25,10 +25,16 @@
  * (`RUST_LOG` shows them by default). Match `req=<n>` across both sides to
  * follow one frame from slider tick to published pixels.
  *
- * Leaf module: no imports, safe for tests and for bridge/ + player/ alike
- * (player/ already imports from bridge/, so the reverse direction would be
- * a cycle).
+ * Leaf module apart from the performance-mode switch (itself a leaf), safe
+ * for tests and for bridge/ + player/ alike (player/ already imports from
+ * bridge/, so the reverse direction would be a cycle).
  */
+
+import {
+	perfModeEnabled,
+	recordSuppressed,
+} from "../utils/perf-mode";
+
 
 /** Mute switch for automated runs that assert on console silence. */
 let muted = false;
@@ -67,6 +73,13 @@ export function previewDiagEnabled(): boolean {
 /** One diagnostic line. Shell-gating stays with the caller. */
 export function pvLog(message: string, ...rest: unknown[]): void {
 	if (!previewDiagEnabled()) return;
+	if (perfModeEnabled()) {
+		// The dev build forwards every console line to the dev server on the
+		// WebView2 UI thread that must acknowledge the shared-buffer post.
+		// The mode keeps the line (in a bounded ring) and off the console.
+		recordSuppressed(`[PV] ${message}`);
+		return;
+	}
 	console.log(`[PV] ${message}`, ...rest);
 }
 
@@ -117,6 +130,10 @@ export function pvLogThrottled(
 		}
 	}
 	throttleLastPrint.set(key, now);
+	if (perfModeEnabled()) {
+		recordSuppressed(`[PV] ${message}`);
+		return;
+	}
 	console.log(`[PV] ${message}`, ...rest);
 }
 
