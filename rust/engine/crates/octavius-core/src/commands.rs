@@ -211,6 +211,24 @@ pub enum EditorCommand {
         incomingClipId: Option<String>,
         kind: String,
         durationMs: f64,
+        /// Transition id minted by the CALLER.
+        ///
+        /// WHY THIS EXISTS
+        /// ---------------
+        /// The TS and Rust reducers used to mint their OWN ids: TS used
+        /// `nanoid()` and Rust used `uuid::Uuid::new_v4()`. Two different ids
+        /// for one logical transition, so a `REMOVE_TRANSITION` carrying the
+        /// TS id found nothing in the Rust project - the reducer returned
+        /// false ("native declined REMOVE_TRANSITION"), the transition
+        /// SURVIVED in the native project, and the facade's decline reconcile
+        /// re-hydrated the TS store from Rust truth, so the deleted
+        /// transition REAPPEARED in the UI.
+        ///
+        /// The caller owns the id: it is minted once, put on the wire, and
+        /// both reducers adopt it. `None` keeps the old behaviour (Rust
+        /// mints one) so a caller that does not care still works.
+        #[serde(default)]
+        transitionId: Option<String>,
         #[serde(default)]
         alignment: Option<TransitionAlignment>,
         #[serde(default)]
@@ -651,6 +669,10 @@ pub fn apply_effect(
     }
 }
 /// TS: `applyTransition(outgoingClipId, incomingClipId, kind, durationMs, params, options?)`.
+///
+/// The transition id is minted by the REDUCER (the old behaviour). Prefer
+/// [`apply_transition_with_id`] when the caller owns the id: the TS command
+/// boundary mints it so the TS store and the native store agree on it.
 pub fn apply_transition(
     outgoing_clip_id: &str,
     incoming_clip_id: Option<String>,
@@ -662,11 +684,52 @@ pub fn apply_transition(
     reverse: Option<bool>,
     placement: Option<TransitionPlacement>,
 ) -> EditorCommand {
+    apply_transition_with_id(
+        outgoing_clip_id,
+        incoming_clip_id,
+        kind,
+        duration_ms,
+        params,
+        alignment,
+        easing,
+        reverse,
+        placement,
+        None,
+    )
+}
+
+/// The same command, carrying the CALLER's transition id.
+///
+/// WHY THE ID HAS TO TRAVEL
+/// ------------------------
+/// The TS and Rust reducers used to mint their OWN ids: TS used `nanoid()`
+/// and Rust used `uuid::Uuid::new_v4()`. Two different ids for one logical
+/// transition, so a `REMOVE_TRANSITION` carrying the TS id found nothing in
+/// the Rust project - the reducer returned false ("native declined
+/// REMOVE_TRANSITION"), the transition SURVIVED in the native project, and
+/// the facade's decline reconcile re-hydrated the TS store from Rust truth,
+/// so the deleted transition REAPPEARED in the UI.
+///
+/// The caller owns the id: it is minted once, put on the wire, and both
+/// reducers adopt it.
+pub fn apply_transition_with_id(
+    outgoing_clip_id: &str,
+    incoming_clip_id: Option<String>,
+    kind: &str,
+    duration_ms: f64,
+    params: std::collections::HashMap<String, serde_json::Value>,
+    alignment: Option<TransitionAlignment>,
+    easing: Option<TransitionEasing>,
+    reverse: Option<bool>,
+    placement: Option<TransitionPlacement>,
+    transition_id: Option<String>,
+) -> EditorCommand {
     EditorCommand::ApplyTransition {
         outgoingClipId: outgoing_clip_id.to_string(),
         incomingClipId: incoming_clip_id,
         kind: kind.to_string(),
         durationMs: duration_ms,
+        transitionId: transition_id,
         alignment,
         easing,
         params: Some(params),
