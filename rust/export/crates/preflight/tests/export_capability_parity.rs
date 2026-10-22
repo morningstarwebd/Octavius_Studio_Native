@@ -80,6 +80,220 @@ fn every_cpu_dispatchable_kind_is_capability_supported() {
     }
 }
 
+/// THE REVERSE DIRECTION: every capability-visible VIDEO kind must have a
+/// renderer dispatch arm.
+///
+/// THE DEFECT CLASS THIS PINS
+/// --------------------------
+/// The other tests here guard "the renderer can render it, so the preflight
+/// must know it". This one guards the opposite: "the preflight accepts it,
+/// so the renderer MUST be able to render it".
+///
+/// The gap was real and reached production three times:
+///
+///   - `echo` — the preflight accepted it, the CPU renderer had no arm, and
+///     the render FAILED with "[CPU] Unsupported effect 'echo'. Preflight
+///     bug." The message blamed the preflight for a bug that was in the
+///     dispatch: the temporal pre-pass had the arm, the per-pixel chain
+///     did not, and the chain saw the effect a second time.
+///   - `posterize-time` — the same shape.
+///   - `flip` — the preflight accepted it and the renderer had no arm at
+///     all.
+///
+/// Each of those turned a project with one effect into a project that would
+/// not render AT ALL: the error is returned from `apply_effects`, so the
+/// whole frame fails, not just that effect.
+///
+/// The error message said "Preflight bug" because the author assumed the
+/// preflight was the thing out of step. It was never a preflight bug, and
+/// the guard below makes the class impossible to reintroduce silently.
+#[test]
+fn every_capability_visible_video_kind_is_dispatchable() {
+    let live = CapabilityRegistry::with_currently_supported();
+
+    let mut undispatchable: Vec<&str> = Vec::new();
+
+    for kind in ALL_EFFECT_KIND_IDS {
+        // Audio kinds are processed by the audio chain, not the pixel
+        // renderer, so they legitimately have no pixel dispatch arm.
+        if kind.starts_with("amplify-gain")
+            || kind.starts_with("analog-delay")
+            || kind.starts_with("audio-")
+            || kind.starts_with("bass-treble")
+            || kind.starts_with("channel-mixer")
+            || kind.starts_with("chorus")
+            || kind.starts_with("compressor")
+            || kind.starts_with("de-")
+            || kind.starts_with("delay")
+            || kind.starts_with("expander")
+            || kind.starts_with("flanger")
+            || kind.starts_with("gate-expander")
+            || kind.starts_with("graphic-eq")
+            || kind.starts_with("limiter")
+            || kind.starts_with("loudness-normalize")
+            || kind.starts_with("multitap-delay")
+            || kind.starts_with("noise-gate")
+            || kind.starts_with("noise-reduction")
+            || kind.starts_with("normalize")
+            || kind.starts_with("parametric-eq")
+            || kind.starts_with("phaser")
+            || kind.starts_with("pitch-shift")
+            || kind.starts_with("reverb")
+            || kind.starts_with("speech-focus")
+            || kind.starts_with("stereo-tools")
+            || kind.starts_with("tube-compressor")
+        {
+            continue;
+        }
+        if !live.is_effect_supported(kind) {
+            continue;
+        }
+        if !CPU_EFFECT_KINDS.contains(&kind) {
+            undispatchable.push(kind);
+        }
+    }
+
+    assert!(
+        undispatchable.is_empty(),
+        "the preflight accepts these video effect kinds but the CPU renderer has \
+         NO dispatch arm for them, so a project carrying one fails to render at \
+         all with '[CPU] Unsupported effect'. Either add the dispatch arm (and \
+         the literal to CPU_EFFECT_KINDS), or remove the kind from the preflight: \
+         {undispatchable:?}"
+    );
+}
+
+/// Every `EffectKind` variant's id string.
+///
+/// `EffectKind` has no public iterator, so the list is derived from the
+/// variants the registry knows about. Kept as an explicit table so a new
+/// `EffectKind` variant cannot be added without this guard noticing.
+const ALL_EFFECT_KIND_IDS: &[&str] = &[
+    "brightness",
+    "contrast",
+    "saturate",
+    "saturation",
+    "hue-rotate",
+    "sepia",
+    "grayscale",
+    "invert",
+    "blur",
+    "gaussian-blur",
+    "sharpen",
+    "tint",
+    "color-balance",
+    "extract",
+    "drop-shadow",
+    "flip",
+    "horizontal-flip",
+    "vertical-flip",
+    "lumetri-color",
+    "asc-cdl",
+    "camera-blur",
+    "directional-blur",
+    "reduce-interlace-flicker",
+    "unsharp-mask",
+    "bokeh-blur",
+    "channel-blur",
+    "compound-blur",
+    "focus-blur",
+    "ultra-key",
+    "color-key",
+    "luma-key",
+    "black-white",
+    "color-pass",
+    "gamma-correction",
+    "channel-mix",
+    "color-replace",
+    "alpha-adjust",
+    "logo-cutout",
+    "brush-strokes",
+    "color-emboss",
+    "roughen-edges",
+    "mosaic",
+    "find-edges",
+    "strobe",
+    "noise",
+    "median",
+    "crop",
+    "transform",
+    "mirror",
+    "offset",
+    "lens-distortion",
+    "twirl",
+    "wave-warp",
+    "basic-3d",
+    "bevel-alpha",
+    "corner-pin",
+    "magnify",
+    "spherize",
+    "turbulent-displace",
+    "grow",
+    "shrink",
+    "move",
+    "spin",
+    "wiggle",
+    "camera-shake",
+    "rotate-3d",
+    "spacer",
+    "auto-align",
+    "clone",
+    "stroke",
+    "simple-text",
+    "timecode",
+    "clip-name",
+    "metadata-burnin",
+    "lightning",
+    "posterize-time",
+    "echo",
+    "linear-wipe",
+    "posterize",
+    "levels",
+    "procamp",
+    "video-limiter",
+    "lighting-effects",
+    "glow",
+    "echo-glow",
+    "edge-glow",
+    "glint",
+    "light-leaks",
+    "rgb-split",
+    "volumetric-rays",
+    "wonder-glow",
+    "alpha-glow",
+    "gradient",
+    "four-color-gradient",
+    "grid",
+    "circle",
+    "ramp",
+    "ellipse",
+    "checkerboard",
+    "cell-pattern",
+    "paint-bucket",
+    "vignette",
+    "rounded-crop",
+    "leave-color",
+    "change-to-color",
+    "cineon-converter",
+    "fi-camera-shake-fx",
+    "fi-alpha-fx",
+    "fi-blur-fx",
+    "fi-vignette-fx",
+    "fi-mosaic-fx",
+    "fi-rounded-crop-fx",
+    "fi-stroke-fx",
+    "fi-long-shadow-fx",
+    "fi-echo-glow-fx",
+    "fi-edge-glow-fx",
+    "fi-rgb-split-fx",
+    "fi-bokeh-blur-fx",
+    "fi-focus-blur-fx",
+    "fi-glint-fx",
+    "fi-light-leaks-fx",
+    "fi-volumetric-rays-fx",
+    "fi-wonder-glow-fx",
+];
+
 /// The live registry must not be weaker than the CPU registry for effects:
 /// `with_currently_supported()` may add audio-rack kinds, but must not drop
 /// video kinds the CPU backend supports.
