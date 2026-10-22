@@ -10212,10 +10212,24 @@ fn delivery_worker_main(app: tauri::AppHandle) {
             .present(&app, &state, frame, descriptor);
         trace_perf(state.inner(), "delivery.sink", _sink_t0);
         // Sink half of the latency lead. Single writer (this thread), so a
-        // plain read-modify-write EMA is race-free; measured on successful
-        // presentations only ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â a failed post never painted a pixel, so its
-        // duration is not a pipeline delay pixels experience.
-        if outcome.is_ok() {
+        // plain read-modify-write EMA is race-free.
+        //
+        // MEASURED ON PAINTED FRAMES ONLY. A frame that never reached the
+        // screen - dropped because the UI thread was congested, or held by
+        // the PNG fallback's rate limit - paints no pixel, so its duration is
+        // NOT a pipeline delay that pixels experienced.
+        //
+        // This matters more than it looks. The lead is computed from this
+        // EMA (`lead_us = render_ema_us + sink_us + PRESENT_SLACK_US`), and a
+        // lead that overshoots asks the renderer for a frame the decoder has
+        // not produced yet - which is a GUARANTEED underrun, which collapses
+        // the lead, which holds the last frame, which is the stutter this
+        // whole chain is meant to avoid. Feeding congestion timeouts into the
+        // EMA therefore closed the loop: congestion inflated the lead, the
+        // inflated lead caused the underrun, and the underrun froze the
+        // picture. Only painted frames may move the lead.
+        let painted = matches!(&outcome, Ok(outcome) if outcome.painted());
+        if painted {
             let sink_us = _sink_t0.elapsed().as_micros() as u64;
             let prev = state.preview_sink_us_ema.load(Ordering::Relaxed);
             let next = if prev == 0 {
@@ -10238,16 +10252,35 @@ fn delivery_worker_main(app: tauri::AppHandle) {
             Ok(preview_sink::PreviewSinkOutcome::Throttled) => {
                 preview_diag::diag().sink_outcome("png-throttled", _deliv_corr, 0, None);
             }
+            Ok(preview_sink::PreviewSinkOutcome::DroppedCongested) => {
+                // The UI thread was busy: the frame was dropped and the
+                // shared path was preserved. This is NOT a bridge failure and
+                // must never be counted as one.
+                preview_diag::diag()
+                    .sink_outcome("shared-congested", _deliv_corr, 0, None);
+            }
             Err(failed) => {
-                // A shared post that failed still counts as a shared failure,
-                // even if the PNG fallback then carried the frame.
+                // The frame was NOT presented and nothing carried it: either
+                // the shared failure could not fall back (a torn frame), or
+                // the PNG fallback's own encoder failed. A fallback that
+                // DID carry the frame returns `Ok(Png(..))` and is counted
+                // there, not here.
                 preview_diag::diag().sink_outcome(
                     "shared-err",
                     _deliv_corr,
                     0,
                     Some(format!("{}", failed.error())),
                 );
-                preview_diag::diag().sink_outcome("png-err", _deliv_corr, 0, None);
+                // The PNG path failed too ONLY when the failure came from the
+                // PNG path. A shared failure that could not fall back (a
+                // torn frame) never touched the encoder, and saying
+                // "png-err" for it would point the reader at the wrong stage.
+                if matches!(
+                    failed.error(),
+                    preview_sink::PreviewSinkError::PngEncodeFailed { .. }
+                ) {
+                    preview_diag::diag().sink_outcome("png-err", _deliv_corr, 0, None);
+                }
             }
         }
         match outcome {
@@ -10344,6 +10377,22 @@ fn delivery_worker_main(app: tauri::AppHandle) {
                     target: "native_preview",
                     delivered_frame = delivered_frame_index,
                     "[NATIVE-PREVIEW][SINK] png-throttled",
+                );
+            }
+            Ok(preview_sink::PreviewSinkOutcome::DroppedCongested) => {
+                // The WebView2 UI thread was busy and the shared post timed
+                // out. The frame was dropped; the shared path was preserved
+                // and the PNG fallback was deliberately NOT used.
+                //
+                // This is the outcome that proves the failure chain is
+                // broken: before the fix this frame paid a PNG encode and,
+                // three times over, armed the PNG latch that degraded
+                // presentation for the next 30 frames.
+                state.perf.increment("render-loop.shared-congested");
+                tracing::debug!(
+                    target: "native_preview",
+                    delivered_frame = delivered_frame_index,
+                    "[NATIVE-PREVIEW][SINK] shared-congested (frame dropped)",
                 );
             }
             Err(failed) => {
