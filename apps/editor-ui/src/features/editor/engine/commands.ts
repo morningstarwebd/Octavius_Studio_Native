@@ -579,6 +579,17 @@ export function unmergeClip(clipId: string): EditorCommand {
  * - Creates a first-class Transition object in state.transitions
  * - Overlaps clip display ranges based on alignment
  * - incomingClipId can be null for edge transitions (fade in/out)
+ *
+ * THE TRANSITION ID IS MINTED HERE, NOT IN THE REDUCER.
+ *
+ * The id has to be the SAME in the TS store and in the native store, or a
+ * later REMOVE_TRANSITION cannot find it. When the reducer minted it, the
+ * native reducer minted a DIFFERENT one (`uuid::Uuid::new_v4()`), so the
+ * removal was declined, the transition survived natively, and the facade's
+ * decline reconcile brought it back in the UI.
+ *
+ * Minting it at the command boundary puts one id on the wire, and both
+ * reducers adopt it.
  */
 export function applyTransition(
   outgoingClipId: string,
@@ -591,6 +602,8 @@ export function applyTransition(
     easing?: Transition["easing"];
     reverse?: boolean;
     placement?: TransitionPlacement;
+    /** Pre-minted id (the caller owns it). One is minted when omitted. */
+    transitionId?: string;
   }
 ): EditorCommand {
   return {
@@ -600,6 +613,7 @@ export function applyTransition(
       incomingClipId,
       kind,
       durationMs,
+      transitionId: options?.transitionId ?? nanoid(),
       alignment: options?.alignment,
       easing: options?.easing,
       params,
