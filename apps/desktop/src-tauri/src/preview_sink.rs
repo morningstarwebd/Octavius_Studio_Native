@@ -75,12 +75,56 @@ pub enum PreviewSinkError {
 
 impl PreviewSinkError {
     /// True when the PNG fallback may still present the frame.
+    ///
+    /// A CONGESTION TIMEOUT IS DELIBERATELY NOT IN THIS SET.
+    ///
+    /// The PNG fallback is MORE expensive than the shared-buffer path
+    /// (encode + base64 + IPC per frame instead of one memcpy into a shared
+    /// buffer) and it reaches the page through the SAME WebView2 UI thread
+    /// that was already too busy to acknowledge the shared post. Routing a
+    /// congestion timeout into the fallback therefore AMPLIFIES the
+    /// congestion: the thread that timed out is handed more work.
+    ///
+    /// A timeout means "the UI thread was busy", not "the bridge is broken".
+    /// The shared path is still good; the frame is simply late. See
+    /// [`PreviewSinkError::is_congestion`].
     pub fn should_fallback(&self) -> bool {
         matches!(
             self,
             Self::UnsupportedPixelSource { .. }
                 | Self::BridgeUnavailable { .. }
-                | Self::BridgeTimeout
+                | Self::BridgePostFailed { .. }
+        )
+    }
+
+    /// True when the failure is TRANSIENT CONGESTION: the shared path is
+    /// fine, the WebView2 UI thread was simply busy for longer than
+    /// [`SHARED_POST_TIMEOUT`].
+    ///
+    /// A congestion must NEVER arm the PNG fallback latch. The latch exists
+    /// for a bridge that is DOWN (every frame fails structurally). Congestion
+    /// is the opposite: the bridge works, the thread is loaded. Treating it
+    /// as a broken bridge turns a transient hiccup into a permanent
+    /// degradation onto a slower path running on the same busy thread -
+    /// congestion, timeout, fallback, more congestion.
+    pub fn is_congestion(&self) -> bool {
+        matches!(self, Self::BridgeTimeout)
+    }
+
+    /// True when the shared path CANNOT work for this frame, whatever the
+    /// load on the UI thread.
+    ///
+    /// These are the failures that justify latching the PNG fallback: the
+    /// pixels are not RGBA, the WebView2 surface is gone or cannot be
+    /// reached, or the COM post was rejected. A rejected post is treated as
+    /// structural on purpose - it can mean a destroyed webview, an invalid
+    /// target, or another persistent condition, and it must NOT be assumed
+    /// transient.
+    pub fn is_structural(&self) -> bool {
+        matches!(
+            self,
+            Self::UnsupportedPixelSource { .. }
+                | Self::BridgeUnavailable { .. }
                 | Self::BridgePostFailed { .. }
         )
     }
@@ -226,6 +270,34 @@ pub enum PreviewSinkOutcome {
     /// simply does not travel. Counted separately from `Png` so a throttled
     /// fallback is never mistaken for one that painted.
     Throttled,
+    /// The shared path was CONGESTED — the WebView2 UI thread was busy for
+    /// longer than the post deadline — and the frame was DROPPED rather than
+    /// routed through the PNG fallback.
+    ///
+    /// Dropping is correct and free: the ring is newest-wins, so the next
+    /// frame replaces this one. The PNG fallback is not an option here
+    /// because it is heavier than the shared path and runs on the same busy
+    /// thread - falling back would make the congestion worse.
+    ///
+    /// Counted separately from every other outcome because a dropped frame
+    /// never painted a pixel: its duration is NOT a pipeline delay that
+    /// pixels experienced, and it must not inflate the render lead.
+    DroppedCongested,
+}
+
+impl PreviewSinkOutcome {
+    /// True when this outcome PAINTED a pixel.
+    ///
+    /// Only a painted frame's duration is a pipeline delay that pixels
+    /// experienced, so only a painted frame may move the sink-latency EMA
+    /// that feeds the render lead. A held or dropped frame says nothing
+    /// about how long pixels took to arrive - and feeding a congestion
+    /// timeout into the lead is what closed the failure loop: the inflated
+    /// lead asked for a frame the decoder had not produced, which underran,
+    /// which collapsed the lead, which held the last frame.
+    pub fn painted(&self) -> bool {
+        matches!(self, Self::SharedBuffer(_) | Self::Png(_))
+    }
 }
 
 /// Validated inputs for one shared-buffer post.
@@ -749,18 +821,31 @@ fn post_shared_frame_on_ui_thread(
 /// bridge that is down fails EVERY frame, and re-probing the WebView2 UI
 /// thread (`with_webview`, up to [`SHARED_POST_TIMEOUT`] per attempt) on
 /// every frame is the fallback flicker this exists to stop. Three
-/// consecutive fallback-worthy failures latch PNG mode: shared is then
+/// consecutive STRUCTURAL failures latch PNG mode: shared is then
 /// skipped entirely (zero timeout cost) and re-probed once every
 /// [`PROBE_INTERVAL_FRAMES`] frames. A successful probe re-latches live
 /// mode. A failed probe still presents to PNG for that frame — a probe
 /// never costs a frame.
 ///
+/// CONGESTION IS NOT A STRUCTURAL FAILURE
+/// ---------------------------------------
+/// A post that timed out means the UI thread was busy, not that the bridge
+/// is down. Counting a timeout toward the latch is what turned a transient
+/// hiccup into a permanent degradation onto a heavier path running on the
+/// same busy thread - the positive-feedback loop this state machine must
+/// never enter. Congestion is counted separately and NEVER arms the latch.
+///
 /// Pure state machine (no I/O) so the transitions are unit-testable
 /// without a WebView.
 #[derive(Debug, Default)]
 pub(crate) struct SinkStickiness {
-    /// Consecutive fallback-worthy shared failures since the last success.
+    /// Consecutive STRUCTURAL shared failures since the last success.
+    /// Congestion does not increment it and does not reset it: only a
+    /// successful shared post clears the streak.
     fail_streak: u32,
+    /// Consecutive congestion timeouts since the last success. Telemetry
+    /// only - congestion never arms the latch.
+    congested_streak: u32,
     /// Latched: skip shared except on probe frames.
     sticky: bool,
     /// Frames until the next shared probe while sticky.
@@ -777,18 +862,31 @@ impl SinkStickiness {
     /// unlatch, and restart the probe cadence for the next incident.
     fn on_shared_presented(&mut self) {
         self.fail_streak = 0;
+        self.congested_streak = 0;
         self.sticky = false;
         self.probe_countdown = PROBE_INTERVAL_FRAMES;
     }
 
-    /// A shared failure worth falling back for: count it and latch once the
-    /// streak crosses the threshold (idempotent while already sticky).
+    /// A STRUCTURAL shared failure: the shared path cannot work. Count it and
+    /// latch once the streak crosses the threshold (idempotent while already
+    /// sticky).
     fn on_shared_failed(&mut self) {
+        self.congested_streak = 0;
         self.fail_streak = self.fail_streak.saturating_add(1);
         if self.fail_streak >= STICKY_AFTER_FAILURES {
             self.sticky = true;
             self.probe_countdown = PROBE_INTERVAL_FRAMES;
         }
+    }
+
+    /// A CONGESTION timeout: the bridge is alive, the UI thread was busy.
+    ///
+    /// This MUST NOT arm the latch, and must NOT reset the structural
+    /// streak either - a congestion is neither evidence that the bridge is
+    /// broken nor evidence that it works. Only a successful shared post
+    /// clears the structural streak.
+    fn on_shared_congested(&mut self) {
+        self.congested_streak = self.congested_streak.saturating_add(1);
     }
 
     /// Whether this frame may attempt shared while sticky (`false` while
@@ -804,6 +902,13 @@ impl SinkStickiness {
         }
         self.probe_countdown = self.probe_countdown.saturating_sub(1);
         false
+    }
+
+    /// Consecutive congestion timeouts since the last success. Telemetry
+    /// only; it never influences the latch.
+    #[cfg(test)]
+    fn congested_streak(&self) -> u32 {
+        self.congested_streak
     }
 }
 
@@ -870,6 +975,36 @@ impl PreviewSink for PreviewSinkSelector {
                     }
                     Err(failed) => {
                         let (frame, descriptor, error) = (*failed).into_parts();
+                        // CONGESTION: the shared path is fine, the WebView2 UI
+                        // thread was simply busy for longer than the post
+                        // deadline.
+                        //
+                        // The frame is DROPPED, not routed to the PNG fallback:
+                        // the fallback is heavier than the shared path (encode
+                        // + base64 + IPC) AND it reaches the page through the
+                        // same busy thread, so falling back would hand the
+                        // congested thread more work. Newest-wins makes the
+                        // drop free - the next frame replaces this one.
+                        //
+                        // The latch is deliberately NOT armed: a busy UI thread
+                        // is not a broken bridge, and latching here is what
+                        // turned a transient hiccup into a permanent
+                        // degradation.
+                        if error.is_congestion() {
+                            stickiness.on_shared_congested();
+                            super::trace_counter(state, "render-loop.shared-congested");
+                            tracing::warn!(
+                                target: "native_preview",
+                                frame = descriptor.frame_index(),
+                                sequence = descriptor.sequence(),
+                                ring_sequence = descriptor.ring_sequence(),
+                                generation = descriptor.generation(),
+                                revision = descriptor.revision(),
+                                timeout_ms = SHARED_POST_TIMEOUT.as_millis() as u64,
+                                "[NATIVE-PREVIEW][SINK] shared-buffer post timed out (UI thread busy); frame dropped, shared path preserved",
+                            );
+                            return Ok(PreviewSinkOutcome::DroppedCongested);
+                        }
                         if !error.should_fallback() {
                             return Err(Box::new(FailedPresentation::fail(
                                 frame, descriptor, error,
@@ -1192,12 +1327,19 @@ mod tests {
                 actual: PreviewPixelSource::EncodedPng,
             },
             PreviewSinkError::BridgeUnavailable { reason: "gone" },
-            PreviewSinkError::BridgeTimeout,
             PreviewSinkError::BridgePostFailed {
                 reason: "post".to_string(),
             },
         ] {
             assert!(error.should_fallback(), "bridge failures must fall back");
+            assert!(
+                error.is_structural(),
+                "these failures are structural: the shared path cannot work"
+            );
+            assert!(
+                !error.is_congestion(),
+                "these failures are not congestion"
+            );
         }
         for error in [
             PreviewSinkError::InvalidFrame { reason: "torn" },
@@ -1209,9 +1351,172 @@ mod tests {
         }
     }
 
+    // ── Congestion is NOT a broken bridge ────────────────────────────────
+    //
+    // THE REGRESSION THIS PINS
+    // -------------------------
+    // A shared post that timed out used to be counted as a fallback-worthy
+    // failure, so THREE CONSECUTIVE TIMEOUTS latched the PNG fallback for
+    // the next 30 frames. But the PNG fallback is heavier than the shared
+    // path (encode + base64 + IPC per frame) and reaches the page through
+    // the SAME WebView2 UI thread that was already too busy to answer the
+    // shared post.
+    //
+    // That is a positive feedback loop:
+    //
+    //     UI thread busy -> post times out -> PNG fallback -> MORE work on
+    //     the busy thread -> more timeouts -> PNG latched
+    //
+    // The dev build hits it constantly (every console.log is forwarded to
+    // the dev server on that same UI thread), which is why the dev build
+    // stalled while the packaged build was fine.
+
     #[test]
-    fn selector_names_the_live_path_first() {
-        let selector = PreviewSinkSelector::default();
+    fn a_timeout_is_congestion_not_a_structural_failure() {
+        let error = PreviewSinkError::BridgeTimeout;
+        assert!(
+            error.is_congestion(),
+            "a timeout means the UI thread was busy"
+        );
+        assert!(
+            !error.is_structural(),
+            "a timeout is NOT a broken bridge"
+        );
+        assert!(
+            !error.should_fallback(),
+            "a timeout must NOT route to the PNG fallback: the fallback is \
+             heavier than the shared path and runs on the same busy thread"
+        );
+    }
+
+    #[test]
+    fn repeated_timeouts_never_arm_the_png_latch() {
+        // Far more than the latch threshold: a busy UI thread must not be
+        // able to latch the fallback, however long it stays busy.
+        let mut stickiness = SinkStickiness::default();
+        for _ in 0..(STICKY_AFTER_FAILURES * 20) {
+            stickiness.on_shared_congested();
+            assert!(
+                stickiness.should_attempt_shared(),
+                "the shared path must be attempted on every frame while the \
+                 UI thread is merely busy"
+            );
+        }
+        assert!(
+            !stickiness.sticky,
+            "congestion must never latch the PNG fallback"
+        );
+        assert_eq!(
+            stickiness.congested_streak(),
+            STICKY_AFTER_FAILURES * 20,
+            "congestion is counted, but only as telemetry"
+        );
+    }
+
+    #[test]
+    fn a_success_after_congestion_restores_shared_delivery() {
+        // The exact scenario the dev build produced: the UI thread is busy
+        // for a while, then recovers. The shared path must resume on the very
+        // next frame - no restart, no re-probe wait, no PNG round trip.
+        let mut stickiness = SinkStickiness::default();
+        for _ in 0..5 {
+            stickiness.on_shared_congested();
+        }
+        assert!(
+            stickiness.should_attempt_shared(),
+            "the shared path was never latched, so it is still attempted"
+        );
+        stickiness.on_shared_presented();
+        assert!(
+            !stickiness.sticky,
+            "a success clears everything"
+        );
+        assert_eq!(stickiness.congested_streak(), 0);
+        assert!(stickiness.should_attempt_shared());
+    }
+
+    #[test]
+    fn congestion_does_not_reset_or_increment_the_structural_streak() {
+        // A congestion is neither evidence that the bridge is broken nor
+        // evidence that it works. It must not advance the structural streak
+        // (so a burst of timeouts cannot fake a latch), and it must not
+        // clear it either (so real structural failures still accumulate).
+        let mut stickiness = SinkStickiness::default();
+        stickiness.on_shared_failed();
+        stickiness.on_shared_failed();
+        assert!(!stickiness.sticky, "two failures are not yet a latch");
+        stickiness.on_shared_congested();
+        assert!(!stickiness.sticky, "congestion must not arm the latch");
+        stickiness.on_shared_failed();
+        assert!(
+            stickiness.sticky,
+            "the third STRUCTURAL failure still latches"
+        );
+    }
+
+    #[test]
+    fn structural_failures_still_latch_and_fall_back() {
+        // The fallback must remain available for a bridge that really is
+        // down: this is the safety net the latch was built for.
+        for error in [
+            PreviewSinkError::BridgeUnavailable { reason: "gone" },
+            PreviewSinkError::BridgePostFailed {
+                reason: "post rejected".to_string(),
+            },
+            PreviewSinkError::UnsupportedPixelSource {
+                actual: PreviewPixelSource::EncodedPng,
+            },
+        ] {
+            assert!(error.should_fallback(), "{error:?} must fall back");
+            assert!(error.is_structural(), "{error:?} is structural");
+        }
+        let mut stickiness = SinkStickiness::default();
+        for _ in 0..STICKY_AFTER_FAILURES {
+            stickiness.on_shared_failed();
+        }
+        assert!(stickiness.sticky, "structural failures still latch");
+        assert_eq!(
+            stickiness.congested_streak(),
+            0,
+            "the congestion counter stays out of the structural path"
+        );
+    }
+
+    #[test]
+    fn only_a_painted_frame_may_move_the_render_lead() {
+        // The sink-latency EMA feeds `lead_us`, and a lead that overshoots
+        // asks for a frame the decoder has not produced - a guaranteed
+        // underrun, which collapses the lead and holds the last frame. So
+        // only a frame that actually PAINTED may move the EMA.
+        //
+        // A congestion timeout is the case that matters: it is the slowest
+        // outcome (a full post deadline) and it paints nothing.
+        let receipt = SharedBufferReceipt {
+            frame_index: 1,
+            sequence: 1,
+            ring_sequence: 0,
+            width: 4,
+            height: 4,
+            bytes: 64,
+            received_at: Instant::now(),
+            presented_at: Instant::now(),
+        };
+        assert!(
+            PreviewSinkOutcome::SharedBuffer(receipt).painted(),
+            "a shared-buffer post painted"
+        );
+        assert!(
+            !PreviewSinkOutcome::DroppedCongested.painted(),
+            "a dropped congested frame painted nothing"
+        );
+        assert!(
+            !PreviewSinkOutcome::Throttled.painted(),
+            "a throttled fallback frame painted nothing"
+        );
+    }
+
+    #[test]
+    fn selector_names_the_live_path_first() {        let selector = PreviewSinkSelector::default();
         #[cfg(windows)]
         assert_eq!("webview2-shared-buffer", selector.name());
         #[cfg(not(windows))]
