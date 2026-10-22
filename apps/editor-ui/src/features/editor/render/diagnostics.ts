@@ -69,6 +69,7 @@ if (typeof window !== "undefined") {
 // ─────────────────────────────────────────────────────────────
 
 import { marksOverlapping, mergePerfSection } from "./perf-probe";
+import { perfModeEnabled, recordSuppressed } from "../utils/perf-mode";
 
 export interface DiagEvent {
   t: number;
@@ -432,6 +433,16 @@ function emit(type: string, data?: unknown): void {
     if (type !== "long-task") {
       if (type === "snapshot-suppressed" || type === "failure" || type === "session-start" || type.includes("STARVATION") || type.includes("DRIFT") || type.includes("ERROR") || type.includes("LOST")) {
         console.warn(`${prefix} ${type}${ctxStr}${dataStr}`);
+      } else if (perfModeEnabled()) {
+        // The dev build forwards every console line to the dev server on the
+        // WebView2 UI thread that must acknowledge the shared-buffer post, so
+        // a diagnostic flood becomes the stutter it is meant to diagnose. The
+        // performance mode keeps the line in a bounded ring and off the
+        // console.
+        //
+        // ERROR-class lines still print (the branch above): a failed frame
+        // must never be silent.
+        recordSuppressed(`${prefix} ${type}${ctxStr}${dataStr}`);
       } else {
         console.log(`${prefix} ${type}${ctxStr}${dataStr}`);
       }
@@ -578,11 +589,17 @@ function flushLongTaskWindow(): void {
   });
   // Consolidated console output: one line per second, replacing per-task logs.
   const worstMarkNames = worstMarks.map((m) => m.name).join(", ");
-  console.log(
-    `[${sessionId}] long-tasks: count=${count} totalMs=${totalMs.toFixed(
-      1,
-    )}ms worstMs=${worstMs.toFixed(1)}ms worstMarks=${worstMarkNames || "none"}`,
-  );
+  const aggregateLine = `[${sessionId}] long-tasks: count=${count} totalMs=${totalMs.toFixed(
+    1,
+  )}ms worstMs=${worstMs.toFixed(1)}ms worstMarks=${worstMarkNames || "none"}`;
+  if (perfModeEnabled()) {
+    // Even one line per second is forwarded to the dev server on the UI
+    // thread that must acknowledge the shared-buffer post. The line is kept
+    // in the bounded ring instead.
+    recordSuppressed(aggregateLine);
+  } else {
+    console.log(aggregateLine);
+  }
   _longTaskWindow.count = 0;
   _longTaskWindow.totalMs = 0;
   _longTaskWindow.worstMs = 0;
