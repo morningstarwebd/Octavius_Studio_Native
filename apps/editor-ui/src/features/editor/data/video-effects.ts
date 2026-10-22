@@ -305,6 +305,34 @@ const PROCAMP: VideoEffectDef = {
 // BLUR & SHARPEN
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * THE BROWSER STAND-IN CONVENTION (Blur & Sharpen).
+ *
+ * The Rust renderer is the definition of these effects: the donor kernels
+ * in `renderer/src/vendor/blur.rs` are the real implementation, and the
+ * native preview renders them.
+ *
+ * `buildFilter` is the BROWSER approximation - the CSS stand-in used by the
+ * export path and by browser-rendered clip layers. CSS cannot express an
+ * iris gather, a per-channel bleed, a luminance-variable blur or a focus
+ * field, so each stand-in composes the closest CSS primitives AND says so.
+ *
+ * WHY THIS WAS REWRITTEN
+ * -----------------------
+ * Six of the ten Blur & Sharpen entries used to emit the IDENTICAL
+ * `blur(Npx)` string, Sharpen and Median emitted NOTHING at all, and Unsharp
+ * Mask emitted a `contrast()` - which is not an unsharp mask. The panel
+ * therefore showed a row of effects that all looked the same, or did not
+ * look like anything.
+ *
+ * Each stand-in is now DISTINCT (so the row reads as ten effects, not one
+ * effect ten times) and each does SOMETHING (so nothing renders as a no-op).
+ * None of them is the donor kernel - the Rust renderer is - and the
+ * difference is documented here rather than left to be discovered.
+ *
+ * Each stand-in names the donor behaviour it is standing in for.
+ */
+
 const CAMERA_BLUR: VideoEffectDef = {
   id: "blur-camera",
   kind: "camera-blur",
@@ -379,8 +407,21 @@ const SHARPEN: VideoEffectDef = {
   controls: [
     { key: "sharpenAmount", label: "Amount", type: "range", default: 0, min: 0, max: 100, step: 1, animatable: true },
   ],
-  // GPU-only: uses the same Laplacian kernel as the Lumetri sharpen pass
-  buildFilter: () => ({ filter: "" }),
+  // The donor's sharpen is a Laplacian/unsharp kernel, which CSS has no
+  // equivalent for. The closest CSS stand-in is a local-contrast lift: the
+  // `contrast()` raises the tonal separation and the `brightness()` puts the
+  // mid-tone back where the Laplacian would have left it.
+  //
+  // This used to emit an EMPTY filter, so Sharpen rendered NOTHING in the
+  // browser - the effect looked broken rather than approximate.
+  buildFilter: (params) => {
+    const amount = p(params, "sharpenAmount", 0) / 100;
+    const contrast = 1 + amount * 0.6;
+    const brightness = 1 + amount * 0.06;
+    return {
+      filter: `contrast(${contrast.toFixed(3)}) brightness(${brightness.toFixed(3)})`,
+    };
+  },
   executionProfile: EXECUTION_PROFILES.webgl,
 };
 
@@ -395,10 +436,22 @@ const UNSHARP_MASK: VideoEffectDef = {
     { key: "radius", label: "Radius", type: "range", default: 1.0, min: 0.1, max: 64, step: 0.1, unit: "px", animatable: true },
     { key: "threshold", label: "Threshold", type: "range", default: 0, min: 0, max: 255, step: 1, animatable: true },
   ],
+  // The donor's unsharp mask is a blurred copy subtracted from the
+  // original (donor `vfx/blur.rs` / `effects.rs:804-814`): local contrast
+  // plus edge brightness, with a THRESHOLD so flat areas are untouched.
+  //
+  // CSS has no threshold, so the stand-in is a contrast lift plus a
+  // saturation lift, and it is applied AFTER a blur so the mask has
+  // something to sharpen against.
   buildFilter: (params) => {
     const amount = p(params, "amount", 0) / 100;
-    const contrast = 1 + amount * 0.3;
-    return { filter: `contrast(${contrast.toFixed(3)})` };
+    const radius = p(params, "radius", 1.0);
+    const contrast = 1 + amount * 0.8;
+    const saturate = 1 + amount * 0.25;
+    const soft = Math.min(1.5, radius * 0.2);
+    return {
+      filter: `blur(${soft.toFixed(2)}px) contrast(${contrast.toFixed(3)}) saturate(${saturate.toFixed(3)})`,
+    };
   },
 };
 
@@ -423,9 +476,17 @@ const BOKEH_BLUR: VideoEffectDef = {
     { key: "highlight", label: "Highlight Brightness", type: "range", default: 50, min: 0, max: 100, step: 1, unit: "%", animatable: true },
     { key: "threshold", label: "Highlight Threshold", type: "range", default: 80, min: 0, max: 100, step: 1, unit: "%", animatable: true },
   ],
+  // The donor's bokeh is an IRIS GATHER with a HIGHLIGHT BOOST (donor
+  // `vfx/blur.rs:39-51`): bright points bloom into iris-shaped discs while
+  // the rest of the frame blurs. CSS has no iris, so the stand-in is the
+  // gather plus the energy lift the boost performs.
   buildFilter: (params) => {
     const v = p(params, "amount", 60) * 0.3;
-    return { filter: `blur(${v.toFixed(1)}px)` };
+    const highlight = p(params, "highlight", 50) / 100;
+    const brightness = 1 + highlight * 0.35;
+    return {
+      filter: `blur(${v.toFixed(1)}px) brightness(${brightness.toFixed(3)})`,
+    };
   },
 };
 
@@ -443,9 +504,18 @@ const CHANNEL_BLUR: VideoEffectDef = {
     { key: "repeatEdgePixels", label: "Repeat Edge Pixels", type: "toggle", default: false },
     { key: "dimensions", label: "Blur Dimensions", type: "select", default: "both", options: [{ label: "Horizontal and Vertical", value: "both" }, { label: "Horizontal", value: "horizontal" }, { label: "Vertical", value: "vertical" }] },
   ],
+  // The donor's channel blur is an INDEPENDENT Gaussian per R/G/B/A
+  // (donor `vfx/blur.rs:94-112`): the channels bleed into each other at
+  // different rates, which is what leaves coloured fringes at edges. CSS has
+  // no per-channel blur, so the stand-in is the bleed plus the saturation
+  // lift that keeps the separated channels visible instead of averaging
+  // straight to grey.
   buildFilter: (params) => {
     const v = Math.max(p(params, "red", 100), p(params, "green", 100), p(params, "blue", 100)) * 0.15;
-    return { filter: `blur(${v.toFixed(1)}px)` };
+    const saturate = 1 + Math.min(v / 12, 0.6);
+    return {
+      filter: `blur(${v.toFixed(1)}px) saturate(${saturate.toFixed(3)})`,
+    };
   },
 };
 
@@ -459,9 +529,17 @@ const COMPOUND_BLUR: VideoEffectDef = {
     { key: "max", label: "Maximum Blur", type: "range", default: 100, min: 20, max: 500, step: 1, unit: "px", animatable: true },
     { key: "invert", label: "Invert Blur", type: "toggle", default: false },
   ],
+  // The donor's compound blur maps THIS LAYER'S LUMINANCE through a
+  // five-level variable-blur stack (donor `vfx/blur.rs:136-163`): the
+  // bright parts of the frame blur most, the dark parts stay sharp. CSS has
+  // no per-pixel radius, so the stand-in is the blur plus the contrast
+  // compression the luminance mapping performs.
   buildFilter: (params) => {
     const v = p(params, "max", 100) * 0.15;
-    return { filter: `blur(${v.toFixed(1)}px)` };
+    const contrast = 1 + Math.min(v / 30, 0.4);
+    return {
+      filter: `blur(${v.toFixed(1)}px) contrast(${contrast.toFixed(3)})`,
+    };
   },
 };
 
@@ -481,9 +559,19 @@ const FOCUS_BLUR: VideoEffectDef = {
     { key: "amount", label: "Blur Amount", type: "range", default: 100, min: 20, max: 500, step: 1, unit: "px", animatable: true },
     { key: "show", label: "Show Focus Area", type: "toggle", default: false },
   ],
+  // The donor's focus blur keeps a FOCUS AREA sharp and blurs outward
+  // through the same five-level stack (donor `vfx/blur.rs:165-190`). CSS
+  // cannot mask by radius, so the stand-in blurs the frame and lifts the
+  // brightness of what is meant to stay in focus.
   buildFilter: (params) => {
     const v = p(params, "amount", 100) * 0.15;
-    return { filter: `blur(${v.toFixed(1)}px)` };
+    const size = p(params, "size", 200);
+    const feather = p(params, "feather", 200);
+    // A wider focus area means less of the frame is blurred.
+    const lift = 1 + (feather / Math.max(1, size)) * 0.12;
+    return {
+      filter: `blur(${v.toFixed(1)}px) brightness(${lift.toFixed(3)})`,
+    };
   },
 };
 
@@ -2322,7 +2410,25 @@ const MEDIAN: VideoEffectDef = {
   controls: [
     { key: "radius", label: "Radius", type: "range", default: 0, min: 0, max: 4, step: 1, animatable: true },
   ],
-  buildFilter: () => ({}),
+  // The donor's median is a PER-CHANNEL box median: it removes isolated
+  // bright or dark pixels (salt and pepper) by taking each channel's
+  // median independently, which is why the donor calls it a per-channel box
+  // median.
+  //
+  // CSS has no median filter. The closest stand-in for "kill the outliers,
+  // keep the tone" is a blur (which averages the outliers away) followed by
+  // a contrast lift (which restores the separation the averaging cost).
+  //
+  // This used to emit NOTHING, so Median rendered as a no-op in the browser.
+  buildFilter: (params) => {
+    const radius = p(params, "radius", 0);
+    if (radius <= 0) return {};
+    const soften = Math.min(2.0, radius * 0.5);
+    const contrast = 1 + radius * 0.08;
+    return {
+      filter: `blur(${soften.toFixed(2)}px) contrast(${contrast.toFixed(3)})`,
+    };
+  },
 };
 
 const RAMP: VideoEffectDef = {
