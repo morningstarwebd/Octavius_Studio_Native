@@ -945,3 +945,128 @@ so the governor may legitimately step down during that capture. Compare
 `sensitive` is the governor working; a step down with a LOW `sensitive` is the
 N40 regression.
 
+
+## 16. Phase 7 - the congestion timeout was a dead bridge (N43)
+
+### 16.1 The finding
+
+The dev build stalled and froze the preview picture. The packaged build was
+perfect. That difference is the whole clue: the *preview code* was correct,
+and the dev build changed only the LOAD on the WebView2 UI thread.
+
+The chain, end to end, with the code that made it possible:
+
+1. **The UI thread does the pixels.** `preview_sink.rs` `copy_nonoverlapping`
+   of the full frame runs inside the `with_webview` closure - on the WebView2
+   UI thread, alongside React and Tauri IPC.
+
+2. **The dev build loads that thread.** Every `console.log` is intercepted by
+   the Next.js dev overlay and forwarded to the dev server. The repository
+   already documented this at `bridge/preview-diag.ts`:
+
+   > *"the WebView2 UI thread is the SAME thread that has to acknowledge the
+   > shared-buffer presentation post. A saturated UI thread makes that ack
+   > miss its 100 ms deadline, the sink latches the PNG fallback, and every
+   > frame then pays a PNG encode it did not need - the trace becomes the
+   > stutter it was meant to diagnose."*
+
+3. **The delivery thread blocks.** `post_shared_frame` waits on
+   `rx.recv_timeout(SHARED_POST_TIMEOUT)` - 100 ms.
+
+4. **A timeout was treated as a dead bridge.** `BridgeTimeout` sat in the
+   same `should_fallback()` set as `BridgeUnavailable` and
+   `BridgePostFailed`, so `SinkStickiness::on_shared_failed()` counted it.
+
+5. **Three timeouts latched the PNG fallback** (`STICKY_AFTER_FAILURES = 3`),
+   for `PROBE_INTERVAL_FRAMES = 30` frames.
+
+6. **The fallback is heavier and runs on the same thread.** PNG encode +
+   base64 + IPC emit, at 15 fps, delivered through the congested UI thread.
+
+7. **It fed back into the renderer.** `preview_sink_us_ema` was updated for
+   ANY `Ok` outcome, so a congestion timeout inflated the render lead. A lead
+   that overshoots asks for a frame the decoder has not produced - a
+   guaranteed underrun - which collapses the lead, which **holds the last
+   frame**.
+
+Step 7 is why the symptom was a FROZEN PICTURE rather than a stutter, and
+step 2 is why only the dev build showed it.
+
+### 16.2 The fix
+
+**Congestion is classified separately from structural failure.**
+
+| Failure | Meaning | Fallback | Latches? |
+| --- | --- | --- | --- |
+| `BridgeTimeout` | the UI thread was busy | no - frame dropped | **no** |
+| `BridgeUnavailable` | no reachable surface | yes | yes |
+| `BridgePostFailed` | the COM post was rejected | yes | yes |
+| `UnsupportedPixelSource` | the pixels are not RGBA | yes | yes |
+
+`BridgePostFailed` is deliberately NOT treated as transient: a rejected post
+can mean a destroyed webview or an invalid target, so it must not be assumed
+recoverable.
+
+- A congestion **drops the frame** (`PreviewSinkOutcome::DroppedCongested`).
+  The ring is newest-wins, so the next frame replaces it and the drop is
+  free. The PNG fallback is not an option: it is heavier than the shared
+  path and reaches the page through the same busy thread.
+- The latch is **never armed by congestion**. `on_shared_congested()` counts
+  it as telemetry only. Only a successful shared post clears the structural
+  streak.
+- The render lead is now fed **only by frames that painted**
+  (`PreviewSinkOutcome::painted()`). A dropped or held frame never put a
+  pixel on screen, so its duration is not a pipeline delay that pixels
+  experienced.
+
+This is the smallest change that breaks the loop. The N39-N42 work is
+untouched.
+
+### 16.3 The development performance mode
+
+`utils/perf-mode.ts` lets a developer silence the console flood while
+benchmarking playback, because the dev build can otherwise poison the very
+measurement it is taking.
+
+```js
+globalThis.__OCTAVIUS_PERF_MODE__ = true   // runtime, no reload
+localStorage["octavius:perf-mode"] = "1"   // persists per origin
+?perf=quiet                                 // URL parameter
+```
+
+With the mode on:
+
+- `[PV]` lines and diagnostic events do not reach the console;
+- they are **kept in a bounded ring** (`readSuppressed()`), not lost;
+- the perf probe is disarmed (it brackets the per-frame upload);
+- **error-class lines still print** - a failed frame must never be silent.
+
+`perfModeEnabled()` is a single property read, because it is consulted from
+the per-frame path.
+
+### 16.4 Verification
+
+```
+cd apps/desktop/src-tauri
+$env:RUSTFLAGS="-Awarnings"; $env:OCTAVIUS_PREVIEW_BACKEND="cpu"
+cargo test --lib -j 6          # 1015 passed
+
+cd ../../editor-ui
+node --import tsx --test tests/native-preview-*.test.ts tests/preview-diag-contract.test.ts \
+  tests/render-loop-hygiene.test.ts tests/diagnostics-rate-limit.test.ts \
+  tests/perf-taps.test.ts tests/perf-mode.test.ts
+                                 # 208 passed
+```
+
+### 16.5 What is still unmeasured
+
+The amplifier is fixed by code path and proven by the packaged-build
+comparison. The exact trigger in the dev build is still not isolated: console
+forwarding is the documented suspect, and React's development build /
+webpack's dev bundle are the alternatives. The performance mode above splits
+them - if the dev build is smooth with the mode on and DevTools closed, the
+diagnostic path was the trigger.
+
+**The dev build still needs a playback run.** The packaged build being
+perfect is evidence that the preview pipeline is sound; it is not evidence
+that the dev build is now smooth.
