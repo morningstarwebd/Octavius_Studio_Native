@@ -321,6 +321,7 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             incomingClipId,
             kind,
             durationMs,
+            transitionId,
             alignment,
             easing,
             params,
@@ -332,6 +333,7 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             incomingClipId.as_deref(),
             &kind,
             durationMs,
+            transitionId.as_deref(),
             alignment,
             easing,
             params.as_ref(),
@@ -1356,6 +1358,7 @@ fn apply_transition(
     incoming_clip_id: Option<&str>,
     kind: &str,
     duration_ms: f64,
+    transition_id: Option<&str>,
     alignment: Option<TransitionAlignment>,
     easing: Option<TransitionEasing>,
     params: Option<&HashMap<String, serde_json::Value>>,
@@ -1452,7 +1455,21 @@ fn apply_transition(
     if effective < MIN_TRANSITION_DURATION_MS {
         return false;
     }
-    let id = uuid::Uuid::new_v4().to_string();
+    // The CALLER owns the transition id.
+    //
+    // TS used to mint `nanoid()` and Rust `uuid::Uuid::new_v4()` for the SAME
+    // logical transition, so a `REMOVE_TRANSITION` carrying the TS id found
+    // nothing here: the reducer returned false, the transition survived in
+    // the native project, and the facade's decline reconcile resurrected it
+    // in the UI. Adopting the caller's id makes both stores agree.
+    //
+    // A caller that does not care (an old client, a scripted edit) still
+    // works: Rust mints one.
+    let id = transition_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     project.transitions.insert(
         id.clone(),
         Transition {
@@ -3890,6 +3907,120 @@ mod tests {
     }
 
     #[test]
+    /// THE CALLER OWNS THE TRANSITION ID.
+    ///
+    /// The TS reducer used to mint `nanoid()` and this reducer minted
+    /// `uuid::Uuid::new_v4()` for the SAME logical transition. Two ids, one
+    /// transition: a `REMOVE_TRANSITION` carrying the TS id found nothing
+    /// here, the reducer returned false, the transition SURVIVED in the
+    /// native project, and the facade's decline reconcile brought it back in
+    /// the UI.
+    ///
+    /// The id now travels on the wire and both sides adopt it.
+    #[test]
+    fn the_caller_owns_the_transition_id() {
+        let mut p = create_empty_project("t");
+        reduce(
+            &mut p,
+            EditorCommand::AddTrack {
+                track: track("t1", 0),
+            },
+        );
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("a", 0.0, 2000.0),
+                trackId: Some("t1".into()),
+            },
+        );
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("b", 2000.0, 4000.0),
+                trackId: Some("t1".into()),
+            },
+        );
+
+        let id = "ts-minted-transition-id";
+        assert!(reduce(
+            &mut p,
+            crate::commands::apply_transition_with_id(
+                "a",
+                Some("b".into()),
+                "cross-dissolve",
+                500.0,
+                HashMap::new(),
+                None,
+                None,
+                None,
+                None,
+                Some(id.into()),
+            )
+        ));
+        assert!(
+            p.transitions.contains_key(id),
+            "the caller's id must be the id the project stores"
+        );
+        assert_eq!(
+            p.transitions[id].id, id,
+            "the transition itself must carry the caller's id"
+        );
+
+        // The removal the TS side sends MUST find it - this is the exact
+        // call that used to be declined.
+        assert!(
+            reduce(
+                &mut p,
+                EditorCommand::RemoveTransition {
+                    transitionId: id.into(),
+                }
+            ),
+            "removing by the caller's id must succeed"
+        );
+        assert!(!p.transitions.contains_key(id));
+    }
+
+    /// A caller that does not own an id still works: the reducer mints one.
+    #[test]
+    fn a_caller_without_an_id_still_gets_a_transition() {
+        let mut p = create_empty_project("t");
+        reduce(
+            &mut p,
+            EditorCommand::AddTrack {
+                track: track("t1", 0),
+            },
+        );
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("a", 0.0, 2000.0),
+                trackId: Some("t1".into()),
+            },
+        );
+        reduce(
+            &mut p,
+            EditorCommand::AddClip {
+                clip: clip("b", 2000.0, 4000.0),
+                trackId: Some("t1".into()),
+            },
+        );
+        assert!(reduce(
+            &mut p,
+            crate::commands::apply_transition(
+                "a",
+                Some("b".into()),
+                "cross-dissolve",
+                500.0,
+                HashMap::new(),
+                None,
+                None,
+                None,
+                None,
+            )
+        ));
+        assert_eq!(p.transitions.len(), 1, "the reducer minted an id");
+    }
+
     fn apply_transition_validates_duplicates_overlaps_and_clamps_like_ts() {
         let mut p = create_empty_project("t");
         reduce(
