@@ -32,6 +32,7 @@ pub mod stylize;
 pub mod temporal;
 pub mod track_donor;
 pub mod transform;
+pub mod transitions;
 pub mod turbulent;
 pub mod twirl;
 pub mod warp;
