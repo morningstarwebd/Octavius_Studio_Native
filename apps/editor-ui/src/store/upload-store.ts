@@ -641,21 +641,35 @@ export async function addFileToTimeline(
     const newEndMs = startMs + durationMs;
     if (newEndMs > currentSeq.duration) {
       const updatedSeq = { ...currentSeq, duration: newEndMs };
-      void dispatchEditorCommand(
-        {
-          type: "LOAD_PROJECT",
-          payload: {
-            project: {
-              ...freshState,
-              sequences: {
-                ...freshState.sequences,
-                [freshState.rootSequenceId]: updatedSeq,
-              },
+      // LOCAL dispatch on purpose - NOT facade-routed.
+      //
+      // The Rust reducer DECLINES LoadProject by design ("full replace
+      // handled by the loader", `reducer.rs`), so a mirrored LOAD_PROJECT is
+      // reported as a decline: it threw "native declined LOAD_PROJECT
+      // (reducer returned false)" on EVERY media insert, and the facade's
+      // decline reconcile then re-hydrated the store from Rust truth - which
+      // REVERTED the very duration extension this block performs.
+      //
+      // The native side does not need the mirror: its own ADD_CLIP reducer
+      // extends the sequence itself (`seq.duration = seq.duration.max(clip_end)`),
+      // so Rust's duration is already correct from the ADD_CLIP mirrored
+      // above. This dispatch only has to update the TS store.
+      //
+      // Same rule as the other four LOAD_PROJECT sites (editor.tsx,
+      // legacy-state-adapter.ts, native-authority-hydrate.ts,
+      // ai/runtime/agent-tasks.ts) - see the comment at editor.tsx.
+      engineStore.dispatch({
+        type: "LOAD_PROJECT",
+        payload: {
+          project: {
+            ...freshState,
+            sequences: {
+              ...freshState.sequences,
+              [freshState.rootSequenceId]: updatedSeq,
             },
           },
         },
-        { skipHistory: true },
-      );
+      });
     }
   }
 
