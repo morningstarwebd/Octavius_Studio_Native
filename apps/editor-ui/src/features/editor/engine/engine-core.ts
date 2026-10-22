@@ -834,7 +834,7 @@ export type EditorCommand =
   | { type: "TOGGLE_EFFECT"; payload: { clipId: string; effectId: string; enabled: boolean } }
 
   // Transition commands
-  | { type: "APPLY_TRANSITION"; payload: { outgoingClipId: string; incomingClipId: string | null; kind: string; durationMs: number; alignment?: "center" | "start" | "end"; easing?: Transition["easing"]; params?: TransitionParams; reverse?: boolean; placement?: TransitionPlacement } }
+  | { type: "APPLY_TRANSITION"; payload: { outgoingClipId: string; incomingClipId: string | null; kind: string; durationMs: number; transitionId?: string; alignment?: "center" | "start" | "end"; easing?: Transition["easing"]; params?: TransitionParams; reverse?: boolean; placement?: TransitionPlacement } }
   | { type: "REMOVE_TRANSITION"; payload: { transitionId: string } }
   | { type: "UPDATE_TRANSITION"; payload: { transitionId: string; changes: Partial<Pick<Transition, "durationMs" | "alignment" | "easing" | "params" | "reverse">> } }
 
@@ -2292,7 +2292,7 @@ function reducer(state: Project, command: EditorCommand): Project {
 
     // ── Transitions ───────────────────────────────────────────────────────────
     case "APPLY_TRANSITION": {
-      const { outgoingClipId, incomingClipId, kind, durationMs, alignment, easing, params, reverse, placement } = command.payload;
+      const { outgoingClipId, incomingClipId, kind, durationMs, transitionId: requestedTransitionId, alignment, easing, params, reverse, placement } = command.payload;
       const outgoing = state.clips[outgoingClipId];
       if (!outgoing) return state;
 
@@ -2386,7 +2386,15 @@ function reducer(state: Project, command: EditorCommand): Project {
       // nothing below half a millisecond can ever play as a transition.
       if (effectiveDuration < MIN_TRANSITION_DURATION_MS) return state;
 
-      const transitionId = nanoid();
+      // The transition id is minted by the COMMAND, not here.
+      //
+      // The reducer used to mint `nanoid()` itself while the native reducer
+      // minted `uuid::Uuid::new_v4()` for the same transition, so the two
+      // stores never agreed on an id: a later REMOVE_TRANSITION was declined
+      // natively, the transition survived in the native project, and the
+      // facade's decline reconcile brought it back in the UI. The id now
+      // rides the wire and BOTH sides adopt it.
+      const transitionId = requestedTransitionId ?? nanoid();
       const handleWarning = durationMs > effectiveDuration;
 
       // Do NOT modify clip display ranges — clips keep their original positions.
