@@ -701,6 +701,12 @@ pub enum TransitionKind {
     DipToWhite,
     FilmDissolve,
     NonAdditiveDissolve,
+    // Adopted donor dissolve (vendor/transitions/dissolve.rs).
+    BurnAlpha,
+    // Adopted donor dissolve (vendor/transitions/dissolve.rs).
+    DipToColor,
+    // Adopted donor dissolve (vendor/transitions/dissolve.rs).
+    LumaFade,
     Wipe,
     RandomWipe,
     Slide,
@@ -791,6 +797,9 @@ impl TransitionKind {
             TransitionKind::DipToWhite => "dip-to-white",
             TransitionKind::FilmDissolve => "film-dissolve",
             TransitionKind::NonAdditiveDissolve => "non-additive-dissolve",
+    TransitionKind::BurnAlpha => "burn-alpha",
+    TransitionKind::DipToColor => "dip-to-color",
+    TransitionKind::LumaFade => "luma-fade",
             TransitionKind::Wipe => "wipe",
             TransitionKind::RandomWipe => "random-wipe",
             TransitionKind::Slide => "slide",
@@ -870,6 +879,9 @@ impl TransitionKind {
             "dip-to-white" => Some(TransitionKind::DipToWhite),
             "film-dissolve" => Some(TransitionKind::FilmDissolve),
             "non-additive-dissolve" => Some(TransitionKind::NonAdditiveDissolve),
+    "burn-alpha" => Some(TransitionKind::BurnAlpha),
+    "dip-to-color" => Some(TransitionKind::DipToColor),
+    "luma-fade" => Some(TransitionKind::LumaFade),
             "wipe" => Some(TransitionKind::Wipe),
             "random-wipe" => Some(TransitionKind::RandomWipe),
             "slide" => Some(TransitionKind::Slide),
