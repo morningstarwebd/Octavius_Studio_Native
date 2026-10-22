@@ -172,9 +172,27 @@ export const ADOPTED_TRANSITIONS: AdoptedTransitionDef[] = [
   // Dissolve
   pending("additive_dissolve", "Additive Dissolve", "Dissolve", "In Transitions tab; donor-faithful kernel not yet verified."),
   pending("blur_dissolve", "Blur Dissolve", "Dissolve", "Needs kernel: single-source zoom-blur dissolve (donor transitions/legacy.rs)."),
-  pending("burn_alpha", "Burn Alpha", "Dissolve", "Needs kernel: alpha-burn dissolve."),
-  pending("dip_to_color", "Dip to Color", "Dissolve", "Needs kernel: dip_to_color variant (donor transitions/dissolve.rs)."),
-  pending("luma_fade", "Luma Fade", "Dissolve", "Needs kernel: luma-driven fade."),
+  ready(
+    "burn_alpha",
+    "Burn Alpha",
+    "Dissolve",
+    "burn-alpha",
+    "Donor-faithful: vendor/transitions/dissolve.rs (donor transitions/dissolve.rs:24-42). The dark areas of A and an fbm noise field burn through first, the burnt edge glows in burn_color, and B is revealed behind.",
+  ),
+  ready(
+    "dip_to_color",
+    "Dip to Color",
+    "Dissolve",
+    "dip-to-color",
+    "Donor-faithful: vendor/transitions/dissolve.rs (donor transitions/dissolve.rs:43-56). A holds the colour for a moment in the middle, dipping through it on the way in and out.",
+  ),
+  ready(
+    "luma_fade",
+    "Luma Fade",
+    "Dissolve",
+    "luma-fade",
+    "Donor-faithful: vendor/transitions/dissolve.rs (donor transitions/dissolve.rs:57-68). The wipe boundary follows the PERCEPTUAL LUMA of one of the two frames, with a soft edge.",
+  ),
   pending("morph_cut", "Morph Cut", "Dissolve", "Needs kernel: face/morph interpolation — research-grade, donor path is a blend."),
   pending("mosaic_transition", "Mosaic", "Dissolve", "Needs kernel: block-mosaic dissolve."),
   // Wipe
