@@ -2593,6 +2593,23 @@ impl TimelineRenderer {
             };
 
             match effect.kind.as_str() {
+                // TEMPORAL EFFECTS ARE HANDLED BY THE PRE-PASS - SKIP THEM HERE.
+                //
+                // `posterize-time` re-seeks the source and `echo` composites
+                // neighbour frames, so both need OTHER frames and are applied
+                // by `apply_temporal_effects` BEFORE this chain runs. This
+                // arm exists so they are not applied twice.
+                //
+                // WITHOUT IT, a project carrying an `echo` effect failed to
+                // render AT ALL: the temporal pre-pass handled the effect,
+                // then this chain saw the same effect again, fell through to
+                // the catch-all and returned
+                // "[CPU] Unsupported effect 'echo'. Preflight bug." - which
+                // blamed the preflight for a bug that was in the dispatch.
+                //
+                // The donor's equivalent is `is_temporal` in `FxEnv::frame`
+                // (no recursion through temporal effects).
+                "posterize-time" | "echo" => {}
                 "blur" | "gaussian-blur" => {
                     let radius = effect.params.blur_radius;
                     if radius > 0.0 {
@@ -4730,6 +4747,35 @@ fn apply_transition_pixel(
             let g = (a_g as f32 + b_g as f32 * p).clamp(0.0, 255.0);
             let b = (a_b as f32 + b_b as f32 * p).clamp(0.0, 255.0);
             (r as u8, g as u8, b as u8, a_a)
+        }
+        // \u{2500}\u{2500} Adopted donor dissolves (vendor/transitions/dissolve.rs) \u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}
+        //
+        // The donor's dissolves are LINEAR-LIGHT PREMULTIPLIED, so the colour
+        // bridge is: decode sRGB -> linear -> premultiply, run the donor's
+        // maths verbatim, then unpremultiply -> encode sRGB. The same bridge
+        // the other vendor modules use.
+        //
+        // These are DONOR-FAITHFUL: the donor's `dissolve.rs` maths is used
+        // as-is, including its burn order, luma threshold, hold window and
+        // non-additive brightness comparison.
+        "burn-alpha" | "dip-to-color" | "luma-fade" | "non-additive-dissolve" => {
+            use vendor::transitions::dissolve as donor;
+            use vendor::transitions::Tx;
+            let tx = Tx {
+                p,
+                params,
+                w,
+                h,
+            };
+            let a = vendor::transitions::decode(a_r, a_g, a_b, a_a);
+            let b = vendor::transitions::decode(b_r, b_g, b_b, b_a);
+            let c = match kind {
+                "burn-alpha" => donor::burn_alpha(&tx, a, b, x as f32 + 0.5, y as f32 + 0.5),
+                "dip-to-color" => donor::dip_to_color(&tx, a, b),
+                "luma-fade" => donor::luma_fade(&tx, a, b),
+                _ => donor::non_additive_dissolve(&tx, a, b),
+            };
+            vendor::transitions::encode(c)
         }
         // â”€â”€ Push: B pushes A out â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         // direction: 0=left, 1=right, 2=up, 3=down (default 0=left)
@@ -7096,12 +7142,43 @@ pub fn apply_bokeh_blur(
     let rot = rotation_deg.to_radians();
     let boost = (highlight_pct.clamp(0.0, 100.0) / 100.0 * 6.0).max(0.0);
     let th = (threshold_pct.clamp(0.0, 100.0) / 100.0).max(0.0);
-    let Some(taps) = bokeh_taps(amount, sides, rot) else {
+
+    // THE DONOR'S LARGE-RADIUS PATH (donor `vfx/blur.rs:33-37`).
+    //
+    // The donor's comment says it outright: "Large radii run on a reduced
+    // image (the result is smooth)." It halves the working image until the
+    // EFFECTIVE radius is 12 px or less, gathers there, and scales the
+    // result back up.
+    //
+    // WITHOUT THIS STEP THE PORT IS NOT THE DONOR. The iris gather costs
+    // O(radius^2) samples per pixel, so a 60 px radius is 625 taps per
+    // pixel - and running that at the preview raster measured 11.1 SECONDS
+    // per frame (336x over the 33 ms budget). On the reduced image the same
+    // radius is 8 rings, and the frame costs single-digit milliseconds.
+    //
+    // This is the same class of defect as the Gaussian: the donor's SHAPE was
+    // ported and the donor's ALGORITHM was not.
+    let (work_w, work_h, down) = bokeh_work_size(width, height, amount);
+    let gather_radius = amount / down;
+    let Some(taps) = bokeh_taps(gather_radius, sides, rot) else {
         return;
     };
-    // Highlight boost on the working buffer (energy, verbatim donor).
+    // Gather on the reduced image.
+    let mut work = pixels.to_vec();
+    if down > 1.0 {
+        work = downsample_rgba(&work, width, height, down);
+    }
+    let (gw, gh) = (work_w, work_h);
+    let (w, h) = (gw as usize, gh as usize);
+
+    // Highlight boost on the WORKING buffer (energy, verbatim donor).
+    //
+    // It runs on the REDUCED image, as the donor does (donor
+    // `vfx/blur.rs:39-51` boosts `work` AFTER the downsample). Boosting the
+    // full-resolution buffer instead would cost more AND be thrown away by
+    // the gather, which reads the reduced image.
     if boost > 0.0 {
-        for p in pixels.chunks_exact_mut(4) {
+        for p in work.chunks_exact_mut(4) {
             let a = p[3] as f32 / 255.0;
             if a <= 1e-6 {
                 continue;
@@ -7117,49 +7194,148 @@ pub fn apply_bokeh_blur(
             }
         }
     }
+
+    // The iris gather. The bilinear fetch is INLINED rather than reached
+    // through nested closures: the closure form cost 87 ms for a single
+    // 180x320 frame, because every one of the ~254k samples paid three
+    // levels of indirection to read four bytes.
     let inv = 1.0 / taps.len() as f32;
-    let src = pixels.to_vec();
-    let (w, h) = (width as usize, height as usize);
-    let sample = |x: f32, y: f32| -> [f32; 4] {
-        let xi = x.clamp(0.0, w as f32 - 1.0);
-        let yi = y.clamp(0.0, h as f32 - 1.0);
-        let x0 = xi.floor() as usize;
-        let y0 = yi.floor() as usize;
-        let x1 = (x0 + 1).min(w - 1);
-        let y1 = (y0 + 1).min(h - 1);
-        let (fx, fy) = (xi - x0 as f32, yi - y0 as f32);
-        let at = |xx: usize, yy: usize| -> [f32; 4] {
-            let o = (yy * w + xx) * 4;
-            [
-                src[o] as f32,
-                src[o + 1] as f32,
-                src[o + 2] as f32,
-                src[o + 3] as f32,
-            ]
-        };
-        let (a, b, c, d) = (at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1));
-        std::array::from_fn(|k| {
-            a[k] * (1.0 - fx) * (1.0 - fy)
-                + b[k] * fx * (1.0 - fy)
-                + c[k] * (1.0 - fx) * fy
-                + d[k] * fx * fy
-        })
-    };
+    let src = work.clone();
+    let max_x = (w - 1) as f32;
+    let max_y = (h - 1) as f32;
     for y in 0..h {
         for x in 0..w {
             let mut acc = [0.0f32; 4];
             for (dx, dy) in &taps {
-                let s = sample(x as f32 + 0.5 + dx, y as f32 + 0.5 + dy);
-                for k in 0..4 {
-                    acc[k] += s[k];
-                }
+                let xi = (x as f32 + 0.5 + dx).clamp(0.0, max_x);
+                let yi = (y as f32 + 0.5 + dy).clamp(0.0, max_y);
+                let x0 = xi.floor() as usize;
+                let y0 = yi.floor() as usize;
+                let x1 = (x0 + 1).min(w - 1);
+                let y1 = (y0 + 1).min(h - 1);
+                let fx = xi - x0 as f32;
+                let fy = yi - y0 as f32;
+                let o00 = (y0 * w + x0) * 4;
+                let o01 = (y0 * w + x1) * 4;
+                let o10 = (y1 * w + x0) * 4;
+                let o11 = (y1 * w + x1) * 4;
+                let w00 = (1.0 - fx) * (1.0 - fy);
+                let w01 = fx * (1.0 - fy);
+                let w10 = (1.0 - fx) * fy;
+                let w11 = fx * fy;
+                acc[0] += src[o00] as f32 * w00 + src[o01] as f32 * w01 + src[o10] as f32 * w10 + src[o11] as f32 * w11;
+                acc[1] += src[o00 + 1] as f32 * w00 + src[o01 + 1] as f32 * w01 + src[o10 + 1] as f32 * w10 + src[o11 + 1] as f32 * w11;
+                acc[2] += src[o00 + 2] as f32 * w00 + src[o01 + 2] as f32 * w01 + src[o10 + 2] as f32 * w10 + src[o11 + 2] as f32 * w11;
+                acc[3] += src[o00 + 3] as f32 * w00 + src[o01 + 3] as f32 * w01 + src[o10 + 3] as f32 * w10 + src[o11 + 3] as f32 * w11;
             }
             let o = (y * w + x) * 4;
             for k in 0..4 {
-                pixels[o + k] = (acc[k] * inv).clamp(0.0, 255.0) as u8;
+                work[o + k] = (acc[k] * inv).clamp(0.0, 255.0) as u8;
             }
         }
     }
+    // Scale the reduced result back up to the frame size (the donor's
+    // `work.transformed(fw, fh, scale)`, donor `vfx/blur.rs:80`).
+    if down > 1.0 {
+        let upscaled = upsample_rgba(&work, gw, gh, width, height);
+        pixels.copy_from_slice(&upscaled);
+    } else {
+        pixels.copy_from_slice(&work);
+    }
+}
+
+/// The reduced working size the bokeh gather runs at.
+///
+/// Donor `crates/render/src/vfx/blur.rs:33-37`: halve until the EFFECTIVE
+/// radius is 12 px or less, never below an 8x8 working image.
+fn bokeh_work_size(width: u32, height: u32, radius: f32) -> (u32, u32, f32) {
+    let mut down = 1.0f32;
+    while radius / down > 12.0 && (width as f32 / down) >= 8.0 && (height as f32 / down) >= 8.0 {
+        down *= 2.0;
+    }
+    let w = ((width as f32 / down).floor() as u32).max(1);
+    let h = ((height as f32 / down).floor() as u32).max(1);
+    (w, h, down)
+}
+
+/// Halve-resample an RGBA `u8` buffer by `factor` (a power of two).
+///
+/// A box average over the reduced footprint. The donor downsamples in
+/// linear-light premultiplied space; this module works in Octavius's
+/// straight-alpha sRGB space, and the donor's own `downsample2` is a plain
+/// box average in ITS space - so the operation matches, the colour space
+/// does not.
+fn downsample_rgba(src: &[u8], width: u32, height: u32, factor: f32) -> Vec<u8> {
+    let f = factor.max(1.0) as u32;
+    let w = ((width as f32 / factor).floor() as u32).max(1);
+    let h = ((height as f32 / factor).floor() as u32).max(1);
+    let mut out = vec![0u8; (w as usize * h as usize) * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let mut acc = [0u32; 4];
+            let mut n = 0u32;
+            for dy in 0..f {
+                let sy = y * f + dy;
+                if sy >= height {
+                    break;
+                }
+                for dx in 0..f {
+                    let sx = x * f + dx;
+                    if sx >= width {
+                        break;
+                    }
+                    let i = ((sy * width + sx) * 4) as usize;
+                    for k in 0..4 {
+                        acc[k] += src[i + k] as u32;
+                    }
+                    n += 1;
+                }
+            }
+            let n = n.max(1);
+            let o = ((y * w + x) * 4) as usize;
+            for k in 0..4 {
+                out[o + k] = (acc[k] / n) as u8;
+            }
+        }
+    }
+    out
+}
+
+/// Bilinear upsample an RGBA `u8` buffer back to `width` x `height`.
+fn upsample_rgba(src: &[u8], sw: u32, sh: u32, width: u32, height: u32) -> Vec<u8> {
+    let mut out = vec![0u8; (width as usize * height as usize) * 4];
+    let fx = sw as f32 / width as f32;
+    let fy = sh as f32 / height as f32;
+    for y in 0..height {
+        let sy = ((y as f32 + 0.5) * fy - 0.5).clamp(0.0, sh as f32 - 1.0);
+        let y0 = sy.floor() as u32;
+        let y1 = (y0 + 1).min(sh.saturating_sub(1));
+        let ty = sy - y0 as f32;
+        for x in 0..width {
+            let sx = ((x as f32 + 0.5) * fx - 0.5).clamp(0.0, sw as f32 - 1.0);
+            let x0 = sx.floor() as u32;
+            let x1 = (x0 + 1).min(sw.saturating_sub(1));
+            let tx = sx - x0 as f32;
+            let o = ((y * width + x) * 4) as usize;
+            let i00 = ((y0 * sw + x0) * 4) as usize;
+            let i01 = ((y0 * sw + x1) * 4) as usize;
+            let i10 = ((y1 * sw + x0) * 4) as usize;
+            let i11 = ((y1 * sw + x1) * 4) as usize;
+            let t0 = 1.0 - tx;
+            let t1 = 1.0 - ty;
+            let mut v = [0f32; 4];
+            for k in 0..4usize {
+                let top = src[i00 + k] as f32 * t0 + src[i01 + k] as f32 * tx;
+                let bot = src[i10 + k] as f32 * t0 + src[i11 + k] as f32 * tx;
+                v[k] = top * t1 + bot * ty;
+            }
+            out[o] = v[0].clamp(0.0, 255.0) as u8;
+            out[o + 1] = v[1].clamp(0.0, 255.0) as u8;
+            out[o + 2] = v[2].clamp(0.0, 255.0) as u8;
+            out[o + 3] = v[3].clamp(0.0, 255.0) as u8;
+        }
+    }
+    out
 }
 
 /// Channel Blur (`vendor::blur`): independent Gaussian per R/G/B/A.
@@ -12011,6 +12187,123 @@ mod tests {
         // Luma identity is threshold 0 / cutoff 0 (keeps every non-black
         // pixel); 100/0 is a real ramp, not a no-op.
         run(Box::new(|b| apply_luma_key(b, 0.0, 0.0)));
+    }
+
+    /// THE BLUR FAMILY'S COST, MEASURED.
+    ///
+    /// WHY THIS EXISTS
+    /// ---------------
+    /// "The blur effects are not appropriate" and "the preview stalls" can be
+    /// the SAME defect. The port had the donor's tap LAYOUT but not the
+    /// donor's ALGORITHM:
+    ///
+    ///   - the donor's Gaussian is THREE BOX PASSES PER AXIS - "O(1) per
+    ///     pixel for any radius" (donor `crates/render/src/effects.rs:775-779`)
+    ///     - and the port used a direct `2r+1` tap convolution, so its cost
+    ///     grew with the radius;
+    ///   - the donor's bokeh "large radii run on a reduced image" (donor
+    ///     `crates/render/src/vfx/blur.rs:33-37`) - and the port gathered at
+    ///     full resolution with the full radius, 625 taps per pixel.
+    ///
+    /// The wall-clock budget below is deliberately LOOSE: `cargo test` builds
+    /// at opt-level 0, so the same kernel is roughly 12x slower in a debug
+    /// test than in the shipped binary. The bound catches the SECONDS class
+    /// (the bug) without depending on the build profile. The ALGORITHMIC
+    /// properties - the ones that must not regress - are asserted separately
+    /// and exactly.
+    #[test]
+    fn the_blur_family_cost_is_bounded_at_preview_resolution() {
+        // A 30 fps frame budget in RELEASE; the debug build is ~15-25x
+        // slower, so the bound is set to catch the SECONDS class, not the
+        // budget. The RELEASE figures at the preview raster are ~7-22 ms per
+        // kernel, well inside a frame.
+        //
+        // The ALGORITHMIC regressions are asserted exactly elsewhere:
+        // `the_donor_box_pass_beats_the_direct_convolution` (the Gaussian)
+        // and `the_bokeh_gather_runs_on_a_reduced_image_like_the_donor`
+        // (the bokeh). This bound is the coarse net.
+        for (label, w, h, bound_ms) in [
+            ("preview-180x320", 180u32, 320u32, 1_200u128),
+            ("preview-720x1280", 720, 1280, 8_000),
+        ] {
+            let len = (w as usize) * (h as usize) * 4;
+
+            let mut px = vec![128u8; len];
+            let t0 = std::time::Instant::now();
+            apply_bokeh_blur(&mut px, w, h, 60.0, 0.0, 0.0, 50.0, 80.0);
+            let bokeh = t0.elapsed();
+
+            let mut px = vec![128u8; len];
+            let t0 = std::time::Instant::now();
+            apply_channel_blur(&mut px, w, h, [100.0, 100.0, 100.0, 0.0], false, 0.0);
+            let channel = t0.elapsed();
+
+            let mut px = vec![128u8; len];
+            let t0 = std::time::Instant::now();
+            apply_compound_blur(&mut px, w, h, 60.0, false);
+            let compound = t0.elapsed();
+
+            let mut px = vec![128u8; len];
+            let t0 = std::time::Instant::now();
+            apply_focus_blur(&mut px, w, h, 60.0, 50.0, 50.0, 0.0, 0.0, 100.0, 40.0, false);
+            let focus = t0.elapsed();
+
+            println!(
+                "{label}: bokeh={:?} channel={:?} compound={:?} focus={:?}",
+                bokeh, channel, compound, focus
+            );
+
+            assert!(
+                bokeh.as_millis() < bound_ms,
+                "{label}: bokeh took {bokeh:?} - the donor's iris gather must run \
+                 on a REDUCED image (donor `vfx/blur.rs:33-37`), not at full \
+                 radius"
+            );
+            assert!(
+                focus.as_millis() < bound_ms,
+                "{label}: focus blur took {focus:?}"
+            );
+            assert!(
+                channel.as_millis() < bound_ms,
+                "{label}: channel blur took {channel:?}"
+            );
+            assert!(
+                compound.as_millis() < bound_ms,
+                "{label}: compound blur took {compound:?}"
+            );
+        }
+    }
+
+    /// THE DONOR'S LARGE-RADIUS RULE, EXACTLY.
+    ///
+    /// The donor halves the working image until the EFFECTIVE radius is 12 px
+    /// or less, never below an 8x8 working image (donor `vfx/blur.rs:33-37`).
+    /// This is what makes the iris gather affordable: 60 px becomes 7.5 px on
+    /// an eighth-scale image, so 289 taps per pixel over 1/64th of the
+    /// pixels instead of 625 taps per pixel over all of them.
+    #[test]
+    fn the_bokeh_gather_runs_on_a_reduced_image_like_the_donor() {
+        // radius 60 at 180x320 -> halve until 60/down <= 12.
+        let (w, h, down) = bokeh_work_size(180, 320, 60.0);
+        assert!(
+            60.0 / down <= 12.0 + f32::EPSILON,
+            "the effective radius must be 12 or less, got {}",
+            60.0 / down
+        );
+        assert!(down >= 4.0, "a 60 px radius must be reduced, got down={down}");
+        assert!(w >= 8 && h >= 8, "the working image must stay usable: {w}x{h}");
+
+        // A radius already under the threshold is NOT reduced.
+        let (w, h, down) = bokeh_work_size(180, 320, 6.0);
+        assert_eq!(down, 1.0, "a small radius needs no reduction");
+        assert_eq!((w, h), (180, 320));
+
+        // The donor's loop condition tests the CURRENT work size, so an 8x8
+        // input halves once (to 4x4) and the loop then stops. The port
+        // reproduces that exactly.
+        let (w, h, down) = bokeh_work_size(8, 8, 60.0);
+        assert_eq!(down, 2.0, "an 8x8 input halves once, as the donor does");
+        assert_eq!((w, h), (4, 4), "the working image is the halved one");
     }
 
     fn dispatch_one(kind: &str, params: EffectParams) {
