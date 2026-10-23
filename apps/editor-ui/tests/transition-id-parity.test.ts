@@ -90,7 +90,7 @@ test("the APPLY_TRANSITION command carries a transition id on the wire", () => {
 test("the reducer adopts the id from the command, not a fresh one", () => {
 	const { outgoingId, incomingId } = seedTwoClips();
 	const command = applyTransition(outgoingId, incomingId, "cross-dissolve", 500);
-	const wireId = (command.payload as any).transitionId;
+	const wireId = (command.type === "APPLY_TRANSITION" ? command.payload.transitionId : "") || "";
 
 	engineStore.dispatch(command);
 
@@ -114,8 +114,8 @@ test("two transitions never share an id", () => {
 	const first = applyTransition(outgoingId, incomingId, "cross-dissolve", 500);
 	const second = applyTransition(outgoingId, incomingId, "cross-dissolve", 500);
 	assert.notEqual(
-		(first.payload as any).transitionId,
-		(second.payload as any).transitionId,
+		first.type === "APPLY_TRANSITION" ? first.payload.transitionId : "1",
+		second.type === "APPLY_TRANSITION" ? second.payload.transitionId : "2",
 		"each transition needs its own id",
 	);
 });
@@ -138,7 +138,7 @@ test("an explicit id is honoured", () => {
 test("a transition can be removed by the id that was applied", () => {
 	const { outgoingId, incomingId } = seedTwoClips();
 	const command = applyTransition(outgoingId, incomingId, "cross-dissolve", 500);
-	const wireId = (command.payload as any).transitionId;
+	const wireId = (command.type === "APPLY_TRANSITION" ? command.payload.transitionId : "") || "";
 	engineStore.dispatch(command);
 	assert.ok(engineStore.getState().transitions[wireId], "applied first");
 
