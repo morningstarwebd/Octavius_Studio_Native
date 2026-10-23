@@ -3835,6 +3835,11 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                 if let Some(v) = params.get("splitDir") {
                     orientation = *v as f32;
                 }
+                // The panel's control is `splitDirection` (a SELECT, encoded
+                // as the option index); `splitDir` is the retired spelling.
+                if let Some(v) = params.get("splitDirection") {
+                    orientation = *v as f32;
+                }
                 if let Some(v) = params.get("blades") {
                     blades = *v as f32;
                 }
@@ -3942,7 +3947,11 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                     "whip" => (
                         params.get("direction").copied().unwrap_or(1.0),
                         0.0,
-                        params.get("blur").copied().unwrap_or(30.0),
+                        params
+                    .get("blurAmount")
+                    .or_else(|| params.get("blur"))
+                    .copied()
+                    .unwrap_or(30.0),
                     ),
                     "cross-zoom" => (0.0, 0.0, params.get("zoomAmount").copied().unwrap_or(200.0)),
                     "fi-pop-motion" | "fi-pull-motion" | "fi-spring-motion" | "fi-block-motion"
@@ -5228,7 +5237,13 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
                     .as_ref()
                     .context("Film dissolve pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
-                let exposure = params.get("exposure").copied().unwrap_or(30.0);
+                // The panel's control is `u_exposure`; `exposure` is the
+            // retired spelling, kept as an alias.
+            let exposure = params
+                .get("u_exposure")
+                .or_else(|| params.get("exposure"))
+                .copied()
+                .unwrap_or(30.0);
                 let dp: [f32; 2] = [progress.clamp(0.0, 1.0) as f32, exposure as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("film_dissolve_ubo_{}", node_id)),
