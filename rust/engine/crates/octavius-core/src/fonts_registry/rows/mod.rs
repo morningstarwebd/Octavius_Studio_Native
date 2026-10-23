@@ -1,58 +1,58 @@
-//! Combined font rows table (991 entries).
+//! Combined font rows table (991 entries) with semantic family ranges.
 
-pub mod part_01;
-pub mod part_02;
-pub mod part_03;
-pub mod part_04;
-pub mod part_05;
-pub mod part_06;
-pub mod part_07;
-pub mod part_08;
-pub mod part_09;
-pub mod part_10;
-pub mod part_11;
-pub mod part_12;
-pub mod part_13;
-pub mod part_14;
-pub mod part_15;
-pub mod part_16;
-pub mod part_17;
-pub mod part_18;
-pub mod part_19;
-pub mod part_20;
-pub mod part_21;
-pub mod part_22;
-pub mod part_23;
-pub mod part_24;
-pub mod part_25;
+pub mod row_01_aguafina_script_to_arima_madurai;
+pub mod row_02_arima_madurai_to_cabin;
+pub mod row_03_cabin_to_barlow;
+pub mod row_04_barlow_to_asap_condensed;
+pub mod row_05_asap_condensed_to_exo_2;
+pub mod row_06_exo_2_to_cairo;
+pub mod row_07_cairo_to_bitter;
+pub mod row_08_bitter_to_anton;
+pub mod row_09_archivo_narrow_to_jua;
+pub mod row_10_julius_sans_one_to_hind_siliguri;
+pub mod row_11_hind_siliguri_to_mada;
+pub mod row_12_mada_to_istok_web;
+pub mod row_13_kreon_to_merriweather_sans;
+pub mod row_14_merriweather_sans_to_lato;
+pub mod row_15_lato_to_overpass;
+pub mod row_16_overpass_to_josefin_sans;
+pub mod row_17_kanit_to_mukta_mahee;
+pub mod row_18_mukta_mahee_to_palanquin;
+pub mod row_19_palanquin_to_vollkorn;
+pub mod row_20_vollkorn_to_zilla_slab;
+pub mod row_21_zilla_slab_to_roboto;
+pub mod row_22_roboto_to_raleway;
+pub mod row_23_raleway_to_work_sans;
+pub mod row_24_work_sans_to_source_sans_pro;
+pub mod row_25_source_sans_pro_to_waiting_for_the_sunrise;
 
 use crate::fonts_registry::helpers::combine_rows;
 use crate::fonts_registry::types::FontDefEntry;
 
 pub const FONT_ROWS: [FontDefEntry; 991] = combine_rows(&[
-    part_01::ROWS_01,
-    part_02::ROWS_02,
-    part_03::ROWS_03,
-    part_04::ROWS_04,
-    part_05::ROWS_05,
-    part_06::ROWS_06,
-    part_07::ROWS_07,
-    part_08::ROWS_08,
-    part_09::ROWS_09,
-    part_10::ROWS_10,
-    part_11::ROWS_11,
-    part_12::ROWS_12,
-    part_13::ROWS_13,
-    part_14::ROWS_14,
-    part_15::ROWS_15,
-    part_16::ROWS_16,
-    part_17::ROWS_17,
-    part_18::ROWS_18,
-    part_19::ROWS_19,
-    part_20::ROWS_20,
-    part_21::ROWS_21,
-    part_22::ROWS_22,
-    part_23::ROWS_23,
-    part_24::ROWS_24,
-    part_25::ROWS_25,
+    row_01_aguafina_script_to_arima_madurai::ROWS_01,
+    row_02_arima_madurai_to_cabin::ROWS_02,
+    row_03_cabin_to_barlow::ROWS_03,
+    row_04_barlow_to_asap_condensed::ROWS_04,
+    row_05_asap_condensed_to_exo_2::ROWS_05,
+    row_06_exo_2_to_cairo::ROWS_06,
+    row_07_cairo_to_bitter::ROWS_07,
+    row_08_bitter_to_anton::ROWS_08,
+    row_09_archivo_narrow_to_jua::ROWS_09,
+    row_10_julius_sans_one_to_hind_siliguri::ROWS_10,
+    row_11_hind_siliguri_to_mada::ROWS_11,
+    row_12_mada_to_istok_web::ROWS_12,
+    row_13_kreon_to_merriweather_sans::ROWS_13,
+    row_14_merriweather_sans_to_lato::ROWS_14,
+    row_15_lato_to_overpass::ROWS_15,
+    row_16_overpass_to_josefin_sans::ROWS_16,
+    row_17_kanit_to_mukta_mahee::ROWS_17,
+    row_18_mukta_mahee_to_palanquin::ROWS_18,
+    row_19_palanquin_to_vollkorn::ROWS_19,
+    row_20_vollkorn_to_zilla_slab::ROWS_20,
+    row_21_zilla_slab_to_roboto::ROWS_21,
+    row_22_roboto_to_raleway::ROWS_22,
+    row_23_raleway_to_work_sans::ROWS_23,
+    row_24_work_sans_to_source_sans_pro::ROWS_24,
+    row_25_source_sans_pro_to_waiting_for_the_sunrise::ROWS_25,
 ]);

@@ -1,0 +1,66 @@
+//! Font definitions for category 'horror' (6 entries).
+
+use crate::fonts_registry::types::FontDefinitionEntry;
+
+pub const HORROR: &[FontDefinitionEntry] = &[
+    FontDefinitionEntry {
+        id: "halloween",
+        family: "Halloween",
+        full_name: "Halloween",
+        post_script_name: None,
+        preview: Some("https://ik.imagekit.io/lh/fonts/v2/halloween.png"),
+        style: "",
+        url: None,
+        category: "horror",
+    },
+    FontDefinitionEntry {
+        id: "psycho",
+        family: "Psycho",
+        full_name: "Psycho",
+        post_script_name: None,
+        preview: Some("https://ik.imagekit.io/lh/fonts/v2/psycho.png"),
+        style: "",
+        url: None,
+        category: "horror",
+    },
+    FontDefinitionEntry {
+        id: "psychotic",
+        family: "Psychotic",
+        full_name: "Psychotic",
+        post_script_name: None,
+        preview: Some("https://ik.imagekit.io/lh/fonts/v2/psychotic.png"),
+        style: "",
+        url: None,
+        category: "horror",
+    },
+    FontDefinitionEntry {
+        id: "goblin-tia",
+        family: "Goblin Tia",
+        full_name: "Goblin Tia",
+        post_script_name: None,
+        preview: Some("https://ik.imagekit.io/lh/fonts/v2/goblin-tia.png"),
+        style: "",
+        url: None,
+        category: "horror",
+    },
+    FontDefinitionEntry {
+        id: "ruby-dirt",
+        family: "Ruby Dirt",
+        full_name: "Ruby Dirt",
+        post_script_name: None,
+        preview: Some("https://ik.imagekit.io/lh/fonts/v2/ruby-dirt.png"),
+        style: "",
+        url: None,
+        category: "horror",
+    },
+    FontDefinitionEntry {
+        id: "savage-sword",
+        family: "Savage Sword",
+        full_name: "Savage Sword",
+        post_script_name: None,
+        preview: Some("https://ik.imagekit.io/lh/fonts/v2/savage-sword.png"),
+        style: "",
+        url: None,
+        category: "horror",
+    },
+];
