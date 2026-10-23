@@ -19,7 +19,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type LanguageModelV3, stepCountIs, streamText, tool } from "ai";
+import type { LanguageModelV3 } from "@ai-sdk/provider";
+import { type ToolSet, stepCountIs, streamText, tool } from "ai";
 import { z } from "zod";
 import type {
 	GatewayEvent,
@@ -62,13 +63,13 @@ function makeModel(transport: GatewayTransport): LanguageModelV3 {
 /** Runs one stream to completion and returns the observed fullStream parts. */
 async function run(
 	events: GatewayEvent[],
-	tools: Record<string, ReturnType<typeof tool>>,
+	tools: ToolSet,
 ) {
 	const model = makeModel(makeStub(events));
 	const result = streamText({
 		model,
 		prompt: "find a Kolkata skyline clip",
-		tools: tools as never,
+		tools,
 	});
 	const parts: Array<Record<string, unknown>> = [];
 	for await (const part of result.fullStream) {
@@ -532,7 +533,7 @@ test("WIRE: a full two-step tool round trip replays a valid assistant message", 
 	const result = streamText({
 		model,
 		prompt: "find a Kolkata clip",
-		tools: { search_media: search } as never,
+		tools: { search_media: search },
 		stopWhen: stepCountIs(3),
 	});
 	for await (const _ of result.fullStream) {
