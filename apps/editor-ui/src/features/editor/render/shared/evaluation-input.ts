@@ -153,7 +153,14 @@ export class LiveEvaluationInput implements EvaluationInput {
 // ─── Export Snapshot Implementation ───────────────────────────────────────
 
 export class SnapshotEvaluationInput implements EvaluationInput {
-  constructor(private snapshot: ExportSnapshot) {}
+  readonly sceneRevision: RevisionToken;
+
+  constructor(private snapshot: ExportSnapshot) {
+    this.sceneRevision = {
+      scene: this.snapshot.sceneRevision,
+      clips: new Map(),
+    };
+  }
 
   get fps() {
     return this.snapshot.fps;
@@ -170,11 +177,6 @@ export class SnapshotEvaluationInput implements EvaluationInput {
   get globalGrading() {
     return this.snapshot.globalGrading;
   }
-
-  readonly sceneRevision: RevisionToken = {
-    scene: this.snapshot.sceneRevision,
-    clips: new Map(),
-  };
 
   getActiveClips(timeMs: number): readonly EvaluableClip[] {
     return this.snapshot.clips.filter(
