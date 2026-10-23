@@ -1445,6 +1445,8 @@ impl StreamingVideoProvider {
         cmd.arg("-hide_banner")
             .arg("-loglevel")
             .arg("error")
+            .arg("-hwaccel")
+            .arg("auto")
             .arg("-ss")
             .arg(format!("{seek_sec:.6}"))
             .arg("-i")

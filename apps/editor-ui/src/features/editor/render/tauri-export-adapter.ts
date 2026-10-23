@@ -52,7 +52,7 @@ export function resolveExportTransport(): ExportTransport {
   } catch {
     // Storage unavailable (SSR/tests) — fall through to the safe default.
   }
-  return "legacy-ws";
+  return isNativeShell() ? "tauri-ipc" : "legacy-ws";
 }
 
 /** Persist the transport choice (devtools / dogfood toggle, not UI). */
