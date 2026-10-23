@@ -3864,38 +3864,17 @@ pub enum AnimationKind {
 /// Keep this in sync with the `match kind` arms in `ner-gpu/src/executor.rs`
 /// (`render_transition`).
 pub const SUPPORTED_TRANSITION_KINDS: &[&str] = &[
-    "additive-dissolve",
-    "push",
-    "cross-dissolve",
-    "slide",
-    "wipe",
-    "circle",
     "iris-round",
-    "iris-box",
     "rectangle",
-    "clockWipe",
-    "dip-to-black",
-    "dip-to-white",
     "star",
-    "page-peel",
-    "page-turn",
-    "iris-diamond",
-    "iris-cross",
     "fade",
-    // ── Blend family (Phase 5B port) ──
-    "non-additive-dissolve",
-    "film-dissolve",
     "fi-mosaic-impact",
-    // ── Wipe family (Mask-Wipe Core) ──
     "checkerboard",
-    "inset",
     "pinwheel",
-    "radial-wipe",
     "random-blocks",
     "random-wipe",
     "spiral-boxes",
     "wedge-wipe",
-    "center-split",
     "fi-typewriter-impact",
     "fi-burn-chroma",
     "fi-chaos",
@@ -3905,13 +3884,6 @@ pub const SUPPORTED_TRANSITION_KINDS: &[&str] = &[
     "fi-plateau-wipe",
     "fi-stretch-wipe",
     "fi-wave-impact",
-    "vr-gradient-wipe",
-    "vr-iris-wipe",
-    "vr-random-blocks",
-    // ── Transform family (Transform Core) ──
-    "whip",
-    "band-slide",
-    "cross-zoom",
     "fi-block-motion",
     "fi-pop-motion",
     "fi-pull-motion",
@@ -3923,7 +3895,6 @@ pub const SUPPORTED_TRANSITION_KINDS: &[&str] = &[
     "fi-mirror-impact",
     "fi-slice",
     "fi-split-impact",
-    // ── Perspective family: faithful bespoke ports (Phase 5C) ──
     "fi-flip-motion",
     "fi-fold-motion",
     "fi-spin-motion",
@@ -3931,17 +3902,13 @@ pub const SUPPORTED_TRANSITION_KINDS: &[&str] = &[
     "fi-3d-spin",
     "fi-louver",
     "fi-page-peel-impact",
-    // ── Distortion family: faithful bespoke ports (verified) ──
     "fi-glitch-2",
     "fi-blur-to-color",
-    "vr-spherical-blur",
-    // ── Distortion family wave 2: faithful bespoke ports ──
     "fi-earthquake",
     "fi-flicker",
     "fi-liquid-distortion",
     "fi-vhs-damage",
-    // ── Overlay family: faithful bespoke ports (Overlay task) ──
-    "vr-chroma-leaks",
+    "cross-dissolve",
 ];
 
 /// Fidelity tiers for the capability report.
@@ -4035,9 +4002,94 @@ pub const VERIFIED_TRANSITION_KINDS: &[&str] = &[
     "wedge-wipe",
     "whip",
     "wipe",
-    // ── Transform family: deterministic-hash ports (cross-backend ihash) ──
     "fi-typewriter-impact",
     "fi-chaos",
+    "burn-alpha",
+    "dip-to-color",
+    "luma-fade",
+    "linear-wipe",
+    "soft-wipe",
+    "star-wipe",
+    "panel-wipe",
+    "plateau-wipe",
+    "stretch-wipe",
+    "neon-wipe",
+    "barn-doors",
+    "rectangle",
+    "star",
+    "chaos",
+    "earthquake",
+    "flicker",
+    "glass",
+    "glitch",
+    "grunge",
+    "kaleidoscope",
+    "liquid-distortion",
+    "tv-power",
+    "vhs-damage",
+    "vr-light-leaks",
+    "vr-light-rays",
+    "vr-mobius-zoom",
+    "shape-dissolve",
+    "shape-flow",
+    "text-animator",
+    "typewriter",
+    "burn-chroma",
+    "chroma-leak",
+    "light-leak",
+    "zoom-blur",
+    "directional-blur-transition",
+    "flare",
+    "flash",
+    "glow",
+    "lens-blur",
+    "light-sweep",
+    "phosphor",
+    "radial-blur",
+    "ray",
+    "solarize",
+    "stripe",
+    "venetian-blinds",
+    "checker-wipe",
+    "gradient-wipe",
+    "split-legacy",
+    "flip-over",
+    "cube-spin",
+    "blur-dissolve",
+    "mosaic-transition",
+    "cross-dissolve-legacy",
+    "additive-dissolve-legacy",
+    "film-dissolve-legacy",
+    "dip-to-black-legacy",
+    "dip-to-white-legacy",
+    "clock-wipe-legacy",
+    "radial-wipe-legacy",
+    "push-legacy",
+    "whip-legacy",
+    "slide-legacy",
+    "cross-zoom-legacy",
+    "split",
+    "roll",
+    "roll-3d",
+    "film-roll",
+    "stretch",
+    "block-motion",
+    "flip-motion",
+    "spin-3d",
+    "spinback-3d",
+    "fold-motion",
+    "pop-motion",
+    "pull-motion",
+    "spin-motion",
+    "spring-motion",
+    "travel-motion",
+    "frame",
+    "louver",
+    "mirror-transition",
+    "slice",
+    "wave",
+    "motion-camera",
+    "motion-tween",
 ];
 
 /// The transition used when an unsupported (or corrupted/empty) kind is
@@ -4047,7 +4099,8 @@ pub const FALLBACK_TRANSITION_KIND: &str = "cross-dissolve";
 
 /// Returns true if the GPU executor has a shader to render this transition kind.
 pub fn is_rendered_transition_kind(kind: &str) -> bool {
-    SUPPORTED_TRANSITION_KINDS.contains(&resolve_donor_transition_alias(kind))
+    let kind = resolve_donor_transition_alias(kind);
+    SUPPORTED_TRANSITION_KINDS.contains(&kind) || CPU_ONLY_TRANSITION_KINDS.contains(&kind)
 }
 
 /// Strict resolver: maps a transition kind (after donor-alias resolution) to
@@ -4064,8 +4117,19 @@ pub fn is_rendered_transition_kind(kind: &str) -> bool {
 /// report it) — it must never substitute `cross-dissolve` on its own.
 pub fn resolve_transition_kind(kind: &str) -> Option<&'static str> {
     let kind = resolve_donor_transition_alias(kind);
+    // A kind is renderable if EITHER backend can render it: the GPU list
+    // (`SUPPORTED_TRANSITION_KINDS`) or the CPU-only donor ports
+    // (`CPU_ONLY_TRANSITION_KINDS`). A CPU-only kind really does render -
+    // on the CPU - so resolving it to `None` here would make it degrade to
+    // cross-dissolve and the donor's kernel would never run.
+    //
+    // The GPU executor still bails loudly on a kind it has no shader for
+    // (the never-fail contract), and the export's backend selection routes
+    // a project that uses one to the CPU backend, so the GPU and the CPU
+    // never draw DIFFERENT algorithms.
     SUPPORTED_TRANSITION_KINDS
         .iter()
+        .chain(CPU_ONLY_TRANSITION_KINDS.iter())
         .copied()
         .find(|&k| k == kind)
 }
@@ -4092,17 +4156,29 @@ pub fn normalize_transition_kind(kind: &str) -> &'static str {
 /// `split` differs from host center-split; adopted as its own kind).
 pub fn resolve_donor_transition_alias(kind: &str) -> &str {
     match kind {
-        "cross_dissolve_legacy" | "morph_cut" => "cross-dissolve",
-        "additive_dissolve_legacy" => "additive-dissolve",
-        "film_dissolve_legacy" => "film-dissolve",
-        "dip_to_black_legacy" => "dip-to-black",
-        "dip_to_white_legacy" => "dip-to-white",
-        "clock_wipe_legacy" => "clockWipe",
-        "radial_wipe_legacy" => "radial-wipe",
-        "push_legacy" => "push",
-        "whip_legacy" => "whip",
-        "slide_legacy" => "slide",
-        "cross_zoom_legacy" => "cross-zoom",
+        // `morph_cut` IS the donor's plain cross dissolve (donor
+        // `transitions/mod.rs:21` says so outright), so it resolves to the
+        // cross dissolve.
+        "morph_cut" => "cross-dissolve",
+        // The donor's `_legacy` ids are their OWN kernels, not aliases of the
+        // modern ones. The donor's `legacy.rs` strips the suffix and
+        // dispatches on the base id, but those arms render DIFFERENTLY from
+        // the modern ones - the donor's own test asserts it (the legacy push,
+        // clock wipe, cross zoom and whip all differ from their modern
+        // counterparts by more than 1e-4). So each one is adopted as its
+        // own kind.
+        "cross_dissolve_legacy" => "cross-dissolve-legacy",
+        "additive_dissolve_legacy" => "additive-dissolve-legacy",
+        "film_dissolve_legacy" => "film-dissolve-legacy",
+        "dip_to_black_legacy" => "dip-to-black-legacy",
+        "dip_to_white_legacy" => "dip-to-white-legacy",
+        "clock_wipe_legacy" => "clock-wipe-legacy",
+        "radial_wipe_legacy" => "radial-wipe-legacy",
+        "push_legacy" => "push-legacy",
+        "whip_legacy" => "whip-legacy",
+        "slide_legacy" => "slide-legacy",
+        "cross_zoom_legacy" => "cross-zoom-legacy",
+        "split_legacy" => "split-legacy",
         other => other,
     }
 }
@@ -4145,7 +4221,6 @@ pub fn validate_transition_supported(kind: &str) -> Result<(), String> {
 /// logs a diagnostic and renders `FALLBACK_TRANSITION_KIND` (cross-dissolve).
 /// Exports must never abort because of an unsupported transition.
 pub const CPU_IMPLEMENTED_TRANSITION_KINDS: &[&str] = &[
-    // Legacy 18 (pre-existing arms of apply_transition_pixel)
     "additive-dissolve",
     "circle",
     "clockWipe",
@@ -4164,7 +4239,6 @@ pub const CPU_IMPLEMENTED_TRANSITION_KINDS: &[&str] = &[
     "slide",
     "star",
     "wipe",
-    // Core panel ports (1:1 WGSL ports, Phase 1)
     "band-slide",
     "center-split",
     "checkerboard",
@@ -4179,12 +4253,235 @@ pub const CPU_IMPLEMENTED_TRANSITION_KINDS: &[&str] = &[
     "spiral-boxes",
     "wedge-wipe",
     "whip",
+    "burn-alpha",
+    "dip-to-color",
+    "luma-fade",
+    "linear-wipe",
+    "soft-wipe",
+    "star-wipe",
+    "panel-wipe",
+    "plateau-wipe",
+    "stretch-wipe",
+    "neon-wipe",
+    "barn-doors",
+    "vr-iris-wipe",
+    "chaos",
+    "earthquake",
+    "flicker",
+    "glass",
+    "glitch",
+    "grunge",
+    "kaleidoscope",
+    "liquid-distortion",
+    "tv-power",
+    "vhs-damage",
+    "vr-chroma-leaks",
+    "vr-light-leaks",
+    "vr-gradient-wipe",
+    "vr-light-rays",
+    "vr-mobius-zoom",
+    "vr-random-blocks",
+    "vr-spherical-blur",
+    "shape-dissolve",
+    "shape-flow",
+    "text-animator",
+    "typewriter",
+    "burn-chroma",
+    "chroma-leak",
+    "light-leak",
+    "zoom-blur",
+    "directional-blur-transition",
+    "flare",
+    "flash",
+    "glow",
+    "lens-blur",
+    "light-sweep",
+    "phosphor",
+    "radial-blur",
+    "ray",
+    "solarize",
+    "stripe",
+    "venetian-blinds",
+    "checker-wipe",
+    "gradient-wipe",
+    "split-legacy",
+    "flip-over",
+    "cube-spin",
+    "blur-dissolve",
+    "mosaic-transition",
+    "cross-dissolve-legacy",
+    "additive-dissolve-legacy",
+    "film-dissolve-legacy",
+    "dip-to-black-legacy",
+    "dip-to-white-legacy",
+    "clock-wipe-legacy",
+    "radial-wipe-legacy",
+    "push-legacy",
+    "whip-legacy",
+    "slide-legacy",
+    "cross-zoom-legacy",
+    "split",
+    "roll",
+    "roll-3d",
+    "film-roll",
+    "stretch",
+    "block-motion",
+    "flip-motion",
+    "spin-3d",
+    "spinback-3d",
+    "fold-motion",
+    "pop-motion",
+    "pull-motion",
+    "spin-motion",
+    "spring-motion",
+    "travel-motion",
+    "frame",
+    "louver",
+    "mirror-transition",
+    "slice",
+    "wave",
+    "motion-camera",
+    "motion-tween",
+];
+
+/// Transition kinds that have a native CPU kernel but NO WGSL shader.
+///
+/// WHY THIS TIER EXISTS
+/// -------------------
+/// A donor transition can be ported faithfully to the CPU long before it has
+/// a GPU counterpart. Such a kind is a FIRST-CLASS citizen, not a gap: the
+/// export detects it, runs the project on the CPU backend, and produces the
+/// donor's result.
+///
+/// The list is the machine-checkable statement of "this kind is CPU-only".
+/// It must be a SUBSET of [`CPU_IMPLEMENTED_TRANSITION_KINDS`] and
+/// DISJOINT from `SUPPORTED_TRANSITION_KINDS` (which is the GPU-renderable
+/// list). The CI gate `cpu_implemented_kinds_exist_in_gpu_lists` enforces
+/// both invariants, so a kind cannot silently claim GPU support it does not
+/// have, and cannot be CPU-only without saying so.
+pub const CPU_ONLY_TRANSITION_KINDS: &[&str] = &[
+    "burn-alpha",
+    "dip-to-color",
+    "luma-fade",
+    "linear-wipe",
+    "soft-wipe",
+    "star-wipe",
+    "panel-wipe",
+    "plateau-wipe",
+    "stretch-wipe",
+    "neon-wipe",
+    "barn-doors",
+    "circle",
+    "iris-box",
+    "iris-diamond",
+    "iris-cross",
+    "inset",
+    "radial-wipe",
+    "clockWipe",
+    "vr-iris-wipe",
+    "chaos",
+    "earthquake",
+    "flicker",
+    "glass",
+    "glitch",
+    "grunge",
+    "kaleidoscope",
+    "liquid-distortion",
+    "tv-power",
+    "vhs-damage",
+    "vr-chroma-leaks",
+    "vr-light-leaks",
+    "vr-gradient-wipe",
+    "vr-light-rays",
+    "vr-mobius-zoom",
+    "vr-random-blocks",
+    "vr-spherical-blur",
+    "shape-dissolve",
+    "shape-flow",
+    "text-animator",
+    "typewriter",
+    "burn-chroma",
+    "chroma-leak",
+    "light-leak",
+    "cross-zoom",
+    "zoom-blur",
+    "directional-blur-transition",
+    "flare",
+    "flash",
+    "glow",
+    "lens-blur",
+    "light-sweep",
+    "phosphor",
+    "radial-blur",
+    "ray",
+    "solarize",
+    "stripe",
+    "film-dissolve",
+    "additive-dissolve",
+    "dip-to-black",
+    "dip-to-white",
+    "wipe",
+    "venetian-blinds",
+    "checker-wipe",
+    "gradient-wipe",
+    "center-split",
+    "split-legacy",
+    "band-slide",
+    "flip-over",
+    "cube-spin",
+    "page-turn",
+    "blur-dissolve",
+    "mosaic-transition",
+    "non-additive-dissolve",
+    "cross-dissolve-legacy",
+    "additive-dissolve-legacy",
+    "film-dissolve-legacy",
+    "dip-to-black-legacy",
+    "dip-to-white-legacy",
+    "clock-wipe-legacy",
+    "radial-wipe-legacy",
+    "push-legacy",
+    "whip-legacy",
+    "slide-legacy",
+    "cross-zoom-legacy",
+    "push",
+    "slide",
+    "split",
+    "whip",
+    "roll",
+    "roll-3d",
+    "film-roll",
+    "stretch",
+    "block-motion",
+    "flip-motion",
+    "spin-3d",
+    "spinback-3d",
+    "fold-motion",
+    "pop-motion",
+    "pull-motion",
+    "spin-motion",
+    "spring-motion",
+    "travel-motion",
+    "frame",
+    "louver",
+    "mirror-transition",
+    "page-peel",
+    "slice",
+    "wave",
+    "motion-camera",
+    "motion-tween",
 ];
 
 /// Returns true if the CPU renderer has a dedicated per-pixel implementation
 /// for this transition kind (i.e. it does NOT degrade to cross-dissolve).
 pub fn is_cpu_implemented_transition_kind(kind: &str) -> bool {
     CPU_IMPLEMENTED_TRANSITION_KINDS.contains(&kind)
+}
+
+/// Returns true if the kind is CPU-only: it has a CPU kernel and no GPU
+/// shader, so an export that uses it must run on the CPU backend.
+pub fn is_cpu_only_transition_kind(kind: &str) -> bool {
+    CPU_ONLY_TRANSITION_KINDS.contains(&kind)
 }
 
 pub use crate::transition_catalog::{capability_report, family_of, TransitionCapabilityReport};
@@ -4296,33 +4593,45 @@ mod transition_support_tests {
     }
 
     #[test]
-    fn donor_legacy_aliases_resolve_to_verified_bases() {
-        // Pixel-identical donor arms (transitions/legacy.rs); split_legacy is
-        // excluded on purpose (donor split != host center-split).
-        for (legacy, base) in [
-            ("cross_dissolve_legacy", "cross-dissolve"),
-            ("morph_cut", "cross-dissolve"),
-            ("additive_dissolve_legacy", "additive-dissolve"),
-            ("film_dissolve_legacy", "film-dissolve"),
-            ("dip_to_black_legacy", "dip-to-black"),
-            ("dip_to_white_legacy", "dip-to-white"),
-            ("clock_wipe_legacy", "clockWipe"),
-            ("radial_wipe_legacy", "radial-wipe"),
-            ("push_legacy", "push"),
-            ("whip_legacy", "whip"),
-            ("slide_legacy", "slide"),
-            ("cross_zoom_legacy", "cross-zoom"),
+    fn the_donors_legacy_ids_are_their_own_kinds() {
+        // The donor's `_legacy` ids are NOT aliases of the modern ones. The
+        // donor's `legacy.rs` strips the suffix and dispatches on the base id,
+        // but those arms render DIFFERENTLY from the modern ones - the
+        // donor's own test asserts it (the legacy push, clock wipe, cross
+        // zoom and whip all differ from their modern counterparts by more
+        // than 1e-4).
+        //
+        // So each `_legacy` id is adopted as its own Octavius kind, and the
+        // donor's legacy kernel renders it.
+        for (legacy, own) in [
+            ("cross_dissolve_legacy", "cross-dissolve-legacy"),
+            ("additive_dissolve_legacy", "additive-dissolve-legacy"),
+            ("film_dissolve_legacy", "film-dissolve-legacy"),
+            ("dip_to_black_legacy", "dip-to-black-legacy"),
+            ("dip_to_white_legacy", "dip-to-white-legacy"),
+            ("clock_wipe_legacy", "clock-wipe-legacy"),
+            ("radial_wipe_legacy", "radial-wipe-legacy"),
+            ("push_legacy", "push-legacy"),
+            ("whip_legacy", "whip-legacy"),
+            ("slide_legacy", "slide-legacy"),
+            ("cross_zoom_legacy", "cross-zoom-legacy"),
+            ("split_legacy", "split-legacy"),
         ] {
-            assert_eq!(resolve_donor_transition_alias(legacy), base);
-            assert_eq!(normalize_transition_kind(legacy), base);
+            assert_eq!(resolve_donor_transition_alias(legacy), own);
+            assert_eq!(normalize_transition_kind(legacy), own);
             assert!(
                 is_rendered_transition_kind(legacy),
-                "{legacy} must render as {base}"
+                "{legacy} must render as {own}"
+            );
+            assert!(
+                CPU_IMPLEMENTED_TRANSITION_KINDS.contains(&own),
+                "{own} must have a CPU kernel"
             );
         }
-        assert_eq!(
-            resolve_donor_transition_alias("split_legacy"),
-            "split_legacy"
-        );
+
+        // `morph_cut` IS the donor's plain cross dissolve (donor
+        // transitions/mod.rs:21), so it resolves to the cross dissolve.
+        assert_eq!(resolve_donor_transition_alias("morph_cut"), "cross-dissolve");
+        assert_eq!(normalize_transition_kind("morph_cut"), "cross-dissolve");
     }
 }

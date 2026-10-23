@@ -520,6 +520,17 @@ export function getMenuItems(
         tooltip: !sequenceActions?.hasAnyClips ? "No tracks to delete" : undefined,
       },
       { separator: true },
+      {
+        label: "Render Previews In-to-Out",
+        shortcut: "Enter",
+        onClick: () => window.dispatchEvent(new CustomEvent("preview-render-in-to-out")),
+        tooltip: "Render preview segments over the mark range (or the whole sequence)",
+      },
+      {
+        label: "Cancel Preview Render",
+        onClick: () => window.dispatchEvent(new CustomEvent("preview-render-cancel")),
+      },
+      { separator: true },
       { label: "Remove Edit", disabled: true, tooltip: na },
       { label: "Remove All Edits", disabled: true, tooltip: na },
     ],

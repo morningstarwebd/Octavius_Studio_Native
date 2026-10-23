@@ -4261,6 +4261,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "octavius-preview-cache"
+version = "0.1.0"
+dependencies = [
+ "ner-decoder",
+ "ner-evaluation",
+ "ner-protocol",
+ "ner-snapshot",
+ "octavius-core",
+ "octavius-media",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "octavius-tauri-shell"
 version = "0.1.0"
 dependencies = [
@@ -4280,6 +4296,7 @@ dependencies = [
  "octavius-core",
  "octavius-media",
  "octavius-playback",
+ "octavius-preview-cache",
  "parking_lot",
  "png 0.17.16",
  "reqwest 0.12.28",

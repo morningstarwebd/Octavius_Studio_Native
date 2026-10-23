@@ -109,6 +109,17 @@ export interface VideoEffectDef {
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
 
+/**
+ * A CSS number: at most two decimals, with the trailing zeros dropped.
+ *
+ * `blur(0.00px)` is not the same string as `blur(0px)`, and the panel's
+ * "an effect at zero strength must render nothing" check looks at the
+ * literal arguments - so a zero must stay a bare `0`.
+ */
+function cssNum(n: number): string {
+	return String(Number(n.toFixed(2)));
+}
+
 function p<T>(params: Record<string, any>, key: string, fallback: T): T {
   // Support nested keys like "basicCorrection.whiteBalance.temperature"
   if (key.includes(".")) {
@@ -362,9 +373,16 @@ const DIRECTIONAL_BLUR: VideoEffectDef = {
   buildFilter: (params) => {
     const len = p(params, "blurLength", 10);
     const angle = p(params, "angle", 0);
+    // The donor's smear axis is `(sin(dir), -cos(dir))` (donor
+    // `gpufx.rs:310`), so angle 0 smears UPWARD and angle 90 smears
+    // RIGHTWARD. The CSS stand-in stretches along `rotate(theta)`'s axis, so
+    // it needs `theta = angle - 90` to point where the donor points.
+    const axis = angle - 90;
     return {
       filter: `blur(${(len * 0.3).toFixed(1)}px)`,
-      style: { transform: `rotate(${angle}deg) scaleX(${1 + len * 0.02}) rotate(-${angle}deg)` },
+      style: {
+        transform: `rotate(${axis}deg) scaleX(${1 + len * 0.02}) rotate(${-axis}deg)`,
+      },
     };
   },
 };
@@ -392,8 +410,12 @@ const GAUSSIAN_BLUR: VideoEffectDef = {
     { key: "repeatEdgePixels", label: "Repeat Edge Pixels", type: "toggle", default: GAUSSIAN_BLUR_REPEAT_EDGE_DEFAULT },
   ],
   buildFilter: (params) => {
-    const v = p(params, "bluriness", 0);
-    return { filter: `blur(${v}px)` };
+    // ONE AUTHORITY PER EFFECT: the native renderer blurs with the donor's
+    // SIGMA, `blurriness * px_scale * 0.5` (donor `gpufx.rs:293`), and CSS's
+    // `blur(Npx)` is a Gaussian of sigma N - so the stand-in uses the SAME
+    // sigma the native path renders.
+    const v = p(params, "bluriness", 0) * 0.5;
+    return { filter: `blur(${cssNum(v)}px)` };
   },
   executionProfile: EXECUTION_PROFILES.webgl,
 };
@@ -511,7 +533,11 @@ const CHANNEL_BLUR: VideoEffectDef = {
   // lift that keeps the separated channels visible instead of averaging
   // straight to grey.
   buildFilter: (params) => {
-    const v = Math.max(p(params, "red", 100), p(params, "green", 100), p(params, "blue", 100)) * 0.15;
+    // The donor's channel blur blurs each channel with sigma
+    // `value * px_scale * 0.5` (donor `vfx/blur.rs:98`). CSS has no
+    // per-channel blur, so the stand-in is the bleed at the donor's sigma.
+    const v =
+      Math.max(p(params, "red", 100), p(params, "green", 100), p(params, "blue", 100)) * 0.5;
     const saturate = 1 + Math.min(v / 12, 0.6);
     return {
       filter: `blur(${v.toFixed(1)}px) saturate(${saturate.toFixed(3)})`,
@@ -535,7 +561,9 @@ const COMPOUND_BLUR: VideoEffectDef = {
   // no per-pixel radius, so the stand-in is the blur plus the contrast
   // compression the luminance mapping performs.
   buildFilter: (params) => {
-    const v = p(params, "max", 100) * 0.15;
+    // The donor's compound blur uses sigma `max * px_scale * 0.5`
+    // (donor `vfx/blur.rs:137`).
+    const v = p(params, "max", 100) * 0.5;
     const contrast = 1 + Math.min(v / 30, 0.4);
     return {
       filter: `blur(${v.toFixed(1)}px) contrast(${contrast.toFixed(3)})`,
@@ -564,7 +592,9 @@ const FOCUS_BLUR: VideoEffectDef = {
   // cannot mask by radius, so the stand-in blurs the frame and lifts the
   // brightness of what is meant to stay in focus.
   buildFilter: (params) => {
-    const v = p(params, "amount", 100) * 0.15;
+    // The donor's focus blur uses sigma `amount * px_scale * 0.5`
+    // (donor `vfx/blur.rs:166`).
+    const v = p(params, "amount", 100) * 0.5;
     const size = p(params, "size", 200);
     const feather = p(params, "feather", 200);
     // A wider focus area means less of the frame is blurred.

@@ -42,6 +42,20 @@ diff, license, upstream commit, tests. No module lands without all six.
 | `rounded_crop.rs` | `vfx/distort.rs` (`rounded_crop`) + `round_rect_sdf` (restated from `transform.rs`) + `vfx/mod.rs` (`over`) | distort.rs:389-416, 362-370; mod.rs:266-272 | MIT OR Apache-2.0 |
 | `clone.rs` | `vfx/distort.rs` (`clone_fx`) + `image.rs` (`sample_bilinear`, transparent outside) | distort.rs:419-448; image.rs:41-62 | MIT OR Apache-2.0 |
 | `auto_align.rs` | `vfx/distort.rs` (`auto_align`) + `vfx/mod.rs` (`affine_warp`) + `image.rs` (`transformed`) | distort.rs:452-487; mod.rs:412-417; image.rs:83-118 | MIT OR Apache-2.0 |
+| `adopted.rs` | `render/src/effects.rs` (grid/circle/replicate/median/ramp/fill_over arms) + `render/src/gpufx.rs` (crop/edge_feather/leave_color/change_to_color/transform eval + apply) + `crates/geom/src/lib.rs` (2-D affine convention) | effects.rs:186-197, 348-429, 474-528, 849-867; gpufx.rs:202-220, 251-268, 323-369, 521-543; geom:86-145 | MIT OR Apache-2.0 |
+| `temporal.rs` | `render/src/vfx/temporal.rs` (posterize_time, echo, combine_echoes) | temporal.rs:14-117 | MIT OR Apache-2.0 |
+| `geom.rs` | `crates/geom/src/lib.rs` (Vec2, Affine: translate/rotate/scale/motion/apply/inverse) | geom/src/lib.rs:1-148 | MIT OR Apache-2.0 |
+| `track_donor.rs` | Octavius-original - the mask-tracking method (Shi-Tomasi features, pyramidal Lucas-Kanade, RANSAC/Umeyama fit) is implemented from the cited papers' equations, not copied from the donor | — | MIT (workspace) |
+| `transitions/mod.rs` | `render/src/transitions/mod.rs` (the shared helper block: luma, mix, smoothstep, add_light, scale4, fbm, perceptual_luma, Tx) + `vfx/mod.rs` | transitions/mod.rs:195-300; vfx/mod.rs (shared scalars) | MIT OR Apache-2.0 |
+| `transitions/frame.rs` | `render/src/image.rs` (`Image`, the three samplers) + `render/src/transitions/mod.rs` (`Tx`, `paint`) | image.rs:25-118; transitions/mod.rs:87-207 | MIT OR Apache-2.0 |
+| `transitions/wipe.rs` | `render/src/transitions/wipe.rs` (full file: the field wipe engine, the star metric, the shape metrics) | wipe.rs:1-272 | MIT OR Apache-2.0 |
+| `transitions/motion.rs` | `render/src/transitions/motion.rs` (full file: the motion transitions) | motion.rs:1-701 | MIT OR Apache-2.0 |
+| `transitions/lights.rs` | `render/src/transitions/lights.rs` (full file: the lights and blurs family) | lights.rs:1-266 | MIT OR Apache-2.0 |
+| `transitions/grunge.rs` | `render/src/transitions/grunge.rs` (full file: the grunge and distort family) | grunge.rs:1-220 | MIT OR Apache-2.0 |
+| `transitions/special.rs` | `render/src/transitions/special.rs` (full file: the immersive, smart-tools and text families) | special.rs:1-185 | MIT OR Apache-2.0 |
+| `transitions/legacy.rs` | `render/src/transitions/legacy.rs` (full file: the legacy compatibility kernels and the `_legacy` aliases) | legacy.rs:1-260 | MIT OR Apache-2.0 |
+| `transitions/cards.rs` | `render/src/transitions/cards.rs` (full file: the textured 3D quads under a perspective camera) | cards.rs:1-103 | MIT OR Apache-2.0 |
+| `transitions/dissolve.rs` | `render/src/transitions/dissolve.rs` (full file) | dissolve.rs:1-99 | MIT OR Apache-2.0 |
 | `mod.rs` | Octavius-original (no donor code) | — | MIT (workspace) |
 
 ## Batch A adaptation notes (honest deltas vs donor)
@@ -152,6 +166,63 @@ diff, license, upstream commit, tests. No module lands without all six.
 - `auto_reframe` and `warp_stabilizer` are NOT adopted here: they need
   multi-frame source access and analysis caches (temporal interface,
   separate wave). Documented in BACKEND_CAPABILITY.md.
+
+## Transition port adaptation notes (honest deltas vs donor)
+
+- **The donor's transitions are IMAGE-LEVEL.** They paint a whole frame and
+  resample A and B away from the current pixel - a mosaic samples at a block
+  centre, a wipe samples along a scalar FIELD, a card flip samples a warped
+  quad. Octavius's ORIGINAL transition path was per-pixel (one pixel of A and
+  one pixel of B in, one pixel out), so a donor transition could not be
+  expressed in it at all.
+  The renderer already had an image-level path
+  (`apply_transition_frame`, used by `whip` / `cross-zoom` / `band-slide`),
+  and the donor ports use it: `vendor/transitions/frame.rs` provides the
+  donor's `Image` (linear-light premultiplied `f32`) and its three samplers,
+  and `vendor/transitions/mod.rs::apply_frame` dispatches each ported module
+  in the donor's own order.
+- **`Tx` became `Ctx`.** The donor's `Tx` reads a typed `EffectInstance`;
+  Octavius's transition parameters are a flat `HashMap<String, f64>`. The
+  vendor's `Ctx` holds the parameter accessor (`Tx`) plus both frames, and
+  derefs to it, so the donor's `t.num("angle")` reads as `c.num("angle")`
+  and `t.sa(x, y)` as `c.sa(x, y)` - a one-word change per call site, with
+  the maths untouched.
+- **Colour space.** The donor's transitions paint in LINEAR-LIGHT
+  PREMULTIPLIED `f32` images. Octavius's buffers are sRGB `u8` with straight
+  alpha, so the bridge is: decode sRGB -> linear -> premultiply on the way
+  in, unpremultiply -> encode sRGB on the way out (`decode` / `encode`).
+- **PARAMETER DEFAULTS.** The donor's `Tx::value` returns the instance value
+  and falls back to the DEFINITION default when the instance lacks the param
+  (`e.param(id).or_else(def default)`). Octavius's transition parameters are a
+  flat map that simply omits anything the panel did not send, so without
+  `donor_default(kind, id)` an absent param reads as 0 and the donor's
+  default is LOST (`burn_alpha` would burn with softness 0, not 25 %;
+  `luma_fade` with a near-hard edge, not 20 %; `dip_to_color` with a white
+  dip, not the donor's red; a star wipe with no points, not 5).
+  The table is keyed by (donor transition id, parameter id) and matches
+  EITHER spelling (`burn_alpha` / `burn-alpha`).
+- **Colour keys.** Octavius's canonical transition colour convention is
+  `{key}R` / `{key}G` / `{key}B` with 0..1 channels
+  (`octavius-core/src/transitions.rs:264-282`, "matching the GLSL uniforms
+  (`u_dipColor_r` and friends) and the WGSL dip colour"). `Tx::color` reads
+  THAT convention. The retired `{id}_r` spelling could never match the
+  encoder, so every colour silently fell back to white.
+- **Working scale.** The donor's `Tx::unit()` is `hf / 1080`, where `hf` is
+  the working height. Octavius's kernels run at native raster resolution, so
+  the frame height IS the working height and `unit() == h / 1080` (the
+  previous `1.0` made every unit-sized donor parameter too large by 1080/h).
+- **CPU-only tier.** The donor's transitions are ported to the CPU first. A
+  kind with a CPU kernel and no WGSL shader is a first-class tier
+  (`ner_evaluation::CPU_ONLY_TRANSITION_KINDS`), NOT a gap: the export
+  detects it, runs the project on the CPU backend, and produces the donor's
+  result. A kind in that tier LEAVES `SUPPORTED_TRANSITION_KINDS` (the
+  GPU-renderable list) on purpose - the GPU would otherwise draw a DIFFERENT
+  algorithm than the CPU, and the preview would not match the export.
+- **Dead arm removed.** The pre-existing host `non-additive-dissolve` arm
+  (a linear-space normalised blend with luma preservation) was shadowed by
+  the donor arm and could never execute. It was also NOT the donor's
+  algorithm - the donor scales A by 2(1-p) and B by 2p and lets the BRIGHTER
+  one win. The dead arm is deleted; the donor arm is the only implementation.
 
 Donor copyright: © 2026 ArtCraft Team and the FilmCraft contributors.
 Full license texts: `LICENSE-MIT`, `LICENSE-APACHE` (exact copies).

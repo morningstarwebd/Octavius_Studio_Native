@@ -40,7 +40,7 @@
  */
 
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
-import { join, dirname, relative, resolve } from 'node:path';
+import { join, dirname, relative, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -63,10 +63,21 @@ const SKIP_DIRS = new Set(['node_modules', '.next', 'dist', 'build', '.turbo', '
 // Shell parsing
 // ---------------------------------------------------------------------------
 
-/** Every `fn octavius_*` defined in the shell. */
-function readDefinedCommands(src) {
+/** Every `fn octavius_*` defined in the shell: lib.rs itself PLUS the shell
+ * source modules it re-exports commands from (e.g. preview_render/commands.rs,
+ * whose fns surface in generate_handler! through a `use … ::{ … }` import in
+ * lib.rs). A definition counts wherever it lives inside the shell crate —
+ * the invariant stays "registered ⇒ defined SOMEWHERE in the shell", which is
+ * strictly stronger than before, never weaker. */
+function readAllDefinedCommands(src, srcDir) {
   const out = new Set();
   for (const m of src.matchAll(/\bfn\s+(octavius_[A-Za-z0-9_]+)\s*[(<]/g)) out.add(m[1]);
+  for (const rel of readdirSync(srcDir, { recursive: true })) {
+    const file = join(srcDir, rel);
+    if (extname(file) !== '.rs' || file === src) continue;
+    const moduleSrc = readFileSync(file, 'utf8');
+    for (const m of moduleSrc.matchAll(/\bfn\s+(octavius_[A-Za-z0-9_]+)\s*[(<]/g)) out.add(m[1]);
+  }
   return out;
 }
 
@@ -325,7 +336,7 @@ function loadAllowlist() {
 function run() {
   const src = readFileSync(SHELL_LIB, 'utf8');
   const coreSrc = readFileSync(CORE_COMMANDS, 'utf8');
-  const defined = readDefinedCommands(src);
+  const defined = readAllDefinedCommands(src, dirname(SHELL_LIB));
   const registered = readRegisteredCommands(src);
   const variants = countEditorCommandVariants(coreSrc);
   const ui = scanUi();

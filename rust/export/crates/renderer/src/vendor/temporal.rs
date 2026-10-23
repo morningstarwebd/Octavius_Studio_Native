@@ -58,20 +58,30 @@ pub fn echo_operator_index(op: &str) -> u32 {
         .unwrap_or(0)
 }
 
-/// Donor `over` compositing helper (stylize.rs:114 semantics): src over dst,
-/// both straight-alpha f32 RGBA. `dst` is updated in place.
+/// Donor `over` compositing helper (`vfx/mod.rs:265-272`): premultiplied
+/// `src` over premultiplied `dst`. `dst` is updated in place.
+///
+/// THE DONOR'S FORMULA, VERBATIM:
+/// ```text
+/// /// Premultiplied `src` over premultiplied `dst`.
+/// pub(crate) fn over(dst: &mut [f32], src: [f32; 4]) {
+///     let k = 1.0 - src[3];
+///     for c in 0..4 { dst[c] = src[c] + dst[c] * k; }
+/// }
+/// ```
+///
+/// This was previously a STRAIGHT-alpha over (`out_a = a + da*(1-a)` then
+/// divide by `out_a`). That is the wrong operator for this data: the caller
+/// loads every layer into linear PREMULTIPLIED space (`load_linear_premult`),
+/// where the colour channels already carry the alpha factor. Multiplying by
+/// the alpha a second time (and dividing by an out-alpha) is the classic
+/// double-premultiply bug: it darkened every composite and made the result
+/// depend on how many layers were stacked.
 fn over(dst: &mut [f32; 4], src: [f32; 4]) {
-    let a = src[3];
-    let da = dst[3];
-    let out_a = a + da * (1.0 - a);
-    if out_a <= 1e-9 {
-        *dst = [0.0; 4];
-        return;
+    let k = 1.0 - src[3];
+    for c in 0..4 {
+        dst[c] = src[c] + dst[c] * k;
     }
-    for k in 0..3 {
-        dst[k] = (src[k] * a + dst[k] * da * (1.0 - a)) / out_a;
-    }
-    dst[3] = out_a;
 }
 
 /// One echo layer: frame pixels (RGBA u8 straight alpha) + intensity weight.

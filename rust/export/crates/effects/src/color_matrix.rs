@@ -575,9 +575,76 @@ fn bilinear_sample(src: &[u8], width: u32, height: u32, fx: f32, fy: f32, c: usi
         + v(x1, y1) * tx * ty
 }
 
-/// Directional blur, identical to the preview's applyDirectionalBlur: 41
-/// samples spread evenly across ±blur_length with linear weights;
-/// out-of-bounds samples are SKIPPED (no edge stretch, no ghost copies).
+/// The donor's clamp-to-edge bilinear sampler.
+///
+/// Donor `crates/render/src/image.rs:64-81` (`sample_bilinear_clamped`).
+/// The donor puts pixel centres at +0.5, so the sample coordinate is shifted
+/// by -0.5 and then CLAMPED to the last texel BEFORE the floor. That is the
+/// difference from a plain index clamp: a sample beyond the last texel
+/// returns that texel exactly (a GPU clamp-to-edge sampler), instead of
+/// interpolating towards it.
+///
+/// `x` / `y` are in the donor's convention: the centre of pixel 0 is `0.5`.
+fn sample_clamped(src: &[u8], w: usize, h: usize, x: f32, y: f32) -> [f32; 4] {
+    let fx = (x - 0.5).clamp(0.0, w as f32 - 1.0);
+    let fy = (y - 0.5).clamp(0.0, h as f32 - 1.0);
+    let x0 = fx.floor() as usize;
+    let y0 = fy.floor() as usize;
+    let x1 = (x0 + 1).min(w - 1);
+    let y1 = (y0 + 1).min(h - 1);
+    let tx = fx - x0 as f32;
+    let ty = fy - y0 as f32;
+    let at = |xx: usize, yy: usize, c: usize| src[(yy * w + xx) * 4 + c] as f32;
+    let mut o = [0f32; 4];
+    for k in 0..4 {
+        let top = at(x0, y0, k) + (at(x1, y0, k) - at(x0, y0, k)) * tx;
+        let bot = at(x0, y1, k) + (at(x1, y1, k) - at(x0, y1, k)) * tx;
+        o[k] = top + (bot - top) * ty;
+    }
+    o
+}
+
+/// Directional blur - the DONOR's algorithm.
+///
+/// Donor `crates/render/src/gpufx.rs:303-311` (the parameter maths) plus
+/// `crates/render/src/effects.rs:824-847` (`directional_taps`, the sampling):
+///
+/// ```text
+/// let len = f(e, "length", cx) * cx.px_scale * 2.0;
+/// let dir = (f(e, "direction", cx) as f64).to_radians();
+/// if len < 0.5 { FxOp::DirectionalBlur { dx: 0.0, dy: 0.0, steps: 0 } }
+/// else {
+///     let steps = (len.ceil() as usize).clamp(2, 64) as u32;
+///     FxOp::DirectionalBlur { dx: (dir.sin() as f32) * len, dy: (-dir.cos() as f32) * len, steps }
+/// }
+/// ```
+///
+/// ```text
+/// for s in 0..steps {
+///     let t = s as f32 / (steps - 1) as f32 - 0.5;
+///     let p = src.sample_bilinear_clamped(x as f32 + 0.5 + dx * t, y as f32 + 0.5 + dy * t);
+///     for k in 0..4 { acc[k] += p[k]; }
+/// }
+/// row[x * 4 + k] = acc[k] / steps as f32;
+/// ```
+///
+/// Host px_scale = 1 (the kernels run at the clip's own raster resolution).
+///
+/// THREE differences from the previous host implementation, all of them
+/// donor-faithfulness fixes:
+///
+/// 1. **DIRECTION.** The donor's vector is `(sin(dir), -cos(dir))`; the host
+///    used `(cos(dir), sin(dir))`. The donor's angle 0 blurs UPWARD (-y);
+///    the host's blurred RIGHTWARD (+x). The host was rotated 90 degrees.
+/// 2. **WEIGHTS.** The donor averages UNIFORMLY over its taps; the host used
+///    triangular weights that faded out towards the ends of the smear.
+/// 3. **EDGES.** The donor CLAMPS out-of-range samples to the edge; the host
+///    SKIPPED them, so the host's smear faded out at the frame border while
+///    the donor's reaches the edge colour.
+///
+/// The LENGTH was already right: the donor's taps span `t in [-0.5, 0.5]`
+/// along a vector of length `length * 2`, so the smear is `length` px on each
+/// side of the pixel - the same total span the host produced.
 pub fn apply_directional_blur(
     pixels: &mut [u8],
     angle: f32,
@@ -585,44 +652,43 @@ pub fn apply_directional_blur(
     width: u32,
     height: u32,
 ) {
-    if blur_length <= 0.0 {
+    if width == 0 || height == 0 || !blur_length.is_finite() {
+        return;
+    }
+    // Donor: `len = length * px_scale * 2.0`.
+    let len = blur_length * 2.0;
+    if len < 0.5 {
         return;
     }
     let rad = angle * std::f32::consts::PI / 180.0;
-    let dir = (rad.cos(), rad.sin());
-    let num_samples = 20.0f32;
-    let step_pixels = blur_length / num_samples;
+    // Donor: `dx = sin(dir) * len`, `dy = -cos(dir) * len`.
+    let dx = rad.sin() * len;
+    let dy = -rad.cos() * len;
+    // Donor: `steps = (len.ceil() as usize).clamp(2, 64)`.
+    let steps = (len.ceil() as usize).clamp(2, 64);
+
     let original = pixels.to_vec();
-    for y in 0..height as i64 {
-        for x in 0..width as i64 {
-            let mut acc = [0.0f32; 4];
-            let mut weight_sum = 0.0f32;
-            let mut i = -20.0f32;
-            while i <= 20.0 {
-                if i >= -num_samples && i <= num_samples {
-                    // Texel-space center of this tap; skip if outside bounds.
-                    let fx = x as f32 + dir.0 * i * step_pixels;
-                    let fy = y as f32 + dir.1 * i * step_pixels;
-                    if fx >= 0.0
-                        && fx <= (width - 1) as f32
-                        && fy >= 0.0
-                        && fy <= (height - 1) as f32
-                    {
-                        let w = 1.0 - i.abs() / (num_samples + 1.0);
-                        // Alpha averages too (CSS parity for text/overlays).
-                        for c in 0..4 {
-                            acc[c] += bilinear_sample(&original, width, height, fx, fy, c) * w;
-                        }
-                        weight_sum += w;
-                    }
-                }
-                i += 1.0;
-            }
-            let idx = ((y * width as i64 + x) * 4) as usize;
-            if weight_sum >= 0.001 {
+    let w = width as usize;
+    let h = height as usize;
+    for y in 0..h {
+        for x in 0..w {
+            let mut acc = [0f32; 4];
+            for s in 0..steps {
+                let t = s as f32 / (steps - 1) as f32 - 0.5;
+                let p = sample_clamped(
+                    &original,
+                    w,
+                    h,
+                    x as f32 + 0.5 + dx * t,
+                    y as f32 + 0.5 + dy * t,
+                );
                 for c in 0..4 {
-                    pixels[idx + c] = (acc[c] / weight_sum) as u8;
+                    acc[c] += p[c];
                 }
+            }
+            let idx = (y * w + x) * 4;
+            for c in 0..4 {
+                pixels[idx + c] = (acc[c] / steps as f32 + 0.5) as u8;
             }
         }
     }
@@ -823,5 +889,79 @@ pub fn apply_reduce_interlace_flicker(pixels: &mut [u8], softness: f32, width: u
     let blurred = gaussian_blur_pixels(pixels, width, height, radius);
     for i in 0..pixels.len() {
         pixels[i] = (pixels[i] as f32 * 0.7 + blurred[i] as f32 * 0.3) as u8;
+    }
+}
+
+#[cfg(test)]
+mod directional_tests {
+    use super::apply_directional_blur;
+
+    /// A small bright SQUARE in the middle of a dark frame, so the smear's
+    /// axis is directly measurable.
+    fn block(w: usize, h: usize) -> Vec<u8> {
+        let mut px = vec![0u8; w * h * 4];
+        for y in (h / 2 - 1)..(h / 2 + 2) {
+            for x in (w / 2 - 1)..(w / 2 + 2) {
+                let o = (y * w + x) * 4;
+                px[o] = 255;
+                px[o + 1] = 255;
+                px[o + 2] = 255;
+                px[o + 3] = 255;
+            }
+        }
+        px
+    }
+
+    fn lit_rows(px: &[u8], w: usize, h: usize) -> usize {
+        (0..h)
+            .filter(|&y| (0..w).any(|x| px[(y * w + x) * 4] > 8))
+            .count()
+    }
+
+    fn lit_cols(px: &[u8], w: usize, h: usize) -> usize {
+        (0..w)
+            .filter(|&x| (0..h).any(|y| px[(y * w + x) * 4] > 8))
+            .count()
+    }
+
+    /// THE DIRECTION FIX: the donor's vector is `(sin(dir), -cos(dir))`, so
+    /// angle 0 smears VERTICALLY (up/down). The host used `(cos, sin)`, so
+    /// angle 0 smeared HORIZONTALLY - a 90 degree error.
+    #[test]
+    fn angle_zero_smears_vertically_like_the_donor() {
+        let (w, h) = (31usize, 31usize);
+        let src = block(w, h);
+        let mut out = src.clone();
+        apply_directional_blur(&mut out, 0.0, 10.0, w as u32, h as u32);
+        assert!(
+            lit_rows(&out, w, h) > lit_cols(&out, w, h),
+            "angle 0 must smear vertically (donor dx=sin, dy=-cos): {} rows vs {} cols",
+            lit_rows(&out, w, h),
+            lit_cols(&out, w, h)
+        );
+    }
+
+    #[test]
+    fn angle_ninety_smears_horizontally_like_the_donor() {
+        let (w, h) = (31usize, 31usize);
+        let src = block(w, h);
+        let mut out = src.clone();
+        apply_directional_blur(&mut out, 90.0, 10.0, w as u32, h as u32);
+        assert!(
+            lit_cols(&out, w, h) > lit_rows(&out, w, h),
+            "angle 90 must smear horizontally: {} cols vs {} rows",
+            lit_cols(&out, w, h),
+            lit_rows(&out, w, h)
+        );
+    }
+
+    /// A zero length is a no-op in the donor (`len < 0.5`).
+    #[test]
+    fn a_zero_length_is_a_no_op() {
+        let (w, h) = (16usize, 16usize);
+        let src = block(w, h);
+        let mut out = src.clone();
+        apply_directional_blur(&mut out, 45.0, 0.0, w as u32, h as u32);
+        assert_eq!(out, src);
     }
 }

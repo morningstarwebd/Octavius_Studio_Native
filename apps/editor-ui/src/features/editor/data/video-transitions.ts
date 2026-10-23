@@ -309,7 +309,7 @@ const WHIP: VideoTransitionDef = {
   controls: [
     durationControl,
     directionControl,
-    { key: "blurAmount", label: "Blur Amount", type: "range", default: 30, min: 0, max: 100, step: 1, unit: "%" },
+    { key: "blur", label: "Blur Amount", type: "range", default: 80, min: 0, max: 100, step: 1, unit: "%" },
   ],
 };
 
