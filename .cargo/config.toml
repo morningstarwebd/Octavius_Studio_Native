@@ -1,0 +1,22 @@
+[alias]
+# Fast workspace checks
+check-export = "check --manifest-path rust/export/Cargo.toml --all-targets"
+check-engine = "check --manifest-path rust/engine/Cargo.toml --all-targets"
+
+# Clippy linter runs
+clippy-export = "clippy --manifest-path rust/export/Cargo.toml --all-targets"
+clippy-engine = "clippy --manifest-path rust/engine/Cargo.toml --all-targets"
+
+# Testing commands
+test-export = "test --manifest-path rust/export/Cargo.toml"
+test-engine = "test --manifest-path rust/engine/Cargo.toml"
+
+# Code formatting
+fmt-export = "fmt --all --manifest-path rust/export/Cargo.toml"
+fmt-engine = "fmt --all --manifest-path rust/engine/Cargo.toml"
+fmt-tauri = "fmt --all --manifest-path apps/desktop/src-tauri/Cargo.toml"
+
+# Unused dependency and security/license checks
+machete = "machete"
+deny-export = "deny --config deny.toml --manifest-path rust/export/Cargo.toml check"
+deny-engine = "deny --config deny.toml --manifest-path rust/engine/Cargo.toml check"

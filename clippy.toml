@@ -1,0 +1,19 @@
+# Clippy configuration for Octavius Native
+avoid-breaking-exported-api = false
+cognitive-complexity-threshold = 40
+too-many-arguments-threshold = 12
+too-many-lines-threshold = 800
+doc-valid-idents = [
+    "Wasm",
+    "FFmpeg",
+    "WebGL",
+    "Tauri",
+    "OpenCV",
+    "DirectX",
+    "D3D11VA",
+    "NVDEC",
+    "NVENC",
+    "QuickSync",
+    "Keyframe",
+    "Keyframes"
+]

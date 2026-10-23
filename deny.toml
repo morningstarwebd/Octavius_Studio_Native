@@ -1,0 +1,47 @@
+# cargo-deny configuration for Octavius Native
+# https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+targets = [
+    { triple = "x86_64-pc-windows-msvc" },
+]
+
+[advisories]
+unused-ignored-advisory = "allow"
+ignore = [
+    # RUSTSEC-2024-0436: paste is unmaintained (transitive macro used by metal/pulp/exr)
+    "RUSTSEC-2024-0436",
+    # RUSTSEC-2026-0192: ttf-parser is unmaintained (transitive dependency of ab_glyph)
+    "RUSTSEC-2026-0192",
+    # zip extraction vulnerabilities: ner-runtime only writes zip packages via ZipWriter, never extracts archives
+    "RUSTSEC-2026-0367",
+    "RUSTSEC-2026-0368",
+    "RUSTSEC-2026-0369",
+]
+
+[licenses]
+confidence-threshold = 0.8
+unused-allowed-license = "allow"
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+    "OpenSSL",
+    "MPL-2.0",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "warn"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
