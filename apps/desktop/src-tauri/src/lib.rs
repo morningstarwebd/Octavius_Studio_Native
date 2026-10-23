@@ -43,12 +43,18 @@ pub mod media_providers;
 pub mod media_search;
 mod preview_perf;
 pub mod preview_pipeline;
+pub mod preview_render;
 mod preview_diag;
 mod preview_scheduler;
 pub mod preview_sink;
 pub mod research;
 mod startup_probe;
 use media_providers::MediaProviderCache;
+use preview_render::commands::{
+    octavius_preview_render_cancel, octavius_preview_render_clear,
+    octavius_preview_render_generate, octavius_preview_render_set_enabled,
+    octavius_preview_render_status,
+};
 use preview_pipeline::{
     preview_size, FrameControl, FrameScheduler, LastFrameTap, PreviewQuality, PreviewRing,
     PreviewRunState, PreviewSettings, PreviewTiming, PreviewWaker, SequenceGeometry, SnapshotCache,
@@ -308,6 +314,12 @@ pub browser: Mutex<browser::runtime::BrowserRuntimeManager>,
     /// thread drains it and decodes off the render loop. Empty when the
     /// renderer is running in blocking (still) mode.
     pub warm_requests: std::sync::Arc<octavius_playback::scene::WarmRequestQueue>,
+    /// The unified preview-render pipeline (persistent preview artifact
+    /// cache). Late-bound: `AppState::new` runs before an `AppHandle`
+    /// exists; `run()` binds the service in Tauri setup. Every command
+    /// resolves through [`preview_render::PreviewRenderHolder::service`],
+    /// which fails loudly when binding never happened (e.g. no ffmpeg).
+    pub preview_render: preview_render::PreviewRenderHolder,
     /// Armed play-preroll request (PR2). `Some` from the instant a play arms
     /// until the playback clock promotes it to a real play (frame ready) or
     /// the bounded forced-start fallback fires — or it is abandoned by a later
@@ -383,6 +395,7 @@ impl AppState {
             browser_host: browser::host::BrowserHost::new(),
             ai: ai::credentials::AiGatewayState::default(),
             warm_requests: std::sync::Arc::new(octavius_playback::scene::WarmRequestQueue::new()),
+            preview_render: preview_render::PreviewRenderHolder::new(),
         }
     }
 
@@ -509,6 +522,14 @@ impl AppState {
             .lock()
             .set_revision(self.preview_snapshot.revision());
         self.bump_preview_generation();
+        // Wake the preview-render reader worker NOW instead of waiting its
+        // 200 ms beat: the table rebuild (new revision → new expected keys)
+        // and the skip-marker clear start one beat earlier, so the green bar
+        // and the first re-rendered frame after an explicit transition land
+        // as soon as possible. Fire-and-forget: unbound service → no-op.
+        if let Some(service) = self.preview_render.get() {
+            service.shared.gate.wake();
+        }
     }
 
     /// Content-edit boundary for high-frequency edits (effect-slider ticks,
@@ -5911,6 +5932,40 @@ impl AppState {
             );
             return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
         }
+        // CACHE FAST PATH (channel B, THE SAME resolver rule as live
+        // playback): a validated cached segment covering this frame at the
+        // requested size serves the still directly — the evaluator, the
+        // providers and the effects graph are never touched. Missing,
+        // disabled, stale-keyed or size-mismatched mean LIVE, never a best
+        // guess: the cache is a second frame source beside the live path.
+        let frame_index = {
+            let fps = select_fps(&snapshot.project).clamp(1.0, 1000.0);
+            (time_ms.max(0.0) * fps / 1000.0).floor() as u64
+        };
+        if let Some(cached) = preview_render::still::cached_still_for(self, frame_index, width, height) {
+            tracing::info!(
+                target: "preview_render",
+                "[NATIVE-PREVIEW][RENDER] {} CACHE t={time_ms}ms out={width}x{height} frame={frame_index} rev={revision}",
+                req.tag(),
+            );
+            let png_t0 = std::time::Instant::now();
+            let png = encode_rgba_to_png(&cached.rgba, cached.width, cached.height)
+                .map_err(|e| format!("{e:#}"))?;
+            tracing::debug!(
+                target: "preview_render",
+                png_us = png_t0.elapsed().as_micros() as u64,
+                "cache-still png encoded"
+            );
+            return Ok(RenderedFrameView {
+                width: cached.width,
+                height: cached.height,
+                png_base64: base64::engine::general_purpose::STANDARD.encode(&png),
+                // The pixels are complete by contract; a skip list belongs
+                // to a live render.
+                skipped_sources: Vec::new(),
+                revision,
+            });
+        }
         // Decode-stall baseline: cumulative provider counters captured here
         // are diffed after the render, so the `done` line attributes THIS
         // request's decode time (respawns/timeouts/fallbacks/cache) instead
@@ -8774,6 +8829,27 @@ fn render_worker_main(app: tauri::AppHandle) {
         };
         // Boundary 4: worker woke and consumed the scheduler request.
         preview_diag::diag().worker_desired(desired.frame_index);
+        // CACHE SKIP (channel A optimization): when the reader worker
+        // already published THIS exact frame from a validated cached
+        // segment, a live render would be redundant work on the same
+        // thread budget — skip it. The marker only survives a successful
+        // ring publish (see `reader.rs`), so the skip can never blank the
+        // monitor: no marker → live renders, exactly as before. Disabling
+        // the pipeline clears the marker immediately.
+        if state.preview_render.cached_frame_published(desired.frame_index) {
+            report_tick_line(
+                &mut tick_line_state,
+                transport.sequence,
+                0,
+                transport.playhead_ms,
+                transport.playing,
+                loop_t0,
+                0,
+                "cache-hit",
+            );
+            next_tick = loop_t0 + std::time::Duration::from_millis(33);
+            continue;
+        }
         // The TRANSPORT frame index, handed to the render context so every
         // provider-side log line (a peek miss, a tail resolution, a prime)
         // names the same frame this render does. Without it the decoder's
@@ -11017,6 +11093,34 @@ pub fn run() {
     let probe_setup = probe.clone();
     let builder = builder.setup(move |app| {
         probe_setup.stage(Stage::SetupEnter);
+        // The preview-render pipeline binds here: it needs the AppHandle.
+        // Failure is LOUD (tracing) and the commands then report
+        // `preview_render_not_ready` — never a silent no-cache mode.
+        if let Some(cache_root) = preview_render::default_cache_root() {
+            match preview_render::service::PreviewRenderService::new(
+                app.handle().clone(),
+                cache_root,
+                Some(preview_render::commands::windows_free_space_probe()),
+            ) {
+                Ok(service) => {
+                    app.state::<AppState>()
+                        .preview_render
+                        .bind(service);
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        target: "preview_render",
+                        %error,
+                        "Preview Render unavailable: the service did not bind"
+                    );
+                }
+            }
+        } else {
+            tracing::warn!(
+                target: "preview_render",
+                "LOCALAPPDATA unresolved: Preview Render unavailable"
+            );
+        }
         spawn_playback_clock(app.handle().clone());
         spawn_render_loop(app.handle().clone());
         // The Chromium browser is owned by BrowserHost::ensure; nothing here
@@ -11085,6 +11189,11 @@ pub fn run() {
         octavius_evaluate_scene,
         octavius_evaluate_scene_at_playhead,
         octavius_render_frame,
+        octavius_preview_render_set_enabled,
+        octavius_preview_render_generate,
+        octavius_preview_render_cancel,
+        octavius_preview_render_status,
+        octavius_preview_render_clear,
         octavius_preview_readback,
         octavius_preview_config,
         octavius_preview_get_config,
