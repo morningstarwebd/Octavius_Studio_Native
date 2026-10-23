@@ -6,6 +6,7 @@ members = [
     "crates/octavius-media",
     "crates/octavius-playback",
     "crates/octavius-compat",
+    "crates/octavius-preview-cache",
 ]
 # NOTE (2026-09-17): the Slint window shell (`apps/desktop` + `ui/*.slint`,
 # the old "rebuild the UI" road) was retired. The Tauri shell in
