@@ -175,7 +175,27 @@ pub fn analyze_project_requirements(
             let source = FeatureSource::Transition {
                 transition_id: transition.id.clone(),
             };
-            requirements.push((trans_cap, source));
+            requirements.push((trans_cap.clone(), source.clone()));
+
+            // A transition with a CPU kernel but NO WGSL shader must not be
+            // sent to the GPU: the executor would bail on it. Marking it
+            // GPU-unsupported here is what makes the export select the CPU
+            // backend - and the CPU backend CAN render it, so the export is
+            // not blocked.
+            //
+            // It is deliberately NOT added to `cpu_unsupported`: the CPU has
+            // the kernel.
+            if !gpu_registry.is_supported(&trans_cap) && cpu_registry.is_supported(&trans_cap) {
+                gpu_unsupported.push(UnsupportedFeature {
+                    feature: trans_cap,
+                    source,
+                    reason: format!(
+                        "Transition '{}' has a CPU kernel but no GPU shader; the \
+                         export runs on the CPU backend",
+                        transition.kind
+                    ),
+                });
+            }
         }
     }
 
