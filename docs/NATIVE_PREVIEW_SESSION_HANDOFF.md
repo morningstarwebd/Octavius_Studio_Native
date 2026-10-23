@@ -1070,3 +1070,102 @@ diagnostic path was the trigger.
 **The dev build still needs a playback run.** The packaged build being
 perfect is evidence that the preview pipeline is sound; it is not evidence
 that the dev build is now smooth.
+
+## 17. Phase 8 - the donor transition family, ported end to end (N47-N57)
+
+### 17.1 What was wrong
+
+The Adopted Transitions catalogue promised donor-faithful kernels it did not
+have, and nothing could see it: the only transition parity gate parsed the
+MAIN Transitions tab, never the Adopted catalogue. Three rows were marked
+`ready` with no vendored kernel, four notes described behaviour the code does
+not have, and the catalogue was missing 33 of the donor's 112 transition ids.
+
+Underneath that, three structural defects:
+
+1. **The donor's transitions are IMAGE-LEVEL** - they paint a whole frame and
+   resample A and B away from the current pixel (a mosaic samples at a block
+   centre, a wipe samples along a scalar FIELD, a card flip samples a warped
+   quad). Octavius's transition path was PER-PIXEL, so not one donor
+   transition could be expressed in it.
+2. **The Rust transition registry was generated from a frozen source that no
+   longer exists** (`video-editor/...`, a tree that is not in this checkout),
+   so it had drifted from the live panel. `encode_transition_params` only
+   emits a control the registry DECLARES, and an undeclared control passes
+   through only when it is already numeric - so every SELECT (a string) and
+   every TOGGLE (a bool) was silently dropped. `splitDirection`,
+   `dipColor`, `shadow` and `backContent` were dead controls.
+3. **There was no tier for "a donor kernel with no WGSL shader yet."** A kind
+   in that state either failed preflight or was rendered by the GPU with a
+   DIFFERENT algorithm than the CPU.
+
+### 17.2 The port
+
+`rust/export/crates/renderer/src/vendor/transitions/` now holds the donor's
+shared maths, the donor's `Image` and its three samplers
+(`frame.rs`), and the seven donor modules:
+
+| Vendored module | Donor source | Kinds |
+|---|---|---|
+| `wipe.rs` | `transitions/wipe.rs` | 16 (the field wipe engine) |
+| `motion.rs` | `transitions/motion.rs` | 26 |
+| `lights.rs` | `transitions/lights.rs` | 16 |
+| `grunge.rs` | `transitions/grunge.rs` | 10 |
+| `special.rs` | `transitions/special.rs` | 11 |
+| `legacy.rs` | `transitions/legacy.rs` | 27 (including the `_legacy` aliases) |
+| `cards.rs` | `transitions/cards.rs` | the 3D-quad building block |
+| `dissolve.rs` | `transitions/dissolve.rs` | 6 (4 per-pixel + 2 image-level) |
+
+The renderer's existing image-level path (`apply_transition_frame`) carries
+them; the donor's maths is verbatim. The adaptations are the ones listed in
+`docs/DONOR_TRANSITION_PORTING.md`: `Tx` became `Ctx` (a one-word change per
+call site), the donor's `Image` became a vendored type, `paint` returns a
+flat buffer, `rayon` became sequential loops, and the working scale is 1.
+
+The donor's DEFINITION DEFAULTS are restored (`donor_default`), so an absent
+parameter reads the donor's default and not 0 - without them `direction`
+would read "From North" instead of "From West" and `motion_blur` would be 0.
+
+The catalogue is now the COMPLETE 112-row donor inventory: every id the donor
+registers has a row, and every row's status is provable by a test.
+
+### 17.3 The CPU-only tier
+
+A ported donor transition has a CPU kernel and (for now) no WGSL shader.
+`CPU_ONLY_TRANSITION_KINDS` is the machine-checkable statement of that, and
+a kind in it LEAVES `SUPPORTED_TRANSITION_KINDS` (the GPU-renderable list)
+deliberately: the GPU would otherwise draw a DIFFERENT algorithm than the
+CPU, and the preview would not match the export.
+
+The export's backend selection routes such a project to the CPU backend, so
+the result is the donor's. **The cost is real**: an export of a project that
+uses one of these transitions runs on the CPU. `cross-dissolve` is the one
+donor legacy kernel that IS the host's algorithm (a plain linear mix), so it
+keeps its GPU shader.
+
+### 17.4 The gates
+
+`rust/export/tests/tests/transition_param_parity.rs` (8 tests) and
+`apps/editor-ui/tests/adopted-transitions.test.ts` (8 tests) now prove:
+
+- the Rust registry mirrors the live panel;
+- every key the CPU renderer and the GPU executor read is DECLARED in the
+  registry or is a documented retired spelling;
+- every CPU-implemented kind is known, catalogued and in exactly one
+  rendering tier, and the two tiers are disjoint;
+- every Adopted row names a real donor transition;
+- every `ready` row names a dispatched, verified kind, and every
+  `pending-kernel` row does not.
+
+### 17.5 Verification
+
+```
+cd rust/export; cargo test -p ner-preflight -p ner-renderer -p ner-evaluation -p ner-effects --lib
+cd rust/export; cargo test -p integration-tests
+cd apps/desktop/src-tauri; cargo test --lib -j 6
+cd apps/editor-ui; node --import tsx --test tests/*.test.ts
+```
+
+The donor's own golden fingerprints are the reference: the motion port is
+bit-identical to the donor for all 78 (kind, progress) combinations through
+the same 8-bit sRGB round-trip Octavius's buffers force.
