@@ -1,0 +1,53 @@
+[package]
+name = "octavius-preview-cache"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Persistent, content-addressed preview ARTIFACT cache.
+#
+# This crate owns the parts of the preview-render subsystem that are pure
+# logic and therefore unit-testable without a Tauri app, a GPU or a window:
+#
+#   * the canonical frame/time math,
+#   * the canonical (deterministic) serialization used for content keys,
+#   * the chunk-scoped dependency projection,
+#   * the persistent artifact store (index + atomic commit + byte-budgeted
+#     eviction),
+#   * the segment encoder/reader adapters over the packaged ffmpeg,
+#   * the render job queue.
+#
+# It deliberately owns NO pixel logic: frames are produced by the existing
+# `ner-renderer` pipeline through the shell's `preview_render` module.
+#
+# It also deliberately does NOT depend on the Tauri shell, so every rule it
+# encodes can be tested headlessly.
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+parking_lot.workspace = true
+
+# The project model (for the editor-side transition contract).
+octavius-core = { path = "../octavius-core" }
+# Pure-Rust SHA-256 (no new crypto dependency; reused from the media crate).
+octavius-media = { path = "../octavius-media" }
+
+# The canonical evaluation input (`ProjectState`) and the protocol-level
+# value types it embeds.
+ner-snapshot.workspace = true
+ner-protocol.workspace = true
+# The evaluator — used for the canonical transition render window and the
+# evaluated-scene digest.
+ner-evaluation.workspace = true
+# `find_ffmpeg()` only: the canonical tool resolver. We do not use the
+# decoder itself.
+ner-decoder.workspace = true
+
+[dev-dependencies]
+# DEV-ONLY. The parity test that pins this crate's frame/time helpers to the
+# LIVE preview path's helpers (`octavius_playback::scene`). The production
+# dependency direction stays one-way: this crate must not drag the playback
+# crate (and its optional audio stack) into the shell's dependency graph.
+octavius-playback = { path = "../octavius-playback" }
