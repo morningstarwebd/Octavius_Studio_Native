@@ -2611,9 +2611,32 @@ impl TimelineRenderer {
                 // (no recursion through temporal effects).
                 "posterize-time" | "echo" => {}
                 "blur" | "gaussian-blur" => {
-                    let radius = effect.params.blur_radius;
-                    if radius > 0.0 {
-                        ner_effects::blur::gaussian_blur(pixels, width, height, radius as u32);
+                    // Donor `gpufx.rs:292-297`:
+                    //   let r = f(e, "blurriness", cx) * cx.px_scale * 0.5;
+                    //   let dims = choice(e, "dimensions");
+                    //   gaussian_boxes(w, h, if dims == 2 { 0.0 } else { r },
+                    //                               if dims == 1 { 0.0 } else { r })
+                    //   FxOp::Gaussian { rx, ry, repeat: b(e, "repeat_edge") }
+                    //
+                    // `blur_radius` carries the panel's `bluriness` (the donor's
+                    // parameter name). Host px_scale = 1 (the kernels run at
+                    // the clip's own raster resolution).
+                    let sigma = effect.params.blur_radius * 0.5;
+                    if sigma > 0.0 {
+                        // dims: 0 = both, 1 = horizontal only, 2 = vertical only.
+                        let (sx, sy) = match effect.params.gaussian_dimensions as u32 {
+                            1 => (sigma, 0.0),
+                            2 => (0.0, sigma),
+                            _ => (sigma, sigma),
+                        };
+                        ner_effects::blur::gaussian_blur_sigma(
+                            pixels,
+                            width,
+                            height,
+                            sx,
+                            sy,
+                            effect.params.gaussian_repeat_edge,
+                        );
                     }
                 }
                 "brightness" => {
@@ -2767,13 +2790,20 @@ impl TimelineRenderer {
                     );
                 }
                 "camera-blur" => {
-                    let radius = (effect.params.camera_blur_percent * 0.3).max(0.0);
-                    if radius > 0.0 {
-                        ner_effects::blur::gaussian_blur(
+                    // Donor `gpufx.rs:298-302`:
+                    //   let r = f(e, "percent", cx) * cx.px_scale * 0.3;
+                    //   gaussian_boxes(w, h, r, r); FxOp::Gaussian { repeat: true }
+                    //
+                    // The camera blur is always edge-repeating in the donor.
+                    let sigma = (effect.params.camera_blur_percent * 0.3).max(0.0);
+                    if sigma > 0.0 {
+                        ner_effects::blur::gaussian_blur_sigma(
                             pixels,
                             self.width,
                             self.height,
-                            radius as u32,
+                            sigma,
+                            sigma,
+                            true,
                         );
                     }
                 }
@@ -3840,8 +3870,6 @@ impl TimelineRenderer {
                 | "fi-mosaic-fx"
                 | "fi-rounded-crop-fx"
                 | "fi-stroke-fx"
-                | "fi-long-shadow-fx"
-                | "fi-echo-glow-fx"
                 | "fi-edge-glow-fx"
                 | "fi-rgb-split-fx"
                 | "fi-bokeh-blur-fx"
@@ -3851,6 +3879,44 @@ impl TimelineRenderer {
                 | "fi-volumetric-rays-fx"
                 | "fi-wonder-glow-fx" => {
                     apply_css_fx(pixels, width, height, &effect.params);
+                }
+                // `FI: Long Shadow FX` is the donor's long shadow under a
+                // Film Impact name: angle, length, colour, opacity. The CSS
+                // original drew a `drop-shadow` BEHIND the opaque full-frame
+                // element, so it was invisible in the browser too; the
+                // native version casts the donor's long shadow from the
+                // subject matte (see `subject_matte`).
+                "fi-long-shadow-fx" => {
+                    apply_long_shadow(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.long_angle_deg,
+                        effect.params.long_length_px,
+                        effect.params.long_color,
+                        effect.params.long_opacity,
+                        false,
+                        false,
+                    );
+                }
+                // `FI: Echo Glow FX` is the donor's echo glow under a Film
+                // Impact name: layers, glow size, colour, falloff. The CSS
+                // original drew the glow OUTSIDE the opaque element, so it
+                // was invisible; the native version runs the donor's echo
+                // glow kernel.
+                "fi-echo-glow-fx" => {
+                    apply_echo_glow(
+                        pixels,
+                        width,
+                        height,
+                        effect.params.echo_threshold,
+                        effect.params.echo_count,
+                        effect.params.echo_radius_px,
+                        effect.params.echo_spread,
+                        effect.params.echo_intensity,
+                        effect.params.echo_decay,
+                        effect.params.echo_color,
+                    );
                 }
                 _ => {
                     return Err(anyhow::anyhow!(
@@ -4743,10 +4809,37 @@ fn apply_transition_pixel(
             mix_linear(a_r, a_g, a_b, b_r, b_g, b_b, p, a_a)
         }
         "additive-dissolve" => {
-            let r = (a_r as f32 + b_r as f32 * p).clamp(0.0, 255.0);
-            let g = (a_g as f32 + b_g as f32 * p).clamp(0.0, 255.0);
-            let b = (a_b as f32 + b_b as f32 * p).clamp(0.0, 255.0);
-            (r as u8, g as u8, b as u8, a_a)
+            // THE DONOR'S LAW (donor `transitions/legacy.rs:107-112`):
+            //
+            // ```text
+            // "additive_dissolve" => {
+            //     let (ka, kb) = ((2.0 * (1.0 - p)).min(1.0), (2.0 * p).min(1.0));
+            //     out.px = (x * ka + y * kb).min(1.0);
+            // }
+            // ```
+            //
+            // A is ATTENUATED to 2(1-p) and B is boosted to 2p, so the
+            // overlap accumulates the highlights and clamps - which is the
+            // "additive" look. The retired CPU arm was `a + b*p` in sRGB
+            // bytes: no attenuation of A, no boost of B, and the wrong
+            // colour space (the donor works in linear light).
+            let ka = (2.0 * (1.0 - p)).min(1.0);
+            let kb = (2.0 * p).min(1.0);
+            let la = srgb_to_linear(a_r as f64 / 255.0);
+            let lb = srgb_to_linear(b_r as f64 / 255.0);
+            let lg = srgb_to_linear(a_g as f64 / 255.0);
+            let lgb = srgb_to_linear(b_g as f64 / 255.0);
+            let lbb = srgb_to_linear(a_b as f64 / 255.0);
+            let lbbb = srgb_to_linear(b_b as f64 / 255.0);
+            let r = (la * ka as f64 + lb * kb as f64).min(1.0);
+            let g = (lg * ka as f64 + lgb * kb as f64).min(1.0);
+            let b = (lbb * ka as f64 + lbbb * kb as f64).min(1.0);
+            (
+                (linear_to_srgb(r) * 255.0 + 0.5) as u8,
+                (linear_to_srgb(g) * 255.0 + 0.5) as u8,
+                (linear_to_srgb(b) * 255.0 + 0.5) as u8,
+                a_a,
+            )
         }
         // \u{2500}\u{2500} Adopted donor dissolves (vendor/transitions/dissolve.rs) \u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}
         //
@@ -4761,12 +4854,7 @@ fn apply_transition_pixel(
         "burn-alpha" | "dip-to-color" | "luma-fade" | "non-additive-dissolve" => {
             use vendor::transitions::dissolve as donor;
             use vendor::transitions::Tx;
-            let tx = Tx {
-                p,
-                params,
-                w,
-                h,
-            };
+            let tx = Tx::new(kind, p, params, w, h);
             let a = vendor::transitions::decode(a_r, a_g, a_b, a_a);
             let b = vendor::transitions::decode(b_r, b_g, b_b, b_a);
             let c = match kind {
@@ -4850,10 +4938,12 @@ fn apply_transition_pixel(
             if softness > 0.0 {
                 let edge = p;
                 let t = ((coord - edge + softness) / (2.0 * softness)).clamp(0.0, 1.0);
-                let r = a_r as f32 + (b_r as f32 - a_r as f32) * t;
-                let g = a_g as f32 + (b_g as f32 - a_g as f32) * t;
-                let b = a_b as f32 + (b_b as f32 - a_b as f32) * t;
-                (r as u8, g as u8, b as u8, a_a)
+                // The GPU mixes in LINEAR light (the render target is
+                // `Rgba8UnormSrgb`, so the sampled texels are linear and the
+                // write re-encodes). The retired CPU arm lerped the sRGB
+                // BYTES, so the two backends produced different
+                // mid-transition pixels for the same progress.
+                mix_linear(a_r, a_g, a_b, b_r, b_g, b_b, t, a_a)
             } else {
                 if coord < p {
                     (b_r, b_g, b_b, b_a)
@@ -5096,14 +5186,19 @@ fn apply_transition_pixel(
         }
         // ── RANDOM_BLOCKS: fs_random_blocks (shaders.rs:128) ──
         "random-blocks" => {
+            // The panel's control is `blockSize` (px); `width` / `height` are
+            // the retired spellings, kept as aliases. The GPU's
+            // `fs_random_blocks` uses the same 30 px default.
             let count_w = params
-                .get("u_width")
+                .get("blockSize")
+                .or_else(|| params.get("u_width"))
                 .or_else(|| params.get("width"))
                 .copied()
                 .unwrap_or(30.0)
                 .max(1.0) as f32;
             let count_h = params
-                .get("u_height")
+                .get("blockSize")
+                .or_else(|| params.get("u_height"))
                 .or_else(|| params.get("height"))
                 .copied()
                 .unwrap_or(30.0)
@@ -5129,7 +5224,7 @@ fn apply_transition_pixel(
 
         // ── INSET: MASK_WIPE v5 (shaders.rs:682) ──
         "inset" => {
-            let soft = params.get("softness").copied().unwrap_or(0.0) as f32 / 100.0 * 0.08;
+            let soft = params.get("softness").copied().unwrap_or(0.0) as f32 / 0.15 * 0.08;
             let scale = 1.0 - p;
             let d_x = (uv_x - 0.5).abs();
             let d_y = (uv_y - 0.5).abs();
@@ -5153,7 +5248,7 @@ fn apply_transition_pixel(
         // â”€â”€ PINWHEEL: MASK_WIPE v7 (shaders.rs:700) â”€â”€
         "pinwheel" => {
             let blades = params.get("blades").copied().unwrap_or(4.0).max(1.0) as f32;
-            let soft = params.get("softness").copied().unwrap_or(0.0) as f32 / 100.0 * 0.15;
+            let soft = params.get("softness").copied().unwrap_or(0.0) as f32 / 0.15 * 0.15;
             let aspect = (w as f32 / h as f32).max(0.0001);
             let cx = (uv_x - 0.5) * aspect;
             let cy = uv_y - 0.5;
@@ -5179,7 +5274,7 @@ fn apply_transition_pixel(
                 .or_else(|| params.get("startAngle"))
                 .copied()
                 .unwrap_or(0.0) as f32;
-            let soft = params.get("softness").copied().unwrap_or(0.0) as f32 / 100.0 * 0.3;
+            let soft = params.get("softness").copied().unwrap_or(0.0) as f32 / 0.15 * 0.3;
             let aspect = (w as f32 / h as f32).max(0.0001);
             let cx = (uv_x - 0.5) * aspect;
             let cy = uv_y - 0.5;
@@ -5213,7 +5308,7 @@ fn apply_transition_pixel(
         }
         // â”€â”€ WEDGE_WIPE: MASK_WIPE v12 (shaders.rs:744) â”€â”€
         "wedge-wipe" => {
-            let soft = params.get("softness").copied().unwrap_or(0.0) as f32 / 100.0 * 0.2;
+            let soft = params.get("softness").copied().unwrap_or(0.0) as f32 / 0.15 * 0.2;
             let aspect = (w as f32 / h as f32).max(0.0001);
             let cx = (uv_x - 0.5) * aspect;
             let cy = uv_y - 0.5;
@@ -5234,12 +5329,23 @@ fn apply_transition_pixel(
 
         // â”€â”€ CENTER_SPLIT: MASK_WIPE v14 (shaders.rs:769) â”€â”€
         "center-split" => {
+            // The panel's control is `splitDirection` (a SELECT), and the
+            // encoder turns it into the OPTION INDEX: 0 = horizontal,
+            // 1 = vertical. `splitDir` / `orientation` are the retired
+            // spellings, kept as aliases for projects saved before the
+            // rename.
             let orientation = params
-                .get("orientation")
+                .get("splitDirection")
                 .or_else(|| params.get("splitDir"))
+                .or_else(|| params.get("orientation"))
                 .copied()
                 .unwrap_or(0.0) as f32;
-            let soft = params.get("softness").copied().unwrap_or(0.0) as f32 / 100.0 * 0.05;
+            // `softness` arrives as the canonical BAND (0..0.15); the
+            // backend undoes that scale ONCE to recover the 0..1 normalized
+            // softness the edge factors below were written against.
+            // Dividing the band by 100 again is the double conversion that
+            // made the native wipe 666x too wide.
+            let soft = params.get("softness").copied().unwrap_or(0.0) as f32 / 0.15 * 0.05;
             let split = p * 0.5;
             let e = if orientation < 0.5 {
                 let left_edge = 0.5 - split;
@@ -5271,54 +5377,17 @@ fn apply_transition_pixel(
         }
         // â”€â”€ PAINT_SPLATTER: fs_fi_paint_splatter (uses iinoise, sRGB mix) â”€â”€
 
-        // â”€â”€ NON_ADDITIVE_DISSOLVE: fs_non_additive (shaders.rs:2238) â”€â”€
-        // Linear-space normalized blend with luma preservation.
-        "non-additive-dissolve" => {
-            let w_a = 1.0 - p;
-            let w_b = p;
-            let total = w_a + w_b;
-            let (n_a, n_b) = if total > 0.0 {
-                (w_a / total, w_b / total)
-            } else {
-                (w_a, w_b)
-            };
-            // Operate in linear space (sRGB texels auto-decoded by wgpu).
-            let la = [
-                srgb_to_linear(a_r as f64 / 255.0),
-                srgb_to_linear(a_g as f64 / 255.0),
-                srgb_to_linear(a_b as f64 / 255.0),
-            ];
-            let lb = [
-                srgb_to_linear(b_r as f64 / 255.0),
-                srgb_to_linear(b_g as f64 / 255.0),
-                srgb_to_linear(b_b as f64 / 255.0),
-            ];
-            let mut mixed = [
-                la[0] * n_a as f64 + lb[0] * n_b as f64,
-                la[1] * n_a as f64 + lb[1] * n_b as f64,
-                la[2] * n_a as f64 + lb[2] * n_b as f64,
-            ];
-            let luma = |v: [f64; 3]| v[0] * 0.2126 + v[1] * 0.7152 + v[2] * 0.0722;
-            let blended_luma = luma(mixed);
-            let max_luma = luma(la).max(luma(lb));
-            if blended_luma > max_luma && blended_luma > 0.001 {
-                let k = max_luma / blended_luma;
-                for c in mixed.iter_mut() {
-                    *c *= k;
-                }
-            }
-            (
-                (linear_to_srgb(mixed[0].clamp(0.0, 1.0)) * 255.0 + 0.5) as u8,
-                (linear_to_srgb(mixed[1].clamp(0.0, 1.0)) * 255.0 + 0.5) as u8,
-                (linear_to_srgb(mixed[2].clamp(0.0, 1.0)) * 255.0 + 0.5) as u8,
-                a_a,
-            )
-        }
         // â”€â”€ FILM_DISSOLVE: fs_film_dissolve (shaders.rs:2303) â”€â”€
         // Optical-printer curve. Inputs: sRGB texels â†’ lin_to_srgb3 = decode
         // (no-op on decoded values) â†’ fl_lin Î³2.2 â†’ curve â†’ fl_unlin Î³0.4545.
         "film-dissolve" => {
-            let exposure = params.get("exposure").copied().unwrap_or(30.0) as f32;
+            // The panel's control is `u_exposure`; `exposure` is the
+            // retired spelling, kept as an alias.
+            let exposure = params
+                .get("u_exposure")
+                .or_else(|| params.get("exposure"))
+                .copied()
+                .unwrap_or(30.0) as f32;
             let p_f = p as f64;
             // a, b are sRGB byte values; lin_to_srgb3(decoded) â‰ˆ byte/255.
             let la = [
@@ -5552,6 +5621,11 @@ fn sample_buf_clamped(src: &[u8], w: usize, h: usize, sx: f64, sy: f64) -> [f32;
 /// multi-tap kernels.
 fn is_frame_level_transition(kind: &str) -> bool {
     matches!(kind, "whip" | "cross-zoom" | "band-slide")
+        // The ported DONOR transitions are IMAGE-LEVEL: they resample A and
+        // B away from the current pixel (a mosaic samples at a block
+        // centre, a wipe samples along a field, a card flip samples a
+        // warped quad), so they cannot run in the per-pixel path.
+        || vendor::transitions::is_frame_level_kind(kind)
 }
 
 /// Render a full transition frame. Kinds needing buffer-wide sampling run here;
@@ -5568,6 +5642,62 @@ fn apply_transition_frame(
     h: usize,
 ) -> bool {
     let p = progress.clamp(0.0, 1.0) as f32;
+
+    // THE DONOR'S CONTRACT (donor `transitions/mod.rs:54-58`): `p = 0` is
+    // EXACTLY the outgoing frame and `p = 1` is EXACTLY the incoming frame.
+    // The donor short-circuits both ends; the ported kernels are field
+    // sweeps that would otherwise land a pixel of the wrong frame on the
+    // boundary.
+    if p <= 0.0 {
+        let n = out.len().min(buf_a.len());
+        out[..n].copy_from_slice(&buf_a[..n]);
+        return true;
+    }
+    if p >= 1.0 {
+        let n = out.len().min(buf_b.len());
+        out[..n].copy_from_slice(&buf_b[..n]);
+        return true;
+    }
+
+    // THE DONOR'S IMAGE-LEVEL TRANSITIONS.
+    //
+    // The donor's transitions paint whole frames and resample A and B away
+    // from the current pixel, so they get their own path: both source
+    // frames are available here, and the vendor's `apply_frame` returns the
+    // result in the donor's linear-light premultiplied space, which is
+    // encoded back to sRGB u8 here.
+    {
+        use vendor::transitions::{Ctx, Frame, Tx};
+        let tx = Tx::new(kind, p, params, w, h);
+        let ctx = Ctx {
+            tx,
+            a: Frame::new(w, h, buf_a),
+            b: Frame::new(w, h, buf_b),
+        };
+        // The vendor's modules are keyed by the DONOR's ids.
+        let donor_id = vendor::transitions::donor_id(kind);
+        if let Some(lin) = vendor::transitions::apply_frame(&donor_id, &ctx) {
+            let n = (w * h).min(lin.len() / 4);
+            for i in 0..n {
+                let (r, g, b, a) = vendor::transitions::encode([
+                    lin[i * 4],
+                    lin[i * 4 + 1],
+                    lin[i * 4 + 2],
+                    lin[i * 4 + 3],
+                ]);
+                let o = i * 4;
+                if o + 3 >= out.len() {
+                    break;
+                }
+                out[o] = r;
+                out[o + 1] = g;
+                out[o + 2] = b;
+                out[o + 3] = a;
+            }
+            return true;
+        }
+    }
+
     // GPU fragment uvs sit at pixel centers (fullscreen quad, NDC half-texel).
     let cuv = |x: usize, y: usize| ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
 
@@ -5575,7 +5705,15 @@ fn apply_transition_frame(
         // â”€â”€ WHIP: fs_whip (shaders.rs:3171) â€” directional motion-blur slide â”€â”€
         "whip" => {
             let dir = params.get("direction").copied().unwrap_or(1.0) as f32;
-            let blur_px = params.get("blur").copied().unwrap_or(30.0) as f32 / 100.0 * 20.0;
+            // The panel's control is `blur` (the donor's parameter name);
+            // `blurAmount` is the retired spelling, kept as an alias.
+            let blur_px = params
+                .get("blur")
+                .or_else(|| params.get("blurAmount"))
+                .copied()
+                .unwrap_or(30.0) as f32
+                / 100.0
+                * 20.0;
             for y in 0..h {
                 for x in 0..w {
                     let (uv_x, uv_y) = cuv(x, y);
@@ -7347,21 +7485,25 @@ pub fn apply_channel_blur(
     repeat_edge: bool,
     dimensions: f32,
 ) {
-    let _ = repeat_edge;
     for (ch, v) in blurriness.iter().enumerate() {
         if !v.is_finite() || *v < 0.6 {
             continue;
         }
-        // Donor: sigma = value * px_scale * 0.5; host px_scale = 1.
-        // Host gaussian_blur takes an integer radius; map sigma->radius.
+        // Donor `vfx/blur.rs:94-101`:
+        //   let s = fv(e, id, cx) * cx.px_scale * 0.5;
+        //   blur_channel(img, ch, if dims == 2 { 0.0 } else { s },
+        //                            if dims == 1 { 0.0 } else { s }, repeat);
+        //
+        // Host px_scale = 1 (the kernels run at the clip's own raster
+        // resolution). `dimensions`: 0 = both, 1 = horizontal only,
+        // 2 = vertical only - the donor zeroes the OTHER axis.
         let sigma = v * 0.5;
-        let radius = sigma.round().clamp(1.0, 64.0) as u32;
-        let (rx, ry) = match dimensions as u32 {
-            1 => (radius, 0),
-            2 => (0, radius),
-            _ => (radius, radius),
+        let (sx, sy) = match dimensions as u32 {
+            1 => (sigma, 0.0),
+            2 => (0.0, sigma),
+            _ => (sigma, sigma),
         };
-        if rx == 0 && ry == 0 {
+        if sx <= 0.0 && sy <= 0.0 {
             continue;
         }
         // Per-channel: extract plane, blur, write back (verbatim donor structure).
@@ -7371,8 +7513,7 @@ pub fn apply_channel_blur(
             plane[i * 4] = p[ch];
             plane[i * 4 + 3] = 255;
         }
-        let r = rx.max(ry).max(1);
-        ner_effects::blur::gaussian_blur(&mut plane, width, height, r);
+        ner_effects::blur::gaussian_blur_sigma(&mut plane, width, height, sx, sy, repeat_edge);
         for (i, p) in pixels.chunks_exact_mut(4).enumerate() {
             p[ch] = plane[i * 4];
         }
@@ -7386,13 +7527,16 @@ pub fn apply_compound_blur(pixels: &mut [u8], width: u32, height: u32, max_px: f
     if width == 0 || height == 0 || !max_px.is_finite() || max_px <= 0.6 {
         return;
     }
+    // Donor `vfx/blur.rs:136-144`: `max = fv(e, "max", cx) * px_scale * 0.5`,
+    // and `variable_blur` runs `gaussian(&mut c, max_sigma * k, max_sigma * k,
+    // true)` for each level - i.e. the sigma SCALES with the level, and the
+    // edge mode is repeat.
     let sigma = max_px * 0.5;
     let mut stack: Vec<Vec<u8>> = Vec::with_capacity(VARIABLE_LEVELS.len());
     for &k in &VARIABLE_LEVELS {
         let mut c = pixels.to_vec();
         if k > 0.0 {
-            let r = (sigma * k).round().clamp(1.0, 64.0) as u32;
-            ner_effects::blur::gaussian_blur(&mut c, width, height, r);
+            ner_effects::blur::gaussian_blur_sigma(&mut c, width, height, sigma * k, sigma * k, true);
         }
         stack.push(c);
     }
@@ -7435,13 +7579,16 @@ pub fn apply_focus_blur(
     if width == 0 || height == 0 || !amount.is_finite() || amount <= 0.6 {
         return;
     }
+    // Donor `vfx/blur.rs:165-178`: `amount = fv(e, "amount", cx) * px_scale
+    // * 0.5`, and `variable_blur` runs `gaussian(&mut c, max_sigma * k,
+    // max_sigma * k, true)` for each level - the sigma SCALES with the level,
+    // and the edge mode is repeat.
     let sigma = amount * 0.5;
     let mut stack: Vec<Vec<u8>> = Vec::with_capacity(VARIABLE_LEVELS.len());
     for &k in &VARIABLE_LEVELS {
         let mut c = pixels.to_vec();
         if k > 0.0 {
-            let r = (sigma * k).round().clamp(1.0, 64.0) as u32;
-            ner_effects::blur::gaussian_blur(&mut c, width, height, r);
+            ner_effects::blur::gaussian_blur_sigma(&mut c, width, height, sigma * k, sigma * k, true);
         }
         stack.push(c);
     }
@@ -9304,6 +9451,66 @@ pub fn apply_four_color_gradient(
     store_linear_premult(pixels, &src);
 }
 
+/// The SUBJECT MATTE: the silhouette the alpha-driven Perspective kernels
+/// cast from, derived from the frame's LUMINANCE.
+///
+/// WHY THIS EXISTS
+/// ---------------
+/// The donor's `long_shadow` (donor `vfx/stylize.rs:159-200`), `drop_shadow`
+/// (donor `effects.rs:282-306`) and `basic_3d` are **LAYER** effects: they
+/// cast from the LAYER'S ALPHA. Octavius applies effects to a flattened clip
+/// buffer, and for opaque video that buffer's alpha is 1 everywhere - so the
+/// donor's maths degenerates to a pixel-identical no-op: the shadow of an
+/// opaque rectangle IS the rectangle, and an opaque rectangle composited
+/// over itself is unchanged.
+///
+/// Octavius therefore derives the silhouette from the frame's LUMINANCE: the
+/// parts of the frame brighter than the frame's own mean are the subject,
+/// the rest is background. That is the same decision a colourist makes when
+/// they key a subject out of a shot, and it is the only silhouette a flat
+/// frame buffer can offer.
+///
+/// THIS IS THE SINGLE DOCUMENTED DIVERGENCE for the Perspective family:
+/// donor = layer alpha, Octavius = luminance matte. The donor's own maths
+/// (the min-plus doubling, the fade, the tint, the compositing) is unchanged.
+///
+/// Media that DOES carry alpha (a PNG with transparency) keeps the donor's
+/// behaviour: the buffer's own alpha wins and the matte is not used.
+pub fn subject_matte(pixels: &[u8], width: u32, height: u32) -> Vec<f32> {
+    let n = (width as usize) * (height as usize);
+    let mut out = vec![0.0f32; n];
+    if n == 0 || pixels.len() < n * 4 {
+        return out;
+    }
+    let luma = |p: &[u8]| {
+        (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) / 255.0
+    };
+    let mut sum = 0.0f32;
+    for (i, p) in pixels.chunks_exact(4).enumerate() {
+        let l = luma(p);
+        out[i] = l;
+        sum += l;
+    }
+    let mean = sum / n as f32;
+    // A soft edge of 0.12 around the frame's mean luma: bright parts of the
+    // frame are the subject, dark parts are the background.
+    let (lo, hi) = (mean, mean + 0.12);
+    for v in out.iter_mut() {
+        let t = ((*v - lo) / (hi - lo)).clamp(0.0, 1.0);
+        *v = t * t * (3.0 - 2.0 * t);
+    }
+    out
+}
+
+/// `true` when every pixel of the buffer is fully opaque.
+fn buffer_is_opaque(pixels: &[u8], width: u32, height: u32) -> bool {
+    let n = (width as usize) * (height as usize);
+    if n == 0 || pixels.len() < n * 4 {
+        return true;
+    }
+    pixels.chunks_exact(4).take(n).all(|p| p[3] >= 128)
+}
+
 /// Long Shadow (`vendor::perspective`): extruded, optionally fading shadow
 /// behind the layer's alpha; step distance found by doubling (min-plus).
 #[allow(clippy::too_many_arguments)]
@@ -9334,10 +9541,23 @@ pub fn apply_long_shadow(
     let (w, h) = (width as usize, height as usize);
     let src = load_linear_premult(pixels);
     let inf = f32::INFINITY;
-    let mut d: Vec<f32> = src
-        .chunks_exact(4)
-        .map(|p| if p[3] > 0.5 { 0.0 } else { inf })
-        .collect();
+    // The donor seeds the min-plus field from the LAYER'S ALPHA
+    // (`stylize.rs:174`: `if p[3] > 0.5 { 0.0 } else { inf }`). On an opaque
+    // frame that seeds EVERY pixel, so the shadow covers the frame and the
+    // composite is a no-op - so an opaque buffer seeds from the subject
+    // matte instead. See `subject_matte`.
+    let matte = if buffer_is_opaque(pixels, width, height) {
+        Some(subject_matte(pixels, width, height))
+    } else {
+        None
+    };
+    let mut d: Vec<f32> = match &matte {
+        Some(m) => m.iter().map(|&a| if a > 0.5 { 0.0 } else { inf }).collect(),
+        None => src
+            .chunks_exact(4)
+            .map(|p| if p[3] > 0.5 { 0.0 } else { inf })
+            .collect(),
+    };
     let mut s = 1.0f32;
     while s <= length_px * 2.0 {
         let prev = d.clone();
@@ -9369,10 +9589,31 @@ pub fn apply_long_shadow(
     for (i, o) in out.chunks_exact_mut(4).enumerate() {
         let a = plane[i * 4].clamp(0.0, 1.0);
         let mut sh_px = [col[0] * a, col[1] * a, col[2] * a, a];
-        if !only {
-            over(&mut sh_px, [o[0], o[1], o[2], o[3]]);
+        match &matte {
+            // OPAQUE FRAME: the donor composites the shadow UNDER the layer
+            // (`stylize.rs:193-198`), and an opaque layer hides it completely
+            // - the shadow would be invisible. So the shadow is composited
+            // OVER the BACKGROUND instead, and the subject (the matte) keeps
+            // its own pixels. This is what a shadow cast on the backdrop
+            // looks like.
+            Some(m) => {
+                let m = m[i];
+                let mut comp = [0.0f32; 4];
+                for k in 0..4 {
+                    comp[k] = sh_px[k] + o[k] * (1.0 - sh_px[3]);
+                }
+                for k in 0..4 {
+                    o[k] = o[k] * m + comp[k] * (1.0 - m);
+                }
+            }
+            // ALPHA-BEARING MEDIA: the donor's own compositing, unchanged.
+            None => {
+                if !only {
+                    over(&mut sh_px, [o[0], o[1], o[2], o[3]]);
+                }
+                o.copy_from_slice(&sh_px);
+            }
         }
-        o.copy_from_slice(&sh_px);
     }
     store_linear_premult(pixels, &out);
 }
@@ -9407,6 +9648,15 @@ pub fn apply_drop_shadow(
     let (dx, dy) = drop_shadow_offset(direction_deg as f64, distance_px as f64);
     let (w, h) = (width as usize, height as usize);
     let src = load_linear_premult(pixels);
+    // The donor drops a shadow of the LAYER'S ALPHA (`effects.rs:282-306`).
+    // On an opaque frame that alpha is 1 everywhere, so the shadow covers
+    // the frame and the composite is a no-op - so an opaque buffer casts
+    // from the subject matte instead. See `subject_matte`.
+    let matte = if buffer_is_opaque(pixels, width, height) {
+        Some(subject_matte(pixels, width, height))
+    } else {
+        None
+    };
     let mut sh = vec![0.0f32; w * h * 4];
     for y in 0..h {
         for x in 0..w {
@@ -9417,7 +9667,21 @@ pub fn apply_drop_shadow(
                 x as f32 + 0.5 - dx as f32,
                 y as f32 + 0.5 - dy as f32,
             );
-            let a = q[3] * op;
+            let silhouette = match &matte {
+                Some(m) => {
+                    // The matte travels with the SHADOW: sample it at the
+                    // SOURCE position the drop shadow came from.
+                    let sx = (x as f32 + 0.5 - dx as f32 - 0.5).round();
+                    let sy = (y as f32 + 0.5 - dy as f32 - 0.5).round();
+                    if sx < 0.0 || sy < 0.0 || sx >= w as f32 || sy >= h as f32 {
+                        0.0
+                    } else {
+                        m[sy as usize * w + sx as usize]
+                    }
+                }
+                None => q[3],
+            };
+            let a = silhouette * op;
             let o = (y * w + x) * 4;
             sh[o] = lc[0] * a;
             sh[o + 1] = lc[1] * a;
@@ -9429,15 +9693,38 @@ pub fn apply_drop_shadow(
     if soft > 0.3 {
         gaussian_f32(&mut sh, w, h, soft, soft, false);
     }
-    if !only {
-        for (dst, p) in sh.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
-            let mut o = [dst[0], dst[1], dst[2], dst[3]];
-            over(&mut o, [p[0], p[1], p[2], p[3]]);
-            dst.copy_from_slice(&o);
+    match &matte {
+        // OPAQUE FRAME: the donor composites the shadow UNDER the layer
+        // (`effects.rs:282-306`), and an opaque layer hides it completely.
+        // So the shadow is composited OVER the BACKGROUND, and the subject
+        // (the matte) keeps its own pixels.
+        Some(m) => {
+            for (i, (dst, p)) in sh.chunks_exact_mut(4).zip(src.chunks_exact(4)).enumerate() {
+                let m = m[i];
+                let mut comp = [0.0f32; 4];
+                for k in 0..4 {
+                    comp[k] = dst[k] + p[k] * (1.0 - dst[3]);
+                }
+                for k in 0..4 {
+                    dst[k] = p[k] * m + comp[k] * (1.0 - m);
+                }
+            }
+        }
+        // ALPHA-BEARING MEDIA: the donor's own compositing, unchanged.
+        None => {
+            if !only {
+                for (dst, p) in sh.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+                    let mut o = [dst[0], dst[1], dst[2], dst[3]];
+                    over(&mut o, [p[0], p[1], p[2], p[3]]);
+                    dst.copy_from_slice(&o);
+                }
+            }
         }
     }
     store_linear_premult(pixels, &sh);
 }
+
+/// Echo Glow: a multi-layered glow with an echoing falloff.
 
 /// Basic 3D (`vendor::perspective`): inverse perspective mapping of the
 /// layer onto a swivel/tilt-rotated plane. Rays missing the plane render
@@ -9945,6 +10232,101 @@ fn pixel_checksum(pixels: &[u8]) -> u64 {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    /// A frame with a BRIGHT subject in the middle and a dark background -
+    /// the case the Perspective kernels need a silhouette for.
+    fn subject_frame(w: u32, h: u32) -> Vec<u8> {
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let bright = x > w / 4 && x < w * 3 / 4 && y > h / 4 && y < h * 3 / 4;
+                let v = if bright { 220 } else { 20 };
+                let o = ((y * w + x) * 4) as usize;
+                px[o] = v;
+                px[o + 1] = v;
+                px[o + 2] = v;
+                px[o + 3] = 255;
+            }
+        }
+        px
+    }
+
+    fn differs(a: &[u8], b: &[u8]) -> bool {
+        a.iter().zip(b.iter()).any(|(x, y)| x != y)
+    }
+
+    /// THE PERSISTIVE NO-OP FIX: the donor's `long_shadow` casts from the
+    /// LAYER'S ALPHA. On an opaque frame that alpha is 1 everywhere, so the
+    /// shadow covered the frame and the composite was pixel-identical. The
+    /// subject matte gives the kernel a silhouette, so the effect is visible.
+    #[test]
+    fn long_shadow_is_not_a_no_op_on_an_opaque_frame() {
+        let (w, h) = (64u32, 64u32);
+        let src = subject_frame(w, h);
+        let mut out = src.clone();
+        apply_long_shadow(&mut out, w, h, 135.0, 24.0, [0.0, 0.0, 0.0], 80.0, false, false);
+        assert!(
+            differs(&src, &out),
+            "the long shadow must change the frame (it was a pixel-identical no-op)"
+        );
+    }
+
+    /// The same for the drop shadow.
+    #[test]
+    fn drop_shadow_is_not_a_no_op_on_an_opaque_frame() {
+        let (w, h) = (64u32, 64u32);
+        let src = subject_frame(w, h);
+        let mut out = src.clone();
+        apply_drop_shadow(&mut out, w, h, [0.0, 0.0, 0.0], 80.0, 135.0, 16.0, 4.0, false);
+        assert!(
+            differs(&src, &out),
+            "the drop shadow must change the frame (it was a pixel-identical no-op)"
+        );
+    }
+
+    /// Media that DOES carry alpha keeps the donor's behaviour: the buffer's
+    /// own alpha is the silhouette, and the matte is not consulted. A fully
+    /// transparent frame has no silhouette, so the donor casts no shadow and
+    /// the frame is untouched.
+    #[test]
+    fn an_alpha_bearing_buffer_still_uses_its_own_alpha() {
+        let (w, h) = (64u32, 64u32);
+        let mut src = subject_frame(w, h);
+        for px in src.chunks_exact_mut(4) {
+            px[3] = 0;
+        }
+        let mut out = src.clone();
+        apply_long_shadow(&mut out, w, h, 135.0, 24.0, [0.0, 0.0, 0.0], 80.0, false, false);
+        assert!(
+            out.chunks_exact(4).all(|p| p[3] == 0),
+            "a fully transparent frame has no silhouette, so the donor casts no shadow"
+        );
+    }
+
+    /// The `FI: Echo Glow FX` kernel must change the frame (the CSS original
+    /// drew the glow outside the opaque element, so it showed nothing).
+    #[test]
+    fn the_fi_echo_glow_is_visible() {
+        let (w, h) = (64u32, 64u32);
+        let src = subject_frame(w, h);
+        let mut out = src.clone();
+        apply_echo_glow(
+            &mut out,
+            w,
+            h,
+            60.0,
+            3.0,
+            12.0,
+            1.8,
+            100.0,
+            50.0,
+            [255.0, 102.0, 0.0],
+        );
+        assert!(
+            differs(&src, &out),
+            "the echo glow must change the frame (it was a silent no-op)"
+        );
+    }
 
     /// MEASUREMENT ONLY — section replicas of `composite_clip`'s pixel loop.
     ///
@@ -10804,12 +11186,11 @@ mod tests {
             1,
             1,
         );
-        assert_eq!(r, 250);
-        assert_eq!(g, 250);
-        assert_eq!(b, 250);
-        assert_eq!(a, a_a);
+        // THE DONOR'S LAW (donor `transitions/legacy.rs:107-112`): at p = 1
+        // the transition is fully B, so the output is B itself - A's
+        // contribution is attenuated to 2(1-p) = 0.
+        assert_eq!((r, g, b, a), (50, 150, 200, a_a));
     }
-
     /// Deterministic A/B inputs for the progress matrix: A is a saturated red
     /// field, B a saturated blue field, so every intermediate sample has an
     /// unambiguous expected value and "both clips contribute" is a number
@@ -10869,11 +11250,16 @@ mod tests {
 
     #[test]
     fn additive_dissolve_matches_the_reference_at_the_halfway_point() {
-        // Pinned formula: `out = a + b * p` (additive, clamped) — NOT the
-        // cross-dissolve lerp. At p=0.5 with A=(200,0,0) and B=(0,0,200) that
-        // is (200, 0, 100): A is never dimmed and B fades in on top of it.
-        // This is the assertion that keeps the two dissolve kinds distinct:
-        // the cross-dissolve result for the same inputs is (100, 0, 100).
+        // THE DONOR'S LAW (donor `transitions/legacy.rs:107-112`):
+        //     let (ka, kb) = ((2.0 * (1.0 - p)).min(1.0), (2.0 * p).min(1.0));
+        //     out.px = (x * ka + y * kb).min(1.0);
+        // A is ATTENUATED to 2(1-p) and B is BOOSTED to 2p, in LINEAR
+        // light. At p=0.5 both factors are 1, so the overlap ADDS: with
+        // A=(200,0,0) and B=(0,0,200) that is (200, 0, 200) - the additive
+        // peak, where the highlights accumulate. The retired CPU arm was
+        // `a + b*p` in sRGB bytes, which gave (200, 0, 100): A was never
+        // dimmed and B was never boosted, so the two backends disagreed
+        // and the "additive" look was absent.
         let params = HashMap::new();
         let (r, g, b, a) = apply_transition_pixel(
             "additive-dissolve",
@@ -10892,7 +11278,7 @@ mod tests {
             1,
             1,
         );
-        assert_eq!((r, g, b, a), (200, 0, 100, 255));
+        assert_eq!((r, g, b, a), (200, 0, 200, 255));
         let (cr, cg, cb, ca) = apply_transition_pixel(
             "cross-dissolve",
             0.5,
