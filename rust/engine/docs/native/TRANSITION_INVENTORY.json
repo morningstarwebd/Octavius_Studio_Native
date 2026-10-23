@@ -3319,10 +3319,10 @@
           ]
         },
         {
-          "key": "blurAmount",
+          "key": "blur",
           "label": "Blur Amount",
           "type": "range",
-          "default": 30,
+          "default": 80,
           "min": 0,
           "max": 100,
           "step": 1,
