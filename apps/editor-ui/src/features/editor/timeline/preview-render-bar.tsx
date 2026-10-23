@@ -30,7 +30,7 @@ import type {
 } from "../bridge/native-preview-render-client";
 
 const BAR_HEIGHT = 6;
-const ROW_HEIGHT = 10;
+const ROW_HEIGHT = 16;
 
 /**
  * The color contract, exported for the wiring contract test: ready is the
@@ -221,9 +221,10 @@ const PreviewRenderBar = ({
 			</div>
 			<button
 				onClick={() => setPanelOpen((prev) => !prev)}
-				className="absolute right-1 top-0 z-40 h-2.5 px-1 rounded-sm text-[9px] leading-none text-white/50 hover:text-white hover:bg-white/10 transition-colors"
-				title="Preview render controls"
+				className="absolute right-1 top-0 z-40 h-4 px-2 rounded text-[10px] leading-none text-white/80 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-colors flex items-center gap-1"
+				title="Preview render controls (enable, quality, Render In-to-Out)"
 			>
+				<span className="w-1.5 h-1.5 rounded-full bg-emerald-500/60" />
 				renders
 			</button>
 			{panelOpen && (
