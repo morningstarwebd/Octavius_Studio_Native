@@ -9,6 +9,8 @@ import { useState, useCallback, useMemo, useEffect, useRef, useSyncExternalStore
 import Header from "./header";
 import { Magnet, Bookmark } from "lucide-react";
 import Ruler from "./ruler";
+import PreviewRenderBar from "./preview-render-bar";
+import { PREVIEW_RENDER_IN_TO_OUT_EVENT } from "../hooks/use-preview-render-status";
 import Playhead from "./playhead";
 import TrackHeaders from "./track-headers";
 import TimelineMarkersLayer from "../panels/timeline-markers";
@@ -332,6 +334,31 @@ const Timeline = () => {
     const handleToggleRulers = (e: CustomEvent) => setShowRulers(e.detail);
     window.addEventListener("toggle-rulers", handleToggleRulers as EventListener);
     return () => window.removeEventListener("toggle-rulers", handleToggleRulers as EventListener);
+  }, []);
+
+  // Enter → Render Previews In-to-Out (menu-bar Sequence ▸ same funnel).
+  // Strictly scoped so ordinary Enter press handling is untouched: must have
+  // both marks set to a range, nothing text-editable in focus, and no widget
+  // (button/select) has keyboard focus. The bar/panel/hook consumes the event.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || e.repeat || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+      const active = document.activeElement;
+      const tag = (active?.tagName ?? "").toLowerCase();
+      if (active && active !== document.body &&
+          (tag === "input" || tag === "textarea" || tag === "button" || tag === "select" ||
+           (active as HTMLElement).isContentEditable)) return;
+      const state = engineStore.getState();
+      const markIn = state.ui?.markIn ?? null;
+      const markOut = state.ui?.markOut ?? null;
+      if (markIn == null || markOut == null || markIn === markOut) return;
+      e.preventDefault();
+      window.dispatchEvent(new CustomEvent(PREVIEW_RENDER_IN_TO_OUT_EVENT, {
+        detail: { fromMs: Math.min(markIn, markOut), toMs: Math.max(markIn, markOut) },
+      }));
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   const getTrackHeight = (group: string) => segmentHeights[group] ?? 36;
@@ -2322,6 +2349,10 @@ const Timeline = () => {
               <TimelineMarkersLayer scrollLeft={scrollLeft} />
             </Ruler>
           )} />
+
+          {/* Preview-render pipeline strip — the green bar contract
+              (self-subscribing: status stream, colors, control popover). */}
+          <PreviewRenderBar scrollContainerRef={timelineRef} pixelsPerMs={pixelsPerMs} fps={fps} durationMs={sequenceDuration} />
 
           {/* Scrollable content area */}
           <div
