@@ -354,6 +354,26 @@ impl AppState {
         // The ONE warm-device slot, built before the struct literal so both
         // the field and the paused context below reference the SAME `Arc`.
         let shared_gpu_device = octavius_playback::scene::SharedGpuDevice::default();
+
+        // Adaptive frame cache scaling based on host physical memory:
+        let sys_mem = preview_perf::system_memory();
+        let ram_bytes = sys_mem.total_physical_bytes;
+        let (cache_capacity, cache_budget) = if ram_bytes >= 14 * 1024 * 1024 * 1024 {
+            // >= 14 GB (16 GB systems, e.g. Ryzen 5/7 + RTX 3050/GTX 1650/1660):
+            // 120 frames capacity, 512 MB memory budget
+            (120, 512 * 1024 * 1024)
+        } else if ram_bytes >= 7 * 1024 * 1024 * 1024 {
+            // >= 7 GB (8 GB configurations): 60 frames capacity, 256 MB budget
+            (60, 256 * 1024 * 1024)
+        } else {
+            // Safe baseline for < 8 GB RAM: 60 frames, 128 MB budget
+            (
+                octavius_playback::frame_cache::DEFAULT_FRAME_CACHE_CAPACITY,
+                octavius_playback::frame_cache::DEFAULT_FRAME_CACHE_BYTE_BUDGET,
+            )
+        };
+        let frame_cache = FrameCache::with_byte_budget(cache_capacity, cache_budget);
+
         Self {
             store: Mutex::new(Store::new("Untitled video")),
             playback: Mutex::new(PlaybackEngine::new()),
@@ -361,7 +381,7 @@ impl AppState {
             preview: Mutex::new(PreviewConfig::default()),
             audio: Mutex::new(PreviewAudioSink::new()),
             audio_sources: Mutex::new(Vec::new()),
-            frame_cache: Mutex::new(FrameCache::default()),
+            frame_cache: Mutex::new(frame_cache),
             export: Mutex::new(ExportQueue::default()),
             perf: PerfCounters::default(),
             media: MediaProviderCache::new(
@@ -5708,6 +5728,46 @@ impl AppState {
     /// `[MIN_DIMENSION, MAX_DIMENSION]` here, at the boundary, never deeper: the
     /// render loop allocates `w*h*4` bytes per frame *plus* a PNG, so an
     /// unbounded size is a memory hazard in a hot loop, not a cosmetic issue.
+    /// Hardware-adaptive preview resolution budget.
+    ///
+    /// Discovers host GPU and memory capabilities to select the optimal
+    /// resolution budget:
+    /// - Explicit override via `OCTAVIUS_PREVIEW_LONGEST_EDGE` or `OCTAVIUS_PREVIEW_BUDGET`.
+    /// - Discrete GPU (GTX 1650/1660, RTX 20/30/40 series, Radeon RX with dedicated VRAM)
+    ///   with >= 12 GB RAM: 1920px longest edge (1080p full HD crisp native preview).
+    /// - Discrete GPU with 8 GB RAM, or Integrated Radeon/Intel graphics with >= 8 GB RAM:
+    ///   1280px longest edge (720p HD crisp preview), maintaining 60 fps without memory pressure.
+    /// - Low-end / minimal spec fallback: 640px (`PREVIEW_LONGEST_EDGE`).
+    pub fn adaptive_preview_longest_edge(&self) -> u32 {
+        if let Ok(val) = std::env::var("OCTAVIUS_PREVIEW_LONGEST_EDGE")
+            .or_else(|_| std::env::var("OCTAVIUS_PREVIEW_BUDGET"))
+        {
+            if let Ok(parsed) = val.trim().parse::<u32>() {
+                return parsed.clamp(PreviewConfig::MIN_DIMENSION, PreviewConfig::MAX_DIMENSION);
+            }
+        }
+
+        let gpu_perf = preview_perf::gpu_usage();
+        let sys_mem = preview_perf::system_memory();
+
+        let is_discrete = gpu_perf.dedicated_vram_bytes >= 2 * 1024 * 1024 * 1024; // >= 2 GB dedicated VRAM
+
+        let ram_bytes = sys_mem.total_physical_bytes;
+
+        if is_discrete && ram_bytes >= 12 * 1024 * 1024 * 1024 {
+            // High tier (e.g. AMD Ryzen + NVIDIA RTX 3050 / GTX 1650 / GTX 1660 + 16 GB RAM):
+            // 1080p crisp native preview
+            1920
+        } else if is_discrete || ram_bytes >= 8 * 1024 * 1024 * 1024 {
+            // Mid tier (e.g. 8 GB RAM setups or integrated Radeon Graphics):
+            // 720p HD crisp preview
+            1280
+        } else {
+            // Baseline default
+            PREVIEW_LONGEST_EDGE
+        }
+    }
+
     fn preview_configure(&self, enabled: bool, width: u32, height: u32) -> PreviewConfig {
         let (w, h) = if width == 0 || height == 0 {
             let geometry = {
@@ -5720,7 +5780,8 @@ impl AppState {
                     select_fps(&s.project),
                 )
             };
-            let settings = PreviewSettings::new(PreviewQuality::Full, PREVIEW_LONGEST_EDGE);
+            let max_edge = self.adaptive_preview_longest_edge();
+            let settings = PreviewSettings::new(PreviewQuality::Full, max_edge);
             let (w, h) = preview_size(&geometry, &settings);
             tracing::debug!(
                 target: "native_preview",
@@ -15610,7 +15671,7 @@ mod tests {
             "0x0 must resolve to the active preview size, not the sequence canvas"
         );
         assert!(
-            view.width.max(view.height) <= PREVIEW_LONGEST_EDGE,
+            view.width.max(view.height) <= app.adaptive_preview_longest_edge(),
             "an on-demand preview frame must stay within the streaming budget"
         );
     }
