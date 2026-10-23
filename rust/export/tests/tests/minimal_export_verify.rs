@@ -50,26 +50,23 @@ fn env_or(name: &str, default: &str) -> PathBuf {
 
 /// Video file: deterministic 640×360 solid `#2b3a4a`, h264, 30fps.
 fn video_path() -> PathBuf {
-    env_or(
-        "NVR_VIDEO_PATH",
-        r"C:\Users\jishu\AppData\Local\Temp\opencode\solid_test.mp4",
-    )
+    std::env::var("NVR_VIDEO_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir().join("opencode").join("solid_test.mp4"))
 }
 
 /// Static Inter-Regular TTF (weight 400, variable axes stripped).
 fn font_path() -> PathBuf {
-    env_or(
-        "NVR_FONT_PATH",
-        r"C:\Users\jishu\AppData\Local\Temp\opencode\Inter-Regular-static.ttf",
-    )
+    std::env::var("NVR_FONT_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir().join("opencode").join("Inter-Regular-static.ttf"))
 }
 
 /// Output dir for dumps.
 fn out_dir() -> PathBuf {
-    env_or(
-        "NVR_OUT_DIR",
-        r"C:\Users\jishu\AppData\Local\Temp\opencode\out\native",
-    )
+    std::env::var("NVR_OUT_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir().join("opencode").join("out").join("native"))
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
