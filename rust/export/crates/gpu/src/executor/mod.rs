@@ -1,0 +1,33 @@
+//! GPU render graph executor and hardware accelerated pass pipeline.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+
+use anyhow::{bail, Context, Result};
+use wgpu::{self, BufferUsages, CommandEncoderDescriptor, TextureFormat, TextureUsages};
+
+use ner_decoder::FrameProvider;
+use ner_render_graph::types::*;
+use ner_render_graph::validate;
+
+use crate::device::GpuDevice;
+use crate::readback_ring::ReadbackRing;
+use crate::resource_budget::{GPU_LAST_GOOD_MEDIA_MAX_ENTRIES, GPU_MEDIA_TEXTURE_BUDGET_BYTES};
+use crate::shader_cache::ShaderCache;
+use crate::shaders;
+
+pub mod types;
+pub mod core;
+pub mod passes;
+pub mod media;
+pub mod text;
+pub mod transform;
+pub mod composite;
+pub mod transitions;
+pub mod effects;
+pub mod pipelines;
+
+#[cfg(test)]
+mod tests;
+
+pub use types::*;
