@@ -44,6 +44,56 @@ import {
   type AdoptedTransitionDef,
 } from "../data/adopted-transitions";
 
+/**
+ * Wait for the transition to appear in the ENGINE store.
+ *
+ * WHY THIS IS NOT A SYNCHRONOUS READ
+ * ----------------------------------
+ * In the native shell the APPLY_TRANSITION command is forwarded to the
+ * Rust engine, and the TypeScript store is updated from the engine's
+ * snapshot AFTER the dispatch returns. A synchronous read of
+ * `engineStore.getState().transitions` therefore ALWAYS said "not stored",
+ * and the panel reported "The reducer did not store this transition" for
+ * every apply that had actually worked.
+ *
+ * So the verification waits for the store to catch up - which is the NATIVE
+ * store, because in the native shell that store is a mirror of the Rust
+ * engine's project. The wait is bounded: when the engine genuinely declines
+ * the transition (same track, a duplicate, an overlap, a missing handle) the
+ * store never changes and the check reports the decline.
+ */
+function waitForStoredTransition(
+  outgoingClipId: string,
+  incomingClipId: string | null | undefined,
+  placement: TransitionPlacement,
+  timeoutMs = 1500,
+): Promise<boolean> {
+  const isStored = () =>
+    Object.values(engineStore.getState().transitions).some(
+      (tr) =>
+        tr.outgoingClipId === outgoingClipId &&
+        tr.incomingClipId === incomingClipId &&
+        tr.placement === placement,
+    );
+  if (isStored()) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let settled = false;
+    let unsub: () => void = () => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) clearTimeout(timer);
+      unsub();
+      resolve(ok);
+    };
+    unsub = engineStore.subscribe(() => {
+      if (isStored()) finish(true);
+    });
+    timer = setTimeout(() => finish(isStored()), timeoutMs);
+  });
+}
+
 const STATUS_BADGE: Record<AdoptedTransitionDef["status"], { label: string; className: string }> = {
   ready: { label: "Ready", className: "text-emerald-400 border-emerald-400/30" },
   partial: { label: "Approx", className: "text-amber-400 border-amber-400/30" },
@@ -92,7 +142,7 @@ export const AdoptedTransitionBrowser: React.FC = () => {
   const dispatch = useEngineDispatch();
 
   const handleApply = useCallback(
-    (entry: AdoptedTransitionDef) => {
+    async (entry: AdoptedTransitionDef) => {
       if (entry.status === "pending-kernel" || !entry.hostKind) return;
       if (!targetClip) {
         toast.error("Select a video clip", { description: "Video transitions can only be applied to video or image clips." });
@@ -191,11 +241,12 @@ export const AdoptedTransitionBrowser: React.FC = () => {
       const params = panelDef ? defaultTransitionParams(panelDef) : {};
       dispatch(applyTransition(outgoingClipId, incomingClipId, entry.hostKind, durationMs, params, { placement: effectivePlacement }));
 
-      const stored = Object.values(engineStore.getState().transitions).some(
-        (tr) =>
-          tr.outgoingClipId === outgoingClipId &&
-          tr.incomingClipId === incomingClipId &&
-          tr.placement === effectivePlacement,
+      // Verify against the ENGINE store (the native store in the native
+      // shell), waiting for it to catch up with the dispatch.
+      const stored = await waitForStoredTransition(
+        outgoingClipId,
+        incomingClipId,
+        effectivePlacement,
       );
       if (stored) {
         if (isNativeShell()) {
