@@ -1,0 +1,90 @@
+//! The still path's cache fast path (channel B).
+//!
+//! A paused scrub/seek (`octavius_render_frame`) normally renders through
+//! the paused preview context. When a VALIDATED cached segment covers the
+//! frame, the still is served from the segment instead: the evaluator, the
+//! media providers and the effects graph are never touched. The segment is
+//! pinned for the whole decode so eviction cannot race it.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use octavius_preview_cache::codec::PreviewCodecPolicy;
+use octavius_preview_cache::reader::SegmentSequentialReader;
+
+use crate::AppState;
+
+use super::service::PreviewRenderShared;
+
+/// One frame from a validated cached segment, decoded on demand.
+///
+/// Invariants:
+///
+/// * the segment must be READY in the current table (content-key
+///   validated, never "file exists");
+/// * the cached pixels must match the REQUESTED size exactly — a
+///   different size is a profile mismatch the still path refuses rather
+///   than rescales (the still path's own raster ladder handles that;
+///   silently rescaling a validated artifact would hide the mismatch);
+/// * the lease lives for the whole decode.
+pub fn cached_still(
+    shared: &Arc<PreviewRenderShared>,
+    frame_index: u64,
+    width: u32,
+    height: u32,
+) -> Option<octavius_preview_cache::reader::DecodedFrame> {
+    if !shared.enabled.load(std::sync::atomic::Ordering::Acquire) {
+        return None;
+    }
+    let table = shared.table.load();
+    let store = shared.store.clone();
+    let hit = match super::resolver::resolve(frame_index, &table, |key| store.lookup(key)) {
+        super::resolver::FrameSource::Cached(hit) if !hit.artifact_relative_path.is_empty() => hit,
+        _ => return None,
+    };
+    if hit.width != width || hit.height != height {
+        return None;
+    }
+    let path = store.root().join(&hit.artifact_relative_path);
+    // Pin for the WHOLE decode; dropped on every return path below.
+    let lease = store.pin(&hit.key).ok()?;
+    let mut reader =
+        SegmentSequentialReader::open(
+            Path::new(shared.ffmpeg.as_str()),
+            &path,
+            hit.width,
+            hit.height,
+            &PreviewCodecPolicy::default(),
+        )
+        .ok()?;
+    let frame = match reader.frame_at(hit.ordinal) {
+        Ok(frame) => frame,
+        Err(error) => {
+            reader.close();
+            drop(lease);
+            tracing::debug!(
+                target: "preview_render",
+                frame = frame_index,
+                %error,
+                "channel-B cached decode failed; falling back to live"
+            );
+            return None;
+        }
+    };
+    reader.close();
+    drop(lease);
+    Some(frame)
+}
+
+/// Convenience wrapper resolving the service from AppState. `None` when the
+/// pipeline never bound (no ffmpeg / no LOCALAPPDATA) — callers fall
+/// through to the live render unchanged.
+pub fn cached_still_for(
+    app_state: &AppState,
+    frame_index: u64,
+    width: u32,
+    height: u32,
+) -> Option<octavius_preview_cache::reader::DecodedFrame> {
+    let service = app_state.preview_render.get()?;
+    cached_still(&service.shared, frame_index, width, height)
+}
