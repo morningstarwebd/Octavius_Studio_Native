@@ -1,0 +1,586 @@
+//! Domain module: dispatch.rs
+
+use crate::*;
+use super::super::*;
+
+/// Dispatch one editor command (wire-compatible `{type, payload}` object) into
+/// True when the changed-slices list touches any render-relevant slice.
+///
+/// The preview pipeline rebuilds its [`RenderSnapshot`] only when the render
+/// outcome can differ. `ui` / panel visibility / tool selection / selection /
+/// playhead / playing / rate are mirror state ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â they cannot change a pixel,
+/// so rebuilding the snapshot on every transport tick would be wasted work
+/// (the report's diagnosis: a per-frame deep Project clone).
+///
+/// The render-relevant slices are the ones the `ner_evaluation` pipeline
+/// reads from the project (the same set the renderer's `project_to_state`
+/// pulls out). Anything not in this set is view-only.
+pub(crate) fn is_render_relevant(changed: &[String]) -> bool {
+    const RENDER_SLICES: &[&str] = &[
+        "clips",
+        "tracks",
+        "sequences",
+        "transitions",
+        "effects",
+        "keyframesByClip",
+        "fonts",
+        "mediaAssets",
+        "background",
+        "globalGrading",
+        "project", // whole-project replacements (LoadProject / Undo / Redo / etc.)
+    ];
+    changed.iter().any(|s| RENDER_SLICES.contains(&s.as_str()))
+}
+
+/// Best-effort command type string for preview diagnostics (the serde tag).
+/// Reads the raw wire value so it works before parsing; never fails dispatch.
+fn wire_command_type(command: &serde_json::Value) -> String {
+    command
+        .get("type")
+        .and_then(|t| t.as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| "<unknown>".to_string())
+}
+
+/// Best-effort command type string for a parsed command. Borrows only.
+pub(crate) fn command_type_name(cmd: &EditorCommand) -> String {
+    serde_json::to_value(cmd)
+        .ok()
+        .and_then(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_string))
+        .unwrap_or_else(|| "<unknown>".to_string())
+}
+
+/// Correlation tag echoing the UI scrubber's request ID (`[PV] req=`) in
+/// every Rust-side line for the same frame. `req=?` = unidentified caller.
+pub struct ReqLog {
+    id: Option<u64>,
+    reason: Option<String>,
+}
+
+impl ReqLog {
+    pub(crate) fn new(req_id: Option<u64>, reason: Option<&str>) -> Self {
+        Self {
+            id: req_id,
+            reason: reason.map(str::to_string),
+        }
+    }
+
+    pub(crate) fn tag(&self) -> String {
+        match (self.id, self.reason.as_deref()) {
+            (Some(id), Some(reason)) => format!("req={id} reason={reason}"),
+            (Some(id), None) => format!("req={id}"),
+            (None, Some(reason)) => format!("req=? reason={reason}"),
+            (None, None) => "req=?".to_string(),
+        }
+    }
+}
+
+/// One `[NATIVE-PREVIEW][DISPATCH]` line per native command: did Rust accept
+/// the edit the UI just showed optimistically, and what revision resulted?
+/// A `DECLINED` line at warn level is the "slider moved but preview didn't
+/// follow" evidence — the local mirror diverged from authoritative state.
+pub(crate) fn log_dispatch_outcome(
+    via: &'static str,
+    type_name: &str,
+    applied: bool,
+    before: u64,
+    after: u64,
+    changed: &[String],
+) {
+    if applied {
+        tracing::info!(
+            target: "native_preview",
+            "[NATIVE-PREVIEW][DISPATCH] {type_name} via={via} applied rev={before}->{after} changed={changed:?}",
+        );
+    } else {
+        tracing::warn!(
+            target: "native_preview",
+            "[NATIVE-PREVIEW][DISPATCH] {type_name} via={via} DECLINED rev={before} changed={changed:?}",
+        );
+    }
+}
+
+/// the managed store. This is the controlled native API over the existing
+/// ~75-variant `EditorCommand` union + reducer (plan Step 4). React sends the
+/// SAME action objects it would dispatch to its own store; the native store is
+/// the authoritative editor state for the desktop path.
+#[tauri::command]
+pub(crate) fn octavius_dispatch(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    command: serde_json::Value,
+) -> Result<bool, String> {
+    let wire_type = wire_command_type(&command);
+    let cmd: EditorCommand =
+        serde_json::from_value(command).map_err(|e| format!("invalid command: {e:#}"))?;
+    // Phase 11: transport mirrors don't change content, so they must NOT
+    // invalidate the frame cache ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the playback clock dispatches SetPlayhead
+    // every ~16 ms and would otherwise flush the cache continuously. They
+    // also never publish `octavius://project-changed` for the same reason.
+    // Lock 3: the same fact is owned by `changed_slices::is_transport_mirror`
+    // so the classifier and this filter can never disagree.
+    let is_transport_mirror = changed_slices::is_transport_mirror(&cmd);
+    let mirror_transport = matches!(
+        cmd,
+        EditorCommand::SetPlayhead { .. }
+            | EditorCommand::SetPlaying { .. }
+            | EditorCommand::SetPlaybackRate { .. }
+    );
+    let (applied, before, after, changed) = {
+        let mut store = state.store.lock();
+        let before = store.revision();
+        let applied = store.dispatch(cmd);
+        let (after, changed) = revision_and_changed(&store);
+        (applied, before, after, changed)
+    };
+    if applied && mirror_transport {
+        // The content store just moved transport truth outside the transport
+        // commands (scrub, media-insert reveal, undo/redo). Mirror it into
+        // the playback engine so the clock can never keep stale truth ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the
+        // engine is a clock, the store stays the single project writer, and
+        // exactly one of them advances the playhead.
+        let (playhead_ms, playing, rate) = {
+            let s = state.store.lock();
+            (
+                s.project.ui.playhead_time,
+                s.project.ui.is_playing,
+                s.project.ui.playback_rate,
+            )
+        };
+        state.transport_mirror_engine(playhead_ms, playing, rate);
+    }
+    if applied && !is_transport_mirror {
+        // A content edit may change rendered pixels, but the still path
+        // (`render_frame_png`) does not consult this raster cache, so a
+        // blanket clear only churns allocations. Invalidate the snapshot
+        // revision (below) instead; the raster cache then invalidates
+        // naturally from the new revision epoch without a hard wipe.
+    }
+    // Preview snapshot (Phase 2 of the preview pipeline refactor): rebuild
+    // only when the render outcome can differ. View-only / transport-mirror
+    // commands (playhead, selection, tool, zoom) leave the cached
+    // `Arc<Project>` / provider map / font store alone so the render worker
+    // keeps its `Arc::clone`-cheap snapshot across the whole playback session.
+    //
+    // A render-relevant edit is a soft preview boundary (NOT a generation
+    // boundary): the snapshot is invalidated so the next render rebuilds, and
+    // parked workers wake — but the in-flight still is left to complete
+    // against its immutable snapshot instead of being cancelled at its next
+    // stage boundary. Cancelling per-tick (effect sliders dispatch at up to
+    // ~60/s while a frame needs ~220 ms) starved delivery; the UI epoch check
+    // already discards results a newer request replaced. Hard cancellation
+    // stays reserved for explicit transitions (transport bumps, seek cancels,
+    // project replacement via `invalidate_render_caches`).
+    if applied && is_render_relevant(&changed) {
+        state.note_preview_content_edit();
+    }
+    log_dispatch_outcome("dispatch", &wire_type, applied, before, after, &changed);
+    if after != before {
+        emit_project_changed(&app, after, changed);
+    }
+    Ok(applied)
+}
+
+/// Native mask tracking (Phase 7): run the vendored donor tracker
+/// (Shi-Tomasi features + pyramidal Lucas-Kanade + RANSAC fit) across the
+/// clip's decoded frames and return per-frame mask keyframes. The caller
+/// (Mask Path -> Play) writes the result into the existing keyframe system.
+///
+/// Runs on a worker thread: decoding + tracking a range is seconds of work.
+#[tauri::command]
+pub(crate) async fn octavius_track_mask(
+    state: tauri::State<'_, AppState>,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    // Lock 4: snapshot the project and release the store lock before any
+    // ffmpeg spawn / heavy decode work.
+    let (project_value, providers) = {
+        let store = state.store.lock();
+        let value = serde_json::to_value(&store.project)
+            .map_err(|e| format!("serialize project: {e}"))?;
+        let providers = state.media.snapshot(&store.project);
+        (value, providers)
+    };
+    let inner = serde_json::json!({
+        "project": project_value,
+        "clipId": payload.get("clipId"),
+        "maskId": payload.get("maskId"),
+        "timesMs": payload.get("timesMs"),
+        "method": payload.get("method"),
+    });
+    tauri::async_runtime::spawn_blocking(move || {
+        match crate::mask_tracking::track_mask_with_providers(&inner, &providers) {
+            Ok(result) => serde_json::to_value(result).map_err(|e| format!("serialize: {e}")),
+            Err(e) => Err(e),
+        }
+    })
+    .await
+    .map_err(|e| format!("join: {e}"))?
+}
+
+/// Undo the last undoable gesture on the managed store.
+#[tauri::command]
+pub(crate) fn octavius_undo(app: tauri::AppHandle, state: State<'_, AppState>) -> bool {
+    let (ok, revision, changed) = {
+        let mut store = state.store.lock();
+        let ok = store.undo();
+        let (revision, changed) = revision_and_changed(&store);
+        (ok, revision, changed)
+    };
+    if ok {
+        // Phase 11: restored content invalidates every cached frame.
+        state.invalidate_render_caches();
+        emit_project_changed(&app, revision, changed);
+    }
+    ok
+}
+
+/// Redo the last undone gesture on the managed store.
+#[tauri::command]
+pub(crate) fn octavius_redo(app: tauri::AppHandle, state: State<'_, AppState>) -> bool {
+    let (ok, revision, changed) = {
+        let mut store = state.store.lock();
+        let ok = store.redo();
+        let (revision, changed) = revision_and_changed(&store);
+        (ok, revision, changed)
+    };
+    if ok {
+        // Phase 11: restored content invalidates every cached frame.
+        state.invalidate_render_caches();
+        emit_project_changed(&app, revision, changed);
+    }
+    ok
+}
+
+/// Open a native undo batch: every `octavius_dispatch` until the matching
+/// `octavius_batch_end` collapses into ONE history entry (mirrors TS
+/// `beginBatch`; Store::begin_batch nests, so re-entrant callers are safe).
+/// Infallible by construction ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â batching only arms depth bookkeeping.
+#[tauri::command]
+pub(crate) fn octavius_batch_begin(state: State<'_, AppState>) {
+    state.store.lock().begin_batch();
+}
+
+/// Close a native undo batch opened by `octavius_batch_begin`. A no-op without
+/// a matching begin (Store::end_batch guards depth 0), so a caller that is
+/// unsure whether its begin landed can always end safely. Publishes
+/// `octavius://project-changed` only when the close actually recorded a
+/// gesture (an empty batch changes nothing).
+#[tauri::command]
+pub(crate) fn octavius_batch_end(app: tauri::AppHandle, state: State<'_, AppState>) {
+    let (before, after, changed) = {
+        let mut store = state.store.lock();
+        let before = store.revision();
+        store.end_batch();
+        let (after, changed) = revision_and_changed(&store);
+        (before, after, changed)
+    };
+    if after != before {
+        if is_render_relevant(&changed) {
+            state.invalidate_render_caches();
+        }
+        emit_project_changed(&app, after, changed);
+    }
+}
+
+/// Abort a native undo batch. `restore` rolls the project back to the
+/// pre-batch snapshot (TS `cancelBatch(restore)`); `false` drops the
+/// bookkeeping and keeps whatever the batch already applied.
+#[tauri::command]
+pub(crate) fn octavius_batch_cancel(app: tauri::AppHandle, state: State<'_, AppState>, restore: bool) {
+    let (before, after, changed) = {
+        let mut store = state.store.lock();
+        let before = store.revision();
+        store.cancel_batch(restore);
+        let (after, changed) = revision_and_changed(&store);
+        (before, after, changed)
+    };
+    if after != before {
+        if is_render_relevant(&changed) {
+            state.invalidate_render_caches();
+        }
+        emit_project_changed(&app, after, changed);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â§10.1 native command endpoints (2026-09-18)
+//
+// Clipboard / keyframe / mask / effect-clipboard surfaces. These are THIN
+// wrappers over the SAME `Store::dispatch` path the wire commands use, so
+// there is exactly one command architecture (ledger I.1) and no duplicated
+// reducer logic. Content edits drop the frame cache exactly like
+// `octavius_dispatch` does.
+// ---------------------------------------------------------------------------
+
+/// Content edit through the store: dispatch, then drop every cached frame
+/// (identical invalidation rule to `octavius_dispatch`) and publish
+/// `octavius://project-changed` when the store actually advanced.
+pub(crate) fn dispatch_content(app: &tauri::AppHandle, state: &State<'_, AppState>, cmd: EditorCommand) -> bool {
+    let type_name = command_type_name(&cmd);
+    let (applied, before, after, changed) = {
+        let mut store = state.store.lock();
+        let before = store.revision();
+        let applied = store.dispatch(cmd);
+        let (after, changed) = revision_and_changed(&store);
+        (applied, before, after, changed)
+    };
+    if applied {
+        // A content edit can change any frame, so drop all coverage.
+        state.frame_cache.lock().clear();
+    }
+    // Same generation boundary as `octavius_dispatch` (see above).
+    if applied && is_render_relevant(&changed) {
+        state.supersede_preview_for_edit();
+    }
+    log_dispatch_outcome("content", &type_name, applied, before, after, &changed);
+    if after != before {
+        emit_project_changed(app, after, changed);
+    }
+    applied
+}
+
+/// `COPY_SELECTION` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â buffer deep copies of `clip_ids` (empty ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ current
+/// selection). Store-local: never touches history or the project.
+#[tauri::command]
+pub(crate) fn octavius_clipboard_copy(state: State<'_, AppState>, clip_ids: Vec<String>) -> bool {
+    state.store.lock().copy_to_clipboard(&clip_ids)
+}
+
+/// `PASTE_AT_PLAYHEAD` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â paste the clipboard; ONE undo entry. `playhead_ms`
+/// overrides the store playhead when present.
+#[tauri::command]
+pub(crate) fn octavius_clipboard_paste(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    playhead_ms: Option<f64>,
+) -> bool {
+    dispatch_content(
+        &app,
+        &state,
+        EditorCommand::PasteAtPlayhead {
+            playheadMs: playhead_ms,
+        },
+    )
+}
+
+/// `CUT_SELECTION` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â copy, then transition-aware delete.
+#[tauri::command]
+pub(crate) fn octavius_clipboard_cut(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    clip_ids: Vec<String>,
+) -> bool {
+    dispatch_content(
+        &app,
+        &state,
+        EditorCommand::CutSelection { clipIds: clip_ids },
+    )
+}
+
+/// `EFFECT_COPY` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â buffer the named effects of one clip.
+#[tauri::command]
+pub(crate) fn octavius_effect_copy(state: State<'_, AppState>, clip_id: String, effect_ids: Vec<String>) -> bool {
+    state
+        .store
+        .lock()
+        .copy_effects_to_clipboard(&clip_id, Some(&effect_ids))
+}
+
+/// `EFFECT_COPY_ALL` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â buffer every effect of one clip.
+#[tauri::command]
+pub(crate) fn octavius_effect_copy_all(state: State<'_, AppState>, clip_id: String) -> bool {
+    state.store.lock().copy_effects_to_clipboard(&clip_id, None)
+}
+
+/// `EFFECT_PASTE` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â append the buffered effects with fresh ids (force-enabled).
+#[tauri::command]
+pub(crate) fn octavius_effect_paste(app: tauri::AppHandle, state: State<'_, AppState>, clip_id: String) -> bool {
+    dispatch_content(&app, &state, EditorCommand::EffectPaste { clipId: clip_id })
+}
+
+/// `KEYFRAME_ADD` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â add/replace one clip-local keyframe.
+#[tauri::command]
+pub(crate) fn octavius_keyframe_add(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    clip_id: String,
+    property: String,
+    time_ms: f64,
+    value: serde_json::Value,
+    interpolation: Option<String>,
+    keyframe_id: Option<String>,
+) -> bool {
+    dispatch_content(
+        &app,
+        &state,
+        EditorCommand::KeyframeAdd {
+            clipId: clip_id,
+            property,
+            timeMs: time_ms,
+            value,
+            interpolation,
+            keyframeId: keyframe_id,
+        },
+    )
+}
+
+/// `KEYFRAME_UPDATE` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â retarget one keyframe's value and/or interpolation.
+#[tauri::command]
+pub(crate) fn octavius_keyframe_update(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    clip_id: String,
+    property: String,
+    keyframe_id: String,
+    value: Option<serde_json::Value>,
+    interpolation: Option<String>,
+) -> bool {
+    dispatch_content(
+        &app,
+        &state,
+        EditorCommand::KeyframeUpdate {
+            clipId: clip_id,
+            property,
+            keyframeId: keyframe_id,
+            value,
+            interpolation,
+        },
+    )
+}
+
+/// `KEYFRAME_REMOVE` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â drop one keyframe.
+#[tauri::command]
+pub(crate) fn octavius_keyframe_remove(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    clip_id: String,
+    property: String,
+    keyframe_id: String,
+) -> bool {
+    dispatch_content(
+        &app,
+        &state,
+        EditorCommand::KeyframeRemove {
+            clipId: clip_id,
+            property,
+            keyframeId: keyframe_id,
+        },
+    )
+}
+
+/// `KEYFRAME_MOVE` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â retime one keyframe.
+#[tauri::command]
+pub(crate) fn octavius_keyframe_move(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    clip_id: String,
+    property: String,
+    keyframe_id: String,
+    time_ms: f64,
+) -> bool {
+    dispatch_content(
+        &app,
+        &state,
+        EditorCommand::KeyframeMove {
+            clipId: clip_id,
+            property,
+            keyframeId: keyframe_id,
+            timeMs: time_ms,
+        },
+    )
+}
+
+/// `MASK_ADD` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â append a canonicalized mask to the clip (or effect) bag.
+#[tauri::command]
+pub(crate) fn octavius_mask_add(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    clip_id: String,
+    mask: serde_json::Value,
+    effect_id: Option<String>,
+) -> bool {
+    dispatch_content(
+        &app,
+        &state,
+        EditorCommand::MaskAdd {
+            clipId: clip_id,
+            mask,
+            effectId: effect_id,
+        },
+    )
+}
+
+/// `MASK_UPDATE` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â replace the mask carrying `mask_id`.
+#[tauri::command]
+pub(crate) fn octavius_mask_update(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    clip_id: String,
+    mask_id: String,
+    mask: serde_json::Value,
+    effect_id: Option<String>,
+) -> bool {
+    dispatch_content(
+        &app,
+        &state,
+        EditorCommand::MaskUpdate {
+            clipId: clip_id,
+            maskId: mask_id,
+            mask,
+            effectId: effect_id,
+        },
+    )
+}
+
+/// `MASK_REMOVE` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â drop the mask carrying `mask_id`.
+#[tauri::command]
+pub(crate) fn octavius_mask_remove(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    clip_id: String,
+    mask_id: String,
+    effect_id: Option<String>,
+) -> bool {
+    dispatch_content(
+        &app,
+        &state,
+        EditorCommand::MaskRemove {
+            clipId: clip_id,
+            maskId: mask_id,
+            effectId: effect_id,
+        },
+    )
+}
+
+/// `SHAPE_ADD` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â emit a real `ClipType::Shape` clip (ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â§2 rectangle tool).
+/// Rejects a non-Shape payload loudly instead of silently mis-typing a clip.
+#[tauri::command]
+pub(crate) fn octavius_shape_add(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    clip: serde_json::Value,
+    track_id: Option<String>,
+) -> Result<bool, String> {
+    let clip: octavius_core::model::Clip =
+        serde_json::from_value(clip).map_err(|e| format!("invalid shape clip: {e:#}"))?;
+    Ok(dispatch_content(
+        &app,
+        &state,
+        EditorCommand::ShapeAdd {
+            clip,
+            trackId: track_id,
+        },
+    ))
+}
+
+/// Current undo/redo availability (drives the UI's disabled-state, like TS/// `canUndo`/`canRedo`).
+#[tauri::command]
+pub(crate) fn octavius_undo_redo_state(state: State<'_, AppState>) -> UndoRedoState {
+    let store = state.store.lock();
+    UndoRedoState {
+        can_undo: store.can_undo(),
+        can_redo: store.can_redo(),
+    }
+}
+

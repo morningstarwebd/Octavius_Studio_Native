@@ -1,0 +1,155 @@
+//! Domain module: project.rs
+
+use crate::*;
+use super::super::*;
+
+/// Reset the managed store to a fresh empty project (the same constructor the
+/// Slint shell used) and return the serialized project so the UI can hydrate.
+/// History belongs to the previous file, so [`Store::replace_project`] drops
+/// it (undo into another file's snapshots would corrupt both); the revision
+/// bumps so every mirror re-reads unconditionally.
+#[tauri::command]
+pub(crate) fn octavius_new_project(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    name: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let (revision, changed) = {
+        let mut store = state.store.lock();
+        let fresh = Store::new(
+            name.unwrap_or_else(|| "Untitled video".to_string())
+                .as_str(),
+        );
+        store.replace_project(fresh.project);
+        revision_and_changed(&store)
+    };
+    // Phase 11: a different project invalidates every cached frame.
+    state.invalidate_render_caches();
+    // Phase 0: the fresh project owns a fresh asset directory.
+    state.sync_project_assets()?;
+    emit_project_changed(&app, revision, changed);
+    // The project is stable and previewable from here: warm the GPU off the
+    // Play-critical path (no-op when already warm or CPU-forced).
+    state.kick_gpu_warm();
+    let store = state.store.lock();
+    serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
+}
+
+/// Native project-file picker (rfd). `kind` is `"save"` (save dialog) or
+/// `"open"` (open dialog), filtered to project files. Returns `None` on
+/// cancel; an unknown kind is an `Err` (loud, never a silent default dialog).
+#[tauri::command]
+pub(crate) fn octavius_pick_project_file(kind: String) -> Result<Option<String>, String> {
+    let dialog = rfd::FileDialog::new().add_filter("Octavius project", &["octavius", "json"]);
+    let path = match kind.as_str() {
+        "save" => dialog.save_file(),
+        "open" => dialog.pick_file(),
+        _ => return Err(format!("unknown picker kind: {kind}")),
+    };
+    Ok(path.map(|p| p.to_string_lossy().into_owned()))
+}
+
+/// Save the AUTHORITATIVE native project (from [`AppState`]) to disk via the
+/// existing `persistence_ops` writer (bare TS-shaped `Project` JSON). The raw
+/// client-supplied string is no longer trusted ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the store is the source of
+/// truth (plan ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â§N12: native FS is the project store).
+#[tauri::command]
+pub(crate) fn octavius_project_save(state: State<'_, AppState>, path: String) -> Result<ProjectIo, String> {
+    let store = state.store.lock();
+    persistence_ops::save_project_to_file(&store.project, Path::new(&path))
+        .map_err(|e| format!("{e:#}"))?;
+    let bytes = serde_json::to_string(&store.project)
+        .map(|s| s.len())
+        .unwrap_or(0);
+    Ok(ProjectIo { path, bytes })
+}
+
+/// Load a project from disk (bare project OR legacy envelope) into the
+/// managed store and return the deserialized project so the UI can hydrate.
+/// Validation lives in `persistence_ops`; this is transport + state swap.
+/// History is dropped with the previous file (see `octavius_new_project`).
+#[tauri::command]
+pub(crate) fn octavius_project_load(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<serde_json::Value, String> {
+    let (project, _meta) =
+        persistence_ops::load_project_from_file(Path::new(&path)).map_err(|e| format!("{e:#}"))?;
+    let (revision, changed) = {
+        let mut store = state.store.lock();
+        store.replace_project(project);
+        revision_and_changed(&store)
+    };
+    // Phase 11: a different project invalidates every cached frame.
+    state.invalidate_render_caches();
+    // Phase 0: the loaded project owns its own asset directory — repoint
+    // before the UI paints, or the first frames resolve against the old one.
+    state.sync_project_assets()?;
+    emit_project_changed(&app, revision, changed);
+    // Project identity is stable from here: warm the GPU off the
+    // Play-critical path (no-op when already warm or CPU-forced).
+    state.kick_gpu_warm();
+    let store = state.store.lock();
+    serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
+}
+
+/// Boot hydrate: swap the managed store to a project object pushed by the UI
+/// (the SAME bare TS-shaped JSON the editor restores from localStorage) and
+/// return the deserialized project so the UI can confirm what landed.
+///
+/// WHY THIS EXISTS: the Rust reducer rejects `LoadProject` by design
+/// (`reducer.rs`: full replace handled by loader), and the editor boots by
+/// dispatching `LOAD_PROJECT` to the TS store only ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â so after every reload
+/// the shell held an EMPTY project while the UI showed clips, and the native
+/// preview rendered black with zero skips (nothing to skip). Session drops
+/// mirror incrementally, but a reload wipes that. This is the loader the
+/// reducer comment points at: one boot-time replace, history dropped like
+/// File Open (the previous "file" is the seeded empty project).
+///
+/// Shape mismatches fail LOUDLY (Lock 7): silently keeping the empty store
+/// while the UI shows a project is the defect, so a `Err` string names the
+/// cause and the store is untouched.
+#[tauri::command]
+pub(crate) fn octavius_project_hydrate(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    project: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let (project, _meta) =
+        persistence_ops::load_project_from_value(&project).map_err(|e| format!("{e:#}"))?;
+    let (revision, changed) = {
+        let mut store = state.store.lock();
+        store.replace_project(project);
+        revision_and_changed(&store)
+    };
+    // Same as File Open: a different project invalidates every cached frame.
+    state.invalidate_render_caches();
+    // A different project owns a different asset directory — repoint before
+    // the UI paints, or the first frames resolve against the old project.
+    state.sync_project_assets()?;
+    emit_project_changed(&app, revision, changed);
+    // Same as File Open: the store holds a stable project from here, so warm
+    // the GPU off the Play-critical path (no-op when already warm).
+    state.kick_gpu_warm();
+    let store = state.store.lock();
+    serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
+}
+
+/// Return the entire current project (for UI hydration / diff / persistence UI).
+#[tauri::command]
+pub(crate) fn octavius_get_project(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let store = state.store.lock();
+    serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
+}
+
+/// Lock 3 revision probe: the store's content-mutation counter. Mirrors
+/// compare this against the revision their hydrated project came with; a
+/// larger value means `octavius_get_project` will return something new.
+/// Cheap (one integer under one lock), so gesture boundaries can poll it
+/// instead of re-serializing the whole project to detect drift.
+#[tauri::command]
+pub(crate) fn octavius_store_revision(state: State<'_, AppState>) -> u64 {
+    state.store.lock().revision()
+}
+

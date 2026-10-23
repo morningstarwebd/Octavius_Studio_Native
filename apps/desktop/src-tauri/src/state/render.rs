@@ -1,0 +1,391 @@
+//! Domain module: render.rs
+
+use crate::*;
+
+impl AppState {
+/// Still-path verdict over one frame's drained primary-fetch failures.
+    ///
+    /// Returns `Some(detail)` — and the still MUST fail — when a provider was
+    /// present but its fetch failed (`DecodeError`/`SizeMismatch`): the pixels
+    /// contain an unwritten (black) region for real media, and publishing
+    /// them as valid is the silent-black symptom. Returns `None` when the
+    /// frame is clean OR when the only failures are missing providers
+    /// (offline media), which the skip list already reports and stills stay
+    /// tolerant of. Pure so the policy is unit-testable without an AppState.
+    pub(crate) fn hard_fetch_failure_detail(failures: &[FrameFetchFailure]) -> Option<String> {
+        let hard: Vec<String> = failures
+            .iter()
+            .filter(|f| {
+                matches!(
+                    f.reason,
+                    FrameFetchFailureReason::DecodeError | FrameFetchFailureReason::SizeMismatch
+                )
+            })
+            .map(|f| {
+                format!(
+                    "clip={} node={} src={} t={:.2}ms {:?}",
+                    f.clip_id, f.node_id, f.src, f.local_time_ms, f.reason
+                )
+            })
+            .collect();
+        if hard.is_empty() {
+            None
+        } else {
+            Some(hard.join("; "))
+        }
+    }
+
+    /// Snapshot every reporting provider's cumulative stall counters.
+    /// The still path captures this before a render and diffs it after
+    /// ([`Self::stall_delta_detail`]), so one `done` line attributes its
+    /// OWN decode time instead of showing process-lifetime totals.
+    pub(crate) fn stall_snapshot(
+        providers: &std::collections::HashMap<
+            String,
+            std::sync::Arc<dyn ner_decoder::FrameProvider>,
+        >,
+    ) -> Vec<(String, ner_decoder::DecodeStallSummary)> {
+        providers
+            .iter()
+            .filter_map(|(src, provider)| {
+                provider
+                    .stall_summary()
+                    .map(|summary| (src.clone(), summary))
+            })
+            .collect()
+    }
+
+    /// Per-request decode-stall attribution: diff two
+    /// [`Self::stall_snapshot`] captures and describe what THIS request's
+    /// decode time was spent on — cache hits (healthy), respawns (stream
+    /// coverage), timeouts (starvation), fallbacks (one-shot decode), plus
+    /// spawn/kill/wait/max wall times. Only providers touched by this
+    /// request appear. `None` when nothing measurable happened (images,
+    /// fully cached, or no streaming leg). Pure so the attribution is
+    /// unit-testable without providers.
+    pub(crate) fn stall_delta_detail(
+        before: &[(String, ner_decoder::DecodeStallSummary)],
+        after: &[(String, ner_decoder::DecodeStallSummary)],
+    ) -> Option<String> {
+        let ms = |us: u64| us / 1000;
+        let parts: Vec<String> = after
+            .iter()
+            .filter_map(|(src, cur)| {
+                let prev = before
+                    .iter()
+                    .find(|(s, _)| s == src)
+                    .map(|(_, summary)| summary);
+                let d = |get: fn(&ner_decoder::DecodeStallSummary) -> u64| {
+                    get(cur).saturating_sub(prev.map(get).unwrap_or(0))
+                };
+                let calls = d(|s| s.calls);
+                if calls == 0 {
+                    return None;
+                }
+                Some(format!(
+                    "{src}:calls={calls} hits={} covered={} respawns={} timeouts={} fallbacks={} tailskips={} spawn={}ms kill={}ms wait={}ms max={}ms",
+                    d(|s| s.cache_hits),
+                    d(|s| s.covered),
+                    d(|s| s.respawns),
+                    d(|s| s.timeouts),
+                    d(|s| s.fallbacks),
+                    d(|s| s.tail_skips),
+                    ms(d(|s| s.spawn_us)),
+                    ms(d(|s| s.kill_us)),
+                    ms(d(|s| s.wait_us)),
+                    ms(cur.max_total_us),
+                ))
+            })
+            .collect();
+        if parts.is_empty() {
+            None
+        } else {
+            Some(parts.join(" | "))
+        }
+    }
+
+    /// Render one program-monitor frame at `time_ms` to a base64 PNG.
+    ///
+    /// Shares the live render worker's [`RenderSnapshot`] (same providers, same
+    /// font store, same revision) instead of opening a second provider set, so
+    /// a paused one-shot request and live playback can never contend on two
+    /// decoder states for the same source.
+    ///
+    /// SUPERSESSION: the current render generation and snapshot revision are
+    /// captured up front; a Play / pause / seek / edit that lands mid-render
+    /// makes this request obsolete and it returns `Err` instead of pixels, so
+    /// the caller publishes nothing stale. The `Err` string is matched by the
+    /// UI scrubber (`SUPERSEDED_RENDER_MESSAGE`), which treats it as benign.
+    ///
+    /// `width`/`height` of `0` mean "use the active preview configuration",
+    /// matching the streamed render loop rather than emitting a full-canvas
+    /// on-demand image.
+    ///
+    /// BLOCKING CONTRACT: this body blocks (ffmpeg, font I/O, rasterize). It
+    /// must only run inside `spawn_blocking` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â see `octavius_render_frame`.
+    /// It never runs on the Tauri IPC thread directly.
+    ///
+    /// The returned body carries **no** `data:` prefix; the UI adds it. Both
+    /// facts are pinned by tests, because a prefix on both sides paints nothing.
+    ///
+    /// `req_id`/`reason` come from the UI scrubber (`[PV] req=`) and are echoed
+    /// in every log line so one frame can be followed across the IPC boundary.
+    /// `None` = an older caller or test that predates correlation.
+    pub(crate) fn render_frame_png(
+        &self,
+        time_ms: f64,
+        width: u32,
+        height: u32,
+        req_id: Option<u64>,
+        reason: Option<&str>,
+    ) -> Result<RenderedFrameView, String> {
+        let req = ReqLog::new(req_id, reason);
+        let (width, height) = if width == 0 || height == 0 {
+            let config = self.preview.lock();
+            (config.width, config.height)
+        } else {
+            PreviewConfig::clamp_dimensions(width, height)
+        };
+        // New render, new generation: supersede EVERY earlier render
+        // (streaming or a previous scrub request) before this one starts ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â
+        // they drop at their next `render_output_is_current` boundary
+        // instead of publishing over this request. Generation-ONLY, unlike
+        // `bump_preview_generation`: replacing the cancel flag here would
+        // pre-cancel THIS request's own flag (the flag belongs to the render
+        // that holds it). The fast abort for a deep in-flight render (an
+        // ffmpeg decode inside a stage) is the out-of-band configure bump
+        // the UI scrubber fires, which cancels the previous flag properly.
+        self.preview_generation.fetch_add(1, Ordering::Release);
+        let generation = self.preview_generation.load(Ordering::Acquire);
+        let revision = self.preview_snapshot.revision();
+        // Reason-derived quality base (the full display-need ladder runs after
+        // the snapshot build): gesture intermediates render Half, everything
+        // else Full. Logged here so even superseded renders show which path
+        // they were on.
+        let interactive = matches!(reason, Some("drag"));
+        tracing::info!(
+            target: "native_preview",
+            "[NATIVE-PREVIEW][RENDER] {} request t={time_ms}ms out={width}x{height} gen={generation} rev={revision} qbase={}",
+            req.tag(),
+            if interactive { "half" } else { "full" },
+        );
+        let cancel = self.cancel_flag_for_still();
+        let snapshot_t0 = std::time::Instant::now();
+        let snapshot = ensure_snapshot(self).ok_or_else(|| {
+            "preview snapshot unavailable: no render state has been built yet".to_string()
+        })?;
+        let snapshot_us = snapshot_t0.elapsed().as_micros() as u64;
+        if !self.render_generation_is_current(generation) {
+            tracing::info!(
+                target: "native_preview",
+                "[NATIVE-PREVIEW][RENDER] {} superseded pre-render (generation moved during snapshot build)",
+                req.tag(),
+            );
+            return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
+        }
+        // CACHE FAST PATH (channel B, THE SAME resolver rule as live
+        // playback): a validated cached segment covering this frame at the
+        // requested size serves the still directly — the evaluator, the
+        // providers and the effects graph are never touched. Missing,
+        // disabled, stale-keyed or size-mismatched mean LIVE, never a best
+        // guess: the cache is a second frame source beside the live path.
+        let frame_index = {
+            let fps = select_fps(&snapshot.project).clamp(1.0, 1000.0);
+            (time_ms.max(0.0) * fps / 1000.0).floor() as u64
+        };
+        if let Some(cached) = preview_render::still::cached_still_for(self, frame_index, width, height) {
+            tracing::info!(
+                target: "preview_render",
+                "[NATIVE-PREVIEW][RENDER] {} CACHE t={time_ms}ms out={width}x{height} frame={frame_index} rev={revision}",
+                req.tag(),
+            );
+            let png_t0 = std::time::Instant::now();
+            let png = encode_rgba_to_png(&cached.rgba, cached.width, cached.height)
+                .map_err(|e| format!("{e:#}"))?;
+            tracing::debug!(
+                target: "preview_render",
+                png_us = png_t0.elapsed().as_micros() as u64,
+                "cache-still png encoded"
+            );
+            return Ok(RenderedFrameView {
+                width: cached.width,
+                height: cached.height,
+                png_base64: base64::engine::general_purpose::STANDARD.encode(&png),
+                // The pixels are complete by contract; a skip list belongs
+                // to a live render.
+                skipped_sources: Vec::new(),
+                revision,
+            });
+        }
+        // Decode-stall baseline: cumulative provider counters captured here
+        // are diffed after the render, so the `done` line attributes THIS
+        // request's decode time (respawns/timeouts/fallbacks/cache) instead
+        // of showing an opaque `decode=` total.
+        let stall_before = Self::stall_snapshot(&snapshot.providers);
+        // Interactive quality: throttled gesture intermediates (reason "drag")
+        // render through the same display-need ladder as the live worker with
+        // a Half base — a ~220 ms full-canvas still can never track a slider,
+        // while a half-raster one completes inside the throttle window. The
+        // trailing revision refresh (reason "revision") re-renders Full, so
+        // the released value is always sharp. Every other reason (revision,
+        // seek, manual, transport) keeps the Full base, i.e. byte-identical
+        // behavior to before. Export is untouched (separate 1.0 call site).
+        let (canvas_w, canvas_h) = select_canvas(&snapshot.project);
+        let raster_scale = still_raster_scale(reason, width, height, canvas_w, canvas_h);
+        let output = {
+            let mut paused_ctx = self.paused_preview_context.lock();
+            // Install this render's flag (fresh when an older transition left
+            // the shared one set — see `cancel_flag_for_still`): a later
+            // seek/transport aborts this still's waits and one-shot ladder
+            // promptly instead of burning full decode timeouts under the
+            // paused-context lock while the newest request queues behind it.
+            // Drag ticks never bump, so in-flight drag renders keep their
+            // unset flag and still run to completion (soft-supersede).
+            Self::install_provider_cancel_flag(&snapshot.providers, Some(cancel.clone()));
+            let output = preview_pipeline::render_frame_cancellable(
+                // PREVIEW_FIX 2.5: paused stills reuse the dedicated paused-preview
+                // context (evaluator/renderer setup survives across requests).
+                // Never the live worker's context — stills must not inherit or
+                // retain worker render state.
+                &mut *paused_ctx,
+                &snapshot,
+                time_ms,
+                width,
+                height,
+                select_fps(&snapshot.project).clamp(1.0, 120.0),
+                &cancel,
+                raster_scale,
+            )
+            .map_err(|e| {
+                tracing::warn!(
+                    target: "native_preview",
+                    "[NATIVE-PREVIEW][RENDER] {} render FAILED: {e:#}",
+                    req.tag(),
+                );
+                format!("{e:#}")
+            })?;
+            // Drain the frame's primary-fetch failures BEFORE releasing the
+            // context: a provider-present fetch failure leaves unwritten
+            // (black) pixels for real media, and publishing those as a valid
+            // frame is the silent-black symptom. Fail loudly with clip +
+            // source + timestamp so the UI keeps its last frame and surfaces
+            // the error; the next request recovers. Missing providers
+            // (offline media) stay tolerant — the skip list reports them.
+            let fetch_failures = paused_ctx.take_fetch_failures();
+            drop(paused_ctx);
+            if let Some(detail) = Self::hard_fetch_failure_detail(&fetch_failures) {
+                tracing::warn!(
+                    target: "native_preview",
+                    "[NATIVE-PREVIEW][RENDER] {} fetch FAILED: {detail}",
+                    req.tag(),
+                );
+                return Err(format!("preview frame fetch failed: {detail}"));
+            }
+            output
+        };
+        let Some((rendered, timing)) = output else {
+            tracing::info!(
+                target: "native_preview",
+                "[NATIVE-PREVIEW][RENDER] {} superseded mid-render (cancel flag observed)",
+                req.tag(),
+            );
+            return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
+        };
+        self.perf
+            .record_timing(&timing.with_snapshot_us(snapshot_us));
+        if !self.render_generation_is_current(generation) {
+            tracing::info!(
+                target: "native_preview",
+                "[NATIVE-PREVIEW][RENDER] {} superseded post-render (generation moved during raster)",
+                req.tag(),
+            );
+            return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
+        }
+        let png_t0 = std::time::Instant::now();
+        let png =
+            encode_rgba_to_png(&rendered.rgba, rendered.width, rendered.height).map_err(|e| {
+                tracing::warn!(
+                    target: "native_preview",
+                    "[NATIVE-PREVIEW][RENDER] {} png-encode FAILED {}x{}: {e:#}",
+                    req.tag(),
+                    rendered.width,
+                    rendered.height,
+                );
+                format!("{e:#}")
+            })?;
+        let png_us = png_t0.elapsed().as_micros() as u64;
+        let png_kb = png.len() / 1024;
+        if !self.render_generation_is_current(generation) {
+            tracing::info!(
+                target: "native_preview",
+                "[NATIVE-PREVIEW][RENDER] {} superseded pre-encode (generation moved during raster)",
+                req.tag(),
+            );
+            return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
+        }
+        let skipped = preview_pipeline::collect_skipped(&snapshot, time_ms);
+        let stall_after = Self::stall_snapshot(&snapshot.providers);
+        let stall_detail = Self::stall_delta_detail(&stall_before, &stall_after);
+        // Black-frame signal: the evaluator marked non-audio clips visible at
+        // this playhead but no clip reached a compositing branch, so the
+        // delivered PNG is background (usually black). Correlate with the
+        // `fetch FAILED` / `[DECODE]` lines above for the stage that lost it;
+        // `visible=0` here instead means a genuine gap (or an evaluation
+        // miss — check `[EVAL_DATA]` for that frame).
+        let (evaluated, visible, rendered_clips) = timing.clip_coverage();
+        if visible > 0 && rendered_clips == 0 {
+            tracing::warn!(
+                target: "native_preview",
+                "[NATIVE-PREVIEW][RENDER] {} BLACK-FRAME t={:.2}ms evaluated={} visible={} rendered=0 png={png_kb}KB skipped={} {skipped:?}",
+                req.tag(),
+                time_ms,
+                evaluated,
+                visible,
+                skipped.len(),
+            );
+        }
+        // Into the shared performance ring: the on-demand (scrub / seek)
+        // frame's stage breakdown, with the PNG encode attributed to its own
+        // stage. The live worker records the same way, so the two paths are
+        // comparable.
+        preview_perf::record_sample(
+            &preview_diag::Correlation::new(timing.frame_index(), 0, generation, revision, time_ms),
+            &timing
+                .with_snapshot_us(snapshot_us)
+                .with_output_size(rendered.width, rendered.height),
+            "png",
+            png_us,
+            true,
+            false,
+            preview_perf::DEFAULT_BUDGET_US,
+        );
+        tracing::info!(
+            target: "native_preview",
+            "[NATIVE-PREVIEW][RENDER] {} done frame=#{} {} png={png_kb}KB skipped={} {skipped:?}{}",
+            req.tag(),
+            timing.frame_index(),
+            timing
+                .with_snapshot_us(snapshot_us)
+                .with_output_size(rendered.width, rendered.height)
+                .stage_summary(png_us, "png"),
+            skipped.len(),
+            stall_detail
+                .map(|detail| format!(" fetchstat=[{detail}]"))
+                .unwrap_or_default(),
+        );
+        Ok(RenderedFrameView {
+            width: rendered.width,
+            height: rendered.height,
+            png_base64: base64::engine::general_purpose::STANDARD.encode(&png),
+            // The SAME skip computation the streaming worker emits
+            // (`collect_skipped`): required snapshot sources minus provided
+            // ones, plus unrenderable in-range clips. The failure map alone
+            // would omit sources that timed out before ever being attempted —
+            // a frame missing such a clip with an empty skip list is the
+            // false green this diagnostic exists to prevent.
+            skipped_sources: skipped,
+            revision,
+        })
+    }
+}
+
