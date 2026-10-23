@@ -22,7 +22,8 @@
 //! a loud diagnostic — never failing the export — per the never-fail rule.)
 
 use ner_evaluation::{
-    CPU_IMPLEMENTED_TRANSITION_KINDS, SUPPORTED_TRANSITION_KINDS, VERIFIED_TRANSITION_KINDS,
+    CPU_IMPLEMENTED_TRANSITION_KINDS, CPU_ONLY_TRANSITION_KINDS, SUPPORTED_TRANSITION_KINDS,
+    VERIFIED_TRANSITION_KINDS,
 };
 
 /// The editor transition panel source, resolved across the possible workspace
@@ -163,7 +164,7 @@ fn panel_source_locates() {
 }
 
 #[test]
-fn all_panel_kinds_are_gpu_supported_and_verified() {
+fn all_panel_kinds_are_renderable_and_verified() {
     let kinds = panel_kinds();
     assert!(
         kinds.len() >= 60,
@@ -171,22 +172,32 @@ fn all_panel_kinds_are_gpu_supported_and_verified() {
         kinds.len()
     );
 
-    let mut missing_gpu: Vec<&str> = Vec::new();
+    // A panel kind must be renderable by SOME backend. The donor's
+    // transitions are ported to the CPU first, so a kind can be
+    // CPU-only (`CPU_ONLY_TRANSITION_KINDS`: a donor-faithful kernel and
+    // no WGSL shader) - the export then runs the project on the CPU
+    // backend and renders the DONOR's algorithm. A kind in NEITHER tier
+    // would degrade to a cross-dissolve at export, which is the failure
+    // this gate exists to catch.
+    let mut missing_render: Vec<&str> = Vec::new();
     let mut missing_verified: Vec<&str> = Vec::new();
     for kind in &kinds {
-        if !SUPPORTED_TRANSITION_KINDS.contains(&kind.as_str()) {
-            missing_gpu.push(kind);
+        let gpu = SUPPORTED_TRANSITION_KINDS.contains(&kind.as_str());
+        let cpu_only = CPU_ONLY_TRANSITION_KINDS.contains(&kind.as_str());
+        if !gpu && !cpu_only {
+            missing_render.push(kind);
         }
         if !VERIFIED_TRANSITION_KINDS.contains(&kind.as_str()) {
             missing_verified.push(kind);
         }
     }
     assert!(
-        missing_gpu.is_empty(),
-        "Panel transitions with NO native GPU shader (would cross-dissolve at \
-         export): {:?}. Add a WGSL implementation + SUPPORTED_TRANSITION_KINDS \
-         entry, or remove the kind from the editor panel.",
-        missing_gpu
+        missing_render.is_empty(),
+        "Panel transitions with NO native implementation (would cross-dissolve \
+         at export): {:?}. Add a WGSL shader + a SUPPORTED_TRANSITION_KINDS \
+         entry, or a donor CPU kernel + a CPU_ONLY_TRANSITION_KINDS entry, or \
+         remove the kind from the editor panel.",
+        missing_render
     );
     assert!(
         missing_verified.is_empty(),
@@ -223,6 +234,26 @@ fn core_panel_kinds_have_cpu_implementations() {
 
 #[test]
 fn cpu_implemented_kinds_exist_in_gpu_lists() {
+    // The two rendering tiers must be DISJOINT.
+    //
+    // `SUPPORTED_TRANSITION_KINDS` is the GPU-renderable list and
+    // `CPU_ONLY_TRANSITION_KINDS` is the explicitly-CPU-only list. A kind in
+    // both would claim a WGSL shader it may not have - and the export would
+    // pick the GPU backend and hand the executor a kind it cannot draw.
+    for kind in CPU_ONLY_TRANSITION_KINDS {
+        assert!(
+            !SUPPORTED_TRANSITION_KINDS.contains(kind),
+            "kind '{}' is in both CPU_ONLY_TRANSITION_KINDS and \
+             SUPPORTED_TRANSITION_KINDS: it claims a GPU shader it may not have",
+            kind
+        );
+        assert!(
+            CPU_IMPLEMENTED_TRANSITION_KINDS.contains(kind),
+            "kind '{}' is declared CPU-only but has no CPU implementation",
+            kind
+        );
+    }
+
     // Cross-registry coherence: every CPU-implemented kind must also be
     // GPU-renderable (CPU is the fallback, never the only path). Verified-list
     // membership is asserted only for panel kinds — legacy aliases like
@@ -231,9 +262,15 @@ fn cpu_implemented_kinds_exist_in_gpu_lists() {
     let binding = panel_kinds();
     let panel: Vec<&str> = binding.iter().map(|s| s.as_str()).collect();
     for kind in CPU_IMPLEMENTED_TRANSITION_KINDS {
+        // A CPU-implemented kind is either GPU-renderable (a WGSL shader) or
+        // EXPLICITLY declared CPU-only. It cannot be neither: that would mean
+        // the kind has a CPU kernel nobody can route an export through, which
+        // is the exact "advertised but unusable" hole this gate exists to
+        // close.
         assert!(
-            SUPPORTED_TRANSITION_KINDS.contains(kind),
-            "CPU-implemented kind '{}' missing from SUPPORTED_TRANSITION_KINDS",
+            SUPPORTED_TRANSITION_KINDS.contains(kind) || CPU_ONLY_TRANSITION_KINDS.contains(kind),
+            "CPU-implemented kind '{}' is in neither SUPPORTED_TRANSITION_KINDS \
+             (GPU-renderable) nor CPU_ONLY_TRANSITION_KINDS (declared CPU-only)",
             kind
         );
         if panel.contains(kind) {
