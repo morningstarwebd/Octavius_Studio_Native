@@ -147,3 +147,62 @@ test("an effect at zero strength may still be empty", () => {
 		`an effect with every control at zero must render nothing, got ${filter}`,
 	);
 });
+
+/**
+ * ONE AUTHORITY PER EFFECT: the blur stand-ins must use the SAME sigma the
+ * native renderer blurs with.
+ *
+ * The native renderer blurs with the DONOR's sigma - `value * px_scale * 0.5`
+ * for gaussian, channel, compound and focus, `value * px_scale * 0.3` for
+ * the camera blur (donor `gpufx.rs:293,299` and `vfx/blur.rs:98,137,166`).
+ * CSS's `blur(Npx)` is a Gaussian of sigma N, so a stand-in that used the
+ * RAW panel value was twice as wide as the native render.
+ */
+test("the blur stand-ins use the donor's sigma, like the native renderer", () => {
+	const gaussian = findByName("Gaussian Blur");
+	assert.ok(gaussian, "Gaussian Blur must exist");
+	// bluriness 40 -> sigma 20.
+	assert.equal(
+		gaussian.buildFilter({ bluriness: 40 }).filter,
+		"blur(20px)",
+		"the gaussian stand-in must blur at the donor's sigma (bluriness * 0.5)",
+	);
+
+	const camera = findByName("Camera Blur");
+	assert.ok(camera, "Camera Blur must exist");
+	// blurPercent 60 -> sigma 18 (the camera blur is the donor's 0.3 factor).
+	assert.equal(
+		camera.buildFilter({ blurPercent: 60 }).filter,
+		"blur(18.0px)",
+		"the camera-blur stand-in must blur at the donor's sigma (blurPercent * 0.3)",
+	);
+
+	// The zero default must stay a bare `0`, or the panel's
+	// "an effect at zero strength renders nothing" check breaks.
+	assert.equal(
+		gaussian.buildFilter({ bluriness: 0 }).filter,
+		"blur(0px)",
+		"a zero bluriness must render `blur(0px)`",
+	);
+});
+
+/**
+ * The directional blur must point where the DONOR points: the smear axis is
+ * `(sin(dir), -cos(dir))`, so angle 0 smears UPWARD and angle 90 smears
+ * RIGHTWARD (donor `gpufx.rs:310`).
+ */
+test("the directional-blur stand-in points where the donor points", () => {
+	const dir = findByName("Directional Blur");
+	assert.ok(dir, "Directional Blur must exist");
+	const at0 = dir.buildFilter({ angle: 0, blurLength: 10 }).style?.transform ?? "";
+	const at90 = dir.buildFilter({ angle: 90, blurLength: 10 }).style?.transform ?? "";
+	assert.notEqual(at0, at90, "the axis must depend on the angle");
+	assert.ok(
+		at0.includes("rotate(-90deg)"),
+		`angle 0 must stretch along the donor's upward axis, got ${at0}`,
+	);
+	assert.ok(
+		at90.includes("rotate(0deg)"),
+		`angle 90 must stretch along the donor's rightward axis, got ${at90}`,
+	);
+});
