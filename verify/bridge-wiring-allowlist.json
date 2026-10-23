@@ -795,6 +795,42 @@
       "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; NATIVE_PARITY_MEMORY.md Phase 1 (preview diagnostics)",
       "contractTest": "apps/editor-ui/tests/preview-perf-contract.test.ts",
       "wiredOn": "2026-10-20"
+    },
+    "octavius_preview_render_set_enabled": {
+      "reason": "Unified timeline preview-render pipeline — Toggle the persistent preview-artifact cache. Called from the timeline preview-render popover (timeline/preview-render-bar.tsx) checkbox. OFF also clears the native chunk table + skip marker, so toggling can never leave a stale green bar behind. Playback never gates on this surface.",
+      "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; docs/PREVIEW_RENDER_PIPELINE_PLAN.md §5.8/§8",
+      "contractTest": "apps/editor-ui/tests/native-preview-render-contract.test.ts",
+      "wiredOn": "2026-10-23"
+    },
+    "octavius_preview_render_generate": {
+      "reason": "Unified timeline preview-render pipeline — enqueue a bake job over the mark range (Render In-to-Out) or the whole sequence when both marks are absent, with an optional per-job quality tier (quarter/half/full). Fired from the panel button, the menu-bar Sequence items and the Enter shortcut through ONE funnel (hooks/use-preview-render-status.ts). Returns the job id; rejections (unknown tier) propagate.",
+      "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; docs/PREVIEW_RENDER_PIPELINE_PLAN.md §5.2/§8",
+      "contractTest": "apps/editor-ui/tests/native-preview-render-contract.test.ts",
+      "wiredOn": "2026-10-23"
+    },
+    "octavius_preview_render_cancel": {
+      "reason": "Unified timeline preview-render pipeline — cancel one job by id, or every job when omitted. Fired from the panel Cancel button and the menu-bar Sequence ▸ Cancel Preview Render item via the preview-render-cancel window event.",
+      "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; docs/PREVIEW_RENDER_PIPELINE_PLAN.md §5.2/§8",
+      "contractTest": "apps/editor-ui/tests/native-preview-render-contract.test.ts",
+      "wiredOn": "2026-10-23"
+    },
+    "octavius_preview_render_status": {
+      "reason": "Unified timeline preview-render pipeline — one pull of the chunk-status table (camelCase scalars per SegmentStatusWire/PreviewRenderStatusWire: startFrame, endFrameExclusive, state, expectedKeyHash, totalFrames). Used for the FIRST PAINT only; the steady stream is the push event below. The green bar renders exactly what this says and derives nothing (the native bar means content-key-validated segments, never file-exists).",
+      "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; docs/PREVIEW_RENDER_PIPELINE_PLAN.md §5.8",
+      "contractTest": "apps/editor-ui/tests/native-preview-render-contract.test.ts",
+      "wiredOn": "2026-10-23"
+    },
+    "octavius_preview_render_clear": {
+      "reason": "Unified timeline preview-render pipeline — clear the whole artifact store (byte-bounded disk cache). The only destructive command in the surface; it wipes cache files, never project state. Fired from the panel Clear button.",
+      "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; docs/PREVIEW_RENDER_PIPELINE_PLAN.md §3.5/§8",
+      "contractTest": "apps/editor-ui/tests/native-preview-render-contract.test.ts",
+      "wiredOn": "2026-10-23"
+    },
+    "octavius://preview-render-status": {
+      "reason": "Unified timeline preview-render pipeline — the coalesced chunk-status stream (~8 Hz steady state; terminal states ≈30 Hz burst). Subscribed exactly once by hooks/use-preview-render-status.ts; the timeline strip (timeline/preview-render-bar.tsx) colors chunks by state: ready=emerald (the green bar), rendering/queued=amber, stale=sky, failed/cancelled=red, missing=white ghost. Read-only pixel-substrate stream; playback never blocks on it.",
+      "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; docs/PREVIEW_RENDER_PIPELINE_PLAN.md §3.6/§5.7",
+      "contractTest": "apps/editor-ui/tests/native-preview-render-contract.test.ts",
+      "wiredOn": "2026-10-23"
     }
   }
 }
