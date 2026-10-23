@@ -158,6 +158,62 @@ fn box_rows(px: &mut [u8], w: usize, r: usize) {
     }
 }
 
+/// One sliding-window box pass along the rows of an RGBA `u8` buffer, in the
+/// donor's ZERO-PAD edge mode (`repeat_edge == false`).
+///
+/// Donor `crates/render/src/effects.rs:714-754` (`box_rows`) with
+/// `repeat = false`: a sample outside the row contributes NOTHING (it is
+/// not clamped to the edge), while the normalisation stays `1 / (2r + 1)`.
+/// The window therefore fades out at the border instead of smearing the
+/// edge colour inward - the donor's `gaussian_blur` with `repeat_edge`
+/// off, and `channel_blur`'s per-channel mode.
+fn box_rows_pad(px: &mut [u8], w: usize, r: usize) {
+    if r == 0 || w == 0 {
+        return;
+    }
+    let inv = 1.0 / (2 * r + 1) as f32;
+    let mut tmp = vec![0u8; w * 4];
+    for row in px.chunks_exact_mut(w * 4) {
+        tmp.copy_from_slice(row);
+        let (mut a0, mut a1, mut a2, mut a3) = (0u32, 0u32, 0u32, 0u32);
+        // The initial window: samples outside the row contribute nothing.
+        for i in -(r as isize)..=(r as isize) {
+            if i < 0 || i >= w as isize {
+                continue;
+            }
+            let j = i as usize * 4;
+            a0 += tmp[j] as u32;
+            a1 += tmp[j + 1] as u32;
+            a2 += tmp[j + 2] as u32;
+            a3 += tmp[j + 3] as u32;
+        }
+        for x in 0..w {
+            let o = x * 4;
+            row[o] = (a0 as f32 * inv + 0.5) as u8;
+            row[o + 1] = (a1 as f32 * inv + 0.5) as u8;
+            row[o + 2] = (a2 as f32 * inv + 0.5) as u8;
+            row[o + 3] = (a3 as f32 * inv + 0.5) as u8;
+            let out_i = x as isize - r as isize;
+            let in_i = x as isize + r as isize + 1;
+            // `out_i` is always < w (x < w and r >= 0); `in_i` is always > 0.
+            if out_i >= 0 {
+                let j = out_i as usize * 4;
+                a0 -= tmp[j] as u32;
+                a1 -= tmp[j + 1] as u32;
+                a2 -= tmp[j + 2] as u32;
+                a3 -= tmp[j + 3] as u32;
+            }
+            if (in_i as usize) < w {
+                let j = in_i as usize * 4;
+                a0 += tmp[j] as u32;
+                a1 += tmp[j + 1] as u32;
+                a2 += tmp[j + 2] as u32;
+                a3 += tmp[j + 3] as u32;
+            }
+        }
+    }
+}
+
 /// Transpose an RGBA `u8` buffer in place.
 ///
 /// Donor `crates/render/src/effects.rs:756-773` (`transpose`). The donor
@@ -177,13 +233,50 @@ fn transpose(px: &mut [u8], w: usize, h: usize) {
     px.copy_from_slice(&out);
 }
 
-/// Blur with the donor's three-box-pass Gaussian.
+/// Blur with the donor's three-box-pass Gaussian, in SIGMA units.
 ///
-/// **The cost is independent of the radius.** `radius` selects the sigma the
-/// donor's box radii approximate; the number of samples per pixel does not
-/// grow with it.
-pub fn gaussian_blur(pixels: &mut [u8], width: u32, height: u32, radius: u32) {
-    if radius == 0 || pixels.is_empty() || width == 0 || height == 0 {
+/// Donor `crates/render/src/effects.rs:775-779`:
+/// ```text
+/// /// Gaussian blur via 3 box passes per axis (O(1) per pixel for any radius).
+/// pub fn gaussian(img: &mut Image, sigma_x: f32, sigma_y: f32, repeat_edge: bool)
+/// ```
+///
+/// `sigma_x` / `sigma_y` are the STANDARD DEVIATIONS of the Gaussian being
+/// approximated, exactly as the donor takes them. A sigma of 0 (or below the
+/// donor's 0.3 cutoff) leaves that axis untouched; `repeat_edge` selects the
+/// donor's edge mode - `true` clamps to the edge (the donor's default for
+/// `camera_blur`, `compound` and `focus`), `false` zero-pads.
+///
+/// **The cost is independent of the sigma.** The number of samples per pixel
+/// does not grow with it.
+///
+/// WHY THIS EXISTS
+/// ---------------
+/// The donor's effect parameters are authored in FULL-RESOLUTION CLIP PIXELS
+/// and each effect has its OWN sigma formula:
+///
+/// ```text
+/// gaussian_blur   sigma = blurriness   * px_scale * 0.5   (gpufx.rs:293)
+/// camera_blur     sigma = percent      * px_scale * 0.3   (gpufx.rs:299)
+/// channel_blur    sigma = <per channel> * px_scale * 0.5   (vfx/blur.rs:98)
+/// compound        sigma = max          * px_scale * 0.5   (vfx/blur.rs:137)
+/// focus           sigma = amount       * px_scale * 0.5   (vfx/blur.rs:166)
+/// ```
+///
+/// The previous entry point took a RADIUS and derived `sigma = radius / 3`
+/// internally, so every call site had to invert that to get the donor's
+/// sigma - and each one got it wrong by a factor of three (the blur came out
+/// 3x too narrow). Taking the sigma directly removes the inversion entirely:
+/// the call site now reads exactly like the donor.
+pub fn gaussian_blur_sigma(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    sigma_x: f32,
+    sigma_y: f32,
+    repeat_edge: bool,
+) {
+    if pixels.is_empty() || width == 0 || height == 0 {
         return;
     }
     let (w, h) = (width as usize, height as usize);
@@ -191,22 +284,40 @@ pub fn gaussian_blur(pixels: &mut [u8], width: u32, height: u32, radius: u32) {
         return;
     }
 
-    // The sigma this module historically derived from a radius
-    // (`sigma = radius / 3`), preserved so the blur's visual size does not
-    // change with the algorithm.
-    let sigma = radius as f32 / 3.0;
-    let (rx, ry) = gaussian_boxes(w, h, sigma, sigma);
+    let (rx, ry) = gaussian_boxes(w, h, sigma_x, sigma_y);
 
     for r in &rx {
-        box_rows(pixels, w, *r);
+        if repeat_edge {
+            box_rows(pixels, w, *r);
+        } else {
+            box_rows_pad(pixels, w, *r);
+        }
     }
     if !ry.is_empty() {
         transpose(pixels, w, h);
         for r in &ry {
-            box_rows(pixels, h, *r);
+            if repeat_edge {
+                box_rows(pixels, h, *r);
+            } else {
+                box_rows_pad(pixels, h, *r);
+            }
         }
         transpose(pixels, h, w);
     }
+}
+
+/// Blur with the donor's three-box-pass Gaussian, in the legacy RADIUS unit.
+///
+/// Kept for the callers that genuinely have a radius (the unsharp mask's
+/// `compute_kernel`). `radius` selects the sigma the donor's box radii
+/// approximate: `sigma = radius / 3`, the convention this module has always
+/// used, so the blur's visual size does not change.
+pub fn gaussian_blur(pixels: &mut [u8], width: u32, height: u32, radius: u32) {
+    if radius == 0 {
+        return;
+    }
+    let sigma = radius as f32 / 3.0;
+    gaussian_blur_sigma(pixels, width, height, sigma, sigma, true);
 }
 
 pub(crate) fn compute_kernel(radius: u32) -> Vec<f32> {
@@ -242,6 +353,157 @@ pub(crate) fn compute_kernel(radius: u32) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A one-pixel impulse, so the blur's SPREAD is directly measurable.
+    fn impulse(w: usize, h: usize, cx: usize, cy: usize) -> Vec<u8> {
+        let mut px = vec![0u8; w * h * 4];
+        let o = (cy * w + cx) * 4;
+        px[o] = 255;
+        px[o + 1] = 255;
+        px[o + 2] = 255;
+        px[o + 3] = 255;
+        px
+    }
+
+    fn lit_columns(px: &[u8], w: usize, h: usize) -> usize {
+        (0..w)
+            .filter(|&x| (0..h).any(|y| px[(y * w + x) * 4] > 8))
+            .count()
+    }
+
+    /// The horizontal profile's standard deviation - the blur's effective
+    /// SIGMA, measured off the rendered pixels.
+    ///
+    /// A vertical blur preserves every column's sum, so the column profile
+    /// of the result IS the horizontal blur's profile, whatever the vertical
+    /// axis did.
+    fn horizontal_sigma(px: &[u8], w: usize, h: usize) -> f64 {
+        let mut col = vec![0f64; w];
+        for y in 0..h {
+            for x in 0..w {
+                col[x] += px[(y * w + x) * 4] as f64;
+            }
+        }
+        let total: f64 = col.iter().sum();
+        if total <= 0.0 {
+            return 0.0;
+        }
+        let mean: f64 = col
+            .iter()
+            .enumerate()
+            .map(|(x, v)| x as f64 * v)
+            .sum::<f64>()
+            / total;
+        let var: f64 = col
+            .iter()
+            .enumerate()
+            .map(|(x, v)| (x as f64 - mean).powi(2) * v)
+            .sum::<f64>()
+            / total;
+        var.sqrt()
+    }
+
+    fn lit_rows(px: &[u8], w: usize, h: usize) -> usize {
+        (0..h)
+            .filter(|&y| (0..w).any(|x| px[(y * w + x) * 4] > 8))
+            .count()
+    }
+
+    /// THE 3x FIX: the entry point takes a SIGMA, so the donor's sigma is
+    /// used verbatim. The legacy radius entry point divided by three, so a
+    /// "radius 4" blur was a sigma-1.33 blur - three times too narrow.
+    #[test]
+    fn gaussian_blur_sigma_is_three_times_wider_than_the_legacy_radius() {
+        let (w, h) = (41usize, 41usize);
+        let src = impulse(w, h, 20, 20);
+
+        let mut legacy = src.clone();
+        gaussian_blur(&mut legacy, w as u32, h as u32, 4);
+        let mut by_sigma = src.clone();
+        gaussian_blur_sigma(&mut by_sigma, w as u32, h as u32, 4.0, 4.0, true);
+
+        // The legacy path divided the radius by three, so "radius 4" was a
+        // sigma-1.33 blur (effective sigma ~1.4 px). The sigma path asks for
+        // sigma 4 (effective sigma ~3.8 px once the box radii are counted).
+        let legacy_sigma = horizontal_sigma(&legacy, w, h);
+        let sigma_sigma = horizontal_sigma(&by_sigma, w, h);
+        assert!(
+            sigma_sigma > legacy_sigma * 2.0,
+            "sigma 4 renders at an effective sigma of {sigma_sigma} px, the legacy \
+             radius 4 only at {legacy_sigma} px"
+        );
+    }
+
+    /// The donor's `dimensions`: 0 = both axes, 1 = horizontal only,
+    /// 2 = vertical only (donor `gpufx.rs:295` zeroes the OTHER axis).
+    #[test]
+    fn gaussian_blur_sigma_honours_the_axis_selection() {
+        let (w, h) = (41usize, 41usize);
+        let src = impulse(w, h, 20, 20);
+
+        let mut horiz = src.clone();
+        gaussian_blur_sigma(&mut horiz, w as u32, h as u32, 4.0, 0.0, true);
+        assert!(
+            lit_rows(&horiz, w, h) <= 1,
+            "a horizontal-only blur must not spread vertically ({} lit rows)",
+            lit_rows(&horiz, w, h)
+        );
+        assert!(
+            lit_columns(&horiz, w, h) > 5,
+            "a horizontal-only blur must spread horizontally"
+        );
+
+        let mut vert = src.clone();
+        gaussian_blur_sigma(&mut vert, w as u32, h as u32, 0.0, 4.0, true);
+        assert!(
+            lit_columns(&vert, w, h) <= 1,
+            "a vertical-only blur must not spread horizontally"
+        );
+        assert!(
+            lit_rows(&vert, w, h) > 5,
+            "a vertical-only blur must spread vertically"
+        );
+    }
+
+    /// The donor's edge modes: `repeat_edge` clamps to the edge, the
+    /// zero-pad mode fades the border out (donor `effects.rs:714-754`).
+    #[test]
+    fn gaussian_blur_sigma_honours_the_edge_mode() {
+        let (w, h) = (21usize, 5usize);
+        let mut src = vec![0u8; w * h * 4];
+        for px in src.chunks_exact_mut(4) {
+            px[0] = 200;
+            px[1] = 200;
+            px[2] = 200;
+            px[3] = 255;
+        }
+
+        let mut clamped = src.clone();
+        gaussian_blur_sigma(&mut clamped, w as u32, h as u32, 4.0, 0.0, true);
+        let mut padded = src.clone();
+        gaussian_blur_sigma(&mut padded, w as u32, h as u32, 4.0, 0.0, false);
+
+        let edge_clamped = clamped[3];
+        let edge_padded = padded[3];
+        assert!(
+            edge_clamped > 150,
+            "repeat_edge=true must keep the edge bright (got {edge_clamped})"
+        );
+        assert!(
+            edge_padded < edge_clamped,
+            "repeat_edge=false must fade the edge out (padded {edge_padded} vs clamped {edge_clamped})"
+        );
+    }
+
+    /// A sigma at or below the donor's 0.3 cutoff leaves the buffer alone.
+    #[test]
+    fn gaussian_blur_sigma_is_identity_below_the_donor_cutoff() {
+        let (w, h) = (9usize, 9usize);
+        let src = impulse(w, h, 4, 4);
+        let mut out = src.clone();
+        gaussian_blur_sigma(&mut out, w as u32, h as u32, 0.2, 0.2, true);
+        assert_eq!(out, src, "a sigma under 0.3 must be a no-op");
+    }
 
     #[test]
     fn kernel_memo_returns_identical_normalized_kernels_per_radius() {
