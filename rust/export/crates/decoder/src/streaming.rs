@@ -229,7 +229,7 @@ struct Stream {
     /// The window is QUIET (safe to recycle) while its own served count has
     /// not advanced past this mark — i.e. nobody has read it since it was
     /// opened.
-    opened_at_read_seq: u64,
+    _opened_at_read_seq: u64,
 }
 
 /// Long-lived video decoder: one ffmpeg child, sequential reads, seeks by
@@ -1522,7 +1522,7 @@ impl StreamingVideoProvider {
             stderr: stderr_handle,
             shared,
             consumer: consumer.to_string(),
-            opened_at_read_seq: self.read_seq.load(Ordering::Relaxed),
+            _opened_at_read_seq: self.read_seq.load(Ordering::Relaxed),
         })
     }
 

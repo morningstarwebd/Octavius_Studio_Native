@@ -10,7 +10,7 @@ use crate::dispatch::Store;
 use octavius_core::commands::{apply_effect, update_effect_params};
 use octavius_core::lumetri;
 use octavius_core::model::{Clip, Project};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 pub fn selected_clip_id(project: &Project) -> Option<String> {
     project
@@ -112,6 +112,7 @@ mod tests {
     use super::*;
     use octavius_core::commands::add_clip;
     use octavius_core::model::TimeRange;
+    use serde_json::json;
 
     fn project_with_clip() -> Store {
         let mut s = Store::new("n9");

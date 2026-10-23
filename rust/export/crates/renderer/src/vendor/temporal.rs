@@ -291,7 +291,7 @@ mod tests {
             0,
         );
         // 128/255 sRGB → linear ≈ 0.216; 2× ≈ 0.432 → back ≈ 180.
-        assert!(out[0] > 160 && out[0] <= 255, "r = {}", out[0]);
+        assert!(out[0] > 160, "r = {}", out[0]);
         assert_eq!(out[1], 0);
         assert_eq!(out[3], 255);
     }

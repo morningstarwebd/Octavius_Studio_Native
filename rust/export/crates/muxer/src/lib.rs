@@ -659,7 +659,7 @@ impl StreamHandle {
     /// final path. Returns Err (and cleans up) when cancelled or failed.
     pub fn finish(mut self) -> Result<std::path::PathBuf> {
         self.drop_stdin();
-        let mut child = self.child.take().context("stream already finished")?;
+        let child = self.child.take().context("stream already finished")?;
         let status = child
             .wait_with_output()
             .context("Failed to wait for ffmpeg streaming encode")?;
@@ -792,9 +792,9 @@ impl Mp4Muxer {
         let mut child = cmd
             .spawn()
             .context("Failed to spawn ffmpeg for ProRes streaming")?;
-        let stdin = child
+        let mut stdin = child
             .stdin
-            .as_mut()
+            .take()
             .context("Failed to open ffmpeg stdin")?;
         use std::io::Write;
         for frame in frames {

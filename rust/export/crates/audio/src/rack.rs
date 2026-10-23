@@ -65,7 +65,7 @@ pub fn ps(
 /// Automation-aware read: animated params read the lane; static params read
 /// the JSON directly so runtime-injected values (`__measuredPeakDb`, …) are
 /// honored (mirrors the TS `__`-prefixed measurement contract).
-fn val(
+pub fn val(
     params: &std::collections::HashMap<String, serde_json::Value>,
     auto: &EffectAutomation,
     k: &str,
@@ -198,7 +198,6 @@ impl Stage for Compressor {
             let mix = (auto.value("mix", t_ms, 100.0) / 100.0) as f32;
 
             let in_g = db_to_gain(input_gain);
-            let makeup_g = db_to_gain(makeup);
             let atk = crate::dsp::coef_from_ms(attack_ms, sr as f32);
             let rel = crate::dsp::coef_from_ms(release_ms, sr as f32);
             let t = threshold;
@@ -1065,22 +1064,22 @@ impl Stage for AnalogDelay {
                 // Loop low-pass + drive + saturating curve per mode.
                 yl_l += a * (yl as f64 - yl_l);
                 yl_r += a * (yr as f64 - yl_r);
-                let sat_l = (match self.mode {
-                    1 => ((yl_l as f32 * drive + 0.2).tanh() - 0.2f32.tanh()),
+                let sat_l = match self.mode {
+                    1 => (yl_l as f32 * drive + 0.2).tanh() - 0.2f32.tanh(),
                     2 => {
                         let c = yl_l as f32 * drive;
                         c / (1.0 + c.abs())
                     }
                     _ => (yl_l as f32 * drive).tanh(),
-                } / drive);
-                let sat_r = (match self.mode {
-                    1 => ((yl_r as f32 * drive + 0.2).tanh() - 0.2f32.tanh()),
+                } / drive;
+                let sat_r = match self.mode {
+                    1 => (yl_r as f32 * drive + 0.2).tanh() - 0.2f32.tanh(),
                     2 => {
                         let c = yl_r as f32 * drive;
                         c / (1.0 + c.abs())
                     }
                     _ => (yl_r as f32 * drive).tanh(),
-                } / drive);
+                } / drive;
                 dl_l.push(xl + fb * sat_l);
                 dl_r.push(xr + fb * sat_r);
                 out_l[i] = dry * xl + wet * yl;
@@ -1200,7 +1199,7 @@ impl Stage for StereoTools {
             let theta = ((pan + 1.0) * std::f32::consts::FRAC_PI_4) as f32;
             let (pgl, pgr) = (theta.cos(), theta.sin());
             for i in start..end {
-                let (mut l, mut r) = (buf.l[i], buf.r[i]);
+                let (l, r) = (buf.l[i], buf.r[i]);
                 // Gain-compensated M/S (contract §3.7 — the frozen ½ variant).
                 let m = (l + r) * 0.5;
                 let s = (l - r) * 0.5;
@@ -1386,7 +1385,7 @@ fn build_ir(room_size: &str, decay_sec: f64, damping: f64, sr: f64) -> (Vec<f32>
         .find(|(k, _)| *k == room_size)
         .map(|(_, d)| *d)
         .unwrap_or(0.6);
-    let seconds = decay_sec.clamp(0.05, 8.0);
+    let seconds = (if decay_sec > 0.0 { decay_sec } else { preset_decay }).clamp(0.05, 8.0);
     let len = ((sr * seconds) as usize).max(1);
     // xorshift32 — identical to the TS xorshift bit sequence.
     let mut seed: i32 = (0x9e37_79b9u32 ^ (len as u32)) as i32;
@@ -1732,7 +1731,6 @@ impl Stage for DeClick {
 // ─── Clip-level automation helpers (volume / playbackRate) ─────────────────
 
 pub mod automation_helpers {
-    use super::*;
     use ner_protocol::snapshot::ExportSnapshot;
 
     pub type KeyframeMap = std::collections::HashMap<

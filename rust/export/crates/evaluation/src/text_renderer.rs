@@ -307,11 +307,11 @@ struct CachedDirect {
     skip_deco: bool,
     strokes: Vec<Stroke>,
     outlines: Vec<Stroke>,
-    glows: Vec<Glow>,
-    shadows: Vec<BoxShadow>,
+    _glows: Vec<Glow>,
+    _shadows: Vec<BoxShadow>,
     gradient: Option<TextGradient>,
     synthetic_bold: bool,
-    synthetic_italic: bool,
+    _synthetic_italic: bool,
     run: WordRun,
 }
 
@@ -682,7 +682,7 @@ pub fn render_text(
         blur: f64,
         reveal: Option<f64>,
         is_direct: bool,
-        visible: bool,
+        _visible: bool,
     }
     let mut prepared: Vec<Option<Prepared>> = (0..typography.words.len()).map(|_| None).collect();
     for (word_pos, word) in typography.words.iter().enumerate() {
@@ -717,7 +717,7 @@ pub fn render_text(
             1.0
         } * eff.scale;
         let mut rotation = eff.rotation + eff.anim_rotation;
-        let mut blur = eff.blur + eff.anim_blur;
+        let blur = eff.blur + eff.anim_blur;
         let mut dyn_reveal_cut: Option<f64> = None;
         let mut visible = true;
         if let Some(dyn_state) = &typography.dynamic {
@@ -772,7 +772,7 @@ pub fn render_text(
             blur,
             reveal: dyn_reveal_cut,
             is_direct,
-            visible: true,
+            _visible: true,
         });
     }
     let mut direct_cache: Vec<Option<CachedDirect>> =
@@ -998,11 +998,11 @@ pub fn render_text(
             skip_deco: skip_style_decoration,
             strokes,
             outlines,
-            glows: Vec::new(),
-            shadows: Vec::new(),
+            _glows: Vec::new(),
+            _shadows: Vec::new(),
             gradient,
             synthetic_bold,
-            synthetic_italic,
+            _synthetic_italic: synthetic_italic,
             run,
         });
         crate::diag::trace_raster(clip_id, 0.0, 0.0);
@@ -2131,7 +2131,7 @@ fn blur_alpha_mask_f32(mask: &mut Vec<f32>, w: u32, h: u32, sigma: f64) {
 /// (banding). A spatially-varying ±0.5 offset spreads the quantization error
 /// across neighboring pixels — perceived smoothness matches Chrome's
 /// dithered shadow compositing at zero memory cost.
-fn composite_colorized_mask(
+pub fn composite_colorized_mask(
     canvas: &mut [u8],
     canvas_w: u32,
     canvas_h: u32,
@@ -2490,9 +2490,6 @@ fn render_word_with_font(
         let ry0 = ((min_y.floor() as i64) - pad).max(0);
         let rx1 = ((max_x.ceil() as i64) + pad).min(canvas_w as i64);
         let ry1 = ((max_y.ceil() as i64) + pad).min(canvas_h as i64);
-        for (o, sx, sy) in &placed {
-            let bb = o.px_bounds();
-        }
         if rx1 > rx0 && ry1 > ry0 {
             let region_w = (rx1 - rx0) as u32;
             let region_h = (ry1 - ry0) as u32;
@@ -3374,7 +3371,7 @@ fn css_scaled_radii(w: f64, h: f64, radii: (f64, f64, f64, f64)) -> (f64, f64, f
 /// Standard per-corner rounded-rect interior test matching Preview's
 /// `boxRadius` semantics (CSS `border-radius`). `radii` is (tl, tr, bl, br)
 /// in px.
-fn rounded_rect_contains(lx: f64, ly: f64, w: f64, h: f64, radii: (f64, f64, f64, f64)) -> bool {
+pub fn rounded_rect_contains(lx: f64, ly: f64, w: f64, h: f64, radii: (f64, f64, f64, f64)) -> bool {
     if lx < 0.0 || ly < 0.0 || lx > w || ly > h {
         return false;
     }

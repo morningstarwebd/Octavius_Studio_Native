@@ -12,7 +12,7 @@
 // This file is included by `audio.rs`, so its doc comments are plain
 // comments (inner `//!` docs would be illegal post-include).
 
-use super::effects::{EffectControl, EffectControlType, EffectDefault};
+use super::effects::{EffectControlType, EffectDefault};
 
 /// Mirror of TS `AudioEffectControl` = `EffectControl` + visibility
 /// contract (`requires`) + panel disclosure flag (`advanced`).

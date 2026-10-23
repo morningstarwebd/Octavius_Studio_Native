@@ -24,10 +24,7 @@ test("the embedded browser is fail-closed, and downloads carry provenance", () =
 		"../desktop/src-tauri/src/browser/runtime.rs",
 		"utf8",
 	);
-	const host = readFileSync(
-		"../desktop/src-tauri/src/browser/host.rs",
-		"utf8",
-	);
+	const host = readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8");
 
 	// This used to assert `chromium::resolve` and `BROWSER_RUNTIME_UNAVAILABLE`
 	// — i.e. that the *bundled Chromium* was resolved fail-closed. There is no
@@ -57,7 +54,11 @@ test("the embedded browser is fail-closed, and downloads carry provenance", () =
 
 	// No silent fallback to whatever browser the machine happens to have. This
 	// is the half that outlives the runtime change.
-	for (const forbidden of [/msedge\.exe/i, /Google\\Chrome/, /chromium::resolve/]) {
+	for (const forbidden of [
+		/msedge\.exe/i,
+		/Google\\Chrome/,
+		/chromium::resolve/,
+	]) {
 		assert.doesNotMatch(
 			runtime,
 			forbidden,

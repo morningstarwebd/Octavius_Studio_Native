@@ -25,10 +25,12 @@
 //! `Send + Sync`.
 
 use std::path::Path;
+#[cfg(feature = "audio-device")]
 use std::sync::{Arc, Mutex};
 
 use octavius_core::model::Project;
 
+#[cfg(feature = "audio-device")]
 use crate::audio_export::{project_to_audio_snapshot, AUDIO_TARGET_CHANNELS, AUDIO_TARGET_RATE};
 
 /// Native audio output contract.
@@ -694,19 +696,19 @@ impl PreviewAudioSink {
     }
 
     /// Render the project PCM (device-free). No-op on `NullSink`.
-    pub fn load(&mut self, project: &Project, assets_dir: &Path) -> anyhow::Result<()> {
+    pub fn load(&mut self, _project: &Project, _assets_dir: &Path) -> anyhow::Result<()> {
         match self {
             #[cfg(feature = "audio-device")]
-            PreviewAudioSink::Cpal(s) => s.load(project, assets_dir),
+            PreviewAudioSink::Cpal(s) => s.load(_project, _assets_dir),
             PreviewAudioSink::Null(_) => Ok(()),
         }
     }
 
     /// Seek to an absolute playhead (ms). No-op on `NullSink`.
-    pub fn seek(&mut self, playhead_ms: f64) {
+    pub fn seek(&mut self, _playhead_ms: f64) {
         match self {
             #[cfg(feature = "audio-device")]
-            PreviewAudioSink::Cpal(s) => s.seek(playhead_ms),
+            PreviewAudioSink::Cpal(s) => s.seek(_playhead_ms),
             PreviewAudioSink::Null(_) => {}
         }
     }
@@ -751,10 +753,10 @@ impl PreviewAudioSink {
     /// device thread is never started by this; `play()` sets the same
     /// software `playing` flag the device callback keys off, which is exactly
     /// the state the shell's pause/seek tripwires assert on.
-    pub fn install_test_buffer(&mut self, samples: Vec<f32>) {
+    pub fn install_test_buffer(&mut self, _samples: Vec<f32>) {
         match self {
             #[cfg(feature = "audio-device")]
-            PreviewAudioSink::Cpal(s) => s.install_test_buffer(samples),
+            PreviewAudioSink::Cpal(s) => s.install_test_buffer(_samples),
             PreviewAudioSink::Null(_) => {}
         }
     }

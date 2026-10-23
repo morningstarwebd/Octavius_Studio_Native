@@ -1359,9 +1359,9 @@ pub fn evaluate_effect(
         }
     }
 
-    /// Canonical per-effect masks (`effect.params.effectMasks`) — same ClipMasks
-    /// schema and parser as clip-level opacity masks. Mask = spatial selector
-    /// for the effect; the effect implementation itself is untouched.
+    // Canonical per-effect masks (`effect.params.effectMasks`) — same ClipMasks
+    // schema and parser as clip-level opacity masks. Mask = spatial selector
+    // for the effect; the effect implementation itself is untouched.
     let masks = super::clip_eval::parse_mask_bag(effect.params.get("effectMasks"));
 
     EvaluatedEffect {

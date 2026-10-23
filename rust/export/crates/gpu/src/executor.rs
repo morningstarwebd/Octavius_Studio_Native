@@ -271,7 +271,6 @@ pub struct RenderGraphExecutor {
     dissolve_pipeline: Option<Arc<PipelinePair>>,
     additive_dissolve_pipeline: Option<Arc<PipelinePair>>,
     push_pipeline: Option<Arc<PipelinePair>>,
-    slide_pipeline: Option<Arc<PipelinePair>>,
     wipe_pipeline: Option<Arc<PipelinePair>>,
     iris_circle_pipeline: Option<Arc<PipelinePair>>,
     iris_box_pipeline: Option<Arc<PipelinePair>>,
@@ -519,26 +518,6 @@ fn transform_variant(kind: &str) -> (u32, f32, f32, f32, f32) {
     }
 }
 
-/// Transform-family kinds rendered by faithful, one-shader-per-kind ports of the
-/// Preview GLSL (see `shaders::TRANSFORM_TRANSITION_FRAGMENT`). Each entry point is the exact
-/// algorithm from `transition-shaders.ts` â€” preview-accurate, never approximated.
-const TRANSFORM_KINDS: &[&str] = &[
-    "slide",
-    "whip",
-    "cross-zoom",
-    "fi-pop-motion",
-    "fi-pull-motion",
-    "fi-spring-motion",
-    "fi-stretch-impact",
-    "fi-motion-camera",
-    "fi-motion-tween",
-    "fi-film-roll",
-    "fi-mirror-impact",
-    "fi-slice",
-    "fi-split-impact",
-    "fi-block-motion",
-];
-
 /// Maps a transform kind to its WGSL entry point in `TRANSFORM_TRANSITION_FRAGMENT`.
 fn transform_entry_point(kind: &str) -> &'static str {
     match kind {
@@ -595,7 +574,6 @@ impl RenderGraphExecutor {
             dissolve_pipeline: None,
             additive_dissolve_pipeline: None,
             push_pipeline: None,
-            slide_pipeline: None,
             wipe_pipeline: None,
             iris_circle_pipeline: None,
             iris_box_pipeline: None,
@@ -3798,7 +3776,7 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         match kind {
             _ if CORE_WIPE_KINDS.contains(&kind) => {
                 let (
-                    mut variant,
+                    variant,
                     mut softness,
                     mut direction,
                     mut angle,
@@ -4037,7 +4015,7 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
             }
 
             _ if CORE_TRANSFORM_KINDS.contains(&kind) => {
-                let (mut variant, mut softness, mut direction, mut angle, mut bands) =
+                let (variant, mut softness, mut direction, mut angle, mut bands) =
                     transform_variant(kind);
                 if let Some(v) = params.get("direction") {
                     direction = *v as f32;
@@ -8323,67 +8301,6 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
         Ok(())
     }
 
-    fn create_slide_pipeline(&mut self) -> Result<()> {
-        let layout =
-            self.device
-                .device
-                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some("slide_layout"),
-                    entries: &[
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 0,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Texture {
-                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                                view_dimension: wgpu::TextureViewDimension::D2,
-                                multisampled: false,
-                            },
-                            count: None,
-                        },
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 1,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Texture {
-                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                                view_dimension: wgpu::TextureViewDimension::D2,
-                                multisampled: false,
-                            },
-                            count: None,
-                        },
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 2,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                            count: None,
-                        },
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 3,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Buffer {
-                                ty: wgpu::BufferBindingType::Uniform,
-                                has_dynamic_offset: false,
-                                min_binding_size: None,
-                            },
-                            count: None,
-                        },
-                    ],
-                });
-        let _ = self.shaders.get_or_compile(
-            &self.device.device,
-            "fullscreen_quad",
-            shaders::FULLSCREEN_QUAD_VERT,
-        );
-        let _ =
-            self.shaders
-                .get_or_compile(&self.device.device, "slide_frag", shaders::SLIDE_FRAGMENT);
-        let vert = self.shader("fullscreen_quad")?;
-        let frag = self.shader("slide_frag")?;
-        let pipe =
-            self.build_fullscreen_pipeline("slide_pipeline", vert, frag, "fs_slide", &layout);
-        self.slide_pipeline = Some(Arc::new((pipe, layout)));
-        Ok(())
-    }
-
     fn create_wipe_pipeline(&mut self) -> Result<()> {
         let layout =
             self.device
@@ -9413,14 +9330,12 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
             std::time::Duration::from_micros(5000),
         ];
         let deadline = std::time::Instant::now() + READBACK_TIMEOUT;
-        let mut map_result = None;
         let mut attempt: u32 = 0;
-        loop {
+        let map_result = loop {
             self.device.device.poll(wgpu::Maintain::Poll);
             match rx.try_recv() {
                 Ok(result) => {
-                    map_result = Some(result);
-                    break;
+                    break result;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     anyhow::bail!(
@@ -9439,9 +9354,8 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
                     attempt = attempt.saturating_add(1);
                 }
             }
-        }
+        };
         map_result
-            .context("Failed to receive map notification")?
             .context("Failed to map the readback buffer")?;
 
         let data = buffer_slice.get_mapped_range();

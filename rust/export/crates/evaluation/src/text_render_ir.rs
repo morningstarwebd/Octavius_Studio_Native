@@ -3588,7 +3588,7 @@ mod tests {
             "fontStyle": "normal",
             "color": "#ffffff"
         });
-        let mut tclip = text_clip(details.clone());
+        let tclip = text_clip(details.clone());
         let mut cclip = {
             let mut c = text_clip(details.clone());
             c.clip_type = ClipType::Caption;

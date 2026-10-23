@@ -2886,7 +2886,7 @@ mod tests {
     fn preview_zone_rule_matches_ts_precedence() {
         use crate::timeline_view::{GROUP_SEP_H, LANE_H};
         let mut s = seeded();
-        let lanes = ordered_lanes(&s.project);
+        let _lanes = ordered_lanes(&s.project);
         // Real lane hit → no preview, even above nothing.
         assert!(preview_zone(&s, "a", Some("v1"), -10.0, LANE_H, GROUP_SEP_H).is_none());
         // No hit + above top video lane (y < 0) → preview with V-label.

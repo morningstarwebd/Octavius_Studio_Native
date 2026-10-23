@@ -212,7 +212,6 @@ pub fn encode_transition_params(
     kind: &str,
     params: &HashMap<String, serde_json::Value>,
 ) -> HashMap<String, f64> {
-    use serde_json::Value;
     let def = transition_by_kind(kind);
     let mut out = HashMap::new();
     for (key, value) in params {

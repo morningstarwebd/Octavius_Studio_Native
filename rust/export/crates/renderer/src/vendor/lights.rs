@@ -33,7 +33,7 @@
 //! math. Pixel loops run in linear-light premultiplied `f32` through the
 //! renderer's `load/store_linear_premult` pair, exactly like Batch 1.
 
-use super::stylize::{hash01, lerp3, linear_to_srgb, luma709, smoothstep, srgb_to_linear};
+use super::stylize::{hash01, linear_to_srgb, luma709, smoothstep, srgb_to_linear};
 
 /// sRGB-encoded colour param → linear RGB, verbatim donor `lin`
 /// (`vfx/mod.rs:237`).

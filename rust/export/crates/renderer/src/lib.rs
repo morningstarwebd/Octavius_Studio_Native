@@ -1507,7 +1507,7 @@ impl TimelineRenderer {
         // preview DOM simply clips it at the viewport edge), so this bbox can
         // start below 0 — that is the true content box and must NOT be clamped
         // to the canvas here.
-        let (mut bx0, mut by0, mut bx1, mut by1) = typography.words.iter().fold(
+        let (bx0, by0, bx1, by1) = typography.words.iter().fold(
             (f64::MAX, f64::MAX, f64::MIN, f64::MIN),
             |(x0, y0, x1, y1), w| {
                 let b = ner_evaluation::text_renderer::word_block_bounds_for_trace(w, typography);
@@ -5528,7 +5528,7 @@ fn random_wipe_hash(col: i32) -> f32 {
 
 /// Cross-backend deterministic integer hash (WGSL `ihash`, shaders.rs:3281).
 /// `p` is the lattice coordinate (floor'd), matching i32 conversion in WGSL.
-fn ihash(x: f32, y: f32) -> f32 {
+pub fn ihash(x: f32, y: f32) -> f32 {
     let n = (x as i32)
         .wrapping_mul(374761393i32)
         .wrapping_add((y as i32).wrapping_mul(668265263i32));
@@ -5538,7 +5538,7 @@ fn ihash(x: f32, y: f32) -> f32 {
 }
 
 /// Cross-backend deterministic value noise (WGSL `iinoise`, shaders.rs:3287).
-fn iinoise(px: f32, py: f32) -> f32 {
+pub fn iinoise(px: f32, py: f32) -> f32 {
     let ix = px.floor();
     let iy = py.floor();
     let fx = px - ix;
@@ -5953,7 +5953,7 @@ fn apply_transition_frame(
 /// HUE blend: rotate the hue of `src` by `angle` (radians),
 /// then use the result as the blend color. Matches the WGSL
 /// `hue_rotate()` shader helper.
-fn hue_rotate(r: f64, g: f64, b: f64, angle: f64) -> (f64, f64, f64) {
+pub fn hue_rotate(r: f64, g: f64, b: f64, angle: f64) -> (f64, f64, f64) {
     let cos_a = angle.cos();
     let sin_a = angle.sin();
     let lum = [0.213_f64, 0.715, 0.072];
@@ -5981,7 +5981,7 @@ fn hue_rotate(r: f64, g: f64, b: f64, angle: f64) -> (f64, f64, f64) {
 
 /// SATURATION blend: scale the saturation of `src` by `factor`.
 /// Matches the WGSL `adjust_saturation()` shader helper.
-fn adjust_saturation(r: f64, g: f64, b: f64, factor: f64) -> (f64, f64, f64) {
+pub fn adjust_saturation(r: f64, g: f64, b: f64, factor: f64) -> (f64, f64, f64) {
     let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     (
         lum + factor * (r - lum),
@@ -5992,7 +5992,7 @@ fn adjust_saturation(r: f64, g: f64, b: f64, factor: f64) -> (f64, f64, f64) {
 
 /// COLOR blend: shift the color of `src` toward the hue/saturation
 /// of `src` by `factor`. Matches the WGSL `adjust_color()` shader helper.
-fn adjust_color(r: f64, g: f64, b: f64, factor: f64) -> (f64, f64, f64) {
+pub fn adjust_color(r: f64, g: f64, b: f64, factor: f64) -> (f64, f64, f64) {
     let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     (
         lum + factor * (r - lum),
@@ -6054,7 +6054,7 @@ fn blend_channel(
     src_rgb: (f64, f64, f64),
     dst_rgb: (f64, f64, f64),
     mode: BlendMode,
-    blend_param: f64,
+    _blend_param: f64,
 ) -> (f64, f64, f64) {
     match mode {
         BlendMode::Normal => (src, src, src),
@@ -8579,7 +8579,7 @@ pub fn apply_mosaic(
 
 /// Find Edges (`effects.rs:141-165`): Sobel magnitude as grayscale.
 pub fn apply_find_edges(pixels: &mut [u8], width: u32, height: u32, invert: bool, blend_pct: f32) {
-    use vendor::stylize::{dec, edge_gray, luma709, sobel_mag};
+    use vendor::stylize::{edge_gray, luma709, sobel_mag};
     if width == 0 || height == 0 {
         return;
     }
@@ -10551,7 +10551,7 @@ mod tests {
         let mut check = |v: f64| {
             let s = linear_to_srgb(v);
             let l = linear_to_srgb_lut(v);
-            let d = ((l - s).abs() * 255.0);
+            let d = (l - s).abs() * 255.0;
             if d > worst {
                 worst = d;
             }
@@ -11730,7 +11730,7 @@ mod tests {
                 merged_clip_data: None,
                 track_type: "shape".to_string(),
                 track_order: 0,
-                masks: vec![],
+                masks,
                 transition_kind: None,
                 transition_params: HashMap::new(),
                 transition_pair_clip_id: None,
@@ -12479,7 +12479,7 @@ mod tests {
     fn test_distort_identity_params_are_exact() {
         // Every Batch A kernel must be byte-identical at neutral params.
         let src = quadrant_fixture();
-        let mut run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
+        let run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
             let mut buf = src.clone();
             f(&mut buf);
             assert_eq!(buf, src);
@@ -12522,7 +12522,7 @@ mod tests {
         // Every Batch B/C kernel must be byte-identical at neutral params.
         // Keying identity uses an absent key color (magenta) at zero tolerance.
         let src = quadrant_fixture();
-        let mut run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
+        let run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
             let mut buf = src.clone();
             f(&mut buf);
             assert_eq!(buf, src);
@@ -12796,7 +12796,7 @@ mod tests {
     fn test_wave1_identity_params_are_exact() {
         // Every Wave 1 kernel must be byte-identical at neutral params.
         let src = quadrant_fixture();
-        let mut run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
+        let run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
             let mut buf = src.clone();
             f(&mut buf);
             assert_eq!(buf, src);
@@ -12933,7 +12933,7 @@ mod tests {
     fn test_wave3_stylize_identity_params_are_exact() {
         // Kernels that early-return at neutral params are byte-identical.
         let src = quadrant_fixture();
-        let mut run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
+        let run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
             let mut buf = src.clone();
             f(&mut buf);
             assert_eq!(buf, src);
@@ -12977,7 +12977,7 @@ mod tests {
         // Kernels that run through linear-light space pick up at most ±1
         // per channel from the sRGB roundtrip at neutral params.
         let src = quadrant_fixture();
-        let mut run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
+        let run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
             let mut buf = src.clone();
             f(&mut buf);
             let max: u8 = buf
@@ -13359,7 +13359,7 @@ mod tests {
         // Zero intensity adds zero light; RGB split early-returns at zero
         // amount. Linear-space kernels hold within the sRGB roundtrip.
         let src = quadrant_fixture();
-        let mut run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
+        let run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
             let mut buf = src.clone();
             f(&mut buf);
             let max: u8 = buf
@@ -13586,7 +13586,7 @@ mod tests {
         // Neutral params hold the frame within the sRGB roundtrip; long
         // shadow early-returns at zero length (byte-exact).
         let src = quadrant_fixture();
-        let mut run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
+        let run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
             let mut buf = src.clone();
             f(&mut buf);
             let max: u8 = buf
@@ -13765,7 +13765,7 @@ mod tests {
     fn test_transform_presets_identity_params_are_exact() {
         // Every transform preset must be byte-identical at neutral params.
         let src = quadrant_fixture();
-        let mut run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
+        let run = |mut f: Box<dyn FnMut(&mut Vec<u8>)>| {
             let mut buf = src.clone();
             f(&mut buf);
             assert_eq!(buf, src);
@@ -14475,7 +14475,7 @@ mod tests {
         // canvas and the composite clips). Graph geometry is unscaled base;
         // scale is applied by the Transform node, not by widening the bbox.
         use ner_render_graph::builder::RenderGraphBuilder;
-        use ner_render_graph::types::{ColorSpace, RenderNode};
+        use ner_render_graph::types::ColorSpace;
         let mut frame = d4_frame_for_geometry();
         // Place the word so its bbox overflows the right/bottom canvas edge.
         frame.clips[0].typography.as_mut().unwrap().words[0].x = 1900.0;
@@ -15187,12 +15187,12 @@ mod tests {
         // For 64x64 at 30 deg about center, the topmost point is at ~36, so
         // y=30 is safely inside the rotated square but outside the original
         // would be y=24 was in the empty AABB corner. Use y=30, x=80 (near top).
-        let (r, g, b, a) = pixel_at(&canvas, 128, 80, 36);
+        let (_r, _g, _b, _a) = pixel_at(&canvas, 128, 80, 36);
         // Allow small tolerance: the exact topmost point is (80,36) for center pivot, check nearby.
         let mut found = false;
         for dy in -2..=2 {
             for dx in -2..=2 {
-                let (rr, gg, _, aa) = pixel_at(&canvas, 128, (80 + dx) as u32, (36 + dy) as u32);
+                let (rr, _gg, _, aa) = pixel_at(&canvas, 128, (80 + dx) as u32, (36 + dy) as u32);
                 if aa != 0 && rr == 200 {
                     found = true;
                 }
@@ -15660,7 +15660,7 @@ mod tests {
         }
     }
 
-    fn media_frame_at(local_time_ms: f64) -> EvaluatedFrame {
+    fn _media_frame_at(local_time_ms: f64) -> EvaluatedFrame {
         EvaluatedFrame {
             global_grading: Default::default(),
             clips: vec![temporal_media_clip("test://stepped.mp4", local_time_ms, vec![])],
@@ -15789,7 +15789,7 @@ mod tests {
         }
         fn get_frame(&self, _time_ms: f64) -> Result<ner_decoder::VideoFrame> {
             *self.decodes.lock().unwrap_or_else(|e| e.into_inner()) += 1;
-            let mut data = vec![255u8; 4 * 4 * 4];
+            let data = vec![255u8; 4 * 4 * 4];
             Ok(ner_decoder::VideoFrame {
                 width: 4,
                 height: 4,
@@ -17079,7 +17079,7 @@ mod tests {
 
         // The SAME pixels with the producer's explicit synthetic flag are a
         // placeholder and must be rejected as a hard failure.
-        let mut renderer = TimelineRenderer::new(4, 4);
+        let renderer = TimelineRenderer::new(4, 4);
         let provider = Arc::new(ShapedProvider {
             width: 4,
             height: 4,

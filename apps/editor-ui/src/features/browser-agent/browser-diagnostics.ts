@@ -61,16 +61,16 @@ export async function fetchDiagEvents(filter?: {
 	launchId?: string;
 	limit?: number;
 }): Promise<{ events: BrowserDiagRecord[]; tracePath: string } | null> {
-	const pending = invokeNative<{ events: BrowserDiagRecord[]; tracePath: string }>(
-		"octavius_browser_diag_events",
-		{
-			subsystem: filter?.subsystem ?? null,
-			// Tauri v2 maps this onto the Rust `launch_id` parameter automatically;
-			// sending snake_case here would be silently dropped.
-			launchId: filter?.launchId ?? null,
-			limit: filter?.limit ?? 200,
-		},
-	);
+	const pending = invokeNative<{
+		events: BrowserDiagRecord[];
+		tracePath: string;
+	}>("octavius_browser_diag_events", {
+		subsystem: filter?.subsystem ?? null,
+		// Tauri v2 maps this onto the Rust `launch_id` parameter automatically;
+		// sending snake_case here would be silently dropped.
+		launchId: filter?.launchId ?? null,
+		limit: filter?.limit ?? 200,
+	});
 	if (!pending) return null;
 	return pending;
 }

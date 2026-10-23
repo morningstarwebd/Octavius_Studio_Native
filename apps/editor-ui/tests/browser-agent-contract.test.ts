@@ -201,19 +201,16 @@ test("PHASE 3: stopping Agent X cancels native browser work, never the session",
 });
 
 test("PHASE 3: visibility changes keep the session generation, destroy advances it", () => {
-	const host = readFileSync(
-		"../desktop/src-tauri/src/browser/host.rs",
-		"utf8",
-	);
-	const setVisible = host.match(/pub fn set_visible\([\s\S]*?\n    \}/)?.[0] ?? "";
+	const host = readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8");
+	const setVisible =
+		host.match(/pub fn set_visible\([\s\S]*?\n {4}\}/)?.[0] ?? "";
 	assert.ok(setVisible.length > 0, "set_visible block must be present");
 	assert.ok(
 		!/note_session\(/.test(setVisible),
 		"hide → show must reuse the same session, not look like a restart",
 	);
 	const destroy =
-		host.match(/pub fn destroy\(host: &Arc<Shared>[\s\S]*?\n    \}/)?.[0] ??
-		"";
+		host.match(/pub fn destroy\(host: &Arc<Shared>[\s\S]*?\n {4}\}/)?.[0] ?? "";
 	assert.ok(destroy.length > 0, "destroy block must be present");
 	assert.match(destroy, /note_session\(/);
 });

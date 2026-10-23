@@ -3906,7 +3906,6 @@ mod tests {
         ));
     }
 
-    #[test]
     /// THE CALLER OWNS THE TRANSITION ID.
     ///
     /// The TS reducer used to mint `nanoid()` and this reducer minted
@@ -4021,6 +4020,7 @@ mod tests {
         assert_eq!(p.transitions.len(), 1, "the reducer minted an id");
     }
 
+    #[test]
     fn apply_transition_validates_duplicates_overlaps_and_clamps_like_ts() {
         let mut p = create_empty_project("t");
         reduce(
