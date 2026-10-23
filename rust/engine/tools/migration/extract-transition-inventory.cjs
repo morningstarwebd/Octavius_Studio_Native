@@ -11,9 +11,15 @@
 const fs = require("fs");
 const path = require("path");
 
+// The registry MUST mirror the LIVE panel. It used to be transcribed from a
+// frozen `video-editor/` copy that no longer exists in this checkout, so the
+// generator silently drifted: the Rust registry declared controls the panel
+// did not have (and missed controls the panel did), and every control whose
+// type is not a plain number (a SELECT's string, a TOGGLE's bool) was
+// DROPPED by `encode_transition_params` and never reached the renderer.
 const SRC = path.resolve(
   __dirname,
-  "../../../video-editor/src/features/editor/data/video-transitions.ts"
+  "../../../../apps/editor-ui/src/features/editor/data/video-transitions.ts"
 );
 const OUT_JSON = path.resolve(__dirname, "../../docs/native/TRANSITION_INVENTORY.json");
 const OUT_RS = path.resolve(
