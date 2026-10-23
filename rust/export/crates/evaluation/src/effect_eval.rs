@@ -554,6 +554,9 @@ pub fn evaluate_effect(
         "four-color-gradient" => &[("c1", "c1"), ("c2", "c2"), ("c3", "c3"), ("c4", "c4")],
         "long-shadow" => &[("color", "color")],
         "drop-shadow" => &[("color", "color")],
+        // Film Impact shadows/glows: the same donor kernels under FI names.
+        "fi-long-shadow-fx" => &[("color", "color")],
+        "fi-echo-glow-fx" => &[("glowColor", "glowColor")],
         // Batch-5 hex bridges (donor generate effects).
         "grid" => &[("color", "color")],
         "circle" => &[("color", "color")],
