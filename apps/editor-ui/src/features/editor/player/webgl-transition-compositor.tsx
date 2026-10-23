@@ -64,7 +64,9 @@ import { handoffTelemetry, noteDomBElement, resetDomBTracking } from "./handoff-
 // Module-level proof that THIS bundle is the one executing. Fires once on
 // import (independent of any transition activation), so its presence/absence
 // is a clean test of whether the running app includes the latest code.
-console.log("[Transition:MODULE-LOADED] webgl-transition-compositor.tsx");
+if (isTransitionDebugEnabled()) {
+  console.log("[Transition:MODULE-LOADED] webgl-transition-compositor.tsx");
+}
 
 function getClipSrc(clipId: string, clips: { id: string; details: Record<string, unknown> }[]): string | null {
   const clip = clips.find(c => c.id === clipId);
@@ -239,11 +241,13 @@ export const WebGLTransitionCompositor: React.FC<WebGLTransitionCompositorProps>
   useEffect(() => {
     // Reset identity tracking for THIS transition so bMountCount starts at 1.
     resetDomBTracking();
-    console.log("[Transition:DEBUG] COMPOSITOR_MOUNT", {
-      transitionId,
-      placement,
-      timeMs: Number(timeMsRef.current.toFixed(1)),
-    });
+    if (isTransitionDebugEnabled()) {
+      console.log("[Transition:DEBUG] COMPOSITOR_MOUNT", {
+        transitionId,
+        placement,
+        timeMs: Number(timeMsRef.current.toFixed(1)),
+      });
+    }
     // Phase-3: reset stale latency telemetry for this transition.
     handoffTelemetry.sourcesReady = false;
     handoffTelemetry.outSourceType = "NONE";
@@ -531,7 +535,7 @@ export const WebGLTransitionCompositor: React.FC<WebGLTransitionCompositorProps>
     // ENDProbe window (±100ms around overlapEnd) can be correlated with
     // the mount timing.
     const _probeOverlap = activeTransition.overlap.presentationWindow;
-    if (placement === "BETWEEN") {
+    if (placement === "BETWEEN" && isTransitionDebugEnabled()) {
       console.log(`[Transition:PROBE-MOUNTED] ${activeTransition.transition.id}`, {
         transitionId: activeTransition.transition.id,
         kind: activeTransition.transition.kind,
@@ -743,7 +747,7 @@ export const WebGLTransitionCompositor: React.FC<WebGLTransitionCompositorProps>
       if (at) {
         const _end = at.overlap.presentationWindow.end;
         const _delta = timeMsRef.current - _end;
-        if (_delta >= -100 && _delta <= 100) {
+        if (_delta >= -100 && _delta <= 100 && isTransitionDebugEnabled()) {
           boundaryWindowEntryCountRef.current++;
           console.log(`[Transition:BOUNDARY-WINDOW] ${at.transition.id}`, {
             reason: "no-engine/canvas/size",
@@ -777,6 +781,7 @@ export const WebGLTransitionCompositor: React.FC<WebGLTransitionCompositorProps>
     // can prove whether renderFrame is entering the window at all and which
     // early return (if any) suppresses the ENDProbe.
     const logBoundaryWindow = (reason: string) => {
+      if (!isTransitionDebugEnabled()) return;
       const delta = timeMsRef.current - overlapEnd;
       if (delta < -PROBE_WINDOW_MS || delta > PROBE_WINDOW_MS) return;
       boundaryWindowEntryCountRef.current++;
@@ -909,13 +914,14 @@ export const WebGLTransitionCompositor: React.FC<WebGLTransitionCompositorProps>
         // DOM B is on the same source frame → safe to reveal.
         boundaryFiredRef.current = true;
         handoffTelemetry.boundaryFired = true;
-        // UNGATED lifecycle marker — boundary gate fired, reveal imminent.
-        console.log("[Transition:DEBUG] BOUNDARY_FIRED", {
-          transitionId: at.transition.id,
-          boundarySourceMs: Number(boundarySourceMs.toFixed(1)),
-          holdElapsedMs: Number(holdElapsedMs.toFixed(1)),
-          domBReady,
-        });
+        if (isTransitionDebugEnabled()) {
+          console.log("[Transition:DEBUG] BOUNDARY_FIRED", {
+            transitionId: at.transition.id,
+            boundarySourceMs: Number(boundarySourceMs.toFixed(1)),
+            holdElapsedMs: Number(holdElapsedMs.toFixed(1)),
+            domBReady,
+          });
+        }
         dbg("webgl", `Compositor: BOUNDARY READY — DOM B matches authoritative frame`, {
           boundarySourceMs: boundarySourceMs.toFixed(1),
           holdElapsedMs: holdElapsedMs.toFixed(1),
