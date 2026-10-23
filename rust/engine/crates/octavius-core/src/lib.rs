@@ -12,6 +12,7 @@ pub mod commands;
 pub mod effects;
 pub mod effects_registry;
 pub mod fonts;
+pub mod fonts_registry;
 pub mod history;
 pub mod keyframes;
 pub mod lumetri;
