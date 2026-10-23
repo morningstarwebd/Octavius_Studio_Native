@@ -470,7 +470,14 @@ fn transition_export_matrix_between_never_fails_and_sweeps() {
                 .0;
             let (lo, hi) = (f_out.min(f_inc), f_out.max(f_inc));
             let has_activity = (lo + 1..hi).any(|i| out_mse[i] > 50.0 && inc_mse[i] > 50.0);
-            let is_dissolve = matches!(kind, "cross-dissolve" | "additive-dissolve" | "fade");
+            // A dissolve legitimately has no interior activity: the donor's
+            // `non_additive_dissolve` scales A by 2(1-p) and B by 2p and
+            // lets the BRIGHTER frame win (donor transitions/dissolve.rs:89-96),
+            // so two frames of similar brightness produce a cut, not a blend.
+            let is_dissolve = matches!(
+                kind,
+                "cross-dissolve" | "additive-dissolve" | "non-additive-dissolve" | "fade"
+            );
             let is_cut_style = matches!(kind, "clockWipe");
             if !has_activity && !is_dissolve && !is_cut_style {
                 failures.push(format!(
