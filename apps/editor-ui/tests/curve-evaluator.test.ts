@@ -4,15 +4,15 @@ import assert from "node:assert/strict";
 import {
   getPreset,
   EASING_PRESETS,
-} from "../src/features/editor/curves/easing-catalog.ts";
-import { evaluatePreset } from "../src/features/editor/curves/curve-evaluator.ts";
-import { parseBezier, formatBezier, velocityAt, accelerationAt } from "../src/features/editor/curves/curve-math.ts";
+} from "../src/features/editor/curves/easing-catalog";
+import { evaluatePreset } from "../src/features/editor/curves/curve-evaluator";
+import { parseBezier, formatBezier, velocityAt, accelerationAt } from "../src/features/editor/curves/curve-math";
 import {
   sampleKeyValue,
   segmentProgress,
   updateKeyframePreset,
   type KeyframeTrack,
-} from "../src/features/editor/engine/keyframe-engine.ts";
+} from "../src/features/editor/engine/keyframe-engine";
 
 // ─── Catalog sanity ────────────────────────────────────────────────────────
 

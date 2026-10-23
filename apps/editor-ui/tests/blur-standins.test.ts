@@ -61,9 +61,13 @@ function blurEntriesWithLiveParams() {
 			// Nudge range controls off their default so a stand-in that
 			// ignores its controls still produces something.
 			if (control.type === "range") {
+				const min = typeof control.min === "number" ? control.min : 0;
+				const max = typeof control.max === "number" ? control.max : 100;
+				const step = typeof control.step === "number" ? control.step : 1;
+				const defVal = typeof control.default === "number" ? control.default : min;
 				params[control.key] = Math.max(
-					control.min,
-					Math.min(control.max, control.default + control.step),
+					min,
+					Math.min(max, defVal + step),
 				);
 			}
 		}
@@ -110,10 +114,15 @@ test("Sharpen and Median are not empty any more", () => {
 		assert.ok(def, `${name} must exist in the catalogue`);
 		const params: Record<string, number | string | boolean> = {};
 		for (const control of def.controls) {
-			params[control.key] =
-				control.type === "range"
-					? Math.max(control.min, Math.min(control.max, control.default + control.step))
-					: control.default;
+			if (control.type === "range") {
+				const min = typeof control.min === "number" ? control.min : 0;
+				const max = typeof control.max === "number" ? control.max : 100;
+				const step = typeof control.step === "number" ? control.step : 1;
+				const defVal = typeof control.default === "number" ? control.default : min;
+				params[control.key] = Math.max(min, Math.min(max, defVal + step));
+			} else {
+				params[control.key] = control.default;
+			}
 		}
 		const filter = def.buildFilter(params).filter ?? "";
 		assert.ok(
@@ -194,8 +203,8 @@ test("the blur stand-ins use the donor's sigma, like the native renderer", () =>
 test("the directional-blur stand-in points where the donor points", () => {
 	const dir = findByName("Directional Blur");
 	assert.ok(dir, "Directional Blur must exist");
-	const at0 = dir.buildFilter({ angle: 0, blurLength: 10 }).style?.transform ?? "";
-	const at90 = dir.buildFilter({ angle: 90, blurLength: 10 }).style?.transform ?? "";
+	const at0 = String(dir.buildFilter({ angle: 0, blurLength: 10 }).style?.transform ?? "");
+	const at90 = String(dir.buildFilter({ angle: 90, blurLength: 10 }).style?.transform ?? "");
 	assert.notEqual(at0, at90, "the axis must depend on the angle");
 	assert.ok(
 		at0.includes("rotate(-90deg)"),
