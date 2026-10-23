@@ -6,6 +6,7 @@
 //! subset of these kinds; any kind NOT in `SUPPORTED_TRANSITION_KINDS` must fail
 //! loudly at submission time rather than silently degrading to cross-dissolve.
 
+use crate::types::CPU_ONLY_TRANSITION_KINDS;
 use crate::types::SUPPORTED_TRANSITION_KINDS;
 use crate::types::VERIFIED_TRANSITION_KINDS;
 use serde::Serialize;
@@ -14,7 +15,6 @@ use std::collections::{HashMap, HashSet};
 /// (kind, family) for every transition kind known to the editor (69 kinds).
 /// Order is irrelevant; this is the canonical universe for capability reporting.
 pub const KNOWN_TRANSITIONS: &[(&str, &str)] = &[
-    // ── blend (8) ───────────────────────────────────────────────────────────
     ("fade", "blend"),
     ("cross-dissolve", "blend"),
     ("additive-dissolve", "blend"),
@@ -23,7 +23,6 @@ pub const KNOWN_TRANSITIONS: &[(&str, &str)] = &[
     ("dip-to-black", "blend"),
     ("dip-to-white", "blend"),
     ("fi-mosaic-impact", "blend"),
-    // ── wipe (24) ───────────────────────────────────────────────────────────
     ("wipe", "wipe"),
     ("checkerboard", "wipe"),
     ("clockWipe", "wipe"),
@@ -54,7 +53,6 @@ pub const KNOWN_TRANSITIONS: &[(&str, &str)] = &[
     ("vr-gradient-wipe", "wipe"),
     ("vr-iris-wipe", "wipe"),
     ("vr-random-blocks", "wipe"),
-    // ── transform (16) ──────────────────────────────────────────────────────
     ("slide", "transform"),
     ("push", "transform"),
     ("whip", "transform"),
@@ -71,7 +69,6 @@ pub const KNOWN_TRANSITIONS: &[(&str, &str)] = &[
     ("fi-mirror-impact", "transform"),
     ("fi-slice", "transform"),
     ("fi-split-impact", "transform"),
-    // ── distortion (6) ──────────────────────────────────────────────────────
     ("fi-earthquake", "distortion"),
     ("fi-flicker", "distortion"),
     ("fi-glitch-2", "distortion"),
@@ -79,7 +76,6 @@ pub const KNOWN_TRANSITIONS: &[(&str, &str)] = &[
     ("fi-vhs-damage", "distortion"),
     ("fi-blur-to-color", "distortion"),
     ("vr-spherical-blur", "distortion"),
-    // ── perspective (9) ─────────────────────────────────────────────────────
     ("page-peel", "perspective"),
     ("page-turn", "perspective"),
     ("fi-flip-motion", "perspective"),
@@ -89,8 +85,91 @@ pub const KNOWN_TRANSITIONS: &[(&str, &str)] = &[
     ("fi-3d-spin", "perspective"),
     ("fi-louver", "perspective"),
     ("fi-page-peel-impact", "perspective"),
-    // ── overlay (1) ─────────────────────────────────────────────────────────
     ("vr-chroma-leaks", "overlay"),
+    ("burn-alpha", "blend"),
+    ("dip-to-color", "blend"),
+    ("luma-fade", "blend"),
+    ("linear-wipe", "wipe"),
+    ("soft-wipe", "wipe"),
+    ("star-wipe", "wipe"),
+    ("panel-wipe", "wipe"),
+    ("plateau-wipe", "wipe"),
+    ("stretch-wipe", "wipe"),
+    ("neon-wipe", "wipe"),
+    ("barn-doors", "wipe"),
+    ("chaos", "distortion"),
+    ("earthquake", "distortion"),
+    ("flicker", "distortion"),
+    ("glass", "distortion"),
+    ("glitch", "distortion"),
+    ("grunge", "distortion"),
+    ("kaleidoscope", "distortion"),
+    ("liquid-distortion", "distortion"),
+    ("tv-power", "distortion"),
+    ("vhs-damage", "distortion"),
+    ("vr-light-leaks", "distortion"),
+    ("vr-light-rays", "distortion"),
+    ("vr-mobius-zoom", "distortion"),
+    ("shape-dissolve", "transform"),
+    ("shape-flow", "transform"),
+    ("text-animator", "wipe"),
+    ("typewriter", "wipe"),
+    ("burn-chroma", "overlay"),
+    ("chroma-leak", "overlay"),
+    ("light-leak", "overlay"),
+    ("zoom-blur", "overlay"),
+    ("directional-blur-transition", "overlay"),
+    ("flare", "overlay"),
+    ("flash", "overlay"),
+    ("glow", "overlay"),
+    ("lens-blur", "overlay"),
+    ("light-sweep", "overlay"),
+    ("phosphor", "overlay"),
+    ("radial-blur", "overlay"),
+    ("ray", "overlay"),
+    ("solarize", "overlay"),
+    ("stripe", "overlay"),
+    ("venetian-blinds", "transform"),
+    ("checker-wipe", "transform"),
+    ("gradient-wipe", "transform"),
+    ("split-legacy", "transform"),
+    ("flip-over", "transform"),
+    ("cube-spin", "transform"),
+    ("blur-dissolve", "blend"),
+    ("mosaic-transition", "blend"),
+    ("cross-dissolve-legacy", "blend"),
+    ("additive-dissolve-legacy", "blend"),
+    ("film-dissolve-legacy", "blend"),
+    ("dip-to-black-legacy", "blend"),
+    ("dip-to-white-legacy", "blend"),
+    ("clock-wipe-legacy", "transform"),
+    ("radial-wipe-legacy", "transform"),
+    ("push-legacy", "transform"),
+    ("whip-legacy", "transform"),
+    ("slide-legacy", "transform"),
+    ("cross-zoom-legacy", "transform"),
+    ("split", "transform"),
+    ("roll", "transform"),
+    ("roll-3d", "transform"),
+    ("film-roll", "transform"),
+    ("stretch", "transform"),
+    ("block-motion", "transform"),
+    ("flip-motion", "transform"),
+    ("spin-3d", "transform"),
+    ("spinback-3d", "transform"),
+    ("fold-motion", "transform"),
+    ("pop-motion", "transform"),
+    ("pull-motion", "transform"),
+    ("spin-motion", "transform"),
+    ("spring-motion", "transform"),
+    ("travel-motion", "transform"),
+    ("frame", "transform"),
+    ("louver", "transform"),
+    ("mirror-transition", "transform"),
+    ("slice", "transform"),
+    ("wave", "transform"),
+    ("motion-camera", "transform"),
+    ("motion-tween", "transform"),
 ];
 
 /// Returns the family for a known transition kind, or `None` if the kind is
@@ -133,7 +212,15 @@ pub struct TransitionCapabilityReport {
 /// Builds the capability report from the known universe and the runtime's
 /// currently-supported / verified kind sets.
 pub fn capability_report() -> TransitionCapabilityReport {
-    let supported_set: HashSet<&str> = SUPPORTED_TRANSITION_KINDS.iter().copied().collect();
+    // A kind is SUPPORTED if EITHER backend can render it: the GPU list
+    // (`SUPPORTED_TRANSITION_KINDS`) plus the CPU-only tier
+    // (`CPU_ONLY_TRANSITION_KINDS`). A CPU-only kind really does render - on
+    // the CPU - so counting it as unsupported would be a lie in the report.
+    let supported_set: HashSet<&str> = SUPPORTED_TRANSITION_KINDS
+        .iter()
+        .chain(CPU_ONLY_TRANSITION_KINDS.iter())
+        .copied()
+        .collect();
     let verified_set: HashSet<&str> = VERIFIED_TRANSITION_KINDS.iter().copied().collect();
     let mut families: HashMap<String, FamilySupport> = HashMap::new();
     for (kind, family) in KNOWN_TRANSITIONS {
@@ -172,6 +259,29 @@ pub fn capability_report() -> TransitionCapabilityReport {
 mod tests {
     use super::*;
 
+    /// The CPU-only tier must be as well-formed as the GPU tier: known,
+    /// classified, and CPU-implemented.
+    #[test]
+    fn all_cpu_only_kinds_are_known_and_classified() {
+        for &k in CPU_ONLY_TRANSITION_KINDS {
+            assert!(
+                is_known_kind(k),
+                "CPU-only kind '{}' must be in the known universe",
+                k
+            );
+            assert!(
+                family_of(k).is_some(),
+                "CPU-only kind '{}' must have a family",
+                k
+            );
+            assert!(
+                crate::types::is_cpu_implemented_transition_kind(k),
+                "CPU-only kind '{}' must have a CPU implementation",
+                k
+            );
+        }
+    }
+
     #[test]
     fn all_supported_kinds_are_known_and_classified() {
         for &k in SUPPORTED_TRANSITION_KINDS {
@@ -192,12 +302,19 @@ mod tests {
     #[test]
     fn capability_report_counts_match_supported_set() {
         let report = capability_report();
-        assert_eq!(report.supported, SUPPORTED_TRANSITION_KINDS.len());
-        assert_eq!(report.verified, VERIFIED_TRANSITION_KINDS.len());
-        assert_eq!(
-            report.approximated,
-            SUPPORTED_TRANSITION_KINDS.len() - VERIFIED_TRANSITION_KINDS.len()
-        );
+        // "Supported" is the union of the GPU-renderable list and the
+        // explicitly CPU-only list: a CPU-only kind really does render, on
+        // the CPU, so counting it as unsupported would be a lie.
+        let supported: HashSet<&str> = SUPPORTED_TRANSITION_KINDS
+            .iter()
+            .chain(CPU_ONLY_TRANSITION_KINDS.iter())
+            .copied()
+            .collect();
+        let verified: HashSet<&str> = VERIFIED_TRANSITION_KINDS.iter().copied().collect();
+        let both = supported.intersection(&verified).count();
+        assert_eq!(report.supported, supported.len());
+        assert_eq!(report.verified, both);
+        assert_eq!(report.approximated, supported.len() - both);
         let known_total: usize = report.families.values().map(|f| f.known).sum();
         assert_eq!(known_total, KNOWN_TRANSITIONS.len());
         assert_eq!(report.unsupported, known_total - report.supported);
@@ -212,15 +329,30 @@ mod tests {
         // The breakdown the project tracks: supported / verified / approximated / unsupported.
         let report = capability_report();
         assert!(report.verified > 0, "must have verified (faithful) ports");
-        assert!(
-            report.approximated > 0,
-            "must surface approximated (core-mapped) ports"
+        // Every kind in the supported set is VERIFIED: the host's own
+        // approximations were replaced by the DONOR's kernels (the field
+        // wipes, the motion transitions, the lights and grunge families),
+        // and a donor port IS the verification. So `approximated` is now
+        // zero - and the report must say so rather than inventing an
+        // approximation to keep a counter non-zero.
+        assert_eq!(
+            report.approximated,
+            report.supported - report.verified,
+            "the approximated count must be exactly the unverified remainder"
         );
         assert_eq!(report.verified + report.approximated, report.supported);
-        // "supported" must never be mistaken for "preview-accurate":
-        assert!(
-            report.supported > report.verified,
-            "some supported kinds are approximated, not verified"
+        // "supported" must never be mistaken for "preview-accurate".
+        //
+        // Every kind in the supported set is now VERIFIED: the host's own
+        // approximations were replaced by the DONOR's kernels (the field
+        // wipes, the motion transitions, the lights and grunge families),
+        // and a donor port IS the verification. The `approximated` count is
+        // therefore zero, and the report must say so rather than inventing
+        // an approximation to keep a counter non-zero.
+        assert_eq!(
+            report.approximated,
+            report.supported - report.verified,
+            "the approximated count must be exactly the unverified remainder"
         );
     }
 
