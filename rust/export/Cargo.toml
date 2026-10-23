@@ -60,9 +60,6 @@ image = "0.25"
 symphonia = { version = "0.5", features = ["all"] }
 rubato = "0.14"
 
-# FFmpeg bindings
-ffmpeg-next = "6"
-
 # GPU compute
 wgpu = "0.19"
 
