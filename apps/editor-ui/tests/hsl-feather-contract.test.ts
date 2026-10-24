@@ -92,7 +92,14 @@ test("the Lumetri control list exposes the feather", () => {
 });
 
 test("the browser GLSL reads the feather instead of hard-coding it", () => {
-	const wrapper = code(WRAPPER_SRC);
+	const wrapper =
+		code(WRAPPER_SRC) +
+		"\n" +
+		code(join(SRC, "render/gpu-video-wrapper/mega-shader.ts")) +
+		"\n" +
+		code(join(SRC, "render/gpu-video-wrapper/uniforms.ts")) +
+		"\n" +
+		code(join(SRC, "render/gpu-video-wrapper/upload.ts"));
 	assert.ok(
 		wrapper.includes("uniform float u_hslFeather"),
 		"the shader must declare the feather uniform",

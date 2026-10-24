@@ -265,12 +265,7 @@ export function BrowserAgentWindow() {
 		let cancelled = false;
 		const poll = async () => {
 			if (cancelled || !wasLive.current) return;
-			let s;
-			try {
-				s = await browserService.nativeWindowState();
-			} catch {
-				return;
-			}
+			const s = await browserService.nativeWindowState().catch(() => null);
 			if (cancelled || !s) return;
 			if (!s.exists) {
 				// Closed via the native ✕: drop the intent so the tick
@@ -309,9 +304,13 @@ export function BrowserAgentWindow() {
 				type="button"
 				onClick={() => restoreBrowserWorkspace()}
 				className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/15 bg-[#1c1b22]/95 px-4 py-2 text-xs text-white/80 shadow-2xl"
-				aria-label={minimized ? "Restore the minimized browser" : "Show the browser"}
+				aria-label={
+					minimized ? "Restore the minimized browser" : "Show the browser"
+				}
 			>
-				{minimized ? "Browser — minimized · restore" : "Browser — session still running · show"}
+				{minimized
+					? "Browser — minimized · restore"
+					: "Browser — session still running · show"}
 			</button>
 		);
 	}

@@ -9,10 +9,11 @@ import fs from "node:fs";
 import path from "node:path";
 
 const WRAPPER_PATH = path.join(__dirname, "../src/features/editor/render/gpu-video-wrapper.tsx");
-const content = fs.readFileSync(WRAPPER_PATH, "utf8");
+const SHADER_PATH = path.join(__dirname, "../src/features/editor/render/gpu-video-wrapper/mega-shader.ts");
+const content = fs.readFileSync(WRAPPER_PATH, "utf8") + "\n" + fs.readFileSync(SHADER_PATH, "utf8");
 
 test("paused skip — zero upload/draw when paused, clean, frame unchanged", () => {
-  assert.match(content, /_canSkip.*_isPaused.*!uniformsDirtyRef\.current.*_frameUnchanged/s, "missing paused skip guard");
+  assert.match(content, /_canSkip[\s\S]*_isPaused[\s\S]*!uniformsDirtyRef\.current[\s\S]*_frameUnchanged/, "missing paused skip guard");
   assert.match(content, /lastVideoTimeRef\.current/, "missing lastVideoTimeRef");
   assert.match(content, /gpu-wrapper-skip-paused/, "missing skip diagnostics emit");
 });
@@ -76,7 +77,7 @@ test("preserveDrawingBuffer behind flag with fallback", () => {
   assert.match(content, /GPU_PRESERVE_BUFFER/, "missing kill-switch flag");
   assert.match(content, /preserveDrawingBuffer:\s*preserveBufferRef\.current/, "getContext should use flag, not hardcoded true");
   // Ensure default is false (test & remove)
-  assert.match(content, /return false;.*default false/s, "default should be false");
+  assert.match(content, /return false;[\s\S]*default false/, "default should be false");
 });
 
 test("adaptive resolution integration still present", () => {

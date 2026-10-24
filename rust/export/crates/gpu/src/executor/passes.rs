@@ -1,0 +1,688 @@
+//! Render pass execution, fullscreen blits, and texture readbacks.
+
+use super::*;
+
+impl RenderGraphExecutor {
+    pub(crate) fn shader(&self, name: &str) -> Result<&wgpu::ShaderModule> {
+        self.shaders.get(name).with_context(|| {
+            format!(
+                "Shader '{}' not found â€” compilation may have failed",
+                name
+            )
+        })
+    }
+
+    pub(crate) fn create_render_target(
+        &self,
+        width: u32,
+        height: u32,
+        label: &str,
+    ) -> (wgpu::Texture, wgpu::TextureView) {
+        let w = width.max(1);
+        let h = height.max(1);
+        let limit = self.device.limits.max_texture_dimension_2d;
+        if w > limit || h > limit {
+            tracing::warn!(
+                "[GPU] Texture {}x{} exceeds device limit {} â€” clamping",
+                w,
+                h,
+                limit,
+            );
+        }
+        let w = w.min(limit).max(1);
+        let h = h.min(limit).max(1);
+        let size = wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        };
+        let texture = self.device.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: TextureFormat::Rgba8UnormSrgb,
+            usage: TextureUsages::TEXTURE_BINDING
+                | TextureUsages::RENDER_ATTACHMENT
+                | TextureUsages::COPY_SRC
+                | TextureUsages::COPY_DST,
+            view_formats: &[TextureFormat::Rgba8UnormSrgb],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        (texture, view)
+    }
+
+    /// Upload CPU RGBA data to a GPU texture, padding each row to the 256-byte
+    /// alignment required by WebGPU `write_texture` (the same padding used by
+    /// `readback_texture`). When the source row width is already aligned the
+    /// data is written tightly-packed with no copy; otherwise a padded CPU
+    /// copy is built so the declared `bytes_per_row` matches the buffer layout.
+    ///
+    /// `label` is used only for diagnostics; it never affects the upload.
+    pub(crate) fn write_texture_aligned(
+        &self,
+        texture: &wgpu::Texture,
+        data: &[u8],
+        width: u32,
+        height: u32,
+        label: &str,
+    ) {
+        let row_bytes = width * 4;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_row_bytes = ((row_bytes + align - 1) / align) * align;
+
+        if padded_row_bytes != row_bytes {
+            // The CPU buffer must be laid out with the same padding we declare,
+            // otherwise every row after the first would be read at a wrong offset.
+            let mut padded = vec![0u8; (padded_row_bytes * height) as usize];
+            for (row, dst) in padded.chunks_mut(padded_row_bytes as usize).enumerate() {
+                let src_off = row * row_bytes as usize;
+                let end = (src_off + row_bytes as usize).min(data.len());
+                if src_off < end {
+                    dst[..end - src_off].copy_from_slice(&data[src_off..end]);
+                }
+            }
+            if diag_enabled() {
+                tracing::info!(
+                    "[GPU] write_texture_aligned: {} {}x{} row_bytes={} padded_to={}",
+                    label,
+                    width,
+                    height,
+                    row_bytes,
+                    padded_row_bytes,
+                );
+            }
+            self.device.queue.write_texture(
+                wgpu::ImageCopyTexture {
+                    texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &padded,
+                wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row_bytes),
+                    rows_per_image: Some(height),
+                },
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
+            return;
+        }
+
+        self.device.queue.write_texture(
+            wgpu::ImageCopyTexture {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            data,
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(row_bytes),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+
+    /// Write a CPU RGBA buffer to disk as a PNG (diagnostics only).
+    pub(crate) fn dump_png_diag(label: &str, rgba: &[u8], width: u32, height: u32) {
+        if !diag_enabled() {
+            return;
+        }
+        let dir = std::env::current_dir()
+            .unwrap_or_default()
+            .join("diag_dump");
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            tracing::warn!("[DIAG] failed to create diag_dump dir: {:?}", e);
+            return;
+        }
+        let path = dir.join(format!("{}.png", label));
+        match image::save_buffer(
+            &path,
+            rgba,
+            width.max(1),
+            height.max(1),
+            image::ColorType::Rgba8,
+        ) {
+            Ok(()) => tracing::info!("[DIAG] wrote {}", path.display()),
+            Err(e) => tracing::warn!("[DIAG] failed to write {}: {:?}", path.display(), e),
+        }
+    }
+
+    pub(crate) fn run_fullscreen_pass(
+        &self,
+        pipeline: &wgpu::RenderPipeline,
+        target_view: &wgpu::TextureView,
+        bind_group: &wgpu::BindGroup,
+        _width: u32,
+        _height: u32,
+    ) {
+        let mut encoder = self
+            .device
+            .device
+            .create_command_encoder(&CommandEncoderDescriptor {
+                label: Some("fullscreen_pass"),
+            });
+
+        {
+            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("fullscreen_render_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.0,
+                            g: 0.0,
+                            b: 0.0,
+                            a: 0.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+
+            rpass.set_pipeline(pipeline);
+            rpass.set_bind_group(0, bind_group, &[]);
+            rpass.draw(0..6, 0..1);
+        }
+
+        self.device.queue.submit(Some(encoder.finish()));
+    }
+
+    /// Build a common fullscreen pipeline with given vertex/fragment modules.
+    pub(crate) fn build_fullscreen_pipeline(
+        &self,
+        label: &str,
+        vert_module: &wgpu::ShaderModule,
+        frag_module: &wgpu::ShaderModule,
+        entry_point: &str,
+        layout: &wgpu::BindGroupLayout,
+    ) -> wgpu::RenderPipeline {
+        // Counted so a slow frame can be attributed to "this frame compiled
+        // N pipeline variants" rather than to the GPU hardware. Compiled once
+        // per variant per executor, cached in the maps above. Each build is
+        // logged with its variant name and wall time (Task 1/3): a 452 ms
+        // GPU outlier is only "shader compile" if a build line of matching
+        // size exists next to it — otherwise the cause is sync or upload.
+        self.pipeline_builds.set(self.pipeline_builds.get() + 1);
+        let build_t0 = std::time::Instant::now();
+        let pipeline_layout =
+            self.device
+                .device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some(&format!("{}_layout", label)),
+                    bind_group_layouts: &[layout],
+                    push_constant_ranges: &[],
+                });
+        let pipeline = self.device
+            .device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: vert_module,
+                    entry_point: "vs_fullscreen_quad",
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: frag_module,
+                    entry_point,
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: TextureFormat::Rgba8UnormSrgb,
+                        blend: Some(wgpu::BlendState {
+                            // Fullscreen passes render onto freshly-cleared targets
+                            // (load = Clear(0,0,0,0)) and every fragment shader below
+                            // computes the *complete* output pixel â€” i.e. the non-
+                            // premultiplied color AND alpha â€” and writes it back as
+                            // straight (non-premultiplied) data. Examples:
+                            //   fs_transform / fs_composite / fs_crop / fs_copy / fs_effect
+                            //   fs_mask       returns vec4(color.rgb, color.a * coverage)
+                            //   fs_dissolve   returns mix(color_a, color_b, progress)
+                            //
+                            // A source-over blend here would premultiply that result by
+                            // its own alpha on the cleared target, corrupting any pixel
+                            // with alpha < 1 â€” e.g. a half-alpha glyph edge written as
+                            // 0.5*0.5 = 0.25 instead of 0.5 (the transform parity bug).
+                            // The CPU renderer also emits straight-alpha data and
+                            // composites source-over by hand in linear space, so a
+                            // no-op (replace) blend keeps the two backends bit-close.
+                            color: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::One,
+                                dst_factor: wgpu::BlendFactor::Zero,
+                                operation: wgpu::BlendOperation::Add,
+                            },
+                            alpha: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::One,
+                                dst_factor: wgpu::BlendFactor::Zero,
+                                operation: wgpu::BlendOperation::Add,
+                            },
+                        }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+            });
+        let build_us = build_t0.elapsed().as_micros() as u64;
+        tracing::info!(
+            target: "native_preview",
+            live_tick = self.live_tick,
+            variant = label,
+            entry = entry_point,
+            build_us = build_us,
+            "[GPU] pipeline first-use compile",
+        );
+        pipeline
+    }
+
+    // â”€â”€ Copy pipeline â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+    /// Premultiplied source-over blend: out = src + dst * (1 - src.a).
+    /// Used to composite a masked effect contribution (premultiplied by its
+    /// coverage, as produced by the mask pipeline) over the un-masked input â€”
+    /// i.e. `output = mix(input, effect(input), maskCoverage)`.
+    pub(crate) fn create_over_blend_pipeline(&mut self) -> Result<()> {
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("over_blend_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                    ],
+                });
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ =
+            self.shaders
+                .get_or_compile(&self.device.device, "copy_frag", shaders::COPY_FRAGMENT);
+        let vert = self.shader("fullscreen_quad")?;
+        let frag = self.shader("copy_frag")?;
+        let pipeline_layout =
+            self.device
+                .device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("over_blend_pipeline_layout"),
+                    bind_group_layouts: &[&layout],
+                    push_constant_ranges: &[],
+                });
+        let pipe = self
+            .device
+            .device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("over_blend_pipeline"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: vert,
+                    entry_point: "vs_fullscreen_quad",
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: frag,
+                    entry_point: "fs_copy",
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: TextureFormat::Rgba8UnormSrgb,
+                        blend: Some(wgpu::BlendState {
+                            color: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::One,
+                                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                                operation: wgpu::BlendOperation::Add,
+                            },
+                            alpha: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::One,
+                                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                                operation: wgpu::BlendOperation::Add,
+                            },
+                        }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+            });
+        self.over_blend_pipeline = Some(Arc::new((pipe, layout)));
+        Ok(())
+    }
+
+    /// Blend a masked (premultiplied) effect output over the un-masked input:
+    /// copy `pre` into a fresh target, then source-over `effected_masked`
+    /// onto it with a load-op pass.
+    pub(crate) fn over_blend_composite(
+        &mut self,
+        node_id: &str,
+        i: usize,
+        pre: &wgpu::Texture,
+        effected_masked: &Arc<wgpu::Texture>,
+        w: u32,
+        h: u32,
+    ) -> Result<wgpu::Texture> {
+        if self.over_blend_pipeline.is_none() {
+            self.create_over_blend_pipeline()?;
+        }
+        let over_pair = self
+            .over_blend_pipeline
+            .as_ref()
+            .context("Over-blend pipeline not created")?
+            .clone();
+        let copy_pair = self.copy_pipeline()?.clone();
+
+        // 1. Copy the pre-effect input into the composite target (replace blend).
+        let (target, target_view) =
+            self.create_render_target(w, h, &format!("fxmask_out_{}_{}", node_id, i));
+        {
+            let pair = &copy_pair;
+            let pre_view = pre.create_view(&wgpu::TextureViewDescriptor::default());
+            let bg = self
+                .device
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(&format!("fxmask_copy_bg_{}_{}", node_id, i)),
+                    layout: &pair.1,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&pre_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                    ],
+                });
+            self.run_fullscreen_pass(&pair.0, &target_view, &bg, w, h);
+        }
+
+        // 2. Premultiplied source-over of the masked contribution (load pass).
+        let src_view = effected_masked.create_view(&wgpu::TextureViewDescriptor::default());
+        let bg = self
+            .device
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(&format!("fxmask_over_bg_{}_{}", node_id, i)),
+                layout: &over_pair.1,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&src_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                ],
+            });
+        self.run_blended_load_pass(&over_pair.0, &target_view, &bg, w, h);
+        Ok(target)
+    }
+
+    pub(crate) fn run_blended_load_pass(
+        &self,
+        pipeline: &wgpu::RenderPipeline,
+        target_view: &wgpu::TextureView,
+        bind_group: &wgpu::BindGroup,
+        _width: u32,
+        _height: u32,
+    ) {
+        let mut encoder = self
+            .device
+            .device
+            .create_command_encoder(&CommandEncoderDescriptor {
+                label: Some("blended_load_pass"),
+            });
+        {
+            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("blended_load_render_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            rpass.set_pipeline(pipeline);
+            rpass.set_bind_group(0, bind_group, &[]);
+            rpass.draw(0..6, 0..1);
+        }
+        self.device.queue.submit(Some(encoder.finish()));
+    }
+
+    pub(crate) fn copy_pipeline(&mut self) -> Result<Arc<PipelinePair>> {
+        if let Some(ref arc) = self.copy_pipeline {
+            return Ok(arc.clone());
+        }
+        let layout =
+            self.device
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("copy_layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                    ],
+                });
+        // Compile shaders sequentially to avoid double &mut borrow on self.shaders
+        let _ = self.shaders.get_or_compile(
+            &self.device.device,
+            "fullscreen_quad",
+            shaders::FULLSCREEN_QUAD_VERT,
+        );
+        let _ =
+            self.shaders
+                .get_or_compile(&self.device.device, "copy_frag", shaders::COPY_FRAGMENT);
+        // Retrieve cached references with immutable borrow
+        let vert = self.shader("fullscreen_quad")?;
+        let frag = self.shader("copy_frag")?;
+        let pipe = self.build_fullscreen_pipeline("copy_pipeline", vert, frag, "fs_copy", &layout);
+        let pair = Arc::new((pipe, layout));
+        self.copy_pipeline = Some(pair.clone());
+        Ok(pair)
+    }
+
+    // â”€â”€ Node handlers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+    pub(crate) fn create_blank_texture(&self, width: u32, height: u32) -> Result<Arc<wgpu::Texture>> {
+        let w = width.max(1);
+        let h = height.max(1);
+        let (texture, _view) = self.create_render_target(w, h, "blank");
+        let black = vec![0u8; (w * h * 4) as usize];
+        self.write_texture_aligned(&texture, &black, w, h, "blank");
+        Ok(Arc::new(texture))
+    }
+
+    pub(crate) fn readback_texture(
+        &self,
+        texture: &wgpu::Texture,
+        width: u32,
+        height: u32,
+        frame_idx: u64,
+    ) -> Result<Vec<u8>> {
+        // Clamp readback dimensions to actual texture size to avoid GPU copy errors
+        let tex_w = texture.size().width;
+        let tex_h = texture.size().height;
+        let readback_w = width.min(tex_w).max(1);
+        let readback_h = height.min(tex_h).max(1);
+
+        let row_pitch = readback_w * 4;
+
+        // A REUSABLE slot from the bounded ring, instead of a fresh buffer
+        // per readback. The slot is only released back AFTER the map has
+        // resolved and the bytes have been copied out, so it can never be
+        // reused before the GPU has finished with it.
+        let (buffer, padded_row_pitch) =
+            self.readback_ring
+                .acquire(&self.device.device, readback_w, readback_h);
+
+        let mut encoder = self
+            .device
+            .device
+            .create_command_encoder(&CommandEncoderDescriptor {
+                label: Some("readback"),
+            });
+
+        encoder.copy_texture_to_buffer(
+            wgpu::ImageCopyTexture {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::ImageCopyBuffer {
+                buffer: &buffer,
+                layout: wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row_pitch),
+                    rows_per_image: Some(readback_h),
+                },
+            },
+            wgpu::Extent3d {
+                width: readback_w,
+                height: readback_h,
+                depth_or_array_layers: 1,
+            },
+        );
+
+        self.device.queue.submit(Some(encoder.finish()));
+
+        let buffer_slice = buffer.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
+            tx.send(result).ok();
+        });
+
+        // A BOUNDED POLL LOOP, not `poll(Maintain::Wait)`.
+        //
+        // `Maintain::Wait` blocks the CPU until the ENTIRE device queue is
+        // idle — including work that has nothing to do with this readback —
+        // so a preview frame waits on the whole pipeline. `Maintain::Poll`
+        // returns as soon as the queue has been ticked, which keeps the CPU
+        // responsive and lets the loop observe the map callback as soon as
+        // the copy completes.
+        //
+        // The loop is also BOUNDED: a lost device, a reset adapter or a
+        // stuck queue must not hang the render thread forever. The timeout
+        // turns a hang into an error the caller can report — and the
+        // retired `rx.recv()` had no timeout at all.
+        //
+        // The sleep BACKS OFF. A fixed 200 µs sleep means ~5000 driver polls
+        // per second of GPU time, and each poll is a driver round-trip: under
+        // load that overhead was visible as a half-second stall on a 4×4
+        // readback. A short first sleep keeps the common case tight, and the
+        // backoff bounds the number of polls for a slow copy.
+        const READBACK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+        const POLL_BACKOFF: [std::time::Duration; 4] = [
+            std::time::Duration::from_micros(50),
+            std::time::Duration::from_micros(200),
+            std::time::Duration::from_micros(1000),
+            std::time::Duration::from_micros(5000),
+        ];
+        let deadline = std::time::Instant::now() + READBACK_TIMEOUT;
+        let mut attempt: u32 = 0;
+        let map_result = loop {
+            self.device.device.poll(wgpu::Maintain::Poll);
+            match rx.try_recv() {
+                Ok(result) => {
+                    break result;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    anyhow::bail!(
+                        "[GPU_READBACK] the map callback channel closed before the readback resolved (frame {frame_idx})"
+                    );
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    if std::time::Instant::now() >= deadline {
+                        anyhow::bail!(
+                            "[GPU_READBACK] timed out after {READBACK_TIMEOUT:?} waiting for the GPU readback (frame {frame_idx})"
+                        );
+                    }
+                    // A short sleep, not a hot spin: the GPU needs wall time
+                    // to finish the copy.
+                    std::thread::sleep(POLL_BACKOFF[(attempt / 8) as usize % POLL_BACKOFF.len()]);
+                    attempt = attempt.saturating_add(1);
+                }
+            }
+        };
+        map_result
+            .context("Failed to map the readback buffer")?;
+
+        let data = buffer_slice.get_mapped_range();
+        let mut rgba = Vec::with_capacity((row_pitch * readback_h) as usize);
+        for row in 0..readback_h as usize {
+            let offset = row * padded_row_pitch as usize;
+            rgba.extend_from_slice(&data[offset..offset + row_pitch as usize]);
+        }
+        drop(data);
+        buffer.unmap();
+
+        // The slot is free again now: the map resolved, the bytes were copied
+        // out and the buffer is unmapped.
+        self.readback_ring
+            .release(buffer, readback_w, readback_h, padded_row_pitch);
+
+        // Stage 10: Final Output texture stats
+        log_texture_diag(
+            frame_idx, "readback", "readback", &rgba, readback_w, readback_h,
+        );
+
+        Ok(rgba)
+    }
+}

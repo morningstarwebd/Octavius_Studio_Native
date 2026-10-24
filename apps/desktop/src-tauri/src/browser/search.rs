@@ -438,7 +438,7 @@ pub fn web_search(
                     latency_ms: started.elapsed().as_millis() as u64,
                     retrieved_at_ms: now_ms(),
                 }),
-                Ok(fallback) => Err(
+                Ok(_fallback) => Err(
                     "AI_SEARCH_UNAVAILABLE: neither search engine returned usable results".into(),
                 ),
                 Err(error) => Err(error),
@@ -463,7 +463,7 @@ pub fn web_search(
                     latency_ms: started.elapsed().as_millis() as u64,
                     retrieved_at_ms: now_ms(),
                 }),
-                Ok(fallback) => Err(
+                Ok(_fallback) => Err(
                     "AI_SEARCH_UNAVAILABLE: neither search engine returned usable results".into(),
                 ),
                 Err(fallback_error) => {

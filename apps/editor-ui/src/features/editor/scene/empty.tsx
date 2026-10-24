@@ -1,4 +1,8 @@
-import { handleFileUpload } from "@/store/upload-store";
+import {
+	handleFileUpload,
+	addVideoWithAudioExtraction,
+	addFileToTimeline,
+} from "@/store/upload-store";
 import { MEDIA_ACCEPT } from "@/features/editor/media/detect/accept";
 import { Loader2, PlusIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -36,7 +40,29 @@ const SceneEmpty = () => {
 		input.multiple = true;
 		input.onchange = async () => {
 			const files = input.files ? Array.from(input.files) : [];
-			if (files.length > 0) await handleFileUpload(files);
+			if (files.length > 0) {
+				setIsLoading(true);
+				try {
+					const report = await handleFileUpload(files);
+					for (const upload of report.uploaded) {
+						if (upload.type === "video") {
+							const res = await addVideoWithAudioExtraction(upload);
+							if (!res.success && res.error) {
+								const { toast } = await import("sonner");
+								toast.error(`Timeline add failed: ${res.error}`);
+							}
+						} else {
+							const res = await addFileToTimeline(upload);
+							if (!res.success && res.error) {
+								const { toast } = await import("sonner");
+								toast.error(`Timeline add failed: ${res.error}`);
+							}
+						}
+					}
+				} finally {
+					setIsLoading(false);
+				}
+			}
 		};
 		input.click();
 	};

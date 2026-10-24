@@ -1,0 +1,61 @@
+/**
+ * panels/components/effect-section.tsx
+ * Collapsible section accordion components for effect and property rows.
+ */
+
+"use client";
+
+import React, { useState } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+
+export const EffectSection: React.FC<{
+  title: React.ReactNode;
+  children: React.ReactNode;
+  defaultOpen?: boolean;
+}> = ({ title, children, defaultOpen = true }) => {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className="border-b border-[rgba(255,255,255,0.04)]">
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(e) => e.key === 'Enter' && setOpen(!open)}
+        className="flex items-center gap-1.5 w-full px-2 py-[7px] text-[10px] font-light tracking-[0.12em] uppercase text-muted-foreground/70 hover:text-foreground/80 hover:bg-[rgba(255,255,255,0.02)] transition-colors cursor-pointer"
+      >
+        {open ? <ChevronDown className="w-2.5 h-2.5 shrink-0 opacity-50" /> : <ChevronRight className="w-2.5 h-2.5 shrink-0 opacity-50" />}
+        <span className="truncate">{title}</span>
+      </div>
+      {open && <div className="pb-0.5 pt-0.5">{children}</div>}
+    </div>
+  );
+};
+
+/**
+ * Phase B card polish: secondary controls collapse behind an "Advanced â–¾"
+ * disclosure (default CLOSED â€” "fewer simultaneous controls"). Pure UI
+ * grouping: the same control rows render inside; DSP metadata is untouched.
+ */
+export const AdvancedSection: React.FC<{
+  label: React.ReactNode;
+  children: React.ReactNode;
+}> = ({ label, children }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-1 pt-0.5 border-t border-border/20">
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(e) => e.key === 'Enter' && setOpen(!open)}
+        className="flex items-center gap-1 text-[8px] ui-monospace text-muted-foreground/60 hover:text-white/80 cursor-pointer select-none py-0.5"
+      >
+        {open ? <ChevronDown className="w-2 h-2" /> : <ChevronRight className="w-2 h-2" />}
+        <span>{label}</span>
+      </div>
+      {open && <div className="space-y-0.5 mt-0.5">{children}</div>}
+    </div>
+  );
+};
+
+

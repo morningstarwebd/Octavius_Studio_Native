@@ -640,7 +640,6 @@ pub fn apply_lumetri_full(pixels: &mut [u8], width: u32, height: u32, p: &Effect
                         corrected[2] += k * 0.5 * (1.0 - corrected[2]);
                     }
                     if p.lumetri_hsl_sharpen > 0.5 {
-                        let c = [r, g, b];
                         let mut blur = [0.0f32; 3];
                         for (dx, dy, wt) in [
                             (-1i64, -1i64, 1.0f32),

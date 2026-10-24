@@ -41,16 +41,32 @@ function clip(id: string, name: string, trackId: string, from: number, to: numbe
 
 const tools = buildEditorTools();
 
+const testExecOptions = {
+  toolCallId: "test-call",
+  messages: [],
+  context: undefined,
+};
+
+async function executeTool<T = Record<string, unknown>>(
+  tool: { execute?: (input: any, options: any) => Promise<unknown> } | undefined,
+  input: Record<string, unknown> = {},
+): Promise<T> {
+  if (!tool || typeof tool.execute !== "function") {
+    throw new Error("Tool has no execute function");
+  }
+  return (await tool.execute(input, testExecOptions)) as T;
+}
+
 test("select_clip resolves and sets selection", async () => {
   setEngineState({ clips: { c1: clip("c1", "Interview", "tV1", 0, 10000) } });
-  const r = await tools.select_clip.execute({ clipId: "c1" }, {});
+  const r = await executeTool<{ ok: boolean }>(tools.select_clip, { clipId: "c1" });
   assert.equal(r.ok, true);
   assert.equal(engineStore.getState().ui?.selection?.[0], "c1");
 });
 
 test("set_playhead moves the playhead and verifies", async () => {
   setEngineState({});
-  const r = await tools.set_playhead.execute({ timeMs: 5000 }, {});
+  const r = await executeTool<{ ok: boolean }>(tools.set_playhead, { timeMs: 5000 });
   assert.equal(r.ok, true);
   assert.equal(engineStore.getState().ui?.playheadTime, 5000);
 });
@@ -62,7 +78,7 @@ test("duplicate_clip creates a new clip", async () => {
     rootSequenceId: "seq1",
     sequences: { seq1: { id: "seq1", name: "Main", duration: 10000, fps: 30, canvas: { width: 1920, height: 1080 }, trackIds: ["tV1"] } as never },
   });
-  const r = await tools.duplicate_clip.execute({ clipId: "c1" }, {});
+  const r = await executeTool<{ ok: boolean; newClipId?: string }>(tools.duplicate_clip, { clipId: "c1" });
   assert.equal(r.ok, true);
   assert.ok(r.newClipId && r.newClipId !== "c1");
   assert.ok(engineStore.getState().clips[r.newClipId as string]);
@@ -75,7 +91,7 @@ test("clear_markers removes all markers", async () => {
       { id: "m2", timeMs: 2000, label: "", color: "color2", type: "sequence" },
     ],
   });
-  const r = await tools.clear_markers.execute({}, {});
+  const r = await executeTool<{ ok: boolean; removed?: number }>(tools.clear_markers, {});
   assert.equal(r.ok, true);
   assert.equal(r.removed, 2);
   assert.equal((engineStore.getState().timelineMarkers ?? []).length, 0);

@@ -24,7 +24,7 @@ use ner_muxer::Mp4Muxer;
 use octavius_core::model::Project;
 
 use crate::audio_chain::{render_project_audio, AUDIO_TARGET_CHANNELS, AUDIO_TARGET_RATE};
-use crate::scene::{project_to_state, render_monitor, render_monitor_with_providers};
+use crate::scene::{project_to_state, render_monitor_with_providers};
 
 /// Configure how the export samples the project timeline.
 #[derive(Debug, Clone)]
@@ -126,11 +126,6 @@ pub fn export_project_to_mp4_with_progress(
             );
         }
     }
-
-    let state = project_to_state(project);
-    let fps = config.fps.max(1);
-    let (width, height) = export_canvas(project, &config);
-    let total_frames = ((state.duration_ms / 1000.0) * fps as f64).round().max(1.0) as u32;
 
     // An empty provider map renders every media clip transparent — the same
     // defect the old preview had. Callers with real media must use
@@ -292,7 +287,7 @@ pub struct ExportSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use octavius_core::commands::{add_clip, add_track};
+    use crate::scene::render_monitor;
     use octavius_core::model::{
         create_empty_project, ClipType, TimeRange, TrackGroup, TrackType, Transform,
     };

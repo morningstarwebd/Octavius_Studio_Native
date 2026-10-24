@@ -1173,9 +1173,17 @@ export async function handleFileUpload(files: File[]): Promise<UploadReport> {
         uploaded.push(upload);
       } catch (error) {
         // Isolate per-file failures: one bad file must not abort the batch.
+        const reason = error instanceof Error ? error.message : String(error);
+        console.error(`[media-debug] File import failed for ${file.name}:`, error);
+        try {
+          const { toast } = await import("sonner");
+          toast.error(`Import failed for ${file.name}: ${reason}`);
+        } catch {
+          // Toast unavailable in headless context
+        }
         failed.push({
           name: file.name,
-          reason: error instanceof Error ? error.message : String(error),
+          reason,
         });
       }
     }

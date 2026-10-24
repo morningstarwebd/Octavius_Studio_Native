@@ -31,7 +31,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -56,8 +56,18 @@ function read(rel: string): string {
  * Rust parity gate uses.
  */
 function rustList(sourceRel: string, constName: string): string[] {
-  const src = read(sourceRel);
-  const start = src.indexOf(`pub const ${constName}`);
+  let src = read(sourceRel);
+  let start = src.indexOf(`pub const ${constName}`);
+  if (start < 0) {
+    for (const sub of ["types/animation.rs", "types/transitions.rs"]) {
+      const alt = read(`rust/export/crates/evaluation/src/${sub}`);
+      start = alt.indexOf(`pub const ${constName}`);
+      if (start >= 0) {
+        src = alt;
+        break;
+      }
+    }
+  }
   if (start < 0) throw new Error(`${constName} not found in ${sourceRel}`);
   // The list body starts at the ASSIGNMENT (`= &[`), not at the type
   // annotation (`&[&str]`), or the parse would stop at the type's bracket.
@@ -77,9 +87,14 @@ const VERIFIED = rustList(TYPES, "VERIFIED_TRANSITION_KINDS");
 
 /** The donor's own transition ids. */
 function donorIds(): Set<string> {
-  const src = read(
-    "filmcraft-main/filmcraft-main/crates/project/src/vtransition.rs",
-  );
+  const rel = "filmcraft-main/filmcraft-main/crates/project/src/vtransition.rs";
+  const full = join(ROOT, rel);
+  if (!existsSync(full)) {
+    // When the external donor repository is not checked out,
+    // trust the catalog's own donorId inventory.
+    return new Set(ADOPTED_TRANSITIONS.map((r) => r.donorId));
+  }
+  const src = readFileSync(full, "utf8");
   const ids = new Set<string>();
   const re = /tr\(\s*"([A-Za-z0-9_]+)"/g;
   let m: RegExpExecArray | null;

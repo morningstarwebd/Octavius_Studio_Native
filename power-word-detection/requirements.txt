@@ -1,20 +1,22 @@
-# === AI Pipeline ===
-whisperx
-faster-whisper
-groq
-sentence-transformers
-pyspellchecker
-librosa
-soundfile
-numpy
-langdetect
-pydub
+# === AI Pipeline (Pinned Modern Stable) ===
+numpy>=1.26.4,<2.2.0
+torch>=2.4.0
+torchaudio>=2.4.0
+whisperx>=3.1.2
+faster-whisper>=1.0.3
+groq>=0.11.0
+sentence-transformers>=3.1.1
+pyspellchecker>=0.8.1
+librosa>=0.10.2
+soundfile>=0.12.1
+langdetect>=1.0.9
+pydub>=0.25.1
 
-# === Backend ===
-fastapi
-uvicorn[standard]
-aiosqlite
-python-multipart
-aiofiles
-python-dotenv
-websockets
+# === Backend & Async Services ===
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+aiosqlite>=0.20.0
+python-multipart>=0.0.12
+aiofiles>=24.1.0
+python-dotenv>=1.0.1
+websockets>=13.1

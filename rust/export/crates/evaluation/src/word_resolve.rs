@@ -404,7 +404,7 @@ pub fn resolve_text_group_box(
 
 // ─── Style → canonical decoration conversions ──────────────────────────────
 
-fn color_from_rgba(c: [u8; 4]) -> CanonicalColor {
+pub fn color_from_rgba(c: [u8; 4]) -> CanonicalColor {
     CanonicalColor {
         r: c[0],
         g: c[1],
@@ -413,7 +413,7 @@ fn color_from_rgba(c: [u8; 4]) -> CanonicalColor {
     }
 }
 
-fn canonical_shadow(style: &TypographyStyle) -> Option<CanonicalShadow> {
+pub fn canonical_shadow(style: &TypographyStyle) -> Option<CanonicalShadow> {
     style.box_shadow.map(|s| CanonicalShadow {
         x: s.x,
         y: s.y,
@@ -422,14 +422,14 @@ fn canonical_shadow(style: &TypographyStyle) -> Option<CanonicalShadow> {
     })
 }
 
-fn canonical_stroke(style: &TypographyStyle) -> Option<CanonicalStroke> {
+pub fn canonical_stroke(style: &TypographyStyle) -> Option<CanonicalStroke> {
     style.stroke.map(|s| CanonicalStroke {
         width: s.width,
         color: color_from_rgba(s.color),
     })
 }
 
-fn canonical_glow(style: &TypographyStyle) -> Option<CanonicalGlow> {
+pub fn canonical_glow(style: &TypographyStyle) -> Option<CanonicalGlow> {
     style.glow.map(|g| CanonicalGlow {
         amount: g.amount,
         radius: g.radius,
@@ -437,7 +437,7 @@ fn canonical_glow(style: &TypographyStyle) -> Option<CanonicalGlow> {
     })
 }
 
-fn canonical_gradient(style: &TypographyStyle) -> Option<CanonicalGradient> {
+pub fn canonical_gradient(style: &TypographyStyle) -> Option<CanonicalGradient> {
     style.text_gradient.as_ref().map(|g| CanonicalGradient {
         angle: g.angle,
         stops: g
@@ -454,7 +454,7 @@ fn canonical_gradient(style: &TypographyStyle) -> Option<CanonicalGradient> {
 /// Convert the box background gradient (2 color stops as CSS strings) to the
 /// canonical shape: angle + two stops at positions 0.0 and 1.0. The linear/
 /// radial kind is not carried in the canonical gradient.
-fn canonical_box_gradient(g: &BoxGradient) -> CanonicalGradient {
+pub fn canonical_box_gradient(g: &BoxGradient) -> CanonicalGradient {
     CanonicalGradient {
         angle: g.angle,
         stops: vec![

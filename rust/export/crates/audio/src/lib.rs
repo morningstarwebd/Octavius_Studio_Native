@@ -94,7 +94,7 @@ impl AudioMixer {
                                 decoded.duration_secs
                             );
 
-                            let mut samples = decoded.samples.clone();
+                            let samples = decoded.samples.clone();
                             let channels = decoded.channels.max(1);
 
                             // 1. Resample to target rate first (rack math is sr-agnostic but timing is not).

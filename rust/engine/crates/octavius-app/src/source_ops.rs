@@ -361,8 +361,6 @@ pub fn has_track_of_type(project: &Project, audio: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use octavius_core::commands::add_track;
-    use octavius_core::model::create_empty_project;
 
     /// `Clip` does not derive `Default` (it has many optional fields), so the
     /// test builds the remaining fields from one base value.
@@ -446,7 +444,7 @@ mod tests {
     #[test]
     fn insert_without_in_out_uses_full_duration() {
         let mut store = Store::new("t");
-        let mut s = audio_state(500.0);
+        let s = audio_state(500.0);
         let tid = insert_to_timeline(&mut store, &s, None).expect("returns track id");
         // Cold-open has A1; an audio source lands there.
         let track = store.project.tracks.get(&tid).unwrap();

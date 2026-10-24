@@ -1,0 +1,613 @@
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+use anyhow::Result;
+use tracing::{debug, info};
+
+use crate::VideoFrame;
+
+use super::types::*;
+
+impl StreamingVideoProvider {
+    /// Non-blocking peek outcomes since construction: `(hits, misses)`.
+    /// A healthy playing stream shows hits climbing and misses only around
+    /// seeks and stream (re)opens; misses climbing every tick means the
+    /// decoder cannot keep up and the renderer is holding frames.
+    pub fn try_peek_stats(&self) -> (u64, u64) {
+        (
+            self.try_hits.load(Ordering::Relaxed),
+            self.try_misses.load(Ordering::Relaxed),
+        )
+    }
+
+
+    /// How many live source windows this cursor currently holds.
+    ///
+    /// One cursor can hold more than one window when a transition's two sides
+    /// map to distant timestamps in the same source. The count is the
+    /// capacity that [`Self::capacity_deferrals`] measures against.
+    pub fn live_window_count(&self) -> usize {
+        match &*lock_state(&self.state, "live_window_count") {
+            StreamState::Live(streams) => streams.len(),
+            StreamState::Idle => 0,
+        }
+    }
+
+
+    /// How many requests were DEFERRED because the live-window pool was full.
+    ///
+    /// A non-zero count is the capacity diagnosis: the project asked for more
+    /// concurrent source windows than one cursor can serve. The answer was a
+    /// typed deferral — never an eviction of a cursor another consumer may
+    /// still be reading, and never a frame from the wrong timestamp.
+    pub fn capacity_deferrals(&self) -> u64 {
+        self.capacity_deferrals.load(Ordering::Relaxed)
+    }
+
+
+    /// How often a window was recycled to make room for a request the pool
+    /// could not otherwise serve. A non-zero count means the pool WAS full
+    /// at least once and the request was rescued instead of being deferred
+    /// forever (see [`Self::window_recycles`]).
+    pub fn recycled_windows(&self) -> u64 {
+        self.window_recycles.load(Ordering::Relaxed)
+    }
+
+
+    /// Open (or reuse) the live source window for `time_ms`.
+    ///
+    /// Returns the typed capacity error ([`CAPACITY_EXHAUSTED`]) when every
+    /// live-window slot is already taken. The caller can recognise the
+    /// outcome by the error's prefix — the request was DEFERRED, not served
+    /// from the wrong timestamp, and no cursor was evicted to make room.
+    ///
+    /// This is the same path the background warmer takes; it is public so the
+    /// capacity contract can be asserted directly rather than inferred from a
+    /// log line.
+    pub fn ensure_source_window(&self, time_ms: f64) -> Result<()> {
+        self.ensure_live_shared(time_ms, self.frame_duration_ms(), true, true, "")
+            .map(|_| ())
+    }
+
+
+    /// Open (or reuse) the live source window for `time_ms` on behalf of a
+    /// named consumer (the clip's own provider key).
+    ///
+    /// The consumer's OWN window is repositioned for it; another consumer's
+    /// window is never moved. This is the contract the preview relies on:
+    /// two clips of the same file that are live at the same instant each
+    /// hold a source position, and neither may steal the other's cursor.
+    pub fn ensure_source_window_for(&self, consumer: &str, time_ms: f64) -> Result<()> {
+        self.ensure_live_shared(time_ms, self.frame_duration_ms(), true, true, consumer)
+            .map(|_| ())
+    }
+
+
+    /// Exactly one round of the `get_frame` wait loop — discard stale fronts,
+    /// serve an in-tolerance front — with no waiting, no fallback decode, no
+    /// spawn, no kill, and no join. The `state` lock is held only to clone
+    /// the live child's shared handle (microseconds); every slow operation
+    /// (child spawn/teardown, EOS discovery) belongs to [`Self::prime_for`]
+    /// on the background warmer thread. A peek that spawned or killed inline
+    /// measured hundreds of milliseconds of "decode" on the live render
+    /// thread — the 1,122.5 ms live overrun in the Oct log.
+    ///
+    /// Opening or repositioning the child is FORBIDDEN here. An uncovered,
+    /// dead, or absent child reports a miss so the caller holds its last
+    /// frame; the warmer's prime pass (fed by the same warm queue every live
+    /// tick) performs the kill/spawn off-loop.
+    ///
+    /// `consumer` names the clip this peek belongs to (its provider key).
+    /// When the provider holds windows for more than one consumer, only the
+    /// window OWNED by this consumer may serve the request — otherwise a peek
+    /// could read another clip's cursor and return the wrong source
+    /// timestamp. An empty consumer keeps the legacy "any window may serve"
+    /// behaviour.
+    pub(crate) fn try_peek_frame(&self, time_ms: f64, consumer: &str) -> Option<VideoFrame> {
+        let tick = self.live_tick.load(Ordering::Relaxed);
+        let frame_idx = self.frame_index(time_ms);
+        if let Some(hit) = self.cache.lock().unwrap().get(&frame_idx).cloned() {
+            self.try_hits.fetch_add(1, Ordering::Relaxed);
+            return Some(hit);
+        }
+        let frame_duration_ms = self.frame_duration_ms();
+        let target_ms = self.clamp_target(time_ms);
+        // Proven dead tail: never spawn, reposition, or wait here. Serve the
+        // held final frame when the persistent fallback already memoized it;
+        // otherwise miss so the caller holds its last frame (the blocking
+        // path resolves through the step-back fallback). Either way this tick
+        // costs no child and no decode — without this, every tail tick past
+        // coverage killed a healthy stream and spawned a dead child.
+        //
+        // The fallback handle is cloned under a microsecond lock and queried
+        // OUTSIDE it: the slot lock is held across whole fallback decodes by
+        // `single_frame_fallback` (serializing same-asset rescues), and a
+        // peek parked on it would block on a multi-second decode.
+        if self.tail_wait_skippable(time_ms) {
+            let fallback = self
+                .fallback
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            return match fallback.and_then(|provider| provider.eos_cached(time_ms)) {
+                Some(frame) => {
+                    self.memoize(frame_idx, frame.clone());
+                    self.try_hits.fetch_add(1, Ordering::Relaxed);
+                    Some(frame)
+                }
+                None => {
+                    self.try_misses.fetch_add(1, Ordering::Relaxed);
+                    self.note_miss_reason("dead-tail-unmemoized");
+                    debug!(
+                        target: "native_preview",
+                        live_tick = tick,
+                        frame_index = self.frame_index.load(Ordering::Relaxed),
+                        requested_source_ms = time_ms,
+                        target_ms = target_ms,
+                        consumer = consumer,
+                        "video.peek-miss reason=dead-tail-unmemoized",
+                    );
+                    None
+                }
+            };
+        }
+        // Clone the live handle under a short lock, then work on the clone
+        // with NO provider-level lock held. Uncovered/dead/absent children
+        // are the warmer's job (prime), never this tick's.
+        //
+        // WINDOW OWNERSHIP: when this provider holds a window OWNED by this
+        // consumer, only that window may answer — another clip's window may
+        // sit at a different source timestamp. When it holds none (a
+        // provider serving a single position, or a caller that never named a
+        // consumer), any covering window may answer, exactly as before: the
+        // coverage check still guarantees the frame comes from the requested
+        // source timestamp.
+        let shared = {
+            let state = lock_state(&self.state, "try_get_frame.peek");
+            match &*state {
+                StreamState::Live(streams) => {
+                    let owned_exists = !consumer.is_empty()
+                        && streams.iter().any(|stream| stream.consumer == consumer);
+                    streams
+                        .iter()
+                        .filter(|stream| !owned_exists || stream.consumer == consumer)
+                        .find_map(|stream| {
+                            (!*stream.shared.dead.lock().unwrap()
+                                && Self::shared_covers(
+                                    &stream.shared,
+                                    target_ms,
+                                    frame_duration_ms,
+                                ))
+                            .then(|| Arc::clone(&stream.shared))
+                        })
+                }
+                StreamState::Idle => None,
+            }
+        };
+        let Some(shared) = shared else {
+            self.try_misses.fetch_add(1, Ordering::Relaxed);
+            self.note_miss_reason("stream-not-covering");
+            debug!(
+                target: "native_preview",
+                live_tick = tick,
+                frame_index = self.frame_index.load(Ordering::Relaxed),
+                requested_source_ms = time_ms,
+                target_ms = target_ms,
+                consumer = consumer,
+                live_windows = self.live_window_count(),
+                capacity_deferrals = self.capacity_deferrals(),
+                restarts = self.stream_restarts(),
+                "video.peek-miss reason=stream-not-covering",
+            );
+            return None;
+        };
+        let tol = frame_duration_ms * 0.5;
+        let mut buf = shared.buf.lock().unwrap();
+        // Drop-late at the source: fronts older than the request are already
+        // late and must never be presented — discard exactly like the wait
+        // loop's first round, then serve an in-tolerance front or miss.
+        // Cheap (pointer moves under one short lock); the reader is woken so
+        // freed slots keep it producing toward the target.
+        let mut freed = false;
+        while buf.front().is_some_and(|f| f.pts_ms < target_ms - tol) {
+            if let Some(old) = buf.pop_front() {
+                *shared.last_served_ms.lock().unwrap() = old.pts_ms;
+                freed = true;
+            }
+        }
+        if freed {
+            shared.cvar.notify_one();
+        }
+        let hit = match buf.front() {
+            Some(front) if (front.pts_ms - target_ms).abs() <= tol => {
+                let hit = buf.pop_front().expect("front checked");
+                *shared.last_served_ms.lock().unwrap() = hit.pts_ms;
+                {
+                    let mut served = shared.served_count.lock().unwrap();
+                    *served += 1;
+                }
+                shared.cvar.notify_one();
+                Some(hit)
+            }
+            _ => None,
+        };
+        drop(buf);
+        match hit {
+            Some(frame) => {
+                self.memoize(frame_idx, frame.clone());
+                self.try_hits.fetch_add(1, Ordering::Relaxed);
+                Some(frame)
+            }
+            None => {
+                self.try_misses.fetch_add(1, Ordering::Relaxed);
+                self.note_miss_reason("buffer-empty");
+                debug!(
+                    target: "native_preview",
+                    live_tick = tick,
+                    frame_index = self.frame_index.load(Ordering::Relaxed),
+                    requested_source_ms = time_ms,
+                    target_ms = target_ms,
+                    consumer = consumer,
+                    "video.peek-miss reason=buffer-empty",
+                );
+                None
+            }
+        }
+    }
+
+
+    /// Ensure a live child covers `target_ms`, performing kill/spawn work
+    /// OUTSIDE the provider-level lock and swapping under it. Used by the
+    /// blocking path (`get_frame`) and the background primer
+    /// (`prime_for`) — never by the live peek. Returns the shared handle the
+    /// caller then works on lock-free, plus (covered, kill_us, spawn_us) for
+    /// the stall record.
+    ///
+    /// `replace_dead`: the primer passes true (recovering a dead child is
+    /// its job); `get_frame` passes false so a dead child keeps serving its
+    /// buffered frames first and falls back exactly like before — an eager
+    /// respawn here would restart the child at every tail tick (the
+    /// sequential-playback single-child contract) and re-run EOF discovery
+    /// per frame.
+    pub(crate) fn ensure_live_shared(
+        &self,
+        target_ms: f64,
+        frame_duration_ms: f64,
+        replace_dead: bool,
+        allow_concurrent_windows: bool,
+        consumer: &str,
+    ) -> Result<(Arc<Shared>, bool, u64, u64)> {
+        let _ensure = self.ensure_lock.lock().unwrap_or_else(|p| p.into_inner());
+        // Fast path: clone the handle and go. A covering child qualifies,
+        // as does a dead one with the request at/after the last served
+        // frame when the caller has no replacement duty: the wait episode
+        // drains the remaining buffer, observes `dead`, and falls back —
+        // an eager respawn here would restart the child at every tail tick
+        // (EOF churn: the sequential-playback single-child contract).
+        // Genuine repositions fall through to the replace path below: an
+        // uncovered live child (a seek), a dead child under the primer, and
+        // a backward seek over a dead child (target behind last served).
+        {
+            let state = lock_state(&self.state, "ensure_live_shared.fast-path");
+            if let StreamState::Live(streams) = &*state {
+                // The consumer's OWN window answers its request; a window
+                // owned by another consumer is used only when this consumer
+                // has none yet (a single-position provider, or a first prime).
+                let owned_exists = !consumer.is_empty()
+                    && streams.iter().any(|stream| stream.consumer == consumer);
+                if let Some(stream) = streams
+                    .iter()
+                    .filter(|stream| !owned_exists || stream.consumer == consumer)
+                    .find(|stream| {
+                        let dead = *stream.shared.dead.lock().unwrap();
+                        // The coverage test is the ONE test — it knows the
+                        // child's first frame, so it never claims to cover a
+                        // request the child cannot produce.
+                        let covers =
+                            Self::shared_covers(&stream.shared, target_ms, frame_duration_ms);
+                        let served = *stream.shared.last_served_ms.lock().unwrap();
+                        (covers && (!dead || !replace_dead))
+                            || (dead
+                                && !replace_dead
+                                && target_ms >= served - frame_duration_ms * 1.5)
+                    })
+                {
+                    return Ok((Arc::clone(&stream.shared), true, 0, 0));
+                }
+            }
+        }
+        // The live primer may keep a second stream for the two sides of a
+        // transition that map to distant timestamps in the same source. The
+        // blocking random-access path retains the original single-cursor
+        // behavior: each uncovered seek replaces the child, preserving its
+        // exact seek/PTS semantics.
+        //
+        // CAPACITY EXHAUSTION IS EXPLICIT. When the pool is full, the request
+        // is DEFERRED with a typed error — never served by evicting a cursor
+        // that another consumer may still be reading.
+        //
+        // The old behaviour killed the "furthest" stream and spawned a new
+        // one in its place. That is a silent eviction of a resource whose
+        // owner is not known to this provider: the stream that was killed may
+        // be the one the render is currently reading, and the next frame of
+        // that clip pays a full respawn. Deferring is honest — the request
+        // simply is not warmed, and the render path opens the window it needs
+        // on its own terms.
+        //
+        // What this can NEVER do is publish a frame from the wrong source
+        // timestamp: `try_peek_frame` only serves a stream whose buffered
+        // range COVERS the requested timestamp, and the blocking path
+        // replaces its cursor rather than serving a stale frame.
+        //
+        // ONE WINDOW PER CONSUMER (the `consumer` argument)
+        // ---------------------------------------------------
+        // When the caller names a consumer (the clip's own provider key), the
+        // pool becomes OWNED: the consumer's own window is repositioned for
+        // it, never another consumer's. Without that, a provider serving two
+        // clips of the same file kept BOTH windows forever, the pool filled
+        // up, and every later request was deferred — a permanent starvation,
+        // because the live path only peeks and never opens a window.
+        //
+        // RECYCLING (the escape hatch)
+        // ----------------------------
+        // When the pool is full and the consumer has no window of its own,
+        // a window that NOBODY has read since it was opened is recycled: it
+        // cannot be the cursor the render is reading, so taking it cannot
+        // move a live picture. The count of recycles is exposed so the
+        // terminal can show that the pool was rescued rather than starved.
+        let mut recycled: Option<Stream> = None;
+        let mut repositioned = false;
+        let old = {
+            let mut state = lock_state(&self.state, "ensure_live_shared.slow-path");
+            match &mut *state {
+                // PER-CONSUMER POOL: the consumer's OWN window is repositioned
+                // for it — never another consumer's. Without this a provider
+                // serving two clips of the same file kept BOTH windows
+                // forever, the pool filled up, and every later request was
+                // deferred: a permanent starvation, because the live path
+                // only peeks and never opens a window.
+                StreamState::Live(streams)
+                    if allow_concurrent_windows && !consumer.is_empty() =>
+                {
+                    if let Some(index) = streams
+                        .iter()
+                        .position(|stream| stream.consumer == consumer)
+                    {
+                        // The consumer's own window: moving it cannot disturb
+                        // another clip.
+                        recycled = Some(streams.remove(index));
+                        repositioned = true;
+                        None
+                    } else if streams.len() < MAX_LIVE_STREAMS {
+                        // Room for one more window: open one for this consumer.
+                        None
+                    } else if let Some(index) = streams
+                        .iter()
+                        .position(|stream| Self::window_is_quiet(stream))
+                    {
+                        // The pool is full and no window of ours exists: take
+                        // one that NOBODY has read since it was opened. It
+                        // cannot be the cursor the render is reading, so
+                        // taking it cannot move a picture that is on screen.
+                        recycled = Some(streams.remove(index));
+                        None
+                    } else {
+                        let open = streams.len();
+                        drop(state);
+                        self.capacity_deferrals.fetch_add(1, Ordering::Relaxed);
+                        ner_protocol::perf::perf().decoder_capacity_deferred();
+                        return Err(anyhow::anyhow!(
+                            "{CAPACITY_EXHAUSTED}: {open} live source windows are already open \
+                             (max {MAX_LIVE_STREAMS}); the request for {target_ms} ms is DEFERRED, \
+                             not served by evicting a cursor another consumer may still be reading",
+                        ));
+                    }
+                }
+                StreamState::Live(streams) if allow_concurrent_windows => {
+                    if streams.len() < MAX_LIVE_STREAMS {
+                        None
+                    } else {
+                        let open = streams.len();
+                        drop(state);
+                        self.capacity_deferrals.fetch_add(1, Ordering::Relaxed);
+                        ner_protocol::perf::perf().decoder_capacity_deferred();
+                        return Err(anyhow::anyhow!(
+                            "{CAPACITY_EXHAUSTED}: {open} live source windows are already open \
+                             (max {MAX_LIVE_STREAMS}); the request for {target_ms} ms is DEFERRED, \
+                             not served by evicting a cursor another consumer may still be reading",
+                        ));
+                    }
+                }
+                StreamState::Live(_) => match std::mem::replace(&mut *state, StreamState::Idle) {
+                    StreamState::Live(streams) => Some(streams),
+                    StreamState::Idle => None,
+                },
+                StreamState::Idle => None,
+            }
+        };
+        let mut kill_us = 0u64;
+        if let Some(mut stream_or_streams) = old {
+            let kill_t0 = std::time::Instant::now();
+            for stream in &mut stream_or_streams {
+                Self::kill_stream(stream);
+            }
+            kill_us = kill_t0.elapsed().as_micros() as u64;
+        }
+        if let Some(mut victim) = recycled.take() {
+            let kill_t0 = std::time::Instant::now();
+            Self::kill_stream(&mut victim);
+            kill_us += kill_t0.elapsed().as_micros() as u64;
+            if repositioned {
+                debug!(
+                    target: "native_preview",
+                    live_tick = self.live_tick.load(Ordering::Relaxed),
+                    consumer = consumer,
+                    target_ms = target_ms,
+                    "video.window-repositioned (the consumer's own window)",
+                );
+            } else {
+                self.window_recycles.fetch_add(1, Ordering::Relaxed);
+                ner_protocol::perf::perf().decoder_window_recycled();
+                info!(
+                    target: "native_preview",
+                    live_tick = self.live_tick.load(Ordering::Relaxed),
+                    consumer = consumer,
+                    target_ms = target_ms,
+                    "video.window-recycled (the recycled window had not been read since it was opened)",
+                );
+            }
+        }
+        let spawn_t0 = std::time::Instant::now();
+        let stream = self.spawn_stream(target_ms, consumer)?;
+        let spawn_us = spawn_t0.elapsed().as_micros() as u64;
+        let shared = Arc::clone(&stream.shared);
+        {
+            let mut state = lock_state(&self.state, "ensure_live_shared.install");
+            match &mut *state {
+                StreamState::Idle => *state = StreamState::Live(vec![stream]),
+                StreamState::Live(streams) => streams.push(stream),
+            }
+            ner_protocol::perf::perf().decoder_windows_live(Self::streams_len(&state));
+        }
+        debug!(
+            target: "native_preview",
+            live_tick = self.live_tick.load(Ordering::Relaxed),
+            target_ms = target_ms,
+            consumer = consumer,
+            kill_us = kill_us,
+            spawn_us = spawn_us,
+            restarts = self.stream_restarts(),
+            live_windows = self.live_window_count(),
+            "video.stream-ensure",
+        );
+        Ok((shared, false, kill_us, spawn_us))
+    }
+
+
+    /// True when nobody has read this window since it was opened.
+    ///
+    /// A window whose own served count has not advanced past the
+    /// provider-wide read counter it was opened at is provably not the
+    /// cursor the live tick is reading — so recycling it cannot move a
+    /// picture that is on screen.
+    pub(crate) fn window_is_quiet(stream: &Stream) -> bool {
+        let served = *stream.shared.served_count.lock().unwrap();
+        served == 0
+    }
+
+
+    /// How many source windows the provider currently holds.
+    pub(crate) fn streams_len(state: &StreamState) -> u64 {
+        match state {
+            StreamState::Live(streams) => streams.len() as u64,
+            StreamState::Idle => 0,
+        }
+    }
+
+
+    /// True when a live child can serve `target_ms` right now.
+    ///
+    /// The blocking path asks this BEFORE it opens a child: a request in the
+    /// source tail that no child covers has no streaming answer (the child's
+    /// first frame would be past the end of the stream), so it goes straight
+    /// to the single-frame path instead of paying for a doomed spawn.
+    pub(crate) fn has_covering_window(&self, target_ms: f64) -> bool {
+        let frame_duration_ms = self.frame_duration_ms();
+        let state = lock_state(&self.state, "has_covering_window");
+        match &*state {
+            StreamState::Live(streams) => streams.iter().any(|stream| {
+                !*stream.shared.dead.lock().unwrap()
+                    && Self::shared_covers(&stream.shared, target_ms, frame_duration_ms)
+            }),
+            StreamState::Idle => false,
+        }
+    }
+
+
+    pub(crate) fn frame_index(&self, time_ms: f64) -> i64 {
+        (time_ms * self.fps / 1000.0).round() as i64
+    }
+
+
+    pub(crate) fn frame_duration_ms(&self) -> f64 {
+        if self.fps > 0.0 {
+            1000.0 / self.fps
+        } else {
+            33.333
+        }
+    }
+
+
+    /// Same EOF clamp as the single-frame path: never ask ffmpeg for a
+    /// timestamp past the last decodable frame.
+    ///
+    /// With the probe's last-packet PTS this is the media's REAL last frame;
+    /// without it, the container's estimate (one frame back).
+    pub(crate) fn clamp_target(&self, target_ms: f64) -> f64 {
+        let max_ms = self
+            .last_pts_ms
+            .unwrap_or_else(|| (self.duration_ms - self.frame_duration_ms()).max(0.0));
+        target_ms.min(max_ms)
+    }
+
+
+    /// The media's effective duration: the VIDEO stream's real end when the
+    /// probe established it, otherwise the container's duration.
+    ///
+    /// Every "how close to the end are we?" question must be asked about the
+    /// VIDEO: a file with a longer audio track has a container that runs on
+    /// past the last picture.
+    pub(crate) fn effective_duration_ms(&self) -> f64 {
+        match self.last_pts_ms {
+            Some(last) => (last + self.frame_duration_ms()).max(0.0),
+            None => self.duration_ms,
+        }
+    }
+
+
+    pub(crate) fn memoize(&self, frame_idx: i64, frame: VideoFrame) {
+        let mut cache = self.cache.lock().unwrap();
+        if cache.len() >= self.cache_size {
+            if let Some(min_key) = cache.keys().min().copied() {
+                cache.remove(&min_key);
+            }
+        }
+        cache.insert(frame_idx, frame);
+    }
+
+
+    /// True when the live child can serve `target_ms` without restarting:
+    /// sequential next frames, same-frame tolerance, and forward jumps inside
+    /// the decode-and-discard window. Anything else (idle, backward, far
+    /// forward) needs a fresh child positioned at the request.
+    /// Coverage from the shared handle alone (no `state` lock needed): the
+    /// peek path and the primer use this after cloning the `Arc`, so neither
+    /// ever holds the provider-level lock across anything slow.
+    ///
+    /// The child's FIRST frame is its seek position — it can never produce
+    /// anything earlier. That lower bound is enforced here (see
+    /// [`Shared::first_pts_ms`]): without it a child seeked one frame ahead
+    /// claimed to cover the frame the renderer was asking for, so the
+    /// warmer never repositioned it and the frame never arrived.
+    pub(crate) fn shared_covers(shared: &Shared, target_ms: f64, frame_duration_ms: f64) -> bool {
+        let served = *shared.last_served_ms.lock().unwrap();
+        let diff = target_ms - served;
+        if diff < -frame_duration_ms * 1.5
+            || diff > frame_duration_ms * FORWARD_DISCARD_MAX_FRAMES as f64
+        {
+            return false;
+        }
+        // The child can only ever produce frames at or after its seek
+        // position. Half a frame of slack absorbs the seek's own rounding.
+        target_ms >= shared.first_pts_ms - frame_duration_ms * 0.5
+    }
+
+
+    /// Stall predicate for the wait episode: the child pushed nothing since
+    /// `last_progress`. Pure so the cutoff wiring is unit-testable without
+    /// spawning ffmpeg.
+    pub(crate) fn arrival_stalled(last_progress: std::time::Instant, now: std::time::Instant) -> bool {
+        now.duration_since(last_progress) > NO_ARRIVAL_CUTOFF
+    }
+
+}

@@ -47,3 +47,13 @@ ner-preflight = { path = "../export/crates/preflight" }
 ner-render-graph = { path = "../export/crates/render-graph" }
 ner-forensic = { path = "../export/crates/forensic" }
 cpal = "0.15"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2

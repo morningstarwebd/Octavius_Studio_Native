@@ -140,10 +140,18 @@ export function useBrowserWorkspaceOpen(): boolean {
 
 /** Subscribe to the minimized flag (menu tick + pill label re-render on it). */
 export function useBrowserWorkspaceMinimized(): boolean {
-	return useSyncExternalStore(subscribe, isBrowserWorkspaceMinimized, () => false);
+	return useSyncExternalStore(
+		subscribe,
+		isBrowserWorkspaceMinimized,
+		() => false,
+	);
 }
 
 /** Subscribe to the derived visible value for the menu checkbox. */
 export function useBrowserWorkspaceVisible(): boolean {
-	return useSyncExternalStore(subscribe, isBrowserWorkspaceVisible, () => false);
+	return useSyncExternalStore(
+		subscribe,
+		isBrowserWorkspaceVisible,
+		() => false,
+	);
 }

@@ -320,12 +320,29 @@ pub fn available_encoders() -> &'static std::collections::HashSet<String> {
     })
 }
 
+/// Hardware-accelerated video encoders for a codec, in order of performance and reliability.
+pub fn hw_accelerated_encoders(codec: VideoCodec) -> &'static [&'static str] {
+    match codec {
+        VideoCodec::H264 => &["h264_nvenc", "h264_qsv", "h264_amf"],
+        VideoCodec::H265 => &["hevc_nvenc", "hevc_qsv", "hevc_amf"],
+        VideoCodec::Av1 => &["av1_nvenc", "av1_qsv", "av1_amf"],
+        VideoCodec::Vp9 => &["vp9_qsv", "vp9_vaapi"],
+        VideoCodec::Vp8 => &["vp8_vaapi"],
+        _ => &[],
+    }
+}
+
 /// Pick the best encoder for a codec that this ffmpeg build actually has.
 ///
-/// Falls back to the preferred name when the probe produced nothing, so a probe
-/// problem degrades to today's behaviour rather than to a refusal.
+/// Prioritizes hardware-accelerated encoders (NVENC, QuickSync, AMF) when present,
+/// falling back to the software preferred candidate list if hardware encoding is
+/// unsupported or when the probe produced nothing.
 pub fn resolve_encoder(codec: VideoCodec) -> Option<&'static str> {
     let available = available_encoders();
+    let hw_candidates = hw_accelerated_encoders(codec);
+    if let Some(hw) = hw_candidates.iter().find(|name| available.iter().any(|a| a == *name)) {
+        return Some(*hw);
+    }
     let candidates = preferred_encoders(codec);
     if available.is_empty() {
         return candidates.first().copied();

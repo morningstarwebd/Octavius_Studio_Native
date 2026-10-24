@@ -21,7 +21,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -68,7 +68,7 @@ function rustKindTable(file: string, name: string): string[] {
 }
 
 const RUST_CPU_KINDS = rustKindTable(
-  "rust/export/crates/renderer/src/lib.rs",
+  "rust/export/crates/renderer/src/types.rs",
   "CPU_EFFECT_KINDS",
 );
 const RUST_AUDIO_KINDS = rustKindTable(
@@ -76,15 +76,27 @@ const RUST_AUDIO_KINDS = rustKindTable(
   "AUDIO_DSP_KINDS",
 );
 const RUST_GPU_KINDS = rustKindTable(
-  "rust/export/crates/gpu/src/executor.rs",
+  "rust/export/crates/gpu/src/executor/tests.rs",
   "ALL_EFFECT_KINDS",
 );
 const RUST_ENGINE_REGISTRY = [
   ...new Set(
-    [...readFileSync(
-      join(REPO, "rust/engine/crates/octavius-core/src/effects_registry.rs"),
-      "utf8",
-    ).matchAll(/kind: "([a-z0-9-]+)"/g)].map((m) => m[1]),
+    readdirSync(
+      join(REPO, "rust/engine/crates/octavius-core/src/effects_registry"),
+    )
+      .filter((f) => f.endsWith(".rs"))
+      .flatMap((f) =>
+        [
+          ...readFileSync(
+            join(
+              REPO,
+              "rust/engine/crates/octavius-core/src/effects_registry",
+              f,
+            ),
+            "utf8",
+          ).matchAll(/kind: "([a-z0-9-]+)"/g),
+        ].map((m) => m[1]),
+      ),
   ),
 ];
 

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * scripts/cert/native-cert.ts â€” Native feature certification harness (Milestone 2)
  *
  * Drives the REAL production pipeline end-to-end:
@@ -26,7 +26,7 @@ const RUNTIME_ROOT = path.resolve(__dirname, "../../../native-export-runtime");
 const RUNTIME_EXE = path.join(RUNTIME_ROOT, "target/debug/native-export-runtime.exe");
 const WS_PORT = 9876;
 
-import type { Clip, Track } from "../../src/features/editor/engine/engine-core";
+import type { Clip, Track, AppliedEffect } from "../../src/features/editor/engine/engine-core";
 import { nanoid, createEmptyProject } from "../../src/features/editor/engine/engine-core";
 import type { Project } from "../../src/features/editor/engine/engine-core";
 import { createExportSnapshot } from "../../src/features/editor/render/export/snapshot";
@@ -239,17 +239,17 @@ const BACKGROUND_SCENARIOS: Array<{
 // Uses editor-canonical appliedEffects (kind + editor param names); the native
 // evaluator normalizes them. Probes inspect decoded MP4 pixels, not internals.
 
-function fxEffect(id: string, kind: string, params: Record<string, unknown>): Record<string, unknown> {
+function fxEffect(id: string, kind: string, params: Record<string, unknown>): AppliedEffect {
   return { id, kind, params, enabled: true };
 }
 
 /** Full-canvas solid matte of `color` with optional effects attached. */
-function solidFxCliP(name: string, color: string, effects: Array<Record<string, unknown>>): Project {
+function solidFxCliP(name: string, color: string, effects: Array<AppliedEffect>): Project {
   const { project, seqId } = newProject();
   const t = makeTrack(`t-${name}`, 0);
   attach(project, seqId, t, matteClip(`clip-${name}`, 1000, color, {
     appliedEffects: effects,
-  } as Partial<Clip>));
+  }));
   return project;
 }
 
@@ -1054,7 +1054,7 @@ const MASK_SCENARIOS: Array<CertScenario & {
         { type: "rectangle", x: 0.5, y: 0.5, width: 0.5, height: 1.0 },
       ], {
         appliedEffects: [fxEffect("mk7i", "invert", { invertAmount: 100 })],
-      } as Partial<Clip>));
+      }));
       return project;
     },
     probe: (raw, w, h) => {
@@ -1131,6 +1131,7 @@ const MASK_SCENARIOS: Array<CertScenario & {
       project.keyframesByClip = {
         "clip-mk9": {
           x: {
+            property: "x",
             keyframes: [
               { id: "k0", time: 0, value: 0, interpolation: "linear" },
               { id: "k1", time: 1000, value: 600, interpolation: "linear" },

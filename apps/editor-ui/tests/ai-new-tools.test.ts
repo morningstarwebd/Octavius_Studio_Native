@@ -49,19 +49,35 @@ function track(id: string, type: string, name: string, order: number): Track {
 
 const tools = buildEditorTools();
 
+const testExecOptions = {
+  toolCallId: "test-call",
+  messages: [],
+  context: undefined,
+};
+
+async function executeTool<T = Record<string, unknown>>(
+  tool: { execute?: (input: any, options: any) => Promise<unknown> } | undefined,
+  input: Record<string, unknown> = {},
+): Promise<T> {
+  if (!tool || typeof tool.execute !== "function") {
+    throw new Error("Tool has no execute function");
+  }
+  return (await tool.execute(input, testExecOptions)) as T;
+}
+
 test("play/pause/stop drive playback state", async () => {
   setEngineState({});
-  assert.equal((await tools.play.execute({}, {}) as any).ok, true);
+  assert.equal((await executeTool<{ ok: boolean }>(tools.play, {})).ok, true);
   assert.equal(engineStore.getState().ui?.isPlaying, true);
-  assert.equal((await tools.pause.execute({}, {}) as any).ok, true);
+  assert.equal((await executeTool<{ ok: boolean }>(tools.pause, {})).ok, true);
   assert.equal(engineStore.getState().ui?.isPlaying, false);
-  assert.equal((await tools.stop.execute({}, {}) as any).ok, true);
+  assert.equal((await executeTool<{ ok: boolean }>(tools.stop, {})).ok, true);
   assert.equal(engineStore.getState().ui?.playheadTime, 0);
 });
 
 test("loop sets mark in/out", async () => {
   setEngineState({});
-  const r = (await tools.loop.execute({ markInMs: 1000, markOutMs: 5000 }, {})) as any;
+  const r = await executeTool<{ ok: boolean }>(tools.loop, { markInMs: 1000, markOutMs: 5000 });
   assert.equal(r.ok, true);
   assert.equal(engineStore.getState().ui?.markIn, 1000);
   assert.equal(engineStore.getState().ui?.markOut, 5000);
@@ -69,7 +85,7 @@ test("loop sets mark in/out", async () => {
 
 test("step_frame moves the playhead by frames", async () => {
   setEngineState({ ui: { selection: [], playheadTime: 0 } });
-  const r = (await tools.step_frame.execute({ direction: 1, frames: 2 }, {})) as any;
+  const r = await executeTool<{ ok: boolean }>(tools.step_frame, { direction: 1, frames: 2 });
   assert.equal(r.ok, true);
   // fps 30 -> 2 frames = 66.67ms
   assert.ok(Math.abs((engineStore.getState().ui?.playheadTime ?? 0) - 1000 / 30 * 2) < 0.5);
@@ -77,26 +93,26 @@ test("step_frame moves the playhead by frames", async () => {
 
 test("set_zoom accepts fit and numeric", async () => {
   setEngineState({});
-  assert.equal((await tools.set_zoom.execute({ fit: true }, {}) as any).ok, true);
-  assert.equal((await tools.set_zoom.execute({ zoom: 2 }, {}) as any).ok, true);
+  assert.equal((await executeTool<{ ok: boolean }>(tools.set_zoom, { fit: true })).ok, true);
+  assert.equal((await executeTool<{ ok: boolean }>(tools.set_zoom, { zoom: 2 })).ok, true);
   assert.equal(engineStore.getState().ui?.zoom, 2);
 });
 
 test("add_track / delete_track / reorder_track", async () => {
   setEngineState({ tracks: { tV1: track("tV1", "video", "V1", 0) } });
-  const added = (await tools.add_track.execute({ type: "video" }, {})) as any;
+  const added = await executeTool<{ ok: boolean; trackId: string }>(tools.add_track, { type: "video" });
   assert.equal(added.ok, true);
   assert.ok(engineStore.getState().tracks[added.trackId]);
-  const reordered = (await tools.reorder_track.execute({ trackId: added.trackId, toIndex: 0 }, {})) as any;
+  const reordered = await executeTool<{ ok: boolean }>(tools.reorder_track, { trackId: added.trackId, toIndex: 0 });
   assert.equal(reordered.ok, true);
-  const del = (await tools.delete_track.execute({ trackId: added.trackId }, {})) as any;
+  const del = await executeTool<{ ok: boolean }>(tools.delete_track, { trackId: added.trackId });
   assert.equal(del.ok, true);
   assert.equal(engineStore.getState().tracks[added.trackId], undefined);
 });
 
 test("add_caption auto-creates subtitle track and stores text", async () => {
   setEngineState({ tracks: {} });
-  const r = (await tools.add_caption.execute({ text: "Hello world", startMs: 1000, durationMs: 2000 }, {})) as any;
+  const r = await executeTool<{ ok: boolean; clipId: string }>(tools.add_caption, { text: "Hello world", startMs: 1000, durationMs: 2000 });
   assert.equal(r.ok, true);
   const c = engineStore.getState().clips[r.clipId];
   assert.equal(c.type, "caption");
@@ -109,7 +125,7 @@ test("update_caption merges styling without clobbering text", async () => {
     tracks: { tS1: track("tS1", "caption", "S1", 0) },
     clips: { cap1: { ...clip("cap1", "cap", "tS1", 0, 3000), type: "caption", details: { text: "keep me", fontSize: 64 } } as Clip },
   });
-  const r = (await tools.update_caption.execute({ clipId: "cap1", fontSize: 80, color: "#ff0000" }, {})) as any;
+  const r = await executeTool<{ ok: boolean }>(tools.update_caption, { clipId: "cap1", fontSize: 80, color: "#ff0000" });
   assert.equal(r.ok, true);
   const d = engineStore.getState().clips.cap1.details as any;
   assert.equal(d.text, "keep me");
@@ -122,7 +138,7 @@ test("ripple_delete closes the gap", async () => {
     tracks: { tV1: track("tV1", "video", "V1", 0) },
     clips: { c1: clip("c1", "A", "tV1", 0, 5000), c2: clip("c2", "B", "tV1", 5000, 10000) },
   });
-  const r = (await tools.ripple_delete.execute({ clipId: "c1" }, {})) as any;
+  const r = await executeTool<{ ok: boolean }>(tools.ripple_delete, { clipId: "c1" });
   assert.equal(r.ok, true);
   assert.equal(engineStore.getState().clips.c1, undefined);
   assert.equal(engineStore.getState().clips.c2.display.from, 0);
@@ -134,23 +150,23 @@ test("merge_clips then unmerge_clip", async () => {
     tracks: { tV1: { ...track("tV1", "video", "V1", 0), clipIds: ["c1", "c2"] } as unknown as Track },
     clips: { c1: clip("c1", "A", "tV1", 0, 5000), c2: clip("c2", "B", "tV1", 5000, 10000) },
   });
-  const m = (await tools.merge_clips.execute({ clipIds: ["c1", "c2"] }, {})) as any;
+  const m = await executeTool<{ ok: boolean }>(tools.merge_clips, { clipIds: ["c1", "c2"] });
   assert.equal(m.ok, true);
   const mergedId = Object.keys(engineStore.getState().clips).find(
     (id) => (engineStore.getState().clips[id] as any).isMerged,
   );
   assert.ok(mergedId, "a merged clip should exist");
-  const u = (await tools.unmerge_clip.execute({ clipId: mergedId! }, {})) as any;
+  const u = await executeTool<{ ok: boolean }>(tools.unmerge_clip, { clipId: mergedId! });
   assert.equal(u.ok, true);
 });
 
 test("toggle_clip_enabled / set_clip_label / rename_clip", async () => {
   setEngineState({ clips: { c1: clip("c1", "A", "tV1", 0, 5000) } });
-  assert.equal((await tools.toggle_clip_enabled.execute({ clipId: "c1", enabled: false }, {}) as any).ok, true);
+  assert.equal((await executeTool<{ ok: boolean }>(tools.toggle_clip_enabled, { clipId: "c1", enabled: false })).ok, true);
   assert.equal(engineStore.getState().clips.c1.details?.enabled, false);
-  assert.equal((await tools.set_clip_label.execute({ clipId: "c1", color: "red" }, {}) as any).ok, true);
+  assert.equal((await executeTool<{ ok: boolean }>(tools.set_clip_label, { clipId: "c1", color: "red" })).ok, true);
   assert.equal(engineStore.getState().clips.c1.label, "red");
-  assert.equal((await tools.rename_clip.execute({ clipId: "c1", name: "Renamed" }, {}) as any).ok, true);
+  assert.equal((await executeTool<{ ok: boolean }>(tools.rename_clip, { clipId: "c1", name: "Renamed" })).ok, true);
   assert.equal(engineStore.getState().clips.c1.name, "Renamed");
 });
 
@@ -159,10 +175,10 @@ test("select_all / select_track", async () => {
     tracks: { tV1: { ...track("tV1", "video", "V1", 0), clipIds: ["c1", "c2"] } as unknown as Track },
     clips: { c1: clip("c1", "A", "tV1", 0, 5000), c2: clip("c2", "B", "tV1", 5000, 10000) },
   });
-  const a = (await tools.select_all.execute({}, {})) as any;
+  const a = await executeTool<{ ok: boolean }>(tools.select_all, {});
   assert.equal(a.ok, true);
   assert.equal(engineStore.getState().ui?.selection.length, 2);
-  const t = (await tools.select_track.execute({ trackId: "tV1" }, {})) as any;
+  const t = await executeTool<{ ok: boolean }>(tools.select_track, { trackId: "tV1" });
   assert.equal(t.ok, true);
   assert.equal(engineStore.getState().ui?.selection.length, 2);
 });
@@ -171,7 +187,7 @@ test("export_video runs through the bridge and requires approval", async () => {
   setEngineState({});
   setExportRunner(async () => ({ ok: true, url: "blob:abc" }));
   assert.ok(APPROVAL_REQUIRED_TOOLS.has("export_video"));
-  const r = (await tools.export_video.execute({}, {})) as any;
+  const r = await executeTool<{ ok: boolean; url: string }>(tools.export_video, {});
   assert.equal(r.ok, true);
   assert.equal(r.url, "blob:abc");
   setExportRunner(null);
@@ -179,7 +195,7 @@ test("export_video runs through the bridge and requires approval", async () => {
 
 test("list_transitions returns the full real transition registry", async () => {
   setEngineState({});
-  const r = (await tools.list_transitions.execute({}, {})) as any;
+  const r = await executeTool<{ ok: boolean; count: number }>(tools.list_transitions, {});
   assert.equal(r.ok, true);
   const expected = VIDEO_TRANSITIONS.filter((t) => !isTransitionDisabled(t.kind)).length;
   assert.equal(r.count, expected);
@@ -195,10 +211,11 @@ test("update_effect updates an applied effect's params", async () => {
       } as Clip,
     },
   });
-  const r = (await tools.update_effect.execute({ clipId: "c1", effectId: "e1", params: { intensity: 0.9 } }, {})) as any;
+  const r = await executeTool<{ ok: boolean }>(tools.update_effect, { clipId: "c1", effectId: "e1", params: { intensity: 0.9 } });
   assert.equal(r.ok, true);
   const eff = engineStore.getState().clips.c1.appliedEffects.find((e: any) => e.id === "e1");
-  assert.equal(eff.params.intensity, 0.9);
+  assert.ok(eff, "effect e1 must exist");
+  assert.equal((eff as any).params.intensity, 0.9);
 });
 
 test("approval policy derives new shared tools from capability-map", () => {

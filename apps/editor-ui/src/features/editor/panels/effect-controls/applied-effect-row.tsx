@@ -1,0 +1,370 @@
+import React, { useState, useCallback, useRef } from "react";
+import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
+import { cn } from "@/lib/utils";
+import type { AppliedEffect } from "../../data/video-effects";
+import { getEffectDef, isGpuCapable } from "../../data/video-effects";
+import { getAudioEffectDef, type AudioEffectControl } from "../../data/audio-effects";
+import { getAudioPresets } from "../../data/audio-presets";
+import { bindingRequirementsMet } from "../../audio/automation/types";
+import { setEffectParamValue } from "../../engine/property-registry";
+import { isNativeShell } from "../../bridge/native-event-bridge";
+import { pvLog } from "../../bridge/preview-diag";
+import { tickEffectDrag } from "../../player/effect-drag";
+import { useEngineDispatch, useEngineSelector } from "../../engine/engine-provider";
+import { selectCanvasSize } from "../../engine/selectors";
+import AudioFxCard from "../components/audio-fx/AudioFxCard";
+import { AudioEffectGraph, hasAudioEffectGraph } from "../components/audio-effect-graph";
+import EffectMaskEditor from "../components/effect-mask-editor";
+import { EffectColorControl } from "../components/effect-color-control";
+import { AdvancedSection } from "../components/effect-section";
+import {
+  useEffectParamKeyframes,
+  ParamStopwatch,
+  isControlAnimatable,
+} from "../components/effect-keyframe-control";
+import { renderCustomEffectPanel } from "./custom-effect-panels";
+import {
+  EffectParamRangeControl,
+  useEffectParamCoalescedGesture,
+} from "../effect-controls-panel";
+
+export interface AppliedEffectRowProps {
+  effect: AppliedEffect;
+  clipId: string;
+  onRemove: () => void;
+  onCopy?: () => void;
+  bypassAll?: boolean;
+}
+
+export const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({
+  effect,
+  clipId,
+  onRemove,
+  onCopy,
+  bypassAll,
+}) => {
+  const engineDispatch = useEngineDispatch();
+  const videoDef = getEffectDef(effect.kind);
+  const audioDef = videoDef ? undefined : getAudioEffectDef(effect.kind);
+
+  const effectDef: { name: string; controls: AudioEffectControl[] } | undefined =
+    videoDef
+      ? { name: videoDef.name, controls: videoDef.controls as AudioEffectControl[] }
+      : audioDef
+      ? { name: audioDef.name, controls: audioDef.controls }
+      : undefined;
+
+  const kf = useEffectParamKeyframes(clipId, effect);
+  const canvasSize = useEngineSelector(selectCanvasSize);
+  const isMuted = bypassAll || !!effect.params?.__muted;
+  const [collapsed, setCollapsed] = useState(false);
+
+  const applyParamChanges = useCallback(
+    (entries: Array<{ key: string; value: unknown }>) => {
+      if (entries.length === 0) return;
+      const { __preset: _stalePreset, ...restParams } = (effect.params ?? {}) as Record<string, unknown>;
+      void _stalePreset;
+      let params: Record<string, unknown> = restParams;
+      for (const entry of entries) {
+        params = setEffectParamValue(params, entry.key, entry.value);
+        if (isNativeShell()) {
+          pvLog(
+            `fx-param clip=${clipId} kind=${effect.kind} id=${effect.id} ${entry.key}=${
+              typeof entry.value === "number" ? Math.round(entry.value * 1000) / 1000 : typeof entry.value
+            }`
+          );
+        }
+      }
+      engineDispatch({
+        type: "UPDATE_EFFECT",
+        payload: { clipId, effectId: effect.id, params },
+      });
+      for (const entry of entries) {
+        const value = entry.value;
+        if (typeof value === "number" || typeof value === "string" || typeof value === "boolean") {
+          kf.autoKeyframeIfAnimated(entry.key, value);
+        }
+      }
+      tickEffectDrag();
+    },
+    [clipId, effect, engineDispatch, kf]
+  );
+
+  const { gesture, handleChange: handleGestureChange, handleCommit: handleGestureCommit } =
+    useEffectParamCoalescedGesture(clipId, effect.id, applyParamChanges);
+
+  const handleParamChange = useCallback(
+    (key: string, value: unknown) => {
+      applyParamChanges([{ key, value }]);
+    },
+    [applyParamChanges]
+  );
+
+  const handleToggleMute = useCallback(() => {
+    handleParamChange("__muted", !isMuted);
+  }, [handleParamChange, isMuted]);
+
+  const handleApplyAudioPreset = useCallback(
+    (presetId: string) => {
+      const p = getAudioPresets(effect.kind).find((x) => x.id === presetId);
+      if (!p) return;
+      engineDispatch({
+        type: "UPDATE_EFFECT",
+        payload: { clipId, effectId: effect.id, params: { ...(effect.params ?? {}), ...p.params, __preset: p.id } },
+      });
+    },
+    [clipId, effect, engineDispatch]
+  );
+
+  const handleClearAudioPreset = useCallback(() => {
+    engineDispatch({
+      type: "UPDATE_EFFECT",
+      payload: { clipId, effectId: effect.id, params: { ...(effect.params ?? {}), __preset: "" } },
+    });
+  }, [clipId, effect, engineDispatch]);
+
+  const handleReset = useCallback(() => {
+    if (!effectDef) return;
+    const defaultParams: Record<string, number | string | boolean> = {};
+    for (const ctrl of effectDef.controls) {
+      defaultParams[ctrl.key] = ctrl.default;
+    }
+    defaultParams.__preset = "";
+    engineDispatch({
+      type: "UPDATE_EFFECT",
+      payload: { clipId, effectId: effect.id, params: defaultParams },
+    });
+  }, [clipId, effect, effectDef, engineDispatch]);
+
+  if (!effectDef) return null;
+
+  if (audioDef) {
+    return (
+      <AudioFxCard
+        effect={effect}
+        def={audioDef}
+        clipId={clipId}
+        isMuted={isMuted}
+        bypassAll={!!bypassAll}
+        kf={kf}
+        onToggleMute={handleToggleMute}
+        onReset={handleReset}
+        onParamChange={handleParamChange}
+        onApplyPreset={handleApplyAudioPreset}
+        onClearPreset={handleClearAudioPreset}
+        onRemove={onRemove}
+        onCopy={onCopy}
+      />
+    );
+  }
+
+  const customPanel = renderCustomEffectPanel({ effect, clipId, onRemove, isMuted });
+  if (customPanel) return customPanel;
+
+  return (
+    <div className={cn("border-b border-border/20 last:border-b-0", isMuted && "opacity-50")}>
+      <div className="flex items-center gap-1 px-1.5 py-1">
+        <button
+          onClick={() => setCollapsed(!collapsed)}
+          title={collapsed ? "Expand effect" : "Collapse effect"}
+          className="w-4 h-4 flex items-center justify-center rounded hover:bg-white/10 text-muted-foreground hover:text-foreground transition-colors shrink-0"
+        >
+          {collapsed ? <ChevronRight className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+        </button>
+        <button
+          onClick={handleToggleMute}
+          className={cn(
+            "text-[8px] font-bold px-1 py-0.5 rounded transition-colors shrink-0",
+            isMuted ? "text-muted-foreground/40 line-through" : "text-foreground hover:text-white"
+          )}
+          title={isMuted ? `Enable ${effectDef.name}` : `Disable ${effectDef.name}`}
+        >
+          FX
+        </button>
+        <span className="text-[10px] font-light tracking-wide flex-1 text-muted-foreground/70">{effectDef.name}</span>
+        <button
+          onClick={handleReset}
+          title="Reset all parameters"
+          className="text-muted-foreground/50 hover:text-white w-4 h-4 flex items-center justify-center"
+        >
+          <RotateCcw className="w-2.5 h-2.5" />
+        </button>
+      </div>
+
+      {!collapsed && hasAudioEffectGraph(effect.kind) && (
+        <AudioEffectGraph clipId={clipId} effectId={effect.id} kind={effect.kind} params={effect.params as Record<string, any>} />
+      )}
+
+      {!collapsed && (
+        <div className="space-y-0.5 mt-1 pl-6">
+          {(() => {
+            const visible = effectDef.controls.filter((ctrl) =>
+              bindingRequirementsMet(ctrl.requires, effect.params ?? {})
+            );
+            const renderRow = (ctrl: AudioEffectControl) => {
+              const value = effect.params?.[ctrl.key] ?? ctrl.default;
+              const isDisabled = isMuted;
+              const animatable = ctrl.type === "range" && isControlAnimatable(ctrl);
+              const animated = animatable ? kf.isAnimated(ctrl.key) : false;
+              const shownValue = animated
+                ? kf.displayValue(ctrl.key, typeof value === "number" || typeof value === "string" ? value : ctrl.default)
+                : value;
+
+              return (
+                <div key={ctrl.key} className={cn("flex items-center gap-1 group", isDisabled && "opacity-50")}>
+                  {animatable ? (
+                    <ParamStopwatch
+                      atPlayhead={!!kf.keyframeAtPlayhead(ctrl.key)}
+                      animated={animated}
+                      disabled={isDisabled}
+                      onAdd={() =>
+                        kf.addAtPlayhead(
+                          ctrl.key,
+                          typeof value === "number" || typeof value === "string" ? value : ctrl.default
+                        )
+                      }
+                      onRemove={() => kf.removeAtPlayhead(ctrl.key)}
+                    />
+                  ) : (
+                    <span className="w-3 h-3 flex-none shrink-0" />
+                  )}
+                  <span className="text-[9px] text-muted-foreground/70 w-14 shrink-0">{ctrl.label}</span>
+                  {ctrl.type === "range" && (
+                    <EffectParamRangeControl
+                      value={typeof shownValue === "number" ? shownValue : Number(shownValue) || 0}
+                      min={ctrl.min ?? 0}
+                      max={ctrl.max ?? 100}
+                      step={ctrl.step ?? 1}
+                      disabled={isDisabled}
+                      label={ctrl.label}
+                      onChange={(v) => {
+                        if (isDisabled) return;
+                        handleGestureChange(ctrl.key, v);
+                      }}
+                      onGestureBegin={() => gesture.begin()}
+                      onGestureEnd={(label) => handleGestureCommit(label)}
+                      onReset={() => {
+                        if (isDisabled) return;
+                        gesture.flushPending();
+                        handleParamChange(ctrl.key, ctrl.default);
+                      }}
+                    />
+                  )}
+                  {ctrl.type === "color" && (
+                    <EffectColorControl
+                      value={String(shownValue ?? ctrl.default ?? "#ffffff")}
+                      disabled={isDisabled}
+                      onCommit={(hex) => handleParamChange(ctrl.key, hex)}
+                    />
+                  )}
+                  {ctrl.type === "select" && ctrl.options && (
+                    <select
+                      value={String(shownValue)}
+                      onChange={(e) => !isDisabled && handleParamChange(ctrl.key, e.target.value)}
+                      disabled={isDisabled}
+                      className="text-[9px] bg-transparent border border-border/40 rounded px-1 py-0.5 flex-1 disabled:opacity-50"
+                    >
+                      {ctrl.options.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {ctrl.type === "toggle" && (
+                    <button
+                      onClick={() => !isDisabled && handleParamChange(ctrl.key, !shownValue)}
+                      disabled={isDisabled}
+                      className={cn("w-8 h-4 rounded-full transition-colors", shownValue ? "bg-primary" : "bg-muted", isDisabled && "opacity-50")}
+                    >
+                      <div className={cn("w-3 h-3 rounded-full bg-white transition-transform", shownValue && "translate-x-4")} />
+                    </button>
+                  )}
+                  {ctrl.type === "text" && (
+                    <input
+                      type="text"
+                      value={typeof shownValue === "string" ? shownValue : String(ctrl.default ?? "")}
+                      onChange={(e) => !isDisabled && handleParamChange(ctrl.key, e.target.value)}
+                      disabled={isDisabled}
+                      className="flex-1 h-5 text-[10px] px-1.5 py-0 bg-zinc-900/60 border border-border/40 rounded shrink-0 disabled:opacity-50"
+                    />
+                  )}
+                </div>
+              );
+            };
+
+            const primary = visible.filter((c) => !c.advanced);
+            const secondary = visible.filter((c) => c.advanced);
+            const presets = getAudioPresets(effect.kind);
+            const appliedPresetId = typeof effect.params?.__preset === "string" ? (effect.params.__preset as string) : "";
+            const appliedPreset = presets.find((p) => p.id === appliedPresetId);
+            const applyPreset = (p: (typeof presets)[number]) => {
+              if (isMuted) return;
+              engineDispatch({
+                type: "UPDATE_EFFECT",
+                payload: { clipId, effectId: effect.id, params: { ...effect.params, ...p.params, __preset: p.id } },
+              });
+            };
+
+            return (
+              <>
+                {presets.length > 0 && (
+                  <div className="flex items-center gap-1.5 text-[9px] px-1 py-0.5 rounded group/preset hover:bg-white/5">
+                    <span className="text-muted-foreground/70 w-14 shrink-0">Preset</span>
+                    <select
+                      value={appliedPresetId}
+                      onChange={(e) => {
+                        const p = presets.find((x) => x.id === e.target.value);
+                        if (p) applyPreset(p);
+                      }}
+                      disabled={isMuted}
+                      title={appliedPreset ? `Applied: ${appliedPreset.name}` : "Choose a starting point"}
+                      className="flex-1 min-w-0 text-[10px] text-foreground bg-zinc-900/80 border border-border/50 rounded px-1.5 py-1 disabled:opacity-50 focus:outline-none focus:border-amber-400/50 cursor-pointer"
+                    >
+                      <option value="">Select...</option>
+                      {presets.map((p) => (
+                        <option key={p.id} value={p.id}>{p.name}</option>
+                      ))}
+                    </select>
+                    {appliedPreset && (
+                      <button
+                        type="button"
+                        title="Clear applied preset (keeps current values)"
+                        onClick={() =>
+                          engineDispatch({
+                            type: "UPDATE_EFFECT",
+                            payload: { clipId, effectId: effect.id, params: { ...effect.params, __preset: "" } },
+                          })
+                        }
+                        className="shrink-0 w-4 h-4 flex items-center justify-center text-muted-foreground/50 hover:text-white opacity-0 group-hover/preset:opacity-100 transition-opacity"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                )}
+                {primary.map(renderRow)}
+                {secondary.length > 0 && (
+                  <AdvancedSection label={`Advanced (${secondary.length})`}>
+                    {secondary.map(renderRow)}
+                  </AdvancedSection>
+                )}
+              </>
+            );
+          })()}
+
+          {isGpuCapable(effect.kind) && canvasSize && (
+            <EffectMaskEditor
+              effect={effect}
+              clipId={clipId}
+              canvasWidth={canvasSize.width}
+              canvasHeight={canvasSize.height}
+              onUpdate={handleParamChange}
+              disabled={isMuted}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

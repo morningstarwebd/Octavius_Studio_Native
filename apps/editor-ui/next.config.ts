@@ -3,7 +3,13 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
 	reactStrictMode: false,
 	typescript: {
-		ignoreBuildErrors: true,
+		ignoreBuildErrors: false,
+	},
+	compiler: {
+		removeConsole:
+			process.env.NODE_ENV === "production"
+				? { exclude: ["error", "warn"] }
+				: false,
 	},
 	transpilePackages: ["@octavius/connector"],
 	// Note: Cross-origin isolation headers removed — single-threaded FFmpeg.wasm

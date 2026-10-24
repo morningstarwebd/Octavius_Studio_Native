@@ -203,14 +203,15 @@ export function useLumetriBridge(clipId: string | null) {
       if (!eff) {
         const defaultParams = createLumetriColorParams() as unknown as Record<string, unknown>;
         const addCommand = applyEffect(clipId, LUMETRI_KIND, defaultParams);
-        // Re-read to get the new effect id
-        const effectId = (addCommand.payload as { effect: { id: string } }).effect.id;
-        const effectPath = translateToLumetriPath(path);
-        const patch = setNestedValue({}, effectPath, value);
-        void dispatchEditorCommands([
-          addCommand,
-          updateEffectParams(clipId, effectId, patch as Record<string, unknown>),
-        ]);
+        if (addCommand.type === "APPLY_EFFECT") {
+          const effectId = addCommand.payload.effect.id;
+          const effectPath = translateToLumetriPath(path);
+          const patch = setNestedValue({}, effectPath, value);
+          void dispatchEditorCommands([
+            addCommand,
+            updateEffectParams(clipId, effectId, patch as Record<string, unknown>),
+          ]);
+        }
         return;
       }
 
@@ -259,12 +260,14 @@ export function useAscCdlBridge(clipId: string | null) {
       let eff = findAscCdlEffect(currentClip);
       if (!eff) {
         const addCommand = applyEffect(clipId, ASC_CDL_KIND, {});
-        const effectId = (addCommand.payload as { effect: { id: string } }).effect.id;
-        const patch = setNestedValue({}, path, value);
-        void dispatchEditorCommands([
-          addCommand,
-          updateEffectParams(clipId, effectId, patch as Record<string, unknown>),
-        ]);
+        if (addCommand.type === "APPLY_EFFECT") {
+          const effectId = addCommand.payload.effect.id;
+          const patch = setNestedValue({}, path, value);
+          void dispatchEditorCommands([
+            addCommand,
+            updateEffectParams(clipId, effectId, patch as Record<string, unknown>),
+          ]);
+        }
         return;
       }
       const patch = setNestedValue({}, path, value);

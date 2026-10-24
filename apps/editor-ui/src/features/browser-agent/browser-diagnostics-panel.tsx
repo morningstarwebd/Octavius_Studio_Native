@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-	fetchDiagEvents,
-	fetchDiagSnapshot,
 	type BrowserDiagRecord,
 	type BrowserDiagSnapshot,
+	fetchDiagEvents,
+	fetchDiagSnapshot,
 } from "./browser-diagnostics";
 
 /**
@@ -72,10 +72,13 @@ export function BrowserDiagnosticsPanel() {
 	const exportLog = useCallback(async () => {
 		const res = await fetchDiagEvents({ limit: 300 });
 		const lines = (res?.events ?? events).map(
-			(e) => `${e.ts} ${e.level} subsystem=${e.subsystem} event=${e.event} launch_id=${e.launchId} ${e.detail}`,
+			(e) =>
+				`${e.ts} ${e.level} subsystem=${e.subsystem} event=${e.event} launch_id=${e.launchId} ${e.detail}`,
 		);
 		const blob = new Blob(
-			[`# Octavius browser diagnostics export\n# trace: ${data?.tracePath ?? res?.tracePath ?? "unknown"}\n\n${lines.join("\n")}\n`],
+			[
+				`# Octavius browser diagnostics export\n# trace: ${data?.tracePath ?? res?.tracePath ?? "unknown"}\n\n${lines.join("\n")}\n`,
+			],
 			{ type: "text/plain" },
 		);
 		const url = URL.createObjectURL(blob);
@@ -106,13 +109,13 @@ export function BrowserDiagnosticsPanel() {
 			<div style={{ display: "flex", gap: 8, alignItems: "center" }}>
 				<strong>Browser Diagnostics</strong>
 				<span data-testid="browser-diag-state">state={stateLabel}</span>
-				<button onClick={() => void refresh()} disabled={loading}>
+				<button type="button" onClick={() => void refresh()} disabled={loading}>
 					{loading ? "Refreshing…" : "Refresh"}
 				</button>
-				<button onClick={() => void copy()} disabled={!data}>
+				<button type="button" onClick={() => void copy()} disabled={!data}>
 					Copy
 				</button>
-				<button onClick={() => void exportLog()} disabled={!data}>
+				<button type="button" onClick={() => void exportLog()} disabled={!data}>
 					Export
 				</button>
 				<select
@@ -173,8 +176,7 @@ export function BrowserDiagnosticsPanel() {
 				{events.map((e, i) => (
 					<li key={`${e.ts}-${e.event}-${i}`}>
 						<code>
-							{e.ts} {e.level} {e.subsystem}/{e.event} {e.launchId}{" "}
-							{e.detail}
+							{e.ts} {e.level} {e.subsystem}/{e.event} {e.launchId} {e.detail}
 						</code>
 					</li>
 				))}

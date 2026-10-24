@@ -25,9 +25,9 @@ test("flag defaults to off (mega-shader until parity)", () => {
 });
 
 test("per-family shaders are small vs mega-shader", () => {
-  const wrapperPath = path.join(__dirname, "../src/features/editor/render/gpu-video-wrapper.tsx");
+  const wrapperPath = path.join(__dirname, "../src/features/editor/render/gpu-video-wrapper/mega-shader.ts");
   const wrapper = fs.readFileSync(wrapperPath, "utf8");
-  const megaMatch = wrapper.match(/const FRAGMENT_SHADER = `([\s\S]*?)`;/);
+  const megaMatch = wrapper.match(/(?:export )?const FRAGMENT_SHADER = `([\s\S]*?)`;/);
   assert.ok(megaMatch, "mega-shader not found");
   const megaChars = megaMatch![1]!.length;
   const sizes = getFamilyShaderSizes();

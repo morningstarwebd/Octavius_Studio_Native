@@ -123,7 +123,7 @@ function installFakeHost(options: FakeHostOptions = {}): FakeHost {
 			invokes.push({ cmd, payload });
 			if (cmd === "plugin:event|listen") {
 				const override = options.onInvoke?.(cmd, payload);
-				if (override !== undefined) return override;
+				if (override !== undefined) return Promise.resolve(override);
 				return new Promise<number>((resolve) => {
 					const event =
 						typeof payload === "object" &&

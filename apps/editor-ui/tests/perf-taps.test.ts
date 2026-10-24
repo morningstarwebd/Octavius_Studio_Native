@@ -180,10 +180,23 @@ test("the effect-chain tap does not change what the chain renders", () => {
 // ─── 5. the native tap exists and is registered ─────────────────────────────
 
 test("the native shell exposes a perf snapshot command backing the same matrix", () => {
-  const src = readFileSync(
+  const libSrc = readFileSync(
     join(here, "..", "..", "desktop", "src-tauri", "src", "lib.rs"),
     "utf8",
   );
+  const cmdSrc = readFileSync(
+    join(here, "..", "..", "desktop", "src-tauri", "src", "commands", "system.rs"),
+    "utf8",
+  );
+  const previewSrc = readFileSync(
+    join(here, "..", "..", "desktop", "src-tauri", "src", "preview_loop", "warmer_and_rebuilder.rs"),
+    "utf8",
+  );
+  const appSrc = readFileSync(
+    join(here, "..", "..", "desktop", "src-tauri", "src", "app.rs"),
+    "utf8",
+  );
+  const src = libSrc + "\n" + appSrc + "\n" + cmdSrc + "\n" + previewSrc;
 
   assert.ok(
     src.includes("fn octavius_perf_snapshot("),

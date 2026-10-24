@@ -29,7 +29,7 @@ use ner_protocol::snapshot::{
     Background, Effect, ExportClip, ExportSnapshot, ExportTrack, Font, GlobalGrading, TimeRange,
     Transform,
 };
-use octavius_core::model::{Clip, ClipType, Project, Sequence, Track};
+use octavius_core::model::{Clip, ClipType, Project, Track};
 
 use crate::scene::{
     details_map, scene_canvas, scene_fps, select_duration_ms, DEFAULT_DURATION_MS, DEFAULT_FPS,

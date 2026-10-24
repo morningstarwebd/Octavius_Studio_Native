@@ -253,7 +253,7 @@ fn confidence_for(node: &AxNode, affordance: Affordance) -> Confidence {
 
 /// A node selected for emission, before it becomes a `PageElement`.
 #[derive(Debug, Clone)]
-pub(crate) struct Candidate {
+pub struct Candidate {
     pub(crate) node_index: usize,
     affordance: Affordance,
     credential: CredentialClass,
@@ -369,7 +369,7 @@ fn build_entities(
     tree: &AxTree,
     candidates: &[Candidate],
     options: &TranslateOptions,
-    stats: &mut TranslationStats,
+    _stats: &mut TranslationStats,
 ) -> (Vec<PageEntity>, Vec<Relationship>) {
     let mut entities: Vec<PageEntity> = Vec::new();
     let mut relationships: Vec<Relationship> = Vec::new();

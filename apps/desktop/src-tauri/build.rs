@@ -154,6 +154,14 @@ fn locate_rc_exe() -> Option<std::path::PathBuf> {
 /// manifest validation that `packaging/scripts/build-release.ps1` performs
 /// at release time so `cargo check`/`cargo build` catch it earlier.
 fn verify_browser_runtime() {
+    if std::env::var("OCTAVIUS_SKIP_BROWSER_VERIFY")
+        .map(|v| v == "1" || v == "true")
+        .unwrap_or(false)
+    {
+        println!("cargo:warning=OCTAVIUS_SKIP_BROWSER_VERIFY set — skipping browser-runtime check");
+        return;
+    }
+
     let manifest_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("browser-runtime")
         .join("manifest.json");

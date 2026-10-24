@@ -1508,7 +1508,7 @@ mod tests {
         assert!(lit > 5, "glyph must paint, lit={lit}");
         // Fully inside: no transparent halos beyond the glyph... alpha only
         // where coverage landed.
-        assert!(px.chunks_exact(4).all(|p| p[3] <= 255));
+        assert!(px.chunks_exact(4).any(|p| p[3] > 0));
     }
 
     #[test]

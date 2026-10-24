@@ -304,6 +304,18 @@ pub fn capture_system_telemetry() -> SystemTelemetry {
 }
 
 #[cfg(windows)]
+pub(crate) use win_sys::{gpu_usage, system_memory};
+
+#[cfg(not(windows))]
+pub(crate) fn system_memory() -> SystemMemory {
+    SystemMemory::default()
+}
+#[cfg(not(windows))]
+pub(crate) fn gpu_usage() -> GpuUsage {
+    GpuUsage::default()
+}
+
+#[cfg(windows)]
 mod win_sys {
     use super::{GpuUsage, ProcessUsage, SelfUsage, SystemMemory};
     use ::windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
@@ -325,7 +337,7 @@ mod win_sys {
         ticks / 10_000
     }
 
-    pub(super) fn system_memory() -> SystemMemory {
+    pub(crate) fn system_memory() -> SystemMemory {
         let mut status = MEMORYSTATUSEX {
             dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
             ..Default::default()
@@ -395,10 +407,10 @@ mod win_sys {
         (counters.WorkingSetSize as u64, counters.PrivateUsage as u64)
     }
 
-    pub(super) fn gpu_usage() -> GpuUsage {
+    pub(crate) fn gpu_usage() -> GpuUsage {
         use ::windows::core::Interface;
         use ::windows::Win32::Graphics::Dxgi::{
-            CreateDXGIFactory2, IDXGIAdapter3, IDXGIFactory6, DXGI_ADAPTER_DESC1,
+            CreateDXGIFactory2, IDXGIAdapter3, IDXGIFactory6,
             DXGI_CREATE_FACTORY_FLAGS, DXGI_MEMORY_SEGMENT_GROUP, DXGI_QUERY_VIDEO_MEMORY_INFO,
         };
 

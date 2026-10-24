@@ -86,7 +86,7 @@ impl AssetFingerprint {
         Self::default()
     }
 
-    fn write(&self, w: &mut CanonicalWriter) {
+    pub fn write(&self, w: &mut CanonicalWriter) {
         w.opt_str(self.import_sha256.as_deref());
         w.u64(self.size_bytes);
         w.u64(self.mtime_unix_ms);
@@ -116,7 +116,7 @@ impl FontIdentity {
         Self::default()
     }
 
-    fn write(&self, w: &mut CanonicalWriter) {
+    pub fn write(&self, w: &mut CanonicalWriter) {
         w.u64(self.faces.len() as u64);
         for face in &self.faces {
             w.str(face);

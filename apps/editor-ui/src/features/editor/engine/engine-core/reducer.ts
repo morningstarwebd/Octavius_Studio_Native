@@ -1,0 +1,1681 @@
+import type {
+  Project, Track, Clip, Sequence, Transition, Transform, AppliedEffect, Mask, ClipMasks,
+  TimelineMarker, UIState, UploadedFile, MediaAsset, FontData, GlobalGradingState,
+  CustomMaskSegment, KeyframeTrack, ProjectFolder, TransitionPlacement
+} from "./types";
+import type { EditorCommand } from "./commands";
+import {
+  clampPlayheadToContent, getTrackGroup, validateClipMoveToTrack,
+  getLinkedClipIds
+} from "./factories";
+import { nanoid, newEffectId, isVisualTransitionTarget, transitionIntervalMs } from "./types";
+import {
+  computeAvailableOutgoingHandle, computeAvailableIncomingHandle,
+  clampTransitionDuration, MIN_TRANSITION_DURATION_MS
+} from "../transition-overlap";
+import type { PreviewGuideState } from "../../scene/guides/types";
+import { computeTrimEdge } from "../trim-logic";
+import { planRippleDelete, applyRippleDeletePlan } from "../ripple-delete";
+
+// ─── Reducer ──────────────────────────────────────────────────────────────────
+// Every case in EditorCommand must appear here. TypeScript's never check
+// at the bottom enforces exhaustiveness.
+
+/**
+ * Keyframe policy for clones (spec §13): duplicate ALL tracks under the new
+ * clip id. Times are clip-local and the clone has an identical display span,
+ * so timestamps are preserved verbatim; keyframe ids are regenerated.
+ */
+function cloneClipKeyframes(
+  keyframesByClip: Project["keyframesByClip"],
+  sourceClipId: string,
+  cloneClipId: string,
+): Project["keyframesByClip"] {
+  const source = keyframesByClip[sourceClipId];
+  if (!source || Object.keys(source).length === 0) return keyframesByClip;
+  const copied: Project["keyframesByClip"][string] = {};
+  for (const [prop, kt] of Object.entries(source)) {
+    if (!kt) continue;
+    copied[prop] = {
+      ...kt,
+      keyframes: kt.keyframes.map((k) => ({ ...k, id: nanoid() })),
+    };
+  }
+  return { ...keyframesByClip, [cloneClipId]: copied };
+}
+
+// ── Effect-kind migration: audio saturation rename ──────────────────────────
+// The audio "Distortion / Saturation" effect kind was renamed from the
+// colliding "saturation" to "audio-saturation" (the plain kind belongs to the
+// VIDEO Saturation effect; the collision made the audio pipeline compile a
+// waveshaper for video clips that only wanted the color effect). Old projects
+// carrying the audio effect — recognizable by its audio-shaped params — are
+// migrated on load. Video saturation ({saturation: number}) is left alone.
+const AUDIO_SATURATION_PARAM_KEYS = ["mode", "drive", "toneHz", "mixPct", "outputGainDb", "bias"] as const;
+
+function isLegacyAudioSaturation(
+  e: { kind: string; params?: Record<string, unknown> | null }
+): boolean {
+  return (
+    e.kind === "saturation" &&
+    !!e.params &&
+    AUDIO_SATURATION_PARAM_KEYS.some((k) => k in e.params!)
+  );
+}
+
+export function migrateAudioSaturationKinds(project: Project): Project {
+  let changed = false;
+  const clips: Project["clips"] = {};
+  for (const [id, clip] of Object.entries(project.clips)) {
+    const effects = clip.appliedEffects;
+    if (effects?.some(isLegacyAudioSaturation)) {
+      changed = true;
+      clips[id] = {
+        ...clip,
+        appliedEffects: effects.map((e) =>
+          isLegacyAudioSaturation(e) ? { ...e, kind: "audio-saturation" } : e
+        ),
+      };
+    } else {
+      clips[id] = clip;
+    }
+  }
+  return changed ? { ...project, clips } : project;
+}
+
+/**
+ * Is the track a clip lives on locked?
+ *
+ * A locked track is the editor's promise that its contents do not move.
+ * The lock used to be honoured by exactly ONE code path (the ripple-delete
+ * scope), so a drag, a trim, a paste or a drop could rewrite a locked track
+ * anyway. The guard lives in the REDUCER, not in the interaction layer,
+ * because the interaction layer is not the only writer: the AI tools, the
+ * clipboard and the native mirror all dispatch the same commands.
+ */
+function trackIsLocked(state: Project, trackId: string | undefined): boolean {
+	if (!trackId) return false;
+	return state.tracks[trackId]?.locked === true;
+}
+
+/** Refuse a clip mutation whose clip sits on a locked track. */
+function clipIsLocked(state: Project, clipId: string | null | undefined): boolean {
+	if (!clipId) return false;
+	const clip = state.clips[clipId];
+	if (!clip) return false;
+	return trackIsLocked(state, clip.trackId);
+}
+
+export function reducer(state: Project, command: EditorCommand): Project {
+  switch (command.type) {
+
+    // ── Bulk load ──────────────────────────────────────────────────────────
+    case "LOAD_PROJECT": {
+      const project = migrateAudioSaturationKinds(command.payload.project);
+      const rawPlayhead = project.ui?.playheadTime ?? 0;
+      const clamped = clampPlayheadToContent(project, rawPlayhead);
+      if (clamped === rawPlayhead) return project;
+      return {
+        ...project,
+        ui: { ...project.ui, playheadTime: clamped },
+      };
+    }
+
+    // ── Track commands ───────────────────────────────────────────────────────
+    case "ADD_TRACK": {
+      const { track } = command.payload;
+      const seq = state.sequences[state.rootSequenceId];
+      if (!seq) return state;
+      return {
+        ...state,
+        tracks: { ...state.tracks, [track.id]: track },
+        sequences: {
+          ...state.sequences,
+          [state.rootSequenceId]: { ...seq, trackIds: [...seq.trackIds, track.id] },
+        },
+      };
+    }
+
+    case "REMOVE_TRACK": {
+      const { trackId } = command.payload;
+      const track = state.tracks[trackId];
+      if (!track) return state;
+      const newTracks = { ...state.tracks };
+      delete newTracks[trackId];
+      const newClips = { ...state.clips };
+      for (const cid of track.clipIds) delete newClips[cid];
+      const seq = state.sequences[state.rootSequenceId];
+      return {
+        ...state,
+        tracks: newTracks,
+        clips: newClips,
+        sequences: {
+          ...state.sequences,
+          [state.rootSequenceId]: { ...seq, trackIds: seq.trackIds.filter((id) => id !== trackId) },
+        },
+      };
+    }
+
+    case "UPDATE_TRACK": {
+      const { trackId, ...patch } = command.payload;
+      const track = state.tracks[trackId];
+      if (!track) return state;
+      return { ...state, tracks: { ...state.tracks, [trackId]: { ...track, ...patch } } };
+    }
+
+    case "INSERT_TRACK_ABOVE": {
+      const { sourceTrackId } = command.payload;
+      const sourceTrack = state.tracks[sourceTrackId];
+      if (!sourceTrack) return state;
+
+      const seq = state.sequences[state.rootSequenceId];
+      if (!seq) return state;
+
+      const sourceIndex = seq.trackIds.indexOf(sourceTrack.id);
+      const newOrder = sourceTrack.order - 1;
+
+      const newTrack: Track = {
+        id: nanoid(),
+        type: sourceTrack.type,
+        group: sourceTrack.group,
+        name: sourceTrack.type === "video" || sourceTrack.type === "overlay"
+          ? `V${newOrder}`
+          : sourceTrack.type === "text"
+          ? `T${newOrder}`
+          : sourceTrack.type === "caption"
+          ? `S${newOrder}`
+          : `A${newOrder}`,
+        order: newOrder,
+        locked: false,
+        muted: false,
+        hidden: false,
+        clipIds: [],
+      };
+      
+      return {
+        ...state,
+        tracks: {
+          ...state.tracks,
+          [newTrack.id]: newTrack,
+        },
+        sequences: {
+          ...state.sequences,
+          [state.rootSequenceId]: {
+            ...seq,
+            trackIds: [
+              ...seq.trackIds.slice(0, sourceIndex),
+              newTrack.id,
+              ...seq.trackIds.slice(sourceIndex),
+            ],
+          },
+        },
+      };
+    }
+
+    case "INSERT_TRACK_BELOW": {
+      const { sourceTrackId } = command.payload;
+      const sourceTrack = state.tracks[sourceTrackId];
+      if (!sourceTrack) return state;
+
+      const seq = state.sequences[state.rootSequenceId];
+      if (!seq) return state;
+
+      const sourceIndex = seq.trackIds.indexOf(sourceTrack.id);
+      const insertIndex = sourceIndex + 1;
+      const newOrder = sourceTrack.order + 1;
+
+      const newTrack: Track = {
+        id: nanoid(),
+        type: sourceTrack.type,
+        group: sourceTrack.group,
+        name: sourceTrack.type === "video" || sourceTrack.type === "overlay"
+          ? `V${newOrder}`
+          : sourceTrack.type === "text"
+          ? `T${newOrder}`
+          : sourceTrack.type === "caption"
+          ? `S${newOrder}`
+          : `A${newOrder}`,
+        order: newOrder,
+        locked: false,
+        muted: false,
+        hidden: false,
+        clipIds: [],
+      };
+      
+      return {
+        ...state,
+        tracks: {
+          ...state.tracks,
+          [newTrack.id]: newTrack,
+        },
+        sequences: {
+          ...state.sequences,
+          [state.rootSequenceId]: {
+            ...seq,
+            trackIds: [
+              ...seq.trackIds.slice(0, insertIndex),
+              newTrack.id,
+              ...seq.trackIds.slice(insertIndex),
+            ],
+          },
+        },
+      };
+    }
+
+    case "CLONE_CLIP_TO_NEW_LANE": {
+      const { clipId, position } = command.payload;
+      const clip = state.clips[clipId];
+      if (!clip) return state;
+      
+      const sourceTrack = state.tracks[clip.trackId];
+      if (!sourceTrack) return state;
+      
+      const seq = state.sequences[state.rootSequenceId];
+      if (!seq) return state;
+      
+      // Find the highest track number of the same type
+      const prefix = sourceTrack.type === "video" || sourceTrack.type === "overlay" ? "V"
+        : sourceTrack.type === "text" ? "T"
+        : sourceTrack.type === "caption" ? "S" : "A";
+      let maxNum = 0;
+      for (const t of Object.values(state.tracks)) {
+        if (t && t.name && t.name.startsWith(prefix)) {
+          const n = parseInt(t.name.slice(prefix.length), 10);
+          if (!isNaN(n) && n > maxNum) maxNum = n;
+        }
+      }
+      
+      const sourceIndex = seq.trackIds.indexOf(sourceTrack.id);
+      const insertIndex = position === "above" ? sourceIndex : sourceIndex + 1;
+      
+      const newTrack: Track = {
+        id: nanoid(),
+        type: sourceTrack.type,
+        group: sourceTrack.group,
+        name: `${prefix}${maxNum + 1}`,
+        order: position === "above" ? sourceTrack.order - 1 : sourceTrack.order + 1,
+        locked: false,
+        muted: false,
+        hidden: false,
+        clipIds: [],
+      };
+      
+      const clonedClip: Clip = {
+        ...clip,
+        id: nanoid(),
+        name: `${clip.name} (copy)`,
+        trackId: newTrack.id,
+        display: { 
+          from: clip.display.from, 
+          to: clip.display.to 
+        },
+      };
+      
+      newTrack.clipIds.push(clonedClip.id);
+
+      return {
+        ...state,
+        clips: {
+          ...state.clips,
+          [clonedClip.id]: clonedClip,
+        },
+        tracks: {
+          ...state.tracks,
+          [newTrack.id]: newTrack,
+        },
+        sequences: {
+          ...state.sequences,
+          [state.rootSequenceId]: {
+            ...seq,
+            trackIds: [
+              ...seq.trackIds.slice(0, insertIndex),
+              newTrack.id,
+              ...seq.trackIds.slice(insertIndex),
+            ],
+          },
+        },
+        keyframesByClip: cloneClipKeyframes(state.keyframesByClip, clip.id, clonedClip.id),
+        ui: { ...state.ui, selection: [clonedClip.id] },
+      };
+    }
+
+    // ── Clip CRUD ────────────────────────────────────────────────────────────
+    case "ADD_CLIP": {
+      const { clip, trackId } = command.payload;
+      const tid = trackId ?? clip.trackId;
+      const track = state.tracks[tid];
+      if (!tid || !track) return state;
+      // A paste or a drop may not add to a locked track.
+      if (trackIsLocked(state, tid)) return state;
+      const newClip: Clip = {
+        ...clip,
+        appliedEffects: clip.appliedEffects ?? [],
+        trackId: tid,
+      };
+      return {
+        ...state,
+        clips: { ...state.clips, [newClip.id]: newClip },
+        tracks: { ...state.tracks, [tid]: { ...track, clipIds: [...track.clipIds, newClip.id] } },
+      };
+    }
+
+    case "DELETE_CLIP": {
+      // Linked editing: deleting a linked clip also deletes its companions
+      // (unless the group was unlinked, in which case each clip stands alone).
+      const requested = new Set(command.payload.clipIds);
+      const idSet = new Set<string>();
+      for (const id of requested) {
+        for (const linkedId of getLinkedClipIds(state, id)) idSet.add(linkedId);
+      }
+      // A delete is atomic: if ANY clip it would remove (including a linked
+      // companion) sits on a locked track, the whole delete is refused. A
+      // partial delete would leave the link group half-alive.
+      for (const id of idSet) {
+        if (clipIsLocked(state, id)) return state;
+      }
+      const newClips = { ...state.clips };
+      const affectedTracks = new Set<string>();
+      for (const id of idSet) {
+        const c = state.clips[id];
+        if (c) affectedTracks.add(c.trackId);
+        delete newClips[id];
+      }
+      const newTracks = { ...state.tracks };
+      for (const tid of affectedTracks) {
+        const t = state.tracks[tid];
+        if (t) newTracks[tid] = { ...t, clipIds: t.clipIds.filter((id) => !idSet.has(id)) };
+      }
+
+      // Clean up orphaned transitions
+      const newTransitions = { ...state.transitions };
+      for (const [tId, t] of Object.entries(newTransitions)) {
+        if (idSet.has(t.outgoingClipId) || (t.incomingClipId && idSet.has(t.incomingClipId))) {
+          delete newTransitions[tId];
+        }
+      }
+
+      // Clean up orphaned keyframe tracks. Undo restores them atomically —
+      // UNDO reverts to the previous immutable state object.
+      let newKeyframesByClip = state.keyframesByClip;
+      for (const id of idSet) {
+        if (newKeyframesByClip[id]) {
+          const { [id]: _, ...rest } = newKeyframesByClip;
+          newKeyframesByClip = rest;
+        }
+      }
+
+      return {
+        ...state,
+        clips: newClips,
+        tracks: newTracks,
+        transitions: newTransitions,
+        keyframesByClip: newKeyframesByClip,
+        ui: { ...state.ui, selection: state.ui.selection.filter((id) => !idSet.has(id)) },
+      };
+    }
+
+    case "CLEAR_ALL": {
+      return {
+        ...state,
+        clips: {},
+        tracks: {},
+        sequences: {},
+        transitions: {},
+        markers: {},
+        ui: {
+          ...state.ui,
+          selection: [],
+          playheadTime: 0,
+          isPlaying: false,
+        },
+      };
+    }
+
+    // ── Split clip — creates two clips from one ──────────────────────────────
+    case "SPLIT_CLIP": {
+      const { clipId, splitTimeMs } = command.payload;
+      const clip = state.clips[clipId];
+      if (!clip) return state;
+      if (clipIsLocked(state, clipId)) return state;
+
+      const splitPoint = splitTimeMs;
+      if (splitPoint <= clip.display.from || splitPoint >= clip.display.to) {
+        return state;
+      }
+
+      // Linked editing: split the whole link group (e.g. a video clip with
+      // its extracted audio companion) at the same point. Left halves are
+      // re-linked together and right halves are re-linked together.
+      const groupIds = getLinkedClipIds(state, clipId);
+      const groupClips = groupIds
+        .map((id) => state.clips[id])
+        .filter((c): c is Clip => !!c && splitPoint > c.display.from && splitPoint < c.display.to);
+
+      if (groupClips.length === 0) return state;
+
+      const isMultiGroup = groupClips.length > 1;
+      const leftGroupId = isMultiGroup ? nanoid() : undefined;
+      const rightGroupId = isMultiGroup ? nanoid() : undefined;
+
+      const newClips: Record<string, Clip> = { ...state.clips };
+      const newTracks: Record<string, Track> = { ...state.tracks };
+      const selection: string[] = [];
+
+      // Keyframe policy for splits (spec §13): tracks are CLIP-LOCAL.
+      // Left half keeps keyframes at t <= splitPoint; right half receives
+      // keyframes at t > splitPoint shifted by -splitPoint. Empty halves get
+      // no track. The original clip's tracks are removed.
+      let newKeyframesByClip = state.keyframesByClip;
+
+      for (const c of groupClips) {
+        delete newClips[c.id];
+
+        const firstClip: Clip = {
+          ...c,
+          id: nanoid(),
+          display: { from: c.display.from, to: splitPoint },
+          trim: {
+            from: c.trim.from,
+            to: c.trim.from + (splitPoint - c.display.from),
+          },
+          name: `${c.name} (1)`,
+          linkGroupId: isMultiGroup ? leftGroupId : c.linkGroupId,
+        };
+
+        const secondClip: Clip = {
+          ...c,
+          id: nanoid(),
+          display: { from: splitPoint, to: c.display.to },
+          trim: {
+            from: c.trim.from + (splitPoint - c.display.from),
+            to: c.trim.to,
+          },
+          name: `${c.name} (2)`,
+          linkGroupId: isMultiGroup ? rightGroupId : c.linkGroupId,
+        };
+
+        newClips[firstClip.id] = firstClip;
+        newClips[secondClip.id] = secondClip;
+
+        // Partition this clip's keyframe tracks between the two halves.
+        const sourceTracks = state.keyframesByClip[c.id];
+        if (sourceTracks && Object.keys(sourceTracks).length > 0) {
+          const leftTracks: typeof sourceTracks = {};
+          const rightTracks: typeof sourceTracks = {};
+          const localSplit = splitPoint - c.display.from;
+          for (const [prop, kt] of Object.entries(sourceTracks)) {
+            if (!kt) continue;
+            const leftKfs = kt.keyframes.filter((k) => k.time <= localSplit);
+            const rightKfs = kt.keyframes
+              .filter((k) => k.time > localSplit)
+              .map((k) => ({ ...k, time: k.time - localSplit }));
+            if (leftKfs.length > 0) leftTracks[prop] = { ...kt, keyframes: leftKfs };
+            if (rightKfs.length > 0) rightTracks[prop] = { ...kt, keyframes: rightKfs };
+          }
+          newKeyframesByClip = { ...newKeyframesByClip };
+          delete newKeyframesByClip[c.id];
+          if (Object.keys(leftTracks).length > 0) newKeyframesByClip[firstClip.id] = leftTracks;
+          if (Object.keys(rightTracks).length > 0) newKeyframesByClip[secondClip.id] = rightTracks;
+        }
+
+        const track = newTracks[c.trackId];
+        if (track) {
+          newTracks[c.trackId] = {
+            ...track,
+            clipIds: [...track.clipIds.filter((id) => id !== c.id), firstClip.id, secondClip.id],
+          };
+        }
+        selection.push(firstClip.id, secondClip.id);
+      }
+
+      return {
+        ...state,
+        clips: newClips,
+        tracks: newTracks,
+        keyframesByClip: newKeyframesByClip,
+        ui: { ...state.ui, selection },
+      };
+    }
+
+    // ── Clone clip — creates a copy in a NEW track below original ──────────────
+    case "CLONE_CLIP": {
+      const { clipId } = command.payload;
+      const clip = state.clips[clipId];
+      if (!clip) return state;
+      
+      const sourceTrack = state.tracks[clip.trackId];
+      if (!sourceTrack) return state;
+      
+      const seq = state.sequences[state.rootSequenceId];
+      if (!seq) return state;
+      
+      // Find the highest track number of the same type
+      const prefix = sourceTrack.type === "video" || sourceTrack.type === "overlay" ? "V"
+        : sourceTrack.type === "text" ? "T"
+        : sourceTrack.type === "caption" ? "S" : "A";
+      let maxNum = 0;
+      for (const t of Object.values(state.tracks)) {
+        if (t && t.name && t.name.startsWith(prefix)) {
+          const n = parseInt(t.name.slice(prefix.length), 10);
+          if (!isNaN(n) && n > maxNum) maxNum = n;
+        }
+      }
+      
+      const sourceIndex = seq.trackIds.indexOf(sourceTrack.id);
+      const insertIndex = sourceIndex + 1;
+      
+      const newTrack: Track = {
+        id: nanoid(),
+        type: sourceTrack.type,
+        group: sourceTrack.group,
+        name: `${prefix}${maxNum + 1}`,
+        order: sourceTrack.order + 1,
+        locked: false,
+        muted: false,
+        hidden: false,
+        clipIds: [],
+      };
+      
+      const clonedClip: Clip = {
+        ...clip,
+        id: nanoid(),
+        name: `${clip.name} (copy)`,
+        trackId: newTrack.id,
+        display: { 
+          from: clip.display.from, 
+          to: clip.display.to 
+        },
+      };
+      
+      newTrack.clipIds.push(clonedClip.id);
+
+      return {
+        ...state,
+        clips: {
+          ...state.clips,
+          [clonedClip.id]: clonedClip,
+        },
+        tracks: {
+          ...state.tracks,
+          [newTrack.id]: newTrack,
+        },
+        sequences: {
+          ...state.sequences,
+          [state.rootSequenceId]: {
+            ...seq,
+            trackIds: [
+              ...seq.trackIds.slice(0, insertIndex),
+              newTrack.id,
+              ...seq.trackIds.slice(insertIndex),
+            ],
+          },
+        },
+        keyframesByClip: cloneClipKeyframes(state.keyframesByClip, clip.id, clonedClip.id),
+        ui: { ...state.ui, selection: [clonedClip.id] },
+      };
+    }
+
+    // ── Link clips into a group — all clips share a linkGroupId ───────────────
+    case "LINK_CLIPS": {
+      const { clipIds } = command.payload;
+      if (clipIds.length < 2) return state;
+      const groupId = nanoid();
+      const newClips = { ...state.clips };
+      for (const cid of clipIds) {
+        const c = newClips[cid];
+        if (c) {
+          newClips[cid] = { ...c, linkGroupId: groupId };
+        }
+      }
+      return { ...state, clips: newClips };
+    }
+
+    // ── Unlink clips — remove linkGroupId from selected clips ────────────────
+    case "UNLINK_CLIPS": {
+      const { clipIds } = command.payload;
+      const newClips = { ...state.clips };
+      for (const cid of clipIds) {
+        const c = newClips[cid];
+        if (c && c.linkGroupId) {
+          newClips[cid] = { ...c, linkGroupId: undefined };
+        }
+      }
+      return { ...state, clips: newClips };
+    }
+
+    // ─── Merge clips into a compound clip ──────────────────────────────────────
+    case "MERGE_CLIPS": {
+      const { clipIds } = command.payload;
+      if (clipIds.length !== 2) return state;
+
+      const clipA = state.clips[clipIds[0]];
+      const clipB = state.clips[clipIds[1]];
+      if (!clipA || !clipB) return state;
+
+      // Must be same track, same type
+      if (clipA.trackId !== clipB.trackId || clipA.type !== clipB.type) return state;
+
+      // Must be adjacent (no gap): first.display.to === second.display.from
+      const [first, second] = clipA.display.from <= clipB.display.from ? [clipA, clipB] : [clipB, clipA];
+      if (first.display.to !== first.display.from + (first.display.to - first.display.from)) return state;
+      if (first.display.to !== second.display.from) return state;
+
+      // For video/audio: neither clip can have effects
+      if ((clipA.type === "video" || clipA.type === "audio") &&
+          (clipA.appliedEffects.length > 0 || clipB.appliedEffects.length > 0)) {
+        return state;
+      }
+
+      const track = state.tracks[first.trackId];
+      if (!track) return state;
+
+      // Collect original clips (flatten if either is already merged)
+      const originalsA: Clip[] = first.isMerged && first.mergedClipData ? first.mergedClipData : [first];
+      const originalsB: Clip[] = second.isMerged && second.mergedClipData ? second.mergedClipData : [second];
+      const allOriginals = [...originalsA, ...originalsB].sort((a, b) => a.display.from - b.display.from);
+
+      // Deep copy originals for storage
+      const deepCopy = (c: Clip): Clip => JSON.parse(JSON.stringify(c));
+
+      const mergedClip: Clip = {
+        id: nanoid(),
+        type: first.type,
+        trackId: first.trackId,
+        name: `${first.name} + ${second.name}`,
+        display: { from: first.display.from, to: second.display.to },
+        trim: { from: first.trim.from, to: second.trim.to },
+        transform: { ...first.transform },
+        details: { ...first.details },
+        appliedEffects: [],
+        effectIds: [],
+        keyframeIds: [],
+        isMerged: true,
+        mergedClipData: allOriginals.map(deepCopy),
+        label: "merged",
+      };
+
+      // Remove originals from state and track
+      const newClips = { ...state.clips };
+      delete newClips[first.id];
+      delete newClips[second.id];
+
+      const newClipIds = track.clipIds.filter(id => id !== first.id && id !== second.id);
+      // Insert merged clip at correct sorted position
+      let insertIdx = newClipIds.length;
+      for (let i = 0; i < newClipIds.length; i++) {
+        const c = state.clips[newClipIds[i]];
+        if (c && c.display.from > mergedClip.display.from) {
+          insertIdx = i;
+          break;
+        }
+      }
+      newClipIds.splice(insertIdx, 0, mergedClip.id);
+
+      return {
+        ...state,
+        clips: { ...newClips, [mergedClip.id]: mergedClip },
+        tracks: { ...state.tracks, [first.trackId]: { ...track, clipIds: newClipIds } },
+        ui: { ...state.ui, selection: [mergedClip.id] },
+      };
+    }
+
+    // ─── Unmerge a compound clip back to its children ──────────────────────────
+    case "UNMERGE_CLIP": {
+      const { clipId } = command.payload;
+      const clip = state.clips[clipId];
+      if (!clip || !clip.isMerged || !clip.mergedClipData) return state;
+
+      // Cannot unmerge if effects are applied
+      if (clip.appliedEffects.length > 0) return state;
+
+      const track = state.tracks[clip.trackId];
+      if (!track) return state;
+
+      // Restore children
+      const newClips = { ...state.clips };
+      delete newClips[clipId];
+
+      const childIds: string[] = [];
+      for (const child of clip.mergedClipData) {
+        newClips[child.id] = { ...child };
+        childIds.push(child.id);
+      }
+
+      // Replace merged clip in track with children, sorted by display.from
+      const newClipIds = track.clipIds.filter(id => id !== clipId);
+      // Find insertion point based on first child's position
+      const firstChild = clip.mergedClipData[0];
+      let insertIdx = newClipIds.length;
+      for (let i = 0; i < newClipIds.length; i++) {
+        const c = state.clips[newClipIds[i]];
+        if (c && c.display.from > firstChild.display.from) {
+          insertIdx = i;
+          break;
+        }
+      }
+      newClipIds.splice(insertIdx, 0, ...childIds);
+
+      return {
+        ...state,
+        clips: newClips,
+        tracks: { ...state.tracks, [clip.trackId]: { ...track, clipIds: newClipIds } },
+        ui: { ...state.ui, selection: childIds },
+      };
+    }
+
+    case "MOVE_CLIP": {
+      const { clipId, newStart, newTrackId } = command.payload;
+      const clip = state.clips[clipId];
+      if (!clip) return state;
+      // A locked track does not move — neither the clip on it, nor the clip
+      // onto a locked target track.
+      if (clipIsLocked(state, clipId)) return state;
+      if (newTrackId && trackIsLocked(state, newTrackId)) return state;
+      
+      // Validate track change - prevent moving clips to incompatible track types
+      if (newTrackId && newTrackId !== clip.trackId) {
+        const targetTrack = state.tracks[newTrackId];
+        if (targetTrack) {
+          const targetGroup = getTrackGroup(targetTrack);
+          if (!validateClipMoveToTrack(clip.type, targetGroup)) {
+            console.warn(`Cannot move ${clip.type} clip to ${targetGroup} track`);
+            return state;
+          }
+        }
+      }
+      
+      const dur = clip.display.to - clip.display.from;
+      const updated: Clip = {
+        ...clip,
+        display: { from: newStart, to: newStart + dur },
+        trackId: newTrackId ?? clip.trackId,
+      };
+      let tracks = state.tracks;
+      if (newTrackId && newTrackId !== clip.trackId) {
+        const oldT = state.tracks[clip.trackId];
+        const newT = state.tracks[newTrackId];
+        if (oldT && newT) {
+          tracks = {
+            ...tracks,
+            [clip.trackId]: { ...oldT, clipIds: oldT.clipIds.filter((id) => id !== clipId) },
+            [newTrackId]:   { ...newT, clipIds: [...newT.clipIds, clipId] },
+          };
+        }
+      }
+      return { ...state, clips: { ...state.clips, [clipId]: updated }, tracks };
+    }
+
+    // ── Clip property update — plain deep merge, no markers ──────────────────
+    case "UPDATE_CLIP": {
+      const { clipId, details, transform, display, trim, name, appliedEffects } = command.payload;
+      const clip = state.clips[clipId];
+      if (!clip) return state;
+
+      const newDetails = details ? { ...clip.details, ...details } : clip.details;
+      if (newDetails && "appliedEffects" in newDetails) {
+        delete newDetails.appliedEffects;
+      }
+
+      return {
+        ...state,
+        clips: {
+          ...state.clips,
+          [clipId]: {
+            ...clip,
+            ...(name !== undefined ? { name } : {}),
+            appliedEffects: appliedEffects !== undefined ? appliedEffects : clip.appliedEffects,
+            display:   display   ? { ...clip.display,   ...display   } : clip.display,
+            trim:      trim      ? { ...clip.trim,      ...trim      } : clip.trim,
+            transform: transform ? { ...clip.transform, ...transform } : clip.transform,
+            details:   newDetails,
+          },
+        },
+      };
+    }
+
+    // ── Explicit trim (timeline drag) ────────────────────────────────────────
+    case "TRIM_CLIP": {
+      const { clipId, display, trim } = command.payload;
+      const clip = state.clips[clipId];
+      if (!clip) return state;
+      if (clipIsLocked(state, clipId)) return state;
+      return {
+        ...state,
+        clips: {
+          ...state.clips,
+          [clipId]: { ...clip, display, trim: trim ?? clip.trim },
+        },
+      };
+    }
+
+    // ── Edge-trim: non-destructive recovery + ripple ──
+    case "TRIM_CLIP_EDGE": {
+      const { clips: nextClips, transitions: nextTransitions, removedTransitionIds } =
+        computeTrimEdge(state.clips, state.transitions, command.payload);
+      // The edge trim ripples to every clip it reaches, so the lock check
+      // covers the whole affected set, not just the dragged clip.
+      for (const id of Object.keys(nextClips)) {
+        if (clipIsLocked(state, id)) return state;
+      }
+      if (Object.keys(nextClips).length === 0 && removedTransitionIds.length === 0) {
+        return state;
+      }
+      const clips = { ...state.clips };
+      for (const [id, c] of Object.entries(nextClips)) clips[id] = c;
+      const transitions = { ...state.transitions };
+      for (const [id, t] of Object.entries(nextTransitions)) transitions[id] = t;
+      for (const id of removedTransitionIds) delete transitions[id];
+      return { ...state, clips, transitions };
+    }
+
+    // ── Effect commands ──────────────────────────────────────────────────────
+    case "APPLY_EFFECT": {
+      const { clipId, effect } = command.payload;
+      const clip = state.clips[clipId];
+      if (!clip) return state;
+      const already = clip.appliedEffects.some((e) => e.id === effect.id);
+      if (already) return state;
+      const newAppliedEffects = [...clip.appliedEffects, effect];
+      return {
+        ...state,
+        clips: {
+          ...state.clips,
+          [clipId]: { 
+            ...clip, 
+            appliedEffects: newAppliedEffects,
+          },
+        },
+      };
+    }
+
+    case "REMOVE_EFFECT": {
+      const { clipId, effectId } = command.payload;
+      const clip = state.clips[clipId];
+      if (!clip) return state;
+      const newAppliedEffects = clip.appliedEffects.filter((e) => e.id !== effectId);
+      return {
+        ...state,
+        clips: {
+          ...state.clips,
+          [clipId]: {
+            ...clip,
+            appliedEffects: newAppliedEffects,
+          },
+        },
+      };
+    }
+
+    case "UPDATE_EFFECT": {
+      const { clipId, effectId, params } = command.payload;
+      const clip = state.clips[clipId];
+      if (!clip) return state;
+      const deepMerge = (target: any, source: any): any => {
+        if (Array.isArray(source)) {
+          return source;
+        }
+        const result = { ...target };
+        for (const key in source) {
+          if (source[key] && typeof source[key] === 'object' && !Array.isArray(source[key])) {
+            result[key] = deepMerge(target[key] || {}, source[key]);
+          } else {
+            result[key] = source[key];
+          }
+        }
+        return result;
+      };
+      const updatedAppliedEffects = clip.appliedEffects.map((e) =>
+        e.id === effectId ? { ...e, params: deepMerge(e.params || {}, params) } : e
+      );
+      return {
+        ...state,
+        clips: {
+          ...state.clips,
+          [clipId]: {
+            ...clip,
+            appliedEffects: updatedAppliedEffects,
+          },
+        },
+      };
+    }
+
+    case "TOGGLE_EFFECT": {
+      const { clipId, effectId, enabled } = command.payload;
+      const clip = state.clips[clipId];
+      if (!clip) return state;
+      const updatedAppliedEffects = clip.appliedEffects.map((e) =>
+        e.id === effectId ? { ...e, enabled } : e
+      );
+      return {
+        ...state,
+        clips: {
+          ...state.clips,
+          [clipId]: {
+            ...clip,
+            appliedEffects: updatedAppliedEffects,
+          },
+        },
+      };
+    }
+
+    // ── Transitions ───────────────────────────────────────────────────────────
+    case "APPLY_TRANSITION": {
+      const { outgoingClipId, incomingClipId, kind, durationMs, transitionId: requestedTransitionId, alignment, easing, params, reverse, placement } = command.payload;
+      const outgoing = state.clips[outgoingClipId];
+      if (!outgoing) return state;
+
+      // For edge transitions (fade in/out), incomingClipId can be null
+      const incoming = incomingClipId ? state.clips[incomingClipId] : null;
+
+      // PREVIEW_FIX Phase 6 — video transitions attach to visual clips only.
+      // Panel validation alone is insufficient (commands arrive from other
+      // entry points), so the reducer rejects audio/non-visual targets here.
+      if (!isVisualTransitionTarget(outgoing)) return state;
+      if (incomingClipId && (!incoming || !isVisualTransitionTarget(incoming))) return state;
+
+      // Normal two-clip transition: both clips must exist and be on same track.
+      // We do NOT enforce adjacency here - the panel and timeline drag handlers
+      // are responsible for picking a sensible "adjacent" pair, and the visual
+      // renderer will handle the overlap correctly.  Enforcing a hard 10ms
+      // gap cap here used to silently drop transitions the user explicitly
+      // chose to apply (e.g. dragging a transition onto a non-adjacent
+      // junction), which made the panel feel like "clicks do nothing".
+      if (incomingClipId && incoming) {
+        if (outgoing.trackId !== incoming.trackId) return state;
+      }
+
+      // Explicit placement — the command is the authority. Never infer.
+      const effectivePlacement: TransitionPlacement =
+        placement ?? (incomingClipId ? "BETWEEN" : "OUT");
+
+      // Check if a transition already exists for this exact pair + placement.
+      // Placement matters: Clip A can have both an IN and an OUT transition
+      // (both have incomingClipId === null) — those must not collide.
+      const existingTransition = Object.values(state.transitions).find(
+        (t) =>
+          t.outgoingClipId === outgoingClipId &&
+          t.incomingClipId === incomingClipId &&
+          t.placement === effectivePlacement
+      );
+      if (existingTransition) return state;
+
+      // Reject overlapping transitions that control the same clip/time interval.
+      const newInterval = transitionIntervalMs(
+        effectivePlacement,
+        alignment ?? "center",
+        durationMs,
+        outgoing,
+        incoming,
+      );
+      const hasOverlappingTransition = Object.values(state.transitions).some(
+        (t) => {
+          const sharesClip =
+            t.outgoingClipId === outgoingClipId ||
+            t.incomingClipId === outgoingClipId ||
+            (incomingClipId != null &&
+              (t.outgoingClipId === incomingClipId ||
+                t.incomingClipId === incomingClipId));
+          if (!sharesClip) return false;
+          const otherOutgoing = state.clips[t.outgoingClipId];
+          if (!otherOutgoing) return false;
+          const otherIncoming = t.incomingClipId ? state.clips[t.incomingClipId] : null;
+          const otherInterval = transitionIntervalMs(
+            t.placement,
+            t.alignment,
+            t.durationMs,
+            otherOutgoing,
+            otherIncoming,
+          );
+          return newInterval.start < otherInterval.end && otherInterval.start < newInterval.end;
+        }
+      );
+      if (hasOverlappingTransition) return state;
+
+      // Compute intrinsic handle availability — independent of requested duration.
+      const leftHandleMs = computeAvailableOutgoingHandle(outgoing);
+      const rightHandleMs = incoming ? computeAvailableIncomingHandle(incoming) : 0;
+      const clipDisplayDurationMs = outgoing.display.to - outgoing.display.from;
+
+      // Clamp requested duration to the maximum representable duration.
+      const align = alignment ?? "center";
+      const effectiveDuration = clampTransitionDuration(
+        durationMs,
+        effectivePlacement,
+        align,
+        leftHandleMs,
+        rightHandleMs,
+        clipDisplayDurationMs,
+      );
+
+      // Reject if there is no valid duration (e.g. zero-duration clip, no handles).
+      // Sub-millisecond durations are float dust, not transitions: 0.004 ms
+      // formats as duration_ms=0.00 in native logs while taking the nonzero
+      // path (Shortened, zero-width window). One 60 fps frame is 16.7 ms, so
+      // nothing below half a millisecond can ever play as a transition.
+      if (effectiveDuration < MIN_TRANSITION_DURATION_MS) return state;
+
+      // The transition id is minted by the COMMAND, not here.
+      //
+      // The reducer used to mint `nanoid()` itself while the native reducer
+      // minted `uuid::Uuid::new_v4()` for the same transition, so the two
+      // stores never agreed on an id: a later REMOVE_TRANSITION was declined
+      // natively, the transition survived in the native project, and the
+      // facade's decline reconcile brought it back in the UI. The id now
+      // rides the wire and BOTH sides adopt it.
+      const transitionId = requestedTransitionId ?? nanoid();
+      const handleWarning = durationMs > effectiveDuration;
+
+      // Do NOT modify clip display ranges — clips keep their original positions.
+      // The overlap window is computed at render time from alignment + cut point.
+
+      const transition: Transition = {
+        id: transitionId,
+        kind,
+        outgoingClipId,
+        incomingClipId,
+        placement: effectivePlacement,
+        durationMs: effectiveDuration,
+        alignment: align,
+        easing: easing ?? "ease-in-out",
+        params: params ?? {},
+        reverse: reverse ?? false,
+        handles: {
+          leftAvailableMs: leftHandleMs,
+          rightAvailableMs: rightHandleMs,
+          warning: handleWarning,
+        },
+      };
+
+      return {
+        ...state,
+        transitions: { ...state.transitions, [transitionId]: transition },
+      };
+    }
+
+    case "REMOVE_TRANSITION": {
+      const { transitionId } = command.payload;
+      const transition = state.transitions[transitionId];
+      if (!transition) return state;
+
+      const outgoing = state.clips[transition.outgoingClipId];
+
+      // Clean up details.transition on outgoing clip
+      const newClips = { ...state.clips };
+      if (outgoing && outgoing.details?.transition) {
+        newClips[transition.outgoingClipId] = {
+          ...newClips[transition.outgoingClipId],
+          details: { ...newClips[transition.outgoingClipId].details, transition: undefined },
+        };
+      }
+
+      const newTransitions = { ...state.transitions };
+      delete newTransitions[transitionId];
+
+      return {
+        ...state,
+        clips: newClips,
+        transitions: newTransitions,
+      };
+    }
+
+    case "UPDATE_TRANSITION": {
+      const { transitionId, changes } = command.payload;
+      const existing = state.transitions[transitionId];
+      if (!existing) return state;
+      // A transition belongs to the tracks of the clips it joins; editing it
+      // on a locked track would change that track's content.
+      if (
+        clipIsLocked(state, existing.outgoingClipId) ||
+        clipIsLocked(state, existing.incomingClipId)
+      ) {
+        return state;
+      }
+
+      let updated = { ...existing, ...changes };
+
+      // Duration changes go through the same clamp as APPLY_TRANSITION.
+      // Without this, resize/drag/AI paths can store durationMs: 0 (or more
+      // than the handles allow) verbatim, and the native evaluator then
+      // reports a zero-duration transition with zero handles. A duration
+      // that clamps to <= 0 is rejected — never stored.
+      if (changes.durationMs !== undefined) {
+        const outgoing = state.clips[existing.outgoingClipId];
+        if (!outgoing) return state;
+        const incoming = existing.incomingClipId
+          ? (state.clips[existing.incomingClipId] ?? null)
+          : null;
+        const leftHandleMs = computeAvailableOutgoingHandle(outgoing);
+        const rightHandleMs = incoming ? computeAvailableIncomingHandle(incoming) : 0;
+        const clipDisplayDurationMs = outgoing.display.to - outgoing.display.from;
+        const effectiveDuration = clampTransitionDuration(
+          changes.durationMs,
+          existing.placement,
+          changes.alignment ?? existing.alignment,
+          leftHandleMs,
+          rightHandleMs,
+          clipDisplayDurationMs,
+        );
+        if (effectiveDuration < MIN_TRANSITION_DURATION_MS) return state;
+        updated = {
+          ...updated,
+          durationMs: effectiveDuration,
+          handles: {
+            leftAvailableMs: leftHandleMs,
+            rightAvailableMs: rightHandleMs,
+            warning: changes.durationMs > effectiveDuration,
+          },
+        };
+      }
+
+      // Do NOT modify clip display ranges — clips keep their original positions.
+      // The overlap window is computed at render time from alignment + cut point.
+
+      return {
+        ...state,
+        transitions: { ...state.transitions, [transitionId]: updated },
+      };
+    }
+
+    // ── UI state ─────────────────────────────────────────────────────────────
+    case "SET_SELECTION":
+      return { ...state, ui: { ...state.ui, selection: command.payload.clipIds } };
+
+    case "SET_PLAYHEAD": {
+      const clamped = clampPlayheadToContent(state, command.payload.timeMs);
+      // Intentionally NOT writing to _tick here. The playhead is a high
+      // frequency value and forcing a fresh object reference here would
+      // re-render every ui-subscriber 60x/sec. Components that need to
+      // track the playhead should read it through PlayheadProvider (a
+      // ref-based context) or use _tick readers explicitly.
+      return { ...state, ui: { ...state.ui, playheadTime: clamped } };
+    }
+
+    case "SET_PLAYING": {
+      // Pause resets to false when the playhead is set manually. This
+      // mirrors Premiere Pro: any user scrub stops playback.
+      return { ...state, ui: { ...state.ui, isPlaying: command.payload.playing } };
+    }
+
+    case "SET_MARK_IN": {
+      const t = command.payload.timeMs;
+      const v = t == null ? null : Math.max(0, t);
+      return { ...state, ui: { ...state.ui, markIn: v } };
+    }
+
+    case "SET_MARK_OUT": {
+      const t = command.payload.timeMs;
+      const v = t == null ? null : Math.max(0, t);
+      return { ...state, ui: { ...state.ui, markOut: v } };
+    }
+
+    case "CLEAR_MARKS": {
+      return { ...state, ui: { ...state.ui, markIn: null, markOut: null } };
+    }
+
+    case "SET_PLAYBACK_RATE": {
+      const rate = Math.max(0.1, Math.min(4, command.payload.rate));
+      return { ...state, ui: { ...state.ui, playbackRate: rate } };
+    }
+
+    case "SET_ZOOM":
+      return { ...state, ui: { ...state.ui, zoom: Math.max(0.00005, command.payload.zoom) } };
+
+    case "SET_SCROLL":
+      return {
+        ...state,
+        ui: {
+          ...state.ui,
+          scrollX: command.payload.scrollX ?? state.ui.scrollX,
+          scrollY: command.payload.scrollY ?? state.ui.scrollY,
+        },
+      };
+
+    case "SET_TOOL":
+      return { ...state, ui: { ...state.ui, activeTool: command.payload.tool } };
+
+    // ── Canvas ─────────────────────────────────────────────────────────────────
+    case "SET_CANVAS": {
+      const seq = state.sequences[state.rootSequenceId];
+      if (!seq) return state;
+      return {
+        ...state,
+        sequences: {
+          ...state.sequences,
+          [state.rootSequenceId]: {
+            ...seq,
+            canvas: { width: command.payload.width, height: command.payload.height },
+          },
+        },
+      };
+    }
+
+    case "SET_FPS": {
+      const seq = state.sequences[state.rootSequenceId];
+      if (!seq) return state;
+      return {
+        ...state,
+        sequences: {
+          ...state.sequences,
+          [state.rootSequenceId]: {
+            ...seq,
+            fps: command.payload.fps,
+          },
+        },
+      };
+    }
+
+    // ── History (handled by store, not reducer) ─────────────────────────────────
+    case "UNDO":
+    case "REDO":
+      return state;
+
+    // ── Clip Label ──────────────────────────────────────────────────────────────
+    case "SET_CLIP_LABEL": {
+      const { clipId, label } = command.payload;
+      const clip = state.clips[clipId];
+      if (!clip) return state;
+      return {
+        ...state,
+        clips: {
+          ...state.clips,
+          [clipId]: { ...clip, label: label || undefined },
+        },
+      };
+    }
+
+    // ── Layout State ───────────────────────────────────────────────────────────
+    case "SET_LAYOUT": {
+      const { payload } = command;
+      return {
+        ...state,
+        ui: {
+          ...state.ui,
+          activeMenuItem: payload.activeMenuItem ?? state.ui.activeMenuItem,
+          showMenuItem: payload.showMenuItem ?? state.ui.showMenuItem,
+          showControlItem: payload.showControlItem ?? state.ui.showControlItem,
+          showToolboxItem: payload.showToolboxItem ?? state.ui.showToolboxItem,
+          activeToolboxItem: payload.activeToolboxItem ?? state.ui.activeToolboxItem,
+          floatingControl: payload.floatingControl ?? state.ui.floatingControl,
+          drawerOpen: payload.drawerOpen ?? state.ui.drawerOpen,
+          controItemDrawerOpen: payload.controItemDrawerOpen ?? state.ui.controItemDrawerOpen,
+          typeControlItem: payload.typeControlItem ?? state.ui.typeControlItem,
+          labelControlItem: payload.labelControlItem ?? state.ui.labelControlItem,
+          showVideoScopes: payload.showVideoScopes ?? state.ui.showVideoScopes,
+          workspace: payload.workspace ?? state.ui.workspace,
+        },
+      };
+    }
+
+    // ── Preview Guide Overlays ───────────────────────────────────────────
+    case "SET_GUIDES": {
+      const p = command.payload as Partial<PreviewGuideState> & {
+        composition?: Partial<PreviewGuideState["composition"]>;
+        aspectRatio?: Partial<PreviewGuideState["aspectRatio"]>;
+        safeZone?: Partial<PreviewGuideState["safeZone"]> & { visibleKinds?: Partial<PreviewGuideState["safeZone"]["visibleKinds"]> };
+        customOverlay?: Partial<PreviewGuideState["customOverlay"]>;
+      };
+      return {
+        ...state,
+        ui: {
+          ...state.ui,
+          guides: {
+            visible: p.visible ?? state.ui.guides.visible,
+            composition: { ...state.ui.guides.composition, ...(p.composition ?? {}) },
+            aspectRatio: { ...state.ui.guides.aspectRatio, ...(p.aspectRatio ?? {}) },
+            safeZone: {
+              ...state.ui.guides.safeZone,
+              ...(p.safeZone ? { ...p.safeZone, visibleKinds: { ...state.ui.guides.safeZone.visibleKinds, ...(p.safeZone.visibleKinds ?? {}) } } : {}),
+            },
+            customOverlay: { ...state.ui.guides.customOverlay, ...(p.customOverlay ?? {}) },
+          },
+        },
+      };
+    }
+
+    // --- Rotoscope reducer cases ---
+    case "SET_ROTOSCOPE_PANEL_OPEN": {
+      return { ...state, ui: { ...state.ui, rotoscopePanelOpen: command.payload.open } };
+    }
+    case "SET_AUDIO_GRAPH_PANEL_OPEN": {
+      return { ...state, ui: { ...state.ui, audioGraphPanelOpen: command.payload.open } };
+    }
+    case "SET_AUDIO_GRAPH_PANEL_POSITION": {
+      return { ...state, ui: { ...state.ui, audioGraphPanelPosition: { x: command.payload.x, y: command.payload.y } } };
+    }
+    case "SET_ROTOSCOPE_PANEL_POSITION": {
+      return { ...state, ui: { ...state.ui, rotoscopePanelPosition: { x: command.payload.x, y: command.payload.y } } };
+    }
+    case "SET_TEXT_BEHIND_ROTOSCOPE": {
+      return { ...state, ui: { ...state.ui, sendTextBehindRotoscopeSubject: command.payload.enabled } };
+    }
+    case "SET_CLIP_ROTOSCOPE_FLAGS": {
+      const patch = command.payload;
+      const clip = state.clips[patch.clipId];
+      if (!clip) return state;
+      const next: Clip = { ...clip };
+      if ("isRotoscopeSubject" in patch) next.isRotoscopeSubject = patch.isRotoscopeSubject;
+      if ("rotoscopeSourceTrackId" in patch) next.rotoscopeSourceTrackId = patch.rotoscopeSourceTrackId ?? undefined;
+      if ("rotoscopeMatteSetId" in patch) next.rotoscopeMatteSetId = patch.rotoscopeMatteSetId ?? undefined;
+      if ("rotoscopeMatteVersion" in patch) next.rotoscopeMatteVersion = patch.rotoscopeMatteVersion ?? undefined;
+      if ("rotoscopeMatteQuality" in patch) next.rotoscopeMatteQuality = patch.rotoscopeMatteQuality ?? undefined;
+      return { ...state, clips: { ...state.clips, [clip.id]: next } };
+    }
+
+    // ── Global Grading ───────────────────────────────────────────────────────
+    case "SET_GLOBAL_GRADING": {
+      const { enabled, params } = command.payload;
+      const current = state.globalGrading ?? { enabled: true, params: {} };
+      const deepMerge = (target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown> => {
+        if (Array.isArray(source)) return source;
+        const result = { ...target };
+        for (const key in source) {
+          if (source[key] && typeof source[key] === "object" && !Array.isArray(source[key])) {
+            result[key] = deepMerge((target[key] || {}) as Record<string, unknown>, source[key] as Record<string, unknown>);
+          } else {
+            result[key] = source[key];
+          }
+        }
+        return result;
+      };
+      return {
+        ...state,
+        globalGrading: {
+          enabled: enabled !== undefined ? enabled : current.enabled,
+          params: params ? deepMerge((current.params ?? {}) as Record<string, unknown>, params) : current.params,
+        },
+      };
+    }
+
+    // ── Crop State ─────────────────────────────────────────────────────────────
+    case "SET_CROP_TARGET":
+      return { ...state, ui: { ...state.ui, cropTarget: command.payload.target } };
+
+    case "SET_CROP_AREA":
+      return { ...state, ui: { ...state.ui, cropArea: command.payload.area } };
+
+    case "SET_CROP_SRC":
+      return { ...state, ui: { ...state.ui, cropSrc: command.payload.src } };
+
+    case "SET_CROP_ELEMENT":
+      return { ...state, ui: { ...state.ui, cropElement: command.payload.element } };
+
+    case "SET_CROP_STATE": {
+      const { payload } = command;
+      return {
+        ...state,
+        ui: {
+          ...state.ui,
+          cropFileLoading: payload.fileLoading ?? state.ui.cropFileLoading,
+          cropStep: payload.step ?? state.ui.cropStep,
+          cropScale: payload.scale ?? state.ui.cropScale,
+          cropSize: payload.size ?? state.ui.cropSize,
+        },
+      };
+    }
+
+    case "CLEAR_CROP":
+      return {
+        ...state,
+        ui: {
+          ...state.ui,
+          cropTarget: null,
+          cropArea: [0, 0, 0, 0],
+          cropSrc: "",
+          cropElement: null,
+          cropFileLoading: false,
+          cropStep: 0,
+          cropScale: 1,
+          cropSize: { width: 0, height: 0 },
+        },
+      };
+
+    // ── Download State ───────────────────────────────────────────────────────
+    case "SET_EXPORT_STATE": {
+      const { payload } = command;
+      return {
+        ...state,
+        ui: {
+          ...state.ui,
+          projectId: payload.projectId ?? state.ui.projectId,
+          exporting: payload.exporting ?? state.ui.exporting,
+          exportType: payload.exportType ?? state.ui.exportType,
+          exportProgress: payload.exportProgress ?? state.ui.exportProgress,
+          exportOutput: payload.exportOutput !== undefined ? payload.exportOutput : state.ui.exportOutput,
+          displayProgressModal: payload.displayProgressModal ?? state.ui.displayProgressModal,
+          exportStage: payload.exportStage ?? state.ui.exportStage,
+          exportDetail: payload.exportDetail ?? state.ui.exportDetail,
+          exportElapsedMs: payload.exportElapsedMs ?? state.ui.exportElapsedMs,
+          exportEstimatedMs: payload.exportEstimatedMs ?? state.ui.exportEstimatedMs,
+          exportTotalFrames: payload.exportTotalFrames ?? state.ui.exportTotalFrames,
+          exportCurrentFrame: payload.exportCurrentFrame ?? state.ui.exportCurrentFrame,
+        },
+      };
+    }
+
+    // ── Folder State ───────────────────────────────────────────────────────────
+    case "SET_FOLDER_STATE": {
+      const { payload } = command;
+      return {
+        ...state,
+        ui: {
+          ...state.ui,
+          valueFolder: payload.valueFolder ?? state.ui.valueFolder,
+          folderVideos: payload.folderVideos ?? state.ui.folderVideos,
+        },
+      };
+    }
+
+    // ── Upload/Files State ────────────────────────────────────────────────────
+    case "ADD_UPLOAD":
+      return { ...state, uploads: [command.payload.upload, ...(state.uploads ?? [])] };
+
+    case "UPDATE_UPLOAD": {
+      const { id, patch } = command.payload;
+      return {
+        ...state,
+        uploads: (state.uploads ?? []).map((u) => (u.id === id ? { ...u, ...patch } : u)),
+      };
+    }
+
+    case "REMOVE_UPLOAD":
+      return { ...state, uploads: (state.uploads ?? []).filter((u) => u.id !== command.payload.id) };
+
+    case "CLEAR_UPLOADS":
+      return { ...state, uploads: [], folders: [], mediaAssets: [] };
+
+    case "ADD_FOLDER":
+      return { ...state, folders: [...(state.folders ?? []), command.payload.folder] };
+
+    case "REMOVE_FOLDER": {
+      const { id } = command.payload;
+      return {
+        ...state,
+        folders: (state.folders ?? []).filter((f) => f.id !== id),
+        uploads: (state.uploads ?? []).map((u) => (u.folderId === id ? { ...u, folderId: undefined } : u)),
+      };
+    }
+
+    case "RENAME_FOLDER": {
+      const { id, name } = command.payload;
+      return {
+        ...state,
+        folders: (state.folders ?? []).map((f) => (f.id === id ? { ...f, name } : f)),
+      };
+    }
+
+    case "MOVE_FILE_TO_FOLDER": {
+      const { fileId, folderId } = command.payload;
+      return {
+        ...state,
+        uploads: (state.uploads ?? []).map((u) => (u.id === fileId ? { ...u, folderId } : u)),
+      };
+    }
+
+    case "ADD_MEDIA_ASSET":
+      // Idempotent by id: the native import registers the asset in the
+      // authoritative store, then this mirror dispatch re-registers the
+      // identical row so the TS store can render it. Blindly prepending
+      // produced two rows per import. Replace-in-place keeps newest-first for a
+      // genuinely new asset and makes a re-registration a no-op.
+      return {
+        ...state,
+        mediaAssets: [
+          command.payload.asset,
+          ...(state.mediaAssets ?? []).filter(
+            (existing) => existing.id !== command.payload.asset.id,
+          ),
+        ],
+      };
+
+    case "SET_UPLOAD_MODAL":
+      return { ...state, showUploadModal: command.payload.show };
+
+    // ── Data State (Fonts) ────────────────────────────────────────────────────
+    case "SET_FONTS":
+      return { ...state, fonts: command.payload.fonts };
+
+    // ── Keyframe State ─────────────────────────────────────────────────────────
+    case "SET_KEYFRAME_TRACK": {
+      const { clipId, property, track } = command.payload;
+      return {
+        ...state,
+        keyframesByClip: {
+          ...state.keyframesByClip,
+          [clipId]: {
+            ...(state.keyframesByClip[clipId] || {}),
+            [property]: track,
+          },
+        },
+      };
+    }
+
+    case "REMOVE_KEYFRAME_TRACK": {
+      const { clipId, property } = command.payload;
+      const clipKeyframes = state.keyframesByClip[clipId];
+      if (!clipKeyframes) return state;
+      const { [property]: _, ...rest } = clipKeyframes;
+      return {
+        ...state,
+        keyframesByClip: {
+          ...state.keyframesByClip,
+          [clipId]: rest,
+        },
+      };
+    }
+
+    case "CLEAR_KEYFRAMES_FOR_CLIP": {
+      const { clipId } = command.payload;
+      const { [clipId]: _, ...rest } = state.keyframesByClip;
+      return { ...state, keyframesByClip: rest };
+    }
+
+    // ── Runtime Refs ──────────────────────────────────────────────────────────
+    // Phase 3: SET_PLAYER_REF removed with the Remotion player. `playerRef`
+    // stays on state (always null) until Phase 4 migrates its readers.
+
+    case "SET_SCENE_MOVEABLE_REF":
+      return { ...state, sceneMoveableRef: command.payload.ref };
+
+    case "SET_BACKGROUND":
+      return { ...state, background: command.payload.background };
+
+    case "SET_VIEW_TIMELINE":
+      return { ...state, viewTimeline: command.payload.visible };
+
+    // ── Markers ────────────────────────────────────────────────────────────────
+    case "ADD_MARKER":
+      return { ...state, timelineMarkers: [...(state.timelineMarkers ?? []), command.payload.marker] };
+
+    case "REMOVE_MARKER":
+      return { ...state, timelineMarkers: (state.timelineMarkers ?? []).filter((m) => m.id !== command.payload.id) };
+
+    case "UPDATE_MARKER": {
+      const { id, updates } = command.payload;
+      return {
+        ...state,
+        timelineMarkers: (state.timelineMarkers ?? []).map((m) =>
+          m.id === id ? { ...m, ...updates } : m
+        ),
+      };
+    }
+
+    case "MOVE_MARKER": {
+      const { id, timeMs } = command.payload;
+      return {
+        ...state,
+        timelineMarkers: (state.timelineMarkers ?? []).map((m) =>
+          m.id === id ? { ...m, timeMs } : m
+        ),
+      };
+    }
+
+    case "CLEAR_MARKERS":
+      return { ...state, timelineMarkers: [] };
+
+    // ── Preview Cache ────────────────────────────────────────────────────────
+    case "APPLY_SEGMENT_CACHE": {
+      const { clipIds, cacheId, compositionHash } = command.payload;
+      const newClips = { ...state.clips };
+      for (const cid of clipIds) {
+        const clip = newClips[cid];
+        if (!clip) continue;
+        newClips[cid] = {
+          ...clip,
+          details: {
+            ...clip.details,
+            previewCacheId: cacheId,
+            segmentHash: compositionHash,
+          },
+        };
+      }
+      return { ...state, clips: newClips };
+    }
+
+    case "INVALIDATE_SEGMENT_CACHE": {
+      const { clipIds } = command.payload;
+      const newClips = { ...state.clips };
+      for (const cid of clipIds) {
+        const clip = newClips[cid];
+        if (!clip) continue;
+        newClips[cid] = {
+          ...clip,
+          details: {
+            ...clip.details,
+            previewCacheId: null,
+            segmentHash: null,
+          },
+        };
+      }
+      return { ...state, clips: newClips };
+    }
+
+    case "RIPPLE_DELETE": {
+      const plan = planRippleDelete(state, command.payload);
+      if (!plan.valid) {
+        console.warn("[RIPPLE_DELETE] Invalid plan", plan.validationErrors);
+        return state;
+      }
+      // If nothing to do (no effective change), return state to avoid spurious history entry
+      const hasChange =
+        plan.deletes.length > 0 ||
+        plan.updates.size > 0 ||
+        plan.creates.length > 0 ||
+        plan.moves.size > 0 ||
+        plan.transitionRemovedIds.length > 0 ||
+        Object.keys(plan.transitionUpdated).length > 0 ||
+        plan.markerDeltas.length > 0 ||
+        plan.playheadTo !== state.ui.playheadTime ||
+        JSON.stringify(plan.selectionTo) !== JSON.stringify(state.ui.selection);
+      if (!hasChange && plan.blocked.length === 0) return state;
+      if (!hasChange && plan.blocked.length > 0) {
+        // Still return state but caller can inspect plan for warnings; no history entry needed
+        return state;
+      }
+      return applyRippleDeletePlan(state, plan);
+    }
+
+    default: {
+      const _exhaustive: never = command;
+      return state;
+    }
+  }
+}

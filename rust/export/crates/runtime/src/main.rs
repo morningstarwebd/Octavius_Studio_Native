@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 mod bake_job;
 mod config;
 mod export_diag;

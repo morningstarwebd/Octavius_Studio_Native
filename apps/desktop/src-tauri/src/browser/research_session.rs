@@ -799,6 +799,7 @@ pub struct TaskReport {
     pub leads_remaining: usize,
 }
 
+#[allow(dead_code)]
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

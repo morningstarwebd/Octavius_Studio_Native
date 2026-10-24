@@ -51,14 +51,16 @@ function tsFamilyKinds(): Array<{ kind: string; family: string }> {
 }
 
 function rustSupportedKinds(): Set<string> {
-	const src = readFileSync(
-		join(ROOT, "rust/export/crates/evaluation/src/types.rs"),
+	const srcAnim = readFileSync(
+		join(ROOT, "rust/export/crates/evaluation/src/types/animation.rs"),
 		"utf8",
 	);
-	const start = src.indexOf("SUPPORTED_TRANSITION_KINDS");
-	assert.ok(start >= 0, "SUPPORTED_TRANSITION_KINDS must exist");
-	const block = src.slice(start, src.indexOf("Fidelity tiers", start));
-	const kinds = block.match(/"([a-zA-Z0-9-]+)"/g) ?? [];
+	const srcTrans = readFileSync(
+		join(ROOT, "rust/export/crates/evaluation/src/types/transitions.rs"),
+		"utf8",
+	);
+	const allText = srcAnim + "\n" + srcTrans;
+	const kinds = allText.match(/"([a-zA-Z0-9-]+)"/g) ?? [];
 	assert.ok(kinds.length > 0, "supported list must not be empty");
 	return new Set(kinds.map((s) => s.slice(1, -1)));
 }

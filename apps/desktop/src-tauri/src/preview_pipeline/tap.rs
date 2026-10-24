@@ -1,0 +1,85 @@
+use super::*;
+
+// ---------------------------------------------------------------------------
+// Delivered-frame tap (Phase 1: pixel readback for analysis consumers)
+// ---------------------------------------------------------------------------
+
+/// One delivered preview frame, copied out for analysis.
+///
+/// Always tightly packed (`stride == width * 4`): the copy that builds this
+/// compacts padded rows, so every consumer (scopes, AI vision, eyedropper)
+/// reads the identical layout without reimplementing stride math. The frame
+/// identity (`sequence`, `timestamp_us`, `generation`, `revision`) is the
+/// same identity the monitor presents, which is what makes "the scopes show
+/// what the monitor shows" provable instead of plausible.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TappedFrame {
+    pub sequence: u64,
+    pub timestamp_us: i64,
+    pub generation: u64,
+    pub revision: u64,
+    pub width: u32,
+    pub height: u32,
+    pub stride: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// Non-destructive tap on the newest DELIVERED preview frame.
+///
+/// The ring is single-consumer by contract (`publish → READY → take_latest* →
+/// CONSUMED → release → FREE`): analysis consumers must never contend for a
+/// slot. Instead the delivery worker records a copy here after `take_latest*`
+/// and before `release`, and `octavius_preview_readback` serves clones of
+/// that copy. Never renders, never blocks on the worker — a lock-only read.
+///
+/// A tap that was never written (preview never delivered) reads as `None`,
+/// never as a fabricated frame.
+#[derive(Debug, Default)]
+pub struct LastFrameTap {
+    inner: Mutex<Option<TappedFrame>>,
+}
+
+impl LastFrameTap {
+    pub fn new() -> Self {
+        Self {
+            inner: Mutex::new(None),
+        }
+    }
+
+    /// Record a copy of a frame the delivery worker just took. The copy is
+    /// compacted to tight packing in the same pass, so this costs one memcpy
+    /// per delivered frame — the same price the legacy raster cache already
+    /// pays one step earlier in the worker.
+    pub fn tap(&self, frame: &RenderedFrame, descriptor: &FrameDescriptor) {
+        let width = descriptor.width();
+        let height = descriptor.height();
+        let stride = descriptor.stride();
+        let tight_stride = width.saturating_mul(4);
+        let rgba = if stride == tight_stride {
+            frame.rgba.clone()
+        } else {
+            frame
+                .rgba
+                .chunks(stride.max(1) as usize)
+                .take(height as usize)
+                .flat_map(|row| row.iter().take(tight_stride as usize).copied())
+                .collect()
+        };
+        *self.inner.lock() = Some(TappedFrame {
+            sequence: descriptor.sequence(),
+            timestamp_us: descriptor.timestamp_us(),
+            generation: descriptor.generation(),
+            revision: descriptor.revision(),
+            width,
+            height,
+            stride: tight_stride,
+            rgba,
+        });
+    }
+
+    /// Cheapest consistent snapshot: one clone under one lock hold.
+    pub fn snapshot(&self) -> Option<TappedFrame> {
+        self.inner.lock().clone()
+    }
+}
+

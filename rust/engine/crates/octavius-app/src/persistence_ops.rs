@@ -133,7 +133,6 @@ pub fn peek_project_file(path: &Path) -> Result<Value> {
     serde_json::from_str(&raw).with_context(|| "parse project file")
 }
 
-use super::dispatch::Store;
 #[cfg(test)]
 mod tests {
     use super::*;

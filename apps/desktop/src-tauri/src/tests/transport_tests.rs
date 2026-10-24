@@ -1,0 +1,851 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+use crate::preview_loop::*;
+use crate::preview_pipeline::*;
+use crate::*;
+use octavius_playback::scene::*;
+
+use super::helpers::*;
+
+#[test]
+fn transport_pause_freezes_the_clock_and_mirrors_playing_false() {
+    let app = seeded_app();
+    play_and_promote(&app);
+    app.transport_tick(200.0);
+
+    let t = app.transport_pause();
+    let frozen = t.playhead_ms;
+
+    assert!(!t.playing);
+    let ui = app.store.lock().project.ui.clone();
+    assert!(!ui.is_playing, "store must mirror playing=false");
+    assert_eq!(
+        ui.playhead_time, t.playhead_ms,
+        "store must mirror the frozen pause position"
+    );
+
+    // A tick while paused must not advance, and must report not-playing.
+    let (playing, after) = app.transport_tick(500.0);
+    assert!(!playing, "tick while paused reports not playing");
+    assert_eq!(frozen, after.playhead_ms, "paused clock must not advance");
+}
+
+
+#[test]
+fn transport_stop_rewinds_to_zero_and_pauses() {
+    let app = seeded_app();
+    play_and_promote(&app);
+    app.transport_tick(300.0);
+
+    let t = app.transport_stop();
+
+    assert!(!t.playing);
+    assert_eq!(0.0, t.playhead_ms);
+    let ui = app.store.lock().project.ui.clone();
+    assert!(!ui.is_playing, "store mirrors playing=false");
+    assert_eq!(0.0, ui.playhead_time, "store mirrors the rewind to 0");
+}
+
+
+#[test]
+fn transport_seek_clamps_into_content_and_preserves_playback_state() {
+    // TS SEEK semantics: clamp into [0, duration]. Playback STATE is
+    // preserved, not clobbered — a paused seek stays paused, a seek
+    // during playback resumes from the landed position.
+    let app = seeded_app();
+    let end = content_end(&app);
+
+    // Negative → 0.
+    assert_eq!(0.0, app.transport_seek(-500.0).playhead_ms);
+    // Past the end → duration.
+    let t = app.transport_seek(end + 10_000.0);
+    assert!(
+        (t.playhead_ms - end).abs() < 1e-6,
+        "seek past the end clamps to {end}, got {}",
+        t.playhead_ms
+    );
+
+    // A mid-timeline seek while paused stays paused.
+    let t = app.transport_seek(end / 2.0);
+    assert!(!t.playing, "a paused seek must stay paused");
+    assert!(
+        (t.playhead_ms - end / 2.0).abs() < 1e-6,
+        "seek lands exactly, got {}",
+        t.playhead_ms
+    );
+    assert!(
+        (app.store.lock().project.ui.playhead_time - end / 2.0).abs() < 1e-6,
+        "the seek reaches the store"
+    );
+
+    // A mid-timeline seek while PLAYING resumes from the landed position:
+    // this is the timeline-click-while-playing contract.
+    play_and_promote(&app);
+    assert!(app.store.lock().project.ui.is_playing);
+    let t = app.transport_seek(end / 3.0);
+    assert!(
+        t.playing,
+        "a seek during playback must resume, not park the transport"
+    );
+    assert!(
+        (t.playhead_ms - end / 3.0).abs() < 1e-6,
+        "seek lands exactly, got {}",
+        t.playhead_ms
+    );
+    let ui = app.store.lock().project.ui.clone();
+    assert!(
+        ui.is_playing,
+        "store must mirror playing=true so the Play/Pause indicator agrees"
+    );
+    assert!(
+        (ui.playhead_time - end / 3.0).abs() < 1e-6,
+        "store playhead must equal the landed seek target"
+    );
+    // The clock is rebased at the NEW position: the anchor reads the
+    // landed playhead, never the pre-seek origin.
+    let anchor = app.playback.lock().transport.anchor_playhead_ms;
+    assert!(
+        (anchor - end / 3.0).abs() < 1e-6,
+        "the resumed clock must be anchored at the new position, got {anchor}"
+    );
+}
+
+
+/// P1 regression for the field defect "video preview stops updating and the
+/// UI shows paused while audio continues" (log: play at 09:53:19, seek at
+/// 09:53:24 reports `playing=false` with no audio-pause event, next play
+/// finds audio already active). A seek is atomic across both engines.
+///
+/// UPDATED for the timeline-click contract: the click-while-playing
+/// defect ("the playhead moves but playback does not continue") is fixed by
+/// having the seek itself REBASE and RESUME rather than park. A seek during
+/// playback now keeps video and audio running from the landed position;
+/// a seek while paused still parks. The original guarantee — video and
+/// audio always agree, atomically — is unchanged and still asserted.
+#[test]
+fn seek_while_playing_keeps_audio_and_video_agreeing_and_resumes() {
+    let app = seeded_app_with_sound();
+    app.transport_seek(0.0);
+    let playing = play_and_promote(&app);
+    assert!(playing.playing, "precondition: transport playing");
+    assert!(
+        app.audio.lock().is_playing(),
+        "precondition: sink armed by play"
+    );
+    let gen_before = app.preview_generation.load(Ordering::Acquire);
+
+    // The log's 09:53:24.562 ruler seek, mid-playback.
+    let t = app.transport_seek(500.0);
+
+    assert!(
+        t.playing,
+        "a seek during playback must keep the transport running from the \
+         landed position — parking is the click-stops-playback defect"
+    );
+    assert_eq!(500.0, t.playhead_ms, "seek lands exactly");
+    assert!(
+        app.audio.lock().is_playing(),
+        "audio must stay armed AND re-cursored to the landed position — \
+         sound over a frozen timeline is the original reported defect"
+    );
+    let ui = app.store.lock().project.ui.clone();
+    assert!(
+        ui.is_playing,
+        "store must mirror playing=true so the Play/Pause indicator and \
+         every isPlaying follower agree with transport truth"
+    );
+    assert_eq!(
+        500.0, ui.playhead_time,
+        "store playhead must equal the landed seek target"
+    );
+    assert!(
+        (app.audio.lock().current_playhead_ms() - 500.0).abs() < 1.0,
+        "the resumed sink cursor must sit at the seek target, so both \
+         engines continue from the same position"
+    );
+    assert!(
+        app.preview_generation.load(Ordering::Acquire) > gen_before,
+        "a seek must invalidate in-flight frames from the older generation"
+    );
+}
+
+
+/// P1: the seek origin is diagnostic only. A `rulerClick`, a `rulerDrag`,
+/// and a legacy origin-less seek to the same target must land on the same
+/// playhead with the same state semantics — the origin may never change
+/// transport behavior, only the log line.
+#[test]
+fn seek_origin_never_changes_landing_or_state_semantics() {
+    let app = seeded_app_with_sound();
+    play_and_promote(&app);
+    assert!(app.playback.lock().transport.playing);
+
+    for origin in [None, Some("rulerClick"), Some("rulerDrag"), Some("timelineClick")] {
+        play_and_promote(&app);
+        let t = app.transport_seek_with_origin(500.0, origin);
+        assert_eq!(500.0, t.playhead_ms, "origin {origin:?} must land exactly");
+        assert!(
+            t.playing,
+            "origin {origin:?} must preserve the pre-seek playing state"
+        );
+        assert!(
+            app.audio.lock().is_playing(),
+            "origin {origin:?} must keep audio armed and re-cursored"
+        );
+        // Both engines continue from the landed position: audio has been
+        // re-cursored to the same place the video clock rebased to.
+        assert!(
+            (app.audio.lock().current_playhead_ms() - 500.0).abs() < 1.0,
+            "origin {origin:?} must resync audio to the landed position"
+        );
+    }
+}
+
+
+#[test]
+fn seek_while_paused_moves_both_cursors_and_arms_nothing() {
+    // The complement: a parked transport must stay parked, with both
+    // cursors moved — no path may arm audio as a side effect of seeking.
+    let app = seeded_app_with_sound();
+    app.transport_seek(0.0);
+    assert!(!app.audio.lock().is_playing());
+
+    let t = app.transport_seek(750.0);
+
+    assert!(!t.playing);
+    assert_eq!(750.0, t.playhead_ms);
+    assert!(
+        !app.audio.lock().is_playing(),
+        "seek-while-paused must not arm the sink"
+    );
+    assert!(
+        (app.audio.lock().current_playhead_ms() - 750.0).abs() < 1.0,
+        "audio cursor follows the seek even while parked"
+    );
+    assert!(!app.store.lock().project.ui.is_playing);
+}
+
+
+#[test]
+fn step_frame_while_playing_parks_audio_with_video() {
+    // Frame steps are seeks: the old step path did not even re-cursor the
+    // sink, so stepping while playing left stale audio running behind the
+    // frozen frame.
+    let app = seeded_app_with_sound();
+    app.transport_seek(100.0);
+    play_and_promote(&app);
+    assert!(app.audio.lock().is_playing());
+
+    let t = app.transport_step_frame(1);
+
+    assert!(!t.playing, "a step pauses like every other scrub");
+    assert!(
+        !app.audio.lock().is_playing(),
+        "the step must park the sink in the same op"
+    );
+    assert!(
+        (app.audio.lock().current_playhead_ms() - t.playhead_ms).abs() < 1.0,
+        "sink cursor must track the stepped frame"
+    );
+    assert!(!app.store.lock().project.ui.is_playing);
+}
+
+
+#[test]
+fn play_after_seek_starts_both_engines_from_the_same_playhead() {
+    // Pressing Play after a seek must start BOTH engines from the
+    // authoritative playhead. Note the seek itself now resumes a playing
+    // transport, so this pins the paused path: pause, seek, then play.
+    let app = seeded_app_with_sound();
+    app.transport_seek(0.0);
+    play_and_promote(&app);
+    app.transport_pause();
+    assert!(!app.playback.lock().transport.playing);
+    app.transport_seek(500.0);
+    assert!(!app.audio.lock().is_playing(), "paused seek parks the sink");
+
+    let t = play_and_promote(&app);
+
+    assert!(t.playing);
+    assert_eq!(500.0, t.playhead_ms, "play resumes from the seek target");
+    assert!(
+        app.audio.lock().is_playing(),
+        "play must re-arm the sink it parked"
+    );
+    assert!(
+        (app.audio.lock().current_playhead_ms() - 500.0).abs() < 1.0,
+        "audio and video start from the same position, got sink {} vs video {}",
+        app.audio.lock().current_playhead_ms(),
+        t.playhead_ms
+    );
+    assert!(app.store.lock().project.ui.is_playing);
+}
+
+
+#[test]
+fn rapid_repeated_seeks_keep_audio_and_video_agreeing() {
+    // Scrub storms: every intermediate seek must preserve the invariant,
+    // not just the final one. Starting from playback, each seek lands and
+    // keeps both engines running from the landed position.
+    let app = seeded_app_with_sound();
+    app.transport_seek(0.0);
+    play_and_promote(&app);
+    for target in [100.0, 900.0, 250.0, 800.0, 10.0, 999.0] {
+        let t = app.transport_seek(target);
+        assert!(
+            t.playing,
+            "a seek during playback must stay playing, for target {target}"
+        );
+        assert!(
+            app.audio.lock().is_playing(),
+            "sink must stay armed and re-cursored after seek to {target}"
+        );
+        assert!(
+            (app.audio.lock().current_playhead_ms() - target).abs() < 1.0,
+            "sink must track seek to {target}, got {}",
+            app.audio.lock().current_playhead_ms()
+        );
+        assert_eq!(
+            target,
+            app.store.lock().project.ui.playhead_time,
+            "store tracks every seek, not just the last"
+        );
+    }
+    // The same storm from PAUSED must stay parked at every step: the
+    // pre-seek state is what decides, not the seek itself.
+    app.transport_pause();
+    for target in [300.0, 700.0, 50.0] {
+        let t = app.transport_seek(target);
+        assert!(!t.playing, "a paused seek must stay paused for {target}");
+        assert!(
+            !app.audio.lock().is_playing(),
+            "sink must stay parked for {target}"
+        );
+    }
+}
+
+
+/// a filled slot never rebuilds (no second device); `Shared` benefits
+/// explicitly — the warm worker is the initializer shared-only contexts
+/// reuse. Pure truth table, no device touched.
+#[test]
+fn gpu_warm_plan_warms_empty_slots_unless_cpu_forced() {
+    use octavius_playback::scene::GpuBackendPolicy;
+    assert!(gpu_warm_plan(false, GpuBackendPolicy::Auto));
+    assert!(gpu_warm_plan(false, GpuBackendPolicy::Shared));
+    assert!(!gpu_warm_plan(false, GpuBackendPolicy::Disabled));
+    assert!(!gpu_warm_plan(true, GpuBackendPolicy::Auto));
+    assert!(!gpu_warm_plan(true, GpuBackendPolicy::Shared));
+    assert!(!gpu_warm_plan(true, GpuBackendPolicy::Disabled));
+}
+
+
+#[test]
+fn gpu_warm_wanted_follows_the_live_policy_on_an_empty_slot() {
+    // Env-dependent by design (reads OCTAVIUS_PREVIEW_BACKEND once): the
+    // assertion adapts to whatever the ambient environment forces, so a
+    // developer-wide `cpu` export keeps this green while still pinning
+    // the gate's wiring to the real policy reader.
+    use octavius_playback::scene::GpuBackendPolicy;
+    let empty = ner_renderer::SharedGpuDevice::default();
+    let policy = GpuBackendPolicy::from_env(GpuBackendPolicy::Auto);
+    assert_eq!(
+        gpu_warm_wanted(&empty),
+        policy != GpuBackendPolicy::Disabled,
+        "empty slot warms exactly when the live policy allows GPU"
+    );
+}
+
+
+#[test]
+fn gpu_warm_worker_is_idempotent_and_never_panics() {
+    // Runs the REAL worker body (device probe + optional precompile),
+    // so on GPU machines this takes ~a second; on adapter-less CI it
+    // returns fast. Either way it must not panic, and a second warm must
+    // leave the slot exactly as the first left it (set-if-empty: no
+    // second device, no replacement).
+    //
+    // Skipped under the `cpu` kill-switch: with GPU vetoed the worker is
+    // unreachable through the gate, and this test covers the worker, not
+    // the gate (see `gpu_warm_plan_*` above).
+    use octavius_playback::scene::GpuBackendPolicy;
+    if GpuBackendPolicy::from_env(GpuBackendPolicy::Auto) == GpuBackendPolicy::Disabled
+    {
+        return;
+    }
+    let shared = ner_renderer::SharedGpuDevice::default();
+    warm_shared_gpu_device(&shared);
+    let after_first = shared.is_warm();
+    warm_shared_gpu_device(&shared);
+    let after_second = shared.is_warm();
+    assert_eq!(
+        after_first, after_second,
+        "the second warm must not change the slot (set-if-empty idempotence)"
+    );
+}
+
+
+#[test]
+fn concurrent_warm_builds_run_exactly_one_initialization() {
+    // The 15 Oct capture showed three warm starts each paying a full
+    // 2.4–2.9 s device initialization with only one result published: a
+    // set-if-empty publish cannot prevent the duplicate WORK. Three
+    // simultaneous builds through the single-flight entry must run the
+    // init closure exactly once, and every caller must receive the same
+    // (here: equally empty) result. No adapter touched — the closure
+    // simulates a slow build and reports "no device", which is the
+    // hardest case for counting (no slot fill to serialize on).
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let shared = ner_renderer::SharedGpuDevice::default();
+    let runs = std::sync::Arc::new(AtomicU64::new(0));
+    let handles: Vec<_> = (0..3)
+        .map(|_| {
+            let slot = shared.clone();
+            let counter = runs.clone();
+            std::thread::spawn(move || {
+                slot.get_or_init_blocking(|| {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                    None
+                })
+            })
+        })
+        .collect();
+    let mut results = Vec::new();
+    for handle in handles {
+        results.push(handle.join().expect("warm waiter must not panic"));
+    }
+    assert_eq!(
+        runs.load(Ordering::SeqCst),
+        1,
+        "three concurrent builds must initialize exactly once"
+    );
+    assert!(
+        results.iter().all(|r| r.is_none()),
+        "all waiters receive the same shared result"
+    );
+    assert!(
+        !shared.is_warm(),
+        "a build that found no adapter publishes nothing"
+    );
+}
+
+
+#[test]
+fn warm_claim_is_exclusive_and_released_on_finish() {
+    // try_claim_warm is the gate the kicks serialize on: exactly one
+    // claimant, a failed/duplicate claim changes nothing, and finish_warm
+    // hands the build back so a LATER kick (retry after failure) can run.
+    let shared = ner_renderer::SharedGpuDevice::default();
+    assert!(shared.try_claim_warm(), "first claim owns the build");
+    assert!(
+        !shared.try_claim_warm(),
+        "a second claim while the build owns it must fail"
+    );
+    shared.finish_warm();
+    assert!(
+        shared.try_claim_warm(),
+        "releasing the claim must allow a later retry"
+    );
+    shared.finish_warm();
+}
+
+
+#[test]
+fn versions_reports_the_native_build_profile() {
+    // The 15 Oct capture was measured on a debug binary while being read
+    // as release performance. `octavius_versions` must name its own
+    // profile so the next capture is attributable to the binary that
+    // produced it.
+    let versions = octavius_versions();
+    let expected = if cfg!(debug_assertions) {
+        "debug"
+    } else {
+        "release"
+    };
+    assert_eq!(versions.profile, expected);
+    assert_eq!(versions.profile, native_build_profile());
+}
+
+
+#[test]
+fn transport_step_frame_moves_one_frame_and_pauses() {
+    let app = seeded_app();
+    let fps = content_fps(&app);
+    assert!(fps > 0.0, "seeded project must report an fps");
+    let frame = 1000.0 / fps;
+
+    app.transport_seek(10.0 * frame);
+    let forward = app.transport_step_frame(1);
+    assert!(
+        (forward.playhead_ms - 11.0 * frame).abs() < 1e-6,
+        "forward step must move exactly one frame ({frame}ms), got {}",
+        forward.playhead_ms
+    );
+
+    let back = app.transport_step_frame(-1);
+    assert!(
+        (back.playhead_ms - 10.0 * frame).abs() < 1e-6,
+        "backward step must undo exactly one frame, got {}",
+        back.playhead_ms
+    );
+
+    // A step is a seek, so it pauses.
+    play_and_promote(&app);
+    assert!(!app.transport_step_frame(1).playing, "a step pauses");
+}
+
+
+#[test]
+fn transport_step_frame_clamps_at_the_start_of_the_timeline() {
+    let app = seeded_app();
+    app.transport_seek(0.0);
+    let t = app.transport_step_frame(-1);
+    assert_eq!(
+        0.0, t.playhead_ms,
+        "stepping back from 0 must not go negative"
+    );
+}
+
+
+#[test]
+fn transport_set_rate_clamps_once_so_engine_and_store_agree() {
+    // Regression: the engine got `clamp_playback_rate(rate)` while the Store
+    // got the RAW rate, and the reducer's `rate.max(0.1).min(4.0)` turned NaN
+    // into 0.1 (Rust's f64 max/min return the *other* operand for NaN) while
+    // the engine's explicit guard turned it into 1.0. One action, two rates ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â
+    // and the UI reads the rate from the Store while the clock uses the
+    // engine's. Both must now report the same clamped number.
+    let app = seeded_app();
+
+    for requested in [0.001_f64, 0.1, 1.0, 2.5, 4.0, 99.0, -3.0, f64::NAN] {
+        let t = app.transport_set_rate(requested);
+        let stored = app.store.lock().project.ui.playback_rate;
+        assert_eq!(
+            t.playback_rate, stored,
+            "engine rate {} must equal store rate {} for requested {requested}",
+            t.playback_rate, stored
+        );
+        assert!(
+            (0.1..=4.0).contains(&t.playback_rate),
+            "rate must stay inside [0.1, 4], got {} for requested {requested}",
+            t.playback_rate
+        );
+    }
+
+    // Spot-check the clamp boundaries and the NaN guard explicitly.
+    assert_eq!(0.1, app.transport_set_rate(0.0).playback_rate);
+    assert_eq!(4.0, app.transport_set_rate(1000.0).playback_rate);
+    assert_eq!(
+        1.0,
+        app.transport_set_rate(f64::NAN).playback_rate,
+        "NaN rate falls back to real-time, not to the lower clamp bound"
+    );
+}
+
+
+#[test]
+fn transport_set_loop_is_transport_local_and_clamps_negatives() {
+    // Loop has no Store command, so it must NOT leak into the project; and
+    // negative marks must not survive.
+    let app = seeded_app();
+    let before = app.store.lock().project.ui.clone();
+
+    let t = app.transport_set_loop(true, -100.0, 800.0);
+
+    assert!(t.loop_enabled);
+    assert_eq!(0.0, t.loop_in_ms, "negative in-point clamps to 0");
+    assert_eq!(800.0, t.loop_out_ms);
+    let after = app.store.lock().project.ui.clone();
+    assert_eq!(
+        before.playhead_time, after.playhead_time,
+        "loop config must not touch the project playhead"
+    );
+}
+
+
+#[test]
+fn transport_tick_pauses_exactly_at_the_content_end() {
+    // Remotion `loop={false}` parity: reaching the end clamps to the
+    // duration and stops, rather than overrunning.
+    let app = seeded_app();
+    let end = content_end(&app);
+    play_and_promote(&app);
+
+    // One tick far longer than the timeline.
+    let (playing, t) = app.transport_tick(end + 5_000.0);
+
+    assert!(
+        !playing,
+        "the tick that reaches the end reports not-playing"
+    );
+    assert_eq!(
+        end, t.playhead_ms,
+        "playhead clamps exactly to the duration"
+    );
+    let ui = app.store.lock().project.ui.clone();
+    assert!(!ui.is_playing, "store mirrors the auto-pause");
+    assert_eq!(end, ui.playhead_time, "store mirrors the clamped playhead");
+}
+
+
+#[test]
+fn transport_loop_keeps_playing_past_the_loop_out_point() {
+    // With a valid loop armed, the tick must wrap instead of pausing at the
+    // content end.
+    let app = seeded_app();
+    let end = content_end(&app);
+    app.transport_set_loop(true, 0.0, 200.0);
+    play_and_promote(&app);
+
+    let (playing, t) = app.transport_tick(300.0);
+
+    assert!(playing, "a looping transport must not auto-pause");
+    assert!(
+        t.playhead_ms < 200.0,
+        "the playhead must wrap back into the loop, got {}",
+        t.playhead_ms
+    );
+    assert!(t.playhead_ms <= end);
+}
+
+
+#[test]
+fn transport_sync_from_store_pushes_store_truth_into_the_clock() {
+    let app = seeded_app();
+
+    let t = app.transport_sync_from_store(700.0, true, 2.0);
+
+    assert_eq!(700.0, t.playhead_ms);
+    assert!(t.playing);
+    assert_eq!(2.0, t.playback_rate);
+    let ui = app.store.lock().project.ui.clone();
+    assert_eq!(700.0, ui.playhead_time);
+    assert!(ui.is_playing);
+    assert_eq!(2.0, ui.playback_rate);
+}
+
+
+#[test]
+fn transport_sync_from_store_clamps_rate_the_same_way_as_set_rate() {
+    // Same NaN trap as `transport_set_rate`: the sync path must not be the
+    // one place that lets engine and store disagree.
+    let app = seeded_app();
+    let t = app.transport_sync_from_store(0.0, false, f64::NAN);
+    assert_eq!(1.0, t.playback_rate);
+    assert_eq!(1.0, app.store.lock().project.ui.playback_rate);
+}
+
+
+/// `current_playhead_ms` is the contract the clock thread samples every
+/// tick. Even after a manual advance it must agree with the legacy
+/// `transport.playhead_ms` so the existing test suite keeps passing.
+#[test]
+fn monotonic_current_playhead_agrees_with_legacy_field_after_manual_tick() {
+    let app = seeded_app();
+    play_and_promote(&app);
+    let (playing, t) = app.transport_tick(750.0);
+    assert!(playing);
+    let engine = app.playback.lock();
+    let upper = content_upper_ms(&app);
+    let now = engine.current_playhead_ms(upper);
+    // 0..750ms after one 750ms tick. Wall-clock drift inside `tick` is
+    // bounded by `Instant::elapsed` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â°Ãƒâ€¹Ã¢â‚¬Â  a few ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs, so 750 ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â°Ãƒâ€šÃ‚Â¤ now ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â°Ãƒâ€šÃ‚Â¤ 760.
+    assert!(
+        (750.0..=760.0).contains(&now),
+        "current_playhead_ms ({now}) must read at-or-just-after the manual advance ({}).",
+        t.playhead_ms,
+    );
+    assert!(
+        (now - t.playhead_ms).abs() < 10.0,
+        "current_playhead_ms must agree with the legacy playhead_ms field within 10ms"
+    );
+}
+
+
+/// `preview_snapshot.invalidate()` is what a content edit calls. A
+/// transport-mirror command (e.g. `SetPlayhead`) must NOT invalidate the
+/// snapshot ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â that was the report's "every tick flushes the cache"
+/// diagnosis.
+#[test]
+fn preview_snapshot_survives_transport_mirrors() {
+    let app = seeded_app();
+    // Publish a snapshot ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â what the render worker would do on first
+    // frame.
+    let project_arc = Arc::new(app.store.lock().project.clone());
+    let snap = preview_pipeline::build_snapshot(
+        project_arc,
+        &app.media,
+        preview_pipeline::SNAPSHOT_BUDGET,
+        None,
+    )
+    .expect("seeded project under the full budget must build");
+    app.preview_snapshot.publish(snap);
+    let before = app.preview_snapshot.revision();
+    assert!(app.preview_snapshot.current().is_some());
+
+    // The whole point: SetPlayhead is the worst-case transport mirror.
+    // It fires every clock tick; the snapshot must NOT be rebuilt.
+    for ms in [0.0, 100.0, 250.0, 500.0, 750.0, 900.0] {
+        app.store
+            .lock()
+            .dispatch(EditorCommand::SetPlayhead { timeMs: ms });
+        app.store
+            .lock()
+            .dispatch(EditorCommand::SetPlaying { playing: true });
+        assert_eq!(
+            before,
+            app.preview_snapshot.revision(),
+            "transport mirrors must not bump the render revision"
+        );
+        assert!(
+            app.preview_snapshot.current().is_some(),
+            "transport mirrors must not drop the cached snapshot"
+        );
+    }
+}
+
+
+/// `preview_snapshot.invalidate()` IS called on a content edit (a clip
+/// added through `AddClip`). This is the OTHER side of the same contract
+/// as the previous test.
+///
+/// The dispatch hook itself lives inside `octavius_dispatch` (the tauri
+/// command) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â see `is_render_relevant_predicate_covers_all_pixel_changing_slices`
+/// for the predicate it consults. Here we exercise the snapshot cache
+/// contract directly: an invalidate call drops the cached snapshot and
+/// bumps the revision, exactly what the render worker relies on.
+#[test]
+fn preview_snapshot_invalidates_on_content_edit() {
+    let app = seeded_app();
+    let project_arc = Arc::new(app.store.lock().project.clone());
+    let snap = preview_pipeline::build_snapshot(
+        project_arc,
+        &app.media,
+        preview_pipeline::SNAPSHOT_BUDGET,
+        None,
+    )
+    .expect("seeded project under the full budget must build");
+    app.preview_snapshot.publish(snap);
+    let before = app.preview_snapshot.revision();
+    assert!(app.preview_snapshot.current().is_some());
+    assert!(
+        app.preview_snapshot.is_fresh(),
+        "a just-published snapshot must read fresh"
+    );
+
+    // The dispatch hook calls `preview_snapshot.invalidate()` on any
+    // render-relevant slice change. We exercise the same primitive
+    // here directly because `octavius_dispatch` is a `#[tauri::command]`
+    // and not constructable without a Tauri runtime.
+    app.preview_snapshot.invalidate();
+
+    assert!(
+        app.preview_snapshot.revision() > before,
+        "an invalidate must bump the render revision"
+    );
+    assert!(
+        !app.preview_snapshot.is_fresh(),
+        "an invalidate must mark the snapshot stale so the next render rebuilds"
+    );
+    assert!(
+        app.preview_snapshot.current().is_some(),
+        "stale-while-revalidate: invalidate keeps the last valid snapshot \
+         servable so a timed-out rebuild never blacks the preview"
+    );
+}
+
+
+/// `ensure_snapshot` keeps serving the previous snapshot when the
+/// rebuild fails: the timeout is counted once and logged once, and no
+/// failure is ever published over the last valid state.
+#[test]
+fn ensure_snapshot_keeps_previous_snapshot_on_build_timeout() {
+    use std::time::Duration;
+
+    let app = seeded_app();
+    // Seed a valid snapshot so a previous state exists to keep.
+    let project_arc = Arc::new(app.store.lock().project.clone());
+    let snap = preview_pipeline::build_snapshot(
+        project_arc,
+        &app.media,
+        preview_pipeline::SNAPSHOT_BUDGET,
+        None,
+    )
+    .expect("seeded project under the full budget must build");
+    app.preview_snapshot.publish(snap);
+    let kept = app.preview_snapshot.current().expect("seeded snapshot");
+
+    // Force every rebuild to fail fast: expire the budget before any
+    // work. `ensure_snapshot` itself takes no budget parameter, so drive
+    // the failure leg through `build_snapshot` exactly as it does and
+    // assert the cache contract around it.
+    let project_arc = Arc::new(app.store.lock().project.clone());
+    let failed =
+        preview_pipeline::build_snapshot(project_arc, &app.media, Duration::ZERO, None);
+    assert!(
+        failed.is_err(),
+        "zero budget must fail (RenderSnapshot is not Debug: assert the discriminant)"
+    );
+
+    // The failed build published nothing: previous snapshot survives.
+    let current = app.preview_snapshot.current().expect("must survive");
+    assert!(Arc::ptr_eq(&kept, &current));
+
+    // And a healthy `ensure_snapshot` still resolves (fresh hit path).
+    let resolved = ensure_snapshot(&app).expect("fresh snapshot resolves");
+    assert!(Arc::ptr_eq(&kept, &resolved));
+}
+
+
+/// Transport transitions must wake parked preview workers. The clock and
+/// the render worker block on `preview_waker` while idle; if a
+/// transition forgets to notify, the worker sleeps through it and the
+/// editor appears frozen (the Phase 0 freeze).
+#[test]
+fn transport_transitions_notify_parked_preview_workers() {
+    let app = seeded_app();
+    for step in [
+        "play",
+        "pause",
+        "seek",
+        "step",
+        "stop",
+        "sync_from_store",
+        "preview_configure",
+    ] {
+        let before = app.preview_waker.generation();
+        match step {
+            "play" => {
+                app.transport_play();
+            }
+            "pause" => {
+                app.transport_pause();
+            }
+            "seek" => {
+                app.transport_seek(100.0);
+            }
+            "step" => {
+                app.transport_step_frame(1);
+            }
+            "stop" => {
+                app.transport_stop();
+            }
+            "sync_from_store" => {
+                app.transport_sync_from_store(100.0, false, 1.0);
+            }
+            _ => {
+                app.preview_configure(true, 64, 36);
+            }
+        }
+        assert!(
+            app.preview_waker.generation() != before,
+            "{step} must notify parked preview workers"
+        );
+    }
+}
+
+

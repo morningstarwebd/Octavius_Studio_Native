@@ -1,0 +1,681 @@
+//! Core AppState definition and store initialization.
+
+use crate::*;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlaybackPreroll {
+    pub(crate) generation: u64,
+    pub(crate) revision: u64,
+    pub(crate) time_ms: f64,
+    pub(crate) fps: f64,
+    pub(crate) started: std::time::Instant,
+}
+
+impl PlaybackPreroll {
+    /// How far a published frame's timestamp may sit from the start playhead
+    /// and still count as "the frame this play starts on" — one frame cell.
+    pub(crate) fn frame_window_ms(&self) -> f64 {
+        1000.0 / self.fps.max(1e-6)
+    }
+}
+
+/// Play must start from a rendered frame; if the pipeline cannot produce one
+/// (broken media, disabled worker, cold snapshot that never completes), play
+/// still starts — bounded, so latency never becomes a lock.
+pub const PREROLL_MAX_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// The one authoritative native project lives here.
+///
+/// `octavius-app::Store` already implements TS-exact dispatch (history-excluded
+/// commands reduce directly; mutating commands snapshot + push; batches
+/// collapse; undo/redo), so the shell does NOT invent a second state system ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â
+/// it manages the existing one. `parking_lot::Mutex` gives `Send + Sync` for
+/// Tauri's `State`, with poisoning-free interior mutability.
+pub struct AppState {
+    pub store: Mutex<Store>,
+    /// Native playback transport clock. The authoritative playhead truth still
+    /// lives in the `Store` (via `SET_PLAYHEAD`); this engine is the per-frame
+    /// authority during playback and mirrors into the store after every tick /
+    /// seek / scrub (engine.rs doc: "the desktop layer mirrors it into the
+    /// Store via SET_PLAYHEAD"). Two independent locks, never held together.
+    pub playback: Mutex<PlaybackEngine>,
+    /// Preview-render configuration for the native render loop (Phase 9). Off by
+    /// default so the (already-verified) transport behavior is unchanged until
+    /// the UI opts in; when enabled, the render loop streams frames at the
+    /// configured size while playing.
+    pub preview: Mutex<PreviewConfig>,
+    /// Native audio sink (Phase 10). Real cpal device when `audio-device` is
+    /// compiled in; `NullSink` otherwise. Driven by the transport so audio
+    /// follows the native video clock.
+    pub audio: Mutex<PreviewAudioSink>,
+    /// Per-clip media-resolution outcome from the last `octavius_audio_load`.
+    ///
+    /// Diagnostic only, and the reason it exists: a clip whose `src` is a
+    /// browser asset URL that the asset protocol refuses (403) used to produce a
+    /// ZERO-LENGTH PCM buffer and a completely silent sink with no error
+    /// anywhere ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â "no sound" that named nothing. This is the record that makes
+    /// the cause reportable, per clip, on the native side.
+    pub audio_sources: Mutex<Vec<AudioSourceReport>>,
+    /// Phase 11: rasterized preview-frame cache. The render loop serves from
+    /// here on a hit and stores on a miss, so scrub/loop replay skips the
+    /// expensive `render_monitor` pass.
+    pub frame_cache: Mutex<FrameCache>,
+    /// Phase 12/13: the native export queue. Engine-owned job state
+    /// (`octavius_app::export_manager`) plus the per-job render params the
+    /// engine type deliberately doesn't carry.
+    pub export: Mutex<ExportQueue>,
+    /// Fix 6: per-phase render-loop timings, drained by
+    /// `octavius_perf_snapshot`. Measurement only ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â nothing reads it on the
+    /// render path, so it cannot affect frame behaviour.
+    pub perf: PerfCounters,
+    /// Lock 4-safe media decoders for the preview render path.
+    ///
+    /// `render_monitor` resolves a media clip's pixels by looking its
+    /// `details.src` up in a provider map; with an empty map every media clip
+    /// rasterized transparent, which is why Native Preview was black. This
+    /// cache owns the live providers and opens them OUTSIDE the store lock
+    /// (opening one spawns ffmpeg). See `media_providers`.
+    pub media: MediaProviderCache,
+    /// Base directory for project-owned native asset storage. The shell sets
+    /// this at boot from the app-data directory (`octavius_assets_init`); it
+    /// defaults to the process working directory so headless tests keep
+    /// working without a Tauri app handle.
+    pub assets_base: Mutex<PathBuf>,
+    /// In-flight blob/OPFS migration uploads (upload id ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ temp file +
+    /// byte count). Drained by `octavius_ingest_blob_finish/abort`.
+    pub blob_uploads: Mutex<HashMap<String, BlobUpload>>,
+    /// Newest-frame-wins preview scheduler (Phase 3 of the preview pipeline
+    /// refactor). The playback clock publishes the desired `PreviewFrameKey`
+    /// here atomically; the render worker compares its in-flight render against
+    /// this value and discards any result whose key has moved on.
+    pub preview_scheduler: FrameScheduler,
+    /// Wall time the playback clock last published a desired frame, keyed by
+    /// frame index. The render worker reads it at pickup to measure queue
+    /// delay (desired-publish → worker-start) separately from render cost —
+    /// the number that answers "slow frame, or delayed behind another
+    /// request". Written at the 8 ms clock cadence; a one-field lock is
+    /// noise next to the per-tick store reads the worker already does.
+    pub preview_desired_stamp: Mutex<Option<(u64, std::time::Instant)>>,
+    /// Newest-frame delivery ring. The render worker publishes; presentation
+    /// takes the newest ready frame. Never accumulates a backlog ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â a slow
+    /// presentation path coalesces intermediate frames.
+    pub preview_delivery: PreviewRing,
+    /// Non-destructive tap on the newest DELIVERED frame (Phase 1). The
+    /// delivery worker records a copy of every consumed frame here; analysis
+    /// consumers (scopes, AI vision, eyedropper) read clones of it through
+    /// `octavius_preview_readback` instead of re-rendering. Internally
+    /// locked, so no outer lock is needed.
+    pub preview_tap: LastFrameTap,
+    /// Presentation backend. The delivery worker takes the newest ring frame
+    /// and hands it to this selector: WebView2 shared buffers on Windows,
+    /// PNG/base64 only as the compatibility fallback.
+    pub preview_sink: Mutex<PreviewSinkSelector>,
+    /// Cached immutable render state (Phase 2). Holds `Arc<Project>` plus the
+    /// cached media provider map and font store. Rebuilt only when the
+    /// render-relevant slices of the project change; served to the renderer
+    /// by `Arc::clone` for every frame during steady-state playback.
+    pub preview_snapshot: SnapshotCache,
+    /// Render-request generation (stale-frame fix). Bumped on every explicit
+    /// preview/transport/content transition (`preview_configure`, play, pause,
+    /// stop, seek, step, `sync_from_store`, render-cache invalidation) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â never
+    /// by the 8 ms clock ticks. Both the live render worker and the on-demand
+    /// `octavius_render_frame` path capture it before rendering and drop any
+    /// result whose generation (or snapshot revision) moved on, so a slow
+    /// paused one-shot can never overwrite newer live frames and an edit can
+    /// never be painted over by an in-flight pre-edit render.
+    pub preview_generation: AtomicU64,
+    /// Effective INTERNAL raster scale in milli-units (1000 = 1.0) for the
+    /// frame the render worker is rasterizing right now. Written on every
+    /// worker iteration (including cache hits); read by presentation-side
+    /// consumers that must agree with the worker's insert key ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â chiefly the
+    /// PNG fallback sink, which re-derives the raster cache key from it.
+    /// Re-deriving from `PreviewQuality` instead would disagree the moment
+    /// the frame-rate governor steps down (perpetual cache miss ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ PNG
+    /// re-encoded every frame).
+    pub preview_raster_scale_milli: AtomicU32,
+    /// Delivery-sink latency in microseconds, exponentially smoothed
+    /// (`(7ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·prev + new) / 8`). Updated by the delivery worker after each
+    /// successful `present`; read by the render worker as one input to the
+    /// latency lead (A/V sync): pixels paint after they render AND post, so
+    /// the render target is led by the measured pipeline delay.
+    pub preview_sink_us_ema: AtomicU64,
+    /// Cooperative cancellation for the current preview generation. Every
+    /// explicit transition replaces this flag after cancelling the previous
+    /// one, so evaluation, rasterization, scaling, and PNG encoding can stop at
+    /// the next stage boundary instead of finishing superseded pixels.
+    pub(crate) preview_cancel: Mutex<Arc<AtomicBool>>,
+    /// PREVIEW_FIX 2.5 — dedicated reusable context for paused scrub/still
+    /// renders (`octavius_render_frame`). Reuses the evaluator/renderer setup
+    /// across one-shot requests instead of paying construction per frame.
+    /// NEVER shared with the live streaming worker (which owns its own
+    /// context): paused stills must not inherit or retain worker render
+    /// state. The context itself is frame-agnostic (engine stateless;
+    /// renderer recreated on size change; font store + cancel flag re-seated
+    /// per render), and providers/fonts arrive per call via the snapshot.
+    pub paused_preview_context: Mutex<octavius_playback::scene::PreviewRenderContext>,
+    /// The one warm GPU device shared by the live worker and paused stills.
+    /// `None` until the first successful initialization (published by
+    /// whichever context cold-initializes first); empty forever on machines
+    /// without an adapter. Stills clone from it without ever paying cold
+    /// acquisition; holders only lock to clone-or-store the handle.
+    pub(crate) shared_gpu_device: octavius_playback::scene::SharedGpuDevice,
+    /// Idle waker for the preview workers (freeze fix). The playback clock
+    /// and the render worker park on this instead of waking every 8/33 ms
+    /// while there is nothing to do (preview disabled or transport paused).
+    /// Signaled by transport transitions (`play` / `pause` / `stop` / `seek` /
+    /// `step` / `sync_from_store`) and by `preview_configure`. Deliberately
+    /// NOT signaled by `FrameScheduler::publish` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the 8 ms clock cadence
+    /// must not become an 8 ms render cadence.
+    pub preview_waker: PreviewWaker,
+pub browser: Mutex<browser::runtime::BrowserRuntimeManager>,
+    /// The **embedded** browser: a child `WS_CHILD` window with a WebView2
+    /// controller, parented to the Octavius window. This is the browser.
+    ///
+    /// `browser` above no longer owns a browser process. It used to: it drove a
+    /// bundled Chrome-for-Testing under a Node worker, and that comment described
+    /// a split that was still half-true. There is now one transport — the embedded
+    /// one — so the manager above holds only what a transport-independent layer
+    /// owns: per-session status, the model cache, authorization tokens, the
+    /// ownership map, the download ledger and the research sessions. The native
+    /// browser itself lives entirely in `browser_host`.
+    ///
+    /// Deliberately a separate field from `browser` above. They have different
+    /// lifetimes and different locking: the manager is one `Mutex` because every
+    /// mutating command goes through it, while the host is internally synchronised
+    /// and is reachable from any thread, because every one of its operations
+    /// dispatches onto the WebView2 UI thread itself.
+    ///
+    /// Not a `Mutex`: the host is internally synchronised and is meant to be
+    /// reachable from any thread, because every one of its operations dispatches
+    /// onto the WebView2 UI thread itself.
+    pub browser_host: browser::host::BrowserHost,
+    /// Rust AI Gateway state: the ONE LLM credential vault + in-flight
+    /// inference streams. Agent X reaches providers only through here.
+    pub ai: ai::credentials::AiGatewayState,
+    /// Decode-warm requests for the background warmer thread. The live render
+    /// path fills this (it is the only place that knows which clips are on
+    /// screen and which sources are entering their dead tail); the warmer
+    /// thread drains it and decodes off the render loop. Empty when the
+    /// renderer is running in blocking (still) mode.
+    pub warm_requests: std::sync::Arc<octavius_playback::scene::WarmRequestQueue>,
+    /// The unified preview-render pipeline (persistent preview artifact
+    /// cache). Late-bound: `AppState::new` runs before an `AppHandle`
+    /// exists; `run()` binds the service in Tauri setup. Every command
+    /// resolves through [`preview_render::PreviewRenderHolder::service`],
+    /// which fails loudly when binding never happened (e.g. no ffmpeg).
+    pub preview_render: preview_render::PreviewRenderHolder,
+    /// Armed play-preroll request (PR2). `Some` from the instant a play arms
+    /// until the playback clock promotes it to a real play (frame ready) or
+    /// the bounded forced-start fallback fires — or it is abandoned by a later
+    /// transition. The render worker treats an armed request like "playing"
+    /// for its run gate (frames must be renderable while the transport is
+    /// still paused), and the clock thread consumes it in its idle branch.
+    pub playback_preroll: Mutex<Option<PlaybackPreroll>>,
+}
+
+/// Outcome of [`AppState::live_cache_insert`].
+pub enum LiveCacheInsert {
+    /// The era still matched; the frame is in the cache.
+    Inserted,
+    /// An edit or transition committed since the render, so the insert was
+    /// refused. `cache_revision` is what the cache actually held, which is
+    /// what the caller logs.
+    Superseded { cache_revision: u64 },
+}
+
+impl AppState {
+    pub fn new() -> Self {
+        // THE SHELL IS THE PER-FRAME SAMPLE PRODUCER in this process. The
+        // renderer would otherwise record the same frame too, and two samples
+        // for one frame corrupt every percentile. The shell claims the role
+        // because it owns the stages the renderer cannot see — the queue wait,
+        // the snapshot, the PNG encode and the delivery.
+        //
+        // The EXPORT runtime is a different process with no shell, so there
+        // the renderer claims the role and the bake is measured by the same
+        // schema.
+        ner_protocol::perf::perf().claim_producer();
+        // The ONE warm-device slot, built before the struct literal so both
+        // the field and the paused context below reference the SAME `Arc`.
+        let shared_gpu_device = octavius_playback::scene::SharedGpuDevice::default();
+
+        // Adaptive frame cache scaling based on host physical memory:
+        let sys_mem = preview_perf::system_memory();
+        let ram_bytes = sys_mem.total_physical_bytes;
+        let (cache_capacity, cache_budget) = if ram_bytes >= 14 * 1024 * 1024 * 1024 {
+            // >= 14 GB (16 GB systems, e.g. Ryzen 5/7 + RTX 3050/GTX 1650/1660):
+            // 120 frames capacity, 512 MB memory budget
+            (120, 512 * 1024 * 1024)
+        } else if ram_bytes >= 7 * 1024 * 1024 * 1024 {
+            // >= 7 GB (8 GB configurations): 60 frames capacity, 256 MB budget
+            (60, 256 * 1024 * 1024)
+        } else {
+            // Safe baseline for < 8 GB RAM: 60 frames, 128 MB budget
+            (
+                octavius_playback::frame_cache::DEFAULT_FRAME_CACHE_CAPACITY,
+                octavius_playback::frame_cache::DEFAULT_FRAME_CACHE_BYTE_BUDGET,
+            )
+        };
+        let frame_cache = FrameCache::with_byte_budget(cache_capacity, cache_budget);
+
+        Self {
+            store: Mutex::new(Store::new("Untitled video")),
+            playback: Mutex::new(PlaybackEngine::new()),
+            playback_preroll: Mutex::new(None),
+            preview: Mutex::new(PreviewConfig::default()),
+            audio: Mutex::new(PreviewAudioSink::new()),
+            audio_sources: Mutex::new(Vec::new()),
+            frame_cache: Mutex::new(frame_cache),
+            export: Mutex::new(ExportQueue::default()),
+            perf: PerfCounters::default(),
+            media: MediaProviderCache::new(
+                std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            ),
+            assets_base: Mutex::new(std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
+            blob_uploads: Mutex::new(HashMap::new()),
+            preview_scheduler: FrameScheduler::new(),
+            preview_desired_stamp: Mutex::new(None),
+            preview_delivery: PreviewRing::new(),
+            preview_tap: LastFrameTap::new(),
+            preview_sink: Mutex::new(PreviewSinkSelector::default()),
+            preview_snapshot: SnapshotCache::new(),
+            preview_generation: AtomicU64::new(0),
+            preview_raster_scale_milli: AtomicU32::new(1000),
+            preview_sink_us_ema: AtomicU64::new(0),
+            preview_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
+            // Paused stills reuse the process-wide warm device when one exists
+            // and stay on the identical CPU path otherwise: a one-shot seek
+            // never pays cold GPU acquisition, and the fail-loudly fetch
+            // verdict is preserved on both backends (see the shared
+            // fetch-failure contract).
+            shared_gpu_device: shared_gpu_device.clone(),
+            paused_preview_context: Mutex::new(
+                octavius_playback::scene::PreviewRenderContext::new_paused_preview(
+                    shared_gpu_device,
+                ),
+            ),
+            preview_waker: PreviewWaker::new(),
+            browser: Mutex::new(browser::runtime::BrowserRuntimeManager::new()),
+            browser_host: browser::host::BrowserHost::new(),
+            ai: ai::credentials::AiGatewayState::default(),
+            warm_requests: std::sync::Arc::new(octavius_playback::scene::WarmRequestQueue::new()),
+            preview_render: preview_render::PreviewRenderHolder::new(),
+        }
+    }
+
+    /// Drop raster coverage and mark the immutable render snapshot stale after
+    /// a project mutation. Both caches must move together; otherwise a fresh
+    /// frame cache can serve pixels from a project the snapshot no longer
+    /// describes, or vice versa.
+    pub fn invalidate_render_caches(&self) {
+        // The snapshot revision IS the cache era: an entry is only valid
+        // under the snapshot revision it was rendered for. `clear()` alone
+        // leaves a stale era number, which would make the live worker's
+        // insert guard (`frame_cache.revision() == tick_revision`) refuse
+        // every insert until the first content edit re-aligned them.
+        self.preview_snapshot.invalidate();
+        self.frame_cache
+            .lock()
+            .set_revision(self.preview_snapshot.revision());
+        self.bump_preview_generation();
+    }
+
+    /// Kick off asynchronous GPU warm-up into the shared device slot.
+    ///
+    /// Fire-and-forget from project-prepare paths (new/load/hydrate,
+    /// preview-enable): returns immediately, holds no lock while the device
+    /// builds, runs on a dedicated short-lived thread (never the UI/IPC
+    /// thread, never the render worker). Idempotent — a warm slot, a `cpu`
+    /// kill-switch, or an in-progress build makes it a no-op — and
+    /// failure-safe: no adapter (or any init error) logs and leaves the slot
+    /// empty, so playback stays on the proven CPU path. Single-flight: the
+    /// claim below (not the set-if-empty publish) is what guarantees three
+    /// simultaneous kicks produce exactly ONE device initialization, with
+    /// every waiter receiving the same shared result.
+    pub fn kick_gpu_warm(&self) {
+        if !gpu_warm_wanted(&self.shared_gpu_device) {
+            return;
+        }
+        if !self.shared_gpu_device.try_claim_warm() {
+            return;
+        }
+        let shared = self.shared_gpu_device.clone();
+        let worker = shared.clone();
+        if std::thread::Builder::new()
+            .name("octavius-gpu-warm".into())
+            .spawn(move || warm_shared_gpu_device_claimed(&worker))
+            .is_err()
+        {
+            // No worker took the claim: release it so a later kick (or the
+            // live worker's first frame) can still warm.
+            shared.finish_warm();
+            tracing::warn!(
+                target: "native_preview",
+                "[NATIVE-PREVIEW][GPU] warm thread failed to spawn; first Play pays cold init",
+            );
+        }
+    }
+
+    /// Advance the render-request generation and wake parked preview workers.
+    /// Every explicit preview/transport/content transition calls this so an
+    /// in-flight render from an older state is cancelled at its next stage
+    /// boundary and dropped rather than delivered.
+    pub fn bump_preview_generation(&self) {
+        let next = Arc::new(AtomicBool::new(false));
+        let previous = std::mem::replace(&mut *self.preview_cancel.lock(), next);
+        previous.store(true, Ordering::Release);
+        self.preview_generation.fetch_add(1, Ordering::Release);
+        // PR2: a bump is a transport-level transition (pause, stop, seek, a
+        // newer arm, promotion). Any armed play-preroll request's identity is
+        // now officially stale, so drop it here rather than waiting for the
+        // preroll loop's next generation check — an explicitly disarmed
+        // request must not keep the render worker rendering preroll frames
+        // its ready-check could no longer satisfy.
+        *self.playback_preroll.lock() = None;
+        preview_diag::diag().wake_notify();
+        self.preview_waker.notify();
+    }
+
+    /// Drop an armed play-preroll request if it is still the armed one. Called
+    /// when the request became stale (its generation was superseded) so a
+    /// later transition can arm its own from a clean field.
+    pub fn discard_playback_preroll(&self, expected: &PlaybackPreroll) {
+        let mut slot = self.playback_preroll.lock();
+        if slot.as_ref() == Some(expected) {
+            *slot = None;
+        }
+    }
+
+    /// Promote an armed play-preroll deadline to a real play (PR2).
+    ///
+    /// Only the request currently armed may promote: between the preroll
+    /// loop's last readiness check and this call, a pause/seek/second play may
+    /// have replaced or dropped the request, in which case the transport is
+    /// left exactly as it is and the caller's loop simply re-enters park.
+    /// Successful promotion runs the full production play path
+    /// ([`AppState::transport_play_prepared`]) — engine anchor, store
+    /// dispatches, audio device, generation bump — so no playback contract is
+    /// rested outside the command surface.
+    pub(crate) fn promote_playback_preroll(&self, expected: &PlaybackPreroll, upper: f64) {
+        {
+            let mut slot = self.playback_preroll.lock();
+            if slot.as_ref() != Some(expected) {
+                return;
+            }
+            *slot = None;
+        }
+        self.transport_play_prepared(upper);
+    }
+
+    /// Render-relevant edit boundary shared by the dispatch hooks.
+    ///
+    /// `octavius_dispatch` and `dispatch_content` clear frame coverage
+    /// separately, then call this: stale snapshot plus superseded generation,
+    /// so an in-flight render is cancelled at its next stage boundary and
+    /// parked workers wake to target the edited project. A bare snapshot
+    /// invalidate here would leave the old generation live ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the "edit does
+    /// not appear in native preview" failure.
+    pub fn supersede_preview_for_edit(&self) {
+        self.preview_snapshot.invalidate();
+        // Keep the cache era locked to the snapshot revision (same rule as
+        // `note_preview_content_edit`, on the explicit-transition boundary);
+        // the live worker's cache-insert guard compares against exactly this
+        // revision, so any invalidate that skips the alignment would wedge
+        // inserts until an unrelated edit moved them again.
+        self.frame_cache
+            .lock()
+            .set_revision(self.preview_snapshot.revision());
+        self.bump_preview_generation();
+        // Wake the preview-render reader worker NOW instead of waiting its
+        // 200 ms beat: the table rebuild (new revision → new expected keys)
+        // and the skip-marker clear start one beat earlier, so the green bar
+        // and the first re-rendered frame after an explicit transition land
+        // as soon as possible. Fire-and-forget: unbound service → no-op.
+        if let Some(service) = self.preview_render.get() {
+            service.shared.gate.wake();
+        }
+    }
+
+    /// Content-edit boundary for high-frequency edits (effect-slider ticks,
+    /// scrub-coalesced updates): invalidate the snapshot and wake parked
+    /// workers so the NEXT render rebuilds against the edited project — but
+    /// do NOT cancel the in-flight render and do NOT bump the generation.
+    ///
+    /// Rationale: an in-flight still renders an immutable `Arc<RenderSnapshot>`
+    /// whose providers are refcounted, so completing it is always memory-safe;
+    /// the UI discards the result when a newer request exists (its epoch
+    /// check) and the trailing refresh corrects the rest. Cancelling here
+    /// instead starved delivery outright (field log: 53 of 107 still renders
+    /// superseded, active-effect frames needing ~220 ms killed ~40 ms after
+    /// starting on every tick). The still path therefore treats revision moves
+    /// as "rebuild next time", and only a generation move (explicit
+    /// transition: transport, seek-cancel, project replacement) aborts work —
+    /// see `render_generation_is_current`. The live worker keeps the stricter
+    /// `render_output_is_current` check, so playing edits still re-render on
+    /// the revision axis alone.
+    ///
+    /// RASTER CACHE MOVES WITH THE SNAPSHOT. The preview frame cache is keyed
+    /// by frame index + raster size — neither of which changes when an effect
+    /// parameter does — so without this a frame rendered before the edit is
+    /// served verbatim after it (loop replay, or a seek back to an already
+    /// rendered frame), which is the "my effect change did not show up"
+    /// signature. `set_revision` is a no-op unless the revision actually
+    /// moved, so a repeated edit at one revision costs one cheap compare.
+    pub fn note_preview_content_edit(&self) {
+        self.preview_snapshot.invalidate();
+        let revision = self.preview_snapshot.revision();
+        self.frame_cache.lock().set_revision(revision);
+        self.preview_waker.notify();
+    }
+
+    /// Cancellation flag for the current preview generation. A render started
+    /// before the most recent explicit transition observes cancellation.
+    pub(crate) fn preview_cancel_flag(&self) -> Arc<AtomicBool> {
+        self.preview_cancel.lock().clone()
+    }
+
+    /// Cancellation flag for a starting still render: the current flag,
+    /// unless it is still set from an older explicit transition (seek,
+    /// transport, project replacement) — then a fresh unset one replaces it.
+    ///
+    /// Rationale: stills install this flag into the shared providers so a
+    /// LATER transition aborts their waits/ladder promptly (releasing the
+    /// paused-context lock for the newest request) instead of burning full
+    /// decode timeouts for an obsolete frame. But a flag left set by an
+    /// older transition would abort THIS render instantly at its first
+    /// wait — the stale-set-flag hazard the old clear-at-entry avoided by
+    /// giving up abort entirely. Drag ticks never bump, so consecutive drag
+    /// stills share one unset flag and never abort each other: the
+    /// soft-supersede contract holds. No generation move here (the still
+    /// does its own `fetch_add`) and no waker notify (pure flag hygiene).
+    pub(crate) fn cancel_flag_for_still(&self) -> Arc<AtomicBool> {
+        let mut slot = self.preview_cancel.lock();
+        if slot.load(Ordering::Acquire) {
+            let fresh = Arc::new(AtomicBool::new(false));
+            *slot = fresh.clone();
+            return fresh;
+        }
+        slot.clone()
+    }
+
+    /// Repoint the media provider cache at the active project's asset
+    /// directory and return it.
+    ///
+    /// Every command that swaps the project (new / load / hydrate) or grows
+    /// the library (import / blob finish) calls this so relative `src`
+    /// values and fresh `native_path`s resolve against the project that owns
+    /// them ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â never against the process working directory. Loud on failure
+    /// (Lock 7): resolving media against the wrong base is exactly how a
+    /// clip renders black while the file sits untouched on disk.
+    pub fn sync_project_assets(&self) -> Result<PathBuf, String> {
+        let (id, name, base) = {
+            let store = self.store.lock();
+            (
+                store.project.id.clone(),
+                store.project.name.clone(),
+                self.assets_base.lock().clone(),
+            )
+        };
+        let dir = octavius_app::asset_store::project_assets_dir(&base, &id, &name)
+            .map_err(|error| error.to_string())?;
+        std::fs::create_dir_all(&dir)
+            .map_err(|error| format!("create project assets {}: {error}", dir.display()))?;
+        self.media.set_assets_dir(dir.clone());
+        Ok(dir)
+    }
+
+    /// True when a render started under `generation`/`revision` is still the
+    /// newest request: no transition or content edit has superseded it.
+    /// Used by the LIVE worker, which must re-render on content edits.
+    pub fn render_output_is_current(&self, generation: u64, revision: u64) -> bool {
+        self.render_generation_is_current(generation)
+            && self.preview_snapshot.revision() == revision
+    }
+
+    /// Install (`Some`) or clear (`None`) the render-generation cancellation
+    /// flag on every provider in `providers`. The live worker installs its
+    /// per-iteration flag around each generic render so a stalled streaming
+    /// wait aborts on supersede instead of freezing the render thread for
+    /// the whole stream timeout plus a fallback decode; it clears right after
+    /// so later unrelated requests never observe a stale set flag. Still
+    /// renders install their [`AppState::cancel_flag_for_still`] flag (fresh
+    /// when the previous transition left the shared one set) so a later
+    /// seek/transport aborts their waits and one-shot ladder promptly,
+    /// releasing the paused-context lock for the newest request.
+    /// Dispatches through the `FrameProvider` trait — no downcast, and
+    /// providers that never block ignore it via the default no-op.
+    pub fn install_provider_cancel_flag(
+        providers: &std::collections::HashMap<
+            String,
+            std::sync::Arc<dyn ner_decoder::FrameProvider>,
+        >,
+        cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    ) {
+        for provider in providers.values() {
+            provider.set_cancel_flag(cancel.clone());
+        }
+    }
+
+    /// True when no explicit transition (transport, seek-cancel, project
+    /// replacement) has superseded `generation`.
+    /// Content-edit revision moves do NOT obsolete the render: the still
+    /// path renders its immutable snapshot to completion (see
+    /// `note_preview_content_edit`) and staleness is decided at publish time
+    /// by the UI epoch check. Used by `render_frame_png` at every stage
+    /// boundary so slider ticks stop aborting useful frames ~40 ms in.
+    pub fn render_generation_is_current(&self, generation: u64) -> bool {
+        self.preview_generation.load(Ordering::Acquire) == generation
+    }
+
+    /// LIVE worker's cache-insert guard: a frame rendered for
+    /// `(generation, revision)` may be stored in the raster cache only while
+    /// BOTH identities are still current. The cache-revision half runs under
+    /// the same mutex `note_preview_content_edit` /
+    /// `supersede_preview_for_edit` use, so an edit that commits between the
+    /// render and the insert can never slip a pre-edit frame into the era
+    /// that cleared for it.
+    pub fn cache_insert_is_current(&self, generation: u64, revision: u64) -> bool {
+        self.frame_cache.lock().revision() == revision
+            && self.render_generation_is_current(generation)
+    }
+
+    /// Guard-taking form of [`Self::cache_insert_is_current`], for callers that
+    /// ALREADY hold the `frame_cache` lock.
+    ///
+    /// # Why this exists
+    ///
+    /// `frame_cache` is a `parking_lot::Mutex` and is NOT reentrant. Calling
+    /// [`Self::cache_insert_is_current`] while holding the guard parks that
+    /// thread forever, still holding the first guard. The LIVE worker must
+    /// hold the guard across the revision check AND the insert — that atomicity
+    /// is the whole point of the check — so it needs the revision read to go
+    /// through the guard it already has rather than a fresh acquisition.
+    ///
+    /// See `live_cache_insert_never_self_deadlocks_on_frame_cache`, which is
+    /// the behavioural proof that this path stays live.
+    pub fn cache_insert_is_current_holding(
+        &self,
+        cache: &octavius_playback::frame_cache::FrameCache,
+        generation: u64,
+        revision: u64,
+    ) -> bool {
+        cache.revision() == revision && self.render_generation_is_current(generation)
+    }
+
+    /// The live worker's GUARDED raster-cache insert: one `frame_cache` hold
+    /// covering both the era check and the insert.
+    ///
+    /// This is the whole operation, not a fragment of it, so
+    /// `live_cache_insert_never_self_deadlocks_on_frame_cache` exercises the
+    /// exact production path rather than a re-implementation of it.
+    ///
+    /// The hold is mandatory: `note_preview_content_edit` moves the cache
+    /// revision under this same mutex, so a check performed outside the hold
+    /// could still race an edit and slip a pre-edit frame into the era that
+    /// cleared for it. The hold must therefore never be broken by calling
+    /// [`Self::cache_insert_is_current`] inside it — that method acquires the
+    /// same non-reentrant mutex, and the worker parks forever still holding the
+    /// first guard. Use [`Self::cache_insert_is_current_holding`] instead.
+    pub fn live_cache_insert(
+        &self,
+        key: FrameKey,
+        frame: RgbaFrame,
+        fps: f64,
+        generation: u64,
+        revision: u64,
+    ) -> LiveCacheInsert {
+        let mut cache = self.frame_cache.lock();
+        if !self.cache_insert_is_current_holding(&cache, generation, revision) {
+            return LiveCacheInsert::Superseded {
+                cache_revision: cache.revision(),
+            };
+        }
+        cache.insert(key, frame, fps);
+        LiveCacheInsert::Inserted
+    }
+}
+
+/// Interactive still-render raster scale: the live worker's display-need
+/// ladder with the quality base derived from the request reason instead of
+/// the transport state. Gesture intermediates (`"drag"`) render Half-based;
+/// everything else (final `"revision"`, seek, manual, transport) renders
+/// Full-based. Pure so the policy is unit-testable without a render state.
+///
+/// Display-aware drag cap: a drag raster larger than the monitor output is
+/// pure waste (effect + composite cost scale with raster pixels, then the
+/// result is downscaled for display — observed: 360×640 raster for a
+/// 224×399 monitor). So a drag render uses the display need when it is
+/// SMALLER than Half, and Half when the monitor needs more; Full stills
+/// always render at need-or-1.0 exactly as before.
+///
+/// Drag floor is lower than the streaming governor floor: a 224×399 monitor
+/// needs ~0.31 of a 720×1280 canvas, and forcing 0.4 renders 288×512 (65%
+/// more pixels than the monitor paints) on every slider tick. The trailing
+/// revision refresh restores Full, so the gesture intermediate may be soft —
+/// it must be fast.
+pub(crate) fn still_raster_scale(
+    reason: Option<&str>,
+    out_w: u32,
+    out_h: u32,
+    canvas_w: u32,
+    canvas_h: u32,
+) -> f64 {
+    let need = (f64::from(out_w.max(1)) / f64::from(canvas_w.max(1)))
+        .max(f64::from(out_h.max(1)) / f64::from(canvas_h.max(1)))
+        .min(1.0);
+    match reason {
+        Some("drag") => need.clamp(DRAG_MIN_RASTER_SCALE, PreviewQuality::Half.scale()),
+        _ => {
+            let quality = PreviewQuality::Full;
+            quality.scale().max(need).clamp(MIN_RASTER_SCALE, 1.0)
+        }
+    }
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+// ---------------------------------------------------------------------------
