@@ -201,6 +201,8 @@ const PreviewTransport: React.FC<{
 		[dispatch],
 	);
 
+	const sliderVolume = React.useMemo(() => [volumeValue], [volumeValue]);
+
 	const muted = volumeValue === 0;
 	const toggleMute = () => {
 		applyVolume(muted ? lastNonZeroVolumeRef.current : 0);
@@ -320,7 +322,7 @@ const PreviewTransport: React.FC<{
 							title={`Clip volume — ${volumeValue}%`}
 						>
 							<Slider
-								value={[volumeValue]}
+								value={sliderVolume}
 								min={0}
 								max={200}
 								step={1}

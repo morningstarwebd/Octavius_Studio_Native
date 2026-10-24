@@ -228,7 +228,10 @@ function EditorShell() {
 	useShortcut("mod+shift+z", () => engineStore.redo(), { description: "Redo" });
 	useShortcut("mod+y", () => engineStore.redo(), { description: "Redo (Ctrl+Y)" });
 
+	const fontsLoadedRef = useRef(false);
 	useEffect(() => {
+		if (fontsLoadedRef.current) return;
+		fontsLoadedRef.current = true;
 		(async () => {
 			const primary = FONTS.find((f) => f.postScriptName === SECONDARY_FONT);
 			if (primary) await loadFonts([{ family: SECONDARY_FONT, url: SECONDARY_FONT_URL }]);
@@ -237,15 +240,18 @@ function EditorShell() {
 	}, [setFonts]);
 
 	const workspace = useEngineSelector((s) => s.ui?.workspace ?? "edit");
-	const globalGrading = useEngineSelector((s) => s.globalGrading);
+	const globalGradingEnabled = useEngineSelector((s) => Boolean(s.globalGrading?.enabled));
+	const hasGradingParams = useEngineSelector(
+		(s) => Boolean(s.globalGrading?.params && Object.keys(s.globalGrading.params).length > 0)
+	);
 
 	useEffect(() => {
-		if (workspace === "edit" && globalGrading?.enabled) {
+		if (workspace === "edit" && globalGradingEnabled) {
 			dispatch(setGlobalGrading({ enabled: false }));
-		} else if (workspace === "color" && !globalGrading?.enabled && globalGrading?.params && Object.keys(globalGrading.params).length > 0) {
+		} else if (workspace === "color" && !globalGradingEnabled && hasGradingParams) {
 			dispatch(setGlobalGrading({ enabled: true }));
 		}
-	}, [workspace, globalGrading, dispatch]);
+	}, [workspace, globalGradingEnabled, hasGradingParams, dispatch]);
 
 	const navbarProps = { projectName: "Untitled video", user: null, setProjectName: () => {} };
 	const leftMinSize = useMinSizePx(300);

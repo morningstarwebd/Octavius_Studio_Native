@@ -1,7 +1,7 @@
 {
   "root": "apps/editor-ui",
   "generatedFromActualAST": true,
-  "generatedAt": "2026-10-24T13:12:55.104Z",
+  "generatedAt": "2026-10-24T13:36:00.869Z",
   "counts": {
     "files": 1400,
     "ts": 1014,
@@ -4385,7 +4385,7 @@
     {
       "source": "src/components/ui/slider.tsx",
       "kind": "tsx",
-      "bytes": 2012,
+      "bytes": 2071,
       "imports": [
         {
           "spec": "react",
@@ -21579,7 +21579,7 @@
     {
       "source": "src/features/editor/editor.tsx",
       "kind": "tsx",
-      "bytes": 12968,
+      "bytes": 13212,
       "imports": [
         {
           "spec": "./data/font-imports",
@@ -50536,7 +50536,7 @@
     {
       "source": "src/features/editor/scene/preview-transport.tsx",
       "kind": "tsx",
-      "bytes": 11742,
+      "bytes": 11815,
       "imports": [
         {
           "spec": "@/components/ui/slider",
@@ -50922,8 +50922,14 @@
     {
       "source": "src/features/editor/store/use-data-state.ts",
       "kind": "ts",
-      "bytes": 739,
+      "bytes": 824,
       "imports": [
+        {
+          "spec": "react",
+          "dynamic": false,
+          "resolved": "react",
+          "kind": "external"
+        },
         {
           "spec": "../engine",
           "dynamic": false,
@@ -50955,7 +50961,9 @@
         "src/features/editor/engine/commands.ts",
         "src/features/editor/engine/engine-core"
       ],
-      "externalImports": [],
+      "externalImports": [
+        "react"
+      ],
       "exports": [
         "useDataState"
       ],
