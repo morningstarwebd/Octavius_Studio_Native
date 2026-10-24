@@ -46,9 +46,17 @@ const SceneEmpty = () => {
 					const report = await handleFileUpload(files);
 					for (const upload of report.uploaded) {
 						if (upload.type === "video") {
-							await addVideoWithAudioExtraction(upload);
+							const res = await addVideoWithAudioExtraction(upload);
+							if (!res.success && res.error) {
+								const { toast } = await import("sonner");
+								toast.error(`Timeline add failed: ${res.error}`);
+							}
 						} else {
-							await addFileToTimeline(upload);
+							const res = await addFileToTimeline(upload);
+							if (!res.success && res.error) {
+								const { toast } = await import("sonner");
+								toast.error(`Timeline add failed: ${res.error}`);
+							}
 						}
 					}
 				} finally {
