@@ -1,7 +1,6 @@
 //! Domain module: dispatch.rs
 
 use crate::*;
-use super::super::*;
 
 /// Dispatch one editor command (wire-compatible `{type, payload}` object) into
 /// True when the changed-slices list touches any render-relevant slice.

@@ -1,6 +1,4 @@
-use crate::*;
-use std::sync::atomic::{AtomicU64, Ordering};
-use super::types::*;
+use std::sync::atomic::AtomicU64;
 
 /// Consecutive over-budget renders before the governor steps raster down.
 pub(crate) const GOVERNOR_DOWN_STEPS: u32 = 3;

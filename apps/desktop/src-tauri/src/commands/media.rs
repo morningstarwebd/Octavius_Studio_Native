@@ -1,7 +1,6 @@
 //! Domain module: media.rs
 
 use crate::*;
-use super::super::*;
 
 /// Native file probe via the EXISTING `octavius-media` pipeline (ffprobe
 /// resolver + SHA-256 hashing). Stateless by design ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â probing never mutates
@@ -177,6 +176,7 @@ pub(crate) fn project_ingest_source(state: &AppState, source: &Path) -> Result<P
 /// Probe + register an already-stored file through the normal import path
 /// and project the IPC result. Shared by file import and blob finish: both
 /// end with the identical transactional `ADD_MEDIA_ASSET`.
+#[allow(dead_code)]
 pub(crate) fn import_stored_media(state: &AppState, stored: &Path) -> Result<ImportResult, String> {
     import_stored_media_as(state, stored, None)
 }

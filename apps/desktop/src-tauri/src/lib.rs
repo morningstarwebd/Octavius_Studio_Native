@@ -127,7 +127,7 @@ pub mod preview_loop;
 pub use preview_loop::*;
 
 pub mod playback_clock;
-pub use playback_clock::*;
+pub(crate) use playback_clock::*;
 
 pub mod commands;
 pub use commands::*;

@@ -1,11 +1,9 @@
-use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
 use std::time::Duration;
 use crate::ai::credentials::AiGatewayState;
 use crate::ai::providers::resolve_endpoint;
 use crate::ai::security::redact_secrets;
-use super::types::{ConnectionTest, LlmRequest, PreStreamOutcome, StreamFault};
-use super::http::{categorize, chat_body, error_message, http_client, parse_retry_after_secs, retry_decision, send_with_retry, validate_request};
+use super::types::{ConnectionTest, LlmRequest};
+use super::http::{categorize, chat_body, error_message, http_client, parse_retry_after_secs, send_with_retry, validate_request};
 
 pub async fn octavius_ai_discover(
     gateway: &AiGatewayState,

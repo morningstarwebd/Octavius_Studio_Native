@@ -1,7 +1,6 @@
 use crate::commands::RippleScope;
 use crate::model::{Clip, TimeRange, Transition};
-use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 pub const MIN_CLIP_MS: f64 = 100.0;
 

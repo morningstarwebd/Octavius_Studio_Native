@@ -285,12 +285,12 @@ pub fn track_mask_from_json(payload: &serde_json::Value) -> Result<TrackResult, 
         .get("maskId")
         .and_then(|v| v.as_str())
         .ok_or("payload.maskId missing")?;
-    let times: Vec<f64> = payload
+    let _times: Vec<f64> = payload
         .get("timesMs")
         .and_then(|v| v.as_array())
         .map(|a| a.iter().filter_map(|x| x.as_f64()).collect())
         .ok_or("payload.timesMs missing")?;
-    let method = track_method_from_str(
+    let _method = track_method_from_str(
         payload
             .get("method")
             .and_then(|v| v.as_str())
@@ -301,13 +301,13 @@ pub fn track_mask_from_json(payload: &serde_json::Value) -> Result<TrackResult, 
         .clips
         .get(clip_id)
         .ok_or_else(|| format!("clip {clip_id} not found"))?;
-    let src = clip
+    let _src = clip
         .details
         .get("src")
         .and_then(|v| v.as_str())
         .ok_or("clip has no src (not a media clip)")?;
     let masks = clip.details.get("masks").ok_or("clip has no masks")?;
-    let mask = masks
+    let _mask = masks
         .get("masks")
         .and_then(|v| v.as_array())
         .and_then(|arr| {

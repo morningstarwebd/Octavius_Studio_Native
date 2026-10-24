@@ -410,7 +410,7 @@ mod win_sys {
     pub(crate) fn gpu_usage() -> GpuUsage {
         use ::windows::core::Interface;
         use ::windows::Win32::Graphics::Dxgi::{
-            CreateDXGIFactory2, IDXGIAdapter3, IDXGIFactory6, DXGI_ADAPTER_DESC1,
+            CreateDXGIFactory2, IDXGIAdapter3, IDXGIFactory6,
             DXGI_CREATE_FACTORY_FLAGS, DXGI_MEMORY_SEGMENT_GROUP, DXGI_QUERY_VIDEO_MEMORY_INFO,
         };
 

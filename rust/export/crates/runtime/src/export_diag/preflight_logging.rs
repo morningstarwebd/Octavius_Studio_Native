@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use ner_evaluation::feature_registry::{clip_feature_coverage, Coverage};
-use ner_evaluation::types::ClipType;
 use ner_preflight::capability::CapabilityReport;
 use ner_protocol::messages::*;
 use ner_protocol::snapshot::ExportSnapshot;

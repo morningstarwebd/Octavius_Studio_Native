@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use ner_evaluation::types::{
     ClipType, EvaluatedClip, EvaluatedFrame, EvaluatedTypography, WordLayout,

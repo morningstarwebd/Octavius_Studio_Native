@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use super::types::{Capability, FeatureSource, UnsupportedFeature};
+use super::types::Capability;
 use super::effects::EffectKind;
 use super::transitions::TransitionKind;
 use super::features::{AnimationKind, BlendModeKind, ClipTypeKind, MaskType, TypographyFeature};

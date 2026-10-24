@@ -1,7 +1,6 @@
 use std::sync::atomic::Ordering;
 use crate::ai::credentials::{AiGatewayState, AiStatus};
 use crate::ai::providers::resolve_endpoint;
-use super::types::ConnectionTest;
 
 /// directly and are never registered themselves.
 pub fn octavius_ai_status(gateway: &AiGatewayState) -> AiStatus {

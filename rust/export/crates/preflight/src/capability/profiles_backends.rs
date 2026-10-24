@@ -1,7 +1,7 @@
 use super::registry::CapabilityRegistry;
 use super::effects::EffectKind;
 use super::transitions::TransitionKind;
-use super::features::{AnimationKind, BlendModeKind, ClipTypeKind, MaskType, TypographyFeature};
+use super::features::{BlendModeKind, ClipTypeKind, MaskType};
 
 impl CapabilityRegistry {
 

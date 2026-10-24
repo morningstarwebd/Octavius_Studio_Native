@@ -203,6 +203,7 @@ impl EventRing {
 
 /// The registry. Process-wide; [`diag`] is the accessor.
 #[derive(Debug)]
+#[allow(dead_code)]
 pub struct PreviewDiag {
     session_id: &'static str,
     started_ms: u64,
@@ -293,6 +294,7 @@ struct ActiveStage {
     since: Instant,
 }
 
+#[allow(dead_code)]
 impl PreviewDiag {
     fn new() -> Self {
         let now = now_ms();

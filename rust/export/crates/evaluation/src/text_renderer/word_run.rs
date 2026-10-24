@@ -1,6 +1,4 @@
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
-use std::collections::HashMap;
-use tracing::debug;
 
 use crate::types::*;
 use super::*;

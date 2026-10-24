@@ -295,7 +295,7 @@ fn score_relevance(query_terms: &[String], candidate: &MediaCandidate) -> Option
         RelevanceTier::Partial => "partial",
         RelevanceTier::Marginal => "marginal",
     };
-    let mut components = vec![component(
+    let components = vec![component(
         "relevance",
         points,
         Standing::Positive,

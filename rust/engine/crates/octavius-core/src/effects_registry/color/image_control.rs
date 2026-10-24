@@ -1,6 +1,5 @@
 //! Color registry submodules.
 use crate::effects::{EffectControl, EffectControlType, EffectDefault, VideoEffectDef};
-use crate::effects_registry::macros::*;
 
 
 pub(crate) static DEF_BLACK_WHITE: VideoEffectDef = VideoEffectDef {

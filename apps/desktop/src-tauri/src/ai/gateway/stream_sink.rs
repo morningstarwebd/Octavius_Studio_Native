@@ -9,8 +9,8 @@ use crate::ai::providers::{capabilities_for, ResolvedEndpoint};
 use crate::ai::security::redact_secrets;
 use crate::ai::streaming::{split_sse_frames, sse_payload_to_events, GatewayEvent};
 use crate::ai::trace::{ai_debug_log, ai_trace};
-use super::types::{ai_debug_enabled, LlmRequest, PreStreamOutcome, StreamFault};
-use super::http::{chat_body, http_client, post_pre_stream, retry_decision};
+use super::types::{ai_debug_enabled, LlmRequest, PreStreamOutcome};
+use super::http::{chat_body, http_client, post_pre_stream};
 use super::stream_stats::{record_stream_completion, StreamEndContext, StreamStats};
 
 /// emit identical diagnostics. This is a pure move of the former inline

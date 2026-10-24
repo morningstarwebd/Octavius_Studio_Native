@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use crate::browser::region::{CssRect, PhysicalRect, RegionPlan, Viewport};
-use crate::browser::dispatch::{Cancellation, FairQueue, PerceiveSlotGuard, PerceiveSlots, Priority, TabQueues};
+use crate::browser::region::{CssRect, RegionPlan};
 use super::types::*;
 
 pub const HANDLER_POOL_CAP: usize = 64;

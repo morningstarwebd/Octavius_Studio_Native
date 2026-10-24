@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::time::Duration;
 use crate::ai::streaming::GatewayEvent;
 
 #[derive(Debug, Deserialize, Clone)]

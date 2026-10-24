@@ -386,6 +386,7 @@ mod win {
     /// `MONITORINFO` from `winuser.h`.
     #[repr(C)]
     #[derive(Clone, Copy)]
+    #[allow(non_snake_case)]
     pub struct MONITORINFO {
         pub cbSize: u32,
         pub rcMonitor: RECT,
@@ -393,6 +394,7 @@ mod win {
         pub dwFlags: u32,
     }
 
+    #[allow(dead_code)]
     pub const MONITORINFOF_PRIMARY: u32 = 1;
     pub const SW_RESTORE: i32 = 9;
     /// `SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE`, the flags
@@ -414,6 +416,7 @@ mod win {
     }
 
     extern "system" {
+        #[allow(dead_code)]
         pub fn MonitorFromPoint(point: POINT, flags: u32) -> HMONITOR;
         pub fn GetMonitorInfoW(monitor: HMONITOR, info: *mut MONITORINFO) -> i32;
         pub fn EnumDisplayMonitors(

@@ -1,6 +1,5 @@
 use crate::*;
 use std::sync::atomic::Ordering;
-use super::types::*;
 use super::perf::*;
 
 /// Background decode warmer.
@@ -78,6 +77,7 @@ pub(crate) fn spawn_decode_warmer(app: tauri::AppHandle) {
                     std::time::Duration::from_millis(25),
                 );
             }
+            #[allow(unreachable_code)]
             Ok(())
             });
         })

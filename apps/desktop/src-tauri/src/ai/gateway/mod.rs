@@ -13,11 +13,8 @@ pub mod probe;
 mod tests;
 
 pub use types::*;
-pub use http::*;
 pub use config::*;
 pub use generate::*;
 pub use stream::*;
-pub use stream_stats::*;
-pub use stream_sink::*;
 pub use discover::*;
 pub use probe::*;

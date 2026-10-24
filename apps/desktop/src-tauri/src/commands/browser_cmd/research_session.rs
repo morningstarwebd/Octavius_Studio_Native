@@ -97,7 +97,7 @@ let wanted = tab_id
 	}
 // Always address the tab we just resolved and possibly blocked, so ownership
 	// moves on exactly the surface the ledger recorded as the wall.
-	let mut command = serde_json::json!({ "type": "session.take_control", "tabId": serde_json::json!(wanted) });
+	let command = serde_json::json!({ "type": "session.take_control", "tabId": serde_json::json!(wanted) });
 	let response = agent_browser_request(&app, &state, command)?;
 	crate::ai::trace::ai_trace(
 		"research-takeover",

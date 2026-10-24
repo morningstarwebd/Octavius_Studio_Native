@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use anyhow::Result;
 use ner_decoder::FrameProvider;
-use ner_evaluation::types::*;
 use tracing::{debug, warn};
 use crate::*;
 

@@ -1,14 +1,13 @@
 #![allow(non_snake_case)]
 
 use super::*;
-use crate::commands::{EditorCommand, PartialTimeRange, TransformPatch, TrimEdge, TrimRecovery};
+use crate::commands::EditorCommand;
 use crate::model::{
-    Clip, ClipType, CropSize, Position, Project, TimeRange, Track, TrackGroup, TrackType,
-    Transition, TransitionAlignment, TransitionEasing, TransitionHandles, TransitionPlacement,
+    CropSize, Position, Project,
+    Transition, TransitionHandles,
     UploadedFile,
 };
 use serde_json::{Map, Value};
-use std::collections::{HashMap, HashSet};
 
 /// Applies one command. Returns true if state changed.
 pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {

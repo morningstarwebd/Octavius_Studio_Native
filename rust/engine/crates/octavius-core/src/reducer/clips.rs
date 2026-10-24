@@ -1,14 +1,11 @@
 #![allow(non_snake_case)]
 
 use super::*;
-use crate::commands::{EditorCommand, PartialTimeRange, TransformPatch, TrimEdge, TrimRecovery};
+use crate::commands::{PartialTimeRange, TransformPatch};
 use crate::model::{
-    Clip, ClipType, CropSize, Position, Project, TimeRange, Track, TrackGroup, TrackType,
-    Transition, TransitionAlignment, TransitionEasing, TransitionHandles, TransitionPlacement,
-    UploadedFile,
+    Clip, ClipType, Project, TimeRange, Track,
 };
-use serde_json::{Map, Value};
-use std::collections::{HashMap, HashSet};
+use serde_json::Value;
 
 pub(crate) fn delete_clips_linked(project: &mut Project, requested: Vec<String>) -> bool {
     let mut doomed = std::collections::HashSet::new();

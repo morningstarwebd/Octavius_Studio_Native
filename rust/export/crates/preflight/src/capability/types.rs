@@ -2,7 +2,6 @@ use super::effects::EffectKind;
 use super::features::{AnimationKind, BlendModeKind, ClipTypeKind, MaskType, TypographyFeature};
 use super::transitions::TransitionKind;
 
-use std::collections::HashSet;
 
 #[derive(Debug, Clone, Hash, Eq, PartialEq)]
 pub enum Capability {

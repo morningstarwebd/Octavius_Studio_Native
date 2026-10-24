@@ -7,9 +7,9 @@ pub mod research_acquisition;
 pub mod research_session;
 pub mod win32_e2e;
 
-pub use control::*;
-pub use host::*;
-pub use media::*;
-pub use research_acquisition::*;
-pub use research_session::*;
-pub use win32_e2e::*;
+pub(crate) use control::*;
+pub(crate) use host::*;
+pub(crate) use media::*;
+pub(crate) use research_acquisition::*;
+pub(crate) use research_session::*;
+pub(crate) use win32_e2e::*;

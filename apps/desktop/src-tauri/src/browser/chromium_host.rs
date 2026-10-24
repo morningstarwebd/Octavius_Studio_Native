@@ -12,7 +12,7 @@
 
 // Re-export common browser module dependencies so submodules can access them via super::* or super::<module>
 pub(crate) use crate::browser::{
-    cdp_client, diag, dispatch, downloads, events, host, interaction, region,
+    cdp_client, diag, dispatch, downloads, region,
 };
 
 pub use std::ffi::c_void;
@@ -48,7 +48,7 @@ mod tests;
 pub use types::*;
 pub use shared_state::*;
 pub use win32_window::*;
-pub use process::*;
+pub(crate) use process::*;
 pub use diagnostics::*;
 pub use lifecycle::*;
 pub use tabs_cdp::*;

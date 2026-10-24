@@ -1,14 +1,7 @@
 #![allow(non_snake_case)]
 
-use super::*;
-use crate::commands::{EditorCommand, PartialTimeRange, TransformPatch, TrimEdge, TrimRecovery};
-use crate::model::{
-    Clip, ClipType, CropSize, Position, Project, TimeRange, Track, TrackGroup, TrackType,
-    Transition, TransitionAlignment, TransitionEasing, TransitionHandles, TransitionPlacement,
-    UploadedFile,
-};
+use crate::model::Project;
 use serde_json::{Map, Value};
-use std::collections::{HashMap, HashSet};
 
 pub(crate) fn partition_keyframe_value(source: &Value, local_split: f64) -> (Option<Value>, Option<Value>) {
     let Some(obj) = source.as_object() else {

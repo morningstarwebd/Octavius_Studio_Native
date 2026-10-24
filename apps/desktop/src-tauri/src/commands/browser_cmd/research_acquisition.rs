@@ -58,8 +58,7 @@ pub(crate) async fn octavius_browser_research_acquire(
 ) -> Result<browser::research_acquisition::AcquisitionReport, String> {
     use browser::acquisition_engine::{fetch_allowed, CancelFlag, EngineConfig};
     use browser::acquisition_registrar::{
-        assemble_asset, extension_for_container, find_existing_asset, import_provenance,
-        store_validated_file, stored_path_for, AssetAssembly,
+        assemble_asset, extension_for_container, find_existing_asset, import_provenance, stored_path_for, AssetAssembly,
     };
     use browser::acquisition_validate::validate_file;
     use browser::research_acquisition::{

@@ -5,7 +5,7 @@ use super::super::*;
 
 #[tauri::command]
 pub(crate) fn octavius_browser_status(
-    app: tauri::AppHandle,
+    _app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> browser::runtime::BrowserStatus {
     if state.browser_host.is_live() {
@@ -171,7 +171,7 @@ pub(crate) async fn octavius_browser_command(
 pub(crate) async fn octavius_browser_perceive(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
-    session_id: String,
+    _session_id: String,
     tab_id: Option<String>,
     level: Option<u8>,
     intent: Option<String>,
@@ -364,7 +364,7 @@ pub(crate) async fn octavius_browser_authorize(
 
 #[tauri::command]
 pub(crate) fn octavius_browser_list_sessions(
-    app: tauri::AppHandle,
+    _app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Vec<browser::runtime::BrowserStatus> {
     // Embedded only. A non-live host means no sessions ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â never a worker

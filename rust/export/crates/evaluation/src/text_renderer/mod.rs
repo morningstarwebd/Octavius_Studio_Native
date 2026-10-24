@@ -11,8 +11,8 @@ mod tests;
 
 pub use background::*;
 pub use blur_raster::*;
-pub use decorations::*;
+pub(crate) use decorations::*;
 pub use font_store::*;
 pub use layout::*;
 pub use pipeline::*;
-pub use word_run::*;
+pub(crate) use word_run::*;

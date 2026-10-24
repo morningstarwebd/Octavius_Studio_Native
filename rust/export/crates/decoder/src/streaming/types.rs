@@ -6,7 +6,7 @@ use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use crate::{FrameProvider, VideoFrame, VideoProvider};
+use crate::{VideoFrame, VideoProvider};
 
 /// Prefetched frames held ahead of consumption. Shallow on purpose (see
 /// module docs): 8 frames ≈ 8× `w*h*4` bytes (2.4 MB at 320×240).

@@ -1,5 +1,4 @@
 use crate::*;
-use std::sync::atomic::Ordering;
 
 /// Phase timings collected by the render loop (Fix 6 ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â measurement only).
 ///
@@ -19,7 +18,7 @@ use std::sync::atomic::Ordering;
 /// over real playback, which is the only form in which the number can be
 /// compared against `frame_deadline(fps)`.
 #[derive(Default)]
-pub(crate) struct PerfCounters {
+pub struct PerfCounters {
     /// Last observed duration per phase, in microseconds.
     pub last_us: parking_lot::Mutex<std::collections::HashMap<&'static str, u64>>,
     /// Monotonic event counters (emitted / dropped-stale / overrun). Kept next

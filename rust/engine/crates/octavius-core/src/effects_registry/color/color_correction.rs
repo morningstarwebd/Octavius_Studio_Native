@@ -1,6 +1,5 @@
 //! Color registry submodules.
 use crate::effects::{EffectControl, EffectControlType, EffectDefault, VideoEffectDef};
-use crate::effects_registry::macros::*;
 
 static CTL_ASC_CDL: &[EffectControl] = &[
     EffectControl { key: "slopeR", label: "Slope R", kind: EffectControlType::Range, default: EffectDefault::Num(1.0), min: Some(0.0), max: Some(4.0), step: Some(0.01), unit: None, options: &[], animatable: true, },

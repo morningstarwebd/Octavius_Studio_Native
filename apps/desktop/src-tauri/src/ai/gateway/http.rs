@@ -2,11 +2,10 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use zeroize::Zeroizing;
-use crate::ai::providers::{capabilities_for, resolve_endpoint, ResolvedEndpoint};
+use crate::ai::providers::{capabilities_for, ResolvedEndpoint};
 use crate::ai::security::{redact_secrets, MAX_BODY_BYTES};
-use super::types::{LlmRequest, PreStreamOutcome, StreamFault, RETRY_MARKER};
+use super::types::{LlmRequest, PreStreamOutcome, StreamFault};
 
 /// Headers a caller may add. Auth/identity framing is always gateway-owned.
 fn extra_headers_allowed(name: &str) -> bool {

@@ -164,6 +164,7 @@ fn observation_of(response: &serde_json::Value) -> serde_json::Value {
     response.get("observation").cloned().unwrap_or_default()
 }
 
+#[allow(dead_code)]
 fn obs_str(observation: &serde_json::Value, key: &str) -> String {
     observation
         .get(key)
@@ -539,6 +540,7 @@ mod tests {
 /// The question the results loop actually asks is "did the URL leave the search
 /// engine's home page?", and that is a single string read. Answering it with a
 /// full page model is what made waiting for results expensive.
+#[allow(dead_code)]
 fn current_url(
     host: &BrowserHost,
     app: &tauri::AppHandle,

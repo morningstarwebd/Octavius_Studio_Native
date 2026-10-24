@@ -1,7 +1,5 @@
 use super::*;
-use crate::types::{EvaluatedTransform, EvaluatedTypography, TypographyStyle};
-use ner_snapshot::Clip;
-use serde::Serialize;
+use crate::types::{EvaluatedTransform, EvaluatedTypography};
 
 /// Verdict of whether a visual feature actually reaches pixels, per the P0
 /// renderer-consumption audit. This is the column the parity matrix was missing:

@@ -1,14 +1,12 @@
 use std::collections::HashMap;
 use std::sync::{atomic::AtomicBool, Arc};
-use std::time::{Duration, Instant};
-use tauri::ipc::Channel;
+use std::time::Instant;
 use crate::ai::credentials::AiGatewayState;
-use crate::ai::providers::{capabilities_for, resolve_endpoint};
+use crate::ai::providers::resolve_endpoint;
 use crate::ai::streaming::GatewayEvent;
 use crate::ai::trace::ai_trace;
 use super::types::{LlmRequest, ProbeReport, ProbeSteps, StreamFault};
 use super::http::validate_request;
-use super::stream::octavius_ai_stream;
 use super::stream_sink::stream_into_sink;
 
 fn empty_steps() -> ProbeSteps {

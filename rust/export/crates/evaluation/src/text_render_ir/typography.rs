@@ -1,6 +1,6 @@
 use super::types::*;
 use crate::types::{
-    BoxShadow, EvaluatedTransform, EvaluatedTypography, Glow, Stroke, TextGradient, TypographyStyle,
+    Glow, Stroke, TextGradient, TypographyStyle,
 };
 
 /// Single mapper: `TextRenderIR` → `TypographyStyle`. This is the ONLY place a

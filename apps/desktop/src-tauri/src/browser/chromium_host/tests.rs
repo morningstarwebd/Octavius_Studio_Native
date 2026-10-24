@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::browser::cdp_client::TargetInfo;
-use crate::browser::host::TabInfo;
+use crate::browser::host::{self, TabInfo};
 use std::path::PathBuf;
 
 use super::*;

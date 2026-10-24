@@ -1,14 +1,8 @@
 #![allow(non_snake_case)]
 
-use super::*;
-use crate::commands::{EditorCommand, PartialTimeRange, TransformPatch, TrimEdge, TrimRecovery};
 use crate::model::{
-    Clip, ClipType, CropSize, Position, Project, TimeRange, Track, TrackGroup, TrackType,
-    Transition, TransitionAlignment, TransitionEasing, TransitionHandles, TransitionPlacement,
-    UploadedFile,
+    Clip, ClipType, TimeRange, Track, TrackGroup, TrackType,
 };
-use serde_json::{Map, Value};
-use std::collections::{HashMap, HashSet};
 
 /// Creates a text track lane (TS `createTrack("text")` default in toolbars).
 pub fn make_text_track(order: i32) -> Track {

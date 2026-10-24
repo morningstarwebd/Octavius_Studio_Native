@@ -1,6 +1,5 @@
 //! Color registry submodules.
 use crate::effects::{EffectControl, EffectControlType, EffectDefault, VideoEffectDef};
-use crate::effects_registry::macros::*;
 
 static CTL_LUMETRI_COLOR: &[EffectControl] = &[
     EffectControl { key: "mask.enabled", label: "Mask", kind: EffectControlType::Toggle, default: EffectDefault::Bool(false), min: None, max: None, step: None, unit: None, options: &[], animatable: false, },
