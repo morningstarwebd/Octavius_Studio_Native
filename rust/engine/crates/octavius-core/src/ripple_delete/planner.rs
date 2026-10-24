@@ -3,7 +3,6 @@ use crate::model::Track;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::commands::RippleScope;
 use crate::model::{Clip, Project, TimeRange, UiState};
 use super::intervals::*;
 use super::scope::*;

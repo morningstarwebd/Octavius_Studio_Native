@@ -1,6 +1,4 @@
 use std::collections::HashMap;
-use std::sync::Arc;
-use serde::Serialize;
 use super::*;
 
 pub struct MergedClipEntry {

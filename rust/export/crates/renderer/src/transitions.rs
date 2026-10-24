@@ -1,6 +1,3 @@
-use std::collections::HashSet;
-use std::sync::Mutex;
-use tracing::warn;
 use crate::*;
 
 /// Apply a transition pixel for the CPU fallback renderer.

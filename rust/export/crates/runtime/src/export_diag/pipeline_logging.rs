@@ -1,11 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashMap;
 
-use ner_evaluation::types::EvaluatedFrame;
 use ner_protocol::messages::*;
 use ner_render_graph::types::{EffectOp, RenderGraph, RenderNode};
 
 use super::context::{
-    average_rgba, diag_enabled, full_checksum, send, send_frame, should_log_frame, ExportDiagnosticState, StageStatus,
+    average_rgba, diag_enabled, full_checksum, send_frame, should_log_frame, ExportDiagnosticState, StageStatus,
 };
 
 

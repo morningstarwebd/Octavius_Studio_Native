@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::model::{
     transition_interval_ms, Clip, TimeRange, Transition, TransitionAlignment, TransitionPlacement,
 };
-use super::intervals::displacement_at;
 
 pub fn plan_transitions(
     transitions: &HashMap<String, Transition>,

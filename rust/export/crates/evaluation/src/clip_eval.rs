@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 
-use ner_snapshot::{Clip, ClipType as SnapshotClipType, KeyframeTrack, ProjectState};
+use ner_snapshot::{Clip, ClipType as SnapshotClipType, ProjectState};
 use tracing::{debug, info};
 
 use super::effect_domain::{effect_domain, EffectDomain};
-use super::keyframe_eval;
 use super::transition_eval;
 use super::types::*;
 

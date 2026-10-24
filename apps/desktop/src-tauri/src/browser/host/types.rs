@@ -1,5 +1,4 @@
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use serde::Serialize;
 use std::time::Duration;
 use crate::browser::region::{CssRect, PhysicalRect, RegionPlan};
 use crate::browser::events::DownloadState;

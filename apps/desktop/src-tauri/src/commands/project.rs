@@ -1,7 +1,6 @@
 //! Domain module: project.rs
 
 use crate::*;
-use super::super::*;
 
 /// Reset the managed store to a fresh empty project (the same constructor the
 /// Slint shell used) and return the serialized project so the UI can hydrate.

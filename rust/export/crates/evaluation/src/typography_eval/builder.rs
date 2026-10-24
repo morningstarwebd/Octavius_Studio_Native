@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 
 use ner_protocol::snapshot::TimeRange;
 use ner_snapshot::Clip;
@@ -6,7 +5,6 @@ use ner_snapshot::Clip;
 use crate::animation_eval::{self, AnimationConfig, GalleryAnimation};
 use crate::types::*;
 use crate::word_animation;
-use crate::word_resolve;
 use super::*;
 
 /// Output of a single `build_layout` invocation: the immutable geometry

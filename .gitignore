@@ -230,3 +230,5 @@ docs/.zwork/
 apps/desktop/src-tauri/fmt.log
 # One-off probe scripts.
 apps/editor-ui/probe-tmp.cjs
+
+verify/parity/_scene-bundle.js

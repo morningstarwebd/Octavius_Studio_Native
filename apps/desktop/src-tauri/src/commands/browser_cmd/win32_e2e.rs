@@ -1,7 +1,6 @@
 //! Domain module: win32_e2e.rs
 
 use crate::*;
-use super::super::*;
 
 // ---------------------------------------------------------------------------
 // Embedded browser host.
@@ -111,7 +110,7 @@ mod e2e_win32 {
         fn SetForegroundWindow(h: HWND) -> i32;
         fn GetWindowRect(h: HWND, r: *mut RECT) -> i32;
         fn SetCursorPos(x: i32, y: i32) -> i32;
-        fn SendInput(n: u32, p: *mut INPUT, cb: i32) -> u32;
+        fn SendInput(n: u32, p: *mut std::ffi::c_void, cb: u32) -> u32;
         fn WindowFromPoint(p: POINT) -> HWND;
         fn GetForegroundWindow() -> HWND;
     }
@@ -136,7 +135,7 @@ mod e2e_win32 {
             },
         };
         unsafe {
-            SendInput(1, &mut input, std::mem::size_of::<INPUT>() as i32);
+            SendInput(1, (&mut input as *mut INPUT).cast(), std::mem::size_of::<INPUT>() as u32);
         }
     }
     fn key(vk: u16, up: bool) {
@@ -153,7 +152,7 @@ mod e2e_win32 {
             },
         };
         unsafe {
-            SendInput(1, &mut input, std::mem::size_of::<INPUT>() as i32);
+            SendInput(1, (&mut input as *mut INPUT).cast(), std::mem::size_of::<INPUT>() as u32);
         }
     }
     pub fn type_text(text: &str) {

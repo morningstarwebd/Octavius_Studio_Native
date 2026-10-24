@@ -1,13 +1,11 @@
 #![allow(non_snake_case)]
 
 use super::*;
-use crate::commands::{EditorCommand, PartialTimeRange, TransformPatch, TrimEdge, TrimRecovery};
+use crate::commands::{TrimEdge, TrimRecovery};
 use crate::model::{
-    Clip, ClipType, CropSize, Position, Project, TimeRange, Track, TrackGroup, TrackType,
-    Transition, TransitionAlignment, TransitionEasing, TransitionHandles, TransitionPlacement,
-    UploadedFile,
+    Clip, Project, TimeRange,
+    Transition,
 };
-use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 
 pub(crate) fn compute_trim_edge(

@@ -240,6 +240,7 @@ fn chromium_foreground(pid: u32) -> bool {
     }
 }
 
+#[allow(dead_code)]
 fn emit(signal: crate::browser::interaction::InputSignal) {
     with_host(|host, _, _| {
         crate::browser::chromium_host::observe_native_input(host, signal);

@@ -1,5 +1,4 @@
 use crate::*;
-use std::sync::atomic::Ordering;
 
 /// The transport/render line, printed at most once a second.
 ///

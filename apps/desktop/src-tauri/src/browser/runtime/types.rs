@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use crate::ai::trace::ai_trace;
 use tauri::Emitter as _;
 
 use crate::browser::protocol::PROTOCOL_VERSION;

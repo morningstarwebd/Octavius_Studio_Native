@@ -298,6 +298,7 @@ impl CredentialStore {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub(crate) fn service_secret_for(&mut self, name: &str) -> Result<Zeroizing<String>, String> {
         if let Some(secret) = self.services.get(name) {
             return Ok(secret.clone());

@@ -1,14 +1,8 @@
 #![allow(non_snake_case)]
 
-use super::*;
-use crate::commands::{EditorCommand, PartialTimeRange, TransformPatch, TrimEdge, TrimRecovery};
 use crate::model::{
-    Clip, ClipType, CropSize, Position, Project, TimeRange, Track, TrackGroup, TrackType,
-    Transition, TransitionAlignment, TransitionEasing, TransitionHandles, TransitionPlacement,
-    UploadedFile,
+    ClipType, Project, Track, TrackGroup, TrackType,
 };
-use serde_json::{Map, Value};
-use std::collections::{HashMap, HashSet};
 
 pub(crate) fn clip_required_track_group(clip_type: &ClipType) -> TrackGroup {
     match clip_type {

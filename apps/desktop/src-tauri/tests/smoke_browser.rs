@@ -91,7 +91,7 @@ fn smoke_chromium_serves_cdp() {
         .arg("--headless=new")
         .spawn()
         .expect("spawn chrome.exe");
-    let mut guard = ChildGuard(Some(child));
+    let guard = ChildGuard(Some(child));
 
     // Poll /json/version until it answers or the deadline passes.
     let deadline = Instant::now() + Duration::from_secs(30);

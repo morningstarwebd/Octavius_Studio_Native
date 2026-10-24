@@ -36,12 +36,6 @@
 
 #![allow(non_snake_case)]
 
-use crate::commands::{EditorCommand, PartialTimeRange, TransformPatch, TrimEdge, TrimRecovery};
-use crate::model::{
-    Clip, ClipType, CropSize, Position, Project, TimeRange, Track, TrackGroup, TrackType,
-    Transition, TransitionAlignment, TransitionEasing, TransitionHandles, TransitionPlacement,
-    UploadedFile,
-};
 
 pub mod helpers;
 pub mod clips;
@@ -54,10 +48,10 @@ pub mod reduce;
 
 pub use helpers::*;
 pub use clips::*;
-pub use tracks::*;
+pub(crate) use tracks::*;
 pub use transitions::*;
-pub use trim::*;
-pub use keyframes::*;
+pub(crate) use trim::*;
+pub(crate) use keyframes::*;
 pub use text::*;
 pub use reduce::*;
 

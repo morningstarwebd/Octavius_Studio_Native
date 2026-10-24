@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use crate::types::*;
 
 /// Returns `None` when the path does not exist or does not address a number
 /// (booleans / strings / selects are discrete and are never interpolated).

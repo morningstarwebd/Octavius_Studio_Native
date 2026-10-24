@@ -390,7 +390,7 @@ pub fn expand_once(
         research_candidates::not_found_title(&model.page.title)
     });
 
-    if let (Some(model), Some(reason)) = (model.as_ref(), wall.clone()) {
+    if let (Some(_model), Some(reason)) = (model.as_ref(), wall.clone()) {
         let label = match reason {
             SkipReason::AuthRequired => "auth_required",
             _ => "wall_blocked",

@@ -1,18 +1,15 @@
-use std::collections::{HashMap, VecDeque};
-use std::io::Read;
-use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command as StdCommand, Stdio};
+use std::collections::HashMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, Weak};
-use std::thread::JoinHandle;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use tracing::{debug, info, warn};
 
 use crate::{
-    find_ffmpeg, is_tail_zone, kill_child_tree, probe_video_sync_with_timeout, FrameProvider,
-    VideoFrame, VideoProvider, FFMPEG_DECODE_TIMEOUT, FFMPEG_PROBE_TIMEOUT,
+    is_tail_zone, probe_video_sync_with_timeout, FrameProvider,
+    VideoFrame, VideoProvider, FFMPEG_PROBE_TIMEOUT,
 };
 
 use super::types::*;

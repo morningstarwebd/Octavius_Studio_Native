@@ -1,14 +1,11 @@
 #![allow(non_snake_case)]
 
 use super::*;
-use crate::commands::{EditorCommand, PartialTimeRange, TransformPatch, TrimEdge, TrimRecovery};
 use crate::model::{
-    Clip, ClipType, CropSize, Position, Project, TimeRange, Track, TrackGroup, TrackType,
+    Clip, ClipType, Project,
     Transition, TransitionAlignment, TransitionEasing, TransitionHandles, TransitionPlacement,
-    UploadedFile,
 };
-use serde_json::{Map, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// TS `MIN_TRANSITION_DURATION_MS` (`transition-overlap.ts:175`). Sub-
 /// millisecond durations are float dust from drag/resize math — one 60 fps

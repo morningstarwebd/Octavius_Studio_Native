@@ -1,9 +1,8 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use octavius_core::model::{Clip, ClipType, MediaAsset, Project};
+use octavius_core::model::{Clip, MediaAsset, Project};
 use parking_lot::Mutex;
 use super::*;
 

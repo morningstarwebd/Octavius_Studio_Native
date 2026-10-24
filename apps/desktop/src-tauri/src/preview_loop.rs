@@ -1,6 +1,5 @@
 //! Preview render loop, worker threads, and dynamic governor.
 
-use super::*;
 
 pub mod delivery;
 pub mod governor;
@@ -10,8 +9,7 @@ pub mod types;
 pub mod warmer_and_rebuilder;
 
 pub(crate) use delivery::*;
-pub(crate) use governor::*;
-pub(crate) use perf::*;
+pub use perf::*;
 pub(crate) use render::*;
 pub(crate) use types::*;
 pub(crate) use warmer_and_rebuilder::*;

@@ -321,7 +321,7 @@ mod os {
     const SM_CYVIRTUALSCREEN: i32 = 79;
 
     extern "system" {
-        pub fn SendInput(count: u32, inputs: *mut INPUT, size_of_input: u32) -> u32;
+        pub fn SendInput(count: u32, inputs: *mut std::ffi::c_void, size_of_input: u32) -> u32;
         pub fn GetCursorPos(point: *mut POINT) -> i32;
         pub fn SetCursorPos(x: i32, y: i32) -> i32;
         pub fn GetForegroundWindow() -> isize;
@@ -480,7 +480,7 @@ mod os {
         // the callee reads exactly the memory we initialised. `cbSize` must
         // equal the struct size — a mismatch makes `SendInput` report zero
         // events sent — which is why it is computed rather than hardcoded.
-        unsafe { SendInput(1, &mut input, std::mem::size_of::<INPUT>() as u32) }
+        unsafe { SendInput(1, (&mut input as *mut INPUT).cast(), std::mem::size_of::<INPUT>() as u32) }
     }
 
     /// Dispatch one absolute mouse move to a physical screen point.

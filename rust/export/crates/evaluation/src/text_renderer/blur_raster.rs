@@ -1,6 +1,4 @@
-use ab_glyph::Font;
 use crate::types::*;
-use super::*;
 
 pub(crate) fn stamp_glyph_alpha(
     mask: &mut [f32],

@@ -1,10 +1,9 @@
-use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::collections::HashSet;
+use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use octavius_core::model::{Clip, ClipType, MediaAsset, Project};
-use parking_lot::Mutex;
+use octavius_core::model::Project;
 use super::*;
 
 /// Every distinct `details.src` in the project that a frame provider is needed

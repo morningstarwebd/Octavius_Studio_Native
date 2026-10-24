@@ -1,5 +1,5 @@
 use super::*;
-use crate::types::{EvaluatedTransform, EvaluatedTypography, TypographyStyle};
+use crate::types::{EvaluatedTransform, EvaluatedTypography};
 use ner_snapshot::Clip;
 use serde::Serialize;
 

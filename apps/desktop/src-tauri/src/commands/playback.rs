@@ -1,7 +1,6 @@
 //! Domain module: playback.rs
 
 use crate::*;
-use super::super::*;
 
 // ---------------------------------------------------------------------------
 // Native playback ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â Phase 6.
@@ -49,6 +48,7 @@ pub(crate) fn gpu_warm_plan(
 /// claim-owning entry so direct calls (tests, future triggers) share the
 /// kick path's exactly-once contract instead of re-checking a gate that a
 /// concurrent caller already passed.
+#[allow(dead_code)]
 pub(crate) fn warm_shared_gpu_device(shared: &ner_renderer::SharedGpuDevice) {
     if !shared.try_claim_warm() {
         return;

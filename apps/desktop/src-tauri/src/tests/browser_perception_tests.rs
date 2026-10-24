@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use crate::preview_loop::*;
+use crate::preview_loop::governor::*;
 use crate::preview_pipeline::*;
 use crate::*;
 use octavius_playback::scene::*;

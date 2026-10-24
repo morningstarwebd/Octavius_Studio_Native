@@ -23,6 +23,7 @@ use crate::error::{ExportError, MuxError};
 pub(crate) struct ExportExpectation {
     pub width: u32,
     pub height: u32,
+    #[allow(dead_code)]
     pub fps: u32,
     /// Timeline length in ms the job rendered.
     pub total_ms: f64,

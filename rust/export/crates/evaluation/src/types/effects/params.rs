@@ -1,5 +1,4 @@
 use serde::Serialize;
-use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct EffectParams {

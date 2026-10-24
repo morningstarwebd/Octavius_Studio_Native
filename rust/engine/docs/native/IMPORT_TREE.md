@@ -60,16 +60,16 @@ The authoritative file-to-file dependency source is now
 `MIGRATION_GRAPH_RAW.json`, generated from actual TypeScript AST imports with
 no manual guessing. The human entry point is `MIGRATION_GRAPH_SUMMARY.md`.
 
-Verified graph counts (generated on 2026-09-15):
+Verified graph counts (refreshed from live AST):
 
-- relevant AST files scanned: **1,075** (TS/TSX under `../video-editor`,
+- relevant AST files scanned: **1,400** (TS/TSX under `apps/editor-ui`,
   excluding generated `node_modules`, `.next`, `dist`, `build`, and bundled
   `public/ffmpeg` runtime blobs)
-- local TypeScript import edges: **3,152**
+- local TypeScript import edges: **4,223**
 - unresolved local import edges after AST resolver correction: **0**
-- complete `src/features/editor/engine/**` transitive closure: **67 files**
+- complete `src/features/editor/engine/**` transitive closure: **105 files**
 - `engine-core.ts + commands.ts + selectors.ts` transitive closure:
-  **26 files**
+  **32 files**
 
 First TTR-compatible behavioral conversion candidate is:
 

@@ -1,12 +1,7 @@
-use std::collections::HashMap;
 
-use ner_protocol::snapshot::TimeRange;
 use ner_snapshot::Clip;
 
-use crate::animation_eval::{self, AnimationConfig, GalleryAnimation};
 use crate::types::*;
-use crate::word_animation;
-use crate::word_resolve;
 use super::*;
 
 /// Parse `details.words[]` plus parallel per-word override maps into canonical

@@ -838,7 +838,7 @@ fn post_shared_frame_on_ui_thread(
 /// Pure state machine (no I/O) so the transitions are unit-testable
 /// without a WebView.
 #[derive(Debug, Default)]
-pub(crate) struct SinkStickiness {
+pub struct SinkStickiness {
     /// Consecutive STRUCTURAL shared failures since the last success.
     /// Congestion does not increment it and does not reset it: only a
     /// successful shared post clears the streak.
