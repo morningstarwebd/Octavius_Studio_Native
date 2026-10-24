@@ -21,9 +21,10 @@ import { useEngineSelector } from "../../engine/engine-provider";
 import { isNativeShell } from "../../bridge/native-event-bridge";
 import { nativeWaveformClient } from "../../bridge/native-waveform-client";
 
-const SAMPLES_PER_PX = 2;
+const SAMPLES_PER_PX = 1;
 const MIN_SAMPLES = 32;
-const POINTS_PER_CYCLE = 8;
+const MAX_SAMPLES = 800;
+const POINTS_PER_CYCLE = 4;
 
 const audioDataCache = new Map<string, AudioData>();
 const loadingPromises = new Map<string, Promise<AudioData | null>>();
@@ -173,24 +174,43 @@ const AudioWaveform = memo(function AudioWaveform({
   }, [nativePath, src]);
 
   const samples = useMemo(() => {
-    if (!audioData || !clip || width <= 0) return [];
+    if (!audioData?.channelWaveforms?.[0] || !clip || width <= 0) return [];
 
     const durationMs = clip.display.to - clip.display.from;
     const durationSec = durationMs / 1000;
     const startTimeSec = clip.trim.from / 1000;
-    const numberOfSamples = Math.max(
-      MIN_SAMPLES,
-      Math.floor(width * SAMPLES_PER_PX),
+    const numberOfSamples = Math.min(
+      MAX_SAMPLES,
+      Math.max(MIN_SAMPLES, Math.floor(width * SAMPLES_PER_PX)),
     );
 
-    if (durationSec <= 0) return [];
+    if (durationSec <= 0 || numberOfSamples <= 0) return [];
 
-    return getWaveformPortion({
-      audioData,
-      startTimeInSeconds: startTimeSec,
-      durationInSeconds: durationSec,
-      numberOfSamples,
-    });
+    try {
+      // Remotion's internal normalizeData uses Math.max(...array) which blows the V8 call
+      // stack for large sample counts. Pass normalize: false and normalize safely in a loop.
+      const rawSamples = getWaveformPortion({
+        audioData,
+        startTimeInSeconds: startTimeSec,
+        durationInSeconds: durationSec,
+        numberOfSamples,
+        normalize: false,
+      });
+
+      let max = 0;
+      for (let i = 0; i < rawSamples.length; i++) {
+        const a = Math.abs(rawSamples[i].amplitude || 0);
+        if (a > max) max = a;
+      }
+      const mult = max > 0 ? 1 / max : 0;
+      return rawSamples.map((s) => ({
+        index: s.index,
+        amplitude: (s.amplitude || 0) * mult,
+      }));
+    } catch (err) {
+      console.warn("[AudioWaveform] waveform portion calculation failed:", err);
+      return [];
+    }
   }, [audioData, clip, width]);
 
   if (samples.length === 0) return null;
