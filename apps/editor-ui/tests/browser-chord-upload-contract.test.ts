@@ -22,7 +22,10 @@ const toolsSource = readFileSync(
 	"utf8",
 );
 const capabilityMap = readFileSync(
-	new URL("../src/features/editor/ai/capability-map.ts", import.meta.url),
+	new URL(
+		"../src/features/editor/ai/capability-map/categories/research-browser.ts",
+		import.meta.url,
+	),
 	"utf8",
 );
 const clientSource = readFileSync(
