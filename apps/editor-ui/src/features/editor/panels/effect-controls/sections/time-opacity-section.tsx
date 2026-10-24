@@ -1,0 +1,137 @@
+import React from "react";
+import { EffectSection } from "../../components/effect-section";
+import { PropertyRow } from "../../effect-controls-panel";
+import MaskEditor from "../../../control-item/common/mask-editor";
+import { engineStore } from "../../../engine/engine-core";
+import type { Clip, ClipMasks } from "../../../engine/engine-core";
+
+interface OpacityTimeSectionProps {
+  activeClip: Clip;
+  clipId: string;
+  clipLocalTime: number;
+  details: Record<string, any>;
+  canvasSize: { width: number; height: number };
+  selectedClipIds: string[];
+  dispatchEdit: (property: string, value: any) => void;
+  dispatchEditRaf: (property: string, value: any) => void;
+  dispatchTransformRaf: (transformUpdate: Record<string, any>) => void;
+  enterDrawingMode: () => void;
+  engineDispatch: (action: any) => void;
+}
+
+export const OpacitySection: React.FC<OpacityTimeSectionProps> = ({
+  activeClip,
+  clipId,
+  clipLocalTime,
+  details,
+  canvasSize,
+  selectedClipIds,
+  dispatchEdit,
+  dispatchEditRaf,
+  dispatchTransformRaf,
+  enterDrawingMode,
+  engineDispatch,
+}) => (
+  <EffectSection title="Opacity" defaultOpen>
+    <PropertyRow
+      clipId={clipId}
+      property="opacity"
+      label="Opacity"
+      value={
+        activeClip.transform?.opacity !== undefined
+          ? Math.min(100, Math.max(0, activeClip.transform.opacity * 100))
+          : details.opacity !== undefined
+          ? Math.min(100, Math.max(0, Number(details.opacity) * 100))
+          : 100
+      }
+      min={0}
+      max={100}
+      step={1}
+      unit="%"
+      currentTimeMs={clipLocalTime}
+      onChange={(v) => {
+        const normalized = Math.min(1, Math.max(0, v / 100));
+        dispatchTransformRaf({ opacity: normalized });
+        dispatchEditRaf("opacity", normalized);
+      }}
+    />
+
+    {(activeClip.type === "video" || activeClip.type === "image" || activeClip.type === "colormatte") && (
+      <div className="mt-2 pt-2 border-t border-border/30">
+        <MaskEditor
+          masks={(details.masks as ClipMasks) || null}
+          blendMode={(details.blendMode as string) || "normal"}
+          canvasWidth={canvasSize.width}
+          canvasHeight={canvasSize.height}
+          onMaskChange={(newMasks) => {
+            dispatchEdit("masks", newMasks);
+          }}
+          onBlendModeChange={(mode) => {
+            dispatchEdit("blendMode", mode);
+          }}
+          onEnterDrawingMode={enterDrawingMode}
+        />
+      </div>
+    )}
+
+    {(activeClip.type === "video" || activeClip.type === "image" || activeClip.type === "audio") && (
+      <EffectSection title="Time Remapping" defaultOpen={false}>
+        <PropertyRow
+          clipId={clipId}
+          property="timeRemap"
+          label="Speed"
+          value={details.timeRemap ?? 100}
+          min={0}
+          max={1000}
+          step={1}
+          unit="%"
+          currentTimeMs={clipLocalTime}
+          onChange={(v) => {
+            const speed = Math.max(1, Math.min(1000, v));
+            dispatchEdit("timeRemap", speed);
+            for (const id of selectedClipIds) {
+              const state = engineStore.getState();
+              const targetClip = state.clips[id];
+              if (!targetClip) continue;
+              const trimFrom = (targetClip.trim?.from ?? 0) as number;
+              const trimTo = (targetClip.trim?.to ?? 0) as number;
+              const sourceDuration = trimTo - trimFrom;
+              if (sourceDuration > 0) {
+                const newDisplayDuration = Math.round(sourceDuration / (speed / 100));
+                const displayFrom = (targetClip.display?.from ?? 0) as number;
+                engineDispatch({
+                  type: "TRIM_CLIP",
+                  payload: {
+                    clipId: id,
+                    display: { from: displayFrom, to: displayFrom + newDisplayDuration },
+                    trim: { from: trimFrom, to: trimTo },
+                  },
+                });
+              }
+            }
+          }}
+        />
+        <PropertyRow
+          clipId={clipId}
+          property="frameBlend"
+          label="Frame Blend"
+          value={details.frameBlend ?? 0}
+          min={0}
+          max={100}
+          step={1}
+          unit="%"
+          currentTimeMs={clipLocalTime}
+          onChange={(v) => dispatchEdit("frameBlend", Math.max(0, Math.min(100, v)))}
+        />
+        <label className="flex items-center justify-between px-2 py-1 text-xs">
+          <span>Reverse Playback</span>
+          <input
+            type="checkbox"
+            checked={(details.reverse as boolean) || false}
+            onChange={(e) => dispatchEdit("reverse", e.target.checked)}
+          />
+        </label>
+      </EffectSection>
+    )}
+  </EffectSection>
+);
