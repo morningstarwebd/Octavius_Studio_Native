@@ -129,7 +129,7 @@ const Timeline: React.FC = () => {
       const markOut = state.ui?.markOut ?? null;
       if (markIn == null || markOut == null || markIn === markOut) return;
       e.preventDefault();
-      window.dispatchEvent(new CustomEvent(PREVIEW_RENDER_IN_TO_OUT_EVENT, { detail: { fromMs: Math.min(mIn, mOut), toMs: Math.max(mIn, mOut) } }));
+      window.dispatchEvent(new CustomEvent(PREVIEW_RENDER_IN_TO_OUT_EVENT, { detail: { fromMs: Math.min(markIn, markOut), toMs: Math.max(markIn, markOut) } }));
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
