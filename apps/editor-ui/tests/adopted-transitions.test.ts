@@ -56,8 +56,18 @@ function read(rel: string): string {
  * Rust parity gate uses.
  */
 function rustList(sourceRel: string, constName: string): string[] {
-  const src = read(sourceRel);
-  const start = src.indexOf(`pub const ${constName}`);
+  let src = read(sourceRel);
+  let start = src.indexOf(`pub const ${constName}`);
+  if (start < 0) {
+    for (const sub of ["types/animation.rs", "types/transitions.rs"]) {
+      const alt = read(`rust/export/crates/evaluation/src/${sub}`);
+      start = alt.indexOf(`pub const ${constName}`);
+      if (start >= 0) {
+        src = alt;
+        break;
+      }
+    }
+  }
   if (start < 0) throw new Error(`${constName} not found in ${sourceRel}`);
   // The list body starts at the ASSIGNMENT (`= &[`), not at the type
   // annotation (`&[&str]`), or the parse would stop at the type's bracket.
