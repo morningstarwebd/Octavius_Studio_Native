@@ -1,3 +1,5 @@
+import { ClipInfoSection } from "./components/clip-info-section";
+import { EffectColorControl } from "./components/effect-color-control";
 ﻿"use client";
 
 import React, { useState, useCallback, useEffect, useRef } from "react";
@@ -72,106 +74,6 @@ import { finiteControlValue } from "./components/finite-control";
 // The native color input fires onChange continuously while dragging; this
 // wrapper keeps a local draft and only commits the effect param when the user
 // presses OK. Outside click / Cancel discards the draft. The popover renders
-// through a portal so the effect panel's scroll containers can never clip it.
-const EffectColorControl: React.FC<{
-  value: string;
-  disabled?: boolean;
-  onCommit: (hex: string) => void;
-}> = ({ value, disabled, onCommit }) => {
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<string>(value || "#ffffff");
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  const anchorRef = useRef<HTMLDivElement | null>(null);
-  const popRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (open) setDraft(value || "#ffffff");
-  }, [open, value]);
-
-  const openPopover = () => {
-    const rect = anchorRef.current?.getBoundingClientRect();
-    if (rect) {
-      const left = Math.max(8, Math.min(rect.left, window.innerWidth - 190));
-      const top = Math.min(rect.bottom + 6, window.innerHeight - 180);
-      setPos({ top, left });
-    }
-    setOpen(true);
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (anchorRef.current?.contains(t) || popRef.current?.contains(t)) return;
-      setOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
-
-  const safeHex = (v: string) =>
-    /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim() : "#ffffff";
-
-  return (
-    <div ref={anchorRef} className="relative flex items-center shrink-0">
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => (open ? setOpen(false) : openPopover())}
-        title="Pick color"
-        className={cn(
-          "w-5 h-5 rounded border border-border/60 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
-          open && "ring-1 ring-primary"
-        )}
-        style={{ backgroundColor: safeHex(draft) }}
-      />
-      {open && !disabled && pos && createPortal(
-        <div
-          ref={popRef}
-          style={{ position: "fixed", top: pos.top, left: pos.left, zIndex: 9999 }}
-          className="w-44 rounded-md border border-border bg-popover text-popover-foreground p-2 shadow-xl"
-        >
-          <input
-            type="color"
-            value={safeHex(draft)}
-            onChange={(e) => setDraft(e.target.value)}
-            className="w-full h-8 rounded cursor-pointer bg-transparent"
-          />
-          <div className="mt-1.5 flex items-center gap-1">
-            <Input
-              type="text"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              className="h-5 text-[10px] px-1 py-0 font-mono bg-transparent border-border/40"
-              placeholder="#rrggbb"
-            />
-          </div>
-          <div className="mt-2 flex justify-end gap-1">
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="px-2 py-0.5 text-[10px] rounded border border-border/60 hover:bg-muted/60"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onCommit(safeHex(draft));
-                setOpen(false);
-              }}
-              className="px-2 py-0.5 text-[10px] rounded bg-primary text-primary-foreground hover:bg-primary/90"
-            >
-              OK
-            </button>
-          </div>
-        </div>,
-        document.body
-      )}
-    </div>
-  );
-};
-
 import LumetriColorPanel from "./components/lumetri-color-panel";
 import ASCCDLPanel from "./components/asccdl-panel";
 import ColorBalancePanel from "./components/color-balance-panel";
@@ -1073,56 +975,7 @@ const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({ effect, clipId, onR
   );
 };
 
-const EffectSection: React.FC<{
-  title: React.ReactNode;
-  children: React.ReactNode;
-  defaultOpen?: boolean;
-}> = ({ title, children, defaultOpen = true }) => {
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <div className="border-b border-[rgba(255,255,255,0.04)]">
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={() => setOpen(!open)}
-        onKeyDown={(e) => e.key === 'Enter' && setOpen(!open)}
-        className="flex items-center gap-1.5 w-full px-2 py-[7px] text-[10px] font-light tracking-[0.12em] uppercase text-muted-foreground/70 hover:text-foreground/80 hover:bg-[rgba(255,255,255,0.02)] transition-colors cursor-pointer"
-      >
-        {open ? <ChevronDown className="w-2.5 h-2.5 shrink-0 opacity-50" /> : <ChevronRight className="w-2.5 h-2.5 shrink-0 opacity-50" />}
-        <span className="truncate">{title}</span>
-      </div>
-      {open && <div className="pb-0.5 pt-0.5">{children}</div>}
-    </div>
-  );
-};
-
-/**
- * Phase B card polish: secondary controls collapse behind an "Advanced â–¾"
- * disclosure (default CLOSED â€” "fewer simultaneous controls"). Pure UI
- * grouping: the same control rows render inside; DSP metadata is untouched.
- */
-const AdvancedSection: React.FC<{
-  label: React.ReactNode;
-  children: React.ReactNode;
-}> = ({ label, children }) => {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="mt-1 pt-0.5 border-t border-border/20">
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={() => setOpen(!open)}
-        onKeyDown={(e) => e.key === 'Enter' && setOpen(!open)}
-        className="flex items-center gap-1 text-[8px] ui-monospace text-muted-foreground/60 hover:text-white/80 cursor-pointer select-none py-0.5"
-      >
-        {open ? <ChevronDown className="w-2 h-2" /> : <ChevronRight className="w-2 h-2" />}
-        <span>{label}</span>
-      </div>
-      {open && <div className="space-y-0.5 mt-0.5">{children}</div>}
-    </div>
-  );
-};
-
+import { EffectSection, AdvancedSection } from "./components/effect-section";
 const EffectControlsPanel: React.FC = () => {
   const { enterDrawingMode } = useMaskDrawing();
   const clip = useEngineSelector(selectActiveClip);
@@ -1964,34 +1817,7 @@ const EffectControlsPanel: React.FC = () => {
           </EffectSection>
         )}
 
-        <EffectSection title="Clip Info" defaultOpen={false}>
-          <div className="px-3 py-2 space-y-1 text-xs text-muted-foreground">
-            <div className="flex justify-between">
-              <span>Type</span>
-              <span className="text-foreground">{activeClip.type}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>Duration</span>
-              <span className="text-foreground">
-                {activeClip.display
-                  ? `${((activeClip.display.to - activeClip.display.from) / 1000).toFixed(2)}s`
-                  : "â€”"}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span>Timeline In</span>
-              <span className="text-foreground">
-                {activeClip.display ? `${(activeClip.display.from / 1000).toFixed(2)}s` : "â€”"}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span>Timeline Out</span>
-              <span className="text-foreground">
-                {activeClip.display ? `${(activeClip.display.to / 1000).toFixed(2)}s` : "â€”"}
-              </span>
-            </div>
-          </div>
-        </EffectSection>
+        <ClipInfoSection activeClip={activeClip} />
       </div>
     </div>
   );
