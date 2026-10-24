@@ -1,73 +1,53 @@
-# desktop — exact-UI Tauri wrapper (NO migration, NO rebuild)
+# Octavius Desktop Shell (`apps/desktop`)
 
-> Rule: the React UI in `../editor-ui` is the spec and ships **exactly as-is**.
-> This shell adds a native window + additive Rust commands only.
-> No file under `../video-editor/src` is modified by this shell.
+Tauri 2 native desktop application wrapper for Octavius Studio. Hosts the Next.js frontend with low-latency GPU video decoding, hardware-accelerated preview rendering, multi-track audio DSP, and embedded Chromium browser automation.
 
-## What it is
+---
 
-- **Frontend:** the untouched Next.js editor (`../editor-ui`), loaded via
-  `devUrl: http://localhost:3000` in dev. Zero visual/behavior changes.
-- **Backend:** `src-tauri/` — a Tauri 2 shell that path-depends on the
-  EXISTING engine crates (`../../rust/engine/crates/*` + selected
-  `native-export-runtime` crates). It deliberately does NOT depend on
-  `octavius-desktop` (Slint/winit) — two window runtimes must never share
-  one process.
-- **Bridge status:** commands exist and are tested (`cargo test -p
-  octavius-tauri-shell`), but the web UI does NOT call them yet. Wiring
-  happens only after the side-by-side diff report.
+## 🏗️ Architecture
 
-## Commands (additive, UI-uncalled)
+- **Frontend Integration:** Loads `apps/editor-ui` via `http://localhost:3000` in dev mode, or bundles static export assets for production releases.
+- **Rust Engine Integration:** Path-depends directly on workspace crates:
+  - `rust/engine/crates/octavius-app`: High-level timeline editing & state management.
+  - `rust/engine/crates/octavius-playback`: Real-time audio/video playback, pacing, and frame combining.
+  - `rust/engine/crates/octavius-core`: Document schema, ripple delete, track operations, and undo/redo history.
+  - `rust/export/crates/decoder`: Hardware-accelerated native media decoders and texture uploads.
+  - `rust/export/crates/gpu`: WGSL shaders and GPU blit pipelines.
+- **Embedded Browser Runtime:** Manages lifecycle of dedicated headless/interactive Chromium for Agent X web research.
 
-| Command | Delegates to |
-|---|---|
-| `octavius_ping` | liveness, no engine |
-| `octavius_versions` | `ner-protocol::PROTOCOL_VERSION` |
-| `octavius_new_project` | `octavius-core::create_empty_project` |
-| `octavius_probe_media(path)` | `octavius-media::{media_probe, media_hash}` |
-| `octavius_pick_media()` | `rfd` native dialog |
-| `octavius_project_save/load` | native FS transport |
-| `octavius_runtime_status` | protocol-1.0 compat shape of `use-native-runtime.ts` |
+---
 
-## Environment prerequisite (2026-09-17: D: is 100% full)
+## ⚡ Native IPC Commands (`src-tauri/src/`)
 
-`D:\Work` (168 GB) fills the drive, so any build writing to `D:` fails
-(`os error 112`). Free space on `D:` before running the dev loop, or as a
-stopgap redirect Cargo output to `C:` (verified working):
+All frontend-to-Rust communication routes through strongly-typed Tauri commands:
 
-```powershell
-$env:CARGO_TARGET_DIR = "C:\Users\jishu\AppData\Local\Temp\octavius-tauri-target"
-cargo test --lib   # 4 passed on 2026-09-17
-```
+| Command Group | Commands | Purpose |
+|---|---|---|
+| **System & Life-cycle** | `octavius_ping`, `octavius_versions`, `octavius_runtime_status` | Engine liveness and protocol compatibility checks |
+| **Project & State** | `octavius_new_project`, `octavius_project_save`, `octavius_project_load`, `octavius_dispatch` | Project lifecycle and state mutation |
+| **Batch Transactions** | `octavius_batch_begin`, `octavius_batch_end`, `octavius_batch_cancel` | Multi-command transactional editing with single-step undo |
+| **Playback & Transport** | `octavius_playback_play`, `octavius_playback_pause`, `octavius_playback_seek` | Hardware clock pacing and scrubbing |
+| **Media & Decoders** | `octavius_probe_media`, `octavius_pick_media`, `octavius_get_metadata` | Native file picking and video/audio stream probing |
+| **Clipboard** | `octavius_clipboard_copy`, `octavius_clipboard_paste`, `octavius_clipboard_cut` | System clipboard integration |
 
-## Side-by-side run (phase 1: preserve exact vis behaviors)
+---
 
-Terminal 1 — web reference (unchanged):
+## 🛠️ Development & Building
+
+### Prerequisites
+- Rust >= 1.80 (with `cargo`)
+- Node.js >= 20 & pnpm >= 9
+- Visual Studio C++ Build Tools (Windows)
+
+### Commands
 
 ```powershell
-pnpm --dir apps/editor-ui dev
-# → http://localhost:3000
+# Run desktop dev environment (Next.js + Tauri shell)
+pnpm tauri dev
+
+# Run Rust unit and integration tests
+cargo test -p octavius-desktop-native
+
+# Build desktop release package
+pnpm tauri build
 ```
-
-Terminal 2 — Tauri shell (same UI, native window):
-
-```powershell
-pnpm --dir apps/desktop dev
-# starts the Next server if needed, then opens the Tauri window on the same URL
-```
-
-Compare frame-by-frame: playback, timeline edits, transitions.
-Record everything in `MANUAL_TEST_CHECKLIST.md`.
-
-## After manual testing
-
-Fill the diff table (what's broken / what likely needs native Rust or
-Tauri API). Only after that report do we decide what to wire up
-(`routeExport`, probe, dialogs, project persistence, …).
-
-## Prod packaging (later, N15)
-
-Static export (`../editor-ui/out`) becomes `frontendDist`. Enabling it
-requires a `output: 'export'` pass on the Next config — explicitly OUT OF
-SCOPE for phase 1, since it risks behavior drift (ffmpeg.wasm, Remotion,
-OPFS).
