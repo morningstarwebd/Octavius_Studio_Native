@@ -66,7 +66,7 @@ const ALLOWED_DIRECT_DISPATCH: Record<string, number> = {
 	// The throttled playhead ECHO of the clock the native side already owns:
 	// mirroring it back would re-anchor the Rust clock and cancel in-flight
 	// preview renders at the echo rate.
-	"player/live-playhead.ts": 2,
+	"player/live-playhead.ts": 1,
 	// Not yet migrated (other work packages own these paths).
 	"menu-item/captions.tsx": 2,
 	"timeline/auto-cut-silence-panel.tsx": 1,
