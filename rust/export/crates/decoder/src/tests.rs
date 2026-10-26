@@ -341,7 +341,7 @@ use super::*;
         // env vars, so a refactor that drops this step regresses the contract
         // and is caught even on a bare CI machine. `C:/ffmpeg` is hardcoded in
         // `well_known_dirs`, so this assertion is environment-independent.
-        let dirs = well_known_dirs();
+        let dirs = crate::ffmpeg::resolver::well_known_dirs();
         let normalized: Vec<String> = dirs
             .iter()
             .map(|p| p.to_string_lossy().replace('\\', "/").to_lowercase())
