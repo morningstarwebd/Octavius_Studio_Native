@@ -4,15 +4,17 @@ pub(crate) mod helpers;
 pub(crate) use helpers::*;
 
 use super::*;
+use anyhow::Result;
+use ner_decoder::FrameProvider;
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
-mod effects_shadows_tests;
 mod color_lut_tests;
-mod transitions_tests;
-mod shapes_masks_tests;
+mod effects_shadows_tests;
 mod effects_tests;
+mod shapes_masks_tests;
+mod temporal_live_tests;
 mod transform_composite_tests;
 mod transition_gate_tests;
-mod temporal_live_tests;
+mod transitions_tests;
