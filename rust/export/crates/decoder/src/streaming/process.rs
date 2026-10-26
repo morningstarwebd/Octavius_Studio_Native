@@ -8,8 +8,7 @@ use anyhow::{Context, Result};
 use tracing::debug;
 
 use crate::{
-    find_ffmpeg, kill_child_tree, FrameProvider,
-    VideoFrame, VideoProvider, FFMPEG_DECODE_TIMEOUT,
+    find_ffmpeg, kill_child_tree, FrameProvider, VideoFrame, VideoProvider, FFMPEG_DECODE_TIMEOUT,
 };
 
 use super::types::*;
@@ -27,7 +26,6 @@ impl StreamingVideoProvider {
             .and_then(|weak| weak.upgrade())
             .is_some_and(|flag| flag.load(Ordering::Acquire))
     }
-
 
     /// Park the live child (if any): take it out under a short lock, tear it
     /// down with no lock held. Used when a wait is superseded or falls back
@@ -49,10 +47,14 @@ impl StreamingVideoProvider {
         }
     }
 
-
     /// Spawn the ffmpeg child positioned at `seek_ms` and start its reader.
     /// Frame 0 of the pipe is the frame at `seek_ms` (input `-ss`, same
     /// mechanism as the proven single-frame path — verified by oracle tests).
+    ///
+    /// No `-hwaccel auto`: hardware decoders (d3d11va/qsv/…) produce slightly
+    /// different pixel bytes than the software decoder, which would break the
+    /// pixel-exact match with the single-frame path (oracle tests). Software
+    /// decode on both paths keeps every frame identical, frame for frame.
     ///
     /// `consumer` names the clip the window belongs to; an empty string is
     /// the legacy, consumer-less window.
@@ -63,8 +65,6 @@ impl StreamingVideoProvider {
         cmd.arg("-hide_banner")
             .arg("-loglevel")
             .arg("error")
-            .arg("-hwaccel")
-            .arg("auto")
             .arg("-ss")
             .arg(format!("{seek_sec:.6}"))
             .arg("-i")
@@ -144,7 +144,6 @@ impl StreamingVideoProvider {
         })
     }
 
-
     /// Signal shutdown, kill the child tree, and join the plumbing threads.
     /// Reader threads exit on EOF once the child is gone, so the joins are
     /// bounded by process teardown, not by decode work.
@@ -163,7 +162,6 @@ impl StreamingVideoProvider {
         // are ACTUALLY open, not decoders that were ever opened.
         ner_protocol::perf::perf().decoder_closed();
     }
-
 
     /// Random-access fallback through the proven single-frame path (same
     /// module tree, so `VideoProvider`'s private decode is directly reusable —
@@ -217,8 +215,7 @@ impl StreamingVideoProvider {
                 .fallback
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let persistent: &Arc<VideoProvider> =
-                slot.get_or_insert_with(|| Arc::new(provider));
+            let persistent: &Arc<VideoProvider> = slot.get_or_insert_with(|| Arc::new(provider));
             // The slot lock is held across this decode: concurrent fallback
             // decodes for the SAME asset serialize instead of each spawning
             // ffmpeg (thundering herd on one dead tail), while different
@@ -235,7 +232,6 @@ impl StreamingVideoProvider {
         };
         outcome
     }
-
 }
 
 pub(crate) fn reader_loop(mut stdout: ChildStdout, shared: Arc<Shared>, frame_bytes: usize) {
@@ -282,5 +278,3 @@ pub(crate) fn reader_loop(mut stdout: ChildStdout, shared: Arc<Shared>, frame_by
         }
     }
 }
-
-
