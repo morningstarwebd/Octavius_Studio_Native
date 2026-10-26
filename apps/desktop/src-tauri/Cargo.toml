@@ -18,6 +18,8 @@ path = "src/lib.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+sha2 = "0.11"
+hex = "0.4"
 
 [dependencies]
 # `protocol-asset` is REQUIRED and is validated by tauri-build against
