@@ -1,5 +1,5 @@
 macro_rules! define_effect_kind {
-    ($( $v:ident => $s:literal ),* $(,)?) => {
+    ($( $v:ident => $s:literal $( | $alias:literal )* ),* $(,)?) => {
         #[derive(Debug, Clone, Copy, Hash, Eq, PartialEq)]
         pub enum EffectKind {
             $( $v, )*
@@ -14,7 +14,7 @@ macro_rules! define_effect_kind {
 
             pub fn from_str(s: &str) -> Option<Self> {
                 match s {
-                    $( $s => Some(Self::$v), )*
+                    $( $s $( | $alias )* => Some(Self::$v), )*
                     _ => None,
                 }
             }
@@ -62,7 +62,10 @@ macro_rules! define_effect_kind {
 define_effect_kind! {
     Brightness => "brightness",
     Contrast => "contrast",
-    Saturate => "saturate",
+    // "saturation" is the CSS alias spelling of "saturate" — ONE kind, two
+    // spellings (the renderer dispatches both; see renderer/timeline/effects.rs
+    // and CPU_EFFECT_KINDS, which lists both literals).
+    Saturate => "saturate" | "saturation",
     HueRotate => "hue-rotate",
     Sepia => "sepia",
     Grayscale => "grayscale",
