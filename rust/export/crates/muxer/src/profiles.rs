@@ -118,40 +118,170 @@ pub fn video_traits(codec: VideoCodec) -> Option<VideoTraits> {
     use VideoTraits as T;
     Some(match codec {
         // Distribution
-        VideoCodec::H264 => T { pixel_format: "yuv420p", alpha: false, intra_frame: false, keeps_alpha: false },
-        VideoCodec::H265 => T { pixel_format: "yuv420p10le", alpha: false, intra_frame: false, keeps_alpha: false },
-        VideoCodec::Av1 => T { pixel_format: "yuv420p10le", alpha: false, intra_frame: false, keeps_alpha: false },
-        VideoCodec::Vp9 => T { pixel_format: "yuv420p", alpha: false, intra_frame: false, keeps_alpha: false },
-        VideoCodec::Vp8 => T { pixel_format: "yuv420p", alpha: false, intra_frame: false, keeps_alpha: false },
+        VideoCodec::H264 => T {
+            pixel_format: "yuv420p",
+            alpha: false,
+            intra_frame: false,
+            keeps_alpha: false,
+        },
+        VideoCodec::H265 => T {
+            pixel_format: "yuv420p10le",
+            alpha: false,
+            intra_frame: false,
+            keeps_alpha: false,
+        },
+        VideoCodec::Av1 => T {
+            pixel_format: "yuv420p10le",
+            alpha: false,
+            intra_frame: false,
+            keeps_alpha: false,
+        },
+        VideoCodec::Vp9 => T {
+            pixel_format: "yuv420p",
+            alpha: false,
+            intra_frame: false,
+            keeps_alpha: false,
+        },
+        VideoCodec::Vp8 => T {
+            pixel_format: "yuv420p",
+            alpha: false,
+            intra_frame: false,
+            keeps_alpha: false,
+        },
 
         // ProRes: intra-frame, profile-addressed
-        VideoCodec::Prores422 => T { pixel_format: "yuv422p10le", alpha: false, intra_frame: true, keeps_alpha: false },
-        VideoCodec::Prores422Lt => T { pixel_format: "yuv422p10le", alpha: false, intra_frame: true, keeps_alpha: false },
-        VideoCodec::Prores422Hq => T { pixel_format: "yuv422p10le", alpha: false, intra_frame: true, keeps_alpha: false },
-        VideoCodec::Prores4444 => T { pixel_format: "yuva444p10le", alpha: true, intra_frame: true, keeps_alpha: true },
-        VideoCodec::Prores4444Xq => T { pixel_format: "yuva444p10le", alpha: true, intra_frame: true, keeps_alpha: true },
-        VideoCodec::ProresRaw => T { pixel_format: "rgba", alpha: true, intra_frame: true, keeps_alpha: true },
+        VideoCodec::Prores422 => T {
+            pixel_format: "yuv422p10le",
+            alpha: false,
+            intra_frame: true,
+            keeps_alpha: false,
+        },
+        VideoCodec::Prores422Lt => T {
+            pixel_format: "yuv422p10le",
+            alpha: false,
+            intra_frame: true,
+            keeps_alpha: false,
+        },
+        VideoCodec::Prores422Hq => T {
+            pixel_format: "yuv422p10le",
+            alpha: false,
+            intra_frame: true,
+            keeps_alpha: false,
+        },
+        VideoCodec::Prores4444 => T {
+            pixel_format: "yuva444p10le",
+            alpha: true,
+            intra_frame: true,
+            keeps_alpha: true,
+        },
+        VideoCodec::Prores4444Xq => T {
+            pixel_format: "yuva444p10le",
+            alpha: true,
+            intra_frame: true,
+            keeps_alpha: true,
+        },
+        VideoCodec::ProresRaw => T {
+            pixel_format: "rgba",
+            alpha: true,
+            intra_frame: true,
+            keeps_alpha: true,
+        },
 
         // DNx: intra-frame, mezzanine-grade
-        VideoCodec::DnxHd => T { pixel_format: "yuv422p", alpha: false, intra_frame: true, keeps_alpha: false },
-        VideoCodec::DnxHr => T { pixel_format: "yuv422p", alpha: false, intra_frame: true, keeps_alpha: false },
-        VideoCodec::DnxHrLb => T { pixel_format: "yuv422p", alpha: false, intra_frame: true, keeps_alpha: false },
+        VideoCodec::DnxHd => T {
+            pixel_format: "yuv422p",
+            alpha: false,
+            intra_frame: true,
+            keeps_alpha: false,
+        },
+        VideoCodec::DnxHr => T {
+            pixel_format: "yuv422p",
+            alpha: false,
+            intra_frame: true,
+            keeps_alpha: false,
+        },
+        VideoCodec::DnxHrLb => T {
+            pixel_format: "yuv422p",
+            alpha: false,
+            intra_frame: true,
+            keeps_alpha: false,
+        },
 
         // Broadcast / legacy
-        VideoCodec::Mpeg2 => T { pixel_format: "yuv420p", alpha: false, intra_frame: false, keeps_alpha: false },
-        VideoCodec::Mpeg4 => T { pixel_format: "yuv420p", alpha: false, intra_frame: false, keeps_alpha: false },
-        VideoCodec::Jpeg2000 => T { pixel_format: "yuv422p", alpha: false, intra_frame: false, keeps_alpha: false },
-        VideoCodec::Cineform => T { pixel_format: "yuv422p", alpha: false, intra_frame: true, keeps_alpha: false },
-        VideoCodec::Huffyuv => T { pixel_format: "yuv422p", alpha: false, intra_frame: true, keeps_alpha: false },
-        VideoCodec::Utvideo => T { pixel_format: "yuv422p", alpha: false, intra_frame: true, keeps_alpha: false },
-        VideoCodec::Uncompressed => T { pixel_format: "yuv422p", alpha: false, intra_frame: false, keeps_alpha: false },
+        VideoCodec::Mpeg2 => T {
+            pixel_format: "yuv420p",
+            alpha: false,
+            intra_frame: false,
+            keeps_alpha: false,
+        },
+        VideoCodec::Mpeg4 => T {
+            pixel_format: "yuv420p",
+            alpha: false,
+            intra_frame: false,
+            keeps_alpha: false,
+        },
+        VideoCodec::Jpeg2000 => T {
+            pixel_format: "yuv422p",
+            alpha: false,
+            intra_frame: false,
+            keeps_alpha: false,
+        },
+        VideoCodec::Cineform => T {
+            pixel_format: "yuv422p",
+            alpha: false,
+            intra_frame: true,
+            keeps_alpha: false,
+        },
+        VideoCodec::Huffyuv => T {
+            pixel_format: "yuv422p",
+            alpha: false,
+            intra_frame: true,
+            keeps_alpha: false,
+        },
+        VideoCodec::Utvideo => T {
+            pixel_format: "yuv422p",
+            alpha: false,
+            intra_frame: true,
+            keeps_alpha: false,
+        },
+        VideoCodec::Uncompressed => T {
+            pixel_format: "yuv422p",
+            alpha: false,
+            intra_frame: false,
+            keeps_alpha: false,
+        },
 
         // Image sequences
-        VideoCodec::Png => T { pixel_format: "rgba", alpha: true, intra_frame: true, keeps_alpha: true },
-        VideoCodec::Exr => T { pixel_format: "rgba", alpha: true, intra_frame: true, keeps_alpha: true },
-        VideoCodec::Dpx => T { pixel_format: "rgba", alpha: true, intra_frame: true, keeps_alpha: true },
-        VideoCodec::Jpeg => T { pixel_format: "yuvj420p", alpha: false, intra_frame: false, keeps_alpha: false },
-        VideoCodec::Targa => T { pixel_format: "rgba", alpha: true, intra_frame: true, keeps_alpha: true },
+        VideoCodec::Png => T {
+            pixel_format: "rgba",
+            alpha: true,
+            intra_frame: true,
+            keeps_alpha: true,
+        },
+        VideoCodec::Exr => T {
+            pixel_format: "rgba",
+            alpha: true,
+            intra_frame: true,
+            keeps_alpha: true,
+        },
+        VideoCodec::Dpx => T {
+            pixel_format: "rgba",
+            alpha: true,
+            intra_frame: true,
+            keeps_alpha: true,
+        },
+        VideoCodec::Jpeg => T {
+            pixel_format: "yuvj420p",
+            alpha: false,
+            intra_frame: false,
+            keeps_alpha: false,
+        },
+        VideoCodec::Targa => T {
+            pixel_format: "rgba",
+            alpha: true,
+            intra_frame: true,
+            keeps_alpha: true,
+        },
 
         VideoCodec::Unknown => return None,
     })
@@ -175,10 +305,38 @@ pub fn video_traits(codec: VideoCodec) -> Option<VideoTraits> {
 ///   matching still codec, because a "PNG sequence" that contains H.264 is not a
 ///   thing.
 const CODEC_CONTAINERS: &[(VideoCodec, &[Container])] = &[
-    (VideoCodec::H264, &[Container::Mp4, Container::Mov, Container::Mkv, Container::Mxf, Container::MpegTs, Container::Avi, Container::Mpeg2, Container::Flv, Container::Ogg]),
-    (VideoCodec::H265, &[Container::Mp4, Container::Mov, Container::Mkv, Container::Mxf, Container::MpegTs]),
-    (VideoCodec::Av1, &[Container::Mp4, Container::Mkv, Container::Webm]),
-    (VideoCodec::Vp9, &[Container::Webm, Container::Mkv, Container::Mp4]),
+    (
+        VideoCodec::H264,
+        &[
+            Container::Mp4,
+            Container::Mov,
+            Container::Mkv,
+            Container::Mxf,
+            Container::MpegTs,
+            Container::Avi,
+            Container::Mpeg2,
+            Container::Flv,
+            Container::Ogg,
+        ],
+    ),
+    (
+        VideoCodec::H265,
+        &[
+            Container::Mp4,
+            Container::Mov,
+            Container::Mkv,
+            Container::Mxf,
+            Container::MpegTs,
+        ],
+    ),
+    (
+        VideoCodec::Av1,
+        &[Container::Mp4, Container::Mkv, Container::Webm],
+    ),
+    (
+        VideoCodec::Vp9,
+        &[Container::Webm, Container::Mkv, Container::Mp4],
+    ),
     (VideoCodec::Vp8, &[Container::Webm, Container::Mkv]),
     (VideoCodec::Prores422, &[Container::Mov]),
     (VideoCodec::Prores422Lt, &[Container::Mov]),
@@ -189,17 +347,40 @@ const CODEC_CONTAINERS: &[(VideoCodec, &[Container])] = &[
     (VideoCodec::DnxHd, &[Container::Mov, Container::Mxf]),
     (VideoCodec::DnxHr, &[Container::Mov, Container::Mxf]),
     (VideoCodec::DnxHrLb, &[Container::Mov, Container::Mxf]),
-    (VideoCodec::Mpeg2, &[Container::Mpeg2, Container::MpegTs, Container::Mkv, Container::Mov]),
+    (
+        VideoCodec::Mpeg2,
+        &[
+            Container::Mpeg2,
+            Container::MpegTs,
+            Container::Mkv,
+            Container::Mov,
+        ],
+    ),
     // MPEG-4 Part 2 is a DivX-era codec. ffmpeg will happily mux it into an MP4,
-// but a file named `.mp4` that is actually MPEG-4 Part 2 confuses every player
-// and every NLE, so MP4 is deliberately NOT in this list. It belongs in AVI,
-// which is where a Part 2 stream is expected.
-(VideoCodec::Mpeg4, &[Container::Avi, Container::Mov, Container::Mkv]),
-    (VideoCodec::Jpeg2000, &[Container::Mxf, Container::Mov, Container::Mkv]),
-    (VideoCodec::Cineform, &[Container::Mov, Container::Mxf, Container::Avi]),
+    // but a file named `.mp4` that is actually MPEG-4 Part 2 confuses every player
+    // and every NLE, so MP4 is deliberately NOT in this list. It belongs in AVI,
+    // which is where a Part 2 stream is expected.
+    (
+        VideoCodec::Mpeg4,
+        &[Container::Avi, Container::Mov, Container::Mkv],
+    ),
+    (
+        VideoCodec::Jpeg2000,
+        &[Container::Mxf, Container::Mov, Container::Mkv],
+    ),
+    (
+        VideoCodec::Cineform,
+        &[Container::Mov, Container::Mxf, Container::Avi],
+    ),
     (VideoCodec::Huffyuv, &[Container::Avi, Container::Mov]),
-    (VideoCodec::Utvideo, &[Container::Mov, Container::Mkv, Container::Avi]),
-    (VideoCodec::Uncompressed, &[Container::Avi, Container::Mov, Container::Mkv]),
+    (
+        VideoCodec::Utvideo,
+        &[Container::Mov, Container::Mkv, Container::Avi],
+    ),
+    (
+        VideoCodec::Uncompressed,
+        &[Container::Avi, Container::Mov, Container::Mkv],
+    ),
     (VideoCodec::Png, &[Container::PngSequence]),
     (VideoCodec::Exr, &[Container::ExrSequence]),
     (VideoCodec::Dpx, &[Container::DpxSequence]),
@@ -221,24 +402,104 @@ pub fn containers_for(codec: VideoCodec) -> Option<&'static [Container]> {
 pub fn container_traits(container: Container) -> ContainerTraits {
     use ContainerTraits as T;
     match container {
-        Container::Mp4 => T { ffmpeg_format: Some("mp4"), extension: "mp4", carries_audio: true, sequence: false },
-        Container::Mov => T { ffmpeg_format: Some("mov"), extension: "mov", carries_audio: true, sequence: false },
-        Container::Mxf => T { ffmpeg_format: Some("mxf"), extension: "mxf", carries_audio: true, sequence: false },
-        Container::Mkv => T { ffmpeg_format: Some("matroska"), extension: "mkv", carries_audio: true, sequence: false },
-        Container::Avi => T { ffmpeg_format: Some("avi"), extension: "avi", carries_audio: true, sequence: false },
-        Container::Webm => T { ffmpeg_format: Some("webm"), extension: "webm", carries_audio: true, sequence: false },
-        Container::Flv => T { ffmpeg_format: Some("flv"), extension: "flv", carries_audio: true, sequence: false },
-        Container::MpegTs => T { ffmpeg_format: Some("mpegts"), extension: "ts", carries_audio: true, sequence: false },
-        Container::Ogg => T { ffmpeg_format: Some("ogg"), extension: "ogv", carries_audio: true, sequence: false },
-        Container::Mpeg2 => T { ffmpeg_format: Some("mpeg"), extension: "mpg", carries_audio: true, sequence: false },
+        Container::Mp4 => T {
+            ffmpeg_format: Some("mp4"),
+            extension: "mp4",
+            carries_audio: true,
+            sequence: false,
+        },
+        Container::Mov => T {
+            ffmpeg_format: Some("mov"),
+            extension: "mov",
+            carries_audio: true,
+            sequence: false,
+        },
+        Container::Mxf => T {
+            ffmpeg_format: Some("mxf"),
+            extension: "mxf",
+            carries_audio: true,
+            sequence: false,
+        },
+        Container::Mkv => T {
+            ffmpeg_format: Some("matroska"),
+            extension: "mkv",
+            carries_audio: true,
+            sequence: false,
+        },
+        Container::Avi => T {
+            ffmpeg_format: Some("avi"),
+            extension: "avi",
+            carries_audio: true,
+            sequence: false,
+        },
+        Container::Webm => T {
+            ffmpeg_format: Some("webm"),
+            extension: "webm",
+            carries_audio: true,
+            sequence: false,
+        },
+        Container::Flv => T {
+            ffmpeg_format: Some("flv"),
+            extension: "flv",
+            carries_audio: true,
+            sequence: false,
+        },
+        Container::MpegTs => T {
+            ffmpeg_format: Some("mpegts"),
+            extension: "ts",
+            carries_audio: true,
+            sequence: false,
+        },
+        Container::Ogg => T {
+            ffmpeg_format: Some("ogg"),
+            extension: "ogv",
+            carries_audio: true,
+            sequence: false,
+        },
+        Container::Mpeg2 => T {
+            ffmpeg_format: Some("mpeg"),
+            extension: "mpg",
+            carries_audio: true,
+            sequence: false,
+        },
 
-        Container::PngSequence => T { ffmpeg_format: Some("image2"), extension: "png", carries_audio: false, sequence: true },
-        Container::ExrSequence => T { ffmpeg_format: Some("image2"), extension: "exr", carries_audio: false, sequence: true },
-        Container::DpxSequence => T { ffmpeg_format: Some("image2"), extension: "dpx", carries_audio: false, sequence: true },
-        Container::JpegSequence => T { ffmpeg_format: Some("image2"), extension: "jpg", carries_audio: false, sequence: true },
-        Container::TargaSequence => T { ffmpeg_format: Some("image2"), extension: "tga", carries_audio: false, sequence: true },
+        Container::PngSequence => T {
+            ffmpeg_format: Some("image2"),
+            extension: "png",
+            carries_audio: false,
+            sequence: true,
+        },
+        Container::ExrSequence => T {
+            ffmpeg_format: Some("image2"),
+            extension: "exr",
+            carries_audio: false,
+            sequence: true,
+        },
+        Container::DpxSequence => T {
+            ffmpeg_format: Some("image2"),
+            extension: "dpx",
+            carries_audio: false,
+            sequence: true,
+        },
+        Container::JpegSequence => T {
+            ffmpeg_format: Some("image2"),
+            extension: "jpg",
+            carries_audio: false,
+            sequence: true,
+        },
+        Container::TargaSequence => T {
+            ffmpeg_format: Some("image2"),
+            extension: "tga",
+            carries_audio: false,
+            sequence: true,
+        },
 
-        Container::Unknown => T { ffmpeg_format: None, extension: "bin", carries_audio: false, sequence: false },
+        Container::Unknown => T {
+            ffmpeg_format: None,
+            extension: "bin",
+            carries_audio: false,
+            sequence: false,
+        },
     }
 }
 
@@ -320,29 +581,18 @@ pub fn available_encoders() -> &'static std::collections::HashSet<String> {
     })
 }
 
-/// Hardware-accelerated video encoders for a codec, in order of performance and reliability.
-pub fn hw_accelerated_encoders(codec: VideoCodec) -> &'static [&'static str] {
-    match codec {
-        VideoCodec::H264 => &["h264_nvenc", "h264_qsv", "h264_amf"],
-        VideoCodec::H265 => &["hevc_nvenc", "hevc_qsv", "hevc_amf"],
-        VideoCodec::Av1 => &["av1_nvenc", "av1_qsv", "av1_amf"],
-        VideoCodec::Vp9 => &["vp9_qsv", "vp9_vaapi"],
-        VideoCodec::Vp8 => &["vp8_vaapi"],
-        _ => &[],
-    }
-}
-
-/// Pick the best encoder for a codec that this ffmpeg build actually has.
+/// Pick the encoder for a codec that this ffmpeg build actually has.
 ///
-/// Prioritizes hardware-accelerated encoders (NVENC, QuickSync, AMF) when present,
-/// falling back to the software preferred candidate list if hardware encoding is
-/// unsupported or when the probe produced nothing.
+/// Walks [`preferred_encoders`] in order and returns the first entry the local
+/// build has. This keeps the default export identical on every machine: the
+/// first entry of the preference list is the encoder whose option semantics
+/// (`-crf`, `-preset`) the argument builder assumes, so a hardware encoder
+/// must never be silently substituted -- h264_nvenc rejects `-preset ultrafast`
+/// outright, which turned every default H.264 export on an NVIDIA machine into
+/// a failed export. An empty probe means "use the preferred name" rather than
+/// as "nothing is available".
 pub fn resolve_encoder(codec: VideoCodec) -> Option<&'static str> {
     let available = available_encoders();
-    let hw_candidates = hw_accelerated_encoders(codec);
-    if let Some(hw) = hw_candidates.iter().find(|name| available.iter().any(|a| a == *name)) {
-        return Some(*hw);
-    }
     let candidates = preferred_encoders(codec);
     if available.is_empty() {
         return candidates.first().copied();
@@ -380,9 +630,16 @@ pub fn audio_allowed_in(container: Container) -> &'static [AudioCodec] {
         // bitstream filter that accepts PCM sample formats and nothing else.
         // XF-AVC and XDCAM are PCM/A-law/mu-law formats; AAC is not one of them.
         Container::Mxf => &[A::Pcm, A::None],
-        Container::Mkv | Container::Ogg => {
-            &[A::Opus, A::Vorbis, A::Aac, A::Mp3, A::Flac, A::Pcm, A::Ac3, A::None]
-        }
+        Container::Mkv | Container::Ogg => &[
+            A::Opus,
+            A::Vorbis,
+            A::Aac,
+            A::Mp3,
+            A::Flac,
+            A::Pcm,
+            A::Ac3,
+            A::None,
+        ],
         Container::Avi => &[A::Mp3, A::Aac, A::Pcm, A::Ac3, A::None],
         Container::Flv => &[A::Aac, A::Mp3, A::None],
         // A picture sequence has no audio track to carry, so `None` is the only
@@ -605,7 +862,11 @@ pub fn catalogue_json() -> String {
     let mut out = String::from("{\n");
     out.push_str("  \"containers\": {\n");
     let containers: Vec<Container> = Container::all().to_vec();
-    for (i, c) in containers.iter().enumerate().filter(|(_, c)| **c != Container::Unknown) {
+    for (i, c) in containers
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| **c != Container::Unknown)
+    {
         out.push_str(&format!(
             "    {:?}: {{ \"label\": {:?}, \"extension\": {:?}, \"audio\": [",
             wire_container(*c),
@@ -1142,7 +1403,10 @@ mod tests {
         assert_eq!(p.video_profile(), Some("4"));
         assert_eq!(p.video_traits().unwrap().pixel_format, "yuva444p10le");
         assert!(p.video_traits().unwrap().alpha);
-        assert!(p.video_args().windows(2).any(|w| w == ["-alpha_bits", "16"]));
+        assert!(p
+            .video_args()
+            .windows(2)
+            .any(|w| w == ["-alpha_bits", "16"]));
         // Intra-frame: no CRF, because quality is expressed by the profile.
         assert_eq!(p.quality_factor(), None);
     }
@@ -1374,7 +1638,9 @@ mod tests {
         let mut checked = 0usize;
         for container in Container::all() {
             for codec in VideoCodec::all() {
-                let Some(allowed) = containers_for(*codec) else { continue };
+                let Some(allowed) = containers_for(*codec) else {
+                    continue;
+                };
                 if !allowed.contains(container) {
                     continue;
                 }
@@ -1384,8 +1650,14 @@ mod tests {
                     "{container:?}/{codec:?} is allowed but has no encoder"
                 );
                 let v = p.video_args();
-                assert!(v.iter().any(|a| a == "-c:v"), "{container:?}/{codec:?} has no -c:v");
-                assert!(v.iter().any(|a| a == "-pix_fmt"), "{container:?}/{codec:?} has no -pix_fmt");
+                assert!(
+                    v.iter().any(|a| a == "-c:v"),
+                    "{container:?}/{codec:?} has no -c:v"
+                );
+                assert!(
+                    v.iter().any(|a| a == "-pix_fmt"),
+                    "{container:?}/{codec:?} has no -pix_fmt"
+                );
                 assert!(p.ffmpeg_format().is_some());
                 assert!(!p.describe().is_empty());
                 checked += 1;
@@ -1481,10 +1753,16 @@ mod tests {
         let has_aom_cpu = args.windows(2).any(|w| w == ["-cpu-used", "8"]);
         if encoder == "libsvtav1" {
             assert!(has_svt_preset, "libsvtav1 needs -preset 6");
-            assert!(!has_aom_cpu, "libaom's -cpu-used must not be sent to libsvtav1");
+            assert!(
+                !has_aom_cpu,
+                "libaom's -cpu-used must not be sent to libsvtav1"
+            );
         } else if encoder == "libaom-av1" {
             assert!(has_aom_cpu, "libaom-av1 needs -cpu-used 8");
-            assert!(!has_svt_preset, "libsvtav1's -preset must not be sent to libaom");
+            assert!(
+                !has_svt_preset,
+                "libsvtav1's -preset must not be sent to libaom"
+            );
         }
     }
 }
