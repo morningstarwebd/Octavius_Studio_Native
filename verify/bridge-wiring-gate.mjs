@@ -49,7 +49,7 @@ const ROOT = resolve(process.env.OCTAVIUS_ROOT ?? join(HERE, '..'));
 // Env overrides exist so the gate can be NEGATIVE-TESTED against a scratch
 // fixture (see verify/bridge-wiring-gate.test.mjs) without ever writing a
 // probe file into the frozen web editor.
-const SHELL_LIB = process.env.OCTAVIUS_SHELL_LIB ?? join(ROOT, 'apps/desktop/src-tauri/src/lib.rs');
+const SHELL_LIB = process.env.OCTAVIUS_SHELL_LIB ?? join(ROOT, 'apps/desktop/src-tauri/src/app.rs');
 const CORE_COMMANDS =
   process.env.OCTAVIUS_CORE_COMMANDS ??
   join(ROOT, 'rust/engine/crates/octavius-core/src/commands.rs');
@@ -84,7 +84,7 @@ function readAllDefinedCommands(src, srcDir) {
 /** The `tauri::generate_handler![ … ]` registration list. */
 function readRegisteredCommands(src) {
   const start = src.indexOf('tauri::generate_handler![');
-  if (start === -1) throw new Error('generate_handler![ … ] not found in lib.rs');
+  if (start === -1) throw new Error('generate_handler![ … ] not found in app.rs');
   const open = src.indexOf('[', start);
   const close = src.indexOf(']', open);
   if (close === -1) throw new Error('unterminated generate_handler![ … ]');
