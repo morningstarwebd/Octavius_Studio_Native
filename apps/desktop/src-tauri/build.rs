@@ -7,11 +7,13 @@
 //! entire Agent X browser feature is dead at runtime with
 //! `BROWSER_HOST_ENV_FAILED: no browser runtime found`.
 
+use sha2::{Digest, Sha256};
 use std::path::Path;
 
 fn main() {
     tauri_build::build();
     verify_browser_runtime();
+    verify_ffmpeg_runtime();
     embed_test_manifest();
 }
 
@@ -227,4 +229,91 @@ fn fail(message: &str) -> ! {
     println!("cargo:warning=BUILD FAILED: {message}");
     eprintln!("\nerror: browser runtime verification failed: {message}\n");
     std::process::exit(1);
+}
+
+/// Fail the build when the pinned FFmpeg binaries are missing or their
+/// SHA-256 hashes do not match the recorded values for FFmpeg 9.0.2.
+///
+/// Checks both `ffmpeg.exe` and `ffprobe.exe` in the staged build directory
+/// next to the crate (`<manifest_dir>/ffmpeg-9.0.2-essentials_build/bin/`).
+/// Verifies integrity before packaging so a corrupt or swapped binary never
+/// reaches the application bundle.
+fn verify_ffmpeg_runtime() {
+    if std::env::var("OCTAVIUS_SKIP_FFMPEG_VERIFY")
+        .map(|v| v == "1" || v == "true")
+        .unwrap_or(false)
+    {
+        println!("cargo:warning=OCTAVIUS_SKIP_FFMPEG_VERIFY set — skipping FFmpeg check");
+        return;
+    }
+
+    let ffmpeg_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("ffmpeg-9.0.2-essentials_build")
+        .join("bin");
+
+    let ffmpeg_path = ffmpeg_dir.join("ffmpeg.exe");
+    let ffprobe_path = ffmpeg_dir.join("ffprobe.exe");
+
+    const EXPECTED_FFMPEG_HASH: &str = "3256173f3f8bffd7df12227c68adf68025edb1832273a9530688a7bb1ed8edec";
+    const EXPECTED_FFPROBE_HASH: &str = "f0d36ecbbdd3bcfac3efa078c96c7271c2e68b3810595552ac3b7f17e9a65c52";
+
+    if !ffmpeg_path.is_file() {
+        fail(&format!(
+            "FFmpeg binary missing: {}\n\
+             Place ffmpeg-9.0.2-essentials_build/bin/ffmpeg.exe next to the crate source.",
+            ffmpeg_path.display()
+        ));
+    }
+    if !ffprobe_path.is_file() {
+        fail(&format!(
+            "FFprobe binary missing: {}\n\
+             Place ffmpeg-9.0.2-essentials_build/bin/ffprobe.exe next to the crate source.",
+            ffprobe_path.display()
+        ));
+    }
+
+    let ffmpeg_hash = sha256_file(&ffmpeg_path).to_lowercase();
+    let ffprobe_hash = sha256_file(&ffprobe_path).to_lowercase();
+
+    if ffmpeg_hash != EXPECTED_FFMPEG_HASH {
+        fail(&format!(
+            "FFmpeg integrity failure: {}\n  expected SHA-256 {EXPECTED_FFMPEG_HASH}\n  actual   SHA-256 {}\n\
+             The binary has been modified or replaced. Restore from the pinned build.",
+            ffmpeg_path.display(),
+            ffmpeg_hash
+        ));
+    }
+    if ffprobe_hash != EXPECTED_FFPROBE_HASH {
+        fail(&format!(
+            "FFprobe integrity failure: {}\n  expected SHA-256 {EXPECTED_FFPROBE_HASH}\n  actual   SHA-256 {}\n\
+             The binary has been modified or replaced. Restore from the pinned build.",
+            ffprobe_path.display(),
+            ffprobe_hash
+        ));
+    }
+
+    println!(
+        "cargo:warning=FFmpeg 9.0.2 pinned: ffmpeg={} ffprobe={}",
+        &ffmpeg_hash[..16], &ffprobe_hash[..16]
+    );
+}
+
+/// Stream the SHA-256 hash of a file (hex-encoded, lowercase).
+fn sha256_file(path: &Path) -> String {
+    use std::io::Read;
+
+    let mut file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) => return format!("<read error: {e}>"),
+    };
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        match file.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => hasher.update(&buf[..n]),
+            Err(e) => return format!("<read error: {e}>"),
+        }
+    }
+    hex::encode(hasher.finalize())
 }
