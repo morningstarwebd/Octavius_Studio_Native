@@ -18,63 +18,76 @@ const FRAMES: u64 = 60; // 2 s fixture at 30 fps
 /// counter, so consecutive frames genuinely differ — a static color clip could
 /// not tell "correct frame N" from "stuck on frame 0").
 fn testsrc_video_path() -> PathBuf {
-    let dir = std::env::temp_dir().join("ner_stream_test");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("testsrc.mp4");
-    if path.is_file() {
-        return path;
-    }
-    let ffmpeg = find_ffmpeg().expect("ffmpeg not found for test video generation");
-    let status = std::process::Command::new(&ffmpeg)
-        .arg("-y")
-        .arg("-f")
-        .arg("lavfi")
-        .arg("-i")
-        .arg("testsrc=s=64x64:d=2:r=30")
-        .arg("-c:v")
-        .arg("libx264")
-        .arg("-pix_fmt")
-        .arg("yuv420p")
-        .arg(path.to_str().unwrap())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .expect("ffmpeg spawn failed");
-    assert!(
-        status.success(),
-        "ffmpeg could not generate the testsrc fixture"
-    );
-    path
+    // Generated once per process: two tests hitting the TOCTOU gap in
+    // `if path.is_file()` would both run `ffmpeg -y` and one could serve a
+    // half-written fixture to the other under parallel test execution.
+    static PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let dir = std::env::temp_dir().join("ner_stream_test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("testsrc.mp4");
+        if path.is_file() {
+            return path;
+        }
+        let ffmpeg = find_ffmpeg().expect("ffmpeg not found for test video generation");
+        let status = std::process::Command::new(&ffmpeg)
+            .arg("-y")
+            .arg("-f")
+            .arg("lavfi")
+            .arg("-i")
+            .arg("testsrc=s=64x64:d=2:r=30")
+            .arg("-c:v")
+            .arg("libx264")
+            .arg("-pix_fmt")
+            .arg("yuv420p")
+            .arg(path.to_str().unwrap())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("ffmpeg spawn failed");
+        assert!(
+            status.success(),
+            "ffmpeg could not generate the testsrc fixture"
+        );
+        path
+    })
+    .clone()
 }
 
 fn testsrc_long_video_path() -> PathBuf {
-    let dir = std::env::temp_dir().join("ner_stream_test");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("testsrc-long.mp4");
-    if path.is_file() {
-        return path;
-    }
-    let ffmpeg = find_ffmpeg().expect("ffmpeg not found for test video generation");
-    let status = std::process::Command::new(&ffmpeg)
-        .arg("-y")
-        .arg("-f")
-        .arg("lavfi")
-        .arg("-i")
-        .arg("testsrc=s=64x64:d=8:r=30")
-        .arg("-c:v")
-        .arg("libx264")
-        .arg("-pix_fmt")
-        .arg("yuv420p")
-        .arg(path.to_str().unwrap())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .expect("ffmpeg spawn failed");
-    assert!(
-        status.success(),
-        "ffmpeg could not generate the long testsrc fixture"
-    );
-    path
+    // Generated once per process — same parallel-rewrite race as
+    // `testsrc_video_path`.
+    static PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let dir = std::env::temp_dir().join("ner_stream_test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("testsrc-long.mp4");
+        if path.is_file() {
+            return path;
+        }
+        let ffmpeg = find_ffmpeg().expect("ffmpeg not found for test video generation");
+        let status = std::process::Command::new(&ffmpeg)
+            .arg("-y")
+            .arg("-f")
+            .arg("lavfi")
+            .arg("-i")
+            .arg("testsrc=s=64x64:d=8:r=30")
+            .arg("-c:v")
+            .arg("libx264")
+            .arg("-pix_fmt")
+            .arg("yuv420p")
+            .arg(path.to_str().unwrap())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("ffmpeg spawn failed");
+        assert!(
+            status.success(),
+            "ffmpeg could not generate the long testsrc fixture"
+        );
+        path
+    })
+    .clone()
 }
 
 fn open_pair(path: &std::path::Path) -> (StreamingVideoProvider, VideoProvider) {
@@ -949,39 +962,45 @@ fn streaming_stall_repro_reports_slow_phases() {
 /// case (container 9.11 s, last video packet 9.0757 s) that made the
 /// single-retry hold-last-frame miss and the stream wait burn 5 s.
 fn testsrc_deadzone_path() -> PathBuf {
-    let dir = std::env::temp_dir().join("ner_stream_test");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("testsrc_deadzone.mp4");
-    if path.is_file() {
-        return path;
-    }
-    let ffmpeg = find_ffmpeg().expect("ffmpeg not found for test video generation");
-    let status = std::process::Command::new(&ffmpeg)
-        .arg("-y")
-        .arg("-f")
-        .arg("lavfi")
-        .arg("-i")
-        .arg("testsrc=s=64x64:d=2:r=30")
-        .arg("-f")
-        .arg("lavfi")
-        .arg("-i")
-        .arg("anullsrc=r=44100:cl=mono:d=2.09")
-        .arg("-c:v")
-        .arg("libx264")
-        .arg("-pix_fmt")
-        .arg("yuv420p")
-        .arg("-c:a")
-        .arg("aac")
-        .arg(path.to_str().unwrap())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .expect("ffmpeg spawn failed");
-    assert!(
-        status.success(),
-        "ffmpeg could not generate the dead-zone fixture"
-    );
-    path
+    // Generated once per process — same parallel-rewrite race as
+    // `testsrc_video_path`.
+    static PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let dir = std::env::temp_dir().join("ner_stream_test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("testsrc_deadzone.mp4");
+        if path.is_file() {
+            return path;
+        }
+        let ffmpeg = find_ffmpeg().expect("ffmpeg not found for test video generation");
+        let status = std::process::Command::new(&ffmpeg)
+            .arg("-y")
+            .arg("-f")
+            .arg("lavfi")
+            .arg("-i")
+            .arg("testsrc=s=64x64:d=2:r=30")
+            .arg("-f")
+            .arg("lavfi")
+            .arg("-i")
+            .arg("anullsrc=r=44100:cl=mono:d=2.09")
+            .arg("-c:v")
+            .arg("libx264")
+            .arg("-pix_fmt")
+            .arg("yuv420p")
+            .arg("-c:a")
+            .arg("aac")
+            .arg(path.to_str().unwrap())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("ffmpeg spawn failed");
+        assert!(
+            status.success(),
+            "ffmpeg could not generate the dead-zone fixture"
+        );
+        path
+    })
+    .clone()
 }
 
 /// 8. A seek into the container/stream dead-zone holds the last decodable
