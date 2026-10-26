@@ -42,11 +42,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use ner_evaluation::transition_catalog::is_known_kind;
 use ner_evaluation::{
     CPU_IMPLEMENTED_TRANSITION_KINDS, CPU_ONLY_TRANSITION_KINDS, SUPPORTED_TRANSITION_KINDS,
     VERIFIED_TRANSITION_KINDS,
 };
-use ner_evaluation::transition_catalog::is_known_kind;
 
 /// Retired parameter spellings that a backend still accepts as an alias.
 ///
@@ -59,7 +59,10 @@ use ner_evaluation::transition_catalog::is_known_kind;
 const ALIASES: &[(&str, &str)] = &[
     ("splitDir", "splitDirection"),
     ("orientation", "splitDirection"),
-    ("blur", "blurAmount"),
+    // Whip: the panel and the Rust registry declare `blur` (the donor's
+    // parameter name); `blurAmount` is the retired spelling both backends
+    // still accept as a fallback.
+    ("blurAmount", "blur"),
     ("exposure", "u_exposure"),
     ("startAngle", "angle"),
     ("u_width", "blockSize / width"),
@@ -91,7 +94,11 @@ fn repo_root() -> PathBuf {
 fn read(rel: &str) -> String {
     let p: PathBuf = repo_root().join(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| {
-        panic!("transition_param_parity: cannot read {}: {}", p.display(), e);
+        panic!(
+            "transition_param_parity: cannot read {}: {}",
+            p.display(),
+            e
+        );
     })
 }
 
@@ -230,7 +237,11 @@ fn arm_reads(rel: &str, fn_marker: &str) -> BTreeMap<String, BTreeSet<String>> {
                 .step_by(2)
                 .map(|s| s.to_string())
                 .collect();
-            if !kinds.is_empty() && kinds[0].chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            if !kinds.is_empty()
+                && kinds[0]
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            {
                 // Find the arm's end by brace counting.
                 let mut depth = 0i32;
                 let mut j = i;
@@ -254,7 +265,9 @@ fn arm_reads(rel: &str, fn_marker: &str) -> BTreeMap<String, BTreeSet<String>> {
                     })
                     .collect();
                 for k in &kinds {
-                    out.entry(k.clone()).or_default().extend(keys.iter().cloned());
+                    out.entry(k.clone())
+                        .or_default()
+                        .extend(keys.iter().cloned());
                 }
                 i = j + 1;
                 continue;
@@ -326,7 +339,11 @@ fn key_is_accepted(key: &str, declared: &BTreeSet<String>) -> bool {
         return true;
     }
     for d in declared {
-        if let Some(base) = key.strip_suffix('R').or_else(|| key.strip_suffix('G')).or_else(|| key.strip_suffix('B')) {
+        if let Some(base) = key
+            .strip_suffix('R')
+            .or_else(|| key.strip_suffix('G'))
+            .or_else(|| key.strip_suffix('B'))
+        {
             if d == base {
                 return true;
             }
@@ -364,7 +381,7 @@ fn the_registry_declares_every_control_the_panel_has() {
 fn every_key_the_cpu_renderer_reads_is_declared_or_an_alias() {
     let registry = registry_controls();
     let reads = arm_reads(
-        "rust/export/crates/renderer/src/lib.rs",
+        "rust/export/crates/renderer/src/transitions.rs",
         "fn apply_transition_pixel(",
     );
     let mut bad: Vec<String> = Vec::new();
@@ -372,7 +389,10 @@ fn every_key_the_cpu_renderer_reads_is_declared_or_an_alias() {
         let declared = registry.get(kind).cloned().unwrap_or_default();
         for k in keys {
             if !key_is_accepted(k, &declared) {
-                bad.push(format!("{}: reads '{}' which the registry does not declare", kind, k));
+                bad.push(format!(
+                    "{}: reads '{}' which the registry does not declare",
+                    kind, k
+                ));
             }
         }
     }
@@ -389,7 +409,10 @@ fn every_key_the_cpu_renderer_reads_is_declared_or_an_alias() {
 fn every_key_the_gpu_executor_reads_is_declared_or_an_alias() {
     let registry = registry_controls();
     let panel = panel_controls();
-    let reads = arm_reads("rust/export/crates/gpu/src/executor.rs", "fn render_transition(");
+    let reads = arm_reads(
+        "rust/export/crates/gpu/src/executor/transitions.rs",
+        "fn render_transition(",
+    );
     let mut bad: Vec<String> = Vec::new();
     for (kind, keys) in &reads {
         let declared = registry.get(kind).cloned().unwrap_or_default();
@@ -399,13 +422,19 @@ fn every_key_the_gpu_executor_reads_is_declared_or_an_alias() {
             // Adopted-only kinds (the donor ids the panel does not expose).
             // A kind the PANEL does expose must have an entry.
             if panel.get(kind).map(|c| !c.is_empty()).unwrap_or(false) {
-                bad.push(format!("{}: the panel exposes it but the registry has no entry", kind));
+                bad.push(format!(
+                    "{}: the panel exposes it but the registry has no entry",
+                    kind
+                ));
             }
             continue;
         }
         for k in keys {
             if !key_is_accepted(k, &declared) {
-                bad.push(format!("{}: reads '{}' which the registry does not declare", kind, k));
+                bad.push(format!(
+                    "{}: reads '{}' which the registry does not declare",
+                    kind, k
+                ));
             }
         }
     }
@@ -447,7 +476,8 @@ fn the_repository_has_a_donor_inventory_to_check_against() {
     // The donor inventory gate needs the donor's own registry. If the
     // donor folder is not present the other gates still run, but this one
     // cannot - so it is a hard requirement of the checkout.
-    let p: PathBuf = repo_root().join("filmcraft-main/filmcraft-main/crates/project/src/vtransition.rs");
+    let p: PathBuf =
+        repo_root().join("filmcraft-main/filmcraft-main/crates/project/src/vtransition.rs");
     assert!(
         p.is_file(),
         "the donor transition inventory is missing: {}",
@@ -490,7 +520,7 @@ fn adopted_rows() -> Vec<(String, String, Option<String>)> {
             continue;
         }
         let open = i + pos + builder.len() - 1; // the '('
-        // Collect the string arguments until the matching ')'.
+                                                // Collect the string arguments until the matching ')'.
         let mut depth = 0i32;
         let mut j = open;
         let mut args: Vec<String> = Vec::new();
@@ -567,11 +597,7 @@ fn donor_ids() -> std::collections::BTreeSet<String> {
         let after = &after[1..];
         if let Some(end) = after.find('"') {
             let id = &after[..end];
-            if !id.is_empty()
-                && id
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
-            {
+            if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
                 ids.insert(id.to_string());
             }
         }
