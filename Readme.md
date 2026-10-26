@@ -6,9 +6,9 @@
 
 A timeline-based, GPU-accelerated non-linear editor that runs browser-first, migrates state authority to Rust crate-by-crate, renders exports through a frozen `rust/export` engine, and carries an in-process AI agent plus a **real, visible, owned Chromium** the user can watch and take over.
 
-[![commits](https://img.shields.io/badge/commits-3960-e8d9e8e?logo=git)](https://github.com/samm329-ui/Octavius_Studio_Native/commits)
-[![tracked files](https://img.shields.io/badge/tracked-2170%20files-e8d9e8e)](https://github.com/samm329-ui/Octavius_Studio_Native)
-[![tauri commands](https://img.shields.io/badge/IPC-135%20octavius_*%20commands-e8d9e8e)](apps/desktop/src-tauri/src/lib.rs)
+[![commits](https://img.shields.io/badge/commits-4209-e8d9e8e?logo=git)](https://github.com/samm329-ui/Octavius_Studio_Native/commits)
+[![tracked files](https://img.shields.io/badge/tracked-2761%20files-e8d9e8e)](https://github.com/samm329-ui/Octavius_Studio_Native)
+[![tauri commands](https://img.shields.io/badge/IPC-145%20octavius_*%20commands-e8d9e8e)](apps/desktop/src-tauri/src/app.rs)
 [![rust crates](https://img.shields.io/badge/rust-22%20crates%20%2B%20sdk-e8d9e8e)](rust)
 [![agent tools](https://img.shields.io/badge/agent-185%20tools%20%2F%20188%20capabilities-e8d9e8e)](apps/editor-ui/src/features/editor/ai)
 [![browser](https://img.shields.io/badge/browser-Chromium%20157.0.8090.0-2ea44f)](apps/desktop/src-tauri/browser-runtime)
@@ -34,7 +34,7 @@ A timeline-based, GPU-accelerated non-linear editor that runs browser-first, mig
 | [🅱️ Layer B — `apps/desktop`](#-layer-b--appsdesktop-tauri-shell) | [🅲️ Layer C — `rust/engine`](#-layer-c--rustengine-native-editing-engine) |
 | [🅳️ Layer D — `rust/export`](#-layer-d--rustexport-frozen-export-runtime) | [🔌 Connector](#-connector-nle-interchange) | [🎙️ Caption Pipeline](#-power-word-detection-ai-caption-pipeline) |
 | [🌐 Browser Agent](#-browser-agent-embedded-chromium) | [🤖 Agent X](#-agent-x-ai-subsystem) | [🔁 Data & Control Flow](#-data--control-flow) |
-| [📡 IPC Surface (135)](#-ipc-surface-reference-135-commands) | [🧾 Feature Inventory](#-feature-inventory) | [🧰 Tech Stack](#-tech-stack-pinned) |
+| [📡 IPC Surface (145)](#-ipc-surface-reference-145-commands) | [🧾 Feature Inventory](#-feature-inventory) | [🧰 Tech Stack](#-tech-stack-pinned) |
 | [🚀 Installation & Running](#-installation--running) | [🛡️ Verification & Guards](#-verification--guards) | [🧪 Verification Results](#-verification-results-current) | [📚 Document Index](#-document-index) |
 | [🔢 Repo Facts](#-repo-facts) | [⚠️ Known Drift](#-known-drift-do-not-trust) | |
 
@@ -48,7 +48,7 @@ Octavius Studio Native is **seven coordinated planes** over one shared project m
 |---|---|---|
 | 1 | **Web** — `apps/editor-ui` | React UI, the `EngineStore` reducer, WebGL/canvas preview, FFmpeg-WASM client export, bake cache, and the Agent X control plane |
 | 2 | **Native engine** — `rust/engine` | `Project` state, the reducer, undo/redo, transport clock, media probe, timeline ops — a TS-exact port of `engine-core.ts` |
-| 3 | **Shell** — `apps/desktop/src-tauri` | Additive Tauri wrapper that loads the *exact* editor dev server; hosts one `AppState` and **135 `octavius_*` commands** |
+| 3 | **Shell** — `apps/desktop/src-tauri` | Additive Tauri wrapper that loads the *exact* editor dev server; hosts one `AppState` and **145 `octavius_*` commands** |
 | 4 | **Export** — `rust/export` | Frozen headless `ner-*` engine: decode → evaluate → render → encode → mux. Reused, never forked |
 | 5 | **Interchange** — `connector/` | XMEML / manifest / SRT packager for Premiere & Resolve round-trips |
 | 6 | **Captions** — `power-word-detection/` | 15-step WhisperX + LLM-judge pipeline for AI captions |
@@ -89,7 +89,7 @@ flowchart TB
     subgraph SHELL["🪟 apps/desktop - Tauri 2 shell"]
         direction TB
         AS["AppState - 24 fields<br/>lib.rs:96-235"]
-        IPC["135 octavius_* commands<br/>generate_handler! lib.rs:7773"]
+        IPC["145 octavius_* commands<br/>generate_handler! app.rs"]
         PV["Preview pipeline<br/>FrameScheduler | PreviewRing"]
         EX["ExportQueue"]
         AI["AI Gateway<br/>vault + SSE + retry"]
@@ -97,7 +97,7 @@ flowchart TB
         AS --- IPC
     end
 
-    subgraph NATIVE["🦀 rust/engine - 6 crates"]
+    subgraph NATIVE["🦀 rust/engine - 7 crates"]
         direction TB
         CORE["octavius-core<br/>44,839 lines"]
         APP["octavius-app<br/>Store | dispatch.rs:91"]
@@ -536,7 +536,7 @@ preview serving a cursor-shared frame that the export renders correctly.
 
 ### Capacity exhaustion is explicit
 
-`MAX_LIVE_STREAMS = 2` (`rust/export/crates/decoder/src/streaming.rs:281`). When the live-window pool is full, the request is
+`MAX_LIVE_STREAMS = 2` (`rust/export/crates/decoder/src/streaming/types.rs`). When the live-window pool is full, the request is
 **DEFERRED** with a typed error (`CAPACITY_EXHAUSTED`, `streaming.rs:281`; a stable prefix) — it
 is never served by evicting a cursor another consumer may still be reading.
 
@@ -699,11 +699,11 @@ Colour mixing happens in **linear light** on both sides, matching the
 
 ```mermaid
 flowchart LR
-    ROOT["📦 Octavius_Studio_Native<br/>2170 tracked files | 3960 commits"]
+    ROOT["📦 Octavius_Studio_Native<br/>2761 tracked files | 4209 commits"]
 
     ROOT --> A["apps/ 1362"]
     ROOT --> R["rust/ 393"]
-    ROOT --> D["docs/ 72"]
+    ROOT --> D["docs/ 76"]
     ROOT --> P["power-word-detection/ 69"]
     ROOT --> V["verify/ 65"]
     ROOT --> C["connector/ 63"]
@@ -712,10 +712,10 @@ flowchart LR
     ROOT --> M[".github/ 2"]
     ROOT --> G["packaging/ | tools/ | graft/"]
 
-    A --> A1["editor-ui/<br/>Next 16 | 978 src files"]
+    A --> A1["editor-ui/<br/>Next 16 | 1130 src files"]
     A --> A2["desktop/<br/>Tauri shell | src-tauri"]
 
-    R --> R1["engine/<br/>6 crates"]
+    R --> R1["engine/<br/>7 crates"]
     R --> R2["export/<br/>16 crates + tests + sdk"]
 
     N --> N1["cef-host/<br/>CMake | C++17 | C ABI"]
@@ -733,14 +733,14 @@ Octavius_Studio_Native/
 │   │   ├── package.json              #   next 16, react 19, remotion 4.0.448, ai 7
 │   │   ├── biome.json · .npmrc · tsconfig.json
 │   │   ├── scripts/                  #   dev-stable.js · build-tauri.mjs · 11 w1-* harnesses
-│   │   ├── src/                      #   978 files
+│   │   ├── src/                      #   1130 files
 │   │   │   ├── app/                  #     3 pages + 15 API route handlers
 │   │   │   ├── features/
 │   │   │   │   ├── editor/           #     814 files / 29 subsystems
 │   │   │   │   ├── browser-agent/    #     12 files — Agent X browser panel
 │   │   │   │   └── media-search/
 │   │   │   ├── components/ lib/ store/ hooks/ utils/ constants/ public/
-│   │   └── tests/                    #   200 top-level .test.ts (208 recursive)
+│   │   └── tests/                    #   239 top-level .test.ts
 │   └── desktop/                      # Layer B — Tauri shell
 │       ├── package.json              #   octavius-tauri-shell (4 scripts)
 │       └── src-tauri/
@@ -748,16 +748,17 @@ Octavius_Studio_Native/
 │           ├── tauri.conf.json       #   devUrl :3000 · assetProtocol · offline WebView2
 │           ├── capabilities/default.json
 │           ├── browser-runtime/      #   pinned Chromium 157.0.8090.0 + manifest.json
-│           ├── src/                  #   71 .rs files · 2,906 KB
-│   │   ├── lib.rs            #     759.1 KB — AppState + all 135 commands
+│           ├── src/                  #   186 .rs files · 2,906 KB
+│   │   ├── lib.rs            #     6.6 KB — re-exports app module
+│           │   ├── app.rs             #     command handlers + generate_handler! (145 octavius_* commands)
 │           │   ├── browser/          #     36 modules (top-level + perception/)
 │           │   ├── ai/               #     gateway · vault · streaming · trace
 │           │   ├── preview_pipeline.rs · preview_sink.rs · media_providers.rs
 │           │   └── html_dom.rs · media_fetch.rs · research.rs · startup_probe.rs
 │           └── tests/smoke_startup.rs
 ├── rust/
-│   ├── engine/                       # Layer C — 6 crates, TS-exact port
-│   │   ├── crates/{octavius-core,octavius-app,octavius-media,octavius-playback}
+│   ├── engine/                       # Layer C — 7 crates, TS-exact port
+│   │   ├── crates/{octavius-core,octavius-app,octavius-media,octavius-playback,octavius-compat,octavius-preview-cache}
 │   │   ├── docs/native/              #   22 inventories + 23 CHECKPOINTS
 │   │   └── tools/{audit,migration}/  #   25 extraction & diff scripts
 │   └── export/                       # Layer D — frozen, 16 crates + tests
@@ -787,21 +788,27 @@ Octavius_Studio_Native/
 
 ### Editor subsystem inventory ✅
 
-`apps/editor-ui/src/features/editor/` — **814 files across 29 directories**:
+`apps/editor-ui/src/features/editor/` — **983 files across 30 directories**:
 
 | Files | Subsystem | Files | Subsystem |
 |---:|---|---:|---|
-| 117 | `render` | 22 | `bridge` |
-| 103 | `panels` | 16 | `scene` |
-| 82 | `motion-presets` | 16 | `rotoscope` |
-| 87 | `ai` | 18 | `data` |
-| 80 | `player` | 16 | `hooks` |
-| 50 | `control-item` | 13 | `curves` |
-| 44 | `engine` | 13 | `menu-item` |
-| 43 | `timeline` | 10 | `store` |
-| 6 | `media` | 8 | `transitions` |
-| 26 | `utils` | 5 | `constants` |
-| 22 | `audio` | 3+3+2+2+1+1+1 | `interfaces` · `interchange` · `drag` · `crop-modal` · `debug` · `types` · `preview-readback` · `native-export` |
+| Files | Subsystem | Files | Subsystem |
+|---:|---|---:|---|
+| 144 | `render` | 27 | `utils` |
+| 127 | `panels` | 27 | `bridge` |
+| 95 | `ai` | 22 | `audio` |
+| 88 | `player` | 17 | `hooks` |
+| 83 | `motion-presets` | 16 | `scene` |
+| 62 | `data` | 16 | `rotoscope` |
+| 59 | `timeline` | 13 | `menu-item` |
+| 50 | `engine` | 13 | `curves` |
+| 50 | `control-item` | 11 | `transitions` |
+| 10 | `store` | 7 | `layout` |
+| 6 | `media` | 5 | `constants` |
+| 3 | `interfaces` | 3 | `interchange` |
+| 2 | `drag` | 2 | `crop-modal` |
+| 1 | `types` | 1 | `preview-readback` |
+| 1 | `native-export` | 1 | `debug` |
 
 ---
 
@@ -1098,7 +1105,7 @@ blob_uploads: Mutex<HashMap<..>>               browser: Mutex<BrowserRuntimeMana
 
 | File | KB | Role |
 |---|---:|---|
-| `lib.rs` | **759.1** | `AppState`, all 135 commands, preview wiring, `generate_handler!` at `:7773` |
+| `lib.rs` | **6.6** | `AppState` re-exports `app` module; preview wiring |
 | `browser/host.rs` | 218.8 | Compatibility facade over `chromium_host` — ⚠️ its WebView2 module docs and COM impl are `cfg(all(windows, test))` only |
 | `browser/chromium_host.rs` | 94.7 | **The real substrate** — spawns `chrome.exe`, reparents its HWND, drives WebSocket CDP |
 | `preview_pipeline.rs` | 158.6 | Native preview frame render orchestration, `PreviewQuality`, the ring, the snapshot cache |
@@ -1585,7 +1592,7 @@ sequenceDiagram
 
 ---
 
-## 📡 IPC Surface Reference (135 commands)
+## 📡 IPC Surface Reference (145 commands)
 
 All **129** are `octavius_*`-prefixed, defined in `lib.rs`, and registered in `tauri::generate_handler![…]` at `lib.rs:7773` (entries `7774-7902`). Verified 1:1 — nothing defined-but-unregistered, nothing registered-but-undefined.
 
@@ -1893,7 +1900,7 @@ flowchart LR
 | Tracked files | **2,170** |
 | Contributor | `samm329-ui` (sole) |
 | Active range | 2026-09-14 → 2026-10-09 |
-| Tauri commands | **135** (12+ domains, all `octavius_*`) |
+| Tauri commands | **145** (12+ domains, all `octavius_*`) |
 | Allow-listed surfaces | **123** |
 | `AppState` fields | **24** |
 | UI bridge callers | **125** |
