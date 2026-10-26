@@ -1,56 +1,71 @@
 use ner_decoder::{find_ffmpeg, AssetStore, FrameProvider, ImageProvider, VideoProvider};
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 fn test_image_path() -> PathBuf {
-    let dir = std::env::temp_dir().join("ner_test");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("test.png");
+    // Generated once per process: two tests calling this concurrently would
+    // both write `test.png` and a Windows sharing violation would fail one of
+    // them nondeterministically under parallel test execution.
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
+    PATH.get_or_init(|| {
+        let dir = std::env::temp_dir().join("ner_test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("test.png");
 
-    // Generate a 64x64 red image
-    let img = image::RgbaImage::from_fn(64, 64, |x, y| {
-        if x < 32 && y < 32 {
-            image::Rgba([255, 0, 0, 255]) // Red top-left
-        } else if x >= 32 && y < 32 {
-            image::Rgba([0, 255, 0, 255]) // Green top-right
-        } else if x < 32 && y >= 32 {
-            image::Rgba([0, 0, 255, 255]) // Blue bottom-left
-        } else {
-            image::Rgba([255, 255, 0, 255]) // Yellow bottom-right
-        }
-    });
-    img.save(&path).unwrap();
-    path
+        // Generate a 64x64 red image
+        let img = image::RgbaImage::from_fn(64, 64, |x, y| {
+            if x < 32 && y < 32 {
+                image::Rgba([255, 0, 0, 255]) // Red top-left
+            } else if x >= 32 && y < 32 {
+                image::Rgba([0, 255, 0, 255]) // Green top-right
+            } else if x < 32 && y >= 32 {
+                image::Rgba([0, 0, 255, 255]) // Blue bottom-left
+            } else {
+                image::Rgba([255, 255, 0, 255]) // Yellow bottom-right
+            }
+        });
+        img.save(&path).unwrap();
+        path
+    })
+    .clone()
 }
 
 fn test_video_path() -> PathBuf {
-    let dir = std::env::temp_dir().join("ner_test");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("test.mp4");
+    // Generated once per process for the same reason as `test_image_path`:
+    // a concurrent `ffmpeg -y` rewrite would corrupt the file another test
+    // is already decoding.
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
+    PATH.get_or_init(|| {
+        let dir = std::env::temp_dir().join("ner_test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("test.mp4");
 
-    // Generate a 2-second 32x32 red video using ffmpeg
-    let ffmpeg = find_ffmpeg().expect("ffmpeg not found for test video generation");
-    let status = std::process::Command::new(&ffmpeg)
-        .arg("-y")
-        .arg("-f")
-        .arg("lavfi")
-        .arg("-i")
-        .arg("color=c=red:s=32x32:d=2:r=30")
-        .arg("-c:v")
-        .arg("libx264")
-        .arg("-pix_fmt")
-        .arg("yuv420p")
-        .arg(path.to_str().unwrap())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
+        // Generate a 2-second 32x32 red video using ffmpeg
+        let ffmpeg = find_ffmpeg().expect("ffmpeg not found for test video generation");
+        let status = std::process::Command::new(&ffmpeg)
+            .arg("-y")
+            .arg("-f")
+            .arg("lavfi")
+            .arg("-i")
+            .arg("color=c=red:s=32x32:d=2:r=30")
+            .arg("-c:v")
+            .arg("libx264")
+            .arg("-pix_fmt")
+            .arg("yuv420p")
+            .arg(path.to_str().unwrap())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
 
-    match status {
-        Ok(s) if s.success() => path,
-        _ => {
-            // ffmpeg not available or failed — skip video tests
-            panic!("ffmpeg not available for test video generation");
+        match status {
+            Ok(s) if s.success() => path,
+            _ => {
+                // ffmpeg not available or failed — skip video tests
+                panic!("ffmpeg not available for test video generation");
+            }
         }
-    }
+    })
+    .clone()
 }
 
 #[test]
