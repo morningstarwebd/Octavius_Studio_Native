@@ -423,6 +423,13 @@ impl PreviewRenderService {
             return None;
         }
         let table = self.shared.table.load();
+        // STALENESS GATE: the table carries the snapshot revision it was
+        // built from; the SnapshotCache counter may already be ahead (an
+        // edit landed, stale-while-revalidate). A lagging table describes
+        // PRE-EDIT pixels — serve live until it catches up.
+        if table.snapshot_revision != state.preview_snapshot.revision() {
+            return None;
+        }
         let store = self.shared.store.clone();
         // The closure borrows the store; the borrow ends when `resolve`
         // returns, so the pin below can use the same store handle.
@@ -440,10 +447,7 @@ impl PreviewRenderService {
                 store.note_access(&hit.key);
                 Some(hit)
             }
-            FrameSource::Live => {
-                let _ = state;
-                None
-            }
+            FrameSource::Live => None,
         }
     }
 

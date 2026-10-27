@@ -22,6 +22,9 @@ use super::service::PreviewRenderShared;
 ///
 /// * the segment must be READY in the current table (content-key
 ///   validated, never "file exists");
+/// * the table must be built from the CURRENT snapshot revision — a
+///   lagging table describes PRE-EDIT pixels and is refused (same rule
+///   as the reader's staleness gate);
 /// * the cached pixels must match the REQUESTED size exactly — a
 ///   different size is a profile mismatch the still path refuses rather
 ///   than rescales (the still path's own raster ladder handles that;
@@ -32,11 +35,19 @@ pub fn cached_still(
     frame_index: u64,
     width: u32,
     height: u32,
+    current_revision: u64,
 ) -> Option<octavius_preview_cache::reader::DecodedFrame> {
     if !shared.enabled.load(std::sync::atomic::Ordering::Acquire) {
         return None;
     }
     let table = shared.table.load();
+    // STALENESS GATE: the table carries the snapshot revision it was built
+    // from; the SnapshotCache counter may already be ahead (an edit
+    // landed). A lagging table describes PRE-EDIT pixels — refuse rather
+    // than hand a stale frame to the monitor.
+    if table.snapshot_revision != current_revision {
+        return None;
+    }
     let store = shared.store.clone();
     let hit = match super::resolver::resolve(frame_index, &table, |key| store.lookup(key)) {
         super::resolver::FrameSource::Cached(hit) if !hit.artifact_relative_path.is_empty() => hit,
@@ -86,5 +97,11 @@ pub fn cached_still_for(
     height: u32,
 ) -> Option<octavius_preview_cache::reader::DecodedFrame> {
     let service = app_state.preview_render.get()?;
-    cached_still(&service.shared, frame_index, width, height)
+    cached_still(
+        &service.shared,
+        frame_index,
+        width,
+        height,
+        app_state.preview_snapshot.revision(),
+    )
 }

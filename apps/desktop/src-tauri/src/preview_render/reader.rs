@@ -84,6 +84,16 @@ pub fn run(shared: Arc<PreviewRenderShared>) {
 
             let table = shared.table.load();
             let store = shared.store.clone();
+            // STALENESS GATE: the table carries the snapshot revision it was
+            // built from; the SnapshotCache counter may already be ahead (an
+            // edit landed between rebuild beats). A lagging table describes
+            // PRE-EDIT pixels — publishing them stamped with the CURRENT
+            // revision is exactly the staleness the delivery contract
+            // forbids. Until the table catches up, live owns the frame.
+            if table.snapshot_revision != app_state.preview_snapshot.revision() {
+                shared.clear_skip_if(desired);
+                continue;
+            }
             let hit = match resolve(desired, &table, move |key| store.lookup(key)) {
                 FrameSource::Cached(hit) if !hit.artifact_relative_path.is_empty() => Some(hit),
                 FrameSource::Cached(_) | FrameSource::Live => None,
