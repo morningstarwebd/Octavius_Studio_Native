@@ -31,6 +31,7 @@ use octavius_preview_cache::table::{ChunkStatus, ChunkStatusTable, StatusTableHo
 use octavius_preview_cache::time::{chunk_frames_for, plan_chunks, FrameRange};
 use octavius_preview_cache::RENDERER_BUILD_ID;
 
+use crate::models::PreviewConfig;
 use crate::AppState;
 
 use super::isolate::{projection_for, sequence_frame_count, CHUNK_SECONDS};
@@ -496,16 +497,34 @@ pub(super) fn sync_context(
         return None;
     }
     let canvas = (snapshot.state.width.max(1), snapshot.state.height.max(1));
-    let tier = tier_from_code(shared.tier.load(Ordering::Acquire));
-    let profile = build_profile(
-        tier,
-        canvas,
-        fps,
-        &PreviewCodecPolicy::default(),
-        octavius_preview_cache::profile::DEFAULT_PROFILE_MAX_EDGE,
-        RENDERER_BUILD_ID,
-    )
-    .ok()?;
+    // CONSUMPTION RULE: the reader and the still path serve a cached frame
+    // ONLY when its pixels are EXACTLY the preview config's size (the
+    // reader's dimension gate / the still path's size gate). A bake at any
+    // other size is cost without benefit — a full GPU render + encode whose
+    // artifacts can never be shown. So when a monitor config is active and
+    // codec-legal, the bake renders at the MONITOR'S EXACT size; the
+    // canvas-derived tiers remain only for the no-monitor fallback.
+    let codec = PreviewCodecPolicy::default();
+    let profile = match monitor_bake_size(*state.preview.lock(), &codec) {
+        Some((w, h)) => build_profile(
+            PreviewQualityTier::Full,
+            (w, h),
+            fps,
+            &codec,
+            PreviewConfig::MAX_DIMENSION,
+            RENDERER_BUILD_ID,
+        )
+        .ok()?,
+        None => build_profile(
+            tier_from_code(shared.tier.load(Ordering::Acquire)),
+            canvas,
+            fps,
+            &codec,
+            octavius_preview_cache::profile::DEFAULT_PROFILE_MAX_EDGE,
+            RENDERER_BUILD_ID,
+        )
+        .ok()?,
+    };
     let total_frames = sequence_frame_count(&snapshot.state);
     if total_frames == 0 {
         return None;
@@ -533,6 +552,27 @@ pub(super) fn sync_context(
         context.profile.fps.frame_budget_us(),
     );
     Some(context)
+}
+
+/// The size a bake should render at, from the CURRENT preview config.
+///
+/// `Some((w, h))` = the monitor's EXACT size — only when the preview is
+/// enabled and its dimensions are already codec-legal, so an artifact can
+/// pass the exact-size consumption gates (reader.rs / still.rs) unmodified.
+/// `None` = fall back to the canvas-derived tier size (no monitor yet, or
+/// an odd size the proxy codec cannot carry unchanged).
+pub(crate) fn monitor_bake_size(
+    cfg: PreviewConfig,
+    codec: &PreviewCodecPolicy,
+) -> Option<(u32, u32)> {
+    if !cfg.enabled {
+        return None;
+    }
+    let constrained = codec.constrain_dimensions(cfg.width, cfg.height);
+    if constrained != (cfg.width, cfg.height) || constrained.0 < 2 || constrained.1 < 2 {
+        return None;
+    }
+    Some(constrained)
 }
 
 /// Rebuild the chunk-status table (the reader worker's beat).
