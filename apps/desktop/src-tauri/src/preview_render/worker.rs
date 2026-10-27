@@ -21,6 +21,13 @@
 //! service's profile has moved (tier change), the queued chunk is stale by
 //! definition — the pixels the new profile would produce are NOT the
 //! pixels the chunk promises.
+//!
+//! # Interactive priority
+//!
+//! The bake is a background preparation task, never a competing one: while
+//! the transport is playing (or a play preroll is armed) it makes no
+//! progress at all, so it can never push the live render over its frame
+//! budget and degrade the very preview it exists to smooth.
 
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -67,18 +74,24 @@ pub fn run(shared: Arc<PreviewRenderShared>) {
             continue;
         }
 
+        // INTERACTIVE PRIORITY: while the transport is playing (or a play
+        // preroll is armed), the bake makes no progress — the live render
+        // owns the machine, and a bake that competes with it only degrades
+        // the preview it exists to smooth. The 250 ms gate wait is the
+        // re-check interval; the queued job is picked up on the next pause.
+        let app_state = shared.app.state::<AppState>();
+        if is_interactive(&app_state) {
+            continue;
+        }
+
         // The bake uses the CURRENT profile; the reader worker normally
         // maintains it, but do not fail the chunk when this worker is the
         // first to run after an enable.
         if shared.render_context().is_none() {
-            let app_state = shared.app.state::<AppState>();
             let _ = super::service::sync_context(&shared, &app_state);
         }
 
-        let outcome = {
-            let app_state = shared.app.state::<AppState>();
-            bake_chunk(&shared, &app_state, &job, &chunk)
-        };
+        let outcome = bake_chunk(&shared, &app_state, &job, &chunk);
 
         let job_state = match &outcome {
             BakeOutcome::Committed => PreviewJobState::Ready,
@@ -91,6 +104,15 @@ pub fn run(shared: Arc<PreviewRenderShared>) {
         };
         let _ = shared.queue.set_state(&job.id, job_state);
     }
+}
+
+/// TRUE while the interactive playback path owns the machine: the
+/// transport is playing or a play preroll is armed. The bake defers to
+/// interactive playback unconditionally — it is a background preparation
+/// task, never a competing one.
+fn is_interactive(app_state: &AppState) -> bool {
+    app_state.playback.lock().transport.playing
+        || app_state.playback_preroll.lock().is_some()
 }
 
 /// The terminal outcomes of one chunk.
@@ -223,7 +245,7 @@ fn bake_chunk(
     let mut ctx =
         PreviewRenderContext::new_paused_preview(app_state.shared_gpu_device.clone());
 
-    let encode = render_and_encode(shared, &context, &isolated, chunk, &key, total, &mut encoder, &mut ctx);
+    let encode = render_and_encode(shared, &context, &isolated, chunk, &key, total, &mut encoder, &mut ctx, app_state);
     match encode {
         Ok(()) => {}
         Err(reason) => {
@@ -378,6 +400,7 @@ fn render_and_encode(
     total: u64,
     encoder: &mut PreviewSegmentEncoder,
     ctx: &mut PreviewRenderContext,
+    app_state: &AppState,
 ) -> Result<(), LoopBreak> {
     let fps = isolated.state.fps;
     let mut frames_done: u64 = 0;
@@ -393,8 +416,25 @@ fn render_and_encode(
             None,
         );
 
-        if isolated.is_cancelled() || shared.stop.load(Ordering::Acquire) {
+        if isolated.is_cancelled()
+            || shared.stop.load(Ordering::Acquire)
+            || !shared.enabled.load(Ordering::Acquire)
+        {
             return Err(LoopBreak::Cancelled);
+        }
+
+        // INTERACTIVE PRIORITY, mid-chunk: a chunk can take seconds; if
+        // the user hits Play (or a preroll arms) mid-bake, sleep BETWEEN
+        // frames instead of competing for the shared GPU device and the
+        // decoders. The open encoder child simply waits for input — a
+        // stretched wall clock does not change the artifact bytes, and no
+        // partial work is discarded.
+        while is_interactive(app_state)
+            && !shared.stop.load(Ordering::Acquire)
+            && shared.enabled.load(Ordering::Acquire)
+            && !isolated.is_cancelled()
+        {
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
 
         let frame_index = chunk.frames.start_inclusive + frames_done as i64;
