@@ -28,6 +28,7 @@ import {
 	type NativePreviewRenderTier,
 } from "../bridge/native-preview-render-client";
 import { listenNativeEvent, type UnlistenFn } from "../bridge/native-event-bridge";
+import { useEngineSelector } from "../engine/engine-provider";
 
 /** The window CustomEvent the menu bar / Enter shortcut dispatch. */
 export const PREVIEW_RENDER_IN_TO_OUT_EVENT = "preview-render-in-to-out";
@@ -61,6 +62,19 @@ export function usePreviewRenderStatus(): UsePreviewRenderStatus {
 	const client = clientRef.current;
 	const [status, setStatus] = useState<NativePreviewRenderStatus | null>(null);
 	const [lastError, setLastError] = useState<string | null>(null);
+
+	// The marks, read for the in-to-out fallback below. The menu-bar item
+	// dispatches its event WITHOUT a range (it cannot read the engine
+	// store), so "Render Previews In-to-Out" must honor the marks HERE.
+	// A ref keeps the event-handler identity stable — mark changes must
+	// not re-subscribe the window listener.
+	const markIn = useEngineSelector((s) => s.ui?.markIn ?? null);
+	const markOut = useEngineSelector((s) => s.ui?.markOut ?? null);
+	const marksRef = useRef<{ markIn: number | null; markOut: number | null }>({
+		markIn: null,
+		markOut: null,
+	});
+	marksRef.current = { markIn, markOut };
 	const failure = useCallback((error: unknown) => {
 		const message = error instanceof Error ? error.message : String(error);
 		setLastError(`${message}`);
@@ -101,8 +115,21 @@ export function usePreviewRenderStatus(): UsePreviewRenderStatus {
 			const detail = (e as CustomEvent).detail as
 				| { fromMs?: number; toMs?: number; tier?: NativePreviewRenderTier }
 				| undefined;
+			// Range: the event detail when present (panel button, Enter
+			// shortcut), else the marks this hook can see (menu-bar item).
+			const { markIn, markOut } = marksRef.current;
+			const fromMs =
+				detail?.fromMs ??
+				(markIn != null && markOut != null && markIn !== markOut
+					? Math.min(markIn, markOut)
+					: undefined);
+			const toMs =
+				detail?.toMs ??
+				(fromMs !== undefined && markIn != null && markOut != null
+					? Math.max(markIn, markOut)
+					: undefined);
 			void client
-				.generate(detail?.fromMs, detail?.toMs, detail?.tier)
+				.generate(fromMs, toMs, detail?.tier)
 				.then(() => setLastError(null), failure);
 			void client
 				.setEnabled(true)
