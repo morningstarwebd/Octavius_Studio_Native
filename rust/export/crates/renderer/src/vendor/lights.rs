@@ -257,19 +257,30 @@ pub fn sample_transparent(buf: &[f32], w: usize, h: usize, x: f32, y: f32) -> [f
 /// Box radii for an n-pass box blur approximating a Gaussian of sigma,
 /// verbatim donor (`effects.rs:701-712`, Kovesi / Wells).
 pub fn boxes_for_gauss(sigma: f32, n: usize) -> Vec<usize> {
+    // Non-finite or sub-threshold sigma means "no blur" (same guard as the
+    // donor wrapper `effects/blur.rs::gaussian_boxes`). A NaN/inf sigma used
+    // to saturate the float→int casts and then overflow the integer math
+    // below ("attempt to multiply with overflow" panics the preview render
+    // task in debug builds).
+    if !(sigma > 0.3) || n == 0 {
+        return Vec::new();
+    }
     let wideal = ((12.0 * sigma * sigma / n as f32) + 1.0).sqrt();
-    let mut wl = wideal.floor() as i32;
+    // i64 with a sanity cap: a radius past ~1M px is meaningless for any
+    // real image, and the cap keeps `wl * wl` / `n * wl * wl` inside i64 for
+    // any f32 input (including a saturated cast of +inf).
+    let mut wl = (wideal.floor() as i64).min(1 << 20);
     if wl % 2 == 0 {
         wl -= 1;
     }
     let wu = wl + 2;
     let mideal = (12.0 * sigma * sigma
-        - (n as i32 * wl * wl) as f32
+        - (n as i64 * wl * wl) as f32
         - 4.0 * n as f32 * wl as f32
         - 3.0 * n as f32)
         / (-4.0 * wl as f32 - 4.0);
-    let m = mideal.round() as i32;
-    (0..n as i32)
+    let m = mideal.round() as i64;
+    (0..n as i64)
         .map(|i| (((if i < m { wl } else { wu }) - 1) / 2).max(0) as usize)
         .collect()
 }
@@ -346,6 +357,12 @@ pub fn gaussian_f32(
     repeat: bool,
 ) {
     let radii = |s: f32| {
+        // Clamp to the image size exactly like the donor wrapper
+        // (`effects/blur.rs::gaussian_boxes`): "beyond a few image sizes
+        // every radius gives the same (flat) result", and it bounds the box
+        // radii for huge radius values — glow/edge-glow feed radius params
+        // (which can be keyframed to any magnitude) straight in here.
+        let s = if s.is_finite() { s.min(w.max(8) as f32 * 2.0) } else { 0.0 };
         if s > 0.3 {
             boxes_for_gauss(s, 3)
         } else {
@@ -480,5 +497,28 @@ mod tests {
         let again = buf.clone();
         gaussian_f32(&mut buf, 8, 8, 0.0, 0.0, false);
         assert_eq!(buf, again);
+    }
+
+    #[test]
+    fn gaussian_f32_huge_and_nonfinite_sigma_never_overflows() {
+        // Regression lock: a huge radius (glow/edge-glow radius params are
+        // keyframable, so any magnitude reaches `boxes_for_gauss`) used to
+        // overflow the `i32` math at `lights.rs:267` and panic the preview
+        // render task ("attempt to multiply with overflow"). The donor
+        // wrapper `effects/blur.rs::gaussian_boxes` clamps sigma to the
+        // image size; the same cap lives in `gaussian_f32` now.
+        let mut buf = vec![0.5f32; 8 * 8 * 4];
+        gaussian_f32(&mut buf, 8, 8, 1.0e12, 1.0e12, false);
+        // Far past the image-size cap every output is the (flat) row mean.
+        assert!(buf.iter().all(|v| v.is_finite()));
+        // Non-finite sigma is the donor's "no blur" guard.
+        let before = buf.clone();
+        gaussian_f32(&mut buf, 8, 8, f32::INFINITY, f32::NAN, false);
+        assert_eq!(buf, before);
+        // Direct call too — the function is `pub`, so defend its own math
+        // against absurd inputs (no panic, sane finite radii).
+        let radii = boxes_for_gauss(f32::MAX, 3);
+        assert_eq!(radii.len(), 3);
+        assert!(radii.iter().all(|r| *r <= (1 << 21)));
     }
 }
