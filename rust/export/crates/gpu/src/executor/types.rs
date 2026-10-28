@@ -482,6 +482,9 @@ pub(crate) const WIPE_KINDS: &[&str] = &[
     "random-blocks",
     "vr-random-blocks",
     "random-wipe",
+    "linear-wipe",
+    "soft-wipe",
+    "neon-wipe",
 ];
 
 /// Maps a wipe kind to its WGSL entry point in `WIPE_FRAGMENT`.
@@ -491,6 +494,9 @@ pub(crate) fn wipe_entry_point(kind: &str) -> &'static str {
         "random-blocks" => "fs_random_blocks",
         "vr-random-blocks" => "fs_vr_random_blocks",
         "random-wipe" => "fs_random_wipe",
+        "linear-wipe" => "fs_linear_wipe",
+        "soft-wipe" => "fs_soft_wipe",
+        "neon-wipe" => "fs_neon_wipe",
         _ => "fs_checkerboard",
     }
 }
