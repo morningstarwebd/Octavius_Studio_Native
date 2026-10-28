@@ -50,28 +50,13 @@ import {
   getAudioEffectDef,
   defaultAudioParams,
 } from "../data/audio-effects";
-import {
-  VIDEO_TRANSITIONS,
-  VideoTransitionDef,
-  TRANSITION_CATEGORY_LABELS,
-  TRANSITION_CATEGORY_ORDER,
-  getTransitionsByCategory,
-  isTransitionDisabled,
-} from "../data/video-transitions";
 import { setDragData } from "@/components/shared/drag-data";
 import { useEngineSelection, useEngineDispatch, useEngineSelector } from "../engine/engine-provider";
 import { selectActiveClip, selectClipAtPlayhead } from "../engine/selectors";
 import { pickApplyTargetClip } from "../utils/effect-apply-target";
-import { updateDetails, applyTransition, removeTransition, updateTransition } from "../engine/commands";
+import { updateDetails } from "../engine/commands";
 import { engineStore, newEffectId } from "../engine/engine-core";
-import type { Clip, Transition } from "../engine/engine-core";
-import { selectSelectedTransition } from "../engine/selectors";
-import { getTransitionDef } from "../data/video-transitions";
-import {
-  readBoolParam,
-  readNumberParam,
-  readStringParam,
-} from "../transitions/params";
+import type { Clip } from "../engine/engine-core";
 import { usePresetStore, DEFAULT_PRESETS } from "../store/use-preset-store";
 
 const EDIT_OBJECT = "EDIT_OBJECT";
@@ -80,9 +65,7 @@ const dispatch = (key: string, payload: { payload?: unknown; options?: unknown }
   console.log("dispatch", key, payload);
 };
 
-
-
-type SubTab = "effects" | "transitions" | "audio";
+type SubTab = "effects" | "audio";
 
 const EffectCard: React.FC<{
   effect: VideoEffectDef;
@@ -141,75 +124,6 @@ const EffectCard: React.FC<{
         >
           Apply
         </button>
-      )}
-    </div>
-  );
-};
-
-const TransitionCard: React.FC<{
-  transition: VideoTransitionDef;
-  onApply: (t: VideoTransitionDef) => void;
-  disabled?: boolean;
-}> = ({ transition, onApply, disabled = false }) => {
-  const handleDragStart = useCallback(
-    (e: React.DragEvent) => {
-      if (disabled) { e.preventDefault(); return; }
-      e.dataTransfer.effectAllowed = "copy";
-      const payload = {
-        type: "transition",
-        id: transition.id,
-        kind: transition.kind,
-        duration: transition.defaultDuration,
-        name: transition.name,
-      };
-      setDragData(payload);
-      e.dataTransfer.setData("text/plain", JSON.stringify(payload));
-    },
-    [transition, disabled]
-  );
-
-  return (
-    <div
-      data-no-panel-toggle
-      draggable={!disabled}
-      onDragStart={handleDragStart}
-      onDoubleClick={disabled ? undefined : (e: React.MouseEvent) => { e.stopPropagation(); onApply(transition); }}
-      title={
-        disabled
-          ? `${transition.name} — disabled (coming soon)`
-          : `${transition.name} — ${transition.description}\n\nDouble-click to apply | Drag between clips`
-      }
-      className={cn(
-        "group flex items-center gap-2 px-2.5 py-1.5 rounded transition-colors select-none",
-        disabled
-          ? "opacity-40 cursor-not-allowed"
-          : "cursor-grab active:cursor-grabbing hover:bg-white/8"
-      )}
-    >
-      <div className={cn("flex-none w-1 h-5 flex flex-col gap-[2px] justify-center", disabled ? "opacity-20" : "opacity-30 group-hover:opacity-60")}>
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="w-1 h-[2px] rounded-full bg-current" />
-        ))}
-      </div>
-
-      <span className="text-[11px] font-light tracking-wide text-foreground/75 truncate flex-1 leading-tight">
-        {transition.name}
-      </span>
-
-      {disabled ? (
-        <span className="text-[9px] font-light tracking-wide text-muted-foreground/50 shrink-0 italic">Disabled</span>
-      ) : (
-        <>
-          <span className="text-[9px] font-light tabular-nums text-muted-foreground/50 shrink-0 opacity-60 group-hover:opacity-100">
-            {transition.defaultDuration}s
-          </span>
-          <button
-            onClick={(e) => { e.stopPropagation(); onApply(transition); }}
-            className="opacity-0 group-hover:opacity-100 transition-opacity text-[9px] font-light tracking-wide text-primary/70 hover:text-primary px-1.5 py-0.5 rounded bg-primary/10 hover:bg-primary/15 shrink-0"
-          >
-            Apply
-          </button>
-        </>
       )}
     </div>
   );
@@ -415,90 +329,6 @@ const EffectsSubTab: React.FC<{ search: string }> = ({ search }) => {
   );
 };
 
-const TransitionsSubTab: React.FC<{ search: string }> = ({ search }) => {
-  const engineSelection = useEngineSelection();
-  const activeClip = useEngineSelector(selectActiveClip);
-  const legacyActiveIds = activeClip ? [activeClip.id] : [];
-  const activeIds = engineSelection.length > 0 ? engineSelection : legacyActiveIds;
-  const engineDispatch = useEngineDispatch();
-
-  const handleApplyTransition = useCallback(
-    (transition: VideoTransitionDef) => {
-      if (isTransitionDisabled(transition.kind)) return;
-      const clipId = activeIds[0];
-      if (!clipId) return;
-
-      const state = engineStore.getState();
-      const clip = state.clips[clipId] as Clip | undefined;
-      if (!clip) return;
-
-      // Find the next clip on the same track
-      const allClips = Object.values(state.clips) as Clip[];
-      const sameTrack = allClips
-        .filter(c => c.trackId === clip.trackId && c.id !== clipId)
-        .sort((a, b) => a.display.from - b.display.from);
-      const incoming = sameTrack.find(c => c.display.from >= clip.display.to);
-
-      const params: Record<string, number> = {};
-      transition.controls.forEach((ctrl) => {
-        params[ctrl.key] = typeof ctrl.default === 'number' ? ctrl.default : 0;
-      });
-
-      // If there's no next clip, apply as edge transition (fade out)
-      const command = applyTransition(
-        clipId,
-        incoming?.id ?? null,
-        transition.kind,
-        transition.defaultDuration * 1000,
-        params
-      );
-      // Lock 1: engineDispatch IS the facade — it already routes the SAME
-      // command object into the native store in-shell. No second mirror.
-      engineDispatch(command);
-    },
-    [activeIds, engineDispatch]
-  );
-
-  const filteredByCategory = useMemo(() => {
-    const q = search.toLowerCase();
-    return TRANSITION_CATEGORY_ORDER.map((cat) => {
-      const transitions = getTransitionsByCategory(cat).filter(
-        (t) =>
-          !q ||
-          t.name.toLowerCase().includes(q) ||
-          t.description.toLowerCase().includes(q)
-      );
-      return { cat, transitions };
-    }).filter(({ transitions }) => transitions.length > 0);
-  }, [search]);
-
-  return (
-    <div>
-      {filteredByCategory.length === 0 ? (
-        <div className="flex items-center justify-center h-24 text-xs text-muted-foreground px-4 text-center">
-          No transitions match "{search}"
-        </div>
-      ) : (
-        <>
-
-      {filteredByCategory.map(({ cat, transitions }) => (
-        <CategorySection
-          key={cat}
-          label={TRANSITION_CATEGORY_LABELS[cat]}
-          count={transitions.length}
-          defaultOpen={search.length > 0 || cat === "dissolve"}
-        >
-          {transitions.map((t) => (
-            <TransitionCard key={t.id} transition={t} onApply={handleApplyTransition} disabled={isTransitionDisabled(t.kind)} />
-          ))}
-        </CategorySection>
-      ))}
-        </>
-      )}
-    </div>
-  );
-};
-
 const AudioEffectCard: React.FC<{
   def: AudioEffectDef;
   onApply: (def: AudioEffectDef) => void;
@@ -650,176 +480,11 @@ const AudioSubTab: React.FC<{ search: string }> = ({ search }) => {
   );
 };
 
-/** Edit panel shown when a transition is selected on the timeline */
-const TransitionEditPanel: React.FC<{ transition: Transition }> = ({ transition }) => {
-  const engineDispatch = useEngineDispatch();
-  const def = getTransitionDef(transition.kind);
-
-  // Lock 1: engineDispatch IS the facade — one builder, one object, one branch.
-  const dispatch = (command: ReturnType<typeof updateTransition> | ReturnType<typeof removeTransition>) => {
-    engineDispatch(command);
-  };
-
-  return (
-    <div className="p-2.5 space-y-3 text-[11px]">
-      <div className="flex items-center justify-between">
-        <div className="font-medium truncate">{def?.name ?? transition.kind}</div>
-        <button
-          onClick={() => dispatch(removeTransition(transition.id))}
-          className="text-[10px] text-red-400 hover:text-red-300 px-2 py-0.5 rounded hover:bg-red-500/10"
-        >
-          Remove
-        </button>
-      </div>
-
-      {transition.handles?.warning && (
-        <div className="text-[10px] text-gray-400 bg-gray-500/10 border border-gray-500/20 rounded px-2 py-1.5">
-          Clips don't have enough unused media for the full transition duration
-        </div>
-      )}
-
-      {/* Duration */}
-      <label className="flex flex-col gap-1">
-        <span className="text-muted-foreground text-[10px]">Duration</span>
-        <div className="flex items-center gap-2">
-          <input
-            type="range"
-            min={100}
-            max={5000}
-            step={50}
-            value={transition.durationMs}
-            onChange={(e) => dispatch(updateTransition(transition.id, { durationMs: Number(e.target.value) }))}
-            className="flex-1 accent-primary h-1"
-          />
-          <span className="text-[10px] tabular-nums w-12 text-right">{transition.durationMs}ms</span>
-        </div>
-      </label>
-
-      {/* Alignment */}
-      <div className="flex flex-col gap-1">
-        <span className="text-muted-foreground text-[10px]">Alignment</span>
-        <div className="flex rounded overflow-hidden border border-border/40">
-          {(["center", "start", "end"] as const).map((align) => (
-            <button
-              key={align}
-              onClick={() => dispatch(updateTransition(transition.id, { alignment: align }))}
-              className={`flex-1 py-1 text-[10px] capitalize transition-colors ${
-                transition.alignment === align
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-transparent hover:bg-muted/50"
-              }`}
-            >
-              {align === "start" ? "Start at Cut" : align === "end" ? "End at Cut" : "Center"}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Easing */}
-      <label className="flex flex-col gap-1">
-        <span className="text-muted-foreground text-[10px]">Easing</span>
-        <select
-          value={transition.easing}
-          onChange={(e) => dispatch(updateTransition(transition.id, { easing: e.target.value as Transition["easing"] }))}
-          className="h-6 text-[10px] bg-transparent border border-border/40 rounded px-1.5"
-        >
-          <option value="linear">Linear</option>
-          <option value="ease-in">Ease In</option>
-          <option value="ease-out">Ease Out</option>
-          <option value="ease-in-out">Ease In Out</option>
-          <option value="ease-in-out-cubic">Ease In Out Cubic</option>
-        </select>
-      </label>
-
-      {/* Reverse */}
-      <label className="flex items-center gap-2 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={transition.reverse}
-          onChange={(e) => dispatch(updateTransition(transition.id, { reverse: e.target.checked }))}
-          className="accent-primary"
-        />
-        <span className="text-muted-foreground text-[10px]">Reverse</span>
-      </label>
-
-      {/* Per-transition controls */}
-      {def && def.controls.length > 0 && (
-        <div className="pt-1 border-t border-border/30 space-y-2">
-          <span className="text-[10px] text-muted-foreground font-medium">Controls</span>
-          {def.controls.map((ctrl) => (
-            <label key={ctrl.key} className="flex flex-col gap-1">
-              <span className="text-muted-foreground text-[10px]">{ctrl.label}</span>
-              {ctrl.type === "range" && (
-                <div className="flex items-center gap-2">
-                  <input
-                    type="range"
-                    min={ctrl.min ?? 0}
-                    max={ctrl.max ?? 1}
-                    step={ctrl.step ?? 0.01}
-                    value={readNumberParam(transition.params, ctrl)}
-                    onChange={(e) => dispatch(updateTransition(transition.id, { params: { ...transition.params, [ctrl.key]: Number(e.target.value) } }))}
-                    className="flex-1 accent-primary h-1"
-                  />
-                  <span className="text-[10px] tabular-nums w-10 text-right">
-                    {readNumberParam(transition.params, ctrl).toFixed(2)}
-                  </span>
-                </div>
-              )}
-              {ctrl.type === "select" && ctrl.options && (() => {
-                // Selects store the option VALUE; the shader uniform is its
-                // index (see transitions/params.ts encodeTransitionParams).
-                const currentValue = readStringParam(transition.params, ctrl);
-                const currentIdx = ctrl.options.findIndex((o) => o.value === currentValue);
-                return (
-                  <select
-                    value={String(currentIdx >= 0 ? currentIdx : 0)}
-                    onChange={(e) => {
-                      const opt = ctrl.options?.[Number(e.target.value)];
-                      if (opt) dispatch(updateTransition(transition.id, { params: { ...transition.params, [ctrl.key]: opt.value } }));
-                    }}
-                    className="h-6 text-[10px] bg-transparent border border-border/40 rounded px-1.5"
-                  >
-                    {ctrl.options.map((opt, idx) => (
-                      <option key={idx} value={String(idx)}>{opt.label}</option>
-                    ))}
-                  </select>
-                );
-              })()}
-              {ctrl.type === "color" && (
-                <input
-                  type="color"
-                  value={readStringParam(transition.params, ctrl) || "#000000"}
-                  onChange={(e) => dispatch(updateTransition(transition.id, { params: { ...transition.params, [ctrl.key]: e.target.value } }))}
-                  className="w-6 h-6 rounded cursor-pointer border border-border/40"
-                />
-              )}
-              {ctrl.type === "toggle" && (
-                <button
-                  onClick={() => dispatch(updateTransition(transition.id, { params: { ...transition.params, [ctrl.key]: !readBoolParam(transition.params, ctrl) } }))}
-                  className={`w-9 h-4 rounded-full transition-colors ${
-                    readBoolParam(transition.params, ctrl) ? "bg-primary" : "bg-muted"
-                  }`}
-                >
-                  <div className={`w-3 h-3 rounded-full bg-white transition-transform mx-0.5 ${
-                    readBoolParam(transition.params, ctrl) ? "translate-x-4" : ""
-                  }`} />
-                </button>
-              )}
-            </label>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
-
 const EffectsTab: React.FC = () => {
   const [subTab, setSubTab] = useState<SubTab>("effects");
   const [search, setSearch] = useState("");
-  const selectedTransition = useEngineSelector(selectSelectedTransition);
 
   const effectCount = VIDEO_EFFECTS.length;
-  const transitionCount = VIDEO_TRANSITIONS.length;
   // Library pruning: the badge counts what the menu actually offers.
   const audioCount = AUDIO_EFFECTS.filter(
     (e) =>
@@ -843,26 +508,10 @@ const EffectsTab: React.FC = () => {
     </button>
   );
 
-  // If a transition is selected on the timeline, show its edit panel
-  if (selectedTransition) {
-    return (
-      <div className="flex flex-col h-full overflow-hidden">
-        <div className="px-2 py-1.5 border-b border-border/30 shrink-0 flex items-center gap-1.5">
-          <TAB_GLYPHS.transitions size={14} className="text-violet-400" />
-          <span className="text-[11px] font-medium">Transition</span>
-        </div>
-        <div className="flex-1 overflow-y-auto no-scrollbar">
-          <TransitionEditPanel transition={selectedTransition} />
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <div className="flex border-b border-border/40 shrink-0">
         {tabBtn("effects", <TAB_GLYPHS.effects size={18} />, "Effects", effectCount)}
-        {tabBtn("transitions", <TAB_GLYPHS.transitions size={18} />, "Transitions", transitionCount)}
         {tabBtn("audio", <TAB_GLYPHS.audio size={18} />, "Audio", audioCount)}
       </div>
 
@@ -873,9 +522,7 @@ const EffectsTab: React.FC = () => {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={
-              subTab === "effects" ? "Search effects…"
-                : subTab === "transitions" ? "Search transitions…"
-                : "Search audio effects…"
+              subTab === "effects" ? "Search effects…" : "Search audio effects…"
             }
             className="h-6 pl-6 text-xs bg-transparent border-border/40 min-w-0"
           />
@@ -885,15 +532,13 @@ const EffectsTab: React.FC = () => {
       <div className="flex-1 overflow-y-auto no-scrollbar">
         {subTab === "effects" ? (
           <EffectsSubTab search={search} />
-        ) : subTab === "transitions" ? (
-          <TransitionsSubTab search={search} />
         ) : (
           <AudioSubTab search={search} />
         )}
       </div>
 
       <div className="shrink-0 px-3 py-1.5 border-t border-border/30 text-[10px] text-muted-foreground/50 text-center">
-        Double-click to apply · Drag to clip or between clips
+        Double-click to apply · Drag to clip
       </div>
     </div>
   );
