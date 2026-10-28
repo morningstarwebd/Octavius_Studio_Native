@@ -260,3 +260,74 @@
         }
         out
     }
+
+    /// Apply linear fade-in and fade-out to planar stereo audio buffers.
+    ///
+    /// Fades are specified in milliseconds and ramp linear gain from 0.0 to 1.0
+    /// over `fade_in_ms`, and from 1.0 to 0.0 over the last `fade_out_ms` of the
+    /// clip's duration. Overlapping fades scale gracefully via attack * release.
+    pub fn apply_fades(
+        l: &mut [f32],
+        r: &mut [f32],
+        fade_in_ms: f64,
+        fade_out_ms: f64,
+        sr: f64,
+    ) {
+        if (fade_in_ms <= 0.0 && fade_out_ms <= 0.0) || sr <= 0.0 {
+            return;
+        }
+        let len = l.len().min(r.len());
+        if len == 0 {
+            return;
+        }
+        let duration_ms = (len as f64 / sr) * 1000.0;
+        let fade_in_samples = if fade_in_ms > 0.0 {
+            ((fade_in_ms / 1000.0) * sr).round() as usize
+        } else {
+            0
+        };
+        let fade_out_samples = if fade_out_ms > 0.0 {
+            ((fade_out_ms / 1000.0) * sr).round() as usize
+        } else {
+            0
+        };
+
+        if fade_in_samples + fade_out_samples <= len {
+            // Fast path: non-overlapping fades. Middle samples remain untouched (gain 1.0).
+            if fade_in_samples > 0 {
+                for i in 0..fade_in_samples.min(len) {
+                    let g = (i as f32) / (fade_in_samples as f32);
+                    l[i] *= g;
+                    r[i] *= g;
+                }
+            }
+            if fade_out_samples > 0 {
+                let start = len.saturating_sub(fade_out_samples);
+                for i in start..len {
+                    let remain = (len - 1 - i) as f32;
+                    let g = (remain / (fade_out_samples as f32)).clamp(0.0, 1.0);
+                    l[i] *= g;
+                    r[i] *= g;
+                }
+            }
+        } else {
+            // Overlapping fades: attack * release curve
+            for i in 0..len {
+                let pos_ms = (i as f64 / sr) * 1000.0;
+                let attack = if fade_in_ms > 0.0 {
+                    (pos_ms / fade_in_ms).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                let remain = duration_ms - pos_ms;
+                let release = if fade_out_ms > 0.0 {
+                    (remain / fade_out_ms).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                let g = (attack * release) as f32;
+                l[i] *= g;
+                r[i] *= g;
+            }
+        }
+    }

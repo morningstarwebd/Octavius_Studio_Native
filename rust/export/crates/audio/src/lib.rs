@@ -207,7 +207,7 @@ impl AudioMixer {
                                 .get("volume")
                                 .and_then(|v| v.as_f64())
                                 .unwrap_or(1.0);
-                            let (l, r) = rack::automation_helpers::apply_volume(
+                            let (mut l, mut r) = rack::automation_helpers::apply_volume(
                                 stereo.0,
                                 stereo.1,
                                 volume,
@@ -225,12 +225,40 @@ impl AudioMixer {
                             let max_mix = (effective_duration * self.target_sample_rate as f64)
                                 .floor() as usize;
 
+                            let mix_len = l.len().min(max_mix);
+
+                            // G-C: Audio fades (fadeInMs / fadeOutMs): linear ramp gain across the clip's effective window.
+                            let fade_in_ms = clip
+                                .details
+                                .get("fadeInMs")
+                                .or_else(|| clip.details.get("fade_in_ms"))
+                                .and_then(|v| v.as_f64().or_else(|| v.as_i64().map(|i| i as f64)))
+                                .unwrap_or(0.0)
+                                .max(0.0);
+                            let fade_out_ms = clip
+                                .details
+                                .get("fadeOutMs")
+                                .or_else(|| clip.details.get("fade_out_ms"))
+                                .and_then(|v| v.as_f64().or_else(|| v.as_i64().map(|i| i as f64)))
+                                .unwrap_or(0.0)
+                                .max(0.0);
+
+                            if (fade_in_ms > 0.0 || fade_out_ms > 0.0) && mix_len > 0 {
+                                rack::automation_helpers::apply_fades(
+                                    &mut l[..mix_len],
+                                    &mut r[..mix_len],
+                                    fade_in_ms,
+                                    fade_out_ms,
+                                    self.target_sample_rate as f64,
+                                );
+                            }
+
                             let clip_start_secs = clip.display.from / 1000.0;
                             self.mix_stereo(
                                 &mut all_l,
                                 &mut all_r,
-                                &l[..l.len().min(max_mix)],
-                                &r[..r.len().min(max_mix)],
+                                &l[..mix_len],
+                                &r[..mix_len],
                                 clip_start_secs,
                             );
 
