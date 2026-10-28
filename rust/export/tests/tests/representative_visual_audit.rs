@@ -291,16 +291,87 @@ async fn verify_representative_transitions_visual_behavior() {
     assert_ne!(f6_sharp, f6_soft, "soft-wipe feather parameter must alter blend profile");
     println!("  [soft-wipe] feather=10.0 vs feather=500.0 confirmed distinct buffers at mid-frame");
 
-    // Test temporal reverse progress inversion (p' = 1 - p) in the export rendering pipeline:
-    // At early frame f4: forward is mostly Red (outgoing), reversed is mostly Blue (incoming).
-    let snap_fwd = transition_snapshot("cross-dissolve", HashMap::new(), false);
-    let snap_rev = transition_snapshot("cross-dissolve", HashMap::new(), true);
-    let f4_fwd = render_frame(&mut pipe_cpu, &snap_fwd, 4).await;
-    let f4_rev = render_frame(&mut pipe_cpu, &snap_rev, 4).await;
-    let c_fwd = avg_color(&f4_fwd);
-    let c_rev = avg_color(&f4_rev);
-    assert!(c_fwd.0 > 180.0 && c_fwd.2 < 50.0, "fwd f4 must be predominantly Red: {:?}", c_fwd);
-    assert!(c_rev.2 > 180.0 && c_rev.0 < 50.0, "rev f4 must be predominantly Blue: {:?}", c_rev);
-    println!("  [reverse] temporal progress inversion confirmed at frame 4: fwd=({:.0},{:.0},{:.0}) vs rev=({:.0},{:.0},{:.0})",
-        c_fwd.0, c_fwd.1, c_fwd.2, c_rev.0, c_rev.1, c_rev.2);
+    // Test transition reverse endpoint continuity and spatial sweep inversion:
+    // Both forward and reverse start with 100% Clip A (Red) and end with 100% Clip B (Blue)
+    // preserving cut continuity.
+    // At mid-frame f6, spatial sweep direction is inverted:
+    // fwd wipe sweeps left-to-right (left Blue, right Red)
+    // rev wipe sweeps right-to-left (left Red, right Blue)
+    let snap_fwd = transition_snapshot("wipe", HashMap::new(), false);
+    let snap_rev = transition_snapshot("wipe", HashMap::new(), true);
+
+    let f0_fwd = render_frame(&mut pipe_cpu, &snap_fwd, 0).await;
+    let f0_rev = render_frame(&mut pipe_cpu, &snap_rev, 0).await;
+    let f11_fwd = render_frame(&mut pipe_cpu, &snap_fwd, 11).await;
+    let f11_rev = render_frame(&mut pipe_cpu, &snap_rev, 11).await;
+
+    let c0_fwd = avg_color(&f0_fwd);
+    let c0_rev = avg_color(&f0_rev);
+    let c11_fwd = avg_color(&f11_fwd);
+    let c11_rev = avg_color(&f11_rev);
+
+    // Boundary frame 0 must be 100% Red (Clip A) for both forward and reverse
+    assert_eq!((c0_fwd.0.round(), c0_fwd.1.round(), c0_fwd.2.round()), (255.0, 0.0, 0.0), "fwd f0 must be pure Red");
+    assert_eq!((c0_rev.0.round(), c0_rev.1.round(), c0_rev.2.round()), (255.0, 0.0, 0.0), "rev f0 must be pure Red");
+
+    // Boundary frame 11 must be 100% Blue (Clip B) for both forward and reverse
+    assert_eq!((c11_fwd.0.round(), c11_fwd.1.round(), c11_fwd.2.round()), (0.0, 0.0, 255.0), "fwd f11 must be pure Blue");
+    assert_eq!((c11_rev.0.round(), c11_rev.1.round(), c11_rev.2.round()), (0.0, 0.0, 255.0), "rev f11 must be pure Blue");
+
+    // Mid frame 6: spatial sweep direction is inverted
+    let f6_fwd = render_frame(&mut pipe_cpu, &snap_fwd, 6).await;
+    let f6_rev = render_frame(&mut pipe_cpu, &snap_rev, 6).await;
+    assert_ne!(f6_fwd, f6_rev, "fwd and rev wipe must produce distinct spatial buffers at mid-frame");
+    println!("  [reverse: core wipe] endpoint continuity and spatial sweep inversion confirmed: f0 pure Red, f11 pure Blue, f6 spatial buffers distinct");
+
+    // 2. Angular wipe family: linear-wipe (angle 0 -> 180)
+    let snap_lw_fwd = transition_snapshot("linear-wipe", HashMap::from([("angle".into(), 0.0)]), false);
+    let snap_lw_rev = transition_snapshot("linear-wipe", HashMap::from([("angle".into(), 0.0)]), true);
+    let f0_lw_fwd = render_frame(&mut pipe_cpu, &snap_lw_fwd, 0).await;
+    let f0_lw_rev = render_frame(&mut pipe_cpu, &snap_lw_rev, 0).await;
+    let f11_lw_fwd = render_frame(&mut pipe_cpu, &snap_lw_fwd, 11).await;
+    let f11_lw_rev = render_frame(&mut pipe_cpu, &snap_lw_rev, 11).await;
+    let c0_lw_fwd = avg_color(&f0_lw_fwd);
+    let c0_lw_rev = avg_color(&f0_lw_rev);
+    let c11_lw_fwd = avg_color(&f11_lw_fwd);
+    let c11_lw_rev = avg_color(&f11_lw_rev);
+    assert_eq!((c0_lw_fwd.0.round(), c0_lw_fwd.1.round(), c0_lw_fwd.2.round()), (255.0, 0.0, 0.0), "linear-wipe fwd f0 must be pure Red");
+    assert_eq!((c0_lw_rev.0.round(), c0_lw_rev.1.round(), c0_lw_rev.2.round()), (255.0, 0.0, 0.0), "linear-wipe rev f0 must be pure Red");
+    assert_eq!((c11_lw_fwd.0.round(), c11_lw_fwd.1.round(), c11_lw_fwd.2.round()), (0.0, 0.0, 255.0), "linear-wipe fwd f11 must be pure Blue");
+    assert_eq!((c11_lw_rev.0.round(), c11_lw_rev.1.round(), c11_lw_rev.2.round()), (0.0, 0.0, 255.0), "linear-wipe rev f11 must be pure Blue");
+    let f6_lw_fwd = render_frame(&mut pipe_cpu, &snap_lw_fwd, 6).await;
+    let f6_lw_rev = render_frame(&mut pipe_cpu, &snap_lw_rev, 6).await;
+    assert_ne!(f6_lw_fwd, f6_lw_rev, "linear-wipe fwd (angle 0) vs rev (angle 180) must be spatially distinct");
+    println!("  [reverse: angular wipe] linear-wipe endpoint continuity and angle rotation confirmed");
+
+    // 3. Vendor motion family: panel_wipe (direction West 3.0 -> East 1.0)
+    let snap_pw_fwd = transition_snapshot("panel_wipe", HashMap::from([("direction".into(), 3.0)]), false);
+    let snap_pw_rev = transition_snapshot("panel_wipe", HashMap::from([("direction".into(), 3.0)]), true);
+    let f0_pw_rev = render_frame(&mut pipe_cpu, &snap_pw_rev, 0).await;
+    let f11_pw_rev = render_frame(&mut pipe_cpu, &snap_pw_rev, 11).await;
+    let c0_pw = avg_color(&f0_pw_rev);
+    let c11_pw = avg_color(&f11_pw_rev);
+    assert_eq!((c0_pw.0.round(), c0_pw.1.round(), c0_pw.2.round()), (255.0, 0.0, 0.0), "panel_wipe rev f0 must be pure Red");
+    assert_eq!((c11_pw.0.round(), c11_pw.1.round(), c11_pw.2.round()), (0.0, 0.0, 255.0), "panel_wipe rev f11 must be pure Blue");
+    let f6_pw_fwd = render_frame(&mut pipe_cpu, &snap_pw_fwd, 6).await;
+    let f6_pw_rev = render_frame(&mut pipe_cpu, &snap_pw_rev, 6).await;
+    assert_ne!(f6_pw_fwd, f6_pw_rev, "panel_wipe fwd (West) vs rev (East) must be spatially distinct");
+    println!("  [reverse: vendor motion] panel_wipe endpoint continuity and motion vector inversion confirmed");
+
+    // 4. Non-directional dissolve: cross-dissolve (endpoints strictly preserved, no black frames)
+    let snap_cd_fwd = transition_snapshot("cross-dissolve", HashMap::new(), false);
+    let snap_cd_rev = transition_snapshot("cross-dissolve", HashMap::new(), true);
+    let f0_cd_rev = render_frame(&mut pipe_cpu, &snap_cd_rev, 0).await;
+    let f11_cd_rev = render_frame(&mut pipe_cpu, &snap_cd_rev, 11).await;
+    let c0_cd = avg_color(&f0_cd_rev);
+    let c11_cd = avg_color(&f11_cd_rev);
+    assert_eq!((c0_cd.0.round(), c0_cd.1.round(), c0_cd.2.round()), (255.0, 0.0, 0.0), "cross-dissolve rev f0 must be pure Red");
+    assert_eq!((c11_cd.0.round(), c11_cd.1.round(), c11_cd.2.round()), (0.0, 0.0, 255.0), "cross-dissolve rev f11 must be pure Blue");
+    let f6_cd_fwd = render_frame(&mut pipe_cpu, &snap_cd_fwd, 6).await;
+    let f6_cd_rev = render_frame(&mut pipe_cpu, &snap_cd_rev, 6).await;
+    let c6_cd_fwd = avg_color(&f6_cd_fwd);
+    let c6_cd_rev = avg_color(&f6_cd_rev);
+    assert!(c6_cd_rev.0 > 40.0 && c6_cd_rev.2 > 40.0, "cross-dissolve mid-frame must be blended mix, not black: {:?}", c6_cd_rev);
+    assert_eq!(c6_cd_fwd, c6_cd_rev, "cross-dissolve fwd and rev mid blends are identical linear mixes");
+    println!("  [reverse: dissolve] cross-dissolve endpoint continuity and blend preservation confirmed");
 }
