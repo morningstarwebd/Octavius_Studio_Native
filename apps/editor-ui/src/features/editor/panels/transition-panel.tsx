@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 /**
  * transition-panel.tsx
@@ -394,7 +394,7 @@ const TransitionEditView: React.FC<{ transition: Transition }> = ({
 
         {/* Reverse */}
         <div className={cn("px-2.5 py-2", sectionBorder)}>
-          <label className="flex items-center gap-2 cursor-pointer">
+          <label className="flex items-center gap-2 cursor-pointer" title="Invert motion or sweep direction for directional transitions">
             <input
               type="checkbox"
               checked={transition.reverse}
@@ -403,6 +403,9 @@ const TransitionEditView: React.FC<{ transition: Transition }> = ({
             />
             <span className={controlLabel}>Reverse</span>
           </label>
+          <p className="text-[9px] text-muted-foreground/70 mt-0.5">
+            Inverts sweep direction. For granular angle or direction, use controls below.
+          </p>
         </div>
 
         {/* Per-Transition Controls */}
