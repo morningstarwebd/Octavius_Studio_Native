@@ -714,12 +714,11 @@ export const ADOPTED_TRANSITIONS: AdoptedTransitionDef[] = [
     "blur-dissolve",
     "Donor-faithful: the donor's DISSOLVE kernel (vendor/transitions/dissolve.rs; donor transitions/dissolve.rs) - a single-source zoom-blur dissolve. CPU-ONLY tier: a donor-faithful CPU kernel with no WGSL shader yet, so the export runs the project on the CPU backend and the preview and the export render the SAME algorithm.",
   ),
-    ready(
+  pending(
     "morph_cut",
     "Morph Cut",
     "Dissolve",
-    "cross-dissolve",
-    "Donor-faithful: the donor's LEGACY kernel (vendor/transitions/legacy.rs; donor transitions/legacy.rs) - the donor's morph_cut IS a plain cross dissolve (donor transitions/legacy.rs:96; donor transitions/mod.rs:21 says so outright). CPU-ONLY tier: a donor-faithful CPU kernel with no WGSL shader yet, so the export runs the project on the CPU backend and the preview and the export render the SAME algorithm.",
+    "Needs kernel: face/morph interpolation — research-grade, donor path is a cross dissolve.",
   ),
     ready(
     "mosaic_transition",
