@@ -89,13 +89,14 @@ pub fn range_start_frame(ms: f64, fps: f64) -> i64 {
 
 /// The exclusive end of the chunk that CONTAINS `ms`.
 ///
-/// RANGE COVERAGE ONLY. A render range must COVER the marked interval, so
-/// the end rounds UP — otherwise the last marked frame would be dropped.
+/// In NLE semantics (Premiere Pro), the Mark Out point includes the frame
+/// currently under the playhead. So the exclusive end frame is the frame containing
+/// `ms` plus 1 (`floor(frame) + 1`).
 pub fn range_end_frame(ms: f64, fps: f64) -> i64 {
     if !ms.is_finite() || fps <= 0.0 {
         return 0;
     }
-    ((ms.max(0.0) / 1000.0) * fps).ceil() as i64
+    (((ms.max(0.0) / 1000.0) * fps).floor() as i64).saturating_add(1)
 }
 
 /// The timeline time of a frame.
@@ -164,10 +165,13 @@ mod tests {
 
     #[test]
     fn coverage_rounds_outward() {
-        // 1000 ms at 30 fps is exactly frame 30.
+        // 0 ms at 30 fps is frame 0 -> inclusive coverage up to end of frame 0 (frame 1 exclusive).
+        assert_eq!(range_start_frame(0.0, 30.0), 0);
+        assert_eq!(range_end_frame(0.0, 30.0), 1);
+        // 1000 ms at 30 fps is frame 30 -> inclusive of frame 30 (frame 31 exclusive).
         assert_eq!(range_start_frame(1000.0, 30.0), 30);
-        assert_eq!(range_end_frame(1000.0, 30.0), 30);
-        // 1010 ms at 30 fps is frame 30.3 — coverage must include frame 30.
+        assert_eq!(range_end_frame(1000.0, 30.0), 31);
+        // 1010 ms at 30 fps is frame 30.3 — coverage includes frame 30 (frame 31 exclusive).
         assert_eq!(range_start_frame(1010.0, 30.0), 30);
         assert_eq!(range_end_frame(1010.0, 30.0), 31);
     }
