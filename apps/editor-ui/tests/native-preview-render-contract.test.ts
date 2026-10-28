@@ -146,6 +146,38 @@ test("bar color contract: green bar is emerald; errors red; stale sky; pending a
 	);
 });
 
+test("timeline bar has no standalone render button and keeps timeline clean", () => {
+	const barSrc = readSrc("timeline", "preview-render-bar.tsx");
+	assert.ok(
+		!barSrc.includes("renders\n\t\t\t</button>"),
+		"must not contain standalone renders button on timeline bar",
+	);
+	assert.ok(
+		!barSrc.includes("Render In-to-Out\n\t\t\t\t\t\t</button>"),
+		"must not contain duplicate Render In-to-Out button in popover",
+	);
+});
+
+test("timeline bar thickness and precision geometry contract", () => {
+	const barSrc = readSrc("timeline", "preview-render-bar.tsx");
+	assert.ok(
+		barSrc.includes("const BAR_HEIGHT = 3;"),
+		"bar height must be restrained 3px",
+	);
+	assert.ok(
+		barSrc.includes("const ROW_HEIGHT = 3;"),
+		"row height must match 3px to eliminate empty vertical space",
+	);
+	assert.ok(
+		barSrc.includes("Math.round(Math.max(x0, 0))"),
+		"x0 boundary must be integer rounded to avoid anti-aliasing fuzz",
+	);
+	assert.ok(
+		barSrc.includes("Math.round(Math.min(x1, width))"),
+		"x1 boundary must be integer rounded to match adjacent chunk edge",
+	);
+});
+
 // ------------------------------------------------------------------ wiring
 
 test("hook subscribes the status stream, pulls once, and funnels the window event", () => {
@@ -192,12 +224,37 @@ test("timeline mounts the bar after the ruler and guards the Enter shortcut", ()
 		"Enter shortcut must skip text-editable focus targets",
 	);
 	assert.ok(
-		timelineSrc.includes("markIn === markOut) return"),
-		"Enter shortcut requires a real mark range",
-	);
-	assert.ok(
 		timelineSrc.includes("PREVIEW_RENDER_IN_TO_OUT_EVENT"),
 		"Enter dispatches the same funnel the menu uses",
+	);
+	assert.ok(
+		timelineSrc.includes("hasMarks"),
+		"Enter shortcut handles both mark range and full sequence fallback",
+	);
+});
+
+test("hook sequences setEnabled before generate to avoid initialization race", () => {
+	const hookSrc = readSrc("hooks", "use-preview-render-status.ts");
+	const setEnabledIndex = hookSrc.indexOf(".setEnabled(true)");
+	const generateIndex = hookSrc.indexOf(".generate(");
+	assert.ok(setEnabledIndex !== -1, "hook must enable cache");
+	assert.ok(generateIndex !== -1, "hook must invoke generate");
+	assert.ok(
+		setEnabledIndex < generateIndex,
+		"setEnabled(true) must be sequenced before generate()",
+	);
+});
+
+test("timeline context menu carries Render Previews In-to-Out", () => {
+	const clipMenuSrc = readSrc("timeline", "clip-context-menu.tsx");
+	assert.ok(
+		clipMenuSrc.includes('label: "Render Previews In-to-Out"'),
+		"Clip context menu must expose Render Previews In-to-Out",
+	);
+	const managerSrc = readSrc("timeline", "timeline-context-menu-manager.tsx");
+	assert.ok(
+		managerSrc.includes("PREVIEW_RENDER_IN_TO_OUT_EVENT"),
+		"Context menu manager dispatches PREVIEW_RENDER_IN_TO_OUT_EVENT",
 	);
 });
 
