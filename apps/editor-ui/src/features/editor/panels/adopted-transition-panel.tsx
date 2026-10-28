@@ -27,7 +27,7 @@ import {
   useEngineDispatch,
 } from "../engine/engine-provider";
 import { selectActiveClip, selectClipAtPlayhead } from "../engine/selectors";
-import { applyTransition } from "../engine/commands";
+import { applyTransition, setSelection } from "../engine/commands";
 import { engineStore, type Clip, type TransitionPlacement } from "../engine/engine-core";
 import { transitionIntervalMs, resolveVisualTransitionTarget, isVisualTransitionTarget } from "../engine/engine-core";
 import {
@@ -255,6 +255,15 @@ export const AdoptedTransitionBrowser: React.FC = () => {
         toast.success(`Applied ${entry.name}`, {
           description: `${(durationMs / 1000).toFixed(1)}s ${effectivePlacement.toLowerCase()} transition`,
         });
+        const storedTr = Object.values(engineStore.getState().transitions).find(
+          (tr) =>
+            tr.outgoingClipId === outgoingClipId &&
+            tr.incomingClipId === (incomingClipId ?? null) &&
+            tr.placement === effectivePlacement,
+        );
+        if (storedTr) {
+          dispatch(setSelection([storedTr.id]));
+        }
       } else {
         if (isNativeShell()) {
           pvWarn(`adopted-rejected donor=${entry.donorId} host=${entry.hostKind} out=${outgoingClipId} in=${incomingClipId ?? "edge"} reason=reducer-declined (handles/overlap/visual-target?)`);
