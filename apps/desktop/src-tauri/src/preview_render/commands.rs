@@ -45,6 +45,10 @@ pub async fn octavius_preview_render_generate(
     tier: Option<String>,
 ) -> Result<String, String> {
     let service = state.preview_render.service()?;
+    if !service.enabled() {
+        service.set_enabled(true);
+        super::service::rebuild_table(&service.shared, &*state);
+    }
     if let Some(ref tier_label) = tier {
         let parsed = match tier_label.as_str() {
             "quarter" => Some(PreviewQualityTier::Quarter),
