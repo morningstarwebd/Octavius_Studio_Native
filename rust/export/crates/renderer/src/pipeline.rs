@@ -243,6 +243,31 @@ impl SharedGpuDevice {
         self.finish_warm();
         self.get()
     }
+
+    /// Remove the shared device when wgpu has reported it lost. Returns true
+    /// when a lost device was removed, leaving the slot empty so a later
+    /// warm or recovery rebuild can publish a replacement (publication is
+    /// set-if-empty, so a healthy device is never overwritten and a
+    /// concurrent build is unaffected). A healthy slot — or an empty or
+    /// poisoned one — is never touched and reads false.
+    pub fn retire_if_lost(&self) -> bool {
+        let mut slot = self
+            .inner
+            .slot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match slot.as_ref() {
+            Some(device) if device.is_lost() => {
+                *slot = None;
+                tracing::warn!(
+                    target: "native_preview",
+                    "[NATIVE-PREVIEW][GPU] shared device lost: slot retired, playback falls back to CPU until a replacement device is acquired"
+                );
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Backend selection: GPU (wgpu) when available, CPU (software) fallback.
@@ -434,6 +459,15 @@ impl RenderPipeline {
     /// shares the same underlying device; `None` when this pipeline is CPU.
     pub fn gpu_device(&self) -> Option<ner_gpu::GpuDevice> {
         self.gpu.as_ref().map(|gpu| gpu.device.clone())
+    }
+
+    /// Whether wgpu has reported THIS pipeline's device lost. The recovery
+    /// boundary in the preview context polls this every frame and retires
+    /// the whole pipeline (device, pipelines, held media) when it reads
+    /// true — a lost wgpu device can never render again. False when the
+    /// pipeline is CPU-only or the device is healthy.
+    pub fn gpu_device_lost(&self) -> bool {
+        self.gpu.as_ref().is_some_and(|gpu| gpu.is_device_lost())
     }
 
     /// Best-effort base-pipeline warm-up: executes one background-only frame

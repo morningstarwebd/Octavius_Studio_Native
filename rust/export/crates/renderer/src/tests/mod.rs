@@ -13,6 +13,7 @@ use std::sync::Arc;
 mod color_lut_tests;
 mod effects_shadows_tests;
 mod effects_tests;
+mod gpu_device_loss_tests;
 mod shapes_masks_tests;
 mod temporal_live_tests;
 mod transform_composite_tests;
