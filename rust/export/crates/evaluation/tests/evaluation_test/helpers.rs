@@ -31,6 +31,7 @@ pub fn make_transition_kind(kind: &str, easing: &str) -> Transition {
         resolved_controls: HashMap::new(),
         alignment: "center".to_string(),
         placement: ner_snapshot::TransitionPlacement::Between,
+        reverse: false,
     }
 }
 
