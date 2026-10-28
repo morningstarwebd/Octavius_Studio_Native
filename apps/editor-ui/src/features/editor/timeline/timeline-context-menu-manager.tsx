@@ -23,6 +23,7 @@ import AutoCutSilencePanel from "./auto-cut-silence-panel";
 import RippleDeletePreviewPanel from "../panels/ripple-delete-preview-panel";
 import type { RipplePlan } from "../engine/ripple-delete";
 import { RenameDialog, SpeedDialog } from "./timeline-dialogs";
+import { PREVIEW_RENDER_IN_TO_OUT_EVENT } from "../hooks/use-preview-render-status";
 
 interface ClipContextMenuState {
   x: number;
@@ -89,6 +90,24 @@ export const TimelineContextMenuManager: React.FC<TimelineContextMenuManagerProp
     if (ids.length === 0) return;
     dispatch(unlinkClips(ids));
   }, [selection, dispatch, setClipContextMenu]);
+
+  const handleRenderInToOut = useCallback(() => {
+    setClipContextMenu(null);
+    const state = engineStore.getState();
+    const markIn = state.ui?.markIn ?? null;
+    const markOut = state.ui?.markOut ?? null;
+    let detail: { fromMs?: number; toMs?: number } = {};
+    if (markIn != null && markOut != null) {
+      detail = { fromMs: Math.min(markIn, markOut), toMs: Math.max(markIn, markOut) };
+    } else if (markIn != null) {
+      detail = { fromMs: markIn };
+    } else if (markOut != null) {
+      detail = { toMs: markOut };
+    }
+    window.dispatchEvent(
+      new CustomEvent(PREVIEW_RENDER_IN_TO_OUT_EVENT, { detail }),
+    );
+  }, [setClipContextMenu]);
 
   const openRename = useCallback(() => {
     const cid = clipContextMenu?.clipId;
@@ -287,6 +306,7 @@ export const TimelineContextMenuManager: React.FC<TimelineContextMenuManagerProp
           }}
           onGroup={handleGroup}
           onUngroup={handleUngroup}
+          onRenderInToOut={handleRenderInToOut}
           isGrouped={(() => {
             const ids = (selection ?? []) as string[];
             if (ids.length < 2) return false;
