@@ -65,22 +65,35 @@ pub fn run(shared: Arc<PreviewRenderShared>) {
             break;
         }
 
+        // INTERACTIVE PRIORITY: while the transport is playing (or a play
+        // preroll is armed), the bake makes no progress — the live render
+        // owns the machine, and a bake that competes with it only degrades
+        // the preview it exists to smooth. Check BEFORE taking a chunk so
+        // work remains safely queued. The 250 ms gate wait is the
+        // re-check interval; queued jobs resume on pause.
+        let app_state = shared.app.state::<AppState>();
+        if is_interactive(&app_state) {
+            continue;
+        }
+
         let Some((job, chunk)) = shared.queue.take_next() else {
+            if shared.queue.pending_chunks() == 0 {
+                shared.status.set_active_job(None);
+            }
             continue;
         };
+
+        shared.status.set_active_job(Some(job.id.clone()));
 
         if !shared.enabled.load(Ordering::Acquire) || job.is_cancelled() {
             let _ = shared.queue.set_state(&job.id, PreviewJobState::Cancelled);
             continue;
         }
 
-        // INTERACTIVE PRIORITY: while the transport is playing (or a play
-        // preroll is armed), the bake makes no progress — the live render
-        // owns the machine, and a bake that competes with it only degrades
-        // the preview it exists to smooth. The 250 ms gate wait is the
-        // re-check interval; the queued job is picked up on the next pause.
-        let app_state = shared.app.state::<AppState>();
+        // Re-check immediately before expensive work: if playback became active
+        // between the initial check and queue extraction, requeue and yield.
         if is_interactive(&app_state) {
+            shared.queue.requeue_front(&job.id, chunk);
             continue;
         }
 
@@ -91,10 +104,37 @@ pub fn run(shared: Arc<PreviewRenderShared>) {
             let _ = super::service::sync_context(&shared, &app_state);
         }
 
-        let outcome = bake_chunk(&shared, &app_state, &job, &chunk);
+        let shared_for_panic = shared.clone();
+        let chunk_for_panic = chunk.clone();
+        let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            bake_chunk(&shared, &app_state, &job, &chunk)
+        })) {
+            Ok(outcome) => outcome,
+            Err(panic_err) => {
+                let msg = if let Some(s) = panic_err.downcast_ref::<&str>() {
+                    s.to_string()
+                } else if let Some(s) = panic_err.downcast_ref::<String>() {
+                    s.clone()
+                } else {
+                    "bake worker panic".to_string()
+                };
+                tracing::error!(target: "preview_render", error = %msg, "bake chunk panicked");
+                failure_outcome(&shared_for_panic, &chunk_for_panic, "worker_panic", &msg, chunk_for_panic.frames.len().max(0) as u64)
+            }
+        };
 
+        let remaining = shared.queue.remaining_chunks(&job.id);
         let job_state = match &outcome {
-            BakeOutcome::Committed => PreviewJobState::Ready,
+            BakeOutcome::Committed => {
+                if remaining == 0 {
+                    PreviewJobState::Ready
+                } else {
+                    PreviewJobState::Rendering {
+                        completed_frames: 0,
+                        total_frames: 0,
+                    }
+                }
+            }
             BakeOutcome::Cancelled => PreviewJobState::Cancelled,
             BakeOutcome::Stale => PreviewJobState::Stale,
             BakeOutcome::Failed(failure) => PreviewJobState::Failed {
@@ -103,6 +143,10 @@ pub fn run(shared: Arc<PreviewRenderShared>) {
             },
         };
         let _ = shared.queue.set_state(&job.id, job_state);
+
+        if shared.queue.pending_chunks() == 0 {
+            shared.status.set_active_job(None);
+        }
     }
 }
 
@@ -374,6 +418,9 @@ fn bake_chunk(
     let _provenance = SegmentProvenance::from_manifest(&published, chunk.snapshot_revision);
     publish_ready(shared, chunk, &key);
     shared.store.note_access(&key);
+    // Invalidate table identity so the reader pass rebuilds and picks up the committed chunk.
+    shared.table_identity.lock().0 = u64::MAX;
+    shared.gate.wake();
     BakeOutcome::Committed
 }
 
