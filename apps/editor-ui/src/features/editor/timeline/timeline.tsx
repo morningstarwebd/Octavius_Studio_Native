@@ -127,9 +127,17 @@ const Timeline: React.FC = () => {
       const state = engineStore.getState();
       const markIn = state.ui?.markIn ?? null;
       const markOut = state.ui?.markOut ?? null;
-      if (markIn == null || markOut == null || markIn === markOut) return;
       e.preventDefault();
-      window.dispatchEvent(new CustomEvent(PREVIEW_RENDER_IN_TO_OUT_EVENT, { detail: { fromMs: Math.min(markIn, markOut), toMs: Math.max(markIn, markOut) } }));
+      const hasMarks = markIn != null || markOut != null;
+      let detail: { fromMs?: number; toMs?: number } = {};
+      if (markIn != null && markOut != null) {
+        detail = { fromMs: Math.min(markIn, markOut), toMs: Math.max(markIn, markOut) };
+      } else if (markIn != null) {
+        detail = { fromMs: markIn };
+      } else if (markOut != null) {
+        detail = { toMs: markOut };
+      }
+      window.dispatchEvent(new CustomEvent(PREVIEW_RENDER_IN_TO_OUT_EVENT, { detail }));
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
