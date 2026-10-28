@@ -110,6 +110,8 @@ pub struct Transition {
     /// BETWEEN (two real clips). Mirrors the editor's
     /// `placement ?? (incomingClipId ? "BETWEEN" : "OUT")` inference.
     pub placement: TransitionPlacement,
+    /// Direction reversal flag from the timeline transition instance.
+    pub reverse: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -300,6 +302,7 @@ impl ProjectState {
                 params: t.params,
                 resolved_controls: t.resolved_controls.clone(),
                 alignment: t.alignment,
+                reverse: t.reverse,
             })
             .collect();
 
@@ -529,5 +532,28 @@ mod tests {
         let state = ProjectState::from_snapshot(snap).unwrap();
         assert_eq!(state.clips[0].clip_type, ClipType::Merged);
         assert!(state.clips[0].is_merged);
+    }
+
+    #[test]
+    fn from_snapshot_bridges_transition_reverse() {
+        let mut snap = base_snapshot();
+        snap.transitions = vec![ner_protocol::snapshot::ExportTransition {
+            id: "tr-rev".to_string(),
+            kind: "slide".to_string(),
+            outgoing_clip_id: "clip-1".to_string(),
+            incoming_clip_id: None,
+            duration_ms: 500.0,
+            alignment: "center".to_string(),
+            easing: "linear".to_string(),
+            params: std::collections::HashMap::new(),
+            resolved_controls: std::collections::HashMap::new(),
+            family: String::new(),
+            shader: String::new(),
+            reverse: true,
+            placement: Some("OUT".to_string()),
+        }];
+        let state = ProjectState::from_snapshot(snap).unwrap();
+        assert_eq!(state.transitions.len(), 1);
+        assert_eq!(state.transitions[0].reverse, true, "ExportTransition.reverse must be preserved in ProjectState");
     }
 }
