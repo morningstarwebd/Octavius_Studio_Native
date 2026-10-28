@@ -193,26 +193,56 @@ impl PreviewRenderQueue {
             return None;
         }
         // Find the highest-priority job that still has chunks.
-        let mut best_index = 0usize;
-        let mut best_priority = PreviewJobPriority::Background;
+        let mut best_index = None;
+        let mut best_priority = None;
         for (index, job) in inner.jobs.iter().enumerate() {
             if job.chunks.is_empty() {
                 continue;
             }
-            if job.priority < best_priority {
-                best_priority = job.priority;
-                best_index = index;
+            match best_priority {
+                None => {
+                    best_priority = Some(job.priority);
+                    best_index = Some(index);
+                }
+                Some(p) if job.priority < p => {
+                    best_priority = Some(job.priority);
+                    best_index = Some(index);
+                }
+                _ => {}
             }
         }
-        let chunk = {
-            let job = &mut inner.jobs[best_index];
-            job.chunks.remove(0)
+        let Some(best_index) = best_index else {
+            return None;
         };
+        let chunk = inner.jobs[best_index].chunks.remove(0);
         inner
             .queued_chunks
             .remove(&(chunk.sequence_id.clone(), chunk.frames));
         let job = inner.jobs[best_index].clone();
         Some((job, chunk))
+    }
+
+    /// The number of remaining unrendered chunks for a job.
+    pub fn remaining_chunks(&self, job_id: &str) -> usize {
+        self.inner
+            .lock()
+            .jobs
+            .iter()
+            .find(|job| job.id == job_id)
+            .map(|job| job.chunks.len())
+            .unwrap_or(0)
+    }
+
+    /// Return a chunk to the front of its job (e.g. if the worker yielded to playback).
+    pub fn requeue_front(&self, job_id: &str, chunk: ChunkJob) {
+        let mut inner = self.inner.lock();
+        let Some(index) = inner.jobs.iter().position(|job| job.id == job_id) else {
+            return;
+        };
+        inner
+            .queued_chunks
+            .insert((chunk.sequence_id.clone(), chunk.frames));
+        inner.jobs[index].chunks.insert(0, chunk);
     }
 
     /// Update a job's state.
@@ -406,5 +436,53 @@ mod tests {
             total_frames: 1
         }
         .is_terminal());
+    }
+
+    #[test]
+    fn requeue_front_preserves_chunk_order_and_pending_count() {
+        let queue = PreviewRenderQueue::new();
+        queue.enqueue(job(
+            "a",
+            PreviewJobPriority::UserRequested,
+            vec![chunk("seq", 0, 60), chunk("seq", 60, 120)],
+        ));
+        assert_eq!(queue.pending_chunks(), 2);
+        let (job_taken, chunk_taken) = queue.take_next().unwrap();
+        assert_eq!(chunk_taken.frames, FrameRange::new(0, 60));
+        assert_eq!(queue.pending_chunks(), 1);
+
+        // When yielding to playback, chunk is requeued to the front
+        queue.requeue_front(&job_taken.id, chunk_taken);
+        assert_eq!(queue.pending_chunks(), 2);
+
+        let (_, chunk_next) = queue.take_next().unwrap();
+        assert_eq!(chunk_next.frames, FrameRange::new(0, 60));
+    }
+
+    #[test]
+    fn take_next_on_empty_and_exhausted_queue_survives_and_accepts_subsequent_job() {
+        let queue = PreviewRenderQueue::new();
+        // 1. Initial empty queue returns None safely
+        assert!(queue.take_next().is_none());
+
+        // 2. Enqueue job with 1 chunk
+        queue.enqueue(job("first", PreviewJobPriority::UserRequested, vec![chunk("seq", 0, 60)]));
+        assert_eq!(queue.pending_chunks(), 1);
+        let (first_job, first_chunk) = queue.take_next().expect("first chunk must be returned");
+        assert_eq!(first_job.id, "first");
+        assert_eq!(first_chunk.frames, FrameRange::new(0, 60));
+        assert_eq!(queue.remaining_chunks("first"), 0);
+
+        // 3. Queue now has job with empty chunks: must return None safely without panic!
+        assert!(queue.take_next().is_none());
+
+        // 4. Subsequent job enqueued after exhaustion can be picked up normally
+        queue.enqueue(job("second", PreviewJobPriority::UserRequested, vec![chunk("seq", 60, 120)]));
+        assert_eq!(queue.pending_chunks(), 1);
+        let (second_job, second_chunk) = queue.take_next().expect("second chunk must be returned");
+        assert_eq!(second_job.id, "second");
+        assert_eq!(second_chunk.frames, FrameRange::new(60, 120));
+        assert_eq!(queue.remaining_chunks("second"), 0);
+        assert!(queue.take_next().is_none());
     }
 }
