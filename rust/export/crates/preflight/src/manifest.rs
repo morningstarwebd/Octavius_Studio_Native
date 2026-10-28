@@ -29,7 +29,6 @@ pub struct ManifestComparison {
 /// Known information losses in the browser → native pipeline.
 /// These are documented and intentional — not bugs.
 pub const KNOWN_LOSSES: &[&str] = &[
-    "ExportTransition.reverse dropped in ProjectState::from_snapshot()",
     "Non-numeric effect params dropped by filter_map(|v| v.as_f64())",
     "Unknown clip_type silently becomes Video",
     "Merged clips produce blank SolidColor on GPU",
