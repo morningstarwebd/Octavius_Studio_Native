@@ -527,3 +527,36 @@ pub static VIDEO_TRANSITIONS: &[&VideoTransitionDef] = &[
     &T_WIPE,
     &T_CROSS_ZOOM,
 ];
+
+static CTL_LINEAR_WIPE: &[TransitionControl] = &[
+    TransitionControl { key: "duration", label: "Duration", kind: TransitionControlType::Range, default: TransitionDefault::Num(0.5), min: Some(0.1), max: Some(5.0), step: Some(0.05), unit: Some("s"), options: &[] },
+    TransitionControl { key: "angle", label: "Angle", kind: TransitionControlType::Range, default: TransitionDefault::Num(90.0), min: Some(0.0), max: Some(360.0), step: Some(1.0), unit: Some("°"), options: &[] },
+    TransitionControl { key: "feather", label: "Feather", kind: TransitionControlType::Range, default: TransitionDefault::Num(0.0), min: Some(0.0), max: Some(1000.0), step: Some(1.0), unit: Some("px"), options: &[] },
+    TransitionControl { key: "border_width", label: "Border Width", kind: TransitionControlType::Range, default: TransitionDefault::Num(0.0), min: Some(0.0), max: Some(100.0), step: Some(1.0), unit: Some("px"), options: &[] },
+    TransitionControl { key: "border_color", label: "Border Color", kind: TransitionControlType::Color, default: TransitionDefault::Str("#000000"), min: None, max: None, step: None, unit: None, options: &[] },
+];
+pub static T_LINEAR_WIPE: VideoTransitionDef = VideoTransitionDef { id: "t-linear-wipe", kind: "linear-wipe", name: "Linear Wipe", category: "wipe", description: "Donor-faithful linear field wipe with angle, feather, and border controls.", default_duration_s: Some(0.5), has_direction: false, disabled: false, controls: CTL_LINEAR_WIPE };
+
+static CTL_SOFT_WIPE: &[TransitionControl] = &[
+    TransitionControl { key: "duration", label: "Duration", kind: TransitionControlType::Range, default: TransitionDefault::Num(0.5), min: Some(0.1), max: Some(5.0), step: Some(0.05), unit: Some("s"), options: &[] },
+    TransitionControl { key: "angle", label: "Angle", kind: TransitionControlType::Range, default: TransitionDefault::Num(90.0), min: Some(0.0), max: Some(360.0), step: Some(1.0), unit: Some("°"), options: &[] },
+    TransitionControl { key: "feather", label: "Feather", kind: TransitionControlType::Range, default: TransitionDefault::Num(300.0), min: Some(0.0), max: Some(1000.0), step: Some(1.0), unit: Some("px"), options: &[] },
+    TransitionControl { key: "border_width", label: "Border Width", kind: TransitionControlType::Range, default: TransitionDefault::Num(0.0), min: Some(0.0), max: Some(100.0), step: Some(1.0), unit: Some("px"), options: &[] },
+    TransitionControl { key: "border_color", label: "Border Color", kind: TransitionControlType::Color, default: TransitionDefault::Str("#000000"), min: None, max: None, step: None, unit: None, options: &[] },
+];
+pub static T_SOFT_WIPE: VideoTransitionDef = VideoTransitionDef { id: "t-soft-wipe", kind: "soft-wipe", name: "Soft Wipe", category: "wipe", description: "Linear field wipe with wide soft feather.", default_duration_s: Some(0.5), has_direction: false, disabled: false, controls: CTL_SOFT_WIPE };
+
+static CTL_NEON_WIPE: &[TransitionControl] = &[
+    TransitionControl { key: "duration", label: "Duration", kind: TransitionControlType::Range, default: TransitionDefault::Num(0.5), min: Some(0.1), max: Some(5.0), step: Some(0.05), unit: Some("s"), options: &[] },
+    TransitionControl { key: "angle", label: "Angle", kind: TransitionControlType::Range, default: TransitionDefault::Num(90.0), min: Some(0.0), max: Some(360.0), step: Some(1.0), unit: Some("°"), options: &[] },
+    TransitionControl { key: "glow", label: "Glow Width", kind: TransitionControlType::Range, default: TransitionDefault::Num(40.0), min: Some(1.0), max: Some(200.0), step: Some(1.0), unit: Some("px"), options: &[] },
+    TransitionControl { key: "amount", label: "Glow Intensity", kind: TransitionControlType::Range, default: TransitionDefault::Num(100.0), min: Some(0.0), max: Some(100.0), step: Some(1.0), unit: Some("%"), options: &[] },
+    TransitionControl { key: "color", label: "Neon Color", kind: TransitionControlType::Color, default: TransitionDefault::Str("#33e6ff"), min: None, max: None, step: None, unit: None, options: &[] },
+];
+pub static T_NEON_WIPE: VideoTransitionDef = VideoTransitionDef { id: "t-neon-wipe", kind: "neon-wipe", name: "Neon Wipe", category: "wipe", description: "Field wipe with luminous neon core and glowing halo.", default_duration_s: Some(0.5), has_direction: false, disabled: false, controls: CTL_NEON_WIPE };
+
+pub static ADOPTED_VIDEO_TRANSITIONS: &[&VideoTransitionDef] = &[
+    &T_LINEAR_WIPE,
+    &T_SOFT_WIPE,
+    &T_NEON_WIPE,
+];
