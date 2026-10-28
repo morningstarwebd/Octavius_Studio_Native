@@ -97,6 +97,7 @@ pub fn transition_by_kind(kind: &str) -> Option<&'static VideoTransitionDef> {
     };
     crate::transitions_registry::VIDEO_TRANSITIONS
         .iter()
+        .chain(crate::transitions_registry::ADOPTED_VIDEO_TRANSITIONS.iter())
         .find(|d| d.kind == canonical)
         .copied()
 }
@@ -105,6 +106,7 @@ pub fn transition_by_kind(kind: &str) -> Option<&'static VideoTransitionDef> {
 pub fn transition_by_id(id: &str) -> Option<&'static VideoTransitionDef> {
     crate::transitions_registry::VIDEO_TRANSITIONS
         .iter()
+        .chain(crate::transitions_registry::ADOPTED_VIDEO_TRANSITIONS.iter())
         .find(|d| d.id == id)
         .copied()
 }
