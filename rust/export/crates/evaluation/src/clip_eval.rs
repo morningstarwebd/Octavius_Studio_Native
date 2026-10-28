@@ -309,7 +309,19 @@ pub fn evaluate_clip(
         _ => None,
     };
 
-    let media = if clip.clip_type == SnapshotClipType::Video
+    let media = if clip.clip_type == SnapshotClipType::Merged {
+        Some(MediaRef {
+            src: clip.details.get("src").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            provider_key: String::new(),
+            local_time_ms: ctx.time_ms,
+            width: project.width as f64,
+            height: project.height as f64,
+            frame_blend: 0.0,
+            source_reversed: false,
+            trim_from_ms: 0.0,
+            trim_to_ms: 0.0,
+        })
+    } else if clip.clip_type == SnapshotClipType::Video
         || clip.clip_type == SnapshotClipType::Image
     {
         clip.details.get("src").and_then(|v| v.as_str()).map(|src| {

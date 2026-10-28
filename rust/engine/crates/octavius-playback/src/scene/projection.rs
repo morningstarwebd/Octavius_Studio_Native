@@ -6,7 +6,8 @@ use ner_evaluation::EvaluationEngine;
 use ner_protocol::snapshot::{Background, Effect, Font, GlobalGrading, TimeRange, Transform};
 use ner_renderer::FontStore;
 use ner_snapshot::{
-    Clip as SnapshotClip, ClipType as SnapshotClipType, KeyframeTrack, Track as SnapshotTrack,
+    Clip as SnapshotClip, ClipType as SnapshotClipType, KeyframeTrack,
+    MergedClipEntry as SnapshotMergedClipEntry, Track as SnapshotTrack,
     Transition as SnapshotTransition, TransitionPlacement as SnapshotPlacement,
 };
 pub use ner_snapshot::ProjectState;
@@ -318,7 +319,51 @@ pub fn project_to_state(project: &Project) -> ProjectState {
         .clips
         .values()
         .filter_map(|c| {
-            let clip_type = snapshot_clip_type(&c.clip_type)?;
+            let merged_clip_data: Vec<SnapshotMergedClipEntry> = c
+                .merged_clip_data
+                .as_ref()
+                .map(|children| {
+                    children
+                        .iter()
+                        .filter_map(|child| {
+                            let mc_type = snapshot_clip_type(&child.clip_type)?;
+                            Some(SnapshotMergedClipEntry {
+                                id: child.id.clone(),
+                                clip_type: mc_type,
+                                display: TimeRange {
+                                    from: child.display.from,
+                                    to: child.display.to,
+                                },
+                                trim: TimeRange {
+                                    from: child.trim.from,
+                                    to: child.trim.to,
+                                },
+                                transform: Transform {
+                                    x: child.transform.x,
+                                    y: child.transform.y,
+                                    scale_x: child.transform.scale_x,
+                                    scale_y: child.transform.scale_y,
+                                    rotate: child.transform.rotate,
+                                    opacity: child.transform.opacity,
+                                    flip_x: child.transform.flip_x,
+                                    flip_y: child.transform.flip_y,
+                                    anchor_x: child.transform.anchor_x,
+                                    anchor_y: child.transform.anchor_y,
+                                },
+                                details: canonical_details(child, width, height),
+                                effects: snapshot_effects(child, width as f64, height as f64),
+                                keyframe_ids: child.keyframe_ids.clone(),
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let is_merged = c.is_merged || !merged_clip_data.is_empty();
+            let clip_type = if is_merged {
+                SnapshotClipType::Merged
+            } else {
+                snapshot_clip_type(&c.clip_type)?
+            };
             let details = canonical_details(c, width, height);
             let colormatte_color = if clip_type == SnapshotClipType::ColorMatte {
                 details
@@ -358,8 +403,8 @@ pub fn project_to_state(project: &Project) -> ProjectState {
                 keyframe_ids: c.keyframe_ids.clone(),
                 source_fps: c.source_fps,
                 source_duration: c.source_duration,
-                is_merged: c.is_merged,
-                merged_clip_data: Vec::new(),
+                is_merged,
+                merged_clip_data,
                 colormatte_color,
             })
         })

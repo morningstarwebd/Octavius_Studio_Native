@@ -55,23 +55,36 @@ pub struct ProviderMapBuild {
 /// with a `src` keeps the behaviour the export had before — a procedural clip
 /// that names a file still gets one provider attempt.
 fn cursor_candidates(project: &ProjectState) -> Vec<CursorCandidate> {
-    project
-        .clips
-        .iter()
-        .filter(|clip| clip.clip_type != ClipType::Audio)
-        .filter_map(|clip| {
-            let src = clip.details.get("src").and_then(|v| v.as_str())?.trim();
-            if src.is_empty() {
-                return None;
+    let mut candidates = Vec::new();
+    for clip in &project.clips {
+        if clip.clip_type != ClipType::Audio {
+            if let Some(src) = clip.details.get("src").and_then(|v| v.as_str()).map(str::trim) {
+                if !src.is_empty() {
+                    candidates.push(CursorCandidate::new(
+                        src,
+                        clip.id.clone(),
+                        clip.display.from,
+                        clip.display.to,
+                    ));
+                }
             }
-            Some(CursorCandidate::new(
-                src,
-                clip.id.clone(),
-                clip.display.from,
-                clip.display.to,
-            ))
-        })
-        .collect()
+        }
+        for entry in &clip.merged_clip_data {
+            if entry.clip_type != ClipType::Audio {
+                if let Some(src) = entry.details.get("src").and_then(|v| v.as_str()).map(str::trim) {
+                    if !src.is_empty() {
+                        candidates.push(CursorCandidate::new(
+                            src,
+                            entry.id.clone(),
+                            entry.display.from,
+                            entry.display.to,
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    candidates
 }
 
 /// The clip pairs joined by a transition.

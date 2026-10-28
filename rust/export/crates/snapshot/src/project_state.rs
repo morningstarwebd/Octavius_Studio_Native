@@ -198,22 +198,29 @@ impl ProjectState {
             .clips
             .into_iter()
             .map(|c| -> Result<Clip> {
-                let clip_type = match c.clip_type.as_str() {
-                    "video" => ClipType::Video,
-                    "image" => ClipType::Image,
-                    "text" => ClipType::Text,
-                    "caption" => ClipType::Caption,
-                    "audio" => ClipType::Audio,
-                    "adjustment" => ClipType::Adjustment,
-                    "colormatte" | "color-matte" => ClipType::ColorMatte,
-                    "merged" => ClipType::Merged,
-                    "shape" => ClipType::Shape,
-                    "motion-graphic" => ClipType::MotionGraphic,
-                    "illustration" => ClipType::Illustration,
-                    "overlay" => ClipType::Overlay,
-                    // Never silently coerce unknown types into Video.
-                    other => {
-                        anyhow::bail!("unsupported clip type '{other}' in snapshot")
+                let is_merged = c.is_merged.unwrap_or(false)
+                    || c.clip_type == "merged"
+                    || c.merged_clip_data.as_ref().map_or(false, |d| !d.is_empty());
+                let clip_type = if is_merged {
+                    ClipType::Merged
+                } else {
+                    match c.clip_type.as_str() {
+                        "video" => ClipType::Video,
+                        "image" => ClipType::Image,
+                        "text" => ClipType::Text,
+                        "caption" => ClipType::Caption,
+                        "audio" => ClipType::Audio,
+                        "adjustment" => ClipType::Adjustment,
+                        "colormatte" | "color-matte" => ClipType::ColorMatte,
+                        "merged" => ClipType::Merged,
+                        "shape" => ClipType::Shape,
+                        "motion-graphic" => ClipType::MotionGraphic,
+                        "illustration" => ClipType::Illustration,
+                        "overlay" => ClipType::Overlay,
+                        // Never silently coerce unknown types into Video.
+                        other => {
+                            anyhow::bail!("unsupported clip type '{other}' in snapshot")
+                        }
                     }
                 };
 
@@ -269,7 +276,7 @@ impl ProjectState {
                     keyframe_ids: c.keyframe_ids,
                     source_fps: c.source_fps,
                     source_duration: c.source_duration,
-                    is_merged: c.is_merged.unwrap_or(false),
+                    is_merged,
                     merged_clip_data,
                     colormatte_color,
                 })
@@ -511,5 +518,16 @@ mod tests {
         assert_eq!(t.rotate, 45.0);
         assert_eq!(t.anchor_x, 0.5);
         assert_eq!(t.anchor_y, 0.5);
+    }
+
+    #[test]
+    fn from_snapshot_maps_merged_clip_type() {
+        let mut snap = base_snapshot();
+        // Editor sends type "video" with is_merged: true
+        snap.clips[0].clip_type = "video".to_string();
+        snap.clips[0].is_merged = Some(true);
+        let state = ProjectState::from_snapshot(snap).unwrap();
+        assert_eq!(state.clips[0].clip_type, ClipType::Merged);
+        assert!(state.clips[0].is_merged);
     }
 }
