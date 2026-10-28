@@ -12,8 +12,14 @@ struct WipeParams {
     res_y: f32,
     width: f32,
     height: f32,
-    pad0: f32, pad1: f32, pad2: f32, pad3: f32,
-    pad4: f32, pad5: f32, pad6: f32, pad7: f32,
+    angle: f32,
+    feather: f32,
+    border_width: f32,
+    border_r: f32,
+    border_g: f32,
+    border_b: f32,
+    glow: f32,
+    amount: f32,
 };
 @group(0) @binding(3) var<uniform> params: WipeParams;
 
@@ -392,6 +398,89 @@ fn fs_mask_wipe(input: VertexOutput) -> @location(0) vec4<f32> {
 
     // Fallback: cross dissolve.
     return mix(color_a, color_b, p);
+}
+
+@fragment
+fn fs_linear_wipe(input: VertexOutput) -> @location(0) vec4<f32> {
+    let uv = input.uv;
+    let a = textureSample(texture_a, input_sampler, uv);
+    let b = textureSample(texture_b, input_sampler, uv);
+
+    let rad = radians(params.angle);
+    let dx = sin(rad);
+    let dy = -cos(rad);
+    let w = params.res_x;
+    let h = params.res_y;
+
+    let lo = min(0.0, w * dx) + min(0.0, h * dy);
+    let hi = max(0.0, w * dx) + max(0.0, h * dy);
+
+    let aa = 1.0;
+    let m = params.border_width + params.feather + 2.0 * aa + 1.0 + (hi - lo) * 0.01;
+    let thr = lo - m + params.progress * (hi - lo + 2.0 * m);
+
+    let x = uv.x * w;
+    let y = uv.y * h;
+    let d = x * dx + y * dy - thr;
+
+    let s = (params.feather + aa) * 0.5;
+    let kb = 1.0 - smoothstep(-s, s, d);
+    var ko = kb;
+    if (params.border_width > 0.0) {
+        ko = 1.0 - smoothstep(params.border_width - s, params.border_width + s, d);
+    }
+    ko = max(ko, kb);
+
+    let border_color = vec4<f32>(params.border_r, params.border_g, params.border_b, 1.0);
+    return a * (1.0 - ko) + border_color * (ko - kb) + b * kb;
+}
+
+@fragment
+fn fs_soft_wipe(input: VertexOutput) -> @location(0) vec4<f32> {
+    return fs_linear_wipe(input);
+}
+
+@fragment
+fn fs_neon_wipe(input: VertexOutput) -> @location(0) vec4<f32> {
+    let uv = input.uv;
+    let a = textureSample(texture_a, input_sampler, uv);
+    let b = textureSample(texture_b, input_sampler, uv);
+
+    let rad = radians(params.angle);
+    let dx = sin(rad);
+    let dy = -cos(rad);
+    let w = params.res_x;
+    let h = params.res_y;
+
+    let glow = max(params.glow, 1.0);
+    let amt = params.amount;
+
+    let lo = min(0.0, w * dx) + min(0.0, h * dy);
+    let hi = max(0.0, w * dx) + max(0.0, h * dy);
+
+    let m = glow * 0.5 + 2.0;
+    let thr = lo - m + params.progress * (hi - lo + 2.0 * m);
+    let fade = min(min(params.progress * 10.0, (1.0 - params.progress) * 10.0), 1.0);
+
+    let x = uv.x * w;
+    let y = uv.y * h;
+    let d = x * dx + y * dy - thr;
+
+    let aa = 1.0;
+    let s = aa * 0.5;
+    let kb = 1.0 - smoothstep(-s, s, d);
+    let base = mix(a, b, kb);
+
+    let d_core = d / (glow * 0.08);
+    let core = exp(-d_core * d_core);
+    let halo = exp(-abs(d) / (glow * 0.5));
+    let k = (core * 1.5 + halo * 0.8) * amt * fade;
+
+    let col = vec4<f32>(params.border_r, params.border_g, params.border_b, 1.0);
+    return vec4<f32>(
+        base.rgb + col.rgb * k,
+        clamp(base.a + max(k, 0.0), 0.0, 1.0)
+    );
 }
 ";
 
