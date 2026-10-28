@@ -1,3 +1,8 @@
+#[cfg(test)]
+use crate::pipeline as pipe;
+#[cfg(not(test))]
+use ner_runtime::pipeline as pipe;
+
 use crate::export_diag;
 use crate::lifecycle::LifecycleManager;
 use ner_audio::AudioMixer;
@@ -597,7 +602,7 @@ pub(crate) async fn run_export_pipeline(
                 duration_secs: 0.0,
             }
         });
-    let mixed_audio = ner_runtime::pipeline::slice_audio_to_window(
+    let mixed_audio = pipe::slice_audio_to_window(
         mixed_audio,
         start_frame,
         u64::from(snapshot.end_frame),
@@ -1000,7 +1005,7 @@ pub(crate) async fn run_export_pipeline(
         }
 
         // G-A: evaluation is absolute-timeline-time based; offset by start_frame
-        let time_ms = ner_runtime::pipeline::frame_time_ms(start_frame, frame_idx, fps);
+        let time_ms = pipe::frame_time_ms(start_frame, frame_idx, fps);
 
         // DIAG: log complete timing chain
         info!(
