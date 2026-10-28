@@ -119,21 +119,25 @@ export function usePreviewRenderStatus(): UsePreviewRenderStatus {
 			// shortcut), else the marks this hook can see (menu-bar item).
 			const { markIn, markOut } = marksRef.current;
 			const fromMs =
-				detail?.fromMs ??
-				(markIn != null && markOut != null && markIn !== markOut
+				detail?.fromMs !== undefined
+					? detail.fromMs
+					: markIn != null && markOut != null
 					? Math.min(markIn, markOut)
-					: undefined);
+					: markIn != null
+					? markIn
+					: undefined;
 			const toMs =
-				detail?.toMs ??
-				(fromMs !== undefined && markIn != null && markOut != null
+				detail?.toMs !== undefined
+					? detail.toMs
+					: markIn != null && markOut != null
 					? Math.max(markIn, markOut)
-					: undefined);
-			void client
-				.generate(fromMs, toMs, detail?.tier)
-				.then(() => setLastError(null), failure);
+					: markOut != null
+					? markOut
+					: undefined;
 			void client
 				.setEnabled(true)
-				.then(() => undefined, failure);
+				.then(() => client.generate(fromMs, toMs, detail?.tier))
+				.then(() => setLastError(null), failure);
 		};
 		window.addEventListener(PREVIEW_RENDER_IN_TO_OUT_EVENT, handler);
 		return () =>
@@ -158,11 +162,10 @@ export function usePreviewRenderStatus(): UsePreviewRenderStatus {
 	);
 	const requestInToOut = useCallback(
 		(fromMs?: number, toMs?: number, tier?: NativePreviewRenderTier) => {
-			void client.generate(fromMs, toMs, tier).then(
-				() => setLastError(null),
-				failure,
-			);
-			void client.setEnabled(true).then(() => undefined, failure);
+			void client
+				.setEnabled(true)
+				.then(() => client.generate(fromMs, toMs, tier))
+				.then(() => setLastError(null), failure);
 		},
 		[client, failure],
 	);
