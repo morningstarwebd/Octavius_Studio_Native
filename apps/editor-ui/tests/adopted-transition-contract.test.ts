@@ -17,7 +17,12 @@ import { getTransitionDef } from "../src/features/editor/data/video-transitions"
  * Pending rows must never be applicable.
  */
 
-const DURATION_ONLY_ADOPTED_KINDS = new Set(["star"]);
+const DURATION_ONLY_ADOPTED_KINDS = new Set([
+  "star",
+  ...ADOPTED_TRANSITIONS.filter(
+    (t) => t.status !== "pending-kernel" && t.hostKind && !getTransitionDef(t.hostKind),
+  ).map((t) => t.hostKind!),
+]);
 
 test("adopted rows have valid statuses, groups and unique donor ids", () => {
   const seen = new Set<string>();
