@@ -383,6 +383,108 @@ pub fn compute_transition_progress(
     apply_easing(raw, &transition.easing)
 }
 
+/// When `transition.reverse` is set, invert the spatial sweep/motion direction
+/// while preserving endpoint continuity (p remains monotonic 0 -> 1: Clip A at
+/// transition start, Clip B at transition end).
+pub fn apply_spatial_reverse(kind: &str, params: &mut std::collections::HashMap<String, f64>) {
+    params.insert("reverse".to_string(), 1.0);
+
+    // Invert angle-based sweeps by 180 degrees
+    let is_angle_wipe = matches!(
+        kind,
+        "linear-wipe"
+            | "soft-wipe"
+            | "neon-wipe"
+            | "clock-wipe"
+            | "radial-wipe"
+            | "pinwheel"
+            | "wedge-wipe"
+            | "fi-star-wipe-impact"
+            | "directional_blur_transition"
+    );
+    if is_angle_wipe
+        || params.contains_key("angle")
+        || params.contains_key("startAngle")
+        || params.contains_key("start_angle")
+    {
+        let current_angle = params.get("angle").copied().unwrap_or(0.0);
+        params.insert("angle".to_string(), (current_angle + 180.0) % 360.0);
+        if let Some(sa) = params.get_mut("startAngle") {
+            *sa = (*sa + 180.0) % 360.0;
+        }
+        if let Some(sa) = params.get_mut("start_angle") {
+            *sa = (*sa + 180.0) % 360.0;
+        }
+    }
+
+    // Invert direction-based sweeps
+    let is_core_dir = matches!(kind, "wipe" | "slide" | "whip" | "push" | "band-slide");
+    let is_vendor_dir = matches!(
+        kind,
+        "panel_wipe"
+            | "stretch_wipe"
+            | "shape_flow"
+            | "push"
+            | "slide"
+            | "whip"
+            | "roll"
+            | "roll_3d"
+            | "film_roll"
+            | "stretch"
+            | "block_motion"
+            | "flip_motion"
+            | "spin_3d"
+            | "spinback_3d"
+            | "fold_motion"
+            | "pull_motion"
+            | "spring_motion"
+            | "travel_motion"
+            | "mirror_transition"
+            | "wave"
+            | "whip_legacy"
+            | "push_legacy"
+            | "slide_legacy"
+            | "fi-block-motion"
+            | "fi-pop-motion"
+            | "fi-pull-motion"
+            | "fi-spring-motion"
+            | "fi-stretch-impact"
+            | "fi-motion-camera"
+            | "fi-motion-tween"
+            | "fi-film-roll"
+            | "fi-mirror-impact"
+            | "fi-panel-wipe"
+            | "fi-plateau-wipe"
+            | "fi-stretch-wipe"
+            | "fi-wave-impact"
+    );
+
+    if is_vendor_dir {
+        // Vendor convention: 0=North, 1=East, 2=South, 3=West
+        // Inverting sweep: 0 <-> 2, 1 <-> 3
+        let current_dir = params.get("direction").copied().unwrap_or(3.0) as i32;
+        let rev_dir = match current_dir {
+            0 => 2,
+            1 => 3,
+            2 => 0,
+            _ => 1,
+        };
+        params.insert("direction".to_string(), rev_dir as f64);
+    } else if is_core_dir || params.contains_key("direction") {
+        // Core Octavius wipe/slide convention: 0=Left, 1=Right, 2=Top, 3=Bottom
+        // Inverting sweep: 0 <-> 1, 2 <-> 3
+        let default_dir = if matches!(kind, "slide" | "whip") { 1.0 } else { 0.0 };
+        let current_dir = params.get("direction").copied().unwrap_or(default_dir) as i32;
+        let rev_dir = match current_dir {
+            0 => 1,
+            1 => 0,
+            2 => 3,
+            _ => 2,
+        };
+        params.insert("direction".to_string(), rev_dir as f64);
+    }
+}
+
 pub fn evaluate_transitions(
     project: &ProjectState,
     ctx: &FrameContext,
@@ -545,6 +647,9 @@ pub fn evaluate_transitions(
                     } else {
                         transition.resolved_controls.clone()
                     };
+                    if transition.reverse {
+                        apply_spatial_reverse(&transition.kind, &mut clip.transition_params);
+                    }
                     clip.transition_progress = progress;
                     // No real pair clip — the builder substitutes opaque black.
                     // IN: the clip is the INCOMING side (black → clip).
@@ -594,6 +699,9 @@ pub fn evaluate_transitions(
                         } else {
                             transition.resolved_controls.clone()
                         };
+                        if transition.reverse {
+                            apply_spatial_reverse(&transition.kind, &mut clip.transition_params);
+                        }
                         clip.transition_progress = progress;
                         // Store the paired clip ID so the render graph builder can wire them together
                         if clip.clip_id == transition.outgoing_clip_id {
@@ -609,36 +717,38 @@ pub fn evaluate_transitions(
                 }
             }
 
-            if clip.clip_id == transition.outgoing_clip_id {
-                let old_opacity = clip.transition_opacity;
-                // For additive-dissolve, outgoing opacity stays at 1.0 (additive blend)
-                // For all other transitions, outgoing fades out via opacity
-                clip.transition_opacity = if transition.kind == "additive-dissolve" {
-                    1.0
-                } else {
-                    1.0 - progress
-                };
-                if log_this {
-                    info!(
-                        "[TRANSITION] frame={} outgoing_clip={} opacity: {:.3} -> {:.3} kind={}",
-                        frame_idx,
-                        clip.clip_id,
-                        old_opacity,
-                        clip.transition_opacity,
-                        transition.kind
-                    );
+            if is_dissolve {
+                if clip.clip_id == transition.outgoing_clip_id {
+                    let old_opacity = clip.transition_opacity;
+                    // For additive-dissolve, outgoing opacity stays at 1.0 (additive blend)
+                    // For all other dissolve transitions, outgoing fades out via opacity
+                    clip.transition_opacity = if transition.kind == "additive-dissolve" {
+                        1.0
+                    } else {
+                        1.0 - progress
+                    };
+                    if log_this {
+                        info!(
+                            "[TRANSITION] frame={} outgoing_clip={} opacity: {:.3} -> {:.3} kind={}",
+                            frame_idx,
+                            clip.clip_id,
+                            old_opacity,
+                            clip.transition_opacity,
+                            transition.kind
+                        );
+                    }
                 }
-            }
-            if Some(&clip.clip_id) == transition.incoming_clip_id.as_ref() {
-                let old_opacity = clip.transition_opacity;
-                clip.transition_opacity = progress;
-                clip.additive_blend = transition.kind == "additive-dissolve";
-                if log_this {
-                    info!(
-                        "[TRANSITION] frame={} incoming_clip={} opacity: {:.3} -> {:.3} kind={} additive_blend={}",
-                        frame_idx, clip.clip_id, old_opacity, clip.transition_opacity,
-                        transition.kind, clip.additive_blend
-                    );
+                if Some(&clip.clip_id) == transition.incoming_clip_id.as_ref() {
+                    let old_opacity = clip.transition_opacity;
+                    clip.transition_opacity = progress;
+                    clip.additive_blend = transition.kind == "additive-dissolve";
+                    if log_this {
+                        info!(
+                            "[TRANSITION] frame={} incoming_clip={} opacity: {:.3} -> {:.3} kind={} additive_blend={}",
+                            frame_idx, clip.clip_id, old_opacity, clip.transition_opacity,
+                            transition.kind, clip.additive_blend
+                        );
+                    }
                 }
             }
         }
@@ -922,6 +1032,7 @@ mod tests {
             resolved_controls: std::collections::HashMap::new(),
             alignment: "center".to_string(),
             placement: TransitionPlacement::Between,
+            reverse: false,
         }
     }
 
@@ -1095,5 +1206,88 @@ mod tests {
             std::format!("{:?}", overlap.render_window.status),
             "Unrenderable"
         );
+    }
+
+    /// Reverse flag preserves temporal endpoint continuity (p monotonic 0 -> 1:
+    /// Clip A at start, Clip B at end) while inverting spatial sweep direction.
+    #[test]
+    fn transition_reverse_preserves_endpoints_and_inverts_spatial_sweep() {
+        let a = make_clip("clip-a", (0.0, 1000.0), (0.0, 2000.0));
+        let b = make_clip("clip-b", (1000.0, 2000.0), (0.0, 2000.0));
+        let mut t_fwd = make_transition(400.0);
+        t_fwd.reverse = false;
+        let mut t_rev = make_transition(400.0);
+        t_rev.reverse = true;
+
+        let overlap_fwd = compute_transition_overlap(&t_fwd, Some(&a), Some(&b));
+        let overlap_rev = compute_transition_overlap(&t_rev, Some(&a), Some(&b));
+
+        // Center alignment: window is [800ms, 1200ms], duration 400ms.
+        let ctx_start = FrameContext {
+            frame_index: 0,
+            time_ms: 800.0,
+            fps: 30.0,
+            width: 1920,
+            height: 1080,
+            cancellation: CancellationToken::new(),
+            measurer: None,
+        };
+        let ctx_end = FrameContext {
+            frame_index: 12,
+            time_ms: 1200.0,
+            fps: 30.0,
+            width: 1920,
+            height: 1080,
+            cancellation: CancellationToken::new(),
+            measurer: None,
+        };
+        let ctx_mid = FrameContext {
+            frame_index: 3,
+            time_ms: 900.0,
+            fps: 30.0,
+            width: 1920,
+            height: 1080,
+            cancellation: CancellationToken::new(),
+            measurer: None,
+        };
+
+        // 1. Endpoint continuity: both forward and reverse start at 0.0 (Clip A) and end at 1.0 (Clip B)
+        assert_eq!(compute_transition_progress(&t_fwd, &overlap_fwd, &ctx_start), 0.0);
+        assert_eq!(compute_transition_progress(&t_rev, &overlap_rev, &ctx_start), 0.0);
+        assert_eq!(compute_transition_progress(&t_fwd, &overlap_fwd, &ctx_end), 1.0);
+        assert_eq!(compute_transition_progress(&t_rev, &overlap_rev, &ctx_end), 1.0);
+
+        // At mid-frame 900ms, progress is identical (0.25)
+        let p_fwd = compute_transition_progress(&t_fwd, &overlap_fwd, &ctx_mid);
+        let p_rev = compute_transition_progress(&t_rev, &overlap_rev, &ctx_mid);
+        assert!((p_fwd - 0.25).abs() < 1e-12);
+        assert!((p_rev - 0.25).abs() < 1e-12);
+
+        // 2. Spatial sweep inversion:
+        // Wipe direction 0.0 (left-to-right) inverts to 1.0 (right-to-left)
+        let mut wipe_params = std::collections::HashMap::from([("direction".to_string(), 0.0)]);
+        apply_spatial_reverse("wipe", &mut wipe_params);
+        assert_eq!(wipe_params.get("direction").copied(), Some(1.0));
+        assert_eq!(wipe_params.get("reverse").copied(), Some(1.0));
+
+        // Vendor motion: panel_wipe direction 3 (West) inverts to 1 (East)
+        let mut vendor_params = std::collections::HashMap::from([("direction".to_string(), 3.0)]);
+        apply_spatial_reverse("panel_wipe", &mut vendor_params);
+        assert_eq!(vendor_params.get("direction").copied(), Some(1.0));
+        assert_eq!(vendor_params.get("reverse").copied(), Some(1.0));
+
+        // Linear wipe angle 0.0 inverts to 180.0
+        let mut angle_params = std::collections::HashMap::from([("angle".to_string(), 0.0)]);
+        apply_spatial_reverse("linear-wipe", &mut angle_params);
+        assert_eq!(angle_params.get("angle").copied(), Some(180.0));
+        assert_eq!(angle_params.get("reverse").copied(), Some(1.0));
+
+        // Non-directional transition (cross-dissolve): ONLY inserts reverse, never adds direction or angle
+        let mut dissolve_params = std::collections::HashMap::from([("softness".to_string(), 0.5)]);
+        apply_spatial_reverse("cross-dissolve", &mut dissolve_params);
+        assert_eq!(dissolve_params.get("reverse").copied(), Some(1.0));
+        assert_eq!(dissolve_params.get("softness").copied(), Some(0.5));
+        assert!(!dissolve_params.contains_key("direction"), "non-directional transition must not gain direction parameter");
+        assert!(!dissolve_params.contains_key("angle"), "non-directional transition must not gain angle parameter");
     }
 }
