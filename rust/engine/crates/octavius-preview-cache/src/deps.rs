@@ -310,7 +310,21 @@ pub fn project_chunk(
     let window_end_ms =
         crate::time::time_of_frame(frames.end_exclusive.saturating_add(footprint.after), fps);
 
-    // 1. Every track. Always.
+    // 1. Clips whose display window intersects the (footprint-extended)
+    //    window.
+    let mut clips: Vec<ClipProjection> = state
+        .clips
+        .iter()
+        .filter(|c| c.display.to > window_start_ms && c.display.from < window_end_ms)
+        .map(project_clip)
+        .collect();
+
+    let clip_ids_in_chunk: std::collections::HashSet<&str> =
+        clips.iter().map(|c| c.id.as_str()).collect();
+
+    // 2. Every track: clip_ids is scoped to clips intersecting this chunk,
+    //    so adding/editing clips elsewhere on the timeline does not invalidate
+    //    unaffected chunks.
     let mut tracks: Vec<TrackProjection> = state
         .tracks
         .iter()
@@ -320,19 +334,15 @@ pub fn project_chunk(
             order: t.order,
             muted: t.muted,
             hidden: t.hidden,
-            clip_ids: t.clip_ids.clone(),
+            clip_ids: t
+                .clip_ids
+                .iter()
+                .filter(|id| clip_ids_in_chunk.contains(id.as_str()))
+                .cloned()
+                .collect(),
         })
         .collect();
     tracks.sort_by(|a, b| a.id.cmp(&b.id));
-
-    // 2. Clips whose display window intersects the (footprint-extended)
-    //    window.
-    let mut clips: Vec<ClipProjection> = state
-        .clips
-        .iter()
-        .filter(|c| c.display.to > window_start_ms && c.display.from < window_end_ms)
-        .map(project_clip)
-        .collect();
 
     // 3. Transitions whose RENDER WINDOW intersects, plus both partners.
     let mut transitions: Vec<TransitionProjection> = Vec::new();
@@ -732,6 +742,83 @@ mod tests {
         codes.sort_unstable();
         codes.dedup();
         assert_eq!(codes.len(), all.len(), "clip type codes must be unique");
+    }
+
+    #[test]
+    fn adding_clip_outside_chunk_preserves_dependency_hash() {
+        let track = ner_snapshot::Track {
+            id: "track-1".into(),
+            track_type: "video".into(),
+            order: 0,
+            muted: false,
+            hidden: false,
+            clip_ids: vec!["clip-1".into()],
+        };
+        let clip1 = ner_snapshot::Clip {
+            id: "clip-1".into(),
+            name: "Clip 1".into(),
+            clip_type: ner_snapshot::ClipType::Video,
+            track_id: "track-1".into(),
+            display: ner_protocol::snapshot::TimeRange { from: 0.0, to: 1000.0 },
+            trim: ner_protocol::snapshot::TimeRange { from: 0.0, to: 1000.0 },
+            transform: ner_protocol::snapshot::Transform::default(),
+            details: HashMap::new(),
+            effects: Vec::new(),
+            keyframe_ids: Vec::new(),
+            source_fps: Some(30.0),
+            source_duration: Some(1000.0),
+            is_merged: false,
+            merged_clip_data: Vec::new(),
+            colormatte_color: None,
+        };
+        let mut state = ner_snapshot::ProjectState {
+            width: 1920,
+            height: 1080,
+            fps: 30.0,
+            total_frames: 300,
+            duration_ms: 10000.0,
+            background: ner_protocol::snapshot::Background::default(),
+            global_grading: ner_protocol::snapshot::GlobalGrading::default(),
+            tracks: vec![track.clone()],
+            clips: vec![clip1.clone()],
+            transitions: Vec::new(),
+            keyframe_tracks: HashMap::new(),
+            fonts: Vec::new(),
+        };
+
+        let chunk = FrameRange::new(0, 60);
+        let proj1 = project_chunk(&state, chunk, 30.0, AssetIdentityIndex::empty(), TemporalFootprint::frame_local()).unwrap();
+        let mut w1 = CanonicalWriter::new();
+        proj1.write_canonical(&mut w1).unwrap();
+        let hash1 = crate::canonical::sha256_hex(w1.as_slice());
+
+        // Now add clip-2 at 10000ms..12000ms (frames 300..360, far outside chunk 0..60).
+        let clip2 = ner_snapshot::Clip {
+            id: "clip-2".into(),
+            name: "Clip 2".into(),
+            clip_type: ner_snapshot::ClipType::Video,
+            track_id: "track-1".into(),
+            display: ner_protocol::snapshot::TimeRange { from: 10000.0, to: 12000.0 },
+            trim: ner_protocol::snapshot::TimeRange { from: 0.0, to: 2000.0 },
+            transform: ner_protocol::snapshot::Transform::default(),
+            details: HashMap::new(),
+            effects: Vec::new(),
+            keyframe_ids: Vec::new(),
+            source_fps: Some(30.0),
+            source_duration: Some(2000.0),
+            is_merged: false,
+            merged_clip_data: Vec::new(),
+            colormatte_color: None,
+        };
+        state.tracks[0].clip_ids.push("clip-2".into());
+        state.clips.push(clip2);
+
+        let proj2 = project_chunk(&state, chunk, 30.0, AssetIdentityIndex::empty(), TemporalFootprint::frame_local()).unwrap();
+        let mut w2 = CanonicalWriter::new();
+        proj2.write_canonical(&mut w2).unwrap();
+        let hash2 = crate::canonical::sha256_hex(w2.as_slice());
+
+        assert_eq!(hash1, hash2, "Adding a clip outside chunk 0..60 must not alter chunk 0..60 dependency hash");
     }
 
     #[test]
