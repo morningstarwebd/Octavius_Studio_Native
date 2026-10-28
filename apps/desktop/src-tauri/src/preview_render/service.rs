@@ -335,6 +335,9 @@ impl PreviewRenderService {
             // "Preview Render is disabled" notice).
             return Err("preview_render_disabled".into());
         }
+        if state.preview_snapshot.rebuild_due() {
+            let _ = crate::preview_loop::warmer_and_rebuilder::ensure_snapshot(state);
+        }
         let Some(context) = sync_context(&self.shared, state) else {
             return Err("no_sequence".into());
         };
@@ -342,21 +345,38 @@ impl PreviewRenderService {
             return Err("no_snapshot".into());
         };
         let fps = context.fps;
+        let total_frames = sequence_frame_count(&snapshot.state);
 
-        // The marked range, or the whole sequence transport range.
+        // The marked range (or full sequence when marks are absent).
         let (start_frame, end_frame_exclusive) = match (from_ms, to_ms) {
-            (Some(from), Some(to)) if to > from => (
-                octavius_preview_cache::time::range_start_frame(from, fps),
-                octavius_preview_cache::time::range_end_frame(to, fps),
-            ),
-            _ => (0, sequence_frame_count(&snapshot.state)),
+            (Some(from), Some(to)) => {
+                let s = octavius_preview_cache::time::range_start_frame(from.min(to), fps);
+                let e = octavius_preview_cache::time::range_end_frame(from.max(to), fps);
+                (s.clamp(0, total_frames), e.clamp(0, total_frames))
+            }
+            (Some(from), None) => {
+                let s = octavius_preview_cache::time::range_start_frame(from, fps);
+                (s.clamp(0, total_frames), total_frames)
+            }
+            (None, Some(to)) => {
+                let e = octavius_preview_cache::time::range_end_frame(to, fps);
+                (0, e.clamp(0, total_frames))
+            }
+            (None, None) => (0, total_frames),
         };
         if end_frame_exclusive <= start_frame {
             return Err("empty_range".into());
         }
         let frames = FrameRange::new(start_frame, end_frame_exclusive);
-        let chunk_frames = chunk_frames_for(CHUNK_SECONDS, fps);
-        let chunks = plan_chunks(frames, chunk_frames).map_err(|e| e.to_string())?;
+        let chunks: Vec<FrameRange> = context
+            .chunks
+            .iter()
+            .copied()
+            .filter(|c| c.intersects(&frames))
+            .collect();
+        if chunks.is_empty() {
+            return Err("empty_range".into());
+        }
 
         // Every chunk's expected key is computed HERE, at enqueue time,
         // from the CURRENT snapshot — the worker re-validates before it
@@ -391,6 +411,30 @@ impl PreviewRenderService {
             cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         self.shared.status.set_active_job(Some(job.id.clone()));
+        let mut queued_dtos = Vec::with_capacity(job.chunks.len());
+        for chunk in &job.chunks {
+            if let Some(existing) = self.shared.store.lookup(&chunk.key) {
+                if existing.status == PersistedArtifactStatus::Ready {
+                    continue;
+                }
+            }
+            queued_dtos.push((
+                chunk.frames,
+                SegmentStatusDto {
+                    start_frame: chunk.frames.start_inclusive,
+                    end_frame_exclusive: chunk.frames.end_exclusive,
+                    state: "queued".to_string(),
+                    expected_key_hash: chunk.key.short_hash().to_string(),
+                    completed_frames: 0,
+                    total_frames: chunk.frames.len().max(0) as u64,
+                    failure_code: None,
+                    failure_message: None,
+                },
+            ));
+        }
+        if !queued_dtos.is_empty() {
+            self.shared.status.publish(queued_dtos);
+        }
         let outcome = self.shared.queue.enqueue(job);
         // Both workers wake: the bake worker picks the job up, the reader
         // sees queued chunks appear in its table pass.
@@ -650,10 +694,14 @@ pub(super) fn rebuild_table(
         // very chunk. A rebuild must never downgrade live progress to a
         // terminal or missing state — the bake worker owns that chunk's
         // status until it finishes or fails.
-        if shared.status.current_state(frames) == Some("rendering".to_string())
-            || shared.status.current_state(frames) == Some("queued".to_string())
-        {
-            continue;
+        // Genuinely failed chunks for the current key remain visibly failed.
+        if let Some(current) = shared.status.current_status(frames) {
+            if current.state == "rendering" || current.state == "queued" {
+                continue;
+            }
+            if current.state == "failed" && current.expected_key_hash == key.short_hash() {
+                continue;
+            }
         }
         updates.push((
             *frames,
