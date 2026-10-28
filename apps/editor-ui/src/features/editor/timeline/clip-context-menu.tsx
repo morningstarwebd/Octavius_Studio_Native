@@ -82,6 +82,7 @@ interface ClipContextMenuProps {
   onGroup?: () => void;
   onUngroup?: () => void;
   isGrouped?: boolean;
+  onRenderInToOut?: () => void;
 }
 
 interface MenuItem {
@@ -128,6 +129,7 @@ export default function ClipContextMenu({
   onGroup,
   onUngroup,
   isGrouped,
+  onRenderInToOut,
 }: ClipContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const submenuRef = useRef<HTMLDivElement>(null);
@@ -181,10 +183,8 @@ export default function ClipContextMenu({
     { label: "Clear", icon: Trash2, onClick: onClear },
     { label: "Ripple Delete", icon: Move, onClick: onRippleDelete },
     { separator: true },
-    // Phase 5: "Render (Local Pre-render)" and "Restore Unrendered" drove the
-    // WebM segment cache, which existed only to feed the Remotion player. The
-    // native monitor renders every frame from the engine, so there is nothing
-    // to pre-render and nothing to restore.
+    { label: "Render Previews In-to-Out", onClick: onRenderInToOut },
+    { separator: true },
     { label: "Auto Cut Silence", icon: Scissors, onClick: onAutoCutSilence, disabled: clipType === "text" || clipType === "image" || clipType === "caption" },
     { label: "Rotoscope Subject...", icon: Scissors, onClick: onRotoscope, disabled: clipType !== "video" },
     { separator: true },
