@@ -26,7 +26,9 @@ pub struct GpuDeviceInner {
     pub(crate) queue: wgpu::Queue,
     pub adapter_info: wgpu::AdapterInfo,
     pub(crate) limits: wgpu::Limits,
-    /// Set to true when the device is suspected lost (recovery not yet implemented)
+    /// Set to true when the device is suspected lost
+    /// (`set_device_lost_callback` below writes it; [`GpuDevice::is_lost`]
+    /// reads it; the recovery boundary in the preview context consumes it)
     pub(crate) device_lost: Arc<AtomicBool>,
 }
 
@@ -84,6 +86,37 @@ impl GpuDevice {
             .await?;
 
         let limits = device.limits();
+
+        // Device-loss signal (the executor's `is_lost` gate reads this flag):
+        // wgpu-core invokes the callback exactly once when the underlying HAL
+        // device dies (driver reset, adapter removal), on the thread that
+        // detected it — hence `Send`. Capturing a flag clone (not `self`) is
+        // what keeps the callback alive independently of the wrapper that
+        // registered it.
+        let lost_flag = device_lost.clone();
+        device.set_device_lost_callback(move |reason, message| {
+            tracing::error!(
+                target: "native_preview",
+                reason = ?reason,
+                message = message,
+                "[GPU] device LOST (flag set; preview recovery boundary will retire it)"
+            );
+            lost_flag.store(true, Ordering::SeqCst);
+        });
+
+        // wgpu 0.19's DEFAULT uncaptured-error handler panics. After a real
+        // loss the device is invalid, so every remaining create/submit on it
+        // becomes a validation error — without this handler each one would
+        // panic the calling worker (the live render worker runs under
+        // `run_guarded`, which records and RE-RAISES: a dead worker, not a
+        // recovery). Logging instead degrades a lost or buggy device to
+        // per-frame executor failures and the existing per-frame CPU
+        // fallback, while the loss flag above drives the one-time
+        // retirement. Errors still surface per frame in logs; nothing is
+        // silently swallowed.
+        device.on_uncaptured_error(Box::new(|error| {
+            tracing::error!("[GPU] uncaptured wgpu error: {error}");
+        }));
 
         tracing::info!(
             "[GPU] Device initialized: max_texture_dimension_2d={}",

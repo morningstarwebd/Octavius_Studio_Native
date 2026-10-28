@@ -98,6 +98,14 @@ impl RenderGraphExecutor {
             .map_or(false, |t| t.is_cancelled())
     }
 
+    /// Whether wgpu has reported THIS executor's device lost (the flag the
+    /// device-loss callback sets). The per-frame `execute` gate
+    /// (`device.is_lost()`) bails on it; the preview's recovery boundary uses
+    /// it to retire the whole GPU pipeline. False when the device is healthy.
+    pub fn is_device_lost(&self) -> bool {
+        self.device.is_lost()
+    }
+
     /// Store the render worker's per-tick counter for correlated logging.
     pub fn set_live_tick(&mut self, tick: u64) {
         self.live_tick = tick;
