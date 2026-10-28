@@ -658,12 +658,59 @@ export function getTransitionDef(kind: string): VideoTransitionDef | undefined {
     whip_legacy: "whip",
     slide_legacy: "slide",
     cross_zoom_legacy: "cross-zoom",
-    morph_cut: "cross-dissolve",
   };
   if (DONOR_LEGACY_ALIAS[kind] !== undefined) kind = DONOR_LEGACY_ALIAS[kind];
   if (kind === "cross-dissolve") kind = "fade";
-  return VIDEO_TRANSITIONS.find((t) => t.kind === kind);
+  return VIDEO_TRANSITIONS.find((t) => t.kind === kind) ?? ADOPTED_VIDEO_TRANSITIONS.find((t) => t.kind === kind);
 }
+
+export const ADOPTED_VIDEO_TRANSITIONS: VideoTransitionDef[] = [
+  {
+    id: "t-linear-wipe",
+    kind: "linear-wipe",
+    name: "Linear Wipe",
+    category: "wipe",
+    description: "Donor-faithful linear field wipe with angle, feather, and border controls.",
+    defaultDuration: 0.5,
+    controls: [
+      durationControl,
+      { key: "angle", label: "Angle", type: "range", default: 90, min: 0, max: 360, step: 1, unit: "°" },
+      { key: "feather", label: "Feather", type: "range", default: 0, min: 0, max: 1000, step: 1, unit: "px" },
+      { key: "border_width", label: "Border Width", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "px" },
+      { key: "border_color", label: "Border Color", type: "color", default: "#000000" },
+    ],
+  },
+  {
+    id: "t-soft-wipe",
+    kind: "soft-wipe",
+    name: "Soft Wipe",
+    category: "wipe",
+    description: "Linear field wipe with wide soft feather.",
+    defaultDuration: 0.5,
+    controls: [
+      durationControl,
+      { key: "angle", label: "Angle", type: "range", default: 90, min: 0, max: 360, step: 1, unit: "°" },
+      { key: "feather", label: "Feather", type: "range", default: 300, min: 0, max: 1000, step: 1, unit: "px" },
+      { key: "border_width", label: "Border Width", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "px" },
+      { key: "border_color", label: "Border Color", type: "color", default: "#000000" },
+    ],
+  },
+  {
+    id: "t-neon-wipe",
+    kind: "neon-wipe",
+    name: "Neon Wipe",
+    category: "wipe",
+    description: "Field wipe with luminous neon core and glowing halo.",
+    defaultDuration: 0.5,
+    controls: [
+      durationControl,
+      { key: "angle", label: "Angle", type: "range", default: 90, min: 0, max: 360, step: 1, unit: "°" },
+      { key: "glow", label: "Glow Width", type: "range", default: 40, min: 1, max: 200, step: 1, unit: "px" },
+      { key: "amount", label: "Glow Intensity", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%" },
+      { key: "color", label: "Neon Color", type: "color", default: "#33e6ff" },
+    ],
+  },
+];
 
 export function getTransitionsByCategory(category: TransitionCategory): VideoTransitionDef[] {
   return VIDEO_TRANSITIONS.filter((t) => t.category === category);
