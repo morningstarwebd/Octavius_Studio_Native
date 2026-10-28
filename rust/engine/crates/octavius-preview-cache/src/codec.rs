@@ -139,6 +139,8 @@ impl PreviewCodecPolicy {
                     "3".into(),
                     "-pix_fmt".into(),
                     "yuv444p".into(),
+                    "-f".into(),
+                    "matroska".into(),
                 ]);
             }
             Self::ProxyH264 { crf } => {
@@ -157,6 +159,8 @@ impl PreviewCodecPolicy {
                     "0".into(),
                     "-pix_fmt".into(),
                     "yuv420p".into(),
+                    "-f".into(),
+                    "mp4".into(),
                 ]);
             }
         }
