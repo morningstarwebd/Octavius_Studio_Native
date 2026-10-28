@@ -162,3 +162,71 @@ pub fn probe_segment(
     }
     SegmentProbe::parse(&String::from_utf8_lossy(&output.stdout))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fps::FpsKey;
+
+    #[test]
+    fn encode_with_tmp_extension_succeeds_with_explicit_muxer_format() {
+        let ffmpeg = Path::new("ffmpeg");
+        let ffprobe = Path::new("ffprobe");
+        let temp = std::env::temp_dir().join("test_segment_explicit_format.tmp");
+        let policy = PreviewCodecPolicy::ProxyH264 { crf: 18 };
+        let mut encoder = match PreviewSegmentEncoder::open(
+            ffmpeg,
+            &temp,
+            16,
+            16,
+            FpsKey::from_fps(30.0).unwrap(),
+            &policy,
+        ) {
+            Ok(e) => e,
+            Err(_) => return, // if ffmpeg not installed in test environment
+        };
+        let frame = vec![0u8; 16 * 16 * 4];
+        encoder.write_frame(&frame).unwrap();
+        encoder.write_frame(&frame).unwrap();
+        let final_path = encoder.finish().unwrap();
+        let probe = probe_segment(ffprobe, &final_path).unwrap();
+        probe
+            .validate(16, 16, 2, policy.expected_pix_fmt())
+            .unwrap();
+        let _ = std::fs::remove_file(&final_path);
+        assert_eq!(probe.frame_count, 2);
+        assert_eq!(probe.width, 16);
+        assert_eq!(probe.height, 16);
+    }
+
+    #[test]
+    fn encode_and_probe_round_trip() {
+        let ffmpeg = Path::new("ffmpeg");
+        let ffprobe = Path::new("ffprobe");
+        let temp = std::env::temp_dir().join("test_segment.mp4");
+        let policy = PreviewCodecPolicy::ProxyH264 { crf: 18 };
+        let mut encoder = match PreviewSegmentEncoder::open(
+            ffmpeg,
+            &temp,
+            16,
+            16,
+            FpsKey::from_fps(30.0).unwrap(),
+            &policy,
+        ) {
+            Ok(e) => e,
+            Err(_) => return,
+        };
+        let frame = vec![0u8; 16 * 16 * 4];
+        encoder.write_frame(&frame).unwrap();
+        encoder.write_frame(&frame).unwrap();
+        let final_path = encoder.finish().unwrap();
+        let probe = probe_segment(ffprobe, &final_path).unwrap();
+        probe
+            .validate(16, 16, 2, policy.expected_pix_fmt())
+            .unwrap();
+        let _ = std::fs::remove_file(&final_path);
+        assert_eq!(probe.frame_count, 2);
+        assert_eq!(probe.width, 16);
+        assert_eq!(probe.height, 16);
+    }
+}
