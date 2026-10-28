@@ -346,6 +346,109 @@ mod tests {
     }
 
     #[test]
+    fn transition_reverse_preserves_endpoint_continuity_and_inverts_wipe_playback() {
+        let mut p = cut_project();
+        reduce(
+            &mut p,
+            apply_transition(
+                "a",
+                Some("b".to_string()),
+                "wipe",
+                400.0,
+                HashMap::new(),
+                Some(TransitionAlignment::Center),
+                Some(TransitionEasing::Linear),
+                Some(false),
+                Some(TransitionPlacement::Between),
+            ),
+        );
+        // Transition window is [800ms, 1200ms]
+        // 1. Forward playback endpoint continuity:
+        let (r_start_fwd, b_start_fwd) = channel_means(&p, 800.0);
+        let (r_end_fwd, b_end_fwd) = channel_means(&p, 1200.0);
+        assert!(r_start_fwd > 200 && b_start_fwd < 50, "start must be pure Clip A (Red): ({r_start_fwd}, {b_start_fwd})");
+        assert!(r_end_fwd < 50 && b_end_fwd > 200, "end must be pure Clip B (Blue): ({r_end_fwd}, {b_end_fwd})");
+
+        let mid_fwd = render(&p, 1000.0);
+
+        // Update transition to reverse: true
+        let id = p.transitions.values().next().unwrap().id.clone();
+        reduce(
+            &mut p,
+            update_transition(&id, serde_json::json!({"reverse": true})),
+        );
+
+        // 2. Reverse playback endpoint continuity: must strictly preserve endpoints (no flashing/jumping to B at t=800)
+        let (r_start_rev, b_start_rev) = channel_means(&p, 800.0);
+        let (r_end_rev, b_end_rev) = channel_means(&p, 1200.0);
+        assert!(r_start_rev > 200 && b_start_rev < 50, "reversed start must still be pure Clip A (Red): ({r_start_rev}, {b_start_rev})");
+        assert!(r_end_rev < 50 && b_end_rev > 200, "reversed end must still be pure Clip B (Blue): ({r_end_rev}, {b_end_rev})");
+
+        let mid_rev = render(&p, 1000.0);
+
+        // 3. Mid-frame spatial inversion: forward wipe sweeps left-to-right, reversed wipe sweeps right-to-left
+        assert_ne!(mid_fwd, mid_rev, "reversed wipe must invert spatial sweep at mid-frame");
+
+        // 4. Angular wipe (linear-wipe) playback reversal
+        let mut p_lw = cut_project();
+        reduce(
+            &mut p_lw,
+            apply_transition(
+                "a",
+                Some("b".to_string()),
+                "linear-wipe",
+                400.0,
+                HashMap::from([("angle".to_string(), serde_json::json!(0.0))]),
+                Some(TransitionAlignment::Center),
+                Some(TransitionEasing::Linear),
+                Some(false),
+                Some(TransitionPlacement::Between),
+            ),
+        );
+        let mid_lw_fwd = render(&p_lw, 1000.0);
+        let id_lw = p_lw.transitions.values().next().unwrap().id.clone();
+        reduce(
+            &mut p_lw,
+            update_transition(&id_lw, serde_json::json!({"reverse": true})),
+        );
+        let (r_lw_0, b_lw_0) = channel_means(&p_lw, 800.0);
+        let (r_lw_1, b_lw_1) = channel_means(&p_lw, 1200.0);
+        assert!(r_lw_0 > 200 && b_lw_0 < 50, "linear-wipe rev start must be pure Red");
+        assert!(r_lw_1 < 50 && b_lw_1 > 200, "linear-wipe rev end must be pure Blue");
+        let mid_lw_rev = render(&p_lw, 1000.0);
+        assert_ne!(mid_lw_fwd, mid_lw_rev, "linear-wipe reverse must invert sweep angle");
+
+        // 5. Vendor motion (panel_wipe) playback reversal
+        let mut p_pw = cut_project();
+        reduce(
+            &mut p_pw,
+            apply_transition(
+                "a",
+                Some("b".to_string()),
+                "panel_wipe",
+                400.0,
+                HashMap::from([("direction".to_string(), serde_json::json!(3.0))]),
+                Some(TransitionAlignment::Center),
+                Some(TransitionEasing::Linear),
+                Some(false),
+                Some(TransitionPlacement::Between),
+            ),
+        );
+        let mid_pw_fwd = render(&p_pw, 1000.0);
+        let id_pw = p_pw.transitions.values().next().unwrap().id.clone();
+        reduce(
+            &mut p_pw,
+            update_transition(&id_pw, serde_json::json!({"reverse": true})),
+        );
+        let (r_pw_0, b_pw_0) = channel_means(&p_pw, 800.0);
+        let (r_pw_1, b_pw_1) = channel_means(&p_pw, 1200.0);
+        assert!(r_pw_0 > 200 && b_pw_0 < 50, "panel_wipe rev start must be pure Red");
+        assert!(r_pw_1 < 50 && b_pw_1 > 200, "panel_wipe rev end must be pure Blue");
+        let mid_pw_rev = render(&p_pw, 1000.0);
+        assert_ne!(mid_pw_fwd, mid_pw_rev, "panel_wipe reverse must invert motion vector");
+    }
+
+    #[test]
     fn removal_restores_the_hard_cut_and_replacement_changes_output() {
         let mut p = cut_project();
         between_fade(&mut p, 500.0);
