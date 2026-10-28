@@ -226,6 +226,15 @@ impl StatusBroadcaster {
             .get(&(range.start_inclusive, range.end_exclusive))
             .map(|s| s.state.clone())
     }
+
+    /// The full published status dto for one chunk range, if any.
+    pub fn current_status(&self, range: &FrameRange) -> Option<SegmentStatusDto> {
+        let inner = self.inner.lock();
+        inner
+            .segments
+            .get(&(range.start_inclusive, range.end_exclusive))
+            .cloned()
+    }
 }
 
 /// Terminal-bypass coalesce interval: ~8 Hz for progress.
