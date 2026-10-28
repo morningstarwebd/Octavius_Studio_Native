@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ner_evaluation::types::EvaluatedFrame;
 use ner_evaluation::EvaluationEngine;
@@ -116,6 +116,14 @@ enum GpuRender {
     Unavailable,
 }
 
+/// How long a FAILED device-loss recovery keeps the context on CPU before it
+/// tries to acquire a replacement device again. Bounds the cost of a machine
+/// whose GPU cannot come back: without it, an adapter-less re-init would run
+/// every frame (a per-frame rebuild loop). A SUCCESSFUL recovery clears the
+/// cooldown immediately. Losses detected on a healthy machine never reach it
+/// — the first post-loss rebuild attempt happens on the very next frame.
+const GPU_RECOVERY_COOLDOWN: Duration = Duration::from_secs(5);
+
 /// Persistent per-worker render resources for the live preview.
 ///
 /// WHY THIS EXISTS
@@ -143,9 +151,24 @@ pub struct PreviewRenderContext {
     gpu_policy: GpuBackendPolicy,
     /// The GPU pipeline, once initialization succeeded. `None` +
     /// `gpu_init_attempted == false` means "not tried yet"; `None` + `true`
-    /// means "tried, no adapter" — never retried for this context.
+    /// means "tried, no adapter" — never retried for this context (the one
+    /// exception is device-loss recovery below, which resets the flag so a
+    /// replacement device can be acquired).
     gpu: Option<GpuPreviewSlot>,
     gpu_init_attempted: bool,
+    /// Device-loss recovery state. `gpu_recovering` is true from the frame
+    /// a lost device was detected and retired until a replacement device is
+    /// successfully attached; while it is set, a FAILED re-initialization
+    /// arms `gpu_recover_after` (a cooldown) so a machine whose GPU cannot
+    /// come back retries at most once per cooldown instead of rebuilding —
+    /// and paying a failed acquisition — every frame. A healthy first-frame
+    /// failure (no adapter at all) keeps the pre-recovery behaviour:
+    /// permanent CPU for this context, no cooldown, no retry.
+    gpu_recovering: bool,
+    gpu_recover_after: Option<Instant>,
+    /// How many recovery re-initializations this context has attempted.
+    /// Diagnostic: the cooldown test reads it to prove the retry cadence.
+    gpu_recovery_attempts: u64,
     /// Handle to the process-wide warm device, when this context
     /// participates in sharing. Read (clone-or-nothing) on first frame;
     /// published into after a successful cold init. Never blocks on I/O.
@@ -261,6 +284,20 @@ impl PreviewRenderContext {
         self.gpu_init_us
     }
 
+    /// How many device-loss recovery re-initializations were attempted.
+    /// Zero unless a lost device was detected and retired by this context.
+    pub fn gpu_recovery_attempts(&self) -> u64 {
+        self.gpu_recovery_attempts
+    }
+
+    /// True while a FAILED device-loss recovery is still inside its cooldown:
+    /// re-initialization is withheld for this frame so a GPU that cannot
+    /// come back is retried at most once per [`GPU_RECOVERY_COOLDOWN`].
+    fn gpu_recovery_cooldown_active(&self) -> bool {
+        self.gpu_recover_after
+            .is_some_and(|until| Instant::now() < until)
+    }
+
     /// Feed the backend a frame rendered on; returns `true` the first time and
     /// after every flip, `false` when it is unchanged. Lets the desktop log
     /// one line per backend transition instead of one per frame.
@@ -324,12 +361,22 @@ impl PreviewRenderContext {
                     raster_h,
                     font_store: Arc::clone(font_store),
                 });
+                self.gpu_recovering = false;
+                self.gpu_recover_after = None;
             } else if self.gpu_policy == GpuBackendPolicy::Shared {
                 // `Shared` stills never pay cold acquisition: without a warm
                 // device this frame is a CPU frame, with the same fail-loudly
                 // verdict the still path has always had.
                 return Ok(GpuRender::Unavailable);
-            } else if !self.gpu_init_attempted {
+            } else if self.gpu_recovery_cooldown_active() {
+                // Device-loss recovery failed recently: stay CPU this frame
+                // instead of paying another failed acquisition every frame.
+                return Ok(GpuRender::Unavailable);
+            } else if !self.gpu_init_attempted || self.gpu_recovering {
+                // First-frame init (the `!attempted` arm — attempted flips
+                // true below before the build, so a failed first init never
+                // retries), or a device-loss recovery attempt: the cooldown
+                // gate above already throttled the retry cadence.
                 // One-time, first-frame cold initialization. Deliberately
                 // lazy: a context that renders once never owns a device, and
                 // a context that never renders never pays the (hundreds of
@@ -342,6 +389,12 @@ impl PreviewRenderContext {
                 // second acquisition and racing to publish. Contexts without
                 // a shared slot (tests, one-shot harnesses) initialize
                 // directly, exactly as before.
+                if self.gpu_recovering {
+                    // Attempt bookkeeping for the recovery path: the cooldown
+                    // test (and the field log) reads this to prove a failed
+                    // recovery retries at cooldown cadence, not per frame.
+                    self.gpu_recovery_attempts += 1;
+                }
                 self.gpu_init_attempted = true;
                 let t0 = Instant::now();
                 let device = match self.shared_device.clone() {
@@ -370,10 +423,48 @@ impl PreviewRenderContext {
                         raster_h,
                         font_store: Arc::clone(font_store),
                     });
+                    // Recovery succeeded: a replacement device is live, so
+                    // clear the cooldown and let healthy-device behaviour
+                    // resume from here.
+                    self.gpu_recovering = false;
+                    self.gpu_recover_after = None;
+                } else if self.gpu_recovering {
+                    // A recovery rebuild failed (no adapter to replace a lost
+                    // device with). Arm the cooldown so the next attempt is
+                    // at most one per `GPU_RECOVERY_COOLDOWN` instead of one
+                    // per frame. A FIRST-frame failure does NOT enter
+                    // recovery — `gpu_init_attempted` stays true and the
+                    // session stays CPU exactly as before this integration.
+                    self.gpu_recover_after = Some(Instant::now() + GPU_RECOVERY_COOLDOWN);
                 }
                 // No adapter: `self.gpu` stays `None` with `gpu_init_attempted`
                 // set, so the session stays on CPU without retrying every frame.
             }
+        }
+        // Device-loss recovery boundary, checked every frame the slot
+        // exists. wgpu's lost callback (see `GpuDevice::new`) is the signal;
+        // when it fires, everything built from that device — pipelines,
+        // readback buffers, held media textures — is invalid and must never
+        // render again. Retire the whole slot, remove the lost device from
+        // the shared slot (so stills and the next rebuild cannot clone it),
+        // and let THIS frame fall through to the CPU renderer below. The
+        // next frame re-enters the lazy-init path above as if uninitialized
+        // (warm-reuse first, then a cold acquisition through the existing
+        // single-flight primitive). The loss itself is logged by the device
+        // callback, the shared-slot retirement by `retire_if_lost`, and the
+        // resulting GPU→CPU path flip by the shell's backend transition line.
+        if self
+            .gpu
+            .as_ref()
+            .is_some_and(|slot| slot.pipeline.gpu_device_lost())
+        {
+            if let Some(shared) = &self.shared_device {
+                shared.retire_if_lost();
+            }
+            self.gpu = None;
+            self.gpu_init_attempted = false;
+            self.gpu_recovering = true;
+            return Ok(GpuRender::Unavailable);
         }
         let Some(slot) = self.gpu.as_mut() else {
             return Ok(GpuRender::Unavailable);

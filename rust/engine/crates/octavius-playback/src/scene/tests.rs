@@ -876,6 +876,105 @@ use octavius_core::model::*;
         }
     }
 
+    /// Device-loss recovery across the shared boundary (full state chain):
+    /// a healthy context renders GPU → the device reports lost → the next
+    /// frame retires the slot AND the shared device and renders CPU → the
+    /// frame after that acquires a replacement through the existing
+    /// single-flight path. With an adapter the replacement publishes and the
+    /// GPU resumes; without one the attempt fails, arms the cooldown, and
+    /// subsequent frames stay CPU with ZERO further attempts (no per-frame
+    /// rebuild loop). Skipped on machines without an adapter — the recovery
+    /// chain needs a device to lose.
+    #[test]
+    fn device_loss_recovers_across_the_shared_boundary() {
+        let p = project_with_clip();
+        let state = project_to_state(&p);
+        let fps = scene_fps(&p);
+        let providers: HashMap<String, Arc<dyn ner_decoder::FrameProvider>> = HashMap::new();
+        let font_store = Arc::new(FontStore::new());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let shared = SharedGpuDevice::default();
+        let mut ctx = PreviewRenderContext::new_live_preview_shared(shared.clone());
+
+        let warm_backend = render_one_frame(
+            &mut ctx, &state, fps, &providers, &font_store, &cancel, 2000.0,
+        );
+        if !ctx.gpu_pipeline_ready() {
+            eprintln!("SKIP device_loss_recovers_across_the_shared_boundary: no GPU adapter available");
+            return;
+        }
+        assert_eq!(warm_backend, PreviewBackend::Gpu);
+        assert!(shared.is_warm());
+
+        // Simulate wgpu's lost callback having fired: the flag is shared by
+        // every holder of the device (the slot's copy, the context's
+        // executor, this test's clone), so marking this clone marks them all.
+        let device = shared.get().expect("warm device is published");
+        device.mark_lost();
+
+        // The frame AFTER the loss: retired at the boundary, this frame is
+        // CPU, and the shared slot is empty again so nothing can clone the
+        // dead device.
+        let loss_frame_backend = render_one_frame(
+            &mut ctx, &state, fps, &providers, &font_store, &cancel, 2000.0,
+        );
+        assert_eq!(loss_frame_backend, PreviewBackend::Cpu);
+        assert!(
+            !shared.is_warm(),
+            "the lost device must be retired from the shared slot"
+        );
+        assert!(!ctx.gpu_pipeline_ready());
+        assert_eq!(
+            ctx.gpu_recovery_attempts(),
+            0,
+            "the loss frame retires; it must not yet pay a rebuild"
+        );
+
+        // The NEXT frame re-enters lazy init as if uninitialized: with an
+        // adapter it acquires a replacement device and the GPU resumes.
+        let recovery_backend = render_one_frame(
+            &mut ctx, &state, fps, &providers, &font_store, &cancel, 2000.0,
+        );
+        assert_eq!(ctx.gpu_recovery_attempts(), 1);
+        if recovery_backend == PreviewBackend::Gpu {
+            assert!(
+                shared.is_warm(),
+                "a successful recovery publishes the replacement device"
+            );
+            assert!(ctx.gpu_pipeline_ready());
+            // And a further frame renders on the replacement without
+            // touching recovery again.
+            let resumed_backend = render_one_frame(
+                &mut ctx, &state, fps, &providers, &font_store, &cancel, 2000.0,
+            );
+            assert_eq!(resumed_backend, PreviewBackend::Gpu);
+            assert_eq!(
+                ctx.gpu_recovery_attempts(),
+                1,
+                "steady state after recovery must not attempt again"
+            );
+        } else {
+            assert_eq!(
+                recovery_backend, PreviewBackend::Cpu,
+                "a failed recovery attempt must fall back to CPU"
+            );
+            // Failed recovery arms the cooldown: several immediate frames
+            // stay CPU with NO further acquisition attempts (no per-frame
+            // rebuild loop).
+            for i in 0..3 {
+                let backend = render_one_frame(
+                    &mut ctx, &state, fps, &providers, &font_store, &cancel, 2000.0,
+                );
+                assert_eq!(backend, PreviewBackend::Cpu, "cooldown frame {i}");
+            }
+            assert_eq!(
+                ctx.gpu_recovery_attempts(),
+                1,
+                "the cooldown must bound recovery to one attempt per window"
+            );
+        }
+    }
+
     /// A `Shared` still with no warm device anywhere renders CPU and probes
     /// nothing: cold-app seeks stay fast and identical to the old behaviour.
     #[test]
