@@ -1791,6 +1791,7 @@ dependencies = [
  "image",
  "ner-protocol",
  "serde_json",
+ "sha2",
  "symphonia",
  "thiserror 1.0.69",
  "tokio",
