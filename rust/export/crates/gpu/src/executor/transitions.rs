@@ -642,6 +642,44 @@ impl RenderGraphExecutor {
                     .or_else(|| params.get("height"))
                     .map(|v| *v as f32)
                     .unwrap_or(def_height);
+                let angle = params
+                    .get("angle")
+                    .or_else(|| params.get("u_angle"))
+                    .map(|v| *v as f32)
+                    .unwrap_or(90.0);
+                let def_feather = match kind {
+                    "soft-wipe" => 300.0,
+                    _ => 0.0,
+                };
+                let feather = params
+                    .get("feather")
+                    .or_else(|| params.get("u_feather"))
+                    .map(|v| *v as f32)
+                    .unwrap_or(def_feather);
+                let border_width = params
+                    .get("border_width")
+                    .or_else(|| params.get("borderWidth"))
+                    .map(|v| *v as f32)
+                    .unwrap_or(0.0);
+                let (border_r, border_g, border_b) = if kind == "neon-wipe" {
+                    let r = params.get("colorR").copied().unwrap_or(0.2) as f32;
+                    let g = params.get("colorG").copied().unwrap_or(0.9) as f32;
+                    let b = params.get("colorB").copied().unwrap_or(1.0) as f32;
+                    (r, g, b)
+                } else {
+                    let r = params.get("border_colorR").or_else(|| params.get("borderColorR")).copied().unwrap_or(0.0) as f32;
+                    let g = params.get("border_colorG").or_else(|| params.get("borderColorG")).copied().unwrap_or(0.0) as f32;
+                    let b = params.get("border_colorB").or_else(|| params.get("borderColorB")).copied().unwrap_or(0.0) as f32;
+                    (r, g, b)
+                };
+                let glow = params
+                    .get("glow")
+                    .map(|v| *v as f32)
+                    .unwrap_or(40.0);
+                let amount = params
+                    .get("amount")
+                    .map(|v| *v as f32 / 100.0)
+                    .unwrap_or(1.0);
                 let arc = self.get_or_create_wipe_pipeline(kind)?;
                 let (ref pipeline, ref layout) = *arc;
                 let pp: [f32; 16] = [
@@ -653,14 +691,14 @@ impl RenderGraphExecutor {
                     h as f32,
                     width,
                     height,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
+                    angle,
+                    feather,
+                    border_width,
+                    border_r,
+                    border_g,
+                    border_b,
+                    glow,
+                    amount,
                 ];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("wipe_ubo_{}", node_id)),
@@ -1588,18 +1626,9 @@ impl RenderGraphExecutor {
             }
 
             other_kind => {
-                tracing::error!(
-                    "[GPU] Transition '{}' reached default arm after normalization; forcing cross-dissolve fallback",
+                anyhow::bail!(
+                    "[GPU] Transition '{}' has no WGSL shader; cannot render on GPU",
                     other_kind
-                );
-                return self.render_transition(
-                    node_id,
-                    input_a,
-                    input_b,
-                    progress,
-                    "cross-dissolve",
-                    params,
-                    previous,
                 );
             }
         }
