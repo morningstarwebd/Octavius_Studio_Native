@@ -328,6 +328,9 @@ const SUPPORTED_18: &[&str] = &[
     "fi-glitch-2",
     "fi-blur-to-color",
     "vr-spherical-blur",
+    "linear-wipe",
+    "soft-wipe",
+    "neon-wipe",
 ];
 
 #[test]
