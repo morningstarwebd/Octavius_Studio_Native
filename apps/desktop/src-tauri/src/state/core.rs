@@ -426,6 +426,9 @@ impl AppState {
             .lock()
             .set_revision(self.preview_snapshot.revision());
         self.bump_preview_generation();
+        // Wake the snapshot rebuilder thread so it starts rebuilding the
+        // snapshot and opening new media providers without waiting the 6s retry timeout.
+        self.preview_waker.notify();
         // Wake the preview-render reader worker NOW instead of waiting its
         // 200 ms beat: the table rebuild (new revision → new expected keys)
         // and the skip-marker clear start one beat earlier, so the green bar
