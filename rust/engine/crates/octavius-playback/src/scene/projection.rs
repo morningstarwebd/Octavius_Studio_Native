@@ -445,6 +445,7 @@ pub fn project_to_state(project: &Project) -> ProjectState {
                 ),
                 alignment: alignment_str(&t.alignment).to_string(),
                 placement,
+                reverse: t.reverse,
             }
         })
         .collect();
