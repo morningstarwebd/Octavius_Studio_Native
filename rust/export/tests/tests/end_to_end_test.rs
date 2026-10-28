@@ -468,26 +468,22 @@ async fn test_backend_allows_gpu_for_text() {
 }
 
 #[tokio::test]
-async fn test_backend_forces_cpu_for_global_grading() {
+async fn test_backend_supports_global_grading() {
     let snapshot = make_snapshot_with_grading();
     let gpu_registry = CapabilityRegistry::gpu_supported();
     let cpu_registry = CapabilityRegistry::cpu_supported();
     let report = analyze_project_requirements(&snapshot, &gpu_registry, &cpu_registry);
 
-    // Global grading not supported by either backend
+    // Global grading supported by both backends
     assert!(
-        !report.gpu_supported,
-        "GPU should reject project with global grading"
+        report.gpu_supported,
+        "GPU should support project with global grading"
     );
-    // CPU also rejects global grading
     assert!(
-        !report.cpu_supported,
-        "CPU should reject project with global grading"
+        report.cpu_supported,
+        "CPU should support project with global grading"
     );
-
-    // No backend can handle it
-    assert!(!report.any_backend_supported());
-    assert_eq!(report.preferred_backend(), None);
+    assert!(report.any_backend_supported());
 }
 
 #[tokio::test]
@@ -605,12 +601,16 @@ async fn test_backend_allows_gpu_for_supported_project() {
 
 #[tokio::test]
 async fn test_no_backend_rejects_project() {
-    // Project with text (GPU rejects) + global grading (both reject)
+    // Project with an unknown effect that neither backend supports
     let mut snapshot = make_snapshot_with_text();
-    snapshot.global_grading = GlobalGrading {
-        enabled: true,
-        params: HashMap::new(),
-    };
+    if let Some(clip) = snapshot.clips.first_mut() {
+        clip.applied_effects.push(ner_protocol::snapshot::Effect {
+            id: "e1".into(),
+            kind: "mystery-unsupported-effect".into(),
+            params: HashMap::new(),
+            enabled: true,
+        });
+    }
 
     let gpu_registry = CapabilityRegistry::gpu_supported();
     let cpu_registry = CapabilityRegistry::cpu_supported();

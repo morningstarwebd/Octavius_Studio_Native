@@ -199,21 +199,6 @@ pub fn analyze_project_requirements(
         }
     }
 
-    // 6. Global grading — neither backend supports it
-    if snapshot.global_grading.enabled {
-        let source = FeatureSource::Project;
-
-        gpu_unsupported.push(UnsupportedFeature {
-            feature: Capability::Effect(EffectKind::LumetriColor),
-            source: source.clone(),
-            reason: format!("Global grading not supported on GPU"),
-        });
-        cpu_unsupported.push(UnsupportedFeature {
-            feature: Capability::Effect(EffectKind::LumetriColor),
-            source: source.clone(),
-            reason: format!("Global grading not supported on CPU"),
-        });
-    }
 
     // Build reasons
     let gpu_reasons: Vec<String> = gpu_unsupported

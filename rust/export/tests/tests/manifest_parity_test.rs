@@ -313,29 +313,24 @@ fn analyzer_accepts_text_on_cpu() {
     );
 }
 
-/// Global grading: neither backend supports it.
+/// Global grading: supported on both backends.
 #[test]
-fn analyzer_rejects_global_grading_both() {
+fn analyzer_accepts_global_grading_both() {
     let mut s = base_snapshot();
     s.clips.push(video_clip("v1"));
     s.global_grading.enabled = true;
     let report = make_report(&s);
     assert!(
-        !report.gpu_supported,
-        "GPU should not support global grading"
+        report.gpu_supported,
+        "GPU should support global grading"
     );
     assert!(
-        !report.cpu_supported,
-        "CPU should not support global grading"
+        report.cpu_supported,
+        "CPU should support global grading"
     );
     assert!(
-        !report.any_backend_supported(),
-        "No backend should support global grading"
-    );
-    assert_eq!(
-        report.preferred_backend(),
-        None,
-        "No preferred backend when both are insufficient"
+        report.any_backend_supported(),
+        "At least one backend should support global grading"
     );
 }
 
@@ -415,23 +410,29 @@ fn analyzer_approves_supported_project_both() {
     );
 }
 
-/// No-backend case: text + global grading → both insufficient.
+/// No-backend case: unknown effect → both insufficient.
 #[test]
 fn analyzer_no_backend_rejects() {
     let mut s = base_snapshot();
-    s.clips.push(text_clip("t1"));
-    s.global_grading.enabled = true;
+    let mut clip = video_clip("v1");
+    clip.applied_effects.push(ner_protocol::snapshot::Effect {
+        id: "e1".into(),
+        kind: "mystery-unsupported-effect".into(),
+        params: Default::default(),
+        enabled: true,
+    });
+    s.clips.push(clip);
     let report = make_report(&s);
     assert!(
         !report.any_backend_supported(),
-        "No backend should handle text + global grading combination"
+        "No backend should handle unknown effect"
     );
     assert!(
         !report.gpu_supported,
-        "GPU should reject text + global grading"
+        "GPU should reject unknown effect"
     );
     assert!(
         !report.cpu_supported,
-        "CPU should reject global grading even though it supports text"
+        "CPU should reject unknown effect"
     );
 }

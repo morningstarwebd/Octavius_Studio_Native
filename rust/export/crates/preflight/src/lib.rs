@@ -248,16 +248,6 @@ impl PreflightChecker {
             }
         }
 
-        if snapshot.global_grading.enabled {
-            issues.push(PreflightIssue {
-                clip_id: "project".to_string(),
-                operation: "global_grading".to_string(),
-                family: "color_grading".to_string(),
-                severity: IssueSeverity::Unsupported,
-                detail: "Global grading is deserialized but not yet applied in the native renderer"
-                    .to_string(),
-            });
-        }
 
         let valid = structural.valid
             && !issues
@@ -318,15 +308,6 @@ impl PreflightChecker {
             }
         }
 
-        if project.global_grading.enabled {
-            issues.push(PreflightIssue {
-                clip_id: "project".to_string(),
-                operation: "global_grading".to_string(),
-                family: "color_grading".to_string(),
-                severity: IssueSeverity::Unsupported,
-                detail: "Global grading is not yet applied in the native renderer".to_string(),
-            });
-        }
 
         let valid = !issues
             .iter()

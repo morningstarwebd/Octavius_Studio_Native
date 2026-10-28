@@ -760,15 +760,13 @@ fn test_check_snapshot_unsupported_and_supported_combined() {
 }
 
 #[test]
-fn test_check_snapshot_global_grading_unsupported() {
+fn test_check_snapshot_global_grading_supported() {
     let mut snapshot = make_sample_snapshot();
     snapshot.global_grading.enabled = true;
 
     let checker = PreflightChecker::with_default_registry();
     let report = checker.check_snapshot(&snapshot);
-    assert!(report.has_blocking_issues());
-    let blocking = report.blocking_summary();
-    assert!(blocking.iter().any(|b| b.contains("global_grading")));
+    assert!(!report.has_blocking_issues());
 }
 
 #[test]
