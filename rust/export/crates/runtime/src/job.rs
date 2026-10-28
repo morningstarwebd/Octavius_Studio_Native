@@ -584,6 +584,7 @@ pub(crate) async fn run_export_pipeline(
     )
     .await;
 
+    let start_frame = u64::from(snapshot.start_frame);
     let audio_mixer = AudioMixer::new(48000, 2);
     let mixed_audio = audio_mixer
         .render_audio(&snapshot, &assets_dir)
@@ -596,6 +597,12 @@ pub(crate) async fn run_export_pipeline(
                 duration_secs: 0.0,
             }
         });
+    let mixed_audio = ner_runtime::pipeline::slice_audio_to_window(
+        mixed_audio,
+        start_frame,
+        u64::from(snapshot.end_frame),
+        fps,
+    );
 
     if cancellation.is_cancelled() {
         anyhow::bail!("Export cancelled");
@@ -992,7 +999,8 @@ pub(crate) async fn run_export_pipeline(
             .await;
         }
 
-        let time_ms = (frame_idx as f64 / fps as f64) * 1000.0;
+        // G-A: evaluation is absolute-timeline-time based; offset by start_frame
+        let time_ms = ner_runtime::pipeline::frame_time_ms(start_frame, frame_idx, fps);
 
         // DIAG: log complete timing chain
         info!(

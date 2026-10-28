@@ -96,6 +96,51 @@ fn progress(
     });
 }
 
+/// G-A: evaluation time of output frame `frame_idx`. Output frame 0 IS
+/// timeline frame `start_frame`, so the window OFFSETS evaluation time
+/// (`(start_frame + frame_idx) / fps`) rather than counting from 0.
+pub fn frame_time_ms(start_frame: u64, frame_idx: u64, fps: u32) -> f64 {
+    ((start_frame + frame_idx) as f64 / f64::from(fps.max(1))) * 1000.0
+}
+
+/// G-A helper: slice an interleaved mix to the export window
+/// `[start_frame, end_frame)` at `fps`. A window that starts at frame 0 is a
+/// no-op so the mixer's tail-padded output (contract §16) is preserved
+/// verbatim; only an offset window (mark-in > 0) is trimmed, and then both
+/// ends are trimmed so the muxed audio matches the video exactly — no
+/// pre-mark content at the head, no post-mark-out content at the tail.
+pub fn slice_audio_to_window(
+    mixed: ner_audio::MixedAudio,
+    start_frame: u64,
+    end_frame: u64,
+    fps: u32,
+) -> ner_audio::MixedAudio {
+    if start_frame == 0 {
+        return mixed;
+    }
+    let fps = f64::from(fps.max(1));
+    let channels = usize::from(mixed.channels.max(1));
+    let rate = f64::from(mixed.sample_rate.max(1));
+    let start_idx = ((start_frame as f64 / fps) * rate) as usize * channels;
+    let end_ms = (end_frame.max(start_frame) as f64 / fps) * 1000.0;
+    let end_idx = ((end_ms / 1000.0) * rate) as usize * channels;
+    let len = mixed.samples.len();
+    let start_idx = start_idx.min(len);
+    let end_idx = end_idx.clamp(start_idx, len);
+    let samples = mixed.samples[start_idx..end_idx].to_vec();
+    let duration_secs = if mixed.sample_rate > 0 {
+        samples.len() as f64 / channels as f64 / f64::from(mixed.sample_rate)
+    } else {
+        0.0
+    };
+    ner_audio::MixedAudio {
+        sample_rate: mixed.sample_rate,
+        channels: mixed.channels,
+        samples,
+        duration_secs,
+    }
+}
+
 /// Run the full export. Returns the summary; the caller (`service.rs`)
 /// delivers the exactly-once terminal [`Outcome`](crate::events::Outcome).
 pub async fn run_export_job(
@@ -122,6 +167,10 @@ pub async fn run_export_job(
 
     let total_frames = snapshot.total_frames as u64;
     let fps = settings.fps.max(1);
+    // G-A: `start_frame` is the first frame of the requested export window
+    // (mark-in). Frame 0 of the output file IS this timeline frame, so every
+    // evaluation below must run at absolute timeline time, offset by it.
+    let start_frame = u64::from(snapshot.start_frame);
     let start = Instant::now();
     let output_str = output_path.to_string_lossy().into_owned();
 
@@ -239,6 +288,15 @@ pub async fn run_export_job(
                 duration_secs: 0.0,
             }
         });
+    // G-A: the mixer places clips at ABSOLUTE timeline times
+    // (`clip.display.from / 1000`), so a marked window starting at
+    // `start_frame` would otherwise mux audio that begins at timeline 0 —
+    // pre-mark content leaking in and a duration longer than the video.
+    // Slice the interleaved mix to exactly the rendered window. The no-mark
+    // case (start_frame == 0) is passed through untouched so the mixer's
+    // contract §16 reverb tail keeps its current end-of-mix placement.
+    let mixed_audio =
+        slice_audio_to_window(mixed_audio, start_frame, u64::from(snapshot.end_frame), fps);
     if cancel.is_cancelled() {
         return Err(ExportError::Cancelled);
     }
@@ -451,7 +509,12 @@ pub async fn run_export_job(
                 "Rendering timeline",
             );
         }
-        let time_ms = (frame_idx as f64 / fps as f64) * 1000.0;
+        // G-A: evaluation is absolute-timeline-time based (clip_eval derives
+        // the source seek from `ctx.time_ms - display.from`), so the window
+        // must offset evaluation time — not just shorten the loop. Without
+        // this, markIn=5s produced a file of the right LENGTH holding the
+        // FIRST 5s of the timeline instead of the marked range.
+        let time_ms = frame_time_ms(start_frame, frame_idx, fps);
         let ctx = FrameContext {
             frame_index: frame_idx,
             time_ms,
@@ -1138,5 +1201,57 @@ mod tests {
         assert_ne!(a, b);
         assert_ne!(a, final_path);
         assert_eq!(a.parent(), final_path.parent());
+    }
+
+    /// G-A: output frame 0 IS timeline frame `start_frame`. A mark-in of 5s
+    /// at 30fps must evaluate its first output frame at 5000ms (not 0ms) and
+    /// its last output frame at `start + total − 1` frames.
+    #[test]
+    fn frame_time_offsets_evaluation_into_the_marked_window() {
+        let start_frame = 150; // markIn 5s @30fps
+        let total_frames = 60; // 2s window
+        assert_eq!(frame_time_ms(start_frame, 0, 30), 5000.0);
+        assert!((frame_time_ms(start_frame, total_frames - 1, 30) - 6966.666666666667).abs() < 1e-4);
+        // No marks: window starts at frame 0 — unchanged legacy behavior.
+        assert_eq!(frame_time_ms(0, 0, 30), 0.0);
+        assert!((frame_time_ms(0, 29, 30) - 966.6666666666666).abs() < 1e-4);
+    }
+
+    /// G-A: an offset window trims BOTH ends of the interleaved mix — no
+    /// pre-mark content at the head, no post-mark-out content at the tail.
+    fn window_mix(sample_rate: u32, channels: u16, count: usize) -> ner_audio::MixedAudio {
+        ner_audio::MixedAudio {
+            sample_rate,
+            channels,
+            samples: (0..count).map(|i| i as f32).collect(),
+            duration_secs: count as f64 / f64::from(sample_rate.max(1)),
+        }
+    }
+
+    #[test]
+    fn audio_window_slice_trims_both_ends() {
+        // 100 Hz mono, fps 10 → 10 samples per frame, 100 samples of timeline.
+        let mixed = window_mix(100, 1, 100);
+        let sliced = slice_audio_to_window(mixed, 2, 8, 10);
+        assert_eq!(sliced.samples.len(), 60, "frames [2,8) = 6 frames of audio");
+        assert_eq!(sliced.samples[0], 20.0, "head must start at timeline frame 2");
+        assert_eq!(sliced.samples[59], 79.0, "tail must end inside frame 8");
+        assert_eq!(sliced.duration_secs, 0.6);
+    }
+
+    #[test]
+    fn audio_window_slice_is_noop_without_mark_in() {
+        let mixed = window_mix(100, 1, 100);
+        let untouched = slice_audio_to_window(mixed, 0, 10, 10);
+        assert_eq!(untouched.samples.len(), 100, "tail-padded mix preserved verbatim");
+        assert_eq!(untouched.samples[0], 0.0);
+    }
+
+    #[test]
+    fn audio_window_slice_clamps_to_the_actual_mix() {
+        // Window starts past the mixed content → empty audio, no panic.
+        let sliced = slice_audio_to_window(window_mix(100, 1, 100), 50, 60, 10);
+        assert!(sliced.samples.is_empty());
+        assert_eq!(sliced.duration_secs, 0.0);
     }
 }

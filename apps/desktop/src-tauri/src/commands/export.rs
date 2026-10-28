@@ -381,10 +381,38 @@ fn spawn_export_worker(app: tauri::AppHandle) {
         } else {
             state.height
         };
-        let total = ((state.duration_ms / 1000.0) * f64::from(fps))
-            .round()
-            .max(1.0) as u32;
+        // G-A: honor mark-in/mark-out exactly like the WS snapshot builder
+        // (editor-ui snapshot.ts:64-68): the window defaults to
+        // [0, natural end from clips] and the frame range is derived from the
+        // unified fps. The runtime loop offsets evaluation time by
+        // `start_frame` and the audio mix is sliced to the same window, so the
+        // exported duration is the marked range, not the full project.
+        let natural_end_ms = project
+            .clips
+            .values()
+            .map(|c| c.display.to)
+            .fold(0.0, f64::max)
+            .round();
+        let window_end_ms = if natural_end_ms > 0.0 {
+            natural_end_ms
+        } else {
+            state.duration_ms
+        };
+        let start_ms = project.ui.mark_in.unwrap_or(0.0);
+        let end_ms = project.ui.mark_out.unwrap_or(window_end_ms);
+        let start_frame = ((start_ms / 1000.0) * f64::from(fps))
+            .floor()
+            .max(0.0)
+            .min(f64::from(u32::MAX)) as u32;
+        let end_frame = (((end_ms / 1000.0) * f64::from(fps))
+            .ceil()
+            .max(0.0)
+            .min(f64::from(u32::MAX)) as u32)
+        .max(start_frame);
+        let total = end_frame.saturating_sub(start_frame).max(1);
         snapshot.fps = f64::from(fps);
+        snapshot.start_frame = start_frame;
+        snapshot.end_frame = end_frame;
         snapshot.total_frames = total;
         snapshot.width = width;
         snapshot.height = height;
