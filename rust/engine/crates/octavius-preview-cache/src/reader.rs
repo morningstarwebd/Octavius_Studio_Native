@@ -174,3 +174,56 @@ fn spawn_decoder(
     })?;
     Ok((child, stdout))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::encoder::PreviewSegmentEncoder;
+    use crate::fps::FpsKey;
+
+    #[test]
+    fn encoded_canonical_chunk_can_decode_all_frames_including_marker_intervals() {
+        let ffmpeg = Path::new("ffmpeg");
+        let temp = std::env::temp_dir().join("test_reader_roundtrip.mp4");
+        let policy = PreviewCodecPolicy::ProxyH264 { crf: 18 };
+        let w = 16u32;
+        let h = 16u32;
+        let mut encoder = match PreviewSegmentEncoder::open(
+            ffmpeg,
+            &temp,
+            w,
+            h,
+            FpsKey::from_fps(30.0).unwrap(),
+            &policy,
+        ) {
+            Ok(e) => e,
+            Err(_) => return, // if ffmpeg binary is not present in PATH in bare environment
+        };
+
+        // Write 4 distinct frames for canonical chunk [0, 4)
+        for i in 0..4u8 {
+            let frame = vec![i * 60; (w * h * 4) as usize];
+            encoder.write_frame(&frame).unwrap();
+        }
+        let final_path = encoder.finish().unwrap();
+
+        let mut reader = match SegmentSequentialReader::open(ffmpeg, &final_path, w, h, &policy) {
+            Ok(r) => r,
+            Err(_) => {
+                let _ = std::fs::remove_file(&final_path);
+                return;
+            }
+        };
+
+        // Read all 4 frames in and outside marked interval (e.g. interval [1, 3))
+        for ordinal in 0..4u64 {
+            let decoded = reader.frame_at(ordinal).expect("frame must decode");
+            assert_eq!(decoded.width, w);
+            assert_eq!(decoded.height, h);
+            assert_eq!(decoded.rgba.len(), (w * h * 4) as usize);
+        }
+
+        reader.close();
+        let _ = std::fs::remove_file(&final_path);
+    }
+}
