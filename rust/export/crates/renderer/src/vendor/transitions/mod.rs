@@ -95,6 +95,7 @@ pub fn donor_id(kind: &str) -> String {
     match kind {
         "circle" => "iris_round".to_string(),
         "clockWipe" => "clock_wipe".to_string(),
+        "wipe" => "wipe_host".to_string(),
         other => other.replace('-', "_"),
     }
 }
