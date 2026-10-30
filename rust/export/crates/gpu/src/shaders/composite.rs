@@ -261,7 +261,6 @@ fn fs_composite(input: VertexOutput) -> @location(0) vec4<f32> {
 }
 ";
 
-
 /// Mask clip: alpha-clips the input texture using rectangle, oval, or custom
 /// polygon shapes with optional feather, corner radius, and opacity.
 pub const MASK_FRAGMENT: &str = r"
@@ -557,4 +556,3 @@ impl CompositeParams {
         }
     }
 }
-
