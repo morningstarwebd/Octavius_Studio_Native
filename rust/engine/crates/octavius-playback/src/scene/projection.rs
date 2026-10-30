@@ -5,12 +5,12 @@ use ner_evaluation::types::{CancellationToken, EvaluatedFrame, FrameContext};
 use ner_evaluation::EvaluationEngine;
 use ner_protocol::snapshot::{Background, Effect, Font, GlobalGrading, TimeRange, Transform};
 use ner_renderer::FontStore;
+pub use ner_snapshot::ProjectState;
 use ner_snapshot::{
     Clip as SnapshotClip, ClipType as SnapshotClipType, KeyframeTrack,
     MergedClipEntry as SnapshotMergedClipEntry, Track as SnapshotTrack,
     Transition as SnapshotTransition, TransitionPlacement as SnapshotPlacement,
 };
-pub use ner_snapshot::ProjectState;
 use octavius_core::keyframes::canonical_keyframe_tracks;
 use octavius_core::masks::{canonicalize_clip_masks, canonicalize_effect_masks};
 use octavius_core::model::{
