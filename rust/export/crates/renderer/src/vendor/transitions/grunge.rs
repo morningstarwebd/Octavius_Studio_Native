@@ -1,4 +1,4 @@
-﻿//! Vendored donor GRUNGE & DISTORT transitions.
+//! Vendored donor GRUNGE & DISTORT transitions.
 //!
 //! Source: `filmcraft-main/crates/render/src/transitions/grunge.rs`
 //! (220 lines, full file).
@@ -44,7 +44,7 @@
 use std::f32::consts::{PI, TAU};
 
 use super::frame::{Ctx, Image};
-use super::wipe::{WipeStyle, field_wipe};
+use super::wipe::{field_wipe, WipeStyle};
 use super::{
     add_light, bell, fbm, hash, luma, mid_mix, mix, over, paint, shutter, smoothstep, temporal,
     vnoise,
@@ -128,7 +128,11 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
         return None;
     }
     // The donor clamps the progress in `apply_scaled` (a NaN becomes 0).
-    let p = if c.p.is_finite() { c.p.clamp(0.0, 1.0) } else { 0.0 };
+    let p = if c.p.is_finite() {
+        c.p.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     if let Some(out) = endpoint(c, p) {
         return Some(out);
     }
@@ -144,11 +148,24 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
             let amp = amt * env * w * 0.15;
             paint(c.w, c.h, |x, y| {
                 // two block grids of different sizes, re-randomised a few times per second
-                let (bx, by) = ((x / (w / 8.0)).floor() as i32, (y / (h / 6.0)).floor() as i32);
-                let (cx, cy) = ((x / (w / 23.0)).floor() as i32, (y / (h / 13.0)).floor() as i32);
+                let (bx, by) = (
+                    (x / (w / 8.0)).floor() as i32,
+                    (y / (h / 6.0)).floor() as i32,
+                );
+                let (cx, cy) = (
+                    (x / (w / 23.0)).floor() as i32,
+                    (y / (h / 13.0)).floor() as i32,
+                );
                 let r = hash(bx, by, s.wrapping_add(frame as u32));
                 let fine = hash(cx, cy, s.wrapping_add(frame as u32 * 7 + 1));
-                let (ox, oy) = if r > 0.55 { ((hash(bx, by, s + 99) - 0.5) * amp, (hash(bx, by, s + 7) - 0.5) * amp * 0.3) } else { (0.0, 0.0) };
+                let (ox, oy) = if r > 0.55 {
+                    (
+                        (hash(bx, by, s + 99) - 0.5) * amp,
+                        (hash(bx, by, s + 7) - 0.5) * amp * 0.3,
+                    )
+                } else {
+                    (0.0, 0.0)
+                };
                 let swap = fine < k;
                 let kk = if swap { 1.0 } else { 0.0 };
                 let kk = mix([kk; 4], [k; 4], 1.0 - env)[0];
@@ -168,7 +185,10 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
                     let zoom = 1.0 + 0.08 * e;
                     let (sn, cs) = r.sin_cos();
                     let (ux, uy) = ((x - w / 2.0) / zoom, (y - h / 2.0) / zoom);
-                    let (sx, sy) = (ux * cs - uy * sn + w / 2.0 - ox, ux * sn + uy * cs + h / 2.0 - oy);
+                    let (sx, sy) = (
+                        ux * cs - uy * sn + w / 2.0 - ox,
+                        ux * sn + uy * cs + h / 2.0 - oy,
+                    );
                     ab(c, sx, sy, mid_mix(q))
                 })
             })
@@ -211,7 +231,11 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
                 let px = ab(c, x + ang.cos() * off, y + ang.sin() * off, kk);
                 let edge = (-(second - best) / (1.5 * u.max(0.5))).exp() * env;
                 let facet = 1.0 + (hash(cid.0, cid.1, s + 5) - 0.5) * 0.4 * env;
-                add_light([px[0] * facet, px[1] * facet, px[2] * facet, px[3]], [1.0; 4], edge * 0.8)
+                add_light(
+                    [px[0] * facet, px[1] * facet, px[2] * facet, px[3]],
+                    [1.0; 4],
+                    edge * 0.8,
+                )
             })
         }
         "glitch" => {
@@ -221,13 +245,26 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
                 let band_h = h / (6.0 + 18.0 * hash(frame as i32, 0, s));
                 let band = (y / band_h.max(1.0)).floor() as i32;
                 let r = hash(band, frame as i32, s);
-                let ox = if r > 0.6 { (hash(band, frame as i32, s + 1) - 0.5) * amt * env * w * 0.25 } else { 0.0 };
+                let ox = if r > 0.6 {
+                    (hash(band, frame as i32, s + 1) - 0.5) * amt * env * w * 0.25
+                } else {
+                    0.0
+                };
                 let tau = 0.4 + 0.2 * hash(band, 9, s);
                 let kk = if p > tau { 1.0 } else { 0.0 };
                 let kk = kk * env + k * (1.0 - env);
-                let px = split(c, x - ox, y, amt * env * 18.0 * u * (r - 0.3).max(0.0) * 2.0, kk);
+                let px = split(
+                    c,
+                    x - ox,
+                    y,
+                    amt * env * 18.0 * u * (r - 0.3).max(0.0) * 2.0,
+                    kk,
+                );
                 // occasional blocky corruption
-                let (bx, by) = ((x / (24.0 * u.max(0.2))).floor() as i32, (y / (12.0 * u.max(0.2))).floor() as i32);
+                let (bx, by) = (
+                    (x / (24.0 * u.max(0.2))).floor() as i32,
+                    (y / (12.0 * u.max(0.2))).floor() as i32,
+                );
                 if hash(bx, by, s + frame * 3) > 1.0 - 0.04 * amt * env {
                     let v = hash(bx, by, s + 77);
                     return mix(px, [v, 1.0 - v, v * 0.5, 1.0], 0.8);
@@ -237,9 +274,15 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
         }
         "grunge" => {
             let scale = c.px("scale").max(4.0);
-            let st = WipeStyle { feather: 2.0 * c.scale, border: c.px("edge_width"), border_color: c.color("edge_color"), aa: 1.0 };
+            let st = WipeStyle {
+                feather: 2.0 * c.scale,
+                border: c.px("edge_width"),
+                border_color: c.color("edge_color"),
+                aa: 1.0,
+            };
             field_wipe(c, st, move |x, y| {
-                let n = fbm(x / scale, y / scale, s) * 0.8 + vnoise(x / (scale * 0.15), y / (scale * 0.15), s + 9) * 0.2;
+                let n = fbm(x / scale, y / scale, s) * 0.8
+                    + vnoise(x / (scale * 0.15), y / (scale * 0.15), s + 9) * 0.2;
                 n * scale * 3.0
             })
         }
@@ -270,7 +313,11 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
         "tv_power" => {
             let glow = c.color("glow_color");
             let line = c.px("line").max(1.0);
-            let (img, q) = if p < 0.5 { (c.a, p * 2.0) } else { (c.b, (1.0 - p) * 2.0) };
+            let (img, q) = if p < 0.5 {
+                (c.a, p * 2.0)
+            } else {
+                (c.b, (1.0 - p) * 2.0)
+            };
             // q: 0 = full picture, 1 = collapsed to a dot
             let sy = 1.0 - smoothstep(0.0, 0.65, q);
             let sx = 1.0 - smoothstep(0.6, 1.0, q);
@@ -300,13 +347,19 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
                 let row = (y / (2.0 * u.max(0.5))).floor() as i32;
                 let jitter = (hash(row, frame as i32, s) - 0.5) * amt * env * w * 0.02;
                 let in_band = (-((y - band_y) / (h * 0.06)).powi(2)).exp();
-                let ox = jitter + in_band * amt * env * w * 0.08 * (vnoise(y * 0.05, p * 20.0, s) - 0.5) * 2.0;
+                let ox = jitter
+                    + in_band * amt * env * w * 0.08 * (vnoise(y * 0.05, p * 20.0, s) - 0.5) * 2.0;
                 let px = split(c, x - ox, y, amt * env * 10.0 * u, k);
                 let grain = (hash(x as i32, y as i32, s + frame) - 0.5) * 0.25 * amt * env;
                 let band_noise = in_band * env * amt * 0.5 * hash(x as i32 / 3, row, frame);
                 let l = luma(px);
                 let desat = mix(px, [l, l, l, px[3]], 0.4 * amt * env);
-                [desat[0] + grain + band_noise, desat[1] + grain + band_noise, desat[2] + grain + band_noise, desat[3]]
+                [
+                    desat[0] + grain + band_noise,
+                    desat[1] + grain + band_noise,
+                    desat[2] + grain + band_noise,
+                    desat[3],
+                ]
             })
         }
         _ => return None,
@@ -330,8 +383,20 @@ mod tests {
             for x in 0..W {
                 let u = x as f32 / W as f32;
                 let cell = W as f32 / 8.0;
-                let chk = if ((x as f32 / cell).floor() as i32 + (y as f32 / cell).floor() as i32) % 2 == 0 { 0.15 } else { 0.0 };
-                let c = [0.2 + 0.7 * u + chk, 0.1 + 0.3 * (y as f32 / H as f32), 0.05 + chk, 1.0];
+                let chk = if ((x as f32 / cell).floor() as i32 + (y as f32 / cell).floor() as i32)
+                    % 2
+                    == 0
+                {
+                    0.15
+                } else {
+                    0.0
+                };
+                let c = [
+                    0.2 + 0.7 * u + chk,
+                    0.1 + 0.3 * (y as f32 / H as f32),
+                    0.05 + chk,
+                    1.0,
+                ];
                 let o = (y * W + x) * 4;
                 let (r, g, b, a) = encode(c);
                 out[o] = r;
@@ -350,7 +415,9 @@ mod tests {
         for y in 0..H {
             for x in 0..W {
                 let v = y as f32 / H as f32;
-                let d = ((x as f32 - W as f32 * 0.62).powi(2) + (y as f32 - H as f32 * 0.4).powi(2)).sqrt();
+                let d = ((x as f32 - W as f32 * 0.62).powi(2)
+                    + (y as f32 - H as f32 * 0.4).powi(2))
+                .sqrt();
                 let disc = if d < H as f32 * 0.22 { 0.6 } else { 0.0 };
                 let c = [0.05 + disc, 0.2 + 0.2 * v + disc, 0.4 + 0.5 * v, 1.0];
                 let o = (y * W + x) * 4;
@@ -562,9 +629,15 @@ mod tests {
         assert!(p1.iter().all(|v| v.is_finite()), "{kind}: non-finite");
 
         let near_a = mean_abs(&render(kind, 0.01, &ps, &a, &b), &al);
-        assert!(near_a < 0.06, "{kind}: p=0.01 jumps away from A by {near_a}");
+        assert!(
+            near_a < 0.06,
+            "{kind}: p=0.01 jumps away from A by {near_a}"
+        );
         let near_b = mean_abs(&render(kind, 0.99, &ps, &a, &b), &bl);
-        assert!(near_b < 0.06, "{kind}: p=0.99 jumps away from B by {near_b}");
+        assert!(
+            near_b < 0.06,
+            "{kind}: p=0.99 jumps away from B by {near_b}"
+        );
     }
 
     /// The midpoint is a real transition and the values are sane (donor
@@ -846,7 +919,13 @@ mod tests {
         ps.insert("amount".to_string(), 0.0);
         let m = render("liquid_distortion", 0.5, &ps, &a, &b);
         assert_eq!(m, plain, "a zero amount must leave the plain mix alone");
-        let warped = render("liquid_distortion", 0.5, &defaults("liquid_distortion"), &a, &b);
+        let warped = render(
+            "liquid_distortion",
+            0.5,
+            &defaults("liquid_distortion"),
+            &a,
+            &b,
+        );
         assert!(
             mean_abs(&warped, &plain) > 1e-3,
             "the default amount must warp the picture"
@@ -859,7 +938,10 @@ mod tests {
         let m = render("tv_power", 0.25, &defaults("tv_power"), &a, &b);
         // the picture is squeezed to a horizontal band around the middle
         let top = px_at(&m, W / 2, 1);
-        assert!(top[0] < 0.05 && top[1] < 0.05, "the top must be dark: {top:?}");
+        assert!(
+            top[0] < 0.05 && top[1] < 0.05,
+            "the top must be dark: {top:?}"
+        );
         let mid = px_at(&m, W / 2, H / 2);
         assert!(mid[0] > 0.05, "the middle must show the picture: {mid:?}");
         // at the midpoint the picture is gone and only the glow is left
@@ -957,15 +1039,7 @@ mod tests {
         }
         for kind in KINDS {
             let ps = defaults(kind);
-            for p in [
-                f32::NAN,
-                -1.0,
-                1e-6,
-                0.25,
-                0.5,
-                0.999_999,
-                2.0,
-            ] {
+            for p in [f32::NAN, -1.0, 1e-6, 0.25, 0.5, 0.999_999, 2.0] {
                 for (x, y, w, h) in [
                     (&a, &b, W, H),
                     (&clear, &b, W, H),
