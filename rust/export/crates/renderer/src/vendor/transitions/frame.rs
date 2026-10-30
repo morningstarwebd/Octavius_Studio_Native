@@ -28,7 +28,7 @@
 
 use std::ops::Deref;
 
-use super::{Tx, decode};
+use super::{decode, Tx};
 
 /// A source frame.
 ///
@@ -117,12 +117,7 @@ impl<'a> Frame<'a> {
         if o + 3 >= self.px.len() {
             return [0.0; 4];
         }
-        decode(
-            self.px[o],
-            self.px[o + 1],
-            self.px[o + 2],
-            self.px[o + 3],
-        )
+        decode(self.px[o], self.px[o + 1], self.px[o + 2], self.px[o + 3])
     }
 
     /// The whole frame in the donor's space: LINEAR-LIGHT PREMULTIPLIED
@@ -131,12 +126,7 @@ impl<'a> Frame<'a> {
         let mut out = vec![0.0f32; self.w * self.h * 4];
         for i in 0..(self.w * self.h).min(self.px.len() / 4) {
             let o = i * 4;
-            let c = decode(
-                self.px[o],
-                self.px[o + 1],
-                self.px[o + 2],
-                self.px[o + 3],
-            );
+            let c = decode(self.px[o], self.px[o + 1], self.px[o + 2], self.px[o + 3]);
             out[o..o + 4].copy_from_slice(&c);
         }
         out
@@ -268,12 +258,7 @@ impl Image {
         if o + 3 >= self.px.len() {
             return [0.0; 4];
         }
-        [
-            self.px[o],
-            self.px[o + 1],
-            self.px[o + 2],
-            self.px[o + 3],
-        ]
+        [self.px[o], self.px[o + 1], self.px[o + 2], self.px[o + 3]]
     }
 
     /// The texel at `(x, y)`, clamped (donor `Image::get_clamped`).
@@ -348,12 +333,7 @@ impl Image {
         let mut out = vec![0u8; self.w * self.h * 4];
         for i in 0..(self.w * self.h) {
             let o = i * 4;
-            let c = super::encode([
-                self.px[o],
-                self.px[o + 1],
-                self.px[o + 2],
-                self.px[o + 3],
-            ]);
+            let c = super::encode([self.px[o], self.px[o + 1], self.px[o + 2], self.px[o + 3]]);
             out[o] = c.0;
             out[o + 1] = c.1;
             out[o + 2] = c.2;
