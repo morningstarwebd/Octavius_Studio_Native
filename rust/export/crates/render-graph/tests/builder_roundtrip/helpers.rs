@@ -1,7 +1,6 @@
 use ner_evaluation::types::{
-    BlendMode, ClipType, EffectParams, EvaluatedClip,
-    EvaluatedCompositing, EvaluatedEffect, EvaluatedFrame, EvaluatedTransform,
-    MediaRef, PipelineStage, TechnologyFamily,
+    BlendMode, ClipType, EffectParams, EvaluatedClip, EvaluatedCompositing, EvaluatedEffect,
+    EvaluatedFrame, EvaluatedTransform, MediaRef, PipelineStage, TechnologyFamily,
 };
 use std::collections::HashMap;
 
@@ -75,8 +74,8 @@ pub(crate) fn simple_video_frame() -> EvaluatedFrame {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }],
         background_color: Some([0, 0, 0, 255]),
     }
 }
-
