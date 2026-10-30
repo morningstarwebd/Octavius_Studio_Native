@@ -18,6 +18,7 @@ import {
 } from "../src/features/editor/render/gpu-pipeline/pipeline";
 import fs from "node:fs";
 import path from "node:path";
+import { FRAGMENT_SHADER } from "../src/features/editor/render/gpu-video-wrapper/mega-shader";
 
 test("flag defaults to off (mega-shader until parity)", () => {
   // In node, localStorage is absent → default false
@@ -25,11 +26,11 @@ test("flag defaults to off (mega-shader until parity)", () => {
 });
 
 test("per-family shaders are small vs mega-shader", () => {
-  const wrapperPath = path.join(__dirname, "../src/features/editor/render/gpu-video-wrapper/mega-shader.ts");
-  const wrapper = fs.readFileSync(wrapperPath, "utf8");
-  const megaMatch = wrapper.match(/(?:export )?const FRAGMENT_SHADER = `([\s\S]*?)`;/);
-  assert.ok(megaMatch, "mega-shader not found");
-  const megaChars = megaMatch![1]!.length;
+  // The mega-shader is assembled from the `mega-shader/` modules at import
+  // time, so the real length is the runtime string — not a regex over one
+  // source file (the old single-file layout).
+  const megaChars = FRAGMENT_SHADER.length;
+  assert.ok(megaChars > 5000, `mega-shader looks short: ${megaChars} chars`);
   const sizes = getFamilyShaderSizes();
   for (const [family, chars] of Object.entries(sizes) as Array<[ShaderFamily, number]>) {
     assert.ok(chars < megaChars, `${family} shader (${chars}) should be smaller than mega (${megaChars})`);
