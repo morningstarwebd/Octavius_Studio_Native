@@ -80,7 +80,6 @@ fn fs_vr_chroma_leaks(input: VertexOutput) -> @location(0) vec4<f32> {
 
 ";
 
-
 /// Transform Core: parameterized translate/push/whip/band-slide/cross-zoom for
 /// the transform family. Distinct algorithms (faithful ports of the JS GLSL);
 /// the bespoke `fi-*` motion kinds that have no separate Preview-equivalent
@@ -749,4 +748,3 @@ fn fs_fi_page_peel_impact(input: VertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(srgb_to_lin3(color.rgb), 1.0);
 }
 ";
-
