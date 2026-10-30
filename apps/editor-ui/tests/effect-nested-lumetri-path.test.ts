@@ -306,21 +306,20 @@ test("the native evaluator resolves the same dotted path against the nested para
   // unit test; this contract keeps the two halves on the same path
   // semantics (a dotted path is resolved against the NESTED params, never
   // against a flattened leaf name).
-  const rust = readFileSync(
-    join(
-      process.cwd(),
-      "../../rust/export/crates/evaluation/src/effect_eval.rs",
-    ),
-    "utf8",
+  const effectEvalDir = join(
+    process.cwd(),
+    "../../rust/export/crates/evaluation/src/effect_eval",
   );
-  assert.match(rust, /pub fn resolve_effect_param\(/, "the Rust resolver must exist");
+  const params = readFileSync(join(effectEvalDir, "params.rs"), "utf8");
+  const bridges = readFileSync(join(effectEvalDir, "bridges.rs"), "utf8");
+  assert.match(params, /pub fn resolve_effect_param\(/, "the Rust resolver must exist");
   assert.match(
-    rust,
+    bridges,
     /if !param_path\.contains\('\.'\)/,
     "the Rust evaluator must route dotted paths to the nested resolver",
   );
   assert.match(
-    rust,
+    bridges,
     /resolve_effect_param\(nested_now, param_path\)/,
     "the dotted path must be resolved against the nested params",
   );
