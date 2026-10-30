@@ -214,8 +214,12 @@ diff, license, upstream commit, tests. No module lands without all six.
 - **CPU-only tier.** The donor's transitions are ported to the CPU first. A
   kind with a CPU kernel and no WGSL shader is a first-class tier
   (`ner_evaluation::CPU_ONLY_TRANSITION_KINDS`), NOT a gap: the export
-  detects it, runs the project on the CPU backend, and produces the donor's
-  result. A kind in that tier LEAVES `SUPPORTED_TRANSITION_KINDS` (the
+  detects it and produces the donor's result. Only the frames inside that
+  transition's window go to the CPU compositor
+  (`pipeline::cpu_only_transition_in_frame`); the rest of the timeline still
+  runs on the GPU, because sending a whole multi-minute export to CPU for one
+  half-second adopted transition costs ~8x the frame rate. A kind in that tier
+  LEAVES `SUPPORTED_TRANSITION_KINDS` (the
   GPU-renderable list) on purpose - the GPU would otherwise draw a DIFFERENT
   algorithm than the CPU, and the preview would not match the export.
 - **Dead arm removed.** The pre-existing host `non-additive-dissolve` arm
