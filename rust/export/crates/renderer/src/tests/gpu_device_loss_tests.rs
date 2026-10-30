@@ -38,7 +38,7 @@ fn retire_if_lost_removes_only_a_lost_device() {
 /// holder's clone shares, flipping only when the device reports lost.
 #[test]
 fn gpu_device_lost_tracks_the_device_flag() {
-    let mut pipeline = RenderPipeline::with_backend_blocking(64, 36, None);
+    let pipeline = RenderPipeline::with_backend_blocking(64, 36, None);
     let Some(device) = pipeline.gpu_device() else {
         eprintln!("SKIP gpu_device_lost_tracks_the_device_flag: no GPU adapter available");
         return;
