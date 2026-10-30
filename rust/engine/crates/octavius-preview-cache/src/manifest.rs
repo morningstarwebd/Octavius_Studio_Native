@@ -87,7 +87,8 @@ pub struct PreviewSegmentManifest {
 impl PreviewSegmentManifest {
     /// The number of frames this segment covers.
     pub fn frame_count(&self) -> u64 {
-        self.chunk_end_frame_exclusive.saturating_sub(self.chunk_start_frame) as u64
+        self.chunk_end_frame_exclusive
+            .saturating_sub(self.chunk_start_frame) as u64
     }
 
     /// True when the artifact may be served.
