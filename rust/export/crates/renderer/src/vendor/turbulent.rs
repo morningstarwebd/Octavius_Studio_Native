@@ -69,9 +69,18 @@ impl TurbulentDisplace {
         w: f32,
         h: f32,
     ) -> Option<Self> {
-        if ![amount, size_px, complexity, evolution_deg, cycle_revs, seed, w, h]
-            .iter()
-            .all(|v| v.is_finite())
+        if ![
+            amount,
+            size_px,
+            complexity,
+            evolution_deg,
+            cycle_revs,
+            seed,
+            w,
+            h,
+        ]
+        .iter()
+        .all(|v| v.is_finite())
             || w <= 0.0
             || h <= 0.0
         {
