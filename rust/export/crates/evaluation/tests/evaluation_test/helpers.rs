@@ -1,6 +1,6 @@
-use std::collections::HashMap;
 use ner_protocol::snapshot::Effect;
 use ner_snapshot::{Clip, Transition};
+use std::collections::HashMap;
 
 pub fn make_effect(id: &str, kind: &str, params: Vec<(&str, f64)>) -> Effect {
     let mut p = HashMap::new();
@@ -132,6 +132,7 @@ pub fn make_eval_clip(id: &str, z: i32) -> ner_evaluation::EvaluatedClip {
         transition_pair_clip_id: None,
         transition_progress: 0.0,
         transition_is_incoming: false,
+        recordly: None,
     }
 }
 
