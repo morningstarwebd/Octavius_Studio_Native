@@ -355,12 +355,12 @@ pub(crate) fn apply_transition_pixel(
             // The dip COLOUR, not a hard-coded white. The canonical colour
             // convention is 0..1 channels (`dipColorR/G/B`), the same one the
             // GLSL and the WGSL use.
-            let dip_r = (params.get("dipColorR").copied().unwrap_or(1.0) as f32 * 255.0)
-                .clamp(0.0, 255.0);
-            let dip_g = (params.get("dipColorG").copied().unwrap_or(1.0) as f32 * 255.0)
-                .clamp(0.0, 255.0);
-            let dip_b = (params.get("dipColorB").copied().unwrap_or(1.0) as f32 * 255.0)
-                .clamp(0.0, 255.0);
+            let dip_r =
+                (params.get("dipColorR").copied().unwrap_or(1.0) as f32 * 255.0).clamp(0.0, 255.0);
+            let dip_g =
+                (params.get("dipColorG").copied().unwrap_or(1.0) as f32 * 255.0).clamp(0.0, 255.0);
+            let dip_b =
+                (params.get("dipColorB").copied().unwrap_or(1.0) as f32 * 255.0).clamp(0.0, 255.0);
             let white_phase = if p < 0.5 {
                 1.0 - p * 2.0
             } else {
@@ -794,7 +794,16 @@ pub(crate) fn smoothstep_f32(edge0: f32, edge1: f32, x: f32) -> f32 {
 /// (`srgb_to_lin3` on write). The decode+encode round-trip is the identity,
 /// so this is a plain byte lerp.
 #[inline]
-pub(crate) fn mix_srgb(ar: u8, ag: u8, ab: u8, br: u8, bg: u8, bb: u8, t: f32, alpha: u8) -> (u8, u8, u8, u8) {
+pub(crate) fn mix_srgb(
+    ar: u8,
+    ag: u8,
+    ab: u8,
+    br: u8,
+    bg: u8,
+    bb: u8,
+    t: f32,
+    alpha: u8,
+) -> (u8, u8, u8, u8) {
     let r = ar as f32 + (br as f32 - ar as f32) * t;
     let g = ag as f32 + (bg as f32 - ag as f32) * t;
     let b = ab as f32 + (bb as f32 - ab as f32) * t;
@@ -1180,4 +1189,3 @@ pub(crate) fn apply_transition_frame(
         _ => false,
     }
 }
-
