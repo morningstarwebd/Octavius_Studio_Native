@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use ner_decoder::FrameProvider;
-use ner_evaluation::types::{ClipType, EvaluatedFrame};
+use ner_evaluation::types::{transition_requires_cpu_renderer, ClipType, EvaluatedFrame};
 use ner_gpu::GpuFetchFailureReason;
 use ner_render_graph::builder::RenderGraphBuilder;
 use ner_render_graph::types::ColorSpace;
@@ -285,6 +285,24 @@ impl Backend {
             Backend::Cpu => "cpu",
         }
     }
+}
+
+/// Whether the CPU compositor must produce this frame because of a transition.
+///
+/// An adopted (FilmCraft) transition can have a donor CPU kernel and no WGSL
+/// shader (`CPU_ONLY_TRANSITION_KINDS`). The evaluator stamps `transition_kind`
+/// only on the frames inside a transition's window, so testing it per frame
+/// keeps just that window — typically 15-30 frames — on the CPU renderer
+/// instead of the whole timeline. Without this, a single 0.5 s adopted
+/// transition put a multi-minute export entirely on the CPU backend.
+fn cpu_only_transition_in_frame(evaluated: &EvaluatedFrame) -> bool {
+    evaluated.clips.iter().any(|clip| {
+        clip.visible
+            && clip
+                .transition_kind
+                .as_deref()
+                .is_some_and(transition_requires_cpu_renderer)
+    })
 }
 
 /// RenderPipeline: GPU-first, CPU-fallback render orchestrator.
@@ -651,7 +669,11 @@ impl RenderPipeline {
     /// Drain this frame's live-underrun count from both renderers (clears).
     pub fn take_live_underruns(&mut self) -> u64 {
         let cpu = self.cpu.take_live_underruns();
-        let gpu = self.gpu.as_mut().map(|g| g.take_live_underruns()).unwrap_or(0);
+        let gpu = self
+            .gpu
+            .as_mut()
+            .map(|g| g.take_live_underruns())
+            .unwrap_or(0);
         cpu + gpu
     }
 
@@ -818,7 +840,21 @@ impl RenderPipeline {
         // CPU fallback, which re-checks the same flag and returns the
         // cancellation error.
         let cancelled = self.is_cancelled();
-        if let Some(gpu) = self.gpu.as_mut().filter(|_| !cancelled) {
+        // Two features are rasterised by the CPU compositor only: the
+        // screen-recording overlay (see `recordly::cpu_owns_frame`) and a
+        // transition with a donor CPU kernel but no WGSL shader
+        // (see `cpu_only_transition_in_frame`). Both route THIS frame there
+        // rather than to the executor, which would drop the cursor, the click
+        // effect and the backdrop, or substitute cross-dissolve. This is a
+        // routing decision, not a build failure: it must not reach the error
+        // log below.
+        let cpu_only_features =
+            crate::recordly::cpu_owns_frame(evaluated) || cpu_only_transition_in_frame(evaluated);
+        if let Some(gpu) = self
+            .gpu
+            .as_mut()
+            .filter(|_| !cancelled && !cpu_only_features)
+        {
             // GPU path
             let t_graph = std::time::Instant::now();
             // Scene background from the evaluator ([u8;4] sRGB bytes); falls
@@ -844,9 +880,7 @@ impl RenderPipeline {
             ) {
                 Ok(graph) => graph,
                 Err(e) => {
-                    tracing::error!(
-                        "[RENDER_PIPELINE] cannot build the render graph: {e}"
-                    );
+                    tracing::error!("[RENDER_PIPELINE] cannot build the render graph: {e}");
                     // Fall through to the CPU renderer, which evaluates the
                     // same frame without a graph. If it cannot either, its
                     // own error propagates.
