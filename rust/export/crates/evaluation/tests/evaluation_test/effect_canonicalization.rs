@@ -311,4 +311,3 @@ fn test_evaluate_effect_lighting_hex_color_and_type() {
     assert_eq!(result.params.lighting_light_type, 2, "omni = 2");
     assert_eq!(result.params.lighting_light_color, [16.0, 32.0, 48.0]);
 }
-
