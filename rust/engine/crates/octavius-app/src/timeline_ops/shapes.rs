@@ -1,11 +1,6 @@
 use crate::dispatch::Store;
-use octavius_core::commands::{
-    clone_clip, link_clips, unlink_clips,
-    unmerge_clip,
-};
-use octavius_core::model::{
-    Clip, ClipType, TimeRange,
-};
+use octavius_core::commands::{clone_clip, link_clips, unlink_clips, unmerge_clip};
+use octavius_core::model::{Clip, ClipType, TimeRange};
 
 // ---------------------------------------------------------------------------
 // Shape tool (`§2 rectangle`) — real `ClipType::Shape`
@@ -184,4 +179,3 @@ pub fn unmerge_selected(store: &mut Store, clip_id: &str) -> bool {
     }
     store.dispatch(unmerge_clip(clip_id))
 }
-
