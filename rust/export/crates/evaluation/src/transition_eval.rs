@@ -473,7 +473,11 @@ pub fn apply_spatial_reverse(kind: &str, params: &mut std::collections::HashMap<
     } else if is_core_dir || params.contains_key("direction") {
         // Core Octavius wipe/slide convention: 0=Left, 1=Right, 2=Top, 3=Bottom
         // Inverting sweep: 0 <-> 1, 2 <-> 3
-        let default_dir = if matches!(kind, "slide" | "whip") { 1.0 } else { 0.0 };
+        let default_dir = if matches!(kind, "slide" | "whip") {
+            1.0
+        } else {
+            0.0
+        };
         let current_dir = params.get("direction").copied().unwrap_or(default_dir) as i32;
         let rev_dir = match current_dir {
             0 => 1,
@@ -1252,10 +1256,22 @@ mod tests {
         };
 
         // 1. Endpoint continuity: both forward and reverse start at 0.0 (Clip A) and end at 1.0 (Clip B)
-        assert_eq!(compute_transition_progress(&t_fwd, &overlap_fwd, &ctx_start), 0.0);
-        assert_eq!(compute_transition_progress(&t_rev, &overlap_rev, &ctx_start), 0.0);
-        assert_eq!(compute_transition_progress(&t_fwd, &overlap_fwd, &ctx_end), 1.0);
-        assert_eq!(compute_transition_progress(&t_rev, &overlap_rev, &ctx_end), 1.0);
+        assert_eq!(
+            compute_transition_progress(&t_fwd, &overlap_fwd, &ctx_start),
+            0.0
+        );
+        assert_eq!(
+            compute_transition_progress(&t_rev, &overlap_rev, &ctx_start),
+            0.0
+        );
+        assert_eq!(
+            compute_transition_progress(&t_fwd, &overlap_fwd, &ctx_end),
+            1.0
+        );
+        assert_eq!(
+            compute_transition_progress(&t_rev, &overlap_rev, &ctx_end),
+            1.0
+        );
 
         // At mid-frame 900ms, progress is identical (0.25)
         let p_fwd = compute_transition_progress(&t_fwd, &overlap_fwd, &ctx_mid);
@@ -1287,7 +1303,13 @@ mod tests {
         apply_spatial_reverse("cross-dissolve", &mut dissolve_params);
         assert_eq!(dissolve_params.get("reverse").copied(), Some(1.0));
         assert_eq!(dissolve_params.get("softness").copied(), Some(0.5));
-        assert!(!dissolve_params.contains_key("direction"), "non-directional transition must not gain direction parameter");
-        assert!(!dissolve_params.contains_key("angle"), "non-directional transition must not gain angle parameter");
+        assert!(
+            !dissolve_params.contains_key("direction"),
+            "non-directional transition must not gain direction parameter"
+        );
+        assert!(
+            !dissolve_params.contains_key("angle"),
+            "non-directional transition must not gain angle parameter"
+        );
     }
 }
