@@ -118,7 +118,10 @@ impl RenderGraphExecutor {
                         }
                         return Err(anyhow::anyhow!(
                             "[MEDIA_DECODE] node={} src={} frame={} invalid frame payload: {}",
-                            node_id, src, frame_idx, problem,
+                            node_id,
+                            src,
+                            frame_idx,
+                            problem,
                         ));
                     }
                     if f.synthetic {
@@ -213,109 +216,102 @@ impl RenderGraphExecutor {
             }
         } else {
             match provider.get_frame(local_time_ms) {
-            Ok(f) => {
-                // Metadata validation: the shape the transport promised must
-                // match the bytes it delivered. A synthetic placeholder is
-                // rejected explicitly (the producer says so) — neither check
-                // looks at the pixel values.
-                if let Some(problem) = ner_decoder::frame_payload_problem(&f) {
-                    tracing::error!(
+                Ok(f) => {
+                    // Metadata validation: the shape the transport promised must
+                    // match the bytes it delivered. A synthetic placeholder is
+                    // rejected explicitly (the producer says so) — neither check
+                    // looks at the pixel values.
+                    if let Some(problem) = ner_decoder::frame_payload_problem(&f) {
+                        tracing::error!(
                         "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} invalid frame payload: {} — holding last good frame",
                         node_id, src, frame_idx, local_time_ms, problem,
                     );
-                    self.record_fetch_failure(
-                        node_id,
-                        src,
-                        local_time_ms,
-                        GpuFetchFailureReason::InvalidFrame,
-                    );
-                    if let Some(cached) = self.last_good_media_for(&hold_key) {
-                        return Ok(cached);
+                        self.record_fetch_failure(
+                            node_id,
+                            src,
+                            local_time_ms,
+                            GpuFetchFailureReason::InvalidFrame,
+                        );
+                        if let Some(cached) = self.last_good_media_for(&hold_key) {
+                            return Ok(cached);
+                        }
+                        return Err(anyhow::anyhow!(
+                            "[MEDIA_DECODE] node={} src={} frame={} invalid frame payload: {}",
+                            node_id,
+                            src,
+                            frame_idx,
+                            problem,
+                        ));
                     }
-                    return Err(anyhow::anyhow!(
-                        "[MEDIA_DECODE] node={} src={} frame={} invalid frame payload: {}",
-                        node_id, src, frame_idx, problem,
-                    ));
-                }
-                if f.synthetic {
-                    tracing::error!(
+                    if f.synthetic {
+                        tracing::error!(
                         "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} provider returned a synthetic placeholder — holding last good frame",
                         node_id, src, frame_idx, local_time_ms,
                     );
-                    self.record_fetch_failure(
-                        node_id,
-                        src,
-                        local_time_ms,
-                        GpuFetchFailureReason::InvalidFrame,
-                    );
-                    if let Some(cached) = self.last_good_media_for(&hold_key) {
-                        return Ok(cached);
-                    }
-                    return Err(anyhow::anyhow!(
+                        self.record_fetch_failure(
+                            node_id,
+                            src,
+                            local_time_ms,
+                            GpuFetchFailureReason::InvalidFrame,
+                        );
+                        if let Some(cached) = self.last_good_media_for(&hold_key) {
+                            return Ok(cached);
+                        }
+                        return Err(anyhow::anyhow!(
                         "[MEDIA_DECODE] node={} src={} frame={} provider returned a synthetic placeholder",
                         node_id, src, frame_idx,
                     ));
+                    }
+                    if frame_idx == 0 || frame_idx % 60 == 0 {
+                        tracing::info!(
+                            target: "native_preview",
+                            live_tick = live_tick,
+                            "[MEDIA_DECODE] node={} src={} frame={} decoded=true local_ms={:.1} {}x{} bytes={} live_mode={}",
+                            node_id, src, frame_idx, local_time_ms, f.width, f.height, f.data.len(), live_mode,
+                        );
+                    }
+                    f
                 }
-                if frame_idx == 0 || frame_idx % 60 == 0 {
-                    tracing::info!(
-                        target: "native_preview",
-                        live_tick = live_tick,
-                        "[MEDIA_DECODE] node={} src={} frame={} decoded=true local_ms={:.1} {}x{} bytes={} live_mode={}",
-                        node_id, src, frame_idx, local_time_ms, f.width, f.height, f.data.len(), live_mode,
-                    );
-                }
-                f
-            }
-            Err(e) => {
-                let cancelled = ner_decoder::is_preview_cancel_error(&e);
-                let failure_reason = if cancelled {
-                    GpuFetchFailureReason::Cancelled
-                } else {
-                    GpuFetchFailureReason::DecodeFailed
-                };
-                if let Some(cached) = self.last_good_media_for(&hold_key) {
+                Err(e) => {
+                    let cancelled = ner_decoder::is_preview_cancel_error(&e);
+                    let failure_reason = if cancelled {
+                        GpuFetchFailureReason::Cancelled
+                    } else {
+                        GpuFetchFailureReason::DecodeFailed
+                    };
+                    if let Some(cached) = self.last_good_media_for(&hold_key) {
+                        if cancelled {
+                            tracing::debug!(
+                                target: "native_preview",
+                                node = node_id,
+                                frame = frame_idx,
+                                "GPU media request cancelled by a newer preview generation; holding last good frame",
+                            );
+                        } else {
+                            tracing::error!(
+                            "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} decode_failed={:?} — holding last good frame",
+                            node_id, src, frame_idx, local_time_ms, e,
+                        );
+                        }
+                        self.record_fetch_failure(node_id, src, local_time_ms, failure_reason);
+                        return Ok(cached);
+                    }
                     if cancelled {
                         tracing::debug!(
                             target: "native_preview",
                             node = node_id,
                             frame = frame_idx,
-                            "GPU media request cancelled by a newer preview generation; holding last good frame",
+                            "GPU media request cancelled by a newer preview generation; no frame published",
                         );
                     } else {
                         tracing::error!(
-                            "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} decode_failed={:?} — holding last good frame",
-                            node_id, src, frame_idx, local_time_ms, e,
-                        );
-                    }
-                    self.record_fetch_failure(
-                        node_id,
-                        src,
-                        local_time_ms,
-                        failure_reason,
-                    );
-                    return Ok(cached);
-                }
-                if cancelled {
-                    tracing::debug!(
-                        target: "native_preview",
-                        node = node_id,
-                        frame = frame_idx,
-                        "GPU media request cancelled by a newer preview generation; no frame published",
-                    );
-                } else {
-                    tracing::error!(
                         "[MEDIA_DECODE] node={} src={} frame={} local_ms={:.1} decoded=false error={:?} fallback=create_blank_texture reason=decode_failed",
                         node_id, src, frame_idx, local_time_ms, e,
                     );
+                    }
+                    self.record_fetch_failure(node_id, src, local_time_ms, failure_reason);
+                    return self.create_blank_texture(w, h);
                 }
-                self.record_fetch_failure(
-                    node_id,
-                    src,
-                    local_time_ms,
-                    failure_reason,
-                );
-                return self.create_blank_texture(w, h);
-            }
             }
         };
         // Slow-fetch attribution (Task 1): a live fetch that waited is the
@@ -549,8 +545,9 @@ impl RenderGraphExecutor {
         if let Some(old) = self.last_good_media.insert(hold_key.clone(), texture) {
             // A re-hold replaces the old texture: the old bytes leave the
             // running total.
-            self.last_good_media_bytes =
-                self.last_good_media_bytes.saturating_sub(Self::texture_bytes(&old));
+            self.last_good_media_bytes = self
+                .last_good_media_bytes
+                .saturating_sub(Self::texture_bytes(&old));
             self.last_good_media_order.retain(|k| k != &hold_key);
         }
         self.last_good_media_bytes = self.last_good_media_bytes.saturating_add(bytes);
@@ -564,8 +561,9 @@ impl RenderGraphExecutor {
                 break;
             };
             if let Some(evicted) = self.last_good_media.remove(&oldest) {
-                self.last_good_media_bytes =
-                    self.last_good_media_bytes.saturating_sub(Self::texture_bytes(&evicted));
+                self.last_good_media_bytes = self
+                    .last_good_media_bytes
+                    .saturating_sub(Self::texture_bytes(&evicted));
             }
         }
     }
@@ -623,5 +621,4 @@ impl RenderGraphExecutor {
     pub fn held_media_bytes(&self) -> usize {
         self.last_good_media_bytes
     }
-
 }
