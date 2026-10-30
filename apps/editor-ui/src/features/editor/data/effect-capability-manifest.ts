@@ -316,6 +316,9 @@ export const LEGACY_NATIVE_EFFECT_KINDS: readonly string[] = [
  * contract test pins the list, so regenerating the registry fails loudly
  * instead of drifting silently.
  */
+// `posterize-time` and `echo` are TEMPORAL effects (donor `temporal.rs`); the
+// engine registry is the per-pixel table, so they are pinned as the known lag
+// rather than silently dropped.
 export const RUST_ENGINE_REGISTRY_PENDING_KINDS: readonly string[] = [
 	"posterize-time",
 	"echo",
