@@ -554,6 +554,9 @@ mod tests {
         }];
         let state = ProjectState::from_snapshot(snap).unwrap();
         assert_eq!(state.transitions.len(), 1);
-        assert_eq!(state.transitions[0].reverse, true, "ExportTransition.reverse must be preserved in ProjectState");
+        assert_eq!(
+            state.transitions[0].reverse, true,
+            "ExportTransition.reverse must be preserved in ProjectState"
+        );
     }
 }
