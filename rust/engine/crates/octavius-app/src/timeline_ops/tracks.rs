@@ -1,14 +1,7 @@
 use crate::dispatch::Store;
-use octavius_core::commands::{
-    add_track, move_clip, remove_track, set_selection, update_track,
-};
-use octavius_core::model::{
-    ClipType, Track, TrackGroup,
-    TrackType,
-};
-use octavius_core::selectors::{
-    select_ordered_tracks, select_track_clips,
-};
+use octavius_core::commands::{add_track, move_clip, remove_track, set_selection, update_track};
+use octavius_core::model::{ClipType, Track, TrackGroup, TrackType};
+use octavius_core::selectors::{select_ordered_tracks, select_track_clips};
 
 // ---------------------------------------------------------------------------
 // Lane layout math (`timeline/new-track-drop-resolver.ts` — group order,
@@ -299,7 +292,6 @@ pub fn new_video_track_identity(store: &Store) -> (String, i32) {
     (format!("V{}", max_num + 1), max_order + 1)
 }
 
-
 // ---------------------------------------------------------------------------
 // Track mutations & preview zone
 // ---------------------------------------------------------------------------
@@ -451,4 +443,3 @@ pub fn commit_preview_lane(store: &mut Store, clip_id: &str) -> bool {
         .unwrap_or(0.0);
     store.dispatch(move_clip(clip_id, from, Some(id)))
 }
-
