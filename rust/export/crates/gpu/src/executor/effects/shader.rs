@@ -1216,5 +1216,4 @@ fn lc_hsl_cleaned_mask(uv: vec2<f32>, radius: f32, hueMin: f32, hueMax: f32, sat
 
         Ok(header + body + "\n}")
     }
-
 }
