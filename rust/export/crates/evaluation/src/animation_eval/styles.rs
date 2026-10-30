@@ -28,8 +28,6 @@ impl FrameStyle {
     };
 }
 
-
-
 /// Resolve a gallery/animation preset name to a canonical frame-based name.
 /// Port of `resolveGalleryAnimation` in css-keyframes.ts.
 pub fn resolve_gallery_animation(name: &str) -> Option<&'static str> {
@@ -202,4 +200,3 @@ pub fn compute_frame_based_style(
         _ => FrameStyle::STATIC,
     }
 }
-
