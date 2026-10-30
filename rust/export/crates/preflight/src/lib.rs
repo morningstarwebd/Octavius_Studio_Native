@@ -248,7 +248,6 @@ impl PreflightChecker {
             }
         }
 
-
         let valid = structural.valid
             && !issues
                 .iter()
@@ -307,7 +306,6 @@ impl PreflightChecker {
                 });
             }
         }
-
 
         let valid = !issues
             .iter()
