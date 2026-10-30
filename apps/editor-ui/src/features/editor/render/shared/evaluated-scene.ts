@@ -9,6 +9,26 @@ import type { EvaluatedTransform, EvaluatedTypography } from "./preview-evaluati
 import type { RevisionToken } from "./revision-token";
 import type { CanonicalWord } from "./canonical";
 import type { ResolvedLayoutResult } from "./caption-word-evaluator";
+import type {
+	CameraGeometry,
+	RecordlyCameraFrame,
+	RecordlyCursorFrame,
+} from "../../recordly";
+
+// ─── Screen Recording (recordly camera + cursor) ──────────────────────────
+
+/**
+ * Canonical per-frame result of the screen-recording overlay: the zoom camera
+ * and the replayed cursor, plus the mask geometry needed to place the cursor
+ * (normalised recording coords) in stage pixels. `null` on a clip with no
+ * `details.recordly`. Mirrors exactly what the live preview paints — see
+ * `render/shared/screen-recording-evaluation.ts`.
+ */
+export interface EvaluatedScreenRecording {
+	readonly camera: RecordlyCameraFrame;
+	readonly cursor: RecordlyCursorFrame | null;
+	readonly geometry: CameraGeometry;
+}
 
 // ─── Effect Pipeline (ordered, executable) ────────────────────────────────
 
@@ -178,6 +198,7 @@ export interface EvaluatedClip {
   readonly media: EvaluatedMedia | null;
   readonly resolvedRenderStyle: ResolvedVisualStyle;
   readonly transitionOpacity: number;
+  readonly recordly: EvaluatedScreenRecording | null;
 }
 
 // ─── Audio Graph ──────────────────────────────────────────────────────────
