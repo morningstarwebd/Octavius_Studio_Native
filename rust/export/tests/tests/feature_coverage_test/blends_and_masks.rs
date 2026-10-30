@@ -1,9 +1,9 @@
-use ner_render_graph::types::MaskShape as GpuMaskShape;
-use std::collections::HashMap;
+use super::helpers::*;
 use ner_evaluation::types::*;
 use ner_gpu::*;
+use ner_render_graph::types::MaskShape as GpuMaskShape;
 use ner_render_graph::types::*;
-use super::helpers::*;
+use std::collections::HashMap;
 
 #[test]
 fn coverage_blend_normal() {
@@ -333,4 +333,3 @@ fn coverage_mask_oval() {
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // CPU Text Coverage Tests
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-
