@@ -682,5 +682,4 @@ fn fs_crop(input: VertexOutput) -> @location(0) vec4<f32> {
         self.run_fullscreen_pass(pipeline, &target_view, &bind_group, out_w, out_h);
         Ok(Arc::new(target))
     }
-
 }
