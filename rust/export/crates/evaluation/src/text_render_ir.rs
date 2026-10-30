@@ -6,8 +6,8 @@
 pub mod builder;
 pub mod consumption;
 pub mod parity;
-pub mod typography;
 pub mod types;
+pub mod typography;
 pub mod validation;
 
 #[cfg(test)]
@@ -16,6 +16,6 @@ mod tests;
 pub use builder::*;
 pub use consumption::*;
 pub use parity::*;
-pub use typography::*;
 pub use types::*;
+pub use typography::*;
 pub use validation::*;
