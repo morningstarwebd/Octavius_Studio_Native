@@ -287,7 +287,16 @@ mod tests {
         let mut out = a.clone();
         combine_echoes(
             &mut out,
-            &[EchoLayer { pixels: &a, weight: 1.0 }, EchoLayer { pixels: &b, weight: 1.0 }],
+            &[
+                EchoLayer {
+                    pixels: &a,
+                    weight: 1.0,
+                },
+                EchoLayer {
+                    pixels: &b,
+                    weight: 1.0,
+                },
+            ],
             0,
         );
         // 128/255 sRGB → linear ≈ 0.216; 2× ≈ 0.432 → back ≈ 180.
@@ -303,7 +312,16 @@ mod tests {
         let mut out = a.clone();
         combine_echoes(
             &mut out,
-            &[EchoLayer { pixels: &a, weight: 1.0 }, EchoLayer { pixels: &b, weight: 1.0 }],
+            &[
+                EchoLayer {
+                    pixels: &a,
+                    weight: 1.0,
+                },
+                EchoLayer {
+                    pixels: &b,
+                    weight: 1.0,
+                },
+            ],
             1,
         );
         assert_eq!(out[0], 120);
@@ -318,7 +336,16 @@ mod tests {
         let mut out = a.clone();
         combine_echoes(
             &mut out,
-            &[EchoLayer { pixels: &a, weight: 1.0 }, EchoLayer { pixels: &b, weight: 0.5 }],
+            &[
+                EchoLayer {
+                    pixels: &a,
+                    weight: 1.0,
+                },
+                EchoLayer {
+                    pixels: &b,
+                    weight: 0.5,
+                },
+            ],
             6,
         );
         assert!((out[0] as i32 - 100).abs() <= 2, "r = {}", out[0]);
@@ -332,7 +359,16 @@ mod tests {
         let mut out = cur.clone();
         combine_echoes(
             &mut out,
-            &[EchoLayer { pixels: &cur, weight: 1.0 }, EchoLayer { pixels: &echo, weight: 1.0 }],
+            &[
+                EchoLayer {
+                    pixels: &cur,
+                    weight: 1.0,
+                },
+                EchoLayer {
+                    pixels: &echo,
+                    weight: 1.0,
+                },
+            ],
             5,
         );
         assert_eq!(out[1], 255, "echo green must win");
@@ -346,7 +382,16 @@ mod tests {
         let mut out = cur.clone();
         combine_echoes(
             &mut out,
-            &[EchoLayer { pixels: &cur, weight: 1.0 }, EchoLayer { pixels: &echo, weight: 1.0 }],
+            &[
+                EchoLayer {
+                    pixels: &cur,
+                    weight: 1.0,
+                },
+                EchoLayer {
+                    pixels: &echo,
+                    weight: 1.0,
+                },
+            ],
             4,
         );
         assert_eq!(out[0], 255, "current red must stay in front");
