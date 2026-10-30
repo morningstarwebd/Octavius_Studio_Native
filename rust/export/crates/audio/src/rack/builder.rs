@@ -1,9 +1,9 @@
-use crate::dsp::{db_to_gain, Biquad, BiquadType};
 use super::dynamics::*;
 use super::modulation_and_filters::*;
 use super::restoration::*;
 use super::time_effects::*;
 use super::types::*;
+use crate::dsp::{db_to_gain, Biquad, BiquadType};
 
 pub struct Rack {
     /// Stages paired with their automation (index-aligned by construction)
@@ -51,6 +51,46 @@ impl Rack {
         }
         Ok(())
     }
+}
+
+/// Whether [`build_rack`] has a native implementation for `kind`.
+///
+/// One clip can carry effects from BOTH domains — a video clip's visual
+/// effects live beside any audio effects on its embedded sound. The audio
+/// mixer uses this to keep the audio kinds and drop the visual ones instead
+/// of hard-failing the mix. Keep the list aligned with `build_rack`.
+pub fn is_supported_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "amplify-gain"
+            | "normalize"
+            | "loudness-normalize"
+            | "bass-treble"
+            | "parametric-eq"
+            | "compressor"
+            | "limiter"
+            | "noise-gate"
+            | "expander"
+            | "gate-expander"
+            | "de-esser"
+            | "de-hum"
+            | "noise-reduction"
+            | "pitch-shift"
+            | "de-click"
+            | "delay"
+            | "chorus"
+            | "flanger"
+            | "phaser"
+            | "graphic-eq"
+            | "multitap-delay"
+            | "analog-delay"
+            | "tube-compressor"
+            | "channel-mixer"
+            | "reverb"
+            | "stereo-tools"
+            | "speech-focus"
+            | "audio-saturation"
+    )
 }
 
 /// Build the processing rack for one clip. Effects run in clip order.
@@ -251,7 +291,10 @@ pub fn build_rack(
                 phase_off: pj(params, "phaseDeg", 90.0) / 360.0,
             }),
             "phaser" => Box::new(Phaser {
-                stages: ps(params, "stages", "4").parse::<usize>().unwrap_or(4).clamp(2, 8),
+                stages: ps(params, "stages", "4")
+                    .parse::<usize>()
+                    .unwrap_or(4)
+                    .clamp(2, 8),
                 center: pj(params, "centerHz", 800.0).clamp(40.0, 20000.0),
                 spread_oct: pj(params, "spread", 50.0) / 50.0,
             }),
