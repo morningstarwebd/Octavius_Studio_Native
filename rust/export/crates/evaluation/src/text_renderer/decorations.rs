@@ -1,5 +1,5 @@
-use crate::types::*;
 use super::*;
+use crate::types::*;
 
 /// Paint one solid decoration rect (alpha-blended source-over). Shared by the
 /// per-word decoration pass and the line-continuous run pass so both produce
@@ -148,4 +148,3 @@ pub(crate) fn flush_deco_run(
         run.clear();
     }
 }
-
