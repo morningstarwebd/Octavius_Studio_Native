@@ -108,7 +108,6 @@ pub struct DecodedAudio {
     pub data: Vec<f32>,
 }
 
-
 // ─── FrameProvider trait ─────────────────────────────────────────────────────
 
 /// Aggregate decode-stall counters for one provider (measurement only).
