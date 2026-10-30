@@ -2,8 +2,8 @@
 //!
 //! Source-exact definitions matching TypeScript `video-effects.ts`.
 
-use crate::effects::{EffectControl, EffectControlType, EffectDefault, VideoEffectDef};
 use super::macros::*;
+use crate::effects::{EffectControl, EffectControlType, EffectDefault, VideoEffectDef};
 
 static CTL_CAMERA_BLUR: &[EffectControl] = &[EffectControl {
     key: "blurPercent",
