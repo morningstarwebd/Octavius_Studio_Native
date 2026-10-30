@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-
 /// Returns `None` when the path does not exist or does not address a number
 /// (booleans / strings / selects are discrete and are never interpolated).
 pub fn resolve_effect_param(
@@ -383,4 +382,3 @@ pub fn flatten_lumetri_params(
         }
     }
 }
-
