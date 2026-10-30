@@ -22,7 +22,10 @@ pub fn apply_alpha_glow(
     if r <= 0.3 {
         return;
     }
-    let alpha: Vec<f32> = pixels.chunks_exact(4).map(|p| p[3] as f32 / 255.0).collect();
+    let alpha: Vec<f32> = pixels
+        .chunks_exact(4)
+        .map(|p| p[3] as f32 / 255.0)
+        .collect();
     let blurred = blur_alpha_plane(&alpha, width, height, r);
     vendor::adopted::alpha_glow(
         pixels,
@@ -36,7 +39,6 @@ pub fn apply_alpha_glow(
         fade_out,
     );
 }
-
 
 /// Ultra Key (`vendor::keying`, routed donor impl `vfx/color.rs:263-365`):
 /// chroma-projection matte with setting multipliers, highlight/shadow
@@ -67,8 +69,7 @@ pub fn apply_ultra_key(
     cc_luminance_pct: f32,
 ) {
     use vendor::keying::{
-        rgb_to_ycbcr_bt709, ultra_contrast, ultra_keyness, ultra_matte_params,
-        ultra_spill_correct,
+        rgb_to_ycbcr_bt709, ultra_contrast, ultra_keyness, ultra_matte_params, ultra_spill_correct,
     };
     if width == 0 || height == 0 {
         return;
@@ -255,7 +256,6 @@ pub fn apply_luma_key(pixels: &mut [u8], threshold_pct: f32, cutoff_pct: f32) {
     }
 }
 
-
 /// The SUBJECT MATTE: the silhouette the alpha-driven Perspective kernels
 /// cast from, derived from the frame's LUMINANCE.
 ///
@@ -287,9 +287,8 @@ pub fn subject_matte(pixels: &[u8], width: u32, height: u32) -> Vec<f32> {
     if n == 0 || pixels.len() < n * 4 {
         return out;
     }
-    let luma = |p: &[u8]| {
-        (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) / 255.0
-    };
+    let luma =
+        |p: &[u8]| (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) / 255.0;
     let mut sum = 0.0f32;
     for (i, p) in pixels.chunks_exact(4).enumerate() {
         let l = luma(p);
@@ -315,4 +314,3 @@ pub(crate) fn buffer_is_opaque(pixels: &[u8], width: u32, height: u32) -> bool {
     }
     pixels.chunks_exact(4).take(n).all(|p| p[3] >= 128)
 }
-
