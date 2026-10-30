@@ -2,14 +2,21 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const scene = readFileSync(
-	"../../rust/engine/crates/octavius-playback/src/scene.rs",
-	"utf8",
+// `render_on_gpu` lives in the `scene/` module split; scan both the parent
+// and the context file so a future move fails loudly instead of silently
+// matching an empty slice.
+const sceneSource = [
+	readFileSync("../../rust/engine/crates/octavius-playback/src/scene.rs", "utf8"),
+	readFileSync(
+		"../../rust/engine/crates/octavius-playback/src/scene/context.rs",
+		"utf8",
+	),
+].join("\n");
+const renderOnGpu = sceneSource.slice(
+	sceneSource.indexOf("fn render_on_gpu("),
+	sceneSource.indexOf("pub fn render_frame", sceneSource.indexOf("fn render_on_gpu(")),
 );
-const renderOnGpu = scene.slice(
-	scene.indexOf("fn render_on_gpu("),
-	scene.indexOf("pub fn render_frame", scene.indexOf("fn render_on_gpu(")),
-);
+assert.ok(renderOnGpu.length > 0, "render_on_gpu must exist in the scene module");
 
 test("lazy-created GPU preview pipeline receives the current live policy and tick", () => {
 	assert.match(renderOnGpu, /let live_nonblocking = self\.live_nonblocking;/);
