@@ -1,8 +1,6 @@
 #![allow(non_snake_case)]
 
-use crate::model::{
-    ClipType, Project, Track, TrackGroup, TrackType,
-};
+use crate::model::{ClipType, Project, Track, TrackGroup, TrackType};
 
 pub(crate) fn clip_required_track_group(clip_type: &ClipType) -> TrackGroup {
     match clip_type {
