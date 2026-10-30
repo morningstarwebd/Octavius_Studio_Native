@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::helpers::*;
 use ner_decoder::{FrameProvider, VideoFrame};
 use ner_evaluation::types::{
     BlendMode, Bounds4, ClipType, EffectParams, EvaluatedClip, EvaluatedCompositing,
@@ -12,8 +13,6 @@ use ner_render_graph::types::{
     AlphaMode, ColorSpace, CompositeLayer, MaskParams, MaskShape, Port, RenderGraph, RenderNode,
 };
 use ner_renderer::RenderedFrame;
-use super::helpers::*;
-
 
 /// Blend-mode test: construct a two-layer composite on both backends,
 /// check GPU against gpu_expected and CPU against cpu_expected.
@@ -210,6 +209,7 @@ fn test_blend_parity(
                 transition_pair_clip_id: None,
                 transition_progress: 0.0,
                 transition_is_incoming: false,
+                recordly: None,
             },
             EvaluatedClip {
                 clip_id: "fg".into(),
@@ -263,6 +263,7 @@ fn test_blend_parity(
                 transition_pair_clip_id: None,
                 transition_progress: 0.0,
                 transition_is_incoming: false,
+                recordly: None,
             },
         ],
     };
