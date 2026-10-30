@@ -170,6 +170,7 @@ fn test_build_graph_bounds_independent_of_raster_scale() {
                 transition_pair_clip_id: None,
                 transition_progress: 0.0,
                 transition_is_incoming: false,
+                recordly: None,
             }],
             background_color: Some([0, 0, 0, 255]),
         };
@@ -196,4 +197,3 @@ fn test_build_graph_bounds_independent_of_raster_scale() {
     std::env::set_var("NER_RASTER_SCALE", "1");
     assert_eq!(b1, b2, "graph bounds must not depend on raster_scale");
 }
-
