@@ -1,7 +1,7 @@
+use super::helpers::*;
 use ner_evaluation::types::*;
 use ner_render_graph::*;
 use std::collections::HashMap;
-use super::helpers::*;
 
 #[test]
 fn test_builder_colormatte_clip() {
@@ -51,6 +51,7 @@ fn test_builder_colormatte_clip() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }],
         background_color: Some([0, 0, 0, 255]),
     };
@@ -138,6 +139,7 @@ fn test_builder_invisible_clip_skipped() {
                 transition_pair_clip_id: None,
                 transition_progress: 0.0,
                 transition_is_incoming: false,
+                recordly: None,
             },
             // Invisible clip should be skipped
             EvaluatedClip {
@@ -192,6 +194,7 @@ fn test_builder_invisible_clip_skipped() {
                 transition_pair_clip_id: None,
                 transition_progress: 0.0,
                 transition_is_incoming: false,
+                recordly: None,
             },
         ],
         background_color: Some([0, 0, 0, 255]),
@@ -214,7 +217,6 @@ fn test_builder_invisible_clip_skipped() {
 
     validate::validate(&graph).expect("Graph should be valid");
 }
-
 
 #[test]
 fn test_builder_caption_clip_preserves_every_field() {
@@ -429,6 +431,7 @@ fn test_builder_caption_clip_preserves_every_field() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }],
         background_color: Some([0, 0, 0, 255]),
     };
@@ -590,4 +593,3 @@ fn test_builder_inserts_grading_node_only_when_enabled() {
         "GlobalGrading must consume the Composite node"
     );
 }
-
