@@ -83,6 +83,7 @@ fn clip_with_transition(
         transition_pair_clip_id: pair_clip_id.map(|k| k.to_string()),
         transition_progress: 0.5,
         transition_is_incoming: false,
+        recordly: None,
     }
 }
 
