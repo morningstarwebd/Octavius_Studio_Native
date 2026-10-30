@@ -24,9 +24,7 @@
 
 use ner_muxer::profiles::{audio_allowed_in, containers_for, FormatLabels};
 use ner_muxer::{Mp4Muxer, MuxProfile};
-use ner_protocol::messages::{
-    AudioCodec, ColorRange, Container, Quality, VideoCodec,
-};
+use ner_protocol::messages::{AudioCodec, ColorRange, Container, Quality, VideoCodec};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -113,7 +111,12 @@ fn make_frames(width: u32, height: u32) -> Vec<ner_encoder::EncodedChunk> {
 fn probe(path: &Path) -> Option<serde_json::Value> {
     let out = Command::new(ffprobe()?)
         .args([
-            "-v", "error", "-print_format", "json", "-show_streams", "-show_format",
+            "-v",
+            "error",
+            "-print_format",
+            "json",
+            "-show_streams",
+            "-show_format",
         ])
         .arg(path)
         .output()
@@ -366,9 +369,7 @@ fn every_export_format_really_produces_a_playable_file() {
         }
 
         let pix_fmt = stream["pix_fmt"].as_str().unwrap_or("?").to_string();
-        proved.push(format!(
-            "{container:?}/{codec:?} ({got_codec}/{pix_fmt})"
-        ));
+        proved.push(format!("{container:?}/{codec:?} ({got_codec}/{pix_fmt})"));
     }
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -378,7 +379,10 @@ fn every_export_format_really_produces_a_playable_file() {
         eprintln!("  {p}");
     }
     if !skipped.is_empty() {
-        eprintln!("SKIPPED — this ffmpeg build cannot encode ({}):", skipped.len());
+        eprintln!(
+            "SKIPPED — this ffmpeg build cannot encode ({}):",
+            skipped.len()
+        );
         for s in &skipped {
             eprintln!("  {s}");
         }
@@ -422,7 +426,14 @@ fn the_alpha_promise_survives_a_real_encode() {
         )
         .expect("ProRes 4444 in MOV is legal");
     muxer
-        .mux(&make_frames(WIDTH, HEIGHT), None, 48000, 2, out.to_str().unwrap(), None)
+        .mux(
+            &make_frames(WIDTH, HEIGHT),
+            None,
+            48000,
+            2,
+            out.to_str().unwrap(),
+            None,
+        )
         .expect("ProRes 4444 export must succeed");
 
     let report = probe(&out).expect("output must probe");
@@ -443,8 +454,15 @@ fn the_alpha_promise_survives_a_real_encode() {
             Quality::High,
         )
         .expect("a PNG sequence without audio is legal");
-    seq.mux(&make_frames(WIDTH, HEIGHT), None, 48000, 2, pattern.to_str().unwrap(), None)
-        .expect("PNG sequence export must succeed");
+    seq.mux(
+        &make_frames(WIDTH, HEIGHT),
+        None,
+        48000,
+        2,
+        pattern.to_str().unwrap(),
+        None,
+    )
+    .expect("PNG sequence export must succeed");
     let first = dir.join("alpha-000000.png");
     assert!(first.exists(), "PNG sequence must start at frame 0");
     let bytes = std::fs::read(&first).expect("read the first PNG");
@@ -454,7 +472,10 @@ fn the_alpha_promise_survives_a_real_encode() {
         "first sequence frame must be a real PNG"
     );
     // Colour type 6 is RGBA. Read it out of the IHDR rather than trusting it.
-    assert_eq!(bytes[25], 6, "PNG must be RGBA, not RGB — alpha would be lost");
+    assert_eq!(
+        bytes[25], 6,
+        "PNG must be RGBA, not RGB — alpha would be lost"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
