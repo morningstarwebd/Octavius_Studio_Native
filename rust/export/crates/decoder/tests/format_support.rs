@@ -107,22 +107,50 @@ const VIDEO_FIXTURES: &[(&str, &[&str], &str)] = &[
     ("mpeg", &["-c:v", "mpeg2video"], DEFAULT_SOURCE),
     ("mpg", &["-c:v", "mpeg2video"], DEFAULT_SOURCE),
     ("mpe", &["-c:v", "mpeg2video", "-f", "mpeg"], DEFAULT_SOURCE),
-    ("m1v", &["-c:v", "mpeg1video", "-f", "mpeg1video"], NTSC_SOURCE),
-    ("m2v", &["-c:v", "mpeg2video", "-f", "mpeg2video"], NTSC_SOURCE),
+    (
+        "m1v",
+        &["-c:v", "mpeg1video", "-f", "mpeg1video"],
+        NTSC_SOURCE,
+    ),
+    (
+        "m2v",
+        &["-c:v", "mpeg2video", "-f", "mpeg2video"],
+        NTSC_SOURCE,
+    ),
     ("ts", &["-c:v", "libx264"], DEFAULT_SOURCE),
     ("mts", &["-c:v", "libx264"], DEFAULT_SOURCE),
     ("m2ts", &["-c:v", "libx264"], DEFAULT_SOURCE),
-    ("mxf", &["-c:v", "mpeg2video", "-c:a", "pcm_s16le"], NTSC_SOURCE),
+    (
+        "mxf",
+        &["-c:v", "mpeg2video", "-c:a", "pcm_s16le"],
+        NTSC_SOURCE,
+    ),
     ("flv", &["-c:v", "flv", "-f", "flv"], DEFAULT_SOURCE),
     ("f4v", &["-c:v", "flv", "-f", "flv"], DEFAULT_SOURCE),
     ("wmv", &["-c:v", "wmv2", "-f", "asf"], DEFAULT_SOURCE),
     ("asf", &["-c:v", "wmv2", "-f", "asf"], DEFAULT_SOURCE),
     ("vob", &["-c:v", "mpeg2video", "-f", "vob"], NTSC_SOURCE),
-    ("ogv", &["-c:v", "libtheora", "-c:a", "libvorbis", "-f", "ogg"], DEFAULT_SOURCE),
+    (
+        "ogv",
+        &["-c:v", "libtheora", "-c:a", "libvorbis", "-f", "ogg"],
+        DEFAULT_SOURCE,
+    ),
     ("ogm", &["-c:v", "libtheora", "-f", "ogg"], DEFAULT_SOURCE),
-    ("dv", &["-an", "-c:v", "dvvideo", "-pix_fmt", "yuv420p", "-f", "dv"], NTSC_SOURCE),
-    ("3gp", &["-an", "-c:v", "mpeg4", "-s", "176x144"], DEFAULT_SOURCE),
-    ("3g2", &["-an", "-c:v", "mpeg4", "-s", "176x144"], DEFAULT_SOURCE),
+    (
+        "dv",
+        &["-an", "-c:v", "dvvideo", "-pix_fmt", "yuv420p", "-f", "dv"],
+        NTSC_SOURCE,
+    ),
+    (
+        "3gp",
+        &["-an", "-c:v", "mpeg4", "-s", "176x144"],
+        DEFAULT_SOURCE,
+    ),
+    (
+        "3g2",
+        &["-an", "-c:v", "mpeg4", "-s", "176x144"],
+        DEFAULT_SOURCE,
+    ),
     ("divx", &["-c:v", "mpeg4", "-f", "avi"], DEFAULT_SOURCE),
     ("y4m", &["-an", "-f", "yuv4mpegpipe"], DEFAULT_SOURCE),
 ];
@@ -150,7 +178,10 @@ const AUDIO_FIXTURES: &[(&str, &[&str])] = &[
     ("au", &["-c:a", "pcm_mulaw", "-f", "au"]),
     ("snd", &["-c:a", "pcm_mulaw", "-f", "au"]),
     // AMR-NB is 8 kHz mono by definition.
-    ("amr", &["-c:a", "libopencore_amrnb", "-ar", "8000", "-ac", "1"]),
+    (
+        "amr",
+        &["-c:a", "libopencore_amrnb", "-ar", "8000", "-ac", "1"],
+    ),
     ("wv", &["-c:a", "wavpack"]),
     ("tta", &["-c:a", "tta"]),
 ];
@@ -190,7 +221,7 @@ fn build_fixtures(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>, Vec<
     let mut image = Vec::new();
     let mut skipped = Vec::new();
 
-for (ext, args, source) in VIDEO_FIXTURES {
+    for (ext, args, source) in VIDEO_FIXTURES {
         let out = dir.join(format!("clip.{ext}"));
         // No `-t` here: both lavfi sources already declare `duration=1`. Adding
         // a truncation limit breaks the muxers that need exact frame counts or
@@ -211,7 +242,7 @@ for (ext, args, source) in VIDEO_FIXTURES {
     }
 
     for (ext, args) in AUDIO_FIXTURES {
-let out = dir.join(format!("tone.{ext}"));
+        let out = dir.join(format!("tone.{ext}"));
         let mut full: Vec<&str> = vec!["-f", "lavfi", "-i", "sine=frequency=440:duration=1"];
         full.extend_from_slice(args);
         if encode(&full, &out) {
@@ -224,7 +255,12 @@ let out = dir.join(format!("tone.{ext}"));
     for (ext, args) in IMAGE_FIXTURES {
         let out = dir.join(format!("pic.{ext}"));
         let mut full: Vec<&str> = vec![
-            "-f", "lavfi", "-i", "testsrc=size=64x48:duration=1", "-frames:v", "1",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=64x48:duration=1",
+            "-frames:v",
+            "1",
         ];
         full.extend_from_slice(args);
         if encode(&full, &out) {
@@ -259,10 +295,17 @@ fn every_generated_video_format_decodes_to_real_pixels() {
         match ner_decoder::VideoProvider::open_blocking(path) {
             Ok(provider) => match provider.get_frame(0.0) {
                 Ok(frame) => {
-                    assert!(frame.width > 0 && frame.height > 0, "{} decoded empty", path.display());
+                    assert!(
+                        frame.width > 0 && frame.height > 0,
+                        "{} decoded empty",
+                        path.display()
+                    );
                     assert_eq!(frame.data.len(), (frame.width * frame.height * 4) as usize);
                 }
-                Err(e) => failures.push(format!("{}: decoded but frame 0 failed: {e:#}", path.display())),
+                Err(e) => failures.push(format!(
+                    "{}: decoded but frame 0 failed: {e:#}",
+                    path.display()
+                )),
             },
             Err(e) => failures.push(format!("{}: {e:#}", path.display())),
         }
@@ -357,7 +400,10 @@ fn every_generated_image_format_decodes_to_real_pixels() {
                         w,
                         h
                     )),
-                    Err(e) => failures.push(format!("{}: header parsed but pixels failed: {e:#}", path.display())),
+                    Err(e) => failures.push(format!(
+                        "{}: header parsed but pixels failed: {e:#}",
+                        path.display()
+                    )),
                 }
             }
             Err(e) => failures.push(format!("{}: {e:#}", path.display())),
@@ -385,7 +431,12 @@ fn reports_exactly_what_it_proved() {
     let names = |paths: &[PathBuf]| -> String {
         paths
             .iter()
-            .map(|p| p.extension().unwrap_or_default().to_string_lossy().into_owned())
+            .map(|p| {
+                p.extension()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            })
             .collect::<Vec<_>>()
             .join(" ")
     };
@@ -414,7 +465,12 @@ fn reports_exactly_what_it_proved() {
         .iter()
         .chain(audio.iter())
         .chain(image.iter())
-        .map(|p| p.extension().unwrap_or_default().to_string_lossy().into_owned())
+        .map(|p| {
+            p.extension()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        })
         .collect();
 
     let uncovered_video: Vec<&&str> = REQUIRED_VIDEO
@@ -451,8 +507,8 @@ fn camera_raw_stills_are_recognised_and_route_to_a_picture_decoder() {
     // renamed copy of must decode identically, which is exactly the property
     // that makes CR2/NEF/ARW/RW2/RAF/ORF readable through the TIFF decoder.
     const RAW_STILLS: &[&str] = &[
-        "dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "srm", "rw2", "orf", "raf", "pef",
-        "3fr", "fff", "rwl", "dcr", "kdc", "mrw", "erf", "mef", "mos", "x3f", "iiq",
+        "dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "srm", "rw2", "orf", "raf", "pef", "3fr",
+        "fff", "rwl", "dcr", "kdc", "mrw", "erf", "mef", "mos", "x3f", "iiq",
     ];
     for ext in RAW_STILLS {
         assert_eq!(
@@ -478,8 +534,14 @@ fn camera_raw_stills_are_recognised_and_route_to_a_picture_decoder() {
     assert!(
         encode(
             &[
-                "-f", "lavfi", "-i", "testsrc=size=64x48:duration=1", "-frames:v", "1",
-                "-c:v", "tiff",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=64x48:duration=1",
+                "-frames:v",
+                "1",
+                "-c:v",
+                "tiff",
             ],
             &tiff,
         ),
@@ -527,12 +589,12 @@ fn professional_camera_containers_are_recognised_as_video() {
     // the footage came off a camera card. Each has an ffmpeg demuxer, which is
     // the condition for being listed at all.
     const CAMERA_VIDEO: &[&str] = &[
-        "r3d", // REDCODE RAW
-        "rwm", // REDCODE RAW, legacy
+        "r3d",  // REDCODE RAW
+        "rwm",  // REDCODE RAW, legacy
         "cine", // Phantom
-        "osq", // Open Standards Quality
-        "gxf", // Grass Valley
-        "lxf", // Lytro
+        "osq",  // Open Standards Quality
+        "gxf",  // Grass Valley
+        "lxf",  // Lytro
         "idcin", "idf", // iDC / iCE Draw
         "apv", // Panasonic V-Log raw
         "mvc", // Silicon Imaging
@@ -565,12 +627,23 @@ fn a_mislabelled_file_is_sniffed_rather_than_refused() {
     let real = dir.join("mislabelled.mp4");
     let wrote = encode(
         &[
-            "-f", "lavfi", "-i", "testsrc=size=160x120:rate=15:duration=1", "-c:v", "libx264",
-            "-f", "mpegts", "-t", "1",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=160x120:rate=15:duration=1",
+            "-c:v",
+            "libx264",
+            "-f",
+            "mpegts",
+            "-t",
+            "1",
         ],
         &real,
     );
-    assert!(wrote, "fixture: could not write a mislabelled transport stream");
+    assert!(
+        wrote,
+        "fixture: could not write a mislabelled transport stream"
+    );
 
     let (class, detected_by) = ner_decoder::class_for_path_or_content(&real);
     assert_eq!(
@@ -609,5 +682,5 @@ fn a_mislabelled_file_is_sniffed_rather_than_refused() {
         "an extensionless video must still open"
     );
 
-let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
 }
