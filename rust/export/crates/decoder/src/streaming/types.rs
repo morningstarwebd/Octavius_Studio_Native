@@ -49,7 +49,8 @@ pub(crate) const DEAD_ZONE_READ_TIMEOUT: Duration = Duration::from_millis(800);
 /// One-shot switch for per-`get_frame` stall diagnosis. Off by default:
 /// production pays a single atomic load per call and nothing else. The
 /// harness enables it around reproduction runs and drains the records after.
-pub(crate) static DIAGNOSE_STREAM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(crate) static DIAGNOSE_STREAM: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Enable or disable streaming stall diagnosis (measurement only).
 pub fn set_stream_diagnosis(on: bool) {
@@ -128,18 +129,25 @@ pub(crate) const OP_RECORD_CAP: usize = 1024;
 
 /// Reader/writer state for one live child, shared with its reader thread.
 pub(crate) struct Shared {
-    pub(crate) buf: Mutex<VecDeque<VideoFrame>>,    pub(crate) cvar: Condvar,    pub(crate) shutdown: Mutex<bool>,    pub(crate) dead: Mutex<bool>,    /// PTS the stream assigns to the next pushed frame.
-    pub(crate) next_pts_ms: Mutex<f64>,    /// Frames pushed by the reader since spawn. The waiter's no-arrival
+    pub(crate) buf: Mutex<VecDeque<VideoFrame>>,
+    pub(crate) cvar: Condvar,
+    pub(crate) shutdown: Mutex<bool>,
+    pub(crate) dead: Mutex<bool>,
+    /// PTS the stream assigns to the next pushed frame.
+    pub(crate) next_pts_ms: Mutex<f64>,
+    /// Frames pushed by the reader since spawn. The waiter's no-arrival
     /// cutoff keys off this (not the buffer length, which also moves when
     /// the waiter itself discards stale fronts): only a child producing
     /// nothing counts as stalled.
-    pub(crate) pushed: Mutex<u64>,    /// PTS of the last frame handed to (or discarded for) the renderer.
+    pub(crate) pushed: Mutex<u64>,
+    /// PTS of the last frame handed to (or discarded for) the renderer.
     /// Lives here — not on `Stream` — so the wait episode and the peek path
     /// can read/update it from the shared handle WITHOUT holding the
     /// provider-level `state` lock (which must never be held across a slow
     /// operation, or the live peek blocks on whoever holds it).
     /// Initialized to `seek − one frame` so the first request is sequential.
-    pub(crate) last_served_ms: Mutex<f64>,    /// PTS of the FIRST frame this child can ever produce: the position the
+    pub(crate) last_served_ms: Mutex<f64>,
+    /// PTS of the FIRST frame this child can ever produce: the position the
     /// ffmpeg child was seeked to.
     ///
     /// WHY THIS EXISTS — the coverage bug it closes
@@ -160,15 +168,23 @@ pub(crate) struct Shared {
     ///
     /// With `first_pts_ms` the coverage test is honest: a child can serve
     /// `[first_pts − half a frame, …]` and nothing before it.
-    pub(crate) first_pts_ms: f64,    /// Monotonic counter of frames this child has handed to the renderer.
+    pub(crate) first_pts_ms: f64,
+    /// Monotonic counter of frames this child has handed to the renderer.
     /// Read by the pool's recycling rule to tell "a consumer is reading
     /// this window" from "this window is stale".
-    pub(crate) served_count: Mutex<u64>,    pub(crate) frame_duration_ms: f64,    pub(crate) width: u32,    pub(crate) height: u32,
+    pub(crate) served_count: Mutex<u64>,
+    pub(crate) frame_duration_ms: f64,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
 }
 
 /// One live ffmpeg child plus its reader plumbing.
 pub(crate) struct Stream {
-    pub(crate) child: Child,    pub(crate) reader: Option<JoinHandle<()>>,    pub(crate) stderr: Option<JoinHandle<()>>,    pub(crate) shared: Arc<Shared>,    /// The CONSUMER this window belongs to — the clip's own provider key
+    pub(crate) child: Child,
+    pub(crate) reader: Option<JoinHandle<()>>,
+    pub(crate) stderr: Option<JoinHandle<()>>,
+    pub(crate) shared: Arc<Shared>,
+    /// The CONSUMER this window belongs to — the clip's own provider key
     /// (`{src}\u{1}{clip_id}`), or an empty string for the legacy
     /// consumer-less path.
     ///
@@ -177,7 +193,8 @@ pub(crate) struct Stream {
     /// source positions, and each consumer owns the window that serves it.
     /// A window is only ever repositioned for ITS OWN consumer, so a
     /// reposition can never move the cursor another clip is reading.
-    pub(crate) consumer: String,    /// The provider-wide read counter's value when this window was opened.
+    pub(crate) consumer: String,
+    /// The provider-wide read counter's value when this window was opened.
     /// The window is QUIET (safe to recycle) while its own served count has
     /// not advanced past this mark — i.e. nobody has read it since it was
     /// opened.
@@ -188,43 +205,61 @@ pub(crate) struct Stream {
 /// restart. Implements [`FrameProvider`] so it drops into
 /// `MediaProviderCache` wherever `VideoProvider` does.
 pub struct StreamingVideoProvider {
-    pub(crate) width: u32,    pub(crate) height: u32,    pub(crate) duration_ms: f64,    pub(crate) fps: f64,    /// The media's REAL last frame (the last video packet's PTS), when the
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) duration_ms: f64,
+    pub(crate) fps: f64,
+    /// The media's REAL last frame (the last video packet's PTS), when the
     /// probe established it.
     ///
     /// The container's duration is NOT this: it routinely overshoots the
     /// video stream's end. The tail seek lands HERE, so the tail resolves in
     /// ONE spawn to the real last frame instead of a zero-byte seek plus a
     /// step-back (the 341 ms / 449 ms media fetch).
-    pub(crate) last_pts_ms: Option<f64>,    pub(crate) path: PathBuf,    pub(crate) cache: Mutex<HashMap<i64, VideoFrame>>,    pub(crate) cache_size: usize,    pub(crate) state: Mutex<StreamState>,    /// Serializes slow stream-pool reconfiguration while keeping the state
+    pub(crate) last_pts_ms: Option<f64>,
+    pub(crate) path: PathBuf,
+    pub(crate) cache: Mutex<HashMap<i64, VideoFrame>>,
+    pub(crate) cache_size: usize,
+    pub(crate) state: Mutex<StreamState>,
+    /// Serializes slow stream-pool reconfiguration while keeping the state
     /// mutex free during process spawn/teardown and live peeks.
-    pub(crate) ensure_lock: Mutex<()>,    /// Diagnostic: how often the child was (re)spawned. Exposed for tests.
-    pub(crate) restarts: AtomicU64,    /// Non-blocking peek outcomes (`try_get_frame`): hits served a frame,
+    pub(crate) ensure_lock: Mutex<()>,
+    /// Diagnostic: how often the child was (re)spawned. Exposed for tests.
+    pub(crate) restarts: AtomicU64,
+    /// Non-blocking peek outcomes (`try_get_frame`): hits served a frame,
     /// misses held. Exposed for tests and playback-cadence diagnosis.
-    pub(crate) try_hits: AtomicU64,    pub(crate) try_misses: AtomicU64,    /// Correlated live-tick identifier (see `FrameProvider::note_live_tick`):
+    pub(crate) try_hits: AtomicU64,
+    pub(crate) try_misses: AtomicU64,
+    /// Correlated live-tick identifier (see `FrameProvider::note_live_tick`):
     /// the render worker's per-tick counter, stored once per tick so every
     /// log and stall record from this provider carries the same tick the
     /// worker, graph, and Media node log. Zero when no live tick was noted.
-    pub(crate) live_tick: AtomicU64,    /// Diagnostic: per-call stall records (populated only while
+    pub(crate) live_tick: AtomicU64,
+    /// Diagnostic: per-call stall records (populated only while
     /// `set_stream_diagnosis(true)`; ring-capped at `OP_RECORD_CAP`).
-    pub(crate) ops: Mutex<std::collections::VecDeque<StreamOpRecord>>,    /// Cumulative fold of every stall record seen while diagnosis was enabled.
+    pub(crate) ops: Mutex<std::collections::VecDeque<StreamOpRecord>>,
+    /// Cumulative fold of every stall record seen while diagnosis was enabled.
     ///
     /// Separate from `ops` because the ring is DRAINED by
     /// `take_stream_op_records`, while this is the lifetime total a throughput
     /// verdict needs: "the child respawned 1,240 times" is the answer, and it
     /// must survive a drain.
-    pub(crate) stalls: Mutex<crate::DecodeStallSummary>,    /// Current render generation's cancellation flag (weak: the worker owns
+    pub(crate) stalls: Mutex<crate::DecodeStallSummary>,
+    /// Current render generation's cancellation flag (weak: the worker owns
     /// it). While set, the buffer-wait episode aborts immediately instead of
     /// parking up to `STREAM_READ_TIMEOUT` plus a fallback decode for a frame
     /// nobody will display. Installed/cleared per render call via
     /// [`FrameProvider::set_cancel_flag`]; `None` (the default) waits normally.
-    pub(crate) cancel_flag: Mutex<Option<Weak<AtomicBool>>>,    /// Known-dead source tail: the lowest source timestamp at/above which the
+    pub(crate) cancel_flag: Mutex<Option<Weak<AtomicBool>>>,
+    /// Known-dead source tail: the lowest source timestamp at/above which the
     /// 3-attempt ladder already failed and hold-last-frame rescued (set only
     /// for rescues inside the source-boundary dead-zone — a mid-clip
     /// transient must retry the true target next time, never memorize a lie).
     /// Requests at/above it step back one frame BEFORE the ladder, so a
     /// repeated tail request (loop replay, scrub) pays one direct decode
     /// instead of three guaranteed failures.
-    pub(crate) dead_tail_from_ms: Mutex<Option<f64>>,    /// Persistent single-frame fallback decoder (built from the probe this
+    pub(crate) dead_tail_from_ms: Mutex<Option<f64>>,
+    /// Persistent single-frame fallback decoder (built from the probe this
     /// stream already did — construction spawns nothing). Shared across calls
     /// so the end-of-stream floor and the held final frame survive between
     /// tail ticks: a fresh fallback per call discarded that memoization and
@@ -236,12 +271,14 @@ pub struct StreamingVideoProvider {
     /// microsecond lock and query the EOS memo OUTSIDE it: the slot lock is
     /// held across whole fallback decodes (serializing same-asset rescues),
     /// and a peek that waited on it would block on a multi-second decode.
-    pub(crate) fallback: Mutex<Option<Arc<VideoProvider>>>,    /// How often a request was DEFERRED because the live-window pool was
+    pub(crate) fallback: Mutex<Option<Arc<VideoProvider>>>,
+    /// How often a request was DEFERRED because the live-window pool was
     /// full. Exposed for tests and for the capacity diagnosis: a non-zero
     /// count says the project asked for more concurrent source windows than
     /// one cursor can serve, and the answer was a typed deferral rather than
     /// a silent eviction of somebody else's cursor.
-    pub(crate) capacity_deferrals: AtomicU64,    /// How often a window was RECYCLED to make room for a request the pool
+    pub(crate) capacity_deferrals: AtomicU64,
+    /// How often a window was RECYCLED to make room for a request the pool
     /// could not otherwise serve.
     ///
     /// A recycle is only ever applied to a window that no consumer has read
@@ -250,17 +287,20 @@ pub struct StreamingVideoProvider {
     /// is a PERMANENT starvation: the live path never opens a window (it
     /// only peeks), so a deferred warm request meant the frame never
     /// arrived — for the rest of the session.
-    pub(crate) window_recycles: AtomicU64,    /// The most recent peek-miss reason, as a short stable token
+    pub(crate) window_recycles: AtomicU64,
+    /// The most recent peek-miss reason, as a short stable token
     /// (`stream-not-covering`, `buffer-empty`, `dead-tail-unmemoized`,
     /// `no-window`). The GPU media node reads it through
     /// [`crate::FrameProvider::stream_diagnostics`] so the terminal can say
     /// WHY a frame was missing instead of only THAT it was.
-    pub(crate) last_miss_reason: Mutex<String>,    /// Provider-wide monotonic counter of frames handed to the renderer.
+    pub(crate) last_miss_reason: Mutex<String>,
+    /// Provider-wide monotonic counter of frames handed to the renderer.
     /// Each window remembers the counter value at the moment it was opened;
     /// a window whose own served count has not moved past that mark is
     /// QUIET — nobody has read it since it was opened — and is therefore
     /// safe to recycle.
-    pub(crate) read_seq: AtomicU64,    /// The transport frame index the next request belongs to.
+    pub(crate) read_seq: AtomicU64,
+    /// The transport frame index the next request belongs to.
     ///
     /// Installed by the shell before every render so a provider-side log
     /// line can be joined with the shell's line for the SAME frame — the
@@ -322,4 +362,3 @@ pub(crate) fn lock_state<'a>(
     }
     lock.lock().unwrap()
 }
-
