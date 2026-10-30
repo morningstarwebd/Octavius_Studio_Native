@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::helpers::*;
 use ner_decoder::{FrameProvider, VideoFrame};
 use ner_evaluation::types::{
     BlendMode, Bounds4, ClipType, EffectParams, EvaluatedClip, EvaluatedCompositing,
@@ -12,7 +13,6 @@ use ner_render_graph::types::{
     AlphaMode, ColorSpace, CompositeLayer, MaskParams, MaskShape, Port, RenderGraph, RenderNode,
 };
 use ner_renderer::RenderedFrame;
-use super::helpers::*;
 
 fn test_transition_gpu_parity(
     kind: &str,
