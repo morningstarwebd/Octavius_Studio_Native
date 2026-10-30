@@ -1,6 +1,3 @@
-
-
-
 /// Parse a CSS color `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, or
 /// `rgb(r,g,b)` / `rgba(r,g,b,a)`.
 pub(crate) fn parse_css_color(hex: &str) -> [u8; 4] {
@@ -69,4 +66,3 @@ pub(crate) fn parse_css_color(hex: &str) -> [u8; 4] {
         _ => [255, 255, 255, 255],
     }
 }
-
