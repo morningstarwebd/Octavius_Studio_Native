@@ -90,11 +90,10 @@ pub fn cut_project() -> Project {
     );
     p.clips
         .insert("a".to_string(), matte("a", "#ff0000", 0.0, 1000.0, cw, ch));
-    p.clips
-        .insert(
-            "b".to_string(),
-            matte("b", "#0000ff", 1000.0, 2000.0, cw, ch),
-        );
+    p.clips.insert(
+        "b".to_string(),
+        matte("b", "#0000ff", 1000.0, 2000.0, cw, ch),
+    );
     p
 }
 
@@ -151,7 +150,12 @@ fn solid_providers(
     fn parse(color: &str) -> [u8; 4] {
         let hex = color.trim_start_matches('#');
         let v = u32::from_str_radix(hex, 16).unwrap_or(0x00_00_00);
-        [((v >> 16) & 0xff) as u8, ((v >> 8) & 0xff) as u8, (v & 0xff) as u8, 255]
+        [
+            ((v >> 16) & 0xff) as u8,
+            ((v >> 8) & 0xff) as u8,
+            (v & 0xff) as u8,
+            255,
+        ]
     }
     let mut out = std::collections::HashMap::new();
     let (w, h) = canvas_dims(project);
@@ -366,8 +370,14 @@ mod tests {
         // 1. Forward playback endpoint continuity:
         let (r_start_fwd, b_start_fwd) = channel_means(&p, 800.0);
         let (r_end_fwd, b_end_fwd) = channel_means(&p, 1200.0);
-        assert!(r_start_fwd > 200 && b_start_fwd < 50, "start must be pure Clip A (Red): ({r_start_fwd}, {b_start_fwd})");
-        assert!(r_end_fwd < 50 && b_end_fwd > 200, "end must be pure Clip B (Blue): ({r_end_fwd}, {b_end_fwd})");
+        assert!(
+            r_start_fwd > 200 && b_start_fwd < 50,
+            "start must be pure Clip A (Red): ({r_start_fwd}, {b_start_fwd})"
+        );
+        assert!(
+            r_end_fwd < 50 && b_end_fwd > 200,
+            "end must be pure Clip B (Blue): ({r_end_fwd}, {b_end_fwd})"
+        );
 
         let mid_fwd = render(&p, 1000.0);
 
@@ -381,13 +391,22 @@ mod tests {
         // 2. Reverse playback endpoint continuity: must strictly preserve endpoints (no flashing/jumping to B at t=800)
         let (r_start_rev, b_start_rev) = channel_means(&p, 800.0);
         let (r_end_rev, b_end_rev) = channel_means(&p, 1200.0);
-        assert!(r_start_rev > 200 && b_start_rev < 50, "reversed start must still be pure Clip A (Red): ({r_start_rev}, {b_start_rev})");
-        assert!(r_end_rev < 50 && b_end_rev > 200, "reversed end must still be pure Clip B (Blue): ({r_end_rev}, {b_end_rev})");
+        assert!(
+            r_start_rev > 200 && b_start_rev < 50,
+            "reversed start must still be pure Clip A (Red): ({r_start_rev}, {b_start_rev})"
+        );
+        assert!(
+            r_end_rev < 50 && b_end_rev > 200,
+            "reversed end must still be pure Clip B (Blue): ({r_end_rev}, {b_end_rev})"
+        );
 
         let mid_rev = render(&p, 1000.0);
 
         // 3. Mid-frame spatial inversion: forward wipe sweeps left-to-right, reversed wipe sweeps right-to-left
-        assert_ne!(mid_fwd, mid_rev, "reversed wipe must invert spatial sweep at mid-frame");
+        assert_ne!(
+            mid_fwd, mid_rev,
+            "reversed wipe must invert spatial sweep at mid-frame"
+        );
 
         // 4. Angular wipe (linear-wipe) playback reversal
         let mut p_lw = cut_project();
@@ -413,10 +432,19 @@ mod tests {
         );
         let (r_lw_0, b_lw_0) = channel_means(&p_lw, 800.0);
         let (r_lw_1, b_lw_1) = channel_means(&p_lw, 1200.0);
-        assert!(r_lw_0 > 200 && b_lw_0 < 50, "linear-wipe rev start must be pure Red");
-        assert!(r_lw_1 < 50 && b_lw_1 > 200, "linear-wipe rev end must be pure Blue");
+        assert!(
+            r_lw_0 > 200 && b_lw_0 < 50,
+            "linear-wipe rev start must be pure Red"
+        );
+        assert!(
+            r_lw_1 < 50 && b_lw_1 > 200,
+            "linear-wipe rev end must be pure Blue"
+        );
         let mid_lw_rev = render(&p_lw, 1000.0);
-        assert_ne!(mid_lw_fwd, mid_lw_rev, "linear-wipe reverse must invert sweep angle");
+        assert_ne!(
+            mid_lw_fwd, mid_lw_rev,
+            "linear-wipe reverse must invert sweep angle"
+        );
 
         // 5. Vendor motion (panel_wipe) playback reversal
         let mut p_pw = cut_project();
@@ -442,10 +470,19 @@ mod tests {
         );
         let (r_pw_0, b_pw_0) = channel_means(&p_pw, 800.0);
         let (r_pw_1, b_pw_1) = channel_means(&p_pw, 1200.0);
-        assert!(r_pw_0 > 200 && b_pw_0 < 50, "panel_wipe rev start must be pure Red");
-        assert!(r_pw_1 < 50 && b_pw_1 > 200, "panel_wipe rev end must be pure Blue");
+        assert!(
+            r_pw_0 > 200 && b_pw_0 < 50,
+            "panel_wipe rev start must be pure Red"
+        );
+        assert!(
+            r_pw_1 < 50 && b_pw_1 > 200,
+            "panel_wipe rev end must be pure Blue"
+        );
         let mid_pw_rev = render(&p_pw, 1000.0);
-        assert_ne!(mid_pw_fwd, mid_pw_rev, "panel_wipe reverse must invert motion vector");
+        assert_ne!(
+            mid_pw_fwd, mid_pw_rev,
+            "panel_wipe reverse must invert motion vector"
+        );
     }
 
     #[test]
