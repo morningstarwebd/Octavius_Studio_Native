@@ -11,6 +11,4 @@ pub use default_and_categories::{DEFAULT_FONT, FONT_CATEGORIES};
 pub use definitions::FONT_DEFINITIONS;
 pub use families::FONT_FAMILIES;
 pub use rows::FONT_ROWS;
-pub use types::{
-    FontCategoryDef, FontDefEntry, FontDefinitionEntry, FontFaceDef, FontFamilyDef,
-};
+pub use types::{FontCategoryDef, FontDefEntry, FontDefinitionEntry, FontFaceDef, FontFamilyDef};
