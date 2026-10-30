@@ -1,11 +1,10 @@
-
 use ner_protocol::snapshot::TimeRange;
 use ner_snapshot::Clip;
 
+use super::*;
 use crate::animation_eval::{self, AnimationConfig, GalleryAnimation};
 use crate::types::*;
 use crate::word_animation;
-use super::*;
 
 /// Output of a single `build_layout` invocation: the immutable geometry
 /// summary plus the canvas-absolute word snapshot it was derived from.
@@ -856,4 +855,3 @@ pub(crate) fn empty_clip() -> Clip {
         colormatte_color: None,
     }
 }
-
