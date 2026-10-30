@@ -1,8 +1,5 @@
-use std::sync::{
-    atomic::AtomicBool,
-    Arc,
-};
 use ner_evaluation::text_renderer::FontStore;
+use std::sync::{atomic::AtomicBool, Arc};
 
 #[derive(Debug, Clone)]
 pub struct RenderedFrame {
@@ -133,7 +130,8 @@ pub struct CompositeDetail {
 /// timing harness can interleave diagnosed/undiagnosed frames in one run;
 /// production never enables it. Relaxed load: cached per `composite_clip`
 /// call into one predictable branch per pixel.
-pub(crate) static DIAGNOSE_SECTIONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(crate) static DIAGNOSE_SECTIONS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Enable or disable `composite_clip` per-section timing (measurement only).
 /// Not for production use: while enabled every pixel pays six `Instant` reads.
@@ -283,7 +281,6 @@ impl TemporalFrameCache {
         self.entries.push_back((key, frame));
     }
 }
-
 
 /// Every effect `kind` the CPU renderer can dispatch, i.e. the complete set
 /// of string literals matched in [`TimelineRenderer::apply_effects`] (the
@@ -442,4 +439,3 @@ pub const CPU_EFFECT_KINDS: &[&str] = &[
     "fi-volumetric-rays-fx",
     "fi-wonder-glow-fx",
 ];
-
