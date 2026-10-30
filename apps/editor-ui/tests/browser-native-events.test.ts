@@ -11,18 +11,24 @@
  * RUN: node --import tsx --test tests/browser-native-events.test.ts
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
-const host = readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8");
+/** Module roots are thin; the bodies live in per-concern submodules. */
+const readTree = (dir: string): string =>
+	readdirSync(dir, { recursive: true, encoding: "utf8" })
+		.filter((file) => file.endsWith(".rs"))
+		.sort()
+		.map((file) => readFileSync(join(dir, file), "utf8"))
+		.join("\n");
+
+const host = `${readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8")}\n${readTree("../desktop/src-tauri/src/browser/host")}`;
 const events = readFileSync(
 	"../desktop/src-tauri/src/browser/events.rs",
 	"utf8",
 );
-const runtime = readFileSync(
-	"../desktop/src-tauri/src/browser/runtime.rs",
-	"utf8",
-);
+const runtime = `${readFileSync("../desktop/src-tauri/src/browser/runtime.rs", "utf8")}\n${readTree("../desktop/src-tauri/src/browser/runtime")}`;
 const researchStart = readFileSync(
 	"../desktop/src-tauri/src/browser/research_start.rs",
 	"utf8",
@@ -120,7 +126,12 @@ test("PERMISSIONS: sensitive kinds are never auto-allowed; the human decides", (
 	assert.match(events, /PermissionClass::Sensitive/);
 	assert.match(events, /PermissionDecision::AskUser/);
 	// camera / microphone / geolocation / clipboard are classified sensitive.
-	for (const kind of ["microphone", "camera", "geolocation", "clipboard_read"]) {
+	for (const kind of [
+		"microphone",
+		"camera",
+		"geolocation",
+		"clipboard_read",
+	]) {
 		assert.match(events, new RegExp(kind), `${kind} must be classified`);
 	}
 	// Native marks the tab as waiting for the human, it does not grant it.
