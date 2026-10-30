@@ -552,7 +552,6 @@ pub fn apply_rotate_3d(
     }
 }
 
-
 /// The canonical CSS-FX stage chain (see module comment above).
 pub fn apply_css_fx(
     pixels: &mut [u8],
@@ -634,4 +633,3 @@ pub(crate) fn pixel_checksum(pixels: &[u8]) -> u64 {
     }
     sum
 }
-
