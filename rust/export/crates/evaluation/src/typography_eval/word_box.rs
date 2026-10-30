@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use ner_snapshot::Clip;
 
-use crate::types::*;
 use super::*;
+use crate::types::*;
 
 /// Parse the 13 Phase 6 typography style properties from `clip.details`.
 pub fn parse_typography_style(clip: &Clip, canvas_width: f64) -> TypographyStyle {
@@ -430,4 +430,3 @@ pub fn infer_clip_font(
     }
     matched
 }
-
