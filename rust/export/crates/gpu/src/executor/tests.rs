@@ -83,7 +83,6 @@ mod transform_regression_tests {
 // implementation byte-for-byte against the Preview (WebGL TransitionEngine)
 // output at the *same* `progress` â€” the only meaningful parity check.
 
-
 #[cfg(test)]
 mod transition_parity_probe_tests {
     use super::*;
