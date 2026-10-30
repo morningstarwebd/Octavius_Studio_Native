@@ -16,6 +16,8 @@ import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 interface Output {
   url: string;
   type: string;
+  /** Absolute file path when the backend wrote locally (Tauri IPC). */
+  path?: string;
 }
 
 interface DownloadState {
@@ -96,7 +98,7 @@ async function runNativeExport(snapshot: any): Promise<void> {
   void dispatchEditorCommand(
     setExportStateCmd({
       exporting: false,
-      exportOutput: { url, type: "mp4" },
+      exportOutput: { url, type: "mp4", path: result.localPath },
       exportProgress: 100,
       exportStage: "done",
     }),
