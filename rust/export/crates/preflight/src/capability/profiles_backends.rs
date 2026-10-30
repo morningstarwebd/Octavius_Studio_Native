@@ -1,10 +1,9 @@
-use super::registry::CapabilityRegistry;
 use super::effects::EffectKind;
-use super::transitions::TransitionKind;
 use super::features::{BlendModeKind, ClipTypeKind, MaskType};
+use super::registry::CapabilityRegistry;
+use super::transitions::TransitionKind;
 
 impl CapabilityRegistry {
-
     /// What the GPU executor actually supports (WGSL shaders exist).
     /// Text/caption is listed for representation but GPU executor errors on it.
     pub fn gpu_supported() -> Self {
@@ -377,5 +376,4 @@ impl CapabilityRegistry {
 
         reg
     }
-
 }
