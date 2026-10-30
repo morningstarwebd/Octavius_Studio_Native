@@ -2,8 +2,8 @@
 //!
 //! Source-exact definitions matching TypeScript `video-effects.ts`.
 
-use crate::effects::{EffectControl, EffectControlType, EffectDefault, VideoEffectDef};
 use super::macros::*;
+use crate::effects::{EffectControl, EffectControlType, EffectDefault, VideoEffectDef};
 
 static CTL_STROKE: &[EffectControl] = &[
     EffectControl {
@@ -255,8 +255,26 @@ static CTL_SIMPLE_TEXT: &[EffectControl] = &[
         options: &[],
         animatable: false,
     },
-    rng!("positionX", "Position X", 50.0, 0.0, 100.0, 0.5, Some("%"), true),
-    rng!("positionY", "Position Y", 50.0, 0.0, 100.0, 0.5, Some("%"), true),
+    rng!(
+        "positionX",
+        "Position X",
+        50.0,
+        0.0,
+        100.0,
+        0.5,
+        Some("%"),
+        true
+    ),
+    rng!(
+        "positionY",
+        "Position Y",
+        50.0,
+        0.0,
+        100.0,
+        0.5,
+        Some("%"),
+        true
+    ),
     rng!("size", "Size", 64.0, 2.0, 300.0, 1.0, Some("px"), true),
     EffectControl {
         key: "alignment",
@@ -282,7 +300,16 @@ static CTL_SIMPLE_TEXT: &[EffectControl] = &[
         options: &[],
         animatable: false,
     },
-    rng!("backgroundOpacity", "Background Opacity", 0.0, 0.0, 100.0, 1.0, Some("%"), true),
+    rng!(
+        "backgroundOpacity",
+        "Background Opacity",
+        0.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
 ];
 pub(crate) static DEF_SIMPLE_TEXT: VideoEffectDef = VideoEffectDef {
     id: "utility-simple-text",
@@ -295,10 +322,37 @@ pub(crate) static DEF_SIMPLE_TEXT: VideoEffectDef = VideoEffectDef {
 };
 
 static CTL_TIMECODE: &[EffectControl] = &[
-    rng!("positionX", "Position X", 50.0, 0.0, 100.0, 0.5, Some("%"), true),
-    rng!("positionY", "Position Y", 50.0, 0.0, 100.0, 0.5, Some("%"), true),
+    rng!(
+        "positionX",
+        "Position X",
+        50.0,
+        0.0,
+        100.0,
+        0.5,
+        Some("%"),
+        true
+    ),
+    rng!(
+        "positionY",
+        "Position Y",
+        50.0,
+        0.0,
+        100.0,
+        0.5,
+        Some("%"),
+        true
+    ),
     rng!("size", "Size", 15.0, 0.0, 100.0, 0.5, Some("%"), true),
-    rng!("opacity", "Opacity", 100.0, 0.0, 100.0, 1.0, Some("%"), true),
+    rng!(
+        "opacity",
+        "Opacity",
+        100.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
 ];
 pub(crate) static DEF_TIMECODE: VideoEffectDef = VideoEffectDef {
     id: "utility-timecode",
@@ -311,8 +365,26 @@ pub(crate) static DEF_TIMECODE: VideoEffectDef = VideoEffectDef {
 };
 
 static CTL_CLIP_NAME: &[EffectControl] = &[
-    rng!("positionX", "Position X", 50.0, 0.0, 100.0, 0.5, Some("%"), true),
-    rng!("positionY", "Position Y", 50.0, 0.0, 100.0, 0.5, Some("%"), true),
+    rng!(
+        "positionX",
+        "Position X",
+        50.0,
+        0.0,
+        100.0,
+        0.5,
+        Some("%"),
+        true
+    ),
+    rng!(
+        "positionY",
+        "Position Y",
+        50.0,
+        0.0,
+        100.0,
+        0.5,
+        Some("%"),
+        true
+    ),
     rng!("size", "Size", 15.0, 0.0, 100.0, 0.5, Some("%"), true),
 ];
 pub(crate) static DEF_CLIP_NAME: VideoEffectDef = VideoEffectDef {
@@ -374,8 +446,26 @@ static CTL_METADATA_BURNIN: &[EffectControl] = &[
         ],
         animatable: false,
     },
-    rng!("positionX", "Position X", 50.0, 0.0, 100.0, 0.5, Some("%"), true),
-    rng!("positionY", "Position Y", 50.0, 0.0, 100.0, 0.5, Some("%"), true),
+    rng!(
+        "positionX",
+        "Position X",
+        50.0,
+        0.0,
+        100.0,
+        0.5,
+        Some("%"),
+        true
+    ),
+    rng!(
+        "positionY",
+        "Position Y",
+        50.0,
+        0.0,
+        100.0,
+        0.5,
+        Some("%"),
+        true
+    ),
     rng!("size", "Size", 6.0, 0.0, 100.0, 0.5, Some("%"), true),
     EffectControl {
         key: "color",
