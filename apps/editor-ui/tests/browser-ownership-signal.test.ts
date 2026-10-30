@@ -9,8 +9,17 @@
  * RUN: node --import tsx --test tests/browser-ownership-signal.test.ts
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
+
+/** Module roots are thin; the bodies live in per-concern submodules. */
+const readTree = (dir: string): string =>
+	readdirSync(dir, { recursive: true, encoding: "utf8" })
+		.filter((file) => file.endsWith(".rs"))
+		.sort()
+		.map((file) => readFileSync(join(dir, file), "utf8"))
+		.join("\n");
 
 const model = readFileSync(
 	"../desktop/src-tauri/src/browser/perception/model.rs",
@@ -20,15 +29,9 @@ const interaction = readFileSync(
 	"../desktop/src-tauri/src/browser/interaction.rs",
 	"utf8",
 );
-const host = readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8");
-const runtime = readFileSync(
-	"../desktop/src-tauri/src/browser/runtime.rs",
-	"utf8",
-);
-const types = readFileSync(
-	"src/features/browser-agent/types.ts",
-	"utf8",
-);
+const host = `${readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8")}\n${readTree("../desktop/src-tauri/src/browser/host")}`;
+const runtime = `${readFileSync("../desktop/src-tauri/src/browser/runtime.rs", "utf8")}\n${readTree("../desktop/src-tauri/src/browser/runtime")}`;
+const types = readFileSync("src/features/browser-agent/types.ts", "utf8");
 
 test("OWNERSHIP: Owner::None exists and is distinct from agent authority", () => {
 	assert.match(model, /enum Owner \{[\s\S]*?\bNone,/);
