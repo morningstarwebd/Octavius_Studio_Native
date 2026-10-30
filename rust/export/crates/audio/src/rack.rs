@@ -9,8 +9,6 @@
 //! rack (see `Rack::latency_samples`). Automation time base: buffer sample i
 //! ↔ clip-local ms = i / sr × 1000 (the trimmed buffer starts at clip start).
 
-
-
 pub mod automation_helpers;
 pub mod builder;
 pub mod dynamics;
