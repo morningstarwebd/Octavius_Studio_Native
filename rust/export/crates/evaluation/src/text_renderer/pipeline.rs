@@ -1,5 +1,5 @@
-use crate::types::*;
 use super::*;
+use crate::types::*;
 
 pub(crate) struct CachedDirect {
     pub(crate) word: WordLayout,
@@ -700,4 +700,3 @@ pub fn render_text(
 
     ner_forensic::flush_glyph_metrics(frame_idx);
 }
-
