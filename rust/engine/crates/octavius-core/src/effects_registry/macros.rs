@@ -41,5 +41,5 @@ macro_rules! easing_ctl {
     };
 }
 
-pub(crate) use rng;
 pub(crate) use easing_ctl;
+pub(crate) use rng;
