@@ -21,7 +21,7 @@
  * not re-litigate a finding the repo has already outgrown.
  */
 
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { test } from "node:test";
@@ -91,7 +91,21 @@ test("native engine implements the panel-state commands the audit marked VERIFIE
   // never edit it to prove the guard fires). The four commands below are the
   // panel *state* contract; they are asserted by reducer.rs tests already, this
   // just pins that they still exist where the audit expected them.
-  const reducer = readFileSync(resolve(ROOT, "rust/engine/crates/octavius-core/src/reducer.rs"), "utf8");
+  // The reducer is a directory module (`reducer/reduce.rs` + per-area test
+  // modules), so scan everything under it rather than a removed single file.
+  const reducerDir = resolve(ROOT, "rust/engine/crates/octavius-core/src/reducer");
+  const reducer = readdirSync(reducerDir, { withFileTypes: true })
+    .flatMap((entry) => {
+      const full = resolve(reducerDir, entry.name);
+      return entry.isDirectory()
+        ? readdirSync(full)
+            .filter((file) => file.endsWith(".rs"))
+            .map((file) => readFileSync(resolve(full, file), "utf8"))
+        : entry.name.endsWith(".rs")
+          ? [readFileSync(full, "utf8")]
+          : [];
+    })
+    .join("\n");
   const clean = stripComments(reducer);
   for (const cmd of [
     "SetRotoscopePanelOpen",
