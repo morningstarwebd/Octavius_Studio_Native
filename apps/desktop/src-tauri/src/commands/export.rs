@@ -509,3 +509,50 @@ pub(crate) fn octavius_export_clear(state: State<'_, AppState>) {
     state.export.lock().manager.clear_finished();
 }
 
+/// Copy a finished export to a location the user picks.
+///
+/// The pipeline writes to Rust-owned storage (`%TEMP%/native-export/…`), which
+/// the webview cannot fetch: the asset protocol answers 403 for any path
+/// outside its configured scope, and widening that scope to the whole temp
+/// directory would expose every transient file. A native save dialog is the
+/// honest boundary — the user chooses the destination, Rust does the copy, and
+/// the UI never has to load the temp file at all.
+///
+/// `Ok(None)` means the dialog was cancelled; nothing is written.
+#[tauri::command]
+pub(crate) fn octavius_export_save(
+    output: String,
+    suggested_name: String,
+) -> Result<Option<String>, String> {
+    let source = PathBuf::from(&output);
+    if !source.is_file() {
+        return Err(format!("export output not found: {output}"));
+    }
+    let extension = source
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("mp4")
+        .to_ascii_lowercase();
+    let file_name = if suggested_name.trim().is_empty() {
+        format!("export.{extension}")
+    } else {
+        suggested_name
+    };
+    let Some(destination) = rfd::FileDialog::new()
+        .set_title("Save exported video")
+        .set_file_name(&file_name)
+        .add_filter("Video", &[extension.as_str()])
+        .save_file()
+    else {
+        return Ok(None);
+    };
+    std::fs::copy(&source, &destination).map_err(|e| {
+        format!(
+            "could not save {} to {}: {e}",
+            source.display(),
+            destination.display()
+        )
+    })?;
+    Ok(Some(destination.display().to_string()))
+}
+
