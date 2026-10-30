@@ -9,12 +9,13 @@ pub mod parallel;
 pub mod pipeline;
 pub mod vendor;
 
-pub mod types;
 pub mod color;
+pub mod effects;
+mod recordly;
+pub mod timeline;
 pub mod transform;
 pub mod transitions;
-pub mod effects;
-pub mod timeline;
+pub mod types;
 
 #[cfg(test)]
 mod tests;
@@ -26,12 +27,12 @@ pub use parallel::*;
 pub use pipeline::{Backend, RenderPipeline, SharedGpuDevice};
 pub use vendor::*;
 
-pub use types::*;
 pub use color::*;
-pub(crate) use transform::*;
-pub use transitions::*;
 pub use effects::*;
 pub use timeline::*;
+pub(crate) use transform::*;
+pub use transitions::*;
+pub use types::*;
 
 /// Re-export FontStore from the evaluation crate (canonical home).
 /// The GPU executor also depends on ner-evaluation, so this avoids a
