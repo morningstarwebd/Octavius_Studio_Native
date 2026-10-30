@@ -82,6 +82,7 @@ pub(crate) fn shape_frame(
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }],
         background_color: Some([0, 0, 0, 255]),
     }
@@ -220,6 +221,7 @@ pub(crate) fn d4_frame_for_geometry() -> ner_evaluation::types::EvaluatedFrame {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }],
         background_color: Some([0, 0, 0, 255]),
     }
@@ -398,6 +400,7 @@ pub(crate) fn text_frame(
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }],
         background_color: Some([0, 0, 0, 255]),
     }
