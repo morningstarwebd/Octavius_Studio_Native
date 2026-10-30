@@ -1,5 +1,9 @@
 #![allow(dead_code)]
 
+// The legacy `job` module is shared with the library; both targets resolve
+// `crate::pipeline` because each root re-exports the canonical pipeline.
+pub use ner_runtime::pipeline;
+
 mod bake_job;
 mod config;
 mod export_diag;
