@@ -131,7 +131,6 @@ pub fn apply_paint_bucket(
     );
 }
 
-
 /// Gradient (`vendor::generate`): linear / radial / reflected / diamond
 /// ramp with midpoint and scatter, generated over the frame.
 #[allow(clippy::too_many_arguments)]
@@ -233,7 +232,6 @@ pub fn apply_four_color_gradient(
     store_linear_premult(pixels, &src);
 }
 
-
 /// Spacer (`vendor::transform`): inset + fit + rounded corners + fill.
 /// `uniform` folds the four margins into `left` (donor semantics).
 #[allow(clippy::too_many_arguments)]
@@ -316,4 +314,3 @@ pub fn apply_spacer(
         }
     }
 }
-
