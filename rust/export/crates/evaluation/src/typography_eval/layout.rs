@@ -1,10 +1,9 @@
-
 use ner_snapshot::Clip;
 
+use super::*;
 use crate::animation_eval::AnimationConfig;
 use crate::types::*;
 use crate::word_resolve;
-use super::*;
 
 pub fn layout_caption(
     text: &str,
@@ -639,4 +638,3 @@ pub fn layout_with_style_full(
         box_width,
     }
 }
-
