@@ -188,4 +188,3 @@ pub fn clamp_transition_duration(
         TransitionAlignment::End => requested.min(left).max(0.0),
     }
 }
-
