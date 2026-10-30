@@ -287,7 +287,12 @@ fn test_audio_mixer_fades_affect_samples() {
 
     // After fade-in and before fade-out (e.g. 500ms = frame 24000): gain should be 1.0
     let mid_clip = 24000 * 2;
-    assert_close(result.samples[mid_clip], 1.0, 1e-3, "middle of clip (no fade)");
+    assert_close(
+        result.samples[mid_clip],
+        1.0,
+        1e-3,
+        "middle of clip (no fade)",
+    );
 
     // Midpoint of fade-out: fadeOut starts at 700ms (frame 33600), ends at 1000ms.
     // At 850ms (frame 40800), remain is 150ms / 300ms = 0.5
