@@ -303,10 +303,8 @@ pub fn project_chunk(
     assets: AssetIdentityIndex,
     footprint: TemporalFootprint,
 ) -> Result<ChunkProjection, PreviewError> {
-    let window_start_ms = crate::time::time_of_frame(
-        frames.start_inclusive.saturating_sub(footprint.before),
-        fps,
-    );
+    let window_start_ms =
+        crate::time::time_of_frame(frames.start_inclusive.saturating_sub(footprint.before), fps);
     let window_end_ms =
         crate::time::time_of_frame(frames.end_exclusive.saturating_add(footprint.after), fps);
 
@@ -487,7 +485,10 @@ pub fn transition_render_window(
     transition: &ner_snapshot::Transition,
     state: &ner_snapshot::ProjectState,
 ) -> Option<(f64, f64)> {
-    let outgoing = state.clips.iter().find(|c| c.id == transition.outgoing_clip_id);
+    let outgoing = state
+        .clips
+        .iter()
+        .find(|c| c.id == transition.outgoing_clip_id);
     let incoming = transition
         .incoming_clip_id
         .as_ref()
@@ -524,9 +525,7 @@ impl ChunkProjection {
 
         // Background + global grading (both sequence-wide).
         w.json(&serde_json::to_value(&self.background).unwrap_or(serde_json::Value::Null))?;
-        w.json(
-            &serde_json::to_value(&self.global_grading).unwrap_or(serde_json::Value::Null),
-        )?;
+        w.json(&serde_json::to_value(&self.global_grading).unwrap_or(serde_json::Value::Null))?;
 
         // Tracks.
         w.tag(0x40);
@@ -659,10 +658,8 @@ impl ChunkProjection {
         w.tag(0x47);
         let mut fonts: Vec<&ner_protocol::snapshot::Font> = self.fonts.iter().collect();
         fonts.sort_by(|a, b| {
-            (a.name.as_str(), a.post_script_name.as_str()).cmp(&(
-                b.name.as_str(),
-                b.post_script_name.as_str(),
-            ))
+            (a.name.as_str(), a.post_script_name.as_str())
+                .cmp(&(b.name.as_str(), b.post_script_name.as_str()))
         });
         w.u64(fonts.len() as u64);
         for font in fonts {
@@ -759,8 +756,14 @@ mod tests {
             name: "Clip 1".into(),
             clip_type: ner_snapshot::ClipType::Video,
             track_id: "track-1".into(),
-            display: ner_protocol::snapshot::TimeRange { from: 0.0, to: 1000.0 },
-            trim: ner_protocol::snapshot::TimeRange { from: 0.0, to: 1000.0 },
+            display: ner_protocol::snapshot::TimeRange {
+                from: 0.0,
+                to: 1000.0,
+            },
+            trim: ner_protocol::snapshot::TimeRange {
+                from: 0.0,
+                to: 1000.0,
+            },
             transform: ner_protocol::snapshot::Transform::default(),
             details: HashMap::new(),
             effects: Vec::new(),
@@ -787,7 +790,14 @@ mod tests {
         };
 
         let chunk = FrameRange::new(0, 60);
-        let proj1 = project_chunk(&state, chunk, 30.0, AssetIdentityIndex::empty(), TemporalFootprint::frame_local()).unwrap();
+        let proj1 = project_chunk(
+            &state,
+            chunk,
+            30.0,
+            AssetIdentityIndex::empty(),
+            TemporalFootprint::frame_local(),
+        )
+        .unwrap();
         let mut w1 = CanonicalWriter::new();
         proj1.write_canonical(&mut w1).unwrap();
         let hash1 = crate::canonical::sha256_hex(w1.as_slice());
@@ -798,8 +808,14 @@ mod tests {
             name: "Clip 2".into(),
             clip_type: ner_snapshot::ClipType::Video,
             track_id: "track-1".into(),
-            display: ner_protocol::snapshot::TimeRange { from: 10000.0, to: 12000.0 },
-            trim: ner_protocol::snapshot::TimeRange { from: 0.0, to: 2000.0 },
+            display: ner_protocol::snapshot::TimeRange {
+                from: 10000.0,
+                to: 12000.0,
+            },
+            trim: ner_protocol::snapshot::TimeRange {
+                from: 0.0,
+                to: 2000.0,
+            },
             transform: ner_protocol::snapshot::Transform::default(),
             details: HashMap::new(),
             effects: Vec::new(),
@@ -813,18 +829,32 @@ mod tests {
         state.tracks[0].clip_ids.push("clip-2".into());
         state.clips.push(clip2);
 
-        let proj2 = project_chunk(&state, chunk, 30.0, AssetIdentityIndex::empty(), TemporalFootprint::frame_local()).unwrap();
+        let proj2 = project_chunk(
+            &state,
+            chunk,
+            30.0,
+            AssetIdentityIndex::empty(),
+            TemporalFootprint::frame_local(),
+        )
+        .unwrap();
         let mut w2 = CanonicalWriter::new();
         proj2.write_canonical(&mut w2).unwrap();
         let hash2 = crate::canonical::sha256_hex(w2.as_slice());
 
-        assert_eq!(hash1, hash2, "Adding a clip outside chunk 0..60 must not alter chunk 0..60 dependency hash");
+        assert_eq!(
+            hash1, hash2,
+            "Adding a clip outside chunk 0..60 must not alter chunk 0..60 dependency hash"
+        );
     }
 
     #[test]
     fn placement_codes_are_distinct() {
         use ner_snapshot::TransitionPlacement::*;
-        let codes = [placement_code(&In), placement_code(&Out), placement_code(&Between)];
+        let codes = [
+            placement_code(&In),
+            placement_code(&Out),
+            placement_code(&Between),
+        ];
         let mut sorted = codes.to_vec();
         sorted.sort_unstable();
         sorted.dedup();
