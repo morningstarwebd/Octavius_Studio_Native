@@ -362,6 +362,21 @@ pub async fn run_export_job(
     let report = analyze_project_requirements(&snapshot, &gpu_registry, &cpu_registry);
     let prefer_backend = match report.preferred_backend() {
         Some("gpu") => None,
+        Some("cpu") if report.gpu_gaps_are_per_frame_cpu_transitions() => {
+            log(
+                sink,
+                &job_id,
+                None,
+                "backend",
+                Level::Info,
+                format!(
+                    "[BACKEND] adopted transitions have no GPU shader — hybrid: GPU session, \
+                     CPU frames only inside the transition windows. Gaps: {}",
+                    report.gpu_reasons.join("; ")
+                ),
+            );
+            None
+        }
         Some("cpu") => Some(Backend::Cpu),
         Some(other) => {
             log(
@@ -492,6 +507,45 @@ pub async fn run_export_job(
         }
     }
 
+    // ── Encoder setup ───────────────────────────────────────────────────
+    // Resolved from the caller's `ExportSettings`, so the container and codec
+    // the user actually asked for are the ones used. The illegal-pairing
+    // sentence surfaces as a Mux error naming both sides BEFORE the first
+    // frame renders.
+    let muxer = Mp4Muxer::new(settings.width, settings.height, fps)
+        .try_with_settings(&settings)
+        .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))?;
+    tracing::info!("[EXPORT] encoding to {}", muxer.profile().describe());
+
+    // ── Write target: TEMP, validated, then promoted ────────────────────
+    // The final path is never written directly: a crash, cancel or corrupt
+    // mux must not leave a half-file where the user expects a movie, and
+    // must never destroy a previous good output.
+    let work_path = crate::validate::temp_output_path(&output_path, &job_id);
+    let work_str = work_path.to_string_lossy().into_owned();
+
+    // A container streams rendered frames straight into ffmpeg (constant
+    // memory, encode overlaps render). A picture sequence is a run of files
+    // chosen from all frames, so it keeps the buffered path below.
+    let stream_encode = !muxer.is_sequence();
+    let mut stream: Option<ner_muxer::StreamHandle> = if stream_encode {
+        Some(
+            muxer
+                .begin_stream(
+                    Some((
+                        &mixed_audio.samples,
+                        mixed_audio.sample_rate,
+                        mixed_audio.channels,
+                    )),
+                    &work_str,
+                    false,
+                )
+                .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))?,
+        )
+    } else {
+        None
+    };
+
     // ── Frame loop: evaluate → render → encode ──────────────────────────
     for frame_idx in 0..total_frames {
         if frame_idx % 10 == 0 && cancel.is_cancelled() {
@@ -543,15 +597,21 @@ pub async fn run_export_job(
                 frame: frame_idx,
                 source,
             })?;
-        encoder
-            .encode_frame(&rendered.rgba, frame_idx)
-            .map_err(|e| ExportError::Render {
-                frame: frame_idx,
-                source: anyhow::anyhow!("{e}"),
-            })?;
+        let written = match stream.as_mut() {
+            Some(handle) => handle
+                .write_frame(&rendered.rgba)
+                .map_err(|e| format!("{e:#}")),
+            None => encoder
+                .encode_frame(&rendered.rgba, frame_idx)
+                .map_err(|e| format!("{e}")),
+        };
+        written.map_err(|message| ExportError::Render {
+            frame: frame_idx,
+            source: anyhow::anyhow!("{message}"),
+        })?;
     }
 
-    // ── Mux ─────────────────────────────────────────────────────────────
+    // ── Finish encode ───────────────────────────────────────────────────
     progress(
         sink,
         &job_id,
@@ -571,6 +631,7 @@ pub async fn run_export_job(
         "Encoding video",
     );
     if cancel.is_cancelled() {
+        // StreamHandle's Drop kills the encoder child and removes its temp.
         return Err(ExportError::Cancelled);
     }
     progress(
@@ -582,33 +643,27 @@ pub async fn run_export_job(
         total_frames,
         "Creating MP4",
     );
-    let frames = encoder.take_frames();
-    // The profile is resolved from the caller's `ExportSettings`, so the
-    // container and codec the user actually asked for are the ones used. The
-    // illegal-pairing sentence surfaces as a Mux error naming both sides,
-    // rather than an ffmpeg stderr dump at the very end of a long render.
-    let muxer = Mp4Muxer::new(settings.width, settings.height, fps)
-        .try_with_settings(&settings)
-        .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))?;
-    tracing::info!("[EXPORT] encoding to {}", muxer.profile().describe());
-
-    // ── Mux to TEMP, validate, then promote ───────────────────────────
-    // The final path is never written directly: a crash, cancel or corrupt
-    // mux must not leave a half-file where the user expects a movie, and
-    // must never destroy a previous good output. Any error below removes the
-    // temp file and leaves the destination untouched.
-    let work_path = crate::validate::temp_output_path(&output_path, &job_id);
-    let work_str = work_path.to_string_lossy().into_owned();
-    let mux_result = muxer
-        .mux(
-            &frames,
-            Some(&mixed_audio.samples),
-            mixed_audio.sample_rate,
-            mixed_audio.channels,
-            &work_str,
-            Some(cancel),
-        )
-        .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())));
+    let mux_result = match stream.take() {
+        Some(handle) => handle
+            .finish()
+            .map(|_| ())
+            .map_err(|e| ExportError::Mux(MuxError::Backend(format!("{e:#}")))),
+        None => {
+            let frames = encoder.take_frames();
+            muxer
+                .mux(
+                    &frames,
+                    Some(&mixed_audio.samples),
+                    mixed_audio.sample_rate,
+                    mixed_audio.channels,
+                    &work_str,
+                    Some(cancel),
+                )
+                .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))
+        }
+    };
+    // Any error below removes the temp file and leaves the destination
+    // untouched.
     if let Err(e) = mux_result {
         crate::validate::discard_temp(&work_path);
         return Err(e);
@@ -648,8 +703,7 @@ pub async fn run_export_job(
         "diagnostic",
         Level::Info,
         format!(
-            "[VERIFY-4-PASS] frames={} size={output_size} path={output_str}",
-            frames.len()
+            "[VERIFY-4-PASS] frames={total_frames} size={output_size} path={output_str}"
         ),
     );
     progress(
@@ -668,7 +722,7 @@ pub async fn run_export_job(
 
     Ok(PipelineSummary {
         output_path,
-        frame_count: frames.len() as u64,
+        frame_count: total_frames,
         duration_ms: start.elapsed().as_millis() as u64,
     })
 }
@@ -1211,7 +1265,9 @@ mod tests {
         let start_frame = 150; // markIn 5s @30fps
         let total_frames = 60; // 2s window
         assert_eq!(frame_time_ms(start_frame, 0, 30), 5000.0);
-        assert!((frame_time_ms(start_frame, total_frames - 1, 30) - 6966.666666666667).abs() < 1e-4);
+        assert!(
+            (frame_time_ms(start_frame, total_frames - 1, 30) - 6966.666666666667).abs() < 1e-4
+        );
         // No marks: window starts at frame 0 — unchanged legacy behavior.
         assert_eq!(frame_time_ms(0, 0, 30), 0.0);
         assert!((frame_time_ms(0, 29, 30) - 966.6666666666666).abs() < 1e-4);
@@ -1234,7 +1290,10 @@ mod tests {
         let mixed = window_mix(100, 1, 100);
         let sliced = slice_audio_to_window(mixed, 2, 8, 10);
         assert_eq!(sliced.samples.len(), 60, "frames [2,8) = 6 frames of audio");
-        assert_eq!(sliced.samples[0], 20.0, "head must start at timeline frame 2");
+        assert_eq!(
+            sliced.samples[0], 20.0,
+            "head must start at timeline frame 2"
+        );
         assert_eq!(sliced.samples[59], 79.0, "tail must end inside frame 8");
         assert_eq!(sliced.duration_secs, 0.6);
     }
@@ -1243,7 +1302,11 @@ mod tests {
     fn audio_window_slice_is_noop_without_mark_in() {
         let mixed = window_mix(100, 1, 100);
         let untouched = slice_audio_to_window(mixed, 0, 10, 10);
-        assert_eq!(untouched.samples.len(), 100, "tail-padded mix preserved verbatim");
+        assert_eq!(
+            untouched.samples.len(),
+            100,
+            "tail-padded mix preserved verbatim"
+        );
         assert_eq!(untouched.samples[0], 0.0);
     }
 
