@@ -17,14 +17,20 @@
  * RUN: node --import tsx --test tests/browser-takeover-resume.test.ts
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
-const runtime = readFileSync(
-	"../desktop/src-tauri/src/browser/runtime.rs",
-	"utf8",
-);
-const host = readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8");
+/** Module roots are thin; the bodies live in per-concern submodules. */
+const readTree = (dir: string): string =>
+	readdirSync(dir, { recursive: true, encoding: "utf8" })
+		.filter((file) => file.endsWith(".rs"))
+		.sort()
+		.map((file) => readFileSync(join(dir, file), "utf8"))
+		.join("\n");
+
+const runtime = `${readFileSync("../desktop/src-tauri/src/browser/runtime.rs", "utf8")}\n${readTree("../desktop/src-tauri/src/browser/runtime")}`;
+const host = `${readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8")}\n${readTree("../desktop/src-tauri/src/browser/host")}`;
 
 /** The block from the takeover arm through the end of the resume arm. */
 function takeoverResumeRegion(): string {
