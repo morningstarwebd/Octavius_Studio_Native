@@ -221,7 +221,9 @@ impl PreviewArtifactStore {
 
     /// The directory that holds one sequence's artifacts.
     fn sequence_dir(&self, sequence_id: &str) -> PathBuf {
-        self.root.join("artifacts").join(sanitize_component(sequence_id))
+        self.root
+            .join("artifacts")
+            .join(sanitize_component(sequence_id))
     }
 
     // -- reconciliation ---------------------------------------------------
@@ -238,9 +240,8 @@ impl PreviewArtifactStore {
         if bytes.is_empty() {
             return Ok(());
         }
-        let file: IndexFile = serde_json::from_slice(&bytes).map_err(|e| {
-            PreviewError::CorruptIndex(format!("{}: {e}", path.display()))
-        })?;
+        let file: IndexFile = serde_json::from_slice(&bytes)
+            .map_err(|e| PreviewError::CorruptIndex(format!("{}: {e}", path.display())))?;
         if file.version != INDEX_SCHEMA_VERSION {
             // A schema change invalidates the whole index. The artifacts
             // become unreferenced garbage and are removed by reconcile().
@@ -297,10 +298,8 @@ impl PreviewArtifactStore {
         //    recursive: segments live nested below the sequence/profile
         //    directories.
         let artifacts_root = self.root.join("artifacts");
-        let mut referenced_stems: Vec<String> = survivors
-            .keys()
-            .map(|key| key.artifact_stem())
-            .collect();
+        let mut referenced_stems: Vec<String> =
+            survivors.keys().map(|key| key.artifact_stem()).collect();
         referenced_stems.sort_unstable();
         let removed = remove_unreferenced_files(&artifacts_root, &referenced_stems);
         report.removed_orphans = removed;
@@ -348,7 +347,11 @@ impl PreviewArtifactStore {
         // 1. Resolve the final path INSIDE the artifacts root.
         let sequence_dir = self.sequence_dir(&key.sequence_id);
         fs::create_dir_all(&sequence_dir).map_err(|e| PreviewError::io(&sequence_dir, e))?;
-        let extension = if manifest.codec_id == "ffv1" { "mkv" } else { "mp4" };
+        let extension = if manifest.codec_id == "ffv1" {
+            "mkv"
+        } else {
+            "mp4"
+        };
         let relative = format!(
             "artifacts/{}/{}/{}.{}",
             sanitize_component(&key.sequence_id),
@@ -380,10 +383,13 @@ impl PreviewArtifactStore {
         published.committed_at_unix_ms = now_unix_ms();
 
         let mut snapshot = (*self.snapshot()).clone();
-        snapshot.segments.insert(key.clone(), IndexEntry {
-            manifest: published.clone(),
-            last_accessed_unix_ms: published.committed_at_unix_ms,
-        });
+        snapshot.segments.insert(
+            key.clone(),
+            IndexEntry {
+                manifest: published.clone(),
+                last_accessed_unix_ms: published.committed_at_unix_ms,
+            },
+        );
         snapshot.total_bytes = snapshot
             .segments
             .values()
@@ -398,7 +404,9 @@ impl PreviewArtifactStore {
         }
 
         *self.snapshot.write() = Arc::new(snapshot);
-        self.access_times.write().insert(key, published.committed_at_unix_ms);
+        self.access_times
+            .write()
+            .insert(key, published.committed_at_unix_ms);
         Ok(published)
     }
 
@@ -409,7 +417,9 @@ impl PreviewArtifactStore {
         let mut projected = snapshot.total_bytes.saturating_add(incoming_bytes);
 
         let over_budget = projected > self.policy.max_bytes;
-        let under_reserve = self.free_bytes().map(|free| free < self.policy.reserved_bytes);
+        let under_reserve = self
+            .free_bytes()
+            .map(|free| free < self.policy.reserved_bytes);
         if !over_budget && !under_reserve.unwrap_or(false) {
             return Ok(());
         }
@@ -427,7 +437,11 @@ impl PreviewArtifactStore {
                     .read()
                     .get(&entry.manifest.key)
                     .unwrap_or(&entry.last_accessed_unix_ms);
-                (entry.manifest.key.clone(), entry.manifest.byte_length, accessed)
+                (
+                    entry.manifest.key.clone(),
+                    entry.manifest.byte_length,
+                    accessed,
+                )
             })
             .collect();
         drop(pinned);
@@ -672,14 +686,13 @@ impl PreviewArtifactStore {
             version: INDEX_SCHEMA_VERSION,
             segments: snapshot.segments.values().cloned().collect(),
         };
-        let bytes = serde_json::to_vec(&file)
-            .map_err(|e| PreviewError::Serialization(e.to_string()))?;
+        let bytes =
+            serde_json::to_vec(&file).map_err(|e| PreviewError::Serialization(e.to_string()))?;
 
         let target = self.root.join(INDEX_FILE_NAME);
         let temp = self.root.join(format!("{INDEX_FILE_NAME}.tmp"));
         {
-            let mut handle =
-                fs::File::create(&temp).map_err(|e| PreviewError::io(&temp, e))?;
+            let mut handle = fs::File::create(&temp).map_err(|e| PreviewError::io(&temp, e))?;
             handle
                 .write_all(&bytes)
                 .map_err(|e| PreviewError::io(&temp, e))?;
@@ -883,7 +896,11 @@ mod tests {
         }
     }
 
-    fn write_temp(store: &PreviewArtifactStore, key: &PreviewSegmentKey, payload: &[u8]) -> PathBuf {
+    fn write_temp(
+        store: &PreviewArtifactStore,
+        key: &PreviewSegmentKey,
+        payload: &[u8],
+    ) -> PathBuf {
         let temp = store.temp_path("job", key.frames);
         fs::write(&temp, payload).unwrap();
         temp
@@ -921,7 +938,10 @@ mod tests {
         // Reopen: the index is durable and the artifact survives.
         let store = PreviewArtifactStore::open(root.clone(), CachePolicy::default()).unwrap();
         let k = key(FrameRange::new(0, 60));
-        assert!(store.lookup(&k).is_some(), "the segment must survive a restart");
+        assert!(
+            store.lookup(&k).is_some(),
+            "the segment must survive a restart"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
