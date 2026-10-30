@@ -1,7 +1,7 @@
-#[cfg(test)]
+// Both the library (test-only inclusion) and the legacy binary re-export the
+// canonical pipeline at their crate root, so this alias resolves in both
+// targets.
 use crate::pipeline as pipe;
-#[cfg(not(test))]
-use ner_runtime::pipeline as pipe;
 
 use crate::export_diag;
 use crate::lifecycle::LifecycleManager;
@@ -602,12 +602,8 @@ pub(crate) async fn run_export_pipeline(
                 duration_secs: 0.0,
             }
         });
-    let mixed_audio = pipe::slice_audio_to_window(
-        mixed_audio,
-        start_frame,
-        u64::from(snapshot.end_frame),
-        fps,
-    );
+    let mixed_audio =
+        pipe::slice_audio_to_window(mixed_audio, start_frame, u64::from(snapshot.end_frame), fps);
 
     if cancellation.is_cancelled() {
         anyhow::bail!("Export cancelled");
@@ -803,6 +799,26 @@ pub(crate) async fn run_export_pipeline(
 
     let prefer_backend = match report.preferred_backend() {
         Some("gpu") => None,
+        Some("cpu") if report.gpu_gaps_are_per_frame_cpu_transitions() => {
+            tracing::info!(
+                "[BACKEND] adopted transitions have no GPU shader — hybrid: GPU session, CPU frames only inside the transition windows. Reasons: {}",
+                report.gpu_reasons.join("; ")
+            );
+            send_log(
+                &log_tx,
+                &job_id,
+                None,
+                "backend_selection",
+                LogLevel::Info,
+                &format!(
+                    "[BACKEND-SELECTION] hybrid routing: GPU session, CPU compositor only for the \
+                     frames of transitions without a WGSL shader. Reasons: {}",
+                    report.gpu_reasons.join("; ")
+                ),
+            )
+            .await;
+            None
+        }
         Some("cpu") => Some(Backend::Cpu),
         Some(other) => {
             tracing::warn!(
@@ -822,7 +838,7 @@ pub(crate) async fn run_export_pipeline(
         }
     };
 
-    if !report.gpu_supported {
+    if !report.gpu_supported && prefer_backend.is_some() {
         tracing::info!(
             "[BACKEND] GPU executor insufficient for project features â€” forcing CPU backend"
         );
