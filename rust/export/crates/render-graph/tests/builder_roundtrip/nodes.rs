@@ -1,6 +1,6 @@
+use super::helpers::*;
 use ner_evaluation::types::*;
 use ner_render_graph::*;
-use super::helpers::*;
 
 #[test]
 fn test_builder_produces_valid_graph() {
@@ -163,4 +163,3 @@ fn test_builder_output_node() {
         _ => panic!("Expected Output node"),
     }
 }
-
