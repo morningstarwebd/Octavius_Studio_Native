@@ -282,10 +282,12 @@ pub fn apply_magnify(
                 // onto the base, then cover by k (which already holds opacity).
                 let mixed = blend_simple(mode, base, smp);
                 row[i] = (row[i] as f64 + (f64::from(mixed[0]) * 255.0 - row[i] as f64) * kf) as u8;
-                row[i + 1] =
-                    (row[i + 1] as f64 + (f64::from(mixed[1]) * 255.0 - row[i + 1] as f64) * kf) as u8;
-                row[i + 2] =
-                    (row[i + 2] as f64 + (f64::from(mixed[2]) * 255.0 - row[i + 2] as f64) * kf) as u8;
+                row[i + 1] = (row[i + 1] as f64
+                    + (f64::from(mixed[1]) * 255.0 - row[i + 1] as f64) * kf)
+                    as u8;
+                row[i + 2] = (row[i + 2] as f64
+                    + (f64::from(mixed[2]) * 255.0 - row[i + 2] as f64) * kf)
+                    as u8;
                 row[i + 3] = (row[i + 3] as f64 + (f64::from(a) - row[i + 3] as f64) * kf) as u8;
             }
         }
@@ -328,4 +330,3 @@ pub fn apply_turbulent_displace(
     };
     apply_warp_map(pixels, width, height, |x, y| Some(field.map(x, y)));
 }
-
