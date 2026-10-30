@@ -1,9 +1,9 @@
+use super::*;
 use anyhow::{Context, Result};
 use std::path::Path;
 use std::process::Command as StdCommand;
 use std::process::Stdio;
 use tracing::debug;
-use super::*;
 
 // ─── ImageProvider ───────────────────────────────────────────────────────────
 pub struct ImageProvider {
@@ -113,9 +113,7 @@ fn load_with_ffmpeg(path: &Path) -> Result<image::DynamicImage> {
     let mut buf: Vec<u8> = Vec::with_capacity(expect_bytes.min(64 * 1024 * 1024));
     {
         use std::io::Read;
-        let _ = (&mut stdout)
-            .take(hard_cap as u64)
-            .read_to_end(&mut buf);
+        let _ = (&mut stdout).take(hard_cap as u64).read_to_end(&mut buf);
     }
 
     let status = child
@@ -178,8 +176,12 @@ fn probe_image_dimensions(path: &Path) -> Result<(u32, u32)> {
         ));
     }
 
-    let parsed: serde_json::Value = serde_json::from_slice(&output.stdout)
-        .map_err(|e| anyhow::anyhow!("ffprobe returned malformed JSON for {}: {e}", path.display()))?;
+    let parsed: serde_json::Value = serde_json::from_slice(&output.stdout).map_err(|e| {
+        anyhow::anyhow!(
+            "ffprobe returned malformed JSON for {}: {e}",
+            path.display()
+        )
+    })?;
 
     let stream = parsed
         .get("streams")
@@ -190,14 +192,19 @@ fn probe_image_dimensions(path: &Path) -> Result<(u32, u32)> {
     let width = stream
         .get("width")
         .and_then(serde_json::Value::as_u64)
-        .ok_or_else(|| anyhow::anyhow!("{} reported no width", path.display()))? as u32;
+        .ok_or_else(|| anyhow::anyhow!("{} reported no width", path.display()))?
+        as u32;
     let height = stream
         .get("height")
         .and_then(serde_json::Value::as_u64)
-        .ok_or_else(|| anyhow::anyhow!("{} reported no height", path.display()))? as u32;
+        .ok_or_else(|| anyhow::anyhow!("{} reported no height", path.display()))?
+        as u32;
 
     if width == 0 || height == 0 {
-        return Err(anyhow::anyhow!("{} reported a {width}x{height} frame", path.display()));
+        return Err(anyhow::anyhow!(
+            "{} reported a {width}x{height} frame",
+            path.display()
+        ));
     }
     Ok((width, height))
 }
