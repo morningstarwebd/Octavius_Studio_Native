@@ -22,7 +22,6 @@ fn fs_dissolve(input: VertexOutput) -> @location(0) vec4<f32> {
 }
 ";
 
-
 /// Additive-dissolve blend: A + B*progress.
 /// Textures are Rgba8UnormSrgb; wgpu auto-converts sRGB→linear on sample
 /// and linear→sRGB on write, so we work in linear space.
@@ -165,7 +164,6 @@ struct VertexOutput {
   }
   ";
 
-
 /// Dip to black: both clips fade through black.
 pub const DIP_TO_BLACK_FRAGMENT: &str = r"
 @group(0) @binding(0) var texture_a: texture_2d<f32>;
@@ -253,4 +251,3 @@ fn fs_dip_to_white(input: VertexOutput) -> @location(0) vec4<f32> {
     }
 }
 ";
-
