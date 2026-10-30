@@ -1,7 +1,7 @@
-use std::collections::HashMap;
+use super::helpers::*;
 use ner_gpu::RenderGraphExecutor;
 use ner_render_graph::types::*;
-use super::helpers::*;
+use std::collections::HashMap;
 
 fn composite_graph(w: u32, h: u32) -> RenderGraph {
     RenderGraph {
@@ -50,7 +50,6 @@ fn composite_graph(w: u32, h: u32) -> RenderGraph {
         color_space: ColorSpace::Srgb,
     }
 }
-
 
 #[tokio::test]
 async fn test_composite_red_blue() {
@@ -315,4 +314,3 @@ async fn test_composite_placement_blend_opacity_applies() {
         assert_eq!(p[3], 255);
     }
 }
-
