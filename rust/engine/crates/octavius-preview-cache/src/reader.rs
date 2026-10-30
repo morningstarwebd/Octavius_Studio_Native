@@ -169,9 +169,10 @@ fn spawn_decoder(
         .spawn()
         .map_err(|e| PreviewError::DecoderFailed(format!("spawn ffmpeg: {e}")))?;
 
-    let stdout = child.stdout.take().ok_or_else(|| {
-        PreviewError::DecoderFailed("ffmpeg did not expose a stdout pipe".into())
-    })?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| PreviewError::DecoderFailed("ffmpeg did not expose a stdout pipe".into()))?;
     Ok((child, stdout))
 }
 
