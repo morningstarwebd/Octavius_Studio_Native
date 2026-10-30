@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use ner_evaluation::types::EvaluatedFrame;
 use ner_evaluation::EvaluationEngine;
 use ner_renderer::{
-    Backend as RenderBackend, FontStore, FrameFetchFailure, PreviewRenderCancelled,
-    RenderPipeline, RenderedFrame, SharedGpuDevice, TimelineRenderer,
+    Backend as RenderBackend, FontStore, FrameFetchFailure, PreviewRenderCancelled, RenderPipeline,
+    RenderedFrame, SharedGpuDevice, TimelineRenderer,
 };
 
 use super::projection::*;
@@ -348,10 +348,7 @@ impl PreviewRenderContext {
             // slot builds a pipeline synchronously — no acquisition, no
             // blocking, and `gpu_init_us` stays `None` so warm reuse is
             // distinguishable from a cold init in diagnostics.
-            let warm = self
-                .shared_device
-                .clone()
-                .and_then(|shared| shared.get());
+            let warm = self.shared_device.clone().and_then(|shared| shared.get());
             if let Some(device) = warm {
                 let mut pipeline = RenderPipeline::with_device(raster_w, raster_h, device);
                 pipeline.set_font_store(Arc::clone(font_store));
@@ -399,11 +396,11 @@ impl PreviewRenderContext {
                 let t0 = Instant::now();
                 let device = match self.shared_device.clone() {
                     Some(shared) => shared.get_or_init_blocking(|| {
-                        RenderPipeline::with_backend_blocking(raster_w, raster_h, None)
-                            .gpu_device()
+                        RenderPipeline::with_backend_blocking(raster_w, raster_h, None).gpu_device()
                     }),
-                    None => RenderPipeline::with_backend_blocking(raster_w, raster_h, None)
-                        .gpu_device(),
+                    None => {
+                        RenderPipeline::with_backend_blocking(raster_w, raster_h, None).gpu_device()
+                    }
                 };
                 self.gpu_init_us = Some(t0.elapsed().as_micros() as u64);
                 if let Some(device) = device {
@@ -414,8 +411,7 @@ impl PreviewRenderContext {
                     // check below compares by pointer, so without this the
                     // first snapshot's frames would render with default
                     // fonts on both the GPU text path and the CPU fallback.
-                    let mut pipeline =
-                        RenderPipeline::with_device(raster_w, raster_h, device);
+                    let mut pipeline = RenderPipeline::with_device(raster_w, raster_h, device);
                     pipeline.set_font_store(Arc::clone(font_store));
                     self.gpu = Some(GpuPreviewSlot {
                         pipeline,
