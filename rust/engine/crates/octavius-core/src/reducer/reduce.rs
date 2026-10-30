@@ -2,11 +2,7 @@
 
 use super::*;
 use crate::commands::EditorCommand;
-use crate::model::{
-    CropSize, Position, Project,
-    Transition, TransitionHandles,
-    UploadedFile,
-};
+use crate::model::{CropSize, Position, Project, Transition, TransitionHandles, UploadedFile};
 use serde_json::{Map, Value};
 
 /// Applies one command. Returns true if state changed.
