@@ -232,7 +232,6 @@ pub fn render_preview_cancellable_with_state(
     )
 }
 
-
 /// Monitor render that reuses a caller-owned font store, additionally
 /// reporting per-stage wall times.
 ///
@@ -337,4 +336,3 @@ pub(crate) fn scale_rgba_to(
     }
     Some(out)
 }
-
