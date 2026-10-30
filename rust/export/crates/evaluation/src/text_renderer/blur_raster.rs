@@ -293,7 +293,6 @@ pub(crate) fn gradient_color_at(
     lerp_color(c0, c1, ((t - p0) / span).clamp(0.0, 1.0))
 }
 
-
 pub(crate) fn stamp_dilated(
     mask: &mut [f32],
     mask_w: u32,
@@ -358,4 +357,3 @@ pub(crate) fn composite_src_over(
         canvas[idx + 3] = (out_a * 255.0) as u8;
     }
 }
-
