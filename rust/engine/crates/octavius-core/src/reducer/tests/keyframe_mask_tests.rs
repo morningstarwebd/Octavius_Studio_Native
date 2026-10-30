@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
-use super::helpers::*;
 use super::super::*;
+use super::helpers::*;
 use crate::commands::*;
 use crate::model::*;
 use serde_json::{json, Value};
@@ -87,7 +87,6 @@ fn keyframe_segment_cache_and_guides_mutate_state_like_ts() {
     assert_eq!(p.ui.guides["safeZone"]["visibleKinds"]["action"], true);
 }
 
-
 #[test]
 fn keyframe_add_replaces_same_time_and_sorts() {
     let mut p = seeded();
@@ -139,7 +138,6 @@ fn keyframe_add_replaces_same_time_and_sorts() {
     assert_eq!(arr.len(), 2);
     assert_eq!(arr[1]["value"].as_f64().unwrap(), 90.0);
 }
-
 
 /// GATE 3B.1 (audit N11, BLOCKER) — the clip-local domain of `KEYFRAME_ADD`.
 ///
@@ -194,7 +192,6 @@ fn keyframe_add_stores_the_clip_local_time_verbatim() {
     );
 }
 
-
 #[test]
 fn keyframe_commands_guard_missing_clip_and_missing_key() {
     let mut p = seeded();
@@ -239,7 +236,6 @@ fn keyframe_commands_guard_missing_clip_and_missing_key() {
     // Nothing was created by the rejected edits.
     assert!(p.keyframes_by_clip.is_empty());
 }
-
 
 #[test]
 fn keyframe_update_remove_move_round_trip() {
@@ -298,7 +294,6 @@ fn keyframe_update_remove_move_round_trip() {
         .unwrap()
         .is_empty());
 }
-
 
 #[test]
 fn mask_add_update_remove_on_clip_bag() {
@@ -359,7 +354,6 @@ fn mask_add_update_remove_on_clip_bag() {
         .is_empty());
 }
 
-
 /// `< 3` custom points and a missing effect both reject without mutating.
 #[test]
 fn mask_add_rejects_invalid_geometry_and_missing_effect() {
@@ -390,7 +384,6 @@ fn mask_add_rejects_invalid_geometry_and_missing_effect() {
         }
     ));
 }
-
 
 /// §2 rectangle: SHAPE_ADD only accepts a real Shape and fills the keys
 /// `render_shape` reads.
