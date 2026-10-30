@@ -16,7 +16,8 @@
  * RUN: node --import tsx --test tests/browser-open-intent.test.ts
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import {
 	planCapabilities,
@@ -111,7 +112,19 @@ test("VISIBILITY: the panel learns the browser opened from the host, not a snaps
 });
 
 test("VISIBILITY: native announces the embedded host lifecycle on every edge", () => {
-	const rust = readFileSync("../desktop/src-tauri/src/lib.rs", "utf8");
+	const rust = [
+		readFileSync("../desktop/src-tauri/src/lib.rs", "utf8"),
+		readdirSync("../desktop/src-tauri/src/commands", {
+			recursive: true,
+			encoding: "utf8",
+		})
+			.filter((file) => file.endsWith(".rs"))
+			.sort()
+			.map((file) =>
+				readFileSync(join("../desktop/src-tauri/src/commands", file), "utf8"),
+			)
+			.join("\n"),
+	].join("\n");
 	assert.match(rust, /octavius:\/\/browser-host-state/);
 	const emissions = rust.match(/emit_browser_host_state\(/g) ?? [];
 	assert.ok(
