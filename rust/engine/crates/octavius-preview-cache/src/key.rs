@@ -135,10 +135,9 @@ impl ExpectedKeyMemo {
         frames: FrameRange,
         key: PreviewSegmentKey,
     ) {
-        self.entries.write().insert(
-            (snapshot_revision, profile_hash.to_string(), frames),
-            key,
-        );
+        self.entries
+            .write()
+            .insert((snapshot_revision, profile_hash.to_string(), frames), key);
     }
 
     /// Drop every entry recorded against a superseded snapshot revision.
@@ -182,8 +181,7 @@ mod tests {
         let stem = key.artifact_stem();
         assert_eq!(stem, "0123456789abcdef_00000010_00000070");
         assert!(
-            stem.chars()
-                .all(|c| c.is_ascii_hexdigit() || c == '_'),
+            stem.chars().all(|c| c.is_ascii_hexdigit() || c == '_'),
             "the stem must contain only hex digits and underscores: {stem}"
         );
         assert!(!stem.contains('/'));
