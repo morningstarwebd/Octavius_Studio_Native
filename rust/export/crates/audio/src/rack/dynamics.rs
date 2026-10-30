@@ -1,5 +1,5 @@
-use crate::dsp::{db_to_gain, Biquad, BiquadType};
 use super::types::*;
+use crate::dsp::{db_to_gain, Biquad, BiquadType};
 
 pub struct Gain {
     pub linked: bool,
@@ -367,13 +367,15 @@ impl Stage for GateExpander {
 
 // ─── 5.10 De-esser ──────────────────────────────────────────────────────────
 
-
-
 pub struct TubeCompressor;
 impl Stage for TubeCompressor {
     fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
         fn coef_ms(ms: f64, sr: f64) -> f32 {
-            if ms <= 0.0 { 0.0 } else { (-1.0 / (ms * 0.001 * sr)).exp() as f32 }
+            if ms <= 0.0 {
+                0.0
+            } else {
+                (-1.0 / (ms * 0.001 * sr)).exp() as f32
+            }
         }
         // Donor static curve with a quadratic soft knee (dynamics.rs:21-30).
         fn curve(x: f32, threshold: f32, ratio: f32, knee: f32) -> f32 {
@@ -414,7 +416,11 @@ impl Stage for TubeCompressor {
                 }
                 let rel = rel + (slow / -20.0).clamp(0.0, 1.0) * (1.0 - rel) * 0.5;
                 // Donor smooth(): falling = attack, rising = release.
-                let c = if target < env { att } else { rel.min(0.999_999) };
+                let c = if target < env {
+                    att
+                } else {
+                    rel.min(0.999_999)
+                };
                 env = c * env + (1.0 - c) * target;
                 if env.abs() < 1e-7 {
                     env = 0.0;
@@ -431,7 +437,6 @@ impl Stage for TubeCompressor {
 
 /// 2×2 channel mixer with polarity (donor `ChannelMixer`, `special.rs:22`).
 
-
 pub struct StaticGain {
     pub gain: f32,
 }
@@ -447,4 +452,3 @@ impl Stage for StaticGain {
 }
 
 // ─── 5.14 Loudness normalize (BS.1770 simplified, 48k coefficients) ───────
-
