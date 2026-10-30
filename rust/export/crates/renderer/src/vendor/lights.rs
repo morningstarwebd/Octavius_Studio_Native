@@ -362,7 +362,11 @@ pub fn gaussian_f32(
         // every radius gives the same (flat) result", and it bounds the box
         // radii for huge radius values — glow/edge-glow feed radius params
         // (which can be keyframed to any magnitude) straight in here.
-        let s = if s.is_finite() { s.min(w.max(8) as f32 * 2.0) } else { 0.0 };
+        let s = if s.is_finite() {
+            s.min(w.max(8) as f32 * 2.0)
+        } else {
+            0.0
+        };
         if s > 0.3 {
             boxes_for_gauss(s, 3)
         } else {
