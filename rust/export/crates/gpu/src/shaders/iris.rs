@@ -69,7 +69,6 @@ fn fs_iris_box(input: VertexOutput) -> @location(0) vec4<f32> {
 }
 ";
 
-
 /// Star transition: star-shaped reveal with 5-point radius modulation.
 pub const STAR_FRAGMENT: &str = r"
 @group(0) @binding(0) var texture_a: texture_2d<f32>;
@@ -103,7 +102,6 @@ fn fs_star(input: VertexOutput) -> @location(0) vec4<f32> {
     }
 }
 ";
-
 
 /// Iris diamond: diamond-shaped reveal using Manhattan distance.
 pub const IRIS_DIAMOND_FRAGMENT: &str = r"
@@ -163,4 +161,3 @@ fn fs_iris_cross(input: VertexOutput) -> @location(0) vec4<f32> {
     }
 }
 ";
-
