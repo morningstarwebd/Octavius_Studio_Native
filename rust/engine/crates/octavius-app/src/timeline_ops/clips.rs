@@ -1,16 +1,13 @@
+use super::*;
 use crate::dispatch::Store;
 use crate::timeline::TimelineMetrics;
 use octavius_core::commands::{
-    delete_clips, move_clip, remove_transition, set_selection, set_tool, split_clip, trim_clip_edge, TrimEdge, TrimRecovery,
+    delete_clips, move_clip, remove_transition, set_selection, set_tool, split_clip,
+    trim_clip_edge, TrimEdge, TrimRecovery,
 };
-use octavius_core::model::{
-    ActiveTool, Clip, TimeRange,
-};
-use octavius_core::selectors::{
-    select_clip_at_playhead, select_fps,
-};
+use octavius_core::model::{ActiveTool, Clip, TimeRange};
+use octavius_core::selectors::{select_clip_at_playhead, select_fps};
 use octavius_core::time::js_round;
-use super::*;
 
 // ---------------------------------------------------------------------------
 // Tool ids (`editing-toolbar.tsx` EditorTool; timeline-toolbar cut/slip are
@@ -345,4 +342,3 @@ pub fn paste_at_playhead(store: &mut Store) -> Vec<String> {
 pub fn cut_selection(store: &mut Store) -> bool {
     store.cut_to_clipboard(&[])
 }
-
