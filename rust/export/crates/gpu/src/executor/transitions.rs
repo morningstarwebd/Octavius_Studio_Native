@@ -205,10 +205,10 @@ impl RenderGraphExecutor {
                         params.get("direction").copied().unwrap_or(1.0),
                         0.0,
                         params
-                    .get("blurAmount")
-                    .or_else(|| params.get("blur"))
-                    .copied()
-                    .unwrap_or(30.0),
+                            .get("blurAmount")
+                            .or_else(|| params.get("blur"))
+                            .copied()
+                            .unwrap_or(30.0),
                     ),
                     "cross-zoom" => (0.0, 0.0, params.get("zoomAmount").copied().unwrap_or(200.0)),
                     "fi-pop-motion" | "fi-pull-motion" | "fi-spring-motion" | "fi-block-motion"
@@ -667,15 +667,24 @@ impl RenderGraphExecutor {
                     let b = params.get("colorB").copied().unwrap_or(1.0) as f32;
                     (r, g, b)
                 } else {
-                    let r = params.get("border_colorR").or_else(|| params.get("borderColorR")).copied().unwrap_or(0.0) as f32;
-                    let g = params.get("border_colorG").or_else(|| params.get("borderColorG")).copied().unwrap_or(0.0) as f32;
-                    let b = params.get("border_colorB").or_else(|| params.get("borderColorB")).copied().unwrap_or(0.0) as f32;
+                    let r = params
+                        .get("border_colorR")
+                        .or_else(|| params.get("borderColorR"))
+                        .copied()
+                        .unwrap_or(0.0) as f32;
+                    let g = params
+                        .get("border_colorG")
+                        .or_else(|| params.get("borderColorG"))
+                        .copied()
+                        .unwrap_or(0.0) as f32;
+                    let b = params
+                        .get("border_colorB")
+                        .or_else(|| params.get("borderColorB"))
+                        .copied()
+                        .unwrap_or(0.0) as f32;
                     (r, g, b)
                 };
-                let glow = params
-                    .get("glow")
-                    .map(|v| *v as f32)
-                    .unwrap_or(40.0);
+                let glow = params.get("glow").map(|v| *v as f32).unwrap_or(40.0);
                 let amount = params
                     .get("amount")
                     .map(|v| *v as f32 / 100.0)
@@ -1047,11 +1056,7 @@ impl RenderGraphExecutor {
                 // The aspect ratio, so the sweep is a true circle (the CPU
                 // renderer and the GLSL reference use the same law).
                 let aspect = if h > 0 { w as f32 / h as f32 } else { 1.0 };
-                let pp: [f32; 3] = [
-                    progress.clamp(0.0, 1.0) as f32,
-                    start_angle as f32,
-                    aspect,
-                ];
+                let pp: [f32; 3] = [progress.clamp(0.0, 1.0) as f32, start_angle as f32, aspect];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("clock_wipe_ubo_{}", node_id)),
                     size: 12,
@@ -1533,12 +1538,12 @@ impl RenderGraphExecutor {
                     .context("Film dissolve pipeline not created")?;
                 let (ref pipeline, ref layout) = **arc;
                 // The panel's control is `u_exposure`; `exposure` is the
-            // retired spelling, kept as an alias.
-            let exposure = params
-                .get("u_exposure")
-                .or_else(|| params.get("exposure"))
-                .copied()
-                .unwrap_or(30.0);
+                // retired spelling, kept as an alias.
+                let exposure = params
+                    .get("u_exposure")
+                    .or_else(|| params.get("exposure"))
+                    .copied()
+                    .unwrap_or(30.0);
                 let dp: [f32; 2] = [progress.clamp(0.0, 1.0) as f32, exposure as f32];
                 let uniform_buf = self.device.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("film_dissolve_ubo_{}", node_id)),
