@@ -61,8 +61,7 @@ impl FrameRange {
 
     /// True when the two ranges share at least one frame.
     pub fn intersects(&self, other: &FrameRange) -> bool {
-        self.start_inclusive < other.end_exclusive
-            && other.start_inclusive < self.end_exclusive
+        self.start_inclusive < other.end_exclusive && other.start_inclusive < self.end_exclusive
     }
 
     /// The overlap of two ranges, if any.
@@ -158,9 +157,15 @@ mod tests {
     fn range_intersect_is_half_open() {
         let a = FrameRange::new(0, 10);
         let b = FrameRange::new(10, 20);
-        assert!(!a.intersects(&b), "adjacent half-open ranges do not overlap");
+        assert!(
+            !a.intersects(&b),
+            "adjacent half-open ranges do not overlap"
+        );
         assert_eq!(a.intersect(&b), None);
-        assert_eq!(a.intersect(&FrameRange::new(5, 15)), Some(FrameRange::new(5, 10)));
+        assert_eq!(
+            a.intersect(&FrameRange::new(5, 15)),
+            Some(FrameRange::new(5, 10))
+        );
     }
 
     #[test]
@@ -194,7 +199,11 @@ mod tests {
         assert_eq!(chunks.len(), 3);
         assert_eq!(chunks[0], FrameRange::new(0, 60));
         assert_eq!(chunks[1], FrameRange::new(60, 120));
-        assert_eq!(chunks[2], FrameRange::new(120, 125), "the last chunk is short");
+        assert_eq!(
+            chunks[2],
+            FrameRange::new(120, 125),
+            "the last chunk is short"
+        );
     }
 
     #[test]
