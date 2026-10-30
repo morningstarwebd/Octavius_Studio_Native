@@ -1,10 +1,10 @@
-use std::collections::HashMap;
-use std::sync::Arc;
+use crate::*;
 use anyhow::Result;
 use ner_decoder::FrameProvider;
 use ner_effects::color_matrix;
+use std::collections::HashMap;
+use std::sync::Arc;
 use tracing::debug;
-use crate::*;
 
 impl TimelineRenderer {
     /// Temporal pre-pass (Phase 6, donor `vfx/temporal.rs`): effects that
@@ -89,8 +89,8 @@ impl TimelineRenderer {
                     if delta.abs() < 1e-6 {
                         continue; // already on a quantized boundary
                     }
-                    if let Some(quantized) = self
-                        .temporal_frame(providers, &media.src, media.local_time_ms + delta)
+                    if let Some(quantized) =
+                        self.temporal_frame(providers, &media.src, media.local_time_ms + delta)
                     {
                         // Donor `*img = f`: full-frame replace. Only valid
                         // when the decoded frame matches the working size
@@ -136,7 +136,10 @@ impl TimelineRenderer {
                     }
                     let refs: Vec<vendor::temporal::EchoLayer<'_>> = layers
                         .iter()
-                        .map(|(px, w)| vendor::temporal::EchoLayer { pixels: px, weight: *w })
+                        .map(|(px, w)| vendor::temporal::EchoLayer {
+                            pixels: px,
+                            weight: *w,
+                        })
                         .collect();
                     vendor::temporal::combine_echoes(pixels, &refs, op);
                 }
@@ -901,8 +904,7 @@ impl TimelineRenderer {
                 "metadata-burnin" => {
                     // Donor `vfx/text.rs:74-90`: alignment presets + custom.
                     let (w, h) = (width as f32, height as f32);
-                    let size_px =
-                        (effect.params.burnin_size_pct / 100.0 * h * 0.5).max(6.0);
+                    let size_px = (effect.params.burnin_size_pct / 100.0 * h * 0.5).max(6.0);
                     let margin = size_px * 1.2;
                     let (px, py, al) = match effect.params.burnin_align as u32 {
                         1 => (margin, h - margin, 0),
@@ -1568,5 +1570,4 @@ impl TimelineRenderer {
         }
         Ok(())
     }
-
 }
