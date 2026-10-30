@@ -60,7 +60,11 @@ pub fn grid(
     let size = size_px.max(1.0);
     let border = border_px.max(0.0);
     let c = norm255(color_255);
-    let lc = [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2])];
+    let lc = [
+        srgb_to_linear(c[0]),
+        srgb_to_linear(c[1]),
+        srgb_to_linear(c[2]),
+    ];
     let op = (opacity_pct / 100.0).clamp(0.0, 1.0);
     if op <= 0.0 {
         return;
@@ -71,8 +75,10 @@ pub fn grid(
     for (y, row) in px.chunks_exact_mut(w * 4).enumerate() {
         for x in 0..w {
             // Donor: mirrored modulo distance to the cell edge.
-            let gx = ((x as f32 - ox).rem_euclid(size)).min(size - (x as f32 - ox).rem_euclid(size));
-            let gy = ((y as f32 - oy).rem_euclid(size)).min(size - (y as f32 - oy).rem_euclid(size));
+            let gx =
+                ((x as f32 - ox).rem_euclid(size)).min(size - (x as f32 - ox).rem_euclid(size));
+            let gy =
+                ((y as f32 - oy).rem_euclid(size)).min(size - (y as f32 - oy).rem_euclid(size));
             let a = (border * 0.5 - gx.min(gy) + 0.5).clamp(0.0, 1.0) * op;
             if a > 0.0 {
                 let p = &mut row[x * 4..x * 4 + 4];
@@ -101,7 +107,11 @@ pub fn circle(
         return;
     }
     let c = norm255(color_255);
-    let lc = [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2])];
+    let lc = [
+        srgb_to_linear(c[0]),
+        srgb_to_linear(c[1]),
+        srgb_to_linear(c[2]),
+    ];
     let op = (opacity_pct / 100.0).clamp(0.0, 1.0);
     if op <= 0.0 || radius_px < 0.5 {
         return;
@@ -217,7 +227,11 @@ pub fn ramp(
     }
     let norm = |c: [f32; 3]| {
         let c = norm255(c);
-        [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2])]
+        [
+            srgb_to_linear(c[0]),
+            srgb_to_linear(c[1]),
+            srgb_to_linear(c[2]),
+        ]
     };
     let (sc, ec) = (norm(start_255), norm(end_255));
     // Donor `fill_over(img, 1 − blend, …)`.
@@ -265,18 +279,39 @@ pub struct Affine2 {
 
 impl Affine2 {
     pub fn identity() -> Self {
-        Self { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }
+        Self {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: 0.0,
+            f: 0.0,
+        }
     }
     pub fn translate(x: f64, y: f64) -> Self {
-        Self { e: x, f: y, ..Self::identity() }
+        Self {
+            e: x,
+            f: y,
+            ..Self::identity()
+        }
     }
     pub fn scale(sx: f64, sy: f64) -> Self {
-        Self { a: sx, d: sy, ..Self::identity() }
+        Self {
+            a: sx,
+            d: sy,
+            ..Self::identity()
+        }
     }
     /// Clockwise-on-screen rotation (donor `rotate_deg`, `geom:112-115`).
     pub fn rotate_deg(deg: f64) -> Self {
         let (s, c) = deg.to_radians().sin_cos();
-        Self { a: c, b: s, c: -s, d: c, ..Self::identity() }
+        Self {
+            a: c,
+            b: s,
+            c: -s,
+            d: c,
+            ..Self::identity()
+        }
     }
     /// `self ∘ o`: apply `o` first, then `self` (donor `then_apply`).
     pub fn then_apply(&self, o: &Affine2) -> Affine2 {
@@ -297,10 +332,20 @@ impl Affine2 {
         }
         let inv = 1.0 / det;
         let (a, b, c, d) = (self.d * inv, -self.b * inv, -self.c * inv, self.a * inv);
-        Some(Affine2 { a, b, c, d, e: -(a * self.e + c * self.f), f: -(b * self.e + d * self.f) })
+        Some(Affine2 {
+            a,
+            b,
+            c,
+            d,
+            e: -(a * self.e + c * self.f),
+            f: -(b * self.e + d * self.f),
+        })
     }
     pub fn apply(&self, x: f64, y: f64) -> (f64, f64) {
-        (self.a * x + self.c * y + self.e, self.b * x + self.d * y + self.f)
+        (
+            self.a * x + self.c * y + self.e,
+            self.b * x + self.d * y + self.f,
+        )
     }
 }
 
@@ -328,7 +373,11 @@ pub fn crop_rect_alpha(
         for x in 0..w {
             let px = x as f32 + 0.5;
             let d = (px - x0).min(x1 - px).min(py - y0).min(y1 - py);
-            let a = if fe > 0.0 { (d / fe).clamp(0.0, 1.0) } else { (d + 0.5).clamp(0.0, 1.0) };
+            let a = if fe > 0.0 {
+                (d / fe).clamp(0.0, 1.0)
+            } else {
+                (d + 0.5).clamp(0.0, 1.0)
+            };
             if a < 1.0 {
                 for v in &mut row[x * 4..x * 4 + 4] {
                     *v = (*v as f32 * a) as u8;
@@ -368,7 +417,11 @@ pub fn leave_color(
             continue;
         }
         let un = [p[0] / a, p[1] / a, p[2] / a];
-        let ec = [linear_to_srgb(un[0].max(0.0)), linear_to_srgb(un[1].max(0.0)), linear_to_srgb(un[2].max(0.0))];
+        let ec = [
+            linear_to_srgb(un[0].max(0.0)),
+            linear_to_srgb(un[1].max(0.0)),
+            linear_to_srgb(un[2].max(0.0)),
+        ];
         let h = rgb_to_hsl(ec[0], ec[1], ec[2])[0];
         let d = (h - kh).abs().min(1.0 - (h - kh).abs()) * 2.0;
         let keep = 1.0 - ((d - tol) / soft).clamp(0.0, 1.0);
@@ -408,7 +461,11 @@ pub fn change_to_color(
             continue;
         }
         let un = [p[0] / a, p[1] / a, p[2] / a];
-        let ec = [linear_to_srgb(un[0].max(0.0)), linear_to_srgb(un[1].max(0.0)), linear_to_srgb(un[2].max(0.0))];
+        let ec = [
+            linear_to_srgb(un[0].max(0.0)),
+            linear_to_srgb(un[1].max(0.0)),
+            linear_to_srgb(un[2].max(0.0)),
+        ];
         let mut hsl = rgb_to_hsl(ec[0], ec[1], ec[2]);
         let d = (hsl[0] - fh).abs().min(1.0 - (hsl[0] - fh).abs());
         let w = 1.0 - ((d - tol) / soft).clamp(0.0, 1.0);
@@ -444,9 +501,16 @@ pub fn transform_map(
     let sh = scale_h_pct / 100.0;
     let sw = if uniform { sh } else { scale_w_pct / 100.0 };
     let skew = skew_deg.to_radians().tan();
-    let sk = Affine2::rotate_deg(skew_axis_deg).then_apply(
-        &Affine2 { a: 1.0, b: 0.0, c: skew, d: 1.0, e: 0.0, f: 0.0 },
-    ).then_apply(&Affine2::rotate_deg(-skew_axis_deg));
+    let sk = Affine2::rotate_deg(skew_axis_deg)
+        .then_apply(&Affine2 {
+            a: 1.0,
+            b: 0.0,
+            c: skew,
+            d: 1.0,
+            e: 0.0,
+            f: 0.0,
+        })
+        .then_apply(&Affine2::rotate_deg(-skew_axis_deg));
     Affine2::translate(pos_x, pos_y)
         .then_apply(&Affine2::rotate_deg(rotation_deg))
         .then_apply(&sk)
@@ -466,7 +530,11 @@ use super::warp::{blend_simple, hash01, smoothstep};
 
 /// Linear interpolate three channels.
 fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
 }
 
 /// Ellipse (`stylize.rs:664-689`): anti-aliased ring of `thickness` around
@@ -495,7 +563,11 @@ pub fn ellipse(
     let soft = (softness_pct / 100.0).clamp(0.0, 1.0);
     let lin = |c: [f32; 3]| {
         let c = norm255(c);
-        [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2])]
+        [
+            srgb_to_linear(c[0]),
+            srgb_to_linear(c[1]),
+            srgb_to_linear(c[2]),
+        ]
     };
     let (inc, outc) = (lin(inside_255), lin(outside_255));
     let rmin = rx.min(ry);
@@ -546,7 +618,11 @@ pub fn checkerboard(
     let ch = cell_h_px.max(1.0);
     let fe = feather_px.max(0.0);
     let c = norm255(color_255);
-    let col = [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2])];
+    let col = [
+        srgb_to_linear(c[0]),
+        srgb_to_linear(c[1]),
+        srgb_to_linear(c[2]),
+    ];
     let op = (opacity_pct / 100.0).clamp(0.0, 1.0);
     let w = width as usize;
     let mut buf = load_linear_premult(pixels);
@@ -558,7 +634,11 @@ pub fn checkerboard(
             let edge = {
                 let du = (u - u.round()).abs() * cw;
                 let dv = (v - v.round()).abs() * ch;
-                if fe > 0.0 { smoothstep(0.0, fe, du.min(dv)) } else { 1.0 }
+                if fe > 0.0 {
+                    smoothstep(0.0, fe, du.min(dv))
+                } else {
+                    1.0
+                }
             };
             let k = par * edge * op;
             if k <= 0.0 {
@@ -576,7 +656,11 @@ pub fn checkerboard(
                 1 => over(p, [col[0] * k, col[1] * k, col[2] * k, k]),
                 m => {
                     let a = p[3];
-                    let base = if a > 1e-6 { [p[0] / a, p[1] / a, p[2] / a] } else { [0.0, 0.0, 0.0] };
+                    let base = if a > 1e-6 {
+                        [p[0] / a, p[1] / a, p[2] / a]
+                    } else {
+                        [0.0, 0.0, 0.0]
+                    };
                     let bm = [0u32, 0, 1, 3, 2, 4][m.min(5) as usize];
                     let o = lerp3(base, blend_simple(bm, base, col), k);
                     p[0] = o[0] * a;
@@ -618,19 +702,30 @@ pub fn cell_pattern(
     let disp = disperse.clamp(0.0, 1.5);
     let size = size_px.max(1.0);
     // Donor: evolution in radians except pattern 3 (Static Plates).
-    let evo = if pat == 3 { 0.0 } else { evolution_deg.to_radians() };
+    let evo = if pat == 3 {
+        0.0
+    } else {
+        evolution_deg.to_radians()
+    };
     let w = width as usize;
     for (y, row) in pixels.chunks_exact_mut(w * 4).enumerate() {
         for x in 0..w {
-            let (u, v) = ((x as f32 + 0.5 + offset_x_px) / size, (y as f32 + 0.5 + offset_y_px) / size);
+            let (u, v) = (
+                (x as f32 + 0.5 + offset_x_px) / size,
+                (y as f32 + 0.5 + offset_y_px) / size,
+            );
             let (ci, cj) = (u.floor() as i64, v.floor() as i64);
             let (mut f1, mut f2, mut id) = (f32::INFINITY, f32::INFINITY, 0.0f32);
             for dj in -1..=1 {
                 for di in -1..=1 {
                     let (gi, gj) = (ci + di, cj + dj);
                     let ph = hash01(gi, gj, 9, seed) * std::f32::consts::TAU;
-                    let jx = 0.5 + (hash01(gi, gj, 0, seed) - 0.5) * disp + (evo + ph).cos() * 0.15 * disp;
-                    let jy = 0.5 + (hash01(gi, gj, 1, seed) - 0.5) * disp + (evo + ph).sin() * 0.15 * disp;
+                    let jx = 0.5
+                        + (hash01(gi, gj, 0, seed) - 0.5) * disp
+                        + (evo + ph).cos() * 0.15 * disp;
+                    let jy = 0.5
+                        + (hash01(gi, gj, 1, seed) - 0.5) * disp
+                        + (evo + ph).sin() * 0.15 * disp;
                     let d = ((gi as f32 + jx - u).powi(2) + (gj as f32 + jy - v).powi(2)).sqrt();
                     if d < f1 {
                         f2 = f1;
@@ -655,7 +750,11 @@ pub fn cell_pattern(
                 1 => 1.0 / (1.0 + (-(val - 0.5) * 4.0).exp()),
                 2 => {
                     let m = val.rem_euclid(2.0);
-                    if m > 1.0 { 2.0 - m } else { m }
+                    if m > 1.0 {
+                        2.0 - m
+                    } else {
+                        m
+                    }
                 }
                 _ => val.clamp(0.0, 1.0),
             };
@@ -697,7 +796,11 @@ pub fn paint_bucket(
     }
     let tol = tolerance_255 / 255.0;
     let c = norm255(color_255);
-    let col = [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2])];
+    let col = [
+        srgb_to_linear(c[0]),
+        srgb_to_linear(c[1]),
+        srgb_to_linear(c[2]),
+    ];
     let op = (opacity_pct / 100.0).clamp(0.0, 1.0);
     let at = |i: usize| -> [f32; 4] {
         [
@@ -763,7 +866,11 @@ pub fn paint_bucket(
             }
             2..=4 => {
                 let a = p[3];
-                let base = if a > 1e-6 { [p[0] / a, p[1] / a, p[2] / a] } else { [0.0, 0.0, 0.0] };
+                let base = if a > 1e-6 {
+                    [p[0] / a, p[1] / a, p[2] / a]
+                } else {
+                    [0.0, 0.0, 0.0]
+                };
                 let bm = [0u32, 0, 1, 3, 2][mode as usize];
                 let o = lerp3(base, blend_simple(bm, base, col), k);
                 p[0] = o[0] * a;
@@ -816,7 +923,13 @@ pub fn bevel_alpha(
     for (y, row) in pixels.chunks_exact_mut(w * 4).enumerate() {
         for x in 0..w {
             let sa = |dx: f32, dy: f32| {
-                sample_alpha_clamped(&src, width, height, x as f32 + 0.5 + dx, y as f32 + 0.5 + dy)
+                sample_alpha_clamped(
+                    &src,
+                    width,
+                    height,
+                    x as f32 + 0.5 + dx,
+                    y as f32 + 0.5 + dy,
+                )
             };
             let gx = sa(th, 0.0) - sa(-th, 0.0);
             let gy = sa(0.0, th) - sa(0.0, -th);
@@ -854,7 +967,11 @@ pub fn alpha_glow(
     let bright = brightness_255 / 255.0;
     let lin = |c: [f32; 3]| {
         let c = norm255(c);
-        [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2])]
+        [
+            srgb_to_linear(c[0]),
+            srgb_to_linear(c[1]),
+            srgb_to_linear(c[2]),
+        ]
     };
     let (sc, ec) = (lin(start_255), lin(end_255));
     let mut buf = load_linear_premult(pixels);
@@ -991,15 +1108,25 @@ pub fn burn_text(
         _ => pos_x_px - adv / 2.0,
     };
     let c = norm255(color_255);
-    let col = [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2])];
+    let col = [
+        srgb_to_linear(c[0]),
+        srgb_to_linear(c[1]),
+        srgb_to_linear(c[2]),
+    ];
     let mut buf = load_linear_premult(pixels);
     let (w, h) = (width as i32, height as i32);
     // Optional black box, padded by size·0.25 (donor `draw_text`).
     let bg = (bg_opacity_pct / 100.0).clamp(0.0, 1.0);
     if bg > 0.0 {
         let pad = size * 0.25;
-        let (bx0, by0) = ((x0 - pad).floor() as i32, (baseline - ascent - pad).floor() as i32);
-        let (bx1, by1) = ((x0 + adv + pad).ceil() as i32, (baseline + descent + pad).ceil() as i32);
+        let (bx0, by0) = (
+            (x0 - pad).floor() as i32,
+            (baseline - ascent - pad).floor() as i32,
+        );
+        let (bx1, by1) = (
+            (x0 + adv + pad).ceil() as i32,
+            (baseline + descent + pad).ceil() as i32,
+        );
         for y in by0.max(0)..by1.min(h) {
             for x in bx0.max(0)..bx1.min(w) {
                 let p = &mut buf[(y as usize * width as usize + x as usize) * 4..][..4];
@@ -1090,7 +1217,10 @@ fn bolt(
             let l = (ex * ex + ey * ey).sqrt().max(1e-3);
             let o = rng.signed() * a2.min(l * 0.5);
             np.push(p);
-            np.push(((p.0 + q.0) / 2.0 - ey / l * o, (p.1 + q.1) / 2.0 + ex / l * o));
+            np.push((
+                (p.0 + q.0) / 2.0 - ey / l * o,
+                (p.1 + q.1) / 2.0 + ex / l * o,
+            ));
         }
         if let Some(&last) = pts.last() {
             np.push(last);
@@ -1135,11 +1265,23 @@ pub fn lightning(
     let lw = line_width_px.max(0.5);
     let lin = |c: [f32; 3]| {
         let c = norm255(c);
-        [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2])]
+        [
+            srgb_to_linear(c[0]),
+            srgb_to_linear(c[1]),
+            srgb_to_linear(c[2]),
+        ]
     };
     let (outc, inc) = (lin(outside_255), lin(inside_255));
     let mut rng = BoltRng(seed.wrapping_mul(7919).wrapping_add(strike));
-    let main = bolt((start_x, start_y), (end_x, end_y), segments.max(1), amp, detail_levels.min(6), detail_amp, &mut rng);
+    let main = bolt(
+        (start_x, start_y),
+        (end_x, end_y),
+        segments.max(1),
+        amp,
+        detail_levels.min(6),
+        detail_amp,
+        &mut rng,
+    );
     let mut lines: Vec<(Vec<(f32, f32)>, f32)> = vec![(main.clone(), lw)];
     for i in 1..main.len().saturating_sub(1) {
         if rng.next() < branching * 0.25 {
@@ -1148,7 +1290,18 @@ pub fn lightning(
             let a = dy.atan2(dx) + rng.signed() * 0.6;
             let l = dist * (0.15 + rng.next() * 0.25);
             let q = (p.0 + a.cos() * l, p.1 + a.sin() * l);
-            lines.push((bolt(p, q, 4, amp * 0.4, detail_levels.min(3), detail_amp, &mut rng), lw * 0.6));
+            lines.push((
+                bolt(
+                    p,
+                    q,
+                    4,
+                    amp * 0.4,
+                    detail_levels.min(3),
+                    detail_amp,
+                    &mut rng,
+                ),
+                lw * 0.6,
+            ));
         }
     }
     let mut dmap = vec![f32::INFINITY; w * h];
@@ -1156,8 +1309,14 @@ pub fn lightning(
         for seg in pts.windows(2) {
             let (a, b) = (seg[0], seg[1]);
             let r = lw * 3.0;
-            let (x0, x1) = ((a.0.min(b.0) - r).floor().max(0.0) as usize, ((a.0.max(b.0) + r).ceil().max(0.0) as usize).min(w));
-            let (y0, y1) = ((a.1.min(b.1) - r).floor().max(0.0) as usize, ((a.1.max(b.1) + r).ceil().max(0.0) as usize).min(h));
+            let (x0, x1) = (
+                (a.0.min(b.0) - r).floor().max(0.0) as usize,
+                ((a.0.max(b.0) + r).ceil().max(0.0) as usize).min(w),
+            );
+            let (y0, y1) = (
+                (a.1.min(b.1) - r).floor().max(0.0) as usize,
+                ((a.1.max(b.1) + r).ceil().max(0.0) as usize).min(h),
+            );
             let (ex, ey) = (b.0 - a.0, b.1 - a.1);
             let l2 = (ex * ex + ey * ey).max(1e-6);
             for y in y0..y1 {
@@ -1183,7 +1342,11 @@ pub fn lightning(
         let col = lerp3(outc.map(|v| v * glow), inc, c);
         let a = glow.max(c).min(1.0);
         let pa = p[3];
-        let base = if pa > 1e-6 { [p[0] / pa, p[1] / pa, p[2] / pa] } else { [0.0, 0.0, 0.0] };
+        let base = if pa > 1e-6 {
+            [p[0] / pa, p[1] / pa, p[2] / pa]
+        } else {
+            [0.0, 0.0, 0.0]
+        };
         let o = match mode {
             0 => {
                 over(p, [col[0] * a, col[1] * a, col[2] * a, a]);
@@ -1335,8 +1498,17 @@ mod tests {
             p[3] = 255;
         }
         ramp(
-            &mut px, W, H, 0.0, 4.0, [0.0, 0.0, 0.0], 8.0, 4.0,
-            [255.0, 255.0, 255.0], false, 0.0,
+            &mut px,
+            W,
+            H,
+            0.0,
+            4.0,
+            [0.0, 0.0, 0.0],
+            8.0,
+            4.0,
+            [255.0, 255.0, 255.0],
+            false,
+            0.0,
         );
         let l = px[(4 * 8 + 0) * 4];
         let r = px[(4 * 8 + 7) * 4];
@@ -1382,7 +1554,11 @@ mod tests {
         leave_color(&mut px, 2, 1, [255.0, 0.0, 0.0], 100.0, 15.0, 0.0);
         assert_eq!((px[0], px[1], px[2]), (255, 0, 0), "key untouched");
         // Blue → luma709(linear blue) ≈ linear_to_srgb(0.0722) ≈ 0.30 → ~76.
-        assert!((px[4] as i16 - 76).abs() < 6, "blue decays to luma, got {}", px[4]);
+        assert!(
+            (px[4] as i16 - 76).abs() < 6,
+            "blue decays to luma, got {}",
+            px[4]
+        );
         assert_eq!(px[7], 255);
     }
 
@@ -1390,7 +1566,15 @@ mod tests {
     fn change_to_color_rotates_near_hues() {
         // Red → blue at full weight: red texel becomes blue-ish.
         let mut px = vec![255u8, 0, 0, 255];
-        change_to_color(&mut px, 1, 1, [255.0, 0.0, 0.0], [0.0, 0.0, 255.0], 5.0, 50.0);
+        change_to_color(
+            &mut px,
+            1,
+            1,
+            [255.0, 0.0, 0.0],
+            [0.0, 0.0, 255.0],
+            5.0,
+            50.0,
+        );
         assert!(px[2] > 200, "red must rotate toward blue, got {:?}", px);
     }
 
@@ -1416,7 +1600,19 @@ mod tests {
         // 4px cells, anchor origin: cell (0,0) spans u,v in [0,1) → even →
         // transparent in mode 0; the +1 cell is painted.
         let mut px = vec![0u8; (W * H * 4) as usize];
-        checkerboard(&mut px, W, H, 0.0, 0.0, 4.0, 4.0, 0.0, [255.0, 255.0, 255.0], 100.0, 0);
+        checkerboard(
+            &mut px,
+            W,
+            H,
+            0.0,
+            0.0,
+            4.0,
+            4.0,
+            0.0,
+            [255.0, 255.0, 255.0],
+            100.0,
+            0,
+        );
         assert_eq!(px[(1 * 8 + 1) * 4 + 3], 0, "even cell transparent");
         assert!(px[(1 * 8 + 5) * 4] > 200, "odd cell painted");
         assert_eq!(px[(1 * 8 + 5) * 4 + 3], 255);
@@ -1427,8 +1623,18 @@ mod tests {
         // Wide ring centered: the middle row inside the band is lit.
         let mut px = vec![0u8; (W * H * 4) as usize];
         ellipse(
-            &mut px, W, H, 4.0, 4.0, 8.0, 8.0, 4.0, 15.0,
-            [255.0, 255.0, 255.0], [0.0, 0.0, 255.0], false,
+            &mut px,
+            W,
+            H,
+            4.0,
+            4.0,
+            8.0,
+            8.0,
+            4.0,
+            15.0,
+            [255.0, 255.0, 255.0],
+            [0.0, 0.0, 255.0],
+            false,
         );
         let lit = px.chunks_exact(4).filter(|p| p[3] > 0).count();
         assert!(lit > 0 && lit < 64, "ring is a band, lit={lit}");
@@ -1450,8 +1656,17 @@ mod tests {
         // Uniform gray fills entirely red at full opacity, Normal mode.
         let mut px = vec![128u8; (W * H * 4) as usize];
         paint_bucket(
-            &mut px, W, H, 4.0, 4.0, 0, 10.0, false,
-            [255.0, 0.0, 0.0], 100.0, 0,
+            &mut px,
+            W,
+            H,
+            4.0,
+            4.0,
+            0,
+            10.0,
+            false,
+            [255.0, 0.0, 0.0],
+            100.0,
+            0,
             |a, w, h, r| crate::blur_alpha_plane(a, w, h, r),
         );
         assert!(px.chunks_exact(4).all(|p| p[0] > 200 && p[1] < 60));
@@ -1467,7 +1682,8 @@ mod tests {
     }
 
     #[test]
-    fn alpha_glow_hugs_alpha_edges() {        // Half-opaque frame blurred through the real Gaussian: glow spreads
+    fn alpha_glow_hugs_alpha_edges() {
+        // Half-opaque frame blurred through the real Gaussian: glow spreads
         // past the edge into transparency; fully opaque texels are skipped
         // (donor p[3] >= 1).
         let mut px = vec![0u8; (W * H * 4) as usize];
@@ -1481,7 +1697,17 @@ mod tests {
         }
         let alpha: Vec<f32> = px.chunks_exact(4).map(|p| p[3] as f32 / 255.0).collect();
         let blur = crate::blur_alpha_plane(&alpha, W, H, 15.0);
-        alpha_glow(&mut px, W, H, &blur, 252.0, [255.0, 255.0, 255.0], [255.0, 255.0, 255.0], false, true);
+        alpha_glow(
+            &mut px,
+            W,
+            H,
+            &blur,
+            252.0,
+            [255.0, 255.0, 255.0],
+            [255.0, 255.0, 255.0],
+            false,
+            true,
+        );
         assert!(px[(4 * 8 + 6) * 4 + 3] > 0, "glow extends past alpha");
         assert_eq!((px[0], px[3]), (255, 255), "opaque texels skipped");
     }
@@ -1494,7 +1720,19 @@ mod tests {
     fn burn_text_empty_is_identity() {
         let mut px = opaque();
         let before = px.clone();
-        burn_text(&mut px, W, H, "", 4.0, 4.0, 8.0, 1, [255.0, 255.0, 255.0], 0.0, test_font());
+        burn_text(
+            &mut px,
+            W,
+            H,
+            "",
+            4.0,
+            4.0,
+            8.0,
+            1,
+            [255.0, 255.0, 255.0],
+            0.0,
+            test_font(),
+        );
         assert_eq!(px, before);
     }
 
@@ -1503,7 +1741,19 @@ mod tests {
         // White "A" centered on 64x32 at 16px must light texels.
         let (w, h) = (64u32, 32u32);
         let mut px = vec![0u8; (w * h * 4) as usize];
-        burn_text(&mut px, w, h, "A", 32.0, 16.0, 16.0, 1, [255.0, 255.0, 255.0], 0.0, test_font());
+        burn_text(
+            &mut px,
+            w,
+            h,
+            "A",
+            32.0,
+            16.0,
+            16.0,
+            1,
+            [255.0, 255.0, 255.0],
+            0.0,
+            test_font(),
+        );
         let lit = px.chunks_exact(4).filter(|p| p[0] > 10).count();
         assert!(lit > 5, "glyph must paint, lit={lit}");
         // Fully inside: no transparent halos beyond the glyph... alpha only
@@ -1518,21 +1768,64 @@ mod tests {
         let (w, h) = (64u32, 32u32);
         let mut left = vec![0u8; (w * h * 4) as usize];
         let mut right = vec![0u8; (w * h * 4) as usize];
-        burn_text(&mut left, w, h, "A", 2.0, 16.0, 16.0, 0, [255.0, 255.0, 255.0], 0.0, test_font());
-        burn_text(&mut right, w, h, "A", 62.0, 16.0, 16.0, 2, [255.0, 255.0, 255.0], 0.0, test_font());
+        burn_text(
+            &mut left,
+            w,
+            h,
+            "A",
+            2.0,
+            16.0,
+            16.0,
+            0,
+            [255.0, 255.0, 255.0],
+            0.0,
+            test_font(),
+        );
+        burn_text(
+            &mut right,
+            w,
+            h,
+            "A",
+            62.0,
+            16.0,
+            16.0,
+            2,
+            [255.0, 255.0, 255.0],
+            0.0,
+            test_font(),
+        );
         let first_lit = |px: &[u8]| {
-            px.chunks_exact(4).enumerate().find(|(_, p)| p[0] > 10).map(|(i, _)| i % 64)
+            px.chunks_exact(4)
+                .enumerate()
+                .find(|(_, p)| p[0] > 10)
+                .map(|(i, _)| i % 64)
         };
         let (fl, fr) = (first_lit(&left), first_lit(&right));
         assert!(fl.is_some() && fr.is_some());
-        assert!(fl.unwrap() < 10 && fr.unwrap() > 40, "align shifts: {fl:?} vs {fr:?}");
+        assert!(
+            fl.unwrap() < 10 && fr.unwrap() > 40,
+            "align shifts: {fl:?} vs {fr:?}"
+        );
     }
 
     #[test]
-    fn burn_text_box_paints_background() {        // Black box at 100% behind text on transparent: box region opaque.
+    fn burn_text_box_paints_background() {
+        // Black box at 100% behind text on transparent: box region opaque.
         let (w, h) = (64u32, 32u32);
         let mut px = vec![0u8; (w * h * 4) as usize];
-        burn_text(&mut px, w, h, "A", 32.0, 16.0, 16.0, 1, [255.0, 255.0, 255.0], 100.0, test_font());
+        burn_text(
+            &mut px,
+            w,
+            h,
+            "A",
+            32.0,
+            16.0,
+            16.0,
+            1,
+            [255.0, 255.0, 255.0],
+            100.0,
+            test_font(),
+        );
         let boxed = px.chunks_exact(4).filter(|p| p[3] == 255).count();
         assert!(boxed > 50, "box must cover the text area, boxed={boxed}");
     }
@@ -1541,9 +1834,25 @@ mod tests {
         let (w, h) = (64u32, 32u32);
         let mut px = vec![0u8; (w * h * 4) as usize];
         lightning(
-            &mut px, w, h, 6.0, 3.0, 58.0, 29.0, 7, 10.0, 2, 0.3, 0.3,
-            10.0, 0.4, [89.0, 77.0, 255.0], [255.0, 255.0, 255.0],
-            seed, strike, 1,
+            &mut px,
+            w,
+            h,
+            6.0,
+            3.0,
+            58.0,
+            29.0,
+            7,
+            10.0,
+            2,
+            0.3,
+            0.3,
+            10.0,
+            0.4,
+            [89.0, 77.0, 255.0],
+            [255.0, 255.0, 255.0],
+            seed,
+            strike,
+            1,
         );
         px
     }
@@ -1577,7 +1886,11 @@ mod tests {
         // Half completion at 90° (wipe along +x): left gone, right kept.
         let mut half = opaque();
         linear_wipe(&mut half, W, H, 50.0, 90.0, 0.0);
-        assert_eq!(half[(4 * 8 + 0) * 4 + 3], 0, "behind the wipe front vanishes");
+        assert_eq!(
+            half[(4 * 8 + 0) * 4 + 3],
+            0,
+            "behind the wipe front vanishes"
+        );
         assert_eq!(half[(4 * 8 + 7) * 4 + 3], 255, "ahead of the front stays");
     }
 
