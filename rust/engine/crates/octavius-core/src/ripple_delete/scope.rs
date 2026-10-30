@@ -1,9 +1,9 @@
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
+use super::types::*;
 use crate::commands::RippleScope;
 use crate::model::{Clip, Project, Track};
-use super::types::*;
 
 pub fn resolve_scope(
     project: &Project,
@@ -174,4 +174,3 @@ pub fn clips_for_track<'a>(project: &'a Project, track_id: &str) -> Vec<&'a Clip
     });
     clips
 }
-
