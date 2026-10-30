@@ -195,7 +195,15 @@ mod tests {
     use super::*;
 
     fn profile(tier: PreviewQualityTier, codec: &PreviewCodecPolicy) -> PreviewRenderProfile {
-        build_profile(tier, (1920, 1080), 30.0, codec, DEFAULT_PROFILE_MAX_EDGE, "test-v1").unwrap()
+        build_profile(
+            tier,
+            (1920, 1080),
+            30.0,
+            codec,
+            DEFAULT_PROFILE_MAX_EDGE,
+            "test-v1",
+        )
+        .unwrap()
     }
 
     #[test]
@@ -242,35 +250,72 @@ mod tests {
 
     #[test]
     fn a_codec_change_changes_the_profile_hash() {
-        let h264 = profile(PreviewQualityTier::Full, &PreviewCodecPolicy::ProxyH264 { crf: 18 });
+        let h264 = profile(
+            PreviewQualityTier::Full,
+            &PreviewCodecPolicy::ProxyH264 { crf: 18 },
+        );
         let ffv1 = profile(PreviewQualityTier::Full, &PreviewCodecPolicy::LosslessFfV1);
         assert_ne!(h264.profile_hash(), ffv1.profile_hash());
     }
 
     #[test]
     fn a_crf_change_changes_the_profile_hash() {
-        let a = profile(PreviewQualityTier::Full, &PreviewCodecPolicy::ProxyH264 { crf: 18 });
-        let b = profile(PreviewQualityTier::Full, &PreviewCodecPolicy::ProxyH264 { crf: 23 });
+        let a = profile(
+            PreviewQualityTier::Full,
+            &PreviewCodecPolicy::ProxyH264 { crf: 18 },
+        );
+        let b = profile(
+            PreviewQualityTier::Full,
+            &PreviewCodecPolicy::ProxyH264 { crf: 23 },
+        );
         assert_ne!(a.profile_hash(), b.profile_hash());
     }
 
     #[test]
     fn a_renderer_build_change_changes_the_profile_hash() {
         let codec = PreviewCodecPolicy::ProxyH264 { crf: 18 };
-        let a = build_profile(PreviewQualityTier::Full, (1920, 1080), 30.0, &codec, 1280, "v1")
-            .unwrap();
-        let b = build_profile(PreviewQualityTier::Full, (1920, 1080), 30.0, &codec, 1280, "v2")
-            .unwrap();
+        let a = build_profile(
+            PreviewQualityTier::Full,
+            (1920, 1080),
+            30.0,
+            &codec,
+            1280,
+            "v1",
+        )
+        .unwrap();
+        let b = build_profile(
+            PreviewQualityTier::Full,
+            (1920, 1080),
+            30.0,
+            &codec,
+            1280,
+            "v2",
+        )
+        .unwrap();
         assert_ne!(a.profile_hash(), b.profile_hash());
     }
 
     #[test]
     fn an_fps_change_changes_the_profile_hash() {
         let codec = PreviewCodecPolicy::ProxyH264 { crf: 18 };
-        let a = build_profile(PreviewQualityTier::Full, (1920, 1080), 30.0, &codec, 1280, "v1")
-            .unwrap();
-        let b = build_profile(PreviewQualityTier::Full, (1920, 1080), 29.97, &codec, 1280, "v1")
-            .unwrap();
+        let a = build_profile(
+            PreviewQualityTier::Full,
+            (1920, 1080),
+            30.0,
+            &codec,
+            1280,
+            "v1",
+        )
+        .unwrap();
+        let b = build_profile(
+            PreviewQualityTier::Full,
+            (1920, 1080),
+            29.97,
+            &codec,
+            1280,
+            "v1",
+        )
+        .unwrap();
         assert_ne!(a.profile_hash(), b.profile_hash());
     }
 
