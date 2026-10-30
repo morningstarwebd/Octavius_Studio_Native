@@ -17,7 +17,7 @@
  */
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -92,10 +92,17 @@ test("the Lumetri control list exposes the feather", () => {
 });
 
 test("the browser GLSL reads the feather instead of hard-coding it", () => {
+	// The mega-shader is assembled from the `mega-shader/` modules at import
+	// time; read every module so the guard sees the real sources.
+	const shaderDir = join(SRC, "render/gpu-video-wrapper/mega-shader");
+	const shaderSource = readdirSync(shaderDir)
+		.filter((file) => file.endsWith(".ts"))
+		.map((file) => code(join(shaderDir, file)))
+		.join("\n");
 	const wrapper =
 		code(WRAPPER_SRC) +
 		"\n" +
-		code(join(SRC, "render/gpu-video-wrapper/mega-shader.ts")) +
+		shaderSource +
 		"\n" +
 		code(join(SRC, "render/gpu-video-wrapper/uniforms.ts")) +
 		"\n" +
