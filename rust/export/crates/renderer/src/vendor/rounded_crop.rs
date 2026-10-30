@@ -54,10 +54,18 @@ pub fn rounded_crop(
     // Donor `lin(cv("border_color"))`: 0..255 sRGB -> 0..1 -> linear light.
     // Values already 0..1 pass through unchanged.
     let norm = |v: f32| {
-        let s = if v > 1.0 { (v / 255.0).clamp(0.0, 1.0) } else { v.clamp(0.0, 1.0) };
+        let s = if v > 1.0 {
+            (v / 255.0).clamp(0.0, 1.0)
+        } else {
+            v.clamp(0.0, 1.0)
+        };
         srgb_to_linear(s)
     };
-    let bc = [norm(border_color[0]), norm(border_color[1]), norm(border_color[2])];
+    let bc = [
+        norm(border_color[0]),
+        norm(border_color[1]),
+        norm(border_color[2]),
+    ];
 
     let mut px = load_linear_premult(pixels);
     for (y, row) in px.chunks_exact_mut(width as usize * 4).enumerate() {
@@ -160,12 +168,27 @@ mod tests {
         for px in lin.chunks_exact_mut(4) {
             px[3] = 255;
         }
-        rounded_crop(&mut lin, 8, 8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, [128.0, 128.0, 128.0]);
+        rounded_crop(
+            &mut lin,
+            8,
+            8,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            2.0,
+            [128.0, 128.0, 128.0],
+        );
         let top: Vec<u8> = lin.chunks_exact(4).take(8).map(|p| p[0]).collect();
         assert!(top.iter().any(|&v| v > 0), "border must paint, got {top:?}");
         // Linearized 128/255 (~0.216 linear -> ~0.502*edge coverage) stays
         // well under the raw 128 sRGB the old code composited.
-        assert!(top.iter().all(|&v| v <= 128), "border must be linearized, got {top:?}");
+        assert!(
+            top.iter().all(|&v| v <= 128),
+            "border must be linearized, got {top:?}"
+        );
     }
 
     #[test]
