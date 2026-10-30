@@ -1,7 +1,7 @@
-use super::registry::CapabilityRegistry;
 use super::effects::EffectKind;
-use super::transitions::TransitionKind;
 use super::features::{BlendModeKind, ClipTypeKind, TypographyFeature};
+use super::registry::CapabilityRegistry;
+use super::transitions::TransitionKind;
 
 impl CapabilityRegistry {
     pub fn with_currently_supported() -> Self {
