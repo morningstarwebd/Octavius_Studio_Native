@@ -8,7 +8,8 @@
  * RUN: node --import tsx --test tests/browser-diagnostics.test.ts
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 test("DIAG: client wires snapshot + events commands", () => {
@@ -52,7 +53,20 @@ test("DIAG: panel renders native state, never a checkbox", () => {
 });
 
 test("DIAG: native exposes snapshot + events commands", () => {
-	const rust = readFileSync("../desktop/src-tauri/src/lib.rs", "utf8");
+	const rust = [
+		readFileSync("../desktop/src-tauri/src/lib.rs", "utf8"),
+		readFileSync("../desktop/src-tauri/src/app.rs", "utf8"),
+		readdirSync("../desktop/src-tauri/src/commands", {
+			recursive: true,
+			encoding: "utf8",
+		})
+			.filter((file) => file.endsWith(".rs"))
+			.sort()
+			.map((file) =>
+				readFileSync(join("../desktop/src-tauri/src/commands", file), "utf8"),
+			)
+			.join("\n"),
+	].join("\n");
 	assert.match(rust, /octavius_browser_diag_snapshot/);
 	assert.match(rust, /octavius_browser_diag_events/);
 	assert.match(rust, /ensure_with_entry/);
