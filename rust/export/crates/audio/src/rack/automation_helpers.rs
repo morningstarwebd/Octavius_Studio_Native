@@ -1,333 +1,327 @@
-    use ner_protocol::snapshot::ExportSnapshot;
+use ner_protocol::snapshot::ExportSnapshot;
 
-    pub type KeyframeMap = std::collections::HashMap<
-        String,
-        std::collections::HashMap<String, ner_protocol::snapshot::ExportKeyframeTrack>,
-    >;
+pub type KeyframeMap = std::collections::HashMap<
+    String,
+    std::collections::HashMap<String, ner_protocol::snapshot::ExportKeyframeTrack>,
+>;
 
-    /// Track name is the canonical property: "volume" / "playbackRate".
-    fn track_auto(
-        snapshot: &ExportSnapshot,
-        clip_id: &str,
-        property: &str,
-        fallback: f64,
-    ) -> Option<crate::automation::ParamAutomation> {
-        let t = snapshot.keyframes_by_clip.get(clip_id)?.get(property)?;
-        Some(crate::automation::ParamAutomation::from_track(
-            Some(t),
-            fallback,
-        ))
+/// Track name is the canonical property: "volume" / "playbackRate".
+fn track_auto(
+    snapshot: &ExportSnapshot,
+    clip_id: &str,
+    property: &str,
+    fallback: f64,
+) -> Option<crate::automation::ParamAutomation> {
+    let t = snapshot.keyframes_by_clip.get(clip_id)?.get(property)?;
+    Some(crate::automation::ParamAutomation::from_track(
+        Some(t),
+        fallback,
+    ))
+}
+
+/// Keyframed volume track in PERCENT (editor units); None = static.
+pub fn volume_automation(
+    snapshot: &ExportSnapshot,
+    clip: &ner_protocol::snapshot::ExportClip,
+) -> Option<crate::automation::ParamAutomation> {
+    // Editor volume is 0..100; clip.details.volume may be 0..1 (native
+    // convention) or 0..100 depending on producer — canonicalize: treat
+    // >1 as percent.
+    let fallback = clip
+        .details
+        .get("volume")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(1.0);
+    track_auto(snapshot, &clip.id, "volume", fallback)
+}
+
+/// Keyframed playbackRate track; None = static.
+pub fn playback_rate_automation(
+    snapshot: &ExportSnapshot,
+    clip: &ner_protocol::snapshot::ExportClip,
+) -> Option<crate::automation::ParamAutomation> {
+    let fallback = clip
+        .details
+        .get("playbackRate")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(1.0);
+    track_auto(snapshot, &clip.id, "playbackRate", fallback)
+}
+
+/// Effective playback rate combining static `timeRemap` percent and
+/// `playbackRate`. Mirrors the preview's `effectivePlaybackRate` in
+/// `player/items/video.tsx:742` and `audio.tsx:31`:
+/// `max(0.0625, (timeRemap/100) * playbackRate)`.
+pub fn effective_rate(clip: &ner_protocol::snapshot::ExportClip) -> f64 {
+    let time_remap_pct = clip
+        .details
+        .get("timeRemap")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(100.0);
+    let playback_rate = clip
+        .details
+        .get("playbackRate")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(1.0);
+    ((time_remap_pct / 100.0) * playback_rate.max(0.0)).max(0.0625)
+}
+
+/// Whether the clip has a keyframed `timeRemap` track (any count).
+pub fn has_time_remap_track(
+    snapshot: &ExportSnapshot,
+    clip: &ner_protocol::snapshot::ExportClip,
+) -> bool {
+    snapshot
+        .keyframes_by_clip
+        .get(&clip.id)
+        .map(|m| m.contains_key("timeRemap"))
+        .unwrap_or(false)
+}
+
+/// Keyframed `timeRemap` track in percent; None = static.
+pub fn time_remap_automation(
+    snapshot: &ExportSnapshot,
+    clip: &ner_protocol::snapshot::ExportClip,
+) -> Option<crate::automation::ParamAutomation> {
+    let fallback = clip
+        .details
+        .get("timeRemap")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(100.0);
+    track_auto(snapshot, &clip.id, "timeRemap", fallback)
+}
+
+/// Apply the effective rate `(timeRemap/100) * playbackRate` to an
+/// interleaved buffer. `static_pr` / `static_tr_pct` are the clip's
+/// static values (defaults 1.0 / 100.0) — used when a track is absent.
+/// Per-block evaluation mirrors preview's per-frame
+/// `effectivePlaybackRate` (video.tsx:742).
+pub fn apply_effective_rate(
+    data: &[f32],
+    channels: u16,
+    static_pr: f64,
+    static_tr_pct: f64,
+    rate_auto: Option<&crate::automation::ParamAutomation>,
+    time_remap_auto: Option<&crate::automation::ParamAutomation>,
+    sr: f64,
+) -> Vec<f32> {
+    let has_variable = rate_auto.is_some() || time_remap_auto.is_some();
+    if !has_variable {
+        let eff = ((static_tr_pct / 100.0) * static_pr.max(0.0)).max(0.0625);
+        return apply_playback_rate(data, channels, eff, None, sr);
     }
-
-    /// Keyframed volume track in PERCENT (editor units); None = static.
-    pub fn volume_automation(
-        snapshot: &ExportSnapshot,
-        clip: &ner_protocol::snapshot::ExportClip,
-    ) -> Option<crate::automation::ParamAutomation> {
-        // Editor volume is 0..100; clip.details.volume may be 0..1 (native
-        // convention) or 0..100 depending on producer — canonicalize: treat
-        // >1 as percent.
-        let fallback = clip
-            .details
-            .get("volume")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(1.0);
-        track_auto(snapshot, &clip.id, "volume", fallback)
+    let ch = channels.max(1) as usize;
+    let frames = data.len() / ch;
+    if frames == 0 {
+        return Vec::new();
     }
-
-    /// Keyframed playbackRate track; None = static.
-    pub fn playback_rate_automation(
-        snapshot: &ExportSnapshot,
-        clip: &ner_protocol::snapshot::ExportClip,
-    ) -> Option<crate::automation::ParamAutomation> {
-        let fallback = clip
-            .details
-            .get("playbackRate")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(1.0);
-        track_auto(snapshot, &clip.id, "playbackRate", fallback)
-    }
-
-    /// Effective playback rate combining static `timeRemap` percent and
-    /// `playbackRate`. Mirrors the preview's `effectivePlaybackRate` in
-    /// `player/items/video.tsx:742` and `audio.tsx:31`:
-    /// `max(0.0625, (timeRemap/100) * playbackRate)`.
-    pub fn effective_rate(clip: &ner_protocol::snapshot::ExportClip) -> f64 {
-        let time_remap_pct = clip
-            .details
-            .get("timeRemap")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(100.0);
-        let playback_rate = clip
-            .details
-            .get("playbackRate")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(1.0);
-        ((time_remap_pct / 100.0) * playback_rate.max(0.0)).max(0.0625)
-    }
-
-    /// Whether the clip has a keyframed `timeRemap` track (any count).
-    pub fn has_time_remap_track(
-        snapshot: &ExportSnapshot,
-        clip: &ner_protocol::snapshot::ExportClip,
-    ) -> bool {
-        snapshot
-            .keyframes_by_clip
-            .get(&clip.id)
-            .map(|m| m.contains_key("timeRemap"))
-            .unwrap_or(false)
-    }
-
-    /// Keyframed `timeRemap` track in percent; None = static.
-    pub fn time_remap_automation(
-        snapshot: &ExportSnapshot,
-        clip: &ner_protocol::snapshot::ExportClip,
-    ) -> Option<crate::automation::ParamAutomation> {
-        let fallback = clip
-            .details
-            .get("timeRemap")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(100.0);
-        track_auto(snapshot, &clip.id, "timeRemap", fallback)
-    }
-
-    /// Apply the effective rate `(timeRemap/100) * playbackRate` to an
-    /// interleaved buffer. `static_pr` / `static_tr_pct` are the clip's
-    /// static values (defaults 1.0 / 100.0) — used when a track is absent.
-    /// Per-block evaluation mirrors preview's per-frame
-    /// `effectivePlaybackRate` (video.tsx:742).
-    pub fn apply_effective_rate(
-        data: &[f32],
-        channels: u16,
-        static_pr: f64,
-        static_tr_pct: f64,
-        rate_auto: Option<&crate::automation::ParamAutomation>,
-        time_remap_auto: Option<&crate::automation::ParamAutomation>,
-        sr: f64,
-    ) -> Vec<f32> {
-        let has_variable = rate_auto.is_some() || time_remap_auto.is_some();
-        if !has_variable {
-            let eff = ((static_tr_pct / 100.0) * static_pr.max(0.0)).max(0.0625);
-            return apply_playback_rate(data, channels, eff, None, sr);
+    let mut out: Vec<f32> = Vec::new();
+    let mut src: f64 = 0.0;
+    let block = 128usize;
+    let mut f = 0usize;
+    while f < frames && (src as usize) < frames.saturating_sub(1) {
+        let t_ms = f as f64 / sr * 1000.0;
+        let pr = rate_auto
+            .map(|a| a.value_at(t_ms))
+            .unwrap_or(static_pr)
+            .max(0.01);
+        let tr_pct = time_remap_auto
+            .map(|a| a.value_at(t_ms))
+            .unwrap_or(static_tr_pct);
+        let rate = ((tr_pct / 100.0) * pr).max(0.0625);
+        let end = (f + block).min(frames);
+        for _frame in f..end {
+            let i0 = src.floor() as usize;
+            if i0 >= frames - 1 {
+                break;
+            }
+            let u = (src - i0 as f64) as f32;
+            for c in 0..ch {
+                let a = data[i0 * ch + c];
+                let b = data[(i0 + 1) * ch + c];
+                out.push(a + (b - a) * u);
+            }
+            src += rate;
         }
-        let ch = channels.max(1) as usize;
-        let frames = data.len() / ch;
-        if frames == 0 {
-            return Vec::new();
-        }
-        let mut out: Vec<f32> = Vec::new();
-        let mut src: f64 = 0.0;
-        let block = 128usize;
-        let mut f = 0usize;
-        while f < frames && (src as usize) < frames.saturating_sub(1) {
-            let t_ms = f as f64 / sr * 1000.0;
-            let pr = rate_auto
-                .map(|a| a.value_at(t_ms))
-                .unwrap_or(static_pr)
-                .max(0.01);
-            let tr_pct = time_remap_auto
-                .map(|a| a.value_at(t_ms))
-                .unwrap_or(static_tr_pct);
-            let rate = ((tr_pct / 100.0) * pr).max(0.0625);
-            let end = (f + block).min(frames);
-            for _frame in f..end {
-                let i0 = src.floor() as usize;
-                if i0 >= frames - 1 {
-                    break;
+        f = end;
+    }
+    out
+}
+
+/// Apply volume (static or keyframed). Keyframed values are percent
+/// (0..100) per the editor's UI units; static fallback is linear 0..1.
+pub fn apply_volume(
+    l: Vec<f32>,
+    r: Vec<f32>,
+    static_volume: f64,
+    auto: Option<&crate::automation::ParamAutomation>,
+    sr: f64,
+) -> (Vec<f32>, Vec<f32>) {
+    let mut l = l;
+    let mut r = r;
+    match auto {
+        None => {
+            if (static_volume - 1.0).abs() > 1e-9 {
+                let g = if static_volume > 1.0 {
+                    static_volume / 100.0
+                } else {
+                    static_volume
+                };
+                let g = g as f32;
+                for v in l.iter_mut() {
+                    *v *= g;
                 }
+                for v in r.iter_mut() {
+                    *v *= g;
+                }
+            }
+        }
+        Some(a) => {
+            for (block_start, chunk) in l.chunks_mut(128).enumerate() {
+                let t_ms = (block_start * 128) as f64 / sr * 1000.0;
+                let v = a.value_at(t_ms);
+                let g = (if v > 1.0 { v / 100.0 } else { v }) as f32;
+                for s in chunk.iter_mut() {
+                    *s *= g;
+                }
+            }
+            for (block_start, chunk) in r.chunks_mut(128).enumerate() {
+                let t_ms = (block_start * 128) as f64 / sr * 1000.0;
+                let v = a.value_at(t_ms);
+                let g = (if v > 1.0 { v / 100.0 } else { v }) as f32;
+                for s in chunk.iter_mut() {
+                    *s *= g;
+                }
+            }
+        }
+    }
+    (l, r)
+}
+
+/// Apply playbackRate: constant rate via naive decimation/interpolation
+/// resample; keyframed rate via per-block variable-speed linear read.
+pub fn apply_playback_rate(
+    data: &[f32],
+    channels: u16,
+    static_rate: f64,
+    auto: Option<&crate::automation::ParamAutomation>,
+    sr: f64,
+) -> Vec<f32> {
+    let ch = channels.max(1) as usize;
+    let frames = data.len() / ch;
+    if frames == 0 {
+        return Vec::new();
+    }
+    let mut out: Vec<f32> = Vec::new();
+    match auto {
+        None => {
+            if (static_rate - 1.0).abs() < 1e-9 {
+                return data.to_vec();
+            }
+            let out_frames = ((frames as f64) / static_rate).floor() as usize;
+            out.reserve(out_frames * ch);
+            for f in 0..out_frames {
+                let src = f as f64 * static_rate;
+                let i0 = src.floor() as usize;
+                let i1 = (i0 + 1).min(frames - 1);
                 let u = (src - i0 as f64) as f32;
                 for c in 0..ch {
                     let a = data[i0 * ch + c];
-                    let b = data[(i0 + 1) * ch + c];
+                    let b = data[i1 * ch + c];
                     out.push(a + (b - a) * u);
                 }
-                src += rate;
-            }
-            f = end;
-        }
-        out
-    }
-
-    /// Apply volume (static or keyframed). Keyframed values are percent
-    /// (0..100) per the editor's UI units; static fallback is linear 0..1.
-    pub fn apply_volume(
-        l: Vec<f32>,
-        r: Vec<f32>,
-        static_volume: f64,
-        auto: Option<&crate::automation::ParamAutomation>,
-        sr: f64,
-    ) -> (Vec<f32>, Vec<f32>) {
-        let mut l = l;
-        let mut r = r;
-        match auto {
-            None => {
-                if (static_volume - 1.0).abs() > 1e-9 {
-                    let g = if static_volume > 1.0 {
-                        static_volume / 100.0
-                    } else {
-                        static_volume
-                    };
-                    let g = g as f32;
-                    for v in l.iter_mut() {
-                        *v *= g;
-                    }
-                    for v in r.iter_mut() {
-                        *v *= g;
-                    }
-                }
-            }
-            Some(a) => {
-                for (block_start, chunk) in l.chunks_mut(128).enumerate() {
-                    let t_ms = (block_start * 128) as f64 / sr * 1000.0;
-                    let v = a.value_at(t_ms);
-                    let g = (if v > 1.0 { v / 100.0 } else { v }) as f32;
-                    for s in chunk.iter_mut() {
-                        *s *= g;
-                    }
-                }
-                for (block_start, chunk) in r.chunks_mut(128).enumerate() {
-                    let t_ms = (block_start * 128) as f64 / sr * 1000.0;
-                    let v = a.value_at(t_ms);
-                    let g = (if v > 1.0 { v / 100.0 } else { v }) as f32;
-                    for s in chunk.iter_mut() {
-                        *s *= g;
-                    }
-                }
             }
         }
-        (l, r)
-    }
-
-    /// Apply playbackRate: constant rate via naive decimation/interpolation
-    /// resample; keyframed rate via per-block variable-speed linear read.
-    pub fn apply_playback_rate(
-        data: &[f32],
-        channels: u16,
-        static_rate: f64,
-        auto: Option<&crate::automation::ParamAutomation>,
-        sr: f64,
-    ) -> Vec<f32> {
-        let ch = channels.max(1) as usize;
-        let frames = data.len() / ch;
-        if frames == 0 {
-            return Vec::new();
-        }
-        let mut out: Vec<f32> = Vec::new();
-        match auto {
-            None => {
-                if (static_rate - 1.0).abs() < 1e-9 {
-                    return data.to_vec();
-                }
-                let out_frames = ((frames as f64) / static_rate).floor() as usize;
-                out.reserve(out_frames * ch);
-                for f in 0..out_frames {
-                    let src = f as f64 * static_rate;
+        Some(rate_track) => {
+            // Per-block rate evaluation; walk the source read cursor.
+            let mut src: f64 = 0.0;
+            let block = 128usize;
+            let mut f = 0usize;
+            while f < frames && (src as usize) < frames.saturating_sub(1) {
+                let t_ms = f as f64 / sr * 1000.0;
+                let rate = rate_track.value_at(t_ms).max(0.01);
+                let end = (f + block).min(frames);
+                for _frame in f..end {
                     let i0 = src.floor() as usize;
-                    let i1 = (i0 + 1).min(frames - 1);
+                    if i0 >= frames - 1 {
+                        break;
+                    }
                     let u = (src - i0 as f64) as f32;
                     for c in 0..ch {
                         let a = data[i0 * ch + c];
-                        let b = data[i1 * ch + c];
+                        let b = data[(i0 + 1) * ch + c];
                         out.push(a + (b - a) * u);
                     }
+                    src += rate;
                 }
-            }
-            Some(rate_track) => {
-                // Per-block rate evaluation; walk the source read cursor.
-                let mut src: f64 = 0.0;
-                let block = 128usize;
-                let mut f = 0usize;
-                while f < frames && (src as usize) < frames.saturating_sub(1) {
-                    let t_ms = f as f64 / sr * 1000.0;
-                    let rate = rate_track.value_at(t_ms).max(0.01);
-                    let end = (f + block).min(frames);
-                    for _frame in f..end {
-                        let i0 = src.floor() as usize;
-                        if i0 >= frames - 1 {
-                            break;
-                        }
-                        let u = (src - i0 as f64) as f32;
-                        for c in 0..ch {
-                            let a = data[i0 * ch + c];
-                            let b = data[(i0 + 1) * ch + c];
-                            out.push(a + (b - a) * u);
-                        }
-                        src += rate;
-                    }
-                    f = end;
-                }
+                f = end;
             }
         }
-        out
     }
+    out
+}
 
-    /// Apply linear fade-in and fade-out to planar stereo audio buffers.
-    ///
-    /// Fades are specified in milliseconds and ramp linear gain from 0.0 to 1.0
-    /// over `fade_in_ms`, and from 1.0 to 0.0 over the last `fade_out_ms` of the
-    /// clip's duration. Overlapping fades scale gracefully via attack * release.
-    pub fn apply_fades(
-        l: &mut [f32],
-        r: &mut [f32],
-        fade_in_ms: f64,
-        fade_out_ms: f64,
-        sr: f64,
-    ) {
-        if (fade_in_ms <= 0.0 && fade_out_ms <= 0.0) || sr <= 0.0 {
-            return;
-        }
-        let len = l.len().min(r.len());
-        if len == 0 {
-            return;
-        }
-        let duration_ms = (len as f64 / sr) * 1000.0;
-        let fade_in_samples = if fade_in_ms > 0.0 {
-            ((fade_in_ms / 1000.0) * sr).round() as usize
-        } else {
-            0
-        };
-        let fade_out_samples = if fade_out_ms > 0.0 {
-            ((fade_out_ms / 1000.0) * sr).round() as usize
-        } else {
-            0
-        };
+/// Apply linear fade-in and fade-out to planar stereo audio buffers.
+///
+/// Fades are specified in milliseconds and ramp linear gain from 0.0 to 1.0
+/// over `fade_in_ms`, and from 1.0 to 0.0 over the last `fade_out_ms` of the
+/// clip's duration. Overlapping fades scale gracefully via attack * release.
+pub fn apply_fades(l: &mut [f32], r: &mut [f32], fade_in_ms: f64, fade_out_ms: f64, sr: f64) {
+    if (fade_in_ms <= 0.0 && fade_out_ms <= 0.0) || sr <= 0.0 {
+        return;
+    }
+    let len = l.len().min(r.len());
+    if len == 0 {
+        return;
+    }
+    let duration_ms = (len as f64 / sr) * 1000.0;
+    let fade_in_samples = if fade_in_ms > 0.0 {
+        ((fade_in_ms / 1000.0) * sr).round() as usize
+    } else {
+        0
+    };
+    let fade_out_samples = if fade_out_ms > 0.0 {
+        ((fade_out_ms / 1000.0) * sr).round() as usize
+    } else {
+        0
+    };
 
-        if fade_in_samples + fade_out_samples <= len {
-            // Fast path: non-overlapping fades. Middle samples remain untouched (gain 1.0).
-            if fade_in_samples > 0 {
-                for i in 0..fade_in_samples.min(len) {
-                    let g = (i as f32) / (fade_in_samples as f32);
-                    l[i] *= g;
-                    r[i] *= g;
-                }
-            }
-            if fade_out_samples > 0 {
-                let start = len.saturating_sub(fade_out_samples);
-                for i in start..len {
-                    let remain = (len - 1 - i) as f32;
-                    let g = (remain / (fade_out_samples as f32)).clamp(0.0, 1.0);
-                    l[i] *= g;
-                    r[i] *= g;
-                }
-            }
-        } else {
-            // Overlapping fades: attack * release curve
-            for i in 0..len {
-                let pos_ms = (i as f64 / sr) * 1000.0;
-                let attack = if fade_in_ms > 0.0 {
-                    (pos_ms / fade_in_ms).clamp(0.0, 1.0)
-                } else {
-                    1.0
-                };
-                let remain = duration_ms - pos_ms;
-                let release = if fade_out_ms > 0.0 {
-                    (remain / fade_out_ms).clamp(0.0, 1.0)
-                } else {
-                    1.0
-                };
-                let g = (attack * release) as f32;
+    if fade_in_samples + fade_out_samples <= len {
+        // Fast path: non-overlapping fades. Middle samples remain untouched (gain 1.0).
+        if fade_in_samples > 0 {
+            for i in 0..fade_in_samples.min(len) {
+                let g = (i as f32) / (fade_in_samples as f32);
                 l[i] *= g;
                 r[i] *= g;
             }
         }
+        if fade_out_samples > 0 {
+            let start = len.saturating_sub(fade_out_samples);
+            for i in start..len {
+                let remain = (len - 1 - i) as f32;
+                let g = (remain / (fade_out_samples as f32)).clamp(0.0, 1.0);
+                l[i] *= g;
+                r[i] *= g;
+            }
+        }
+    } else {
+        // Overlapping fades: attack * release curve
+        for i in 0..len {
+            let pos_ms = (i as f64 / sr) * 1000.0;
+            let attack = if fade_in_ms > 0.0 {
+                (pos_ms / fade_in_ms).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let remain = duration_ms - pos_ms;
+            let release = if fade_out_ms > 0.0 {
+                (remain / fade_out_ms).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let g = (attack * release) as f32;
+            l[i] *= g;
+            r[i] *= g;
+        }
     }
+}
