@@ -2,8 +2,8 @@
 //!
 //! Source-exact definitions matching TypeScript `video-effects.ts`.
 
-use crate::effects::{EffectControl, EffectControlType, EffectDefault, VideoEffectDef};
 use super::macros::*;
+use crate::effects::{EffectControl, EffectControlType, EffectDefault, VideoEffectDef};
 
 // ── Wave 3 Batch 2 donor ports: lights (vendor/lights.rs) ──
 // Control ids/defaults mirror data/video-effects.ts (donor 1:1).
@@ -577,7 +577,16 @@ pub(crate) static DEF_LENS_FLARE: VideoEffectDef = VideoEffectDef {
 
 static CTL_ALPHA_GLOW: &[EffectControl] = &[
     rng!("glow", "Glow", 30.0, 0.0, 100.0, 1.0, Some("px"), true),
-    rng!("brightness", "Brightness", 252.0, 0.0, 255.0, 1.0, None, true),
+    rng!(
+        "brightness",
+        "Brightness",
+        252.0,
+        0.0,
+        255.0,
+        1.0,
+        None,
+        true
+    ),
     EffectControl {
         key: "startColor",
         label: "Start Color",
