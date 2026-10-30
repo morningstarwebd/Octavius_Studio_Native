@@ -1,9 +1,7 @@
 #![allow(non_snake_case)]
 
 use crate::commands::EditorCommand;
-use crate::model::{
-    Clip, Project,
-};
+use crate::model::{Clip, Project};
 use serde_json::{Map, Value};
 
 /// TS `clampPlayheadToContent` (engine-core.ts:654) — the single playhead
@@ -109,7 +107,11 @@ pub(crate) fn set_clip_detail(clip: &mut Clip, key: &str, value: Value) {
     }
 }
 
-pub(crate) fn merge_partial_object(target: &mut Map<String, Value>, key: &str, value: Option<Value>) {
+pub(crate) fn merge_partial_object(
+    target: &mut Map<String, Value>,
+    key: &str,
+    value: Option<Value>,
+) {
     let Some(value) = value else { return };
     let mut current = target
         .get(key)
