@@ -152,7 +152,6 @@ fn fs_transform_core(input: VertexOutput) -> @location(0) vec4<f32> {
 }
 ";
 
-
 /// FI: Mosaic Impact — block-quantized (pixelated) cross-dissolve, blockiness
 /// peaks at the midpoint.
 pub const FI_MOSAIC_IMPACT_FRAGMENT: &str = r"
@@ -296,7 +295,6 @@ fn fs_slide(input: VertexOutput) -> @location(0) vec4<f32> {
 }
 ";
 
-
 /// Page peel: simplified peel from top-left corner with curl shadow.
 pub const PAGE_PEEL_FRAGMENT: &str = r"
 @group(0) @binding(0) var texture_a: texture_2d<f32>;
@@ -394,4 +392,3 @@ fn fs_page_turn(input: VertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(srgb_to_lin3(raw), 1.0);
 }
 ";
-
