@@ -373,5 +373,4 @@ impl RenderGraphExecutor {
             frame_idx,
         )
     }
-
 }
