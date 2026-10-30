@@ -1,8 +1,7 @@
-use std::collections::HashMap;
+use super::helpers::*;
 use ner_gpu::RenderGraphExecutor;
 use ner_render_graph::types::*;
-use super::helpers::*;
-
+use std::collections::HashMap;
 
 // -- Live non-blocking Media contract ----------------------------------
 
