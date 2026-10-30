@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
-use super::helpers::*;
 use super::super::*;
+use super::helpers::*;
 use crate::commands::*;
 use crate::model::*;
 use serde_json::{json, Value};
@@ -55,7 +55,6 @@ fn scripted_edit_sequence_matches_ts_semantics() {
     assert!(p.tracks["t1"].clip_ids.is_empty());
 }
 
-
 #[test]
 fn add_clip_extends_root_sequence_duration() {
     let mut p = create_empty_project("t");
@@ -78,7 +77,6 @@ fn add_clip_extends_root_sequence_duration() {
 
     assert_eq!(p.sequences[&root_id].duration, before.max(2500.0));
 }
-
 
 #[test]
 fn split_outside_clip_is_noop_like_ts_guard() {
@@ -104,7 +102,6 @@ fn split_outside_clip_is_noop_like_ts_guard() {
         }
     ));
 }
-
 
 #[test]
 fn move_clip_moves_only_the_named_clip_and_validates_track_group() {
@@ -172,7 +169,6 @@ fn move_clip_moves_only_the_named_clip_and_validates_track_group() {
     assert_eq!(p.clips["a"].display.from, 250.0);
 }
 
-
 #[test]
 fn remove_track_drops_its_clips() {
     let mut p = create_empty_project("t");
@@ -197,7 +193,6 @@ fn remove_track_drops_its_clips() {
     ));
     assert!(p.clips.is_empty());
 }
-
 
 #[test]
 fn delete_clip_command_expands_to_whole_link_group() {
@@ -235,7 +230,6 @@ fn delete_clip_command_expands_to_whole_link_group() {
     assert!(p.clips.is_empty());
 }
 
-
 #[test]
 fn unmerge_clip_restores_children_order_and_selection() {
     let mut p = create_empty_project("t");
@@ -272,7 +266,6 @@ fn unmerge_clip_restores_children_order_and_selection() {
     assert_eq!(p.tracks["t1"].clip_ids, vec!["first", "second"]);
     assert_eq!(p.ui.selection, vec!["first", "second"]);
 }
-
 
 #[test]
 fn split_partitions_keyframes_names_selection_and_track_membership_like_ts() {
@@ -357,7 +350,6 @@ fn split_partitions_keyframes_names_selection_and_track_membership_like_ts() {
     );
 }
 
-
 #[test]
 fn clone_commands_create_numbered_lanes_copies_and_selection_like_ts() {
     let mut p = create_empty_project_without_lanes("t");
@@ -410,7 +402,6 @@ fn clone_commands_create_numbered_lanes_copies_and_selection_like_ts() {
     assert_eq!(p.ui.selection.len(), 1);
     assert_ne!(p.ui.selection[0], clone_id);
 }
-
 
 #[test]
 fn merge_clips_builds_compound_clip_and_rejects_gaps_like_ts() {
