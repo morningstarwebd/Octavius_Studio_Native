@@ -101,10 +101,22 @@ pub fn apply_bokeh_blur(
                 let w01 = fx * (1.0 - fy);
                 let w10 = (1.0 - fx) * fy;
                 let w11 = fx * fy;
-                acc[0] += src[o00] as f32 * w00 + src[o01] as f32 * w01 + src[o10] as f32 * w10 + src[o11] as f32 * w11;
-                acc[1] += src[o00 + 1] as f32 * w00 + src[o01 + 1] as f32 * w01 + src[o10 + 1] as f32 * w10 + src[o11 + 1] as f32 * w11;
-                acc[2] += src[o00 + 2] as f32 * w00 + src[o01 + 2] as f32 * w01 + src[o10 + 2] as f32 * w10 + src[o11 + 2] as f32 * w11;
-                acc[3] += src[o00 + 3] as f32 * w00 + src[o01 + 3] as f32 * w01 + src[o10 + 3] as f32 * w10 + src[o11 + 3] as f32 * w11;
+                acc[0] += src[o00] as f32 * w00
+                    + src[o01] as f32 * w01
+                    + src[o10] as f32 * w10
+                    + src[o11] as f32 * w11;
+                acc[1] += src[o00 + 1] as f32 * w00
+                    + src[o01 + 1] as f32 * w01
+                    + src[o10 + 1] as f32 * w10
+                    + src[o11 + 1] as f32 * w11;
+                acc[2] += src[o00 + 2] as f32 * w00
+                    + src[o01 + 2] as f32 * w01
+                    + src[o10 + 2] as f32 * w10
+                    + src[o11 + 2] as f32 * w11;
+                acc[3] += src[o00 + 3] as f32 * w00
+                    + src[o01 + 3] as f32 * w01
+                    + src[o10 + 3] as f32 * w10
+                    + src[o11 + 3] as f32 * w11;
             }
             let o = (y * w + x) * 4;
             for k in 0..4 {
@@ -276,7 +288,14 @@ pub fn apply_compound_blur(pixels: &mut [u8], width: u32, height: u32, max_px: f
     for &k in &VARIABLE_LEVELS {
         let mut c = pixels.to_vec();
         if k > 0.0 {
-            ner_effects::blur::gaussian_blur_sigma(&mut c, width, height, sigma * k, sigma * k, true);
+            ner_effects::blur::gaussian_blur_sigma(
+                &mut c,
+                width,
+                height,
+                sigma * k,
+                sigma * k,
+                true,
+            );
         }
         stack.push(c);
     }
@@ -328,7 +347,14 @@ pub fn apply_focus_blur(
     for &k in &VARIABLE_LEVELS {
         let mut c = pixels.to_vec();
         if k > 0.0 {
-            ner_effects::blur::gaussian_blur_sigma(&mut c, width, height, sigma * k, sigma * k, true);
+            ner_effects::blur::gaussian_blur_sigma(
+                &mut c,
+                width,
+                height,
+                sigma * k,
+                sigma * k,
+                true,
+            );
         }
         stack.push(c);
     }
@@ -366,4 +392,3 @@ pub fn apply_focus_blur(
         }
     }
 }
-
