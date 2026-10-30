@@ -808,4 +808,3 @@ fn serialize_f32_64<S: serde::Serializer>(v: &[f32; 64], s: S) -> Result<S::Ok, 
 fn serialize_f32_100<S: serde::Serializer>(v: &[f32; 100], s: S) -> Result<S::Ok, S::Error> {
     s.collect_seq(v.iter())
 }
-
