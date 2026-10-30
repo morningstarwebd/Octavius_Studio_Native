@@ -3,7 +3,10 @@
 use crate::model::Project;
 use serde_json::{Map, Value};
 
-pub(crate) fn partition_keyframe_value(source: &Value, local_split: f64) -> (Option<Value>, Option<Value>) {
+pub(crate) fn partition_keyframe_value(
+    source: &Value,
+    local_split: f64,
+) -> (Option<Value>, Option<Value>) {
     let Some(obj) = source.as_object() else {
         return (None, None);
     };
