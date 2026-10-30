@@ -181,7 +181,11 @@ pub fn ultra_spill_correct(
         // Donor `:341`: desaturate around the post-spill luma, scaled by
         // `min(excess * 4, 1)` so clean pixels are untouched.
         let k = 1.0 - desat * (excess * 4.0).min(1.0);
-        v = [lm + (v[0] - lm) * k, lm + (v[1] - lm) * k, lm + (v[2] - lm) * k];
+        v = [
+            lm + (v[0] - lm) * k,
+            lm + (v[1] - lm) * k,
+            lm + (v[2] - lm) * k,
+        ];
         // Donor `:342-343`: luma compensation puts back `sluma` of the
         // brightness lost to the spill subtraction.
         let comp = (l0 - lm) * sluma;
@@ -189,7 +193,11 @@ pub fn ultra_spill_correct(
     }
     // Donor `:345-351`: foreground color correction (hue rotate, sat/lum gain).
     if (cc_sat - 1.0).abs() > 1e-4 || cc_hue.abs() > 1e-6 || (cc_lum - 1.0).abs() > 1e-4 {
-        let mut h = rgb_to_hsl(v[0].clamp(0.0, 1.0), v[1].clamp(0.0, 1.0), v[2].clamp(0.0, 1.0));
+        let mut h = rgb_to_hsl(
+            v[0].clamp(0.0, 1.0),
+            v[1].clamp(0.0, 1.0),
+            v[2].clamp(0.0, 1.0),
+        );
         h[0] = (h[0] + cc_hue).rem_euclid(1.0);
         h[1] = (h[1] * cc_sat).clamp(0.0, 1.0);
         h[2] = (h[2] * cc_lum).clamp(0.0, 1.0);
@@ -272,9 +280,15 @@ mod tests {
         // range=1 against the mean of the other two.
         let v = [0.9, 0.5, 0.5];
         let a = ultra_spill_correct(v, 0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0);
-        assert!((a[0] - 0.5).abs() < 1e-6, "range 0 pulls red to max, got {a:?}");
+        assert!(
+            (a[0] - 0.5).abs() < 1e-6,
+            "range 0 pulls red to max, got {a:?}"
+        );
         let b = ultra_spill_correct(v, 0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0);
-        assert!((b[0] - 0.5).abs() < 1e-6, "range 1 pulls red to mean, got {b:?}");
+        assert!(
+            (b[0] - 0.5).abs() < 1e-6,
+            "range 1 pulls red to mean, got {b:?}"
+        );
     }
 
     #[test]
