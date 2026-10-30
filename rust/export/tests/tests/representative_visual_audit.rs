@@ -115,8 +115,24 @@ fn solid_providers() -> HashMap<String, Arc<dyn FrameProvider>> {
 }
 
 fn transition_snapshot(kind: &str, params: HashMap<String, f64>, reverse: bool) -> ExportSnapshot {
-    let out = video_clip("out", OUT_SRC, TimeRange { from: 0.0, to: 200.0 }, 200.0);
-    let inc = video_clip("inc", IN_SRC, TimeRange { from: 200.0, to: 400.0 }, 200.0);
+    let out = video_clip(
+        "out",
+        OUT_SRC,
+        TimeRange {
+            from: 0.0,
+            to: 200.0,
+        },
+        200.0,
+    );
+    let inc = video_clip(
+        "inc",
+        IN_SRC,
+        TimeRange {
+            from: 200.0,
+            to: 400.0,
+        },
+        200.0,
+    );
     ExportSnapshot {
         version: ner_protocol::snapshot::SNAPSHOT_VERSION,
         evaluator_version: 1,
@@ -170,7 +186,11 @@ fn transition_snapshot(kind: &str, params: HashMap<String, f64>, reverse: bool) 
     }
 }
 
-async fn render_frame(pipe: &mut RenderPipeline, snapshot: &ExportSnapshot, frame_idx: u32) -> Vec<u8> {
+async fn render_frame(
+    pipe: &mut RenderPipeline,
+    snapshot: &ExportSnapshot,
+    frame_idx: u32,
+) -> Vec<u8> {
     let project = ProjectState::from_snapshot(snapshot.clone()).expect("project");
     let ctx = FrameContext {
         frame_index: frame_idx as u64,
@@ -252,12 +272,24 @@ async fn verify_representative_transitions_visual_behavior() {
         let c11 = avg_color(&f11);
 
         // Assert start is pure Red and end is pure Blue
-        assert!(c0.0 > 240.0 && c0.2 < 10.0, "{kind} start frame f0 must be pure Red, got {:?}", c0);
-        assert!(c11.2 > 240.0 && c11.0 < 10.0, "{kind} end frame f11 must be pure Blue, got {:?}", c11);
+        assert!(
+            c0.0 > 240.0 && c0.2 < 10.0,
+            "{kind} start frame f0 must be pure Red, got {:?}",
+            c0
+        );
+        assert!(
+            c11.2 > 240.0 && c11.0 < 10.0,
+            "{kind} end frame f11 must be pure Blue, got {:?}",
+            c11
+        );
 
         // Assert midpoint has mixed red and blue or active transition (not pure black)
         let mid_luma = (c6.0 + c6.1 + c6.2) / 3.0;
-        assert!(mid_luma > 10.0, "{kind} midpoint f6 must not be black! Got {:?}", c6);
+        assert!(
+            mid_luma > 10.0,
+            "{kind} midpoint f6 must not be black! Got {:?}",
+            c6
+        );
 
         println!(
             "[{:30}] f0(R):({:.0},{:.0},{:.0}) -> f4:({:.0},{:.0},{:.0}) -> f6(mid):({:.0},{:.0},{:.0}) -> f8:({:.0},{:.0},{:.0}) -> f11(B):({:.0},{:.0},{:.0})",
@@ -267,28 +299,52 @@ async fn verify_representative_transitions_visual_behavior() {
 
     println!("\n=== PARAMETER VARIATION & DIRECTION AUDIT ===");
     // Test linear-wipe with angle=90 vs angle=0
-    let snap_angle0 = transition_snapshot("linear-wipe", HashMap::from([("angle".into(), 0.0)]), false);
-    let snap_angle90 = transition_snapshot("linear-wipe", HashMap::from([("angle".into(), 90.0)]), false);
+    let snap_angle0 =
+        transition_snapshot("linear-wipe", HashMap::from([("angle".into(), 0.0)]), false);
+    let snap_angle90 = transition_snapshot(
+        "linear-wipe",
+        HashMap::from([("angle".into(), 90.0)]),
+        false,
+    );
     let f6_a0 = render_frame(&mut pipe_cpu, &snap_angle0, 6).await;
     let f6_a90 = render_frame(&mut pipe_cpu, &snap_angle90, 6).await;
     // Both should produce non-black blends with different spatial distribution
-    assert_ne!(f6_a0, f6_a90, "linear-wipe angle parameter change must affect rendered pixel buffer");
-    println!("  [linear-wipe] angle=0 vs angle=90 confirmed visually distinct buffers at mid-frame");
+    assert_ne!(
+        f6_a0, f6_a90,
+        "linear-wipe angle parameter change must affect rendered pixel buffer"
+    );
+    println!(
+        "  [linear-wipe] angle=0 vs angle=90 confirmed visually distinct buffers at mid-frame"
+    );
 
     // Test direction parameter on slide (East=1.0 vs West=3.0)
     let snap_east = transition_snapshot("slide", HashMap::from([("direction".into(), 1.0)]), false);
     let snap_west = transition_snapshot("slide", HashMap::from([("direction".into(), 3.0)]), false);
     let f6_east = render_frame(&mut pipe_cpu, &snap_east, 6).await;
     let f6_west = render_frame(&mut pipe_cpu, &snap_west, 6).await;
-    assert_ne!(f6_east, f6_west, "slide direction 1.0 vs 3.0 must produce distinct spatial distribution");
+    assert_ne!(
+        f6_east, f6_west,
+        "slide direction 1.0 vs 3.0 must produce distinct spatial distribution"
+    );
     println!("  [slide] direction=East(1.0) vs West(3.0) confirmed distinct buffers at mid-frame");
 
     // Test soft-wipe feather parameter
-    let snap_sharp = transition_snapshot("soft-wipe", HashMap::from([("feather".into(), 10.0)]), false);
-    let snap_soft = transition_snapshot("soft-wipe", HashMap::from([("feather".into(), 500.0)]), false);
+    let snap_sharp = transition_snapshot(
+        "soft-wipe",
+        HashMap::from([("feather".into(), 10.0)]),
+        false,
+    );
+    let snap_soft = transition_snapshot(
+        "soft-wipe",
+        HashMap::from([("feather".into(), 500.0)]),
+        false,
+    );
     let f6_sharp = render_frame(&mut pipe_cpu, &snap_sharp, 6).await;
     let f6_soft = render_frame(&mut pipe_cpu, &snap_soft, 6).await;
-    assert_ne!(f6_sharp, f6_soft, "soft-wipe feather parameter must alter blend profile");
+    assert_ne!(
+        f6_sharp, f6_soft,
+        "soft-wipe feather parameter must alter blend profile"
+    );
     println!("  [soft-wipe] feather=10.0 vs feather=500.0 confirmed distinct buffers at mid-frame");
 
     // Test transition reverse endpoint continuity and spatial sweep inversion:
@@ -311,22 +367,43 @@ async fn verify_representative_transitions_visual_behavior() {
     let c11_rev = avg_color(&f11_rev);
 
     // Boundary frame 0 must be 100% Red (Clip A) for both forward and reverse
-    assert_eq!((c0_fwd.0.round(), c0_fwd.1.round(), c0_fwd.2.round()), (255.0, 0.0, 0.0), "fwd f0 must be pure Red");
-    assert_eq!((c0_rev.0.round(), c0_rev.1.round(), c0_rev.2.round()), (255.0, 0.0, 0.0), "rev f0 must be pure Red");
+    assert_eq!(
+        (c0_fwd.0.round(), c0_fwd.1.round(), c0_fwd.2.round()),
+        (255.0, 0.0, 0.0),
+        "fwd f0 must be pure Red"
+    );
+    assert_eq!(
+        (c0_rev.0.round(), c0_rev.1.round(), c0_rev.2.round()),
+        (255.0, 0.0, 0.0),
+        "rev f0 must be pure Red"
+    );
 
     // Boundary frame 11 must be 100% Blue (Clip B) for both forward and reverse
-    assert_eq!((c11_fwd.0.round(), c11_fwd.1.round(), c11_fwd.2.round()), (0.0, 0.0, 255.0), "fwd f11 must be pure Blue");
-    assert_eq!((c11_rev.0.round(), c11_rev.1.round(), c11_rev.2.round()), (0.0, 0.0, 255.0), "rev f11 must be pure Blue");
+    assert_eq!(
+        (c11_fwd.0.round(), c11_fwd.1.round(), c11_fwd.2.round()),
+        (0.0, 0.0, 255.0),
+        "fwd f11 must be pure Blue"
+    );
+    assert_eq!(
+        (c11_rev.0.round(), c11_rev.1.round(), c11_rev.2.round()),
+        (0.0, 0.0, 255.0),
+        "rev f11 must be pure Blue"
+    );
 
     // Mid frame 6: spatial sweep direction is inverted
     let f6_fwd = render_frame(&mut pipe_cpu, &snap_fwd, 6).await;
     let f6_rev = render_frame(&mut pipe_cpu, &snap_rev, 6).await;
-    assert_ne!(f6_fwd, f6_rev, "fwd and rev wipe must produce distinct spatial buffers at mid-frame");
+    assert_ne!(
+        f6_fwd, f6_rev,
+        "fwd and rev wipe must produce distinct spatial buffers at mid-frame"
+    );
     println!("  [reverse: core wipe] endpoint continuity and spatial sweep inversion confirmed: f0 pure Red, f11 pure Blue, f6 spatial buffers distinct");
 
     // 2. Angular wipe family: linear-wipe (angle 0 -> 180)
-    let snap_lw_fwd = transition_snapshot("linear-wipe", HashMap::from([("angle".into(), 0.0)]), false);
-    let snap_lw_rev = transition_snapshot("linear-wipe", HashMap::from([("angle".into(), 0.0)]), true);
+    let snap_lw_fwd =
+        transition_snapshot("linear-wipe", HashMap::from([("angle".into(), 0.0)]), false);
+    let snap_lw_rev =
+        transition_snapshot("linear-wipe", HashMap::from([("angle".into(), 0.0)]), true);
     let f0_lw_fwd = render_frame(&mut pipe_cpu, &snap_lw_fwd, 0).await;
     let f0_lw_rev = render_frame(&mut pipe_cpu, &snap_lw_rev, 0).await;
     let f11_lw_fwd = render_frame(&mut pipe_cpu, &snap_lw_fwd, 11).await;
@@ -335,27 +412,83 @@ async fn verify_representative_transitions_visual_behavior() {
     let c0_lw_rev = avg_color(&f0_lw_rev);
     let c11_lw_fwd = avg_color(&f11_lw_fwd);
     let c11_lw_rev = avg_color(&f11_lw_rev);
-    assert_eq!((c0_lw_fwd.0.round(), c0_lw_fwd.1.round(), c0_lw_fwd.2.round()), (255.0, 0.0, 0.0), "linear-wipe fwd f0 must be pure Red");
-    assert_eq!((c0_lw_rev.0.round(), c0_lw_rev.1.round(), c0_lw_rev.2.round()), (255.0, 0.0, 0.0), "linear-wipe rev f0 must be pure Red");
-    assert_eq!((c11_lw_fwd.0.round(), c11_lw_fwd.1.round(), c11_lw_fwd.2.round()), (0.0, 0.0, 255.0), "linear-wipe fwd f11 must be pure Blue");
-    assert_eq!((c11_lw_rev.0.round(), c11_lw_rev.1.round(), c11_lw_rev.2.round()), (0.0, 0.0, 255.0), "linear-wipe rev f11 must be pure Blue");
+    assert_eq!(
+        (
+            c0_lw_fwd.0.round(),
+            c0_lw_fwd.1.round(),
+            c0_lw_fwd.2.round()
+        ),
+        (255.0, 0.0, 0.0),
+        "linear-wipe fwd f0 must be pure Red"
+    );
+    assert_eq!(
+        (
+            c0_lw_rev.0.round(),
+            c0_lw_rev.1.round(),
+            c0_lw_rev.2.round()
+        ),
+        (255.0, 0.0, 0.0),
+        "linear-wipe rev f0 must be pure Red"
+    );
+    assert_eq!(
+        (
+            c11_lw_fwd.0.round(),
+            c11_lw_fwd.1.round(),
+            c11_lw_fwd.2.round()
+        ),
+        (0.0, 0.0, 255.0),
+        "linear-wipe fwd f11 must be pure Blue"
+    );
+    assert_eq!(
+        (
+            c11_lw_rev.0.round(),
+            c11_lw_rev.1.round(),
+            c11_lw_rev.2.round()
+        ),
+        (0.0, 0.0, 255.0),
+        "linear-wipe rev f11 must be pure Blue"
+    );
     let f6_lw_fwd = render_frame(&mut pipe_cpu, &snap_lw_fwd, 6).await;
     let f6_lw_rev = render_frame(&mut pipe_cpu, &snap_lw_rev, 6).await;
-    assert_ne!(f6_lw_fwd, f6_lw_rev, "linear-wipe fwd (angle 0) vs rev (angle 180) must be spatially distinct");
-    println!("  [reverse: angular wipe] linear-wipe endpoint continuity and angle rotation confirmed");
+    assert_ne!(
+        f6_lw_fwd, f6_lw_rev,
+        "linear-wipe fwd (angle 0) vs rev (angle 180) must be spatially distinct"
+    );
+    println!(
+        "  [reverse: angular wipe] linear-wipe endpoint continuity and angle rotation confirmed"
+    );
 
     // 3. Vendor motion family: panel_wipe (direction West 3.0 -> East 1.0)
-    let snap_pw_fwd = transition_snapshot("panel_wipe", HashMap::from([("direction".into(), 3.0)]), false);
-    let snap_pw_rev = transition_snapshot("panel_wipe", HashMap::from([("direction".into(), 3.0)]), true);
+    let snap_pw_fwd = transition_snapshot(
+        "panel_wipe",
+        HashMap::from([("direction".into(), 3.0)]),
+        false,
+    );
+    let snap_pw_rev = transition_snapshot(
+        "panel_wipe",
+        HashMap::from([("direction".into(), 3.0)]),
+        true,
+    );
     let f0_pw_rev = render_frame(&mut pipe_cpu, &snap_pw_rev, 0).await;
     let f11_pw_rev = render_frame(&mut pipe_cpu, &snap_pw_rev, 11).await;
     let c0_pw = avg_color(&f0_pw_rev);
     let c11_pw = avg_color(&f11_pw_rev);
-    assert_eq!((c0_pw.0.round(), c0_pw.1.round(), c0_pw.2.round()), (255.0, 0.0, 0.0), "panel_wipe rev f0 must be pure Red");
-    assert_eq!((c11_pw.0.round(), c11_pw.1.round(), c11_pw.2.round()), (0.0, 0.0, 255.0), "panel_wipe rev f11 must be pure Blue");
+    assert_eq!(
+        (c0_pw.0.round(), c0_pw.1.round(), c0_pw.2.round()),
+        (255.0, 0.0, 0.0),
+        "panel_wipe rev f0 must be pure Red"
+    );
+    assert_eq!(
+        (c11_pw.0.round(), c11_pw.1.round(), c11_pw.2.round()),
+        (0.0, 0.0, 255.0),
+        "panel_wipe rev f11 must be pure Blue"
+    );
     let f6_pw_fwd = render_frame(&mut pipe_cpu, &snap_pw_fwd, 6).await;
     let f6_pw_rev = render_frame(&mut pipe_cpu, &snap_pw_rev, 6).await;
-    assert_ne!(f6_pw_fwd, f6_pw_rev, "panel_wipe fwd (West) vs rev (East) must be spatially distinct");
+    assert_ne!(
+        f6_pw_fwd, f6_pw_rev,
+        "panel_wipe fwd (West) vs rev (East) must be spatially distinct"
+    );
     println!("  [reverse: vendor motion] panel_wipe endpoint continuity and motion vector inversion confirmed");
 
     // 4. Non-directional dissolve: cross-dissolve (endpoints strictly preserved, no black frames)
@@ -365,13 +498,30 @@ async fn verify_representative_transitions_visual_behavior() {
     let f11_cd_rev = render_frame(&mut pipe_cpu, &snap_cd_rev, 11).await;
     let c0_cd = avg_color(&f0_cd_rev);
     let c11_cd = avg_color(&f11_cd_rev);
-    assert_eq!((c0_cd.0.round(), c0_cd.1.round(), c0_cd.2.round()), (255.0, 0.0, 0.0), "cross-dissolve rev f0 must be pure Red");
-    assert_eq!((c11_cd.0.round(), c11_cd.1.round(), c11_cd.2.round()), (0.0, 0.0, 255.0), "cross-dissolve rev f11 must be pure Blue");
+    assert_eq!(
+        (c0_cd.0.round(), c0_cd.1.round(), c0_cd.2.round()),
+        (255.0, 0.0, 0.0),
+        "cross-dissolve rev f0 must be pure Red"
+    );
+    assert_eq!(
+        (c11_cd.0.round(), c11_cd.1.round(), c11_cd.2.round()),
+        (0.0, 0.0, 255.0),
+        "cross-dissolve rev f11 must be pure Blue"
+    );
     let f6_cd_fwd = render_frame(&mut pipe_cpu, &snap_cd_fwd, 6).await;
     let f6_cd_rev = render_frame(&mut pipe_cpu, &snap_cd_rev, 6).await;
     let c6_cd_fwd = avg_color(&f6_cd_fwd);
     let c6_cd_rev = avg_color(&f6_cd_rev);
-    assert!(c6_cd_rev.0 > 40.0 && c6_cd_rev.2 > 40.0, "cross-dissolve mid-frame must be blended mix, not black: {:?}", c6_cd_rev);
-    assert_eq!(c6_cd_fwd, c6_cd_rev, "cross-dissolve fwd and rev mid blends are identical linear mixes");
-    println!("  [reverse: dissolve] cross-dissolve endpoint continuity and blend preservation confirmed");
+    assert!(
+        c6_cd_rev.0 > 40.0 && c6_cd_rev.2 > 40.0,
+        "cross-dissolve mid-frame must be blended mix, not black: {:?}",
+        c6_cd_rev
+    );
+    assert_eq!(
+        c6_cd_fwd, c6_cd_rev,
+        "cross-dissolve fwd and rev mid blends are identical linear mixes"
+    );
+    println!(
+        "  [reverse: dissolve] cross-dissolve endpoint continuity and blend preservation confirmed"
+    );
 }
