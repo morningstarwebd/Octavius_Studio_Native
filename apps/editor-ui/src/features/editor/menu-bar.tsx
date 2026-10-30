@@ -14,7 +14,8 @@ import { cn } from "@/lib/utils";
 import { ChevronRight, ZoomIn, ZoomOut } from "lucide-react";
 import { engineStore } from "./engine/engine-core";
 import { EditorNoticeHost, showEditorNotice, promptEditorText } from "./editor-notice";
-import { useShortcut, getRegisteredShortcuts } from "./hooks/use-shortcuts";
+import { useShortcut } from "./hooks/use-shortcuts";
+import { KeyboardShortcutsDialog } from "./layout/keyboard-shortcuts-dialog";
 import {
   closeBrowserWorkspace,
   isBrowserWorkspaceVisible,
@@ -1165,33 +1166,10 @@ export default function MenuBar({
         </div>,
         document.body
       )}
-      {shortcutsOpen && typeof document !== "undefined" && createPortal(
-        <div className="fixed inset-0 z-[10060] flex items-center justify-center bg-black/40" onClick={() => setShortcutsOpen(false)}>
-          <div
-            className="bg-popover border border-border rounded-lg shadow-2xl w-[380px] max-h-[70vh] flex flex-col"
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="text-xs font-medium px-4 pt-4 pb-2">Keyboard Shortcuts</div>
-            <div className="flex-1 overflow-y-auto px-4 pb-2">
-              {getRegisteredShortcuts().map((s) => (
-                <div key={s.id} className="flex items-center justify-between py-1.5 border-b border-border/40 last:border-0">
-                  <span className="text-xs text-muted-foreground">{s.description}</span>
-                  <kbd className="px-1.5 py-0.5 rounded bg-background border border-border text-[10px] font-mono">
-                    {s.keys.replace(/mod/g, "Ctrl")}
-                  </kbd>
-                </div>
-              ))}
-              {getRegisteredShortcuts().length === 0 && (
-                <div className="text-xs text-muted-foreground py-2">No shortcuts registered yet.</div>
-              )}
-            </div>
-            <div className="flex justify-end px-4 py-3">
-              <button onClick={() => setShortcutsOpen(false)} className="h-7 px-3 rounded bg-primary text-primary-foreground text-xs hover:bg-primary/90">Close</button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+      <KeyboardShortcutsDialog
+        open={shortcutsOpen}
+        onOpenChange={setShortcutsOpen}
+      />
       <EditorNoticeHost />
     </>
   );
