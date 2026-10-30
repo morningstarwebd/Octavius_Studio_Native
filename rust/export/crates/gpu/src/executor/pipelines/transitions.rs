@@ -1206,5 +1206,4 @@ impl RenderGraphExecutor {
         self.mask_zero = Some(Arc::new(zero_tex));
         Ok(())
     }
-
 }
