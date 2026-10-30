@@ -1,5 +1,5 @@
-use serde::Serialize;
 use super::*;
+use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct EvaluatedTypography {
@@ -193,4 +193,3 @@ pub struct WordBox {
     pub shadow: Option<BoxShadow>,
     pub gradient: Option<BoxGradient>,
 }
-
