@@ -1,14 +1,14 @@
-use std::cmp::Ordering;
 use crate::model::Track;
 use serde_json::Value;
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::model::{Clip, Project, TimeRange, UiState};
 use super::intervals::*;
 use super::scope::*;
 use super::state::*;
 use super::transitions::*;
 use super::types::*;
+use crate::model::{Clip, Project, TimeRange, UiState};
 
 pub fn should_confirm_ripple_delete(plan: &RipplePlan, policy: &RippleImpactPolicy) -> bool {
     if !plan.valid {
@@ -618,4 +618,3 @@ pub fn ripple_plan_has_change(plan: &RipplePlan, project: &Project) -> bool {
         || plan.playhead_to != project.ui.playhead_time
         || plan.selection_to != project.ui.selection
 }
-
