@@ -20,7 +20,6 @@ impl StreamingVideoProvider {
         )
     }
 
-
     /// How many live source windows this cursor currently holds.
     ///
     /// One cursor can hold more than one window when a transition's two sides
@@ -33,7 +32,6 @@ impl StreamingVideoProvider {
         }
     }
 
-
     /// How many requests were DEFERRED because the live-window pool was full.
     ///
     /// A non-zero count is the capacity diagnosis: the project asked for more
@@ -44,7 +42,6 @@ impl StreamingVideoProvider {
         self.capacity_deferrals.load(Ordering::Relaxed)
     }
 
-
     /// How often a window was recycled to make room for a request the pool
     /// could not otherwise serve. A non-zero count means the pool WAS full
     /// at least once and the request was rescued instead of being deferred
@@ -52,7 +49,6 @@ impl StreamingVideoProvider {
     pub fn recycled_windows(&self) -> u64 {
         self.window_recycles.load(Ordering::Relaxed)
     }
-
 
     /// Open (or reuse) the live source window for `time_ms`.
     ///
@@ -69,7 +65,6 @@ impl StreamingVideoProvider {
             .map(|_| ())
     }
 
-
     /// Open (or reuse) the live source window for `time_ms` on behalf of a
     /// named consumer (the clip's own provider key).
     ///
@@ -81,7 +76,6 @@ impl StreamingVideoProvider {
         self.ensure_live_shared(time_ms, self.frame_duration_ms(), true, true, consumer)
             .map(|_| ())
     }
-
 
     /// Exactly one round of the `get_frame` wait loop — discard stale fronts,
     /// serve an in-tolerance front — with no waiting, no fallback decode, no
@@ -255,7 +249,6 @@ impl StreamingVideoProvider {
         }
     }
 
-
     /// Ensure a live child covers `target_ms`, performing kill/spawn work
     /// OUTSIDE the provider-level lock and swapping under it. Used by the
     /// blocking path (`get_frame`) and the background primer
@@ -366,9 +359,7 @@ impl StreamingVideoProvider {
                 // forever, the pool filled up, and every later request was
                 // deferred: a permanent starvation, because the live path
                 // only peeks and never opens a window.
-                StreamState::Live(streams)
-                    if allow_concurrent_windows && !consumer.is_empty() =>
-                {
+                StreamState::Live(streams) if allow_concurrent_windows && !consumer.is_empty() => {
                     if let Some(index) = streams
                         .iter()
                         .position(|stream| stream.consumer == consumer)
@@ -483,7 +474,6 @@ impl StreamingVideoProvider {
         Ok((shared, false, kill_us, spawn_us))
     }
 
-
     /// True when nobody has read this window since it was opened.
     ///
     /// A window whose own served count has not advanced past the
@@ -495,7 +485,6 @@ impl StreamingVideoProvider {
         served == 0
     }
 
-
     /// How many source windows the provider currently holds.
     pub(crate) fn streams_len(state: &StreamState) -> u64 {
         match state {
@@ -503,7 +492,6 @@ impl StreamingVideoProvider {
             StreamState::Idle => 0,
         }
     }
-
 
     /// True when a live child can serve `target_ms` right now.
     ///
@@ -523,11 +511,9 @@ impl StreamingVideoProvider {
         }
     }
 
-
     pub(crate) fn frame_index(&self, time_ms: f64) -> i64 {
         (time_ms * self.fps / 1000.0).round() as i64
     }
-
 
     pub(crate) fn frame_duration_ms(&self) -> f64 {
         if self.fps > 0.0 {
@@ -536,7 +522,6 @@ impl StreamingVideoProvider {
             33.333
         }
     }
-
 
     /// Same EOF clamp as the single-frame path: never ask ffmpeg for a
     /// timestamp past the last decodable frame.
@@ -549,7 +534,6 @@ impl StreamingVideoProvider {
             .unwrap_or_else(|| (self.duration_ms - self.frame_duration_ms()).max(0.0));
         target_ms.min(max_ms)
     }
-
 
     /// The media's effective duration: the VIDEO stream's real end when the
     /// probe established it, otherwise the container's duration.
@@ -564,7 +548,6 @@ impl StreamingVideoProvider {
         }
     }
 
-
     pub(crate) fn memoize(&self, frame_idx: i64, frame: VideoFrame) {
         let mut cache = self.cache.lock().unwrap();
         if cache.len() >= self.cache_size {
@@ -574,7 +557,6 @@ impl StreamingVideoProvider {
         }
         cache.insert(frame_idx, frame);
     }
-
 
     /// True when the live child can serve `target_ms` without restarting:
     /// sequential next frames, same-frame tolerance, and forward jumps inside
@@ -602,12 +584,13 @@ impl StreamingVideoProvider {
         target_ms >= shared.first_pts_ms - frame_duration_ms * 0.5
     }
 
-
     /// Stall predicate for the wait episode: the child pushed nothing since
     /// `last_progress`. Pure so the cutoff wiring is unit-testable without
     /// spawning ffmpeg.
-    pub(crate) fn arrival_stalled(last_progress: std::time::Instant, now: std::time::Instant) -> bool {
+    pub(crate) fn arrival_stalled(
+        last_progress: std::time::Instant,
+        now: std::time::Instant,
+    ) -> bool {
         now.duration_since(last_progress) > NO_ARRIVAL_CUTOFF
     }
-
 }
