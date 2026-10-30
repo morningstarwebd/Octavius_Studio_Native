@@ -8,8 +8,8 @@ use anyhow::Result;
 use tracing::{debug, info, warn};
 
 use crate::{
-    is_tail_zone, probe_video_sync_with_timeout, FrameProvider,
-    VideoFrame, VideoProvider, FFMPEG_PROBE_TIMEOUT,
+    is_tail_zone, probe_video_sync_with_timeout, FrameProvider, VideoFrame, VideoProvider,
+    FFMPEG_PROBE_TIMEOUT,
 };
 
 use super::types::*;
@@ -24,7 +24,6 @@ impl StreamingVideoProvider {
     pub fn open_blocking(path: &Path) -> Result<Self> {
         Self::open_blocking_with_timeout(path, FFMPEG_PROBE_TIMEOUT)
     }
-
 
     /// Blocking open with a caller-supplied probe budget (same contract as
     /// `VideoProvider::open_blocking_with_timeout`, so the media cache can
@@ -71,18 +70,15 @@ impl StreamingVideoProvider {
         })
     }
 
-
     /// Drain and clear the stall records collected while diagnosis was on.
     pub fn take_stream_op_records(&self) -> Vec<StreamOpRecord> {
         self.ops.lock().unwrap().drain(..).collect()
     }
 
-
     /// Lifetime stall totals, independent of the drainable record ring.
     pub fn stall_summary(&self) -> crate::DecodeStallSummary {
         *self.stalls.lock().unwrap()
     }
-
 
     /// Store one stall record, evicting the oldest past the ring cap.
     /// Callers gate on the diagnosis flag; this never runs in production.
@@ -124,14 +120,12 @@ impl StreamingVideoProvider {
         }
     }
 
-
     /// How often the ffmpeg child was (re)spawned. Diagnostic/test counter:
     /// sequential playback must not increase it, seeks must increase it by one
     /// per large jump.
     pub fn stream_restarts(&self) -> u64 {
         self.restarts.load(Ordering::Relaxed)
     }
-
 
     /// The most recent peek-miss reason, as a short stable token.
     pub fn last_miss_reason(&self) -> String {
@@ -140,7 +134,6 @@ impl StreamingVideoProvider {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
     }
-
 
     /// Record a peek-miss reason so the next diagnostic read can name it.
     pub(crate) fn note_miss_reason(&self, reason: &str) {
@@ -152,7 +145,6 @@ impl StreamingVideoProvider {
             *slot = reason.to_string();
         }
     }
-
 }
 
 impl FrameProvider for StreamingVideoProvider {
@@ -391,8 +383,7 @@ impl FrameProvider for StreamingVideoProvider {
             // via step-back) takes over promptly. A live stream that
             // already covers the target (sequential tail playback) keeps
             // the full timeout — frames are flowing, nothing is skipped.
-            let dead_zone = target_ms >= self.duration_ms - frame_duration_ms * 7.0
-                && !covered;
+            let dead_zone = target_ms >= self.duration_ms - frame_duration_ms * 7.0 && !covered;
             let read_timeout = if dead_zone {
                 debug!(
                     target: "native_preview",
@@ -607,11 +598,8 @@ impl FrameProvider for StreamingVideoProvider {
     }
 }
 
-
-
 impl Drop for StreamingVideoProvider {
     fn drop(&mut self) {
         self.park_stream();
     }
 }
-
