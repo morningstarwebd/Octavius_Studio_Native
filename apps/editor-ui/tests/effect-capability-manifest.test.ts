@@ -79,24 +79,27 @@ const RUST_GPU_KINDS = rustKindTable(
   "rust/export/crates/gpu/src/executor/tests.rs",
   "ALL_EFFECT_KINDS",
 );
+/** Every `.rs` file under `dir`, recursively — the registry is split per family. */
+function walkRustFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = join(dir, entry.name);
+    return entry.isDirectory()
+      ? walkRustFiles(full)
+      : entry.name.endsWith(".rs")
+        ? [full]
+        : [];
+  });
+}
+
 const RUST_ENGINE_REGISTRY = [
   ...new Set(
-    readdirSync(
+    walkRustFiles(
       join(REPO, "rust/engine/crates/octavius-core/src/effects_registry"),
-    )
-      .filter((f) => f.endsWith(".rs"))
-      .flatMap((f) =>
-        [
-          ...readFileSync(
-            join(
-              REPO,
-              "rust/engine/crates/octavius-core/src/effects_registry",
-              f,
-            ),
-            "utf8",
-          ).matchAll(/kind: "([a-z0-9-]+)"/g),
-        ].map((m) => m[1]),
-      ),
+    ).flatMap((file) =>
+      [
+        ...readFileSync(file, "utf8").matchAll(/kind: "([a-z0-9-]+)"/g),
+      ].map((m) => m[1]),
+    ),
   ),
 ];
 
