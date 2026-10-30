@@ -16,16 +16,16 @@ use crate::resource_budget::{GPU_LAST_GOOD_MEDIA_MAX_ENTRIES, GPU_MEDIA_TEXTURE_
 use crate::shader_cache::ShaderCache;
 use crate::shaders;
 
-pub mod types;
+pub mod composite;
 pub mod core;
-pub mod passes;
+pub mod effects;
 pub mod media;
+pub mod passes;
+pub mod pipelines;
 pub mod text;
 pub mod transform;
-pub mod composite;
 pub mod transitions;
-pub mod effects;
-pub mod pipelines;
+pub mod types;
 
 #[cfg(test)]
 mod tests;
