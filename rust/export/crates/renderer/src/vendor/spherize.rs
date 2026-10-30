@@ -114,7 +114,8 @@ mod tests {
 
     #[test]
     fn horizontal_mode_preserves_y() {
-        let s = Spherize::new(100.0, SpherizeAxis::Horizontal, 50.0, 50.0, 64.0, 36.0).expect("valid");
+        let s =
+            Spherize::new(100.0, SpherizeAxis::Horizontal, 50.0, 50.0, 64.0, 36.0).expect("valid");
         let (u, v) = s.map(40.5, 20.5);
         assert!((v - 20.5).abs() < 1e-12, "y must be untouched: {v}");
         assert!((u - 40.5).abs() > 1e-9, "x must move");
