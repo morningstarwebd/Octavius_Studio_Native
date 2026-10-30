@@ -1,8 +1,8 @@
 #![allow(non_snake_case)]
 
-use super::helpers::*;
-use super::helpers::trim_clip;
 use super::super::*;
+use super::helpers::trim_clip;
+use super::helpers::*;
 use crate::commands::*;
 use crate::model::*;
 use serde_json::{json, Value};
@@ -32,7 +32,6 @@ fn trim_edge_soft_recovery_clamps_to_insertion_bounds() {
     assert_eq!(clips["A"].display.to, 30000.0);
 }
 
-
 #[test]
 fn trim_edge_full_recovery_reaches_master_source() {
     let mut p = create_empty_project("t");
@@ -54,7 +53,6 @@ fn trim_edge_full_recovery_reaches_master_source() {
     assert_eq!(clips["A"].trim.to, 60000.0);
     assert_eq!(clips["A"].display.to, 50000.0);
 }
-
 
 #[test]
 fn trim_edge_left_ripple_moves_head_and_keeps_downstream_anchored() {
@@ -84,7 +82,6 @@ fn trim_edge_left_ripple_moves_head_and_keeps_downstream_anchored() {
     assert!(!clips.contains_key("B"));
     assert!(!clips.contains_key("Cap"));
 }
-
 
 #[test]
 fn trim_edge_right_ripple_shifts_all_downstream_clips_across_tracks() {
@@ -116,7 +113,6 @@ fn trim_edge_right_ripple_shifts_all_downstream_clips_across_tracks() {
     assert_eq!(clips["Cap"].display.to, 17000.0);
 }
 
-
 #[test]
 fn trim_edge_syncs_linked_audio_to_same_source_delta() {
     let mut p = create_empty_project("t");
@@ -141,7 +137,6 @@ fn trim_edge_syncs_linked_audio_to_same_source_delta() {
     assert_eq!(clips["A"].trim.to, 8000.0);
     assert_eq!(clips["A"].display.to, 8000.0);
 }
-
 
 #[test]
 fn trim_edge_shrinks_touching_transition_but_never_grows_it() {
@@ -179,7 +174,6 @@ fn trim_edge_shrinks_touching_transition_but_never_grows_it() {
     );
     assert_eq!(transitions["T1"].duration_ms, 1000.0);
 }
-
 
 #[test]
 fn trim_edge_left_reveal_never_produces_negative_display() {
