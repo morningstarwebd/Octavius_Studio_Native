@@ -2,8 +2,8 @@
 //!
 //! Source-exact definitions matching TypeScript `video-effects.ts`.
 
-use crate::effects::{EffectControl, EffectControlType, EffectDefault, VideoEffectDef};
 use super::macros::*;
+use crate::effects::{EffectControl, EffectControlType, EffectDefault, VideoEffectDef};
 
 pub(crate) static DEF_HORIZONTAL_FLIP: VideoEffectDef = VideoEffectDef {
     id: "transform-hflip",
@@ -169,8 +169,6 @@ pub(crate) static DEF_BASIC_3D: VideoEffectDef = VideoEffectDef {
 
 // ── Transform presets (vendor/transform.rs) ──
 // Control ids/defaults mirror data/video-effects.ts (donor 1:1).
-
-
 
 static CTL_GROW: &[EffectControl] = &[
     rng!(
@@ -671,7 +669,16 @@ static CTL_CROP: &[EffectControl] = &[
         options: &[],
         animatable: false,
     },
-    rng!("feather", "Edge Feather", 0.0, 0.0, 100.0, 1.0, Some("px"), true),
+    rng!(
+        "feather",
+        "Edge Feather",
+        0.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("px"),
+        true
+    ),
 ];
 pub(crate) static DEF_CROP: VideoEffectDef = VideoEffectDef {
     id: "transform-crop",
@@ -683,8 +690,16 @@ pub(crate) static DEF_CROP: VideoEffectDef = VideoEffectDef {
     controls: CTL_CROP,
 };
 
-static CTL_EDGE_FEATHER: &[EffectControl] =
-    &[rng!("amount", "Amount", 0.0, 0.0, 100.0, 1.0, Some("%"), true)];
+static CTL_EDGE_FEATHER: &[EffectControl] = &[rng!(
+    "amount",
+    "Amount",
+    0.0,
+    0.0,
+    100.0,
+    1.0,
+    Some("%"),
+    true
+)];
 pub(crate) static DEF_EDGE_FEATHER: VideoEffectDef = VideoEffectDef {
     id: "transform-edge-feather",
     kind: "edge-feather",
@@ -696,10 +711,46 @@ pub(crate) static DEF_EDGE_FEATHER: VideoEffectDef = VideoEffectDef {
 };
 
 static CTL_TRANSFORM_FX: &[EffectControl] = &[
-    rng!("anchorX", "Anchor X", 50.0, 0.0, 100.0, 0.5, Some("%"), true),
-    rng!("anchorY", "Anchor Y", 50.0, 0.0, 100.0, 0.5, Some("%"), true),
-    rng!("positionX", "Position X", 50.0, -100.0, 200.0, 0.5, Some("%"), true),
-    rng!("positionY", "Position Y", 50.0, -100.0, 200.0, 0.5, Some("%"), true),
+    rng!(
+        "anchorX",
+        "Anchor X",
+        50.0,
+        0.0,
+        100.0,
+        0.5,
+        Some("%"),
+        true
+    ),
+    rng!(
+        "anchorY",
+        "Anchor Y",
+        50.0,
+        0.0,
+        100.0,
+        0.5,
+        Some("%"),
+        true
+    ),
+    rng!(
+        "positionX",
+        "Position X",
+        50.0,
+        -100.0,
+        200.0,
+        0.5,
+        Some("%"),
+        true
+    ),
+    rng!(
+        "positionY",
+        "Position Y",
+        50.0,
+        -100.0,
+        200.0,
+        0.5,
+        Some("%"),
+        true
+    ),
     EffectControl {
         key: "uniformScale",
         label: "Uniform Scale",
@@ -712,12 +763,57 @@ static CTL_TRANSFORM_FX: &[EffectControl] = &[
         options: &[],
         animatable: false,
     },
-    rng!("scaleWidth", "Scale Width", 100.0, 0.0, 600.0, 0.5, Some("%"), true),
-    rng!("scaleHeight", "Scale Height", 100.0, 0.0, 600.0, 0.5, Some("%"), true),
+    rng!(
+        "scaleWidth",
+        "Scale Width",
+        100.0,
+        0.0,
+        600.0,
+        0.5,
+        Some("%"),
+        true
+    ),
+    rng!(
+        "scaleHeight",
+        "Scale Height",
+        100.0,
+        0.0,
+        600.0,
+        0.5,
+        Some("%"),
+        true
+    ),
     rng!("skew", "Skew", 0.0, -70.0, 70.0, 0.5, Some("°"), true),
-    rng!("skewAxis", "Skew Axis", 0.0, -180.0, 180.0, 0.5, Some("°"), true),
-    rng!("rotation", "Rotation", 0.0, -360.0, 360.0, 0.5, Some("°"), true),
-    rng!("opacity", "Opacity", 100.0, 0.0, 100.0, 1.0, Some("%"), true),
+    rng!(
+        "skewAxis",
+        "Skew Axis",
+        0.0,
+        -180.0,
+        180.0,
+        0.5,
+        Some("°"),
+        true
+    ),
+    rng!(
+        "rotation",
+        "Rotation",
+        0.0,
+        -360.0,
+        360.0,
+        0.5,
+        Some("°"),
+        true
+    ),
+    rng!(
+        "opacity",
+        "Opacity",
+        100.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
 ];
 pub(crate) static DEF_TRANSFORM_FX: VideoEffectDef = VideoEffectDef {
     id: "transform-fx",
