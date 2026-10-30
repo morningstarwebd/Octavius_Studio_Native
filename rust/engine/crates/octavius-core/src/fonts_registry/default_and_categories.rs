@@ -14,19 +14,64 @@ pub const DEFAULT_FONT: FontDefinitionEntry = FontDefinitionEntry {
 };
 
 pub const FONT_CATEGORIES: [FontCategoryDef; 15] = [
-    FontCategoryDef { id: "all", name: "All" },
-    FontCategoryDef { id: "instagram", name: "Instagram" },
-    FontCategoryDef { id: "sans", name: "Sans" },
-    FontCategoryDef { id: "serif", name: "Serif" },
-    FontCategoryDef { id: "script", name: "Script" },
-    FontCategoryDef { id: "display", name: "Display" },
-    FontCategoryDef { id: "handwritten", name: "Handwritten" },
-    FontCategoryDef { id: "mono", name: "Mono" },
-    FontCategoryDef { id: "horror", name: "Horror" },
-    FontCategoryDef { id: "graffiti", name: "Graffiti" },
-    FontCategoryDef { id: "racing", name: "Racing" },
-    FontCategoryDef { id: "bengali", name: "Bengali" },
-    FontCategoryDef { id: "luxury", name: "Luxury" },
-    FontCategoryDef { id: "favorites", name: "★" },
-    FontCategoryDef { id: "recent", name: "Recent" },
+    FontCategoryDef {
+        id: "all",
+        name: "All",
+    },
+    FontCategoryDef {
+        id: "instagram",
+        name: "Instagram",
+    },
+    FontCategoryDef {
+        id: "sans",
+        name: "Sans",
+    },
+    FontCategoryDef {
+        id: "serif",
+        name: "Serif",
+    },
+    FontCategoryDef {
+        id: "script",
+        name: "Script",
+    },
+    FontCategoryDef {
+        id: "display",
+        name: "Display",
+    },
+    FontCategoryDef {
+        id: "handwritten",
+        name: "Handwritten",
+    },
+    FontCategoryDef {
+        id: "mono",
+        name: "Mono",
+    },
+    FontCategoryDef {
+        id: "horror",
+        name: "Horror",
+    },
+    FontCategoryDef {
+        id: "graffiti",
+        name: "Graffiti",
+    },
+    FontCategoryDef {
+        id: "racing",
+        name: "Racing",
+    },
+    FontCategoryDef {
+        id: "bengali",
+        name: "Bengali",
+    },
+    FontCategoryDef {
+        id: "luxury",
+        name: "Luxury",
+    },
+    FontCategoryDef {
+        id: "favorites",
+        name: "★",
+    },
+    FontCategoryDef {
+        id: "recent",
+        name: "Recent",
+    },
 ];
