@@ -1,9 +1,8 @@
 use super::*;
 use crate::types::*;
 
-mod phase_h_effects;
 mod consumption_probe;
-
+mod phase_h_effects;
 
 fn word_with_blur(blur: f64) -> WordLayout {
     WordLayout {
