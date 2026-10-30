@@ -27,9 +27,9 @@ pub fn resolve_transition_kind(kind: &str) -> Option<&'static str> {
     // cross-dissolve and the donor's kernel would never run.
     //
     // The GPU executor still bails loudly on a kind it has no shader for
-    // (the never-fail contract), and the export's backend selection routes
-    // a project that uses one to the CPU backend, so the GPU and the CPU
-    // never draw DIFFERENT algorithms.
+    // (the never-fail contract), and the renderer routes the frames that carry
+    // one to the CPU compositor, so the GPU and the CPU never draw DIFFERENT
+    // algorithms.
     SUPPORTED_TRANSITION_KINDS
         .iter()
         .chain(CPU_ONLY_TRANSITION_KINDS.iter())
@@ -253,8 +253,9 @@ pub const CPU_IMPLEMENTED_TRANSITION_KINDS: &[&str] = &[
 /// -------------------
 /// A donor transition can be ported faithfully to the CPU long before it has
 /// a GPU counterpart. Such a kind is a FIRST-CLASS citizen, not a gap: the
-/// export detects it, runs the project on the CPU backend, and produces the
-/// donor's result.
+/// export detects it and produces the donor's result, drawing the frames that
+/// carry it on the CPU compositor while the rest of the timeline stays on the
+/// GPU (see `renderer::pipeline::cpu_only_transition_in_frame`).
 ///
 /// The list is the machine-checkable statement of "this kind is CPU-only".
 /// It must be a SUBSET of [`CPU_IMPLEMENTED_TRANSITION_KINDS`] and
@@ -379,10 +380,19 @@ pub fn is_cpu_implemented_transition_kind(kind: &str) -> bool {
 }
 
 /// Returns true if the kind is CPU-only: it has a CPU kernel and no GPU
-/// shader, so an export that uses it must run on the CPU backend.
+/// shader, so the frames carrying it are drawn by the CPU compositor
+/// (`RenderPipeline` routes them per frame; the rest of the timeline stays on
+/// the GPU).
 pub fn is_cpu_only_transition_kind(kind: &str) -> bool {
     CPU_ONLY_TRANSITION_KINDS.contains(&kind)
 }
 
-pub use crate::transition_catalog::{capability_report, family_of, TransitionCapabilityReport};
+/// Returns true when ONLY the CPU compositor can draw this kind.
+///
+/// Resolves the donor `_legacy` alias first, because the lists are keyed by the
+/// canonical spelling while snapshots can carry the donor's.
+pub fn transition_requires_cpu_renderer(kind: &str) -> bool {
+    is_cpu_only_transition_kind(resolve_donor_transition_alias(kind))
+}
 
+pub use crate::transition_catalog::{capability_report, family_of, TransitionCapabilityReport};
