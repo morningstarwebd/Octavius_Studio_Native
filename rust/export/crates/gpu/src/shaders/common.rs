@@ -107,7 +107,6 @@ fn fs_transform(input: VertexOutput) -> @location(0) vec4<f32> {
 }
 ";
 
-
 /// GPU-side uniform layout for `TransformParams` (see `TRANSFORM_FRAGMENT`).
 ///
 /// This Rust struct is the single source of truth for the uniform ABI and
@@ -168,4 +167,3 @@ impl TransformParams {
         }
     }
 }
-
