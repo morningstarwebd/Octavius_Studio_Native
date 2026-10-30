@@ -194,7 +194,12 @@ fn extract_metadata(report: &FfprobeReport) -> MediaProbe {
     // Duration: container first, then the first video stream carrying one,
     // then the first audio stream. Video is preferred over audio because an
     // audio lead-in/out can differ from the picture duration.
-    if let Some(dur) = report.format.duration.as_deref().and_then(parse_duration_ms) {
+    if let Some(dur) = report
+        .format
+        .duration
+        .as_deref()
+        .and_then(parse_duration_ms)
+    {
         out.duration_ms = Some(dur);
     } else {
         let stream_dur = report
@@ -529,7 +534,11 @@ mod tests {
                 }))]),
             );
             let m = extract_metadata(&r);
-            assert_eq!((m.width, m.height), (Some(1080), Some(1920)), "rotation {rotation}");
+            assert_eq!(
+                (m.width, m.height),
+                (Some(1080), Some(1920)),
+                "rotation {rotation}"
+            );
             assert!(m.rotation_deg.is_some());
         }
     }
@@ -582,7 +591,9 @@ mod tests {
     fn audio_only_reports_no_video_geometry_or_rate() {
         let r = report(
             json!({ "duration": "183.2", "format_name": "wav" }),
-            json!([audio_stream(json!({ "sample_rate": "44100", "channels": 2 }))]),
+            json!([audio_stream(
+                json!({ "sample_rate": "44100", "channels": 2 })
+            )]),
         );
         let m = extract_metadata(&r);
         assert!((m.duration_ms.unwrap() - 183200.0).abs() < 1e-9);
