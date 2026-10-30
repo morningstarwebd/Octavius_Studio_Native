@@ -2,8 +2,8 @@
 //!
 //! Source-exact definitions matching TypeScript `video-effects.ts`.
 
-use crate::effects::{EffectControl, EffectControlType, EffectDefault, VideoEffectDef};
 use super::macros::*;
+use crate::effects::{EffectControl, EffectControlType, EffectDefault, VideoEffectDef};
 
 static CTL_POSTERIZE: &[EffectControl] = &[EffectControl {
     key: "levels",
@@ -51,8 +51,6 @@ pub(crate) static DEF_SEPIA: VideoEffectDef = VideoEffectDef {
 
 // ── Wave 3 donor ports: stylize + stroke (vendor/stylize.rs) ──
 // Control ids/defaults mirror data/video-effects.ts (donor 1:1).
-
-
 
 static CTL_BRUSH_STROKES: &[EffectControl] = &[
     rng!(
@@ -476,8 +474,7 @@ pub(crate) static DEF_NOISE: VideoEffectDef = VideoEffectDef {
     kind: "noise",
     name: "Noise",
     category: "noise-grain",
-    description:
-        "Per-frame random film grain in display space, with optional color.",
+    description: "Per-frame random film grain in display space, with optional color.",
     disabled_category: false,
     controls: CTL_NOISE,
 };
@@ -494,8 +491,26 @@ pub(crate) static DEF_REPLICATE: VideoEffectDef = VideoEffectDef {
 };
 
 static CTL_PAINT_BUCKET: &[EffectControl] = &[
-    rng!("pointX", "Fill Point X", 50.0, 0.0, 100.0, 0.5, Some("%"), true),
-    rng!("pointY", "Fill Point Y", 50.0, 0.0, 100.0, 0.5, Some("%"), true),
+    rng!(
+        "pointX",
+        "Fill Point X",
+        50.0,
+        0.0,
+        100.0,
+        0.5,
+        Some("%"),
+        true
+    ),
+    rng!(
+        "pointY",
+        "Fill Point Y",
+        50.0,
+        0.0,
+        100.0,
+        0.5,
+        Some("%"),
+        true
+    ),
     EffectControl {
         key: "selector",
         label: "Fill Selector",
@@ -538,7 +553,16 @@ static CTL_PAINT_BUCKET: &[EffectControl] = &[
         options: &[],
         animatable: false,
     },
-    rng!("opacity", "Opacity", 100.0, 0.0, 100.0, 1.0, Some("%"), true),
+    rng!(
+        "opacity",
+        "Opacity",
+        100.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
     EffectControl {
         key: "mode",
         label: "Blending Mode",
@@ -569,9 +593,27 @@ pub(crate) static DEF_PAINT_BUCKET: VideoEffectDef = VideoEffectDef {
 };
 
 static CTL_BEVEL_ALPHA: &[EffectControl] = &[
-    rng!("thickness", "Thickness", 2.0, 0.0, 50.0, 0.5, Some("px"), true),
+    rng!(
+        "thickness",
+        "Thickness",
+        2.0,
+        0.0,
+        50.0,
+        0.5,
+        Some("px"),
+        true
+    ),
     rng!("angle", "Angle", -60.0, -180.0, 180.0, 1.0, Some("°"), true),
-    rng!("intensity", "Intensity", 40.0, 0.0, 100.0, 1.0, Some("%"), true),
+    rng!(
+        "intensity",
+        "Intensity",
+        40.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
 ];
 pub(crate) static DEF_BEVEL_ALPHA: VideoEffectDef = VideoEffectDef {
     id: "stylize-bevel-alpha",
@@ -584,9 +626,36 @@ pub(crate) static DEF_BEVEL_ALPHA: VideoEffectDef = VideoEffectDef {
 };
 
 static CTL_BLOCK_DISSOLVE: &[EffectControl] = &[
-    rng!("completion", "Transition Completion", 0.0, 0.0, 100.0, 1.0, Some("%"), true),
-    rng!("blockW", "Block Width", 1.0, 1.0, 200.0, 1.0, Some("px"), true),
-    rng!("blockH", "Block Height", 1.0, 1.0, 200.0, 1.0, Some("px"), true),
+    rng!(
+        "completion",
+        "Transition Completion",
+        0.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
+    rng!(
+        "blockW",
+        "Block Width",
+        1.0,
+        1.0,
+        200.0,
+        1.0,
+        Some("px"),
+        true
+    ),
+    rng!(
+        "blockH",
+        "Block Height",
+        1.0,
+        1.0,
+        200.0,
+        1.0,
+        Some("px"),
+        true
+    ),
     rng!("feather", "Feather", 0.0, 0.0, 20.0, 0.5, Some("px"), true),
     EffectControl {
         key: "soft",
@@ -619,7 +688,16 @@ static CTL_LIGHTNING: &[EffectControl] = &[
     rng!("segments", "Segments", 7.0, 1.0, 40.0, 1.0, None, true),
     rng!("amplitude", "Amplitude", 10.0, 0.0, 100.0, 1.0, None, true),
     rng!("detail", "Detail Level", 2.0, 0.0, 6.0, 1.0, None, true),
-    rng!("detailAmplitude", "Detail Amplitude", 0.3, 0.0, 1.0, 0.05, None, true),
+    rng!(
+        "detailAmplitude",
+        "Detail Amplitude",
+        0.3,
+        0.0,
+        1.0,
+        0.05,
+        None,
+        true
+    ),
     rng!("branching", "Branching", 0.3, 0.0, 1.0, 0.05, None, true),
     rng!("speed", "Speed", 10.0, 0.0, 100.0, 1.0, None, true),
     rng!("width", "Width", 10.0, 0.5, 60.0, 0.5, Some("px"), true),
@@ -679,8 +757,26 @@ pub(crate) static DEF_LIGHTNING: VideoEffectDef = VideoEffectDef {
 };
 
 static CTL_LINEAR_WIPE: &[EffectControl] = &[
-    rng!("completion", "Transition Completion", 0.0, 0.0, 100.0, 1.0, Some("%"), true),
-    rng!("angle", "Wipe Angle", 90.0, 0.0, 360.0, 1.0, Some("°"), true),
+    rng!(
+        "completion",
+        "Transition Completion",
+        0.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
+    rng!(
+        "angle",
+        "Wipe Angle",
+        90.0,
+        0.0,
+        360.0,
+        1.0,
+        Some("°"),
+        true
+    ),
     rng!("feather", "Feather", 0.0, 0.0, 400.0, 1.0, Some("px"), true),
 ];
 pub(crate) static DEF_LINEAR_WIPE: VideoEffectDef = VideoEffectDef {
