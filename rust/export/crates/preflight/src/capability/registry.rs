@@ -1,8 +1,8 @@
-use std::collections::HashSet;
-use super::types::Capability;
 use super::effects::EffectKind;
-use super::transitions::TransitionKind;
 use super::features::{AnimationKind, BlendModeKind, ClipTypeKind, MaskType, TypographyFeature};
+use super::transitions::TransitionKind;
+use super::types::Capability;
+use std::collections::HashSet;
 
 #[derive(Debug, Clone)]
 pub struct CapabilityRegistry {
