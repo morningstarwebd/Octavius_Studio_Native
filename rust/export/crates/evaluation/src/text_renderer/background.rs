@@ -1,6 +1,6 @@
-use tracing::debug;
-use crate::types::*;
 use super::*;
+use crate::types::*;
+use tracing::debug;
 
 /// Render a soft drop shadow behind a box, given its content rect (center
 /// `content_x,content_y` + content size `content_w,content_h`) plus the resolved
@@ -133,8 +133,6 @@ pub(crate) fn rounded_rect_sdf(
     let inside = qx.max(qy).min(0.0);
     outside + inside - r
 }
-
-
 
 /// Draw a box-model background at an explicit *content* rect (the inner area
 /// the text occupies). Padding + border extend outward from this rect, mirroring
@@ -481,7 +479,11 @@ pub(crate) fn corner_contains(
 }
 
 /// Resolve radii with the CSS S5.5 proportional scale for a `wh` box.
-pub(crate) fn css_scaled_radii(w: f64, h: f64, radii: (f64, f64, f64, f64)) -> (f64, f64, f64, f64) {
+pub(crate) fn css_scaled_radii(
+    w: f64,
+    h: f64,
+    radii: (f64, f64, f64, f64),
+) -> (f64, f64, f64, f64) {
     let (r_tl, r_tr, r_bl, r_br) = radii;
     let mut f = 1.0f64;
     for (edge, sum) in [
@@ -505,7 +507,13 @@ pub(crate) fn css_scaled_radii(w: f64, h: f64, radii: (f64, f64, f64, f64)) -> (
 /// Standard per-corner rounded-rect interior test matching Preview's
 /// `boxRadius` semantics (CSS `border-radius`). `radii` is (tl, tr, bl, br)
 /// in px.
-pub fn rounded_rect_contains(lx: f64, ly: f64, w: f64, h: f64, radii: (f64, f64, f64, f64)) -> bool {
+pub fn rounded_rect_contains(
+    lx: f64,
+    ly: f64,
+    w: f64,
+    h: f64,
+    radii: (f64, f64, f64, f64),
+) -> bool {
     if lx < 0.0 || ly < 0.0 || lx > w || ly > h {
         return false;
     }
@@ -518,7 +526,13 @@ pub fn rounded_rect_contains(lx: f64, ly: f64, w: f64, h: f64, radii: (f64, f64,
 /// Binary containment produces staircase curves that survive downscaling as
 /// lumpy arcs; Preview (Chrome) renders analytically anti-aliased borders, so
 /// the native raster must soften the silhouette the same way.
-pub(crate) fn rounded_rect_coverage(lx: f64, ly: f64, w: f64, h: f64, radii: (f64, f64, f64, f64)) -> f64 {
+pub(crate) fn rounded_rect_coverage(
+    lx: f64,
+    ly: f64,
+    w: f64,
+    h: f64,
+    radii: (f64, f64, f64, f64),
+) -> f64 {
     const OFFSETS: [(f64, f64); 4] = [(-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)];
     let mut hits = 0u32;
     for (dx, dy) in OFFSETS {
