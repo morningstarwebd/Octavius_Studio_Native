@@ -50,7 +50,9 @@ pub const MONO: &[FontDefinitionEntry] = &[
         post_script_name: Some("IBMPlexMono-Regular"),
         preview: Some("https://ik.imagekit.io/lh/fonts/v2/ibm-plex-mono.png"),
         style: "",
-        url: Some("https://fonts.gstatic.com/s/ibmplexmono/v19/-F63fjptAgt5VM-kVkqdyU8n5igy1MCzb9M.woff2"),
+        url: Some(
+            "https://fonts.gstatic.com/s/ibmplexmono/v19/-F63fjptAgt5VM-kVkqdyU8n5igy1MCzb9M.woff2",
+        ),
         category: "mono",
     },
     FontDefinitionEntry {
@@ -60,7 +62,9 @@ pub const MONO: &[FontDefinitionEntry] = &[
         post_script_name: Some("PressStart2P-Regular"),
         preview: Some("https://ik.imagekit.io/lh/fonts/v2/press-start-2p.png"),
         style: "",
-        url: Some("https://fonts.gstatic.com/s/pressstart2p/v16/e3t4euO8T-267oIAQAu6jDQyK3nVivM.woff2"),
+        url: Some(
+            "https://fonts.gstatic.com/s/pressstart2p/v16/e3t4euO8T-267oIAQAu6jDQyK3nVivM.woff2",
+        ),
         category: "mono",
     },
     FontDefinitionEntry {
