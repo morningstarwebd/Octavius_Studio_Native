@@ -50,7 +50,14 @@ impl AudioMixer {
         let mut tail_seconds: f64 = 0.0;
 
         for clip in &snapshot.clips {
-            if clip.clip_type != "audio" {
+            // Video clips contribute their EMBEDDED audio: that is the only
+            // sound a screen recording has, and the preview plays it too.
+            // When the user extracts audio from a video, the video's volume
+            // becomes 0 and the extracted companion audio clip carries the
+            // sound — so the video's own contribution is silence here, not a
+            // duplicate. Pictures and procedural clips have no audio.
+            let is_video = clip.clip_type == "video";
+            if clip.clip_type != "audio" && !is_video {
                 continue;
             }
 
@@ -80,7 +87,11 @@ impl AudioMixer {
                     let Some(asset_path) =
                         ner_decoder::resolve_media_path(src_str, native, assets_dir)
                     else {
-                        warn!("Audio asset not found: {src_str}");
+                        if is_video {
+                            debug!("Video has no resolvable audio source: {src_str}");
+                        } else {
+                            warn!("Audio asset not found: {src_str}");
+                        }
                         continue;
                     };
 
@@ -155,10 +166,15 @@ impl AudioMixer {
 
                             // 5. Effect rack (contract §5–§14): enabled effects in
                             //    clip order, automation from keyframesByClip.
+                            // Video clips also carry VISUAL effects (blur,
+                            // crop, colour, …). Only the audio rack's kinds
+                            // apply to their sound; forwarding a visual kind
+                            // would hard-fail the whole mix.
                             let mut owned: Vec<ner_protocol::snapshot::Effect> = clip
                                 .applied_effects
                                 .iter()
                                 .filter(|e| e.enabled)
+                                .filter(|e| !is_video || rack::is_supported_kind(&e.kind))
                                 .cloned()
                                 .collect();
                             if !owned.is_empty() {
@@ -268,7 +284,13 @@ impl AudioMixer {
                             }
                         }
                         Err(e) => {
-                            warn!("Failed to decode audio {}: {}", src_str, e);
+                            if is_video {
+                                // Silent footage is normal (b-roll, muted
+                                // captures): the clip adds nothing.
+                                debug!("Video has no decodable audio {}: {e:#}", src_str);
+                            } else {
+                                warn!("Failed to decode audio {}: {}", src_str, e);
+                            }
                         }
                     }
                 }
@@ -346,32 +368,36 @@ impl AudioMixer {
         // gate. Every audio format in the registry therefore decodes to real
         // PCM here, which is what makes it editable, effectable and keyframable
         // rather than merely recognised.
-        match self.decode_audio_file_symphonia(path) {
-            Ok(decoded) => Ok(decoded),
-            Err(symphonia_err) => {
-                debug!(
-                    "symphonia could not decode {} ({symphonia_err:#}); retrying via ffmpeg",
-                    path.display()
-                );
-                let decoded = ner_decoder::decode_audio_via_ffmpeg(path).with_context(|| {
-                    format!(
-                        "Failed to decode audio {} (in-process decoder: {symphonia_err:#})",
-                        path.display()
-                    )
-                })?;
-                let duration_secs = if decoded.sample_rate > 0 && decoded.channels > 0 {
-                    decoded.data.len() as f64 / (decoded.sample_rate as f64 * decoded.channels as f64)
-                } else {
-                    0.0
-                };
-                Ok(DecodedAudioData {
-                    sample_rate: decoded.sample_rate,
-                    channels: decoded.channels,
-                    samples: decoded.data,
-                    duration_secs,
-                })
-            }
-        }
+        // Zero PCM is a MISS, not a success: symphonia can open an MP4 whose
+        // default track is the video stream and return no samples without an
+        // error, which used to mix as silence when the file's real audio
+        // (AAC) was perfectly decodable by the ffmpeg path below.
+        let symphonia_err = match self.decode_audio_file_symphonia(path) {
+            Ok(decoded) if !decoded.samples.is_empty() => return Ok(decoded),
+            Ok(_) => "in-process decoder produced no samples".to_string(),
+            Err(e) => format!("{e:#}"),
+        };
+        debug!(
+            "symphonia could not decode {} ({symphonia_err}); retrying via ffmpeg",
+            path.display()
+        );
+        let decoded = ner_decoder::decode_audio_via_ffmpeg(path).with_context(|| {
+            format!(
+                "Failed to decode audio {} (in-process decoder: {symphonia_err})",
+                path.display()
+            )
+        })?;
+        let duration_secs = if decoded.sample_rate > 0 && decoded.channels > 0 {
+            decoded.data.len() as f64 / (decoded.sample_rate as f64 * decoded.channels as f64)
+        } else {
+            0.0
+        };
+        Ok(DecodedAudioData {
+            sample_rate: decoded.sample_rate,
+            channels: decoded.channels,
+            samples: decoded.data,
+            duration_secs,
+        })
     }
 
     fn decode_audio_file_symphonia(&self, path: &Path) -> Result<DecodedAudioData> {
@@ -673,9 +699,7 @@ mod tests {
     }
 
     fn mix_snapshot_with_src(src: &str) -> ExportSnapshot {
-        use ner_protocol::snapshot::{
-            ExportClip, ExportTrack, TimeRange, SNAPSHOT_VERSION,
-        };
+        use ner_protocol::snapshot::{ExportClip, ExportTrack, TimeRange, SNAPSHOT_VERSION};
         let mut details = std::collections::HashMap::new();
         details.insert(
             "src".to_string(),
@@ -711,8 +735,14 @@ mod tests {
                 clip_type: "audio".into(),
                 track_id: "a1t".into(),
                 name: "a1".into(),
-                display: TimeRange { from: 0.0, to: 500.0 },
-                trim: TimeRange { from: 0.0, to: 500.0 },
+                display: TimeRange {
+                    from: 0.0,
+                    to: 500.0,
+                },
+                trim: TimeRange {
+                    from: 0.0,
+                    to: 500.0,
+                },
                 transform: Default::default(),
                 details,
                 applied_effects: vec![],
