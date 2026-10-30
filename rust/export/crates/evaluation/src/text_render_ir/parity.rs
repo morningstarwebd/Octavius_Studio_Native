@@ -629,4 +629,3 @@ pub fn parity_matrix(
 
     rows
 }
-
