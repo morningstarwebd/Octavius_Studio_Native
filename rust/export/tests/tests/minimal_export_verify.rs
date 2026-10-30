@@ -59,14 +59,23 @@ fn video_path() -> PathBuf {
 fn font_path() -> PathBuf {
     std::env::var("NVR_FONT_PATH")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| std::env::temp_dir().join("opencode").join("Inter-Regular-static.ttf"))
+        .unwrap_or_else(|_| {
+            std::env::temp_dir()
+                .join("opencode")
+                .join("Inter-Regular-static.ttf")
+        })
 }
 
 /// Output dir for dumps.
 fn out_dir() -> PathBuf {
     std::env::var("NVR_OUT_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| std::env::temp_dir().join("opencode").join("out").join("native"))
+        .unwrap_or_else(|_| {
+            std::env::temp_dir()
+                .join("opencode")
+                .join("out")
+                .join("native")
+        })
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
