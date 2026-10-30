@@ -165,10 +165,7 @@ impl PreviewCodecPolicy {
             }
         }
         // Frame-sync policy: PASSTHROUGH, never `cfr`.
-        argv.extend([
-            "-fps_mode".into(),
-            "passthrough".into(),
-        ]);
+        argv.extend(["-fps_mode".into(), "passthrough".into()]);
         argv.extend(["-y".into(), output.into()]);
         argv
     }
@@ -351,15 +348,32 @@ mod tests {
     #[test]
     fn encoder_argv_requests_all_intra_and_passthrough() {
         let policy = PreviewCodecPolicy::ProxyH264 { crf: 18 };
-        let argv = policy.encoder_argv(1280, 720, FpsKey::from_fps(30.0).unwrap(), Path::new("o.mp4"));
-        let text: Vec<String> = argv.iter().map(|a| a.to_string_lossy().into_owned()).collect();
-        assert!(text.windows(2).any(|w| w == ["-g", "1"]), "must request all-intra");
-        assert!(text.windows(2).any(|w| w == ["-bf", "0"]), "must disable b-frames");
+        let argv = policy.encoder_argv(
+            1280,
+            720,
+            FpsKey::from_fps(30.0).unwrap(),
+            Path::new("o.mp4"),
+        );
+        let text: Vec<String> = argv
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            text.windows(2).any(|w| w == ["-g", "1"]),
+            "must request all-intra"
+        );
+        assert!(
+            text.windows(2).any(|w| w == ["-bf", "0"]),
+            "must disable b-frames"
+        );
         assert!(
             text.windows(2).any(|w| w == ["-fps_mode", "passthrough"]),
             "must not resample the frame rate"
         );
-        assert!(text.windows(2).any(|w| w == ["-pixel_format", "rgba"]), "the rawvideo input is RGBA");
+        assert!(
+            text.windows(2).any(|w| w == ["-pixel_format", "rgba"]),
+            "the rawvideo input is RGBA"
+        );
     }
 
     #[test]
@@ -398,7 +412,10 @@ mod tests {
         };
         assert!(matches!(
             probe.validate(1280, 720, 60, "yuv420p"),
-            Err(PreviewError::FrameCountMismatch { actual: 59, expected: 60 })
+            Err(PreviewError::FrameCountMismatch {
+                actual: 59,
+                expected: 60
+            })
         ));
     }
 
