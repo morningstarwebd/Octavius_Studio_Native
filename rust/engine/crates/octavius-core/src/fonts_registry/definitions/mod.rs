@@ -1,16 +1,16 @@
 //! Combined font definitions table (124 entries) organized by category.
-pub mod instagram;
-pub mod sans;
-pub mod serif;
-pub mod script;
-pub mod handwritten;
-pub mod display;
 pub mod bengali;
+pub mod display;
 pub mod graffiti;
+pub mod handwritten;
 pub mod horror;
-pub mod racing;
-pub mod mono;
+pub mod instagram;
 pub mod luxury;
+pub mod mono;
+pub mod racing;
+pub mod sans;
+pub mod script;
+pub mod serif;
 
 use crate::fonts_registry::helpers::combine_definitions;
 use crate::fonts_registry::types::FontDefinitionEntry;
