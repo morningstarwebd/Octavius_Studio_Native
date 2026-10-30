@@ -425,4 +425,3 @@ pub async fn log_typography_property_trace(
     let msg = typography_trace_message(frame_idx, project, evaluated, graph);
     send_frame(frame_idx, &msg).await;
 }
-
