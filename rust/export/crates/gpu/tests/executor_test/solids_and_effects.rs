@@ -1,7 +1,7 @@
-use std::collections::HashMap;
+use super::helpers::*;
 use ner_gpu::RenderGraphExecutor;
 use ner_render_graph::types::*;
-use super::helpers::*;
+use std::collections::HashMap;
 
 fn effect_stack_graph(effects: Vec<EffectOp>, w: u32, h: u32) -> RenderGraph {
     RenderGraph {
@@ -30,7 +30,6 @@ fn effect_stack_graph(effects: Vec<EffectOp>, w: u32, h: u32) -> RenderGraph {
         color_space: ColorSpace::Srgb,
     }
 }
-
 
 #[tokio::test]
 async fn test_solid_color_red() {
@@ -62,7 +61,6 @@ async fn test_solid_color_green() {
         assert_eq!(chunk[3], 255);
     }
 }
-
 
 #[tokio::test]
 async fn test_brightness_effect() {
@@ -376,4 +374,3 @@ async fn test_levels_effect_identity_and_gamma() {
         );
     }
 }
-
