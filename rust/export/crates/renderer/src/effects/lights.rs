@@ -649,4 +649,3 @@ pub fn apply_lens_flare(
     }
     store_linear_premult(pixels, &src);
 }
-
