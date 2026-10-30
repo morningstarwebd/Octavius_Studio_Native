@@ -831,6 +831,84 @@
       "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; docs/PREVIEW_RENDER_PIPELINE_PLAN.md §3.6/§5.7",
       "contractTest": "apps/editor-ui/tests/native-preview-render-contract.test.ts",
       "wiredOn": "2026-10-23"
+    },
+    "octavius_recording_capabilities": {
+      "reason": "Screen-capture picker gate. The Record dialog asks what this build can do (native capture present, source kinds, pause/resume, cursor telemetry, microphone/system audio) and renders disabled states from the answer instead of offering buttons that fail later. Returns RecordingCapabilities; off-shell resolves null and the dialog says recording is desktop-only.",
+      "ledger": "docs/Recordly_Subsystem_Migration_Plan.md Phase 4 (native capture + ingest)",
+      "contractTest": "apps/editor-ui/tests/native-recording-contract.test.ts",
+      "wiredOn": "2026-10-30"
+    },
+    "octavius_recording_sources": {
+      "reason": "Source picker for displays and windows. Enumerated natively (displays via EnumDisplayMonitors, windows via EnumWindows + DWM frame bounds) so the ids are re-validated at start and a closed window fails with source-unavailable before any encoder spawns.",
+      "ledger": "docs/Recordly_Subsystem_Migration_Plan.md Phase 4 (source discovery)",
+      "contractTest": "apps/editor-ui/tests/native-recording-contract.test.ts",
+      "wiredOn": "2026-10-30"
+    },
+    "octavius_recording_audio_devices": {
+      "reason": "Microphone picker rows. Names come from the same dshow enumeration the capture command uses, so the selected name is exactly what ffmpeg opens — no guessed labels.",
+      "ledger": "docs/Recordly_Subsystem_Migration_Plan.md Phase 4 (capture contract)",
+      "contractTest": "apps/editor-ui/tests/native-recording-contract.test.ts",
+      "wiredOn": "2026-10-30"
+    },
+    "octavius_recording_start": {
+      "reason": "Begin a take from the Record dialog. One StartRequest (sourceId/area/fps/microphone/systemAudio) resolves the source again, spawns the native session and returns the status it reached; system audio is refused with a typed error when unsupported rather than silently dropped.",
+      "ledger": "docs/Recordly_Subsystem_Migration_Plan.md Phase 4 (typed session state machine)",
+      "contractTest": "apps/editor-ui/tests/native-recording-contract.test.ts",
+      "wiredOn": "2026-10-30"
+    },
+    "octavius_recording_pause": {
+      "reason": "Pause the active take. Native finalizes the current ffmpeg segment (graceful q so the MP4 is valid) and freezes the media clock; returns the new status so the dialog never infers the transition.",
+      "ledger": "docs/Recordly_Subsystem_Migration_Plan.md Phase 4 (pause/resume)",
+      "contractTest": "apps/editor-ui/tests/native-recording-contract.test.ts",
+      "wiredOn": "2026-10-30"
+    },
+    "octavius_recording_resume": {
+      "reason": "Resume a paused take by spawning the next segment; resume shifts the clock origin so paused spans never appear in the timeline duration. Rejected with invalid-state when not paused.",
+      "ledger": "docs/Recordly_Subsystem_Migration_Plan.md Phase 4 (pause/resume)",
+      "contractTest": "apps/editor-ui/tests/native-recording-contract.test.ts",
+      "wiredOn": "2026-10-30"
+    },
+    "octavius_recording_stop": {
+      "reason": "Finish the take: finalize the last segment, concatenate all segments losslessly into one MP4, stop the telemetry sampler and return RecordingResult (path, duration, dimensions, cursor samples). A zero-byte output is a finalize-failed error, never a success.",
+      "ledger": "docs/Recordly_Subsystem_Migration_Plan.md Phase 4 (stop + finalize)",
+      "contractTest": "apps/editor-ui/tests/native-recording-contract.test.ts",
+      "wiredOn": "2026-10-30"
+    },
+    "octavius_recording_cancel": {
+      "reason": "Discard the active take: kill the encoder, stop the sampler and delete the owned capture directory. Explicitly destructive (the take is lost) so the dialog labels it Discard.",
+      "ledger": "docs/Recordly_Subsystem_Migration_Plan.md Phase 4 (lifecycle)",
+      "contractTest": "apps/editor-ui/tests/native-recording-contract.test.ts",
+      "wiredOn": "2026-10-30"
+    },
+    "octavius_recording_status": {
+      "reason": "Pull the current session snapshot. Used as a low-rate tick while capturing so the elapsed clock stays honest even if a status push is missed; the native session remains the authority.",
+      "ledger": "docs/Recordly_Subsystem_Migration_Plan.md Phase 4 (typed session state machine)",
+      "contractTest": "apps/editor-ui/tests/native-recording-contract.test.ts",
+      "wiredOn": "2026-10-30"
+    },
+    "octavius_recording_discard": {
+      "reason": "Delete the temporary capture directory after its media has been imported into project storage (recordly/adapters/recording-ingest.ts). Returns false for an unknown or already-discarded session; only removes directories the session itself created.",
+      "ledger": "docs/Recordly_Subsystem_Migration_Plan.md Phase 4 (ingest + cleanup)",
+      "contractTest": "apps/editor-ui/tests/native-recording-contract.test.ts",
+      "wiredOn": "2026-10-30"
+    },
+    "octavius_recording_diagnostics": {
+      "reason": "Read-only diagnostics for the live or most recent capture session: phase, error, output path, warnings and the retained ffmpeg log tail. The encoder log is copied out of the temporary capture directory before ingest's discard, so a failed take can still be reported; rejected with invalid-state before any session has run.",
+      "ledger": "docs/Recordly_Subsystem_Migration_Plan.md Phase 4 (capture diagnostics; parity matrix 1.18)",
+      "contractTest": "apps/editor-ui/tests/native-recording-contract.test.ts",
+      "wiredOn": "2026-10-30"
+    },
+    "octavius_recording_save_diagnostics": {
+      "reason": "Write the diagnostics report to a user-chosen text file through the native save dialog, so a failed capture can be attached to a bug report. A cancelled dialog resolves null and writes nothing; an unreadable target is a typed capture-failed error.",
+      "ledger": "docs/Recordly_Subsystem_Migration_Plan.md Phase 4 (capture diagnostics; parity matrix 1.18)",
+      "contractTest": "apps/editor-ui/tests/native-recording-contract.test.ts",
+      "wiredOn": "2026-10-30"
+    },
+    "octavius://recording-state": {
+      "reason": "Status push after every capture transition, emitted from commands/recording.rs. Subscribed by the Record dialog so pause/resume/stop appear immediately; the payload is the same RecordingStatus the command returns.",
+      "ledger": "docs/Recordly_Subsystem_Migration_Plan.md Phase 4 (typed session state machine)",
+      "contractTest": "apps/editor-ui/tests/native-recording-contract.test.ts",
+      "wiredOn": "2026-10-30"
     }
   }
 }
