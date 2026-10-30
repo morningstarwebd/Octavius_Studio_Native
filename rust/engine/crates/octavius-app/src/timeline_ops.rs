@@ -26,20 +26,19 @@
 //! Every function here ends in [`EditorCommand`]s through [`Store::dispatch`]
 //! — emitters never touch the reducer directly and never duplicate it.
 
-
-pub mod snapping;
 pub mod clips;
-pub mod shapes;
-pub mod markers;
-pub mod tracks;
 pub mod drop;
+pub mod markers;
+pub mod shapes;
+pub mod snapping;
+pub mod tracks;
 
 #[cfg(test)]
 mod tests;
 
-pub use snapping::*;
 pub use clips::*;
-pub use shapes::*;
-pub use markers::*;
-pub use tracks::*;
 pub use drop::*;
+pub use markers::*;
+pub use shapes::*;
+pub use snapping::*;
+pub use tracks::*;
