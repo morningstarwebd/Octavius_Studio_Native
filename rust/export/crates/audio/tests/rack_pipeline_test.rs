@@ -949,8 +949,8 @@ fn write_burst_wav(dir: &Path, name: &str, total_s: f64, burst_s: f64, amp: f32)
     buf.extend_from_slice(&(data_len as u32).to_le_bytes());
     for i in 0..frame_count {
         let s = if i < burst_frames {
-            (amp * (std::f32::consts::TAU * 440.0 * i as f32 / RATE as f32).sin()
-                * i16::MAX as f32) as i16
+            (amp * (std::f32::consts::TAU * 440.0 * i as f32 / RATE as f32).sin() * i16::MAX as f32)
+                as i16
         } else {
             0
         };
@@ -987,7 +987,8 @@ fn write_sine_wav(dir: &Path, name: &str, seconds: f64, amplitude: f32) -> PathB
     buf.extend_from_slice(b"data");
     buf.extend_from_slice(&(data_len as u32).to_le_bytes());
     for i in 0..frame_count {
-        let s = (amplitude * (std::f32::consts::TAU * 440.0 * i as f32 / RATE as f32).sin()
+        let s = (amplitude
+            * (std::f32::consts::TAU * 440.0 * i as f32 / RATE as f32).sin()
             * i16::MAX as f32) as i16;
         buf.extend_from_slice(&s.to_le_bytes());
         buf.extend_from_slice(&s.to_le_bytes());
@@ -1010,7 +1011,13 @@ fn render_modulated(kind: &str, params: HashMap<String, serde_json::Value>) -> V
         enabled: true,
     };
     let mut snap = empty_snapshot();
-    snap.clips = vec![audio_clip("am", 0.0, 500.0, src.to_str().unwrap(), vec![fx])];
+    snap.clips = vec![audio_clip(
+        "am",
+        0.0,
+        500.0,
+        src.to_str().unwrap(),
+        vec![fx],
+    )];
     let mixer = AudioMixer::new(48000, 2);
     mixer.render_audio(&snap, &dir).unwrap().samples
 }
@@ -1033,7 +1040,10 @@ fn test_chorus_processes_in_export() {
     // the dry sine by more than float noise.
     let dry_amp = 0.5 * i16::MAX as f32 / i16::MAX as f32;
     let deviated = out.iter().filter(|v| (**v - dry_amp).abs() > 0.02).count();
-    assert!(deviated > 100, "chorus must audibly modulate, deviated={deviated}");
+    assert!(
+        deviated > 100,
+        "chorus must audibly modulate, deviated={deviated}"
+    );
 }
 
 #[test]
@@ -1049,7 +1059,10 @@ fn test_flanger_processes_in_export() {
             ("waveform".into(), json!("sine")),
         ]),
     );
-    assert!(out.iter().all(|v| v.is_finite()), "flanger must stay finite");
+    assert!(
+        out.iter().all(|v| v.is_finite()),
+        "flanger must stay finite"
+    );
     let peak = out.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
     assert!(peak > 0.1, "flanger must output signal, peak={peak}");
 }
@@ -1087,20 +1100,38 @@ fn test_graphic_eq_boosts_band() {
     };
     let flat = {
         let mut snap = empty_snapshot();
-        snap.clips = vec![audio_clip("ag", 0.0, 500.0, src.to_str().unwrap(), vec![mk(HashMap::from([
-            ("bands".into(), json!("10")),
-            ("masterGainDb".into(), json!(0.0)),
-        ]))])];
-        AudioMixer::new(48000, 2).render_audio(&snap, &dir).unwrap().samples
+        snap.clips = vec![audio_clip(
+            "ag",
+            0.0,
+            500.0,
+            src.to_str().unwrap(),
+            vec![mk(HashMap::from([
+                ("bands".into(), json!("10")),
+                ("masterGainDb".into(), json!(0.0)),
+            ]))],
+        )];
+        AudioMixer::new(48000, 2)
+            .render_audio(&snap, &dir)
+            .unwrap()
+            .samples
     };
     let boosted = {
         let mut snap = empty_snapshot();
-        snap.clips = vec![audio_clip("ag", 0.0, 500.0, src.to_str().unwrap(), vec![mk(HashMap::from([
-            ("bands".into(), json!("10")),
-            ("b6".into(), json!(12.0)),
-            ("masterGainDb".into(), json!(0.0)),
-        ]))])];
-        AudioMixer::new(48000, 2).render_audio(&snap, &dir).unwrap().samples
+        snap.clips = vec![audio_clip(
+            "ag",
+            0.0,
+            500.0,
+            src.to_str().unwrap(),
+            vec![mk(HashMap::from([
+                ("bands".into(), json!("10")),
+                ("b6".into(), json!(12.0)),
+                ("masterGainDb".into(), json!(0.0)),
+            ]))],
+        )];
+        AudioMixer::new(48000, 2)
+            .render_audio(&snap, &dir)
+            .unwrap()
+            .samples
     };
     let energy = |s: &[f32]| s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32;
     assert!(
@@ -1138,8 +1169,17 @@ fn test_multitap_delay_echoes() {
         enabled: true,
     };
     let mut snap = empty_snapshot();
-    snap.clips = vec![audio_clip("am2", 0.0, 500.0, src.to_str().unwrap(), vec![fx])];
-    let out = AudioMixer::new(48000, 2).render_audio(&snap, &dir).unwrap().samples;
+    snap.clips = vec![audio_clip(
+        "am2",
+        0.0,
+        500.0,
+        src.to_str().unwrap(),
+        vec![fx],
+    )];
+    let out = AudioMixer::new(48000, 2)
+        .render_audio(&snap, &dir)
+        .unwrap()
+        .samples;
     // Window [from_ms, from_ms + width_ms) over interleaved stereo samples.
     let win = |from_ms: f64, width_ms: f64| {
         let a = (from_ms / 1000.0 * 48000.0) as usize * 2;
@@ -1162,7 +1202,10 @@ fn test_multitap_delay_echoes() {
         "at mix=100 the dry input is replaced by the wet taps (donor crossfade), got {burst}"
     );
     assert!(echo > 0.2, "100 ms tap echo must be audible, got {echo}");
-    assert!(gap < 0.01, "between burst and echo must be silent, got {gap}");
+    assert!(
+        gap < 0.01,
+        "between burst and echo must be silent, got {gap}"
+    );
 }
 
 #[test]
@@ -1180,7 +1223,10 @@ fn test_analog_delay_saturates_loop() {
             ("spreadPct".into(), json!(0.0)),
         ]),
     );
-    assert!(out.iter().all(|v| v.is_finite()), "saturating loop must stay finite");
+    assert!(
+        out.iter().all(|v| v.is_finite()),
+        "saturating loop must stay finite"
+    );
     let peak = out.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
     assert!(peak < 5.0, "saturation must bound the loop, peak={peak}");
 }
@@ -1206,8 +1252,17 @@ fn test_tube_compressor_tames_peaks() {
     };
     let run = |thr: f64| {
         let mut snap = empty_snapshot();
-        snap.clips = vec![audio_clip("at", 0.0, 500.0, src.to_str().unwrap(), vec![mk(thr)])];
-        AudioMixer::new(48000, 2).render_audio(&snap, &dir).unwrap().samples
+        snap.clips = vec![audio_clip(
+            "at",
+            0.0,
+            500.0,
+            src.to_str().unwrap(),
+            vec![mk(thr)],
+        )];
+        AudioMixer::new(48000, 2)
+            .render_audio(&snap, &dir)
+            .unwrap()
+            .samples
     };
     let hot = run(0.0);
     let tamed = run(-20.0);
@@ -1242,11 +1297,29 @@ fn test_channel_mixer_routes() {
         enabled: true,
     };
     let mut snap = empty_snapshot();
-    snap.clips = vec![audio_clip("ac", 0.0, 200.0, src.to_str().unwrap(), vec![fx])];
-    let out = AudioMixer::new(48000, 2).render_audio(&snap, &dir).unwrap().samples;
+    snap.clips = vec![audio_clip(
+        "ac",
+        0.0,
+        200.0,
+        src.to_str().unwrap(),
+        vec![fx],
+    )];
+    let out = AudioMixer::new(48000, 2)
+        .render_audio(&snap, &dir)
+        .unwrap()
+        .samples;
     // Interleaved stereo: even = L (silenced), odd = R (carries the sine).
-    let l_peak = out.iter().step_by(2).map(|v| v.abs()).fold(0.0f32, f32::max);
-    let r_peak = out.iter().skip(1).step_by(2).map(|v| v.abs()).fold(0.0f32, f32::max);
+    let l_peak = out
+        .iter()
+        .step_by(2)
+        .map(|v| v.abs())
+        .fold(0.0f32, f32::max);
+    let r_peak = out
+        .iter()
+        .skip(1)
+        .step_by(2)
+        .map(|v| v.abs())
+        .fold(0.0f32, f32::max);
     assert!(l_peak < 0.01, "left must be silenced, got {l_peak}");
     assert!(r_peak > 0.3, "right must carry the sine, got {r_peak}");
 }
