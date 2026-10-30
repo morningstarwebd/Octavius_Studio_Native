@@ -3,10 +3,10 @@ use std::collections::HashMap;
 use ner_protocol::snapshot::Effect;
 use ner_snapshot::KeyframeTrack;
 
-use crate::clip_eval::parse_mask_bag;
-use crate::types::*;
 use super::bridges::prepare_effect_params;
 use super::context::*;
+use crate::clip_eval::parse_mask_bag;
+use crate::types::*;
 
 pub fn evaluate_effect(
     effect: &Effect,
