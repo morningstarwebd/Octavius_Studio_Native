@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { calculateFrames } from "../utils/frames";
 import { calculateContainerStyles } from "./styles";
 import { useTransformOverrides, useTransformOverridesVersion } from "./transform-override-context";
+import { ScreenRecordingLayer } from "./items/screen-recording-layer";
 
 export interface SequenceItemOptions {
 	handleTextChange?: (id: string, text: string) => void;
@@ -112,7 +113,14 @@ export const BaseSequence = ({
 				className={`designcombo-scene-item id-${item.id} designcombo-scene-item-type-${item.type}`}
 			style={containerStyle}
 			>
-				{children}
+				<ScreenRecordingLayer
+					item={item}
+					fps={fps}
+					stageWidth={canvasSize?.width ?? (Number(details.width) || 1920)}
+					stageHeight={canvasSize?.height ?? (Number(details.height) || 1080)}
+				>
+					{children}
+				</ScreenRecordingLayer>
 			</AbsoluteFill>
 		</Sequence>
 	);
