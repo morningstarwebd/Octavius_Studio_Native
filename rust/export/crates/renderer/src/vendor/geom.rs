@@ -62,17 +62,39 @@ impl Default for Affine {
 }
 
 impl Affine {
-    pub const IDENTITY: Affine = Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 };
+    pub const IDENTITY: Affine = Affine {
+        a: 1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        e: 0.0,
+        f: 0.0,
+    };
     pub fn translate(x: f64, y: f64) -> Self {
-        Affine { e: x, f: y, ..Self::IDENTITY }
+        Affine {
+            e: x,
+            f: y,
+            ..Self::IDENTITY
+        }
     }
     pub fn scale(sx: f64, sy: f64) -> Self {
-        Affine { a: sx, d: sy, ..Self::IDENTITY }
+        Affine {
+            a: sx,
+            d: sy,
+            ..Self::IDENTITY
+        }
     }
     /// Rotation by `deg` degrees, clockwise on screen (y down), matching Premiere's Rotation.
     pub fn rotate_deg(deg: f64) -> Self {
         let (s, c) = deg.to_radians().sin_cos();
-        Affine { a: c, b: s, c: -s, d: c, e: 0.0, f: 0.0 }
+        Affine {
+            a: c,
+            b: s,
+            c: -s,
+            d: c,
+            e: 0.0,
+            f: 0.0,
+        }
     }
     /// `self * o`: apply `o` first, then `self`.
     pub fn then_apply(&self, o: &Affine) -> Affine {
@@ -86,7 +108,10 @@ impl Affine {
         }
     }
     pub fn apply(&self, p: Vec2) -> Vec2 {
-        Vec2::new(self.a * p.x + self.c * p.y + self.e, self.b * p.x + self.d * p.y + self.f)
+        Vec2::new(
+            self.a * p.x + self.c * p.y + self.e,
+            self.b * p.x + self.d * p.y + self.f,
+        )
     }
     pub fn determinant(&self) -> f64 {
         self.a * self.d - self.b * self.c
@@ -101,7 +126,14 @@ impl Affine {
         let b = -self.b * inv;
         let c = -self.c * inv;
         let d = self.a * inv;
-        Some(Affine { a, b, c, d, e: -(a * self.e + c * self.f), f: -(b * self.e + d * self.f) })
+        Some(Affine {
+            a,
+            b,
+            c,
+            d,
+            e: -(a * self.e + c * self.f),
+            f: -(b * self.e + d * self.f),
+        })
     }
     /// Premiere's Motion effect: the source's anchor point is placed at `position`,
     /// scaled by `scale` (1.0 = 100%) around the anchor and rotated by `rotation_deg`.
