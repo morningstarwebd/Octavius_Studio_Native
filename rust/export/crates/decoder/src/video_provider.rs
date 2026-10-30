@@ -1,3 +1,4 @@
+use super::*;
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,6 @@ use std::sync::Arc;
 use std::sync::Weak;
 use std::time::{Duration, Instant};
 use tracing::{debug, info, warn};
-use super::*;
 
 // ─── VideoProvider (ffmpeg CLI) ──────────────────────────────────────────────
 
@@ -477,10 +477,11 @@ impl VideoProvider {
                     .arg("-");
             }
             let attempt_t0 = Instant::now();
-            let output = run_ffmpeg_bounded(&mut cmd, attempt_budget, "decode", &self.path, &|| {
-                self.cancel_requested()
-            })
-            .context("ffmpeg decode failed")?;
+            let output =
+                run_ffmpeg_bounded(&mut cmd, attempt_budget, "decode", &self.path, &|| {
+                    self.cancel_requested()
+                })
+                .context("ffmpeg decode failed")?;
             let attempt_elapsed_us = attempt_t0.elapsed().as_micros() as u64;
 
             if !output.status.success() {
@@ -632,9 +633,10 @@ impl VideoProvider {
                     .arg("-pix_fmt")
                     .arg("rgba")
                     .arg("-");
-                let out = run_ffmpeg_bounded(&mut cmd, attempt_budget, "decode", &self.path, &|| {
-                    self.cancel_requested()
-                });
+                let out =
+                    run_ffmpeg_bounded(&mut cmd, attempt_budget, "decode", &self.path, &|| {
+                        self.cancel_requested()
+                    });
                 if let Ok(output) = out {
                     if output.status.success() && output.stdout.len() == expected {
                         warn!(
