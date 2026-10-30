@@ -222,6 +222,14 @@ pub fn compile_fast_plan(
     if reversed {
         return None;
     }
+    // A screen recording is composited by the generic path only: the cursor, the
+    // camera zoom and the frame box all live in the evaluation and the CPU
+    // overlay pass, and this path presents the raw decoded frame. The authored
+    // transform above is still identity for a zoomed recording (the camera folds
+    // into the EVALUATED transform), so identity does not prove inertness here.
+    if ner_evaluation::recordly::details_requests_recording(&clip.details) {
+        return None;
+    }
     let src = clip.details.get("src")?.as_str()?;
     if src.trim().is_empty() {
         return None;
@@ -406,6 +414,29 @@ mod tests {
         let plan = compile_fast_plan(&state, 360, 640).expect("must compile");
         assert_eq!(plan.src, "test://clip.mp4");
         assert_eq!((plan.raster_w, plan.raster_h), (360, 640));
+    }
+
+    #[test]
+    fn a_screen_recording_refuses_the_fast_path() {
+        // `details.recordly` may paint a cursor, a click effect and a zoom the
+        // raw decoded frame does not carry, and its camera folds into the
+        // EVALUATED transform, so the identity check above proves nothing.
+        let mut recording = video_clip("v1", "t1");
+        recording.details.insert(
+            "recordly".to_string(),
+            serde_json::json!({ "enabled": true }),
+        );
+        let state = state_with(vec![recording], vec![track("t1", false)]);
+        assert!(compile_fast_plan(&state, 360, 640).is_none());
+
+        // `enabled: false` is the one state the pass paints nothing for.
+        let mut disabled = video_clip("v1", "t1");
+        disabled.details.insert(
+            "recordly".to_string(),
+            serde_json::json!({ "enabled": false }),
+        );
+        let state = state_with(vec![disabled], vec![track("t1", false)]);
+        assert!(compile_fast_plan(&state, 360, 640).is_some());
     }
 
     #[test]
