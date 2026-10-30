@@ -1,8 +1,7 @@
-
 use ner_snapshot::Clip;
 
-use crate::types::*;
 use super::*;
+use crate::types::*;
 
 /// Parse `details.words[]` plus parallel per-word override maps into canonical
 /// `WordData`. When `details.words[]` is absent we fall back to splitting the
@@ -375,4 +374,3 @@ pub fn parse_word_data(clip: &Clip) -> Vec<WordData> {
 
     result
 }
-
