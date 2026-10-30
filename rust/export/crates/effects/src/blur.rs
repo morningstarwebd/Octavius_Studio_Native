@@ -71,7 +71,8 @@ fn boxes_for_gauss(sigma: f32, n: usize) -> Vec<usize> {
         wl -= 1;
     }
     let wu = wl + 2;
-    let mideal = (12.0 * sigma * sigma - (n as i32 * wl * wl) as f32
+    let mideal = (12.0 * sigma * sigma
+        - (n as i32 * wl * wl) as f32
         - 4.0 * n as f32 * wl as f32
         - 3.0 * n as f32)
         / (-4.0 * wl as f32 - 4.0);
@@ -97,10 +98,7 @@ fn gaussian_boxes(w: usize, h: usize, sigma_x: f32, sigma_y: f32) -> (Vec<usize>
     } else {
         0.0
     };
-    (
-        boxes_for_gauss(sigma_x, 3),
-        boxes_for_gauss(sigma_y, 3),
-    )
+    (boxes_for_gauss(sigma_x, 3), boxes_for_gauss(sigma_y, 3))
 }
 
 /// One sliding-window box pass along the rows of an RGBA `u8` buffer.
@@ -515,7 +513,10 @@ mod tests {
             assert_eq!(first, second, "radius {radius} must memo identically");
             assert_eq!(first.len(), (radius * 2 + 1) as usize);
             let sum: f32 = first.iter().sum();
-            assert!((sum - 1.0).abs() < 1e-5, "radius {radius} must stay normalized");
+            assert!(
+                (sum - 1.0).abs() < 1e-5,
+                "radius {radius} must stay normalized"
+            );
         }
         assert_ne!(compute_kernel(2), compute_kernel(5));
     }
