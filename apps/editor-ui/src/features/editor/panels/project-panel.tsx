@@ -32,6 +32,7 @@ import {
   Pencil,
   FolderInput,
   Folder,
+  Monitor,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useUploadStoreWithActions, addFileToTimeline, addVideoWithAudioExtraction, UploadedFile, handleFileUpload, ProjectFolder } from "@/store/upload-store";
@@ -39,6 +40,7 @@ import { parseMediaDragPayload } from "@/components/shared/media-drop-contract";
 import { beginPointerMediaDrag, pointerMediaDragSession } from "../drag/pointer-media-drag";
 import EffectsTab from "./effects-tab";
 import { preferredMediaSrc } from "../bridge/native-asset-url";
+import { RecordScreenDialog } from "../recordly/ui/record-screen-dialog";
 
 const ADD_VIDEO = "ADD_VIDEO";
 const ADD_IMAGE = "ADD_IMAGE";
@@ -694,6 +696,7 @@ const ProjectPanel: React.FC = () => {
   const [folderPicker, setFolderPicker] = useState<{ x: number; y: number; fileId: string } | null>(null);
   const [createMenu, setCreateMenu] = useState<{ x: number; y: number } | null>(null);
   const [panelTab, setPanelTab] = useState<"media" | "effects">("media");
+  const [recorderOpen, setRecorderOpen] = useState(false);
 
   // ── M1 one-surface opt-in (plan V2 Phase 7) ──────────────────────────
   // Native pick → probe → import behind an explicit toggle. Shell-only UI;
@@ -950,6 +953,14 @@ const ProjectPanel: React.FC = () => {
               <Upload className="w-3 h-3 shrink-0" />
               Import
             </button>
+            <button
+              onClick={() => setRecorderOpen(true)}
+              className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-medium bg-gradient-to-b from-[#1D1D23] to-[#18181D] text-foreground border border-[rgba(255,255,255,0.06)] hover:border-[rgba(255,255,255,0.1)] hover:from-[#25252D] hover:to-[#1D1D23] transition-[background-color,border-color,color] whitespace-nowrap"
+              title="Record your screen"
+            >
+              <Monitor className="w-3 h-3 shrink-0" />
+              Record
+            </button>
             <div className="shrink-0 flex rounded-md overflow-hidden border border-border/40 bg-black/30">
               <button onClick={() => setView("list")} className={cn("p-1 transition-colors", view === "list" ? "bg-white/10" : "hover:bg-white/5")} title="List view">
                 <List className="w-3 h-3" />
@@ -1060,6 +1071,17 @@ const ProjectPanel: React.FC = () => {
       ) : (
         <EffectsTab />
       )}
+
+      <RecordScreenDialog
+        open={recorderOpen}
+        onOpenChange={setRecorderOpen}
+        onIngested={(result) => {
+          if (!result.ok) return;
+          void import("sonner").then(({ toast }) =>
+            toast.success("Screen recording added to the timeline"),
+          );
+        }}
+      />
     </div>
   );
 };
