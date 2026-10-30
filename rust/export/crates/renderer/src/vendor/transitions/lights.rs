@@ -169,7 +169,12 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
                     let side = if leak { 0.0 } else { r0 };
                     let cx = w * (side + (r1 - 0.5) * 0.4 + (p - 0.5) * (0.8 + r0));
                     let cy = h * (0.2 + 0.6 * hash(i, 3, s) + (p - 0.5) * (r1 - 0.5));
-                    (cx, cy, w.max(h) * (0.25 + 0.25 * hash(i, 4, s)), cols[i as usize])
+                    (
+                        cx,
+                        cy,
+                        w.max(h) * (0.25 + 0.25 * hash(i, 4, s)),
+                        cols[i as usize],
+                    )
                 })
                 .collect();
             paint(c.w, c.h, |x, y| {
@@ -258,8 +263,8 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
                 // core, wide halo, anamorphic streak along the flare's axis, two ghosts mirrored through the centre
                 let along = rx * dx + ry * dy;
                 let across = -rx * dy + ry * dx;
-                let core = blob(x, y, fx, fy, unit * 0.06) * 3.0
-                    + blob(x, y, fx, fy, unit * 0.35) * 0.6;
+                let core =
+                    blob(x, y, fx, fy, unit * 0.06) * 3.0 + blob(x, y, fx, fy, unit * 0.35) * 0.6;
                 let streak = (-(across.abs() / (unit * 0.01))).exp()
                     * (-(along.abs() / (diag * 0.35))).exp()
                     * 1.5;
@@ -352,10 +357,7 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
             let max = c.num("angle").to_radians();
             let ang = max * env;
             let n = taps(ang * w.max(h) * 0.5);
-            let (ra, rb) = (
-                max * 0.25 * ease_in(p),
-                -max * 0.25 * (1.0 - ease_out(p)),
-            );
+            let (ra, rb) = (max * 0.25 * ease_in(p), -max * 0.25 * (1.0 - ease_out(p)));
             let ia = Image::from_frame(&c.a);
             let ib = Image::from_frame(&c.b);
             paint(c.w, c.h, |x, y| {
@@ -442,7 +444,8 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
                 let d = x * dx + y * dy - e;
                 let cc = mix(c.pa(x, y), c.pb(x, y), 1.0 - smoothstep(-1.0, 1.0, d));
                 let light = if d >= 0.0 && d < bar {
-                    (1.0 - d / bar).powi(2) * smoothstep(0.0, 0.1, qi)
+                    (1.0 - d / bar).powi(2)
+                        * smoothstep(0.0, 0.1, qi)
                         * (1.0 - smoothstep(0.9, 1.0, qi))
                 } else {
                     0.0
@@ -487,7 +490,8 @@ mod tests {
             for x in 0..W {
                 let u = x as f32 / W as f32;
                 let cell = W as f32 / 8.0;
-                let chk = if ((x as f32 / cell).floor() as i32 + (y as f32 / cell).floor() as i32) % 2
+                let chk = if ((x as f32 / cell).floor() as i32 + (y as f32 / cell).floor() as i32)
+                    % 2
                     == 0
                 {
                     0.15
@@ -514,15 +518,11 @@ mod tests {
         for y in 0..H {
             for x in 0..W {
                 let v = y as f32 / H as f32;
-                let d = ((x as f32 - W as f32 * 0.62).powi(2) + (y as f32 - H as f32 * 0.4).powi(2))
-                    .sqrt();
+                let d = ((x as f32 - W as f32 * 0.62).powi(2)
+                    + (y as f32 - H as f32 * 0.4).powi(2))
+                .sqrt();
                 let disc = if d < H as f32 * 0.22 { 0.6 } else { 0.0 };
-                let c = [
-                    0.05 + disc,
-                    0.2 + 0.2 * v + disc,
-                    0.4 + 0.5 * v,
-                    1.0,
-                ];
+                let c = [0.05 + disc, 0.2 + 0.2 * v + disc, 0.4 + 0.5 * v, 1.0];
                 let o = (y * W + x) * 4;
                 out[o..o + 4].copy_from_slice(&to_bytes(c));
             }
@@ -588,10 +588,7 @@ mod tests {
     // ---------------------------------------------------------------------
 
     fn map(params: &[(&str, f64)]) -> HashMap<String, f64> {
-        params
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), *v))
-            .collect()
+        params.iter().map(|(k, v)| ((*k).to_string(), *v)).collect()
     }
 
     fn ctx<'a>(
@@ -745,7 +742,10 @@ mod tests {
         // the midpoint is a real transition and sane (the donor's own test)
         for p in [0.3f32, 0.5, 0.7] {
             let mid = render(kind, p, &m, &a, &b);
-            assert!(mid.iter().all(|v| v.is_finite()), "{kind} p={p}: not finite");
+            assert!(
+                mid.iter().all(|v| v.is_finite()),
+                "{kind} p={p}: not finite"
+            );
             assert!(
                 mid.chunks(4).all(|c| (-1e-4..=1.0 + 1e-4).contains(&c[3])),
                 "{kind} p={p}: alpha out of range"
@@ -842,7 +842,13 @@ mod tests {
 
     #[test]
     fn light_leak_uses_the_users_colour() {
-        let params = &[("amount", 80.0), ("seed", 1.0), ("colorR", 1.0), ("colorG", 0.0), ("colorB", 0.0)];
+        let params = &[
+            ("amount", 80.0),
+            ("seed", 1.0),
+            ("colorR", 1.0),
+            ("colorG", 0.0),
+            ("colorB", 0.0),
+        ];
         contract("light_leak", params, 1e-6);
 
         // The donor's `light_leak` paints the USER's colour into the blobs
@@ -932,7 +938,13 @@ mod tests {
 
     #[test]
     fn flare_puts_a_tinted_blob_at_the_centre_of_the_midpoint() {
-        let params = &[("amount", 80.0), ("angle", 20.0), ("colorR", 1.0), ("colorG", 0.0), ("colorB", 0.0)];
+        let params = &[
+            ("amount", 80.0),
+            ("angle", 20.0),
+            ("colorR", 1.0),
+            ("colorG", 0.0),
+            ("colorB", 0.0),
+        ];
         contract("flare", params, 1e-6);
 
         // The donor's flare sits at the frame centre at p = 0.5 and travels
@@ -960,7 +972,12 @@ mod tests {
 
     #[test]
     fn flash_is_a_short_white_burst_at_the_midpoint() {
-        let params = &[("intensity", 100.0), ("colorR", 1.0), ("colorG", 1.0), ("colorB", 1.0)];
+        let params = &[
+            ("intensity", 100.0),
+            ("colorR", 1.0),
+            ("colorG", 1.0),
+            ("colorB", 1.0),
+        ];
         contract("flash", params, 1e-6);
 
         // The donor's flash is a narrow gaussian centred on p = 0.5, so the
@@ -995,7 +1012,13 @@ mod tests {
 
         // The donor's glow adds the BLURRED frame, so a bright dot spreads
         // into its neighbours - and the gain peaks at the midpoint.
-        let src = dot(W as f32 / 2.0, H as f32 / 2.0, 2.0, [1.0, 1.0, 1.0, 1.0], [0.0; 4]);
+        let src = dot(
+            W as f32 / 2.0,
+            H as f32 / 2.0,
+            2.0,
+            [1.0, 1.0, 1.0, 1.0],
+            [0.0; 4],
+        );
         let black = solid([0.0, 0.0, 0.0, 1.0]);
         let m = map(params);
         let half = render("glow", 0.5, &m, &src, &black);
@@ -1069,7 +1092,12 @@ mod tests {
 
     #[test]
     fn phosphor_leaves_an_afterglow_behind() {
-        let params = &[("decay", 50.0), ("colorR", 0.55), ("colorG", 1.0), ("colorB", 0.6)];
+        let params = &[
+            ("decay", 50.0),
+            ("colorR", 0.55),
+            ("colorG", 1.0),
+            ("colorB", 0.6),
+        ];
         contract("phosphor", params, 1e-6);
 
         // The donor's phosphor adds the LUMINANCE of A, squared, in the
@@ -1097,7 +1125,13 @@ mod tests {
 
         // The donor's spin blur is strongest at the midpoint, so a bright
         // dot off the centre is smeared along an arc there.
-        let src = dot(W as f32 * 0.75, H as f32 * 0.5, 2.0, [1.0, 1.0, 1.0, 1.0], [0.0; 4]);
+        let src = dot(
+            W as f32 * 0.75,
+            H as f32 * 0.5,
+            2.0,
+            [1.0, 1.0, 1.0, 1.0],
+            [0.0; 4],
+        );
         let black = solid([0.0, 0.0, 0.0, 1.0]);
         let m = map(params);
         let half = render("radial_blur", 0.5, &m, &src, &black);
@@ -1123,7 +1157,13 @@ mod tests {
         // every pixel gathers light along the RADIUS towards the centre, so
         // a bright dot off the centre streaks along that radius - and only
         // along it.
-        let src = dot(W as f32 * 0.9, H as f32 * 0.5, 2.0, [1.0, 1.0, 1.0, 1.0], [0.0; 4]);
+        let src = dot(
+            W as f32 * 0.9,
+            H as f32 * 0.5,
+            2.0,
+            [1.0, 1.0, 1.0, 1.0],
+            [0.0; 4],
+        );
         let black = solid([0.0, 0.0, 0.0, 1.0]);
         let m = map(params);
         let mid = render("ray", 0.5, &m, &src, &black);
@@ -1182,7 +1222,13 @@ mod tests {
 
     #[test]
     fn stripe_sweeps_bands_across_the_frame() {
-        let params = &[("stripes", 8.0), ("angle", 30.0), ("colorR", 1.0), ("colorG", 1.0), ("colorB", 1.0)];
+        let params = &[
+            ("stripes", 8.0),
+            ("angle", 30.0),
+            ("colorR", 1.0),
+            ("colorG", 1.0),
+            ("colorB", 1.0),
+        ];
         contract("stripe", params, 1e-6);
 
         // The donor's stripes sweep across the frame, so the picture at
