@@ -19,8 +19,8 @@ pub mod source;
 pub use asset_id::AssetId;
 pub use registry::{AssetKind, AssetRecord, AssetRegistry};
 pub use source::{
-    contain_native_asset, resolve_clip_media, resolve_media_source, src_resolved_against_assets_dir,
-    ResolvedSource,
+    contain_native_asset, resolve_clip_media, resolve_media_source,
+    src_resolved_against_assets_dir, ResolvedSource,
 };
 
 /// The canonical media-format registry, re-exported.
