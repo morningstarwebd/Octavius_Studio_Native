@@ -90,10 +90,7 @@ impl Mp4Muxer {
     /// can never disagree.
     pub fn with_color_range(mut self, range: ColorRange) -> Self {
         self.color_range = range;
-        self.profile = self
-            .profile
-            .clone()
-            .with_color_range(range);
+        self.profile = self.profile.clone().with_color_range(range);
         self
     }
 
@@ -112,10 +109,7 @@ impl Mp4Muxer {
         quality: Quality,
     ) -> Result<Self, IncompatibleFormat> {
         let profile = MuxProfile::new(container, video, audio, quality, self.color_range)?;
-        Ok(Self {
-            profile,
-            ..self
-        })
+        Ok(Self { profile, ..self })
     }
 
     /// Choose the output format from a whole `ExportSettings`.
@@ -283,7 +277,10 @@ impl Mp4Muxer {
         match self.mux_sequence_streaming(frames, pattern, &ffmpeg_path) {
             Ok(()) => {}
             Err(e) => {
-                debug!("Sequence streaming write failed ({}), falling back to PNG frames", e);
+                debug!(
+                    "Sequence streaming write failed ({}), falling back to PNG frames",
+                    e
+                );
                 self.mux_sequence_png_fallback(frames, pattern, &ffmpeg_path)?;
             }
         }
@@ -351,9 +348,15 @@ impl Mp4Muxer {
             VideoCodec::Targa => "targa",
             _ => "png",
         });
-        cmd.arg("-pix_fmt")
-            .arg(self.profile.video_traits().map(|t| t.pixel_format).unwrap_or("rgba"));
-        cmd.arg("-f").arg("image2").arg(pattern)
+        cmd.arg("-pix_fmt").arg(
+            self.profile
+                .video_traits()
+                .map(|t| t.pixel_format)
+                .unwrap_or("rgba"),
+        );
+        cmd.arg("-f")
+            .arg("image2")
+            .arg(pattern)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
@@ -362,7 +365,10 @@ impl Mp4Muxer {
             .spawn()
             .context("Failed to spawn ffmpeg for sequence export")?;
         {
-            let stdin = child.stdin.as_mut().context("Failed to open ffmpeg stdin")?;
+            let stdin = child
+                .stdin
+                .as_mut()
+                .context("Failed to open ffmpeg stdin")?;
             use std::io::Write;
             for frame in frames {
                 stdin
@@ -664,24 +670,25 @@ impl StreamHandle {
             .wait_with_output()
             .context("Failed to wait for ffmpeg streaming encode")?;
         self.cleanup_audio();
-        anyhow::ensure!(
-            status.status.success(),
-            "ffmpeg streaming encode failed: {}",
-            String::from_utf8_lossy(&status.stderr)
-        );
-        fs::rename(&self.tmp_path, &self.final_path).context("Failed to finalize output file")?;
+        if !status.status.success() {
+            let _ = fs::remove_file(&self.tmp_path);
+            anyhow::bail!(
+                "ffmpeg streaming encode failed: {}",
+                String::from_utf8_lossy(&status.stderr)
+            );
+        }
+        if let Err(e) = fs::rename(&self.tmp_path, &self.final_path) {
+            let _ = fs::remove_file(&self.tmp_path);
+            return Err(e).context("Failed to finalize output file");
+        }
         info!("MP4 created (streaming): {}", self.final_path.display());
         Ok(self.final_path.clone())
     }
 
     /// Abort the encode, killing ffmpeg and removing partial files.
-    pub fn abort(mut self) {
-        if let Some(child) = self.child.as_mut() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        let _ = fs::remove_file(&self.tmp_path);
-        self.cleanup_audio();
+    pub fn abort(self) {
+        // `Drop` owns the kill/cleanup so an early `?` in the caller's frame
+        // loop cannot leave an encoder child or a `.stream.tmp` behind.
     }
 
     pub fn is_alive(&mut self) -> bool {
@@ -700,6 +707,22 @@ impl StreamHandle {
         if let Some(wav) = self.audio_file.take() {
             let _ = fs::remove_file(wav);
         }
+    }
+}
+
+impl Drop for StreamHandle {
+    /// Safety net for every path that does not reach `finish`: kill the
+    /// encoder child and remove the temp output (and its audio WAV). A
+    /// cancelled or failed export must never leave an ffmpeg process or a
+    /// partial file behind.
+    fn drop(&mut self) {
+        if let Some(child) = self.child.as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        self.drop_stdin();
+        let _ = fs::remove_file(&self.tmp_path);
+        self.cleanup_audio();
     }
 }
 
@@ -792,10 +815,7 @@ impl Mp4Muxer {
         let mut child = cmd
             .spawn()
             .context("Failed to spawn ffmpeg for ProRes streaming")?;
-        let mut stdin = child
-            .stdin
-            .take()
-            .context("Failed to open ffmpeg stdin")?;
+        let mut stdin = child.stdin.take().context("Failed to open ffmpeg stdin")?;
         use std::io::Write;
         for frame in frames {
             stdin
