@@ -1,3 +1,4 @@
+use super::*;
 use anyhow::{Context, Result};
 use std::path::Path;
 use std::process::Command as StdCommand;
@@ -9,7 +10,6 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 use tracing::{debug, info, warn};
-use super::*;
 
 // ─── AudioProvider (symphonia, with an ffmpeg fallback) ──────────────────────
 
@@ -163,7 +163,9 @@ pub fn decode_audio_via_ffmpeg(path: &Path) -> Result<DecodedAudio> {
     let mut raw: Vec<u8> = Vec::new();
     {
         use std::io::Read;
-        let _ = (&mut stdout).take(4 * 1024 * 1024 * 1024u64).read_to_end(&mut raw);
+        let _ = (&mut stdout)
+            .take(4 * 1024 * 1024 * 1024u64)
+            .read_to_end(&mut raw);
     }
 
     let status = child
@@ -231,8 +233,12 @@ fn probe_audio_geometry(path: &Path) -> Result<(u32, u16)> {
         ));
     }
 
-    let parsed: serde_json::Value = serde_json::from_slice(&output.stdout)
-        .map_err(|e| anyhow::anyhow!("ffprobe returned malformed JSON for {}: {e}", path.display()))?;
+    let parsed: serde_json::Value = serde_json::from_slice(&output.stdout).map_err(|e| {
+        anyhow::anyhow!(
+            "ffprobe returned malformed JSON for {}: {e}",
+            path.display()
+        )
+    })?;
 
     let stream = parsed
         .get("streams")
