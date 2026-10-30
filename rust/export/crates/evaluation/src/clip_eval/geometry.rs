@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use ner_snapshot::{Clip, KeyframeTrack, ProjectState};
 
-use crate::types::*;
 use super::transform::get_keyframe_value;
+use crate::types::*;
 
 /// Clip duration in ms, the donor `env.clip_seconds()` equivalent
 /// (`vfx/mod.rs:439-449`). Uses display span (inclusive of transitions)
