@@ -560,6 +560,12 @@ export interface NativeExportProgress {
 export interface NativeExportResult {
   downloadUrl: string;
   durationMs: number;
+  /**
+   * Absolute path of the finished file, when the backend wrote to local
+   * storage (Tauri IPC). The UI saves through the native dialog with this
+   * path instead of fetching a URL the asset protocol may refuse.
+   */
+  localPath?: string;
 }
 
 /**
