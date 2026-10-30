@@ -1,8 +1,7 @@
-use std::collections::HashMap;
+use super::helpers::*;
 use ner_gpu::RenderGraphExecutor;
 use ner_render_graph::types::*;
-use super::helpers::*;
-
+use std::collections::HashMap;
 
 fn mask_graph(masks: Vec<MaskParams>, w: u32, h: u32) -> RenderGraph {
     RenderGraph {
