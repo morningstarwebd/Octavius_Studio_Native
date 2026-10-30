@@ -94,7 +94,10 @@ impl WarmRequestQueue {
             .pending
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if pending.iter().any(|(s, t)| s == provider_key && (*t - time_ms).abs() < 1.0) {
+        if pending
+            .iter()
+            .any(|(s, t)| s == provider_key && (*t - time_ms).abs() < 1.0)
+        {
             return;
         }
         pending.push_back((provider_key.to_string(), time_ms));
