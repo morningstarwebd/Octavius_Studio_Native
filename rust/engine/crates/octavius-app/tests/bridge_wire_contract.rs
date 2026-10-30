@@ -343,7 +343,10 @@ fn update_transition_duration_is_rejected_when_it_cannot_be_represented() {
         }
     })));
 
-    assert!(!applied, "an unrepresentable duration is a `false`, not an Err");
+    assert!(
+        !applied,
+        "an unrepresentable duration is a `false`, not an Err"
+    );
     let t = &s.project.transitions[&id];
     assert_eq!(t.duration_ms, 500.0, "stored duration unchanged");
     assert_eq!(t.reverse, false, "the whole bag is dropped, as in TS");
@@ -374,13 +377,15 @@ fn sub_half_millisecond_duration_is_rejected_like_zero() {
         .id
         .clone();
 
-    assert!(!s.dispatch(parse(json!({
-        k("type"): "UPDATE_TRANSITION",
-        k("payload"): { k("transitionId"): id, k("changes"): { k("durationMs"): 0.2 } }
-    }))), "sub-0.5 ms dust is rejected, as the TS reducer does");
+    assert!(
+        !s.dispatch(parse(json!({
+            k("type"): "UPDATE_TRANSITION",
+            k("payload"): { k("transitionId"): id, k("changes"): { k("durationMs"): 0.2 } }
+        }))),
+        "sub-0.5 ms dust is rejected, as the TS reducer does"
+    );
     assert_eq!(
-        s.project.transitions[&id].duration_ms,
-        500.0,
+        s.project.transitions[&id].duration_ms, 500.0,
         "stored duration survives the dust"
     );
 }
