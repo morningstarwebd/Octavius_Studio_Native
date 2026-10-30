@@ -2,8 +2,8 @@
 //!
 //! Source-exact definitions matching TypeScript `video-effects.ts`.
 
-use crate::effects::{EffectControl, EffectControlType, EffectDefault, VideoEffectDef};
 use super::macros::*;
+use crate::effects::{EffectControl, EffectControlType, EffectDefault, VideoEffectDef};
 
 // ── Wave 3 Batch 3 donor ports: generate + perspective ──
 // Control ids/defaults mirror data/video-effects.ts (donor 1:1).
@@ -220,7 +220,16 @@ static CTL_GRID: &[EffectControl] = &[
         options: &[],
         animatable: false,
     },
-    rng!("opacity", "Opacity", 100.0, 0.0, 100.0, 1.0, Some("%"), true),
+    rng!(
+        "opacity",
+        "Opacity",
+        100.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
 ];
 pub(crate) static DEF_GRID: VideoEffectDef = VideoEffectDef {
     id: "generate-grid",
@@ -233,8 +242,26 @@ pub(crate) static DEF_GRID: VideoEffectDef = VideoEffectDef {
 };
 
 static CTL_CIRCLE: &[EffectControl] = &[
-    rng!("centerX", "Center X", 50.0, 0.0, 100.0, 0.5, Some("%"), true),
-    rng!("centerY", "Center Y", 50.0, 0.0, 100.0, 0.5, Some("%"), true),
+    rng!(
+        "centerX",
+        "Center X",
+        50.0,
+        0.0,
+        100.0,
+        0.5,
+        Some("%"),
+        true
+    ),
+    rng!(
+        "centerY",
+        "Center Y",
+        50.0,
+        0.0,
+        100.0,
+        0.5,
+        Some("%"),
+        true
+    ),
     rng!("radius", "Radius", 75.0, 0.0, 400.0, 1.0, Some("px"), true),
     EffectControl {
         key: "color",
@@ -248,7 +275,16 @@ static CTL_CIRCLE: &[EffectControl] = &[
         options: &[],
         animatable: false,
     },
-    rng!("opacity", "Opacity", 100.0, 0.0, 100.0, 1.0, Some("%"), true),
+    rng!(
+        "opacity",
+        "Opacity",
+        100.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
 ];
 pub(crate) static DEF_CIRCLE: VideoEffectDef = VideoEffectDef {
     id: "generate-circle",
@@ -301,7 +337,16 @@ static CTL_RAMP: &[EffectControl] = &[
         options: &[("Linear Ramp", "linear"), ("Radial Ramp", "radial")],
         animatable: false,
     },
-    rng!("blend", "Blend With Original", 0.0, 0.0, 100.0, 1.0, Some("%"), true),
+    rng!(
+        "blend",
+        "Blend With Original",
+        0.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
 ];
 pub(crate) static DEF_RAMP: VideoEffectDef = VideoEffectDef {
     id: "generate-ramp",
@@ -316,12 +361,57 @@ pub(crate) static DEF_RAMP: VideoEffectDef = VideoEffectDef {
 // ── Batch-7 stylize adoptions (vendor/adopted.rs) ──
 
 static CTL_ELLIPSE: &[EffectControl] = &[
-    rng!("centerX", "Center X", 50.0, 0.0, 100.0, 0.5, Some("%"), true),
-    rng!("centerY", "Center Y", 50.0, 0.0, 100.0, 0.5, Some("%"), true),
+    rng!(
+        "centerX",
+        "Center X",
+        50.0,
+        0.0,
+        100.0,
+        0.5,
+        Some("%"),
+        true
+    ),
+    rng!(
+        "centerY",
+        "Center Y",
+        50.0,
+        0.0,
+        100.0,
+        0.5,
+        Some("%"),
+        true
+    ),
     rng!("width", "Width", 200.0, 1.0, 1000.0, 1.0, Some("px"), true),
-    rng!("height", "Height", 200.0, 1.0, 1000.0, 1.0, Some("px"), true),
-    rng!("thickness", "Thickness", 8.0, 0.5, 100.0, 0.5, Some("px"), true),
-    rng!("softness", "Softness", 15.0, 0.0, 100.0, 1.0, Some("%"), true),
+    rng!(
+        "height",
+        "Height",
+        200.0,
+        1.0,
+        1000.0,
+        1.0,
+        Some("px"),
+        true
+    ),
+    rng!(
+        "thickness",
+        "Thickness",
+        8.0,
+        0.5,
+        100.0,
+        0.5,
+        Some("px"),
+        true
+    ),
+    rng!(
+        "softness",
+        "Softness",
+        15.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
     EffectControl {
         key: "inside",
         label: "Inside Color",
@@ -399,7 +489,16 @@ static CTL_CHECKERBOARD: &[EffectControl] = &[
         options: &[],
         animatable: false,
     },
-    rng!("opacity", "Opacity", 100.0, 0.0, 100.0, 1.0, Some("%"), true),
+    rng!(
+        "opacity",
+        "Opacity",
+        100.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
     EffectControl {
         key: "mode",
         label: "Blending Mode",
@@ -464,7 +563,16 @@ static CTL_CELL_PATTERN: &[EffectControl] = &[
         options: &[],
         animatable: false,
     },
-    rng!("contrast", "Contrast", 100.0, 0.0, 400.0, 1.0, Some("%"), true),
+    rng!(
+        "contrast",
+        "Contrast",
+        100.0,
+        0.0,
+        400.0,
+        1.0,
+        Some("%"),
+        true
+    ),
     EffectControl {
         key: "overflow",
         label: "Overflow",
@@ -474,14 +582,45 @@ static CTL_CELL_PATTERN: &[EffectControl] = &[
         max: None,
         step: None,
         unit: None,
-        options: &[("Clip", "clip"), ("Soft Clamp", "soft-clamp"), ("Wrap Back", "wrap-back")],
+        options: &[
+            ("Clip", "clip"),
+            ("Soft Clamp", "soft-clamp"),
+            ("Wrap Back", "wrap-back"),
+        ],
         animatable: false,
     },
     rng!("disperse", "Disperse", 1.0, 0.0, 1.5, 0.05, None, true),
     rng!("size", "Size", 60.0, 1.0, 200.0, 1.0, Some("px"), true),
-    rng!("offsetX", "Offset X", 0.0, -500.0, 500.0, 1.0, Some("px"), true),
-    rng!("offsetY", "Offset Y", 0.0, -500.0, 500.0, 1.0, Some("px"), true),
-    rng!("evolution", "Evolution", 0.0, 0.0, 360.0, 1.0, Some("°"), true),
+    rng!(
+        "offsetX",
+        "Offset X",
+        0.0,
+        -500.0,
+        500.0,
+        1.0,
+        Some("px"),
+        true
+    ),
+    rng!(
+        "offsetY",
+        "Offset Y",
+        0.0,
+        -500.0,
+        500.0,
+        1.0,
+        Some("px"),
+        true
+    ),
+    rng!(
+        "evolution",
+        "Evolution",
+        0.0,
+        0.0,
+        360.0,
+        1.0,
+        Some("°"),
+        true
+    ),
     rng!("seed", "Random Seed", 0.0, 0.0, 1000.0, 1.0, None, true),
 ];
 pub(crate) static DEF_CELL_PATTERN: VideoEffectDef = VideoEffectDef {
