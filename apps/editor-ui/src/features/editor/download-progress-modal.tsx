@@ -6,6 +6,7 @@ import { DialogDescription, DialogTitle } from "@radix-ui/react-dialog";
 import { download } from "@/utils/download";
 import { formatTime, formatFrame } from "./render/export/progress";
 import { getRuntimeBuildLabel } from "./render/native-export-adapter";
+import { invokeNative } from "./bridge/native-event-bridge";
 
 const STAGE_LABELS: Record<string, string> = {
   preparing: "Preparing export...",
@@ -33,11 +34,35 @@ const DownloadProgressModal = () => {
   const isCompleted = progress === 100 && !!output?.url;
 
   const handleDownload = async () => {
-    if (output?.url) {
+    if (!output) {
+      console.error("[Download] No export output available — export may still be finalizing");
+      return;
+    }
+    // The native pipeline writes to Rust-owned storage, which the webview's
+    // asset protocol refuses to load. When the result carries a local path,
+    // ask the shell for a save dialog and let Rust copy the file.
+    if (output.path) {
+      const pending = invokeNative<string | null>(
+        "octavius_export_save",
+        { output: output.path, suggestedName: "exported-video.mp4" },
+        // The dialog waits on the user; the invoke timeout must not.
+        { timeoutMs: 0 },
+      );
+      if (pending) {
+        try {
+          const saved = await pending;
+          console.log(
+            saved ? `[Download] Saved to ${saved}` : "[Download] Save cancelled",
+          );
+          return;
+        } catch (error) {
+          console.error("[Download] Native save failed:", error);
+        }
+      }
+    }
+    if (output.url) {
       console.log("[Download] Starting download:", output.url);
       await download(output.url, "exported-video.mp4");
-    } else {
-      console.error("[Download] No output URL available â€” export may still be finalizing");
     }
   };
 
