@@ -10,6 +10,7 @@ pub mod media;
 pub mod playback;
 pub mod preview;
 pub mod project;
+pub mod recording;
 pub mod system;
 
 pub(crate) use ai_cmd::*;
@@ -22,4 +23,10 @@ pub(crate) use media::*;
 pub(crate) use playback::*;
 pub(crate) use preview::*;
 pub(crate) use project::*;
+pub(crate) use recording::{
+    octavius_recording_audio_devices, octavius_recording_cancel, octavius_recording_capabilities,
+    octavius_recording_diagnostics, octavius_recording_discard, octavius_recording_pause,
+    octavius_recording_resume, octavius_recording_save_diagnostics, octavius_recording_sources,
+    octavius_recording_start, octavius_recording_status, octavius_recording_stop,
+};
 pub(crate) use system::*;
