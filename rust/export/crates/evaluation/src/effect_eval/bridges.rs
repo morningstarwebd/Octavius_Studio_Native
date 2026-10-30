@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use ner_protocol::snapshot::Effect;
 use ner_snapshot::KeyframeTrack;
 
-use crate::keyframe_eval;
 use super::params::{flatten_lumetri_params, resolve_effect_param, set_effect_param};
+use crate::keyframe_eval;
 
 pub fn prepare_effect_params(
     effect: &Effect,
