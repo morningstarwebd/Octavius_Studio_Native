@@ -2,10 +2,7 @@
 
 use super::*;
 use crate::commands::{TrimEdge, TrimRecovery};
-use crate::model::{
-    Clip, Project, TimeRange,
-    Transition,
-};
+use crate::model::{Clip, Project, TimeRange, Transition};
 use std::collections::{HashMap, HashSet};
 
 pub(crate) fn compute_trim_edge(
