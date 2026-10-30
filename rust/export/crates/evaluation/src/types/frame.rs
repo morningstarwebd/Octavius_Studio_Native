@@ -1,5 +1,5 @@
-use std::collections::HashMap;
 use super::*;
+use std::collections::HashMap;
 
 pub struct MergedClipEntry {
     pub id: String,
@@ -102,6 +102,12 @@ pub struct EvaluatedClip {
     /// placement, black → clip) of an edge transition; false when it is the
     /// OUTGOING side (OUT placement, clip → black). Ignored for BETWEEN.
     pub transition_is_incoming: bool,
+    /// Screen-recording state for this frame, set by the `recordly` post-pass
+    /// that runs after transitions and before the z-order sort. `Some` only for
+    /// clips carrying `details.recordly`; the camera is already folded into
+    /// `transform`, so renderers read this for the overlay layers (cursor,
+    /// click effects) and the geometry, never to re-apply the zoom.
+    pub recordly: Option<crate::recordly::EvaluatedScreenRecording>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -176,4 +182,3 @@ pub struct MediaRef {
     pub trim_from_ms: f64,
     pub trim_to_ms: f64,
 }
-
