@@ -1,12 +1,11 @@
-use std::collections::HashMap;
-use std::sync::Arc;
+use crate::*;
 use anyhow::Result;
 use ner_decoder::FrameProvider;
+use std::collections::HashMap;
+use std::sync::Arc;
 use tracing::{debug, warn};
-use crate::*;
 
 impl TimelineRenderer {
-
     pub(crate) fn render_media_clip(
         &self,
         canvas: &mut [u8],
@@ -1353,6 +1352,7 @@ impl TimelineRenderer {
                                     transition_pair_clip_id: None,
                                     transition_progress: 0.0,
                                     transition_is_incoming: false,
+                                    recordly: None,
                                 };
 
                                 // Diagnostic only: merged interiors have no
@@ -1377,6 +1377,4 @@ impl TimelineRenderer {
         }
         Ok(())
     }
-
-
 }
