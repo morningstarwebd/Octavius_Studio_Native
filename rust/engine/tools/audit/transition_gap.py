@@ -19,9 +19,13 @@ import pathlib
 import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-TS = ROOT / "video-editor" / "src" / "features" / "editor" / "data" / "video-transitions.ts"
-NATIVE_TYPES = ROOT / "native-export-runtime" / "crates" / "evaluation" / "src" / "types.rs"
-NATIVE_REGISTRY = ROOT / "video-editor-native" / "crates" / "octavius-core" / "src" / "transitions_registry.rs"
+REPO = ROOT.parent
+TS = REPO / "apps" / "editor-ui" / "src" / "features" / "editor" / "data" / "video-transitions.ts"
+# GPU + export-verified lists live in `types/animation.rs`; the CPU lists were
+# split out into `types/transitions.rs` when the module was modularised.
+NATIVE_TYPES = REPO / "rust" / "export" / "crates" / "evaluation" / "src" / "types" / "animation.rs"
+NATIVE_TRANSITIONS = REPO / "rust" / "export" / "crates" / "evaluation" / "src" / "types" / "transitions.rs"
+NATIVE_REGISTRY = REPO / "rust" / "engine" / "crates" / "octavius-core" / "src" / "transitions_registry.rs"
 
 
 def native_disabled_kinds() -> set[str]:
@@ -120,10 +124,17 @@ def main():
 
     rsrc = NATIVE_TYPES.read_text(encoding="utf-8")
     gpu = rust_list(rsrc, "SUPPORTED_TRANSITION_KINDS")
-    cpu = rust_list(rsrc, "CPU_IMPLEMENTED_TRANSITION_KINDS")
     verified = rust_list(rsrc, "VERIFIED_TRANSITION_KINDS")
+    tsrc = NATIVE_TRANSITIONS.read_text(encoding="utf-8")
+    cpu = rust_list(tsrc, "CPU_IMPLEMENTED_TRANSITION_KINDS")
+    cpu_only = rust_list(tsrc, "CPU_ONLY_TRANSITION_KINDS")
 
     enabled_set = set(enabled)
+    # A kind renders if either the GPU shader list or the CPU kernel list
+    # carries it. `enabled_missing_from_cpu` alone is NOT a gap: a GPU-rendered
+    # kind (e.g. the `fi-*` family) needs no CPU kernel.
+    renderable = set(gpu) | set(cpu)
+    missing_renderable = sorted(k for k in enabled_set if k not in renderable)
     missing_cpu = sorted(k for k in enabled_set if k not in cpu)
     missing_gpu = sorted(k for k in enabled_set if k not in gpu)
     missing_verified = sorted(k for k in enabled_set if k not in verified)
@@ -132,8 +143,8 @@ def main():
     panel_disabled_matches = nat_disabled == disabled
 
     report = {
-        "ts_source": "video-editor/src/features/editor/data/video-transitions.ts",
-        "native_source": "native-export-runtime/crates/evaluation/src/types.rs",
+        "ts_source": "apps/editor-ui/src/features/editor/data/video-transitions.ts",
+        "native_source": "rust/export/crates/evaluation/src/types/{animation,transitions}.rs",
         "ts_registry_order_len": len(kinds),
         "ts_unresolved_consts": unresolved,
         "ts_disabled_categories": sorted(disabled_categories),
@@ -144,11 +155,15 @@ def main():
         "ts_enabled_kinds": enabled,
         "native_gpu_supported_count": len(gpu),
         "native_cpu_implemented_count": len(cpu),
+        "native_cpu_only_count": len(cpu_only),
         "native_verified_count": len(verified),
+        "enabled_missing_from_renderable": missing_renderable,
         "enabled_missing_from_gpu": missing_gpu,
         "enabled_missing_from_verified": missing_verified,
+        # GPU-rendered kinds without a CPU kernel — informational, not a gap.
         "enabled_missing_from_cpu": missing_cpu,
         "counts": {
+            "enabled_missing_from_renderable": len(missing_renderable),
             "enabled_missing_from_gpu": len(missing_gpu),
             "enabled_missing_from_verified": len(missing_verified),
             "enabled_missing_from_cpu": len(missing_cpu),
@@ -165,16 +180,18 @@ def main():
         "disabled_kinds_missing_from_gpu": sorted(disabled - set(gpu)),
         "disabled_kinds_missing_from_verified": sorted(disabled - set(verified)),
     }
-    out = ROOT / "video-editor-native" / "tools" / "audit" / "transition_gap.json"
+    out = pathlib.Path(__file__).resolve().parent / "transition_gap.json"
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     print(f"TS registry order entries : {len(kinds)}")
     print(f"TS disabled categories    : {sorted(disabled_categories)}")
     print(f"TS enabled / disabled     : {len(enabled_set)} / {len(disabled)}")
-    print(f"native GPU / verified / CPU: {len(gpu)} / {len(verified)} / {len(cpu)}")
+    print(f"native GPU / verified / CPU: {len(gpu)} / {len(verified)} / {len(cpu)}"
+          f" (CPU-only {len(cpu_only)})")
+    print(f"enabled missing RENDERABLE: {len(missing_renderable)} {missing_renderable}")
     print(f"enabled missing from GPU  : {len(missing_gpu)} {missing_gpu}")
     print(f"enabled missing from VERIF: {len(missing_verified)} {missing_verified}")
-    print(f"enabled missing from CPU  : {len(missing_cpu)}")
+    print(f"enabled without CPU kernel: {len(missing_cpu)} (GPU-rendered; not a gap)")
     for k in missing_cpu:
         print(f"    {k:28s} category={kind2category.get(k, '?')}")
     print(f"panel-disabled parity     : {panel_disabled_matches} "
