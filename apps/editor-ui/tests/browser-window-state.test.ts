@@ -9,7 +9,8 @@
  * RUN: node --import tsx --test tests/browser-window-state.test.ts
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 const RUST = "../desktop/src-tauri/src";
@@ -17,9 +18,17 @@ const PANEL = "src/features/browser-agent";
 
 const read = (p: string) => readFileSync(p, "utf8");
 
-const lib = read(`${RUST}/lib.rs`);
-const host = read(`${RUST}/browser/host.rs`);
-const native = read(`${RUST}/browser/chromium_host.rs`);
+/** Module roots are thin; the bodies live in per-concern submodules. */
+const readTree = (dir: string): string =>
+	readdirSync(dir, { recursive: true, encoding: "utf8" })
+		.filter((file) => file.endsWith(".rs"))
+		.sort()
+		.map((file) => readFileSync(join(dir, file), "utf8"))
+		.join("\n");
+
+const lib = `${read(`${RUST}/lib.rs`)}\n${read(`${RUST}/app.rs`)}\n${readTree(`${RUST}/commands`)}`;
+const host = `${read(`${RUST}/browser/host.rs`)}\n${readTree(`${RUST}/browser/host`)}`;
+const native = readTree(`${RUST}/browser/chromium_host`);
 const client = read(`${PANEL}/browser-agent-client.ts`);
 const windowSrc = read(`${PANEL}/browser-agent-window.tsx`);
 
