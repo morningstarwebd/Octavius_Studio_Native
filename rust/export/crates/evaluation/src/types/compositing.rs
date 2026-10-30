@@ -1,5 +1,5 @@
-use serde::Serialize;
 use super::*;
+use serde::Serialize;
 
 #[derive(Clone, Debug)]
 pub struct ShapeStyle {
@@ -205,4 +205,3 @@ pub struct EvaluatedEffect {
     /// `output = input * (1 - coverage) + effect(input) * coverage`.
     pub masks: Vec<Mask>,
 }
-
