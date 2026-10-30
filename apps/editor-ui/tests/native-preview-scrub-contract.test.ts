@@ -516,7 +516,7 @@ test("the scrubber's superseded message matches the Rust coordinator", () => {
 	// and the scrubber's benign-rejection match. A rename on either side must
 	// break this test rather than silently resurface supersession as errors.
 	const lib = readFileSync(
-		join(HERE, "../../desktop/src-tauri/src/lib.rs"),
+		join(HERE, "../../desktop/src-tauri/src/commands/preview.rs"),
 		"utf8",
 	);
 	const match = lib.match(/pub const RENDER_SUPERSEDED_MESSAGE: &str = "([^"]+)"/);
