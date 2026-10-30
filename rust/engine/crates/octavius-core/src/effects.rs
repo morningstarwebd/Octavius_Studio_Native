@@ -217,9 +217,9 @@ mod tests {
                 assert!(!d.controls.is_empty(), "effect {} has no controls", d.kind);
             }
         }
-        // Source order anchors (first/last entries of VIDEO_EFFECTS).
+        // Source order anchors (first/last entries of VIDEO_EFFECTS_BASE).
         assert_eq!(defs.first().unwrap().kind, "extract");
-        assert_eq!(defs.last().unwrap().kind, "glow");
+        assert_eq!(defs.last().unwrap().kind, "metadata-burnin");
     }
 
     #[test]
