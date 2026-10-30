@@ -513,4 +513,3 @@ pub fn apply_stroke(
     }
     store_linear_premult(pixels, &src);
 }
-
