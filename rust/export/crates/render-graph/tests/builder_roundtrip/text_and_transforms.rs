@@ -183,6 +183,7 @@ fn test_builder_text_clip_preserves_words() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }],
         background_color: Some([0, 0, 0, 255]),
     };
@@ -382,6 +383,7 @@ fn test_builder_text_layer_dest_rect_matches_glyph_bounds() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }],
         background_color: Some([0, 0, 0, 255]),
     };
@@ -623,6 +625,7 @@ fn test_builder_transformed_text_emits_transform_node() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }],
         background_color: Some([0, 0, 0, 255]),
     };
@@ -740,7 +743,6 @@ fn test_builder_transformed_text_emits_transform_node() {
     validate::validate(&graph).expect("Graph should be valid");
 }
 
-
 #[test]
 fn test_text_transform_params_base_scale() {
     // Transform-node math (Round 5): output box = base × |clip_scale|, and the
@@ -755,4 +757,3 @@ fn test_text_transform_params_base_scale() {
     assert!((sx - 0.85).abs() < 1e-9, "scale_x {}", sx);
     assert!((sy - 0.85).abs() < 1e-9, "scale_y {}", sy);
 }
-
