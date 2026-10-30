@@ -1,15 +1,9 @@
+use super::*;
 use crate::dispatch::Store;
-use octavius_core::commands::{
-    add_clip, add_track,
-    set_playhead,
-};
-use octavius_core::model::{
-    Clip, ClipType, TimeRange, Track, TrackGroup,
-    TrackType,
-};
+use octavius_core::commands::{add_clip, add_track, set_playhead};
+use octavius_core::model::{Clip, ClipType, TimeRange, Track, TrackGroup, TrackType};
 use octavius_core::selectors::select_track_clips;
 use serde::{Deserialize, Serialize};
-use super::*;
 
 // ---------------------------------------------------------------------------
 // External media drop (`store/upload-store.ts` `addFileToTimeline`)
@@ -554,4 +548,3 @@ pub fn commit_external_drop(store: &mut Store, intent: &DropIntent) -> DropOutco
         created_track,
     }
 }
-
