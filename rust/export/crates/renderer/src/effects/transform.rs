@@ -90,7 +90,16 @@ pub fn apply_edge_feather(pixels: &mut [u8], width: u32, height: u32, amount_pct
     if amt <= 0.0 {
         return;
     }
-    crop_rect_alpha(pixels, width, height, 0.0, width as f32, 0.0, height as f32, amt);
+    crop_rect_alpha(
+        pixels,
+        width,
+        height,
+        0.0,
+        width as f32,
+        0.0,
+        height as f32,
+        amt,
+    );
 }
 
 /// Transform (`vendor::adopted::transform_map`, donor `gpufx.rs:345-369`):
@@ -136,7 +145,6 @@ pub fn apply_transform(
 
 /// Batch-7 apply shims (thin %→px mapping over `vendor::adopted`).
 
-
 /// Corner Pin (`vendor::cornerpin`): percent corners/// `[ULx,ULy,URx,URy,LRx,LRy,LLx,LLy]`; outside the quad → transparent.
 pub fn apply_corner_pin(pixels: &mut [u8], width: u32, height: u32, corners_pct: [f32; 8]) {
     use vendor::cornerpin::CornerPin;
@@ -167,7 +175,6 @@ pub fn apply_corner_pin(pixels: &mut [u8], width: u32, height: u32, corners_pct:
     };
     apply_warp_map(pixels, width, height, |x, y| pin.map(x, y));
 }
-
 
 /// Horizontal / Vertical Flip (`vendor::color`, donor HFlip/VFlip): lossless
 /// pixel mirroring, always exact.
@@ -203,4 +210,3 @@ pub fn apply_vflip(pixels: &mut [u8], width: u32, height: u32) {
         }
     }
 }
-
