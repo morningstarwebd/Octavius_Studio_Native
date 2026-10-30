@@ -40,7 +40,7 @@
 //! RUN: cargo test -p ner-export --test transition_param_parity
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use ner_evaluation::transition_catalog::is_known_kind;
 use ner_evaluation::{
@@ -159,17 +159,47 @@ fn panel_controls() -> BTreeMap<String, BTreeSet<String>> {
     out
 }
 
+/// Index of the `}` that closes the `{` at `open`, skipping quoted strings.
+fn matching_brace(src: &str, open: usize) -> usize {
+    let mut depth = 0i32;
+    let mut in_str = false;
+    let mut escaped = false;
+    for (off, ch) in src[open..].char_indices() {
+        if in_str {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_str = true,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return open + off;
+                }
+            }
+            _ => {}
+        }
+    }
+    open
+}
+
 /// The registry's declared control keys, per transition kind.
 ///
 /// The generated file has one `pub static T_<NAME>: VideoTransitionDef = ...`
-/// per kind, each pointing at a `static CTL_<NAME>` block.
+/// per kind, each pointing at a `static CTL_<NAME>` block. Definitions are
+/// written either on one line or spread over several, so the kind is read
+/// from the whole balanced block rather than from the `pub static` line.
 fn registry_controls() -> BTreeMap<String, BTreeSet<String>> {
     let src = read("rust/engine/crates/octavius-core/src/transitions_registry.rs");
-    // The generated file writes each control block as
-    //   static CTL_<NAME>: &[TransitionControl] = &[ ... ];
-    // and each definition as
-    //   pub static T_<NAME>: VideoTransitionDef = VideoTransitionDef { ... kind: "x", ... controls: CTL_<NAME> };
-    // so the control keys have to be collected PER BLOCK.
+    // Control blocks are delimited by their `static CTL_` header, so a
+    // line scan collects the keys of exactly one block at a time.
     let mut ctl_keys: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut current: Option<(String, BTreeSet<String>)> = None;
     for line in src.lines() {
@@ -197,18 +227,26 @@ fn registry_controls() -> BTreeMap<String, BTreeSet<String>> {
     }
 
     let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for line in src.lines() {
-        let trimmed = line.trim();
-        let Some(rest) = trimmed.strip_prefix("pub static T_") else {
-            continue;
+    let mut i = 0usize;
+    while let Some(rel) = src[i..].find("pub static T_") {
+        let at = i + rel;
+        let Some(brace_rel) = src[at..].find('{') else {
+            break;
         };
-        let name: String = rest
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-            .collect();
-        if let Some(kind) = kind_of_line(line) {
-            out.insert(kind, ctl_keys.get(&name).cloned().unwrap_or_default());
+        let open = at + brace_rel;
+        let end = matching_brace(&src, open);
+        let body = &src[open..=end];
+        if let Some(kind) = quoted_after(body, "kind:") {
+            let ctl = match body.find("controls: CTL_") {
+                Some(p) => body[p + "controls: CTL_".len()..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                    .collect::<String>(),
+                None => String::new(),
+            };
+            out.insert(kind, ctl_keys.get(&ctl).cloned().unwrap_or_default());
         }
+        i = end + 1;
     }
     out
 }
@@ -311,22 +349,6 @@ fn control_key(line: &str) -> Option<String> {
         return None;
     }
     quoted_after(t, "key:")
-}
-
-/// `static CTL_NAME: ...` -> `NAME`.
-fn static_ctl_name(line: &str) -> Option<String> {
-    let t = line.trim();
-    let rest = t.strip_prefix("static CTL_")?;
-    Some(
-        rest.chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-            .collect(),
-    )
-}
-
-/// The `kind: "x"` on a `pub static T_...` line.
-fn kind_of_line(line: &str) -> Option<String> {
-    quoted_after(line, "kind:")
 }
 
 /// `true` when the key is acceptable for a kind that declares `declared`.
@@ -564,24 +586,6 @@ fn adopted_rows() -> Vec<(String, String, Option<String>)> {
         i = j + 1;
     }
     rows
-}
-
-/// A STANDALONE string argument on a line.
-///
-/// The catalogue's notes are built by concatenating several strings with
-/// `+`, so a line that is only the start of such a concatenation is not an
-/// argument of its own.
-fn quoted_argument(t: &str) -> Option<String> {
-    if !t.starts_with('"') {
-        return None;
-    }
-    let rest = &t[1..];
-    let end = rest.find('"')?;
-    let tail = rest[end + 1..].trim();
-    if !(tail.is_empty() || tail == ",") {
-        return None;
-    }
-    Some(rest[..end].to_string())
 }
 
 /// The donor's own transition ids, from the donor's registry.
