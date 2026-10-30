@@ -51,7 +51,7 @@
 use std::f32::consts::TAU;
 
 use super::frame::{Ctx, Image};
-use super::wipe::{WipeStyle, field_wipe, shape_dist, wipe_px};
+use super::wipe::{field_wipe, shape_dist, wipe_px, WipeStyle};
 use super::{
     add_light, bell, blurred, ease_in, ease_in_out, ease_out, hash, mid_mix, mix, over, paint,
     sample_wrap, scale4, smoothstep,
@@ -135,7 +135,11 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
         return None;
     }
     // The donor clamps the progress in `apply_scaled` (a NaN becomes 0).
-    let p = if c.p.is_finite() { c.p.clamp(0.0, 1.0) } else { 0.0 };
+    let p = if c.p.is_finite() {
+        c.p.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     if let Some(out) = endpoint(c, p) {
         return Some(out);
     }
@@ -149,9 +153,19 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
             let amt = c.frac("amount");
             let chroma = id == "vr_chroma_leaks";
             let cols: [[f32; 4]; 4] = if chroma {
-                [[1.0, 0.1, 0.55, 1.0], [0.1, 0.75, 1.0, 1.0], [1.0, 0.85, 0.1, 1.0], [0.5, 0.2, 1.0, 1.0]]
+                [
+                    [1.0, 0.1, 0.55, 1.0],
+                    [0.1, 0.75, 1.0, 1.0],
+                    [1.0, 0.85, 0.1, 1.0],
+                    [0.5, 0.2, 1.0, 1.0],
+                ]
             } else {
-                [[1.0, 0.6, 0.25, 1.0], [1.0, 0.45, 0.15, 1.0], [1.0, 0.85, 0.6, 1.0], [1.0, 0.7, 0.4, 1.0]]
+                [
+                    [1.0, 0.6, 0.25, 1.0],
+                    [1.0, 0.45, 0.15, 1.0],
+                    [1.0, 0.85, 0.6, 1.0],
+                    [1.0, 0.7, 0.4, 1.0],
+                ]
             };
             let blobs: Vec<(f32, f32, f32, [f32; 4])> = (0..4)
                 .map(|i| {
@@ -188,15 +202,23 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
                 let (rx, ry) = (wrap_dx(x, cx, w), y - cy);
                 let a = ry.atan2(rx);
                 let r = (rx * rx + ry * ry).sqrt() / h;
-                let rays = (0.5 + 0.5 * (a * 23.0 + p * 3.0).sin() * (a * 7.0 - p * 2.0).cos()).powi(6);
+                let rays =
+                    (0.5 + 0.5 * (a * 23.0 + p * 3.0).sin() * (a * 7.0 - p * 2.0).cos()).powi(6);
                 let fall = (-r * 1.5).exp();
-                add_light(px, [1.0, 0.97, 0.9, 1.0], (rays * fall + (-r * 6.0).exp() * 0.8) * amt * env * 2.0)
+                add_light(
+                    px,
+                    [1.0, 0.97, 0.9, 1.0],
+                    (rays * fall + (-r * 6.0).exp() * 0.8) * amt * env * 2.0,
+                )
             })
         }
         "vr_mobius_zoom" => {
             let zoom = c.frac("zoom");
             let twist = c.num("twist").to_radians();
-            let (za, zb) = (1.0 + zoom * 3.0 * ease_in((p / 0.5).min(1.0)), 1.0 + zoom * 3.0 * (1.0 - ease_out(((p - 0.5) / 0.5).clamp(0.0, 1.0))));
+            let (za, zb) = (
+                1.0 + zoom * 3.0 * ease_in((p / 0.5).min(1.0)),
+                1.0 + zoom * 3.0 * (1.0 - ease_out(((p - 0.5) / 0.5).clamp(0.0, 1.0))),
+            );
             let rmax = (w * w + h * h).sqrt() / 2.0;
             let ia = Image::from_frame(&c.a);
             let ib = Image::from_frame(&c.b);
@@ -208,8 +230,16 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
                     let r2 = r / z;
                     sample_wrap(img, w / 2.0 + r2 * a.cos(), h / 2.0 + r2 * a.sin())
                 };
-                let a = if k < 1.0 { sample(&ia, za, twist * env) } else { [0.0; 4] };
-                let b = if k > 0.0 { sample(&ib, zb, -twist * env) } else { [0.0; 4] };
+                let a = if k < 1.0 {
+                    sample(&ia, za, twist * env)
+                } else {
+                    [0.0; 4]
+                };
+                let b = if k > 0.0 {
+                    sample(&ib, zb, -twist * env)
+                } else {
+                    [0.0; 4]
+                };
                 mix(a, b, k)
             })
         }
@@ -221,7 +251,11 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
                 // wrap the block grid horizontally so the seam column matches
                 let cols = (w / bs).ceil().max(1.0) as i32;
                 let tau = soft + (1.0 - 2.0 * soft) * hash(bx.rem_euclid(cols), by, s);
-                mix(c.pa(x, y), c.pb(x, y), smoothstep(tau - soft, tau + soft, p))
+                mix(
+                    c.pa(x, y),
+                    c.pb(x, y),
+                    smoothstep(tau - soft, tau + soft, p),
+                )
             })
         }
         "vr_spherical_blur" => {
@@ -237,16 +271,27 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
             let size = c.px("size").max(4.0);
             let rot_deg = c.num("rotation");
             let order = c.choice("order");
-            let st = WipeStyle { feather: c.px("softness"), border: 0.0, border_color: [0.0; 4], aa: 1.0 };
+            let st = WipeStyle {
+                feather: c.px("softness"),
+                border: 0.0,
+                border_color: [0.0; 4],
+                aa: 1.0,
+            };
             let (cols, rows) = ((w / size).ceil().max(1.0), (h / size).ceil().max(1.0));
-            let diag = ((cols / 2.0).powi(2) + (rows / 2.0).powi(2)).sqrt().max(1.0);
+            let diag = ((cols / 2.0).powi(2) + (rows / 2.0).powi(2))
+                .sqrt()
+                .max(1.0);
             field_wipe(c, st, move |x, y| {
                 let (cx, cy) = ((x / size).floor(), (y / size).floor());
                 let (lx, ly) = (x - (cx + 0.5) * size, y - (cy + 0.5) * size);
                 let (u, v) = rot(lx / (size * 0.5), ly / (size * 0.5), rot_deg);
                 let delay = match order {
                     1 => cx / cols,
-                    2 => (((cx + 0.5) - cols / 2.0).powi(2) + ((cy + 0.5) - rows / 2.0).powi(2)).sqrt() / diag,
+                    2 => {
+                        (((cx + 0.5) - cols / 2.0).powi(2) + ((cy + 0.5) - rows / 2.0).powi(2))
+                            .sqrt()
+                            / diag
+                    }
                     _ => hash(cx as i32, cy as i32, s),
                 };
                 (shape_dist(shape, u, v) + delay * 1.5) * size * 0.5
@@ -255,15 +300,30 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
         "shape_flow" => {
             let shape = c.choice("shape");
             let (dx, dy) = c.dir();
-            let st = WipeStyle { feather: c.px("softness"), border: 0.0, border_color: [0.0; 4], aa: 1.0 };
+            let st = WipeStyle {
+                feather: c.px("softness"),
+                border: 0.0,
+                border_color: [0.0; 4],
+                aa: 1.0,
+            };
             let c1 = (w / 2.0, h / 2.0);
             let c0 = (c1.0 - dx * w * 0.75, c1.1 - dy * h * 0.75);
-            let cover = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].iter().map(|&(x, y)| shape_dist(shape, x - c1.0, y - c1.1)).fold(0.0f32, f32::max);
+            let cover = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)]
+                .iter()
+                .map(|&(x, y)| shape_dist(shape, x - c1.0, y - c1.1))
+                .fold(0.0f32, f32::max);
             let rmax = cover * 1.05 + st.feather + 4.0;
             let e = ease_out(p);
             let (cx, cy) = (c0.0 + (c1.0 - c0.0) * e, c0.1 + (c1.1 - c0.1) * e);
             let r = rmax * ease_in_out(p);
-            paint(c.w, c.h, |x, y| wipe_px(&st, c.pa(x, y), c.pb(x, y), shape_dist(shape, x - cx, y - cy) - r))
+            paint(c.w, c.h, |x, y| {
+                wipe_px(
+                    &st,
+                    c.pa(x, y),
+                    c.pb(x, y),
+                    shape_dist(shape, x - cx, y - cy) - r,
+                )
+            })
         }
         // ---------------- Text ----------------
         "text_animator" => {
@@ -271,7 +331,10 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
             let rows = c.num("rows").round().clamp(1.0, 64.0);
             let (cw, ch) = (w / cols, h / rows);
             paint(c.w, c.h, |x, y| {
-                let (ci, ri) = ((x / cw).floor().min(cols - 1.0), (y / ch).floor().min(rows - 1.0));
+                let (ci, ri) = (
+                    (x / cw).floor().min(cols - 1.0),
+                    (y / ch).floor().min(rows - 1.0),
+                );
                 let delay = 0.6 * (0.7 * ci / cols + 0.3 * ri / rows);
                 let q = ((p - delay) / 0.4).clamp(0.0, 1.0);
                 let (top, bot) = (ri * ch, (ri + 1.0) * ch);
@@ -290,14 +353,21 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
             let cur = (p * n).floor();
             let (cw, ch) = (w / cols, h / rows);
             paint(c.w, c.h, |x, y| {
-                let (ci, ri) = ((x / cw).floor().min(cols - 1.0), (y / ch).floor().min(rows - 1.0));
+                let (ci, ri) = (
+                    (x / cw).floor().min(cols - 1.0),
+                    (y / ch).floor().min(rows - 1.0),
+                );
                 let i = ri * cols + ci;
                 if i < cur {
                     c.pb(x, y)
                 } else if i == cur && cursor {
                     // a caret block in the lower part of the cell
                     let ly = (y - ri * ch) / ch;
-                    if ly > 0.15 { over(c.pa(x, y), scale4([1.0, 1.0, 1.0, 1.0], 0.75)) } else { c.pa(x, y) }
+                    if ly > 0.15 {
+                        over(c.pa(x, y), scale4([1.0, 1.0, 1.0, 1.0], 0.75))
+                    } else {
+                        c.pa(x, y)
+                    }
                 } else {
                     c.pa(x, y)
                 }
@@ -324,8 +394,20 @@ mod tests {
             for x in 0..W {
                 let u = x as f32 / W as f32;
                 let cell = W as f32 / 8.0;
-                let chk = if ((x as f32 / cell).floor() as i32 + (y as f32 / cell).floor() as i32) % 2 == 0 { 0.15 } else { 0.0 };
-                let c = [0.2 + 0.7 * u + chk, 0.1 + 0.3 * (y as f32 / H as f32), 0.05 + chk, 1.0];
+                let chk = if ((x as f32 / cell).floor() as i32 + (y as f32 / cell).floor() as i32)
+                    % 2
+                    == 0
+                {
+                    0.15
+                } else {
+                    0.0
+                };
+                let c = [
+                    0.2 + 0.7 * u + chk,
+                    0.1 + 0.3 * (y as f32 / H as f32),
+                    0.05 + chk,
+                    1.0,
+                ];
                 let o = (y * W + x) * 4;
                 let (r, g, b, a) = encode(c);
                 out[o] = r;
@@ -344,7 +426,9 @@ mod tests {
         for y in 0..H {
             for x in 0..W {
                 let v = y as f32 / H as f32;
-                let d = ((x as f32 - W as f32 * 0.62).powi(2) + (y as f32 - H as f32 * 0.4).powi(2)).sqrt();
+                let d = ((x as f32 - W as f32 * 0.62).powi(2)
+                    + (y as f32 - H as f32 * 0.4).powi(2))
+                .sqrt();
                 let disc = if d < H as f32 * 0.22 { 0.6 } else { 0.0 };
                 let c = [0.05 + disc, 0.2 + 0.2 * v + disc, 0.4 + 0.5 * v, 1.0];
                 let o = (y * W + x) * 4;
@@ -432,7 +516,10 @@ mod tests {
         ),
         (
             "vr_gradient_wipe",
-            &[("softness", Value::Num(20.0)), ("invert", Value::Flag(false))],
+            &[
+                ("softness", Value::Num(20.0)),
+                ("invert", Value::Flag(false)),
+            ],
         ),
         (
             // the donor's `centre()` is a POINT parameter: Octavius's flat
@@ -603,9 +690,15 @@ mod tests {
         assert!(p1.iter().all(|v| v.is_finite()), "{kind}: non-finite");
 
         let near_a = mean_abs(&render(kind, 0.01, &ps, &a, &b), &al);
-        assert!(near_a < 0.06, "{kind}: p=0.01 jumps away from A by {near_a}");
+        assert!(
+            near_a < 0.06,
+            "{kind}: p=0.01 jumps away from A by {near_a}"
+        );
         let near_b = mean_abs(&render(kind, 0.99, &ps, &a, &b), &bl);
-        assert!(near_b < 0.06, "{kind}: p=0.99 jumps away from B by {near_b}");
+        assert!(
+            near_b < 0.06,
+            "{kind}: p=0.99 jumps away from B by {near_b}"
+        );
     }
 
     /// The midpoint is a real transition and the values are sane (donor
@@ -734,7 +827,13 @@ mod tests {
         // still A. `invert` flips that.
         let (a, b) = (frame_a(), frame_b());
         let (al, bl) = (linear(&a), linear(&b));
-        let m = render("vr_gradient_wipe", 0.5, &defaults("vr_gradient_wipe"), &a, &b);
+        let m = render(
+            "vr_gradient_wipe",
+            0.5,
+            &defaults("vr_gradient_wipe"),
+            &a,
+            &b,
+        );
         let top = px_at(&m, 0, 1);
         let bottom = px_at(&m, 0, H - 2);
         assert!(
@@ -802,7 +901,13 @@ mod tests {
         // already B - exactly.
         let (a, b) = (frame_a(), frame_b());
         let (al, bl) = (linear(&a), linear(&b));
-        let m = render("vr_random_blocks", 0.5, &defaults("vr_random_blocks"), &a, &b);
+        let m = render(
+            "vr_random_blocks",
+            0.5,
+            &defaults("vr_random_blocks"),
+            &a,
+            &b,
+        );
         let exact_a = (0..W * H)
             .filter(|i| {
                 let o = i * 4;
@@ -826,7 +931,13 @@ mod tests {
         let (a, b) = (frame_a(), frame_b());
         let (al, bl) = (linear(&a), linear(&b));
         let plain = plain_mix(&al, &bl);
-        let m = render("vr_spherical_blur", 0.5, &defaults("vr_spherical_blur"), &a, &b);
+        let m = render(
+            "vr_spherical_blur",
+            0.5,
+            &defaults("vr_spherical_blur"),
+            &a,
+            &b,
+        );
         let roughness = |img: &[f32]| -> f32 {
             let mut acc = 0.0;
             for y in 0..H {
@@ -1020,15 +1131,7 @@ mod tests {
         }
         for kind in KINDS {
             let ps = defaults(kind);
-            for p in [
-                f32::NAN,
-                -1.0,
-                1e-6,
-                0.25,
-                0.5,
-                0.999_999,
-                2.0,
-            ] {
+            for p in [f32::NAN, -1.0, 1e-6, 0.25, 0.5, 0.999_999, 2.0] {
                 for (x, y, w, h) in [
                     (&a, &b, W, H),
                     (&clear, &b, W, H),
