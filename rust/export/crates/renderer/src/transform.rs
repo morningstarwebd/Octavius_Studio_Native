@@ -168,7 +168,13 @@ pub(crate) fn composite_block_transform(
 /// interpolated in LINEAR space (the source is Rgba8UnormSrgb, so wgpu
 /// auto-decodes each texel on sample, interpolates, and auto-re-encodes on
 /// the sRGB write); alpha is unencoded and interpolates as raw bytes.
-pub(crate) fn sample_bilinear(src: &[u8], src_w: u32, src_h: u32, sx: f64, sy: f64) -> (u8, u8, u8, u8) {
+pub(crate) fn sample_bilinear(
+    src: &[u8],
+    src_w: u32,
+    src_h: u32,
+    sx: f64,
+    sy: f64,
+) -> (u8, u8, u8, u8) {
     let cx = (sx - 0.5).clamp(0.0, (src_w - 1) as f64);
     let cy = (sy - 0.5).clamp(0.0, (src_h - 1) as f64);
     let x0i = cx.floor() as usize;
@@ -247,4 +253,3 @@ pub(crate) fn sample_bilinear_zero_pad(
     }
     sample_bilinear(src, src_w, src_h, sx, sy)
 }
-
