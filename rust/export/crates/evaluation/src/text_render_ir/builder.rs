@@ -1,6 +1,6 @@
 use super::types::*;
-use crate::typography_eval::parse_css_color;
 use crate::types::{BoxShadow, Glow, Stroke, TextGradient};
+use crate::typography_eval::parse_css_color;
 use ner_snapshot::{Clip, ClipType};
 use serde_json::Map;
 
@@ -784,7 +784,6 @@ pub fn build_text_render_ir(clip: &Clip) -> TextRenderIR {
     }
 }
 
-
 fn parse_words(d: &Details) -> Vec<WordIR> {
     let raw = get(d, &["words"]).and_then(|v| v.as_array());
     let mut out = Vec::new();
@@ -870,4 +869,3 @@ fn parse_words(d: &Details) -> Vec<WordIR> {
 // native pipeline actually produced (Eval/Graph/Render). Any drift means the
 // native layer INFERRED or DEFAULTED a property the editor sent — which is now
 // a hard parity failure instead of a silently-wrong render.
-
