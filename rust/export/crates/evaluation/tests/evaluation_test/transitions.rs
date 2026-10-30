@@ -241,6 +241,7 @@ fn test_additive_dissolve_outgoing_stays_full_opacity() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }
     }
 
@@ -376,6 +377,7 @@ fn test_additive_dissolve_zero_handles_blends_at_midpoint() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }
     }
 
@@ -494,6 +496,7 @@ fn test_additive_dissolve_zero_handles_start_mid_end_weights() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }
     }
 
@@ -665,7 +668,6 @@ fn test_transition_window_center_alignment() {
     );
 }
 
-
 // --- Transition easing: exact polynomial parity with the frozen TS ----------
 
 /// The frozen TS transition easing is a POLYNOMIAL set
@@ -737,4 +739,3 @@ fn test_transition_easing_duplicates_agree() {
         }
     }
 }
-
