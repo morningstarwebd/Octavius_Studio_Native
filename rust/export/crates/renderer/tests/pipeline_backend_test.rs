@@ -221,6 +221,7 @@ fn failing_frame(clip_id: &str, src: &str, local_ms: f64) -> EvaluatedFrame {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }],
         frame_index: 7,
         time_ms: local_ms,
