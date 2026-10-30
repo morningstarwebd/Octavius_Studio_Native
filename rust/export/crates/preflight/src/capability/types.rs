@@ -2,7 +2,6 @@ use super::effects::EffectKind;
 use super::features::{AnimationKind, BlendModeKind, ClipTypeKind, MaskType, TypographyFeature};
 use super::transitions::TransitionKind;
 
-
 #[derive(Debug, Clone, Hash, Eq, PartialEq)]
 pub enum Capability {
     Effect(EffectKind),
@@ -84,5 +83,23 @@ impl CapabilityReport {
         } else {
             None
         }
+    }
+
+    /// True when every feature the GPU executor lacks is a transition the CPU
+    /// compositor draws FRAME BY FRAME — a donor (FilmCraft) kind with a CPU
+    /// kernel and no WGSL shader, the only kind the analyzer records as
+    /// GPU-unsupported while the CPU has it.
+    ///
+    /// Such a project keeps a GPU session: `RenderPipeline` routes just the
+    /// transition-window frames to the CPU compositor, so one adopted 0.5 s
+    /// transition no longer puts a multi-minute export entirely on the CPU
+    /// backend. Any other GPU gap (effects, blend modes, masks) still forces
+    /// whole-session CPU.
+    pub fn gpu_gaps_are_per_frame_cpu_transitions(&self) -> bool {
+        !self.gpu_unsupported.is_empty()
+            && self
+                .gpu_unsupported
+                .iter()
+                .all(|u| matches!(&u.feature, Capability::Transition(_)))
     }
 }
