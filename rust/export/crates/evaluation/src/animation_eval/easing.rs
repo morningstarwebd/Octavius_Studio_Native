@@ -84,4 +84,3 @@ pub fn ease_in_out(t: f64) -> f64 {
 pub(crate) fn lerp(a: f64, b: f64, t: f64) -> f64 {
     a + (b - a) * t
 }
-
