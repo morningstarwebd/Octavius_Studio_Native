@@ -311,7 +311,12 @@ pub fn evaluate_clip(
 
     let media = if clip.clip_type == SnapshotClipType::Merged {
         Some(MediaRef {
-            src: clip.details.get("src").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            src: clip
+                .details
+                .get("src")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
             provider_key: String::new(),
             local_time_ms: ctx.time_ms,
             width: project.width as f64,
@@ -321,8 +326,7 @@ pub fn evaluate_clip(
             trim_from_ms: 0.0,
             trim_to_ms: 0.0,
         })
-    } else if clip.clip_type == SnapshotClipType::Video
-        || clip.clip_type == SnapshotClipType::Image
+    } else if clip.clip_type == SnapshotClipType::Video || clip.clip_type == SnapshotClipType::Image
     {
         clip.details.get("src").and_then(|v| v.as_str()).map(|src| {
             // Phase 10 time-remapping: when the clip has a `timeRemap`
@@ -499,6 +503,6 @@ pub fn evaluate_clip(
         transition_pair_clip_id: None,
         transition_progress: 0.0,
         transition_is_incoming: false,
+        recordly: None,
     })
 }
-
