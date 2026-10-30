@@ -110,7 +110,10 @@ fn the_catalogue_is_valid_json_with_the_expected_shape() {
             .count();
         assert!(legal > 0, "container {name} has no legal codec");
         assert!(
-            entry["audio"].as_array().map(|a| !a.is_empty()).unwrap_or(false),
+            entry["audio"]
+                .as_array()
+                .map(|a| !a.is_empty())
+                .unwrap_or(false),
             "container {name} has no audio rule",
         );
     }
@@ -127,7 +130,10 @@ fn the_catalogue_is_valid_json_with_the_expected_shape() {
     // Every codec must carry a label.
     for (name, entry) in codecs {
         assert!(
-            entry["label"].as_str().map(|l| !l.is_empty()).unwrap_or(false),
+            entry["label"]
+                .as_str()
+                .map(|l| !l.is_empty())
+                .unwrap_or(false),
             "codec {name} has no label"
         );
     }
