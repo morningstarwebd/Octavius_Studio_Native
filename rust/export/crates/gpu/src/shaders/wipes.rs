@@ -143,7 +143,6 @@ fn fs_random_wipe(input: VertexOutput) -> @location(0) vec4<f32> {
 
 ";
 
-
 /// Mask-Wipe Core: one parameterized fragment shader implementing the distinct
 /// wipe-family mask algorithms. `variant` selects the algorithm; the remaining
 /// fields are per-algorithm parameters. This consolidates the wipe family into a
@@ -484,7 +483,6 @@ fn fs_neon_wipe(input: VertexOutput) -> @location(0) vec4<f32> {
 }
 ";
 
-
 /// Wipe transition: directional wipe with optional softness.
 /// direction: 0=left-to-right, 1=right-to-left, 2=top-to-bottom, 3=bottom-to-top
 pub const WIPE_FRAGMENT: &str = r"
@@ -534,7 +532,6 @@ fn fs_wipe(input: VertexOutput) -> @location(0) vec4<f32> {
 }
 ";
 
-
 /// Clock wipe transition: radial sweep reveal of B over A.
 pub const CLOCK_WIPE_FRAGMENT: &str = r"
 @group(0) @binding(0) var texture_a: texture_2d<f32>;
@@ -574,4 +571,3 @@ fn fs_clock_wipe(input: VertexOutput) -> @location(0) vec4<f32> {
     }
 }
 ";
-
