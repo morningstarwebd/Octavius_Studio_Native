@@ -1,6 +1,5 @@
 use ner_render_graph::*;
 
-
 #[test]
 fn test_validator_rejects_missing_output() {
     let graph = RenderGraph {
