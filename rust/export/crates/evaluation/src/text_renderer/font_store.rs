@@ -172,7 +172,6 @@ pub(crate) fn normalize_family(name: &str) -> String {
     canonical_family_key(name)
 }
 
-
 /// Font store: holds parsed fonts keyed by (family, weight, style).
 /// All fonts must be loaded before rendering begins.
 pub struct FontStore {
@@ -428,4 +427,3 @@ pub(crate) fn parse_color(hex: &str) -> Option<[u8; 4]> {
         _ => None,
     }
 }
-
