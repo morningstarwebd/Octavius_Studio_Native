@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use ner_snapshot::{Clip, ClipType as SnapshotClipType, KeyframeTrack, ProjectState};
 
-use crate::types::*;
 use super::transform::get_keyframe_value;
+use crate::types::*;
 
 pub fn compute_z_index(project: &ProjectState, clip: &Clip) -> i32 {
     let track_order = project
