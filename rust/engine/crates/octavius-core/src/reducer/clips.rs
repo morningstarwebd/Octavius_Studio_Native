@@ -2,9 +2,7 @@
 
 use super::*;
 use crate::commands::{PartialTimeRange, TransformPatch};
-use crate::model::{
-    Clip, ClipType, Project, TimeRange, Track,
-};
+use crate::model::{Clip, ClipType, Project, TimeRange, Track};
 use serde_json::Value;
 
 pub(crate) fn delete_clips_linked(project: &mut Project, requested: Vec<String>) -> bool {
