@@ -1,4 +1,3 @@
-
 #[derive(Clone, Debug)]
 pub struct Mask {
     pub mask_type: MaskShape,
@@ -332,4 +331,3 @@ fn sd_polygon(points: &[(f64, f64)], px: f64, py: f64) -> f64 {
         d
     }
 }
-
