@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
-use super::helpers::*;
 use super::super::*;
+use super::helpers::*;
 use crate::commands::*;
 use crate::model::*;
 use serde_json::{json, Value};
@@ -17,7 +17,6 @@ fn selection_and_playhead_are_not_undoable() {
         clipIds: vec!["x".into()]
     }));
 }
-
 
 #[test]
 fn command_state_updates_match_ts_fields_and_defaults() {
@@ -45,7 +44,6 @@ fn command_state_updates_match_ts_fields_and_defaults() {
     ));
     assert!(!p.view_timeline);
 }
-
 
 #[test]
 fn upload_folder_media_and_font_state_preserve_order_and_relink_rules() {
@@ -187,7 +185,6 @@ fn upload_folder_media_and_font_state_preserve_order_and_relink_rules() {
     assert_eq!(p.fonts[0].name, "Inter");
 }
 
-
 #[test]
 fn optional_export_and_crop_state_fields_follow_ts_undefined_semantics() {
     let mut p = create_empty_project("t");
@@ -253,7 +250,6 @@ fn optional_export_and_crop_state_fields_follow_ts_undefined_semantics() {
     assert_eq!(p.ui.crop_area, [0.0, 0.0, 0.0, 0.0]);
 }
 
-
 #[test]
 fn update_effect_params_deep_merge_like_ts() {
     let mut p = create_empty_project("t");
@@ -296,7 +292,6 @@ fn update_effect_params_deep_merge_like_ts() {
     assert_eq!(effect.params["nested"]["z"], 30);
     assert_eq!(effect.params["keep"], true);
 }
-
 
 #[test]
 fn project_state_exactness_matches_ts_guards_and_clamps() {
@@ -382,9 +377,7 @@ fn project_state_exactness_matches_ts_guards_and_clamps() {
     ));
     assert!(reduce(
         &mut p,
-        EditorCommand::SetLayout(
-            serde_json::json!({"activeMenuItem": null, "drawerOpen": true})
-        )
+        EditorCommand::SetLayout(serde_json::json!({"activeMenuItem": null, "drawerOpen": true}))
     ));
     assert_eq!(p.ui.active_menu_item.as_deref(), Some("media"));
     assert!(p.ui.drawer_open);
@@ -413,7 +406,6 @@ fn project_state_exactness_matches_ts_guards_and_clamps() {
     assert!(reduce(&mut p, EditorCommand::SetFps { fps }));
     assert_eq!(p.sequences[&p.root_sequence_id].fps, 120.0);
 }
-
 
 #[test]
 fn command_factories_emit_ts_payload_shapes() {
@@ -448,7 +440,6 @@ fn command_factories_emit_ts_payload_shapes() {
     assert_eq!(v["type"], "SET_LAYOUT");
     assert!(v["payload"]["activeMenuItem"].is_null());
 }
-
 
 #[test]
 fn simple_state_commands_have_observable_parity_evidence() {
@@ -736,7 +727,6 @@ fn simple_state_commands_have_observable_parity_evidence() {
     assert!(p.uploads.is_empty() && p.folders.is_empty() && p.media_assets.is_empty());
 }
 
-
 #[test]
 fn remaining_n36_gaps_have_direct_parity_evidence() {
     let mut p = create_empty_project_without_lanes("t");
@@ -962,7 +952,6 @@ fn remaining_n36_gaps_have_direct_parity_evidence() {
     assert!(!p.ui.is_playing);
 }
 
-
 /// §1 #10: CLEAR_ALL must clear the live marker array AND the dead map.
 #[test]
 fn clear_all_clears_both_marker_stores() {
@@ -990,7 +979,6 @@ fn clear_all_clears_both_marker_stores() {
     assert!(p.timeline_markers.is_empty(), "live markers cleared");
     assert!(p.markers.is_empty(), "dead markers map cleared");
 }
-
 
 /// Store-local clipboard commands are safe no-ops on the reducer path.
 #[test]
