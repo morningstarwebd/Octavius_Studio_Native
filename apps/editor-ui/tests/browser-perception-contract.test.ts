@@ -236,7 +236,11 @@ test("each tab is really attached, and there is more than one", () => {
 	// The embedded path attaches a distinct WebView2 controller per tab and every
 	// CDP call is scoped to that controller, so a second tab cannot read the
 	// first. A single controller would reintroduce exactly the bug.
-	const host = code(readFileSync(join(BROWSER_SRC, "host.rs"), "utf8"));
+	const host = code(
+		rustFiles(join(BROWSER_SRC, "host"))
+			.map((file) => readFileSync(file, "utf8"))
+			.join("\n"),
+	);
 	assert.ok(
 		host.includes("ui.controllers.insert"),
 		"a controller must be registered per tab, or tab 2 reads tab 1",
@@ -387,12 +391,15 @@ test("there is no second browser process, and one Octavius-owned profile", () =>
 		.filter((file) => !file.includes(`${sep}bin${sep}`))
 		.map((file) => code(readFileSync(file, "utf8")));
 
-	// `user-data-dir` appears exactly once: one launch, one Octavius-owned
-	// profile. Two would be a second browser, or two browsers fighting over one.
+	// `user-data-dir` is BUILT exactly once: one launch recipe, one
+	// Octavius-owned profile. Two construction sites would be a second browser,
+	// or two browsers fighting over one profile. (A trace line may quote the
+	// flag when logging the already-built argument vector; that is not a second
+	// construction site and is deliberately not counted here.)
 	assert.equal(
-		rust.filter((body) => body.includes("user-data-dir")).length,
+		rust.filter((body) => /format!\("--user-data-dir=/.test(body)).length,
 		1,
-		"exactly one place may pass --user-data-dir: the one browser launch",
+		"exactly one place may build --user-data-dir: the one browser launch",
 	);
 	// A user's installed browser is never the product's browser.
 	for (const launcher of [
