@@ -1,8 +1,6 @@
 #![allow(non_snake_case)]
 
-use crate::model::{
-    Clip, ClipType, TimeRange, Track, TrackGroup, TrackType,
-};
+use crate::model::{Clip, ClipType, TimeRange, Track, TrackGroup, TrackType};
 
 /// Creates a text track lane (TS `createTrack("text")` default in toolbars).
 pub fn make_text_track(order: i32) -> Track {
