@@ -30,7 +30,9 @@ pub const SCRIPT: &[FontDefinitionEntry] = &[
         post_script_name: Some("LobsterTwo-Regular"),
         preview: Some("https://ik.imagekit.io/lh/fonts/v2/lobster-two.png"),
         style: "",
-        url: Some("https://fonts.gstatic.com/s/lobstertwo/v22/BngRUXZGTXPUvIoyV6yN5-92w7CGwR0.woff2"),
+        url: Some(
+            "https://fonts.gstatic.com/s/lobstertwo/v22/BngRUXZGTXPUvIoyV6yN5-92w7CGwR0.woff2",
+        ),
         category: "script",
     },
     FontDefinitionEntry {
