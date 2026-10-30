@@ -24,6 +24,7 @@ import {
 	type MonitorCompareSide,
 } from "../player/monitor-compare";
 import { HSLEyedropperOverlay } from "../player/components/hsl-eyedropper-overlay";
+import { ScreenRecordingPreviewFocus } from "../player/items/screen-recording-preview-focus";
 import { PreviewDrawingOverlay } from "../player/preview-drawing-overlay";
 import Board from "./board";
 import SceneEmpty from "./empty";
@@ -147,6 +148,10 @@ const Scene = forwardRef<SceneRef, SceneProps>((props, ref) => {
 								playerContainerRef as React.RefObject<HTMLDivElement>
 							}
 						/>
+						{/* Focus drag over the footage rect while a zoom region is
+						    active: the same command the panel/timeline write, so the
+						    preview owns no extra state. */}
+						<ScreenRecordingPreviewFocus />
 						<SceneInteractions
 							containerRef={videoAreaRef as React.RefObject<HTMLDivElement>}
 							playerContainerRef={
