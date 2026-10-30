@@ -1,9 +1,9 @@
+use super::*;
 use anyhow::Result;
 use ner_protocol::snapshot::ExportSnapshot;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use super::*;
 
 // ─── Canonical media-source resolution ───────────────────────────────────────
 //
@@ -263,9 +263,32 @@ impl AssetStore {
         // future ffmpeg adds. There is deliberately no rejection arm left: an
         // unrecognised file is one ffmpeg error message instead of a hardcoded
         // list that would have to be edited every time a format is added.
+        // Video goes through the persistent streaming decoder — the SAME
+        // provider the preview renders with. The one-shot `VideoProvider`
+        // spawns ffmpeg per requested frame, and with a multi-second GOP each
+        // spawn re-decodes up to the whole GOP before the target frame: that
+        // is what made a few hundred export frames take minutes. The
+        // streaming provider keeps one child, reads forward, and seeks by
+        // restart, so sequential export requests cost a frame read each.
+        //
+        // `open_blocking_with_timeout` only probes (ffprobe); the decode
+        // child starts lazily on the first `get_frame`.
         let provider: Arc<dyn FrameProvider> = match class {
             MediaClass::Image => Arc::new(ImageProvider::open(&path)?),
-            _ => Arc::new(VideoProvider::open(&path).await?),
+            _ => {
+                let probe = tokio::task::spawn_blocking({
+                    let path = path.clone();
+                    move || {
+                        StreamingVideoProvider::open_blocking_with_timeout(
+                            &path,
+                            crate::FFMPEG_PROBE_TIMEOUT,
+                        )
+                    }
+                })
+                .await
+                .map_err(|e| anyhow::anyhow!("video probe task failed: {e}"))??;
+                Arc::new(probe)
+            }
         };
         tracing::info!(
             "[ASSET_PROVIDER] uri={} provider_created=true class={} detected_by={}",
