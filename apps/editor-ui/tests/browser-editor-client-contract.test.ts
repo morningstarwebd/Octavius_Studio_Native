@@ -1,12 +1,25 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
+
+/** Module roots are thin; the bodies live in per-concern submodules. */
+const readTree = (dir: string): string =>
+	readdirSync(dir, { recursive: true, encoding: "utf8" })
+		.filter((file) => file.endsWith(".rs"))
+		.sort()
+		.map((file) => readFileSync(join(dir, file), "utf8"))
+		.join("\n");
 
 const client = readFileSync(
 	"src/features/browser-agent/browser-agent-client.ts",
 	"utf8",
 );
-const shell = readFileSync("../desktop/src-tauri/src/lib.rs", "utf8");
+const shell = [
+	readFileSync("../desktop/src-tauri/src/lib.rs", "utf8"),
+	readFileSync("../desktop/src-tauri/src/app.rs", "utf8"),
+	readTree("../desktop/src-tauri/src/commands"),
+].join("\n");
 const importCommand = "octavius_browser_import_download";
 const timelineCommand = "octavius_browser_add_to_timeline";
 
@@ -20,11 +33,8 @@ test("browser downloads enter native media and timeline authority", () => {
 });
 
 test("the embedded browser is fail-closed, and downloads carry provenance", () => {
-	const runtime = readFileSync(
-		"../desktop/src-tauri/src/browser/runtime.rs",
-		"utf8",
-	);
-	const host = readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8");
+	const runtime = `${readFileSync("../desktop/src-tauri/src/browser/runtime.rs", "utf8")}\n${readTree("../desktop/src-tauri/src/browser/runtime")}`;
+	const host = `${readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8")}\n${readTree("../desktop/src-tauri/src/browser/host")}`;
 
 	// This used to assert `chromium::resolve` and `BROWSER_RUNTIME_UNAVAILABLE`
 	// — i.e. that the *bundled Chromium* was resolved fail-closed. There is no
