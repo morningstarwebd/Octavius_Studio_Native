@@ -291,10 +291,7 @@ async fn render_pipe_frame(
     };
     let evaluated = EvaluationEngine::new().evaluate(&project, &ctx);
     let rendered = pipe
-        .render_frame(
-            &evaluated,
-            &solid_providers(),
-        )
+        .render_frame(&evaluated, &solid_providers())
         .expect("render_frame");
     rendered.rgba
 }
@@ -423,21 +420,13 @@ fn transition_export_matrix_between_never_fails_and_sweeps() {
                 };
                 let evaluated = EvaluationEngine::new().evaluate(&project, &ctx);
                 let rendered = pipe
-                    .render_frame(
-                        &evaluated,
-                        &solid_providers(),
-                    )
+                    .render_frame(&evaluated, &solid_providers())
                     .expect("render_frame must not fail (never-fail contract)");
                 let rgba = rendered.rgba.clone();
                 frames.push(rendered.rgba);
                 // Determinism.
                 let evaluated2 = EvaluationEngine::new().evaluate(&project, &ctx);
-                let rendered2 = pipe
-                    .render_frame(
-                        &evaluated2,
-                        &solid_providers(),
-                    )
-                    .unwrap();
+                let rendered2 = pipe.render_frame(&evaluated2, &solid_providers()).unwrap();
                 if rgba != rendered2.rgba {
                     failures.push(format!("{kind} BETWEEN f{f} non-deterministic"));
                 }
