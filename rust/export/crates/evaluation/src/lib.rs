@@ -12,6 +12,7 @@ pub mod feature_registry;
 pub mod grading;
 pub mod keyframe_eval;
 pub mod raster_scale;
+pub mod recordly;
 pub mod text_render_ir;
 pub mod text_renderer;
 pub mod transition_catalog;
@@ -131,6 +132,11 @@ impl EvaluationEngine {
             frame_idx,
             is_representative,
         );
+
+        // Screen Recording post-pass: folds each recording's camera into the
+        // transform the clip already carries (transitions included) and attaches
+        // the overlay state. Must stay before the z-order sort.
+        recordly::apply_screen_recording_pass(project, ctx, &mut clips);
 
         clips.sort_by_key(|c| c.z_index);
 
