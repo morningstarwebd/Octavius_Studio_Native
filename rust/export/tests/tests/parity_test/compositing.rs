@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::helpers::*;
 use ner_decoder::{FrameProvider, VideoFrame};
 use ner_evaluation::types::{
     BlendMode, Bounds4, ClipType, EffectParams, EvaluatedClip, EvaluatedCompositing,
@@ -12,8 +13,6 @@ use ner_render_graph::types::{
     AlphaMode, ColorSpace, CompositeLayer, MaskParams, MaskShape, Port, RenderGraph, RenderNode,
 };
 use ner_renderer::RenderedFrame;
-use super::helpers::*;
-
 
 #[test]
 fn parity_cpu_text_renders_glyphs() {
@@ -176,6 +175,7 @@ fn parity_cpu_text_renders_glyphs() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }],
     };
     let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
@@ -192,4 +192,3 @@ fn parity_cpu_text_renders_glyphs() {
         "CPU text should produce non-zero pixels (fallback rects or glyphs)"
     );
 }
-
