@@ -47,6 +47,7 @@ pub mod preview_render;
 mod preview_diag;
 mod preview_scheduler;
 pub mod preview_sink;
+pub mod recording;
 pub mod research;
 mod startup_probe;
 use media_providers::MediaProviderCache;
