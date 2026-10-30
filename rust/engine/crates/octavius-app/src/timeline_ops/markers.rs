@@ -1,13 +1,10 @@
 use crate::dispatch::Store;
 use crate::timeline::TimelineMetrics;
 use octavius_core::commands::{
-    add_marker,
-    remove_marker, ripple_delete, set_mark_in, set_mark_out,
-    set_playhead, set_selection, set_zoom, update_marker, RippleScope,
+    add_marker, remove_marker, ripple_delete, set_mark_in, set_mark_out, set_playhead,
+    set_selection, set_zoom, update_marker, RippleScope,
 };
-use octavius_core::model::{
-    ClipType, MarkerColor, TimeRange, TimelineMarker,
-};
+use octavius_core::model::{ClipType, MarkerColor, TimeRange, TimelineMarker};
 use octavius_core::ripple_delete::{plan_ripple_delete, ripple_plan_has_change, RippleOperation};
 use octavius_core::selectors::select_fps;
 
@@ -187,4 +184,3 @@ pub fn ripple_from_marks_or_selection(store: &mut Store) -> bool {
     }
     store.dispatch(ripple_delete(regions, RippleScope::AllUnlocked, true))
 }
-
