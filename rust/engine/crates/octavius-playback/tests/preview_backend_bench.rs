@@ -183,7 +183,10 @@ fn preview_backend_benchmark_reports_stage_percentiles_per_backend() {
         !cpu_ctx.gpu_initialization_attempted(),
         "the CPU pass must never probe for an adapter"
     );
-    assert!(gpu_ctx.gpu_initialization_attempted(), "the GPU pass probes once");
+    assert!(
+        gpu_ctx.gpu_initialization_attempted(),
+        "the GPU pass probes once"
+    );
     assert_eq!(
         gpu_ctx.gpu_init_elapsed_us().is_some(),
         true,
@@ -202,10 +205,7 @@ fn preview_backend_benchmark_reports_stage_percentiles_per_backend() {
         gpu.backends.iter().all(|b| *b == expected_gpu),
         "every GPU-pass frame must report the same backend ({}), got {:?}",
         expected_gpu.as_str(),
-        gpu.backends
-            .iter()
-            .map(|b| b.as_str())
-            .collect::<Vec<_>>()
+        gpu.backends.iter().map(|b| b.as_str()).collect::<Vec<_>>()
     );
 
     // Diagnostic, not an assertion: CPU and GPU rounding differs, so parity is
@@ -219,9 +219,7 @@ fn preview_backend_benchmark_reports_stage_percentiles_per_backend() {
         .map(|(a, b)| a.abs_diff(*b) as u64)
         .sum::<u64>() as f64
         / cpu.last_rgba.len().max(1) as f64;
-    println!(
-        "cpu vs gpu last-frame mean abs diff: {diff:.2} (0=identical; rounding is expected)"
-    );
+    println!("cpu vs gpu last-frame mean abs diff: {diff:.2} (0=identical; rounding is expected)");
 
     // The headline this whole file exists to print — steady state, warm-up
     // excluded, against the 33.3 ms frame budget at 30 fps.
