@@ -44,4 +44,3 @@ pub fn validate_text_render_ir(ir: &TextRenderIR) -> Vec<IRValidationError> {
     }
     errors
 }
-
