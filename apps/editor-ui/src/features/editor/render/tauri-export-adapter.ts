@@ -161,6 +161,8 @@ export async function tryTauriExport(
             resolve({
               // Filesystem path → playable asset-protocol URL for `<video>`.
               downloadUrl: nativeFileUrl(payload.output),
+              // The path itself is what the save dialog copies from.
+              localPath: payload.output,
               durationMs,
             }),
           );
