@@ -13,7 +13,6 @@ use ner_render_graph::types::{
     RenderGraph, RenderNode,
 };
 
-
 /// Compute sRGB byte from linear float (matching wgpu Rgba8UnormSrgb conversion).
 pub fn linear_to_srgb_byte(c: f32) -> u8 {
     let c = c.clamp(0.0, 1.0);
@@ -251,4 +250,3 @@ pub fn gpu_normal_composite(bg: [f32; 4], fg: [f32; 4], opacity: f64) -> [u8; 4]
         (out_a * 255.0) as u8,
     ]
 }
-
