@@ -144,12 +144,7 @@ fn masked(a: &Image, b: &Image, m: impl Fn(f32, f32) -> f32 + Sync) -> Image {
 fn over_image(dst: &mut Image, src: &Image) {
     let n = dst.px.len().min(src.px.len());
     for i in (0..n).step_by(4) {
-        let d = [
-            dst.px[i],
-            dst.px[i + 1],
-            dst.px[i + 2],
-            dst.px[i + 3],
-        ];
+        let d = [dst.px[i], dst.px[i + 1], dst.px[i + 2], dst.px[i + 3]];
         let s = [src.px[i], src.px[i + 1], src.px[i + 2], src.px[i + 3]];
         dst.px[i..i + 4].copy_from_slice(&over(d, s));
     }
@@ -283,7 +278,11 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
         return None;
     }
     let base = id.strip_suffix("_legacy").unwrap_or(id);
-    let p = if c.p.is_finite() { c.p.clamp(0.0, 1.0) } else { 0.0 };
+    let p = if c.p.is_finite() {
+        c.p.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let a = Image::from_frame(&c.a);
     let b = Image::from_frame(&c.b);
     // The donor's own dispatcher short-circuits the ends (donor
@@ -394,8 +393,16 @@ fn legacy(id: &str, c: &Ctx<'_, '_>, a: &Image, b: &Image) -> Image {
         }
         "split" => {
             let mut out = b.clone();
-            let left = masked(a, &Image::new(a.w, a.h), |u, _| if u < 0.5 { 0.0 } else { 1.0 });
-            let right = masked(a, &Image::new(a.w, a.h), |u, _| if u >= 0.5 { 0.0 } else { 1.0 });
+            let left = masked(
+                a,
+                &Image::new(a.w, a.h),
+                |u, _| if u < 0.5 { 0.0 } else { 1.0 },
+            );
+            let right = masked(
+                a,
+                &Image::new(a.w, a.h),
+                |u, _| if u >= 0.5 { 0.0 } else { 1.0 },
+            );
             over_image(&mut out, &shifted(&left, -w * 0.5 * pd, 0.0));
             over_image(&mut out, &shifted(&right, w * 0.5 * pd, 0.0));
             out
@@ -493,11 +500,7 @@ fn legacy(id: &str, c: &Ctx<'_, '_>, a: &Image, b: &Image) -> Image {
             // Diagonal fold line sweeping from the bottom-right corner, with a shaded curl band.
             let mut out = masked(a, b, |u, v| {
                 step(1.0 - p * 1.1, 1.0 - (u + v) * 0.5 + 0.0) * 0.0
-                    + if (u + v) * 0.5 > 1.0 - p {
-                        1.0
-                    } else {
-                        0.0
-                    }
+                    + if (u + v) * 0.5 > 1.0 - p { 1.0 } else { 0.0 }
             });
             let w_ = a.w;
             for y in 0..a.h {
@@ -537,7 +540,8 @@ mod tests {
             for x in 0..W {
                 let u = x as f32 / W as f32;
                 let cell = W as f32 / 8.0;
-                let chk = if ((x as f32 / cell).floor() as i32 + (y as f32 / cell).floor() as i32) % 2
+                let chk = if ((x as f32 / cell).floor() as i32 + (y as f32 / cell).floor() as i32)
+                    % 2
                     == 0
                 {
                     0.15
@@ -566,14 +570,11 @@ mod tests {
         for y in 0..H {
             for x in 0..W {
                 let v = y as f32 / H as f32;
-                let d = ((x as f32 - W as f32 * 0.62).powi(2) + (y as f32 - H as f32 * 0.4).powi(2))
-                    .sqrt();
+                let d = ((x as f32 - W as f32 * 0.62).powi(2)
+                    + (y as f32 - H as f32 * 0.4).powi(2))
+                .sqrt();
                 let disc = if d < H as f32 * 0.22 { 0.6 } else { 0.0 };
-                let c = [
-                    0.05 + disc,
-                    0.2 + 0.2 * v + disc,
-                    0.4 + 0.5 * v + disc,
-                ];
+                let c = [0.05 + disc, 0.2 + 0.2 * v + disc, 0.4 + 0.5 * v + disc];
                 let o = (y * W + x) * 4;
                 for k in 0..3 {
                     px[o + k] = (c[k].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
@@ -678,7 +679,11 @@ mod tests {
                 mid.iter().all(|v| v.is_finite()),
                 "{id}: p=0.5 must be finite"
             );
-            assert_eq!(mid, render(id, 0.5, &m, &a, &b), "{id}: must be deterministic");
+            assert_eq!(
+                mid,
+                render(id, 0.5, &m, &a, &b),
+                "{id}: must be deterministic"
+            );
             let la = linear(&a);
             let lb = linear(&b);
             let da = mean_abs(&mid, &la);
@@ -759,11 +764,7 @@ mod tests {
         let m = map(&[]);
         let out = render("additive_dissolve", 0.5, &m, &a, &b);
         let (la, lb) = (linear(&a), linear(&b));
-        let want: Vec<f32> = la
-            .iter()
-            .zip(&lb)
-            .map(|(x, y)| (x + y).min(1.0))
-            .collect();
+        let want: Vec<f32> = la.iter().zip(&lb).map(|(x, y)| (x + y).min(1.0)).collect();
         assert!(
             mean_abs(&out, &want) < 1e-6,
             "the additive dissolve must add the two frames"
@@ -1034,7 +1035,10 @@ mod tests {
         let centre = pixel(&out, W / 2, H / 2);
         let da = mean_abs(&centre, &pixel(&la, W / 2, H / 2));
         let db = mean_abs(&centre, &pixel(&lb, W / 2, H / 2));
-        assert!(da < 0.05, "the zoomed centre must be A's centre, got {centre:?}");
+        assert!(
+            da < 0.05,
+            "the zoomed centre must be A's centre, got {centre:?}"
+        );
         assert!(da < db, "the zoomed centre must be A's centre, not B's");
     }
 
