@@ -16,7 +16,7 @@
  * RUN: node --import tsx --test tests/browser-chrome-dumb.test.ts
  */
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -38,9 +38,25 @@ function walk(dir: string, ext = /\.(ts|tsx)$/): string[] {
 	return out;
 }
 
+/** Recursive concatenation of a Rust module tree (roots are thin). */
+function readTree(dir: string): string {
+	return readdirSync(dir, { recursive: true, encoding: "utf8" })
+		.filter((file) => file.endsWith(".rs"))
+		.sort()
+		.map((file) => readFileSync(join(dir, file), "utf8"))
+		.join("\n");
+}
+
 const panelFiles = walk(PANEL);
-const lib = read(join(RUST, "lib.rs"));
-const runtime = read(join(RUST, "browser/runtime.rs"));
+const lib = [
+	read(join(RUST, "lib.rs")),
+	read(join(RUST, "app.rs")),
+	readTree(join(RUST, "commands")),
+].join("\n");
+const runtime = [
+	read(join(RUST, "browser/runtime.rs")),
+	readTree(join(RUST, "browser/runtime")),
+].join("\n");
 
 // ── Phase 10: the chrome is dumb ─────────────────────────────────────────
 
