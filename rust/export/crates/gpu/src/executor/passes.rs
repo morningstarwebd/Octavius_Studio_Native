@@ -230,7 +230,8 @@ impl RenderGraphExecutor {
                     bind_group_layouts: &[layout],
                     push_constant_ranges: &[],
                 });
-        let pipeline = self.device
+        let pipeline = self
+            .device
             .device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
@@ -540,7 +541,11 @@ impl RenderGraphExecutor {
 
     // â”€â”€ Node handlers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-    pub(crate) fn create_blank_texture(&self, width: u32, height: u32) -> Result<Arc<wgpu::Texture>> {
+    pub(crate) fn create_blank_texture(
+        &self,
+        width: u32,
+        height: u32,
+    ) -> Result<Arc<wgpu::Texture>> {
         let w = width.max(1);
         let h = height.max(1);
         let (texture, _view) = self.create_render_target(w, h, "blank");
@@ -661,8 +666,7 @@ impl RenderGraphExecutor {
                 }
             }
         };
-        map_result
-            .context("Failed to map the readback buffer")?;
+        map_result.context("Failed to map the readback buffer")?;
 
         let data = buffer_slice.get_mapped_range();
         let mut rgba = Vec::with_capacity((row_pitch * readback_h) as usize);
