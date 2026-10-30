@@ -46,7 +46,9 @@ use std::path::{Path, PathBuf};
 fn runtime_extensions() -> &'static [&'static str] {
     use std::sync::OnceLock;
     static CACHE: OnceLock<Vec<&'static str>> = OnceLock::new();
-    CACHE.get_or_init(ner_decoder::formats::all_extensions).as_slice()
+    CACHE
+        .get_or_init(ner_decoder::formats::all_extensions)
+        .as_slice()
 }
 
 /// Percent-decode a URL path segment (`%5C` -> `\`, `%20` -> ` `).
