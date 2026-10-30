@@ -1,6 +1,6 @@
-use crate::dsp::{db_to_gain, fft, Biquad, BiquadCoeffs, BiquadType};
 use super::dynamics::Compressor;
 use super::types::*;
+use crate::dsp::{db_to_gain, fft, Biquad, BiquadCoeffs, BiquadType};
 
 pub struct DeEsser {
     pub(crate) det_l: Biquad,
@@ -95,8 +95,6 @@ impl Stage for DeHum {
 }
 
 // ─── 5.13 Delay ─────────────────────────────────────────────────────────────
-
-
 
 pub struct NoiseReduction;
 impl NoiseReduction {
@@ -237,8 +235,6 @@ impl Stage for NoiseReduction {
 
 // ─── 5.12 Reverb (seeded IR + partitioned convolution) ─────────────────────
 
-
-
 pub struct DeClick {
     pub max_click_ms: f64,
 }
@@ -324,8 +320,6 @@ impl Stage for DeClick {
 
 // ─── Clip-level automation helpers (volume / playbackRate) ─────────────────
 
-
-
 // ─── 5.15 Speech focus (biquad + compressor composite) ─────────────────────
 
 pub struct SpeechFocus;
@@ -403,4 +397,3 @@ impl Stage for SpeechFocus {
 }
 
 // ─── 5.16 Saturation (waveshaper + tone, TS mirror) ────────────────────────
-
