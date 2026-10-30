@@ -1,7 +1,7 @@
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 
-use crate::types::*;
 use super::*;
+use crate::types::*;
 
 /// WordRun - single glyph-layout generation shared between shadow and fill
 /// passes (correctness invariant: shadow mask MUST derive from the exact
