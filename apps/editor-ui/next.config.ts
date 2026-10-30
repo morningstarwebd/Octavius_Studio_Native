@@ -21,6 +21,10 @@ const nextConfig: NextConfig = {
 	//     can call process.exit(1) on unhandled HMR errors in 16.2.x.
 	//   - We pin experimental.turbo to a small set of safe options.
 	turbopack: {
+		// The connector package is linked from the repo root, one level above this
+		// app's lockfile. Without an explicit root Turbopack treats the app dir as
+		// the workspace and refuses to resolve outside it.
+		root: require("path").resolve(__dirname, "../.."),
 		resolveAlias: {
 			"mediainfo.js": "./src/features/editor/media/mediainfo-runtime.ts",
 		},
