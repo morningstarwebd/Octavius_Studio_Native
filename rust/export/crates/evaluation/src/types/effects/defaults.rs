@@ -556,4 +556,3 @@ impl Default for EffectParams {
         }
     }
 }
-
