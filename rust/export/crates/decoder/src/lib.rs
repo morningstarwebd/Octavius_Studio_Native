@@ -1,4 +1,3 @@
-
 pub mod formats;
 pub mod prefetch;
 pub use formats::{
@@ -12,20 +11,19 @@ pub use streaming::{
     CAPACITY_EXHAUSTED,
 };
 
-
-pub mod types;
+pub mod asset_store;
+pub mod audio_provider;
 pub mod ffmpeg;
 pub mod image_provider;
+pub mod types;
 pub mod video_provider;
-pub mod audio_provider;
-pub mod asset_store;
 
 #[cfg(test)]
 mod tests;
 
-pub use types::*;
+pub use asset_store::*;
+pub use audio_provider::*;
 pub use ffmpeg::*;
 pub use image_provider::*;
+pub use types::*;
 pub use video_provider::*;
-pub use audio_provider::*;
-pub use asset_store::*;
