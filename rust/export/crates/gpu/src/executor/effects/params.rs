@@ -250,5 +250,4 @@ impl RenderGraphExecutor {
         }
         bytemuck::cast_slice(&params[..]).to_vec()
     }
-
 }
