@@ -281,4 +281,3 @@ pub const VERIFIED_TRANSITION_KINDS: &[&str] = &[
 /// encountered. Cross-dissolve preserves duration, timing, overlap and
 /// animation semantics, unlike a hard cut.
 pub const FALLBACK_TRANSITION_KIND: &str = "cross-dissolve";
-
