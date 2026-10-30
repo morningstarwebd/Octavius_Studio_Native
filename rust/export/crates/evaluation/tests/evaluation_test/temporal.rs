@@ -118,7 +118,6 @@ fn test_interpolate_keyframes_ease_in() {
     );
 }
 
-
 #[test]
 fn test_time_remap_drives_media_local_time_ms() {
     use ner_evaluation::clip_eval::evaluate_clip;
@@ -229,7 +228,6 @@ fn test_time_remap_drives_media_local_time_ms() {
         media.local_time_ms
     );
 }
-
 
 // --- Phase 10: Adjustment-layer z-index ordering --------------------------------
 
@@ -380,7 +378,6 @@ fn test_adjustment_z_index_formula_matches_browser() {
         ev_clip.z_index
     );
 }
-
 
 // --- Phase 10: timeRemap with various interpolation types ------------------------
 
@@ -631,7 +628,6 @@ fn test_time_remap_single_keyframe_no_remap() {
     );
 }
 
-
 // --- Keyframe time domain (display-relative, NOT trim-relative) --------------
 
 /// Regression guard for the keyframe time domain.
@@ -739,7 +735,6 @@ fn test_keyframe_domain_is_display_relative_not_trim_relative() {
     assert!((raw - 50.0).abs() < 1e-6);
 }
 
-
 // --- Phase 6: temporal foundation (reverse playback + posterize time) -------
 
 /// Reverse playback mirrors the forward source-time mapping inside the trim
@@ -752,8 +747,10 @@ fn test_keyframe_domain_is_display_relative_not_trim_relative() {
 fn test_reverse_playback_mirrors_source_time() {
     use ner_evaluation::clip_eval::evaluate_clip;
     let mut clip = make_clip_with_handle("rev", 0.0, 1000.0, 2000.0, 3000.0);
-    clip.details.insert("src".to_string(), serde_json::json!("video.mp4"));
-    clip.details.insert("reverse".to_string(), serde_json::json!(true));
+    clip.details
+        .insert("src".to_string(), serde_json::json!("video.mp4"));
+    clip.details
+        .insert("reverse".to_string(), serde_json::json!(true));
     let project = minimal_video_project(clip);
 
     let ctx = make_frame_context(0.0);
@@ -769,8 +766,7 @@ fn test_reverse_playback_mirrors_source_time() {
         "reversed clip must flag source_reversed for direction-aware blending"
     );
     assert!(
-        (media.trim_from_ms - 2000.0).abs() < 1e-6
-            && (media.trim_to_ms - 3000.0).abs() < 1e-6,
+        (media.trim_from_ms - 2000.0).abs() < 1e-6 && (media.trim_to_ms - 3000.0).abs() < 1e-6,
         "media must carry trim bounds, got {}..{}",
         media.trim_from_ms,
         media.trim_to_ms
@@ -802,7 +798,8 @@ fn test_reverse_playback_mirrors_source_time() {
 fn test_forward_playback_unchanged_without_reverse_flag() {
     use ner_evaluation::clip_eval::evaluate_clip;
     let mut clip = make_clip_with_handle("fwd", 0.0, 1000.0, 2000.0, 3000.0);
-    clip.details.insert("src".to_string(), serde_json::json!("video.mp4"));
+    clip.details
+        .insert("src".to_string(), serde_json::json!("video.mp4"));
     let project = minimal_video_project(clip);
 
     let ctx = make_frame_context(0.0);
@@ -818,7 +815,13 @@ fn test_posterize_time_seek_delta_quantizes_clip_time() {
     use ner_evaluation::effect_eval::evaluate_effect;
 
     // t = 0.1 s clip-local, rate 12 fps → q = 1/12 ≈ 0.08333 s → delta ≈ −16.67 ms.
-    let effect = make_effect_json("posterize-time", serde_json::json!({ "rate": 12.0 }).as_object().unwrap().clone());
+    let effect = make_effect_json(
+        "posterize-time",
+        serde_json::json!({ "rate": 12.0 })
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
     let out = evaluate_effect(&effect, 0, None, 100.0, "clip-1", 0, false);
     let expected = (1.0f64 / 12.0 - 0.1) * 1000.0;
     assert!(
@@ -833,10 +836,24 @@ fn test_posterize_time_seek_delta_quantizes_clip_time() {
     assert!(out.params.posterize_seek_delta_ms.abs() < 1e-6);
 
     // Echo operator encoding: select string → donor ECHO_OPERATORS index.
-    let echo = make_effect_json("echo", serde_json::json!({ "operator": "screen" }).as_object().unwrap().clone());
+    let echo = make_effect_json(
+        "echo",
+        serde_json::json!({ "operator": "screen" })
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
     let out = evaluate_effect(&echo, 0, None, 0.0, "clip-1", 0, false);
-    assert!((out.params.echo_op_operator - 3.0).abs() < 1e-9, "screen = 3");
-    assert!((out.params.echo_op_time - (-0.033)).abs() < 1e-9, "donor default time");
-    assert!((out.params.echo_op_count - 1.0).abs() < 1e-9, "donor default count");
+    assert!(
+        (out.params.echo_op_operator - 3.0).abs() < 1e-9,
+        "screen = 3"
+    );
+    assert!(
+        (out.params.echo_op_time - (-0.033)).abs() < 1e-9,
+        "donor default time"
+    );
+    assert!(
+        (out.params.echo_op_count - 1.0).abs() < 1e-9,
+        "donor default count"
+    );
 }
-
