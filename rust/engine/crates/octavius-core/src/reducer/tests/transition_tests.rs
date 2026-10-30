@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
-use super::helpers::*;
 use super::super::*;
+use super::helpers::*;
 use crate::commands::*;
 use crate::model::*;
 use serde_json::{json, Value};
@@ -36,7 +36,6 @@ fn update_transition_rejects_float_dust_duration_like_ts() {
     );
 }
 
-
 /// A duration larger than the handles allow clamps to 2*min(left,right),
 /// refreshes `handles`, and flags `warning` — exactly like TS
 /// `UPDATE_TRANSITION` (engine-core.ts:2410-2417).
@@ -66,7 +65,6 @@ fn update_transition_clamps_duration_to_handles_and_flags_warning() {
     ));
     assert_eq!(p.transitions["tr1"].duration_ms, 500.0);
 }
-
 
 /// TS `APPLY_TRANSITION` parity: sub-millisecond dust never stores a
 /// transition (engine-core.ts:2322 `return state`), while a real — even
@@ -105,12 +103,8 @@ fn apply_transition_rejects_sub_millisecond_dust_like_ts() {
         ),
     ));
     assert_eq!(p.transitions.len(), 1);
-    assert_eq!(
-        p.transitions.values().next().unwrap().duration_ms,
-        0.6
-    );
+    assert_eq!(p.transitions.values().next().unwrap().duration_ms, 0.6);
 }
-
 
 #[test]
 fn update_transition_shallow_patch_preserves_untouched_transition_fields() {
@@ -144,7 +138,6 @@ fn update_transition_shallow_patch_preserves_untouched_transition_fields() {
     assert_eq!(t.kind, "crossfade");
     assert_eq!(t.outgoing_clip_id, "a");
 }
-
 
 /// THE CALLER OWNS THE TRANSITION ID.
 ///
@@ -219,7 +212,6 @@ fn the_caller_owns_the_transition_id() {
     assert!(!p.transitions.contains_key(id));
 }
 
-
 /// A caller that does not own an id still works: the reducer mints one.
 #[test]
 fn a_caller_without_an_id_still_gets_a_transition() {
@@ -260,7 +252,6 @@ fn a_caller_without_an_id_still_gets_a_transition() {
     ));
     assert_eq!(p.transitions.len(), 1, "the reducer minted an id");
 }
-
 
 #[test]
 fn apply_transition_validates_duplicates_overlaps_and_clamps_like_ts() {
