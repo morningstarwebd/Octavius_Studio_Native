@@ -160,16 +160,7 @@ pub(crate) fn spawn_browser_process(
     }
     #[cfg(not(windows))]
     {
-        let args = [
-            format!("--user-data-dir={}", profile.to_string_lossy()),
-            format!("--remote-debugging-port={port}"),
-            "--remote-debugging-address=127.0.0.1".to_string(),
-            "--no-first-run".to_string(),
-            "--no-default-browser-check".to_string(),
-            "--disable-sync".to_string(),
-            "--disable-search-engine-choice-screen".to_string(),
-            "--disable-features=TranslateUI".to_string(),
-        ];
+        let args = chromium_args(profile, port, &[]);
         Command::new(exe)
             .args(&args)
             .spawn()
