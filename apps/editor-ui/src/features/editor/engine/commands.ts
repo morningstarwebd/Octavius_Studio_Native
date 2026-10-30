@@ -745,7 +745,7 @@ export function setExportState(payload: {
   exporting?: boolean;
   exportType?: "json" | "mp4";
   exportProgress?: number;
-  exportOutput?: { url: string; type: string } | null;
+  exportOutput?: { url: string; type: string; path?: string } | null;
   displayProgressModal?: boolean;
   exportStage?: string;
   exportDetail?: string;
