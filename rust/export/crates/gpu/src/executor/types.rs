@@ -236,7 +236,6 @@ pub struct GpuNodeTimings {
     pub pipeline_builds: usize,
 }
 
-
 pub struct RenderGraphExecutor {
     pub device: GpuDevice,
     pub shaders: ShaderCache,
@@ -353,7 +352,6 @@ pub struct RenderGraphExecutor {
     /// whole point of caching them.
     pub(crate) pipeline_builds: std::cell::Cell<usize>,
 }
-
 
 /// Wipe-family kinds rendered by the parameterized Mask-Wipe Core
 /// (`MASK_WIPE_FRAGMENT`). Each maps to a core `variant` + default params.
@@ -547,7 +545,6 @@ pub(crate) fn transform_entry_point(kind: &str) -> &'static str {
     }
 }
 
-
 pub(crate) fn topological_order(graph: &ner_render_graph::RenderGraph) -> Result<Vec<&str>> {
     let n = graph.nodes.len();
     let mut in_degree: HashMap<&str, u32> = HashMap::new();
@@ -691,4 +688,3 @@ pub(crate) fn crop_rgba(
     }
     Some((crop, cw, ch))
 }
-
