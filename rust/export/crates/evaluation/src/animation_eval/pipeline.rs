@@ -1,8 +1,8 @@
 //! Gallery animation evaluation pipeline.
 
-use crate::types::AnimationKind;
 use super::config::*;
 use super::styles::*;
+use crate::types::AnimationKind;
 
 /// Whether the gallery animation targets individual words (non-empty
 /// `animatedWordIndices`). When false, the whole text block animates.
@@ -174,4 +174,3 @@ pub fn animation_kind_for(resolved: &str) -> AnimationKind {
         _ => AnimationKind::None,
     }
 }
-
