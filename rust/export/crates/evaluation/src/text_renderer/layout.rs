@@ -1,7 +1,7 @@
 use tracing::warn;
 
-use crate::types::*;
 use super::*;
+use crate::types::*;
 
 /// Render a single word primitive (shadow, background, glyphs/fallback and
 /// decoration) directly into `canvas`, centered on `word.x + off_x`,
@@ -420,7 +420,11 @@ pub(crate) fn dynamic_container_xform(
 /// Map one point through the container similarity returned by
 /// [`dynamic_container_xform`] (identical math to the per-word mapping in
 /// `render_text`).
-pub(crate) fn apply_container_xform(x: f64, y: f64, xf: &(f64, f64, f64, f64, f64, f64, f64)) -> (f64, f64) {
+pub(crate) fn apply_container_xform(
+    x: f64,
+    y: f64,
+    xf: &(f64, f64, f64, f64, f64, f64, f64),
+) -> (f64, f64) {
     let (px, py, cos_r, sin_r, scale, tx, ty) = *xf;
     let dx = x - px;
     let dy = y - py;
