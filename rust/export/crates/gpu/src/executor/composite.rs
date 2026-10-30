@@ -731,5 +731,4 @@ impl RenderGraphExecutor {
     }
 
     // â”€â”€ Perspective pipeline helpers (faithful, one-shader-per-kind ports) â”€â”€â”€â”€â”€â”€â”€
-
 }
