@@ -190,7 +190,12 @@ pub fn burn_alpha(t: &Tx, a: [f32; 4], b: [f32; 4], x: f32, y: f32) -> [f32; 4] 
         1.0
     };
     add_light(
-        [base[0] * charred, base[1] * charred, base[2] * charred, base[3]],
+        [
+            base[0] * charred,
+            base[1] * charred,
+            base[2] * charred,
+            base[3],
+        ],
         col,
         edge * 2.0,
     )
@@ -279,7 +284,12 @@ mod tests {
         // The donor's maths is LINEAR-LIGHT PREMULTIPLIED, so the bridge
         // (decode sRGB -> linear -> premultiply, then the inverse) must be
         // lossless enough that an untouched pixel comes back as it went in.
-        for (r, g, b, a) in [(0u8, 0, 0, 255), (255, 255, 255, 255), (12, 200, 90, 255), (0, 0, 0, 0)] {
+        for (r, g, b, a) in [
+            (0u8, 0, 0, 255),
+            (255, 255, 255, 255),
+            (12, 200, 90, 255),
+            (0, 0, 0, 0),
+        ] {
             let c = crate::vendor::transitions::decode(r, g, b, a);
             let (r2, g2, b2, a2) = crate::vendor::transitions::encode(c);
             assert!(
@@ -297,11 +307,19 @@ mod tests {
         // The donor's `dip_to_color` holds the dip colour across the middle
         // of the transition (the `hold` window) and mixes into it on the way
         // in and out. At the midpoint the result IS the colour.
-        let m = map(&[("colorR", 1.0), ("colorG", 0.0), ("colorB", 0.0), ("hold", 0.4)]);
+        let m = map(&[
+            ("colorR", 1.0),
+            ("colorG", 0.0),
+            ("colorB", 0.0),
+            ("hold", 0.4),
+        ]);
         let t = tx("dip_to_color", 0.5, &m);
         let c = dip_to_color(&t, BLACK, WHITE);
         assert!(c[0] > 0.9, "the midpoint must be the dip colour, got {c:?}");
-        assert!(c[1] < 0.1 && c[2] < 0.1, "the midpoint must be the dip colour, got {c:?}");
+        assert!(
+            c[1] < 0.1 && c[2] < 0.1,
+            "the midpoint must be the dip colour, got {c:?}"
+        );
     }
 
     #[test]
@@ -339,10 +357,7 @@ mod tests {
         let m = map(&[]);
         let t = tx("non_additive_dissolve", 0.5, &m);
         let c = non_additive_dissolve(&t, WHITE, BLACK);
-        assert!(
-            c[0] > 0.5,
-            "the brighter frame must win, got {c:?}"
-        );
+        assert!(c[0] > 0.5, "the brighter frame must win, got {c:?}");
     }
 
     #[test]
@@ -386,8 +401,9 @@ mod tests {
         for y in 0..H {
             for x in 0..W {
                 let v = y as f32 / H as f32;
-                let d = ((x as f32 - W as f32 * 0.62).powi(2) + (y as f32 - H as f32 * 0.4).powi(2))
-                    .sqrt();
+                let d = ((x as f32 - W as f32 * 0.62).powi(2)
+                    + (y as f32 - H as f32 * 0.4).powi(2))
+                .sqrt();
                 let disc = if d < H as f32 * 0.3 { 0.5 } else { 0.0 };
                 let c = [0.05 + disc, 0.2 + 0.2 * v + disc, 0.4 + 0.5 * v];
                 let o = (y * W + x) * 4;
@@ -509,14 +525,28 @@ mod tests {
         let (a, b) = (frame_a(), frame_b());
         let m = map(&[]);
         let (la, lb) = (linear(&a), linear(&b));
-        let p0 = apply_frame("mosaic_transition", &ctx("mosaic_transition", 0.0, &m, &a, &b)).unwrap();
+        let p0 = apply_frame(
+            "mosaic_transition",
+            &ctx("mosaic_transition", 0.0, &m, &a, &b),
+        )
+        .unwrap();
         assert_same(&p0, &la, "p=0 must be exactly A");
-        let p1 = apply_frame("mosaic_transition", &ctx("mosaic_transition", 1.0, &m, &a, &b)).unwrap();
+        let p1 = apply_frame(
+            "mosaic_transition",
+            &ctx("mosaic_transition", 1.0, &m, &a, &b),
+        )
+        .unwrap();
         assert_same(&p1, &lb, "p=1 must be exactly B");
-        let near_a =
-            apply_frame("mosaic_transition", &ctx("mosaic_transition", 0.01, &m, &a, &b)).unwrap();
-        let near_b =
-            apply_frame("mosaic_transition", &ctx("mosaic_transition", 0.99, &m, &a, &b)).unwrap();
+        let near_a = apply_frame(
+            "mosaic_transition",
+            &ctx("mosaic_transition", 0.01, &m, &a, &b),
+        )
+        .unwrap();
+        let near_b = apply_frame(
+            "mosaic_transition",
+            &ctx("mosaic_transition", 0.99, &m, &a, &b),
+        )
+        .unwrap();
         assert!(near_a.iter().all(|v| v.is_finite()));
         assert!(near_b.iter().all(|v| v.is_finite()));
         assert!(mean_abs(&near_a, &la) < 0.06, "p=0.01 must be close to A");
@@ -559,8 +589,11 @@ mod tests {
         let (a, b) = (frame_a(), frame_b());
         let plain = map(&[("block_size", 8.0), ("dissolve", 0.0)]);
         let per_block = map(&[("block_size", 8.0), ("dissolve", 1.0)]);
-        let a1 = apply_frame("mosaic_transition", &ctx("mosaic_transition", 0.5, &plain, &a, &b))
-            .unwrap();
+        let a1 = apply_frame(
+            "mosaic_transition",
+            &ctx("mosaic_transition", 0.5, &plain, &a, &b),
+        )
+        .unwrap();
         let a2 = apply_frame(
             "mosaic_transition",
             &ctx("mosaic_transition", 0.5, &per_block, &a, &b),
