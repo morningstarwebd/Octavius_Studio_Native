@@ -9,8 +9,15 @@ import fs from "node:fs";
 import path from "node:path";
 
 const WRAPPER_PATH = path.join(__dirname, "../src/features/editor/render/gpu-video-wrapper.tsx");
-const SHADER_PATH = path.join(__dirname, "../src/features/editor/render/gpu-video-wrapper/mega-shader.ts");
-const content = fs.readFileSync(WRAPPER_PATH, "utf8") + "\n" + fs.readFileSync(SHADER_PATH, "utf8");
+const SHADER_DIR = path.join(__dirname, "../src/features/editor/render/gpu-video-wrapper/mega-shader");
+// The mega-shader is assembled from `mega-shader/` at import time, so the
+// source scan has to read every module, not the re-export barrel.
+const SHADER_SOURCE = fs
+  .readdirSync(SHADER_DIR)
+  .filter((file) => file.endsWith(".ts"))
+  .map((file) => fs.readFileSync(path.join(SHADER_DIR, file), "utf8"))
+  .join("\n");
+const content = fs.readFileSync(WRAPPER_PATH, "utf8") + "\n" + SHADER_SOURCE;
 
 test("paused skip — zero upload/draw when paused, clean, frame unchanged", () => {
   assert.match(content, /_canSkip[\s\S]*_isPaused[\s\S]*!uniformsDirtyRef\.current[\s\S]*_frameUnchanged/, "missing paused skip guard");
