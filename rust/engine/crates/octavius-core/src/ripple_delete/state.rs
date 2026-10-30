@@ -1,9 +1,9 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
 use serde_json::{Map, Value};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::model::{Clip, Project, TimeRange};
 use super::intervals::{displacement_at, find_containing_interval};
 use super::types::*;
+use crate::model::{Clip, Project, TimeRange};
 
 pub fn compute_playhead_to(playhead_time: f64, intervals: &[TimeRange]) -> f64 {
     if intervals.is_empty() {
@@ -168,7 +168,11 @@ pub fn partition_keyframe_tracks(
     result
 }
 
-pub fn clamp_playhead_to_content(state: &Project, clips: &HashMap<String, Clip>, time_ms: f64) -> f64 {
+pub fn clamp_playhead_to_content(
+    state: &Project,
+    clips: &HashMap<String, Clip>,
+    time_ms: f64,
+) -> f64 {
     let sequence_duration = state
         .sequences
         .get(&state.root_sequence_id)
@@ -189,4 +193,3 @@ pub fn nanoid() -> String {
         .take(21)
         .collect()
 }
-
