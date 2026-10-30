@@ -1,36 +1,47 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import {
-	gatewayActivateProvider,
-	gatewayAgentProbe,
 	type GatewayAgentProbeReport,
 	type GatewayStatus,
 	type GatewayTransport,
+	gatewayActivateProvider,
+	gatewayAgentProbe,
 } from "../src/features/editor/ai/gateway/gateway-client";
-import {
-	probeAgentPath,
-} from "../src/features/editor/ai/provider-registry";
+import { probeAgentPath } from "../src/features/editor/ai/provider-registry";
 import { useAIStore } from "../src/features/editor/ai/store/ai-store";
 import type { AIConnectionConfig } from "../src/features/editor/ai/types";
+
+const NATIVE = "../desktop/src-tauri/src";
+
+/** Module roots are thin; the bodies live in per-concern submodules. */
+const readTree = (dir: string): string =>
+	readdirSync(dir, { withFileTypes: true })
+		.sort((a, b) => (a.name < b.name ? -1 : 1))
+		.map((entry) => {
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) return readTree(full);
+			return entry.name.endsWith(".rs") ? readFileSync(full, "utf8") : "";
+		})
+		.join("\n");
 
 // Phase 1 (AI Gateway foundation) invariants. Agent X traffic still uses the
 // old path at this stage — these tests lock the native boundary so the
 // transport swap (Phase 2) cannot silently widen secret access.
-const shell = readFileSync("../desktop/src-tauri/src/lib.rs", "utf8");
-const gateway = readFileSync("../desktop/src-tauri/src/ai/gateway.rs", "utf8");
-const credentials = readFileSync(
-	"../desktop/src-tauri/src/ai/credentials.rs",
-	"utf8",
-);
-const providers = readFileSync(
-	"../desktop/src-tauri/src/ai/providers.rs",
-	"utf8",
-);
-const workerSpawn = readFileSync(
-	"../desktop/src-tauri/src/browser/runtime.rs",
-	"utf8",
-);
+// The shell corpus spans lib.rs + app.rs (handler list) + commands (wrappers).
+const shell = [
+	readFileSync(`${NATIVE}/lib.rs`, "utf8"),
+	readFileSync(`${NATIVE}/app.rs`, "utf8"),
+	readTree(`${NATIVE}/commands`),
+].join("\n");
+const gateway = readTree(`${NATIVE}/ai/gateway`);
+const credentials = readFileSync(`${NATIVE}/ai/credentials.rs`, "utf8");
+const providers = readFileSync(`${NATIVE}/ai/providers.rs`, "utf8");
+const workerSpawn = [
+	readFileSync(`${NATIVE}/browser/runtime.rs`, "utf8"),
+	readTree(`${NATIVE}/browser/runtime`),
+].join("\n");
 const agentChat = readFileSync(
 	"./src/features/editor/ai/hooks/use-agent-chat.ts",
 	"utf8",
@@ -73,8 +84,9 @@ test("the browser layer cannot reach the AI credentials", () => {
 	// at all. The browser browses; it does not authenticate to the model.
 	const browserFiles = [
 		workerSpawn,
-		readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8"),
-		readFileSync("../desktop/src-tauri/src/browser/embedded.rs", "utf8"),
+		readFileSync(`${NATIVE}/browser/host.rs`, "utf8"),
+		readTree(`${NATIVE}/browser/host`),
+		readFileSync(`${NATIVE}/browser/embedded.rs`, "utf8"),
 	];
 	for (const body of browserFiles) {
 		for (const forbidden of [
@@ -98,12 +110,14 @@ test("P0-B: two-turn agent probe command is registered with no secret path", () 
 	assert.match(gateway, /octavius_ai_stream_probe/);
 	// The probe executes a side-effect-free ping locally; it must not reach
 	// editor stores, media importers, or the browser runtime.
-	assert.doesNotMatch(gateway, /octavius_ai_stream_probe[\s\S]{0,4000}?import_media/);
+	assert.doesNotMatch(
+		gateway,
+		/octavius_ai_stream_probe[\s\S]{0,4000}?import_media/,
+	);
 });
 
 test("P0-B: gatewayAgentProbe invokes the probe with the vault-owned shape", async () => {
-	const calls: Array<{ command: string; args?: Record<string, unknown> }> =
-		[];
+	const calls: Array<{ command: string; args?: Record<string, unknown> }> = [];
 	const fullReport: GatewayAgentProbeReport = {
 		ok: true,
 		steps: {
@@ -255,8 +269,7 @@ test("P0-C: activate command is registered and vault-authoritative", () => {
 });
 
 test("P0-C: gatewayActivateProvider invokes activation with id + model", async () => {
-	const calls: Array<{ command: string; args?: Record<string, unknown> }> =
-		[];
+	const calls: Array<{ command: string; args?: Record<string, unknown> }> = [];
 	const status: GatewayStatus = {
 		connected: true,
 		provider: "openrouter",
