@@ -179,9 +179,10 @@ pub fn analyze_project_requirements(
 
             // A transition with a CPU kernel but NO WGSL shader must not be
             // sent to the GPU: the executor would bail on it. Marking it
-            // GPU-unsupported here is what makes the export select the CPU
-            // backend - and the CPU backend CAN render it, so the export is
-            // not blocked.
+            // GPU-unsupported here is what keeps its frames off the executor —
+            // `RenderPipeline` routes the transition-window frames to the CPU
+            // compositor, and the export only drops the whole session to CPU if
+            // nothing else on the GPU could draw the project.
             //
             // It is deliberately NOT added to `cpu_unsupported`: the CPU has
             // the kernel.
@@ -190,15 +191,14 @@ pub fn analyze_project_requirements(
                     feature: trans_cap,
                     source,
                     reason: format!(
-                        "Transition '{}' has a CPU kernel but no GPU shader; the \
-                         export runs on the CPU backend",
+                        "Transition '{}' has a CPU kernel but no GPU shader; its frames \
+                         render on the CPU compositor",
                         transition.kind
                     ),
                 });
             }
         }
     }
-
 
     // Build reasons
     let gpu_reasons: Vec<String> = gpu_unsupported
