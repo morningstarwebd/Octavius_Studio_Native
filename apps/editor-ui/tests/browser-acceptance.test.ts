@@ -14,7 +14,8 @@
  * RUN: node --import tsx --test tests/browser-acceptance.test.ts
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 const RUST = "../desktop/src-tauri/src";
@@ -22,10 +23,21 @@ const PANEL = "src/features/browser-agent";
 
 const read = (p: string) => readFileSync(p, "utf8");
 
-const host = read(`${RUST}/browser/host.rs`);
+/** Module roots are thin; the bodies live in per-concern submodules. */
+const readTree = (dir: string): string =>
+	readdirSync(dir, { withFileTypes: true })
+		.sort((a, b) => (a.name < b.name ? -1 : 1))
+		.map((entry) => {
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) return readTree(full);
+			return entry.name.endsWith(".rs") ? read(full) : "";
+		})
+		.join("\n");
+
+const host = `${read(`${RUST}/browser/host.rs`)}\n${readTree(`${RUST}/browser/host`)}`;
 const events = read(`${RUST}/browser/events.rs`);
-const runtime = read(`${RUST}/browser/runtime.rs`);
-const lib = read(`${RUST}/lib.rs`);
+const runtime = `${read(`${RUST}/browser/runtime.rs`)}\n${readTree(`${RUST}/browser/runtime`)}`;
+const lib = `${read(`${RUST}/lib.rs`)}\n${readTree(`${RUST}/commands`)}`;
 const surface = read(`${PANEL}/embedded-surface.ts`);
 const windowSrc = read(`${PANEL}/browser-agent-window.tsx`);
 const visibility = read(`${PANEL}/workspace-visibility.ts`);
@@ -35,8 +47,16 @@ const dispatch = read(`${RUST}/browser/dispatch.rs`);
 test("ACCEPT A: the browser opens manually, without Agent X", () => {
 	// The navbar Window menu shares an open-intent store with the panel; the
 	// surface seeds the NATIVE host directly. No `browser_open`, no Agent X.
-	assert.match(visibility, /workspace|open/i, "shared open-intent store exists");
-	assert.match(surface, /\.ensureEmbedded\(/, "the manual path seeds the native host");
+	assert.match(
+		visibility,
+		/workspace|open/i,
+		"shared open-intent store exists",
+	);
+	assert.match(
+		surface,
+		/\.ensureEmbedded\(/,
+		"the manual path seeds the native host",
+	);
 	assert.doesNotMatch(
 		surface,
 		/octavius_browser_open|browserService\.open\(/,
@@ -128,7 +148,10 @@ test("ACCEPT G: a finished research task leaves the session alive", () => {
 	// tabs, profile and cookies survive.
 	const client = read(`${PANEL}/browser-agent-client.ts`);
 	const destroyIdx = client.indexOf("destroyEmbedded");
-	assert.ok(destroyIdx > 0, "destroyEmbedded must still exist for explicit reset");
+	assert.ok(
+		destroyIdx > 0,
+		"destroyEmbedded must still exist for explicit reset",
+	);
 	// destroy bumps the session generation; nothing else does implicitly.
 	assert.match(host, /fn note_session\(/);
 	// Research commands never destroy the host.
