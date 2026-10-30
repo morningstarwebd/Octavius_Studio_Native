@@ -386,8 +386,16 @@ mod tests {
     #[test]
     fn a_duplicate_request_deduplicates_its_chunks() {
         let queue = PreviewRenderQueue::new();
-        queue.enqueue(job("a", PreviewJobPriority::UserRequested, vec![chunk("seq", 0, 60)]));
-        let outcome = queue.enqueue(job("b", PreviewJobPriority::UserRequested, vec![chunk("seq", 0, 60)]));
+        queue.enqueue(job(
+            "a",
+            PreviewJobPriority::UserRequested,
+            vec![chunk("seq", 0, 60)],
+        ));
+        let outcome = queue.enqueue(job(
+            "b",
+            PreviewJobPriority::UserRequested,
+            vec![chunk("seq", 0, 60)],
+        ));
         assert_eq!(outcome.queued_chunks, 0);
         assert_eq!(outcome.duplicate_chunks, 1);
         assert_eq!(queue.pending_chunks(), 1);
@@ -396,8 +404,16 @@ mod tests {
     #[test]
     fn the_user_request_priority_wins() {
         let queue = PreviewRenderQueue::new();
-        queue.enqueue(job("bg", PreviewJobPriority::Background, vec![chunk("seq", 0, 60)]));
-        queue.enqueue(job("user", PreviewJobPriority::UserRequested, vec![chunk("seq", 60, 120)]));
+        queue.enqueue(job(
+            "bg",
+            PreviewJobPriority::Background,
+            vec![chunk("seq", 0, 60)],
+        ));
+        queue.enqueue(job(
+            "user",
+            PreviewJobPriority::UserRequested,
+            vec![chunk("seq", 60, 120)],
+        ));
         let (taken, chunk) = queue.take_next().unwrap();
         assert_eq!(taken.id, "user");
         assert_eq!(chunk.frames, FrameRange::new(60, 120));
@@ -406,13 +422,14 @@ mod tests {
     #[test]
     fn a_cancelled_job_releases_its_chunks() {
         let queue = PreviewRenderQueue::new();
-        queue.enqueue(job("a", PreviewJobPriority::UserRequested, vec![chunk("seq", 0, 60)]));
+        queue.enqueue(job(
+            "a",
+            PreviewJobPriority::UserRequested,
+            vec![chunk("seq", 0, 60)],
+        ));
         assert!(queue.cancel("a"));
         assert_eq!(queue.pending_chunks(), 0);
-        assert_eq!(
-            queue.state("a"),
-            Some(PreviewJobState::Cancelled)
-        );
+        assert_eq!(queue.state("a"), Some(PreviewJobState::Cancelled));
     }
 
     #[test]
@@ -427,7 +444,11 @@ mod tests {
         assert!(PreviewJobState::Cancelled.is_terminal());
         assert!(PreviewJobState::Stale.is_terminal());
         assert!(matches!(
-            PreviewJobState::Failed { code: String::new(), message: String::new() }.is_terminal(),
+            PreviewJobState::Failed {
+                code: String::new(),
+                message: String::new()
+            }
+            .is_terminal(),
             true
         ));
         assert!(!PreviewJobState::Queued.is_terminal());
@@ -466,7 +487,11 @@ mod tests {
         assert!(queue.take_next().is_none());
 
         // 2. Enqueue job with 1 chunk
-        queue.enqueue(job("first", PreviewJobPriority::UserRequested, vec![chunk("seq", 0, 60)]));
+        queue.enqueue(job(
+            "first",
+            PreviewJobPriority::UserRequested,
+            vec![chunk("seq", 0, 60)],
+        ));
         assert_eq!(queue.pending_chunks(), 1);
         let (first_job, first_chunk) = queue.take_next().expect("first chunk must be returned");
         assert_eq!(first_job.id, "first");
@@ -477,7 +502,11 @@ mod tests {
         assert!(queue.take_next().is_none());
 
         // 4. Subsequent job enqueued after exhaustion can be picked up normally
-        queue.enqueue(job("second", PreviewJobPriority::UserRequested, vec![chunk("seq", 60, 120)]));
+        queue.enqueue(job(
+            "second",
+            PreviewJobPriority::UserRequested,
+            vec![chunk("seq", 60, 120)],
+        ));
         assert_eq!(queue.pending_chunks(), 1);
         let (second_job, second_chunk) = queue.take_next().expect("second chunk must be returned");
         assert_eq!(second_job.id, "second");
