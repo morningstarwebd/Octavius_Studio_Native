@@ -1,9 +1,9 @@
-use std::collections::BTreeMap;
 use super::state::region_key;
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 
-use crate::model::{Project, TimeRange};
 use super::types::*;
+use crate::model::{Project, TimeRange};
 
 pub fn empty_plan(
     regions: &[TimeRange],
@@ -127,7 +127,11 @@ pub fn find_containing_interval(pos: f64, intervals: &[TimeRange]) -> Option<Tim
         .copied()
 }
 
-pub fn get_retained_segments(clip_from: f64, clip_to: f64, intervals: &[TimeRange]) -> Vec<TimeRange> {
+pub fn get_retained_segments(
+    clip_from: f64,
+    clip_to: f64,
+    intervals: &[TimeRange],
+) -> Vec<TimeRange> {
     if intervals.is_empty() {
         return vec![TimeRange {
             from: clip_from,
@@ -162,4 +166,3 @@ pub fn get_retained_segments(clip_from: f64, clip_to: f64, intervals: &[TimeRang
     }
     result
 }
-
