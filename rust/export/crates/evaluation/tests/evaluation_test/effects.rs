@@ -177,7 +177,6 @@ fn test_pipeline_stage_debug_clone() {
 
 // --- evaluate_effect tests ---
 
-
 #[test]
 fn test_evaluate_effect_sets_technology_family() {
     let effect = make_effect("e1", "brightness", vec![("brightness", 150.0)]);
@@ -254,7 +253,6 @@ fn test_evaluate_effect_skips_non_numeric_params() {
         "Non-numeric browser params (name/enabled) must be dropped"
     );
 }
-
 
 // --- TechnologyFamily + PipelineStage in EvaluatedEffect struct ---
 
@@ -392,7 +390,6 @@ fn test_evaluate_effect_keyframe_no_effect_prefix_not_sampled() {
     );
 }
 
-
 #[test]
 fn test_classify_and_stage_consistency() {
     let kinds = [
@@ -438,7 +435,6 @@ fn test_classify_and_stage_consistency() {
         );
     }
 }
-
 
 // --- Phase 10: Blend-mode default parity -----------------------------------------
 
@@ -552,7 +548,6 @@ fn test_non_hsl_blend_modes_default_param_is_none() {
     }
 }
 
-
 // --- PREVIEW_FIX Phase 1.4: effect-domain regression tests ------------------
 
 /// PREVIEW_FIX 1.2/1.4: audio-DSP kinds on a video clip must never reach the
@@ -562,11 +557,18 @@ fn test_non_hsl_blend_modes_default_param_is_none() {
 fn test_audio_effects_excluded_from_video_eval() {
     use ner_evaluation::clip_eval::evaluate_clip;
     let mut clip = make_clip_with_handle("av", 0.0, 1000.0, 0.0, 1000.0);
-    clip.details.insert("src".to_string(), serde_json::json!("video.mp4"));
+    clip.details
+        .insert("src".to_string(), serde_json::json!("video.mp4"));
     clip.effects = vec![
         make_effect_json("blur", serde_json::json!({}).as_object().unwrap().clone()),
-        make_effect_json("compressor", serde_json::json!({}).as_object().unwrap().clone()),
-        make_effect_json("pitch-shift", serde_json::json!({}).as_object().unwrap().clone()),
+        make_effect_json(
+            "compressor",
+            serde_json::json!({}).as_object().unwrap().clone(),
+        ),
+        make_effect_json(
+            "pitch-shift",
+            serde_json::json!({}).as_object().unwrap().clone(),
+        ),
     ];
     let project = minimal_video_project(clip);
     let ctx = make_frame_context(100.0);
@@ -590,7 +592,8 @@ fn test_unknown_effect_excluded_from_video_eval() {
     use ner_evaluation::effect_domain::{effect_domain, EffectDomain};
     assert_eq!(effect_domain("not-a-real-effect"), EffectDomain::Unknown);
     let mut clip = make_clip_with_handle("u", 0.0, 1000.0, 0.0, 1000.0);
-    clip.details.insert("src".to_string(), serde_json::json!("video.mp4"));
+    clip.details
+        .insert("src".to_string(), serde_json::json!("video.mp4"));
     clip.effects = vec![make_effect_json(
         "not-a-real-effect",
         serde_json::json!({}).as_object().unwrap().clone(),
@@ -611,7 +614,8 @@ fn test_unknown_effect_excluded_from_video_eval() {
 fn test_forward_media_carries_trim_and_direction() {
     use ner_evaluation::clip_eval::evaluate_clip;
     let mut clip = make_clip_with_handle("fwd2", 0.0, 1000.0, 200.0, 1200.0);
-    clip.details.insert("src".to_string(), serde_json::json!("video.mp4"));
+    clip.details
+        .insert("src".to_string(), serde_json::json!("video.mp4"));
     let project = minimal_video_project(clip);
     let ctx = make_frame_context(100.0);
     let ev = evaluate_clip(&project, &project.clips[0], &ctx, 0, false).unwrap();
