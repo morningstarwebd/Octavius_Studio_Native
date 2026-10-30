@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
+
+/** Recursive concatenation of a Rust module tree (roots are thin). */
+const readTree = (dir: string): string =>
+	readdirSync(dir, { recursive: true, encoding: "utf8" })
+		.filter((file) => file.endsWith(".rs"))
+		.sort()
+		.map((file) => readFileSync(join(dir, file), "utf8"))
+		.join("\n");
 
 const client = readFileSync(
 	"src/features/browser-agent/browser-agent-client.ts",
@@ -201,16 +210,18 @@ test("PHASE 3: stopping Agent X cancels native browser work, never the session",
 });
 
 test("PHASE 3: visibility changes keep the session generation, destroy advances it", () => {
-	const host = readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8");
-	const setVisible =
-		host.match(/pub fn set_visible\([\s\S]*?\n {4}\}/)?.[0] ?? "";
+	// Post-split: the lifecycle bodies live in the Windows implementation tree.
+	const host = readTree(
+		"../desktop/src-tauri/src/browser/host/imp/windows_imp",
+	);
+	const setVisible = host.match(/pub fn set_visible\([\s\S]*?\n\}/)?.[0] ?? "";
 	assert.ok(setVisible.length > 0, "set_visible block must be present");
 	assert.ok(
 		!/note_session\(/.test(setVisible),
 		"hide → show must reuse the same session, not look like a restart",
 	);
 	const destroy =
-		host.match(/pub fn destroy\(host: &Arc<Shared>[\s\S]*?\n {4}\}/)?.[0] ?? "";
+		host.match(/pub fn destroy\(host: &Arc<Shared>[\s\S]*?\n\}/)?.[0] ?? "";
 	assert.ok(destroy.length > 0, "destroy block must be present");
 	assert.match(destroy, /note_session\(/);
 });
