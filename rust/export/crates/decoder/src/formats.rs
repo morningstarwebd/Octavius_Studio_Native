@@ -84,39 +84,38 @@ impl MediaClass {
 
 // Video containers and elementary streams.
 pub const VIDEO_EXTENSIONS: &[&str] = &[
-    "mp4",     // ISO BMFF
-    "m4v",     // ISO BMFF video
-    "m4b",     // Apple audio-book container, video-capable
-    "mov",     // QuickTime
-    "qt",      // QuickTime, legacy name
-    "3gp",     // 3GPP
-    "3g2",     // 3GPP2
-    "avi",     // RIFF AVI
-    "mkv",     // Matroska
-    "mka",     // Matroska audio (routed as video, ffmpeg demuxes either)
-    "webm",    // Matroska subset
-    "mpeg",    // MPEG program / elementary stream
-    "mpg",     // MPEG program stream
-    "mpe",     // MPEG program stream
-    "m1v",     // MPEG-1 video
-    "m2v",     // MPEG-2 video
-    "m2ts",    // MPEG-2 transport stream (Blu-ray)
-    "mts",     // AVCHD transport stream
-    "ts",      // MPEG-2 transport stream
-    "mxf",     // Material eXchange Format: Sony XAVC, Canon XF-AVC
-    "flv",     // Flash video
-    "f4v",     // Flash video v2
-    "wmv",     // Windows Media Video
-    "asf",     // Advanced Systems Format
-    "vob",     // DVD object
-    "ogv",     // Ogg video
-    "ogm",     // Ogg media
-    "dv",      // DV
-    "dif",     // DV interchange
-    "divx",    // DivX (AVI family)
-    "y4m",     // YUV4MPEG2 raw stream
-    "swf",     // Flash, only if ffmpeg was built with swf support
-
+    "mp4",  // ISO BMFF
+    "m4v",  // ISO BMFF video
+    "m4b",  // Apple audio-book container, video-capable
+    "mov",  // QuickTime
+    "qt",   // QuickTime, legacy name
+    "3gp",  // 3GPP
+    "3g2",  // 3GPP2
+    "avi",  // RIFF AVI
+    "mkv",  // Matroska
+    "mka",  // Matroska audio (routed as video, ffmpeg demuxes either)
+    "webm", // Matroska subset
+    "mpeg", // MPEG program / elementary stream
+    "mpg",  // MPEG program stream
+    "mpe",  // MPEG program stream
+    "m1v",  // MPEG-1 video
+    "m2v",  // MPEG-2 video
+    "m2ts", // MPEG-2 transport stream (Blu-ray)
+    "mts",  // AVCHD transport stream
+    "ts",   // MPEG-2 transport stream
+    "mxf",  // Material eXchange Format: Sony XAVC, Canon XF-AVC
+    "flv",  // Flash video
+    "f4v",  // Flash video v2
+    "wmv",  // Windows Media Video
+    "asf",  // Advanced Systems Format
+    "vob",  // DVD object
+    "ogv",  // Ogg video
+    "ogm",  // Ogg media
+    "dv",   // DV
+    "dif",  // DV interchange
+    "divx", // DivX (AVI family)
+    "y4m",  // YUV4MPEG2 raw stream
+    "swf",  // Flash, only if ffmpeg was built with swf support
     // Professional camera containers.
     //
     // These are what a cinema or broadcast camera writes when it is not writing
@@ -124,17 +123,17 @@ pub const VIDEO_EXTENSIONS: &[&str] = &[
     // They are grouped here rather than in the consumer list above because
     // finding one in a folder is a strong hint the footage came off a camera
     // card rather than out of a phone or a web download.
-    "r3d",     // REDCODE RAW (RED Komodo, Scarlet, V-Raptor)
-    "rwm",     // REDCODE RAW (legacy)
-    "cine",    // Phantom Cine
-    "osq",     // OSQ (Open Standards Quality)
-    "gxf",     // Grass Valley General eXchange Format
-    "lxf",     // Lytro VR native stream
-    "idcin",   // iDC camera stream
-    "idf",     // iCE Draw
-    "apv",     // APV (Panasonic V-Log raw)
-    "mvc",     // Silicon Imaging SI-7000
-    "cmx",     // Canon Cinema RAW Light
+    "r3d",   // REDCODE RAW (RED Komodo, Scarlet, V-Raptor)
+    "rwm",   // REDCODE RAW (legacy)
+    "cine",  // Phantom Cine
+    "osq",   // OSQ (Open Standards Quality)
+    "gxf",   // Grass Valley General eXchange Format
+    "lxf",   // Lytro VR native stream
+    "idcin", // iDC camera stream
+    "idf",   // iCE Draw
+    "apv",   // APV (Panasonic V-Log raw)
+    "mvc",   // Silicon Imaging SI-7000
+    "cmx",   // Canon Cinema RAW Light
 ];
 
 // Audio containers and raw sample formats.
@@ -157,9 +156,7 @@ pub const AUDIO_EXTENSIONS: &[&str] = &[
     "ac3",  // Dolby Digital
     "eac3", // Dolby Digital Plus
     "dts",  // Digital Theatre System
-    "dtshd",
-    "truehd",
-    "ape",  // Monkey's Audio
+    "dtshd", "truehd", "ape",  // Monkey's Audio
     "wv",   // WavPack
     "mpc",  // Musepack
     "tta",  // True Audio
@@ -179,9 +176,8 @@ pub const AUDIO_EXTENSIONS: &[&str] = &[
 pub const IMAGE_EXTENSIONS: &[&str] = &[
     "jpg", "jpeg", "jpe", "jfif", "png", "apng", "webp", "bmp", "dib", "gif", "tif", "tiff",
     "avif", "heic", "heif", "jxl", "svg", "ico", "cur", "pcx", "tga", "icb", "vda", "vst", "psb",
-    "psd", "pbm", "pgm", "ppm", "pnm", "pam", "exr", "hdr", "dds", "qoi", "farbfeld", "ff",
-    "xpm", "xbm", "wbmp", "cut", "rla", "rle",
-
+    "psd", "pbm", "pgm", "ppm", "pnm", "pam", "exr", "hdr", "dds", "qoi", "farbfeld", "ff", "xpm",
+    "xbm", "wbmp", "cut", "rla", "rle",
     // Camera RAW stills.
     //
     // A photographer shooting stills alongside video lands these on the same
@@ -197,29 +193,29 @@ pub const IMAGE_EXTENSIONS: &[&str] = &[
     // A file this build cannot read is NOT rejected here — it goes to ffmpeg
     // and surfaces ffmpeg's own error. Recognising a format is a claim about
     // which decoder to try, not a promise that it will succeed.
-    "dng",  // Adobe Digital Negative / Leica / Blackmagic CinemaDNG
-    "cr2",  // Canon
-    "cr3",  // Canon (ISO-BMFF layout)
-    "nef",  // Nikon
-    "nrw",  // Nikon
-    "arw",  // Sony
-    "srf",  // Sony, compressed RAW
-    "srm",  // Sony, compressed RAW
-    "rw2",  // Panasonic
-    "orf",  // Olympus / OM System
-    "raf",  // Fujifilm
-    "pef",  // Pentax
-    "3fr",  // Hasselblad
-    "fff",  // Hasselblad
-    "rwl",  // Leica
-    "dcr",  // Kodak
-    "kdc",  // Kodak
-    "mrw",  // Minolta
-    "erf",  // Epson
-    "mef",  // Mamiya
-    "mos",  // Leaf
-    "x3f",  // Sigma
-    "iiq",  // Phase One
+    "dng", // Adobe Digital Negative / Leica / Blackmagic CinemaDNG
+    "cr2", // Canon
+    "cr3", // Canon (ISO-BMFF layout)
+    "nef", // Nikon
+    "nrw", // Nikon
+    "arw", // Sony
+    "srf", // Sony, compressed RAW
+    "srm", // Sony, compressed RAW
+    "rw2", // Panasonic
+    "orf", // Olympus / OM System
+    "raf", // Fujifilm
+    "pef", // Pentax
+    "3fr", // Hasselblad
+    "fff", // Hasselblad
+    "rwl", // Leica
+    "dcr", // Kodak
+    "kdc", // Kodak
+    "mrw", // Minolta
+    "erf", // Epson
+    "mef", // Mamiya
+    "mos", // Leaf
+    "x3f", // Sigma
+    "iiq", // Phase One
 ];
 
 // Captions, subtitles, projects and interchange documents.
@@ -288,7 +284,10 @@ pub fn class_for_path(path: &Path) -> MediaClass {
 /// uses to decide between a fixed default duration and the media's real
 /// duration.
 pub fn is_animated_image_format(ext: &str) -> bool {
-    matches!(normalize_extension(ext).as_str(), "gif" | "apng" | "webp" | "png")
+    matches!(
+        normalize_extension(ext).as_str(),
+        "gif" | "apng" | "webp" | "png"
+    )
 }
 
 /// MIME type for an extension.
@@ -535,7 +534,8 @@ fn video_from_magic(bytes: &[u8]) -> Option<MediaClass> {
         return Some(MediaClass::Video);
     }
     // MPEG program stream / video elementary stream.
-    if starts_with(bytes, &[0x00, 0x00, 0x01, 0xBA]) || starts_with(bytes, &[0x00, 0x00, 0x01, 0xB3])
+    if starts_with(bytes, &[0x00, 0x00, 0x01, 0xBA])
+        || starts_with(bytes, &[0x00, 0x00, 0x01, 0xB3])
     {
         return Some(MediaClass::Video);
     }
@@ -741,7 +741,10 @@ mod tests {
     #[test]
     fn magic_bytes_cover_the_hard_containers() {
         let cases: &[(&[u8], MediaClass)] = &[
-            (&[0x00, 0x00, 0x00, 0x18, b'f', b't', b'y', b'p'], MediaClass::Video),
+            (
+                &[0x00, 0x00, 0x00, 0x18, b'f', b't', b'y', b'p'],
+                MediaClass::Video,
+            ),
             (&[0x1A, 0x45, 0xDF, 0xA3], MediaClass::Video),
             (&[0x06, 0x0E, 0x2B, 0x34], MediaClass::Video),
             (&[b'F', b'L', b'V', 0x01], MediaClass::Video),
@@ -752,7 +755,10 @@ mod tests {
             (&[0xFF, 0xFB, 0x90, 0x00], MediaClass::Audio),
             (&[0xFF, 0xF1, 0x50, 0x80], MediaClass::Audio),
             (&[b'M', b'T', b'h', b'd'], MediaClass::Audio),
-            (&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A], MediaClass::Image),
+            (
+                &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A],
+                MediaClass::Image,
+            ),
             (&[0xFF, 0xD8, 0xFF, 0xE0], MediaClass::Image),
             (&[b'G', b'I', b'F', b'8'], MediaClass::Image),
         ];
@@ -791,7 +797,9 @@ mod tests {
     #[test]
     fn riff_without_a_form_type_still_classifies() {
         // AVI is the common case; the point is it must not return None.
-        let bytes = [b'R', b'I', b'F', b'F', 0x10, 0x00, 0x00, 0x00, b'A', b'V', b'I', b' '];
+        let bytes = [
+            b'R', b'I', b'F', b'F', 0x10, 0x00, 0x00, 0x00, b'A', b'V', b'I', b' ',
+        ];
         assert_eq!(class_from_magic(&bytes), Some(MediaClass::Video));
     }
 
