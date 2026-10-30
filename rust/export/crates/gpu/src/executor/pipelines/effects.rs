@@ -3,7 +3,10 @@
 use super::super::*;
 
 impl RenderGraphExecutor {
-    pub(crate) fn get_or_create_perspective_pipeline(&mut self, kind: &str) -> Result<Arc<PipelinePair>> {
+    pub(crate) fn get_or_create_perspective_pipeline(
+        &mut self,
+        kind: &str,
+    ) -> Result<Arc<PipelinePair>> {
         if let Some(arc) = self.perspective_pipelines.get(kind) {
             return Ok(Arc::clone(arc));
         }
@@ -77,7 +80,10 @@ impl RenderGraphExecutor {
         Ok(pair)
     }
 
-    pub(crate) fn get_or_create_distortion_pipeline(&mut self, kind: &str) -> Result<Arc<PipelinePair>> {
+    pub(crate) fn get_or_create_distortion_pipeline(
+        &mut self,
+        kind: &str,
+    ) -> Result<Arc<PipelinePair>> {
         if let Some(arc) = self.distortion_pipelines.get(kind) {
             return Ok(Arc::clone(arc));
         }
@@ -151,7 +157,10 @@ impl RenderGraphExecutor {
         Ok(pair)
     }
 
-    pub(crate) fn get_or_create_overlay_pipeline(&mut self, kind: &str) -> Result<Arc<PipelinePair>> {
+    pub(crate) fn get_or_create_overlay_pipeline(
+        &mut self,
+        kind: &str,
+    ) -> Result<Arc<PipelinePair>> {
         if let Some(arc) = self.overlay_pipelines.get(kind) {
             return Ok(Arc::clone(arc));
         }
@@ -298,7 +307,10 @@ impl RenderGraphExecutor {
         Ok(pair)
     }
 
-    pub(crate) fn get_or_create_transform_pipeline(&mut self, kind: &str) -> Result<Arc<PipelinePair>> {
+    pub(crate) fn get_or_create_transform_pipeline(
+        &mut self,
+        kind: &str,
+    ) -> Result<Arc<PipelinePair>> {
         if let Some(arc) = self.transform_pipelines.get(kind) {
             return Ok(Arc::clone(arc));
         }
@@ -499,5 +511,4 @@ impl RenderGraphExecutor {
         self.effect_pipelines.insert(key, pair.clone());
         Ok(pair)
     }
-
 }
