@@ -9,24 +9,50 @@
  * RUN: node --import tsx --test tests/ai-trace-contract.test.ts
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 // Tests run with cwd = apps/editor-ui, so the native shell and the repo-root
 // verifier are one and two levels up respectively.
-const GATEWAY = "../desktop/src-tauri/src/ai/gateway.rs";
-const TRACE = "../desktop/src-tauri/src/ai/trace.rs";
-const LIB = "../desktop/src-tauri/src/lib.rs";
+const NATIVE = "../desktop/src-tauri/src";
+const GATEWAY = `${NATIVE}/ai/gateway`; // directory: post-split gateway modules
+const TRACE = `${NATIVE}/ai/trace.rs`;
+const LIB = `${NATIVE}/lib.rs`;
+const APP = `${NATIVE}/app.rs`;
+const COMMANDS = `${NATIVE}/commands`;
 const WEBVIEW = "src/features/editor/ai/runtime/ai-trace.ts";
 const CHAT = "src/features/editor/ai/hooks/use-agent-chat.ts";
 const MODEL = "src/features/editor/ai/gateway/gateway-model.ts";
-const SEARCH = "../desktop/src-tauri/src/browser/search.rs";
-const RUNTIME = "../desktop/src-tauri/src/browser/runtime.rs";
-const HOST = "../desktop/src-tauri/src/browser/host.rs";
+const SEARCH = `${NATIVE}/browser/search.rs`;
+const RUNTIME = `${NATIVE}/browser/runtime`;
+const HOST = `${NATIVE}/browser/host`;
 const ALLOWLIST = "../../verify/bridge-wiring-allowlist.json";
 
+/** Module roots are thin; the bodies live in per-concern submodules. */
+const readTree = (dir: string): string =>
+	readdirSync(dir, { withFileTypes: true })
+		.sort((a, b) => (a.name < b.name ? -1 : 1))
+		.map((entry) => {
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) return readTree(full);
+			return entry.name.endsWith(".rs") ? readFileSync(full, "utf8") : "";
+		})
+		.join("\n");
+
+const readNative = (dir: string) => {
+	const root = `${dir}.rs`;
+	return existsSync(root)
+		? `${readFileSync(root, "utf8")}\n${readTree(dir)}`
+		: readTree(dir);
+};
+
 test("TRACE-SURFACE: both commands are defined and registered", () => {
-	const lib = readFileSync(LIB, "utf8");
+	const lib = [
+		readFileSync(LIB, "utf8"),
+		readFileSync(APP, "utf8"),
+		readTree(COMMANDS),
+	].join("\n");
 	for (const cmd of ["octavius_ai_trace", "octavius_ai_trace_path"]) {
 		// These are deliberately synchronous: they touch no await point, so a
 		// tracing call can never stall or reorder a request.
@@ -75,7 +101,7 @@ test("TRACE-DURABLE: the native sink is a file, not stdout only", () => {
 });
 
 test("TRACE-STAGES: every hang boundary is instrumented on the native side", () => {
-	const gw = readFileSync(GATEWAY, "utf8");
+	const gw = readNative(GATEWAY);
 	for (const event of [
 		"stream-start",
 		"pre-stream-ready",
@@ -95,7 +121,7 @@ test("TRACE-STAGES: every hang boundary is instrumented on the native side", () 
 });
 
 test("TRACE-TOKENS: stream-end reports token in/out and per-kind counts", () => {
-	const gw = readFileSync(GATEWAY, "utf8");
+	const gw = readNative(GATEWAY);
 	const end = gw.slice(gw.indexOf('"stream-end"'));
 	for (const field of [
 		"tok_in",
@@ -263,7 +289,7 @@ test("TRACE-BROWSER: browser startup and readiness are traced", () => {
 	// The equivalent evidence now lives in the host, and it is better evidence: a
 	// WebView2 environment failure names its HRESULT and its stage, which is
 	// exactly what "the browser is black" needed and never had.
-	const host = readFileSync(HOST, "utf8");
+	const host = readNative(HOST);
 	for (const event of [
 		"browser-env-stage",
 		"browser-surface",
@@ -298,14 +324,17 @@ test("TRACE-BROWSER: browser startup and readiness are traced", () => {
 	);
 
 	// And nothing may have quietly reintroduced a process launch in its place.
-	assert.doesNotMatch(host, /Command::new/, "the host must never spawn a process");
+	assert.doesNotMatch(
+		host,
+		/Command::new/,
+		"the host must never spawn a process",
+	);
 	assert.doesNotMatch(
 		host,
 		/browser-start|browser-cdp-ready|browser-worker-/,
 		"a launch-trace event reappeared; the host has no launch phase",
 	);
 });
-
 
 test("BROWSER-HEAL: a poisoned profile is quarantined ONCE, by rename, and never deleted", () => {
 	// Reproduced 3/3 against the external Chromium: a real profile killed launch
@@ -318,14 +347,10 @@ test("BROWSER-HEAL: a poisoned profile is quarantined ONCE, by rename, and never
 	// path in `runtime.rs`, and it now lives in `BrowserHost::ensure`, which is
 	// the only thing that creates the environment. Dropping it silently would
 	// have been a robustness regression, not a removal.
-	const host = readFileSync(HOST, "utf8");
-	const runtime = readFileSync(RUNTIME, "utf8");
+	const host = readNative(HOST);
+	const runtime = readNative(RUNTIME);
 
-	assert.match(
-		host,
-		/fn quarantine_profile/,
-		"a profile self-heal must exist",
-	);
+	assert.match(host, /fn quarantine_profile/, "a profile self-heal must exist");
 	assert.match(
 		host,
 		/std::fs::rename\(&default, &target\)/,
@@ -375,7 +400,7 @@ test("BROWSER-HEAL: a missing runtime is never healed by touching the profile", 
 	// session this whole design is built around. `HOST_RUNTIME_BROKEN` is
 	// therefore exempt from the self-heal, and that exemption is asserted here
 	// rather than left to a comment.
-	const host = readFileSync(HOST, "utf8");
+	const host = readNative(HOST);
 	assert.match(
 		host,
 		/let runtime_broken = error\.starts_with\(HOST_RUNTIME_BROKEN\);/,
