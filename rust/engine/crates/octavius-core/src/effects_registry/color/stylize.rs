@@ -2,7 +2,6 @@
 use crate::effects::{EffectControl, EffectControlType, EffectDefault, VideoEffectDef};
 use crate::effects_registry::macros::*;
 
-
 static CTL_TINT: &[EffectControl] = &[
     EffectControl {
         key: "mapBlack",
@@ -65,7 +64,16 @@ static CTL_VIGNETTE: &[EffectControl] = &[
         Some("%"),
         true
     ),
-    rng!("midpoint", "Midpoint", 50.0, 0.0, 100.0, 1.0, Some("%"), true),
+    rng!(
+        "midpoint",
+        "Midpoint",
+        50.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
     rng!(
         "roundness",
         "Roundness",
@@ -104,16 +112,7 @@ static CTL_ROUNDED_CROP: &[EffectControl] = &[
     rng!("left", "Left", 0.0, 0.0, 100.0, 0.5, Some("%"), true),
     rng!("top", "Top", 0.0, 0.0, 100.0, 0.5, Some("%"), true),
     rng!("right", "Right", 0.0, 0.0, 100.0, 0.5, Some("%"), true),
-    rng!(
-        "bottom",
-        "Bottom",
-        0.0,
-        0.0,
-        100.0,
-        0.5,
-        Some("%"),
-        true
-    ),
+    rng!("bottom", "Bottom", 0.0, 0.0, 100.0, 0.5, Some("%"), true),
     rng!(
         "radius",
         "Roundness",
@@ -124,16 +123,7 @@ static CTL_ROUNDED_CROP: &[EffectControl] = &[
         Some("px"),
         true
     ),
-    rng!(
-        "feather",
-        "Feather",
-        0.0,
-        0.0,
-        200.0,
-        1.0,
-        Some("px"),
-        true
-    ),
+    rng!("feather", "Feather", 0.0, 0.0, 200.0, 1.0, Some("px"), true),
     rng!(
         "border",
         "Border Width",
@@ -168,7 +158,16 @@ pub(crate) static DEF_ROUNDED_CROP: VideoEffectDef = VideoEffectDef {
 };
 
 static CTL_LEAVE_COLOR: &[EffectControl] = &[
-    rng!("amount", "Amount to Decolor", 0.0, 0.0, 100.0, 1.0, Some("%"), true),
+    rng!(
+        "amount",
+        "Amount to Decolor",
+        0.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
     EffectControl {
         key: "color",
         label: "Color To Leave",
@@ -181,8 +180,26 @@ static CTL_LEAVE_COLOR: &[EffectControl] = &[
         options: &[],
         animatable: false,
     },
-    rng!("tolerance", "Tolerance", 15.0, 0.0, 100.0, 1.0, Some("%"), true),
-    rng!("softness", "Edge Softness", 0.0, 0.0, 100.0, 1.0, Some("%"), true),
+    rng!(
+        "tolerance",
+        "Tolerance",
+        15.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
+    rng!(
+        "softness",
+        "Edge Softness",
+        0.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
 ];
 pub(crate) static DEF_LEAVE_COLOR: VideoEffectDef = VideoEffectDef {
     id: "image-leave-color",
@@ -219,8 +236,26 @@ static CTL_CHANGE_TO_COLOR: &[EffectControl] = &[
         options: &[],
         animatable: false,
     },
-    rng!("hueTolerance", "Hue Tolerance", 5.0, 0.0, 100.0, 1.0, Some("%"), true),
-    rng!("softness", "Softness", 50.0, 0.0, 100.0, 1.0, Some("%"), true),
+    rng!(
+        "hueTolerance",
+        "Hue Tolerance",
+        5.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
+    rng!(
+        "softness",
+        "Softness",
+        50.0,
+        0.0,
+        100.0,
+        1.0,
+        Some("%"),
+        true
+    ),
 ];
 pub(crate) static DEF_CHANGE_TO_COLOR: VideoEffectDef = VideoEffectDef {
     id: "image-change-to-color",
