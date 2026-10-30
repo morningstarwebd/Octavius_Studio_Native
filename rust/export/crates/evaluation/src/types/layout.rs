@@ -1,5 +1,5 @@
-use serde::Serialize;
 use super::*;
+use serde::Serialize;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct WordLayout {
@@ -332,4 +332,3 @@ pub struct TypographyStyle {
     /// Box background gradient (from word.box.gradient).
     pub background_gradient: Option<TextGradient>,
 }
-
