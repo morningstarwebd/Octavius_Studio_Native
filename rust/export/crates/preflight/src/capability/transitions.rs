@@ -1,4 +1,3 @@
-
 #[derive(Debug, Clone, Hash, Eq, PartialEq)]
 pub enum TransitionKind {
     CrossDissolve,
@@ -349,9 +348,9 @@ impl TransitionKind {
             "dip-to-white" => Some(TransitionKind::DipToWhite),
             "film-dissolve" => Some(TransitionKind::FilmDissolve),
             "non-additive-dissolve" => Some(TransitionKind::NonAdditiveDissolve),
-    "burn-alpha" => Some(TransitionKind::BurnAlpha),
-    "dip-to-color" => Some(TransitionKind::DipToColor),
-    "luma-fade" => Some(TransitionKind::LumaFade),
+            "burn-alpha" => Some(TransitionKind::BurnAlpha),
+            "dip-to-color" => Some(TransitionKind::DipToColor),
+            "luma-fade" => Some(TransitionKind::LumaFade),
             "wipe" => Some(TransitionKind::Wipe),
             "random-wipe" => Some(TransitionKind::RandomWipe),
             "slide" => Some(TransitionKind::Slide),
@@ -504,4 +503,3 @@ impl TransitionKind {
         }
     }
 }
-
