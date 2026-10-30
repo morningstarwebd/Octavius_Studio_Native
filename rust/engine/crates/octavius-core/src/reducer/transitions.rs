@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::model::{
-    Clip, ClipType, Project,
-    Transition, TransitionAlignment, TransitionEasing, TransitionHandles, TransitionPlacement,
+    Clip, ClipType, Project, Transition, TransitionAlignment, TransitionEasing, TransitionHandles,
+    TransitionPlacement,
 };
 use std::collections::HashMap;
 
