@@ -57,17 +57,21 @@ pub use deps::{
 pub use encoder::{probe_segment, PreviewSegmentEncoder};
 pub use error::{PlanError, PreviewError};
 pub use fps::FpsKey;
-pub use key::{expected_segment_key, ExpectedKeyMemo, PreviewSegmentKey, PREVIEW_CACHE_SCHEMA_VERSION};
+pub use key::{
+    expected_segment_key, ExpectedKeyMemo, PreviewSegmentKey, PREVIEW_CACHE_SCHEMA_VERSION,
+};
 pub use manifest::{
     PersistedArtifactStatus, PreviewSegmentManifest, PreviewSegmentState, PreviewSegmentStatus,
     SegmentProvenance,
 };
 pub use profile::{build_profile, scaled_canvas, PreviewQualityTier, PreviewRenderProfile};
-pub use queue::{ChunkJob, EnqueueOutcome, PreviewJob, PreviewJobPriority, PreviewJobState, PreviewRenderQueue};
+pub use queue::{
+    ChunkJob, EnqueueOutcome, PreviewJob, PreviewJobPriority, PreviewJobState, PreviewRenderQueue,
+};
 pub use reader::{DecodedFrame, SegmentSequentialReader};
 pub use store::{CachePolicy, PreviewArtifactStore, ReaderLease, ReconcileReport};
 pub use table::{ChunkStatus, ChunkStatusTable, StatusTableHolder};
-pub use time::{FrameRange, plan_chunks};
+pub use time::{plan_chunks, FrameRange};
 
 /// The renderer implementation version.
 ///
