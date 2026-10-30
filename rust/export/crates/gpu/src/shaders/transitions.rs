@@ -877,4 +877,3 @@ fn fs_fi_chaos(input: VertexOutput) -> @location(0) vec4<f32> {
 }
 
 ";
-
