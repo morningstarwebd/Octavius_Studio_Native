@@ -1,7 +1,7 @@
-use std::collections::HashMap;
+use super::helpers::*;
 use ner_gpu::RenderGraphExecutor;
 use ner_render_graph::types::*;
-use super::helpers::*;
+use std::collections::HashMap;
 
 fn dissolve_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph {
     RenderGraph {
@@ -39,7 +39,6 @@ fn dissolve_transition_graph(progress: f64, w: u32, h: u32) -> RenderGraph {
         color_space: ColorSpace::Srgb,
     }
 }
-
 
 #[tokio::test]
 async fn test_dissolve_transition_half() {
@@ -92,7 +91,6 @@ async fn test_dissolve_transition_full_b() {
         assert_eq!(chunk[3], 255);
     }
 }
-
 
 fn push_transition_graph(progress: f64, direction: f64, w: u32, h: u32) -> RenderGraph {
     RenderGraph {
