@@ -58,7 +58,12 @@ fn cursor_candidates(project: &ProjectState) -> Vec<CursorCandidate> {
     let mut candidates = Vec::new();
     for clip in &project.clips {
         if clip.clip_type != ClipType::Audio {
-            if let Some(src) = clip.details.get("src").and_then(|v| v.as_str()).map(str::trim) {
+            if let Some(src) = clip
+                .details
+                .get("src")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+            {
                 if !src.is_empty() {
                     candidates.push(CursorCandidate::new(
                         src,
@@ -71,7 +76,12 @@ fn cursor_candidates(project: &ProjectState) -> Vec<CursorCandidate> {
         }
         for entry in &clip.merged_clip_data {
             if entry.clip_type != ClipType::Audio {
-                if let Some(src) = entry.details.get("src").and_then(|v| v.as_str()).map(str::trim) {
+                if let Some(src) = entry
+                    .details
+                    .get("src")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                {
                     if !src.is_empty() {
                         candidates.push(CursorCandidate::new(
                             src,
