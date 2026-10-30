@@ -145,10 +145,7 @@ impl Drop for PreviewSegmentEncoder {
 }
 
 /// Probe an encoded segment with ffprobe.
-pub fn probe_segment(
-    ffprobe: &Path,
-    path: &Path,
-) -> Result<SegmentProbe, PreviewError> {
+pub fn probe_segment(ffprobe: &Path, path: &Path) -> Result<SegmentProbe, PreviewError> {
     let output = Command::new(ffprobe)
         .args(PreviewCodecPolicy::probe_argv(path))
         .output()
