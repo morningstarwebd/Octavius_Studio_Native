@@ -1,6 +1,6 @@
-pub mod core;
 pub mod clips;
-pub mod effects;
 pub mod composite;
+pub mod core;
+pub mod effects;
 
 pub(crate) use core::*;
