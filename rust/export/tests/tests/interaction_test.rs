@@ -457,6 +457,7 @@ async fn interaction_cpu_hsl_blend_mode_succeeds() {
         transition_pair_clip_id: None,
         transition_progress: 0.0,
         transition_is_incoming: false,
+        recordly: None,
     };
 
     let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
@@ -538,6 +539,7 @@ async fn interaction_cpu_rejects_unknown_effect() {
         transition_pair_clip_id: None,
         transition_progress: 0.0,
         transition_is_incoming: false,
+        recordly: None,
     };
 
     let frame = EvaluatedFrame {
