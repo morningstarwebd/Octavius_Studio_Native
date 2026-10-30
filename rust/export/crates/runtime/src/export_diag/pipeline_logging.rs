@@ -4,9 +4,9 @@ use ner_protocol::messages::*;
 use ner_render_graph::types::{EffectOp, RenderGraph, RenderNode};
 
 use super::context::{
-    average_rgba, diag_enabled, full_checksum, send_frame, should_log_frame, ExportDiagnosticState, StageStatus,
+    average_rgba, diag_enabled, full_checksum, send_frame, should_log_frame, ExportDiagnosticState,
+    StageStatus,
 };
-
 
 pub async fn log_evaluation_frame(
     frame_idx: u64,
@@ -573,4 +573,3 @@ pub fn log_export_report(
 // `WordLayout` types â€” across the Snapshot â†’ Evaluator â†’ RenderGraph stages and
 // flags where a value is lost or drifts. No pipeline stage is ever modified to
 // make these diagnostics pass.
-
