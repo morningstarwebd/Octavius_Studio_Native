@@ -28,7 +28,7 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use super::frame::Ctx;
-use super::{Tx, add_light, mix, paint, smoothstep};
+use super::{add_light, mix, paint, smoothstep, Tx};
 
 /// The donor transition ids this file owns.
 pub const KINDS: &[&str] = &[
@@ -63,8 +63,8 @@ pub struct WipeStyle {
 
 impl WipeStyle {
     pub(crate) fn of(t: &Tx<'_>) -> Self {
-        let aa = [0.5, 1.0, 1.75, 2.5][t.choice("antialias").min(3) as usize]
-            * t.scale.clamp(0.25, 1.0);
+        let aa =
+            [0.5, 1.0, 1.75, 2.5][t.choice("antialias").min(3) as usize] * t.scale.clamp(0.25, 1.0);
         WipeStyle {
             feather: t.px("feather"),
             border: t.px("border_width"),
@@ -325,7 +325,9 @@ pub fn apply(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
             })
         }
         // Legacy wipes rebuilt on the field engine (border / anti-aliasing / centre).
-        "iris_round" => field_wipe(c, st, move |x, y| ((x - cx).powi(2) + (y - cy).powi(2)).sqrt()),
+        "iris_round" => field_wipe(c, st, move |x, y| {
+            ((x - cx).powi(2) + (y - cy).powi(2)).sqrt()
+        }),
         "iris_box" => field_wipe(c, st, move |x, y| (x - cx).abs().max((y - cy).abs() * asp)),
         "iris_diamond" => field_wipe(c, st, move |x, y| (x - cx).abs() + (y - cy).abs() * asp),
         "iris_cross" => field_wipe(c, st, move |x, y| {
@@ -410,11 +412,7 @@ mod tests {
         let fa = Frame::new(W, H, &a);
         let fb = Frame::new(W, H, &b);
         let tx = Tx::new(id, p, params, W, H);
-        let ctx = Ctx {
-            tx,
-            a: fa,
-            b: fb,
-        };
+        let ctx = Ctx { tx, a: fa, b: fb };
         apply(id, &ctx).expect("the wipe must render")
     }
 
