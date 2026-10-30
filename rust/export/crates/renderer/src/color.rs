@@ -626,7 +626,13 @@ pub(crate) fn css_vignette(pixels: &mut [u8], width: u32, height: u32, amount: f
 
 /// Inner rectangular frame band (CSS `outline` with negative offset): a solid
 /// color band of `size_px` inside all four edges composited over the content.
-pub(crate) fn css_ring_band(pixels: &mut [u8], width: u32, height: u32, size_px: f32, color: [f32; 3]) {
+pub(crate) fn css_ring_band(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    size_px: f32,
+    color: [f32; 3],
+) {
     let s = size_px.round().max(0.0) as i64;
     if s <= 0 {
         return;
@@ -645,4 +651,3 @@ pub(crate) fn css_ring_band(pixels: &mut [u8], width: u32, height: u32, size_px:
         }
     }
 }
-
