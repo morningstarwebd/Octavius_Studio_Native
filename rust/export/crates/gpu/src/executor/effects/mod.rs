@@ -1,7 +1,7 @@
 //! Effect processing subsystem, WGSL shader generation, and parameter packing.
 
-pub mod shader;
 pub mod params;
+pub mod shader;
 
 use super::*;
 
@@ -182,5 +182,4 @@ impl RenderGraphExecutor {
 
         Ok(current_tex)
     }
-
 }
