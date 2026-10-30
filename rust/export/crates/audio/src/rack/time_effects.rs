@@ -1,5 +1,5 @@
-use crate::dsp::{db_to_gain, fft, Biquad, BiquadType};
 use super::types::*;
+use crate::dsp::{db_to_gain, fft, Biquad, BiquadType};
 
 pub struct Delay {
     pub ping_pong: bool,
@@ -140,8 +140,6 @@ pub(crate) fn lfo_wave(triangle: bool, phase: f64) -> f32 {
     }
 }
 
-
-
 pub struct MultitapDelay;
 impl Stage for MultitapDelay {
     fn tail_seconds(&self, auto: &EffectAutomation) -> f64 {
@@ -184,7 +182,8 @@ impl Stage for MultitapDelay {
             let mut lv = [0.0f32; 4];
             for k in 0..4 {
                 tm[k] = auto.value(&format!("delay{}Ms", k + 1), t_ms, 250.0 * (k + 1) as f64);
-                fb[k] = (auto.value(&format!("feedback{}", k + 1), t_ms, 0.0) / 100.0).clamp(0.0, 0.95) as f32;
+                fb[k] = (auto.value(&format!("feedback{}", k + 1), t_ms, 0.0) / 100.0)
+                    .clamp(0.0, 0.95) as f32;
                 let l = auto.value(&format!("level{}Db", k + 1), t_ms, -6.0 - 3.0 * k as f64);
                 lv[k] = if l <= -96.0 { 0.0 } else { db_to_gain(l) };
             }
@@ -311,7 +310,6 @@ impl Stage for AnalogDelay {
 /// RMS detector, 10 dB soft knee, program-dependent release, tanh
 /// saturation (`tanh(kx)/k`, k = 1/2). Stereo-linked.
 
-
 pub struct Reverb {
     pub room_size: String,
 }
@@ -331,7 +329,12 @@ fn build_ir(room_size: &str, decay_sec: f64, damping: f64, sr: f64) -> (Vec<f32>
         .find(|(k, _)| *k == room_size)
         .map(|(_, d)| *d)
         .unwrap_or(0.6);
-    let seconds = (if decay_sec > 0.0 { decay_sec } else { preset_decay }).clamp(0.05, 8.0);
+    let seconds = (if decay_sec > 0.0 {
+        decay_sec
+    } else {
+        preset_decay
+    })
+    .clamp(0.05, 8.0);
     let len = ((sr * seconds) as usize).max(1);
     // xorshift32 — identical to the TS xorshift bit sequence.
     let mut seed: i32 = (0x9e37_79b9u32 ^ (len as u32)) as i32;
@@ -459,4 +462,3 @@ fn convolve(input: &[f32], ir: &[f32], pre_delay: usize) -> Vec<f32> {
 }
 
 // ─── 5.2 Peak normalize (measured in builder) ──────────────────────────────
-
