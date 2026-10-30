@@ -1,8 +1,8 @@
-use std::collections::HashMap;
-use std::sync::Arc;
+use super::helpers::*;
 use ner_decoder::FrameProvider;
 use ner_evaluation::types::*;
-use super::helpers::*;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 #[test]
 fn coverage_cpu_text_renders_glyphs() {
@@ -165,6 +165,7 @@ fn coverage_cpu_text_renders_glyphs() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }],
     };
     let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
@@ -342,6 +343,7 @@ fn coverage_cpu_text_with_background() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }],
     };
     let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
@@ -522,6 +524,7 @@ fn coverage_cpu_text_opacity() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }],
     };
     let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
@@ -769,6 +772,7 @@ fn coverage_cpu_text_multiple_words() {
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }],
     };
     let providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
