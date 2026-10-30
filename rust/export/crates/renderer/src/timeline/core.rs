@@ -1,14 +1,14 @@
+use crate::*;
+use anyhow::Result;
+use ner_decoder::FrameProvider;
+use ner_evaluation::text_renderer::FontStore;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
-use anyhow::Result;
-use ner_decoder::FrameProvider;
-use ner_evaluation::text_renderer::FontStore;
 use tracing::debug;
-use crate::*;
 
 impl TimelineRenderer {
     /// Fetch the decoded frame at `time_ms` for `src` through the shared
@@ -27,7 +27,11 @@ impl TimelineRenderer {
         // Clamp to the source duration when the provider knows it (same
         // hold-last-frame semantic as the sequential media path).
         let dur = provider.duration_ms();
-        let t = if dur > 0.0 { time_ms.max(0.0).min(dur) } else { time_ms.max(0.0) };
+        let t = if dur > 0.0 {
+            time_ms.max(0.0).min(dur)
+        } else {
+            time_ms.max(0.0)
+        };
         let key = (src.to_string(), t.round() as i64);
         let mut cache = self
             .temporal_frame_cache
@@ -604,5 +608,4 @@ impl TimelineRenderer {
             timings,
         ))
     }
-
 }
