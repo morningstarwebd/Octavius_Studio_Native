@@ -1,7 +1,7 @@
-use crate::dsp::{db_to_gain, fft, Biquad, BiquadCoeffs, BiquadType};
 use super::dynamics::Limiter;
 use super::time_effects::{delay_read_linear, lfo_wave};
 use super::types::*;
+use crate::dsp::{db_to_gain, fft, Biquad, BiquadCoeffs, BiquadType};
 
 pub struct Chorus {
     pub triangle: bool,
@@ -135,18 +135,38 @@ impl Stage for Phaser {
             // Re-coeff every stage around its own center (host modulation
             // edges; swing capped so stages stay >= 20 Hz).
             for (s, ap) in ap_l.iter_mut().enumerate() {
-                let pos = if stages > 1 { s as f64 / (stages - 1) as f64 - 0.5 } else { 0.0 };
+                let pos = if stages > 1 {
+                    s as f64 / (stages - 1) as f64 - 0.5
+                } else {
+                    0.0
+                };
                 let f = (center * 2f64.powf(pos * spread_oct)).max(40.0);
                 let mod_gain = (f * 0.9).min((f - 20.0).max(0.0));
                 let fs = (f + sweep * mod_gain).max(20.0);
-                ap.set_coeffs(crate::dsp::rbj_coeffs(BiquadType::AllPass, fs, 1.0, 0.0, sr));
+                ap.set_coeffs(crate::dsp::rbj_coeffs(
+                    BiquadType::AllPass,
+                    fs,
+                    1.0,
+                    0.0,
+                    sr,
+                ));
             }
             for (s, ap) in ap_r.iter_mut().enumerate() {
-                let pos = if stages > 1 { s as f64 / (stages - 1) as f64 - 0.5 } else { 0.0 };
+                let pos = if stages > 1 {
+                    s as f64 / (stages - 1) as f64 - 0.5
+                } else {
+                    0.0
+                };
                 let f = (center * 2f64.powf(pos * spread_oct)).max(40.0);
                 let mod_gain = (f * 0.9).min((f - 20.0).max(0.0));
                 let fs = (f + sweep * mod_gain).max(20.0);
-                ap.set_coeffs(crate::dsp::rbj_coeffs(BiquadType::AllPass, fs, 1.0, 0.0, sr));
+                ap.set_coeffs(crate::dsp::rbj_coeffs(
+                    BiquadType::AllPass,
+                    fs,
+                    1.0,
+                    0.0,
+                    sr,
+                ));
             }
             let li = i % loop_d;
             let xl = buf.l[i] + fb * loop_l[li];
@@ -195,13 +215,13 @@ impl GraphicEq {
                 31.5, 63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0,
             ],
             20 => &[
-                31.5, 44.0, 63.0, 88.0, 125.0, 177.0, 250.0, 355.0, 500.0, 710.0, 1000.0,
-                1400.0, 2000.0, 2800.0, 4000.0, 5600.0, 8000.0, 11200.0, 16000.0, 22400.0,
+                31.5, 44.0, 63.0, 88.0, 125.0, 177.0, 250.0, 355.0, 500.0, 710.0, 1000.0, 1400.0,
+                2000.0, 2800.0, 4000.0, 5600.0, 8000.0, 11200.0, 16000.0, 22400.0,
             ],
             _ => &[
-                25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0,
-                315.0, 400.0, 500.0, 630.0, 800.0, 1000.0, 1250.0, 1600.0, 2000.0, 2500.0,
-                3150.0, 4000.0, 5000.0, 6300.0, 8000.0, 10000.0, 12500.0, 16000.0, 20000.0,
+                25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 315.0,
+                400.0, 500.0, 630.0, 800.0, 1000.0, 1250.0, 1600.0, 2000.0, 2500.0, 3150.0, 4000.0,
+                5000.0, 6300.0, 8000.0, 10000.0, 12500.0, 16000.0, 20000.0,
             ],
         }
     }
@@ -216,8 +236,20 @@ impl GraphicEq {
 impl Stage for GraphicEq {
     fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
         let n = self.band_count.clamp(10, 30);
-        let freqs = Self::freqs(if n <= 10 { 10 } else if n <= 20 { 20 } else { 30 });
-        let q = Self::q(if n <= 10 { 10 } else if n <= 20 { 20 } else { 30 });
+        let freqs = Self::freqs(if n <= 10 {
+            10
+        } else if n <= 20 {
+            20
+        } else {
+            30
+        });
+        let q = Self::q(if n <= 10 {
+            10
+        } else if n <= 20 {
+            20
+        } else {
+            30
+        });
         let nb = freqs.len();
         let mut bands_l: Vec<Biquad> = Vec::with_capacity(nb);
         let mut bands_r: Vec<Biquad> = Vec::with_capacity(nb);
@@ -254,7 +286,6 @@ impl Stage for GraphicEq {
 /// Four independent feedback delay taps (donor `MultitapDelay`,
 /// `modulation.rs:452-554`): per-tap time/feedback/level + mix.
 
-
 pub struct ChannelMixer;
 impl Stage for ChannelMixer {
     fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
@@ -266,8 +297,16 @@ impl Stage for ChannelMixer {
             let lfr = auto.value("leftFromRightPct", t_ms, 0.0) / 100.0;
             let rfl = auto.value("rightFromLeftPct", t_ms, 0.0) / 100.0;
             let rfr = auto.value("rightFromRightPct", t_ms, 100.0) / 100.0;
-            let il = if auto.bool("invertLeft", false) { -1.0 } else { 1.0 };
-            let ir = if auto.bool("invertRight", false) { -1.0 } else { 1.0 };
+            let il = if auto.bool("invertLeft", false) {
+                -1.0
+            } else {
+                1.0
+            };
+            let ir = if auto.bool("invertRight", false) {
+                -1.0
+            } else {
+                1.0
+            };
             for i in start..end {
                 let (l, r) = (buf.l[i] as f64, buf.r[i] as f64);
                 buf.l[i] = (il * (l * lfl + r * lfr)) as f32;
@@ -321,8 +360,6 @@ impl Stage for StereoTools {
 }
 
 // ─── 5.7 Noise reduction (STFT spectral subtraction, TS mirror) ────────────
-
-
 
 pub struct LoudnessNormalize {
     pub measured_lufs: f64,
@@ -438,8 +475,6 @@ impl Stage for LoudnessNormalize {
 }
 
 // ─── 5.9 De-click (V1: detection + AR repair) ──────────────────────────────
-
-
 
 pub struct Saturation;
 impl Stage for Saturation {
@@ -574,4 +609,3 @@ impl Stage for PitchShift {
 }
 
 // ─── Builder ────────────────────────────────────────────────────────────────
-
