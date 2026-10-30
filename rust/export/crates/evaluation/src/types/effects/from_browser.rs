@@ -1,5 +1,5 @@
-use std::collections::HashMap;
 use super::*;
+use std::collections::HashMap;
 
 impl EffectParams {
     /// Normalize browser-space effect params (already keyframe-resolved,
@@ -1208,4 +1208,3 @@ impl EffectParams {
         p
     }
 }
-
