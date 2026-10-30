@@ -20,7 +20,6 @@ impl StreamingVideoProvider {
         self.last_pts_ms
     }
 
-
     /// How many ffmpeg seeks the PERSISTENT single-frame fallback spent on
     /// tail-zone requests.
     ///
@@ -36,7 +35,6 @@ impl StreamingVideoProvider {
             .map(|provider| provider.tail_attempts())
             .unwrap_or(0)
     }
-
 
     /// Background priming for the live path (see
     /// [`FrameProvider::prime_for`]): runs on the warmer thread, which owns
@@ -163,7 +161,6 @@ impl StreamingVideoProvider {
         }
     }
 
-
     /// Remember the proven end-of-stream floor on the PERSISTENT fallback.
     ///
     /// The one-shot leg is handed an already-clamped position, so it cannot
@@ -181,7 +178,6 @@ impl StreamingVideoProvider {
             provider.note_eos_floor(rescued_pts_ms);
         }
     }
-
 
     /// Resolve a request in the source tail through the single-frame path.
     ///
@@ -238,7 +234,6 @@ impl StreamingVideoProvider {
             }
         }
     }
-
 
     /// Decode the source TAIL off the render thread and memoize it.
     ///
@@ -302,7 +297,6 @@ impl StreamingVideoProvider {
         }
     }
 
-
     /// Known-dead tail read: the lowest source timestamp at/above which the
     /// ladder already failed outright (see `note_dead_tail`).
     pub(crate) fn dead_tail_from(&self) -> Option<f64> {
@@ -311,7 +305,6 @@ impl StreamingVideoProvider {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
-
 
     /// Remember a genuinely dead tail: `rescued_pts_ms` is the older frame
     /// hold-last-frame fell back to, so the tail dies just after it. Folds
@@ -326,14 +319,12 @@ impl StreamingVideoProvider {
         *slot = Some(slot.map_or(floor, |prev| prev.min(floor)));
     }
 
-
     /// Fallback target for a request the dead tail already covers: one frame
     /// earlier, where a real frame exists. Pure so the step-back is testable
     /// without spawning ffmpeg.
     pub(crate) fn dead_tail_step_back(&self, target_ms: f64) -> f64 {
         (target_ms - self.frame_duration_ms()).max(0.0)
     }
-
 
     /// Pure gate for the known-dead short-circuit in `get_frame`: a request
     /// at/above the memoized dead-tail floor skips the spawn+wait episode.
@@ -342,5 +333,4 @@ impl StreamingVideoProvider {
         self.dead_tail_from()
             .is_some_and(|dead_from| target_ms >= dead_from)
     }
-
 }
