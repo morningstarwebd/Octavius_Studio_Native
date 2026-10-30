@@ -1,9 +1,10 @@
 //! GENERATED video effects registry.
 //!
-//! Source-exact transcription of `video-effects.ts`
-//! (`VIDEO_EFFECTS`, 120 entries, order preserved).
+//! Source-exact transcription of `video-effects/base-catalog.ts` +
+//! `video-effects/categories/*` (`VIDEO_EFFECTS_BASE` order, 120 of 122
+//! entries — `posterize-time` and `echo` are temporal and evaluated per frame
+//! in export rather than the per-pixel registry).
 
-pub mod macros;
 pub mod adjust;
 pub mod blur;
 pub mod color;
@@ -12,6 +13,7 @@ pub mod film_impact;
 pub mod generate;
 pub mod keying;
 pub mod lights;
+pub mod macros;
 pub mod stylize;
 pub mod transform;
 pub mod utility;
@@ -49,7 +51,6 @@ pub static VIDEO_EFFECTS: &[&VideoEffectDef] = &[
     &DEF_GAMMA_CORRECTION,
     &DEF_CHANNEL_MIX,
     &DEF_COLOR_REPLACE,
-    &DEF_INVERT,
     &DEF_ASC_CDL,
     &DEF_BRIGHTNESS_EFFECT,
     &DEF_CONTRAST_EFFECT,
@@ -58,6 +59,15 @@ pub static VIDEO_EFFECTS: &[&VideoEffectDef] = &[
     &DEF_COLOR_BALANCE,
     &DEF_LUMETRI_COLOR,
     &DEF_TINT,
+    &DEF_LEAVE_COLOR,
+    &DEF_CHANGE_TO_COLOR,
+    &DEF_ULTRA_KEY,
+    &DEF_COLOR_KEY,
+    &DEF_LUMA_KEY,
+    &DEF_ALPHA_ADJUST,
+    &DEF_LOGO_CUTOUT,
+    &DEF_HORIZONTAL_FLIP,
+    &DEF_VERTICAL_FLIP,
     &DEF_LENS_DISTORTION,
     &DEF_MAGNIFY,
     &DEF_MIRROR,
@@ -67,13 +77,6 @@ pub static VIDEO_EFFECTS: &[&VideoEffectDef] = &[
     &DEF_TWIRL,
     &DEF_WAVE_WARP,
     &DEF_CORNER_PIN,
-    &DEF_ULTRA_KEY,
-    &DEF_COLOR_KEY,
-    &DEF_LUMA_KEY,
-    &DEF_ALPHA_ADJUST,
-    &DEF_LOGO_CUTOUT,
-    &DEF_HORIZONTAL_FLIP,
-    &DEF_VERTICAL_FLIP,
     &DEF_FI_ALPHA_FX,
     &DEF_FI_BLUR_FX,
     &DEF_FI_VIGNETTE_FX,
@@ -100,6 +103,12 @@ pub static VIDEO_EFFECTS: &[&VideoEffectDef] = &[
     &DEF_FIND_EDGES,
     &DEF_STROBE,
     &DEF_STROKE,
+    &DEF_GLOW,
+    &DEF_INVERT,
+    &DEF_MEDIAN,
+    &DEF_ALPHA_GLOW,
+    &DEF_BEVEL_ALPHA,
+    &DEF_BLOCK_DISSOLVE,
     &DEF_ECHO_GLOW,
     &DEF_EDGE_GLOW,
     &DEF_GLINT,
@@ -110,6 +119,14 @@ pub static VIDEO_EFFECTS: &[&VideoEffectDef] = &[
     &DEF_LENS_FLARE,
     &DEF_GRADIENT,
     &DEF_FOUR_COLOR_GRADIENT,
+    &DEF_LIGHTNING,
+    &DEF_RAMP,
+    &DEF_GRID,
+    &DEF_CIRCLE,
+    &DEF_ELLIPSE,
+    &DEF_CHECKERBOARD,
+    &DEF_CELL_PATTERN,
+    &DEF_PAINT_BUCKET,
     &DEF_LONG_SHADOW,
     &DEF_DROP_SHADOW,
     &DEF_BASIC_3D,
@@ -127,28 +144,13 @@ pub static VIDEO_EFFECTS: &[&VideoEffectDef] = &[
     &DEF_ROUNDED_CROP,
     &DEF_CLONE,
     &DEF_AUTO_ALIGN,
-    &DEF_GRID,
-    &DEF_CIRCLE,
     &DEF_REPLICATE,
-    &DEF_MEDIAN,
-    &DEF_RAMP,
     &DEF_CROP,
     &DEF_EDGE_FEATHER,
-    &DEF_LEAVE_COLOR,
-    &DEF_CHANGE_TO_COLOR,
     &DEF_TRANSFORM_FX,
-    &DEF_ELLIPSE,
-    &DEF_CHECKERBOARD,
-    &DEF_CELL_PATTERN,
-    &DEF_PAINT_BUCKET,
-    &DEF_BEVEL_ALPHA,
-    &DEF_ALPHA_GLOW,
-    &DEF_BLOCK_DISSOLVE,
+    &DEF_LINEAR_WIPE,
     &DEF_SIMPLE_TEXT,
     &DEF_TIMECODE,
     &DEF_CLIP_NAME,
     &DEF_METADATA_BURNIN,
-    &DEF_LIGHTNING,
-    &DEF_LINEAR_WIPE,
-    &DEF_GLOW,
 ];
