@@ -493,4 +493,3 @@ fn audio_rack_effect_selects_cpu_backend_instead_of_aborting() {
         );
     }
 }
-
