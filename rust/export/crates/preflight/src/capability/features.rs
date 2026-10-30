@@ -96,7 +96,6 @@ impl BlendModeKind {
     }
 }
 
-
 #[derive(Debug, Clone, Hash, Eq, PartialEq)]
 pub enum MaskType {
     Oval,
@@ -244,4 +243,3 @@ impl ClipTypeKind {
         }
     }
 }
-
