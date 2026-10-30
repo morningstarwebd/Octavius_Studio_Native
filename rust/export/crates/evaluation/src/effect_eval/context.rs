@@ -111,25 +111,25 @@ pub fn clip_progress(clip_time_ms: f64) -> f64 {
 /// temperature.
 ///
 
-    /// Donor easing curves (`vfx/mod.rs:429-437`): Linear, Ease In, Ease Out,
-    /// Ease In and Out. `clamp(0..1)` exactly like the donor.
-    pub fn ease_curve(kind: u32, t: f64) -> f64 {
-        let t = t.clamp(0.0, 1.0);
-        match kind {
-            1 => t * t,
-            2 => 1.0 - (1.0 - t) * (1.0 - t),
-            3 => t * t * (3.0 - 2.0 * t),
-            _ => t,
-        }
+/// Donor easing curves (`vfx/mod.rs:429-437`): Linear, Ease In, Ease Out,
+/// Ease In and Out. `clamp(0..1)` exactly like the donor.
+pub fn ease_curve(kind: u32, t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    match kind {
+        1 => t * t,
+        2 => 1.0 - (1.0 - t) * (1.0 - t),
+        3 => t * t * (3.0 - 2.0 * t),
+        _ => t,
     }
+}
 
-    /// Donor easing choice (EASINGS: Linear, Ease In, Ease Out, Ease In and
-    /// Out) mapped to the kernel's u32 index.
-    pub fn easing_index_opt(s: Option<&str>) -> u32 {
-        match s {
-            Some("ease-in") => 1,
-            Some("ease-out") => 2,
-            Some("ease-in-out") => 3,
-            _ => 0,
-        }
+/// Donor easing choice (EASINGS: Linear, Ease In, Ease Out, Ease In and
+/// Out) mapped to the kernel's u32 index.
+pub fn easing_index_opt(s: Option<&str>) -> u32 {
+    match s {
+        Some("ease-in") => 1,
+        Some("ease-out") => 2,
+        Some("ease-in-out") => 3,
+        _ => 0,
     }
+}
