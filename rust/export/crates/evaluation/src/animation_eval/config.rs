@@ -112,4 +112,3 @@ impl AnimationConfig {
         AnimationConfig { gallery, template }
     }
 }
-
