@@ -36,24 +36,23 @@
 
 #![allow(non_snake_case)]
 
-
-pub mod helpers;
 pub mod clips;
+pub mod helpers;
+pub mod keyframes;
+pub mod reduce;
+pub mod text;
 pub mod tracks;
 pub mod transitions;
 pub mod trim;
-pub mod keyframes;
-pub mod text;
-pub mod reduce;
 
-pub use helpers::*;
 pub use clips::*;
+pub use helpers::*;
+pub(crate) use keyframes::*;
+pub use reduce::*;
+pub use text::*;
 pub(crate) use tracks::*;
 pub use transitions::*;
 pub(crate) use trim::*;
-pub(crate) use keyframes::*;
-pub use text::*;
-pub use reduce::*;
 
 #[cfg(test)]
 mod tests;
