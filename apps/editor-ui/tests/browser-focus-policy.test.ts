@@ -10,10 +10,20 @@
  * RUN: node --import tsx --test tests/browser-focus-policy.test.ts
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
-const host = readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8");
+/** Module roots are thin; the bodies live in per-concern submodules. */
+const readTree = (dir: string): string =>
+	readdirSync(dir, { recursive: true, encoding: "utf8" })
+		.filter((file) => file.endsWith(".rs"))
+		.sort()
+		.map((file) => readFileSync(join(dir, file), "utf8"))
+		.join("\n");
+
+const host = `${readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8")}\n${readTree("../desktop/src-tauri/src/browser/host")}`;
+const lib = `${readFileSync("../desktop/src-tauri/src/lib.rs", "utf8")}\n${readTree("../desktop/src-tauri/src/commands")}`;
 const region = readFileSync(
 	"../desktop/src-tauri/src/browser/region.rs",
 	"utf8",
@@ -88,7 +98,7 @@ test("PHASE 9.2: no window command targets a removed Chromium process handle", (
 	// The dead Phase 1.4 commands addressed an external Chromium HWND. They are
 	// repaired to operate on the embedded child, and nothing resolves a process
 	// handle for a browser that no longer exists.
-	const lib = readFileSync("../desktop/src-tauri/src/lib.rs", "utf8");
+	const lib = `${readFileSync("../desktop/src-tauri/src/lib.rs", "utf8")}\n${readTree("../desktop/src-tauri/src/commands")}`;
 	const front = lib.slice(
 		lib.indexOf("fn octavius_browser_window_front("),
 		lib.indexOf("fn octavius_browser_window_minimize("),
