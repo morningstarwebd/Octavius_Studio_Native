@@ -1,7 +1,5 @@
 use super::types::*;
-use crate::types::{
-    Glow, Stroke, TextGradient, TypographyStyle,
-};
+use crate::types::{Glow, Stroke, TextGradient, TypographyStyle};
 
 /// Single mapper: `TextRenderIR` → `TypographyStyle`. This is the ONLY place a
 /// `TypographyStyle` is produced, and it reads nothing from `clip.details` —
@@ -106,4 +104,3 @@ pub fn ir_to_typography_style(ir: &TextRenderIR, canvas_width: f64) -> Typograph
         background_gradient: ir.background_gradient.clone(),
     }
 }
-
