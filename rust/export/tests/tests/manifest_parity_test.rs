@@ -320,14 +320,8 @@ fn analyzer_accepts_global_grading_both() {
     s.clips.push(video_clip("v1"));
     s.global_grading.enabled = true;
     let report = make_report(&s);
-    assert!(
-        report.gpu_supported,
-        "GPU should support global grading"
-    );
-    assert!(
-        report.cpu_supported,
-        "CPU should support global grading"
-    );
+    assert!(report.gpu_supported, "GPU should support global grading");
+    assert!(report.cpu_supported, "CPU should support global grading");
     assert!(
         report.any_backend_supported(),
         "At least one backend should support global grading"
@@ -427,12 +421,6 @@ fn analyzer_no_backend_rejects() {
         !report.any_backend_supported(),
         "No backend should handle unknown effect"
     );
-    assert!(
-        !report.gpu_supported,
-        "GPU should reject unknown effect"
-    );
-    assert!(
-        !report.cpu_supported,
-        "CPU should reject unknown effect"
-    );
+    assert!(!report.gpu_supported, "GPU should reject unknown effect");
+    assert!(!report.cpu_supported, "CPU should reject unknown effect");
 }
