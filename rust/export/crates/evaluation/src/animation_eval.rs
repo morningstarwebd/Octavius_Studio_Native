@@ -13,7 +13,6 @@
 //! (opacity, offsets, scale, rotation) produced here. They never learn what
 //! "SlideRight", "PopUp", "Flip", etc. mean.
 
-
 pub mod config;
 pub mod easing;
 pub mod pipeline;
