@@ -145,7 +145,10 @@ mod transition_support_tests {
 
         // `morph_cut` IS the donor's plain cross dissolve (donor
         // transitions/mod.rs:21), so it resolves to the cross dissolve.
-        assert_eq!(resolve_donor_transition_alias("morph_cut"), "cross-dissolve");
+        assert_eq!(
+            resolve_donor_transition_alias("morph_cut"),
+            "cross-dissolve"
+        );
         assert_eq!(normalize_transition_kind("morph_cut"), "cross-dissolve");
     }
 }
