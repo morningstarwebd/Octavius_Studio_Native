@@ -30,7 +30,7 @@ pub mod motion;
 pub mod special;
 pub mod wipe;
 
-pub use frame::{Ctx, Frame, Image, paint};
+pub use frame::{paint, Ctx, Frame, Image};
 
 /// THE DONOR'S CONTRACT (donor `transitions/mod.rs:54-58`).
 ///
@@ -68,7 +68,8 @@ pub fn apply_frame(id: &str, c: &Ctx<'_, '_>) -> Option<Vec<f32>> {
     // The two IMAGE-LEVEL dissolves (`blur_dissolve`, `mosaic_transition`).
     // The other four donor dissolves are PER-PIXEL kernels and stay on the
     // per-pixel path (`lib.rs`), so this module exposes them separately.
-    dissolve::apply_frame(id, c).or_else(|| wipe::apply(id, c))
+    dissolve::apply_frame(id, c)
+        .or_else(|| wipe::apply(id, c))
         .or_else(|| motion::apply(id, c))
         .or_else(|| lights::apply(id, c))
         .or_else(|| grunge::apply(id, c))
@@ -118,7 +119,6 @@ pub fn is_frame_level_kind(kind: &str) -> bool {
         || cards::KINDS.contains(&id)
 }
 
-
 /// The donor's easing curves (`transitions/mod.rs:251-263`), verbatim.
 #[inline]
 pub fn ease_in_out(t: f32) -> f32 {
@@ -140,14 +140,7 @@ pub fn ease_in(t: f32) -> f32 {
 
 /// Average of `n` samples of `img` along the segment centred on (x, y) with
 /// half-extent (dx, dy) (donor `transitions/mod.rs:303-316`).
-pub fn line_blur(
-    img: &Image,
-    x: f32,
-    y: f32,
-    dx: f32,
-    dy: f32,
-    n: usize,
-) -> [f32; 4] {
+pub fn line_blur(img: &Image, x: f32, y: f32, dx: f32, dy: f32, n: usize) -> [f32; 4] {
     if n <= 1 || (dx.abs() + dy.abs()) < 0.5 {
         return img.sample_bilinear_clamped(x, y);
     }
@@ -164,30 +157,14 @@ pub fn line_blur(
 
 /// Zoom (radial streak) blur towards (cx, cy) (donor
 /// `transitions/mod.rs:319-322`).
-pub fn zoom_blur(
-    img: &Image,
-    x: f32,
-    y: f32,
-    cx: f32,
-    cy: f32,
-    k: f32,
-    n: usize,
-) -> [f32; 4] {
+pub fn zoom_blur(img: &Image, x: f32, y: f32, cx: f32, cy: f32, k: f32, n: usize) -> [f32; 4] {
     let (dx, dy) = ((x - cx) * k * 0.5, (y - cy) * k * 0.5);
     line_blur(img, x - dx, y - dy, dx, dy, n)
 }
 
 /// Spin blur about (cx, cy) over `ang` radians (donor
 /// `transitions/mod.rs:324-339`).
-pub fn spin_blur(
-    img: &Image,
-    x: f32,
-    y: f32,
-    cx: f32,
-    cy: f32,
-    ang: f32,
-    n: usize,
-) -> [f32; 4] {
+pub fn spin_blur(img: &Image, x: f32, y: f32, cx: f32, cy: f32, ang: f32, n: usize) -> [f32; 4] {
     if n <= 1 || ang.abs() < 1e-4 {
         return img.sample_bilinear_clamped(x, y);
     }
@@ -305,10 +282,7 @@ pub fn shutter(t: &Tx<'_>, max: f32) -> (f32, usize) {
     if mb <= 0.0 {
         (0.0, 1)
     } else {
-        (
-            max * mb,
-            ((mb * 12.0).ceil() as usize).clamp(2, 12),
-        )
+        (max * mb, ((mb * 12.0).ceil() as usize).clamp(2, 12))
     }
 }
 
@@ -860,7 +834,13 @@ pub fn decode(r: u8, g: u8, b: u8, a: u8) -> [f32; 4] {
 /// bytes - the inverse of [`decode`].
 pub fn encode(c: [f32; 4]) -> (u8, u8, u8, u8) {
     let al = c[3].clamp(0.0, 1.0);
-    let unpre = |v: f32| if al > 1e-6 { (v / al).clamp(0.0, 1.0) } else { 0.0 };
+    let unpre = |v: f32| {
+        if al > 1e-6 {
+            (v / al).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    };
     let s = |v: f32| (crate::linear_to_srgb(unpre(v) as f64) * 255.0 + 0.5) as u8;
     (
         s(c[0]),
@@ -951,8 +931,7 @@ pub fn mid_mix(p: f32) -> f32 {
 /// Integer hash to [0, 1), donor `transitions/mod.rs:267-275`.
 #[inline]
 pub fn hash(x: i32, y: i32, s: u32) -> f32 {
-    let mut h = (x as u32)
-        .wrapping_mul(0x8DA6_B343)
+    let mut h = (x as u32).wrapping_mul(0x8DA6_B343)
         ^ (y as u32).wrapping_mul(0xD816_3841)
         ^ s.wrapping_mul(0xCB1A_B31F)
         ^ 0x9E37_79B9;
