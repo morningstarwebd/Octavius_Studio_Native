@@ -173,6 +173,7 @@ pub(crate) fn render_cpu_solid(color: [f32; 4], w: u32, h: u32) -> RenderedFrame
             transition_pair_clip_id: None,
             transition_progress: 0.0,
             transition_is_incoming: false,
+            recordly: None,
         }],
     };
     renderer.render_frame(&frame, &HashMap::new()).unwrap()
@@ -216,8 +217,6 @@ pub(crate) fn test_solid_parity(color: [f32; 4], label: &str) {
     let gpu = render_gpu_solid(color, w, h);
     report_parity(&format!("solid_{}", label), &cpu, &gpu, 5.0);
 }
-
-
 
 pub(crate) fn maybe_gpu() -> Option<ner_gpu::GpuDevice> {
     let rt = tokio::runtime::Runtime::new().unwrap();
