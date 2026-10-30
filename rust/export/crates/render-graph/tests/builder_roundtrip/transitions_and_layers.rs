@@ -63,6 +63,7 @@ fn dissolve_clip(
         transition_pair_clip_id: None,
         transition_progress: 0.0,
         transition_is_incoming: false,
+        recordly: None,
     }
 }
 
