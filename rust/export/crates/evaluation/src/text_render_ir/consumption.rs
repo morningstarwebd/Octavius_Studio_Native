@@ -416,4 +416,3 @@ fn truncate(s: &str, n: usize) -> String {
         format!("{}…", t)
     }
 }
-
