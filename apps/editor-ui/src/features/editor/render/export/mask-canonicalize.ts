@@ -26,6 +26,32 @@ import { flattenMaskPoints, SEGMENTS_PER_CURVE, type Pt } from "../mask-geometry
 
 const SEGMENTS = SEGMENTS_PER_CURVE;
 
+/**
+ * Additive matte-source fields (Phase 2). Emitted only when the mask names a
+ * matte set, so geometry entries stay byte-identical. The native evaluator
+ * reads these exact wire names (`parse_matte_input`); defaults are spelled out
+ * here because this module is the snapshot contract.
+ */
+function matteFields(mask: Mask): Record<string, unknown> {
+  if (!mask.matteSetId) return {};
+  return {
+    matteSetId: mask.matteSetId,
+    ...(typeof mask.matteVersion === "number" ? { matteVersion: mask.matteVersion } : {}),
+    ...(mask.matteAssetId ? { matteAssetId: mask.matteAssetId } : {}),
+    ...(typeof mask.mattePtsUs === "number"
+      ? { mattePtsUs: Math.round(mask.mattePtsUs) }
+      : {}),
+    ...(typeof mask.matteWidth === "number" ? { matteWidth: mask.matteWidth } : {}),
+    ...(typeof mask.matteHeight === "number" ? { matteHeight: mask.matteHeight } : {}),
+    matteFormat: mask.matteFormat ?? "r8",
+    matteAlpha: mask.matteAlpha ?? "coverage",
+    missingMatte: mask.missingMatte ?? "fail",
+    ...(mask.matteTimeDomain && mask.matteTimeDomain !== "clip"
+      ? { matteTimeDomain: mask.matteTimeDomain }
+      : {}),
+  };
+}
+
 /** Canonize a single editor `Mask` → canonical schema object (or null if disabled/invalid). */
 export function canonicalizeMask(
   mask: Mask,
@@ -41,7 +67,7 @@ export function canonicalizeMask(
   // feather = fraction of element width, opacity 0..1, points normalized.
   if (mask.enabled === undefined) {
     const t = (mask as unknown as { type?: unknown }).type;
-    if (t === "oval" || t === "rectangle" || t === "custom") {
+    if (t === "oval" || t === "rectangle" || t === "custom" || t === "matte") {
       return { ...(mask as unknown as Record<string, unknown>) };
     }
     return null;
@@ -57,6 +83,7 @@ export function canonicalizeMask(
     const rx = Math.max(0, mask.radiusX + expansion);
     const ry = Math.max(0, mask.radiusY + expansion);
     return {
+      id: mask.id,
       enabled: true,
       type: "oval",
       x: elemW > 0 ? mask.centerX / elemW : 0.5,
@@ -68,6 +95,8 @@ export function canonicalizeMask(
       feather,
       opacity,
       inverted: !!mask.inverted,
+      combine: mask.combine ?? "lighten",
+      ...matteFields(mask),
       points: [],
     };
   }
@@ -90,6 +119,7 @@ export function canonicalizeMask(
     const cornerRadius =
       w > 0 ? Math.max(0, Math.min(1, (2 * (mask.cornerRadius || 0)) / w)) : 0;
     return {
+      id: mask.id,
       enabled: true,
       type: "rectangle",
       x: elemW > 0 ? (x + w / 2) / elemW : 0.5,
@@ -101,6 +131,8 @@ export function canonicalizeMask(
       feather,
       opacity,
       inverted: !!mask.inverted,
+      combine: mask.combine ?? "lighten",
+      ...matteFields(mask),
       points: [],
     };
   }
@@ -126,6 +158,7 @@ export function canonicalizeMask(
     }));
     const out: Pt[] = flattenMaskPoints(normPts, closed);
     return {
+      id: mask.id,
       enabled: true,
       type: "custom",
       x: 0.5,
@@ -143,7 +176,37 @@ export function canonicalizeMask(
       expansion: elemW > 0 ? (mask.expansion || 0) / elemW : 0,
       opacity,
       inverted: !!mask.inverted,
+      combine: mask.combine ?? "lighten",
+      ...matteFields(mask),
       points: out.map((p) => ({ x: p.x, y: p.y })),
+    };
+  }
+
+  // A matte-backed mask carries no geometry — its coverage comes from the staged
+  // set named by `matteSetId`. Dropping it here would make the native export
+  // mask nothing while the preview still painted the matte, so this branch is a
+  // parity requirement, not a convenience.
+  if ((mask as unknown as { type?: unknown }).type === "matte") {
+    if (!mask.matteSetId) return null;
+    return {
+      id: mask.id,
+      enabled: true,
+      type: "matte",
+      x: 0.5,
+      y: 0.5,
+      width: 0,
+      height: 0,
+      rotation: 0,
+      cornerRadius: 0,
+      feather,
+      // Matte refinement is raster: the native evaluator reads the same two
+      // element-fraction controls the geometry masks use.
+      expansion: elemW > 0 ? (mask.expansion || 0) / elemW : 0,
+      opacity,
+      inverted: !!mask.inverted,
+      combine: mask.combine ?? "lighten",
+      ...matteFields(mask),
+      points: [],
     };
   }
 
