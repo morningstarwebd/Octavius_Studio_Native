@@ -17,9 +17,6 @@
 //! crop/edge_feather/transform/mirror/offset (`effect.rs:585-636`),
 //! leave_color/change_to_color (`effect.rs:376-397`).
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: the donor runs on linear-light premultiplied `f32`. Paint
 //! kernels (grid/circle/ramp) load the frame with `load_linear_premult`,
 //! run the donor pixel loop verbatim (donor `dec()` colors =
