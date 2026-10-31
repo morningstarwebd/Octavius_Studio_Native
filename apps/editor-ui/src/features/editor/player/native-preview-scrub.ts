@@ -45,6 +45,7 @@
 
 import { isNativeShell } from "../bridge/native-event-bridge";
 import { pvLog, pvLogThrottled, pvWarn } from "../bridge/preview-diag";
+import { isMatteStagingPending } from "../rotoscope/bridge/matte-readiness";
 import { livePlayheadRef } from "./live-playhead";
 import {
 	type NativePreviewImage,
@@ -117,6 +118,12 @@ export interface NativePreviewScrubDeps {
 	isEnabled: () => boolean;
 	/** Whether the mirror is still installed. */
 	isInstalled: () => boolean;
+	/**
+	 * False while a matte revision the project references is still being
+	 * staged. Requesting now would render `missingMatte: "fail"`; the stager
+	 * refreshes the monitor once the pass settles.
+	 */
+	isReady?: () => boolean;
 	/** The authoritative playhead, for the explicit "refresh now" path. */
 	playheadMs: () => number;
 	/** Whether the native transport is playing. While playing, the stream owns pixels. */
@@ -352,6 +359,15 @@ export function createNativePreviewScrubber(
 			invalidateRequests();
 			return;
 		}
+		// A matte revision must exist on disk before a render resolves it. While
+		// staging is in flight, drop the request without touching the epoch: the
+		// stager refreshes the monitor once its pass settles.
+		if (deps.isReady && !deps.isReady()) {
+			if (isNativeShell()) {
+				pvLog(`reason=${reason} deferred t=${timeMs}ms (matte staging in flight)`);
+			}
+			return;
+		}
 		// Latest-value dedup, checked BEFORE the epoch bump below: while idle,
 		// an identical (playhead, revision, output size, quality) request
 		// renders identical pixels. Queued/in-flight targets always proceed —
@@ -493,6 +509,7 @@ export const nativePreviewScrubber: NativePreviewScrubber =
 		publish: publishNativePreviewImage,
 		isEnabled: isNativePreviewEnabled,
 		isInstalled: isNativePreviewInstalled,
+		isReady: () => !isMatteStagingPending(),
 		playheadMs: () => livePlayheadRef.current,
 		isPlaying: () => getNativeTransport()?.playing ?? false,
 		retryStream: retryNativePreviewStream,
