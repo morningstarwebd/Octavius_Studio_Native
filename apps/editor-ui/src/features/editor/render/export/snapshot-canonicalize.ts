@@ -89,6 +89,8 @@ export function canonicalizeClipKeyframes(
   clipId: string,
   propMap: Record<string, KeyframeTrack>,
   snapshotClip?: ExportClip,
+  canvasWidth: number = 1920,
+  canvasHeight: number = 1080,
 ): Record<string, ExportKeyframeTrack> {
   const out: Record<string, ExportKeyframeTrack> = {};
 
@@ -202,10 +204,35 @@ export function canonicalizeClipKeyframes(
       continue;
     }
 
-    // 5.6 Mask-tracking affine channels ("mask.{maskId}.{a|b|c|d|tx|ty}") —
-    //     already canonical; the native evaluator applies them per frame.
+    // 5.6 Mask property and tracking channels ("mask.{maskId}.{prop}"):
+    //     Scale canvas pixels / percents into normalized native fractions (0..1).
     if (prop.startsWith(MASK_TRACK_KEY_PREFIX)) {
-      emit(prop, track, 1);
+      const parts = prop.split(".");
+      const channel = parts.slice(2).join(".");
+      let scale = 1;
+      if (channel === "opacity") {
+        scale = 0.01;
+      } else if (
+        channel === "feather" ||
+        channel === "feather_norm" ||
+        channel === "expansion" ||
+        channel === "expansion_norm"
+      ) {
+        scale = canvasWidth > 0 ? 1 / canvasWidth : 1;
+      } else if (channel === "positionX" || channel === "x") {
+        scale = canvasWidth > 0 ? 1 / canvasWidth : 1;
+      } else if (channel === "positionY" || channel === "y") {
+        scale = canvasHeight > 0 ? 1 / canvasHeight : 1;
+      } else if (channel === "scaleX" || channel === "width") {
+        scale = canvasWidth > 0 ? 1 / canvasWidth : 1;
+      } else if (channel === "scaleY" || channel === "height") {
+        scale = canvasHeight > 0 ? 1 / canvasHeight : 1;
+      } else if (channel === "cornerRadius" || channel === "corner_radius") {
+        scale = canvasWidth > 0 ? 2 / canvasWidth : 1;
+      } else {
+        scale = 1;
+      }
+      emit(prop, track, scale);
       continue;
     }
 
