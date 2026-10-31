@@ -13,9 +13,6 @@
 //! `swivel,tilt,distance`; drop_shadow
 //! `color,opacity,direction,distance,softness,only`).
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: buffer loops live in the renderer (linear-light
 //! premultiplied `f32`); this module holds the verbatim scalar/map math.
 //! Drop-shadow translation samples transparent outside (donor
