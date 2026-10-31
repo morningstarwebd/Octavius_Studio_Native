@@ -21,3 +21,6 @@ mod invariants;
 
 #[path = "builder_roundtrip/transitions_and_layers.rs"]
 mod transitions_and_layers;
+
+#[path = "builder_roundtrip/mask_matte.rs"]
+mod mask_matte;
