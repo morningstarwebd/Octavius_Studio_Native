@@ -97,6 +97,25 @@ impl MatteCache {
         self.retain_invalid(mask_id, |pts, _| pts >= from_micros)
     }
 
+    /// Drop every cached frame at or before `to_micros` (backward propagation).
+    pub fn invalidate_to(&mut self, mask_id: &str, to_micros: i64) -> usize {
+        self.retain_invalid(mask_id, |pts, _| pts <= to_micros)
+    }
+
+    /// Invalidate according to tracking dependency direction.
+    pub fn invalidate_for_direction(
+        &mut self,
+        mask_id: &str,
+        time_micros: i64,
+        direction: crate::source::TrackDirection,
+    ) -> usize {
+        match direction {
+            crate::source::TrackDirection::Forward => self.invalidate_from(mask_id, time_micros),
+            crate::source::TrackDirection::Backward => self.invalidate_to(mask_id, time_micros),
+            crate::source::TrackDirection::Bidirectional => self.invalidate_mask(mask_id),
+        }
+    }
+
     /// Drop cached frames in `[from_micros, to_micros]` so a bounded window
     /// can be recomputed without touching the rest of the clip.
     pub fn invalidate_range(&mut self, mask_id: &str, from_micros: i64, to_micros: i64) -> usize {
