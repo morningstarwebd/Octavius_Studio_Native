@@ -7,5 +7,5 @@ pub mod params;
 mod tests;
 
 pub use context::*;
-pub use evaluator::evaluate_effect;
+pub use evaluator::{evaluate_effect, evaluate_effect_timed};
 pub use params::*;
