@@ -401,11 +401,13 @@ fn mask_to_params(m: &ner_evaluation::types::Mask) -> MaskParams {
         height: m.height,
         rotation: m.rotation,
         inverted: m.inverted,
+        combine: m.combine,
         feather_norm: m.feather_norm,
         corner_radius: m.corner_radius,
         opacity: m.opacity,
         expansion_norm: m.expansion_norm,
         points: m.points.clone(),
+        matte: m.matte.clone(),
     }
 }
 
