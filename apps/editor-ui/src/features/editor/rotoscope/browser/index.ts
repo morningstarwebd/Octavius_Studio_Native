@@ -2,6 +2,7 @@
 // (Phase 3) import from here only — internal engine/worker details stay encapsulated.
 
 export * from "./types";
+export * from "./revision-chain";
 export { hexToRgb, paintBrushStamp, paintStrokeLine, dilate, erode, smoothMaskEdges, getMaskCoverage, getMaskBBox, alphaToImageData } from "./mask-ops";
 export { computeCoverage, computeBBox, computeIoU, detectAnomalies, compareBoundary } from "./metrics";
 export { planChunks, executeChunk, DEFAULT_CHUNK_OPTIONS, type ChunkOptions, type ChunkExecutionResult } from "./chunk-scheduler";
