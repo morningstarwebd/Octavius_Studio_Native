@@ -9,7 +9,8 @@ import { useIsLargeScreen } from "@/hooks/use-media-query";
 import { useTimelineOffsetX } from "../hooks/use-timeline-offset";
 import { useEngineSelection, useEngineSelector, useEngineDispatch, useEngineZoom, useEnginePlayhead } from "../engine/engine-provider";
 import { selectDuration, selectFps, selectNaturalEndMs, selectActiveClip } from "../engine/selectors";
-import { deleteClips, splitClip, cloneClip, setZoom, clearAll, setPlayhead, setPlaying as setEnginePlaying, setMarkIn, setMarkOut } from "../engine/commands";
+import { deleteClips, cloneClip, setZoom, clearAll, setPlayhead, setPlaying as setEnginePlaying, setMarkIn, setMarkOut } from "../engine/commands";
+import { firstSelectedClipId, guardedSplitClip } from "../engine/split-guard";
 import { engineStore } from "../engine/engine-core";
 import { driveNativeTransport } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
@@ -135,10 +136,10 @@ const Header = () => {
   };
 
   const doActiveSplit = () => {
-    if (engineSelection.length === 0) return;
-    const clipId = engineSelection[0];
-    const currentTime = getCurrentTime();
-    engineDispatch(splitClip(clipId, currentTime));
+    const state = engineStore.getState();
+    const clipId = firstSelectedClipId(engineSelection, state.clips);
+    const cmd = guardedSplitClip(state.clips, clipId, getCurrentTime());
+    if (cmd) engineDispatch(cmd);
   };
 
   const doClone = () => {
