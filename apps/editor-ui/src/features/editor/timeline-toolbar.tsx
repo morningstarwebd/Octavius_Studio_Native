@@ -16,7 +16,8 @@ import {
 } from "lucide-react";
 import { getCurrentTime } from "./utils/time";
 import { useEngineSelection, useEngineDispatch } from "./engine/engine-provider";
-import { deleteClips, splitClip, cloneClip, removeTransition } from "./engine/commands";
+import { deleteClips, cloneClip, removeTransition } from "./engine/commands";
+import { firstSelectedClipId, guardedSplitClip } from "./engine/split-guard";
 import { createTrack, type Clip } from "./engine/engine-core";
 import { addTrack, addClip, selectClip } from "./engine/commands";
 import { selectOrderedTracks, selectClipAtPlayhead } from "./engine/selectors";
@@ -75,25 +76,18 @@ export function TimelineToolbar({ onToolChange, className }: TimelineToolbarProp
   const selectionLength = safeSelection.length;
 
   const doSplit = useCallback(() => {
-    if (selectionLength === 0) return;
-    const clipId = safeSelection[0];
-    const currentTime = getCurrentTime();
-    engineDispatch(splitClip(clipId, currentTime));
-  }, [selectionLength, safeSelection, engineDispatch]);
+    const state = engineStore.getState();
+    const clipId = firstSelectedClipId(safeSelection, state.clips) ?? selectClipAtPlayhead(state)?.id;
+    const cmd = guardedSplitClip(state.clips, clipId, getCurrentTime());
+    if (cmd) engineDispatch(cmd);
+  }, [safeSelection, engineDispatch]);
 
   const doSplitAtPlayhead = useCallback(() => {
     const state = engineStore.getState();
-    const currentSelection = state.ui?.selection ?? [];
-    const currentTime = getCurrentTime();
-    if (currentSelection.length > 0) {
-      const clipId = currentSelection[0];
-      engineDispatch(splitClip(clipId, currentTime));
-    } else {
-      const clipAtPlayhead = selectClipAtPlayhead(state);
-      if (clipAtPlayhead) {
-        engineDispatch(splitClip(clipAtPlayhead.id, currentTime));
-      }
-    }
+    const clipId =
+      firstSelectedClipId(state.ui?.selection, state.clips) ?? selectClipAtPlayhead(state)?.id;
+    const cmd = guardedSplitClip(state.clips, clipId, getCurrentTime());
+    if (cmd) engineDispatch(cmd);
   }, [engineDispatch]);
 
   const doDelete = useCallback(() => {
