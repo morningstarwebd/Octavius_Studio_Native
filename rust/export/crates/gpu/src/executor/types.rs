@@ -236,6 +236,20 @@ pub struct GpuNodeTimings {
     pub pipeline_builds: usize,
 }
 
+/// Identity of one uploaded matte texture. Content for a given identity is
+/// frame-immutable, so sharing within an execute call is safe. `refine` is part
+/// of the identity because two mask entries can sample the same stored frame
+/// with different feather/expansion.
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
+pub(crate) struct MatteTextureKey {
+    pub set_id: String,
+    pub pts_us: i64,
+    pub format: u8,
+    pub width: u32,
+    pub height: u32,
+    pub refine: (i64, i64),
+}
+
 pub struct RenderGraphExecutor {
     pub device: GpuDevice,
     pub shaders: ShaderCache,
@@ -281,6 +295,12 @@ pub struct RenderGraphExecutor {
     pub(crate) transform_core_pipeline: Option<Arc<PipelinePair>>,
     pub(crate) mask_pipeline: Option<Arc<PipelinePair>>,
     pub(crate) mask_zero: Option<Arc<wgpu::Texture>>,
+    /// Resolves matte sets for mask entries that carry a `MatteInput`.
+    pub(crate) matte_provider: Option<Arc<dyn ner_mask_intel::MatteFrameProvider>>,
+    /// Matte textures uploaded during THIS execute call. Cleared per frame
+    /// (frames are the invalidation unit) and shared by every effect/mask
+    /// referencing the same asset + timestamp within the frame.
+    pub(crate) matte_textures: HashMap<MatteTextureKey, Arc<wgpu::Texture>>,
     pub(crate) over_blend_pipeline: Option<Arc<PipelinePair>>,
     pub(crate) composite_pipeline: Option<Arc<PipelinePair>>,
     pub(crate) grading_pipeline: Option<Arc<PipelinePair>>,
