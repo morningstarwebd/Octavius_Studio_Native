@@ -1984,6 +1984,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ner-curves"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "ner-decoder"
 version = "0.1.0"
 dependencies = [
@@ -2021,6 +2031,7 @@ dependencies = [
  "ab_glyph",
  "hex",
  "image",
+ "ner-curves",
  "ner-effects",
  "ner-forensic",
  "ner-mask-intel",
