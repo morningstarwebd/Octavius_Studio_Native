@@ -693,6 +693,13 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             }
             false
         }
+        EditorCommand::SetKeyframeTracks { clipId, tracks } => {
+            apply_keyframe_track_batch(project, &clipId, &tracks)
+        }
+        EditorCommand::RemoveKeyframeTracks {
+            clipId,
+            properties,
+        } => remove_keyframe_track_batch(project, &clipId, &properties),
         EditorCommand::ClearKeyframesForClip { clipId } => {
             project.keyframes_by_clip.remove(&clipId).is_some()
         }
@@ -959,6 +966,14 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             let Some(clip) = project.clips.get_mut(&clipId) else {
                 return false;
             };
+            // Editing a shared-asset binding edits the asset: every referencing
+            // effect sees the same revision (never a silent private fork).
+            if let Some(asset_id) =
+                crate::mask_assets::bound_asset_id(clip, effectId.as_deref(), &maskId)
+            {
+                let patch = serde_json::json!({ "mask": mask });
+                return crate::mask_assets::update(clip, &asset_id, &patch, elem_w, elem_h);
+            }
             match effectId {
                 Some(eid) => match clip.applied_effects.iter_mut().find(|e| e.id == eid) {
                     Some(effect) => crate::masks::mask_bag_update(
@@ -994,6 +1009,14 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             let Some(clip) = project.clips.get_mut(&clipId) else {
                 return false;
             };
+            // Removing a shared binding only unlinks it: the asset and every
+            // other effect's binding survive (explicit MASK_ASSET_DELETE owns
+            // the reference-confirmation policy).
+            if let Some(asset_id) =
+                crate::mask_assets::bound_asset_id(clip, effectId.as_deref(), &maskId)
+            {
+                return crate::mask_assets::unlink(clip, &asset_id, effectId.as_deref());
+            }
             match effectId {
                 Some(eid) => match clip.applied_effects.iter_mut().find(|e| e.id == eid) {
                     Some(effect) => {
@@ -1003,6 +1026,86 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
                 },
                 None => crate::masks::mask_bag_remove(&mut clip.details, "masks", &maskId),
             }
+        }
+        EditorCommand::MaskAssetCreate {
+            clipId,
+            asset,
+            effectId,
+        } => {
+            let Some((elem_w, elem_h)) = mask_element_size(project, &clipId) else {
+                return false;
+            };
+            let Some(clip) = project.clips.get_mut(&clipId) else {
+                return false;
+            };
+            crate::mask_assets::create(clip, &asset, effectId.as_deref(), elem_w, elem_h)
+        }
+        EditorCommand::MaskAssetUpdate {
+            clipId,
+            assetId,
+            patch,
+        } => {
+            let Some((elem_w, elem_h)) = mask_element_size(project, &clipId) else {
+                return false;
+            };
+            let Some(clip) = project.clips.get_mut(&clipId) else {
+                return false;
+            };
+            crate::mask_assets::update(clip, &assetId, &patch, elem_w, elem_h)
+        }
+        EditorCommand::MaskAssetDelete {
+            clipId,
+            assetId,
+            force,
+        } => {
+            let Some(clip) = project.clips.get_mut(&clipId) else {
+                return false;
+            };
+            crate::mask_assets::delete(clip, &assetId, force)
+        }
+        EditorCommand::MaskAssetDuplicate {
+            clipId,
+            assetId,
+            newAssetId,
+            effectId,
+        } => {
+            let Some((elem_w, elem_h)) = mask_element_size(project, &clipId) else {
+                return false;
+            };
+            let Some(clip) = project.clips.get_mut(&clipId) else {
+                return false;
+            };
+            crate::mask_assets::duplicate(
+                clip,
+                &assetId,
+                &newAssetId,
+                effectId.as_deref(),
+                elem_w,
+                elem_h,
+            )
+        }
+        EditorCommand::MaskAssetLink {
+            clipId,
+            assetId,
+            effectId,
+        } => {
+            let Some((elem_w, elem_h)) = mask_element_size(project, &clipId) else {
+                return false;
+            };
+            let Some(clip) = project.clips.get_mut(&clipId) else {
+                return false;
+            };
+            crate::mask_assets::link(clip, &assetId, effectId.as_deref(), elem_w, elem_h)
+        }
+        EditorCommand::MaskAssetUnlink {
+            clipId,
+            assetId,
+            effectId,
+        } => {
+            let Some(clip) = project.clips.get_mut(&clipId) else {
+                return false;
+            };
+            crate::mask_assets::unlink(clip, &assetId, effectId.as_deref())
         }
         EditorCommand::ShapeAdd { clip, trackId } => {
             // Guard: this path exists precisely so the rectangle tool emits a
