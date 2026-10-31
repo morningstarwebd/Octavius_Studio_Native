@@ -17,7 +17,7 @@ import {
   selectNaturalEndMs, selectFps, selectTransitions,
 } from "../engine/selectors";
 import {
-  setSelection, setPlayhead, moveClip, addClip, setPlaying, removeTrack, updateTransition,
+  setSelection, setPlayhead, addClip, setPlaying, removeTrack, updateTransition,
 } from "../engine/commands";
 import { nativeContentRouter } from "../bridge/native-content-driver";
 import { nativePersistenceClient } from "../bridge/native-persistence-client";
@@ -28,7 +28,6 @@ import { driveNativeTransport } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
 import { getToolCursor } from "../utils/cursors";
 import { engineStore, nanoid, type Clip, type EditorCommand } from "../engine/engine-core";
-import { snapEngine } from "../engine/subsystems/snap-engine";
 import { computeTrackForwardSelection } from "../engine/track-select";
 import { getDragData, setDragData, clearDragData } from "@/components/shared/drag-data";
 import { parseJsonRecord, readMediaDragPayload } from "@/components/shared/media-drop-contract";
@@ -47,9 +46,11 @@ import { useTimelineGeometry } from "./timeline-geometry-hook";
 import { TimelineHeaderToolbar } from "./timeline-header-toolbar";
 import { TimelineTrackHeadersColumn } from "./timeline-track-headers-column";
 import { prepareMediaDrop } from "./timeline-media-drop";
+import { pointerMediaDragSession, type MediaPointerDropHit, type MediaDragPayload } from "../drag/pointer-media-drag";
 import { timelineScrollSync } from "./scroll-sync";
 import { TRACK_LABEL_WIDTH } from "./timeline-drop-helpers";
-import { resolveDragTargetLane, moveLinkedClips, handleSpecialDrop } from "./timeline-drag-manager";
+import { handleSpecialDrop } from "./timeline-drag-manager";
+import { useTimelineDragSession } from "./timeline-drag-session";
 
 function getDragPayload(e: React.DragEvent): Record<string, any> | null {
   const shared = getDragData();
@@ -77,25 +78,16 @@ const Timeline: React.FC = () => {
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [showRulers, setShowRulers] = useState(true);
   const [segmentHeights, setSegmentHeights] = useState<Record<string, number>>({});
-  const [isDraggingClip, setIsDraggingClip] = useState(false);
-  const [dragClipId, setDragClipId] = useState<string | null>(null);
-  const [dragStartX, setDragStartX] = useState(0);
-  const [dragStartTime, setDragStartTime] = useState(0);
-  const [, setDragStartTrackId] = useState<string | null>(null);
-  const [, setDragStartY] = useState(0);
-  const [hoveredTrackId] = useState<string | null>(null);
+  const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [, setDropError] = useState<string | null>(null);
   const [clipContextMenu, setClipContextMenu] = useState<{ x: number; y: number; clipId: string; clipName: string; clipType: string; isEnabled: boolean; isLocked: boolean; isLinked: boolean } | null>(null);
-  const [snapBoundaryClipId, setSnapBoundaryClipId] = useState<string | null>(null);
   const [, forceClipboardTick] = useState(0);
 
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const timelineContentRef = useRef<HTMLDivElement | null>(null);
   const trackHeadersRef = useRef<HTMLDivElement | null>(null);
   const clipByIdRef = useRef<Map<string, Clip>>(new Map());
-  const dragPointerRef = useRef<{ x: number; y: number } | null>(null);
-  const dragFlushRafRef = useRef<number | null>(null);
   const panLastXRef = useRef<number | null>(null);
   const panPendingDeltaRef = useRef(0);
   const panFlushRafRef = useRef<number | null>(null);
@@ -103,6 +95,15 @@ const Timeline: React.FC = () => {
   const previewState = useTrackPreview();
   const pixelsPerMs = zoomToPixelsPerMs(zoom);
   const getTrackHeight = useCallback((group: string) => segmentHeights[group] ?? 36, [segmentHeights]);
+
+  const drag = useTimelineDragSession({
+    pixelsPerMs,
+    snapEnabled,
+    tracks,
+    segmentHeights,
+    timelineRef,
+    previewState,
+  });
 
   useTimelineScrollSync({ timelineRef, trackHeadersRef, zoom, tracks, segmentHeights });
   const { ripplePreview, rippleProject, doRipple, handleRippleConfirm, handleRippleCancel } =
@@ -226,28 +227,8 @@ const Timeline: React.FC = () => {
     handleClipClickFor, handleClipMouseDownFor, handleClipMouseMoveFor, handleClipMouseLeaveStable, handleTrimStartFor, handleEmptyContextMenu,
   } = useTimelineClipInteractions({
     activeTool, pixelsPerMs, fps, getTrackHeight, dispatch, setClipContextMenu,
-    setIsDraggingClip, setDragClipId, setDragStartX, setDragStartY, setDragStartTime, setDragStartTrackId, clipByIdRef,
+    beginClipDrag: drag.beginClipDrag, clipByIdRef,
   });
-
-  const runDragFlush = useCallback(() => {
-    dragFlushRafRef.current = null;
-    const pointer = dragPointerRef.current;
-    dragPointerRef.current = null;
-    if (!pointer || !dragClipId) return;
-    const state = engineStore.getState();
-    const clip = state.clips[dragClipId];
-    if (!clip) return;
-    let newStart = Math.max(0, dragStartTime + (pointer.x - dragStartX) / pixelsPerMs);
-    const { moveLane } = resolveDragTargetLane(pointer, clip, tracks, segmentHeights, timelineRef, previewState, pixelsPerMs, newStart);
-    if (snapEnabled) {
-      const snapLane = moveLane ?? clip.trackId;
-      const snapResult = snapEngine.magneticSnap(newStart, clip.display.to - clip.display.from, pixelsPerMs, dragClipId, snapLane);
-      newStart = snapResult.position;
-      setSnapBoundaryClipId(snapResult.snapEdge !== null ? snapResult.boundaryClipId : null);
-    }
-    dispatch(moveClip(dragClipId, newStart, moveLane));
-    moveLinkedClips(state, clip, dragClipId, newStart, dispatch);
-  }, [dragClipId, dragStartX, dragStartTime, pixelsPerMs, snapEnabled, dispatch, tracks, segmentHeights, previewState]);
 
   const runPanFlush = useCallback(() => {
     panFlushRafRef.current = null;
@@ -262,21 +243,16 @@ const Timeline: React.FC = () => {
     timelineScrollSync.set(el.scrollLeft);
   }, []);
 
-  const handleMouseUp = useCallback(() => {
-    if (isDraggingClip) {
-      if (dragFlushRafRef.current !== null) { cancelAnimationFrame(dragFlushRafRef.current); dragFlushRafRef.current = null; }
-      runDragFlush();
-      engineStore.endBatch("Move clip");
-      void nativeContentRouter.batchEnd().catch((err) => console.error("[timeline] drag batch end failed", err));
-    }
+  const closeDragBatch = useCallback(() => {
+    // Clip drags own their own batch inside the drag session; this only
+    // flushes the pan accumulator when the pointer is released.
     if (panFlushRafRef.current !== null) { cancelAnimationFrame(panFlushRafRef.current); panFlushRafRef.current = null; }
     runPanFlush();
-    setIsDraggingClip(false);
-    setDragClipId(null);
-    dragPointerRef.current = null;
-    setSnapBoundaryClipId(null);
-    snapEngine.clearLock();
-  }, [isDraggingClip, runDragFlush, runPanFlush]);
+  }, [runPanFlush]);
+
+  const handleMouseUp = useCallback(() => {
+    closeDragBatch();
+  }, [closeDragBatch]);
 
   const handleMouseMove = useCallback((e: React.MouseEvent) => {
     if (activeTool === "hand" && e.buttons === 1) {
@@ -285,12 +261,8 @@ const Timeline: React.FC = () => {
         if (panFlushRafRef.current === null) panFlushRafRef.current = requestAnimationFrame(runPanFlush);
       }
       panLastXRef.current = e.clientX;
-      return;
     }
-    if (!isDraggingClip) return;
-    dragPointerRef.current = { x: e.clientX, y: e.clientY };
-    if (dragFlushRafRef.current === null) dragFlushRafRef.current = requestAnimationFrame(runDragFlush);
-  }, [activeTool, isDraggingClip, runDragFlush, runPanFlush]);
+  }, [activeTool, runPanFlush]);
 
   const handleTimelineClick = useCallback(async (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
@@ -342,8 +314,52 @@ const Timeline: React.FC = () => {
     clearDragData();
   }, [hoveredTrackId, tracks, displayTracks, segmentHeights, pixelsPerMs, previewState, dispatch]);
 
+  // Project/source panels start media drags with pointer events (not HTML5
+  // dragstart), so the timeline must expose itself as a pointer drop target.
+  // The synthetic DragEvent feeds the same handleDrop path used by native
+  // HTML5 drops, keeping placement/preview behaviour identical.
+  const dispatchPointerMediaEvent = useCallback((kind: "over" | "drop", hit: MediaPointerDropHit, payload: MediaDragPayload) => {
+    const timelineElement = timelineRef.current;
+    if (!timelineElement) return;
+    const serialized = JSON.stringify(payload);
+    const synthetic = {
+      preventDefault: () => undefined,
+      stopPropagation: () => undefined,
+      clientX: hit.x,
+      clientY: hit.y,
+      target: typeof document === "undefined" ? null : document.elementFromPoint(hit.x, hit.y),
+      currentTarget: timelineElement,
+      dataTransfer: {
+        getData: (format: string) =>
+          format === "application/x-octavius-media" || format === "text/plain" ? serialized : "",
+        dropEffect: "copy",
+        files: [] as unknown as FileList,
+      },
+    } as unknown as React.DragEvent;
+    if (kind === "over") {
+      setIsDragOver(true);
+      setHoveredTrackId(hit.trackId);
+      return;
+    }
+    void handleDrop(synthetic);
+  }, [handleDrop]);
+
+  useEffect(() => pointerMediaDragSession.registerTarget({
+    id: "timeline-pointer-media",
+    kind: "timeline",
+    canAccept: () => true,
+    onHover: (hit, payload) => dispatchPointerMediaEvent("over", hit, payload),
+    onLeave: () => {
+      setIsDragOver(false);
+      setHoveredTrackId(null);
+      setDropError(null);
+      if (previewState.active) trackPreviewManager.collapse();
+    },
+    onDrop: (hit, payload) => dispatchPointerMediaEvent("drop", hit, payload),
+  }), [dispatchPointerMediaEvent, previewState.active]);
+
   return (
-    <div className="flex flex-col h-full w-full bg-[#0b0c0c]" style={{ minWidth: 0, maxWidth: "100%", cursor: getToolCursor(activeTool) }} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onMouseLeave={handleMouseUp} onClick={handleTimelineClick}>
+    <div className="flex flex-col h-full w-full bg-[#0b0c0c]" style={{ minWidth: 0, maxWidth: "100%", cursor: getToolCursor(activeTool) }} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onClick={handleTimelineClick}>
       <TimelineHeaderToolbar snapEnabled={snapEnabled} setSnapEnabled={setSnapEnabled} onAddMarker={() => dispatch({ type: "ADD_MARKER", payload: { marker: { id: nanoid(), timeMs: engineStore.getState().ui?.playheadTime ?? 0, label: `Marker ${Date.now()}`, color: "color4", type: "sequence" } } })} />
       <div className="flex flex-1 min-h-0 overflow-hidden">
         <TimelineTrackHeadersColumn showRulers={showRulers} trackHeadersRef={trackHeadersRef} displayTracks={displayTracks} segmentHeights={segmentHeights} setSegmentHeights={setSegmentHeights} timelineInnerHeight={timelineInnerHeight} previewState={previewState} />
@@ -356,7 +372,7 @@ const Timeline: React.FC = () => {
           <div ref={timelineRef} className="flex-1 min-w-0 overflow-auto relative" data-timeline onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }} onDragLeave={() => setIsDragOver(false)} onDrop={handleDrop}>
             <div className={`flex-1 relative bg-[#0B0B0E] min-h-full h-full ${isDragOver ? "bg-primary/5 ring-2 ring-primary/30" : ""}`} onClick={() => dispatch(setSelection([]))} onContextMenu={handleEmptyContextMenu}>
               <div ref={timelineContentRef} data-timeline-content className="relative" style={{ width: timelineWidth, minWidth: "100%", minHeight: timelineInnerHeight, position: "relative" }}>
-                <TimelineTracksLayer displayTracks={displayTracks} tracks={tracks} segmentHeights={segmentHeights} getTrackHeight={getTrackHeight} hoveredTrackId={hoveredTrackId} dropError={null} previewState={previewState} clips={clips} trackInfoById={trackInfoById} trackPositions={trackPositions} pixelsPerMs={pixelsPerMs} selectedIdSet={new Set(selection)} isDraggingClip={isDraggingClip} dragClipId={dragClipId} snapBoundaryClipId={snapBoundaryClipId} activeTool={activeTool} handleClipClickFor={handleClipClickFor} handleClipMouseDownFor={handleClipMouseDownFor} handleClipMouseMoveFor={handleClipMouseMoveFor} handleClipMouseLeaveStable={handleClipMouseLeaveStable} handleTrimStartFor={handleTrimStartFor} />
+                <TimelineTracksLayer displayTracks={displayTracks} tracks={tracks} segmentHeights={segmentHeights} getTrackHeight={getTrackHeight} hoveredTrackId={hoveredTrackId} dropError={null} previewState={previewState} clips={clips} trackInfoById={trackInfoById} trackPositions={trackPositions} pixelsPerMs={pixelsPerMs} selectedIdSet={new Set(selection)} isDraggingClip={drag.isDraggingClip} dragClipId={drag.dragClipId} snapBoundaryClipId={drag.snapBoundaryClipId} activeTool={activeTool} handleClipClickFor={handleClipClickFor} handleClipMouseDownFor={handleClipMouseDownFor} handleClipMouseMoveFor={handleClipMouseMoveFor} handleClipMouseLeaveStable={handleClipMouseLeaveStable} handleTrimStartFor={handleTrimStartFor} />
                 {transitions.map((t: any) => {
                   const outClip = clipById.get(t.outgoingClipId);
                   if (!outClip) return null;
