@@ -29,32 +29,10 @@
 use ner_protocol::snapshot::Keyframe;
 use std::collections::HashMap;
 
-// ─── Cubic bezier (Newton-Raphson, 8 iter — mirrors TS) ─────────────────────
+// ─── Cubic bezier (delegates to authoritative ner_curves) ───────────────────
 
 fn cubic_bezier(t: f64, p1x: f64, p1y: f64, p2x: f64, p2y: f64) -> f64 {
-    let cx = 3.0 * p1x;
-    let bx = 3.0 * (p2x - p1x) - cx;
-    let ax = 1.0 - cx - bx;
-    let cy = 3.0 * p1y;
-    let by = 3.0 * (p2y - p1y) - cy;
-    let ay = 1.0 - cy - by;
-
-    let sample_curve_x = |tt: f64| ((ax * tt + bx) * tt + cx) * tt;
-    let sample_derivative_x = |tt: f64| (3.0 * ax * tt + 2.0 * bx) * tt + cx;
-
-    let mut t2 = t;
-    for _ in 0..8 {
-        let x2 = sample_curve_x(t2) - t;
-        if x2.abs() < 1e-6 {
-            break;
-        }
-        let d2 = sample_derivative_x(t2);
-        if d2.abs() < 1e-12 {
-            break;
-        }
-        t2 -= x2 / d2;
-    }
-    ((ay * t2 + by) * t2 + cy) * t2
+    ner_curves::solve_cubic_bezier(p1x, p1y, p2x, p2y, t)
 }
 
 // ─── Preset dispatch (Phase 1: non-physics only) ────────────────────────────
@@ -340,24 +318,25 @@ pub fn segment_progress_snapshot(
     b: &ner_snapshot::Keyframe,
     u: f64,
 ) -> f64 {
-    match a.interpolation.as_str() {
-        "hold" | "step" => 0.0,
-        "bezier" => {
-            let out = a.out_handle.unwrap_or([0.42, 0.0]);
-            let inp = b.in_handle.unwrap_or([0.58, 1.0]);
-            cubic_bezier(u, out[0], out[1], inp[0], inp[1])
-        }
-        "preset" => {
-            let pid = a.preset_id.as_deref().unwrap_or("linear");
-            evaluate_preset(pid, a.preset_params.as_ref(), u)
-        }
-        "ease-in" => cubic_bezier(u, 0.42, 0.0, 1.0, 1.0),
-        "ease-out" => cubic_bezier(u, 0.0, 0.0, 0.58, 1.0),
-        "ease-in-out" => cubic_bezier(u, 0.42, 0.0, 0.58, 1.0),
-        "ease" => cubic_bezier(u, 0.25, 0.1, 0.25, 1.0),
-        "linear" => u,
-        _ => u,
-    }
+    let kf_a = ner_curves::CurveKeyframe {
+        time: a.time,
+        value: a.value,
+        interpolation: a.interpolation.clone(),
+        out_handle: a.out_handle,
+        in_handle: a.in_handle,
+        preset_id: a.preset_id.clone(),
+        preset_params: a.preset_params.clone(),
+    };
+    let kf_b = ner_curves::CurveKeyframe {
+        time: b.time,
+        value: b.value,
+        interpolation: b.interpolation.clone(),
+        out_handle: b.out_handle,
+        in_handle: b.in_handle,
+        preset_id: b.preset_id.clone(),
+        preset_params: b.preset_params.clone(),
+    };
+    ner_curves::segment_progress(&kf_a, &kf_b, u)
 }
 
 /// Whether a preset id is known (used by validation for warnings).
