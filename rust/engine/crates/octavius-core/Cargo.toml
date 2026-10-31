@@ -11,6 +11,7 @@ uuid.workspace = true
 thiserror.workspace = true
 parking_lot.workspace = true
 ner-snapshot.workspace = true
+ner-curves.workspace = true
 
 [dev-dependencies]
 # DEV-ONLY. `keyframes.rs::evaluate_preset_progress` is the editor-side mirror of
