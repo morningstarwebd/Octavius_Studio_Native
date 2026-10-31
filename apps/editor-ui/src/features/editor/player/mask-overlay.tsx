@@ -44,7 +44,7 @@ export const MaskOverlay: React.FC<MaskOverlayProps> = ({
 }) => {
   // ALL hooks must be at the top level - never inside conditional returns
   const [dragState, setDragState] = useState<{
-    type: "anchor" | "handle" | "center" | "feather" | "expansion" | "rectCorner" | "rectEdge" | "polygonPoint" | "bezierHandleIn" | "bezierHandleOut" | null;
+    type: "anchor" | "handle" | "center" | "feather" | "expansion" | "rotation" | "rectCorner" | "rectEdge" | "polygonPoint" | "bezierHandleIn" | "bezierHandleOut" | null;
     anchorIndex: number;
     maskId: string;
     startPos: Point;
@@ -269,7 +269,7 @@ export const MaskOverlay: React.FC<MaskOverlayProps> = ({
 
   // Handle mouse down for dragging
   const handleMouseDown = useCallback(
-    (e: React.MouseEvent, type: "anchor" | "handle" | "center" | "feather" | "expansion" | "rectCorner" | "rectEdge" | "polygonPoint" | "bezierHandleIn" | "bezierHandleOut", targetMaskId?: string, anchorIndex?: number) => {
+    (e: React.MouseEvent, type: "anchor" | "handle" | "center" | "feather" | "expansion" | "rotation" | "rectCorner" | "rectEdge" | "polygonPoint" | "bezierHandleIn" | "bezierHandleOut", targetMaskId?: string, anchorIndex?: number) => {
       e.stopPropagation();
       e.preventDefault(); // Prevent click from bubbling to player seek handler
       // If clicking on an inactive mask, select it first
@@ -374,6 +374,14 @@ export const MaskOverlay: React.FC<MaskOverlayProps> = ({
         const distX = mousePos.x - maskGeometry.cx;
         const newExpansion = distX - dragState.startValues.radiusX;
         updates.expansion = Math.min(300, Math.max(-300, newExpansion));
+      } else if (dragState.type === "rotation") {
+        const cx = dragState.startValues.centerX;
+        const cy = dragState.startValues.centerY;
+        const angleRad = Math.atan2(mousePos.y - cy, mousePos.x - cx);
+        let deg = Math.round((angleRad * 180) / Math.PI + 90);
+        while (deg > 180) deg -= 360;
+        while (deg < -180) deg += 360;
+        updates.rotation = deg;
       } else if (dragState.type === "rectCorner") {
         const baseX = dragState.startValues.rectX;
         const baseY = dragState.startValues.rectY;
@@ -892,18 +900,48 @@ export const MaskOverlay: React.FC<MaskOverlayProps> = ({
           const pts = currentMask.points!;
           const hasHandles = pts.some(p => p.handleIn || p.handleOut);
           const pathD = hasHandles ? buildPathD(pts, pts.map(p => ({ handleIn: p.handleIn, handleOut: p.handleOut })), true) : "";
+          const handleOutlineClick = (e: React.MouseEvent) => {
+            if (e.altKey) return;
+            const mouse = getMousePos(e);
+            let bestIdx = -1;
+            let bestDist = Infinity;
+            for (let k = 0; k < pts.length; k++) {
+              const pA = pts[k];
+              const pB = pts[(k + 1) % pts.length];
+              const l2 = Math.hypot(pB.x - pA.x, pB.y - pA.y) ** 2;
+              let t = l2 > 0 ? ((mouse.x - pA.x) * (pB.x - pA.x) + (mouse.y - pA.y) * (pB.y - pA.y)) / l2 : 0;
+              t = Math.max(0, Math.min(1, t));
+              const projX = pA.x + t * (pB.x - pA.x);
+              const projY = pA.y + t * (pB.y - pA.y);
+              const d = Math.hypot(mouse.x - projX, mouse.y - projY);
+              if (d < bestDist) {
+                bestDist = d;
+                bestIdx = k;
+              }
+            }
+            if (bestIdx >= 0 && bestDist < 20) {
+              e.stopPropagation();
+              e.preventDefault();
+              const newPt = { id: `pt_${Date.now()}`, x: mouse.x, y: mouse.y };
+              const nextPts = [...pts];
+              nextPts.splice(bestIdx + 1, 0, newPt);
+              onMaskChange?.(currentMask.id, { points: nextPts });
+            }
+          };
           return (
             <>
               {/* Shape outline */}
               {hasHandles ? (
                 <path d={pathD} fill="rgba(59, 130, 246, 0.05)" stroke={HANDLE_COLOR} strokeWidth={2}
                   className="pointer-events-auto"
+                  onClick={handleOutlineClick}
                   onMouseDown={(e) => { e.stopPropagation(); handleMouseDown(e, "center", currentMask.id, 0); }}
                   style={{ cursor: "move" }} />
               ) : (
                 <polygon points={pts.map(p => `${p.x},${p.y}`).join(" ")}
                   fill="rgba(59, 130, 246, 0.05)" stroke={HANDLE_COLOR} strokeWidth={2}
                   className="pointer-events-auto"
+                  onClick={handleOutlineClick}
                   onMouseDown={(e) => { e.stopPropagation(); handleMouseDown(e, "center", currentMask.id, 0); }}
                   style={{ cursor: "move" }} />
               )}
@@ -933,8 +971,20 @@ export const MaskOverlay: React.FC<MaskOverlayProps> = ({
                   <circle cx={point.x} cy={point.y} r={ANCHOR_SIZE}
                     fill="#1e40af" stroke={HANDLE_COLOR} strokeWidth={2}
                     className="pointer-events-auto cursor-move"
-                    onMouseDown={(e) => handleMouseDown(e, "polygonPoint", currentMask.id, i)}
-                    style={{ cursor: "move" }} />
+                    onMouseDown={(e) => {
+                      if (e.altKey && pts.length > 3) {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        const nextPts = pts.filter((_, idx) => idx !== i);
+                        onMaskChange?.(currentMask.id, { points: nextPts });
+                        return;
+                      }
+                      handleMouseDown(e, "polygonPoint", currentMask.id, i);
+                    }}
+                    style={{ cursor: "move" }}
+                  >
+                    <title>{pts.length > 3 ? "Drag to move (Alt-click to delete)" : "Drag to move"}</title>
+                  </circle>
                 </g>
               ))}
             </>
@@ -1020,6 +1070,69 @@ export const MaskOverlay: React.FC<MaskOverlayProps> = ({
               style={{ cursor: "ew-resize" }} />
           </>
         )}
+
+        {/* Rotation handle */}
+        {(() => {
+          const rotCenter = isCustom && currentMask.points && currentMask.points.length > 0
+            ? { x: cx, y: cy }
+            : isOval
+            ? { x: cx, y: cy }
+            : { x: rectX + rectW / 2, y: rectY + rectH / 2 };
+          const rotTopY = isCustom && currentMask.points && currentMask.points.length > 0
+            ? Math.min(...currentMask.points.map((p) => p.y))
+            : isOval
+            ? cy - ry
+            : rectY;
+          const handleY = rotTopY - 24;
+          return (
+            <g className="pointer-events-auto">
+              <line
+                x1={rotCenter.x}
+                y1={rotTopY}
+                x2={rotCenter.x}
+                y2={handleY}
+                stroke={HANDLE_COLOR}
+                strokeWidth={1.5}
+                strokeDasharray="3 3"
+              />
+              <circle
+                cx={rotCenter.x}
+                cy={handleY}
+                r={MASK_HANDLE_SIZE / 2}
+                fill="#2563eb"
+                stroke="white"
+                strokeWidth={2}
+                style={{ cursor: "grab" }}
+                onMouseDown={(e) => handleMouseDown(e, "rotation", currentMask.id)}
+              >
+                <title>Drag to rotate mask</title>
+              </circle>
+            </g>
+          );
+        })()}
+        {/* Intelligent prompt points */}
+        {currentMask.promptPoints?.map((p, idx) => (
+          <g key={`prompt-${idx}`} className="pointer-events-none">
+            <circle
+              cx={p.x}
+              cy={p.y}
+              r={7}
+              fill={p.positive ? "#10b981" : "#ef4444"}
+              stroke="white"
+              strokeWidth={1.5}
+            />
+            <text
+              x={p.x}
+              y={p.y + 3.5}
+              textAnchor="middle"
+              fill="white"
+              fontSize={10}
+              fontWeight="bold"
+            >
+              {p.positive ? "+" : "−"}
+            </text>
+          </g>
+        ))}
       </g>
     );
   };
@@ -1031,7 +1144,15 @@ export const MaskOverlay: React.FC<MaskOverlayProps> = ({
       className="absolute inset-0 mask-overlay-svg"
       style={{ width: "100%", height: "100%", overflow: "hidden", pointerEvents: "none" }}
       viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}
-      onClick={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (currentMask && currentMask.maskAssetId) {
+          const mouse = getMousePos(e);
+          const positive = !e.altKey;
+          const nextPrompts = [...(currentMask.promptPoints || []), { x: mouse.x, y: mouse.y, positive }];
+          onMaskChange?.(currentMask.id, { promptPoints: nextPrompts });
+        }
+      }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <defs>
