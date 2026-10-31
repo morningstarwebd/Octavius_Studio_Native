@@ -17,9 +17,12 @@
 //!
 //! Mask types: `oval` (centerX/centerY/radiusX/radiusY, px), `rectangle`
 //! (x/y/width/height/cornerRadius, px), `custom` (points[] with optional
-//! bezier handles, px).
+//! bezier handles, px), `matte` (no geometry; the `matte*` contract, see
+//! [`crate::masks_matte`]).
 
 use std::collections::HashMap;
+
+use crate::masks_matte::{copy_matte_contract, fill_matte_canonical};
 
 /// Match TS source literally — the runtime uses the same constant.
 pub const SEGMENTS_PER_CURVE: usize = 32;
@@ -116,7 +119,7 @@ pub fn canonicalize_mask(mask: &Value, elem_w: f64, elem_h: f64) -> Option<Value
     }
     if mask.get("enabled").is_none() {
         let t = mask.get("type").and_then(Value::as_str);
-        if matches!(t, Some("oval") | Some("rectangle") | Some("custom")) {
+        if matches!(t, Some("oval") | Some("rectangle") | Some("custom") | Some("matte")) {
             return Some(mask.clone());
         }
         return None;
@@ -143,6 +146,11 @@ pub fn canonicalize_mask(mask: &Value, elem_w: f64, elem_h: f64) -> Option<Value
     let expansion_px = mask.get("expansion").and_then(Value::as_f64).unwrap_or(0.0);
     let mtype = mask.get("type").and_then(Value::as_str).unwrap_or("");
     let mut out = serde_json::Map::new();
+    // The id links the mask to its `mask.{id}.*` tracking tracks; canonical
+    // geometry alone cannot be matched back to a tracker pass.
+    if let Some(id) = mask.get("id").and_then(Value::as_str) {
+        out.insert("id".into(), Value::String(id.to_string()));
+    }
     out.insert("enabled".into(), Value::Bool(true));
     out.insert("type".into(), Value::String(mtype.to_string()));
     out.insert("rotation".into(), Value::from(0.0));
@@ -151,6 +159,22 @@ pub fn canonicalize_mask(mask: &Value, elem_w: f64, elem_h: f64) -> Option<Value
     out.insert("opacity".into(), Value::from(opacity));
     out.insert("inverted".into(), Value::Bool(inverted));
     out.insert("points".into(), Value::Array(Vec::new()));
+    // Combine mode is part of the canonical wire schema (TS emits it for every
+    // editor mask). Dropping it silently collapsed non-lighten stacks to union.
+    if let Some(combine) = mask.get("combine").and_then(Value::as_str) {
+        out.insert("combine".into(), Value::String(combine.to_string()));
+    }
+    // Shared-asset bindings carry their asset pointer through canonicalization:
+    // the reducer uses it to propagate edits to every referencing effect.
+    for key in ["maskAssetId", "maskAssetRevision"] {
+        if let Some(value) = mask.get(key) {
+            out.insert(key.into(), value.clone());
+        }
+    }
+    // Matte-source fields are additive: geometry entries never contain them,
+    // matte entries carry them verbatim (the native evaluator reads these exact
+    // wire names). Never recomputed from geometry units.
+    copy_matte_contract(mask, &mut out);
     match mtype {
         "oval" => {
             let cx = mask.get("centerX").and_then(Value::as_f64).unwrap_or(0.0);
@@ -307,6 +331,14 @@ pub fn canonicalize_mask(mask: &Value, elem_w: f64, elem_h: f64) -> Option<Value
                 }),
             );
             out.insert("points".into(), Value::Array(pts_out));
+        }
+        // A matte-backed mask carries no geometry; its coverage comes from the
+        // staged set named by `matteSetId`. It must survive canonicalization or
+        // the native path masks nothing while the browser paints the matte.
+        "matte" => {
+            if !fill_matte_canonical(&mut out, mask, elem_w, expansion_px) {
+                return None;
+            }
         }
         _ => return None,
     }
@@ -770,5 +802,58 @@ mod tests {
         assert_eq!(arr.len(), 1);
         assert_eq!(arr[0]["id"], "m2");
         assert!(!mask_bag_remove(&mut d, "masks", "m1"));
+    }
+
+    #[test]
+    fn matte_entries_pass_through_and_keep_their_contract() {
+        let matte = json!({
+            "id": "roto-m1",
+            "type": "matte",
+            "matteSetId": "set-a",
+            "matteVersion": 4,
+            "matteTimeDomain": "source",
+            "matteWidth": 256,
+            "matteHeight": 144,
+            "matteFormat": "r8",
+            "matteAlpha": "coverage",
+            "missingMatte": "fail",
+            "combine": "lighten",
+            "opacity": 1.0,
+            "inverted": false,
+            "points": []
+        });
+        let out = canonicalize_mask(&matte, 1920.0, 1080.0).expect("matte entry");
+        assert_eq!(out["matteSetId"], "set-a");
+        assert_eq!(out["matteVersion"], 4);
+        assert_eq!(out["matteTimeDomain"], "source");
+        assert_eq!(out["matteWidth"], 256);
+        assert_eq!(out["combine"], "lighten");
+    }
+
+    #[test]
+    fn editor_matte_masks_keep_source_fields_and_combine() {
+        let editor = json!({
+            "enabled": true,
+            "id": "m-matte",
+            "type": "rectangle",
+            "x": 0.0,
+            "y": 0.0,
+            "width": 10.0,
+            "height": 10.0,
+            "opacity": 100,
+            "combine": "subtract",
+            "matteSetId": "set-b",
+            "matteWidth": 64,
+            "matteHeight": 48,
+            "matteFormat": "r8",
+            "matteAlpha": "inverted",
+            "missingMatte": "transparent"
+        });
+        let out = canonicalize_mask(&editor, 100.0, 100.0).expect("mask");
+        assert_eq!(out["combine"], "subtract");
+        assert_eq!(out["matteSetId"], "set-b");
+        assert_eq!(out["matteWidth"], 64);
+        assert_eq!(out["matteAlpha"], "inverted");
+        assert_eq!(out["missingMatte"], "transparent");
     }
 }
