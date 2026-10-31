@@ -14,7 +14,7 @@ pub fn evaluate_preset(preset_id: &str, params: Option<&HashMap<String, f64>>, u
         "easeIn" | "ease-in" => solve_cubic_bezier(0.42, 0.0, 1.0, 1.0, u),
         "easeOut" | "ease-out" => solve_cubic_bezier(0.0, 0.0, 0.58, 1.0, u),
         "easeInOut" | "ease-in-out" => solve_cubic_bezier(0.42, 0.0, 0.58, 1.0, u),
-        "snappy" => solve_cubic_bezier(0.2, 0.0, 0.0, 1.0, u),
+        "snappy" => solve_cubic_bezier(0.22, 1.0, 0.36, 1.0, u),
 
         // Quad
         "quadIn" | "easeInQuad" => u * u,
@@ -105,23 +105,28 @@ pub fn evaluate_preset(preset_id: &str, params: Option<&HashMap<String, f64>>, u
 
         // Back
         "backIn" | "easeInBack" => {
-            let s = params.and_then(|p| p.get("overshoot")).copied().unwrap_or(1.70158);
+            let s = resolve_param(params, "amount", 1.70158);
             let c3 = s + 1.0;
             c3 * u * u * u - s * u * u
         }
         "backOut" | "easeOutBack" => {
-            let s = params.and_then(|p| p.get("overshoot")).copied().unwrap_or(1.70158);
+            let s = resolve_param(params, "amount", 1.70158);
             let c3 = s + 1.0;
             1.0 + c3 * (u - 1.0).powi(3) + s * (u - 1.0).powi(2)
         }
         "backInOut" | "easeInOutBack" => {
-            let s = params.and_then(|p| p.get("overshoot")).copied().unwrap_or(1.70158);
+            let s = resolve_param(params, "amount", 1.70158);
             let c2 = s * 1.525;
             if u < 0.5 {
                 ((2.0 * u).powi(2) * ((c2 + 1.0) * 2.0 * u - c2)) / 2.0
             } else {
                 ((2.0 * u - 2.0).powi(2) * ((c2 + 1.0) * (u * 2.0 - 2.0) + c2) + 2.0) / 2.0
             }
+        }
+        "overshoot" => {
+            let s = resolve_param(params, "amount", 1.2);
+            let c3 = s + 1.0;
+            1.0 + c3 * (u - 1.0).powi(3) + s * (u - 1.0).powi(2)
         }
 
         // Bounce
@@ -135,19 +140,72 @@ pub fn evaluate_preset(preset_id: &str, params: Option<&HashMap<String, f64>>, u
             }
         }
 
-        // Elastic
-        "elasticOut" | "easeOutElastic" => {
-            if u == 0.0 {
-                0.0
-            } else if u == 1.0 {
-                1.0
-            } else {
-                let c4 = (2.0 * std::f64::consts::PI) / 3.0;
-                2.0_f64.powf(-10.0 * u) * ((u * 10.0 - 0.75) * c4).sin() + 1.0
-            }
+        // Elastic & Spring
+        "elastic" | "elasticOut" | "easeOutElastic" => {
+            let amp = resolve_param(params, "amplitude", 1.0);
+            let freq = resolve_param(params, "frequency", 2.5);
+            let damp = resolve_param(params, "damping", 2.0);
+            elastic_out(u, amp, freq, damp)
+        }
+        "elasticIn" | "easeInElastic" => {
+            let amp = resolve_param(params, "amplitude", 1.0);
+            let freq = resolve_param(params, "frequency", 2.5);
+            let damp = resolve_param(params, "damping", 2.0);
+            elastic_in(u, amp, freq, damp)
+        }
+        "elasticInOut" | "easeInOutElastic" => {
+            let amp = resolve_param(params, "amplitude", 1.0);
+            let freq = resolve_param(params, "frequency", 2.5);
+            let damp = resolve_param(params, "damping", 2.0);
+            elastic_in_out(u, amp, freq, damp)
+        }
+        "spring" => {
+            let stiffness = resolve_param(params, "stiffness", 170.0);
+            let damping = resolve_param(params, "damping", 12.0);
+            let freq = (stiffness / 70.0).clamp(0.5, 8.0);
+            let damp = (damping / 6.0).clamp(0.2, 6.0);
+            elastic_out(u, 1.0, freq, damp)
         }
 
         _ => u,
+    }
+}
+
+fn resolve_param(params: Option<&HashMap<String, f64>>, key: &str, default: f64) -> f64 {
+    params
+        .and_then(|p| p.get(key))
+        .copied()
+        .filter(|v| v.is_finite())
+        .unwrap_or(default)
+}
+
+fn elastic_out(t: f64, amp: f64, freq: f64, damp: f64) -> f64 {
+    if t <= 0.0 {
+        return 0.0;
+    }
+    if t >= 1.0 {
+        return 1.0;
+    }
+    let a = amp.max(0.1);
+    let f = freq.clamp(0.5, 8.0);
+    let d = damp.clamp(0.2, 10.0);
+    let p = 0.3 * (2.0 / f);
+    let s = p / 4.0;
+    let decay = (-d * t * 1.2).exp();
+    let base =
+        a * 2_f64.powf(-10.0 * t) * (((t - s) * (2.0 * std::f64::consts::PI)) / p).sin() + 1.0;
+    decay * base + (1.0 - decay) * t
+}
+
+fn elastic_in(t: f64, amp: f64, freq: f64, damp: f64) -> f64 {
+    1.0 - elastic_out(1.0 - t, amp, freq, damp)
+}
+
+fn elastic_in_out(t: f64, amp: f64, freq: f64, damp: f64) -> f64 {
+    if t < 0.5 {
+        elastic_in(t * 2.0, amp, freq, damp) / 2.0
+    } else {
+        elastic_out(t * 2.0 - 1.0, amp, freq, damp) / 2.0 + 0.5
     }
 }
 
