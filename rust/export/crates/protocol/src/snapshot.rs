@@ -36,6 +36,10 @@ pub mod canonical {
 
     /// Canonical effect-param keyframe prefix: `effect.{effectId}.{param}`.
     pub const EFFECT_PARAM_KEY_PREFIX: &str = "effect.";
+
+    /// Canonical mask-tracking keyframe prefix: `mask.{maskId}.{a|b|c|d|tx|ty}`.
+    /// Values are the seed→frame affine in element-fraction space.
+    pub const MASK_TRACK_KEY_PREFIX: &str = "mask.";
 }
 
 /// Canonical audio block keys (clip details.audio). Volume is 0..1.
