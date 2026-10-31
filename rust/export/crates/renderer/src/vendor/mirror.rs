@@ -8,9 +8,6 @@
 //! offset `shift` (point, NaN → image center, i.e. zero shift) + `blend`
 //! (0..100%).
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: Octavius mirror exposes `reflectionAngle` + `centerX/centerY`
 //! (%, donor `center` point, NaN → image center). Octavius offset exposes
 //! `shiftX/shiftY` px (donor wraps via `rem_euclid`) + `blend` 0..100%,
