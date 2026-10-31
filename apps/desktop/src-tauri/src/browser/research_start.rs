@@ -518,14 +518,22 @@ mod tests {
 
     /// The trace still has to be readable while the UI thread is busy — that
     /// log is how the starvation itself was diagnosed in the first place.
+    ///
+    /// The CDP dispatch closure lives in the Win32 host module, next to
+    /// `on_ui_thread` itself, so that is the file this guard reads.
     #[test]
     fn tracing_does_not_run_on_the_ui_thread() {
-        let host = std::fs::read_to_string("src/browser/host.rs").unwrap_or_default();
-        let closure_body = host
+        let cdp = std::fs::read_to_string("src/browser/host/imp/windows_imp/placement_cdp.rs")
+            .unwrap_or_default();
+        let closure_body = cdp
             .split("on_ui_thread(app, \"cdp\"")
             .nth(1)
-            .and_then(|rest| rest.split("\n        });").next())
+            .and_then(|rest| rest.split("\n    });").next())
             .expect("the cdp UI closure must exist");
+        assert!(
+            closure_body.contains("ai_trace("),
+            "the guard must actually be looking at the closure that traces",
+        );
         // Inside the closure the only permitted work is COM + channel + trace.
         // A filesystem call there would block the message pump.
         for banned in ["OpenOptions", "fs::write", "write_line"] {
