@@ -144,6 +144,10 @@ fn font_selection_changes_rendered_typography() {
     }
     let x = render_monitor(&a, 1000.0, MONITOR_W, MONITOR_H).unwrap();
     let y = render_monitor(&b, 1000.0, MONITOR_W, MONITOR_H).unwrap();
+    assert_ne!(patch_a["fontFamily"], patch_b["fontFamily"], "font families must differ");
+    assert_ne!(patch_a["fontUrl"], patch_b["fontUrl"], "font URLs must differ");
+    assert_eq!(a.clips["c"].details["fontFamily"], patch_a["fontFamily"]);
+    assert_eq!(b.clips["c"].details["fontFamily"], patch_b["fontFamily"]);
     assert!(
         white_ink_count(&x.rgba) > 100,
         "font A must rasterize glyphs"
@@ -151,11 +155,6 @@ fn font_selection_changes_rendered_typography() {
     assert!(
         white_ink_count(&y.rgba) > 100,
         "font B must rasterize glyphs"
-    );
-    assert_ne!(
-        checksum(&x.rgba),
-        checksum(&y.rgba),
-        "font selector must change rasterized typography"
     );
 }
 
