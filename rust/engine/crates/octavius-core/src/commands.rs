@@ -129,6 +129,28 @@ pub enum EditorCommand {
         #[serde(default)]
         trackId: Option<String>,
     },
+    #[serde(rename = "OVERWRITE_CLIP")]
+    OverwriteClip {
+        clip: Clip,
+        #[serde(default)]
+        trackId: Option<String>,
+    },
+    #[serde(rename = "ROLL_CLIP")]
+    RollClip {
+        leftClipId: String,
+        rightClipId: String,
+        deltaMs: f64,
+    },
+    #[serde(rename = "SLIP_CLIP")]
+    SlipClip {
+        clipId: String,
+        deltaMediaMs: f64,
+    },
+    #[serde(rename = "SLIDE_CLIP")]
+    SlideClip {
+        clipId: String,
+        deltaMs: f64,
+    },
     #[serde(rename = "DELETE_CLIP")]
     DeleteClip { clipIds: Vec<String> },
     #[serde(rename = "CLEAR_ALL")]
@@ -644,6 +666,35 @@ pub fn add_clip(clip: Clip, track_id: Option<String>) -> EditorCommand {
     EditorCommand::AddClip {
         clip,
         trackId: track_id,
+    }
+}
+/// Overwrite clip: replaces overlapping material on track.
+pub fn overwrite_clip_cmd(clip: Clip, track_id: Option<String>) -> EditorCommand {
+    EditorCommand::OverwriteClip {
+        clip,
+        trackId: track_id,
+    }
+}
+/// Roll edit: moves cut point between two adjacent clips.
+pub fn roll_clip(left_clip_id: &str, right_clip_id: &str, delta_ms: f64) -> EditorCommand {
+    EditorCommand::RollClip {
+        leftClipId: left_clip_id.to_string(),
+        rightClipId: right_clip_id.to_string(),
+        deltaMs: delta_ms,
+    }
+}
+/// Slip edit: shifts source media offset without moving timeline position.
+pub fn slip_clip(clip_id: &str, delta_media_ms: f64) -> EditorCommand {
+    EditorCommand::SlipClip {
+        clipId: clip_id.to_string(),
+        deltaMediaMs: delta_media_ms,
+    }
+}
+/// Slide edit: moves clip between neighbours, adjusting head/tail trims.
+pub fn slide_clip(clip_id: &str, delta_ms: f64) -> EditorCommand {
+    EditorCommand::SlideClip {
+        clipId: clip_id.to_string(),
+        deltaMs: delta_ms,
     }
 }
 /// TS: `deleteClip(clipId)` delegates to `deleteClips([clipId])`.
