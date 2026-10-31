@@ -433,6 +433,8 @@ pub struct MaskParams {
     pub height: f64,
     pub rotation: f64,
     pub inverted: bool,
+    /// How this mask folds into the coverage accumulated by earlier masks.
+    pub combine: ner_mask_intel::CombineMode,
     /// Feather distance as a fraction of the element width (0..1). 0 = hard
     /// edge. σ = ½·feather (the slider value is the visible transition width).
     pub feather_norm: f64,
@@ -447,6 +449,9 @@ pub struct MaskParams {
     pub expansion_norm: f64,
     /// Custom polygon vertices in normalized element coordinates (0..1).
     pub points: Vec<(f64, f64)>,
+    /// Optional per-frame matte source. When present the resolved matte
+    /// replaces the shape coverage; geometry fields above are ignored.
+    pub matte: Option<ner_mask_intel::MatteInput>,
 }
 
 impl Default for MaskParams {
@@ -459,11 +464,13 @@ impl Default for MaskParams {
             height: 0.0,
             rotation: 0.0,
             inverted: false,
+            combine: ner_mask_intel::CombineMode::Lighten,
             feather_norm: 0.0,
             corner_radius: 0.0,
             opacity: 1.0,
             expansion_norm: 0.0,
             points: Vec::new(),
+            matte: None,
         }
     }
 }
