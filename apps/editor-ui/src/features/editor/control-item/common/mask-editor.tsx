@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Circle, Layers, Pen, Square, X } from "lucide-react";
+import { Circle, Layers, Pen, Sparkles, Square, X } from "lucide-react";
 import type { ClipMasks, Mask, MaskPoint, MaskType } from "../../engine/engine-core";
 import { engineStore, nanoid } from "../../engine/engine-core";
 import { BLEND_MODE_GROUPS } from "../../panels/color-workspace/blend-modes";
@@ -21,11 +21,44 @@ export interface MaskEditorProps {
   hideHeader?: boolean;
 }
 
-function blankMask(type: MaskType, width: number, height: number, count: number): Mask {
+function blankMask(type: MaskType | "object-selection", width: number, height: number, count: number): Mask {
   const cx = width / 2;
   const cy = height / 2;
   const rx = width * 0.3;
   const ry = height * 0.3;
+
+  if (type === "object-selection") {
+    const rxObj = width * 0.25;
+    const ryObj = height * 0.25;
+    return {
+      id: nanoid(),
+      name: `Object Selection (${String(count + 1).padStart(2, "0")})`,
+      enabled: true,
+      type: "custom",
+      shape: "polygon",
+      centerX: cx,
+      centerY: cy,
+      radiusX: rxObj,
+      radiusY: ryObj,
+      x: cx - rxObj,
+      y: cy - ryObj,
+      width: width * 0.5,
+      height: height * 0.5,
+      cornerRadius: 0,
+      points: [
+        { id: `pt_${nanoid()}`, x: cx - rxObj, y: cy - ryObj },
+        { id: `pt_${nanoid()}`, x: cx + rxObj, y: cy - ryObj },
+        { id: `pt_${nanoid()}`, x: cx + rxObj, y: cy + ryObj },
+        { id: `pt_${nanoid()}`, x: cx - rxObj, y: cy + ryObj },
+      ],
+      closed: true,
+      feather: 0,
+      opacity: 100,
+      expansion: 0,
+      inverted: false,
+    };
+  }
+
   // A pen mask needs a closed path to be visible/editable; the diamond is the
   // neutral starting shape when no on-canvas drawing entry point is available.
   const points: MaskPoint[] =
@@ -93,7 +126,7 @@ const MaskEditor: React.FC<MaskEditorProps> = ({
   );
 
   const addMask = useCallback(
-    (type: MaskType) => {
+    (type: MaskType | "object-selection") => {
       if (type === "custom" && onEnterDrawingMode) {
         onEnterDrawingMode();
         return;
@@ -209,9 +242,16 @@ const MaskEditor: React.FC<MaskEditorProps> = ({
             <button
               onClick={() => addMask("custom")}
               className="p-1 hover:bg-muted/30 rounded"
-              title="Draw a custom mask on the preview"
+              title="Draw a custom Bézier curve mask with Pen tool"
             >
               <Pen className="w-3 h-3" />
+            </button>
+            <button
+              onClick={() => addMask("object-selection")}
+              className="p-1 hover:bg-muted/30 rounded text-amber-400 hover:text-amber-300"
+              title="Add Object Selection mask (AI Prompt Segmentation)"
+            >
+              <Sparkles className="w-3 h-3" />
             </button>
             {currentMasks.length > 0 && (
               <button
