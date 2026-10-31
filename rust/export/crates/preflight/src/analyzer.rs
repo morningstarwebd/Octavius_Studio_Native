@@ -123,6 +123,14 @@ pub fn analyze_project_requirements(
         if let Some(masks_obj) = clip.details.get("masks").and_then(|v| v.as_object()) {
             if let Some(mask_list) = masks_obj.get("masks").and_then(|v| v.as_array()) {
                 for m in mask_list {
+                    // Matte masks are sampled from the provider, not evaluated
+                    // as geometry; they impose no mask-type capability.
+                    if m.get("matteSetId")
+                        .and_then(|v| v.as_str())
+                        .is_some_and(|id| !id.is_empty())
+                    {
+                        continue;
+                    }
                     if let Some(mask_type_str) = m.get("type").and_then(|v| v.as_str()) {
                         if let Some(mask_cap) =
                             MaskType::from_str(mask_type_str).map(|k| Capability::Mask(k))
