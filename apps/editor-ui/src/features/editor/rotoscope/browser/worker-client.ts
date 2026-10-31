@@ -15,6 +15,7 @@ import { planChunks, DEFAULT_CHUNK_OPTIONS, type ChunkOptions } from "./chunk-sc
 import { ClipFrameProvider } from "./frame-capture";
 import {
   createSet,
+  getSet,
   putChunk,
   requestPersistence,
   StoragePressureError,
@@ -102,6 +103,16 @@ export class RotoscopeEngineClient {
     this.planPos = 0;
 
     await requestPersistence();
+    // A full re-run writes the BASE generation. Once a set has published
+    // revisions those frames are immutable, so a re-run must be a new set
+    // (or a new revision), never an overwrite of v1.
+    const existing = await getSet(ctx.setId);
+    if (existing && existing.version > 1) {
+      throw new Error(
+        `matte set '${ctx.setId}' already published revisions up to v${existing.version}; ` +
+          `a full re-run would overwrite them`,
+      );
+    }
     const meta: MatteSetMeta = {
       setId: ctx.setId,
       clipId: ctx.clipId,
