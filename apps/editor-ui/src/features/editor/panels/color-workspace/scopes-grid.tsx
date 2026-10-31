@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   captureFrameForScopes,
   computeScopes,
+  getScopeData,
 } from "../video-scopes/compute-scopes";
 import {
   drawWaveform,
@@ -172,27 +173,25 @@ export function ScopesGrid() {
 
   const drawWave = useCallback(
     (ctx: CanvasRenderingContext2D, w: number, h: number) => {
-      if (cachedScopeData) drawWaveform(ctx, cachedScopeData.waveform, w, h);
+      drawWaveform(ctx, (cachedScopeData ?? getScopeData()).waveform, w, h);
     },
     []
   );
   const drawParade = useCallback(
     (ctx: CanvasRenderingContext2D, w: number, h: number) => {
-      if (cachedScopeData) drawRGBParade(ctx, cachedScopeData.rgbParade, w, h);
+      drawRGBParade(ctx, (cachedScopeData ?? getScopeData()).rgbParade, w, h);
     },
     []
   );
   const drawVectorscopeFn = useCallback(
     (ctx: CanvasRenderingContext2D, w: number, h: number) => {
-      if (cachedScopeData)
-        drawVectorscope(ctx, cachedScopeData, Math.min(w, h));
+      drawVectorscope(ctx, cachedScopeData ?? getScopeData(), Math.min(w, h));
     },
     []
   );
   const drawHistogramFn = useCallback(
     (ctx: CanvasRenderingContext2D, w: number, h: number) => {
-      if (cachedScopeData)
-        drawHistogram(ctx, cachedScopeData.histogram, w, h);
+      drawHistogram(ctx, (cachedScopeData ?? getScopeData()).histogram, w, h);
     },
     []
   );
