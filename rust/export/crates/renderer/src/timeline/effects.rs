@@ -174,7 +174,10 @@ impl TimelineRenderer {
             let pre_mask_pixels = if effect.masks.is_empty() {
                 None
             } else {
-                Some(pixels.to_vec())
+                // Resolve before running the effect: a missing matte frame must
+                // fail the render, not apply an unmasked effect.
+                let stack = self.resolve_mask_stack(&effect.masks)?;
+                Some((pixels.to_vec(), stack))
             };
 
             match effect.kind.as_str() {
@@ -1513,20 +1516,14 @@ impl TimelineRenderer {
             // Blend the masked effect contribution back over the untouched
             // input, using the canonical union-max coverage evaluator shared
             // with clip opacity masks.
-            if let Some(pre) = pre_mask_pixels {
+            if let Some((pre, stack)) = pre_mask_pixels {
                 let w = width as f64;
                 let h = height as f64;
                 for y in 0..height as usize {
                     let ny = (y as f64 + 0.5) / h;
                     for x in 0..width as usize {
                         let nx = (x as f64 + 0.5) / w;
-                        let cov = ner_evaluation::types::Mask::combined_coverage(
-                            &effect.masks,
-                            nx,
-                            ny,
-                            w,
-                            h,
-                        );
+                        let cov = stack.coverage(nx, ny, w, h);
                         if cov >= 1.0 {
                             continue;
                         }
