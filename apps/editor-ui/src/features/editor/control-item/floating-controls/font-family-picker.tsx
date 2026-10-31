@@ -83,12 +83,21 @@ export default function FontFamilyPicker() {
               className="cursor-pointer px-2 py-1 hover:bg-zinc-800/50"
             >
               <div className="flex items-center gap-2">
-                <img
-                  className="w-10 h-8 rounded object-contain flex-none"
-                  style={{ filter: "invert(100%)" }}
-                  src={font.default.preview}
-                  alt={font.family}
-                />
+                {font.default.preview ? (
+                  <img
+                    className="w-10 h-8 rounded object-contain flex-none"
+                    style={{ filter: "invert(100%)" }}
+                    src={font.default.preview}
+                    alt={font.family}
+                  />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="w-10 h-8 rounded flex-none flex items-center justify-center bg-white/5 text-[13px] text-white"
+                  >
+                    Aa
+                  </span>
+                )}
                 <div className="flex flex-col min-w-0 flex-1">
                   <span className="text-[11px] text-white truncate">
                     {font.family}
