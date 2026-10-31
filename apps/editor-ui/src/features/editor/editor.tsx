@@ -20,11 +20,13 @@ import { installNativeTransport, uninstallNativeTransport } from "./player/nativ
 import { installNativeTransportDriver, uninstallNativeTransportDriver } from "./player/native-transport-driver";
 import { installNativePreview, uninstallNativePreview } from "./player/native-preview";
 import { startNativePreviewAlwaysOn } from "./player/native-preview-always-on";
-import { installNativeRevisionMirror, subscribeNativeProjectChanged } from "./bridge/native-revision-mirror";
+import { installNativeRevisionMirror, subscribeNativeProjectChanged, WHOLE_PROJECT_SLICE } from "./bridge/native-revision-mirror";
 import { noteNativeProjectRevision } from "./player/native-preview-revision";
+import { scheduleMattePreviewStage } from "./rotoscope/bridge/matte-preview-stager";
 import { refreshNativeHistoryState } from "./bridge/native-history-state";
+import { performUndo, performRedo } from "./bridge/native-history-actions";
 import { installNativeAudioDriver, uninstallNativeAudioDriver } from "./player/native-audio-driver";
-import { FONTS } from "./data/fonts";
+import { FONTS, BUNDLED_FONTS } from "./data/fonts";
 import { SECONDARY_FONT, SECONDARY_FONT_URL } from "./constants/constants";
 import { loadFonts, toFontData } from "./utils/fonts";
 import { MaskDrawingProvider } from "./panels/mask-drawing-context";
@@ -165,7 +167,21 @@ function EditorShell() {
 		installNativeTransport();
 		installNativeTransportDriver();
 		const unmirror = installNativeRevisionMirror();
-		const unRevision = subscribeNativeProjectChanged((payload) => noteNativeProjectRevision(payload.changed));
+		const unRevision = subscribeNativeProjectChanged((payload) => {
+			noteNativeProjectRevision(payload.changed);
+			// Which matte frames the renderer must hold follows the clips: a
+			// move, a trim or a speed change asks for different source
+			// timestamps. Re-plan the preview staging for exactly those slices
+			// (transport-only changes never publish, and a scrub must not cost
+			// a pass).
+			if (
+				payload.changed.includes(WHOLE_PROJECT_SLICE) ||
+				payload.changed.includes("clips") ||
+				payload.changed.includes("keyframesByClip")
+			) {
+				scheduleMattePreviewStage("revision");
+			}
+		});
 		void refreshNativeHistoryState().catch((error: unknown) => {
 			console.error("[editor] native history seed refresh failed", error);
 		});
@@ -224,9 +240,9 @@ function EditorShell() {
 		};
 	}, []);
 
-	useShortcut("mod+z", () => engineStore.undo(), { description: "Undo" });
-	useShortcut("mod+shift+z", () => engineStore.redo(), { description: "Redo" });
-	useShortcut("mod+y", () => engineStore.redo(), { description: "Redo (Ctrl+Y)" });
+	useShortcut("mod+z", () => void performUndo(), { description: "Undo" });
+	useShortcut("mod+shift+z", () => void performRedo(), { description: "Redo" });
+	useShortcut("mod+y", () => void performRedo(), { description: "Redo (Ctrl+Y)" });
 
 	const fontsLoadedRef = useRef(false);
 	useEffect(() => {
@@ -235,6 +251,15 @@ function EditorShell() {
 		(async () => {
 			const primary = FONTS.find((f) => f.postScriptName === SECONDARY_FONT);
 			if (primary) await loadFonts([{ family: SECONDARY_FONT, url: SECONDARY_FONT_URL }]);
+			// Bundled families ship with the app: register their base faces at
+			// boot so text using them renders after a project reload, not only
+			// in the session where the family was picked.
+			await loadFonts(
+				BUNDLED_FONTS.filter((f) => /regular/i.test(f.postScriptName)).map((f) => ({
+					family: f.family,
+					url: f.url,
+				})),
+			);
 			setFonts(toFontData(FONTS));
 		})();
 	}, [setFonts]);
