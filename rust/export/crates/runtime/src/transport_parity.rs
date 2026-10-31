@@ -509,6 +509,7 @@ async fn run_new_side(
         assets_dir: default_assets_dir(),
         output_path: output_path.clone(),
         diagnostic: false,
+        matte_provider: None,
     };
     let result = run_export_job(input, sink, cancel).await;
     let progress_frames = sink.progress.lock().iter().map(|p| p.frame_index).collect();
