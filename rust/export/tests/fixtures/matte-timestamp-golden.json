@@ -1,0 +1,940 @@
+{
+  "version": 1,
+  "meta": {
+    "setId": "set-a",
+    "version": 3,
+    "fps": 10,
+    "totalFrames": 100,
+    "width": 64,
+    "height": 36
+  },
+  "scenarios": [
+    {
+      "name": "normal_playback",
+      "window": {
+        "startFrame": 0,
+        "totalFrames": 10,
+        "fps": 10
+      },
+      "clips": [
+        {
+          "clipId": "clip-a",
+          "display": {
+            "from": 0,
+            "to": 1000
+          },
+          "trim": {
+            "from": 0,
+            "to": 1000
+          },
+          "details": {},
+          "speedTrack": null,
+          "frames": [
+            {
+              "timelineFrame": 0,
+              "timelineMs": 0,
+              "sourceMs": 0,
+              "ptsUs": 0,
+              "matteFrameIndex": 0
+            },
+            {
+              "timelineFrame": 1,
+              "timelineMs": 100,
+              "sourceMs": 100,
+              "ptsUs": 100000,
+              "matteFrameIndex": 1
+            },
+            {
+              "timelineFrame": 2,
+              "timelineMs": 200,
+              "sourceMs": 200,
+              "ptsUs": 200000,
+              "matteFrameIndex": 2
+            },
+            {
+              "timelineFrame": 3,
+              "timelineMs": 300,
+              "sourceMs": 300,
+              "ptsUs": 300000,
+              "matteFrameIndex": 3
+            },
+            {
+              "timelineFrame": 4,
+              "timelineMs": 400,
+              "sourceMs": 400,
+              "ptsUs": 400000,
+              "matteFrameIndex": 4
+            },
+            {
+              "timelineFrame": 5,
+              "timelineMs": 500,
+              "sourceMs": 500,
+              "ptsUs": 500000,
+              "matteFrameIndex": 5
+            },
+            {
+              "timelineFrame": 6,
+              "timelineMs": 600,
+              "sourceMs": 600,
+              "ptsUs": 600000,
+              "matteFrameIndex": 6
+            },
+            {
+              "timelineFrame": 7,
+              "timelineMs": 700,
+              "sourceMs": 700,
+              "ptsUs": 700000,
+              "matteFrameIndex": 7
+            },
+            {
+              "timelineFrame": 8,
+              "timelineMs": 800,
+              "sourceMs": 800,
+              "ptsUs": 800000,
+              "matteFrameIndex": 8
+            },
+            {
+              "timelineFrame": 9,
+              "timelineMs": 900,
+              "sourceMs": 900,
+              "ptsUs": 900000,
+              "matteFrameIndex": 9
+            }
+          ]
+        }
+      ],
+      "unionPtsUs": [
+        0,
+        100000,
+        200000,
+        300000,
+        400000,
+        500000,
+        600000,
+        700000,
+        800000,
+        900000
+      ]
+    },
+    {
+      "name": "trimmed_in",
+      "window": {
+        "startFrame": 0,
+        "totalFrames": 10,
+        "fps": 10
+      },
+      "clips": [
+        {
+          "clipId": "clip-trim",
+          "display": {
+            "from": 0,
+            "to": 1000
+          },
+          "trim": {
+            "from": 2000,
+            "to": 3000
+          },
+          "details": {},
+          "speedTrack": null,
+          "frames": [
+            {
+              "timelineFrame": 0,
+              "timelineMs": 0,
+              "sourceMs": 2000,
+              "ptsUs": 2000000,
+              "matteFrameIndex": 0
+            },
+            {
+              "timelineFrame": 1,
+              "timelineMs": 100,
+              "sourceMs": 2100,
+              "ptsUs": 2100000,
+              "matteFrameIndex": 1
+            },
+            {
+              "timelineFrame": 2,
+              "timelineMs": 200,
+              "sourceMs": 2200,
+              "ptsUs": 2200000,
+              "matteFrameIndex": 2
+            },
+            {
+              "timelineFrame": 3,
+              "timelineMs": 300,
+              "sourceMs": 2300,
+              "ptsUs": 2300000,
+              "matteFrameIndex": 3
+            },
+            {
+              "timelineFrame": 4,
+              "timelineMs": 400,
+              "sourceMs": 2400,
+              "ptsUs": 2400000,
+              "matteFrameIndex": 4
+            },
+            {
+              "timelineFrame": 5,
+              "timelineMs": 500,
+              "sourceMs": 2500,
+              "ptsUs": 2500000,
+              "matteFrameIndex": 5
+            },
+            {
+              "timelineFrame": 6,
+              "timelineMs": 600,
+              "sourceMs": 2600,
+              "ptsUs": 2600000,
+              "matteFrameIndex": 6
+            },
+            {
+              "timelineFrame": 7,
+              "timelineMs": 700,
+              "sourceMs": 2700,
+              "ptsUs": 2700000,
+              "matteFrameIndex": 7
+            },
+            {
+              "timelineFrame": 8,
+              "timelineMs": 800,
+              "sourceMs": 2800,
+              "ptsUs": 2800000,
+              "matteFrameIndex": 8
+            },
+            {
+              "timelineFrame": 9,
+              "timelineMs": 900,
+              "sourceMs": 2900,
+              "ptsUs": 2900000,
+              "matteFrameIndex": 9
+            }
+          ]
+        }
+      ],
+      "unionPtsUs": [
+        2000000,
+        2100000,
+        2200000,
+        2300000,
+        2400000,
+        2500000,
+        2600000,
+        2700000,
+        2800000,
+        2900000
+      ]
+    },
+    {
+      "name": "reverse",
+      "window": {
+        "startFrame": 0,
+        "totalFrames": 10,
+        "fps": 10
+      },
+      "clips": [
+        {
+          "clipId": "clip-reverse",
+          "display": {
+            "from": 0,
+            "to": 1000
+          },
+          "trim": {
+            "from": 0,
+            "to": 1000
+          },
+          "details": {
+            "reverse": true
+          },
+          "speedTrack": null,
+          "frames": [
+            {
+              "timelineFrame": 0,
+              "timelineMs": 0,
+              "sourceMs": 999.5,
+              "ptsUs": 999500,
+              "matteFrameIndex": 10
+            },
+            {
+              "timelineFrame": 1,
+              "timelineMs": 100,
+              "sourceMs": 900,
+              "ptsUs": 900000,
+              "matteFrameIndex": 9
+            },
+            {
+              "timelineFrame": 2,
+              "timelineMs": 200,
+              "sourceMs": 800,
+              "ptsUs": 800000,
+              "matteFrameIndex": 8
+            },
+            {
+              "timelineFrame": 3,
+              "timelineMs": 300,
+              "sourceMs": 700,
+              "ptsUs": 700000,
+              "matteFrameIndex": 7
+            },
+            {
+              "timelineFrame": 4,
+              "timelineMs": 400,
+              "sourceMs": 600,
+              "ptsUs": 600000,
+              "matteFrameIndex": 6
+            },
+            {
+              "timelineFrame": 5,
+              "timelineMs": 500,
+              "sourceMs": 500,
+              "ptsUs": 500000,
+              "matteFrameIndex": 5
+            },
+            {
+              "timelineFrame": 6,
+              "timelineMs": 600,
+              "sourceMs": 400,
+              "ptsUs": 400000,
+              "matteFrameIndex": 4
+            },
+            {
+              "timelineFrame": 7,
+              "timelineMs": 700,
+              "sourceMs": 300,
+              "ptsUs": 300000,
+              "matteFrameIndex": 3
+            },
+            {
+              "timelineFrame": 8,
+              "timelineMs": 800,
+              "sourceMs": 200,
+              "ptsUs": 200000,
+              "matteFrameIndex": 2
+            },
+            {
+              "timelineFrame": 9,
+              "timelineMs": 900,
+              "sourceMs": 100,
+              "ptsUs": 100000,
+              "matteFrameIndex": 1
+            }
+          ]
+        }
+      ],
+      "unionPtsUs": [
+        100000,
+        200000,
+        300000,
+        400000,
+        500000,
+        600000,
+        700000,
+        800000,
+        900000,
+        999500
+      ]
+    },
+    {
+      "name": "constant_speed_50",
+      "window": {
+        "startFrame": 0,
+        "totalFrames": 10,
+        "fps": 10
+      },
+      "clips": [
+        {
+          "clipId": "clip-speed",
+          "display": {
+            "from": 0,
+            "to": 1000
+          },
+          "trim": {
+            "from": 0,
+            "to": 1000
+          },
+          "details": {
+            "timeRemap": 50
+          },
+          "speedTrack": null,
+          "frames": [
+            {
+              "timelineFrame": 0,
+              "timelineMs": 0,
+              "sourceMs": 0,
+              "ptsUs": 0,
+              "matteFrameIndex": 0
+            },
+            {
+              "timelineFrame": 1,
+              "timelineMs": 100,
+              "sourceMs": 50,
+              "ptsUs": 50000,
+              "matteFrameIndex": 1
+            },
+            {
+              "timelineFrame": 2,
+              "timelineMs": 200,
+              "sourceMs": 100,
+              "ptsUs": 100000,
+              "matteFrameIndex": 1
+            },
+            {
+              "timelineFrame": 3,
+              "timelineMs": 300,
+              "sourceMs": 150,
+              "ptsUs": 150000,
+              "matteFrameIndex": 2
+            },
+            {
+              "timelineFrame": 4,
+              "timelineMs": 400,
+              "sourceMs": 200,
+              "ptsUs": 200000,
+              "matteFrameIndex": 2
+            },
+            {
+              "timelineFrame": 5,
+              "timelineMs": 500,
+              "sourceMs": 250,
+              "ptsUs": 250000,
+              "matteFrameIndex": 3
+            },
+            {
+              "timelineFrame": 6,
+              "timelineMs": 600,
+              "sourceMs": 300,
+              "ptsUs": 300000,
+              "matteFrameIndex": 3
+            },
+            {
+              "timelineFrame": 7,
+              "timelineMs": 700,
+              "sourceMs": 350,
+              "ptsUs": 350000,
+              "matteFrameIndex": 4
+            },
+            {
+              "timelineFrame": 8,
+              "timelineMs": 800,
+              "sourceMs": 400,
+              "ptsUs": 400000,
+              "matteFrameIndex": 4
+            },
+            {
+              "timelineFrame": 9,
+              "timelineMs": 900,
+              "sourceMs": 450,
+              "ptsUs": 450000,
+              "matteFrameIndex": 5
+            }
+          ]
+        }
+      ],
+      "unionPtsUs": [
+        0,
+        50000,
+        100000,
+        150000,
+        200000,
+        250000,
+        300000,
+        350000,
+        400000,
+        450000
+      ]
+    },
+    {
+      "name": "variable_speed_200",
+      "window": {
+        "startFrame": 0,
+        "totalFrames": 10,
+        "fps": 10
+      },
+      "clips": [
+        {
+          "clipId": "clip-lut",
+          "display": {
+            "from": 0,
+            "to": 1000
+          },
+          "trim": {
+            "from": 0,
+            "to": 5000
+          },
+          "details": {},
+          "speedTrack": {
+            "property": "timeRemap",
+            "defaultValue": 200,
+            "keyframes": [
+              {
+                "id": "k0",
+                "time": 0,
+                "value": 200,
+                "interpolation": "linear"
+              },
+              {
+                "id": "k1",
+                "time": 1000,
+                "value": 200,
+                "interpolation": "linear"
+              }
+            ]
+          },
+          "frames": [
+            {
+              "timelineFrame": 0,
+              "timelineMs": 0,
+              "sourceMs": 0,
+              "ptsUs": 0,
+              "matteFrameIndex": 0
+            },
+            {
+              "timelineFrame": 1,
+              "timelineMs": 100,
+              "sourceMs": 200,
+              "ptsUs": 200000,
+              "matteFrameIndex": 2
+            },
+            {
+              "timelineFrame": 2,
+              "timelineMs": 200,
+              "sourceMs": 400,
+              "ptsUs": 400000,
+              "matteFrameIndex": 4
+            },
+            {
+              "timelineFrame": 3,
+              "timelineMs": 300,
+              "sourceMs": 600,
+              "ptsUs": 600000,
+              "matteFrameIndex": 6
+            },
+            {
+              "timelineFrame": 4,
+              "timelineMs": 400,
+              "sourceMs": 800,
+              "ptsUs": 800000,
+              "matteFrameIndex": 8
+            },
+            {
+              "timelineFrame": 5,
+              "timelineMs": 500,
+              "sourceMs": 1000,
+              "ptsUs": 1000000,
+              "matteFrameIndex": 10
+            },
+            {
+              "timelineFrame": 6,
+              "timelineMs": 600,
+              "sourceMs": 1200,
+              "ptsUs": 1200000,
+              "matteFrameIndex": 12
+            },
+            {
+              "timelineFrame": 7,
+              "timelineMs": 700,
+              "sourceMs": 1400,
+              "ptsUs": 1400000,
+              "matteFrameIndex": 14
+            },
+            {
+              "timelineFrame": 8,
+              "timelineMs": 800,
+              "sourceMs": 1600,
+              "ptsUs": 1600000,
+              "matteFrameIndex": 16
+            },
+            {
+              "timelineFrame": 9,
+              "timelineMs": 900,
+              "sourceMs": 1800,
+              "ptsUs": 1800000,
+              "matteFrameIndex": 18
+            }
+          ]
+        }
+      ],
+      "unionPtsUs": [
+        0,
+        200000,
+        400000,
+        600000,
+        800000,
+        1000000,
+        1200000,
+        1400000,
+        1600000,
+        1800000
+      ]
+    },
+    {
+      "name": "mark_in",
+      "window": {
+        "startFrame": 10,
+        "totalFrames": 5,
+        "fps": 10
+      },
+      "clips": [
+        {
+          "clipId": "clip-markan",
+          "display": {
+            "from": 0,
+            "to": 3000
+          },
+          "trim": {
+            "from": 0,
+            "to": 5000
+          },
+          "details": {},
+          "speedTrack": null,
+          "frames": [
+            {
+              "timelineFrame": 10,
+              "timelineMs": 1000,
+              "sourceMs": 1000,
+              "ptsUs": 1000000,
+              "matteFrameIndex": 10
+            },
+            {
+              "timelineFrame": 11,
+              "timelineMs": 1100,
+              "sourceMs": 1100,
+              "ptsUs": 1100000,
+              "matteFrameIndex": 11
+            },
+            {
+              "timelineFrame": 12,
+              "timelineMs": 1200,
+              "sourceMs": 1200,
+              "ptsUs": 1200000,
+              "matteFrameIndex": 12
+            },
+            {
+              "timelineFrame": 13,
+              "timelineMs": 1300,
+              "sourceMs": 1300,
+              "ptsUs": 1300000,
+              "matteFrameIndex": 13
+            },
+            {
+              "timelineFrame": 14,
+              "timelineMs": 1400,
+              "sourceMs": 1400,
+              "ptsUs": 1400000,
+              "matteFrameIndex": 14
+            }
+          ]
+        }
+      ],
+      "unionPtsUs": [
+        1000000,
+        1100000,
+        1200000,
+        1300000,
+        1400000
+      ]
+    },
+    {
+      "name": "mark_out",
+      "window": {
+        "startFrame": 10,
+        "totalFrames": 5,
+        "fps": 10
+      },
+      "clips": [
+        {
+          "clipId": "clip-markout",
+          "display": {
+            "from": 0,
+            "to": 1200
+          },
+          "trim": {
+            "from": 0,
+            "to": 2000
+          },
+          "details": {},
+          "speedTrack": null,
+          "frames": [
+            {
+              "timelineFrame": 10,
+              "timelineMs": 1000,
+              "sourceMs": 1000,
+              "ptsUs": 1000000,
+              "matteFrameIndex": 10
+            },
+            {
+              "timelineFrame": 11,
+              "timelineMs": 1100,
+              "sourceMs": 1100,
+              "ptsUs": 1100000,
+              "matteFrameIndex": 11
+            }
+          ]
+        }
+      ],
+      "unionPtsUs": [
+        1000000,
+        1100000
+      ]
+    },
+    {
+      "name": "display_filter",
+      "window": {
+        "startFrame": 0,
+        "totalFrames": 10,
+        "fps": 10
+      },
+      "clips": [
+        {
+          "clipId": "clip-window",
+          "display": {
+            "from": 500,
+            "to": 800
+          },
+          "trim": {
+            "from": 0,
+            "to": 1000
+          },
+          "details": {},
+          "speedTrack": null,
+          "frames": [
+            {
+              "timelineFrame": 5,
+              "timelineMs": 500,
+              "sourceMs": 0,
+              "ptsUs": 0,
+              "matteFrameIndex": 0
+            },
+            {
+              "timelineFrame": 6,
+              "timelineMs": 600,
+              "sourceMs": 100,
+              "ptsUs": 100000,
+              "matteFrameIndex": 1
+            },
+            {
+              "timelineFrame": 7,
+              "timelineMs": 700,
+              "sourceMs": 200,
+              "ptsUs": 200000,
+              "matteFrameIndex": 2
+            }
+          ]
+        }
+      ],
+      "unionPtsUs": [
+        0,
+        100000,
+        200000
+      ]
+    },
+    {
+      "name": "seek_static_rate",
+      "window": {
+        "startFrame": 30,
+        "totalFrames": 3,
+        "fps": 10
+      },
+      "clips": [
+        {
+          "clipId": "clip-seek",
+          "display": {
+            "from": 0,
+            "to": 5000
+          },
+          "trim": {
+            "from": 20000,
+            "to": 80000
+          },
+          "details": {
+            "playbackRate": 0.5
+          },
+          "speedTrack": null,
+          "frames": [
+            {
+              "timelineFrame": 30,
+              "timelineMs": 3000,
+              "sourceMs": 21500,
+              "ptsUs": 21500000,
+              "matteFrameIndex": 15
+            },
+            {
+              "timelineFrame": 31,
+              "timelineMs": 3100,
+              "sourceMs": 21550,
+              "ptsUs": 21550000,
+              "matteFrameIndex": 16
+            },
+            {
+              "timelineFrame": 32,
+              "timelineMs": 3200,
+              "sourceMs": 21600,
+              "ptsUs": 21600000,
+              "matteFrameIndex": 16
+            }
+          ]
+        }
+      ],
+      "unionPtsUs": [
+        21500000,
+        21550000,
+        21600000
+      ]
+    },
+    {
+      "name": "shared_set",
+      "window": {
+        "startFrame": 0,
+        "totalFrames": 10,
+        "fps": 10
+      },
+      "clips": [
+        {
+          "clipId": "clip-a",
+          "display": {
+            "from": 0,
+            "to": 1000
+          },
+          "trim": {
+            "from": 0,
+            "to": 1000
+          },
+          "details": {},
+          "speedTrack": null,
+          "frames": [
+            {
+              "timelineFrame": 0,
+              "timelineMs": 0,
+              "sourceMs": 0,
+              "ptsUs": 0,
+              "matteFrameIndex": 0
+            },
+            {
+              "timelineFrame": 1,
+              "timelineMs": 100,
+              "sourceMs": 100,
+              "ptsUs": 100000,
+              "matteFrameIndex": 1
+            },
+            {
+              "timelineFrame": 2,
+              "timelineMs": 200,
+              "sourceMs": 200,
+              "ptsUs": 200000,
+              "matteFrameIndex": 2
+            },
+            {
+              "timelineFrame": 3,
+              "timelineMs": 300,
+              "sourceMs": 300,
+              "ptsUs": 300000,
+              "matteFrameIndex": 3
+            },
+            {
+              "timelineFrame": 4,
+              "timelineMs": 400,
+              "sourceMs": 400,
+              "ptsUs": 400000,
+              "matteFrameIndex": 4
+            },
+            {
+              "timelineFrame": 5,
+              "timelineMs": 500,
+              "sourceMs": 500,
+              "ptsUs": 500000,
+              "matteFrameIndex": 5
+            },
+            {
+              "timelineFrame": 6,
+              "timelineMs": 600,
+              "sourceMs": 600,
+              "ptsUs": 600000,
+              "matteFrameIndex": 6
+            },
+            {
+              "timelineFrame": 7,
+              "timelineMs": 700,
+              "sourceMs": 700,
+              "ptsUs": 700000,
+              "matteFrameIndex": 7
+            },
+            {
+              "timelineFrame": 8,
+              "timelineMs": 800,
+              "sourceMs": 800,
+              "ptsUs": 800000,
+              "matteFrameIndex": 8
+            },
+            {
+              "timelineFrame": 9,
+              "timelineMs": 900,
+              "sourceMs": 900,
+              "ptsUs": 900000,
+              "matteFrameIndex": 9
+            }
+          ]
+        },
+        {
+          "clipId": "clip-b",
+          "display": {
+            "from": 500,
+            "to": 1000
+          },
+          "trim": {
+            "from": 0,
+            "to": 500
+          },
+          "details": {},
+          "speedTrack": null,
+          "frames": [
+            {
+              "timelineFrame": 5,
+              "timelineMs": 500,
+              "sourceMs": 0,
+              "ptsUs": 0,
+              "matteFrameIndex": 0
+            },
+            {
+              "timelineFrame": 6,
+              "timelineMs": 600,
+              "sourceMs": 100,
+              "ptsUs": 100000,
+              "matteFrameIndex": 1
+            },
+            {
+              "timelineFrame": 7,
+              "timelineMs": 700,
+              "sourceMs": 200,
+              "ptsUs": 200000,
+              "matteFrameIndex": 2
+            },
+            {
+              "timelineFrame": 8,
+              "timelineMs": 800,
+              "sourceMs": 300,
+              "ptsUs": 300000,
+              "matteFrameIndex": 3
+            },
+            {
+              "timelineFrame": 9,
+              "timelineMs": 900,
+              "sourceMs": 400,
+              "ptsUs": 400000,
+              "matteFrameIndex": 4
+            }
+          ]
+        }
+      ],
+      "unionPtsUs": [
+        0,
+        100000,
+        200000,
+        300000,
+        400000,
+        500000,
+        600000,
+        700000,
+        800000,
+        900000
+      ]
+    }
+  ]
+}
