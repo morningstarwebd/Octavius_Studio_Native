@@ -7,10 +7,6 @@
 //! dependency on `filmcraft-main`: nothing in Octavius may `use` donor
 //! crates. Upstream fixes are pulled by re-copying the cited source and
 //! updating `VENDOR.md`.
-//!
-//! License: each file states its donor source path; all donor code is
-//! MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft contributors.
-//! Full texts: `LICENSE-MIT`, `LICENSE-APACHE` in this directory.
 
 pub mod adopted;
 pub mod auto_align;
