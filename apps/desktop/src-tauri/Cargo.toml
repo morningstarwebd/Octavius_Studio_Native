@@ -87,6 +87,9 @@ ner-decoder = { path = "../../../rust/export/crates/decoder" }
 # progress, cooperative cancellation). The shell keeps queue ownership
 # (ExportQueue + worker thread); execution lives in ner-runtime.
 ner-runtime = { path = "../../../rust/export/crates/runtime" }
+# Matte staging + filesystem provider: browser-produced rotoscope mattes must
+# reach the renderer as real files before an export can resolve them.
+ner-mask-intel = { path = "../../../rust/export/crates/mask-intel" }
 tokio-util = "0.7"
 
 # PNG/base64 for shipping rendered preview frames over the IPC boundary.
