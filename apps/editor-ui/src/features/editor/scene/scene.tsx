@@ -26,6 +26,7 @@ import {
 import { HSLEyedropperOverlay } from "../player/components/hsl-eyedropper-overlay";
 import { ScreenRecordingPreviewFocus } from "../player/items/screen-recording-preview-focus";
 import { PreviewDrawingOverlay } from "../player/preview-drawing-overlay";
+import { MaskOverlayHost } from "../player/mask-overlay-host";
 import Board from "./board";
 import SceneEmpty from "./empty";
 import GuideLayer from "./guides/GuideLayer";
@@ -148,6 +149,10 @@ const Scene = forwardRef<SceneRef, SceneProps>((props, ref) => {
 								playerContainerRef as React.RefObject<HTMLDivElement>
 							}
 						/>
+						{/* Mask select / move / resize / bezier editing over the
+						    footage — the same overlay the mask inspector drives,
+						    tracking-aware at the current playhead. */}
+						<MaskOverlayHost />
 						{/* Focus drag over the footage rect while a zoom region is
 						    active: the same command the panel/timeline write, so the
 						    preview owns no extra state. */}
