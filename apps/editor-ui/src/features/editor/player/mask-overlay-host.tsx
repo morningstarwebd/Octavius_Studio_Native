@@ -31,7 +31,9 @@ import {
 	applyTrackedAffineToMask,
 	hasAnyMaskTrack,
 	invertMaskAffine,
+	sampleMaskProperties,
 	sampleMaskTrackAffine,
+	sampleMaskPath,
 } from "./mask-tracking";
 import { removeMaskTracks } from "../control-item/common/mask-tracking-actions";
 
@@ -54,7 +56,10 @@ export const MaskOverlayHost: React.FC = () => {
 	// imperatively, so the subscription is the only change signal).
 	const { keyframesByClip } = useKeyframeStore();
 
-	const trackable = !!selectedClipId && hasAnyMaskTrack(selectedClipId);
+	const hasPathAnim = (clip?.details?.masks?.masks ?? []).some(
+		(m) => (m.pathKeyframes?.length ?? 0) > 0,
+	);
+	const trackable = !!selectedClipId && (hasAnyMaskTrack(selectedClipId) || hasPathAnim);
 
 	// While no mask is tracked the playhead cannot move the mask, so the
 	// selector collapses to a constant and transport ticks cost no render.
@@ -71,10 +76,23 @@ export const MaskOverlayHost: React.FC = () => {
 		if (!trackable) return masks;
 		let changed = false;
 		const transported = masks.masks.map((mask) => {
+			let current = sampleMaskProperties(selectedClipId, mask, localMs);
+			if (current !== mask) {
+				changed = true;
+			}
+			if (mask.pathKeyframes && mask.pathKeyframes.length > 0) {
+				const sampledPoints = sampleMaskPath(mask, localMs);
+				if (sampledPoints !== mask.points) {
+					changed = true;
+					current = { ...current, points: sampledPoints };
+				}
+			}
 			const affine = sampleMaskTrackAffine(selectedClipId, mask.id, localMs);
-			if (!affine) return mask;
-			changed = true;
-			return applyTrackedAffineToMask(mask, affine, canvas.width, canvas.height);
+			if (affine) {
+				changed = true;
+				current = applyTrackedAffineToMask(current, affine, canvas.width, canvas.height);
+			}
+			return current;
 		});
 		return changed ? { masks: transported, activeMaskId: masks.activeMaskId } : masks;
 	}, [selectedClipId, masks, trackable, localMs, canvas.width, canvas.height, keyframesByClip]);
