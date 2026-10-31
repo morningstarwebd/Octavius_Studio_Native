@@ -11,9 +11,6 @@
 //! `layer,max,stretch,invert`; focus
 //! `shape,center,angle,size,feather,amount,show`.
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: donor operates on linear-light premultiplied `Image` with a
 //! `FxCtx` (px_scale, env tracks). Octavius operates on straight-alpha sRGB
 //! `u8` buffers at native resolution (px_scale = 1). This module holds the
