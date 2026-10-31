@@ -98,8 +98,6 @@ Every ported module looks like this:
 //!
 //! The donor's maths is verbatim.
 //!
-//! License: MIT OR Apache-2.0, (c) 2026 ArtCraft Team and the FilmCraft
-//! contributors.
 
 use super::{Ctx, mix, paint, smoothstep};
 
@@ -187,8 +185,8 @@ Put the module's tests in the module's own `#[cfg(test)] mod tests`.
 ## THE PROVENANCE
 
 Add a row to `rust/export/crates/renderer/src/vendor/VENDOR.md`'s
-provenance table: the vendored file, the donor source, the upstream lines,
-the licence.
+provenance table: the vendored file, the donor source and the upstream
+lines.
 
 ---
 

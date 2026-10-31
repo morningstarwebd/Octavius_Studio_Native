@@ -285,6 +285,17 @@ fn split_at_playhead_prefers_selection_then_clip_beneath() {
     assert!(!split_at_playhead(&mut empty));
 }
 
+#[test]
+fn split_at_playhead_ignores_transition_only_selection() {
+    // Selecting a transition (not a clip) must not swallow the split shortcut:
+    // the clip under the playhead is still a valid target.
+    let mut s = seeded();
+    s.dispatch(set_selection(vec!["transition-1".to_string()]));
+    s.dispatch(set_playhead(2500.0));
+    assert!(split_at_playhead(&mut s));
+    assert_eq!(s.project.clips.len(), 3);
+}
+
 // -- move --
 #[test]
 fn commit_move_snaps_and_supports_undo_redo() {

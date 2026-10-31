@@ -53,6 +53,9 @@ pub mod warming;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod matte_preview_tests;
+
 pub use context::*;
 pub use projection::*;
 pub use rendering::*;

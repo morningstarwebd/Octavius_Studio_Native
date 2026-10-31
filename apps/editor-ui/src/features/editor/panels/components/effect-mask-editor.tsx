@@ -60,6 +60,7 @@ const EffectMaskEditor: React.FC<EffectMaskEditorProps> = ({
         blendMode="normal"
         canvasWidth={canvasWidth}
         canvasHeight={canvasHeight}
+        clipId={clipId}
         onMaskChange={(newMasks: ClipMasks) => onUpdate("effectMasks", newMasks)}
         onBlendModeChange={() => {}}
         onEnterDrawingMode={

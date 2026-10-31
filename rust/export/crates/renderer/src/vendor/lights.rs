@@ -24,9 +24,6 @@
 //! `:1032-1037` (lens_flare `center,brightness,blend` +
 //! `lens_type,color,size,ghosts`).
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: shared scalar/noise/transfer helpers live in
 //! `super::stylize` (same donor originals, cited there) and are reused
 //! here — no second implementation. This module holds only lights-specific

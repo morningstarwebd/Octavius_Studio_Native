@@ -36,6 +36,7 @@ ner-protocol = { path = "../export/crates/protocol" }
 ner-snapshot = { path = "../export/crates/snapshot" }
 ner-decoder = { path = "../export/crates/decoder" }
 ner-renderer = { path = "../export/crates/renderer" }
+ner-mask-intel = { path = "../export/crates/mask-intel" }
 ner-gpu = { path = "../export/crates/gpu" }
 ner-encoder = { path = "../export/crates/encoder" }
 ner-audio = { path = "../export/crates/audio" }

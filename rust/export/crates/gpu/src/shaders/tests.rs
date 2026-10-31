@@ -19,10 +19,8 @@ mod tests {
 
     #[test]
     fn mask_params_matches_wgsl_layout() {
-        // 10 f32 fields + expansion + 12B trailing pad = 64 bytes, matching
-        // the WGSL `MaskParams` (which also carries `expansion_norm` and a
-        // `vec3` pad, keeping the uniform 16-byte aligned).
-        assert_eq!(size_of::<MaskUniformParams>(), 64);
+        // 20 f32 fields = 80 bytes, matching WGSL `MaskParams` field-for-field.
+        assert_eq!(size_of::<MaskUniformParams>(), 80);
         assert_eq!(offset_of!(MaskUniformParams, center), 0);
         assert_eq!(offset_of!(MaskUniformParams, half_size), 8);
         assert_eq!(offset_of!(MaskUniformParams, shape), 16);
@@ -32,7 +30,15 @@ mod tests {
         assert_eq!(offset_of!(MaskUniformParams, opacity), 32);
         assert_eq!(offset_of!(MaskUniformParams, point_count), 36);
         assert_eq!(offset_of!(MaskUniformParams, expansion_norm), 40);
-        assert_eq!(offset_of!(MaskUniformParams, _pad), 44);
+        assert_eq!(offset_of!(MaskUniformParams, combine), 44);
+        assert_eq!(offset_of!(MaskUniformParams, is_first), 48);
+        assert_eq!(offset_of!(MaskUniformParams, matte_mode), 52);
+        assert_eq!(offset_of!(MaskUniformParams, matte_alpha), 56);
+        assert_eq!(offset_of!(MaskUniformParams, matte_w), 60);
+        assert_eq!(offset_of!(MaskUniformParams, matte_h), 64);
+        assert_eq!(offset_of!(MaskUniformParams, _pad0), 68);
+        assert_eq!(offset_of!(MaskUniformParams, _pad1), 72);
+        assert_eq!(offset_of!(MaskUniformParams, _pad2), 76);
     }
 
     #[test]

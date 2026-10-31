@@ -36,17 +36,14 @@ import Link from "next/link";
 import MenuBar from "./menu-bar";
 import { usePanelVisibility } from "./panel-visibility-context";
 import { handleFileUpload } from "@/store/upload-store";
-import { engineStore } from "./engine/engine-core";
 import { dispatchEditorCommand } from "./bridge/dispatch-facade";
 import { setCanvas, setRotoscopePanelOpen, setShowVideoScopes, setWorkspace } from "./engine/commands";
 import { useEngineSelector } from "./engine/engine-provider";
 import { useCanUndo, useCanRedo } from "./engine/engine-hooks";
-import { syncStoreTruthToNativeClock } from "./player/native-transport-driver";
 import { showEditorNotice } from "./editor-notice";
 import { nativePersistenceClient } from "./bridge/native-persistence-client";
-import { nativeHistoryClient } from "./bridge/native-history-client";
 import { hydrateFromNativeProject } from "./bridge/native-authority-hydrate";
-import { isNativeShell } from "./bridge/native-event-bridge";
+import { performUndo, performRedo } from "./bridge/native-history-actions";
 import { cn } from "@/lib/utils";
 // Engine is single source of truth for project state
 
@@ -76,63 +73,14 @@ export default function Navbar({
   // undo → hydrate Rust truth locally (LOAD_PROJECT skipHistory +
   // resetHistory + keyframe mirror + clock/audio/history refresh). A `false`
   // is an empty stack (decline — never also pop the TS stack, that would
-  // double-undo); null is off-shell (web keeps engineStore). Failures are
-  // explicit notices (Lock 7), never silent.
+  // double-undo); null is off-shell (web keeps engineStore). Shared with the
+  // keyboard shortcuts so both entry points cannot drift apart.
   const handleUndo = useCallback(async () => {
-    if (!isNativeShell()) {
-      // dispatching UNDO is a no-op: the reducer returns the same
-      // state for UNDO/REDO, and dispatch() then early-returns. The actual
-      // history logic lives in engineStore.undo()/redo() which is what we want.
-      engineStore.undo();
-      // Phase 3: undo rewrites playhead/history outside the transport commands —
-      // push store truth into the native clock so it cannot diverge.
-      syncStoreTruthToNativeClock();
-      return;
-    }
-    try {
-      const undone = await nativeHistoryClient.undo();
-      if (undone === null) {
-        engineStore.undo();
-        syncStoreTruthToNativeClock();
-        return;
-      }
-      if (!undone) return; // empty native stack: buttons already reflect it.
-      const project = await nativePersistenceClient.getProject();
-      if (!project) {
-        showEditorNotice("Undo applied natively but the project could not be re-read.");
-        return;
-      }
-      await hydrateFromNativeProject(project);
-    } catch (error) {
-      console.error("[navbar] native undo failed", error);
-      showEditorNotice(`Undo failed: ${error instanceof Error ? error.message : error}`);
-    }
+    await performUndo();
   }, []);
 
   const handleRedo = useCallback(async () => {
-    if (!isNativeShell()) {
-      engineStore.redo();
-      syncStoreTruthToNativeClock();
-      return;
-    }
-    try {
-      const redone = await nativeHistoryClient.redo();
-      if (redone === null) {
-        engineStore.redo();
-        syncStoreTruthToNativeClock();
-        return;
-      }
-      if (!redone) return; // empty native stack: buttons already reflect it.
-      const project = await nativePersistenceClient.getProject();
-      if (!project) {
-        showEditorNotice("Redo applied natively but the project could not be re-read.");
-        return;
-      }
-      await hydrateFromNativeProject(project);
-    } catch (error) {
-      console.error("[navbar] native redo failed", error);
-      showEditorNotice(`Redo failed: ${error instanceof Error ? error.message : error}`);
-    }
+    await performRedo();
   }, []);
 
   // ── Native persistence (plan V2 Phase 8) ──────────────────────────────

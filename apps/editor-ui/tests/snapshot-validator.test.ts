@@ -590,7 +590,7 @@ test("an unknown track is still structural, and is NOT reported as deferred", ()
   );
 });
 
-test("classifyKeyframeName returns four distinct verdicts", () => {
+test("classifyKeyframeName returns distinct verdicts", () => {
   // The four-way distinction IS the fix. Collapsing `deferred` into either
   // neighbour is exactly how the carve-out became invisible: as `canonical` it
   // was silently accepted; as `unknown` it would abort every export with a
@@ -601,6 +601,7 @@ test("classifyKeyframeName returns four distinct verdicts", () => {
   assert.equal(classifyKeyframeName("volume"), "canonical");
   assert.equal(classifyKeyframeName("timeRemap"), "canonical");
   assert.equal(classifyKeyframeName("effect.fx-1.amount"), "effect-param");
+  assert.equal(classifyKeyframeName("mask.m1.tx"), "mask-track");
   // playbackRate is the one name that is not canonical at all.
   assert.equal(classifyKeyframeName("playbackRate"), "deferred");
   assert.equal(classifyKeyframeName("bogusProp"), "unknown");

@@ -429,14 +429,14 @@ fn spawn_export_worker(app: tauri::AppHandle) {
             quality: req.quality,
             color_range: ner_protocol::messages::ColorRange::Full,
         };
-        let input = ner_runtime::PipelineInput {
-            job_id: job_id.clone(),
-            snapshot,
-            state,
-            settings,
-            assets_dir: req.asset_dir.clone(),
-            output_path: PathBuf::from(&output),
-            diagnostic: false,
+        // Browser rotoscope mattes are staged as files before submission.
+        // Build the provider from the SAME project snapshot this job claimed;
+        // the pipeline validates every referenced set before rendering and
+        // fails the job when staging is missing or incomplete.
+        let matte_provider = {
+            let st = app.state::<AppState>();
+            let base = st.assets_base.lock().clone();
+            crate::commands::mattes::provider_for_project(&base, &project)
         };
         let cancel = tokio_util::sync::CancellationToken::new();
         let sink = WorkerSink {
@@ -447,8 +447,24 @@ fn spawn_export_worker(app: tauri::AppHandle) {
         };
         // The worker thread owns the queue; the pipeline owns execution.
         // `block_on` enters Tauri's runtime without blocking IPC handling.
-        let summary =
-            tauri::async_runtime::block_on(ner_runtime::run_export_job(input, &sink, &cancel));
+        let summary = match matte_provider {
+            Ok(matte_provider) => {
+                let input = ner_runtime::PipelineInput {
+                    job_id: job_id.clone(),
+                    snapshot,
+                    state,
+                    settings,
+                    assets_dir: req.asset_dir.clone(),
+                    output_path: PathBuf::from(&output),
+                    diagnostic: false,
+                    matte_provider,
+                };
+                tauri::async_runtime::block_on(ner_runtime::run_export_job(
+                    input, &sink, &cancel,
+                ))
+            }
+            Err(message) => Err(ner_runtime::ExportError::MissingMatteStaging(message)),
+        };
 
         // Settle the job and emit exactly one terminal event.
         let st = app.state::<AppState>();
@@ -470,6 +486,9 @@ fn spawn_export_worker(app: tauri::AppHandle) {
             }
             Err(err) => {
                 let msg = format!("{err:#}");
+                // A cancelled/failed job owns no output: remove any partial
+                // file so the UI can never present it as a result.
+                ner_runtime::cleanup_output(&PathBuf::from(&output));
                 if cancelled {
                     q.manager.cancel(&job_id);
                 } else {

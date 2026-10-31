@@ -1,14 +1,13 @@
 "use client";
 
 import type { IVideo, IImage } from "@/features/editor/types";
-import type { ClipMasks, Mask } from "../../engine/engine-core";
+import type { ClipMasks, Mask, MaskCombineMode } from "../../engine/engine-core";
 import { BaseSequence, SequenceItemOptions } from "../base-sequence";
 import { calculateMediaStyles } from "../styles";
 import { AbsoluteFill, Video as RemotionVideo, Img, useCurrentFrame } from "remotion";
 import React, { useState, useEffect, useMemo, useRef, useLayoutEffect, useContext } from "react";
 import { getEffectDef, isGpuCapable, type AppliedEffect } from "../../data/video-effects";
 import { applyCDLTransform, normalizeCDLParams } from "../../render/grading/asc-cdl";
-import { erodePolygon, flattenMaskPoints } from "../../render/mask-geometry";
 import { GpuVideoWrapper } from "../../render/gpu-video-wrapper";
 import { RotoSubjectVideo } from "./roto-subject";
 import { engineStore } from "../../engine/engine-core";
@@ -16,12 +15,22 @@ import { isAudioEffectLive } from "../../data/audio-effects";
 import { handoffTelemetry, cutReleaseTelemetry, logCutRelease } from "../handoff-telemetry";
 import { useKeyframeStore, sampleKeyframeTrack } from "../../store/use-keyframe-store";
 import { buildSourceTimeLUT } from "../../engine/keyframe-engine";
+import { resolveMaskTimes } from "../mask/matte-time";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectClipById, isSelfAudioMuted } from "../../engine/selectors";
 import { AdjustmentLayerContext } from "../adjustment-layer-context";
 import { useEffectParamOverrides, useEffectParamOverridesVersion, mergeEffectParams } from "../effect-param-override-context";
 import { useMonitorCompare } from "../monitor-compare";
 import { sampleRuntimeClipValues } from "../sample-clip-values";
+import {
+  applyTrackedAffineToMask,
+  hasAnyMaskTrack,
+  sampleMaskTrackAffine,
+} from "../mask-tracking";
+import { getCombinedMaskStyle, isMatteMask } from "../mask/layer-spec";
+import { useResolvedMaskStyle } from "../mask/use-resolved-mask-style";
+import { MaskedAbsoluteFill } from "../mask/masked-absolute-fill";
+import type { MaskTimeInput } from "../mask/matte-time";
 
 /**
  * The effect kinds that constitute "the grade".
@@ -564,148 +573,6 @@ const getMaskStyle = (mask: Mask, width: number, height: number, maskId: string)
   return {};
 };
 
-/**
- * Union all ENABLED masks into a single SVG luminance mask (matching the
- * native runtime's `combined_coverage` = union/max). Each mask contributes its
- * own per-pixel visibility as a grayscale layer; layers are combined with
- * `mix-blend-mode: lighten` (= max of luminance) so the result equals the
- * runtime's union of mask visibility:
- *
- *   normal:   layer = gray(1-opacity) outside, white inside
- *   inverted: layer = white outside, gray(1-opacity) inside
- *
- * Feather contract (identical to the runtime): the slider value IS the visible
- * transition width, so σ = feather/2 — feGaussianBlur stdDeviation is feather/2
- * here and the runtime uses erf with σ = ½·feather. The overlay guide ring at
- * +feather therefore marks where the ramp actually ends.
- */
-export const getCombinedMaskStyle = (
-  masks: Mask[],
-  width: number,
-  height: number,
-  maskId: string,
-): { maskImage?: string; maskSize?: string; maskPosition?: string; maskRepeat?: string; clipPath?: string } => {
-  const enabled = masks.filter((m) => m.enabled && (m.type !== "custom" || (m.points && m.points.length >= 3)));
-  if (enabled.length === 0) return {};
-
-  const layers: string[] = [];
-  const filterDefs: string[] = [];
-  enabled.forEach((mask, i) => {
-    const maskOpacity = (mask.opacity ?? 100) / 100;
-    const g = Math.round((1 - maskOpacity) * 255);
-    const feather = mask.feather || 0;
-    const filterId = `${maskId}-m${i}-blur`;
-
-    let shape = "";
-    if (mask.type === "oval") {
-      const expansion = mask.expansion || 0;
-      const rx = Math.max(0, mask.radiusX + expansion);
-      const ry = Math.max(0, mask.radiusY + expansion);
-      shape = `<ellipse cx="${mask.centerX}" cy="${mask.centerY}" rx="${rx}" ry="${ry}"/>`;
-    } else if (mask.type === "rectangle") {
-      const expansion = mask.expansion || 0;
-      let x = mask.x || 0;
-      let y = mask.y || 0;
-      let w = mask.width || 0;
-      let h = mask.height || 0;
-      const cx = x + w / 2;
-      const cy = y + h / 2;
-      x = cx - (w / 2 + expansion);
-      y = cy - (h / 2 + expansion);
-      w = w + expansion * 2;
-      h = h + expansion * 2;
-      const r = mask.cornerRadius || 0;
-      shape = `<rect x="${x}" y="${y}" width="${w}" height="${h}"${r > 0 ? ` rx="${r}" ry="${r}"` : ""}/>`;
-    } else if (mask.type === "custom") {
-      const pts = mask.points || [];
-      const hasHandles = pts.some((p) => p.handleIn || p.handleOut);
-      const expansion = mask.expansion || 0;
-      if (expansion > 0) {
-        // Dilation: fill ∪ round-join stroke of width 2e is the EXACT disc
-        // dilation of the shape — identical to the native SDF `d - e`.
-        // Strokes need a concrete path/polygon; flatten handles if present.
-        const flat = hasHandles
-          ? flattenMaskPoints(pts)
-          : pts.map((p) => ({ x: p.x, y: p.y }));
-        const d = `M ${flat.map((p) => `${p.x} ${p.y}`).join(" L ")} Z`;
-        shape = `<path d="${d}" stroke-width="${expansion * 2}" stroke-linejoin="round" stroke-linecap="round"/>`;
-      } else if (expansion < 0) {
-        // Erosion: miter vertex offset (native SDF `d - e` shrinks by |e|).
-        // Collapses to empty coverage when the offset self-intersects — the
-        // native SDF behaves the same way (no coverage inside).
-        const flat = hasHandles
-          ? flattenMaskPoints(pts)
-          : pts.map((p) => ({ x: p.x, y: p.y }));
-        const eroded = erodePolygon(flat, -expansion);
-        shape = eroded
-          ? `<polygon points="${eroded.map((p) => `${p.x} ${p.y}`).join(" ")}"/>`
-          : "";
-      } else if (hasHandles) {
-        let d = `M ${pts[0].x} ${pts[0].y}`;
-        for (let k = 1; k < pts.length; k++) {
-          const prev = pts[k - 1];
-          const curr = pts[k];
-          const cp1 = prev.handleOut || prev;
-          const cp2 = curr.handleIn || curr;
-          if (prev.handleOut || curr.handleIn) {
-            d += ` C ${cp1.x} ${cp1.y} ${cp2.x} ${cp2.y} ${curr.x} ${curr.y}`;
-          } else {
-            d += ` L ${curr.x} ${curr.y}`;
-          }
-        }
-        const last = pts[pts.length - 1];
-        const first = pts[0];
-        const cp1 = last.handleOut || last;
-        const cp2 = first.handleIn || first;
-        if (last.handleOut || first.handleIn) {
-          d += ` C ${cp1.x} ${cp1.y} ${cp2.x} ${cp2.y} ${first.x} ${first.y}`;
-        }
-        d += " Z";
-        shape = `<path d="${d}"/>`;
-      } else {
-        shape = `<polygon points="${pts.map((p) => `${p.x} ${p.y}`).join(" ")}"/>`;
-      }
-    }
-
-    const blurredShape =
-      feather > 0 ? `<g filter="url(#${filterId})">${shape}</g>` : shape;
-    const rectFill = mask.inverted ? "white" : `rgb(${g},${g},${g})`;
-    const shapeFill = mask.inverted ? `rgb(${g},${g},${g})` : "white";
-    const filterDef =
-      feather > 0
-        ? `<filter id="${filterId}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur in="SourceGraphic" stdDeviation="${feather / 2}"/></filter>`
-        : "";
-    const shapeWithFill = blurredShape
-      .replace(/^<(\w+)/, `<$1 fill="${shapeFill}"`)
-      // Dilated shapes carry a stroke-width (the round-join stroke IS the
-      // dilation) — it must be painted with the same luminance as the fill.
-      .replace('stroke-width=', `stroke="${shapeFill}" stroke-width=`);
-    layers.push(
-      `<g style="mix-blend-mode: lighten"><rect width="${width}" height="${height}" fill="${rectFill}"/>${shapeWithFill}</g>`,
-    );
-    if (filterDef) filterDefs.push(filterDef);
-  });
-
-  const defs = filterDefs.join("");
-  const layerBodies = layers.join("");
-  const maskSvg = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-      <defs>${defs}<mask id="${maskId}-union">
-        <rect width="${width}" height="${height}" fill="black"/>
-        ${layerBodies}
-      </mask></defs>
-      <rect width="${width}" height="${height}" fill="white" mask="url(#${maskId}-union)"/>
-    </svg>
-  `.trim().replace(/\s+/g, " ");
-
-  return {
-    maskImage: `url("data:image/svg+xml,${encodeURIComponent(maskSvg)}")`,
-    maskSize: `${width}px ${height}px`,
-    maskPosition: "0 0",
-    maskRepeat: "no-repeat",
-  };
-};
-
 export const Video = ({
   item,
   options
@@ -729,21 +596,6 @@ export const Video = ({
     ((item as any).isRotoscopeSubject === true ||
       (details as any).isRotoscopeSubject === true) &&
     typeof details.src === "string";
-
-  const renderRotoSubject = (): React.ReactNode => (
-    <RotoSubjectVideo
-      src={details.src as string}
-      setId={rotoSetId as string}
-      version={rotoVersion ?? 1}
-      width={width}
-      height={height}
-      fps={fps}
-      trimFromMs={(item.trim?.from as number) ?? 0}
-      speedLUT={speedLUT}
-      maskStyle={gpuMaskStyle}
-      className="w-full h-full"
-    />
-  );
 
   // Compute disabled flag early — early return moves below all hooks
   const isDisabled = details.enabled === false;
@@ -772,6 +624,45 @@ export const Video = ({
   const sourceTimeMs = speedLUT ? speedLUT[Math.min(currentFrame, speedLUT.length - 1)] : 0;
   const sourceTimeSec = sourceTimeMs / 1000;
 
+  // Rotoscope subjects need the SAME source clock the native evaluator uses
+  // (`clip_eval::source_time`): trim + static rate + reverse + clamp, with the
+  // keyframed speed track when present. Passing it down keeps the preview video
+  // seek and matte frame selection identical to export.
+  const rotoSourceTimeMs = useMemo(() => {
+    if (!isRotoSubject) return 0;
+    const clipMs = (currentFrame / fps) * 1000;
+    return resolveMaskTimes({
+      clipMs,
+      timelineMs: (item.display?.from ?? 0) + clipMs,
+      trim: { from: item.trim?.from ?? 0, to: item.trim?.to ?? 0 },
+      details,
+      speedTrack,
+    }).sourceMs;
+  }, [
+    isRotoSubject,
+    currentFrame,
+    fps,
+    item.display?.from,
+    item.trim?.from,
+    item.trim?.to,
+    details,
+    speedTrack,
+  ]);
+
+  const renderRotoSubject = (): React.ReactNode => (
+    <RotoSubjectVideo
+      src={details.src as string}
+      setId={rotoSetId as string}
+      version={rotoVersion ?? 1}
+      width={width}
+      height={height}
+      trimFromMs={(item.trim?.from as number) ?? 0}
+      sourceTimeMs={rotoSourceTimeMs}
+      maskStyle={gpuMaskStyle}
+      className="w-full h-full"
+    />
+  );
+
   // Seek raw <video> element to computed source time
   const speedVideoRef = useRef<HTMLVideoElement>(null);
 
@@ -780,6 +671,12 @@ export const Video = ({
   // sample directly. Returns null (stable) when nothing is animated, keeping
   // downstream memos intact for non-animated clips.
   const rtValues = sampleRuntimeClipValues(item.id, (currentFrame / fps) * 1000);
+
+  // Mask-path tracking is sampled per frame; the key is pinned when the clip
+  // has no `mask.*` tracks so untracked masks keep their static memo.
+  const hasMaskTracks = hasAnyMaskTrack(item.id);
+  const clipLocalMs = (currentFrame / fps) * 1000;
+  const maskTrackTime = hasMaskTracks ? clipLocalMs : 0;
 
   useLayoutEffect(() => {
     if (speedVideoRef.current && hasSpeedKeyframes) {
@@ -1004,12 +901,38 @@ export const Video = ({
   const width = canvasSize?.width || 1920;
   const height = canvasSize?.height || 1080;
   
-  // Memoize mask lookup and SVG-string generation (the encodeURIComponent
-  // for inline SVG is expensive when recomputed on every frame).
-  const maskStyle = useMemo(
-    () => getCombinedMaskStyle(masksData?.masks ?? [], width, height, item.id),
-    [masksData, width, height, item.id],
+  // Clip masks (geometry + matte). Matte entries ignore the tracking affine,
+  // matching the evaluator; geometry-only stacks keep a synchronous resolve.
+  const effectiveMasks = useMemo(() => {
+    const rawMasks = masksData?.masks ?? [];
+    if (!hasMaskTracks) return rawMasks;
+    return rawMasks.map((m) => {
+      if (isMatteMask(m)) return m;
+      const affine = sampleMaskTrackAffine(item.id, m.id, maskTrackTime);
+      return affine ? applyTrackedAffineToMask(m, affine, width, height) : m;
+    });
+  }, [masksData, width, height, item.id, hasMaskTracks, maskTrackTime]);
+
+  const maskTimeInput = useMemo<MaskTimeInput>(
+    () => ({
+      clipMs: clipLocalMs,
+      timelineMs: (item.display?.from ?? 0) + clipLocalMs,
+      trim: { from: item.trim?.from ?? 0, to: item.trim?.to ?? 0 },
+      details: details as Record<string, unknown>,
+      speedTrack: hasSpeedKeyframes ? speedTrack : null,
+    }),
+    [clipLocalMs, item.display?.from, item.trim?.from, item.trim?.to, details, hasSpeedKeyframes, speedTrack],
   );
+
+  const projectId = useEngineSelector((s) => s.id);
+  const maskStyle = useResolvedMaskStyle({
+    masks: effectiveMasks,
+    width,
+    height,
+    maskId: item.id,
+    time: maskTimeInput,
+    projectId,
+  }).style;
   const hasMaskImage = !!maskStyle.maskImage;
   const isInverted = false;
   const maskOpacity = 1;
@@ -1102,7 +1025,7 @@ transformOrigin: "center center",
       layerFilter: string;
       layerStyles: Record<string, string | number>;
       layerGpuEffects: { kind: string; params: Record<string, unknown>; enabled: boolean }[];
-      maskCss: React.CSSProperties;
+      masks: Mask[];
     }[];
     const bagOf = (eff: AppliedEffect) => (eff.params as any)?.effectMasks as ClipMasks | undefined;
     const isActiveFx = (eff: any) =>
@@ -1126,29 +1049,20 @@ transformOrigin: "center center",
         enabled: (eff as any).enabled !== false && !(eff.params?.__muted),
       }));
       const bag = bagOf(masked)!;
-      const ms = getCombinedMaskStyle(bag.masks.filter(x => x.enabled), width, height, `fx-${masked.id}`);
-      const maskCss: React.CSSProperties = {
-        ...(ms.clipPath ? { clipPath: ms.clipPath } : {}),
-        ...(ms.maskImage ? {
-          maskImage: ms.maskImage,
-          WebkitMaskImage: ms.maskImage,
-          maskSize: ms.maskSize,
-          WebkitMaskSize: ms.maskSize,
-          maskPosition: ms.maskPosition,
-          WebkitMaskPosition: ms.maskPosition,
-          maskRepeat: "no-repeat" as const,
-          WebkitMaskRepeat: "no-repeat" as const,
-        } : {}),
-      };
+      const bagMasks = bag.masks.filter(x => x.enabled).map((m) => {
+        if (!hasMaskTracks || isMatteMask(m)) return m;
+        const affine = sampleMaskTrackAffine(item.id, m.id, maskTrackTime);
+        return affine ? applyTrackedAffineToMask(m, affine, width, height) : m;
+      });
       return {
         effectId: masked.id,
         layerFilter: chain.combinedFilter || undefined as unknown as string,
         layerStyles: chain.effectStyles,
         layerGpuEffects: gpuFx,
-        maskCss,
+        masks: bagMasks,
       };
     });
-  }, [renderEffects, isLocallyRendered, hasSpeedKeyframes, details, rtValues, effectOverridesRef, item.id, width, height]);
+  }, [renderEffects, isLocallyRendered, hasSpeedKeyframes, details, rtValues, effectOverridesRef, item.id, width, height, hasMaskTracks, maskTrackTime]);
 
   // Base-layer effect list: every effect except the masked ones.
   const baseLayerEffects = useMemo(() => {
@@ -1245,7 +1159,15 @@ transformOrigin: "center center",
               CSS-masked by that effect's canonical mask evaluation. Duplicated
               media is muted so audio is never doubled. */}
           {effectMaskLayers.map(layer => (
-            <AbsoluteFill key={`fx-mask-${layer.effectId}`} style={layer.maskCss}>
+            <MaskedAbsoluteFill
+              key={`fx-mask-${layer.effectId}`}
+              masks={layer.masks}
+              width={width}
+              height={height}
+              maskId={`fx-${layer.effectId}`}
+              time={maskTimeInput}
+              projectId={projectId}
+            >
               <div
                 className={`video-item video-${item.id}-fxmask-${layer.effectId}`}
                 style={{
@@ -1292,7 +1214,7 @@ transformOrigin: "center center",
                   />
                 )}
               </div>
-            </AbsoluteFill>
+            </MaskedAbsoluteFill>
           ))}
         </AbsoluteFill>
       );
@@ -1392,11 +1314,22 @@ export const Image = ({
   const height = canvasSize?.height || 1080;
   
   // Memoize mask style. encodeURIComponent on inline SVG is expensive and
-  // the result only changes when masksData / width / height change.
-  const maskStyle = useMemo(
-    () => getCombinedMaskStyle(masksData?.masks ?? [], width, height, (item as any).id),
-    [masksData, width, height, item.id],
-  );
+  // the result only changes when masksData / width / height change (or the
+  // mask has tracked keyframes, sampled per frame).
+  const currentFrame = useCurrentFrame();
+  useKeyframeStore(); // subscribe: tracked mask keys must repaint
+  const hasMaskTracks = hasAnyMaskTrack(item.id);
+  const maskTrackTime = hasMaskTracks ? (currentFrame / fps) * 1000 : 0;
+  const maskStyle = useMemo(() => {
+    const rawMasks = masksData?.masks ?? [];
+    const masks = hasMaskTracks
+      ? rawMasks.map((m) => {
+          const affine = sampleMaskTrackAffine(item.id, m.id, maskTrackTime);
+          return affine ? applyTrackedAffineToMask(m, affine, width, height) : m;
+        })
+      : rawMasks;
+    return getCombinedMaskStyle(masks, width, height, (item as any).id);
+  }, [masksData, width, height, item.id, hasMaskTracks, maskTrackTime]);
   const hasMaskImage = !!maskStyle.maskImage;
   const isInverted = false;
   const maskOpacity = 1;

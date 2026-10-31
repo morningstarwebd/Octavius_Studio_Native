@@ -3,9 +3,6 @@
 //! translate/rotate/scale/motion/apply/inverse. Copied from
 //! `filmcraft-main/crates/geom/src/lib.rs` so the tracker keeps its donor
 //! math unchanged (no adaptation of the algorithm itself).
-//!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors. Full texts: `LICENSE-MIT`, `LICENSE-APACHE` in this directory.
 
 use std::ops::{Add, Mul, Sub};
 

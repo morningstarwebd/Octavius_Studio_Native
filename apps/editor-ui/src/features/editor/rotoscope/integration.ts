@@ -28,6 +28,8 @@ import {
 	selectTrackAboveRotoscopeSubject,
 } from "../engine/selectors";
 import { dispatchEditorCommand } from "../bridge/dispatch-facade";
+import { canonicalMatteMask } from "./bridge/matte-plan";
+import { scheduleMattePreviewStage } from "./bridge/matte-preview-stager";
 export interface ApplyRotoscopeArgs {
 	sourceVideoClipId: string;
 	sourceTrackId: string;
@@ -43,6 +45,9 @@ export interface ApplyRotoscopeArgs {
 	fps?: number;
 	/** Display range in ms. Defaults to the source clip display range. */
 	display?: { from: number; to: number };
+	/** Analysis-resolution size of the matte set (from the rotoscope panel). */
+	analysisWidth?: number;
+	analysisHeight?: number;
 }
 
 export interface ApplyRotoscopeResult {
@@ -106,6 +111,17 @@ export function applyRotoscopeToTimeline(
   const sourceTrimFrom = sourceClip.trim?.from ?? 0;
   const sourceTrimTo = sourceClip.trim?.to ?? display.to - display.from;
   const subjectClipId = nanoid();
+  // Canonical matte mask for native export. It deliberately carries NO
+  // `enabled` key: the browser treats such an entry as inactive (the subject
+  // canvas already applies the matte via destination-in), while the native
+  // evaluator processes it. Without this entry native would export the source
+  // video unmasked.
+  const matteMask = canonicalMatteMask({
+    setId: args.matteSetId,
+    version: args.matteVersion,
+    width: args.analysisWidth ?? args.width ?? 0,
+    height: args.analysisHeight ?? args.height ?? 0,
+  });
   const subjectClip: Clip = {
     id: subjectClipId,
     type: "video",
@@ -132,6 +148,7 @@ export function applyRotoscopeToTimeline(
 			duration: (args.durationSec || 0) * 1000,
 			fps: args.fps || 30,
 			isRotoscopeSubject: true,
+			masks: { masks: [matteMask], activeMaskId: null },
 		},
 		appliedEffects: [],
 		effectIds: [],
@@ -162,6 +179,12 @@ export function applyRotoscopeToTimeline(
 
 	// 4. Link the subject to the source so they move together.
 	void dispatchEditorCommand(linkClips([args.sourceVideoClipId, subjectClipId]));
+
+	// 5. Deliver the frames. The subject clip now carries a matte mask, and the
+	//    native renderer (preview Program Monitor and export) reads matte
+	//    frames from disk, not IndexedDB — without this the just-applied cutout
+	//    would render unmasked, or fail outright.
+	scheduleMattePreviewStage("rotoscope-apply");
 
 	return { subjectClipId, subjectTrackId };
 }

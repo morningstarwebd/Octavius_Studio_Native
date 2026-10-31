@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 ner-protocol = { path = "../protocol" }
 ner-evaluation = { path = "../evaluation" }
+ner-mask-intel.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 anyhow = { workspace = true }

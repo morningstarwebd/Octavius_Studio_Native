@@ -2,10 +2,15 @@ import type { IImage } from "@/features/editor/types";
 import type { ClipMasks } from "../../engine/engine-core";
 import { BaseSequence, SequenceItemOptions } from "../base-sequence";
 import { calculateContainerStyles, calculateMediaStyles } from "../styles";
-import { AbsoluteFill, Img } from "remotion";
+import { AbsoluteFill, Img, useCurrentFrame } from "remotion";
 import React, { useState, useEffect } from "react";
 import { getEffectDef, type AppliedEffect } from "../../data/video-effects";
-import { getCombinedMaskStyle } from "./video";
+import { isMatteMask } from "../mask/layer-spec";
+import { useResolvedMaskStyle } from "../mask/use-resolved-mask-style";
+import type { MaskTimeInput } from "../mask/matte-time";
+import { useEngineSelector } from "../../engine/engine-provider";
+import { useKeyframeStore } from "../../store/use-keyframe-store";
+import { applyTrackedAffineToMask, hasAnyMaskTrack, sampleMaskTrackAffine } from "../mask-tracking";
 import { GpuVideoWrapper } from "../../render/gpu-video-wrapper";
 import { engineStore } from "../../engine/engine-core";
 import { selectClipById } from "../../engine/selectors";
@@ -19,7 +24,10 @@ export default function Image({
   options: SequenceItemOptions;
 }) {
   const { details } = item;
-  const { size: canvasSize } = options;
+  const { size: canvasSize, fps } = options;
+
+  const currentFrame = useCurrentFrame();
+  useKeyframeStore(); // subscribe: tracked mask keys must repaint
 
   const masksData = (details as any).masks as ClipMasks | undefined;
 
@@ -112,7 +120,36 @@ export default function Image({
   const width = canvasSize?.width || 1920;
   const height = canvasSize?.height || 1080;
   
-  const maskStyle = getCombinedMaskStyle(masksData?.masks ?? [], width, height, item.id);
+  const hasMaskTracks = hasAnyMaskTrack(item.id);
+  const maskTrackTime = hasMaskTracks ? (currentFrame / fps) * 1000 : 0;
+  const masks = React.useMemo(() => {
+    const rawMasks = masksData?.masks ?? [];
+    if (!hasMaskTracks) return rawMasks;
+    return rawMasks.map((m) => {
+      if (isMatteMask(m)) return m;
+      const affine = sampleMaskTrackAffine(item.id, m.id, maskTrackTime);
+      return affine ? applyTrackedAffineToMask(m, affine, width, height) : m;
+    });
+  }, [masksData, hasMaskTracks, item.id, maskTrackTime, width, height]);
+  const clipLocalMs = (currentFrame / fps) * 1000;
+  const maskTime = React.useMemo<MaskTimeInput>(
+    () => ({
+      clipMs: clipLocalMs,
+      timelineMs: ((item.display?.from as number) ?? 0) + clipLocalMs,
+      trim: { from: (item.trim?.from as number) ?? 0, to: (item.trim?.to as number) ?? 0 },
+      details: (details ?? {}) as Record<string, unknown>,
+    }),
+    [clipLocalMs, item.display?.from, item.trim?.from, item.trim?.to, details],
+  );
+  const projectId = useEngineSelector((s) => s.id);
+  const maskStyle = useResolvedMaskStyle({
+    masks,
+    width,
+    height,
+    maskId: item.id,
+    time: maskTime,
+    projectId,
+  }).style;
 
   const containerStyle = calculateContainerStyles(details, crop, {
     ...filterStyle,

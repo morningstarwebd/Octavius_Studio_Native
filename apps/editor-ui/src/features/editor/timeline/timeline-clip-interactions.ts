@@ -14,7 +14,6 @@ import {
 } from "../engine/engine-core";
 import { setSelection, splitClip } from "../engine/commands";
 import { computeTrackForwardSelection } from "../engine/track-select";
-import { nativeContentRouter } from "../bridge/native-content-driver";
 import { startClipTrimDrag } from "./timeline-trim-handler";
 
 interface ClipInteractionsParams {
@@ -24,12 +23,8 @@ interface ClipInteractionsParams {
   getTrackHeight: (group: string) => number;
   dispatch: (cmd: any) => void;
   setClipContextMenu: (menu: any) => void;
-  setIsDraggingClip: (v: boolean) => void;
-  setDragClipId: (id: string | null) => void;
-  setDragStartX: (x: number) => void;
-  setDragStartY: (y: number) => void;
-  setDragStartTime: (t: number) => void;
-  setDragStartTrackId: (id: string | null) => void;
+  /** Starts the gesture in `useTimelineDragSession` (batch + listeners). */
+  beginClipDrag: (e: { clientX: number; clientY: number }, clipId: string) => void;
   clipByIdRef: React.MutableRefObject<Map<string, Clip>>;
 }
 
@@ -40,12 +35,7 @@ export function useTimelineClipInteractions({
   getTrackHeight,
   dispatch,
   setClipContextMenu,
-  setIsDraggingClip,
-  setDragClipId,
-  setDragStartX,
-  setDragStartY,
-  setDragStartTime,
-  setDragStartTrackId,
+  beginClipDrag,
   clipByIdRef,
 }: ClipInteractionsParams) {
   const [razorHover, setRazorHover] = useState<{
@@ -189,27 +179,12 @@ export function useTimelineClipInteractions({
         e.stopPropagation();
         const clip = engineStore.getState().clips[clipId];
         if (!clip) return;
-        engineStore.beginBatch();
-        void nativeContentRouter.batchBegin().catch((error: unknown) => {
-          console.error("[timeline] native drag batch begin failed", error);
-        });
-        setIsDraggingClip(true);
-        setDragClipId(clipId);
-        setDragStartX(e.clientX);
-        setDragStartY(e.clientY);
-        setDragStartTime(clip.display.from);
-        setDragStartTrackId(clip.trackId);
+        // Window-level listeners live in the drag session, so the gesture
+        // survives the pointer leaving the timeline.
+        beginClipDrag(e, clipId);
       }
     },
-    [
-      activeTool,
-      setIsDraggingClip,
-      setDragClipId,
-      setDragStartX,
-      setDragStartY,
-      setDragStartTime,
-      setDragStartTrackId,
-    ],
+    [activeTool, beginClipDrag],
   );
 
   const runRazorFlush = useCallback(() => {

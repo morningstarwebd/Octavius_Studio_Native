@@ -406,6 +406,17 @@ pub enum EditorCommand {
     },
     #[serde(rename = "REMOVE_KEYFRAME_TRACK")]
     RemoveKeyframeTrack { clipId: String, property: String },
+    /// Atomic multi-channel track write: ONE dispatch, ONE undo entry. Mask
+    /// path tracking produces six affine channels per run; applying them with
+    /// six `SET_KEYFRAME_TRACK`s costs six history entries, so one undo press
+    /// leaves a half-rewound affine that the evaluator samples as garbage.
+    #[serde(rename = "SET_KEYFRAME_TRACKS")]
+    SetKeyframeTracks { clipId: String, tracks: Value },
+    #[serde(rename = "REMOVE_KEYFRAME_TRACKS")]
+    RemoveKeyframeTracks {
+        clipId: String,
+        properties: Vec<String>,
+    },
     #[serde(rename = "CLEAR_KEYFRAMES_FOR_CLIP")]
     ClearKeyframesForClip { clipId: String },
     #[serde(rename = "SET_BACKGROUND")]
@@ -548,6 +559,57 @@ pub enum EditorCommand {
     MaskRemove {
         clipId: String,
         maskId: String,
+        #[serde(default)]
+        effectId: Option<String>,
+    },
+    /// Clip-scoped shared mask asset: register the asset and bind it to the
+    /// clip bag (`effectId` absent) or the named effect.
+    #[serde(rename = "MASK_ASSET_CREATE")]
+    MaskAssetCreate {
+        clipId: String,
+        asset: Value,
+        #[serde(default)]
+        effectId: Option<String>,
+    },
+    /// Merge a patch into the shared asset, bump its revision and rewrite every
+    /// referencing binding (`patch.mask` replaces the mask payload).
+    #[serde(rename = "MASK_ASSET_UPDATE")]
+    MaskAssetUpdate {
+        clipId: String,
+        assetId: String,
+        patch: Value,
+    },
+    /// Delete the asset. Refused while referenced unless `force` (which also
+    /// removes the referencing bindings).
+    #[serde(rename = "MASK_ASSET_DELETE")]
+    MaskAssetDelete {
+        clipId: String,
+        assetId: String,
+        #[serde(default)]
+        force: bool,
+    },
+    /// Fork the asset into an independent copy (fresh revision) and bind it.
+    #[serde(rename = "MASK_ASSET_DUPLICATE")]
+    MaskAssetDuplicate {
+        clipId: String,
+        assetId: String,
+        newAssetId: String,
+        #[serde(default)]
+        effectId: Option<String>,
+    },
+    /// Bind an existing shared asset to another bag.
+    #[serde(rename = "MASK_ASSET_LINK")]
+    MaskAssetLink {
+        clipId: String,
+        assetId: String,
+        #[serde(default)]
+        effectId: Option<String>,
+    },
+    /// Remove one binding; the shared asset and other references survive.
+    #[serde(rename = "MASK_ASSET_UNLINK")]
+    MaskAssetUnlink {
+        clipId: String,
+        assetId: String,
         #[serde(default)]
         effectId: Option<String>,
     },
@@ -1119,6 +1181,22 @@ pub fn remove_keyframe_track(clip_id: &str, property: &str) -> EditorCommand {
         property: property.to_string(),
     }
 }
+/// Atomic `property -> track` batch write for one clip (see `SetKeyframeTracks`).
+pub fn set_keyframe_tracks(clip_id: &str, tracks: serde_json::Value) -> EditorCommand {
+    EditorCommand::SetKeyframeTracks {
+        clipId: clip_id.to_string(),
+        tracks,
+    }
+}
+pub fn remove_keyframe_tracks(
+    clip_id: &str,
+    properties: Vec<String>,
+) -> EditorCommand {
+    EditorCommand::RemoveKeyframeTracks {
+        clipId: clip_id.to_string(),
+        properties,
+    }
+}
 pub fn clear_keyframes_for_clip(clip_id: &str) -> EditorCommand {
     EditorCommand::ClearKeyframesForClip {
         clipId: clip_id.to_string(),
@@ -1203,6 +1281,12 @@ pub fn is_edit_mutation_command(cmd: &EditorCommand) -> bool {
             | EditorCommand::MaskAdd { .. }
             | EditorCommand::MaskUpdate { .. }
             | EditorCommand::MaskRemove { .. }
+            | EditorCommand::MaskAssetCreate { .. }
+            | EditorCommand::MaskAssetUpdate { .. }
+            | EditorCommand::MaskAssetDelete { .. }
+            | EditorCommand::MaskAssetDuplicate { .. }
+            | EditorCommand::MaskAssetLink { .. }
+            | EditorCommand::MaskAssetUnlink { .. }
             | EditorCommand::ShapeAdd { .. }
             | EditorCommand::EffectPaste { .. }
             | EditorCommand::Undo
@@ -1310,6 +1394,64 @@ pub fn remove_mask(clip_id: &str, mask_id: &str, effect_id: Option<String>) -> E
     EditorCommand::MaskRemove {
         clipId: clip_id.to_string(),
         maskId: mask_id.to_string(),
+        effectId: effect_id,
+    }
+}
+/// Shared mask asset: create + bind.
+pub fn create_mask_asset(
+    clip_id: &str,
+    asset: Value,
+    effect_id: Option<String>,
+) -> EditorCommand {
+    EditorCommand::MaskAssetCreate {
+        clipId: clip_id.to_string(),
+        asset,
+        effectId: effect_id,
+    }
+}
+/// Shared mask asset: patch + bump revision + rewrite bindings.
+pub fn update_mask_asset(clip_id: &str, asset_id: &str, patch: Value) -> EditorCommand {
+    EditorCommand::MaskAssetUpdate {
+        clipId: clip_id.to_string(),
+        assetId: asset_id.to_string(),
+        patch,
+    }
+}
+/// Shared mask asset: delete (guarded unless `force`).
+pub fn delete_mask_asset(clip_id: &str, asset_id: &str, force: bool) -> EditorCommand {
+    EditorCommand::MaskAssetDelete {
+        clipId: clip_id.to_string(),
+        assetId: asset_id.to_string(),
+        force,
+    }
+}
+/// Shared mask asset: fork into an independent copy and bind it.
+pub fn duplicate_mask_asset(
+    clip_id: &str,
+    asset_id: &str,
+    new_asset_id: &str,
+    effect_id: Option<String>,
+) -> EditorCommand {
+    EditorCommand::MaskAssetDuplicate {
+        clipId: clip_id.to_string(),
+        assetId: asset_id.to_string(),
+        newAssetId: new_asset_id.to_string(),
+        effectId: effect_id,
+    }
+}
+/// Shared mask asset: bind an existing asset to another bag.
+pub fn link_mask_asset(clip_id: &str, asset_id: &str, effect_id: Option<String>) -> EditorCommand {
+    EditorCommand::MaskAssetLink {
+        clipId: clip_id.to_string(),
+        assetId: asset_id.to_string(),
+        effectId: effect_id,
+    }
+}
+/// Shared mask asset: remove one binding only.
+pub fn unlink_mask_asset(clip_id: &str, asset_id: &str, effect_id: Option<String>) -> EditorCommand {
+    EditorCommand::MaskAssetUnlink {
+        clipId: clip_id.to_string(),
+        assetId: asset_id.to_string(),
         effectId: effect_id,
     }
 }

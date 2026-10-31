@@ -43,7 +43,8 @@ export interface MatteSetMeta {
   setId: string; // === clipId for the active set
   clipId: string;
   sourceHash: string; // identity of the source media (e.g. file hash / src + mtime)
-  version: number; // schema + engine version; bump on breaking engine changes
+  /** Content revision head: every committed change publishes version+1. */
+  version: number;
   sourceWidth: number;
   sourceHeight: number;
   analysisWidth: number;

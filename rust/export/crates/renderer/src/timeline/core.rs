@@ -142,6 +142,7 @@ impl TimelineRenderer {
             width,
             height,
             font_store: std::sync::Arc::new(FontStore::new()),
+            matte_provider: None,
             cancel: None,
             temporal_frame_cache: std::sync::Mutex::new(TemporalFrameCache::new(
                 TEMPORAL_CACHE_CAPACITY,
@@ -169,6 +170,27 @@ impl TimelineRenderer {
     /// Swap the font store on a reused renderer (snapshot fonts changed).
     pub fn set_font_store(&mut self, font_store: Arc<FontStore>) {
         self.font_store = font_store;
+    }
+
+    /// Attach the matte provider used by mask entries that carry a matte.
+    pub fn set_matte_provider(
+        &mut self,
+        provider: Option<Arc<dyn ner_mask_intel::MatteFrameProvider>>,
+    ) {
+        self.matte_provider = provider;
+    }
+
+    /// Resolve every matte reference in a mask stack exactly once, before any
+    /// pixel loop. Fails loudly for missing/invalid frames under the default
+    /// policy; never substitutes geometry for a matte entry.
+    pub(crate) fn resolve_mask_stack<'a>(
+        &self,
+        masks: &'a [Mask],
+    ) -> Result<ResolvedMaskStack<'a>> {
+        Ok(ResolvedMaskStack::new(
+            masks,
+            self.matte_provider.as_deref(),
+        )?)
     }
 
     /// Swap the cancellation flag on a reused renderer (new generation).

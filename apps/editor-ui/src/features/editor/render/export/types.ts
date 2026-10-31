@@ -92,6 +92,13 @@ export const CANONICAL_MASK_KEYS = {
 /** Canonical effect-param keyframe convention: `effect.{effectId}.{param}`. */
 export const EFFECT_PARAM_KEY_PREFIX = "effect.";
 
+/**
+ * Canonical mask-tracking keyframe convention: `mask.{maskId}.{a|b|c|d|tx|ty}`.
+ * Six scalar tracks hold the seed→frame affine in element-fraction space, so
+ * the f64-only snapshot keyframe format can carry the tracker output.
+ */
+export const MASK_TRACK_KEY_PREFIX = "mask.";
+
 export interface ExportSnapshot {
   /** Snapshot format version — used for backward compatibility checks. */
   readonly version: number;

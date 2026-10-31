@@ -11,6 +11,7 @@ ner-render-graph = { path = "../render-graph" }
 ner-decoder = { path = "../decoder" }
 ner-evaluation = { path = "../evaluation" }
 ner-forensic = { path = "../forensic" }
+ner-mask-intel = { workspace = true }
 anyhow = { workspace = true }
 wgpu = { workspace = true }
 tracing = { workspace = true }

@@ -19,6 +19,7 @@ use crate::shaders;
 pub mod composite;
 pub mod core;
 pub mod effects;
+pub mod matte_texture;
 pub mod media;
 pub mod passes;
 pub mod pipelines;
@@ -29,5 +30,8 @@ pub mod types;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod matte_tests;
 
 pub use types::*;

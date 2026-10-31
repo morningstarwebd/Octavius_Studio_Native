@@ -168,6 +168,22 @@ test("does not request when the mirror is not installed", () => {
 	assert.deepEqual(h.requests, []);
 });
 
+test("defers frames while a matte revision is still staging", () => {
+	let ready = false;
+	const h = harness({ isReady: () => ready });
+	const scrubber = createNativePreviewScrubber(h.deps);
+	scrubber.noteTransport(transport(false, 700));
+	assert.deepEqual(
+		h.requests,
+		[],
+		"a render now would resolve missingMatte: fail against frames that are still transferring",
+	);
+	// The stager releases the gate and asks for a frame once its pass settles.
+	ready = true;
+	scrubber.refreshNow();
+	assert.deepEqual(h.requests, [0]);
+});
+
 test("publishes the rendered frame into the mirror", async () => {
 	const h = harness();
 	createNativePreviewScrubber(h.deps).refreshAt(700);

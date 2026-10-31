@@ -13,10 +13,6 @@
 //! other vendor modules use.
 //!
 //! The maths below is verbatim donor code.
-//!
-//! License: MIT OR Apache-2.0, Ac 2026 ArtCraft Team and the FilmCraft
-//! contributors. Full texts: `LICENSE-MIT`, `LICENSE-APACHE` in the parent
-//! directory.
 
 use std::collections::HashMap;
 

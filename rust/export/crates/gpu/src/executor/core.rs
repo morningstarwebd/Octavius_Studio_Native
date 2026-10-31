@@ -44,6 +44,8 @@ impl RenderGraphExecutor {
             transform_core_pipeline: None,
             mask_pipeline: None,
             mask_zero: None,
+            matte_provider: None,
+            matte_textures: HashMap::new(),
             over_blend_pipeline: None,
             composite_pipeline: None,
             grading_pipeline: None,
@@ -89,6 +91,16 @@ impl RenderGraphExecutor {
         store: std::sync::Arc<ner_evaluation::text_renderer::FontStore>,
     ) {
         self.font_store = store;
+    }
+
+    /// Attach the matte provider used to resolve mask mattes. Replacing the
+    /// provider invalidates every uploaded matte texture.
+    pub fn set_matte_provider(
+        &mut self,
+        provider: Option<Arc<dyn ner_mask_intel::MatteFrameProvider>>,
+    ) {
+        self.matte_provider = provider;
+        self.matte_textures.clear();
     }
 
     /// Check whether execution has been cancelled.
@@ -169,6 +181,9 @@ impl RenderGraphExecutor {
         // not leak into this frame's fail-loudly verdict. Same for the
         // per-kind node timings below.
         self.fetch_failures.clear();
+        // Matte frames are per-frame inputs: a cached texture from the previous
+        // execute must never leak into this one (invalidation contract).
+        self.matte_textures.clear();
         self.live_underruns = 0;
         self.pipeline_builds.set(0);
         self.node_timings = GpuNodeTimings::default();

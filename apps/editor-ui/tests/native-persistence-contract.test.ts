@@ -39,6 +39,10 @@ import {
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MENU_SRC = join(HERE, "../src/features/editor/menu-bar.tsx");
 const NAV_SRC = join(HERE, "../src/features/editor/navbar.tsx");
+const HYDRATE_SRC = join(
+	HERE,
+	"../src/features/editor/bridge/native-authority-hydrate.ts",
+);
 
 interface Call {
 	command: string;
@@ -159,14 +163,31 @@ test("Open hydrates locally via LOAD_PROJECT (Rust rejects LoadProject by design
 	// TS-local ONLY — routing LOAD_PROJECT through the facade would pointlessly
 	// round-trip a command the Rust reducer declines (reducer.rs: LoadProject
 	// returns false; full replace handled by the loader).
+	//
+	// The local hydrate sequence lives in ONE helper now (it is the same three
+	// legs every native-authority entry point needs), so assert the helper owns
+	// them and that Open calls it — asserting the strings in the caller would
+	// only ever track where the code is typed, not that it runs.
 	const src = readFileSync(NAV_SRC, "utf8");
-	assert.ok(src.includes("LOAD_PROJECT"), "open must hydrate via LOAD_PROJECT");
 	assert.ok(
-		src.includes("hydrateFromProject") || src.includes("hydrate"),
-		"open must re-sync the keyframe mirror after hydration",
+		src.includes("hydrateFromNativeProject"),
+		"open must re-adopt Rust truth through the shared hydrate helper",
+	);
+	const hydrate = readFileSync(HYDRATE_SRC, "utf8");
+	assert.ok(
+		hydrate.includes('"LOAD_PROJECT"') || hydrate.includes("LOAD_PROJECT"),
+		"the hydrate helper must replace the local project via LOAD_PROJECT",
 	);
 	assert.ok(
-		src.includes("syncStoreTruthToNativeClock"),
-		"open must re-sync the native clock after hydration",
+		hydrate.includes("hydrateFromProject("),
+		"the hydrate helper must re-sync the keyframe mirror",
+	);
+	assert.ok(
+		hydrate.includes("syncStoreTruthToNativeClock"),
+		"the hydrate helper must re-sync the native clock",
+	);
+	assert.ok(
+		!/engineStore\.dispatch\(\s*\{[^}]*LOAD_PROJECT/.test(src),
+		"open must not hand-roll a second local LOAD_PROJECT leg",
 	);
 });

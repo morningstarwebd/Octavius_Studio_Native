@@ -5,7 +5,7 @@ use ner_snapshot::KeyframeTrack;
 
 use super::bridges::prepare_effect_params;
 use super::context::*;
-use crate::clip_eval::parse_mask_bag;
+use crate::clip_eval::{parse_mask_bag_timed, MaskTimes};
 use crate::types::*;
 
 pub fn evaluate_effect(
@@ -16,6 +16,30 @@ pub fn evaluate_effect(
     clip_id: &str,
     frame_idx: u64,
     is_representative: bool,
+) -> EvaluatedEffect {
+    evaluate_effect_timed(
+        effect,
+        order,
+        keyframe_tracks,
+        clip_time_ms,
+        clip_id,
+        frame_idx,
+        is_representative,
+        MaskTimes::at_clip(clip_time_ms),
+    )
+}
+
+/// Timed effect evaluation: effect masks resolve their matte timestamps from
+/// the same clip/source/timeline clocks as clip-level masks.
+pub fn evaluate_effect_timed(
+    effect: &Effect,
+    order: u32,
+    keyframe_tracks: Option<&HashMap<String, KeyframeTrack>>,
+    clip_time_ms: f64,
+    clip_id: &str,
+    frame_idx: u64,
+    is_representative: bool,
+    mask_times: MaskTimes,
 ) -> EvaluatedEffect {
     let params = prepare_effect_params(
         effect,
@@ -168,7 +192,11 @@ pub fn evaluate_effect(
     // Canonical per-effect masks (`effect.params.effectMasks`) — same ClipMasks
     // schema and parser as clip-level opacity masks. Mask = spatial selector
     // for the effect; the effect implementation itself is untouched.
-    let masks = parse_mask_bag(effect.params.get("effectMasks"));
+    let masks = parse_mask_bag_timed(
+        effect.params.get("effectMasks"),
+        keyframe_tracks,
+        mask_times,
+    );
 
     EvaluatedEffect {
         effect_id: effect.id.clone(),

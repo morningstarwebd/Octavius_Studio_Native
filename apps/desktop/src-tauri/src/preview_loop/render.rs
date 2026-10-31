@@ -235,6 +235,12 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // before any sampling so every line of this tick names it.
         live_tick = live_tick.wrapping_add(1);
         render_ctx.set_live_tick(live_tick);
+        // Preview ↔ export matte parity: the live context resolves matte-backed
+        // masks through the shell's staged provider (the same
+        // `DirectoryMatteProvider` export builds). Re-seated per tick — one Arc
+        // clone — so a set that publishes mid-play is used by the very next
+        // frame instead of a stale `None` that fails the mask.
+        render_ctx.set_matte_provider(state.preview_matte_provider());
         // The render generation + snapshot revision this iteration belongs
         // to. A transition or edit that lands mid-render must supersede the
         // result (checked after the render below).

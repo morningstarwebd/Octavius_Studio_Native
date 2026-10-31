@@ -234,6 +234,11 @@ impl AppState {
         let raster_scale = still_raster_scale(reason, width, height, canvas_w, canvas_h);
         let output = {
             let mut paused_ctx = self.paused_preview_context.lock();
+            // Same matte resolution as live playback and export: a scrub or
+            // seek frame must show the staged matte, not a geometry stand-in
+            // (or, with nothing staged, fail loudly the way the mask's
+            // `missingMatte` policy says it should).
+            paused_ctx.set_matte_provider(self.preview_matte_provider());
             // Install this render's flag (fresh when an older transition left
             // the shared one set — see `cancel_flag_for_still`): a later
             // seek/transport aborts this still's waits and one-shot ladder

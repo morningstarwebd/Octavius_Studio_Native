@@ -6,9 +6,6 @@
 //! Sampler: `lights::sample_transparent` (donor `image.rs:41-62` `sample_bilinear`,
 //! i.e. transparent outside the source rect).
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: the donor runs the whole frame in linear-light premultiplied
 //! `f32` (`Image`). Octavius buffers are sRGB straight-alpha, so we
 //! `load_linear_premult` the frame, run the donor resample verbatim, and

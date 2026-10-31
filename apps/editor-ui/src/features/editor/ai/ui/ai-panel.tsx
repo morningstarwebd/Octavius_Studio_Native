@@ -2,7 +2,7 @@
 
 import { MarkdownRenderer } from "@/components/ui/markdown-renderer";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { engineStore } from "@/features/editor/engine/engine-core";
+import { performUndo, performRedo } from "@/features/editor/bridge/native-history-actions";
 import { MediaSearchPanel } from "@/features/media-search/components/MediaSearchPanel";
 import { MediaSourcesDialog } from "@/features/media-search/components/MediaSourcesDialog";
 import { Loader2 } from "lucide-react";
@@ -362,7 +362,7 @@ export function AIPanel() {
 		appendSlashResult(`Model set to ${model}.`, "ok");
 	};
 
-	const runSlash = (cmd: SlashCommand) => {
+	const runSlash = async (cmd: SlashCommand) => {
 		if (cmd.kind === "help") {
 			if (cmd.reason) {
 				appendSlashResult(
@@ -378,11 +378,11 @@ export function AIPanel() {
 			return;
 		}
 		if (cmd.kind === "engine") {
-			// These called the command *builders* (`undo()` returns `{type:"UNDO"}`
-			// and throws the result away), so `/undo` was a guaranteed no-op that
-			// still reported success. The engine store's own methods are correct.
-			if (cmd.op === "undo") engineStore.undo();
-			else engineStore.redo();
+			// The shared history action rather than the engine store's own undo: inside the shell
+			// Rust owns history and the local stack holds no entries, so undoing
+			// locally was a guaranteed no-op that still printed "Undid last action."
+			if (cmd.op === "undo") await performUndo();
+			else await performRedo();
 			appendSlashResult(
 				cmd.op === "undo" ? "Undid last action." : "Redid action.",
 				"ok",

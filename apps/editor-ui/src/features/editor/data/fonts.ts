@@ -3,6 +3,7 @@
  * Modularized under `./fonts/` for maintainability and scalability.
  */
 export {
+  BUNDLED_FONTS,
   DEFAULT_FONT,
   FONTS,
   DISPLAY_FONTS,

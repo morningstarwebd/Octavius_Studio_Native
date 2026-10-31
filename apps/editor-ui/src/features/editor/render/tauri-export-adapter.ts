@@ -100,6 +100,7 @@ export async function tryTauriExport(
   snapshot: ExportSnapshot,
   onProgress?: (progress: NativeExportProgress) => void,
   format?: ExportFormat,
+  onJobId?: (jobId: string) => void,
 ): Promise<NativeExportResult | null> {
   if (!isNativeShell()) return null;
 
@@ -125,6 +126,8 @@ export async function tryTauriExport(
     audioCodec: chosen.audio,
     quality: chosen.quality,
   });
+  // Surfaced so the UI's Cancel action can reach `octavius_export_cancel`.
+  onJobId?.(jobId);
 
   return new Promise<NativeExportResult>((resolve, reject) => {
     let settled = false;

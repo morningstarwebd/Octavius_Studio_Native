@@ -13,9 +13,6 @@
 //! shadow,tolerance,pedestal,choke,soften,spill`; color
 //! `color,tolerance,thin,feather`; luma `threshold,cutoff`.
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: donor works on linear-light premultiplied pixels and converts
 //! to sRGB (`enc`) before keying. Octavius buffers are straight-alpha sRGB
 //! `u8`, so keying runs directly in sRGB space with the same BT.709 matrix

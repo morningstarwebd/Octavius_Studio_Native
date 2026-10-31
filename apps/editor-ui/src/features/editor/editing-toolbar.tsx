@@ -15,7 +15,8 @@ import {
 } from "lucide-react";
 import { useEngineDispatch, useEngineSelector } from "./engine/engine-provider";
 import { getToolCursor } from "./utils/cursors";
-import { deleteClips, splitClip, removeTransition, setTool as setToolCommand } from "./engine/commands";
+import { deleteClips, removeTransition, setTool as setToolCommand } from "./engine/commands";
+import { firstSelectedClipId, guardedSplitClip } from "./engine/split-guard";
 import { createTrack, type Clip } from "./engine/engine-core";
 import { addTrack, addClip, selectClip } from "./engine/commands";
 import { selectOrderedTracks, selectAllClips, selectTrackClips, selectPlayheadTime, selectScroll, selectClipAtPlayhead } from "./engine/selectors";
@@ -73,23 +74,18 @@ export function EditingToolbar({ className }: EditingToolbarProps) {
   const selectionLength = selection.length;
 
   const doSplit = useCallback(() => {
-    if (selectionLength === 0) return;
-    const clipId = selection[0];
-    engineDispatch(splitClip(clipId, playheadTime));
-  }, [selectionLength, selection, playheadTime, engineDispatch]);
+    const state = engineStore.getState();
+    const clipId = firstSelectedClipId(selection, state.clips) ?? selectClipAtPlayhead(state)?.id;
+    const cmd = guardedSplitClip(state.clips, clipId, playheadTime);
+    if (cmd) engineDispatch(cmd);
+  }, [selection, playheadTime, engineDispatch]);
 
   const doSplitAtPlayhead = useCallback(() => {
     const state = engineStore.getState();
-    const currentSelection = state.ui?.selection ?? [];
-    if (currentSelection.length > 0) {
-      const clipId = currentSelection[0];
-      engineDispatch(splitClip(clipId, playheadTime));
-    } else {
-      const clipAtPlayhead = selectClipAtPlayhead(state);
-      if (clipAtPlayhead) {
-        engineDispatch(splitClip(clipAtPlayhead.id, playheadTime));
-      }
-    }
+    const clipId =
+      firstSelectedClipId(state.ui?.selection, state.clips) ?? selectClipAtPlayhead(state)?.id;
+    const cmd = guardedSplitClip(state.clips, clipId, playheadTime);
+    if (cmd) engineDispatch(cmd);
   }, [playheadTime, engineDispatch]);
 
   const doDelete = useCallback(() => {

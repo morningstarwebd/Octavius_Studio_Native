@@ -119,6 +119,11 @@ export function buildTimelineTools() {
         const r = resolveClipStrict(clipId);
         if (r.status === "ambiguous") return resolutionError(r, "clips");
         if (!r.match) return { ok: false, error: "Clip not found." };
+        // Strict interior only: at an edge the native reducer declines and the
+        // tool must report that honestly instead of claiming a split happened.
+        if (atMs <= r.match.display.from || atMs >= r.match.display.to) {
+          return { ok: false, error: "Split point must be strictly inside the clip." };
+        }
         void dispatchEditorCommand(splitClip(r.match.id, atMs));
         return { ok: true, clipId: r.match.id, atMs };
       },

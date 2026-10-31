@@ -16,9 +16,6 @@
 //! (auto_reframe — temporal, NOT adopted here; camera_shake, grow,
 //! shrink, move, spin, spacer, wiggle).
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: shared noise lives in `super::stylize` (same donor
 //! original). Time (`seconds`, clip progress) is resolved at evaluation
 //! from clip-local time; kernels receive resolved scalars plus the raw

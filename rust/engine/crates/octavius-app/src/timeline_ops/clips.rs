@@ -112,23 +112,31 @@ pub fn razor_split_at(store: &mut Store, clip_id: &str, cursor_ms: f64) -> bool 
     store.dispatch(split_clip(clip_id, cut))
 }
 
-/// Split button / second-`C` press: prefer `selection[0]`, fall back to the
-/// clip under the playhead (`selectClipAtPlayhead`), cut at playhead time.
+/// Split button / second-`C` press: prefer the first SELECTED CLIP, fall back
+/// to the clip under the playhead (`selectClipAtPlayhead`), cut at playhead
+/// time. A selection made only of transitions is not a split target — the
+/// timeline click that selects a transition must not swallow the shortcut.
 pub fn split_at_playhead(store: &mut Store) -> bool {
     let target = store
         .project
         .ui
         .selection
-        .first()
+        .iter()
+        .find(|id| store.project.clips.contains_key(id.as_str()))
         .cloned()
         .or_else(|| select_clip_at_playhead(&store.project).map(|c| c.id.clone()));
     let Some(id) = target else {
         return false;
     };
-    if !store.project.clips.contains_key(&id) {
+    let Some(clip) = store.project.clips.get(&id) else {
+        return false;
+    };
+    let t = store.project.ui.playhead_time;
+    // Strict interior, same guard as the razor path: a cut on an edge is a
+    // no-op in both reducers, so never even emit the command here.
+    if !(clip.display.from < t && t < clip.display.to) {
         return false;
     }
-    let t = store.project.ui.playhead_time;
     store.dispatch(split_clip(&id, t))
 }
 

@@ -10,15 +10,22 @@ use super::types::*;
 pub mod compositing;
 pub mod geometry;
 pub mod masks;
+pub mod source_time;
 pub mod transform;
 pub mod typography;
 
+#[cfg(test)]
+mod matte_pts_parity_tests;
+#[cfg(test)]
+mod source_time_tests;
 #[cfg(test)]
 mod tests;
 
 pub use compositing::{compute_z_index, evaluate_compositing};
 pub use geometry::{clip_duration_ms, evaluate_crop, evaluate_shape};
-pub use masks::{evaluate_masks, parse_mask_bag};
+pub use masks::{
+    evaluate_masks, evaluate_masks_timed, parse_mask_bag, parse_mask_bag_timed, MaskTimes,
+};
 pub use transform::{evaluate_transform, get_keyframe_value};
 pub use typography::evaluate_typography;
 
@@ -165,6 +172,32 @@ pub fn evaluate_clip(
         clip_time_ms = 0.0;
     }
 
+    // Source media time is resolved once, before effects and masks, so matte
+    // entries in the `source` domain and effect masks see the exact timestamp
+    // the decoder will receive. The media block below reuses this value.
+    let has_media_source = matches!(
+        clip.clip_type,
+        SnapshotClipType::Video | SnapshotClipType::Image
+    ) && clip.details.get("src").and_then(|v| v.as_str()).is_some();
+    let source_time = has_media_source.then(|| {
+        source_time::resolve_source_time(
+            clip,
+            keyframe_data,
+            ctx.time_ms,
+            in_transition_window,
+            effective_display_from,
+            effective_trim_from,
+        )
+    });
+    let mask_times = MaskTimes {
+        clip_ms: clip_time_ms,
+        source_ms: source_time
+            .as_ref()
+            .map(|s| s.local_ms)
+            .unwrap_or(clip_time_ms),
+        timeline_ms: ctx.time_ms,
+    };
+
     let transform = evaluate_transform(
         project,
         clip,
@@ -215,7 +248,7 @@ pub fn evaluate_clip(
             // the clip name drives name burn-ins (donor `cx.clip_name`).
             super::effect_eval::set_sequence_fps(ctx.fps);
             super::effect_eval::set_clip_name(&clip.name);
-            super::effect_eval::evaluate_effect(
+            super::effect_eval::evaluate_effect_timed(
                 e,
                 i as u32,
                 keyframe_data,
@@ -223,6 +256,7 @@ pub fn evaluate_clip(
                 &clip.id,
                 frame_idx,
                 is_representative,
+                mask_times,
             )
         })
         .collect();
@@ -329,105 +363,17 @@ pub fn evaluate_clip(
     } else if clip.clip_type == SnapshotClipType::Video || clip.clip_type == SnapshotClipType::Image
     {
         clip.details.get("src").and_then(|v| v.as_str()).map(|src| {
-            // Phase 10 time-remapping: when the clip has a `timeRemap`
-            // keyframe track with more than one keyframe (mirroring
-            // `hasSpeedKeyframes` in video.tsx:512), the media seek time is
-            // driven by the speed-curve LUT (`buildSourceTimeLUT`,
-            // keyframe-engine.ts:308) instead of the linear
-            // display→trim mapping. The LUT input is display-relative time
-            // (`outputTimeMs = (frame / fps) * 1000`), and its output is the
-            // source time which is then offset by `trim.from` — exactly
-            // `seekTime = (trim.from / 1000) + sourceTimeSec` in video.tsx:529.
-            let trim_from = if in_transition_window && effective_display_from != clip.display.from {
-                effective_trim_from
-            } else {
-                clip.trim.from
-            };
-            let mut display_relative_ms =
-                if in_transition_window && effective_display_from != clip.display.from {
-                    ctx.time_ms - effective_display_from
-                } else {
-                    ctx.time_ms - clip.display.from
-                };
-            // Freeze guard (see clip_time_ms above): hold the first frame
-            // while the transition window precedes the clip's display.from.
-            if in_transition_window && display_relative_ms < 0.0 {
-                display_relative_ms = 0.0;
-            }
-            let raw_local = match keyframe_data.and_then(|kf| kf.get("timeRemap")) {
-                Some(track) if track.keyframes.len() > 1 => {
-                    let kfs: Vec<(f64, f64, String)> = track
-                        .keyframes
-                        .iter()
-                        .map(|k| (k.time, k.value, k.interpolation.clone()))
-                        .collect();
-                    trim_from
-                        + super::keyframe_eval::compute_source_time_at_frame(
-                            &kfs,
-                            track.default_value,
-                            display_relative_ms,
-                            16,
-                        )
-                }
-                _ => {
-                    // Static timeRemap / playbackRate fallback — mirrors
-                    // video.tsx:742 `effectivePlaybackRate = max(0.0625,
-                    // (timeRemap/100)*playbackRate)` and audio.tsx:31.
-                    // The snapshot writer defers both properties as static
-                    // details (snapshot-canonicalize.ts DEFERRED_PASSTHROUGH),
-                    // so when no multi-keyframe LUT exists the native
-                    // evaluator must apply the percentage directly.
-                    let time_remap_pct = clip
-                        .details
-                        .get("timeRemap")
-                        .and_then(|v| v.as_f64())
-                        .unwrap_or(100.0);
-                    let playback_rate = clip
-                        .details
-                        .get("playbackRate")
-                        .and_then(|v| v.as_f64())
-                        .unwrap_or(1.0);
-                    let effective = (time_remap_pct / 100.0) * playback_rate.max(0.0);
-                    let factor = effective.max(0.0625);
-                    trim_from + display_relative_ms * factor
-                }
-            };
-            // Reverse playback (Phase 6 temporal foundation): `details.reverse`
-            // mirrors the forward source-time mapping inside the trim window —
-            // source = trim.to − (forward − trim.from) — so preview and export
-            // evaluate the same mirrored source times.
-            //
-            // PREVIEW_FIX 5.1: `trim.to` is an exclusive endpoint. The mirror
-            // can land exactly on it at the start of reverse playback, where
-            // a provider may return empty/black. Nudge inside the valid
-            // interval; the clamp below then holds the edge frame.
-            let is_reversed = clip.details.get("reverse").and_then(|v| v.as_bool()) == Some(true)
-                && clip.trim.to > clip.trim.from;
-            let raw_local = if is_reversed {
-                let mirrored = clip.trim.to - (raw_local - trim_from);
-                if mirrored >= clip.trim.to {
-                    // 0.5 ms sits inside any real frame (>1 ms at ≤1000 fps)
-                    // while staying on the last valid source frame.
-                    clip.trim.to - 0.5
-                } else {
-                    mirrored
-                }
-            } else {
-                raw_local
-            };
-            // Preview parity clamp: webgl-transition-compositor.tsx:711 clamps the
-            // outgoing source time to [trimFrom, trimTo] so transitions hold the
-            // last real frame instead of seeking into the decoder dead-zone past
-            // the video stream end (container duration > stream end → ffmpeg
-            // returns empty/black). Matches the browser's HTMLVideoElement
-            // clamp/hold-last-frame semantic.
-            let local_time_ms = if clip.trim.to > clip.trim.from {
-                raw_local.max(clip.trim.from).min(clip.trim.to)
-            } else if clip.trim.to > 0.0 {
-                raw_local.max(clip.trim.from).min(clip.trim.to)
-            } else {
-                raw_local.max(clip.trim.from)
-            };
+            // Source time is resolved once, before effects/masks, by
+            // `source_time::resolve_source_time` (static rate, keyframed
+            // speed LUT, reverse mirror, endpoint clamp). Reusing that value
+            // guarantees a `source`-domain matte resolves at the exact frame
+            // the decoder receives.
+            let st = source_time
+                .as_ref()
+                .expect("source time is resolved for video/image clips with src");
+            let trim_from = st.trim_from;
+            let local_time_ms = st.local_ms;
+            let is_reversed = st.is_reversed;
             // Media box dimensions: `details.width/height` are the
             // authoritative intrinsic size the editor stamps on import
             // (project-panel.tsx buildDragPayload). A missing / zero value
@@ -471,7 +417,7 @@ pub fn evaluate_clip(
 
     let transition_opacity = 1.0;
 
-    let masks = evaluate_masks(clip);
+    let masks = evaluate_masks_timed(clip, keyframe_data, mask_times);
 
     Some(EvaluatedClip {
         clip_id: clip.id.clone(),

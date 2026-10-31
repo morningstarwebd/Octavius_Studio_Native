@@ -177,6 +177,9 @@ pub struct TimelineRenderer {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) font_store: std::sync::Arc<FontStore>,
+    /// Resolves per-frame mattes referenced by mask entries. `None` means any
+    /// matte-bearing mask resolves as missing (default policy: fail).
+    pub(crate) matte_provider: Option<std::sync::Arc<dyn ner_mask_intel::MatteFrameProvider>>,
     pub(crate) cancel: Option<Arc<AtomicBool>>,
     /// Shared temporal frame-access (Phase 6 foundation). See `TemporalFrameCache`.
     pub(crate) temporal_frame_cache: std::sync::Mutex<TemporalFrameCache>,

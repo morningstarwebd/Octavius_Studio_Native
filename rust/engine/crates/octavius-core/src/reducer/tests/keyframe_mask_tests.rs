@@ -419,3 +419,126 @@ fn shape_add_requires_shape_type_and_fills_render_fields() {
     ));
     assert!(!p.clips.contains_key("s2"));
 }
+
+#[test]
+fn shared_mask_asset_commands_propagate_edit_and_unlink() {
+    let mut p = create_empty_project("t");
+    reduce(
+        &mut p,
+        EditorCommand::AddTrack {
+            track: track("t1", 0),
+        },
+    );
+    reduce(
+        &mut p,
+        EditorCommand::AddClip {
+            clip: clip("a", 0.0, 1000.0),
+            trackId: Some("t1".into()),
+        },
+    );
+    p.clips.get_mut("a").unwrap().applied_effects.push(AppliedEffect {
+        id: "fx1".into(),
+        kind: "blur".into(),
+        params: json!({}),
+        enabled: true,
+    });
+
+    let asset = json!({
+        "id": "a1",
+        "mask": {
+            "enabled": true, "type": "rectangle",
+            "x": 100.0, "y": 50.0, "width": 200.0, "height": 100.0,
+            "feather": 0.0, "opacity": 100.0, "inverted": false
+        }
+    });
+    assert!(reduce(
+        &mut p,
+        EditorCommand::MaskAssetCreate {
+            clipId: "a".into(),
+            asset,
+            effectId: None,
+        }
+    ));
+    assert!(reduce(
+        &mut p,
+        EditorCommand::MaskAssetLink {
+            clipId: "a".into(),
+            assetId: "a1".into(),
+            effectId: Some("fx1".into()),
+        }
+    ));
+    assert_eq!(
+        p.clips["a"].details["masks"]["masks"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Editing the effect binding edits the shared asset (revision bump) and
+    // rewrites the clip binding too.
+    assert!(reduce(
+        &mut p,
+        EditorCommand::MaskUpdate {
+            clipId: "a".into(),
+            maskId: "a1".into(),
+            mask: json!({
+                "enabled": true, "type": "rectangle",
+                "x": 400.0, "y": 100.0, "width": 300.0, "height": 150.0,
+                "feather": 0.0, "opacity": 100.0, "inverted": false
+            }),
+            effectId: Some("fx1".into()),
+        }
+    ));
+    let assets = &p.clips["a"].details["maskAssets"]["assets"];
+    assert_eq!(assets[0]["revision"], 2);
+    let clip_binding = &p.clips["a"].details["masks"]["masks"][0];
+    let effect_binding = &p.clips["a"].applied_effects[0].params["effectMasks"]["masks"][0];
+    assert_eq!(clip_binding["maskAssetRevision"], 2);
+    assert_eq!(effect_binding["maskAssetRevision"], 2);
+    assert_eq!(clip_binding["x"], effect_binding["x"]);
+
+    // Deleting one binding unlinks only; the asset stays referenced once.
+    assert!(reduce(
+        &mut p,
+        EditorCommand::MaskRemove {
+            clipId: "a".into(),
+            maskId: "a1".into(),
+            effectId: Some("fx1".into()),
+        }
+    ));
+    assert!(p.clips["a"].applied_effects[0].params["effectMasks"]["masks"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        p.clips["a"].details["masks"]["masks"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Reference guard: plain delete refuses, forced delete removes both.
+    assert!(!reduce(
+        &mut p,
+        EditorCommand::MaskAssetDelete {
+            clipId: "a".into(),
+            assetId: "a1".into(),
+            force: false,
+        }
+    ));
+    assert!(reduce(
+        &mut p,
+        EditorCommand::MaskAssetDelete {
+            clipId: "a".into(),
+            assetId: "a1".into(),
+            force: true,
+        }
+    ));
+    assert!(p.clips["a"].details.get("maskAssets").is_none());
+    assert!(p.clips["a"].details["masks"]["masks"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+}

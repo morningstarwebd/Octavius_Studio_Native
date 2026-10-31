@@ -4,9 +4,6 @@
 //! (`"lens_distortion"` arm). Donor params (`effect.rs:627-636`):
 //! `curvature` (-100..100), `v_decentering`/`h_decentering` (-100..100).
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: none (verbatim math). Octavius controls
 //! (`curvature`, `verticalDecentering`, `horizontalDecentering`) match the
 //! donor 1:1.

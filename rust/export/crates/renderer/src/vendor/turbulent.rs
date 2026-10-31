@@ -10,9 +10,6 @@
 //! `evolution` (deg), `cycle`/`cycle_revs`, `seed`, `pinning` (None/Pin
 //! All/Pin Horizontal/Pin Vertical).
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: Octavius exposes the full donor set — kind, amount, size,
 //! offsetX/offsetY (%, 50/50 = center = donor NaN default), complexity,
 //! evolution, cycle, cycle_revs, seed, pinning. A legacy `offset` scalar

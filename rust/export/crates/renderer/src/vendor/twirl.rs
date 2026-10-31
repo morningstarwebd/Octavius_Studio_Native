@@ -18,9 +18,6 @@
 //! });
 //! ```
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors (see `LICENSE-MIT`, `LICENSE-APACHE` in this directory).
-//!
 //! Adaptation notes (behavior-preserving):
 //! * Donor `radius` is % of `min(w,h)`; Octavius `radius` is px, so this
 //!   module takes the radius in working px directly (no `/100*min` here).

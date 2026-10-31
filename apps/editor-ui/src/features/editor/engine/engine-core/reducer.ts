@@ -1562,6 +1562,39 @@ export function reducer(state: Project, command: EditorCommand): Project {
       };
     }
 
+    // Atomic multi-channel write (Rust `SetKeyframeTracks`): a mask tracking
+    // run's six affine channels land as ONE state change so ONE undo reverts
+    // the whole affine rather than leaving a half-rewound one.
+    case "SET_KEYFRAME_TRACKS": {
+      const { clipId, tracks } = command.payload;
+      const names = Object.keys(tracks ?? {});
+      // Matches the Rust reducer reporting "nothing applied" for an empty or
+      // non-object batch — a no-op must not burn a history entry.
+      if (names.length === 0) return state;
+      const next: Record<string, KeyframeTrack> = {
+        ...(state.keyframesByClip[clipId] || {}),
+      };
+      for (const name of names) next[name] = tracks[name];
+      return {
+        ...state,
+        keyframesByClip: { ...state.keyframesByClip, [clipId]: next },
+      };
+    }
+
+    case "REMOVE_KEYFRAME_TRACKS": {
+      const { clipId, properties } = command.payload;
+      const clipKeyframes = state.keyframesByClip[clipId];
+      if (!clipKeyframes) return state;
+      const present = properties.filter((property) => property in clipKeyframes);
+      if (present.length === 0) return state;
+      const rest = { ...clipKeyframes };
+      for (const property of present) delete rest[property];
+      return {
+        ...state,
+        keyframesByClip: { ...state.keyframesByClip, [clipId]: rest },
+      };
+    }
+
     case "CLEAR_KEYFRAMES_FOR_CLIP": {
       const { clipId } = command.payload;
       const { [clipId]: _, ...rest } = state.keyframesByClip;

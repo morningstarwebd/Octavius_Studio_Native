@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { captureFrameForScopes, computeScopes } from "../video-scopes/compute-scopes";
+import { captureFrameForScopes, computeScopes, getScopeData } from "../video-scopes/compute-scopes";
 import { drawWaveform, drawRGBParade, drawVectorscope, drawHistogram } from "../video-scopes/render-scopes";
 import { useEngineSelector } from "../../engine/engine-provider";
 
@@ -64,11 +64,7 @@ const lastSequenceRef = useRef<number | null>(null);
     ctx.fillStyle = "rgb(13,14,16)";
     ctx.fillRect(0, 0, w, h);
 
-    const data = scopeDataRef.current;
-    if (!data) {
-      rafRef.current = requestAnimationFrame(renderLoop);
-      return;
-    }
+    const data = scopeDataRef.current ?? getScopeData();
 
     // Draw active scope
     switch (activeScope) {

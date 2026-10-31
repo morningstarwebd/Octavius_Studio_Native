@@ -32,9 +32,6 @@
 //!     resolution.
 //!
 //! The donor's maths is verbatim.
-//!
-//! License: MIT OR Apache-2.0, (c) 2026 ArtCraft Team and the FilmCraft
-//! contributors.
 
 use std::f32::consts::PI;
 

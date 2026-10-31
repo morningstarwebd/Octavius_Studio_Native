@@ -5,9 +5,6 @@
 //! `height`, `width`, `direction`, `speed`; phase advances with clip time:
 //! `phase = seconds * speed * TAU`.
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: Octavius controls are `waveHeight/Width(px)`,
 //! `direction(deg)`, `waveSpeed`, `phase(deg)` (static offset) and
 //! `waveType` (sine/square/triangle/noise). The caller folds clip time into

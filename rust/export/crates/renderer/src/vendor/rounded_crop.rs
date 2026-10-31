@@ -7,9 +7,6 @@
 //! and `mod.rs:266-272` `over`, both re-exported verbatim from the
 //! Octavius `vendor` modules.
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: the donor runs on a linear-light premultiplied `f32` buffer.
 //! Octavius buffers are sRGB straight-alpha, so we `load_linear_premult`
 //! the frame, run the donor pixel loop verbatim (the border `over` and the

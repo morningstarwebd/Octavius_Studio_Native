@@ -73,6 +73,10 @@ pub struct Keyframe {
 pub struct KeyframeTrack {
     pub property: String,
     pub keyframes: Vec<Keyframe>,
+    /// Value used outside the keyframed range. Older projects (and the native
+    /// tracker's per-channel writes) may omit it; 0.0 keeps the track loadable
+    /// instead of silently dropping it during deserialization.
+    #[serde(default)]
     pub default_value: f64,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub value_type_name: Option<ValueTypeName>,
@@ -1241,5 +1245,19 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Tracks written without `defaultValue` (older projects and the native
+    /// tracker's per-channel affine writes) must load with a 0.0 default
+    /// instead of being dropped by deserialization.
+    #[test]
+    fn keyframe_track_loads_without_default_value() {
+        let json = serde_json::json!({
+            "property": "mask.abc.a",
+            "keyframes": [{ "id": "k1", "time": 0.0, "value": 1.0, "interpolation": "linear" }]
+        });
+        let track: KeyframeTrack = serde_json::from_value(json).expect("track loads");
+        assert_eq!(track.default_value, 0.0);
+        assert_eq!(track.keyframes.len(), 1);
     }
 }

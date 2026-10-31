@@ -16,6 +16,7 @@ ner-protocol.workspace = true
 ner-snapshot.workspace = true
 ner-evaluation.workspace = true
 ner-renderer.workspace = true
+ner-mask-intel.workspace = true
 ner-decoder.workspace = true
 ner-encoder.workspace = true
 ner-muxer.workspace = true

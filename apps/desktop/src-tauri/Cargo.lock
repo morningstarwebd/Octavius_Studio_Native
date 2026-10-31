@@ -3627,6 +3627,7 @@ dependencies = [
  "hex",
  "ner-effects",
  "ner-forensic",
+ "ner-mask-intel",
  "ner-protocol",
  "ner-snapshot",
  "serde",
@@ -3656,12 +3657,24 @@ dependencies = [
  "ner-decoder",
  "ner-evaluation",
  "ner-forensic",
+ "ner-mask-intel",
  "ner-protocol",
  "ner-render-graph",
  "tokio",
  "tokio-util",
  "tracing",
  "wgpu",
+]
+
+[[package]]
+name = "ner-mask-intel"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -3709,6 +3722,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ner-evaluation",
+ "ner-mask-intel",
  "ner-protocol",
  "serde",
  "serde_json",
@@ -3728,6 +3742,7 @@ dependencies = [
  "ner-evaluation",
  "ner-forensic",
  "ner-gpu",
+ "ner-mask-intel",
  "ner-protocol",
  "ner-render-graph",
  "ner-snapshot",
@@ -3757,6 +3772,7 @@ dependencies = [
  "ner-evaluation",
  "ner-forensic",
  "ner-gpu",
+ "ner-mask-intel",
  "ner-muxer",
  "ner-preflight",
  "ner-protocol",
@@ -4249,6 +4265,7 @@ dependencies = [
  "ner-decoder",
  "ner-encoder",
  "ner-evaluation",
+ "ner-mask-intel",
  "ner-muxer",
  "ner-protocol",
  "ner-renderer",
@@ -4289,6 +4306,7 @@ dependencies = [
  "ner-capabilities",
  "ner-decoder",
  "ner-evaluation",
+ "ner-mask-intel",
  "ner-muxer",
  "ner-protocol",
  "ner-renderer",

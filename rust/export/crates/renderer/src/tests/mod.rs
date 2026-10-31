@@ -14,6 +14,8 @@ mod color_lut_tests;
 mod effects_shadows_tests;
 mod effects_tests;
 mod gpu_device_loss_tests;
+mod matte_mask_tests;
+mod matte_refine_tests;
 mod recordly_backdrop_tests;
 mod recordly_content_map_tests;
 mod recordly_group_tests;

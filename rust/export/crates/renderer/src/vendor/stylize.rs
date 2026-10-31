@@ -29,9 +29,6 @@
 //! vfx `mosaic` variant appending `softness`
 //! (`effect/vfx.rs:1044`).
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: donor works on linear-light premultiplied `f32` images.
 //! Octavius buffers are straight-alpha sRGB `u8`, so this module exposes
 //! the verbatim scalar math plus an `f32` working-image convention the

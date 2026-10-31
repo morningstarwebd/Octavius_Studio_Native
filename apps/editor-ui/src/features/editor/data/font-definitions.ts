@@ -62,7 +62,7 @@ export const FONT_DEFINITIONS: FontDefinition[] = [
   { id: "ig-petite-formal", name: "Petite Formal", category: "instagram", familyType: "instagram", weights: ["regular"], italic: false, languageSupport: ["en"], tags: ["instagram"], thumbnail: `${BASE_THUMBNAIL}petite-formal.png`, previewText: "The quick brown fox", source: "unavailable" },
 
   // ===== PROFESSIONAL SANS SERIF =====
-  { id: "inter", name: "Inter Variable", category: "sans", familyType: "sans", weights: ["100","200","300","400","500","600","700","800","900"], italic: false, languageSupport: ["en","bn","hi"], tags: ["sans","professional","clean"], thumbnail: `${BASE_THUMBNAIL}inter.png`, previewText: "The quick brown fox", source: "local" },
+  { id: "inter", name: "Inter", category: "sans", familyType: "sans", weights: ["400","500","600","700"], italic: true, languageSupport: ["en","bn","hi"], tags: ["sans","professional","clean"], thumbnail: `${BASE_THUMBNAIL}inter.png`, previewText: "The quick brown fox", source: "local", url: "/fonts/Inter-Regular.ttf", postScriptName: "Inter-Regular" },
   { id: "helvetica", name: "Helvetica", category: "sans", familyType: "sans", weights: ["100","200","300","400","500","600","700","800","900"], italic: true, languageSupport: ["en"], tags: ["sans","professional","classic"], thumbnail: `${BASE_THUMBNAIL}helvetica.png`, previewText: "The quick brown fox", source: "unavailable" },
   { id: "arial", name: "Arial", category: "sans", familyType: "sans", weights: ["100","200","300","400","500","600","700","800","900"], italic: true, languageSupport: ["en"], tags: ["sans","professional","classic"], thumbnail: `${BASE_THUMBNAIL}arial.png`, previewText: "The quick brown fox", source: "unavailable" },
   { id: "roboto", name: "Roboto", category: "sans", familyType: "sans", weights: ["100","200","300","400","500","600","700","800","900"], italic: true, languageSupport: ["en","bn","hi"], tags: ["sans","professional","google"], thumbnail: `${BASE_THUMBNAIL}roboto.png`, previewText: "The quick brown fox", source: "local" },
@@ -174,7 +174,7 @@ export const FONT_DEFINITIONS: FontDefinition[] = [
   // ===== MONOSPACE =====
   { id: "typewriter", name: "Typewriter", category: "mono", familyType: "mono", weights: ["400"], italic: false, languageSupport: ["en"], tags: ["mono","typewriter"], thumbnail: `${BASE_THUMBNAIL}typewriter.png`, previewText: "The quick brown fox", source: "unavailable" },
   { id: "code-mono", name: "CodeMono", category: "mono", familyType: "mono", weights: ["400","500","600","700"], italic: true, languageSupport: ["en"], tags: ["mono","code","programming"], thumbnail: `${BASE_THUMBNAIL}code-mono.png`, previewText: "The quick brown fox", source: "unavailable" },
-  { id: "jetbrains-mono", name: "JetBrains Mono Variable", category: "mono", familyType: "mono", weights: ["100","200","300","400","500","600","700","800"], italic: false, languageSupport: ["en"], tags: ["mono","code","programming"], thumbnail: `${BASE_THUMBNAIL}jetbrains-mono.png`, previewText: "The quick brown fox", source: "local" },
+  { id: "jetbrains-mono", name: "JetBrains Mono", category: "mono", familyType: "mono", weights: ["400"], italic: false, languageSupport: ["en"], tags: ["mono","code","programming"], thumbnail: `${BASE_THUMBNAIL}jetbrains-mono.png`, previewText: "The quick brown fox", source: "local", url: "/fonts/JetBrainsMono-Regular.ttf", postScriptName: "JetBrainsMono-Regular" },
   { id: "fira-code", name: "Fira Code", category: "mono", familyType: "mono", weights: ["300","400","500","600","700"], italic: false, languageSupport: ["en"], tags: ["mono","code","programming"], thumbnail: `${BASE_THUMBNAIL}fira-code.png`, previewText: "The quick brown fox", source: "local" },
   { id: "ibm-plex-mono", name: "IBM Plex Mono", category: "mono", familyType: "mono", weights: ["100","200","300","400","500","600","700"], italic: true, languageSupport: ["en"], tags: ["mono","code","professional"], thumbnail: `${BASE_THUMBNAIL}ibm-plex-mono.png`, previewText: "The quick brown fox", source: "google", url: "https://fonts.gstatic.com/s/ibmplexmono/v19/-F63fjptAgt5VM-kVkqdyU8n5igy1MCzb9M.woff2", postScriptName: "IBMPlexMono-Regular" },
   { id: "press-start-2p", name: "Press Start 2P", category: "mono", familyType: "mono", weights: ["400"], italic: false, languageSupport: ["en"], tags: ["mono","pixel","retro"], thumbnail: `${BASE_THUMBNAIL}press-start-2p.png`, previewText: "The quick brown fox", source: "google", url: "https://fonts.gstatic.com/s/pressstart2p/v16/e3t4euO8T-267oIAQAu6jDQyK3nVivM.woff2", postScriptName: "PressStart2P-Regular" },
@@ -191,14 +191,16 @@ export const FONT_DEFINITIONS: FontDefinition[] = [
 
 export const DEFAULT_FONT: FontDefinition = {
   id: "inter",
-  name: "Inter Variable",
+  name: "Inter",
   category: "sans",
   familyType: "sans",
   weights: ["400","500","600","700"],
-  italic: false,
+  italic: true,
   languageSupport: ["en"],
   tags: ["sans","professional"],
   thumbnail: `${BASE_THUMBNAIL}inter.png`,
   previewText: "The quick brown fox",
   source: "local",
+  url: "/fonts/Inter-Regular.ttf",
+  postScriptName: "Inter-Regular",
 };

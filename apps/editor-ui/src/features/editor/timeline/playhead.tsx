@@ -9,7 +9,8 @@ import {
   useState,
 } from "react";
 import { useEngineFps, useEngineDispatch, useEngineSelector } from "../engine/engine-provider";
-import { setPlayhead, splitClip } from "../engine/commands";
+import { setPlayhead } from "../engine/commands";
+import { guardedSplitClip } from "../engine/split-guard";
 import { selectClipAtPlayhead } from "../engine/selectors";
 import { msToPx, msToFrame } from "../engine/time-scale";
 import { useRafThrottle } from "../hooks/use-raf-throttle";
@@ -170,7 +171,8 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
       const clip = selectClipAtPlayhead(state);
       if (clip) {
         const playheadMs = state.ui?.playheadTime ?? 0;
-        engineDispatch(splitClip(clip.id, playheadMs));
+        const cmd = guardedSplitClip(state.clips, clip.id, playheadMs);
+        if (cmd) engineDispatch(cmd);
       }
     } else {
       // Default tools: seek to the playhead's current position (already there)

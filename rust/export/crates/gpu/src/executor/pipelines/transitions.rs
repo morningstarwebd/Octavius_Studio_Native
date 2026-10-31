@@ -1185,6 +1185,18 @@ impl RenderGraphExecutor {
                             },
                             count: None,
                         },
+                        // Matte frame (R8/R16F). Sampled with textureLoad in the
+                        // shader, so no sampler entry is required.
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 5,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
                     ],
                 });
         let _ = self.shaders.get_or_compile(

@@ -54,8 +54,15 @@ export function useTimelineGeometry({
 
   const timelineInnerHeight = useMemo(() => {
     let total = 0;
+    let groups = 0;
     for (const { group, tracks: gt } of getTrackGroups(displayTracks)) {
+      // Mirrors the layout walk that produces `trackPositions`: every group
+      // after the first is preceded by a separator row, so leaving it out
+      // shortened the canvas and left the last lane's clips unclickable in
+      // the overflow area.
+      if (groups > 0) total += GROUP_SEPARATOR_HEIGHT;
       total += (segmentHeights[group] ?? 36) * gt.length;
+      groups += 1;
     }
     return Math.max(total, 200);
   }, [displayTracks, segmentHeights]);

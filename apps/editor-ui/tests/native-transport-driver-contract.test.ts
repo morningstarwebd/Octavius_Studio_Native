@@ -608,17 +608,37 @@ test("outside the shell the Phase 3 routes resolve null and issue nothing", asyn
 });
 
 test("undo/redo push store truth into the native clock (no clock divergence)", () => {
-	// Static guards: local undo/redo rewrite playhead/history outside the
+	// Static guards. Undo/redo rewrite playhead and history outside the
 	// transport commands, so the native clock must be re-synced afterwards or
 	// it keeps playing/seeking from stale truth.
+	//
+	// The re-sync lives in ONE place now (`bridge/native-history-actions.ts`);
+	// every entry point routes through it. Asserting the string in each caller
+	// was the old shape and let a caller re-sync the clock while still undoing
+	// only the LOCAL stack — which inside the shell is a no-op, because Rust
+	// owns history (Lock 2 makes the local leg a non-undoable preview).
+	const shared = readFileSync(
+		join(HERE, "..", "src/features/editor/bridge/native-history-actions.ts"),
+		"utf8",
+	);
+	assert.ok(
+		shared.includes("syncStoreTruthToNativeClock") ||
+			shared.includes("hydrateFromNativeProject"),
+		"the shared history action must re-sync the clock (off-shell) or hydrate Rust truth (on-shell)",
+	);
 	for (const file of [
 		"src/features/editor/navbar.tsx",
+		"src/features/editor/editor.tsx",
 		"src/features/editor/ai/tools/control-tools.ts",
 	]) {
 		const src = readFileSync(join(HERE, "..", file), "utf8");
 		assert.ok(
-			src.includes("syncStoreTruthToNativeClock") || src.includes("syncFromStore"),
-			`${file}: after local undo/redo the native clock must be re-synced`,
+			src.includes("performUndo") && src.includes("performRedo"),
+			`${file}: undo/redo must route through the shared native history action`,
+		);
+		assert.ok(
+			!/engineStore\.(undo|redo)\(\)/.test(src),
+			`${file}: undoing the local stack directly is a no-op inside the shell`,
 		);
 	}
 });

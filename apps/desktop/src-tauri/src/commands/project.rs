@@ -26,6 +26,9 @@ pub(crate) fn octavius_new_project(
     state.invalidate_render_caches();
     // Phase 0: the fresh project owns a fresh asset directory.
     state.sync_project_assets()?;
+    // Its mattes live in that directory: re-seat the preview matte provider so
+    // a matte mask in this project can never resolve against the last one.
+    crate::commands::mattes::sync_preview_matte(&state, true)?;
     emit_project_changed(&app, revision, changed);
     // The project is stable and previewable from here: warm the GPU off the
     // Play-critical path (no-op when already warm or CPU-forced).
@@ -85,6 +88,9 @@ pub(crate) fn octavius_project_load(
     // Phase 0: the loaded project owns its own asset directory — repoint
     // before the UI paints, or the first frames resolve against the old one.
     state.sync_project_assets()?;
+    // Same for its staged mattes: the preview provider is rebuilt from this
+    // project's references before the first frame renders.
+    crate::commands::mattes::sync_preview_matte(&state, true)?;
     emit_project_changed(&app, revision, changed);
     // Project identity is stable from here: warm the GPU off the
     // Play-critical path (no-op when already warm or CPU-forced).
@@ -127,6 +133,9 @@ pub(crate) fn octavius_project_hydrate(
     // A different project owns a different asset directory — repoint before
     // the UI paints, or the first frames resolve against the old project.
     state.sync_project_assets()?;
+    // And a different set of staged mattes: rebuild the preview provider from
+    // the hydrated project's references.
+    crate::commands::mattes::sync_preview_matte(&state, true)?;
     emit_project_changed(&app, revision, changed);
     // Same as File Open: the store holds a stable project from here, so warm
     // the GPU off the Play-critical path (no-op when already warm).

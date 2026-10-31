@@ -447,6 +447,29 @@ mod tests {
         assert!(s.can_redo());
     }
 
+    /// One mask-tracking run writes six affine channels; the atomic command
+    /// must cost ONE history entry so a single undo reverts the whole affine
+    /// instead of leaving a half-rewound one.
+    #[test]
+    fn a_tracking_run_is_one_undo_entry() {
+        use octavius_core::commands::set_keyframe_tracks;
+        let mut s = Store::new("t");
+        let tracks = serde_json::json!({
+            "mask.m1.a": { "keyframes": [{ "time": 0.0, "value": 1.0 }] },
+            "mask.m1.b": { "keyframes": [{ "time": 0.0, "value": 0.0 }] },
+            "mask.m1.c": { "keyframes": [{ "time": 0.0, "value": 0.0 }] },
+            "mask.m1.d": { "keyframes": [{ "time": 0.0, "value": 1.0 }] },
+            "mask.m1.tx": { "keyframes": [{ "time": 0.0, "value": 12.0 }] },
+            "mask.m1.ty": { "keyframes": [{ "time": 0.0, "value": 7.0 }] },
+        });
+        let before = s.project.keyframes_by_clip.clone();
+        assert!(s.dispatch(set_keyframe_tracks("c1", tracks)));
+        assert!(s.can_undo());
+        assert!(s.undo());
+        assert_eq!(s.project.keyframes_by_clip, before);
+        assert!(!s.can_undo(), "six channels must not leave six entries");
+    }
+
     /// The Slint ruler-seek path: lanes-local px → metrics → playhead command
     /// → reduced state. Mirrors the `on_seek` handler in the desktop shell.
     #[test]

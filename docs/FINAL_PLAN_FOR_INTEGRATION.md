@@ -285,7 +285,7 @@ We need a consistent completion test for every adopted effect and transition. It
 
 | Check               | What must be demonstrated                                                                             |
 | ------------------- | ----------------------------------------------------------------------------------------------------- |
-| Source              | The actual donor implementation has been adopted, with its license and provenance preserved.          |
+| Source              | The actual donor implementation has been adopted, with its provenance preserved.                      |
 | Controls            | Parameters have the correct types, defaults, ranges, units and options.                               |
 | Editor              | The effect or transition is available in the correct location and can be applied, edited and removed. |
 | Keyframes and masks | Existing editing features work with the adopted effect, wherever applicable.                          |

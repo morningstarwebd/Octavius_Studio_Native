@@ -33,6 +33,8 @@ impl TimelineRenderer {
         if src_w == 0 || src_h == 0 {
             return Ok(());
         }
+        // Resolve matte-backed mask entries once, before the pixel loop.
+        let mask_stack = self.resolve_mask_stack(&clip.masks)?;
 
         // Diagnostic only: geometry + checksum setup vs pixel loop split
         // (see `CompositeDetail`). Timer starts after the no-work early outs.
@@ -215,11 +217,10 @@ impl TimelineRenderer {
 
                 // Mask coverage (uses fractional source coords for smoothness).
                 let mut mask_coverage = 1.0;
-                if !clip.masks.is_empty() {
+                if !mask_stack.is_empty() {
                     let nx = (sx / src_w as f64).clamp(0.0, 1.0);
                     let ny = (sy / src_h as f64).clamp(0.0, 1.0);
-                    mask_coverage =
-                        Mask::combined_coverage(&clip.masks, nx, ny, src_w as f64, src_h as f64);
+                    mask_coverage = mask_stack.coverage(nx, ny, src_w as f64, src_h as f64);
                     if mask_coverage <= 0.0 {
                         detail.mask_reject += 1;
                         sections.split(diagnose, &mut detail.clip_ns);

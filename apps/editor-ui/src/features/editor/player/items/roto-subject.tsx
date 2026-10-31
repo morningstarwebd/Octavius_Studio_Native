@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useLayoutEffect } from "react";
-import { useCurrentFrame } from "remotion";
-import { resolveMatteBitmap, resolveMatteFrameIndex } from "../../rotoscope/render/matte-source";
+import { resolveMatteBitmap } from "../../rotoscope/render/matte-source";
+import { matteFrameIndexFromSourceMs } from "../mask/matte-time";
 
 interface RotoSubjectVideoProps {
   src: string;
@@ -8,9 +8,9 @@ interface RotoSubjectVideoProps {
   version: number;
   width: number;
   height: number;
-  fps: number;
   trimFromMs: number;
-  speedLUT: ArrayLike<number> | null;
+  /** Source-media time the current output frame represents (ms). */
+  sourceTimeMs: number;
   maskStyle: React.CSSProperties;
   className?: string;
 }
@@ -29,9 +29,8 @@ export const RotoSubjectVideo: React.FC<RotoSubjectVideoProps> = ({
   version,
   width,
   height,
-  fps,
   trimFromMs,
-  speedLUT,
+  sourceTimeMs,
   maskStyle,
   className,
 }) => {
@@ -41,17 +40,16 @@ export const RotoSubjectVideo: React.FC<RotoSubjectVideoProps> = ({
   const metaRef = useRef<{ fps: number; total: number } | null>(null);
   const matteRef = useRef<ImageBitmap | null>(null);
   const drawnFrameRef = useRef<number>(-1);
+  // Read by the RAF loop without re-subscribing it every frame.
+  const sourceTimeRef = useRef(sourceTimeMs);
 
   useLayoutEffect(() => {
+    sourceTimeRef.current = sourceTimeMs;
     const v = videoRef.current;
     if (!v) return;
-    const currentFrame = useCurrentFrame();
-    const sourceTimeMs = speedLUT
-      ? (speedLUT[Math.min(currentFrame, speedLUT.length - 1)] ?? 0)
-      : 0;
-    const seekTime = trimFromMs / 1000 + sourceTimeMs / 1000;
+    const seekTime = sourceTimeMs / 1000;
     if (Math.abs(v.currentTime - seekTime) > 0.03) v.currentTime = seekTime;
-  });
+  }, [sourceTimeMs]);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,9 +85,9 @@ export const RotoSubjectVideo: React.FC<RotoSubjectVideoProps> = ({
         /* tainted canvas */
       }
       const m = metaRef.current;
-      const trimFromSec = trimFromMs / 1000;
-      const localTime = Math.max(0, v.currentTime - trimFromSec);
-      const fi = m ? resolveMatteFrameIndex(localTime, m.fps, m.total) : -1;
+      const fi = m
+        ? matteFrameIndexFromSourceMs(sourceTimeRef.current, trimFromMs, m.fps, m.total)
+        : -1;
       if (fi >= 0 && fi !== drawnFrameRef.current) {
         drawnFrameRef.current = fi;
         resolveMatteBitmap(setId, version, fi).then((res) => {
@@ -117,7 +115,7 @@ export const RotoSubjectVideo: React.FC<RotoSubjectVideoProps> = ({
       v.removeEventListener("loadeddata", draw);
       matteRef.current?.close?.();
     };
-  }, [setId, version, width, height, fps, trimFromMs, speedLUT]);
+  }, [setId, version, width, height, trimFromMs]);
 
   useEffect(() => {
     let cancelled = false;

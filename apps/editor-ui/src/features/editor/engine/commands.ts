@@ -836,6 +836,27 @@ export function removeKeyframeTrack(clipId: string, property: string): EditorCom
   return { type: "REMOVE_KEYFRAME_TRACK", payload: { clipId, property } };
 }
 
+/**
+ * Write several channels of one clip in a single dispatch. Use this whenever a
+ * gesture produces a set of tracks that only make sense together (mask path
+ * tracking's six affine channels): applied one-by-one they cost one undo entry
+ * each, and a single undo then leaves the evaluator sampling a half-rewound
+ * affine.
+ */
+export function setKeyframeTracks(
+  clipId: string,
+  tracks: Record<string, KeyframeTrack>
+): EditorCommand {
+  return { type: "SET_KEYFRAME_TRACKS", payload: { clipId, tracks } };
+}
+
+export function removeKeyframeTracks(
+  clipId: string,
+  properties: string[]
+): EditorCommand {
+  return { type: "REMOVE_KEYFRAME_TRACKS", payload: { clipId, properties } };
+}
+
 export function clearKeyframesForClip(clipId: string): EditorCommand {
   return { type: "CLEAR_KEYFRAMES_FOR_CLIP", payload: { clipId } };
 }

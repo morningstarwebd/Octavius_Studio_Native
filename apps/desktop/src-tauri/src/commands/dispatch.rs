@@ -188,6 +188,7 @@ pub(crate) fn octavius_dispatch(
 /// Runs on a worker thread: decoding + tracking a range is seconds of work.
 #[tauri::command]
 pub(crate) async fn octavius_track_mask(
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
@@ -200,21 +201,89 @@ pub(crate) async fn octavius_track_mask(
         let providers = state.media.snapshot(&store.project);
         (value, providers)
     };
+    let request_id = payload
+        .get("requestId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if !request_id.is_empty() {
+        // A same-id superseding run stops the older one rather than racing it.
+        if let Some(previous) = state
+            .mask_track_cancels
+            .lock()
+            .insert(request_id.clone(), cancel.clone())
+        {
+            previous.store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+    let run_cancel = cancel.clone();
+    let emit_request_id = request_id.clone();
     let inner = serde_json::json!({
         "project": project_value,
         "clipId": payload.get("clipId"),
         "maskId": payload.get("maskId"),
         "timesMs": payload.get("timesMs"),
         "method": payload.get("method"),
+        "sourceStartMs": payload.get("sourceStartMs"),
+        "sourceRate": payload.get("sourceRate"),
     });
-    tauri::async_runtime::spawn_blocking(move || {
-        match crate::mask_tracking::track_mask_with_providers(&inner, &providers) {
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Emitter as _;
+        let mut on_progress = |done: usize, total: usize| {
+            let _ = app.emit(
+                "octavius://mask-track-progress",
+                serde_json::json!({ "requestId": emit_request_id, "done": done, "total": total }),
+            );
+        };
+        let is_cancelled = || run_cancel.load(std::sync::atomic::Ordering::Relaxed);
+        match crate::mask_tracking::track_mask_with_providers_cancellable(
+            &inner,
+            &providers,
+            &mut on_progress,
+            &is_cancelled,
+        ) {
             Ok(result) => serde_json::to_value(result).map_err(|e| format!("serialize: {e}")),
             Err(e) => Err(e),
         }
     })
     .await
-    .map_err(|e| format!("join: {e}"))?
+    .map_err(|e| format!("join: {e}"))?;
+    if !request_id.is_empty() {
+        let mut cancels = state.mask_track_cancels.lock();
+        if cancels
+            .get(&request_id)
+            .is_some_and(|flag| std::sync::Arc::ptr_eq(flag, &cancel))
+        {
+            cancels.remove(&request_id);
+        }
+    }
+    result
+}
+
+/// Stop an in-flight mask-tracking run. The original `octavius_track_mask`
+/// call still resolves, returning the keyframes tracked so far with
+/// `cancelled: true` — propagation never silently drops usable frames.
+#[tauri::command]
+pub(crate) fn octavius_track_mask_cancel(
+    state: tauri::State<'_, AppState>,
+    request_id: String,
+) -> bool {
+    let mut cancels = state.mask_track_cancels.lock();
+    if request_id.is_empty() {
+        let any = !cancels.is_empty();
+        for flag in cancels.values() {
+            flag.store(true, std::sync::atomic::Ordering::Release);
+        }
+        return any;
+    }
+    match cancels.remove(&request_id) {
+        Some(flag) => {
+            flag.store(true, std::sync::atomic::Ordering::Release);
+            true
+        }
+        None => false,
+    }
 }
 
 /// Undo the last undoable gesture on the managed store.

@@ -63,6 +63,7 @@ export const OpacitySection: React.FC<OpacityTimeSectionProps> = ({
           blendMode={(details.blendMode as string) || "normal"}
           canvasWidth={canvasSize.width}
           canvasHeight={canvasSize.height}
+          clipId={clipId}
           onMaskChange={(newMasks) => {
             dispatchEdit("masks", newMasks);
           }}

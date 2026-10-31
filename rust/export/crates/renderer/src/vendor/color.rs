@@ -17,9 +17,6 @@
 //! `channel-mix`, `color-replace`, `alpha-adjust`, `horizontal-flip`,
 //! `vertical-flip`, `logo-cutout`, `vignette`, `cineon-converter`, `noise`.
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: donor `map_rgb` closures run on linear-light pixels bracketed
 //! by `enc` (→ sRGB) and `dec` (→ linear). Since Octavius buffers ARE sRGB,
 //! applying the same formulas directly to sRGB 0..1 values yields identical

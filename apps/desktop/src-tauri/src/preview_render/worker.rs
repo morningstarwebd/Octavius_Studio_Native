@@ -288,6 +288,10 @@ fn bake_chunk(
     // must never pay a cold wgpu acquisition.
     let mut ctx =
         PreviewRenderContext::new_paused_preview(app_state.shared_gpu_device.clone());
+    // Baked segments are preview pixels too: they resolve matte masks through
+    // the shell's staged provider, so a cached segment can never disagree with
+    // what the live path (or export) renders for the same frame.
+    ctx.set_matte_provider(app_state.preview_matte_provider());
 
     let encode = render_and_encode(shared, &context, &isolated, chunk, &key, total, &mut encoder, &mut ctx, app_state);
     match encode {

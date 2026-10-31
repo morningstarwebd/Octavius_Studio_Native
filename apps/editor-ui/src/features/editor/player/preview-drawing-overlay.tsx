@@ -6,9 +6,10 @@ import {
   useEngineDispatch,
 } from "../engine/engine-provider";
 import { selectAllClips, selectCanvasSize } from "../engine/selectors";
-import { updateDetails } from "../engine/commands";
+import { updateDetails, updateEffectParams } from "../engine/commands";
 import { nanoid } from "../engine/engine-core";
 import type { Clip, Mask, ClipMasks, MaskPoint } from "../engine/engine-core";
+import { useMaskDrawing } from "../panels/mask-drawing-context";
 import { getToolCursor } from "../utils/cursors";
 
 interface DraftRect {
@@ -33,7 +34,19 @@ export const PreviewDrawingOverlay = ({
   const canvasSize = useEngineSelector(selectCanvasSize);
   const clips = useEngineSelector(selectAllClips);
   const selectedClipId = useEngineSelector((s) => s.ui?.selection?.[0] ?? null);
-  const selectedClip: Clip | undefined = selectedClipId ? clips.find((c) => c.id === selectedClipId) : undefined;
+
+  // Mask drawing commits to the target chosen by the panel that entered
+  // drawing mode: an applied effect's `effectMasks` bag, or the clip's
+  // opacity-mask bag (`details.masks`) when no effect target was supplied.
+  const { drawingTarget } = useMaskDrawing();
+  const targetClipId = drawingTarget?.clipId ?? selectedClipId;
+  const targetEffectId = drawingTarget?.effectId ?? null;
+  const targetClip: Clip | undefined = targetClipId
+    ? clips.find((c) => c.id === targetClipId)
+    : undefined;
+  const targetEffect = targetEffectId
+    ? targetClip?.appliedEffects?.find((e) => e.id === targetEffectId)
+    : undefined;
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [draftRect, setDraftRect] = useState<DraftRect | null>(null);
@@ -42,12 +55,36 @@ export const PreviewDrawingOverlay = ({
   const isPen = activeTool === "pen";
   const isRect = activeTool === "rectangle";
   const isActive = isPen || isRect;
+  const canDraw = Boolean(targetClip) && (!targetEffectId || Boolean(targetEffect));
 
   const existingMasks = useMemo<Mask[]>(() => {
-    if (!selectedClip) return [];
-    const m = (selectedClip.details?.masks as ClipMasks | undefined) ?? null;
+    if (!targetClip) return [];
+    if (targetEffectId) {
+      const bag = (targetEffect?.params as Record<string, unknown> | undefined)
+        ?.effectMasks as ClipMasks | undefined;
+      return bag?.masks ?? [];
+    }
+    const m = (targetClip.details?.masks as ClipMasks | undefined) ?? null;
     return m && m.masks ? m.masks : [];
-  }, [selectedClip]);
+  }, [targetClip, targetEffect, targetEffectId]);
+
+  const commitMasks = useCallback(
+    (masks: Mask[], activeMaskId: string) => {
+      if (!targetClip) return;
+      if (targetEffectId) {
+        if (!targetEffect) return;
+        dispatch(
+          updateEffectParams(targetClip.id, targetEffectId, {
+            ...targetEffect.params,
+            effectMasks: { masks, activeMaskId },
+          }),
+        );
+      } else {
+        dispatch(updateDetails(targetClip.id, { masks: { masks, activeMaskId } }));
+      }
+    },
+    [targetClip, targetEffect, targetEffectId, dispatch],
+  );
 
   const eventToCanvas = useCallback(
     (e: React.PointerEvent<SVGSVGElement>): CanvasPoint | null => {
@@ -69,7 +106,7 @@ export const PreviewDrawingOverlay = ({
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<SVGSVGElement>) => {
       if (!isActive) return;
-      if (!selectedClip) return;
+      if (!canDraw) return;
       e.preventDefault();
       e.stopPropagation();
       const p = eventToCanvas(e);
@@ -82,13 +119,13 @@ export const PreviewDrawingOverlay = ({
         setDraftPoints([p]);
       }
     },
-    [isActive, isRect, selectedClip, eventToCanvas]
+    [isActive, isRect, canDraw, eventToCanvas]
   );
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<SVGSVGElement>) => {
       if (!isActive) return;
-      if (!selectedClip) return;
+      if (!canDraw) return;
       const p = eventToCanvas(e);
       if (!p) return;
       if (isRect && draftRect) {
@@ -102,11 +139,11 @@ export const PreviewDrawingOverlay = ({
         setDraftPoints([...draftPoints, p]);
       }
     },
-    [isActive, isRect, isPen, draftRect, draftPoints, selectedClip, eventToCanvas]
+    [isActive, isRect, isPen, draftRect, draftPoints, canDraw, eventToCanvas]
   );
 
   const commitShape = useCallback(() => {
-    if (!selectedClip) return;
+    if (!targetClip) return;
     if (isRect && draftRect && (draftRect.w > 2 || draftRect.h > 2)) {
       const maskId = nanoid();
       const newMask: Mask = {
@@ -131,7 +168,7 @@ export const PreviewDrawingOverlay = ({
         expansion: 0,
         inverted: false,
       };
-      dispatch(updateDetails(selectedClip.id, { masks: { masks: [...existingMasks, newMask], activeMaskId: maskId } }));
+      commitMasks([...existingMasks, newMask], maskId);
       setDraftRect(null);
     } else if (isPen && draftPoints && draftPoints.length >= 3) {
       const dedup = draftPoints.filter((p, i) => {
@@ -175,14 +212,14 @@ export const PreviewDrawingOverlay = ({
           expansion: 0,
           inverted: false,
         };
-        dispatch(updateDetails(selectedClip.id, { masks: { masks: [...existingMasks, newMask], activeMaskId: maskId } }));
+        commitMasks([...existingMasks, newMask], maskId);
       }
       setDraftPoints(null);
     } else {
       setDraftRect(null);
       setDraftPoints(null);
     }
-  }, [isRect, isPen, draftRect, draftPoints, selectedClip, existingMasks, dispatch]);
+  }, [isRect, isPen, draftRect, draftPoints, targetClip, existingMasks, commitMasks]);
 
   const handlePointerUp = useCallback(
     (e: React.PointerEvent<SVGSVGElement>) => {
@@ -219,25 +256,8 @@ export const PreviewDrawingOverlay = ({
       onPointerCancel={handlePointerUp}
       onClick={(e) => e.stopPropagation()}
     >
-      {existingMasks.map((m) => {
-        if (m.shape === "rect" && (m.width > 0 || m.height > 0)) {
-          return (
-            <rect key={m.id} x={m.x} y={m.y} width={m.width} height={m.height}
-              fill="rgba(124, 92, 255, 0.18)" stroke="rgba(255,255,255,0.7)" strokeWidth={1.5}
-              strokeDasharray={isActive ? undefined : "4 4"} />
-          );
-        }
-        if (m.shape === "polygon" && m.points.length >= 2) {
-          let d = "M " + m.points[0].x + " " + m.points[0].y;
-          for (let i = 1; i < m.points.length; i++) d += " L " + m.points[i].x + " " + m.points[i].y;
-          d += " Z";
-          return (
-            <path key={m.id} d={d} fill="rgba(124, 92, 255, 0.18)" stroke="rgba(255,255,255,0.7)" strokeWidth={1.5}
-              strokeDasharray={isActive ? undefined : "4 4"} />
-          );
-        }
-        return null;
-      })}
+      {/* Existing masks are drawn (and edited) by MaskOverlayHost; this
+          overlay only renders the in-progress draft shape. */}
       {isActive && isRect && draftRect && (draftRect.w > 0 || draftRect.h > 0) && (
         <rect x={draftRect.x} y={draftRect.y} width={draftRect.w} height={draftRect.h}
           fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.95)" strokeWidth={2} />
@@ -251,11 +271,13 @@ export const PreviewDrawingOverlay = ({
           ))}
         </>
       )}
-      {isActive && !selectedClip && (
+      {isActive && !canDraw && (
         <g pointerEvents="none">
           <rect x={0} y={canvasSize.height - 48} width={canvasSize.width} height={48} fill="rgba(0,0,0,0.65)" />
           <text x={canvasSize.width / 2} y={canvasSize.height - 18} textAnchor="middle" fill="white" fontSize={20} fontFamily="sans-serif">
-            Select a clip on the timeline to draw a {isPen ? "shape" : "rectangle"} on the preview
+            {targetClip
+              ? "Choose an effect on the timeline to draw its mask"
+              : `Select a clip on the timeline to draw a ${isPen ? "shape" : "rectangle"} on the preview`}
           </text>
         </g>
       )}

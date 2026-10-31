@@ -379,11 +379,13 @@ fn test_render_shape_half_covered_by_mask() {
         height: 1.0,
         rotation: 0.0,
         inverted: false,
+        combine: Default::default(),
         feather_norm: 0.0,
         corner_radius: 0.0,
         opacity: 1.0,
         expansion_norm: 0.0,
         points: vec![],
+        matte: None,
     };
     let renderer = TimelineRenderer::new(4, 4);
     let frame = shape_frame(4, 4, [0, 255, 0, 255], 0.0, vec![mask], 1.0);
@@ -410,11 +412,13 @@ fn test_render_shape_mask_opacity_scales_alpha() {
         height: 1.0,
         rotation: 0.0,
         inverted: false,
+        combine: Default::default(),
         feather_norm: 0.0,
         corner_radius: 0.0,
         opacity: 0.5,
         expansion_norm: 0.0,
         points: vec![],
+        matte: None,
     };
     let renderer = TimelineRenderer::new(4, 4);
     let frame = shape_frame(4, 4, [0, 0, 255, 255], 0.0, vec![mask], 1.0);

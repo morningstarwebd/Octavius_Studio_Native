@@ -453,6 +453,58 @@ export interface AppliedEffect {
 export type MaskType = "oval" | "rectangle" | "custom";
 export type MaskShape = "circle" | "ellipse" | "rect" | "polygon";
 
+/**
+ * How a mask folds into the coverage accumulated by earlier masks in the same
+ * bag. Mirrors the Rust `CombineMode` (`ner-mask-intel`) exactly; `lighten`
+ * (`max`) is the legacy Octavius union and the default, so projects written
+ * before combine modes existed render identically.
+ */
+export type MaskCombineMode =
+  | "none"
+  | "add"
+  | "subtract"
+  | "intersect"
+  | "lighten"
+  | "darken"
+  | "difference";
+
+export const MASK_COMBINE_OPTIONS: { value: MaskCombineMode; label: string }[] = [
+  { value: "none", label: "None" },
+  { value: "add", label: "Add" },
+  { value: "subtract", label: "Subtract" },
+  { value: "intersect", label: "Intersect" },
+  { value: "lighten", label: "Lighten" },
+  { value: "darken", label: "Darken" },
+  { value: "difference", label: "Difference" },
+];
+
+/** Normalize an unknown wire value to a combine mode (`lighten` fallback). */
+export function normalizeMaskCombine(value: unknown): MaskCombineMode {
+  switch (value) {
+    case "none":
+    case "add":
+    case "subtract":
+    case "intersect":
+    case "lighten":
+    case "darken":
+    case "difference":
+      return value;
+    case "union":
+    case "max":
+      return "lighten";
+    case "sub":
+      return "subtract";
+    case "min":
+      return "darken";
+    case "xor":
+      return "difference";
+    case "off":
+      return "none";
+    default:
+      return "lighten";
+  }
+}
+
 export interface MaskPoint {
   x: number;
   y: number;
@@ -488,6 +540,36 @@ export interface Mask {
   opacity: number;
   expansion: number;
   inverted: boolean;
+  /** How this mask combines with earlier masks. Absent = `lighten` (legacy union). */
+  combine?: MaskCombineMode;
+  /**
+   * Additive matte-source contract. When `matteSetId` is present the native
+   * runtime resolves a per-frame matte for that set and the matte replaces
+   * this entry's raw shape coverage (geometry is kept for the editor/preview,
+   * never silently substituted at render time). Absent = geometry mask, which
+   * is byte-compatible with every existing project.
+   */
+  matteSetId?: string;
+  /** Matte set revision the mask was authored against. Absent = current set. */
+  matteVersion?: number;
+  /** Logical mask-asset identity (diagnostics/registry); optional. */
+  matteAssetId?: string;
+  /** Source timestamp in microseconds; defaults to the clip-local frame time. */
+  mattePtsUs?: number;
+  /**
+   * Which clock `mattePtsUs`/the implicit timestamp lives in. Default `clip`
+   * (display-relative), matching the native evaluator's byte-compatible
+   * default. Rotoscope sets should select `source`.
+   */
+  matteTimeDomain?: "clip" | "source" | "timeline";
+  /** Contractual matte dimensions; a mismatch with the provider frame is an error. */
+  matteWidth?: number;
+  matteHeight?: number;
+  matteFormat?: "r8" | "r16f";
+  /** `coverage` (1 = included, default) or `inverted` (1 = excluded). */
+  matteAlpha?: "coverage" | "inverted";
+  /** Behaviour when the requested matte frame is absent. Default `fail`. */
+  missingMatte?: "fail" | "transparent" | "opaque";
 }
 
 export interface CustomMaskSegment {

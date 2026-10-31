@@ -277,6 +277,14 @@ struct MaskParams {
     opacity: f32,
     point_count: f32,
     expansion_norm: f32,
+    combine: f32,
+    is_first: f32,
+    // 0 = geometry SDF, 1 = matte texture, 2 = constant 0, 3 = constant 1.
+    matte_mode: f32,
+    // 1 = coverage, 2 = inverted (see `MatteAlpha::index`).
+    matte_alpha: f32,
+    matte_w: f32,
+    matte_h: f32,
     _pad0: f32,
     _pad1: f32,
     _pad2: f32,
@@ -284,6 +292,7 @@ struct MaskParams {
 @group(0) @binding(2) var<uniform> params: MaskParams;
 @group(0) @binding(3) var<storage, read> poly_points: array<vec2<f32>>;
 @group(0) @binding(4) var coverage_tex: texture_2d<f32>;
+@group(0) @binding(5) var matte_tex: texture_2d<f32>;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -391,6 +400,54 @@ fn mask_sdf(px: f32, py: f32, elem_w: f32, elem_h: f32) -> f32 {
     }
 }
 
+// CombineMode codes match `ner_mask_intel::CombineMode::index()`.
+fn combine_start(mode: f32) -> f32 {
+    let k = i32(mode);
+    if (k == 2 || k == 3 || k == 5) {
+        return 1.0;
+    }
+    return 0.0;
+}
+
+fn combine_cov(a0: f32, m0: f32, mode: f32) -> f32 {
+    let a = clamp(a0, 0.0, 1.0);
+    let m = clamp(m0, 0.0, 1.0);
+    let k = i32(mode);
+    if (k == 0) { return a; }
+    if (k == 1) { return a + m - a * m; }
+    if (k == 2) { return a * (1.0 - m); }
+    if (k == 3) { return a * m; }
+    if (k == 4) { return max(a, m); }
+    if (k == 5) { return min(a, m); }
+    return a + m - 2.0 * a * m;
+}
+
+// Bilinear matte sample with the SAME normalized mapping as CPU
+// `MatteFrame::sample_norm`: texel coordinate = n * (size - 1), edge-clamped.
+// textureLoad is used deliberately so no sampler/filtering state can change
+// the result between backends.
+fn sample_matte(uv: vec2<f32>) -> f32 {
+    let w = max(params.matte_w, 1.0);
+    let h = max(params.matte_h, 1.0);
+    // Canonical pixel-center sampling: uv is a continuous normalized
+    // coordinate; a fragment at pixel center (x+0.5)/w lands on texel x.
+    let fx = clamp(clamp(uv.x, 0.0, 1.0) * w - 0.5, 0.0, w - 1.0);
+    let fy = clamp(clamp(uv.y, 0.0, 1.0) * h - 0.5, 0.0, h - 1.0);
+    let x0 = i32(floor(fx));
+    let y0 = i32(floor(fy));
+    let x1 = min(x0 + 1, i32(w) - 1);
+    let y1 = min(y0 + 1, i32(h) - 1);
+    let tx = fx - floor(fx);
+    let ty = fy - floor(fy);
+    let v00 = textureLoad(matte_tex, vec2<i32>(x0, y0), 0).r;
+    let v10 = textureLoad(matte_tex, vec2<i32>(x1, y0), 0).r;
+    let v01 = textureLoad(matte_tex, vec2<i32>(x0, y1), 0).r;
+    let v11 = textureLoad(matte_tex, vec2<i32>(x1, y1), 0).r;
+    let top = mix(v00, v10, tx);
+    let bottom = mix(v01, v11, tx);
+    return clamp(mix(top, bottom, ty), 0.0, 1.0);
+}
+
 @fragment
 fn fs_mask(input: VertexOutput) -> @location(0) vec4<f32> {
     let color = textureSample(input_texture, input_sampler, input.uv);
@@ -401,21 +458,37 @@ fn fs_mask(input: VertexOutput) -> @location(0) vec4<f32> {
     let px = input.uv.x * elem_w;
     let py = input.uv.y * elem_h;
 
-    let d = mask_sdf(px, py, elem_w, elem_h);
-
-    // Soft shape coverage (1 inside, 0 outside). Feathered by the exact Gaussian
-    // edge profile — the deterministic GPU analogue of the CPU `coverage_at`.
+    // Raw shape coverage (1 inside, 0 outside). Matte entries substitute the
+    // resolved frame for the SDF; geometry/feather are not evaluated for them,
+    // matching CPU `ResolvedMaskStack`.
     var s: f32;
-    if (params.feather_norm <= 0.0) {
-        s = select(0.0, 1.0, d <= 0.0);
+    let matte_mode = i32(params.matte_mode);
+    if (matte_mode != 0) {
+        if (matte_mode == 1) {
+            s = sample_matte(input.uv);
+        } else if (matte_mode == 2) {
+            s = 0.0;
+        } else {
+            s = 1.0;
+        }
+        if (params.matte_alpha > 1.5) {
+            s = 1.0 - s;
+        }
     } else {
-        // Feather contract (preview + CPU + GPU identical): the slider value
-        // IS the visible transition width, so σ = ½·feather.
-        let sigma = params.feather_norm * elem_w * 0.5;
-        if (sigma <= 1e-6) {
+        let d = mask_sdf(px, py, elem_w, elem_h);
+        // Soft shape coverage. Feathered by the exact Gaussian edge profile —
+        // the deterministic GPU analogue of the CPU `coverage_at`.
+        if (params.feather_norm <= 0.0) {
             s = select(0.0, 1.0, d <= 0.0);
         } else {
-            s = 0.5 * (1.0 - erf(d / (sigma * 1.41421356)));
+            // Feather contract (preview + CPU + GPU identical): the slider
+            // value IS the visible transition width, so σ = ½·feather.
+            let sigma = params.feather_norm * elem_w * 0.5;
+            if (sigma <= 1e-6) {
+                s = select(0.0, 1.0, d <= 0.0);
+            } else {
+                s = 0.5 * (1.0 - erf(d / (sigma * 1.41421356)));
+            }
         }
     }
 
@@ -427,11 +500,12 @@ fn fs_mask(input: VertexOutput) -> @location(0) vec4<f32> {
     // formula (1 - s*opacity) must be the SECOND argument.
     let vis = select(1.0 - (1.0 - s) * params.opacity, 1.0 - s * params.opacity, params.inverted > 0.5);
 
-    // Union (max) of this mask with the running coverage accumulated from prior
-    // masks — matches the CPU `combined_coverage` (union = max), so multi-mask
-    // behaviour is identical between CPU and GPU backends.
+    // Fold this mask into the running coverage with its combine mode — the
+    // GPU analogue of CPU `Mask::combined_coverage` (same formulas, same
+    // `start()` seeding for the first mask in the stack).
     let prev = textureSample(coverage_tex, input_sampler, input.uv).a;
-    let cov = clamp(max(prev, vis), 0.0, 1.0);
+    let base = select(prev, combine_start(params.combine), params.is_first > 0.5);
+    let cov = clamp(combine_cov(base, vis, params.combine), 0.0, 1.0);
 
     // Premultiply: the mask is the terminal clip over the background_color, and
     // the graph's `alpha_mode` is Premultiplied, so the visible RGB must scale
@@ -471,10 +545,24 @@ pub struct MaskUniformParams {
     pub point_count: f32,
     /// 40 — pen/polygon expansion as a fraction of the element width.
     pub expansion_norm: f32,
-    /// 44–52 — trailing padding so the struct size is a multiple of 16
-    /// (64 bytes). Three SCALARS (not a vec3 — WGSL gives vec3 members
-    /// 16-byte alignment, which would not match this Rust layout).
-    pub _pad: [f32; 3],
+    /// 44 — combine mode index (`ner_mask_intel::CombineMode::index`).
+    pub combine: f32,
+    /// 48 — 1.0 for the first mask in the stack (seeds the accumulator).
+    pub is_first: f32,
+    /// 52 — 0=geometry, 1=matte texture, 2=constant zero, 3=constant one.
+    pub matte_mode: f32,
+    /// 56 — `MatteAlpha::index()` (1=coverage, 2=inverted).
+    pub matte_alpha: f32,
+    /// 60 — matte width for the load-to-uv mapping.
+    pub matte_w: f32,
+    /// 64 — matte height for the load-to-uv mapping.
+    pub matte_h: f32,
+    /// 68 — padding to a 16-byte multiple.
+    pub _pad0: f32,
+    /// 72 — padding.
+    pub _pad1: f32,
+    /// 76 — padding.
+    pub _pad2: f32,
 }
 
 impl MaskUniformParams {
@@ -490,6 +578,9 @@ impl MaskUniformParams {
         opacity: f64,
         point_count: u32,
         expansion_norm: f64,
+        combine: f32,
+        is_first: bool,
+        matte: [f32; 4],
     ) -> Self {
         Self {
             center: [x as f32, y as f32],
@@ -501,7 +592,15 @@ impl MaskUniformParams {
             opacity: opacity as f32,
             point_count: point_count as f32,
             expansion_norm: expansion_norm as f32,
-            _pad: [0.0, 0.0, 0.0],
+            combine,
+            is_first: if is_first { 1.0 } else { 0.0 },
+            matte_mode: matte[0],
+            matte_alpha: matte[1],
+            matte_w: matte[2],
+            matte_h: matte[3],
+            _pad0: 0.0,
+            _pad1: 0.0,
+            _pad2: 0.0,
         }
     }
 }

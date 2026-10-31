@@ -1431,3 +1431,40 @@ fn test_wave3_batch4_kinds_force_cpu_backend_explicitly() {
         );
     }
 }
+
+#[test]
+fn test_matte_masks_do_not_trigger_mask_type_gates() {
+    let mut snapshot = make_sample_snapshot();
+    snapshot.clips[0].details.insert(
+        "masks".into(),
+        serde_json::json!({
+            "masks": [{
+                "id": "roto-set-a",
+                "type": "matte",
+                "matteSetId": "set-a",
+                "matteTimeDomain": "source",
+                "matteWidth": 64,
+                "matteHeight": 48,
+                "matteFormat": "r8",
+                "matteAlpha": "coverage",
+                "missingMatte": "fail",
+                "combine": "lighten",
+                "opacity": 1.0,
+                "inverted": false,
+                "points": []
+            }]
+        }),
+    );
+    let checker = PreflightChecker::new(CapabilityRegistry::with_currently_supported());
+    let report = checker.check_snapshot(&snapshot);
+    assert!(
+        !report.has_blocking_issues(),
+        "matte mask must not be gated as an unknown mask type: {:?}",
+        report.blocking_summary()
+    );
+    let _ = analyze_project_requirements(
+        &snapshot,
+        &CapabilityRegistry::gpu_supported(),
+        &CapabilityRegistry::cpu_supported(),
+    );
+}

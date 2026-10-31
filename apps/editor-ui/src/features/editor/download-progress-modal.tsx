@@ -131,7 +131,7 @@ const DownloadProgressModal = () => {
                 />
               </div>
             </div>
-            <Button variant={"outline"} onClick={() => actions.setDisplayProgressModal(false)}>
+            <Button variant={"outline"} onClick={() => void actions.cancelExport()}>
               Cancel
             </Button>
           </div>

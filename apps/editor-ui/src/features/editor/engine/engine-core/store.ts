@@ -226,7 +226,13 @@ export class EngineStore {
     };
   }
 
-  dispatch(command: EditorCommand, opts?: { skipHistory?: boolean }): void {
+  /**
+   * A bound property rather than a prototype method: callers hand `dispatch` to
+   * helpers as a bare callback (the linked-clip drag pass does), and an unbound
+   * method reference loses `this` there and throws inside `runDispatch` — the
+   * second half of a linked drag then silently never moves.
+   */
+  dispatch = (command: EditorCommand, opts?: { skipHistory?: boolean }): void => {
     // Disarmed path is a single boolean read and nothing else: no marks, no
     // per-listener timing, no timer bookkeeping.
     if (perfProbeEnabled()) {
@@ -235,7 +241,7 @@ export class EngineStore {
       return;
     }
     this.runDispatch(command, opts);
-  }
+  };
 
   private runDispatch(
     command: EditorCommand,

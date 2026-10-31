@@ -5,9 +5,6 @@
 //! `transformed`), dispatched at `vfx/mod.rs:478`. Donor def:
 //! `filmcraft-main/crates/project/src/effect/vfx.rs:741-751`.
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: the donor finds the alpha bounding box, computes an integer
 //! translate, and resamples through an affine. Octavius does the same two
 //! steps but keeps the buffer in sRGB straight-alpha: the bbox comes from

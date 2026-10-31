@@ -10,6 +10,7 @@ ner-protocol.workspace = true
 ner-snapshot.workspace = true
 ner-effects.workspace = true
 ner-forensic.workspace = true
+ner-mask-intel.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

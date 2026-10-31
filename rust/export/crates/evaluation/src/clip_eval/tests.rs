@@ -80,7 +80,7 @@ fn evaluate_masks_maps_type_aliases() {
             { "type": "nonsense" },
         ] },
     }));
-    let masks = evaluate_masks(&clip);
+    let masks = evaluate_masks(&clip, None, 0.0);
     assert_eq!(masks.len(), 3, "unknown types are dropped");
     assert_eq!(masks[0].mask_type, MaskShape::Oval, "ellipse -> Oval");
     assert_eq!(
@@ -100,7 +100,7 @@ fn evaluate_masks_skips_disabled() {
             { "type": "oval", "enabled": true },
         ] },
     }));
-    let masks = evaluate_masks(&clip);
+    let masks = evaluate_masks(&clip, None, 0.0);
     assert_eq!(masks.len(), 1, "disabled masks are skipped");
     assert_eq!(masks[0].mask_type, MaskShape::Oval);
 }
@@ -119,7 +119,7 @@ fn evaluate_masks_parses_phase8_fields() {
             "opacity": 0.5,
         }] },
     }));
-    let masks = evaluate_masks(&clip);
+    let masks = evaluate_masks(&clip, None, 0.0);
     assert_eq!(masks.len(), 1);
     assert_eq!(masks[0].x, 0.25);
     assert_eq!(masks[0].feather_norm, 0.1);
@@ -131,7 +131,76 @@ fn evaluate_masks_parses_phase8_fields() {
 #[test]
 fn evaluate_masks_empty_when_absent() {
     let clip = make_clip(serde_json::json!({ "color": "#ff0000" }));
-    assert!(evaluate_masks(&clip).is_empty());
+    assert!(evaluate_masks(&clip, None, 0.0).is_empty());
+}
+
+#[test]
+fn evaluate_masks_applies_tracked_affine() {
+    // One mask, tracked +10% of the frame width by 1000 ms.
+    let clip = make_clip(serde_json::json!({
+        "masks": { "masks": [{
+            "id": "m1",
+            "type": "oval",
+            "x": 0.5, "y": 0.5, "width": 0.2, "height": 0.2,
+        }] },
+    }));
+    let track = |prop: &str, from: f64, to: f64| {
+        (
+            prop.to_string(),
+            ner_snapshot::KeyframeTrack {
+                property: prop.to_string(),
+                default_value: from,
+                keyframes: vec![
+                    ner_snapshot::Keyframe {
+                        time: 0.0,
+                        value: from,
+                        interpolation: "linear".to_string(),
+                        out_handle: None,
+                        in_handle: None,
+                        preset_id: None,
+                        preset_params: None,
+                    },
+                    ner_snapshot::Keyframe {
+                        time: 1000.0,
+                        value: to,
+                        interpolation: "linear".to_string(),
+                        out_handle: None,
+                        in_handle: None,
+                        preset_id: None,
+                        preset_params: None,
+                    },
+                ],
+            },
+        )
+    };
+    let tracks: std::collections::HashMap<String, ner_snapshot::KeyframeTrack> = [
+        track("mask.m1.a", 1.0, 1.0),
+        track("mask.m1.b", 0.0, 0.0),
+        track("mask.m1.c", 0.0, 0.0),
+        track("mask.m1.d", 1.0, 1.0),
+        track("mask.m1.tx", 0.0, 0.1),
+        track("mask.m1.ty", 0.0, 0.0),
+    ]
+    .into_iter()
+    .collect();
+
+    let at_start = evaluate_masks(&clip, Some(&tracks), 0.0);
+    assert_eq!(at_start.len(), 1);
+    assert!((at_start[0].x - 0.5).abs() < 1e-9);
+    assert!((at_start[0].width - 0.2).abs() < 1e-9);
+
+    let tracked = evaluate_masks(&clip, Some(&tracks), 1000.0);
+    assert!((tracked[0].x - 0.6).abs() < 1e-9, "center follows tx");
+    assert!((tracked[0].width - 0.2).abs() < 1e-9, "uniform scale 1 keeps size");
+
+    // A uniform scale of 2 doubles the axis sizes around the transformed center.
+    let mut scaled = tracks.clone();
+    scaled.insert("mask.m1.a".to_string(), track("mask.m1.a", 2.0, 2.0).1);
+    scaled.insert("mask.m1.d".to_string(), track("mask.m1.d", 2.0, 2.0).1);
+    let scaled_masks = evaluate_masks(&clip, Some(&scaled), 0.0);
+    assert!((scaled_masks[0].width - 0.4).abs() < 1e-9);
+    assert!((scaled_masks[0].height - 0.4).abs() < 1e-9);
+    assert!((scaled_masks[0].x - 1.0).abs() < 1e-9, "center maps through the affine");
 }
 
 #[test]
@@ -447,11 +516,13 @@ fn square_custom_mask(expansion_norm: f64) -> Mask {
         height: 0.0,
         rotation: 0.0,
         inverted: false,
+        combine: Default::default(),
         feather_norm: 0.0,
         corner_radius: 0.0,
         opacity: 1.0,
         expansion_norm,
         points: vec![(0.3, 0.3), (0.7, 0.3), (0.7, 0.7), (0.3, 0.7)],
+        matte: None,
     }
 }
 
@@ -518,11 +589,13 @@ fn mask_polygon_expansion_composes_with_feather() {
         height: 0.0,
         rotation: 0.0,
         inverted: false,
+        combine: Default::default(),
         feather_norm: 0.1, // 10px transition, σ = 5px
         corner_radius: 0.0,
         opacity: 1.0,
         expansion_norm: 0.1, // +10px dilation
         points: vec![(0.3, 0.3), (0.7, 0.3), (0.7, 0.7), (0.3, 0.7)],
+        matte: None,
     };
     let s = mask.coverage_at(0.80, 0.5, 100.0, 100.0);
     assert!(
