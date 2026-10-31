@@ -1,4 +1,4 @@
-import { getChunk, getSet } from "../browser/matte-store";
+import { getMatteFrameForRevision, getSet, revisionExists } from "../browser/matte-store";
 import { planChunks } from "../browser/chunk-scheduler";
 import type { MatteSetMeta } from "../browser/types";
 
@@ -59,20 +59,41 @@ export function invalidateMatteVersion(setId: string, version: number): void {
   metaBySet.delete(setId);
 }
 
+/** Versions already proven to exist (immutable, so a proof never goes stale). */
+const verifiedVersions = new Map<string, Set<number>>();
+
 export async function loadMeta(
   setId: string,
   version: number,
 ): Promise<MatteMeta | null> {
+  if (!(version >= 1)) return null;
   const cached = metaBySet.get(setId);
-  if (cached && cached.version === version) return cached;
+  // The set's clock (fps/frames/dims) is revision-independent; a head at or
+  // beyond the requested revision serves any of them.
+  if (cached && cached.version >= version) {
+    if (version === 1 || verifiedVersions.get(setId)?.has(version)) return cached;
+  }
   const meta = await getSet(setId);
   if (!meta) {
     metaBySet.delete(setId);
+    verifiedVersions.delete(setId);
     return null;
   }
-  if (meta.version !== version) {
+  if (version > meta.version) {
     metaBySet.delete(setId);
     return null;
+  }
+  // A clip may name an older revision than the head (after undo, or while an
+  // export holds an older pointer). It must be a revision that was actually
+  // published, or the frame would silently fall back to different pixels.
+  let verified = verifiedVersions.get(setId);
+  if (!verified) {
+    verified = new Set([1]);
+    verifiedVersions.set(setId, verified);
+  }
+  if (!verified.has(version)) {
+    if (!(await revisionExists(setId, version))) return null;
+    verified.add(version);
   }
   metaBySet.set(setId, meta);
   return meta;
@@ -107,10 +128,7 @@ async function decodeFrame(
     touch(key);
     return hit.bitmap;
   }
-  const chunkIndex = resolveChunkIndex(meta.totalFrames, frameIndex);
-  const chunk = await getChunk(setId, chunkIndex);
-  if (!chunk) return null;
-  const rec = chunk.frames.find((f) => f.frameIndex === frameIndex);
+  const rec = await getMatteFrameForRevision(setId, version, frameIndex);
   if (!rec) return null;
   if (rec.status !== "ready" && rec.status !== "edited") return null;
   const { analysisWidth: aw, analysisHeight: ah } = meta;
