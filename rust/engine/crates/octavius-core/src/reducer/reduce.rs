@@ -92,6 +92,31 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             project.clips.insert(id, clip);
             true
         }
+        EditorCommand::OverwriteClip { clip, trackId } => {
+            let tid = trackId.unwrap_or_else(|| clip.track_id.clone());
+            let end = clip.display.to;
+            match crate::timeline_ops::overwrite_clip(project, &tid, clip) {
+                Ok(_) => {
+                    if let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) {
+                        seq.duration = seq.duration.max(end);
+                    }
+                    true
+                }
+                Err(_) => false,
+            }
+        }
+        EditorCommand::RollClip {
+            leftClipId,
+            rightClipId,
+            deltaMs,
+        } => crate::timeline_ops::roll_edit(project, &leftClipId, &rightClipId, deltaMs).is_ok(),
+        EditorCommand::SlipClip {
+            clipId,
+            deltaMediaMs,
+        } => crate::timeline_ops::slip_edit(project, &clipId, deltaMediaMs).is_ok(),
+        EditorCommand::SlideClip { clipId, deltaMs } => {
+            crate::timeline_ops::slide_edit(project, &clipId, deltaMs).is_ok()
+        }
         EditorCommand::DeleteClip { clipIds } => delete_clips_linked(project, clipIds),
         EditorCommand::ClearAll => {
             project.clips.clear();
