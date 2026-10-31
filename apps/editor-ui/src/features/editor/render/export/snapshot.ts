@@ -67,9 +67,6 @@ export function createExportSnapshot(projectOverride?: Project): ExportSnapshot 
   const endFrame = Math.ceil((endMs / 1000) * fps);
   const totalFrames = Math.max(0, endFrame - startFrame);
 
-  console.log(`[Snapshot] markIn=${markIn} markOut=${markOut} naturalEndMs=${naturalEndMs} rootSeq.duration=${rootSeq.duration}`);
-  console.log(`[Snapshot] startMs=${startMs} endMs=${endMs} startFrame=${startFrame} endFrame=${endFrame} totalFrames=${totalFrames} fps=${fps}`);
-
   // Copy tracks (filter hidden)
   const tracks: ExportTrack[] = Object.values(project.tracks)
     .filter((t) => !t.hidden)
