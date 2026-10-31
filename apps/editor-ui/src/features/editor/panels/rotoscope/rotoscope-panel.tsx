@@ -19,6 +19,7 @@ import {
 	AlertTriangle,
 	ChevronRight,
 	Undo2,
+	Redo2,
 	ImageDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -48,14 +49,15 @@ import {
 import {
 	RotoscopeEngineClient,
 	analysisDimensions,
-	getMatteFrameByIndex,
+	getMatteFrameForRevision,
+	getSet,
+	publishMatteRevision,
 	ClipFrameProvider,
 	createSet,
 	upsertMatteFrame,
 	deriveFinalMatte,
 	generateMaskPreview,
 	newCommandId,
-	commandCoversFrame,
 	MediaPipeSegmentationEngine,
 	runCompatCheck,
 	DEFAULT_WASM_BASE_URL,
@@ -68,6 +70,16 @@ import {
 } from "@/features/editor/rotoscope/browser";
 import { invalidateMatteVersion } from "@/features/editor/rotoscope/render/matte-source";
 import { applyRotoscopeToTimeline } from "../../rotoscope/integration";
+import {
+	noteMatteContentChanged,
+	scheduleMattePreviewStage,
+} from "../../rotoscope/bridge/matte-preview-stager";
+import {
+	commitMatteRevision,
+	findMatteReferenceVersion,
+	findSubjectMatteSet,
+} from "../../rotoscope/bridge/matte-revision";
+import { performRedo, performUndo } from "../../bridge/native-history-actions";
 
 function hashString(s: string): string {
 	let h = 0;
@@ -84,6 +96,7 @@ const RotoscopePanel: React.FC = () => {
 	const savedPos = useEngineSelector(selectRotoscopePanelPosition);
 	const activeClip = useEngineSelector(selectActiveClip);
 	const tracks = useEngineSelector((s) => (s as unknown as { tracks?: Record<string, { clips: Clip[] }> }).tracks);
+	const clips = useEngineSelector((s) => (s as unknown as { clips?: Record<string, Clip> }).clips ?? {});
 	const playhead = useEngineSelector((s) => ((s as { ui?: { playheadTime?: number } }).ui?.playheadTime ?? 0));
 
 	const [offline, setOffline] = useState<boolean | null>(null);
@@ -91,7 +104,11 @@ const RotoscopePanel: React.FC = () => {
 
 	const [phase, setPhase] = useState<Phase>("no-source");
 	const [matteSetId, setMatteSetId] = useState<string | null>(null);
-	const [matteVersion] = useState(1);
+	/** Newest revision this session published (the set's content head). */
+	const [revision, setRevision] = useState(1);
+	/** Published revisions not yet applied to the timeline — local undo stack. */
+	const [localUndo, setLocalUndo] = useState<Array<{ version: number; baseVersion: number }>>([]);
+	const [localRedo, setLocalRedo] = useState<Array<{ version: number; baseVersion: number }>>([]);
 	const [proc, setProc] = useState<RotoscopeState>("idle");
 	const [progress, setProgress] = useState(0);
 	const [error, setError] = useState<string | null>(null);
@@ -101,7 +118,6 @@ const RotoscopePanel: React.FC = () => {
 	const [brushOpacity, setBrushOpacity] = useState(0.9);
 	const [brushFeather, setBrushFeather] = useState(true);
 	const [previewMode, setPreviewMode] = useState<MaskPreviewMode>("overlay");
-	const [commands, setCommands] = useState<RotoscopeCommand[]>([]);
 	const [currentFrame, setCurrentFrame] = useState(0);
 
 	const nodeRef = useRef<HTMLDivElement | null>(null);
@@ -164,15 +180,44 @@ const RotoscopePanel: React.FC = () => {
 		return { w, h, fps, sourceTrimFrom, segFrom, segTo, durationSec, totalFrames, aw: ad.width, ah: ad.height, src };
 	}, [sourceClip]);
 
+	// A rotoscope subject already applied for this source: continue ITS matte
+	// set, so a correction appends a revision instead of creating a second set.
+	const adopted = useMemo(
+		() => (sourceClip ? findSubjectMatteSet(sourceClip.id, Object.values(clips)) : null),
+		[sourceClip, clips],
+	);
+	const referencedVersion = useMemo(
+		() => (matteSetId ? findMatteReferenceVersion(Object.values(clips), matteSetId) : null),
+		[clips, matteSetId],
+	);
+	/** The revision the Program Monitor renders: the clips' pointer wins. */
+	const activeRevision = referencedVersion ?? revision;
+	const applied = referencedVersion !== null;
+
 	// Reset session state when the source clip changes.
 	useEffect(() => {
 		setMatteSetId(null);
-		setCommands([]);
+		setRevision(1);
+		setLocalUndo([]);
+		setLocalRedo([]);
 		setProc("idle");
 		setProgress(0);
 		setError(null);
 		setPhase(sourceClip ? "mask" : "no-source");
-	}, [sourceClip]);
+		// Keyed by identity only: applying the rotoscope updates the source clip's
+		// object (enabled:false) and must not wipe the live session.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [sourceClip?.id]);
+
+	// Adopt the applied set/version. This also keeps the panel in sync when
+	// undo/redo moves the clips back or forward between revisions.
+	useEffect(() => {
+		if (!adopted) return;
+		setMatteSetId(adopted.setId);
+		setRevision(adopted.version);
+		setPhase("edit");
+		setProc("ready");
+	}, [adopted?.setId, adopted?.version]);
 
 	// Track the frame under the playhead (segment-local).
 	useEffect(() => {
@@ -197,7 +242,7 @@ const RotoscopePanel: React.FC = () => {
 		setId,
 		clipId: sourceClip!.id,
 		sourceHash: geom?.src ? hashString(geom.src) : setId,
-		version: matteVersion,
+		version: revision,
 		sourceWidth: geom!.w,
 		sourceHeight: geom!.h,
 		analysisWidth: geom!.aw,
@@ -219,12 +264,11 @@ const RotoscopePanel: React.FC = () => {
 			if (!ctx) return;
 			ctx.drawImage(bmp, 0, 0);
 			const videoFrameData = ctx.getImageData(0, 0, geom.aw, geom.ah);
-			const base = await getMatteFrameByIndex(matteSetId, currentFrame);
-			const baseAlpha = base?.alpha ?? null;
-		const finalAlpha = baseAlpha
-			? deriveFinalMatte(baseAlpha, geom.aw, geom.ah, commands.filter((cc) => commandCoversFrame(cc, currentFrame)), currentFrame)
-			: baseAlpha;
-			const out = generateMaskPreview(videoFrameData, finalAlpha, previewMode, geom.aw, geom.ah);
+			// Render exactly the revision the timeline references (or the newest
+			// one published): published revisions are immutable, so this is the
+			// same matte the native preview and export resolve.
+			const frame = await getMatteFrameForRevision(matteSetId, activeRevision, currentFrame);
+			const out = generateMaskPreview(videoFrameData, frame?.alpha ?? null, previewMode, geom.aw, geom.ah);
 			const pc = previewCanvasRef.current;
 			if (pc) {
 				pc.width = geom.aw;
@@ -236,11 +280,13 @@ const RotoscopePanel: React.FC = () => {
 		}
 	};
 
-	// Re-render preview on the relevant changes.
+	// Re-render preview on the relevant changes. `activeRevision` changes when a
+	// correction publishes, when Apply stamps the set, and when undo/redo moves
+	// the clips between revisions.
 	useEffect(() => {
 		if (open && phase === "edit") void renderPreview();
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [open, phase, matteSetId, currentFrame, previewMode, commands]);
+	}, [open, phase, matteSetId, currentFrame, previewMode, activeRevision]);
 
 		const closePanel = () => {
 		if (togglePanelAnimated) togglePanelAnimated("rotoscopePanel");
@@ -269,18 +315,27 @@ const RotoscopePanel: React.FC = () => {
 				engineReadyRef.current = true;
 			}
 			const { alpha } = await engineRef.current.processFrame({ frame: bmp, timestampMs: (local / geom.fps) * 1000 });
-			await upsertMatteFrame({
-				setId,
-				version: matteVersion,
-				frameIndex: local,
-				alpha,
-				analysisWidth: geom.aw,
-				analysisHeight: geom.ah,
-				fps: geom.fps,
-				totalFrames: geom.totalFrames,
-				status: "ready",
-			});
-			invalidateMatteVersion(setId, matteVersion);
+			// A set that has published revisions is immutable at v1: new content
+			// becomes a revision, exactly like a brush correction.
+			const head = (await getSet(setId))?.version ?? 1;
+			if (head > 1) {
+				await publishFrameRevision(alpha, "ready", "auto", head);
+			} else {
+				await upsertMatteFrame({
+					setId,
+					version: revision,
+					frameIndex: local,
+					alpha,
+					analysisWidth: geom.aw,
+					analysisHeight: geom.ah,
+					fps: geom.fps,
+					totalFrames: geom.totalFrames,
+					status: "ready",
+				});
+				invalidateMatteVersion(setId, revision);
+				noteMatteContentChanged(setId);
+				scheduleMattePreviewStage("matte-corrected");
+			}
 			setProc("ready");
 			setPhase("edit");
 			await renderPreview();
@@ -326,6 +381,8 @@ const RotoscopePanel: React.FC = () => {
 				},
 			);
 			setProgress(1);
+			noteMatteContentChanged(setId);
+			scheduleMattePreviewStage("rotoscope-run");
 			setProc("ready");
 			setPhase("edit");
 			await renderPreview();
@@ -337,24 +394,57 @@ const RotoscopePanel: React.FC = () => {
 		}
 	};
 
-	const bakeFrame = async (cmds: RotoscopeCommand[]) => {
+	/**
+	 * Publish ONE frame as a new immutable revision.
+	 *
+	 * The base frame is read at the revision the user is looking at, so the new
+	 * revision inherits exactly that content for every frame it does not touch.
+	 * If the set is already on the timeline, every referencing clip moves to the
+	 * new revision inside one gesture batch — one stroke, one undo entry.
+	 */
+	const publishFrameRevision = async (
+		alpha: Uint8Array,
+		status: "ready" | "edited",
+		kind: "auto" | "brush",
+		baseVersion: number = activeRevision,
+	) => {
 		if (!geom || matteSetId == null) return;
-		const base = await getMatteFrameByIndex(matteSetId, currentFrame);
-		if (!base) return;
-		const finalAlpha = deriveFinalMatte(base.alpha, geom.aw, geom.ah, cmds, currentFrame);
-		await upsertMatteFrame({
+		const version = await publishMatteRevision({
 			setId: matteSetId,
-			version: matteVersion,
+			baseVersion,
 			frameIndex: currentFrame,
-			alpha: finalAlpha,
+			alpha,
 			analysisWidth: geom.aw,
 			analysisHeight: geom.ah,
 			fps: geom.fps,
 			totalFrames: geom.totalFrames,
-			status: "edited",
+			status,
+			kind,
 		});
-		invalidateMatteVersion(matteSetId, matteVersion);
-		await renderPreview();
+		invalidateMatteVersion(matteSetId, version);
+		setRevision(version);
+		if (!applied) {
+			setLocalUndo((prev) => [...prev, { version, baseVersion }]);
+			setLocalRedo([]);
+		}
+		commitMatteRevision(matteSetId, version);
+		noteMatteContentChanged(matteSetId);
+		scheduleMattePreviewStage("matte-corrected");
+	};
+
+	const bakeFrame = async (stroke: RotoscopeCommand) => {
+		if (!geom || matteSetId == null) return;
+		const base = await getMatteFrameForRevision(matteSetId, activeRevision, currentFrame);
+		if (!base) {
+			setError("This frame has no matte to correct — run Auto Mask first.");
+			return;
+		}
+		try {
+			const finalAlpha = deriveFinalMatte(base.alpha, geom.aw, geom.ah, [stroke], currentFrame);
+			await publishFrameRevision(finalAlpha, "edited", "brush");
+		} catch (e) {
+			setError(String(e instanceof Error ? e.message : e));
+		}
 	};
 
 	const pointerToNorm = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -394,34 +484,57 @@ const RotoscopePanel: React.FC = () => {
 			points: pts.map((p) => [p.x, p.y] as [number, number]),
 			createdAt: Date.now(),
 		};
-		const next = [...commands, stroke];
-		setCommands(next);
-		await bakeFrame(next);
+		// One completed stroke (pointer-up) = one published revision.
+		await bakeFrame(stroke);
 	};
 
 	const undo = async () => {
-		const own = commands.filter((c) => commandCoversFrame(c, currentFrame));
-		if (own.length === 0) return;
-		const last = own[own.length - 1];
-		const next = commands.filter((c) => c.id !== last.id);
-		setCommands(next);
-		await bakeFrame(next);
+		if (applied) {
+			await performUndo();
+			return;
+		}
+		const last = localUndo[localUndo.length - 1];
+		if (!last) return;
+		setLocalUndo(localUndo.slice(0, -1));
+		setLocalRedo([...localRedo, last]);
+		setRevision(last.baseVersion);
 	};
 
-	const applyToTimeline = () => {
+	const redo = async () => {
+		if (applied) {
+			await performRedo();
+			return;
+		}
+		const next = localRedo[localRedo.length - 1];
+		if (!next) return;
+		setLocalRedo(localRedo.slice(0, -1));
+		setLocalUndo([...localUndo, next]);
+		setRevision(next.version);
+	};
+
+	const applyToTimeline = async () => {
 		if (!sourceClip || matteSetId == null || !geom) return;
+		let head = revision;
+		try {
+			head = (await getSet(matteSetId))?.version ?? revision;
+		} catch {
+			/* keep the known head */
+		}
 		applyRotoscopeToTimeline({
 			sourceVideoClipId: sourceClip.id,
 			sourceTrackId: sourceClip.trackId,
 			matteSetId,
-			matteVersion,
+			matteVersion: head,
 			sourceVideoSrc: geom.src ?? "",
 			width: geom.w,
 			height: geom.h,
 			durationSec: geom.durationSec,
 			fps: geom.fps,
+			analysisWidth: geom.aw,
+			analysisHeight: geom.ah,
 		});
-		closePanel();
+		// Stay open: the next stroke publishes a revision of THIS set instead of
+		// forcing the user to start over from a fresh mask.
 	};
 
 	const exportPng = () => {
@@ -596,8 +709,11 @@ const RotoscopePanel: React.FC = () => {
 												>
 													<Eraser className="w-3.5 h-3.5 mr-1.5" /> Erase
 												</Button>
-												<Button size="sm" variant="outline" className="h-8 ml-auto" onClick={() => void undo()} disabled={!commands.some((c) => commandCoversFrame(c, currentFrame))}>
+												<Button size="sm" variant="outline" className="h-8 ml-auto" onClick={() => void undo()} disabled={!applied && localUndo.length === 0}>
 													<Undo2 className="w-3.5 h-3.5 mr-1.5" /> Undo
+												</Button>
+												<Button size="sm" variant="outline" className="h-8" onClick={() => void redo()} disabled={!applied && localRedo.length === 0}>
+													<Redo2 className="w-3.5 h-3.5 mr-1.5" /> Redo
 												</Button>
 											</div>
 											<div className="flex items-center gap-3">
@@ -657,9 +773,12 @@ const RotoscopePanel: React.FC = () => {
 									</p>
 
 									<div className="flex flex-col gap-2 pt-1">
-										<Button className="w-full" onClick={applyToTimeline} disabled={!matteSetId}>
-											<ChevronRight className="w-3.5 h-3.5 mr-2" /> Apply to timeline
+										<Button className="w-full" onClick={() => void applyToTimeline()} disabled={!matteSetId || applied}>
+											<ChevronRight className="w-3.5 h-3.5 mr-2" /> {applied ? "Applied to timeline" : "Apply to timeline"}
 										</Button>
+										<div className="text-[10px] text-muted-foreground">
+											Revision v{activeRevision} — strokes after applying publish a new revision.
+										</div>
 										<Button variant="outline" className="w-full" onClick={exportPng} disabled={!matteSetId}>
 											<ImageDown className="w-3.5 h-3.5 mr-2" /> Export frame PNG
 										</Button>
