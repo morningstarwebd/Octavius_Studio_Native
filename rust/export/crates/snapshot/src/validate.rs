@@ -98,6 +98,10 @@ fn is_known_keyframe_name(name: &str) -> bool {
     if name.starts_with(snapshot::canonical::EFFECT_PARAM_KEY_PREFIX) {
         return true;
     }
+    // Mask tracking: `mask.{maskId}.{a|b|c|d|tx|ty}` numeric affine channels.
+    if name.starts_with(snapshot::canonical::MASK_TRACK_KEY_PREFIX) {
+        return true;
+    }
     false
 }
 
@@ -337,7 +341,9 @@ fn validate_masks(
         let mask_type = m.get("type").and_then(|v| v.as_str()).unwrap_or("");
         let label = format!("{}[{}] type='{}'", clip.name, i, mask_type);
         match mask_type {
-            "oval" | "ellipse" | "rectangle" | "rect" | "custom" | "polygon" => {}
+            // `matte` is the canonical rotoscope entry: coverage comes from
+            // the staged matte set, not from the placeholder geometry.
+            "oval" | "ellipse" | "rectangle" | "rect" | "custom" | "polygon" | "matte" => {}
             _ => {
                 errors.push(ValidationError::InvalidMask(
                     clip.id.clone(),
@@ -843,6 +849,46 @@ mod tests {
         }));
         let result = validate_snapshot(&snap);
         assert!(result.valid, "valid masks should pass");
+    }
+
+    /// The canonical rotoscope mask the browser stages (`matte-plan.ts`) is
+    /// `type: "matte"` with no geometry. Validation must accept it, or every
+    /// matte-backed export dies at snapshot conversion before staging can be
+    /// checked.
+    #[test]
+    fn canonical_matte_mask_passes() {
+        let mut snap = base_snapshot();
+        snap.clips[0].details = details_from(serde_json::json!({
+            "masks": { "masks": [{
+                "id": "matte-set-a",
+                "type": "matte",
+                "combine": "lighten",
+                "opacity": 1,
+                "inverted": false,
+                "feather": 0,
+                "x": 0.5,
+                "y": 0.5,
+                "width": 0,
+                "height": 0,
+                "rotation": 0,
+                "cornerRadius": 0,
+                "points": [],
+                "matteSetId": "set-a",
+                "matteVersion": 3,
+                "matteTimeDomain": "source",
+                "matteWidth": 64,
+                "matteHeight": 36,
+                "matteFormat": "r8",
+                "matteAlpha": "coverage",
+                "missingMatte": "fail",
+            }] },
+        }));
+        let result = validate_snapshot(&snap);
+        assert!(
+            result.valid,
+            "canonical matte mask must validate: {:?}",
+            result.structural_errors
+        );
     }
 
     #[test]
