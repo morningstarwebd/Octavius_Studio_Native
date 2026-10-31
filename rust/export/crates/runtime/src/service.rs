@@ -124,6 +124,7 @@ impl ExportService {
                 assets_dir: request.assets_dir,
                 output_path: request.output_path,
                 diagnostic: request.diagnostic,
+                matte_provider: None,
             };
             let result = run_export_job(input, sink.as_ref(), &cancel).await;
             this.settle(job_id, result, sink.as_ref());
@@ -157,6 +158,7 @@ impl ExportService {
             assets_dir: request.assets_dir,
             output_path: request.output_path,
             diagnostic: request.diagnostic,
+            matte_provider: None,
         };
         run_export_job(input, sink, cancel).await
     }
@@ -254,6 +256,7 @@ fn error_code(e: &ExportError) -> &'static str {
         ExportError::PreflightBlocked(_) => "PREFLIGHT_BLOCKED",
         ExportError::UnsupportedBackend(_) => "UNSUPPORTED_BACKEND",
         ExportError::GpuRequired(_) => "GPU_REQUIRED",
+        ExportError::MissingMatteStaging(_) => "MATTE_STAGING_INCOMPLETE",
         ExportError::Asset(_) => "ASSET_ERROR",
         ExportError::Render { .. } => "RENDER_ERROR",
         ExportError::Mux(_) => "MUX_ERROR",
