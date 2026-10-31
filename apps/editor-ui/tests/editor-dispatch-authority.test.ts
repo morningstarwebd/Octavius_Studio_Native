@@ -63,6 +63,13 @@ const ALLOWED_DIRECT_DISPATCH: Record<string, number> = {
 	// declines an ADD_CLIP whose lane does not exist yet.
 	"menu-bar.tsx": 2,
 	"timeline/timeline.tsx": 2,
+	// The move gesture: the per-frame flush is a LOCAL projection only (a
+	// dispatch per animation frame would mean 60 native batches a second), and
+	// `finalizeDrag` mirrors the committed commands to Rust as ONE batch
+	// (`mirrorGestureToNative`) — the same hand-rolled-batch shape as
+	// menu-bar.tsx above. The new-lane drop and the overwrite plan are the two
+	// legs of that commit, so they apply locally and travel in the batch.
+	"timeline/timeline-drag-session.ts": 4,
 	// The throttled playhead ECHO of the clock the native side already owns:
 	// mirroring it back would re-anchor the Rust clock and cancel in-flight
 	// preview renders at the echo rate.
