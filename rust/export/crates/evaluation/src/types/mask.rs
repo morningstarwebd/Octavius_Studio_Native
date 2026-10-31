@@ -1,3 +1,5 @@
+use ner_mask_intel::{CombineMode, MatteInput};
+
 #[derive(Clone, Debug)]
 pub struct Mask {
     pub mask_type: MaskShape,
@@ -11,6 +13,11 @@ pub struct Mask {
     pub height: f64,
     pub rotation: f64,
     pub inverted: bool,
+    /// How this mask folds into the coverage accumulated by earlier masks in
+    /// the stack. Defaults to [`CombineMode::Lighten`] (`max`), which is the
+    /// historical Octavius union behaviour, so untouched projects render
+    /// identically.
+    pub combine: ner_mask_intel::CombineMode,
     /// Feather distance as a fraction of the element width (0..1). 0 = hard
     /// edge. The visible transition width ≈ this distance, i.e. σ = ½·feather
     /// (see `coverage_at`).
@@ -29,6 +36,14 @@ pub struct Mask {
     pub expansion_norm: f64,
     /// Custom polygon vertices in normalized element coordinates (0..1).
     pub points: Vec<(f64, f64)>,
+    /// Per-frame matte source. When `Some`, this entry's shape coverage is
+    /// replaced by the resolved matte at `(px, py)`. `feather_norm` and
+    /// `expansion_norm` are still honoured — they raster-refine the matte
+    /// itself (see `ner_mask_intel::refine`) — but the geometry-only fields
+    /// (`x`/`y`/`width`/`height`/`rotation`/`points`/`corner_radius`) are not.
+    /// `None` is the geometry path and is byte-compatible with every existing
+    /// project.
+    pub matte: Option<MatteInput>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,11 +63,13 @@ impl Default for Mask {
             height: 0.0,
             rotation: 0.0,
             inverted: false,
+            combine: CombineMode::Lighten,
             feather_norm: 0.0,
             corner_radius: 0.0,
             opacity: 1.0,
             expansion_norm: 0.0,
             points: Vec::new(),
+            matte: None,
         }
     }
 }
@@ -141,7 +158,15 @@ impl Mask {
     /// the feather band isotropic (σ = feather_norm * elem_w in px) and to evaluate
     /// geometry in pixel space.
     pub fn coverage_at(&self, px: f64, py: f64, elem_w: f64, elem_h: f64) -> f64 {
-        let s = if self.feather_norm <= 0.0 {
+        self.apply_mask_semantics(self.shape_coverage(px, py, elem_w, elem_h))
+    }
+
+    /// Raw geometric shape coverage (0 inside, 1 outside, feathered) with the
+    /// mask's own `inverted` flag recovered out of `is_pixel_inside`. Opacity
+    /// and the final inversion are applied by `apply_mask_semantics`, so a
+    /// matte source can substitute this value without double-inverting.
+    pub(crate) fn shape_coverage(&self, px: f64, py: f64, elem_w: f64, elem_h: f64) -> f64 {
+        if self.feather_norm <= 0.0 {
             // Custom polygons with expansion use the SDF even at a hard edge:
             // dilated/eroded membership is a distance predicate
             // (d - expansion_px <= 0) that point-in-polygon cannot express.
@@ -178,7 +203,13 @@ impl Mask {
                 // 1 as we go inside (erf(−∞) = −1).
                 0.5 * (1.0 - erf(d / (sigma * std::f64::consts::SQRT_2)))
             }
-        };
+        }
+    }
+
+    /// Apply mask opacity and inversion to a raw shape/matte coverage value.
+    /// This is the single place those two controls alter coverage, shared by
+    /// the geometry path and the matte path.
+    pub(crate) fn apply_mask_semantics(&self, s: f64) -> f64 {
         if self.inverted {
             1.0 - s * self.opacity
         } else {
@@ -250,17 +281,29 @@ impl Mask {
         }
     }
 
-    /// Combined coverage across all masks (union = max). Returns 1.0 when no
-    /// masks are present.
+    /// Fold the ordered mask stack into one coverage value using each mask's
+    /// [`CombineMode`]. An empty stack is fully visible (1.0). The default mode
+    /// (`Lighten` = `max`) reproduces the historical union behaviour.
+    ///
+    /// GEOMETRY ONLY: entries carrying a [`Mask::matte`] must go through
+    /// [`crate::types::ResolvedMaskStack`], which resolves their frames and preserves the
+    /// missing-frame policy. Calling this with matte entries would silently
+    /// evaluate them as geometry, so render paths never do.
     pub fn combined_coverage(masks: &[Mask], px: f64, py: f64, elem_w: f64, elem_h: f64) -> f64 {
-        let mut coverage = 0.0f64;
+        let mut acc: Option<f64> = None;
         for mask in masks {
-            let c = mask.coverage_at(px, py, elem_w, elem_h);
-            if c > coverage {
-                coverage = c;
-            }
+            let m = mask.coverage_at(px, py, elem_w, elem_h).clamp(0.0, 1.0);
+            acc = Some(match acc {
+                Some(a) => mask.combine.combine(a, m),
+                None => mask.combine.combine(mask.combine.start(), m),
+            });
         }
-        coverage
+        acc.unwrap_or(1.0)
+    }
+
+    /// True when any eligible mask entry resolves coverage from a matte.
+    pub fn has_matte(&self) -> bool {
+        self.matte.is_some()
     }
 }
 
