@@ -50,6 +50,11 @@ pub struct PipelineInput {
     pub assets_dir: PathBuf,
     pub output_path: PathBuf,
     pub diagnostic: bool,
+    /// Resolves matte masks for this job. `None` means the project has no
+    /// matte-backed masks (geometry masks are unaffected). The provider's
+    /// `validate` is called before rendering so incomplete staging fails the
+    /// job instead of exporting an unmasked video.
+    pub matte_provider: Option<Arc<dyn ner_mask_intel::MatteFrameProvider>>,
 }
 
 /// Successful run summary. Paths only — no URLs.
@@ -156,11 +161,30 @@ pub async fn run_export_job(
         assets_dir,
         output_path,
         diagnostic,
+        matte_provider,
     } = input;
 
     if diagnostic {
         crate::export_diag::set_diagnostic_per_job(true);
     }
+
+    // Matte staging is verified before any output is created: a job whose
+    // matte data is missing or incomplete fails loudly here instead of writing
+    // an unmasked video.
+    if let Some(provider) = matte_provider.as_ref() {
+        provider
+            .validate()
+            .map_err(|e| ExportError::MissingMatteStaging(e.to_string()))?;
+        log(
+            sink,
+            &job_id,
+            None,
+            "matte",
+            Level::Info,
+            "[MATTE] staged matte sets verified".to_string(),
+        );
+    }
+
     if let Some(parent) = output_path.parent() {
         std::fs::create_dir_all(parent).map_err(ExportError::Io)?;
     }
@@ -401,6 +425,7 @@ pub async fn run_export_job(
         RenderPipeline::with_backend(settings.width, settings.height, prefer_backend)
             .await
             .with_font_store(font_store.clone());
+    pipeline.set_matte_provider(matte_provider);
     if !pipeline.has_gpu() {
         let cpu_needs_gpu: Vec<String> = project
             .transitions
@@ -768,9 +793,15 @@ pub fn discard_partial_output(path: &Path) {
 mod tests {
     use super::*;
     use ner_decoder::FrameProvider;
+    use ner_mask_intel::{
+        DirectoryMatteProvider, MaskResult, MatteFormat, MatteFrame, MatteFrameProvider,
+        MediaTime as MatteMediaTime,
+    };
     use ner_protocol::messages::{
         AudioCodec, ColorRange, Container, ExportSettings, Quality, VideoCodec,
     };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
     use ner_protocol::snapshot::{
         ExportClip, ExportSnapshot, ExportTrack, TimeRange, Transform, SNAPSHOT_VERSION,
     };
@@ -953,6 +984,7 @@ mod tests {
             assets_dir: dir.clone(),
             output_path: out.clone(),
             diagnostic: false,
+            matte_provider: None,
         };
         let err = run_export_job(input, &crate::events::NullSink, &CancellationToken::new())
             .await
@@ -1032,6 +1064,7 @@ mod tests {
             assets_dir: dir.clone(),
             output_path: out.clone(),
             diagnostic: false,
+            matte_provider: None,
         };
         run_export_job(input, &crate::events::NullSink, &CancellationToken::new())
             .await
@@ -1154,6 +1187,7 @@ mod tests {
             assets_dir: dir.clone(),
             output_path: out.clone(),
             diagnostic: false,
+            matte_provider: None,
         };
         let summary = run_export_job(input, &crate::events::NullSink, &CancellationToken::new())
             .await
@@ -1207,6 +1241,416 @@ mod tests {
         assert!(
             peak > 0.05,
             "exported file must contain audible audio (peak {peak})"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+
+    /// Matte provider that records exactly which `(set, pts_us)` the render
+    /// asked for. Staging is only correct if those keys match what the
+    /// browser planned, so the E2E test asserts the recorded set, not just
+    /// the returned pixels.
+    struct RecordingMatteProvider {
+        frames: HashMap<i64, Arc<MatteFrame>>,
+        calls: Mutex<Vec<(String, i64)>>,
+        validates: AtomicUsize,
+    }
+
+    impl RecordingMatteProvider {
+        fn new(frames: HashMap<i64, Arc<MatteFrame>>) -> Self {
+            Self {
+                frames,
+                calls: Mutex::new(Vec::new()),
+                validates: AtomicUsize::new(0),
+            }
+        }
+
+        fn requested_pts(&self) -> Vec<i64> {
+            let mut pts: Vec<i64> = self
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(_, pts)| *pts)
+                .collect();
+            pts.sort_unstable();
+            pts.dedup();
+            pts
+        }
+    }
+
+    impl MatteFrameProvider for RecordingMatteProvider {
+        fn get_matte(
+            &self,
+            set_id: &str,
+            pts: MatteMediaTime,
+        ) -> MaskResult<Option<Arc<MatteFrame>>> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push((set_id.to_string(), pts.micros()));
+            Ok(self.frames.get(&pts.micros()).cloned())
+        }
+
+        fn validate(&self) -> MaskResult<()> {
+            self.validates.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    /// Serves matte frames, then trips the export's cancellation token on the
+    /// first lookup — the only way to cancel deterministically AFTER the frame
+    /// loop (and the encoder stream) has started.
+    struct CancellingMatteProvider {
+        frames: HashMap<i64, Arc<MatteFrame>>,
+        calls: AtomicUsize,
+        cancel: CancellationToken,
+    }
+
+    impl MatteFrameProvider for CancellingMatteProvider {
+        fn get_matte(
+            &self,
+            _set_id: &str,
+            pts: MatteMediaTime,
+        ) -> MaskResult<Option<Arc<MatteFrame>>> {
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                self.cancel.cancel();
+            }
+            Ok(self.frames.get(&pts.micros()).cloned())
+        }
+    }
+
+    fn canonical_matte_mask() -> serde_json::Value {
+        serde_json::json!({
+            "id": "matte-set-a",
+            "type": "matte",
+            "combine": "lighten",
+            "opacity": 1,
+            "inverted": false,
+            "feather": 0,
+            "x": 0.5,
+            "y": 0.5,
+            "width": 0,
+            "height": 0,
+            "rotation": 0,
+            "cornerRadius": 0,
+            "points": [],
+            "matteSetId": "set-a",
+            "matteVersion": 3,
+            "matteTimeDomain": "source",
+            "matteWidth": 64,
+            "matteHeight": 64,
+            "matteFormat": "r8",
+            "matteAlpha": "coverage",
+            "missingMatte": "fail",
+        })
+    }
+
+    /// Even source frames cover the LEFT half; odd frames cover the RIGHT
+    /// half. Exported pixels therefore prove which stored matte frame the
+    /// renderer actually selected for a requested timestamp.
+    fn matte_frame_for(index: usize, pts_us: i64) -> Arc<MatteFrame> {
+        let pts = MatteMediaTime::new(pts_us, 1, 1_000_000).expect("valid pts");
+        let left = index % 2 == 0;
+        let mut data = vec![0u8; 64 * 64];
+        for y in 0..64 {
+            for x in 0..64 {
+                data[y * 64 + x] = if (x < 32) == left { 255 } else { 0 };
+            }
+        }
+        Arc::new(MatteFrame::from_r8(64, 64, pts, data, 1.0).expect("valid matte"))
+    }
+
+    fn red_mean(rgba: &[u8], width: u32, x0: u32, x1: u32) -> f64 {
+        let mut sum = 0u64;
+        let mut count = 0u64;
+        let rows = rgba.len() / (width as usize * 4);
+        for y in 0..rows {
+            for x in x0..x1 {
+                sum += u64::from(rgba[(y * width as usize + x as usize) * 4]);
+                count += 1;
+            }
+        }
+        sum as f64 / count.max(1) as f64
+    }
+
+    fn red_video_fixture(dir: &Path) -> PathBuf {
+        let ffmpeg = require_ffmpeg();
+        let video = dir.join("matte-source.mp4");
+        let status = std::process::Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=red:size=64x64:rate=30:duration=1",
+                "-c:v",
+                "mpeg4",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&video)
+            .status()
+            .unwrap_or_else(|e| panic!("generate matte source: {e}"));
+        assert!(status.success(), "red fixture generation failed");
+        video
+    }
+
+    fn matte_video_snapshot(video_src: &Path) -> ExportSnapshot {
+        let mut clip = clip_with_src(
+            "c1",
+            "video",
+            "v1",
+            &video_src.to_string_lossy(),
+            &[],
+            0.0,
+            1000.0,
+        );
+        clip.details.insert(
+            "masks".to_string(),
+            serde_json::json!({ "masks": [canonical_matte_mask()] }),
+        );
+        snapshot_with_clips(vec![clip], vec![video_track()], 30, 1000.0, 64, 64)
+    }
+
+    fn staged_frame_map() -> (Vec<i64>, HashMap<i64, Arc<MatteFrame>>) {
+        let expected_pts: Vec<i64> = (0..30)
+            .map(|i| ((i as f64 / 30.0) * 1_000_000.0).round() as i64)
+            .collect();
+        let frames = expected_pts
+            .iter()
+            .enumerate()
+            .map(|(i, &pts)| (pts, matte_frame_for(i, pts)))
+            .collect();
+        (expected_pts, frames)
+    }
+
+    fn part_files(dir: &Path) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".part-"))
+            .collect()
+    }
+
+    /// Phase 2.2 end to end: a matte-backed video clip through the REAL
+    /// export pipeline must (a) request exactly the staged source timestamps,
+    /// and (b) apply the alpha of the frame stored under each timestamp.
+    ///
+    /// This is the in-process half of the desktop verification: it proves the
+    /// pipeline + provider seam, not Tauri wiring.
+    #[tokio::test]
+    async fn matte_backed_export_requests_and_applies_staged_frames() {
+        let dir = std::env::temp_dir().join("ner-matte-e2e");
+        std::fs::create_dir_all(&dir).unwrap();
+        let video_src = red_video_fixture(&dir);
+        let snapshot = matte_video_snapshot(&video_src);
+        let state = ProjectState::from_snapshot(snapshot.clone()).expect("convert");
+
+        let (expected_pts, frames) = staged_frame_map();
+        let recorder = Arc::new(RecordingMatteProvider::new(frames));
+
+        let out = dir.join("matte-out.mp4");
+        let _ = std::fs::remove_file(&out);
+        let input = PipelineInput {
+            job_id: "matte-e2e".into(),
+            snapshot,
+            state,
+            settings: tiny_settings(64, 64, 30),
+            assets_dir: dir.clone(),
+            output_path: out.clone(),
+            diagnostic: false,
+            matte_provider: Some(recorder.clone()),
+        };
+        run_export_job(input, &crate::events::NullSink, &CancellationToken::new())
+            .await
+            .expect("matte-backed export must succeed");
+
+        assert_eq!(
+            recorder.validates.load(Ordering::SeqCst),
+            1,
+            "staging must be validated exactly once, before rendering"
+        );
+        assert_eq!(
+            recorder.requested_pts(),
+            expected_pts,
+            "renderer must ask for the staged source timestamps, exactly"
+        );
+
+        // Frame at 400ms is even (left half), 500ms is odd (right half). The
+        // red channel proves which stored matte frame controlled coverage.
+        let at_400 = ner_decoder::VideoProvider::open_blocking(&out)
+            .expect("reopen export")
+            .get_frame(400.0)
+            .expect("frame at 400ms")
+            .data;
+        let at_500 = ner_decoder::VideoProvider::open_blocking(&out)
+            .expect("reopen export")
+            .get_frame(500.0)
+            .expect("frame at 500ms")
+            .data;
+        let (left_400, right_400) = (red_mean(&at_400, 64, 0, 32), red_mean(&at_400, 64, 32, 64));
+        let (left_500, right_500) = (red_mean(&at_500, 64, 0, 32), red_mean(&at_500, 64, 32, 64));
+        assert!(
+            left_400 > 120.0 && right_400 < 60.0,
+            "400ms must show the even frame's covered LEFT half (left {left_400:.1}, right {right_400:.1})"
+        );
+        assert!(
+            left_500 < 60.0 && right_500 > 120.0,
+            "500ms must show the odd frame's covered RIGHT half (left {left_500:.1}, right {right_500:.1})"
+        );
+
+        let _ = std::fs::remove_file(&out);
+    }
+
+    /// Incomplete staging must fail the job BEFORE the renderer asks for a
+    /// matte, and must not create an output (or even an encoder temp). This
+    /// is the "never export an unmasked video" contract at the pipeline seam.
+    #[tokio::test]
+    async fn incomplete_matte_staging_fails_before_any_frame_renders() {
+        let dir = std::env::temp_dir().join("ner-matte-incomplete");
+        std::fs::create_dir_all(&dir).unwrap();
+        let video_src = red_video_fixture(&dir);
+        let snapshot = matte_video_snapshot(&video_src);
+        let state = ProjectState::from_snapshot(snapshot.clone()).expect("convert");
+
+        let empty_mattes = dir.join("mattes");
+        let provider = Arc::new(DirectoryMatteProvider::new(
+            &empty_mattes,
+            HashMap::from([("set-a".to_string(), 3)]),
+        ));
+        let out = dir.join("incomplete.mp4");
+        let _ = std::fs::remove_file(&out);
+        let input = PipelineInput {
+            job_id: "matte-incomplete".into(),
+            snapshot,
+            state,
+            settings: tiny_settings(64, 64, 30),
+            assets_dir: dir.clone(),
+            output_path: out.clone(),
+            diagnostic: false,
+            matte_provider: Some(provider),
+        };
+        let err = run_export_job(input, &crate::events::NullSink, &CancellationToken::new())
+            .await
+            .expect_err("unmanifested matte set must block the export");
+        assert!(
+            matches!(err, ExportError::MissingMatteStaging(_)),
+            "expected MissingMatteStaging, got {err:#}"
+        );
+        assert!(
+            format!("{err:#}").contains("not staged"),
+            "error must name the missing staging: {err:#}"
+        );
+        assert!(!out.exists(), "a blocked export must not create an output");
+        assert!(
+            part_files(&dir).is_empty(),
+            "no encoder temp may be created before staging is verified"
+        );
+    }
+
+    /// A user cancel after rendering has started must leave neither a partial
+    /// output nor the encoder's temp behind.
+    #[tokio::test]
+    async fn cancelled_matte_export_leaves_no_partial_output() {
+        let dir = std::env::temp_dir().join("ner-matte-cancel");
+        std::fs::create_dir_all(&dir).unwrap();
+        let video_src = red_video_fixture(&dir);
+        let snapshot = matte_video_snapshot(&video_src);
+        let state = ProjectState::from_snapshot(snapshot.clone()).expect("convert");
+
+        let (_, frames) = staged_frame_map();
+        let cancel = CancellationToken::new();
+        let provider = Arc::new(CancellingMatteProvider {
+            frames,
+            calls: AtomicUsize::new(0),
+            cancel: cancel.clone(),
+        });
+        let out = dir.join("cancelled.mp4");
+        let _ = std::fs::remove_file(&out);
+        let input = PipelineInput {
+            job_id: "matte-cancel".into(),
+            snapshot,
+            state,
+            settings: tiny_settings(64, 64, 30),
+            assets_dir: dir.clone(),
+            output_path: out.clone(),
+            diagnostic: false,
+            matte_provider: Some(provider),
+        };
+        let err = run_export_job(input, &crate::events::NullSink, &cancel)
+            .await
+            .expect_err("cancelled job must not report success");
+        assert!(matches!(err, ExportError::Cancelled), "got {err:#}");
+        assert!(!out.exists(), "cancel must not leave the final output");
+        assert!(
+            part_files(&dir).is_empty(),
+            "cancel must remove the encoder temp: {:?}",
+            part_files(&dir)
+        );
+    }
+
+    /// Regression: projects that use only geometry masks have no matte
+    /// provider. They must keep rendering exactly as before — the matte
+    /// plumbing must not require staging to exist.
+    #[tokio::test]
+    async fn geometry_masks_still_render_without_a_matte_provider() {
+        let dir = std::env::temp_dir().join("ner-geometry-mask");
+        std::fs::create_dir_all(&dir).unwrap();
+        let video_src = red_video_fixture(&dir);
+        let mut clip = clip_with_src(
+            "c1",
+            "video",
+            "v1",
+            &video_src.to_string_lossy(),
+            &[],
+            0.0,
+            1000.0,
+        );
+        clip.details.insert(
+            "masks".to_string(),
+            serde_json::json!({ "masks": [{
+                "id": "geo-left",
+                "type": "rectangle",
+                "x": 0.25,
+                "y": 0.5,
+                "width": 0.5,
+                "height": 1.0,
+                "rotation": 0,
+                "inverted": false,
+                "combine": "lighten",
+                "opacity": 1,
+                "feather": 0,
+            }] }),
+        );
+        let snapshot = snapshot_with_clips(vec![clip], vec![video_track()], 30, 1000.0, 64, 64);
+        let state = ProjectState::from_snapshot(snapshot.clone()).expect("convert");
+        let out = dir.join("geometry.mp4");
+        let _ = std::fs::remove_file(&out);
+        let input = PipelineInput {
+            job_id: "geometry-mask".into(),
+            snapshot,
+            state,
+            settings: tiny_settings(64, 64, 30),
+            assets_dir: dir.clone(),
+            output_path: out.clone(),
+            diagnostic: false,
+            matte_provider: None,
+        };
+        run_export_job(input, &crate::events::NullSink, &CancellationToken::new())
+            .await
+            .expect("geometry-masked export must succeed without staging");
+
+        let frame = ner_decoder::VideoProvider::open_blocking(&out)
+            .expect("reopen export")
+            .get_frame(400.0)
+            .expect("frame at 400ms")
+            .data;
+        let left = red_mean(&frame, 64, 0, 32);
+        let right = red_mean(&frame, 64, 32, 64);
+        assert!(
+            left > 120.0 && right < 60.0,
+            "geometry mask must keep its left-half picture (left {left:.1}, right {right:.1})"
         );
         let _ = std::fs::remove_file(&out);
     }
