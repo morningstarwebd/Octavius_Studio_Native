@@ -143,6 +143,17 @@ impl PreflightChecker {
             if let Some(masks) = clip.details.get("masks").and_then(|v| v.as_object()) {
                 if let Some(mask_list) = masks.get("masks").and_then(|v| v.as_array()) {
                     for mask in mask_list {
+                        // Matte masks carry no evaluated geometry: the renderer
+                        // samples the staged frame through the mask-intel
+                        // provider on both backends, so no mask-type capability
+                        // gate applies.
+                        if mask
+                            .get("matteSetId")
+                            .and_then(|v| v.as_str())
+                            .is_some_and(|id| !id.is_empty())
+                        {
+                            continue;
+                        }
                         if let Some(mask_type) = mask.get("type").and_then(|v| v.as_str()) {
                             if !matches!(
                                 mask_type,
