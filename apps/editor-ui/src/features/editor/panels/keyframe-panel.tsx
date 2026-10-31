@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 /**
  * KeyframePanel â€” DYNAMIC, data-driven keyframe editing surface.
@@ -419,13 +419,14 @@ function beginBatched(fn: () => void) {
  * Keyframe Panel
  * â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
-const GROUP_ORDER: PropertyGroup[] = ["motion", "adjustments", "crop", "audio", "effects", "other"];
+const GROUP_ORDER: PropertyGroup[] = ["motion", "adjustments", "crop", "audio", "effects", "masks", "other"];
 const GROUP_LABELS: Record<PropertyGroup, string> = {
   motion: "Motion",
   adjustments: "Adjustments",
   crop: "Crop",
   audio: "Audio",
   effects: "Effects",
+  masks: "Masks",
   other: "Other",
 };
 
