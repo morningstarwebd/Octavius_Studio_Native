@@ -364,6 +364,11 @@ export function getAnimatedPropertiesForClip(clipId: string): DiscoveredProperty
   for (const [path, track] of Object.entries(clipKFs)) {
     if (!track || track.keyframes.length === 0) continue;
 
+    // Mask-path tracking channels are surfaced by the mask inspector (Track
+    // buttons + per-keyframe navigation); six raw affine lanes in the
+    // keyframe panel would be noise, and the exporter reads them directly.
+    if (path.startsWith("mask.")) continue;
+
     if (isBuiltInProperty(path)) {
       out.push({
         path,
