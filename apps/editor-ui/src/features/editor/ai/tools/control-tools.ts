@@ -17,11 +17,11 @@ import {
 import { resolveClipStrict, resolveTrackStrict, resolutionError } from "./resolve";
 import { requiresApproval } from "./approval-policy";
 import {
-  syncStoreTruthToNativeClock,
   driveNativeTransport,
 } from "@/features/editor/player/native-transport-driver";
 import { driveNativeAudio } from "@/features/editor/player/native-audio-driver";
 import { dispatchEditorCommand } from "@/features/editor/bridge/dispatch-facade";
+import { performUndo, performRedo } from "@/features/editor/bridge/native-history-actions";
 
 /** Read the project fps so frame-stepping converts ms -> frame durations. */
 function projectFps(): number {
@@ -71,8 +71,11 @@ export function buildControlTools() {
       inputSchema: zodSchema(z.object({})),
       needsApproval: requiresApproval("undo"),
       execute: async () => {
-        engineStore.undo();
-        syncStoreTruthToNativeClock();
+        // The shared history action rather than the engine store's own undo:
+        // inside the shell Rust owns history and the local stack holds no
+        // entries, so undoing only the local mirror reported success while the
+        // project — and the exported result — stayed changed.
+        await performUndo();
         return { ok: true };
       },
     }),
@@ -82,8 +85,7 @@ export function buildControlTools() {
       inputSchema: zodSchema(z.object({})),
       needsApproval: requiresApproval("redo"),
       execute: async () => {
-        engineStore.redo();
-        syncStoreTruthToNativeClock();
+        await performRedo();
         return { ok: true };
       },
     }),
