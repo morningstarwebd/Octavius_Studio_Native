@@ -34,6 +34,7 @@ use std::sync::Arc;
 
 use ner_decoder::FrameProvider;
 use ner_evaluation::types::MaskShape;
+use ner_mask_intel::TrackingState;
 use octavius_playback::scene::project_to_state;
 use ner_renderer::vendor::geom::Vec2;
 use ner_renderer::vendor::track_donor::{track_step, Prepared, TrackMethod};
@@ -68,6 +69,20 @@ pub struct MaskKeyframe {
     pub points: Vec<[f64; 2]>,
     /// Diagnostic: how many RANSAC inliers backed this keyframe.
     pub inliers: usize,
+    /// Tracking state: Tracking, NeedsReview, Occluded, Lost, Reacquiring.
+    #[serde(default = "default_tracking_state")]
+    pub state: TrackingState,
+    /// Tracking confidence score (0.0 .. 1.0).
+    #[serde(default = "default_confidence")]
+    pub confidence: f32,
+}
+
+fn default_tracking_state() -> TrackingState {
+    TrackingState::Tracking
+}
+
+fn default_confidence() -> f32 {
+    1.0
 }
 
 /// The result of one tracking run.
@@ -87,6 +102,12 @@ pub struct TrackResult {
     /// request) rather than by a decoding or tracking failure. The keyframes
     /// produced so far are still valid and must be kept.
     pub cancelled: bool,
+    /// Final tracking status lifecycle state.
+    #[serde(default = "default_tracking_state")]
+    pub state: TrackingState,
+    /// Overall confidence score (0.0 .. 1.0).
+    #[serde(default = "default_confidence")]
+    pub confidence: f32,
 }
 
 /// The mask geometry at frame 0, in SOURCE pixel coordinates (the tracker
@@ -203,6 +224,8 @@ impl SeedMask {
         src_h: f64,
         inliers: usize,
         affine: [f64; 6],
+        state: TrackingState,
+        confidence: f32,
     ) -> MaskKeyframe {
         MaskKeyframe {
             time: time_ms,
@@ -226,6 +249,8 @@ impl SeedMask {
                 .map(|p| [p.x / src_w, p.y / src_h])
                 .collect(),
             inliers,
+            state,
+            confidence,
         }
     }
 }
@@ -315,18 +340,32 @@ pub fn track_mask_cancellable(
 
     // Seed keyframe (frame 0) — identity affine: no motion relative to seed.
     let mut current = seed;
-    keyframes.push(current.to_keyframe(0.0, src_w, src_h, 0, IDENTITY_AFFINE));
+    let seed_mask = current.clone();
+    keyframes.push(current.to_keyframe(
+        0.0,
+        src_w,
+        src_h,
+        0,
+        IDENTITY_AFFINE,
+        TrackingState::Tracking,
+        1.0,
+    ));
     let mut total = ner_renderer::vendor::geom::Affine::IDENTITY;
 
     // Prepare the seed frame up front so tracking can produce a keyframe
     // for every subsequent frame (including the first non-seed frame).
-    let mut prev_prepared: Option<Prepared> = decode(times_ms[0]).map(|f| {
-        Prepared::new(ner_renderer::vendor::track_donor::Gray::from_rgba8(
+    let seed_prepared: Option<Arc<Prepared>> = decode(times_ms[0]).map(|f| {
+        Arc::new(Prepared::new(ner_renderer::vendor::track_donor::Gray::from_rgba8(
             f.width as usize,
             f.height as usize,
             &f.data,
-        ))
+        )))
     });
+    let mut prev_prepared = seed_prepared.clone();
+    let mut occlusion_frames: usize = 0;
+    const MAX_OCCLUSION_FRAMES: usize = 5;
+    let mut last_valid_step: Option<ner_renderer::vendor::geom::Affine> = None;
+
     on_progress(0, times_ms.len());
     for (i, &t) in times_ms.iter().enumerate().skip(1) {
         if is_cancelled() {
@@ -343,11 +382,11 @@ pub fn track_mask_cancellable(
                 break;
             }
         };
-        let prepared = Prepared::new(ner_renderer::vendor::track_donor::Gray::from_rgba8(
+        let prepared = Arc::new(Prepared::new(ner_renderer::vendor::track_donor::Gray::from_rgba8(
             frame.width as usize,
             frame.height as usize,
             &frame.data,
-        ));
+        )));
         if is_cancelled() {
             cancelled = true;
             break;
@@ -360,6 +399,16 @@ pub fn track_mask_cancellable(
         let region = current.region();
         match track_step(prev, &prepared, &region, method) {
             Some(step) => {
+                let conf = ((step.inliers as f32) / 25.0).clamp(0.2, 1.0);
+                let state = if occlusion_frames > 0 {
+                    TrackingState::Reacquiring
+                } else if conf < 0.35 {
+                    TrackingState::NeedsReview
+                } else {
+                    TrackingState::Tracking
+                };
+                occlusion_frames = 0;
+                last_valid_step = Some(step.transform.clone());
                 current = current.transformed(&step.transform);
                 // The step maps previous→current in decoded-frame pixels, so
                 // composing left-to-right yields seed→current.
@@ -370,24 +419,91 @@ pub fn track_mask_cancellable(
                     src_h,
                     step.inliers,
                     normalize_affine(&total, src_w, src_h),
+                    state,
+                    conf,
                 ));
                 prev_prepared = Some(prepared);
             }
             None => {
-                lost_reason = Some(format!(
-                    "tracking lost at frame {i}: too few features/inliers in the mask region"
-                ));
-                break;
+                if last_valid_step.is_none() {
+                    lost_reason = Some(format!(
+                        "tracking lost at frame {i}: too few features/inliers in the mask region"
+                    ));
+                    break;
+                }
+                // Step failed after initial tracking: attempt reacquisition against the seed frame or enter occlusion
+                occlusion_frames += 1;
+                let reacquired = if let Some(seed_prep) = seed_prepared.as_ref() {
+                    track_step(seed_prep, &prepared, &seed_mask.region(), method)
+                } else {
+                    None
+                };
+
+                if let Some(re_step) = reacquired {
+                    let conf = ((re_step.inliers as f32) / 25.0).clamp(0.25, 0.9);
+                    occlusion_frames = 0;
+                    last_valid_step = Some(re_step.transform.clone());
+                    current = seed_mask.transformed(&re_step.transform);
+                    total = re_step.transform.clone();
+                    keyframes.push(current.to_keyframe(
+                        t - times_ms[0],
+                        src_w,
+                        src_h,
+                        re_step.inliers,
+                        normalize_affine(&total, src_w, src_h),
+                        TrackingState::Reacquiring,
+                        conf,
+                    ));
+                    prev_prepared = Some(prepared);
+                } else if occlusion_frames <= MAX_OCCLUSION_FRAMES {
+                    // Within occlusion window: predict position with last valid motion vector
+                    if let Some(ref step) = last_valid_step {
+                        current = current.transformed(step);
+                        total = step.then_apply(&total);
+                    }
+                    let conf = (0.4 - 0.06 * (occlusion_frames as f32)).max(0.05);
+                    keyframes.push(current.to_keyframe(
+                        t - times_ms[0],
+                        src_w,
+                        src_h,
+                        0,
+                        normalize_affine(&total, src_w, src_h),
+                        TrackingState::Occluded,
+                        conf,
+                    ));
+                } else {
+                    lost_reason = Some(format!(
+                        "tracking lost at frame {i}: feature loss persisted past {MAX_OCCLUSION_FRAMES}-frame occlusion window"
+                    ));
+                    break;
+                }
             }
         }
     }
 
     let last_tracked_frame = keyframes.len() as i64 - 1;
+    let final_state = if lost_reason.is_some() {
+        TrackingState::Lost
+    } else if cancelled {
+        TrackingState::Tracking
+    } else if keyframes.iter().any(|k| k.state == TrackingState::Occluded) {
+        TrackingState::NeedsReview
+    } else {
+        TrackingState::Complete
+    };
+    let avg_confidence = if keyframes.is_empty() {
+        0.0
+    } else {
+        keyframes.iter().map(|k| k.confidence).sum::<f32>() / keyframes.len() as f32
+    };
+
     Some(TrackResult {
         keyframes,
         last_tracked_frame,
         lost_reason,
         cancelled,
+        state: final_state,
+        confidence: avg_confidence,
     })
 }
 
@@ -832,7 +948,7 @@ mod tests {
         let seed = SeedMask::from_ts_mask(&px, 200.0, 100.0, 400.0, 200.0).unwrap();
         assert!((seed.center.x - 200.0).abs() < 1e-9);
         assert!((seed.radii.y - 50.0).abs() < 1e-9);
-        let kf = seed.to_keyframe(0.0, 400.0, 200.0, 0, IDENTITY_AFFINE);
+        let kf = seed.to_keyframe(0.0, 400.0, 200.0, 0, IDENTITY_AFFINE, TrackingState::Tracking, 1.0);
         assert!((kf.center_x - 0.5).abs() < 1e-9);
         assert!((kf.radius_y - 0.25).abs() < 1e-9);
     }
