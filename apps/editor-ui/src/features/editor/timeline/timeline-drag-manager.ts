@@ -64,7 +64,14 @@ export function resolveDragTargetLane(
     topVideoTopY,
     hasVideoTracks: hasVideoTracks(tracks),
   });
-  const isOverVirtualLane = detectedTrackId === PREVIEW_TRACK_ID;
+  // The virtual lane is rendered by `NewTrackPreviewLane`, which carries
+  // `data-preview-track` rather than `data-track-id`; without this rect check
+  // a drop on the lane the drag itself summoned was never recognised.
+  const previewLaneEl = document.querySelector("[data-preview-track]") as HTMLElement | null;
+  const previewLaneRect = previewLaneEl?.getBoundingClientRect();
+  const isOverVirtualLane =
+    detectedTrackId === PREVIEW_TRACK_ID ||
+    (!!previewLaneRect && pointer.y >= previewLaneRect.top && pointer.y <= previewLaneRect.bottom);
 
   if (shouldPreviewInternal && !isOverVirtualLane) {
     if (!previewState.active) {
