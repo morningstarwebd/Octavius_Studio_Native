@@ -53,6 +53,8 @@ export interface Keyframe {
   inHandle?: [number, number];
   /** Preset-based easing for the segment starting here (when interpolation === "preset"). */
   presetRef?: EasingPresetRef;
+  /** Provenance of the keyframe: "tracking" (auto-generated) or "user" (manually authored). */
+  source?: "tracking" | "user";
 }
 
 export interface KeyframeTrack {
