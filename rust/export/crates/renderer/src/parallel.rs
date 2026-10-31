@@ -32,7 +32,7 @@ pub fn parallel_composite_clip(
     crop_right_px: i64,
     crop_bottom_px: i64,
     opacity: f64,
-    masks: &[Mask],
+    masks: &ResolvedMaskStack<'_>,
     blend_mode: BlendMode,
     blend_param: f64,
     additive_blend: bool,
@@ -88,10 +88,10 @@ pub fn parallel_composite_clip(
                 // Mask test
                 let mut mask_coverage = 1.0;
                 if !masks.is_empty() {
-                    let nx = sx as f64 / src_w as f64;
-                    let ny = sy as f64 / src_h as f64;
-                    mask_coverage =
-                        Mask::combined_coverage(masks, nx, ny, src_w as f64, src_h as f64);
+                    // Canonical pixel-center sampling (see MatteFrame::sample_norm).
+                    let nx = (sx as f64 + 0.5) / src_w as f64;
+                    let ny = (sy as f64 + 0.5) / src_h as f64;
+                    mask_coverage = masks.coverage(nx, ny, src_w as f64, src_h as f64);
                     if mask_coverage <= 0.0 {
                         continue;
                     }
@@ -194,7 +194,7 @@ pub fn parallel_render_shape(
     canvas_origin_y: i64,
     radius_px: f64,
     opacity: f64,
-    masks: &[Mask],
+    masks: &ResolvedMaskStack<'_>,
     src_w: u32,
     src_h: u32,
 ) {
@@ -229,10 +229,9 @@ pub fn parallel_render_shape(
 
                 let mut mask_coverage = 1.0;
                 if !masks.is_empty() {
-                    let nx = px as f64 / canvas_w as f64;
-                    let ny = py as f64 / canvas_h as f64;
-                    mask_coverage =
-                        Mask::combined_coverage(masks, nx, ny, canvas_w as f64, canvas_h as f64);
+                    let nx = (px as f64 + 0.5) / canvas_w as f64;
+                    let ny = (py as f64 + 0.5) / canvas_h as f64;
+                    mask_coverage = masks.coverage(nx, ny, canvas_w as f64, canvas_h as f64);
                     if mask_coverage <= 0.0 {
                         continue;
                     }
