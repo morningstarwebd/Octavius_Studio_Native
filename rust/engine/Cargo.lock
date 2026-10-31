@@ -1782,6 +1782,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ner-curves"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "ner-decoder"
 version = "0.1.0"
 dependencies = [
@@ -1818,6 +1827,7 @@ version = "0.1.0"
 dependencies = [
  "ab_glyph",
  "hex",
+ "ner-curves",
  "ner-effects",
  "ner-forensic",
  "ner-mask-intel",
@@ -2134,6 +2144,7 @@ dependencies = [
 name = "octavius-core"
 version = "0.1.0"
 dependencies = [
+ "ner-curves",
  "ner-evaluation",
  "ner-snapshot",
  "parking_lot",
