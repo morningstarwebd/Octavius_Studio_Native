@@ -4,9 +4,6 @@
 //! (`spherize`). Donor params: `radius` (px), `center` (point, NaN → image
 //! center). Radius < 0.5 is the identity.
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: Octavius `radius` is % (−100..100) → px via
 //! `|r|/100 * min(w,h)` (donor takes px; the % mapping keeps panel values
 //! resolution-independent); negative radius is the identity (donor has no
