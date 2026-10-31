@@ -19,6 +19,10 @@
  *      project; the next play must re-render.
  *   6. History snapshot refresh — undo/redo buttons read native truth in
  *      the shell. Rejections propagate to the caller (Lock 7 reporting).
+ *   7. Matte preview staging (queued, never awaited) — the native renderer
+ *      reads matte frames from disk, so every project swap has to re-deliver
+ *      what its clips reference. Fire-and-forget: opening a project must not
+ *      wait on a frame transfer.
  */
 
 import { engineStore } from "../engine/engine-core";
@@ -50,6 +54,12 @@ export async function hydrateFromNativeProject(
 	syncStoreTruthToNativeClock();
 	markNativeAudioStale();
 	await refreshNativeHistoryState();
+	// Step 7: hand the rotoscope frames the native preview renders from. The
+	// dynamic import keeps the rotoscope layer off this module's static edges
+	// and the transfer off the open/undo path — a project swap never waits on it.
+	void import("../rotoscope/bridge/matte-preview-stager")
+		.then((stager) => stager.scheduleMattePreviewStage("hydrate"))
+		.catch(() => {});
 }
 
 /** Injectable seams for decline reconciliation (testable without Tauri). */
