@@ -34,6 +34,12 @@ const SEGMENTS = SEGMENTS_PER_CURVE;
  */
 function matteFields(mask: Mask): Record<string, unknown> {
   if (!mask.matteSetId) return {};
+  // A matte sequence is only valid if it has an authoritative version or is an explicit matte mask.
+  // Unstaged or transient matteSetId tags on vector geometry must evaluate through vector geometry,
+  // preventing the native renderer from aborting on missing un-staged disk frames.
+  if ((mask.type as string) !== "matte" && (typeof mask.matteVersion !== "number" || mask.matteVersion <= 0)) {
+    return {};
+  }
   return {
     matteSetId: mask.matteSetId,
     ...(typeof mask.matteVersion === "number" ? { matteVersion: mask.matteVersion } : {}),
@@ -157,6 +163,44 @@ export function canonicalizeMask(
       handleOut: p.handleOut ? norm(p.handleOut) : undefined,
     }));
     const out: Pt[] = flattenMaskPoints(normPts, closed);
+
+    const bezierPath = {
+      closed,
+      vertices: pts.map((p) => ({
+        id: p.id,
+        p: [elemW > 0 ? p.x / elemW : 0, elemH > 0 ? p.y / elemH : 0],
+        handle_in: [
+          p.handleIn && elemW > 0 ? p.handleIn.x / elemW : 0,
+          p.handleIn && elemH > 0 ? p.handleIn.y / elemH : 0,
+        ],
+        handle_out: [
+          p.handleOut && elemW > 0 ? p.handleOut.x / elemW : 0,
+          p.handleOut && elemH > 0 ? p.handleOut.y / elemH : 0,
+        ],
+      })),
+    };
+
+    const pathKeyframes = (mask.pathKeyframes || []).map((kf) => ({
+      id: kf.id,
+      time: kf.time,
+      interpolation: kf.interpolation || "linear",
+      bezierPath: {
+        closed: kf.closed !== false,
+        vertices: (kf.points || []).map((p) => ({
+          id: p.id,
+          p: [elemW > 0 ? p.x / elemW : 0, elemH > 0 ? p.y / elemH : 0],
+          handle_in: [
+            p.handleIn && elemW > 0 ? p.handleIn.x / elemW : 0,
+            p.handleIn && elemH > 0 ? p.handleIn.y / elemH : 0,
+          ],
+          handle_out: [
+            p.handleOut && elemW > 0 ? p.handleOut.x / elemW : 0,
+            p.handleOut && elemH > 0 ? p.handleOut.y / elemH : 0,
+          ],
+        })),
+      },
+    }));
+
     return {
       id: mask.id,
       enabled: true,
@@ -178,6 +222,8 @@ export function canonicalizeMask(
       inverted: !!mask.inverted,
       combine: mask.combine ?? "lighten",
       ...matteFields(mask),
+      bezierPath,
+      ...(pathKeyframes.length > 0 ? { pathKeyframes } : {}),
       points: out.map((p) => ({ x: p.x, y: p.y })),
     };
   }
