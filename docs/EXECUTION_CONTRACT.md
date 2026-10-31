@@ -42,4 +42,4 @@ pipeline. No second editor, graph, renderer, or exporter.
 - Pixels: `octavius-compat/pixels.rs` + `evaluation` adapters; kernels never
   mix sRGB-u8 straight-alpha with donor linear-f32 premult inline.
 - Donor math lives in `renderer/src/vendor/` with source path + lines,
-  adaptation diff, license, tests. Zero `use filmcraft_*` outside that dir.
+  adaptation diff, tests. Zero `use filmcraft_*` outside that dir.
