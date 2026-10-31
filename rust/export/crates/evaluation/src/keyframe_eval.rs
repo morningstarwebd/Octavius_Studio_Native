@@ -19,38 +19,20 @@
 /// keyframe — same endpoints, same preset — resolves to the same progress
 /// whether it animates a transform property or an effect parameter.
 pub fn sample_track(track: &ner_snapshot::KeyframeTrack, time_ms: f64) -> f64 {
-    let keyframes = &track.keyframes;
-    if keyframes.is_empty() {
-        return track.default_value;
-    }
-
-    // Hold the first/last value outside the authored range (same as the tuple
-    // API) so a paused playhead before/after the range cannot extrapolate.
-    if time_ms <= keyframes[0].time {
-        return keyframes[0].value;
-    }
-    if time_ms >= keyframes[keyframes.len() - 1].time {
-        return keyframes[keyframes.len() - 1].value;
-    }
-
-    for i in 0..keyframes.len() - 1 {
-        let a = &keyframes[i];
-        let b = &keyframes[i + 1];
-        if time_ms >= a.time && time_ms <= b.time {
-            let span = b.time - a.time;
-            // Degenerate segment (two keyframes at the same time): take the
-            // later value, matching the tuple API's t = NaN guard by returning
-            // the segment start rather than dividing by zero.
-            if span <= 0.0 {
-                return b.value;
-            }
-            let u = (time_ms - a.time) / span;
-            let progressed = super::easing_catalog::segment_progress_snapshot(a, b, u);
-            return a.value + (b.value - a.value) * progressed;
-        }
-    }
-
-    track.default_value
+    let kfs: Vec<ner_curves::CurveKeyframe> = track
+        .keyframes
+        .iter()
+        .map(|k| ner_curves::CurveKeyframe {
+            time: k.time,
+            value: k.value,
+            interpolation: k.interpolation.clone(),
+            out_handle: k.out_handle,
+            in_handle: k.in_handle,
+            preset_id: k.preset_id.clone(),
+            preset_params: k.preset_params.clone(),
+        })
+        .collect();
+    ner_curves::sample_track(&kfs, track.default_value, time_ms)
 }
 
 pub fn interpolate_keyframes(
