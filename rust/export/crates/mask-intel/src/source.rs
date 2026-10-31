@@ -133,7 +133,11 @@ pub struct CompositeLayer {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "source", rename_all = "camelCase")]
 pub enum MaskSource {
-    Geometry { kind: GeometryKind },
+    Geometry {
+        kind: GeometryKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<crate::geometry::BezierPath>,
+    },
     Segmentation(SegmentationSource),
     Painted(PaintedSource),
     Tracked(TrackedSource),
