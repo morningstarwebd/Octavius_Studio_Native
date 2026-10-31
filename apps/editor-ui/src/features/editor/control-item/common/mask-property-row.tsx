@@ -3,6 +3,9 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, KeyRound, RotateCcw } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
+import { useKeyframeStore } from "../../store/use-keyframe-store";
+import { useEngineSelector } from "../../engine/engine-provider";
+import { selectPlayheadTime } from "../../engine/selectors";
 
 export interface MaskPropertyRowProps {
   label: string;
@@ -12,12 +15,13 @@ export interface MaskPropertyRowProps {
   unit?: string;
   defaultValue: number;
   onChange: (value: number) => void;
+  clipId?: string;
+  propertyKey?: string;
 }
 
 /**
- * One animatable mask parameter: number field, expandable slider and reset.
- * Canonical for every mask property so cursor and numeric editing agree on
- * ranges (the canvas handles write the same fields).
+ * One animatable mask parameter: number field, expandable slider, reset,
+ * and first-class keyframe stopwatch linkage to native curves.
  */
 export const MaskPropertyRow: React.FC<MaskPropertyRowProps> = ({
   label,
@@ -27,18 +31,47 @@ export const MaskPropertyRow: React.FC<MaskPropertyRowProps> = ({
   unit = "",
   defaultValue,
   onChange,
+  clipId,
+  propertyKey,
 }) => {
   const [localValue, setLocalValue] = useState(value);
   const [expanded, setExpanded] = useState(false);
+
+  const { hasKeyframes, addKeyframe, removeKeyframe, getTrack } = useKeyframeStore();
+  const isAnimated = clipId && propertyKey ? hasKeyframes(clipId, propertyKey) : false;
+  const playheadTime = useEngineSelector(selectPlayheadTime, { skipPlayhead: false });
+  const clip = useEngineSelector((s) => (clipId ? s.clips?.[clipId] : null));
+  const clipTimeMs = Math.max(0, playheadTime - (clip?.display?.from ?? 0));
 
   useEffect(() => {
     setLocalValue(value);
   }, [value]);
 
+  const handleToggleKeyframe = useCallback(() => {
+    if (!clipId || !propertyKey) return;
+    const track = getTrack(clipId, propertyKey);
+    const existing = track?.keyframes.find((kf) => Math.abs(kf.time - clipTimeMs) < 20);
+    if (existing) {
+      removeKeyframe(clipId, propertyKey, existing.id);
+    } else {
+      addKeyframe(clipId, propertyKey, clipTimeMs, localValue, "linear");
+    }
+  }, [clipId, propertyKey, getTrack, clipTimeMs, removeKeyframe, addKeyframe, localValue]);
+
+  const handleCommitValue = useCallback(
+    (newVal: number) => {
+      setLocalValue(newVal);
+      if (clipId && propertyKey && isAnimated) {
+        addKeyframe(clipId, propertyKey, clipTimeMs, newVal, "linear");
+      }
+      onChange(newVal);
+    },
+    [clipId, propertyKey, isAnimated, clipTimeMs, addKeyframe, onChange]
+  );
+
   const handleReset = useCallback(() => {
-    setLocalValue(defaultValue);
-    onChange(defaultValue);
-  }, [defaultValue, onChange]);
+    handleCommitValue(defaultValue);
+  }, [defaultValue, handleCommitValue]);
 
   return (
     <div className="my-0.5">
@@ -53,7 +86,25 @@ export const MaskPropertyRow: React.FC<MaskPropertyRowProps> = ({
             <ChevronRight className="w-2 h-2" />
           )}
         </button>
-        <KeyRound className="w-2.5 h-2.5 text-muted-foreground shrink-0" />
+        <button
+          type="button"
+          onClick={handleToggleKeyframe}
+          disabled={!clipId || !propertyKey}
+          className={`w-3.5 h-3.5 flex items-center justify-center rounded shrink-0 transition-colors ${
+            isAnimated
+              ? "text-primary bg-primary/20 hover:bg-primary/30"
+              : "text-muted-foreground/60 hover:text-muted-foreground hover:bg-muted/20"
+          } ${(!clipId || !propertyKey) ? "cursor-default opacity-40" : "cursor-pointer"}`}
+          title={
+            !propertyKey
+              ? "Keyframing unavailable"
+              : isAnimated
+              ? "Keyframed track (click to add/remove keyframe at playhead)"
+              : "Click to enable keyframe animation"
+          }
+        >
+          <KeyRound className="w-2.5 h-2.5" />
+        </button>
         <span className="text-[9px] flex-1 min-w-0">{label}</span>
         <input
           type="number"
@@ -61,15 +112,13 @@ export const MaskPropertyRow: React.FC<MaskPropertyRowProps> = ({
           onChange={(e) => {
             const v = Number(e.target.value);
             if (!isNaN(v)) {
-              setLocalValue(v);
-              onChange(v);
+              handleCommitValue(v);
             }
           }}
           onWheel={(e) => {
             const delta = e.deltaY > 0 ? -1 : 1;
             const newVal = Math.max(min, Math.min(max, localValue + delta));
-            setLocalValue(newVal);
-            onChange(newVal);
+            handleCommitValue(newVal);
           }}
           min={min}
           max={max}
@@ -90,8 +139,7 @@ export const MaskPropertyRow: React.FC<MaskPropertyRowProps> = ({
           <Slider
             value={[localValue]}
             onValueChange={([v]) => {
-              setLocalValue(v);
-              onChange(v);
+              handleCommitValue(v);
             }}
             min={min}
             max={max}
