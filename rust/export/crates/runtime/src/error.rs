@@ -25,6 +25,11 @@ pub enum ExportError {
     #[error("transition requires GPU: {0}")]
     GpuRequired(String),
 
+    /// Staged matte data referenced by the project is missing or incomplete.
+    /// Export stops instead of writing an unmasked video.
+    #[error("matte staging incomplete: {0}")]
+    MissingMatteStaging(String),
+
     /// Asset staging / provider failure.
     #[error("asset error: {0}")]
     Asset(#[from] AssetError),
