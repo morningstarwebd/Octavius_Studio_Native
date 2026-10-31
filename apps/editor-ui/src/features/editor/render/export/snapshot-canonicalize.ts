@@ -19,7 +19,7 @@
 
 import { ADJUSTMENT_DEFS, findOwnedAdjustment } from "../../engine/adjustment-effects";
 import type { KeyframeTrack } from "../../engine/engine-core";
-import { KEYFRAME_PROPERTY_ALIASES, EFFECT_PARAM_KEY_PREFIX } from "./types";
+import { KEYFRAME_PROPERTY_ALIASES, EFFECT_PARAM_KEY_PREFIX, MASK_TRACK_KEY_PREFIX } from "./types";
 import type { ExportClip, ExportKeyframeTrack, ExportKeyframe } from "./types";
 
 // ─── Canonical keyframe canonicalization ─────────────────────────────────────
@@ -198,6 +198,13 @@ export function canonicalizeClipKeyframes(
     //     generic effect stopwatches). Pass through without warning; the
     //     native effect evaluator consumes them per frame.
     if (prop.startsWith(EFFECT_PARAM_KEY_PREFIX)) {
+      emit(prop, track, 1);
+      continue;
+    }
+
+    // 5.6 Mask-tracking affine channels ("mask.{maskId}.{a|b|c|d|tx|ty}") —
+    //     already canonical; the native evaluator applies them per frame.
+    if (prop.startsWith(MASK_TRACK_KEY_PREFIX)) {
       emit(prop, track, 1);
       continue;
     }
