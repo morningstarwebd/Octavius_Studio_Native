@@ -97,9 +97,65 @@ export async function captureFrameForScopes(): Promise<ScopesCapture> {
 			};
 		}
 	} catch {
-		// No frame yet — the caller keeps its previous scope data.
+		// Native readback unavailable — fall through to the DOM surface.
 	}
-	return { image: null, sequence: null };
+	const dom = captureFromDomPreview();
+	return dom ?? { image: null, sequence: null };
+}
+
+/**
+ * Browser/DOM fallback for scopes.
+ *
+ * The readback tap only exists when the native preview is producing frames. In
+ * the browser build — and in the shell whenever the DOM renderer owns the
+ * monitor — scopes used to draw nothing at all. The visible preview surface
+ * (a `<video>`, the native overlay `<img>`, or the shared program-monitor
+ * canvas) is the same picture the user is looking at, so sampling it keeps the
+ * scopes truthful without inventing pixels.
+ */
+function captureFromDomPreview(): ScopesCapture | null {
+	if (typeof document === "undefined") return null;
+	const surfaces: (HTMLVideoElement | HTMLImageElement | HTMLCanvasElement)[] = [
+		...Array.from(document.querySelectorAll<HTMLVideoElement>("video")),
+		...Array.from(
+			document.querySelectorAll<HTMLImageElement>("img[data-native-preview-overlay]"),
+		),
+		...Array.from(
+			document.querySelectorAll<HTMLCanvasElement>("canvas[data-native-shared-preview]"),
+		),
+	];
+	const source = surfaces.find(isDrawableSurface);
+	if (!source) return null;
+	const ctx = scratchCtx();
+	if (!ctx) return null;
+	ctx.canvas.width = CAPTURE_WIDTH;
+	ctx.canvas.height = CAPTURE_HEIGHT;
+	ctx.fillStyle = "#000";
+	ctx.fillRect(0, 0, CAPTURE_WIDTH, CAPTURE_HEIGHT);
+	try {
+		ctx.drawImage(source, 0, 0, CAPTURE_WIDTH, CAPTURE_HEIGHT);
+	} catch {
+		return null;
+	}
+	return {
+		image: ctx.getImageData(0, 0, CAPTURE_WIDTH, CAPTURE_HEIGHT),
+		// The DOM surface has no delivery sequence: recompute each tick.
+		sequence: null,
+	};
+}
+
+function isDrawableSurface(
+	el: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement,
+): boolean {
+	const rect = el.getBoundingClientRect();
+	if (rect.width < 2 || rect.height < 2) return false;
+	if (el instanceof HTMLVideoElement) {
+		return el.readyState >= 2 && el.videoWidth > 0;
+	}
+	if (el instanceof HTMLImageElement) {
+		return el.complete && el.naturalWidth > 0;
+	}
+	return el.width > 0 && el.height > 0;
 }
 
 /**
