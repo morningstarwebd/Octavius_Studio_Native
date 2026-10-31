@@ -44,6 +44,19 @@ pub struct Mask {
     /// `None` is the geometry path and is byte-compatible with every existing
     /// project.
     pub matte: Option<MatteInput>,
+    /// Optional vector Bézier path.
+    pub bezier_path: Option<ner_mask_intel::BezierPath>,
+    /// Keyframed path shapes across time.
+    pub path_keyframes: Vec<PathKeyframe>,
+}
+
+/// A path geometry keyframe at a given clip-local timestamp.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PathKeyframe {
+    pub id: String,
+    pub time_ms: f64,
+    pub path: ner_mask_intel::BezierPath,
+    pub interpolation: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,6 +83,8 @@ impl Default for Mask {
             expansion_norm: 0.0,
             points: Vec::new(),
             matte: None,
+            bezier_path: None,
+            path_keyframes: Vec::new(),
         }
     }
 }
@@ -130,10 +145,12 @@ impl Mask {
                 nx * nx + ny * ny <= 1.0
             }
             MaskShape::Custom => {
-                if self.points.len() < 3 {
-                    return false;
+                if let Some(ref path) = self.bezier_path {
+                    let pts = path.flatten(0.02);
+                    pts.len() >= 3 && point_in_polygon(pts.into_iter().map(|p| (p[0], p[1])), rx, ry)
+                } else {
+                    self.points.len() >= 3 && point_in_polygon(self.points.iter().copied(), rx, ry)
                 }
-                point_in_polygon(self.points.iter().copied(), rx, ry)
             }
         };
 
@@ -263,11 +280,15 @@ impl Mask {
                 outside + inside - cr
             }
             MaskShape::Custom => {
-                if self.points.len() < 3 {
+                let pts: Vec<(f64, f64)> = if let Some(ref path) = self.bezier_path {
+                    path.flatten(0.02).into_iter().map(|p| (p[0], p[1])).collect()
+                } else {
+                    self.points.clone()
+                };
+                if pts.len() < 3 {
                     return f64::MAX;
                 }
-                let pts_px: Vec<(f64, f64)> = self
-                    .points
+                let pts_px: Vec<(f64, f64)> = pts
                     .iter()
                     .map(|(x, y)| (x * elem_w, y * elem_h))
                     .collect();
