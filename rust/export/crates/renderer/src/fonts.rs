@@ -386,6 +386,10 @@ pub fn build_font_store_with_deadline(
 
     let _ = std::fs::create_dir_all(cache_dir);
 
+    // Families resolved from compiled-in bytes; tracked so a snapshot that
+    // lists several faces of one family loads its bytes once.
+    let mut bundled_loaded: HashSet<String> = HashSet::new();
+
     for font in fonts {
         // Family comes from the snapshot `name`; when it is empty, recover
         // it from the PostScript name ("Pacifico-Regular" → "Pacifico").
@@ -415,6 +419,18 @@ pub fn build_font_store_with_deadline(
         let font_canon = canonical_family_key(&family);
         let is_used = used_families.iter().any(|f| font_canon == *f);
         if !is_used {
+            continue;
+        }
+
+        // Bundled families render from compiled-in bytes: loading every face
+        // keeps any weight/style request satisfiable regardless of which face
+        // the snapshot listed, and never touches the network or disk cache.
+        if let Some(faces) = ner_evaluation::text_renderer::bundled_font_faces(&family) {
+            if bundled_loaded.insert(font_canon) {
+                for face in faces {
+                    store.load_font(&family, face.weight, face.style, face.bytes.to_vec());
+                }
+            }
             continue;
         }
 
