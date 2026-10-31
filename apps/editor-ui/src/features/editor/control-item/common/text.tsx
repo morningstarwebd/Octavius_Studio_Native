@@ -407,11 +407,15 @@ const FontFamily = ({
                       }}
                       className="cursor-pointer px-2 py-1 hover:bg-zinc-800/50"
                     >
-                      <img
-                        style={{ filter: "invert(100%)" }}
-                        src={font.default.preview}
-                        alt={font.family}
-                      />
+                      {font.default.preview ? (
+                        <img
+                          style={{ filter: "invert(100%)" }}
+                          src={font.default.preview}
+                          alt={font.family}
+                        />
+                      ) : (
+                        <span className="text-xs text-white">{font.family}</span>
+                      )}
                     </div>
                   ))
                 ) : (
