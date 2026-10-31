@@ -573,7 +573,7 @@ pub async fn run_export_job(
 
     // ── Frame loop: evaluate → render → encode ──────────────────────────
     for frame_idx in 0..total_frames {
-        if frame_idx % 10 == 0 && cancel.is_cancelled() {
+        if cancel.is_cancelled() {
             return Err(ExportError::Cancelled);
         }
         if frame_idx % 10 == 0 || frame_idx == total_frames.saturating_sub(1) {
