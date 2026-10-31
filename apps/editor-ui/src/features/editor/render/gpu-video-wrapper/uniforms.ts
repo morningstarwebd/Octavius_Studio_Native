@@ -473,7 +473,12 @@ export function getOneEffectUniforms(e: NonNullable<GpuVideoWrapperProps["effect
       // Compile ASC CDL masks. `effectMasks` is canonical; `cdlMasks` is the
       // legacy key kept as a fallback for pre-migration projects.
       const cdlMasks = ((p.effectMasks ?? p.cdlMasks) as { masks: any[]; activeMaskId: string | null } | undefined);
-      if (cdlMasks?.masks?.length) {
+      // A stack containing a matte entry is rasterized by the DOM mask surface
+      // (`MaskedAbsoluteFill`). Compile no shader masks for it: a matte has no
+      // geometry the shader could evaluate, and mixing the two would apply the
+      // remaining geometry twice.
+      const hasMatteMask = !!cdlMasks?.masks?.some((m) => !!m.matteSetId);
+      if (cdlMasks?.masks?.length && !hasMatteMask) {
         r.asccdlMaskCount = cdlMasks.masks.length;
         r.asccdlMaskEnabled = [];
         r.asccdlMaskType = [];
