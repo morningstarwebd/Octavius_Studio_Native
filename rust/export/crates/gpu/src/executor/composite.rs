@@ -24,6 +24,10 @@ impl RenderGraphExecutor {
             self.create_mask_pipeline()?;
         }
 
+        // Resolve mattes before borrowing the pipeline: resolution can fail
+        // (fail-policy missing frame) and uploads need &mut self.
+        let matte_bindings = self.resolve_matte_bindings(masks)?;
+
         let arc = self
             .mask_pipeline
             .as_ref()
@@ -57,6 +61,15 @@ impl RenderGraphExecutor {
                 MaskShape::Rectangle => 1.0,
                 MaskShape::Custom => 2.0,
             };
+            let matte = &matte_bindings[i];
+            let (matte_w, matte_h) = matte
+                .texture
+                .as_ref()
+                .map(|t| {
+                    let size = t.size();
+                    (size.width as f32, size.height as f32)
+                })
+                .unwrap_or((1.0, 1.0));
             let uniform = shaders::MaskUniformParams::new(
                 mask.x,
                 mask.y,
@@ -69,6 +82,9 @@ impl RenderGraphExecutor {
                 mask.opacity,
                 mask.points.len() as u32,
                 mask.expansion_norm,
+                mask.combine.index() as f32,
+                i == 0,
+                [matte.mode, matte.alpha, matte_w, matte_h],
             );
             let uniform_bytes = bytemuck::bytes_of(&uniform);
 
@@ -113,6 +129,14 @@ impl RenderGraphExecutor {
 
             let src_view = original.create_view(&wgpu::TextureViewDescriptor::default());
             let cov_view = current.create_view(&wgpu::TextureViewDescriptor::default());
+            // Binding 5 is always present; a 1x1 opaque-white texture stands in
+            // when the entry is geometry-only (matte_mode 0 never samples it).
+            let matte_tex = matte
+                .texture
+                .as_deref()
+                .or(self.mask_zero.as_deref())
+                .context("Mask zero texture not created")?;
+            let matte_view = matte_tex.create_view(&wgpu::TextureViewDescriptor::default());
             let bind_group = self
                 .device
                 .device
@@ -139,6 +163,10 @@ impl RenderGraphExecutor {
                         wgpu::BindGroupEntry {
                             binding: 4,
                             resource: wgpu::BindingResource::TextureView(&cov_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 5,
+                            resource: wgpu::BindingResource::TextureView(&matte_view),
                         },
                     ],
                 });
@@ -176,35 +204,8 @@ impl RenderGraphExecutor {
             return Ok(Arc::new(tex));
         }
 
-        // DIAGNOSTIC: Composite layer dump (frame 0 only)
-        if frame_idx == 0 {
-            tracing::info!(
-                "[COMPOSITE_LAYERS] frame=0 node={} count={}",
-                node_id,
-                layers.len(),
-            );
-            for (idx, layer) in layers.iter().enumerate() {
-                let tex_info = previous
-                    .get(&layer.input.node_id)
-                    .map(|t| {
-                        let s = t.size();
-                        format!("tex_w={} tex_h={}", s.width, s.height)
-                    })
-                    .unwrap_or_else(|| "tex=NOT_FOUND".to_string());
-                tracing::info!(
-                    "[COMPOSITE_LAYER] frame=0 idx={} input_node={} z_index={} opacity={:.2} blend={:?} {}",
-                    idx, layer.input.node_id, layer.z_index, layer.opacity, layer.blend_mode, tex_info,
-                );
-            }
-            tracing::info!(
-                "[COMPOSITE_DRAW_ORDER] frame=0 order=[{}]",
-                layers
-                    .iter()
-                    .map(|l| l.input.node_id.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            );
-        }
+        // One env lookup per frame, shared by every diagnostic below.
+        let diag_on = std::env::var("NATIVE_DIAG").is_ok();
 
         // Create composite pipeline on first use
         if self.composite_pipeline.is_none() {
@@ -317,7 +318,7 @@ impl RenderGraphExecutor {
         // outgoing as the blend, this line names it. Emitted on frame 0 and on
         // any frame whose stack actually blends, so a 30 fps transition does
         // not flood the log once it settles.
-        if std::env::var("NATIVE_DIAG").is_ok() {
+        if diag_on {
             let any_blend = layers
                 .iter()
                 .skip(1)
@@ -402,8 +403,9 @@ impl RenderGraphExecutor {
             self.run_fullscreen_pass(&pair.0, &accum_view, &bg, frame_width, frame_height);
         }
 
-        // DIAGNOSTIC: Readback after the seed (frame 0 only)
-        if frame_idx == 0 {
+        // DIAGNOSTIC (gated by NATIVE_DIAG): readback after the seed. A full
+        // texture readback is a GPU sync, so it only happens when diagnosing.
+        if frame_idx == 0 && diag_on {
             if let Ok(pixels) = self.readback_texture(&accum, 4, 4, frame_idx) {
                 let (mut r_min, mut r_max) = (255u8, 0u8);
                 let (mut g_min, mut g_max) = (255u8, 0u8);
@@ -420,6 +422,7 @@ impl RenderGraphExecutor {
                     a_max = a_max.max(chunk[3]);
                 }
                 tracing::info!(
+                    target: "native_preview",
                     "[COMPOSITE_READBACK] frame=0 after_seed src={} R=[{},{}] G=[{},{}] B=[{},{}] A=[{},{}]",
                     layers[0].input.node_id, r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max,
                 );
@@ -540,8 +543,8 @@ impl RenderGraphExecutor {
             std::mem::swap(&mut accum, &mut accum2);
             std::mem::swap(&mut accum_view, &mut accum2_view);
 
-            // DIAGNOSTIC: Readback after each composite pass (frame 0 only)
-            if frame_idx == 0 {
+            // DIAGNOSTIC (gated by NATIVE_DIAG): readback after each blend pass.
+            if frame_idx == 0 && diag_on {
                 if let Ok(pixels) = self.readback_texture(&accum, 4, 4, frame_idx) {
                     let (mut r_min, mut r_max) = (255u8, 0u8);
                     let (mut g_min, mut g_max) = (255u8, 0u8);
@@ -558,6 +561,7 @@ impl RenderGraphExecutor {
                         a_max = a_max.max(chunk[3]);
                     }
                     tracing::info!(
+                        target: "native_preview",
                         "[COMPOSITE_READBACK] frame=0 after_layer{} src={} dst=({:.0},{:.0},{:.0},{:.0}) R=[{},{}] G=[{},{}] B=[{},{}] A=[{},{}]",
                         idx + 1, layer.input.node_id, dst_rect[0], dst_rect[1], dst_rect[2], dst_rect[3],
                         r_min, r_max, g_min, g_max, b_min, b_max, a_min, a_max,
