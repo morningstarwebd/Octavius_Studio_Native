@@ -13,9 +13,6 @@
 //! `filmcraft-main/crates/project/src/effect.rs:728-740` (four_color
 //! `c1..c4,blend,opacity`).
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: shared scalars (hash01, lerp3, dec, EOTF) live in
 //! `super::stylize` (same donor originals) and are reused here. Pixel loops
 //! run in linear-light premultiplied `f32` through the renderer's
