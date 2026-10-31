@@ -66,21 +66,7 @@ pub const FFMPEG_DECODE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Kill an ffmpeg child that exceeded its budget and reap it.
 pub(crate) fn kill_child_tree(child: &mut std::process::Child) {
-    #[cfg(windows)]
-    {
-        let _ = StdCommand::new("taskkill")
-            .arg("/PID")
-            .arg(child.id().to_string())
-            .arg("/T")
-            .arg("/F")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = child.kill();
-    }
+    let _ = child.kill();
     let _ = child.wait();
 }
 
