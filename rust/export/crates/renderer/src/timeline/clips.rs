@@ -559,6 +559,9 @@ impl TimelineRenderer {
         let canvas_w = self.width as i64;
         let canvas_h = self.height as i64;
 
+        // Resolve matte-backed entries once, before either pixel path.
+        let mask_stack = self.resolve_mask_stack(&clip.masks)?;
+
         let t = &clip.transform;
 
         let matte_w = (canvas_w as f64 * t.scale_x) as i64;
@@ -588,11 +591,10 @@ impl TimelineRenderer {
                     // Mask test (Phase 8): union coverage over active masks,
                     // normalized to the canvas element.
                     let mut mask_coverage = 1.0;
-                    if !clip.masks.is_empty() {
-                        let nx = px as f64 / canvas_w_f;
-                        let ny = py as f64 / canvas_h_f;
-                        mask_coverage =
-                            Mask::combined_coverage(&clip.masks, nx, ny, canvas_w_f, canvas_h_f);
+                    if !mask_stack.is_empty() {
+                        let nx = (px as f64 + 0.5) / canvas_w_f;
+                        let ny = (py as f64 + 0.5) / canvas_h_f;
+                        mask_coverage = mask_stack.coverage(nx, ny, canvas_w_f, canvas_h_f);
                         if mask_coverage <= 0.0 {
                             continue;
                         }
@@ -716,16 +718,10 @@ impl TimelineRenderer {
 
                 // Mask test (Phase 8): same union-coverage pass as the fast path.
                 let mut mask_coverage = 1.0;
-                if !clip.masks.is_empty() {
-                    let nx = px as f64 / canvas_w as f64;
-                    let ny = py as f64 / canvas_h as f64;
-                    mask_coverage = Mask::combined_coverage(
-                        &clip.masks,
-                        nx,
-                        ny,
-                        canvas_w as f64,
-                        canvas_h as f64,
-                    );
+                if !mask_stack.is_empty() {
+                    let nx = (px as f64 + 0.5) / canvas_w as f64;
+                    let ny = (py as f64 + 0.5) / canvas_h as f64;
+                    mask_coverage = mask_stack.coverage(nx, ny, canvas_w as f64, canvas_h as f64);
                     if mask_coverage <= 0.0 {
                         continue;
                     }
@@ -835,6 +831,9 @@ impl TimelineRenderer {
         // border-radius to the element and lets the transform scale it.
         let radius_px = shape.border_radius_norm * (shape_w.min(shape_h) as f64) / 2.0;
 
+        // Resolve matte-backed entries once, before either pixel path.
+        let mask_stack = self.resolve_mask_stack(&clip.masks)?;
+
         // Effects path: apply the effect stack to a full-canvas solid then
         // composite (mirrors colormatte). Fast path writes the solid directly.
         if !clip.effects.is_empty() {
@@ -876,16 +875,11 @@ impl TimelineRenderer {
                         continue;
                     }
                     let mut mask_coverage = 1.0;
-                    if !clip.masks.is_empty() {
-                        let nx = px as f64 / canvas_w as f64;
-                        let ny = py as f64 / canvas_h as f64;
-                        mask_coverage = Mask::combined_coverage(
-                            &clip.masks,
-                            nx,
-                            ny,
-                            canvas_w as f64,
-                            canvas_h as f64,
-                        );
+                    if !mask_stack.is_empty() {
+                        let nx = (px as f64 + 0.5) / canvas_w as f64;
+                        let ny = (py as f64 + 0.5) / canvas_h as f64;
+                        mask_coverage =
+                            mask_stack.coverage(nx, ny, canvas_w as f64, canvas_h as f64);
                         if mask_coverage <= 0.0 {
                             continue;
                         }
@@ -989,16 +983,10 @@ impl TimelineRenderer {
                     continue;
                 }
                 let mut mask_coverage = 1.0;
-                if !clip.masks.is_empty() {
-                    let nx = px as f64 / canvas_w as f64;
-                    let ny = py as f64 / canvas_h as f64;
-                    mask_coverage = Mask::combined_coverage(
-                        &clip.masks,
-                        nx,
-                        ny,
-                        canvas_w as f64,
-                        canvas_h as f64,
-                    );
+                if !mask_stack.is_empty() {
+                    let nx = (px as f64 + 0.5) / canvas_w as f64;
+                    let ny = (py as f64 + 0.5) / canvas_h as f64;
+                    mask_coverage = mask_stack.coverage(nx, ny, canvas_w as f64, canvas_h as f64);
                     if mask_coverage <= 0.0 {
                         continue;
                     }
