@@ -15,48 +15,48 @@ folder remains in the repo only as the read-only upstream reference.
 | Reimplement from scratch | Only where donor has no working feature | Genuine optical-flow interpolation (donor renders it as frame blending — `filmcraft-main/crates/render/src/lib.rs:582`); anything else missing upstream. |
 
 For each future module report: donor path + lines, vendored path, adaptation
-diff, license, upstream commit, tests. No module lands without all six.
+diff, upstream commit, tests. No module lands without those.
 
 ## Provenance
 
-| Vendored file | Donor source | Upstream lines | License |
-|---|---|---|---|
-| `twirl.rs` | `filmcraft-main/crates/render/src/effects.rs` (`"twirl"` arm) + `point()` helper | 62-69, 209-224 | MIT OR Apache-2.0 |
-| `warp.rs` | `vfx/distort.rs` (H3 math), `vfx/mod.rs` (smoothstep, blend_simple, noise) | distort.rs:9-45; mod.rs:230-263, 287-357 | MIT OR Apache-2.0 |
-| `wave.rs` | `effects.rs` (`"wave_warp"` arm) | 225-236 | MIT OR Apache-2.0 |
-| `lens.rs` | `effects.rs` (`"lens_distortion"` arm) | 237-250 | MIT OR Apache-2.0 |
-| `spherize.rs` | `vfx/distort.rs` (`spherize`) | 95-112 | MIT OR Apache-2.0 |
-| `mirror.rs` | `gpufx.rs` (Mirror/Offset eval + apply) | 372-383, 634-665 | MIT OR Apache-2.0 |
-| `magnify.rs` | `vfx/distort.rs` (`magnify`) | 62-93 | MIT OR Apache-2.0 |
-| `turbulent.rs` | `vfx/distort.rs` (`turbulent_displace`) | 114-177 | MIT OR Apache-2.0 |
-| `cornerpin.rs` | `vfx/distort.rs` (`corner_pin`) | 47-60 | MIT OR Apache-2.0 |
-| `blur.rs` | `vfx/blur.rs` (bokeh/channel/compound/focus math) + `effects.rs:699-812` (gaussian) | blur.rs:1-195 | MIT OR Apache-2.0 |
-| `keying.rs` | `vfx/color.rs` (`ultra_key`, routed impl) + `render/src/effects.rs` (`key()`, luma arm) | color.rs:261-365; effects.rs:72-78, 327-347, 530-576 | MIT OR Apache-2.0 |
-| `color.rs` | `render/src/gpufx.rs` (BlackWhite/ColorPass/Gamma/ChannelMix/ColorReplace/AlphaAdjust/HFlip/VFlip eval+apply) + `vfx/color.rs` (`logo_cutout`) + `color/src/lib.rs` (ycbcr/hsl/eotf) | gpufx.rs:225-420, 490-713; color.rs:223-259 | MIT OR Apache-2.0 |
-| `stylize.rs` | `vfx/stylize.rs` (brush_strokes, color_emboss, roughen_edges, stroke + edt_1d/distance_to) + `vfx/distort.rs` (mosaic) + `effects.rs` (mosaic, find_edges, strobe arms) + `vfx/mod.rs` (luma/lerp3/smoothstep/over/hash/noise3/fbm) + `image.rs` (bilinear-clamped) + `color/src/lib.rs` (eotf/luma709) | stylize.rs:11-157, 202-303; distort.rs:489-522; effects.rs:60-86, 136-165, 199-208; mod.rs:223-409; image.rs:64-81; color:180-186, 252-254 | MIT OR Apache-2.0 |
-| `lights.rs` | `vfx/lights.rs` (echo/edge/glint/leaks/rgb-split/volumetric/wonder/flare + helpers) + `effects.rs` (gaussian box core) + `image.rs` (downsample2, transparent sampling) + shared scalars from `stylize.rs` (same donor originals) | lights.rs:1-383; effects.rs:699-802; image.rs:43-62, 121-136 | MIT OR Apache-2.0 |
-| `generate.rs` | `vfx/stylize.rs` (`gradient`) + `effects.rs` (`four_color_gradient` arm) | stylize.rs:305-338; effects.rs:348-367 | MIT OR Apache-2.0 |
-| `perspective.rs` | `vfx/stylize.rs` (`long_shadow`) + `effects.rs` (`basic_3d`, `drop_shadow` arms) | stylize.rs:159-200; effects.rs:251-306 | MIT OR Apache-2.0 |
-| `transform.rs` | `vfx/distort.rs` (rotate_3d, grow, move_fx, spin, wiggle, camera_shake, spacer, round_rect_sdf) + `vfx/mod.rs` (ease, clip_progress, noise1) + `geom/src/lib.rs` (Affine) | distort.rs:180-386; mod.rs:359-362, 429-449; geom:86-148 | MIT OR Apache-2.0 |
-| `color.rs` (Batch 4 additions) | `vfx/color.rs` (`vignette`, `cineon`/`cineon_value`, `noise`) + `effects.rs` (`hash3`) | color.rs:193-218, 398-436, 439-471; effects.rs:80-88 | MIT OR Apache-2.0 |
-| `rounded_crop.rs` | `vfx/distort.rs` (`rounded_crop`) + `round_rect_sdf` (restated from `transform.rs`) + `vfx/mod.rs` (`over`) | distort.rs:389-416, 362-370; mod.rs:266-272 | MIT OR Apache-2.0 |
-| `clone.rs` | `vfx/distort.rs` (`clone_fx`) + `image.rs` (`sample_bilinear`, transparent outside) | distort.rs:419-448; image.rs:41-62 | MIT OR Apache-2.0 |
-| `auto_align.rs` | `vfx/distort.rs` (`auto_align`) + `vfx/mod.rs` (`affine_warp`) + `image.rs` (`transformed`) | distort.rs:452-487; mod.rs:412-417; image.rs:83-118 | MIT OR Apache-2.0 |
-| `adopted.rs` | `render/src/effects.rs` (grid/circle/replicate/median/ramp/fill_over arms) + `render/src/gpufx.rs` (crop/edge_feather/leave_color/change_to_color/transform eval + apply) + `crates/geom/src/lib.rs` (2-D affine convention) | effects.rs:186-197, 348-429, 474-528, 849-867; gpufx.rs:202-220, 251-268, 323-369, 521-543; geom:86-145 | MIT OR Apache-2.0 |
-| `temporal.rs` | `render/src/vfx/temporal.rs` (posterize_time, echo, combine_echoes) | temporal.rs:14-117 | MIT OR Apache-2.0 |
-| `geom.rs` | `crates/geom/src/lib.rs` (Vec2, Affine: translate/rotate/scale/motion/apply/inverse) | geom/src/lib.rs:1-148 | MIT OR Apache-2.0 |
-| `track_donor.rs` | Octavius-original - the mask-tracking method (Shi-Tomasi features, pyramidal Lucas-Kanade, RANSAC/Umeyama fit) is implemented from the cited papers' equations, not copied from the donor | — | MIT (workspace) |
-| `transitions/mod.rs` | `render/src/transitions/mod.rs` (the shared helper block: luma, mix, smoothstep, add_light, scale4, fbm, perceptual_luma, Tx) + `vfx/mod.rs` | transitions/mod.rs:195-300; vfx/mod.rs (shared scalars) | MIT OR Apache-2.0 |
-| `transitions/frame.rs` | `render/src/image.rs` (`Image`, the three samplers) + `render/src/transitions/mod.rs` (`Tx`, `paint`) | image.rs:25-118; transitions/mod.rs:87-207 | MIT OR Apache-2.0 |
-| `transitions/wipe.rs` | `render/src/transitions/wipe.rs` (full file: the field wipe engine, the star metric, the shape metrics) | wipe.rs:1-272 | MIT OR Apache-2.0 |
-| `transitions/motion.rs` | `render/src/transitions/motion.rs` (full file: the motion transitions) | motion.rs:1-701 | MIT OR Apache-2.0 |
-| `transitions/lights.rs` | `render/src/transitions/lights.rs` (full file: the lights and blurs family) | lights.rs:1-266 | MIT OR Apache-2.0 |
-| `transitions/grunge.rs` | `render/src/transitions/grunge.rs` (full file: the grunge and distort family) | grunge.rs:1-220 | MIT OR Apache-2.0 |
-| `transitions/special.rs` | `render/src/transitions/special.rs` (full file: the immersive, smart-tools and text families) | special.rs:1-185 | MIT OR Apache-2.0 |
-| `transitions/legacy.rs` | `render/src/transitions/legacy.rs` (full file: the legacy compatibility kernels and the `_legacy` aliases) | legacy.rs:1-260 | MIT OR Apache-2.0 |
-| `transitions/cards.rs` | `render/src/transitions/cards.rs` (full file: the textured 3D quads under a perspective camera) | cards.rs:1-103 | MIT OR Apache-2.0 |
-| `transitions/dissolve.rs` | `render/src/transitions/dissolve.rs` (full file) | dissolve.rs:1-99 | MIT OR Apache-2.0 |
-| `mod.rs` | Octavius-original (no donor code) | — | MIT (workspace) |
+| Vendored file | Donor source | Upstream lines |
+|---|---|---|
+| `twirl.rs` | `filmcraft-main/crates/render/src/effects.rs` (`"twirl"` arm) + `point()` helper | 62-69, 209-224 |
+| `warp.rs` | `vfx/distort.rs` (H3 math), `vfx/mod.rs` (smoothstep, blend_simple, noise) | distort.rs:9-45; mod.rs:230-263, 287-357 |
+| `wave.rs` | `effects.rs` (`"wave_warp"` arm) | 225-236 |
+| `lens.rs` | `effects.rs` (`"lens_distortion"` arm) | 237-250 |
+| `spherize.rs` | `vfx/distort.rs` (`spherize`) | 95-112 |
+| `mirror.rs` | `gpufx.rs` (Mirror/Offset eval + apply) | 372-383, 634-665 |
+| `magnify.rs` | `vfx/distort.rs` (`magnify`) | 62-93 |
+| `turbulent.rs` | `vfx/distort.rs` (`turbulent_displace`) | 114-177 |
+| `cornerpin.rs` | `vfx/distort.rs` (`corner_pin`) | 47-60 |
+| `blur.rs` | `vfx/blur.rs` (bokeh/channel/compound/focus math) + `effects.rs:699-812` (gaussian) | blur.rs:1-195 |
+| `keying.rs` | `vfx/color.rs` (`ultra_key`, routed impl) + `render/src/effects.rs` (`key()`, luma arm) | color.rs:261-365; effects.rs:72-78, 327-347, 530-576 |
+| `color.rs` | `render/src/gpufx.rs` (BlackWhite/ColorPass/Gamma/ChannelMix/ColorReplace/AlphaAdjust/HFlip/VFlip eval+apply) + `vfx/color.rs` (`logo_cutout`) + `color/src/lib.rs` (ycbcr/hsl/eotf) | gpufx.rs:225-420, 490-713; color.rs:223-259 |
+| `stylize.rs` | `vfx/stylize.rs` (brush_strokes, color_emboss, roughen_edges, stroke + edt_1d/distance_to) + `vfx/distort.rs` (mosaic) + `effects.rs` (mosaic, find_edges, strobe arms) + `vfx/mod.rs` (luma/lerp3/smoothstep/over/hash/noise3/fbm) + `image.rs` (bilinear-clamped) + `color/src/lib.rs` (eotf/luma709) | stylize.rs:11-157, 202-303; distort.rs:489-522; effects.rs:60-86, 136-165, 199-208; mod.rs:223-409; image.rs:64-81; color:180-186, 252-254 |
+| `lights.rs` | `vfx/lights.rs` (echo/edge/glint/leaks/rgb-split/volumetric/wonder/flare + helpers) + `effects.rs` (gaussian box core) + `image.rs` (downsample2, transparent sampling) + shared scalars from `stylize.rs` (same donor originals) | lights.rs:1-383; effects.rs:699-802; image.rs:43-62, 121-136 |
+| `generate.rs` | `vfx/stylize.rs` (`gradient`) + `effects.rs` (`four_color_gradient` arm) | stylize.rs:305-338; effects.rs:348-367 |
+| `perspective.rs` | `vfx/stylize.rs` (`long_shadow`) + `effects.rs` (`basic_3d`, `drop_shadow` arms) | stylize.rs:159-200; effects.rs:251-306 |
+| `transform.rs` | `vfx/distort.rs` (rotate_3d, grow, move_fx, spin, wiggle, camera_shake, spacer, round_rect_sdf) + `vfx/mod.rs` (ease, clip_progress, noise1) + `geom/src/lib.rs` (Affine) | distort.rs:180-386; mod.rs:359-362, 429-449; geom:86-148 |
+| `color.rs` (Batch 4 additions) | `vfx/color.rs` (`vignette`, `cineon`/`cineon_value`, `noise`) + `effects.rs` (`hash3`) | color.rs:193-218, 398-436, 439-471; effects.rs:80-88 |
+| `rounded_crop.rs` | `vfx/distort.rs` (`rounded_crop`) + `round_rect_sdf` (restated from `transform.rs`) + `vfx/mod.rs` (`over`) | distort.rs:389-416, 362-370; mod.rs:266-272 |
+| `clone.rs` | `vfx/distort.rs` (`clone_fx`) + `image.rs` (`sample_bilinear`, transparent outside) | distort.rs:419-448; image.rs:41-62 |
+| `auto_align.rs` | `vfx/distort.rs` (`auto_align`) + `vfx/mod.rs` (`affine_warp`) + `image.rs` (`transformed`) | distort.rs:452-487; mod.rs:412-417; image.rs:83-118 |
+| `adopted.rs` | `render/src/effects.rs` (grid/circle/replicate/median/ramp/fill_over arms) + `render/src/gpufx.rs` (crop/edge_feather/leave_color/change_to_color/transform eval + apply) + `crates/geom/src/lib.rs` (2-D affine convention) | effects.rs:186-197, 348-429, 474-528, 849-867; gpufx.rs:202-220, 251-268, 323-369, 521-543; geom:86-145 |
+| `temporal.rs` | `render/src/vfx/temporal.rs` (posterize_time, echo, combine_echoes) | temporal.rs:14-117 |
+| `geom.rs` | `crates/geom/src/lib.rs` (Vec2, Affine: translate/rotate/scale/motion/apply/inverse) | geom/src/lib.rs:1-148 |
+| `track_donor.rs` | Octavius-original - the mask-tracking method (Shi-Tomasi features, pyramidal Lucas-Kanade, RANSAC/Umeyama fit) is implemented from the cited papers' equations, not copied from the donor | — |
+| `transitions/mod.rs` | `render/src/transitions/mod.rs` (the shared helper block: luma, mix, smoothstep, add_light, scale4, fbm, perceptual_luma, Tx) + `vfx/mod.rs` | transitions/mod.rs:195-300; vfx/mod.rs (shared scalars) |
+| `transitions/frame.rs` | `render/src/image.rs` (`Image`, the three samplers) + `render/src/transitions/mod.rs` (`Tx`, `paint`) | image.rs:25-118; transitions/mod.rs:87-207 |
+| `transitions/wipe.rs` | `render/src/transitions/wipe.rs` (full file: the field wipe engine, the star metric, the shape metrics) | wipe.rs:1-272 |
+| `transitions/motion.rs` | `render/src/transitions/motion.rs` (full file: the motion transitions) | motion.rs:1-701 |
+| `transitions/lights.rs` | `render/src/transitions/lights.rs` (full file: the lights and blurs family) | lights.rs:1-266 |
+| `transitions/grunge.rs` | `render/src/transitions/grunge.rs` (full file: the grunge and distort family) | grunge.rs:1-220 |
+| `transitions/special.rs` | `render/src/transitions/special.rs` (full file: the immersive, smart-tools and text families) | special.rs:1-185 |
+| `transitions/legacy.rs` | `render/src/transitions/legacy.rs` (full file: the legacy compatibility kernels and the `_legacy` aliases) | legacy.rs:1-260 |
+| `transitions/cards.rs` | `render/src/transitions/cards.rs` (full file: the textured 3D quads under a perspective camera) | cards.rs:1-103 |
+| `transitions/dissolve.rs` | `render/src/transitions/dissolve.rs` (full file) | dissolve.rs:1-99 |
+| `mod.rs` | Octavius-original (no donor code) | — |
 
 ## Batch A adaptation notes (honest deltas vs donor)
 
@@ -228,8 +228,6 @@ diff, license, upstream commit, tests. No module lands without all six.
   algorithm - the donor scales A by 2(1-p) and B by 2p and lets the BRIGHTER
   one win. The dead arm is deleted; the donor arm is the only implementation.
 
-Donor copyright: © 2026 ArtCraft Team and the FilmCraft contributors.
-Full license texts: `LICENSE-MIT`, `LICENSE-APACHE` (exact copies).
 Upstream repo: donor folder in this checkout (`filmcraft-main/`,
 `Cargo.toml` version 0.4.0 at time of copy).
 
