@@ -11,7 +11,7 @@
  */
 
 import type { ExportSnapshot } from "../export/types";
-import { SNAPSHOT_VERSION, CANONICAL_KEYFRAME_PROPERTIES, EFFECT_PARAM_KEY_PREFIX } from "../export/types";
+import { SNAPSHOT_VERSION, CANONICAL_KEYFRAME_PROPERTIES, EFFECT_PARAM_KEY_PREFIX, MASK_TRACK_KEY_PREFIX } from "../export/types";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -287,8 +287,8 @@ const CANONICAL_KEYFRAME_NAMES = new Set<string>(Object.values(CANONICAL_KEYFRAM
  */
 export const DEFERRED_KEYFRAME_NAMES = new Set<string>(["playbackRate"]);
 
-/** How a keyframe track name is judged. Four outcomes, deliberately distinct. */
-export type KeyframeNameVerdict = "canonical" | "effect-param" | "deferred" | "unknown";
+/** How a keyframe track name is judged. Five outcomes, deliberately distinct. */
+export type KeyframeNameVerdict = "canonical" | "effect-param" | "mask-track" | "deferred" | "unknown";
 
 /**
  * Classify a keyframe track name.
@@ -301,6 +301,7 @@ export type KeyframeNameVerdict = "canonical" | "effect-param" | "deferred" | "u
 export function classifyKeyframeName(name: string): KeyframeNameVerdict {
   if (CANONICAL_KEYFRAME_NAMES.has(name)) return "canonical";
   if (name.startsWith(EFFECT_PARAM_KEY_PREFIX)) return "effect-param";
+  if (name.startsWith(MASK_TRACK_KEY_PREFIX)) return "mask-track";
   if (DEFERRED_KEYFRAME_NAMES.has(name)) return "deferred";
   return "unknown";
 }
