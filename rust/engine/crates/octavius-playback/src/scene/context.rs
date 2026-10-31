@@ -195,6 +195,14 @@ pub struct PreviewRenderContext {
     /// are entering their dead tail) so a background thread can decode them
     /// off the render loop. `None` = no warming (stills, tests, harnesses).
     warm_sink: Option<Arc<WarmRequestQueue>>,
+    /// Matte provider for mask entries that reference a matte sequence — the
+    /// SAME seam export installs (`PipelineInput::matte_provider`), so a
+    /// matte-backed mask resolves to identical coverage in preview and in the
+    /// exported file. `None` means "nothing staged for this project yet": a
+    /// matte mask then follows its authored missing-frame policy (the default
+    /// fails the render loudly) rather than silently degrading to geometry,
+    /// which is what makes preview↔export divergence impossible to hide.
+    matte_provider: Option<Arc<dyn ner_mask_intel::MatteFrameProvider>>,
 }
 
 /// A [`RenderPipeline`] sized to the current raster, plus the font store it
@@ -352,6 +360,7 @@ impl PreviewRenderContext {
             if let Some(device) = warm {
                 let mut pipeline = RenderPipeline::with_device(raster_w, raster_h, device);
                 pipeline.set_font_store(Arc::clone(font_store));
+                pipeline.set_matte_provider(self.matte_provider.clone());
                 self.gpu = Some(GpuPreviewSlot {
                     pipeline,
                     raster_w,
@@ -413,6 +422,7 @@ impl PreviewRenderContext {
                     // fonts on both the GPU text path and the CPU fallback.
                     let mut pipeline = RenderPipeline::with_device(raster_w, raster_h, device);
                     pipeline.set_font_store(Arc::clone(font_store));
+                    pipeline.set_matte_provider(self.matte_provider.clone());
                     self.gpu = Some(GpuPreviewSlot {
                         pipeline,
                         raster_w,
@@ -596,6 +606,7 @@ impl PreviewRenderContext {
         // byte-for-byte the pre-integration path.
         let live = self.live_nonblocking;
         let live_tick = self.live_tick;
+        let matte_provider = self.matte_provider.clone();
         if let Some(slot) = self.gpu.as_mut() {
             slot.pipeline.set_live_nonblocking(live);
             slot.pipeline.set_live_tick(live_tick);
@@ -625,6 +636,7 @@ impl PreviewRenderContext {
                 };
                 renderer.set_font_store(Arc::clone(font_store));
                 renderer.set_cancel_flag(Arc::clone(cancel));
+                renderer.set_matte_provider(matte_provider);
                 renderer.set_live_nonblocking(live);
                 renderer.set_live_tick(live_tick);
                 let t0 = Instant::now();
@@ -685,6 +697,27 @@ impl PreviewRenderContext {
     /// exact-position renders keep blocking behavior.
     pub fn set_live_nonblocking(&mut self, live: bool) {
         self.live_nonblocking = live;
+    }
+
+    /// Install (`Some`) or clear (`None`) the matte provider for this context.
+    ///
+    /// Both renderers get it immediately, and every later lazily-created
+    /// renderer or GPU pipeline picks it up from this field — so the shell can
+    /// call it once per matte-staging event, before the renderers exist, and
+    /// never has to re-seat it. Pointer identity decides nothing here: a new
+    /// provider (a freshly staged version of a matte set) replaces the old one
+    /// even when the type is the same.
+    pub fn set_matte_provider(
+        &mut self,
+        provider: Option<Arc<dyn ner_mask_intel::MatteFrameProvider>>,
+    ) {
+        if let Some(renderer) = self.renderer.as_mut() {
+            renderer.set_matte_provider(provider.clone());
+        }
+        if let Some(slot) = self.gpu.as_mut() {
+            slot.pipeline.set_matte_provider(provider.clone());
+        }
+        self.matte_provider = provider;
     }
 
     /// Store the render worker's per-tick counter for correlated fetch
