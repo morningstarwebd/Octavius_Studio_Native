@@ -102,3 +102,53 @@ pub(crate) fn clone_keyframes_for_clip(project: &mut Project, source_id: &str, c
             .insert(clone_id.to_string(), copied);
     }
 }
+
+/// Merge `property -> track` into the clip's keyframe bag in one step. Returns
+/// false only when the payload carries nothing to write, so the caller can
+/// report "not applied" without touching history.
+pub(crate) fn apply_keyframe_track_batch(
+    project: &mut Project,
+    clip_id: &str,
+    tracks: &Value,
+) -> bool {
+    let Some(next) = tracks.as_object() else {
+        return false;
+    };
+    if next.is_empty() {
+        return false;
+    }
+    let entry = project
+        .keyframes_by_clip
+        .entry(clip_id.to_string())
+        .or_insert_with(|| Value::Object(Map::new()));
+    if !entry.is_object() {
+        *entry = Value::Object(Map::new());
+    }
+    let Some(obj) = entry.as_object_mut() else {
+        return false;
+    };
+    for (property, track) in next {
+        obj.insert(property.clone(), track.clone());
+    }
+    true
+}
+
+/// Drop several channels of one clip at once (a deleted mask must lose all six
+/// affine tracks, not five of six). Returns false when nothing was removed.
+pub(crate) fn remove_keyframe_track_batch(
+    project: &mut Project,
+    clip_id: &str,
+    properties: &[String],
+) -> bool {
+    let Some(entry) = project.keyframes_by_clip.get_mut(clip_id) else {
+        return false;
+    };
+    let Some(obj) = entry.as_object_mut() else {
+        return false;
+    };
+    let before = obj.len();
+    for property in properties {
+        obj.remove(property);
+    }
+    obj.len() != before
+}
