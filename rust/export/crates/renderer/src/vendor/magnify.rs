@@ -5,9 +5,6 @@
 //! `magnification` (%), `size` (px), `feather` (px), `opacity` (%),
 //! `mode` (SIMPLE_BLEND: Normal/Add/Screen/Multiply/Overlay).
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: Octavius exposes the full donor control set — `magnification`
 //! (%), `centerX/centerY` (%), `size` (px), `shape` (Circle/Square),
 //! `feather` (px), `opacity` (%), `mode` (SIMPLE_BLEND Normal/Add/Screen/
