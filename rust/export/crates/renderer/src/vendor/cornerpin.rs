@@ -6,9 +6,6 @@
 //!
 //! Donor params: four corner points (default = identity corners).
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors.
-//!
 //! Adaptation: none to the math. Octavius registry/controls for corner pin
 //! are added alongside (percent controls defaulting to the identity
 //! corners); samples outside the quad resolve to transparent exactly like
