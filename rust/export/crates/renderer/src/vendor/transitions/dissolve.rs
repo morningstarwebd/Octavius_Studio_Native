@@ -23,9 +23,6 @@
 //!     and B away from the current pixel, so they cannot run per pixel.
 //!
 //! The donor's maths is verbatim.
-//!
-//! License: MIT OR Apache-2.0, Ac 2026 ArtCraft Team and the FilmCraft
-//! contributors.
 
 use super::frame::{Ctx, Image};
 use super::{
