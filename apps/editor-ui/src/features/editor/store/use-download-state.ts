@@ -55,21 +55,24 @@ function mapNativeState(state: string): string {
 
 // ─── Native export backend ──────────────────────────────────────────────────
 
-async function runNativeExport(snapshot: any): Promise<void> {
+let activeJobId: string | null = null;
+let activeStager: { abort(): Promise<void> } | null = null;
+let activeCancelToken: { cancelled: boolean } | null = null;
+
+async function runNativeExport(
+  snapshot: any,
+  onJobId?: (jobId: string) => void,
+): Promise<void> {
   // Transport selection: Tauri IPC (in-process pipeline) behind the
   // `octavius.exportBackend` flag; legacy WS until the parity gate passes.
   const { resolveExportTransport, tryTauriExport } = await import(
     "../render/tauri-export-adapter"
   );
   const transport = resolveExportTransport();
-  const tryExport =
-    transport === "tauri-ipc"
-      ? tryTauriExport
-      : (await import("../render/native-export-adapter")).tryNativeExport;
 
   console.log(`[Export Native] Starting native export via ${transport}...`);
 
-  const result = await tryExport(snapshot, (progress) => {
+  const onProgress = (progress: any) => {
     console.log(
       `[Export Native] ${progress.state}: ${progress.percent.toFixed(1)}% — ${progress.message}`,
     );
@@ -82,7 +85,15 @@ async function runNativeExport(snapshot: any): Promise<void> {
         exportCurrentFrame: progress.frameIndex,
       }),
     );
-  });
+  };
+
+  const result =
+    transport === "tauri-ipc"
+      ? await tryTauriExport(snapshot, onProgress, undefined, onJobId)
+      : await (await import("../render/native-export-adapter")).tryNativeExport(
+          snapshot,
+          onProgress,
+        );
 
   if (!result) {
     throw new Error("Native export returned no result");
@@ -159,6 +170,16 @@ export function useDownloadState() {
           }),
         );
 
+        // Matte sets live in IndexedDB; the native worker reads files. Stage
+        // every frame the export will request before submitting the job.
+        const cancelToken = { cancelled: false };
+        activeCancelToken = cancelToken;
+        const { createMatteStager } = await import(
+          "../rotoscope/bridge/matte-stage-client"
+        );
+        const stager = createMatteStager({ isCancelled: () => cancelToken.cancelled });
+        activeStager = stager;
+
         try {
           // Gate: an invalid snapshot must abort before reaching native.
           const { validateSnapshot } = await import("../render/shared/snapshot-validator");
@@ -167,17 +188,77 @@ export function useDownloadState() {
             const errors = validation.structural.map((e) => e.message).join(", ");
             throw new Error(`Invalid snapshot: ${errors}`);
           }
-          await runNativeExport(snapshot);
+          await stager.stage({
+            startFrame: snapshot.startFrame,
+            totalFrames: snapshot.totalFrames,
+            fps: snapshot.fps,
+          });
+          if (cancelToken.cancelled) throw new Error("Export cancelled");
+          await runNativeExport(snapshot, (jobId) => {
+            activeJobId = jobId;
+          });
         } catch (error: any) {
-          console.error(`[Export ${backend}] Failed:`, error);
-          void dispatchEditorCommand(
-            setExportStateCmd({
-              exporting: false,
-              exportStage: "error",
-              exportDetail: String(error?.message || error || "Unknown error"),
-            }),
-          );
+          await stager.abort();
+          // `cancelExport` already reported the cancellation; do not turn it
+          // into an error dialog when the aborted stager/worker rejects here.
+          if (cancelToken.cancelled) {
+            void dispatchEditorCommand(
+              setExportStateCmd({
+                exporting: false,
+                displayProgressModal: false,
+                exportStage: "preparing",
+                exportDetail: "Export cancelled",
+              }),
+            );
+          } else {
+            console.error(`[Export ${backend}] Failed:`, error);
+            void dispatchEditorCommand(
+              setExportStateCmd({
+                exporting: false,
+                exportStage: "error",
+                exportDetail: String(error?.message || error || "Unknown error"),
+              }),
+            );
+          }
+        } finally {
+          if (activeStager === stager) activeStager = null;
+          if (activeCancelToken === cancelToken) activeCancelToken = null;
+          activeJobId = null;
         }
+      },
+
+      /**
+       * Cancel the active export: stop a matte transfer in flight, then ask
+       * the native worker to stop at the next frame boundary. Partial output
+       * and staging temp data are cleaned up by the worker / stager.
+       */
+      cancelExport: async () => {
+        if (activeCancelToken) activeCancelToken.cancelled = true;
+        const stager = activeStager;
+        if (stager) {
+          try {
+            await stager.abort();
+          } catch (error) {
+            console.error("[Export] matte staging abort failed", error);
+          }
+        }
+        const jobId = activeJobId;
+        if (jobId) {
+          try {
+            const { cancelTauriExport } = await import("../render/tauri-export-adapter");
+            await cancelTauriExport(jobId);
+          } catch (error) {
+            console.error("[Export] native cancel failed", error);
+          }
+        }
+        void dispatchEditorCommand(
+          setExportStateCmd({
+            exporting: false,
+            displayProgressModal: false,
+            exportStage: "preparing",
+            exportDetail: "Export cancelled",
+          }),
+        );
       },
     },
   };
