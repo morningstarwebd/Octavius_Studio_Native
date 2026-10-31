@@ -18,6 +18,9 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TL_SRC = join(HERE, "../src/features/editor/timeline/timeline.tsx");
+// The move-gesture (flush + commit) lives in its own hook; the guards that used
+// to read timeline.tsx for it follow the code.
+const DRAG_SRC = join(HERE, "../src/features/editor/timeline/timeline-drag-session.ts");
 
 function codeOnly(src: string): string {
 	return src
@@ -103,18 +106,41 @@ test("region 3: drag lane-switch is a destination-lane single pass (Rust commit_
 	// ORIGIN lane — one frame of snap jitter plus a wasted dispatch. Parity
 	// demands: resolve the lane first, snap on the destination lane, commit
 	// position + lane in ONE moveClip.
-	const src = codeOnly(readFileSync(TL_SRC, "utf8"));
+	//
+	// The gesture moved out of timeline.tsx into the drag-session hook, so the
+	// guard reads the module that owns the flush now.
+	const src = codeOnly(readFileSync(DRAG_SRC, "utf8"));
+	// The live-drag flush is the hot path (one pass per animation frame); the
+	// new-lane drop belongs to finalizeDrag and is a single end-of-gesture
+	// commit, so the guards below scope themselves to the flush body.
+	const flushStart = src.search(/const flush = useCallback\(/);
+	const flushBody = src.slice(flushStart, src.indexOf("const flushRef"));
+	assert.ok(flushStart >= 0, "the drag session must own a single flush path");
 	assert.ok(
-		!src.includes("moveClip(dragClipId, clip.display.from, detectedTrackId)"),
-		"lane-switch must not dispatch a lane-only intermediate at the current position",
+		!/moveClip\([^)]*\.display\.from,\s*\w+\)/.test(flushBody),
+		"the flush must not dispatch a lane-only move at the current position — " +
+			"that was the two-pass snap jitter against the origin lane",
+	);
+	// The lane is resolved BEFORE snapping, and the snap is measured against
+	// that destination lane — otherwise the switch frame snaps to the origin.
+	const laneBeforeSnap = flushBody.search(/resolveDragTargetLane\(/);
+	const snapCall = flushBody.search(/snapEngine\.magneticSnap\(/);
+	assert.ok(laneBeforeSnap >= 0, "flush must resolve the destination lane");
+	assert.ok(snapCall > laneBeforeSnap, "the snap must follow the lane resolution");
+	assert.ok(
+		/moveLane \?\? clip\.trackId/.test(flushBody),
+		"magneticSnap must use the destination lane, not the origin lane",
 	);
 	assert.ok(
-		src.includes("snapLane"),
-		"runDragFlush must resolve a snap lane that follows a detected lane switch",
+		/moveClip\(session\.clipId, newStart, moveLane\)/.test(flushBody),
+		"flush must commit position + lane in one moveClip",
 	);
-	assert.ok(
-		src.includes("moveClip(dragClipId, newStart, moveLane)"),
-		"runDragFlush must commit position + lane in one moveClip",
+	// And exactly one dispatch per flush tick: a second leg would be the old
+	// two-pass jitter coming back.
+	assert.equal(
+		(flushBody.match(/engineStore\.dispatch\(/g) ?? []).length,
+		1,
+		"the flush must issue one local move per tick (the commit mirrors natively as one batch)",
 	);
 });
 
