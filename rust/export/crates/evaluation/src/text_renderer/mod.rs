@@ -1,5 +1,6 @@
 pub mod background;
 pub mod blur_raster;
+pub mod bundled_fonts;
 pub mod decorations;
 pub mod font_store;
 pub mod layout;
@@ -11,6 +12,7 @@ mod tests;
 
 pub use background::*;
 pub use blur_raster::*;
+pub use bundled_fonts::*;
 pub(crate) use decorations::*;
 pub use font_store::*;
 pub use layout::*;
