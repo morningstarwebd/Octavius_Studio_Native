@@ -11,9 +11,6 @@
 //! use. The donor's `FxEnv::frame(dt)` neighbour-frame access is realized by
 //! the renderer's `TemporalFrameEnv` (lib.rs), which owns decode caching and
 //! preceding-effect re-application; this module stays a pure pixel/math layer.
-//!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors. Full texts: `LICENSE-MIT`, `LICENSE-APACHE` in this directory.
 
 /// Donor `posterize_time` quantization (temporal.rs:17-19): the clip shows a
 /// new frame only at the effect's frame rate.
