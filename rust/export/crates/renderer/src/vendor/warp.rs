@@ -5,9 +5,6 @@
 //! * `smoothstep`, `blend_simple` — `vfx/mod.rs:230-263`
 //! * `hash_u`, `hash01`, `fade`, `grad3`, `noise3`, `fbm` — `vfx/mod.rs:287-357`
 //!
-//! License: MIT OR Apache-2.0, © 2026 ArtCraft Team and the FilmCraft
-//! contributors (see `LICENSE-MIT`, `LICENSE-APACHE` in this directory).
-//!
 //! Adaptation: verbatim numeric copies. `blend_simple` operates on straight
 //! RGB triples here (donor: straight linear RGB); the caller is responsible
 //! for working in one representation (see `octavius-compat::pixels`).
