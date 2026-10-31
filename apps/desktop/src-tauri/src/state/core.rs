@@ -64,6 +64,10 @@ pub struct AppState {
     /// (`octavius_app::export_manager`) plus the per-job render params the
     /// engine type deliberately doesn't carry.
     pub export: Mutex<ExportQueue>,
+    /// In-flight matte set transfers for export (staging id → stager +
+    /// destination root). Drained by `octavius_matte_stage_finish/abort`.
+    pub(crate) matte_staging:
+        Mutex<HashMap<String, crate::commands::mattes::MatteStagingSession>>,
     /// Fix 6: per-phase render-loop timings, drained by
     /// `octavius_perf_snapshot`. Measurement only ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â nothing reads it on the
     /// render path, so it cannot affect frame behaviour.
@@ -144,6 +148,11 @@ pub struct AppState {
     /// one, so evaluation, rasterization, scaling, and PNG encoding can stop at
     /// the next stage boundary instead of finishing superseded pixels.
     pub(crate) preview_cancel: Mutex<Arc<AtomicBool>>,
+    /// Active mask-tracking runs by request id. `octavius_track_mask_cancel`
+    /// (Stop, or a superseding request for the same mask) flips the flag; the
+    /// tracker stops at the next frame boundary and keeps partial keyframes.
+    pub(crate) mask_track_cancels:
+        Mutex<std::collections::HashMap<String, Arc<AtomicBool>>>,
     /// PREVIEW_FIX 2.5 — dedicated reusable context for paused scrub/still
     /// renders (`octavius_render_frame`). Reuses the evaluator/renderer setup
     /// across one-shot requests instead of paying construction per frame.
@@ -153,6 +162,11 @@ pub struct AppState {
     /// renderer recreated on size change; font store + cancel flag re-seated
     /// per render), and providers/fonts arrive per call via the snapshot.
     pub paused_preview_context: Mutex<octavius_playback::scene::PreviewRenderContext>,
+    /// Matte provider shared by every native preview renderer (live worker,
+    /// paused stills, baked segments) — the preview half of the same staged
+    /// delivery export reads. Rebuilt when a matte set publishes, cloned into
+    /// each render context before it rasterizes; see `state::preview_matte`.
+    pub(crate) preview_matte: Mutex<crate::state::preview_matte::PreviewMatteSlot>,
     /// The one warm GPU device shared by the live worker and paused stills.
     /// `None` until the first successful initialization (published by
     /// whichever context cold-initializes first); empty forever on machines
@@ -267,6 +281,7 @@ impl AppState {
             audio_sources: Mutex::new(Vec::new()),
             frame_cache: Mutex::new(frame_cache),
             export: Mutex::new(ExportQueue::default()),
+            matte_staging: Mutex::new(HashMap::new()),
             perf: PerfCounters::default(),
             media: MediaProviderCache::new(
                 std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
@@ -283,6 +298,8 @@ impl AppState {
             preview_raster_scale_milli: AtomicU32::new(1000),
             preview_sink_us_ema: AtomicU64::new(0),
             preview_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
+            mask_track_cancels: Mutex::new(std::collections::HashMap::new()),
+            preview_matte: Mutex::new(crate::state::preview_matte::PreviewMatteSlot::default()),
             // Paused stills reuse the process-wide warm device when one exists
             // and stay on the identical CPU path otherwise: a one-shot seek
             // never pays cold GPU acquisition, and the fail-loudly fetch
