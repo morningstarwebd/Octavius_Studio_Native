@@ -7,6 +7,7 @@ pub mod effects;
 pub mod frame;
 pub mod layout;
 pub mod mask;
+pub mod mask_resolved;
 #[cfg(test)]
 mod tests;
 pub mod transitions;
@@ -18,5 +19,6 @@ pub use effects::*;
 pub use frame::*;
 pub use layout::*;
 pub use mask::*;
+pub use mask_resolved::*;
 pub use transitions::*;
 pub use typography::*;
