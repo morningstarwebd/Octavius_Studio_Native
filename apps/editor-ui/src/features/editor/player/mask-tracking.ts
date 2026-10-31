@@ -14,7 +14,7 @@
  * preview and native preview / export agree.
  */
 
-import type { Mask } from "../engine/engine-core";
+import type { Mask, MaskPoint } from "../engine/engine-core";
 import { sampleKeyframeTrack } from "../engine/keyframe-engine";
 import { getKeyframesDirect } from "../store/use-keyframe-store";
 import { MASK_TRACK_KEY_PREFIX } from "../render/export/types";
@@ -135,6 +135,89 @@ export function sampleMaskTrackAffine(
 }
 
 /**
+ * Sample animated scalar mask properties (feather, expansion, opacity, rotation, etc.)
+ * at clip-local time for live DOM preview and handle synchronization.
+ */
+export function sampleMaskProperties(
+	clipId: string,
+	mask: Mask,
+	clipLocalMs: number,
+): Mask {
+	const tracks = getKeyframesDirect()[clipId];
+	if (!tracks) return mask;
+	const prefix = `${MASK_TRACK_PREFIX}${mask.id}.`;
+
+	const sample = (prop: string, fallback: number): number => {
+		const track = tracks[prefix + prop];
+		if (!track || track.keyframes.length === 0) return fallback;
+		return sampleKeyframeTrack(track, clipLocalMs);
+	};
+
+	let changed = false;
+	const next: Mask = { ...mask };
+
+	if (tracks[prefix + "feather"]) {
+		next.feather = sample("feather", mask.feather);
+		changed = true;
+	}
+	if (tracks[prefix + "expansion"]) {
+		next.expansion = sample("expansion", mask.expansion);
+		changed = true;
+	}
+	if (tracks[prefix + "opacity"]) {
+		next.opacity = sample("opacity", mask.opacity);
+		changed = true;
+	}
+	if (tracks[prefix + "rotation"]) {
+		next.rotation = sample("rotation", mask.rotation ?? 0);
+		changed = true;
+	}
+	if (tracks[prefix + "cornerRadius"]) {
+		next.cornerRadius = sample("cornerRadius", mask.cornerRadius);
+		changed = true;
+	}
+	if (mask.type === "oval") {
+		if (tracks[prefix + "positionX"]) {
+			next.centerX = sample("positionX", mask.centerX);
+			changed = true;
+		}
+		if (tracks[prefix + "positionY"]) {
+			next.centerY = sample("positionY", mask.centerY);
+			changed = true;
+		}
+		if (tracks[prefix + "scaleX"] || tracks[prefix + "width"]) {
+			const w = sample("scaleX", sample("width", mask.radiusX * 2));
+			next.radiusX = w / 2;
+			changed = true;
+		}
+		if (tracks[prefix + "scaleY"] || tracks[prefix + "height"]) {
+			const h = sample("scaleY", sample("height", mask.radiusY * 2));
+			next.radiusY = h / 2;
+			changed = true;
+		}
+	} else if (mask.type === "rectangle") {
+		if (tracks[prefix + "positionX"] || tracks[prefix + "x"]) {
+			next.x = sample("positionX", sample("x", mask.x));
+			changed = true;
+		}
+		if (tracks[prefix + "positionY"] || tracks[prefix + "y"]) {
+			next.y = sample("positionY", sample("y", mask.y));
+			changed = true;
+		}
+		if (tracks[prefix + "scaleX"] || tracks[prefix + "width"]) {
+			next.width = sample("scaleX", sample("width", mask.width));
+			changed = true;
+		}
+		if (tracks[prefix + "scaleY"] || tracks[prefix + "height"]) {
+			next.height = sample("scaleY", sample("height", mask.height));
+			changed = true;
+		}
+	}
+
+	return changed ? next : mask;
+}
+
+/**
  * Map a mask's canvas-pixel geometry through the tracked affine.
  *
  * Fractions are taken against the DOM element size (the canvas the mask was
@@ -206,4 +289,51 @@ function handle(
 ): { x: number; y: number } {
 	const [x, y] = mapPoint(p.x, p.y);
 	return { x, y };
+}
+
+/**
+ * Sample animated Bézier path geometry at clipLocalMs.
+ * Linearly interpolates corresponding point coordinates and handles when topologies match.
+ */
+export function sampleMaskPath(mask: Mask, clipLocalMs: number): MaskPoint[] {
+	const kfs = mask.pathKeyframes;
+	if (!kfs || kfs.length === 0) {
+		return mask.points;
+	}
+	if (kfs.length === 1 || clipLocalMs <= kfs[0].time) {
+		return kfs[0].points;
+	}
+	if (clipLocalMs >= kfs[kfs.length - 1].time) {
+		return kfs[kfs.length - 1].points;
+	}
+	let idx = 0;
+	for (let i = 0; i < kfs.length - 1; i++) {
+		if (clipLocalMs >= kfs[i].time && clipLocalMs <= kfs[i + 1].time) {
+			idx = i;
+			break;
+		}
+	}
+	const k0 = kfs[idx];
+	const k1 = kfs[idx + 1];
+	const dt = k1.time - k0.time;
+	const t = dt > 1e-6 ? (clipLocalMs - k0.time) / dt : 0;
+	if (k0.points.length !== k1.points.length) {
+		return t < 0.5 ? k0.points : k1.points;
+	}
+	const lerp = (a: number, b: number) => a + (b - a) * t;
+	return k0.points.map((p0, i) => {
+		const p1 = k1.points[i];
+		const p: MaskPoint = {
+			id: p0.id ?? p1.id,
+			x: lerp(p0.x, p1.x),
+			y: lerp(p0.y, p1.y),
+		};
+		if (p0.handleIn && p1.handleIn) {
+			p.handleIn = { x: lerp(p0.handleIn.x, p1.handleIn.x), y: lerp(p0.handleIn.y, p1.handleIn.y) };
+		}
+		if (p0.handleOut && p1.handleOut) {
+			p.handleOut = { x: lerp(p0.handleOut.x, p1.handleOut.x), y: lerp(p0.handleOut.y, p1.handleOut.y) };
+		}
+		return p;
+	});
 }

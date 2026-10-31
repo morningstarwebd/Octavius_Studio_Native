@@ -47,6 +47,7 @@ ner-effects = { path = "../export/crates/effects" }
 ner-preflight = { path = "../export/crates/preflight" }
 ner-render-graph = { path = "../export/crates/render-graph" }
 ner-forensic = { path = "../export/crates/forensic" }
+ner-curves = { path = "../export/crates/curves" }
 cpal = "0.15"
 
 [profile.release]

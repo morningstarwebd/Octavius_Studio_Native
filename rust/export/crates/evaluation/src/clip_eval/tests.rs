@@ -135,6 +135,40 @@ fn evaluate_masks_empty_when_absent() {
 }
 
 #[test]
+fn evaluate_masks_resolves_reusable_mask_asset() {
+    let clip = make_clip(serde_json::json!({
+        "maskAssets": {
+            "assets": [{
+                "id": "asset-shared-1",
+                "name": "Shared Custom Mask",
+                "mask": {
+                    "type": "custom",
+                    "points": [{"x": 0.2, "y": 0.2}, {"x": 0.8, "y": 0.2}, {"x": 0.5, "y": 0.8}],
+                    "feather": 0.12,
+                    "expansion": 0.04,
+                    "inverted": true,
+                    "opacity": 0.85
+                }
+            }]
+        },
+        "masks": {
+            "masks": [{
+                "id": "instance-1",
+                "maskAssetId": "asset-shared-1"
+            }]
+        }
+    }));
+    let masks = evaluate_masks(&clip, None, 0.0);
+    assert_eq!(masks.len(), 1);
+    assert_eq!(masks[0].mask_type, MaskShape::Custom);
+    assert_eq!(masks[0].points.len(), 3);
+    assert_eq!(masks[0].feather_norm, 0.12);
+    assert_eq!(masks[0].expansion_norm, 0.04);
+    assert!(masks[0].inverted);
+    assert_eq!(masks[0].opacity, 0.85);
+}
+
+#[test]
 fn evaluate_masks_applies_tracked_affine() {
     // One mask, tracked +10% of the frame width by 1000 ms.
     let clip = make_clip(serde_json::json!({
@@ -523,6 +557,8 @@ fn square_custom_mask(expansion_norm: f64) -> Mask {
         expansion_norm,
         points: vec![(0.3, 0.3), (0.7, 0.3), (0.7, 0.7), (0.3, 0.7)],
         matte: None,
+        bezier_path: None,
+        path_keyframes: Vec::new(),
     }
 }
 
@@ -596,12 +632,41 @@ fn mask_polygon_expansion_composes_with_feather() {
         expansion_norm: 0.1, // +10px dilation
         points: vec![(0.3, 0.3), (0.7, 0.3), (0.7, 0.7), (0.3, 0.7)],
         matte: None,
+        bezier_path: None,
+        path_keyframes: Vec::new(),
     };
     let s = mask.coverage_at(0.80, 0.5, 100.0, 100.0);
     assert!(
         (s - 0.5).abs() < 1e-6,
         "coverage at the dilated boundary = 0.5, got {s}"
     );
+}
+
+#[test]
+fn mask_bezier_path_evaluates_adaptive_sdf() {
+    let circle_path = ner_mask_intel::BezierPath::ellipse([0.5, 0.5], [0.2, 0.2]);
+    let mask = Mask {
+        mask_type: MaskShape::Custom,
+        x: 0.5,
+        y: 0.5,
+        width: 0.0,
+        height: 0.0,
+        rotation: 0.0,
+        inverted: false,
+        combine: Default::default(),
+        feather_norm: 0.0,
+        corner_radius: 0.0,
+        opacity: 1.0,
+        expansion_norm: 0.0,
+        points: Vec::new(),
+        matte: None,
+        bezier_path: Some(circle_path),
+        path_keyframes: Vec::new(),
+    };
+    assert!(mask.is_pixel_inside(0.5, 0.5));
+    assert_eq!(mask.coverage_at(0.5, 0.5, 100.0, 100.0), 1.0);
+    assert!(!mask.is_pixel_inside(0.9, 0.9));
+    assert_eq!(mask.coverage_at(0.9, 0.9, 100.0, 100.0), 0.0);
 }
 
 #[test]
@@ -1149,4 +1214,112 @@ fn transform_and_effect_samplers_agree_on_the_same_track() {
         rendered.transform.x, direct,
         "the transform path and the shared sampler must produce the same value"
     );
+}
+
+#[test]
+fn mask_asset_scope_guarantees_nested_and_concurrent_safety() {
+    use crate::effect_eval::context::{clip_mask_assets, MaskAssetScope};
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+
+    // 1. Initial state is None
+    assert_eq!(clip_mask_assets(), None);
+
+    // 2. Outer scope
+    let outer_asset = serde_json::json!([{ "id": "mask-outer", "type": "rect" }]);
+    {
+        let _outer_scope = MaskAssetScope::enter(Some(outer_asset.clone()));
+        assert_eq!(clip_mask_assets(), Some(outer_asset.clone()));
+
+        // 3. Nested inner scope
+        let inner_asset = serde_json::json!([{ "id": "mask-inner", "type": "ellipse" }]);
+        {
+            let _inner_scope = MaskAssetScope::enter(Some(inner_asset.clone()));
+            assert_eq!(clip_mask_assets(), Some(inner_asset.clone()));
+        }
+
+        // 4. Inner scope dropped -> Outer scope restored
+        assert_eq!(clip_mask_assets(), Some(outer_asset.clone()));
+    }
+
+    // 5. Outer scope dropped -> Restored to None
+    assert_eq!(clip_mask_assets(), None);
+
+    // 6. Concurrency / Parallel isolation test across threads
+    let barrier = Arc::new(Barrier::new(4));
+    let mut handles = vec![];
+
+    for i in 0..4 {
+        let b = Arc::clone(&barrier);
+        handles.push(thread::spawn(move || {
+            let thread_asset = serde_json::json!([{ "id": format!("thread-{}", i), "val": i }]);
+            {
+                let _scope = MaskAssetScope::enter(Some(thread_asset.clone()));
+                b.wait(); // sync threads
+                assert_eq!(clip_mask_assets(), Some(thread_asset.clone()));
+            }
+            assert_eq!(clip_mask_assets(), None);
+        }));
+    }
+
+    for h in handles {
+        h.join().unwrap();
+    }
+}
+
+#[test]
+fn multiple_effects_resolve_the_same_reusable_mask_asset() {
+    let shared_asset = serde_json::json!([
+        {
+            "id": "shared-asset-1",
+            "type": "rectangle",
+            "x": 0.25,
+            "y": 0.25,
+            "width": 0.5,
+            "height": 0.5,
+            "feather": 12.0
+        }
+    ]);
+
+    let mut clip = make_clip(serde_json::json!({
+        "maskAssets": shared_asset
+    }));
+
+    clip.effects = vec![
+        ner_protocol::snapshot::Effect {
+            id: "fx-brightness".to_string(),
+            kind: "brightness".to_string(),
+            enabled: true,
+            params: [
+                ("brightness".to_string(), serde_json::json!(0.5)),
+                ("effectMasks".to_string(), serde_json::json!({
+                    "masks": [{ "maskAssetId": "shared-asset-1" }]
+                })),
+            ].into_iter().collect(),
+        },
+        ner_protocol::snapshot::Effect {
+            id: "fx-blur".to_string(),
+            kind: "gaussian-blur".to_string(),
+            enabled: true,
+            params: [
+                ("radius".to_string(), serde_json::json!(10.0)),
+                ("effectMasks".to_string(), serde_json::json!({
+                    "masks": [{ "maskAssetId": "shared-asset-1" }]
+                })),
+            ].into_iter().collect(),
+        },
+    ];
+
+    let mut p = project();
+    p.clips = vec![clip.clone()];
+    let evaluated = evaluate_clip(&p, &clip, &ctx_at(0.0), 0, false).expect("evaluates");
+
+    assert_eq!(evaluated.effects.len(), 2);
+    // Both effects resolved the shared asset
+    assert_eq!(evaluated.effects[0].masks.len(), 1);
+    assert_eq!(evaluated.effects[1].masks.len(), 1);
+    assert!(evaluated.effects[0].masks[0].feather_norm > 0.0);
+    assert!(evaluated.effects[1].masks[0].feather_norm > 0.0);
+    assert_eq!(evaluated.effects[0].masks[0].mask_type, MaskShape::Rectangle);
+    assert_eq!(evaluated.effects[1].masks[0].mask_type, MaskShape::Rectangle);
 }

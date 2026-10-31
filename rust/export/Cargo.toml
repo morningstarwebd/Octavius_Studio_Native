@@ -17,6 +17,7 @@ members = [
     "crates/render-graph",
     "crates/forensic",
     "crates/mask-intel",
+    "crates/curves",
     "tests",
 ]
 exclude = [
@@ -130,6 +131,7 @@ ner-preflight = { path = "crates/preflight" }
 ner-render-graph = { path = "crates/render-graph" }
 ner-forensic = { path = "crates/forensic" }
 ner-mask-intel = { path = "crates/mask-intel" }
+ner-curves = { path = "crates/curves" }
 
 [profile.release]
 opt-level = 3

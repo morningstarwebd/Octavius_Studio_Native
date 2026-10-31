@@ -8,6 +8,44 @@ thread_local! {
     static CLIP_MS: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
     static SEQUENCE_FPS: std::cell::Cell<f64> = const { std::cell::Cell::new(30.0) };
     static CLIP_NAME: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    static CLIP_MASK_ASSETS: std::cell::RefCell<Option<serde_json::Value>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Set by the clip evaluator per frame: the owning clip's shared mask assets bag.
+pub fn set_clip_mask_assets(assets: Option<serde_json::Value>) {
+    CLIP_MASK_ASSETS.with(|c| *c.borrow_mut() = assets);
+}
+
+/// RAII guard providing evaluation-scoped mask asset resolution.
+/// Restores the previous mask assets on drop, guaranteeing safety under
+/// nested clip evaluations, error unwinding, and thread reuse.
+pub struct MaskAssetScope {
+    prev: Option<serde_json::Value>,
+}
+
+impl MaskAssetScope {
+    pub fn enter(assets: Option<serde_json::Value>) -> Self {
+        let prev = CLIP_MASK_ASSETS.with(|c| {
+            let mut b = c.borrow_mut();
+            let old = b.take();
+            *b = assets;
+            old
+        });
+        Self { prev }
+    }
+}
+
+impl Drop for MaskAssetScope {
+    fn drop(&mut self) {
+        CLIP_MASK_ASSETS.with(|c| {
+            *c.borrow_mut() = self.prev.take();
+        });
+    }
+}
+
+/// Get the active clip's shared mask assets.
+pub fn clip_mask_assets() -> Option<serde_json::Value> {
+    CLIP_MASK_ASSETS.with(|c| c.borrow().clone())
 }
 
 /// Set by the clip evaluator per frame: the owning clip's duration in ms.

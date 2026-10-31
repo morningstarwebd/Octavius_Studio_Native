@@ -6,7 +6,6 @@ use ner_mask_intel::{
 };
 use ner_snapshot::{Clip, KeyframeTrack};
 
-use crate::keyframe_eval;
 use crate::types::*;
 
 /// The three clocks a matte can be authored against (see [`MatteTimeDomain`]).
@@ -22,14 +21,8 @@ pub struct MaskTimes {
 }
 
 impl MaskTimes {
-    /// All clocks collapse to one value — the legacy behaviour used when no
-    /// timeline context is available (unit tests, effect-only callers).
     pub fn at_clip(ms: f64) -> Self {
-        Self {
-            clip_ms: ms,
-            source_ms: ms,
-            timeline_ms: ms,
-        }
+        Self { clip_ms: ms, source_ms: ms, timeline_ms: ms }
     }
 
     pub fn for_domain(&self, domain: MatteTimeDomain) -> f64 {
@@ -54,7 +47,20 @@ pub fn evaluate_masks_timed(
     keyframes: Option<&HashMap<String, KeyframeTrack>>,
     times: MaskTimes,
 ) -> Vec<Mask> {
-    parse_mask_bag_timed(clip.details.get("masks"), keyframes, times)
+    parse_mask_bag_timed_with_assets(
+        clip.details.get("masks"),
+        clip.details.get("maskAssets"),
+        keyframes,
+        times,
+    )
+}
+
+fn find_asset<'a>(v: &'a serde_json::Value, id: &str) -> Option<&'a serde_json::Value> {
+    let list = v.as_array().or_else(|| v.get("assets").and_then(|a| a.as_array()))?;
+    list.iter().find(|i| {
+        i.get("id").and_then(|x| x.as_str()) == Some(id)
+            || i.get("maskAssetId").and_then(|x| x.as_str()) == Some(id)
+    })
 }
 
 /// Parse a canonical mask bag (`{ masks: [...] }` — the ClipMasks schema used
@@ -82,6 +88,16 @@ pub fn parse_mask_bag_timed(
     keyframes: Option<&HashMap<String, KeyframeTrack>>,
     times: MaskTimes,
 ) -> Vec<Mask> {
+    parse_mask_bag_timed_with_assets(value, None, keyframes, times)
+}
+
+/// Timed mask parse with optional reusable mask asset lookup.
+pub fn parse_mask_bag_timed_with_assets(
+    value: Option<&serde_json::Value>,
+    assets_val: Option<&serde_json::Value>,
+    keyframes: Option<&HashMap<String, KeyframeTrack>>,
+    times: MaskTimes,
+) -> Vec<Mask> {
     let time_ms = times.clip_ms;
     let masks_obj = match value.and_then(|v| v.as_object()) {
         Some(obj) => obj,
@@ -92,6 +108,13 @@ pub fn parse_mask_bag_timed(
         None => return Vec::new(),
     };
 
+    let thread_assets = if assets_val.is_none() {
+        crate::effect_eval::clip_mask_assets()
+    } else {
+        None
+    };
+    let effective_assets = assets_val.or(thread_assets.as_ref());
+
     let mut result = Vec::new();
     for m in mask_list {
         // Disabled masks are skipped — matches the preview (`getMaskStyle`
@@ -99,13 +122,32 @@ pub fn parse_mask_bag_timed(
         if m.get("enabled").and_then(|v| v.as_bool()) == Some(false) {
             continue;
         }
-        let matte = parse_matte_input(m, times);
-        let mask_type_str = match m.get("type").and_then(|v| v.as_str()) {
+
+        let asset_id_opt = m
+            .get("maskAssetId")
+            .or_else(|| m.get("assetId"))
+            .and_then(|v| v.as_str());
+
+        let asset_src_opt = asset_id_opt.and_then(|aid| {
+            effective_assets
+                .and_then(|aval| find_asset(aval, aid))
+                .map(|a| a.get("mask").filter(|v| v.is_object()).unwrap_or(a))
+        });
+
+        let matte = parse_matte_input(m, times)
+            .or_else(|| asset_src_opt.and_then(|src| parse_matte_input(src, times)));
+
+        let mask_type_str = m
+            .get("type")
+            .or_else(|| asset_src_opt.and_then(|src| src.get("type")))
+            .and_then(|v| v.as_str())
+            .or_else(|| if matte.is_some() { Some("matte") } else { None });
+
+        let mask_type_str = match mask_type_str {
             Some(t) => t,
-            // A matte entry may omit `type` entirely; geometry is unused.
-            None if matte.is_some() => "matte",
             None => continue,
         };
+
         let mask_shape = match mask_type_str {
             "oval" | "ellipse" => MaskShape::Oval,
             "rectangle" | "rect" => MaskShape::Rectangle,
@@ -115,8 +157,13 @@ pub fn parse_mask_bag_timed(
             "matte" => MaskShape::Rectangle,
             _ => continue,
         };
-        let points: Vec<(f64, f64)> = m
+
+        let raw_points = m
             .get("points")
+            .filter(|v| v.as_array().map(|a| !a.is_empty()).unwrap_or(false))
+            .or_else(|| asset_src_opt.and_then(|src| src.get("points")));
+
+        let points: Vec<(f64, f64)> = raw_points
             .and_then(|v| v.as_array())
             .map(|arr| {
                 arr.iter()
@@ -128,44 +175,91 @@ pub fn parse_mask_bag_timed(
                     .collect()
             })
             .unwrap_or_default();
+
+        let bezier_path: Option<ner_mask_intel::BezierPath> = m
+            .get("path")
+            .or_else(|| m.get("bezierPath"))
+            .or_else(|| asset_src_opt.and_then(|src| src.get("path").or_else(|| src.get("bezierPath"))))
+            .and_then(|v| serde_json::from_value(v.clone()).ok());
+
+        let path_keyframes: Vec<crate::types::PathKeyframe> = m
+            .get("pathKeyframes")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|kf| {
+                        let id = kf.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        let time_ms = kf.get("time").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                        let interpolation = kf.get("interpolation").and_then(|v| v.as_str()).map(|s| s.to_string());
+                        let path: ner_mask_intel::BezierPath = kf
+                            .get("bezierPath")
+                            .or_else(|| kf.get("path"))
+                            .and_then(|p| serde_json::from_value(p.clone()).ok())?;
+                        Some(crate::types::PathKeyframe { id, time_ms, path, interpolation })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let get_f64 = |k: &str, def: f64| -> f64 {
+            m.get(k)
+                .or_else(|| asset_src_opt.and_then(|s| s.get(k)))
+                .and_then(|v| v.as_f64())
+                .unwrap_or(def)
+        };
+        let get_bool = |k: &str, def: bool| -> bool {
+            m.get(k)
+                .or_else(|| asset_src_opt.and_then(|s| s.get(k)))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(def)
+        };
+
+        let x = get_f64("x", 0.5);
+        let y = get_f64("y", 0.5);
+        let width = get_f64("width", 0.0);
+        let height = get_f64("height", 0.0);
+        let rotation = get_f64("rotation", 0.0);
+        let inverted = get_bool("inverted", false);
+        let feather_norm = get_f64("feather", 0.0);
+        let corner_radius = get_f64("cornerRadius", 0.0);
+        let opacity = get_f64("opacity", 1.0);
+        let expansion_norm = get_f64("expansion", 0.0);
+
+        let combine = m
+            .get("combine")
+            .or_else(|| m.get("mode"))
+            .or_else(|| asset_src_opt.and_then(|s| s.get("combine").or_else(|| s.get("mode"))))
+            .and_then(|v| v.as_str())
+            .and_then(CombineMode::from_wire)
+            .unwrap_or(CombineMode::Lighten);
+
         let mut mask = Mask {
             mask_type: mask_shape,
-            x: m.get("x").and_then(|v| v.as_f64()).unwrap_or(0.5),
-            y: m.get("y").and_then(|v| v.as_f64()).unwrap_or(0.5),
-            width: m.get("width").and_then(|v| v.as_f64()).unwrap_or(0.0),
-            height: m.get("height").and_then(|v| v.as_f64()).unwrap_or(0.0),
-            rotation: m.get("rotation").and_then(|v| v.as_f64()).unwrap_or(0.0),
-            inverted: m.get("inverted").and_then(|v| v.as_bool()).unwrap_or(false),
-            // Mask combination mode. `combine` is the canonical key; `mode` is
-            // accepted so the wire format can follow the donor project. Absent
-            // or unknown values fall back to Lighten (= the legacy union), so
-            // existing projects keep their exact output.
-            combine: m
-                .get("combine")
-                .or_else(|| m.get("mode"))
-                .and_then(|v| v.as_str())
-                .and_then(CombineMode::from_wire)
-                .unwrap_or(CombineMode::Lighten),
-            feather_norm: m.get("feather").and_then(|v| v.as_f64()).unwrap_or(0.0),
-            corner_radius: m
-                .get("cornerRadius")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0),
-            opacity: m.get("opacity").and_then(|v| v.as_f64()).unwrap_or(1.0),
-            // Pen/polygon expansion as a fraction of the element width. Absent
-            // (legacy fixtures / oval/rect, whose expansion is pre-applied into
-            // their geometry) means 0.
-            expansion_norm: m.get("expansion").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            x,
+            y,
+            width,
+            height,
+            rotation,
+            inverted,
+            combine,
+            feather_norm,
+            corner_radius,
+            opacity,
+            expansion_norm,
             points,
             matte,
+            bezier_path,
+            path_keyframes,
         };
-        // Matte frames are already tracked; applying the geometry affine would
-        // move a shape that is not sampled.
-        if mask.matte.is_none() {
-            if let Some(id) = m.get("id").and_then(|v| v.as_str()) {
-                apply_tracked_affine(&mut mask, id, keyframes, time_ms);
-            }
-        }
+
+        let mask_id = m.get("id").and_then(|v| v.as_str());
+        super::mask_anim::apply_mask_keyframes(
+            &mut mask,
+            mask_id,
+            asset_id_opt,
+            keyframes,
+            time_ms,
+        );
         result.push(mask);
     }
     result
@@ -230,65 +324,4 @@ fn parse_matte_input(m: &serde_json::Value, times: MaskTimes) -> Option<MatteInp
             .and_then(MissingMattePolicy::from_wire)
             .unwrap_or_default(),
     })
-}
-
-/// Sample the `mask.{id}.a|b|c|d|tx|ty` tracks and map the mask geometry.
-///
-/// The affine lives in element-fraction space, matching the canonical mask
-/// build above. Oval/rect only consume the similarity's center + axis scale
-/// (the canonical mask has no rotation channel shared with the DOM preview,
-/// which renders via `ellipse()`/`rect()`); custom paths consume the full
-/// affine, which is why freeform tracking (including rotation) stays exact.
-fn apply_tracked_affine(
-    mask: &mut Mask,
-    mask_id: &str,
-    keyframes: Option<&HashMap<String, KeyframeTrack>>,
-    time_ms: f64,
-) {
-    let Some(tracks) = keyframes else {
-        return;
-    };
-    let prefix = format!("mask.{mask_id}.");
-    let sample = |suffix: &str, default: f64| -> f64 {
-        tracks
-            .get(&format!("{prefix}{suffix}"))
-            .map(|t| keyframe_eval::sample_track(t, time_ms))
-            .unwrap_or(default)
-    };
-    if !tracks.contains_key(&format!("{prefix}a")) {
-        return;
-    }
-    let (a, b, c, d) = (sample("a", 1.0), sample("b", 0.0), sample("c", 0.0), sample("d", 1.0));
-    let (tx, ty) = (sample("tx", 0.0), sample("ty", 0.0));
-    let is_identity = (a - 1.0).abs() < 1e-9
-        && b.abs() < 1e-9
-        && c.abs() < 1e-9
-        && (d - 1.0).abs() < 1e-9
-        && tx.abs() < 1e-9
-        && ty.abs() < 1e-9;
-    if is_identity {
-        return;
-    }
-
-    let (cx, cy) = (mask.x, mask.y);
-    let ncx = a * cx + c * cy + tx;
-    let ncy = b * cx + d * cy + ty;
-
-    match mask.mask_type {
-        MaskShape::Custom => {
-            for p in mask.points.iter_mut() {
-                *p = (a * p.0 + c * p.1 + tx, b * p.0 + d * p.1 + ty);
-            }
-            mask.x = ncx;
-            mask.y = ncy;
-        }
-        _ => {
-            // Column norms = the transformed axis lengths (uniform scale for
-            // the tracker's similarity steps, degenerate-safe via max()).
-            mask.width *= (a * a + b * b).sqrt().max(1e-9);
-            mask.height *= (c * c + d * d).sqrt().max(1e-9);
-            mask.x = ncx;
-            mask.y = ncy;
-        }
-    }
 }

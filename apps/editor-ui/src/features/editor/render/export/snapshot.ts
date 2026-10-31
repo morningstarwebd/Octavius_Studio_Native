@@ -206,7 +206,7 @@ export function createExportSnapshot(projectOverride?: Project): ExportSnapshot 
       console.warn(`[Snapshot] Dropping orphaned keyframe tracks for deleted clip ${clipId}`);
       continue;
     }
-    keyframesByClip[clipId] = canonicalizeClipKeyframes(clipId, propMap, clipsById.get(clipId));
+    keyframesByClip[clipId] = canonicalizeClipKeyframes(clipId, propMap, clipsById.get(clipId), width, height);
   }
 
   // Copy fonts (strip to essentials). Runtime font data is keyed by `family`;

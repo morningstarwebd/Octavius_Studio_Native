@@ -45,6 +45,7 @@ import {
   BUILTIN_PROPERTIES,
   resolvePropertyDefinition,
   resolveEffectParamDef,
+  resolveMaskParamDef,
   parseEffectPropertyId,
   isEffectPropertyId,
   makeEffectPropertyId,
@@ -319,7 +320,7 @@ function domainsCompatible(a: PropertyId, b: PropertyId): boolean {
  * tracks + the property registry. No per-effect conditionals, ever.
  * ────────────────────────────────────────────────────────────────────────────── */
 
-export type PropertyGroup = "motion" | "crop" | "audio" | "adjustments" | "effects" | "other";
+export type PropertyGroup = "motion" | "crop" | "audio" | "adjustments" | "effects" | "masks" | "other";
 
 export interface DiscoveredProperty {
   /** Canonical property path. */
@@ -332,6 +333,9 @@ export interface DiscoveredProperty {
   effectId?: string;
   effectKind?: string;
   effectName?: string;
+  /** Present for mask params. */
+  maskId?: string;
+  maskName?: string;
 }
 
 function builtinGroup(id: string): PropertyGroup {
@@ -351,23 +355,45 @@ export function getAnimatedPropertiesForClip(clipId: string): DiscoveredProperty
   if (!clipKFs) return [];
 
   let effectsById: Map<string, { kind: string } > | null = null;
+  let masksById: Map<string, { name: string } > | null = null;
   try {
-    const clip = (engineStore.getState() as { clips?: Record<string, { appliedEffects?: { id: string; kind: string }[] }> }).clips?.[clipId];
+    const clip = (engineStore.getState() as { clips?: Record<string, { appliedEffects?: { id: string; kind: string }[]; details?: { masks?: { masks?: { id: string; name: string }[] } } }> }).clips?.[clipId];
     if (clip?.appliedEffects) {
       effectsById = new Map(clip.appliedEffects.map((e) => [e.id, e]));
     }
+    const maskList = clip?.details?.masks?.masks;
+    if (maskList) {
+      masksById = new Map(maskList.map((m) => [m.id, m]));
+    }
   } catch {
     effectsById = null;
+    masksById = null;
   }
 
   const out: DiscoveredProperty[] = [];
   for (const [path, track] of Object.entries(clipKFs)) {
     if (!track || track.keyframes.length === 0) continue;
 
-    // Mask-path tracking channels are surfaced by the mask inspector (Track
-    // buttons + per-keyframe navigation); six raw affine lanes in the
-    // keyframe panel would be noise, and the exporter reads them directly.
-    if (path.startsWith("mask.")) continue;
+    if (path.startsWith("mask.")) {
+      const parts = path.split(".");
+      if (parts.length >= 3) {
+        const maskId = parts[1];
+        const channel = parts.slice(2).join(".");
+        const maskObj = masksById?.get(maskId);
+        const maskName = maskObj?.name ?? `Mask ${maskId.slice(0, 4)}`;
+        const def = resolveMaskParamDef(maskId, channel);
+        out.push({
+          path,
+          label: `${maskName} • ${def.label}`,
+          group: "masks",
+          track,
+          def,
+          maskId,
+          maskName,
+        });
+        continue;
+      }
+    }
 
     if (isBuiltInProperty(path)) {
       out.push({

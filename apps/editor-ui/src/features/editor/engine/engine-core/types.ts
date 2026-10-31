@@ -1,4 +1,4 @@
-﻿/**
+/**
  * engine/engine-core.ts — FIXED
  *
  * REVIEW FIXES:
@@ -506,6 +506,7 @@ export function normalizeMaskCombine(value: unknown): MaskCombineMode {
 }
 
 export interface MaskPoint {
+  id?: string;
   x: number;
   y: number;
   /** Bezier handle going INTO this point (from the previous segment) */
@@ -536,12 +537,27 @@ export interface Mask {
   points: MaskPoint[];
   closed: boolean;
   // Mask properties
+  rotation?: number;
   feather: number;
   opacity: number;
   expansion: number;
   inverted: boolean;
   /** How this mask combines with earlier masks. Absent = `lighten` (legacy union). */
   combine?: MaskCombineMode;
+  /** Optional structured path keyframes for vertex-wise pen animation */
+  pathKeyframes?: Array<{
+    id: string;
+    time: number;
+    points: MaskPoint[];
+    closed?: boolean;
+    interpolation?: string;
+  }>;
+  /** Interactive prompt points for intelligent segmentation (normalized 0..1 or canvas coords) */
+  promptPoints?: Array<{
+    x: number;
+    y: number;
+    positive: boolean;
+  }>;
   /**
    * Additive matte-source contract. When `matteSetId` is present the native
    * runtime resolves a per-frame matte for that set and the matte replaces
@@ -554,6 +570,8 @@ export interface Mask {
   matteVersion?: number;
   /** Logical mask-asset identity (diagnostics/registry); optional. */
   matteAssetId?: string;
+  /** Reusable project mask asset reference ID for multi-effect sharing. */
+  maskAssetId?: string;
   /** Source timestamp in microseconds; defaults to the clip-local frame time. */
   mattePtsUs?: number;
   /**

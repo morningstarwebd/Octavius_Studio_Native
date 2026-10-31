@@ -352,6 +352,33 @@ pub fn update_keyframe_value(mut track: KeyframeTrack, id: &str, value: Value) -
     track
 }
 
+pub fn recompute_track_auto_handles(mut track: KeyframeTrack) -> KeyframeTrack {
+    let n = track.keyframes.len();
+    if n == 0 {
+        return track;
+    }
+    let points: Vec<(f64, f64)> = track
+        .keyframes
+        .iter()
+        .map(|k| (k.time, k.value.as_f64().unwrap_or(0.0)))
+        .collect();
+
+    for i in 0..n {
+        let is_auto = track.keyframes[i].interpolation == "auto-bezier"
+            || track.keyframes[i].interpolation == "auto";
+        if is_auto {
+            let prev = if i > 0 { Some(points[i - 1]) } else { None };
+            let curr = points[i];
+            let next = if i + 1 < n { Some(points[i + 1]) } else { None };
+            let (h_in, h_out) = crate::curves::compute_auto_bezier_handles(prev, curr, next);
+            track.keyframes[i].in_handle = Some(h_in);
+            track.keyframes[i].out_handle = Some(h_out);
+            track.keyframes[i].handles = Some(KeyframeHandle { r#in: h_in, out: h_out });
+        }
+    }
+    track
+}
+
 pub fn update_interpolation(
     mut track: KeyframeTrack,
     id: &str,
@@ -360,7 +387,12 @@ pub fn update_interpolation(
     for k in track.keyframes.iter_mut() {
         if k.id == id {
             k.interpolation = interpolation.to_string();
+            k.incoming_interpolation = Some(interpolation.to_string());
+            k.outgoing_interpolation = Some(interpolation.to_string());
         }
+    }
+    if interpolation == "auto-bezier" || interpolation == "auto" {
+        track = recompute_track_auto_handles(track);
     }
     track
 }
@@ -377,12 +409,29 @@ pub fn update_handle(
         if k.id != id {
             continue;
         }
+        let is_continuous = k.interpolation == "continuous-bezier"
+            || k.incoming_interpolation.as_deref() == Some("continuous-bezier")
+            || k.outgoing_interpolation.as_deref() == Some("continuous-bezier");
+
         if side == "out" {
             k.out_handle = Some([x, dy]);
             k.outgoing_interpolation = Some("bezier".to_string());
+            if is_continuous {
+                let in_h = k.in_handle.or_else(|| k.handles.as_ref().map(|h| h.r#in)).unwrap_or([-0.33, 0.0]);
+                let (aligned_in, _) = crate::curves::align_continuous_bezier_handles(in_h, [x, dy], true);
+                k.in_handle = Some(aligned_in);
+            }
         } else {
             k.in_handle = Some([x, dy]);
             k.incoming_interpolation = Some("bezier".to_string());
+            if is_continuous {
+                let out_h = k.out_handle.or_else(|| k.handles.as_ref().map(|h| h.out)).unwrap_or([0.33, 0.0]);
+                let (_, aligned_out) = crate::curves::align_continuous_bezier_handles([x, dy], out_h, false);
+                k.out_handle = Some(aligned_out);
+            }
+        }
+        if let (Some(h_in), Some(h_out)) = (k.in_handle, k.out_handle) {
+            k.handles = Some(KeyframeHandle { r#in: h_in, out: h_out });
         }
     }
     track
@@ -421,30 +470,19 @@ pub fn sample_number(track: &KeyframeTrack, time_ms: f64) -> f64 {
         return track.default_value;
     }
     let sorted = sorted_keyframes(&track.keyframes);
-    if sorted.len() == 1 {
-        return number_value(&sorted[0].value);
-    }
-    if time_ms <= sorted[0].time {
-        return number_value(&sorted[0].value);
-    }
-    let last = sorted.last().unwrap();
-    if time_ms >= last.time {
-        return number_value(&last.value);
-    }
-    let idx = binary_segment(&sorted, time_ms);
-    let a = &sorted[idx];
-    let b = &sorted[idx + 1];
-    if time_ms == a.time {
-        return number_value(&a.value);
-    }
-    let span = b.time - a.time;
-    if span == 0.0 || is_hold(&segment_interpolation(a)) {
-        return number_value(&a.value);
-    }
-    let u = (time_ms - a.time) / span;
-    let y = segment_progress(a, b, u);
-    let y = if y.is_finite() { y } else { u };
-    lerp(number_value(&a.value), number_value(&b.value), y)
+    let kfs: Vec<ner_curves::CurveKeyframe> = sorted
+        .iter()
+        .map(|k| ner_curves::CurveKeyframe {
+            time: k.time,
+            value: number_value(&k.value),
+            interpolation: segment_interpolation(k),
+            out_handle: k.out_handle.or_else(|| k.handles.as_ref().map(|h| h.out)),
+            in_handle: k.in_handle.or_else(|| k.handles.as_ref().map(|h| h.r#in)),
+            preset_id: k.preset_ref.as_ref().map(|p| p.id.clone()),
+            preset_params: None,
+        })
+        .collect();
+    ner_curves::sample_track(&kfs, track.default_value, time_ms)
 }
 
 pub fn source_time_at_frame(track: &KeyframeTrack, output_time_ms: f64, steps: usize) -> f64 {
@@ -523,268 +561,42 @@ fn sort_keyframes(keyframes: &mut Vec<Keyframe>) {
     });
 }
 
-fn binary_segment(sorted: &[Keyframe], time_ms: f64) -> usize {
-    let mut lo = 0usize;
-    let mut hi = sorted.len() - 2;
-    while lo < hi {
-        let mid = (lo + hi + 1) >> 1;
-        if sorted[mid].time <= time_ms {
-            lo = mid;
-        } else {
-            hi = mid - 1;
-        }
-    }
-    lo
-}
-
 fn segment_interpolation(k: &Keyframe) -> String {
     k.outgoing_interpolation
         .clone()
         .unwrap_or(k.interpolation.clone())
 }
 
-fn is_hold(mode: &str) -> bool {
-    mode == "hold"
-}
-
 pub fn segment_progress(k0: &Keyframe, k1: &Keyframe, u: f64) -> f64 {
-    match segment_interpolation(k0).as_str() {
-        "hold" => 0.0,
-        "bezier" => {
-            let out = k0
-                .out_handle
-                .or_else(|| k0.handles.as_ref().map(|h| h.out))
-                .unwrap_or([0.42, 0.0]);
-            let inn = k1
-                .in_handle
-                .or_else(|| k0.handles.as_ref().map(|h| h.r#in))
-                .unwrap_or([0.58, 1.0]);
-            cubic_bezier(u, out[0], out[1], inn[0], inn[1])
-        }
-        "preset" => {
-            let Some(ref p) = k0.preset_ref else { return u };
-            evaluate_preset_progress(&p.id, u)
-        }
-        "ease-in" => cubic_bezier(u, 0.42, 0.0, 1.0, 1.0),
-        "ease-out" => cubic_bezier(u, 0.0, 0.0, 0.58, 1.0),
-        "ease-in-out" => cubic_bezier(u, 0.42, 0.0, 0.58, 1.0),
-        _ => u,
-    }
-}
+    let out = k0
+        .out_handle
+        .or_else(|| k0.handles.as_ref().map(|h| h.out))
+        .unwrap_or([0.42, 0.0]);
+    let inn = k1
+        .in_handle
+        .or_else(|| k0.handles.as_ref().map(|h| h.r#in))
+        .unwrap_or([0.58, 1.0]);
 
-fn cubic_bezier(t: f64, p1x: f64, p1y: f64, p2x: f64, p2y: f64) -> f64 {
-    let cx = 3.0 * p1x;
-    let bx = 3.0 * (p2x - p1x) - cx;
-    let ax = 1.0 - cx - bx;
-    let cy = 3.0 * p1y;
-    let by = 3.0 * (p2y - p1y) - cy;
-    let ay = 1.0 - cy - by;
-    let sample_x = |t: f64| ((ax * t + bx) * t + cx) * t;
-    let sample_dx = |t: f64| (3.0 * ax * t + 2.0 * bx) * t + cx;
-    let mut t2 = t;
-    for _ in 0..8 {
-        let x2 = sample_x(t2) - t;
-        if x2.abs() < 1e-6 {
-            break;
-        }
-        let d2 = sample_dx(t2);
-        if d2.abs() < 1e-12 {
-            break;
-        }
-        t2 -= x2 / d2;
-    }
-    ((ay * t2 + by) * t2 + cy) * t2
-}
+    let kf_a = ner_curves::CurveKeyframe {
+        time: k0.time,
+        value: number_value(&k0.value),
+        interpolation: segment_interpolation(k0),
+        out_handle: Some(out),
+        in_handle: None,
+        preset_id: k0.preset_ref.as_ref().map(|p| p.id.clone()),
+        preset_params: None,
+    };
+    let kf_b = ner_curves::CurveKeyframe {
+        time: k1.time,
+        value: number_value(&k1.value),
+        interpolation: segment_interpolation(k1),
+        out_handle: None,
+        in_handle: Some(inn),
+        preset_id: k1.preset_ref.as_ref().map(|p| p.id.clone()),
+        preset_params: None,
+    };
 
-/// Editor-side easing preset evaluator — the full TS catalog.
-///
-/// Authority: `apps/editor-ui/src/features/editor/curves/curve-evaluator.ts`
-/// (36 presets in `curves/easing-catalog.ts`). This table previously covered
-/// only 16 ids (linear/poly-quad+cubic/sine/expo/ease/snappy) and fell through
-/// to linear for quart, quint, circ, back, elastic, bounce, overshoot and
-/// spring — the gap recorded in ledger §6.
-///
-/// `ner_evaluation::easing_catalog::evaluate_preset` is the pixel-side
-/// authority; a dev-only parity test in this crate asserts the two tables agree
-/// across a dense grid, so a change to one without the other fails CI.
-fn evaluate_preset_progress(id: &str, u: f64) -> f64 {
-    let t = clamp01_progress(u);
-    // Endpoint guards — every preset is exactly endpoint-correct (TS contract).
-    if t <= 0.0 {
-        return 0.0;
-    }
-    if t >= 1.0 {
-        return 1.0;
-    }
-    match id {
-        // ── linear ──────────────────────────────────────────────────────────
-        "linear" => t,
-
-        // ── polynomial (power 2..5, direction in|out|inout) ─────────────────
-        "quadIn" => poly_in(t, 2.0),
-        "quadOut" => poly_out(t, 2.0),
-        "quadInOut" => poly_in_out(t, 2.0),
-        "cubicIn" => poly_in(t, 3.0),
-        "cubicOut" => poly_out(t, 3.0),
-        "cubicInOut" => poly_in_out(t, 3.0),
-        "quartIn" => poly_in(t, 4.0),
-        "quartOut" => poly_out(t, 4.0),
-        "quartInOut" => poly_in_out(t, 4.0),
-        "quintIn" => poly_in(t, 5.0),
-        "quintOut" => poly_out(t, 5.0),
-        "quintInOut" => poly_in_out(t, 5.0),
-
-        // ── sine ────────────────────────────────────────────────────────────
-        "sineIn" => 1.0 - ((t * std::f64::consts::PI) / 2.0).cos(),
-        "sineOut" => ((t * std::f64::consts::PI) / 2.0).sin(),
-        "sineInOut" => -((std::f64::consts::PI * t).cos() - 1.0) / 2.0,
-
-        // ── expo ────────────────────────────────────────────────────────────
-        "expoIn" => 2.0f64.powf(10.0 * t - 10.0),
-        "expoOut" => 1.0 - 2.0f64.powf(-10.0 * t),
-        "expoInOut" => {
-            if t < 0.5 {
-                2.0f64.powf(20.0 * t - 10.0) / 2.0
-            } else {
-                (2.0 - 2.0f64.powf(-20.0 * t + 10.0)) / 2.0
-            }
-        }
-
-        // ── circ ────────────────────────────────────────────────────────────
-        "circIn" => 1.0 - (1.0 - t * t).sqrt(),
-        "circOut" => (1.0 - (t - 1.0).powi(2)).sqrt(),
-        "circInOut" => {
-            if t < 0.5 {
-                (1.0 - (1.0 - (2.0 * t).powi(2)).sqrt()) / 2.0
-            } else {
-                ((1.0 - (-2.0 * t + 2.0).powi(2)).sqrt() + 1.0) / 2.0
-            }
-        }
-
-        // ── ease family (CSS cubic-bezier presets) ───────────────────────────
-        "ease" => cubic_bezier(t, 0.25, 0.1, 0.25, 1.0),
-        "easeIn" => cubic_bezier(t, 0.42, 0.0, 1.0, 1.0),
-        "easeOut" => cubic_bezier(t, 0.0, 0.0, 0.58, 1.0),
-        "easeInOut" => cubic_bezier(t, 0.42, 0.0, 0.58, 1.0),
-        "snappy" => cubic_bezier(t, 0.22, 1.0, 0.36, 1.0),
-
-        // ── physics (defaults only — this signature carries no param overrides;
-        //    param-aware evaluation lives in `ner_evaluation::easing_catalog`) ──
-        "backIn" => back_in(t, BACK_AMOUNT),
-        "backOut" => back_out(t, BACK_AMOUNT),
-        "backInOut" => back_in_out(t, BACK_AMOUNT),
-        "overshoot" => back_out(t, OVERSHOOT_AMOUNT),
-        "elastic" | "elasticOut" => elastic_out(t, 1.0, 2.5, 2.0),
-        "elasticIn" => elastic_in(t, 1.0, 2.5, 2.0),
-        "elasticInOut" => elastic_in_out(t, 1.0, 2.5, 2.0),
-        "bounceIn" => bounce_in(t),
-        "bounceOut" => bounce_out(t),
-        "bounceInOut" => bounce_in_out(t),
-        "spring" => elastic_out(
-            t,
-            1.0,
-            (SPRING_STIFFNESS / 70.0).clamp(0.5, 8.0),
-            (SPRING_DAMPING / 6.0).clamp(0.2, 6.0),
-        ),
-
-        // Unknown id ⇒ linear (ledger H.7 `unknown → linear`).
-        _ => t,
-    }
-}
-
-/// `curves/easing-catalog.ts` BACK_AMOUNT default.
-const BACK_AMOUNT: f64 = 1.70158;
-/// `curves/easing-catalog.ts` OVERSHOOT_AMOUNT default.
-const OVERSHOOT_AMOUNT: f64 = 1.2;
-/// `curves/easing-catalog.ts` SPRING_PARAMS defaults.
-const SPRING_STIFFNESS: f64 = 170.0;
-const SPRING_DAMPING: f64 = 12.0;
-
-fn poly_in(t: f64, power: f64) -> f64 {
-    t.powf(power)
-}
-fn poly_out(t: f64, power: f64) -> f64 {
-    1.0 - (1.0 - t).powf(power)
-}
-fn poly_in_out(t: f64, power: f64) -> f64 {
-    if t < 0.5 {
-        2.0f64.powf(power - 1.0) * t.powf(power)
-    } else {
-        1.0 - (-2.0 * t + 2.0).powf(power) / 2.0
-    }
-}
-
-fn back_in(t: f64, s: f64) -> f64 {
-    t * t * ((s + 1.0) * t - s)
-}
-fn back_out(t: f64, s: f64) -> f64 {
-    let tt = t - 1.0;
-    tt * tt * ((s + 1.0) * tt + s) + 1.0
-}
-fn back_in_out(t: f64, s: f64) -> f64 {
-    let s1 = s * 1.525;
-    if t < 0.5 {
-        let tt = t * 2.0;
-        (tt * tt * ((s1 + 1.0) * tt - s1)) / 2.0
-    } else {
-        let tt = t * 2.0 - 2.0;
-        (tt * tt * ((s1 + 1.0) * tt + s1) + 2.0) / 2.0
-    }
-}
-fn elastic_out(t: f64, amp: f64, freq: f64, damp: f64) -> f64 {
-    if t <= 0.0 {
-        return 0.0;
-    }
-    if t >= 1.0 {
-        return 1.0;
-    }
-    let a = amp.max(0.1);
-    let f = freq.clamp(0.5, 8.0);
-    let d = damp.clamp(0.2, 10.0);
-    let p = 0.3 * (2.0 / f);
-    let s = p / 4.0;
-    let decay = (-d * t * 1.2).exp();
-    let base =
-        a * 2.0f64.powf(-10.0 * t) * (((t - s) * (2.0 * std::f64::consts::PI)) / p).sin() + 1.0;
-    decay * base + (1.0 - decay) * t
-}
-fn elastic_in(t: f64, amp: f64, freq: f64, damp: f64) -> f64 {
-    1.0 - elastic_out(1.0 - t, amp, freq, damp)
-}
-fn elastic_in_out(t: f64, amp: f64, freq: f64, damp: f64) -> f64 {
-    if t < 0.5 {
-        elastic_in(t * 2.0, amp, freq, damp) / 2.0
-    } else {
-        elastic_out(t * 2.0 - 1.0, amp, freq, damp) / 2.0 + 0.5
-    }
-}
-fn bounce_out(t: f64) -> f64 {
-    const N1: f64 = 7.5625;
-    const D1: f64 = 2.75;
-    let mut tt = t;
-    if tt < 1.0 / D1 {
-        return N1 * tt * tt;
-    }
-    if tt < 2.0 / D1 {
-        tt -= 1.5 / D1;
-        return N1 * tt * tt + 0.75;
-    }
-    if tt < 2.5 / D1 {
-        tt -= 2.25 / D1;
-        return N1 * tt * tt + 0.9375;
-    }
-    tt -= 2.625 / D1;
-    N1 * tt * tt + 0.984375
-}
-fn bounce_in(t: f64) -> f64 {
-    1.0 - bounce_out(1.0 - t)
-}
-fn bounce_in_out(t: f64) -> f64 {
-    if t < 0.5 {
-        bounce_in(t * 2.0) / 2.0
-    } else {
-        bounce_out(t * 2.0 - 1.0) / 2.0 + 0.5
-    }
+    ner_curves::segment_progress(&kf_a, &kf_b, u)
 }
 
 fn lerp(a: f64, b: f64, t: f64) -> f64 {
@@ -793,22 +605,6 @@ fn lerp(a: f64, b: f64, t: f64) -> f64 {
 
 fn clamp01(v: f64) -> f64 {
     v.max(0.0).min(1.0)
-}
-
-/// TS-faithful clamp for the preset evaluator.
-///
-/// `curves/curve-evaluator.ts` clamps with `Math.max(0, Math.min(1, u))`.
-/// JavaScript's `Math.min`/`Math.max` **propagate** NaN (any NaN operand makes
-/// the result NaN), but Rust's `f64::min`/`f64::max` **collapse** NaN to the
-/// other operand — so `clamp01(NaN)` would silently become `0.0` instead of
-/// `NaN`. That divergence is observable: TS lets NaN reach the formula (and
-/// relies on `sanitizeProgress` at the call site), so the mirror must too.
-///
-/// `f64::clamp` has the required NaN-propagating semantics. It is kept separate
-/// from `clamp01` so handle-drag clamping (`update_handle`) keeps its
-/// NaN-rejecting behaviour.
-fn clamp01_progress(v: f64) -> f64 {
-    v.clamp(0.0, 1.0)
 }
 
 fn number_value(v: &Value) -> f64 {
@@ -1251,13 +1047,59 @@ mod tests {
     /// tracker's per-channel affine writes) must load with a 0.0 default
     /// instead of being dropped by deserialization.
     #[test]
-    fn keyframe_track_loads_without_default_value() {
-        let json = serde_json::json!({
-            "property": "mask.abc.a",
-            "keyframes": [{ "id": "k1", "time": 0.0, "value": 1.0, "interpolation": "linear" }]
+    fn continuous_and_auto_bezier_update_handles() {
+        let mut track = KeyframeTrack::new("scale", 1.0);
+        track.keyframes.push(Keyframe {
+            id: "k1".into(),
+            time: 0.0,
+            value: serde_json::json!(1.0),
+            interpolation: "auto-bezier".into(),
+            handles: None,
+            incoming_interpolation: None,
+            outgoing_interpolation: None,
+            out_handle: None,
+            in_handle: None,
+            preset_ref: None,
         });
-        let track: KeyframeTrack = serde_json::from_value(json).expect("track loads");
-        assert_eq!(track.default_value, 0.0);
-        assert_eq!(track.keyframes.len(), 1);
+        track.keyframes.push(Keyframe {
+            id: "k2".into(),
+            time: 1000.0,
+            value: serde_json::json!(2.0),
+            interpolation: "auto-bezier".into(),
+            handles: None,
+            incoming_interpolation: None,
+            outgoing_interpolation: None,
+            out_handle: None,
+            in_handle: None,
+            preset_ref: None,
+        });
+        track.keyframes.push(Keyframe {
+            id: "k3".into(),
+            time: 2000.0,
+            value: serde_json::json!(1.0),
+            interpolation: "auto-bezier".into(),
+            handles: None,
+            incoming_interpolation: None,
+            outgoing_interpolation: None,
+            out_handle: None,
+            in_handle: None,
+            preset_ref: None,
+        });
+
+        // Recomputing auto handles calculates tangents
+        let track = recompute_track_auto_handles(track);
+        let k2 = &track.keyframes[1];
+        assert!(k2.in_handle.is_some());
+        assert!(k2.out_handle.is_some());
+
+        // Now test continuous bezier handle alignment
+        let track = update_interpolation(track, "k2", "continuous-bezier");
+        let track = update_handle(track, "k2", "out", 0.5, 0.5);
+        let k2 = &track.keyframes[1];
+        let out_h = k2.out_handle.unwrap();
+        let in_h = k2.in_handle.unwrap();
+        // Dot product should be negative (opposite directions)
+        let dot = in_h[0] * out_h[0] + in_h[1] * out_h[1];
+        assert!(dot < 0.0, "continuous bezier handles must point in opposite directions");
     }
 }

@@ -59,12 +59,16 @@ export interface NativeMaskKeyframe {
 	height: number;
 	points: [number, number][];
 	inliers: number;
+	state?: string;
+	confidence?: number;
 }
 
 export interface NativeMaskTrackResult {
 	keyframes: NativeMaskKeyframe[];
 	lastTrackedFrame: number;
 	lostReason: string | null;
+	state?: string;
+	confidence?: number;
 }
 
 export interface TrackMaskRequest {

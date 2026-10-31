@@ -10,6 +10,7 @@ import { hasMaskTrack, maskTrackSeedTimeMs } from "./mask-tracking-actions";
 import { MaskPropertyRow } from "./mask-property-row";
 import { MaskContextMenu } from "./mask-context-menu";
 import { MaskTrackControls } from "./mask-track-controls";
+import { MaskIntelligentControls } from "./mask-intelligent-controls";
 
 export interface SingleMaskEditorProps {
   mask: Mask;
@@ -184,6 +185,12 @@ export const SingleMaskEditor: React.FC<SingleMaskEditorProps> = ({
             </div>
           </div>
 
+          <MaskIntelligentControls
+            mask={mask}
+            clipId={clipId}
+            onUpdate={onUpdate}
+          />
+
           {mask.type !== "custom" && (
             <>
               <MaskPropertyRow
@@ -192,6 +199,8 @@ export const SingleMaskEditor: React.FC<SingleMaskEditorProps> = ({
                 min={0}
                 max={canvasWidth}
                 defaultValue={canvasWidth / 2}
+                clipId={clipId}
+                propertyKey={`mask.${mask.id}.positionX`}
                 onChange={(v) =>
                   mask.type === "oval"
                     ? handleParamChange("centerX", v)
@@ -204,6 +213,8 @@ export const SingleMaskEditor: React.FC<SingleMaskEditorProps> = ({
                 min={0}
                 max={canvasHeight}
                 defaultValue={canvasHeight / 2}
+                clipId={clipId}
+                propertyKey={`mask.${mask.id}.positionY`}
                 onChange={(v) =>
                   mask.type === "oval"
                     ? handleParamChange("centerY", v)
@@ -216,6 +227,8 @@ export const SingleMaskEditor: React.FC<SingleMaskEditorProps> = ({
                 min={2}
                 max={canvasWidth}
                 defaultValue={canvasWidth * 0.6}
+                clipId={clipId}
+                propertyKey={`mask.${mask.id}.width`}
                 onChange={(v) =>
                   mask.type === "oval"
                     ? handleParamChange("radiusX", Math.max(1, v / 2))
@@ -228,6 +241,8 @@ export const SingleMaskEditor: React.FC<SingleMaskEditorProps> = ({
                 min={2}
                 max={canvasHeight}
                 defaultValue={canvasHeight * 0.6}
+                clipId={clipId}
+                propertyKey={`mask.${mask.id}.height`}
                 onChange={(v) =>
                   mask.type === "oval"
                     ? handleParamChange("radiusY", Math.max(1, v / 2))
@@ -243,6 +258,8 @@ export const SingleMaskEditor: React.FC<SingleMaskEditorProps> = ({
             min={0}
             max={300}
             defaultValue={0}
+            clipId={clipId}
+            propertyKey={`mask.${mask.id}.feather`}
             onChange={(v) => handleParamChange("feather", v)}
           />
 
@@ -253,6 +270,8 @@ export const SingleMaskEditor: React.FC<SingleMaskEditorProps> = ({
             max={100}
             unit="%"
             defaultValue={100}
+            clipId={clipId}
+            propertyKey={`mask.${mask.id}.opacity`}
             onChange={(v) => handleParamChange("opacity", v)}
           />
 
@@ -262,6 +281,8 @@ export const SingleMaskEditor: React.FC<SingleMaskEditorProps> = ({
             min={-300}
             max={300}
             defaultValue={0}
+            clipId={clipId}
+            propertyKey={`mask.${mask.id}.expansion`}
             onChange={(v) => handleParamChange("expansion", v)}
           />
 

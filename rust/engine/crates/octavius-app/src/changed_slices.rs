@@ -135,6 +135,16 @@ pub fn changed_slices(cmd: &EditorCommand) -> Vec<String> {
         EditorCommand::TrimClip { .. } | EditorCommand::TrimClipEdge { .. } => {
             &[SLICE_CLIPS, SLICE_TRACKS, SLICE_TRANSITIONS]
         }
+        EditorCommand::OverwriteClip { .. } => &[
+            SLICE_CLIPS,
+            SLICE_TRACKS,
+            SLICE_KEYFRAMES_BY_CLIP,
+            SLICE_TRANSITIONS,
+            SLICE_UI,
+        ],
+        EditorCommand::RollClip { .. } => &[SLICE_CLIPS, SLICE_TRACKS, SLICE_TRANSITIONS],
+        EditorCommand::SlipClip { .. } => &[SLICE_CLIPS],
+        EditorCommand::SlideClip { .. } => &[SLICE_CLIPS, SLICE_TRACKS, SLICE_TRANSITIONS],
         EditorCommand::SetClipLabel { .. } => &[SLICE_CLIPS],
         EditorCommand::LinkClips { .. } | EditorCommand::UnlinkClips { .. } => &[SLICE_CLIPS],
         EditorCommand::MergeClips { .. } | EditorCommand::UnmergeClip { .. } => {

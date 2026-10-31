@@ -20,9 +20,13 @@
 //! and future segmentation backends without cycle risk.
 
 pub mod asset;
+pub mod backend;
 pub mod cache;
 pub mod combine;
 pub mod error;
+pub mod geometry;
+pub mod inference;
+pub mod manifest;
 pub mod matte;
 pub mod matte_input;
 pub mod provider;
@@ -35,9 +39,18 @@ pub mod store;
 pub mod time;
 
 pub use asset::{CorrectionEvent, CorrectionKind, MaskAsset, MatteSettings, TrackingSettings};
+pub use backend::{
+    BackendCapabilities, MockSegmentationBackend, SegmentationBackend, SegmentationRequest,
+    SegmentationResult, TrackStatusReport, TrackingState,
+};
 pub use cache::{cache_key, CacheEntry, MatteCache};
 pub use combine::{combine_stack, CombineMode};
 pub use error::{MaskError, MaskResult};
+pub use geometry::{BezierPath, PathVertex, KAPPA};
+pub use inference::{NativePromptSegmentationEngine, QualityMode};
+pub use manifest::{
+    compute_file_sha256, ModelInstallState, ModelManifest, ModelPackManager, ModelStatusReport,
+};
 pub use matte::{f16_to_f32, f32_to_f16, MatteFormat, MatteFrame};
 pub use matte_input::{
     MatteAlpha, MatteInput, MatteTimeDomain, MissingMattePolicy, ResolvedMatte,

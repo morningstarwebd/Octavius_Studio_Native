@@ -152,3 +152,47 @@ test("scale expansion stays numeric after typed-value widening", () => {
   assert.deepEqual(out.scaleX.keyframes.map((k) => k.value), [1, 2]);
   assert.deepEqual(out.scaleY.keyframes.map((k) => k.value), [1, 2]);
 });
+
+test("mask property keyframes are normalized into element fractions", () => {
+  const maskId = "mask_test";
+  const tracks: Record<string, KeyframeTrack> = {
+    [`mask.${maskId}.opacity`]: {
+      property: `mask.${maskId}.opacity`,
+      keyframes: [kf({ time: 0, value: 80 })],
+      defaultValue: 100,
+    },
+    [`mask.${maskId}.feather`]: {
+      property: `mask.${maskId}.feather`,
+      keyframes: [kf({ time: 0, value: 192 })],
+      defaultValue: 0,
+    },
+    [`mask.${maskId}.positionX`]: {
+      property: `mask.${maskId}.positionX`,
+      keyframes: [kf({ time: 0, value: 960 })],
+      defaultValue: 0,
+    },
+    [`mask.${maskId}.positionY`]: {
+      property: `mask.${maskId}.positionY`,
+      keyframes: [kf({ time: 0, value: 540 })],
+      defaultValue: 0,
+    },
+    [`mask.${maskId}.rotation`]: {
+      property: `mask.${maskId}.rotation`,
+      keyframes: [kf({ time: 0, value: 45 })],
+      defaultValue: 0,
+    },
+    [`mask.${maskId}.a`]: {
+      property: `mask.${maskId}.a`,
+      keyframes: [kf({ time: 0, value: 1.0 })],
+      defaultValue: 1.0,
+    },
+  };
+
+  const out = canonicalizeClipKeyframes("clip-1", tracks, makeClip(), 1920, 1080);
+  assert.equal(out[`mask.${maskId}.opacity`].keyframes[0].value, 0.8);
+  assert.equal(out[`mask.${maskId}.feather`].keyframes[0].value, 0.1);
+  assert.equal(out[`mask.${maskId}.positionX`].keyframes[0].value, 0.5);
+  assert.equal(out[`mask.${maskId}.positionY`].keyframes[0].value, 0.5);
+  assert.equal(out[`mask.${maskId}.rotation`].keyframes[0].value, 45);
+  assert.equal(out[`mask.${maskId}.a`].keyframes[0].value, 1.0);
+});

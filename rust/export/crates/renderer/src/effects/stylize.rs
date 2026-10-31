@@ -1,4 +1,5 @@
 use crate::*;
+use rayon::prelude::*;
 
 /// Logo Cutout (`vendor::color`, donor `color::logo_cutout`): background
 /// differencing matte with fringe unmultiply and optional invert.
@@ -56,44 +57,49 @@ pub fn apply_logo_cutout(
 /// `f32` (donor `Image` convention via `dec` on unpremultiplied colour).
 pub(crate) fn load_linear_premult(pixels: &[u8]) -> Vec<f32> {
     let mut buf = vec![0.0f32; pixels.len()];
-    for (i, p) in pixels.chunks_exact(4).enumerate() {
-        let a = p[3] as f32 / 255.0;
-        let c = vendor::stylize::dec([
-            p[0] as f32 / 255.0,
-            p[1] as f32 / 255.0,
-            p[2] as f32 / 255.0,
-        ]);
-        buf[i * 4] = c[0] * a;
-        buf[i * 4 + 1] = c[1] * a;
-        buf[i * 4 + 2] = c[2] * a;
-        buf[i * 4 + 3] = a;
-    }
+    buf.par_chunks_exact_mut(4)
+        .zip(pixels.par_chunks_exact(4))
+        .for_each(|(out, p)| {
+            let a = p[3] as f32 / 255.0;
+            let c = vendor::stylize::dec([
+                p[0] as f32 / 255.0,
+                p[1] as f32 / 255.0,
+                p[2] as f32 / 255.0,
+            ]);
+            out[0] = c[0] * a;
+            out[1] = c[1] * a;
+            out[2] = c[2] * a;
+            out[3] = a;
+        });
     buf
 }
 
 /// Store a linear-light premultiplied `f32` buffer back to straight sRGB
 /// `u8` (donor `enc` on unpremultiplied colour).
 pub(crate) fn store_linear_premult(pixels: &mut [u8], buf: &[f32]) {
-    for (p, px) in pixels.chunks_exact_mut(4).zip(buf.chunks_exact(4)) {
-        let a = px[3].clamp(0.0, 1.0);
-        if a <= 1e-6 {
-            p[0] = 0;
-            p[1] = 0;
-            p[2] = 0;
-            p[3] = 0;
-            continue;
-        }
-        p[0] = (vendor::stylize::linear_to_srgb((px[0] / a).clamp(0.0, 1.0)) * 255.0)
-            .round()
-            .clamp(0.0, 255.0) as u8;
-        p[1] = (vendor::stylize::linear_to_srgb((px[1] / a).clamp(0.0, 1.0)) * 255.0)
-            .round()
-            .clamp(0.0, 255.0) as u8;
-        p[2] = (vendor::stylize::linear_to_srgb((px[2] / a).clamp(0.0, 1.0)) * 255.0)
-            .round()
-            .clamp(0.0, 255.0) as u8;
-        p[3] = (a * 255.0).round().clamp(0.0, 255.0) as u8;
-    }
+    pixels
+        .par_chunks_exact_mut(4)
+        .zip(buf.par_chunks_exact(4))
+        .for_each(|(p, px)| {
+            let a = px[3].clamp(0.0, 1.0);
+            if a <= 1e-6 {
+                p[0] = 0;
+                p[1] = 0;
+                p[2] = 0;
+                p[3] = 0;
+                return;
+            }
+            p[0] = (vendor::stylize::linear_to_srgb((px[0] / a).clamp(0.0, 1.0)) * 255.0)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            p[1] = (vendor::stylize::linear_to_srgb((px[1] / a).clamp(0.0, 1.0)) * 255.0)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            p[2] = (vendor::stylize::linear_to_srgb((px[2] / a).clamp(0.0, 1.0)) * 255.0)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            p[3] = (a * 255.0).round().clamp(0.0, 255.0) as u8;
+        });
 }
 
 /// Brush Strokes (`vendor::stylize`): painterly directional strokes with

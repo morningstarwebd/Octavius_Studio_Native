@@ -9,6 +9,7 @@ use super::types::*;
 
 pub mod compositing;
 pub mod geometry;
+pub mod mask_anim;
 pub mod masks;
 pub mod source_time;
 pub mod transform;
@@ -24,7 +25,8 @@ mod tests;
 pub use compositing::{compute_z_index, evaluate_compositing};
 pub use geometry::{clip_duration_ms, evaluate_crop, evaluate_shape};
 pub use masks::{
-    evaluate_masks, evaluate_masks_timed, parse_mask_bag, parse_mask_bag_timed, MaskTimes,
+    evaluate_masks, evaluate_masks_timed, parse_mask_bag, parse_mask_bag_timed,
+    parse_mask_bag_timed_with_assets, MaskTimes,
 };
 pub use transform::{evaluate_transform, get_keyframe_value};
 pub use typography::evaluate_typography;
@@ -234,6 +236,7 @@ pub fn evaluate_clip(
     // stay in the project/audio snapshot for the mixer; they are excluded
     // here, not deleted. Unknown kinds are also excluded from pixels and
     // must be reported at validation time (see preflight stage-aware check).
+    let _mask_scope = super::effect_eval::MaskAssetScope::enter(clip.details.get("maskAssets").cloned());
     let effects: Vec<EvaluatedEffect> = clip
         .effects
         .iter()

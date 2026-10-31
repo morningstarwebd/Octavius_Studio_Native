@@ -30,6 +30,7 @@
 use super::color::{linear_to_srgb, srgb_to_linear};
 use super::keying::{hsl_to_rgb, rgb_to_hsl};
 use crate::{load_linear_premult, store_linear_premult};
+use rayon::prelude::*;
 
 /// Normalize a 0..255 sRGB channel triple to 0..1.
 fn norm255(c: [f32; 3]) -> [f32; 3] {
@@ -69,23 +70,25 @@ pub fn grid(
     let (w, _h) = (width as usize, height as usize);
     let (ox, oy) = (width as f32 / 2.0, height as f32 / 2.0);
     let mut px = load_linear_premult(pixels);
-    for (y, row) in px.chunks_exact_mut(w * 4).enumerate() {
-        for x in 0..w {
-            // Donor: mirrored modulo distance to the cell edge.
-            let gx =
-                ((x as f32 - ox).rem_euclid(size)).min(size - (x as f32 - ox).rem_euclid(size));
-            let gy =
-                ((y as f32 - oy).rem_euclid(size)).min(size - (y as f32 - oy).rem_euclid(size));
-            let a = (border * 0.5 - gx.min(gy) + 0.5).clamp(0.0, 1.0) * op;
-            if a > 0.0 {
-                let p = &mut row[x * 4..x * 4 + 4];
-                for k in 0..3 {
-                    p[k] = lc[k] * a + p[k] * (1.0 - a);
+    px.par_chunks_exact_mut(w * 4)
+        .enumerate()
+        .for_each(|(y, row)| {
+            for x in 0..w {
+                // Donor: mirrored modulo distance to the cell edge.
+                let gx =
+                    ((x as f32 - ox).rem_euclid(size)).min(size - (x as f32 - ox).rem_euclid(size));
+                let gy =
+                    ((y as f32 - oy).rem_euclid(size)).min(size - (y as f32 - oy).rem_euclid(size));
+                let a = (border * 0.5 - gx.min(gy) + 0.5).clamp(0.0, 1.0) * op;
+                if a > 0.0 {
+                    let p = &mut row[x * 4..x * 4 + 4];
+                    for k in 0..3 {
+                        p[k] = lc[k] * a + p[k] * (1.0 - a);
+                    }
+                    p[3] = a + p[3] * (1.0 - a);
                 }
-                p[3] = a + p[3] * (1.0 - a);
             }
-        }
-    }
+        });
     store_linear_premult(pixels, &px);
 }
 
@@ -115,19 +118,21 @@ pub fn circle(
     }
     let w = width as usize;
     let mut px = load_linear_premult(pixels);
-    for (y, row) in px.chunks_exact_mut(w * 4).enumerate() {
-        for x in 0..w {
-            let d = (x as f32 + 0.5 - cx_px).hypot(y as f32 + 0.5 - cy_px);
-            let a = (radius_px - d + 0.5).clamp(0.0, 1.0) * op;
-            if a > 0.0 {
-                let p = &mut row[x * 4..x * 4 + 4];
-                for k in 0..3 {
-                    p[k] = lc[k] * a + p[k] * (1.0 - a);
+    px.par_chunks_exact_mut(w * 4)
+        .enumerate()
+        .for_each(|(y, row)| {
+            for x in 0..w {
+                let d = (x as f32 + 0.5 - cx_px).hypot(y as f32 + 0.5 - cy_px);
+                let a = (radius_px - d + 0.5).clamp(0.0, 1.0) * op;
+                if a > 0.0 {
+                    let p = &mut row[x * 4..x * 4 + 4];
+                    for k in 0..3 {
+                        p[k] = lc[k] * a + p[k] * (1.0 - a);
+                    }
+                    p[3] = a + p[3] * (1.0 - a);
                 }
-                p[3] = a + p[3] * (1.0 - a);
             }
-        }
-    }
+        });
     store_linear_premult(pixels, &px);
 }
 
