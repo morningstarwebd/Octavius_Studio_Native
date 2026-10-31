@@ -326,6 +326,9 @@ pub struct RenderPipeline {
     /// later [`RenderPipeline::set_size`] can rebuild the CPU fallback without
     /// silently reverting to the default font set.
     font_store: Option<Arc<crate::FontStore>>,
+    /// Matte provider installed via [`RenderPipeline::set_matte_provider`],
+    /// retained so [`RenderPipeline::set_size`] keeps the CPU fallback wired.
+    matte_provider: Option<Arc<dyn ner_mask_intel::MatteFrameProvider>>,
     /// Cooperative cancel for callers that render on behalf of a superseded
     /// request (the native preview). `None` — export and the harnesses — never
     /// cancels, so their behaviour is unchanged.
@@ -389,6 +392,7 @@ impl RenderPipeline {
                         backend: Backend::Gpu,
                         color_space: ColorSpace::Srgb,
                         font_store: None,
+                        matte_provider: None,
                         cancel: None,
                         last_backend: Backend::Gpu,
                         last_src_clips: Vec::new(),
@@ -417,6 +421,7 @@ impl RenderPipeline {
             backend: Backend::Cpu,
             color_space: ColorSpace::Srgb,
             font_store: None,
+            matte_provider: None,
             cancel: None,
             last_backend: Backend::Cpu,
             last_src_clips: Vec::new(),
@@ -462,6 +467,7 @@ impl RenderPipeline {
             backend: Backend::Gpu,
             color_space: ColorSpace::Srgb,
             font_store: None,
+            matte_provider: None,
             cancel: None,
             last_backend: Backend::Gpu,
             last_src_clips: Vec::new(),
@@ -628,6 +634,9 @@ impl RenderPipeline {
         if let Some(font_store) = self.font_store.clone() {
             cpu = cpu.with_font_store(font_store);
         }
+        if let Some(provider) = self.matte_provider.clone() {
+            cpu.set_matte_provider(Some(provider));
+        }
         if let Some(cancel) = self.cancel.clone() {
             cpu = cpu.with_cancel_flag(cancel);
         }
@@ -697,6 +706,19 @@ impl RenderPipeline {
     pub fn with_font_store(mut self, font_store: std::sync::Arc<crate::FontStore>) -> Self {
         self.set_font_store(font_store);
         self
+    }
+
+    /// Attach the matte provider to BOTH backends. Sharing one provider
+    /// instance is what makes CPU and GPU resolve identical matte frames.
+    pub fn set_matte_provider(
+        &mut self,
+        provider: Option<Arc<dyn ner_mask_intel::MatteFrameProvider>>,
+    ) {
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.set_matte_provider(provider.clone());
+        }
+        self.cpu.set_matte_provider(provider.clone());
+        self.matte_provider = provider;
     }
 
     /// Build the exact RenderGraph this pipeline would render for an evaluated
