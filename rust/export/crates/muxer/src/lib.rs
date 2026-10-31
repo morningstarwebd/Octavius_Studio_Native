@@ -620,9 +620,22 @@ impl Mp4Muxer {
             .spawn()
             .context("Failed to spawn ffmpeg for streaming encode")?;
         let stdin = child.stdin.take().context("Failed to open ffmpeg stdin")?;
+        let mut stderr = child.stderr.take();
+        let stderr_drain = std::thread::Builder::new()
+            .name("ffmpeg-stream-muxer-stderr".into())
+            .spawn(move || {
+                use std::io::Read;
+                let mut buf = Vec::new();
+                if let Some(ref mut s) = stderr {
+                    let _ = s.read_to_end(&mut buf);
+                }
+                buf
+            })
+            .ok();
         Ok(StreamHandle {
             child: Some(child),
             stdin: Some(stdin),
+            stderr_drain,
             tmp_path,
             final_path: output.to_path_buf(),
             audio_file,
@@ -635,6 +648,7 @@ impl Mp4Muxer {
 pub struct StreamHandle {
     child: Option<std::process::Child>,
     stdin: Option<std::process::ChildStdin>,
+    stderr_drain: Option<std::thread::JoinHandle<Vec<u8>>>,
     tmp_path: std::path::PathBuf,
     final_path: std::path::PathBuf,
     audio_file: Option<std::path::PathBuf>,
@@ -665,16 +679,21 @@ impl StreamHandle {
     /// final path. Returns Err (and cleans up) when cancelled or failed.
     pub fn finish(mut self) -> Result<std::path::PathBuf> {
         self.drop_stdin();
-        let child = self.child.take().context("stream already finished")?;
+        let mut child = self.child.take().context("stream already finished")?;
         let status = child
-            .wait_with_output()
+            .wait()
             .context("Failed to wait for ffmpeg streaming encode")?;
+        let stderr = self
+            .stderr_drain
+            .take()
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
         self.cleanup_audio();
-        if !status.status.success() {
+        if !status.success() {
             let _ = fs::remove_file(&self.tmp_path);
             anyhow::bail!(
                 "ffmpeg streaming encode failed: {}",
-                String::from_utf8_lossy(&status.stderr)
+                String::from_utf8_lossy(&stderr)
             );
         }
         if let Err(e) = fs::rename(&self.tmp_path, &self.final_path) {
@@ -716,11 +735,14 @@ impl Drop for StreamHandle {
     /// cancelled or failed export must never leave an ffmpeg process or a
     /// partial file behind.
     fn drop(&mut self) {
+        self.drop_stdin();
         if let Some(child) = self.child.as_mut() {
             let _ = child.kill();
             let _ = child.wait();
         }
-        self.drop_stdin();
+        if let Some(h) = self.stderr_drain.take() {
+            let _ = h.join();
+        }
         let _ = fs::remove_file(&self.tmp_path);
         self.cleanup_audio();
     }
