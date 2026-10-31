@@ -146,7 +146,13 @@ pub fn changed_slices(cmd: &EditorCommand) -> Vec<String> {
         EditorCommand::SetClipRotoscopeFlags { .. } => &[SLICE_CLIPS],
         EditorCommand::MaskAdd { .. }
         | EditorCommand::MaskUpdate { .. }
-        | EditorCommand::MaskRemove { .. } => &[SLICE_CLIPS],
+        | EditorCommand::MaskRemove { .. }
+        | EditorCommand::MaskAssetCreate { .. }
+        | EditorCommand::MaskAssetUpdate { .. }
+        | EditorCommand::MaskAssetDelete { .. }
+        | EditorCommand::MaskAssetDuplicate { .. }
+        | EditorCommand::MaskAssetLink { .. }
+        | EditorCommand::MaskAssetUnlink { .. } => &[SLICE_CLIPS],
 
         // ── Effects (state only — Lock 8 keeps DSP in TS) ──────────────────
         EditorCommand::ApplyEffect { .. }
@@ -165,6 +171,8 @@ pub fn changed_slices(cmd: &EditorCommand) -> Vec<String> {
         // map is included because the reducer's clip arms can reach it too.
         EditorCommand::SetKeyframeTrack { .. }
         | EditorCommand::RemoveKeyframeTrack { .. }
+        | EditorCommand::SetKeyframeTracks { .. }
+        | EditorCommand::RemoveKeyframeTracks { .. }
         | EditorCommand::ClearKeyframesForClip { .. }
         | EditorCommand::KeyframeAdd { .. }
         | EditorCommand::KeyframeUpdate { .. }
