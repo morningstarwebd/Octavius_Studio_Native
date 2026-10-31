@@ -9,13 +9,21 @@
 //! 2. The shell resolves the clip's media providers, decodes each frame in
 //!    the range, and runs the vendored donor tracker (`vendor::track_donor`)
 //!    frame-to-frame inside the mask region.
-//! 3. Each accepted step's transform is applied to the mask's geometry
-//!    (center/size for oval+rect, points for custom) and emitted as one
-//!    keyframe per frame on the `mask.<maskId>` property — the same
-//!    keyframe engine every other animatable property uses.
-//! 4. The renderer's mask evaluator samples that track per frame (the
-//!    `mask.<maskId>` track is evaluated in `clip_eval::evaluate_masks` via
-//!    the canonical keyframe data) — preview and export see identical paths.
+//! 3. Each accepted step's transform is COMPOSED into one affine
+//!    (seed-frame → current-frame) and emitted per frame as six ordinary
+//!    numeric keyframe tracks — `mask.<maskId>.a|b|c|d|tx|ty` — the same
+//!    keyframe engine every other animatable property uses (the snapshot
+//!    contract stores f64 values only, so a JSON mask blob cannot be a
+//!    keyframe value; six scalars can).
+//! 4. The renderer's mask evaluator samples those tracks per frame
+//!    (`parse_mask_bag` in `clip_eval::masks`) and maps the mask geometry —
+//!    preview DOM code samples the same tracks in the player — so preview
+//!    and export see identical paths.
+//!
+//! Coordinate space of the emitted affine: ELEMENT-FRACTION (0..1) space,
+//! the canonical mask space. The tracker runs in decoded-frame pixels, so a
+//! step transform `A_px` is converted with `A_norm = D⁻¹ A_px D`
+//! (`D = diag(src_w, src_h)`): `b * w/h`, `c * h/w`, `tx / w`, `ty / h`.
 //!
 //! Tracking loss is honest: when a frame-to-frame step fails (fewer than 3
 //! features / inliers), tracking STOPS and the result carries the last good
@@ -30,13 +38,22 @@ use octavius_playback::scene::project_to_state;
 use ner_renderer::vendor::geom::Vec2;
 use ner_renderer::vendor::track_donor::{track_step, Prepared, TrackMethod};
 
-/// One mask keyframe: the mask geometry at that frame (same field names the
-/// TS `Mask` interface uses, so the panel can merge them directly).
+/// One mask keyframe: the composed seed→frame affine (the values the panel
+/// writes as six `mask.<maskId>.*` keyframe tracks) plus the resulting mask
+/// geometry in source-fraction coordinates (diagnostics / future overlay).
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct MaskKeyframe {
-    /// Frame-relative time within the clip, in ms (0 = clip display start).
+    /// Frame-relative time within the clip, in ms (0 = tracking start).
     pub time: f64,
+    /// Element-fraction affine `[a c tx; b d ty]` relative to the seed frame:
+    /// `x' = a·x + c·y + tx`, `y' = b·x + d·y + ty`. Identity at `time == 0`.
+    pub a: f64,
+    pub b: f64,
+    pub c: f64,
+    pub d: f64,
+    pub tx: f64,
+    pub ty: f64,
     pub center_x: f64,
     pub center_y: f64,
     pub radius_x: f64,
@@ -45,8 +62,8 @@ pub struct MaskKeyframe {
     pub y: f64,
     pub width: f64,
     pub height: f64,
-    /// Custom-path points (x,y in mask-normalized coordinates, same schema
-    /// as `Mask.points`). Empty for oval/rect masks.
+    /// Custom-path points (source-fraction coordinates, same schema as
+    /// `Mask.points`). Empty for oval/rect masks.
     #[serde(default)]
     pub points: Vec<[f64; 2]>,
     /// Diagnostic: how many RANSAC inliers backed this keyframe.
@@ -66,6 +83,10 @@ pub struct TrackResult {
     pub last_tracked_frame: i64,
     /// Why tracking stopped, when it stopped early.
     pub lost_reason: Option<String>,
+    /// True when the run was stopped by the caller (Stop button / a newer
+    /// request) rather than by a decoding or tracking failure. The keyframes
+    /// produced so far are still valid and must be kept.
+    pub cancelled: bool,
 }
 
 /// The mask geometry at frame 0, in SOURCE pixel coordinates (the tracker
@@ -83,10 +104,21 @@ pub struct SeedMask {
 }
 
 impl SeedMask {
-    /// Parse the seed from the TS `Mask` schema (canvas-normalized
-    /// coordinates 0..1 for center/size; points 0..1) scaled into source
-    /// pixels.
-    pub fn from_ts_mask(m: &serde_json::Value, src_w: f64, src_h: f64) -> Option<Self> {
+    /// Parse the seed from the TS `Mask` schema and scale it into the decoded
+    /// source frame's pixel space.
+    ///
+    /// The editor stores mask geometry in CANVAS pixels (MaskOverlay draws at
+    /// canvas dimensions — see `octavius_core::masks`), so the value is first
+    /// expressed as a canvas fraction and then multiplied by the source frame
+    /// dimensions — exactly the space the renderer evaluates masks in
+    /// (`parallel.rs` passes `sx / src_w` to `combined_coverage`).
+    pub fn from_ts_mask(
+        m: &serde_json::Value,
+        canvas_w: f64,
+        canvas_h: f64,
+        src_w: f64,
+        src_h: f64,
+    ) -> Option<Self> {
         let t = m.get("type").and_then(|v| v.as_str())?;
         let num = |k: &str, d: f64| m.get(k).and_then(|v| v.as_f64()).unwrap_or(d);
         let shape = match t {
@@ -95,19 +127,23 @@ impl SeedMask {
             "custom" | "polygon" => MaskShape::Custom,
             _ => return None,
         };
-        let center = Vec2::new(num("centerX", 0.5) * src_w, num("centerY", 0.5) * src_h);
-        let radii = Vec2::new(num("radiusX", 0.25) * src_w, num("radiusY", 0.25) * src_h);
-        let top_left = Vec2::new(num("x", 0.25) * src_w, num("y", 0.25) * src_h);
-        let size = Vec2::new(num("width", 0.5) * src_w, num("height", 0.5) * src_h);
+        let cw = canvas_w.max(1e-9);
+        let ch = canvas_h.max(1e-9);
+        // canvas px → canvas fraction → source px.
+        let to_src = |x: f64, y: f64| Vec2::new(x / cw * src_w, y / ch * src_h);
+        let center = to_src(num("centerX", cw * 0.5), num("centerY", ch * 0.5));
+        let radii = to_src(num("radiusX", cw * 0.25), num("radiusY", ch * 0.25));
+        let top_left = to_src(num("x", cw * 0.25), num("y", ch * 0.25));
+        let size = to_src(num("width", cw * 0.5), num("height", ch * 0.5));
         let points: Vec<Vec2> = m
             .get("points")
             .and_then(|v| v.as_array())
             .map(|arr| {
                 arr.iter()
                     .filter_map(|p| {
-                        Some(Vec2::new(
-                            p.get("x").and_then(|v| v.as_f64())? * src_w,
-                            p.get("y").and_then(|v| v.as_f64())? * src_h,
+                        Some(to_src(
+                            p.get("x").and_then(|v| v.as_f64())?,
+                            p.get("y").and_then(|v| v.as_f64())?,
                         ))
                     })
                     .collect()
@@ -158,10 +194,24 @@ impl SeedMask {
         }
     }
 
-    /// Back to TS mask-patch fields (canvas-normalized).
-    pub fn to_keyframe(&self, time_ms: f64, src_w: f64, src_h: f64, inliers: usize) -> MaskKeyframe {
+    /// Back to TS-facing keyframe fields: the composed affine (fraction
+    /// space) plus the resulting geometry in source-fraction coordinates.
+    pub fn to_keyframe(
+        &self,
+        time_ms: f64,
+        src_w: f64,
+        src_h: f64,
+        inliers: usize,
+        affine: [f64; 6],
+    ) -> MaskKeyframe {
         MaskKeyframe {
             time: time_ms,
+            a: affine[0],
+            b: affine[1],
+            c: affine[2],
+            d: affine[3],
+            tx: affine[4],
+            ty: affine[5],
             center_x: self.center.x / src_w,
             center_y: self.center.y / src_h,
             radius_x: self.radii.x / src_w,
@@ -189,8 +239,19 @@ pub fn track_method_from_str(s: &str) -> TrackMethod {
     }
 }
 
-/// Run the donor tracker across `frames` (ascending, unique). `seed` is the
-/// mask geometry at `frames[0]` in the DECODED frame's pixel space.
+/// `A_px` (decoded-frame pixels) → element-fraction affine
+/// `D⁻¹ A_px D`, `D = diag(w, h)`: `[a, b·w/h, c·h/w, d, tx/w, ty/h]`.
+fn normalize_affine(t: &ner_renderer::vendor::geom::Affine, w: f64, h: f64) -> [f64; 6] {
+    let (w, h) = (w.max(1e-9), h.max(1e-9));
+    [t.a, t.b * w / h, t.c * h / w, t.d, t.e / w, t.f / h]
+}
+
+const IDENTITY_AFFINE: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+
+/// Run the donor tracker across `times_ms` (ascending, unique; CLIP-LOCAL
+/// ms). `seed` is the mask geometry at `times_ms[0]` in the DECODED frame's
+/// pixel space. Frames are decoded at
+/// `source_start_ms + clip_local_ms · source_rate` (trim + speed mapping).
 ///
 /// Frames are decoded lazily and cached in a small window (prev + current);
 /// the shared temporal frame cache is a renderer-owned structure, so this
@@ -202,6 +263,37 @@ pub fn track_mask(
     seed: SeedMask,
     times_ms: &[f64],
     method: TrackMethod,
+    source_start_ms: f64,
+    source_rate: f64,
+    on_progress: &mut dyn FnMut(usize, usize),
+) -> Option<TrackResult> {
+    track_mask_cancellable(
+        providers,
+        src,
+        seed,
+        times_ms,
+        method,
+        source_start_ms,
+        source_rate,
+        on_progress,
+        &|| false,
+    )
+}
+
+/// [`track_mask`] with a cancellation probe checked before every decoded
+/// frame. Cancellation returns the keyframes tracked so far with
+/// `cancelled: true` — stopping never discards usable propagation.
+#[allow(clippy::too_many_arguments)]
+pub fn track_mask_cancellable(
+    providers: &HashMap<String, Arc<dyn FrameProvider>>,
+    src: &str,
+    seed: SeedMask,
+    times_ms: &[f64],
+    method: TrackMethod,
+    source_start_ms: f64,
+    source_rate: f64,
+    on_progress: &mut dyn FnMut(usize, usize),
+    is_cancelled: &dyn Fn() -> bool,
 ) -> Option<TrackResult> {
     if times_ms.is_empty() {
         return None;
@@ -209,15 +301,22 @@ pub fn track_mask(
     let provider = providers.get(src)?;
     let dims = provider.dimensions();
     let (src_w, src_h) = (dims.0 as f64, dims.1 as f64);
+    let rate = if source_rate > 0.0 { source_rate } else { 1.0 };
 
-    let decode = |t: f64| provider.get_frame(t.max(0.0)).ok();
+    let decode = |t_clip: f64| {
+        provider
+            .get_frame((source_start_ms + t_clip.max(0.0) * rate).max(0.0))
+            .ok()
+    };
 
     let mut keyframes: Vec<MaskKeyframe> = Vec::new();
     let mut lost_reason: Option<String> = None;
+    let mut cancelled = false;
 
-    // Seed keyframe (frame 0).
+    // Seed keyframe (frame 0) — identity affine: no motion relative to seed.
     let mut current = seed;
-    keyframes.push(current.to_keyframe(0.0, src_w, src_h, 0));
+    keyframes.push(current.to_keyframe(0.0, src_w, src_h, 0, IDENTITY_AFFINE));
+    let mut total = ner_renderer::vendor::geom::Affine::IDENTITY;
 
     // Prepare the seed frame up front so tracking can produce a keyframe
     // for every subsequent frame (including the first non-seed frame).
@@ -228,7 +327,15 @@ pub fn track_mask(
             &f.data,
         ))
     });
+    on_progress(0, times_ms.len());
     for (i, &t) in times_ms.iter().enumerate().skip(1) {
+        if is_cancelled() {
+            cancelled = true;
+            break;
+        }
+        if i % 4 == 0 || i + 1 == times_ms.len() {
+            on_progress(i, times_ms.len());
+        }
         let frame = match decode(t) {
             Some(f) => f,
             None => {
@@ -241,6 +348,10 @@ pub fn track_mask(
             frame.height as usize,
             &frame.data,
         ));
+        if is_cancelled() {
+            cancelled = true;
+            break;
+        }
         let Some(prev) = prev_prepared.as_ref() else {
             // First iteration: only prep the previous frame.
             prev_prepared = Some(prepared);
@@ -250,7 +361,16 @@ pub fn track_mask(
         match track_step(prev, &prepared, &region, method) {
             Some(step) => {
                 current = current.transformed(&step.transform);
-                keyframes.push(current.to_keyframe(t - times_ms[0], src_w, src_h, step.inliers));
+                // The step maps previous→current in decoded-frame pixels, so
+                // composing left-to-right yields seed→current.
+                total = step.transform.then_apply(&total);
+                keyframes.push(current.to_keyframe(
+                    t - times_ms[0],
+                    src_w,
+                    src_h,
+                    step.inliers,
+                    normalize_affine(&total, src_w, src_h),
+                ));
                 prev_prepared = Some(prepared);
             }
             None => {
@@ -263,7 +383,43 @@ pub fn track_mask(
     }
 
     let last_tracked_frame = keyframes.len() as i64 - 1;
-    Some(TrackResult { keyframes, last_tracked_frame, lost_reason })
+    Some(TrackResult {
+        keyframes,
+        last_tracked_frame,
+        lost_reason,
+        cancelled,
+    })
+}
+
+/// Locate a mask by id in any mask bag the clip owns: clip opacity masks,
+/// effect-level `effectMasks`, and the legacy CDL `cdlMasks` bag. All three
+/// store canvas-pixel geometry, so the seed conversion is identical.
+fn find_mask<'a>(
+    clip: &'a octavius_core::model::Clip,
+    mask_id: &str,
+) -> Option<&'a serde_json::Value> {
+    let in_bag = |bag: Option<&'a serde_json::Value>| -> Option<&'a serde_json::Value> {
+        bag?
+            .get("masks")?
+            .as_array()?
+            .iter()
+            .find(|m| m.get("id").and_then(|v| v.as_str()) == Some(mask_id))
+    };
+    if let Some(mask) = in_bag(clip.details.get("masks")) {
+        return Some(mask);
+    }
+    if let Some(mask) = in_bag(clip.details.get("effectMasks")) {
+        return Some(mask);
+    }
+    for effect in &clip.applied_effects {
+        if let Some(mask) = in_bag(effect.params.get("effectMasks")) {
+            return Some(mask);
+        }
+        if let Some(mask) = in_bag(effect.params.get("cdlMasks")) {
+            return Some(mask);
+        }
+    }
+    None
 }
 
 /// Parse a seed mask + run tracking from a JSON payload (the command layer).
@@ -306,15 +462,7 @@ pub fn track_mask_from_json(payload: &serde_json::Value) -> Result<TrackResult, 
         .get("src")
         .and_then(|v| v.as_str())
         .ok_or("clip has no src (not a media clip)")?;
-    let masks = clip.details.get("masks").ok_or("clip has no masks")?;
-    let _mask = masks
-        .get("masks")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .find(|m| m.get("id").and_then(|v| v.as_str()) == Some(mask_id))
-        })
-        .ok_or_else(|| format!("mask {mask_id} not found"))?;
+    let _mask = find_mask(clip, mask_id).ok_or_else(|| format!("mask {mask_id} not found"))?;
 
     // Providers: resolve the media through the same cache the preview uses.
     let state = project_to_state(&project);
@@ -331,6 +479,18 @@ pub fn track_mask_from_json(payload: &serde_json::Value) -> Result<TrackResult, 
 pub fn track_mask_with_providers(
     payload: &serde_json::Value,
     providers: &HashMap<String, Arc<dyn FrameProvider>>,
+    on_progress: &mut dyn FnMut(usize, usize),
+) -> Result<TrackResult, String> {
+    track_mask_with_providers_cancellable(payload, providers, on_progress, &|| false)
+}
+
+/// [`track_mask_with_providers`] with a cancellation probe (Stop button or a
+/// newer tracking request). Cancellation keeps the frames tracked so far.
+pub fn track_mask_with_providers_cancellable(
+    payload: &serde_json::Value,
+    providers: &HashMap<String, Arc<dyn FrameProvider>>,
+    on_progress: &mut dyn FnMut(usize, usize),
+    is_cancelled: &dyn Fn() -> bool,
 ) -> Result<TrackResult, String> {
     let project: octavius_core::model::Project = serde_json::from_value(
         payload
@@ -368,26 +528,46 @@ pub fn track_mask_with_providers(
         .get("src")
         .and_then(|v| v.as_str())
         .ok_or("clip has no src (not a media clip)")?;
-    let masks = clip.details.get("masks").ok_or("clip has no masks")?;
-    let mask = masks
-        .get("masks")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .find(|m| m.get("id").and_then(|v| v.as_str()) == Some(mask_id))
-        })
-        .ok_or_else(|| format!("mask {mask_id} not found"))?;
+    let mask = find_mask(clip, mask_id).ok_or_else(|| format!("mask {mask_id} not found"))?;
 
-    // Seed dimensions come from the provider (source pixel space).
+    // Seed dimensions come from the provider (source pixel space); mask
+    // geometry is stored in canvas pixels, so both spaces are needed.
     let provider = providers
         .get(src)
         .ok_or_else(|| format!("no provider for {src} (media not loaded)"))?;
     let (w, h) = provider.dimensions();
-    let seed = SeedMask::from_ts_mask(mask, w as f64, h as f64)
+    let (canvas_w, canvas_h) = project
+        .sequences
+        .get(&project.root_sequence_id)
+        .map(|s| (s.canvas.width as f64, s.canvas.height as f64))
+        .unwrap_or((w as f64, h as f64));
+    let seed = SeedMask::from_ts_mask(mask, canvas_w, canvas_h, w as f64, h as f64)
         .ok_or("mask is empty / has no supported type")?;
 
-    track_mask(providers, src, seed, &times, method)
-        .ok_or_else(|| "tracking produced no result".to_string())
+    // Clip-local times → decoded media times: the caller may pass the exact
+    // trim/speed mapping; the defaults (trim.from, 1×) are the static case.
+    let source_start_ms = payload
+        .get("sourceStartMs")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(clip.trim.from);
+    let source_rate = payload
+        .get("sourceRate")
+        .and_then(|v| v.as_f64())
+        .filter(|r| *r > 0.0)
+        .unwrap_or(1.0);
+
+    track_mask_cancellable(
+        providers,
+        src,
+        seed,
+        &times,
+        method,
+        source_start_ms,
+        source_rate,
+        on_progress,
+        is_cancelled,
+    )
+    .ok_or_else(|| "tracking produced no result".to_string())
 }
 
 #[cfg(test)]
@@ -495,8 +675,17 @@ mod tests {
         let seed = disc_mask(40.0, 30.0, 10.0);
         let times: Vec<f64> = (0..8).map(|k| k as f64 * 33.333).collect();
 
-        let result = track_mask(&providers, "disc://x.mp4", seed, &times, TrackMethod::Position)
-            .expect("tracking result");
+        let result = track_mask(
+            &providers,
+            "disc://x.mp4",
+            seed,
+            &times,
+            TrackMethod::Position,
+            0.0,
+            1.0,
+            &mut |_, _| {},
+        )
+        .expect("tracking result");
 
         // Full success: 8 keyframes, no loss.
         assert_eq!(result.keyframes.len(), 8, "one keyframe per frame");
@@ -518,6 +707,53 @@ mod tests {
         );
         // Times are clip-relative ms.
         assert!((last.time - 7.0 * 33.333).abs() < 1.0);
+
+        // Emitted affine is the seed→frame transform in FRACTION space:
+        // ~21 px right over an 80 px frame → tx ≈ +0.26.
+        assert!((first.a - 1.0).abs() < 1e-6 && first.tx.abs() < 1e-6);
+        assert!(
+            (last.tx - 21.0 / 80.0).abs() < 0.06,
+            "normalized tx must follow the disc, got {}",
+            last.tx
+        );
+        assert!(last.ty.abs() < 0.02, "vertical drift must stay near zero");
+    }
+
+    #[test]
+    fn cancellation_keeps_partial_keyframes() {
+        let prov = Arc::new(MovingDiscProvider::new(80, 60, 16));
+        let providers = providers_of(prov as Arc<dyn FrameProvider>);
+        let times: Vec<f64> = (0..16).map(|k| k as f64 * 33.333).collect();
+        let checks = std::cell::Cell::new(0usize);
+        let cancel = || {
+            checks.set(checks.get() + 1);
+            checks.get() > 4
+        };
+
+        let result = track_mask_cancellable(
+            &providers,
+            "disc://x.mp4",
+            disc_mask(40.0, 30.0, 10.0),
+            &times,
+            TrackMethod::Position,
+            0.0,
+            1.0,
+            &mut |_, _| {},
+            &cancel,
+        )
+        .expect("tracking result");
+
+        assert!(result.cancelled, "must report cancellation, not loss");
+        assert!(result.lost_reason.is_none());
+        assert!(
+            result.keyframes.len() >= 2 && result.keyframes.len() < 16,
+            "partial propagation must be kept, got {}",
+            result.keyframes.len()
+        );
+        assert_eq!(
+            result.last_tracked_frame as usize,
+            result.keyframes.len() - 1
+        );
     }
 
     #[test]
@@ -570,6 +806,9 @@ mod tests {
             disc_mask(20.0, 15.0, 6.0),
             &times,
             TrackMethod::Position,
+            0.0,
+            1.0,
+            &mut |_, _| {},
         )
         .expect("result");
         // Uniform region: the donor finds < 3 features → honest loss.
@@ -582,18 +821,41 @@ mod tests {
     }
 
     #[test]
-    fn from_ts_mask_scales_normalized_geometry() {
-        let m = serde_json::json!({
+    fn from_ts_mask_maps_canvas_pixels_to_source_pixels() {
+        // Editor masks are canvas PIXELS (MaskOverlay draws at canvas dims);
+        // a canvas-fraction of 0.5 must scale onto the SOURCE frame.
+        let px = serde_json::json!({
             "type": "oval",
-            "centerX": 0.5, "centerY": 0.5,
-            "radiusX": 0.25, "radiusY": 0.25,
+            "centerX": 100.0, "centerY": 50.0,
+            "radiusX": 50.0, "radiusY": 25.0,
         });
-        let seed = SeedMask::from_ts_mask(&m, 200.0, 100.0).unwrap();
-        assert!((seed.center.x - 100.0).abs() < 1e-9);
-        assert!((seed.radii.y - 25.0).abs() < 1e-9);
-        // Round-trip through to_keyframe.
-        let kf = seed.to_keyframe(0.0, 200.0, 100.0, 0);
+        let seed = SeedMask::from_ts_mask(&px, 200.0, 100.0, 400.0, 200.0).unwrap();
+        assert!((seed.center.x - 200.0).abs() < 1e-9);
+        assert!((seed.radii.y - 50.0).abs() < 1e-9);
+        let kf = seed.to_keyframe(0.0, 400.0, 200.0, 0, IDENTITY_AFFINE);
         assert!((kf.center_x - 0.5).abs() < 1e-9);
         assert!((kf.radius_y - 0.25).abs() < 1e-9);
+    }
+
+    #[test]
+    fn normalize_affine_converts_pixels_to_fractions() {
+        let a = ner_renderer::vendor::geom::Affine {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: 20.0,
+            f: 10.0,
+        };
+        let n = normalize_affine(&a, 400.0, 200.0);
+        assert!((n[4] - 0.05).abs() < 1e-12);
+        assert!((n[5] - 0.05).abs() < 1e-12);
+        // A 90° rotation (a=0,b=1,c=-1,d=0) maps the y basis onto x, so the
+        // aspect conversion (400:200) doubles b and halves c.
+        let r = ner_renderer::vendor::geom::Affine { a: 0.0, b: 1.0, c: -1.0, d: 0.0, e: 0.0, f: 0.0 };
+        let n = normalize_affine(&r, 400.0, 200.0);
+        assert!((n[1] - 2.0).abs() < 1e-12);
+        assert!((n[2] + 0.5).abs() < 1e-12);
+        assert!(((n[0] * n[0] + n[1] * n[1]).sqrt() - 2.0).abs() < 1e-12);
     }
 }
