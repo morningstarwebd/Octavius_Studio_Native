@@ -202,8 +202,17 @@ class SnapEngine {
     clipDurationMs: number,
     pixelsPerMs: number,
     excludeClipId: string,
-    trackId: string
+    trackId: string,
+    options?: { allowOverlap?: boolean }
   ): MagneticSnapResult {
+    // An overlap is only legal until the pointer is released: the drop resolves
+    // it (overwrite), so the live drag must not be clamped back to the last
+    // free slot — on a full track that slot is the origin, which reads as a
+    // dead drag. Snap/lock still apply; only the collision wall is skipped.
+    const resolvePosition = (position: number): number =>
+      options?.allowOverlap
+        ? Math.max(0, position)
+        : this.clampToCollision(position, clipDurationMs, trackId, excludeClipId).position;
     // Default: no snap
     const noSnap: MagneticSnapResult = {
       position: desiredMs,
@@ -285,9 +294,8 @@ class SnapEngine {
           const lockedPos = this.lockedEdgeType === "start"
             ? this.lockedEdge
             : this.lockedEdge - clipDurationMs;
-          const clamped = this.clampToCollision(lockedPos, clipDurationMs, trackId, excludeClipId);
           return {
-            position: clamped.position,
+            position: resolvePosition(lockedPos),
             inMagneticZone: true,
             locked: true,
             snapEdge: this.lockedEdge,
@@ -298,10 +306,10 @@ class SnapEngine {
         // Exceeded unlock threshold — release lock
         this.clearLock();
       }
-      // No snap — just apply collision clamp
-      const clamped = this.clampToCollision(desiredMs, clipDurationMs, trackId, excludeClipId);
+      // No snap — just apply collision clamp (unless the drag resolves
+      // overlaps on drop)
       return {
-        position: clamped.position,
+        position: resolvePosition(desiredMs),
         inMagneticZone: false,
         locked: false,
         snapEdge: null,
@@ -321,9 +329,8 @@ class SnapEngine {
         const lockedPos = this.lockedEdgeType === "start"
           ? this.lockedEdge
           : this.lockedEdge - clipDurationMs;
-        const clamped = this.clampToCollision(lockedPos, clipDurationMs, trackId, excludeClipId);
         return {
-          position: clamped.position,
+          position: resolvePosition(lockedPos),
           inMagneticZone: true,
           locked: true,
           snapEdge: this.lockedEdge,
@@ -342,10 +349,9 @@ class SnapEngine {
       const lockedPos = nearestType === "start"
         ? nearestBoundary
         : nearestBoundary - clipDurationMs;
-      const clamped = this.clampToCollision(lockedPos, clipDurationMs, trackId, excludeClipId);
 
       return {
-        position: clamped.position,
+        position: resolvePosition(lockedPos),
         inMagneticZone: true,
         locked: true,
         snapEdge: nearestBoundary,
@@ -364,11 +370,10 @@ class SnapEngine {
       ? pulledEdge
       : pulledEdge - clipDurationMs;
 
-    // Step 5: Collision clamp as FINAL step — position can never cross a boundary
-    const clamped = this.clampToCollision(pulledPosition, clipDurationMs, trackId, excludeClipId);
-
+    // Step 5: Collision clamp as FINAL step — position can never cross a
+    // boundary, except while a drag is still in flight (drop resolves it).
     return {
-      position: clamped.position,
+      position: resolvePosition(pulledPosition),
       inMagneticZone: true,
       locked: false,
       snapEdge: nearestBoundary,
