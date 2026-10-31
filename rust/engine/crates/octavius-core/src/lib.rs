@@ -9,6 +9,7 @@
 pub mod audio;
 pub mod caption_templates;
 pub mod commands;
+pub mod curves;
 pub mod effects;
 pub mod effects_registry;
 pub mod fonts;
@@ -27,6 +28,7 @@ pub mod selectors;
 pub mod silence_types;
 pub mod text;
 pub mod time;
+pub mod timeline_ops;
 pub mod transitions;
 pub mod transitions_registry;
 
