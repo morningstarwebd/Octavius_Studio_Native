@@ -296,6 +296,54 @@ export function resolveEffectParamDef(
 }
 
 /**
+ * Look up the definition of a mask parameter track (`mask.<maskId>.<channel>`).
+ */
+export function resolveMaskParamDef(maskId: string, channel: string): PropertyDefinition {
+  const id = `mask.${maskId}.${channel}`;
+  switch (channel) {
+    case "feather":
+    case "feather_norm":
+      return { id, scope: "clip", valueType: "number", label: "Feather", min: 0, max: 300, step: 1, defaultValue: 0, unit: "px", discrete: false };
+    case "expansion":
+    case "expansion_norm":
+      return { id, scope: "clip", valueType: "number", label: "Expansion", min: -300, max: 300, step: 1, defaultValue: 0, unit: "px", discrete: false };
+    case "opacity":
+      return { id, scope: "clip", valueType: "number", label: "Opacity", min: 0, max: 100, step: 1, defaultValue: 100, unit: "%", discrete: false };
+    case "rotation":
+      return { id, scope: "clip", valueType: "number", label: "Rotation", min: -360, max: 360, step: 1, defaultValue: 0, unit: "°", discrete: false };
+    case "positionX":
+    case "x":
+      return { id, scope: "clip", valueType: "number", label: "Position X", min: -2000, max: 2000, step: 1, defaultValue: 0, unit: "px", discrete: false };
+    case "positionY":
+    case "y":
+      return { id, scope: "clip", valueType: "number", label: "Position Y", min: -2000, max: 2000, step: 1, defaultValue: 0, unit: "px", discrete: false };
+    case "scaleX":
+    case "width":
+      return { id, scope: "clip", valueType: "number", label: "Width / Scale X", min: 0, max: 2000, step: 1, defaultValue: 100, unit: "px", discrete: false };
+    case "scaleY":
+    case "height":
+      return { id, scope: "clip", valueType: "number", label: "Height / Scale Y", min: 0, max: 2000, step: 1, defaultValue: 100, unit: "px", discrete: false };
+    case "cornerRadius":
+    case "corner_radius":
+      return { id, scope: "clip", valueType: "number", label: "Corner Radius", min: 0, max: 100, step: 1, defaultValue: 0, unit: "px", discrete: false };
+    case "tx":
+      return { id, scope: "clip", valueType: "number", label: "Track Offset X", min: -2, max: 2, step: 0.01, defaultValue: 0, discrete: false };
+    case "ty":
+      return { id, scope: "clip", valueType: "number", label: "Track Offset Y", min: -2, max: 2, step: 0.01, defaultValue: 0, discrete: false };
+    case "a":
+      return { id, scope: "clip", valueType: "number", label: "Track Scale X", min: 0, max: 5, step: 0.01, defaultValue: 1, discrete: false };
+    case "d":
+      return { id, scope: "clip", valueType: "number", label: "Track Scale Y", min: 0, max: 5, step: 0.01, defaultValue: 1, discrete: false };
+    case "b":
+      return { id, scope: "clip", valueType: "number", label: "Track Skew X", min: -2, max: 2, step: 0.01, defaultValue: 0, discrete: false };
+    case "c":
+      return { id, scope: "clip", valueType: "number", label: "Track Skew Y", min: -2, max: 2, step: 0.01, defaultValue: 0, discrete: false };
+    default:
+      return { id, scope: "clip", valueType: "number", label: channel, min: 0, max: 100, step: 1, defaultValue: 0, discrete: false };
+  }
+}
+
+/**
  * Resolve any property definition by path.
  * - Built-in clip properties resolve statically.
  * - Effect properties need the owning effect instance's controls; pass
@@ -308,6 +356,13 @@ export function resolvePropertyDefinition(
 ): PropertyDefinition {
   const builtinDef = BUILTIN_BY_ID.get(id);
   if (builtinDef) return builtinDef;
+
+  if (id.startsWith("mask.")) {
+    const parts = id.split(".");
+    if (parts.length >= 3) {
+      return resolveMaskParamDef(parts[1], parts.slice(2).join("."));
+    }
+  }
 
   if (isEffectPropertyId(id)) {
     const parsed = parseEffectPropertyId(id)!;
