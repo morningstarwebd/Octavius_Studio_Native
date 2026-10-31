@@ -26,6 +26,7 @@ ner-muxer.workspace = true
 ner-preflight.workspace = true
 ner-render-graph.workspace = true
 ner-forensic.workspace = true
+ner-mask-intel.workspace = true
 
 tokio.workspace = true
 tokio-tungstenite.workspace = true
