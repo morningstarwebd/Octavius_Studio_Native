@@ -29,14 +29,21 @@ pub mod inference;
 pub mod manifest;
 pub mod matte;
 pub mod matte_input;
+pub mod ort_probe;
+pub mod ort_sys;
+pub mod preprocess;
 pub mod provider;
 pub mod provider_dir;
 pub mod registry;
 pub mod refine;
+pub mod sam2_engine;
 pub mod source;
 pub mod staging;
+pub mod staging_gc;
 pub mod store;
 pub mod time;
+pub mod vos_memory;
+pub mod worker;
 
 pub use asset::{CorrectionEvent, CorrectionKind, MaskAsset, MatteSettings, TrackingSettings};
 pub use backend::{
@@ -49,11 +56,16 @@ pub use error::{MaskError, MaskResult};
 pub use geometry::{BezierPath, PathVertex, KAPPA};
 pub use inference::{NativePromptSegmentationEngine, QualityMode};
 pub use manifest::{
-    compute_file_sha256, ModelInstallState, ModelManifest, ModelPackManager, ModelStatusReport,
+    compute_file_sha256, BundleArtifact, ModelInstallState, ModelManifest, ModelPackManager,
+    ModelStatusReport, Sam2VideoBundleManifest,
 };
 pub use matte::{f16_to_f32, f32_to_f16, MatteFormat, MatteFrame};
 pub use matte_input::{
     MatteAlpha, MatteInput, MatteTimeDomain, MissingMattePolicy, ResolvedMatte,
+};
+pub use preprocess::{
+    preprocess_image_tensor, slice_and_resample_logits, PreprocessGeometry, LOGIT_SIZE, SAM_MEAN,
+    SAM_STD, TARGET_SIZE,
 };
 pub use provider::{InMemoryMatteProvider, MatteFrameProvider};
 pub use provider_dir::DirectoryMatteProvider;
@@ -61,14 +73,18 @@ pub use registry::MaskRegistry;
 pub use refine::{refine_frame, MatteRefine};
 pub use source::{
     CompositeLayer, GeometryKind, MaskSource, MatteSequence, PaintedSource, PromptPolarity,
-    SegmentationSource, SelectionPrompt, TrackStrategy, TrackedSource,
+    SegmentationSource, SelectionPrompt, TrackDirection, TrackStrategy, TrackedSource,
 };
 pub use staging::{
     gc_unreferenced_versions, sweep_stale_staging, MatteSetSpec, MatteSetStager, StagedMatteSet,
     STAGING_BACKEND_ID,
 };
 pub use store::{MaskManifest, MatteStore};
-pub use time::{FrameKey, MediaTime};
+pub use time::{FrameKey, MediaTime, RationalTimeBase, SourceFrameKey};
+pub use vos_memory::{
+    MemorySlot, VosMemoryBank, MAX_MEMORY_SLOTS, MAX_OBJECT_POINTERS, MEMORY_FEATURE_DIM,
+};
+pub use worker::{HostResidentSession, InferenceTask, InferenceWorkerHandle};
 
 #[cfg(test)]
 mod provider_dir_tests;

@@ -385,6 +385,8 @@ fn test_render_shape_half_covered_by_mask() {
         opacity: 1.0,
         expansion_norm: 0.0,
         points: vec![],
+        bezier_path: None,
+        path_keyframes: vec![],
         matte: None,
     };
     let renderer = TimelineRenderer::new(4, 4);
@@ -418,6 +420,8 @@ fn test_render_shape_mask_opacity_scales_alpha() {
         opacity: 0.5,
         expansion_norm: 0.0,
         points: vec![],
+        bezier_path: None,
+        path_keyframes: vec![],
         matte: None,
     };
     let renderer = TimelineRenderer::new(4, 4);

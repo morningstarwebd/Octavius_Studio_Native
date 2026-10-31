@@ -1142,7 +1142,13 @@ export const MaskOverlay: React.FC<MaskOverlayProps> = ({
       ref={svgRef}
       data-mask-overlay="true"
       className="absolute inset-0 mask-overlay-svg"
-      style={{ width: "100%", height: "100%", overflow: "hidden", pointerEvents: "none" }}
+      style={{
+        width: "100%",
+        height: "100%",
+        overflow: "hidden",
+        pointerEvents: currentMask?.maskAssetId ? "auto" : "none",
+        cursor: currentMask?.maskAssetId ? "crosshair" : "default",
+      }}
       viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}
       onClick={(e) => {
         e.stopPropagation();

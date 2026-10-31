@@ -102,6 +102,15 @@ impl TrackStrategy {
     }
 }
 
+/// Tracking direction for temporal propagation and dependency invalidation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TrackDirection {
+    Forward,
+    Backward,
+    Bidirectional,
+}
+
 /// Tracking provenance for an asset.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

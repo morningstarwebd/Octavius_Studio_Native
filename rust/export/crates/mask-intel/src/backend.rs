@@ -21,6 +21,8 @@ pub enum TrackingState {
     NeedsReview,
     /// Target object is temporarily occluded by foreground elements.
     Occluded,
+    /// Target object has left the visible camera frame.
+    OutOfFrame,
     /// Tracking lost; object boundary can no longer be determined reliably.
     Lost,
     /// Attempting reacquisition after occlusion or scene cut.

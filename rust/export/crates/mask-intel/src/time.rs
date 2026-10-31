@@ -69,3 +69,67 @@ impl FrameKey {
         }
     }
 }
+
+/// Rational time base expressing container/stream frame timing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RationalTimeBase {
+    pub num: u32,
+    pub den: u32,
+}
+
+impl RationalTimeBase {
+    pub const FPS_24: Self = Self { num: 1, den: 24 };
+    pub const FPS_25: Self = Self { num: 1, den: 25 };
+    pub const FPS_30: Self = Self { num: 1, den: 30 };
+    pub const FPS_60: Self = Self { num: 1, den: 60 };
+    pub const NTSC_23_976: Self = Self { num: 1001, den: 24000 };
+    pub const NTSC_29_97: Self = Self { num: 1001, den: 30000 };
+
+    pub fn to_media_time(&self, pts: i64) -> Option<MediaTime> {
+        MediaTime::new(pts, self.num as i32, self.den as i32)
+    }
+}
+
+/// Unambiguous source frame identity across trims, retimes, reverse playback, and proxy swaps.
+/// Directly satisfies Implementation Directive Revision 4.2:
+/// (fingerprint, stream_index, pts, time_base, decode_ordinal).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceFrameKey {
+    pub fingerprint: String,
+    pub stream_index: u32,
+    pub pts: i64,
+    pub time_base: RationalTimeBase,
+    pub decode_ordinal: u64,
+}
+
+impl SourceFrameKey {
+    pub fn new(
+        fingerprint: impl Into<String>,
+        stream_index: u32,
+        pts: i64,
+        time_base: RationalTimeBase,
+        decode_ordinal: u64,
+    ) -> Self {
+        Self {
+            fingerprint: fingerprint.into(),
+            stream_index,
+            pts,
+            time_base,
+            decode_ordinal,
+        }
+    }
+
+    /// Legacy / clip identifier alias for source fingerprint.
+    pub fn clip_id(&self) -> &str {
+        &self.fingerprint
+    }
+
+    /// Convert to microsecond timestamp for temporal distance and cache quantization.
+    pub fn pts_micros(&self) -> i64 {
+        let num = i128::from(self.pts) * i128::from(self.time_base.num) * 1_000_000;
+        let den = i128::from(self.time_base.den);
+        (num / den) as i64
+    }
+}

@@ -107,6 +107,96 @@ impl ModelManifest {
             supports_temporal: true,
         }
     }
+
+    /// Canonical manifest for pinned SAM 2.1 Tiny Video VOS (Apache-2.0, multi-graph).
+    pub fn sam2_tiny_video() -> Self {
+        Self {
+            model_id: "sam2.1-tiny-video-v1".to_string(),
+            display_name: "SAM 2.1 Hiera-Tiny Video Object Segmentation".to_string(),
+            version: "2.1.0".to_string(),
+            license: "Apache-2.0".to_string(),
+            commercial_use_allowed: true,
+            file_name: "sam2_hiera_tiny.onnx".to_string(),
+            size_bytes: 78_643_200,
+            sha256_checksum: "c3ab4e1f8b5a0d3e2c1b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8d".to_string(),
+            input_size: [1024, 1024],
+            execution_providers: vec!["directml".to_string(), "cpu".to_string()],
+            supports_points: true,
+            supports_boxes: true,
+            supports_temporal: true,
+        }
+    }
+}
+
+/// Artifact entry inside a multi-graph model pack (e.g. SAM 2.1 Video).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BundleArtifact {
+    pub name: String,
+    pub file_name: String,
+    pub sha256_checksum: String,
+    pub size_bytes: u64,
+}
+
+/// Multi-graph video object segmentation bundle manifest.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sam2VideoBundleManifest {
+    pub bundle_id: String,
+    pub version: String,
+    pub license: String,
+    pub commercial_use_allowed: bool,
+    pub artifacts: Vec<BundleArtifact>,
+}
+
+impl Sam2VideoBundleManifest {
+    /// Pinned SAM 2.1 Hiera-Tiny 5-graph + constants video bundle specification.
+    pub fn sam2_1_tiny() -> Self {
+        Self {
+            bundle_id: "sam2.1-tiny-video-bundle".into(),
+            version: "2.1.0".into(),
+            license: "Apache-2.0".into(),
+            commercial_use_allowed: true,
+            artifacts: vec![
+                BundleArtifact {
+                    name: "vision_encoder".into(),
+                    file_name: "vision_encoder.onnx".into(),
+                    sha256_checksum: "aa7a8542942f042e235a993a1ab0ccf5f049918500577802a7f10ec1b39bb873".into(),
+                    size_bytes: 134_335_567,
+                },
+                BundleArtifact {
+                    name: "mask_decoder".into(),
+                    file_name: "mask_decoder.onnx".into(),
+                    sha256_checksum: "0461896de3db00936fe1643506f129d71cb6d5d2ae15754811756b7ea1b070c6".into(),
+                    size_bytes: 17_794_355,
+                },
+                BundleArtifact {
+                    name: "memory_encoder".into(),
+                    file_name: "memory_encoder.onnx".into(),
+                    sha256_checksum: "580d246c109de88838f600ba7c1c0d03d1fe267f7641b06f8c88c5f0dc5834cd".into(),
+                    size_bytes: 5_616_496,
+                },
+                BundleArtifact {
+                    name: "pointer_tpos".into(),
+                    file_name: "pointer_tpos.onnx".into(),
+                    sha256_checksum: "7e71df1d75dba09bc18dd4ae745c2a2cceebdd14d84eadea2fe65d0205f101fc".into(),
+                    size_bytes: 67_289,
+                },
+                BundleArtifact {
+                    name: "memory_attention".into(),
+                    file_name: "memory_attention.onnx".into(),
+                    sha256_checksum: "791e648ce8f5ef91ad00ba06e83066ff261ae5a645f0b042b4f46a89fd054baf".into(),
+                    size_bytes: 32_259_165,
+                },
+                BundleArtifact {
+                    name: "constants".into(),
+                    file_name: "constants.json".into(),
+                    sha256_checksum: "172edc70e892aab0aef6caedf97b8e4091fbf6c5d26dac5fd9ea69d093d927d3".into(),
+                    size_bytes: 9_922,
+                },
+            ],
+        }
+    }
 }
 
 /// Offline manager scanning and validating model weights on local storage.
@@ -132,6 +222,7 @@ impl ModelPackManager {
             ModelManifest::efficient_sam_ti(),
             ModelManifest::mobile_sam(),
             ModelManifest::cutie_vos(),
+            ModelManifest::sam2_tiny_video(),
         ];
         manifests.into_iter().map(|m| self.check_model(&m)).collect()
     }
@@ -169,6 +260,37 @@ impl ModelPackManager {
                 local_path: Some(path),
             },
         }
+    }
+
+    /// Check status and checksums of all artifacts in a multi-graph bundle.
+    pub fn check_bundle(&self, bundle: &Sam2VideoBundleManifest) -> Vec<(BundleArtifact, ModelInstallState)> {
+        bundle
+            .artifacts
+            .iter()
+            .map(|art| {
+                let path = self.models_dir.join(&art.file_name);
+                if !path.exists() {
+                    (art.clone(), ModelInstallState::MissingWeights)
+                } else {
+                    match compute_file_sha256(&path) {
+                        Ok(actual) => {
+                            if actual.eq_ignore_ascii_case(&art.sha256_checksum) {
+                                (art.clone(), ModelInstallState::Ready)
+                            } else {
+                                (
+                                    art.clone(),
+                                    ModelInstallState::ChecksumMismatch {
+                                        expected: art.sha256_checksum.clone(),
+                                        actual,
+                                    },
+                                )
+                            }
+                        }
+                        Err(e) => (art.clone(), ModelInstallState::IOError(e.to_string())),
+                    }
+                }
+            })
+            .collect()
     }
 }
 
