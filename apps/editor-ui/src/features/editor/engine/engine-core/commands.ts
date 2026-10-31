@@ -186,6 +186,12 @@ export type EditorCommand =
   // ── Keyframe State Commands ───────────────────────────────────────────────
   | { type: "SET_KEYFRAME_TRACK"; payload: { clipId: string; property: string; track: KeyframeTrack } }
   | { type: "REMOVE_KEYFRAME_TRACK"; payload: { clipId: string; property: string } }
+  // Atomic multi-channel write: one dispatch, one undo entry. Mask path
+  // tracking produces the six affine channels as a set — writing them one at a
+  // time costs six history entries, so a single undo leaves a half-rewound
+  // affine. Mirrors Rust `EditorCommand::SetKeyframeTracks`.
+  | { type: "SET_KEYFRAME_TRACKS"; payload: { clipId: string; tracks: Record<string, KeyframeTrack> } }
+  | { type: "REMOVE_KEYFRAME_TRACKS"; payload: { clipId: string; properties: string[] } }
   | { type: "CLEAR_KEYFRAMES_FOR_CLIP"; payload: { clipId: string } }
 
   // ── Runtime Refs Commands ────────────────────────────────────────────────
