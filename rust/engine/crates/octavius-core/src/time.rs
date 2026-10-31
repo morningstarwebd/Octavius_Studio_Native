@@ -1,15 +1,183 @@
-//! Time utilities — port of `engine/clip-time.ts` + `engine/time-scale.ts`.
+//! Time utilities — exact media time, rational framerates, and frame/ms math.
 //!
-//! TS sources:
-//! - `video-editor/src/features/editor/engine/clip-time.ts`
-//! - `video-editor/src/features/editor/engine/time-scale.ts`
-//! Timecode format `MM:SS:mmm|F:N` is owned by N4 (timeline ruler).
+//! Includes `Tick` (254,016,000,000 ticks/sec) from FilmCraft for sub-frame
+//! precision without floating-point drift, plus TS-exact millisecond wrappers
+//! (`engine/clip-time.ts` + `engine/time-scale.ts`).
+
+use serde::{Deserialize, Serialize};
+
+/// Exact ticks per second (divides 24, 25, 30, 48, 50, 60 fps and 44.1k/48k audio).
+pub const TICKS_PER_SECOND: i64 = 254_016_000_000;
+/// Exact ticks per millisecond.
+pub const TICKS_PER_MS: i64 = 254_016_000;
+
+/// A point or duration in time, in exact integer sequence ticks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Tick(pub i64);
+
+impl Tick {
+    pub const ZERO: Tick = Tick(0);
+    pub const MAX: Tick = Tick(i64::MAX / 4);
+    pub const MIN: Tick = Tick(i64::MIN / 4);
+
+    #[inline]
+    pub fn from_millis_f64(ms: f64) -> Self {
+        Tick((ms * TICKS_PER_MS as f64).round() as i64)
+    }
+
+    #[inline]
+    pub fn to_millis_f64(self) -> f64 {
+        self.0 as f64 / TICKS_PER_MS as f64
+    }
+
+    #[inline]
+    pub fn from_seconds_f64(s: f64) -> Self {
+        Tick((s * TICKS_PER_SECOND as f64).round() as i64)
+    }
+
+    #[inline]
+    pub fn seconds(self) -> f64 {
+        self.0 as f64 / TICKS_PER_SECOND as f64
+    }
+
+    #[inline]
+    pub fn abs(self) -> Self {
+        Tick(self.0.abs())
+    }
+
+    #[inline]
+    pub fn min(self, o: Tick) -> Self {
+        Tick(self.0.min(o.0))
+    }
+
+    #[inline]
+    pub fn max(self, o: Tick) -> Self {
+        Tick(self.0.max(o.0))
+    }
+
+    #[inline]
+    pub fn clamp(self, lo: Tick, hi: Tick) -> Self {
+        Tick(self.0.max(lo.0).min(hi.0))
+    }
+}
+
+impl std::ops::Add for Tick {
+    type Output = Tick;
+    #[inline]
+    fn add(self, o: Tick) -> Tick {
+        Tick(self.0 + o.0)
+    }
+}
+
+impl std::ops::Sub for Tick {
+    type Output = Tick;
+    #[inline]
+    fn sub(self, o: Tick) -> Tick {
+        Tick(self.0 - o.0)
+    }
+}
+
+impl std::ops::Neg for Tick {
+    type Output = Tick;
+    #[inline]
+    fn neg(self) -> Tick {
+        Tick(-self.0)
+    }
+}
+
+impl std::ops::AddAssign for Tick {
+    #[inline]
+    fn add_assign(&mut self, o: Tick) {
+        self.0 += o.0;
+    }
+}
+
+impl std::ops::SubAssign for Tick {
+    #[inline]
+    fn sub_assign(&mut self, o: Tick) {
+        self.0 -= o.0;
+    }
+}
+
+/// A frame rate as an exact rational (`num / den` frames per second).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FrameRate {
+    pub num: i64,
+    pub den: i64,
+}
+
+impl Default for FrameRate {
+    fn default() -> Self {
+        Self::FPS_23_976
+    }
+}
+
+impl FrameRate {
+    pub const FPS_23_976: FrameRate = FrameRate { num: 24000, den: 1001 };
+    pub const FPS_24: FrameRate = FrameRate { num: 24, den: 1 };
+    pub const FPS_25: FrameRate = FrameRate { num: 25, den: 1 };
+    pub const FPS_29_97: FrameRate = FrameRate { num: 30000, den: 1001 };
+    pub const FPS_30: FrameRate = FrameRate { num: 30, den: 1 };
+    pub const FPS_50: FrameRate = FrameRate { num: 50, den: 1 };
+    pub const FPS_59_94: FrameRate = FrameRate { num: 60000, den: 1001 };
+    pub const FPS_60: FrameRate = FrameRate { num: 60, den: 1 };
+
+    pub fn from_f64(fps: f64) -> Self {
+        const PRESETS: [FrameRate; 8] = [
+            FrameRate::FPS_23_976, FrameRate::FPS_24, FrameRate::FPS_25,
+            FrameRate::FPS_29_97, FrameRate::FPS_30, FrameRate::FPS_50,
+            FrameRate::FPS_59_94, FrameRate::FPS_60,
+        ];
+        for r in PRESETS {
+            if (r.as_f64() - fps).abs() < 0.005 {
+                return r;
+            }
+        }
+        let den = 1000i64;
+        let num = (fps * 1000.0).round() as i64;
+        FrameRate { num, den }
+    }
+
+    #[inline]
+    pub fn as_f64(self) -> f64 {
+        if self.den == 0 { return 24.0; }
+        self.num as f64 / self.den as f64
+    }
+
+    #[inline]
+    pub fn frame_duration(self) -> Tick {
+        let (num, den) = if self.num > 0 && self.den > 0 { (self.num, self.den) } else { (24, 1) };
+        Tick(((TICKS_PER_SECOND as i128 * den as i128) / num as i128) as i64)
+    }
+
+    #[inline]
+    pub fn frame_at(self, t: Tick) -> i64 {
+        let (num, den) = if self.num > 0 && self.den > 0 { (self.num, self.den) } else { (24, 1) };
+        (t.0 as i128 * num as i128).div_euclid(TICKS_PER_SECOND as i128 * den as i128) as i64
+    }
+
+    #[inline]
+    pub fn tick_of(self, f: i64) -> Tick {
+        let (num, den) = if self.num > 0 && self.den > 0 { (self.num, self.den) } else { (24, 1) };
+        let n = f as i128 * TICKS_PER_SECOND as i128 * den as i128;
+        Tick(n.div_euclid(num as i128) as i64)
+    }
+
+    #[inline]
+    pub fn snap(self, t: Tick) -> Tick {
+        self.tick_of(self.frame_at(t))
+    }
+
+    #[inline]
+    pub fn snap_nearest(self, t: Tick) -> Tick {
+        let a = self.snap(t);
+        let b = self.tick_of(self.frame_at(t) + 1);
+        if (t - a) <= (b - t) { a } else { b }
+    }
+}
 
 /// JS `Math.round` semantics: half-up, ties toward +Infinity.
-///
-/// This differs from Rust's `f64::round` (half-away-from-zero) for negative
-/// values, e.g. `Math.round(-0.5) === -0` while `(-0.5f64).round() == -1.0`.
-/// Every place the frozen TypeScript calls `Math.round` must use this.
 pub fn js_round(x: f64) -> f64 {
     if !x.is_finite() {
         return x;
@@ -26,27 +194,16 @@ pub fn frames_to_ms(frames: f64, fps: f64) -> f64 {
 }
 
 /// Milliseconds → frames at given fps.
-///
-/// Mirrors `time-scale.ts::msToFrame` (line 73), which is
-/// `Math.floor((ms / 1000) * fps + 0.5)` — i.e. `Math.round` on the raw
-/// frame count. Using a bare `ms / 1000.0 * fps` would leave a fractional
-/// frame and shift razor/trim boundaries by up to one frame.
 pub fn ms_to_frames(ms: f64, fps: f64) -> f64 {
     js_round(ms / 1000.0 * fps)
 }
 
-/// Raw (un-rounded) milliseconds → frames. Kept separate so callers that
-/// genuinely want the continuous value can opt in explicitly.
+/// Raw (un-rounded) milliseconds → frames.
 pub fn ms_to_frames_raw(ms: f64, fps: f64) -> f64 {
     ms / 1000.0 * fps
 }
 
 /// `engine/clip-time.ts::getClipLocalTimeMs` (lines 39-44).
-///
-/// Clip-local time is the ONLY valid timestamp domain for keyframes:
-/// `max(0, timelineMs - clipStartMs)`. Negative results are clamped to 0
-/// because a playhead before the clip start must not produce a negative
-/// keyframe time.
 pub fn clip_local_time_ms(timeline_ms: f64, clip_start_ms: f64) -> f64 {
     (timeline_ms - clip_start_ms).max(0.0)
 }
@@ -56,7 +213,7 @@ pub fn timeline_time_ms(clip_local_ms: f64, clip_start_ms: f64) -> f64 {
     clip_local_ms + clip_start_ms
 }
 
-/// Clamp time into `[0, duration]` (TS mark-in/out loop/clamp, N4).
+/// Clamp time into `[0, duration]`.
 pub fn clamp_time(ms: f64, duration_ms: f64) -> f64 {
     ms.clamp(0.0, duration_ms.max(0.0))
 }
@@ -104,5 +261,23 @@ mod tests {
             timeline_time_ms(clip_local_time_ms(2500.0, 1000.0), 1000.0),
             2500.0
         );
+    }
+
+    #[test]
+    fn tick_and_framerate_exact_math() {
+        let t = Tick::from_millis_f64(1000.0);
+        assert_eq!(t.0, TICKS_PER_SECOND);
+        assert_eq!(t.to_millis_f64(), 1000.0);
+
+        let fps24 = FrameRate::FPS_24;
+        assert_eq!(fps24.frame_duration().0, 10_584_000_000);
+        assert_eq!(fps24.frame_at(Tick(0)), 0);
+        assert_eq!(fps24.frame_at(Tick(10_584_000_000)), 1);
+
+        let fps30 = FrameRate::FPS_30;
+        assert_eq!(fps30.frame_duration().0, 8_467_200_000);
+
+        let t_snapped = fps24.snap(Tick(15_000_000_000));
+        assert_eq!(t_snapped.0, 10_584_000_000);
     }
 }
