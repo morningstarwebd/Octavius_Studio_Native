@@ -19,7 +19,7 @@ import { useEngineSelector } from "../engine/engine-provider";
 import { setShowVideoScopes } from "../engine/commands";
 import { usePanelSelection } from "../editor";
 import { usePanelVisibility } from "../panel-visibility-context";
-import { captureFrameForScopes, computeScopes } from "./video-scopes/compute-scopes";
+import { captureFrameForScopes, computeScopes, getScopeData } from "./video-scopes/compute-scopes";
 import {
   drawWaveform,
   drawRGBParade,
@@ -172,6 +172,9 @@ export default function VideoScopesPanel() {
     // Skip the recompute when the delivered frame has not advanced, so a
     // panel-resize drag does not recompute all four scopes on every frame.
     let lastSequence: number | null = null;
+    // Until a frame exists the panel must still look like a scope (surface,
+    // IRE grid, vectorscope rings) instead of an empty dark rectangle.
+    let paintedEmpty = false;
 
     const paint = (scopeData: ReturnType<typeof computeScopes>) => {
       for (const scope of enabledScopes) {
@@ -208,7 +211,15 @@ export default function VideoScopesPanel() {
         inflight = true;
         void captureFrameForScopes().then(({ image, sequence }) => {
           inflight = false;
-          if (!running || !image) return;
+          if (!running) return;
+          if (!image) {
+            if (!paintedEmpty) {
+              paintedEmpty = true;
+              paint(getScopeData());
+            }
+            return;
+          }
+          paintedEmpty = false;
           if (sequence !== null && sequence === lastSequence) return;
           lastSequence = sequence;
           paint(computeScopes(image));
