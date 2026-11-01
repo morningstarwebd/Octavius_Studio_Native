@@ -205,7 +205,7 @@ export const ObjectSelectionOverlay: React.FC = () => {
       expansion: 0,
       inverted: false,
       maskAssetId: assetId,
-      matteSetId: assetId,
+      matteSetId: undefined,
       matteTimeDomain: "clip",
       promptPoints: prompts.map((p) => ({
         id: p.id,
