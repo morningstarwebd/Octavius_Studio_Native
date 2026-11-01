@@ -27,6 +27,7 @@ import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 import { useKeyframeStore } from "../store/use-keyframe-store";
 import { useMaskDrawing } from "../panels/mask-drawing-context";
 import { MaskOverlay } from "./mask-overlay";
+import { ObjectSelectionOverlay } from "./object-selection-overlay";
 import {
 	applyTrackedAffineToMask,
 	hasAnyMaskTrack,
