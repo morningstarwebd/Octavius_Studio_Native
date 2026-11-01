@@ -8,13 +8,14 @@ import {
 	type MaskTrackingMethod,
 	type NativeMaskKeyframe,
 } from "../../bridge/native-mask-tracking-client";
+import { invokeNative, listenNativeEvent } from "../../bridge/native-event-bridge";
 import { getClipLocalTimeMs } from "../../engine/clip-time";
 import { writeMaskAffineTracks } from "./mask-tracking-keyframes";
 
-/** One press tracks at most this much of the clip (decode cost bound). */
-const MAX_TRACK_WINDOW_MS = 60_000;
-/** Hard cap on decoded frames per direction, independent of the project fps. */
-const MAX_TRACK_FRAMES = 1_800;
+/** Maximum track window (bounded, resumable full-duration tracking). */
+const MAX_TRACK_WINDOW_MS = 3_600_000;
+/** Hard cap on decoded frames per run. */
+const MAX_TRACK_FRAMES = 100_000;
 
 export type MaskTrackDirection = "forward" | "backward" | "both";
 
@@ -271,4 +272,106 @@ export async function trackMask(
 			runs.find((r) => r.error)?.error ??
 			null,
 	});
+}
+
+export interface VosTrackRunOutcome {
+	frames: number;
+	matteSetId: string;
+	matteVersion: number;
+	lastTrackedFrame: number;
+	lostReason: string | null;
+	confidence: number | null;
+	cancelled: boolean;
+	error: string | null;
+	direction: MaskTrackDirection;
+}
+
+/**
+ * Neural VOS tracking (SAM 2.1 recurrent video object segmentation).
+ * Runs the verified 5-graph engine over decoded frames and stages dense
+ * mattes with `MatteSetStager` into project storage.
+ */
+export async function trackVosMask(
+	clipId: string,
+	maskId: string,
+	direction: MaskTrackDirection = "forward",
+	onProgress?: (progress: MaskTrackProgress) => void,
+): Promise<VosTrackRunOutcome> {
+	const timing = readClipTiming(clipId);
+	if (!timing) {
+		return { frames: 0, matteSetId: "", matteVersion: 1, lastTrackedFrame: -1, lostReason: null, confidence: null, cancelled: false, error: "Clip not found", direction };
+	}
+	const frameMs = 1000 / timing.fps;
+	const startLocalMs = Math.min(
+		Math.max(0, getClipLocalTimeMs(clipId)),
+		Math.max(0, timing.durationMs - frameMs),
+	);
+	const times = buildFrameTimes(timing, startLocalMs, direction === "backward" ? "backward" : "forward");
+	if (times.length === 0) {
+		return { frames: 0, matteSetId: "", matteVersion: 1, lastTrackedFrame: -1, lostReason: "no frames to track", confidence: null, cancelled: false, error: null, direction };
+	}
+
+	const reqId = `vos-${maskId}-${Date.now().toString(36)}`;
+	const unlisten = onProgress
+		? listenNativeEvent<{ requestId?: string; done: number; total: number }>(
+				"octavius://mask-track-progress",
+				(p) => {
+					if (p && p.requestId === reqId) {
+						onProgress({ done: p.done, total: p.total, direction });
+					}
+				},
+		  )
+		: null;
+
+	try {
+		const res = await (invokeNative as <T>(cmd: string, args: Record<string, unknown>) => Promise<T> | null)<{
+			lastTrackedFrame: number;
+			lostReason: string | null;
+			cancelled: boolean;
+			state: string;
+			confidence: number;
+			matteSetId: string;
+			matteVersion: number;
+		}>("octavius_mask_track_sequence", {
+			input: {
+				requestId: reqId,
+				clipId,
+				maskId,
+				timesMs: times,
+				direction,
+				sourceStartMs: timing.trimFromMs,
+				sourceRate: timing.sourceRate,
+			},
+		});
+
+		if (!res) {
+			return { frames: 0, matteSetId: "", matteVersion: 1, lastTrackedFrame: -1, lostReason: null, confidence: null, cancelled: false, error: "Native VOS engine unavailable", direction };
+		}
+
+		return {
+			frames: times.length,
+			matteSetId: res.matteSetId,
+			matteVersion: res.matteVersion,
+			lastTrackedFrame: res.lastTrackedFrame,
+			lostReason: res.lostReason,
+			confidence: res.confidence,
+			cancelled: res.cancelled,
+			error: null,
+			direction,
+		};
+	} catch (err) {
+		return {
+			frames: 0,
+			matteSetId: "",
+			matteVersion: 1,
+			lastTrackedFrame: -1,
+			lostReason: null,
+			confidence: null,
+			cancelled: false,
+			error: err instanceof Error ? err.message : String(err),
+			direction,
+		};
+	} finally {
+		unlisten?.();
+	}
 }
