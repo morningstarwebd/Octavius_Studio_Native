@@ -279,6 +279,59 @@ impl BezierPath {
     }
 }
 
+/// Trace outer boundary of segmented alpha mask into an ordered polygon contour.
+pub fn extract_contour_points(alpha: &[u8], width: u32, height: u32, target_count: usize) -> Vec<[f32; 2]> {
+    let (w, h) = (width as usize, height as usize);
+    if w < 4 || h < 4 || alpha.len() < w * h { return Vec::new(); }
+
+    let mut start = None;
+    for y in 0..h {
+        for x in 0..w {
+            if alpha[y * w + x] > 64 { start = Some((x, y)); break; }
+        }
+        if start.is_some() { break; }
+    }
+    let Some(start) = start else { return Vec::new(); };
+
+    const DX: [isize; 8] = [1, 1, 0, -1, -1, -1, 0, 1];
+    const DY: [isize; 8] = [0, 1, 1, 1, 0, -1, -1, -1];
+
+    let mut contour = Vec::new();
+    let mut curr = start;
+    let mut dir = 0usize;
+    let max_steps = (w + h) * 4;
+
+    for _ in 0..max_steps {
+        contour.push(curr);
+        let mut found = false;
+        let check_start = (dir + 5) % 8;
+        for i in 0..8 {
+            let ndir = (check_start + i) % 8;
+            let nx = curr.0 as isize + DX[ndir];
+            let ny = curr.1 as isize + DY[ndir];
+            if nx >= 0 && nx < w as isize && ny >= 0 && ny < h as isize {
+                if alpha[(ny as usize) * w + (nx as usize)] > 64 {
+                    curr = (nx as usize, ny as usize);
+                    dir = ndir;
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if !found || curr == start { break; }
+    }
+
+    if contour.len() < 3 { return Vec::new(); }
+
+    let n = target_count.clamp(12, 48);
+    let step = (contour.len() as f32) / (n as f32);
+    (0..n).map(|i| {
+        let idx = ((i as f32 * step) as usize).min(contour.len() - 1);
+        let (x, y) = contour[idx];
+        [x as f32 / width as f32, y as f32 / height as f32]
+    }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
