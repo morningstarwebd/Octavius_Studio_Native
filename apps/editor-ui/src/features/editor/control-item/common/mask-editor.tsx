@@ -7,6 +7,7 @@ import { engineStore, nanoid } from "../../engine/engine-core";
 import { BLEND_MODE_GROUPS } from "../../panels/color-workspace/blend-modes";
 import { SingleMaskEditor } from "./single-mask-editor";
 import { removeMaskTracks } from "./mask-tracking-actions";
+import { useMaskDrawing } from "../../panels/mask-drawing-context";
 
 export interface MaskEditorProps {
   masks: ClipMasks | null;
@@ -109,6 +110,7 @@ const MaskEditor: React.FC<MaskEditorProps> = ({
 }) => {
   const [expandedMaskId, setExpandedMaskId] = useState<string | null>(null);
   const [blendMode, setBlendMode] = useState(initialBlendMode || "normal");
+  const { enterObjectSelectionMode } = useMaskDrawing();
 
   useEffect(() => setBlendMode(initialBlendMode || "normal"), [initialBlendMode]);
 
@@ -131,11 +133,18 @@ const MaskEditor: React.FC<MaskEditorProps> = ({
         onEnterDrawingMode();
         return;
       }
+      // Object Selection: activate the AI prompt overlay — do NOT create a mask yet.
+      if (type === "object-selection") {
+        if (clipId) {
+          enterObjectSelectionMode(clipId);
+        }
+        return;
+      }
       const mask = blankMask(type, canvasWidth, canvasHeight, currentMasks.length);
       onMaskChange({ masks: [...currentMasks, mask], activeMaskId: mask.id });
       setExpandedMaskId(mask.id);
     },
-    [canvasWidth, canvasHeight, currentMasks, onEnterDrawingMode, onMaskChange],
+    [canvasWidth, canvasHeight, clipId, currentMasks, enterObjectSelectionMode, onEnterDrawingMode, onMaskChange],
   );
 
   const updateMask = useCallback(
