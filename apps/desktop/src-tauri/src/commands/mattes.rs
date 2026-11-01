@@ -45,7 +45,6 @@ pub struct MatteStageBegin {
     pub staging_id: String,
     pub set_id: String,
     pub version: u32,
-    /// Exact decoded byte length expected per frame.
     pub frame_bytes: usize,
 }
 
@@ -57,31 +56,19 @@ pub struct MatteStageFinished {
     pub dir: String,
 }
 
-fn staging_temp_root() -> PathBuf {
-    std::env::temp_dir().join("octavius-matte-staging")
-}
-
-fn matte_root(assets_dir: &Path) -> PathBuf {
-    assets_dir.join("mattes")
-}
+fn staging_temp_root() -> PathBuf { std::env::temp_dir().join("octavius-matte-staging") }
+fn matte_root(assets_dir: &Path) -> PathBuf { assets_dir.join("mattes") }
 
 fn parse_format(raw: Option<&str>) -> Result<MatteFormat, String> {
     match raw {
         None | Some("") => Ok(MatteFormat::R8Unorm),
-        Some(value) => MatteFormat::from_wire(value)
-            .ok_or_else(|| format!("unknown matte format '{value}' (expected r8 or r16f)")),
+        Some(value) => MatteFormat::from_wire(value).ok_or_else(|| format!("unknown matte format '{value}'")),
     }
 }
 
-/// Publish root for `project`'s mattes. Shared by staging commands and the
-/// export worker so both address the same files.
-pub(crate) fn matte_asset_root(
-    base: &Path,
-    project_id: &str,
-    project_name: &str,
-) -> Result<PathBuf, String> {
+pub(crate) fn matte_asset_root(base: &Path, project_id: &str, project_name: &str) -> Result<PathBuf, String> {
     let assets = octavius_app::asset_store::project_assets_dir(base, project_id, project_name)
-        .map_err(|error| error.to_string())?;
+        .map_err(|e| e.to_string())?;
     Ok(matte_root(&assets))
 }
 
@@ -248,13 +235,17 @@ fn record_mask_bag(
         else {
             continue;
         };
-        let version = mask
+        let version = match mask
             .get("matteVersion")
             .and_then(|value| value.as_u64())
             .and_then(|value| u32::try_from(value).ok())
-            .ok_or_else(|| {
-                format!("{owner} mask references matte set '{set_id}' without a matte version")
-            })?;
+        {
+            Some(v) => v,
+            None => {
+                eprintln!("{owner} mask references matte set '{set_id}' without a published version; preserving as vector mask");
+                continue;
+            }
+        };
         record_version(out, set_id, version, owner)?;
     }
     Ok(())
@@ -289,8 +280,20 @@ pub(crate) fn provider_for_project(
         return Ok(None);
     }
     let root = matte_asset_root(base, &project.id, &project.name)?;
+    let mut verified = HashMap::new();
+    for (set_id, version) in versions {
+        let manifest_path = root.join(&set_id).join(format!("v{version}")).join("manifest.json");
+        if manifest_path.exists() {
+            verified.insert(set_id, version);
+        } else {
+            eprintln!("[mattes] skipping unverified matte set '{set_id}' v{version} (manifest not staged on disk)");
+        }
+    }
+    if verified.is_empty() {
+        return Ok(None);
+    }
     Ok(Some(std::sync::Arc::new(
-        ner_mask_intel::DirectoryMatteProvider::new(root, versions),
+        ner_mask_intel::DirectoryMatteProvider::new(root, verified),
     )))
 }
 
@@ -347,17 +350,7 @@ pub(crate) fn octavius_matte_stage_begin(
     total_frames: u32,
     expected_pts_us: Vec<i64>,
 ) -> Result<MatteStageBegin, String> {
-    matte_stage_begin(
-        &state,
-        set_id,
-        version,
-        width,
-        height,
-        format,
-        fps,
-        total_frames,
-        expected_pts_us,
-    )
+    matte_stage_begin(&state, set_id, version, width, height, format, fps, total_frames, expected_pts_us)
 }
 
 #[tauri::command]
@@ -369,7 +362,7 @@ pub(crate) fn octavius_matte_stage_append(
 ) -> Result<usize, String> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data_base64.as_bytes())
-        .map_err(|error| format!("decode matte frame for {staging_id}: {error}"))?;
+        .map_err(|e| format!("decode matte frame for {staging_id}: {e}"))?;
     matte_stage_append(&state, &staging_id, pts_us, &bytes)
 }
 
@@ -379,18 +372,10 @@ pub(crate) fn octavius_matte_stage_finish(
     staging_id: String,
 ) -> Result<MatteStageFinished, String> {
     let finished = matte_stage_finish(&state, &staging_id)?;
-    // The frames this preview was waiting for just landed: re-seat the
-    // provider (force — the references are unchanged, the files are not) so
-    // the next rendered frame shows the matte instead of failing on it.
     sync_preview_matte(&state, true)?;
     Ok(finished)
 }
 
-/// Rebuild and install the preview matte provider from the current project's
-/// references. Returns `true` when the renderers were re-seated (and so the
-/// preview frame caches were invalidated). The UI calls this when a matte set
-/// becomes available for preview — after staging, after a project hydrate, or
-/// when the user toggles matte visibility — never per frame.
 #[tauri::command]
 pub(crate) fn octavius_matte_preview_sync(
     state: State<'_, AppState>,

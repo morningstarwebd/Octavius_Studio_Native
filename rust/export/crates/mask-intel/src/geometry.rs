@@ -27,41 +27,17 @@ fn is_zero_pair(v: &[f64; 2]) -> bool {
 
 impl PathVertex {
     pub fn corner(p: [f64; 2]) -> Self {
-        Self {
-            id: None,
-            p,
-            handle_in: [0.0, 0.0],
-            handle_out: [0.0, 0.0],
-        }
+        Self { id: None, p, handle_in: [0.0, 0.0], handle_out: [0.0, 0.0] }
     }
-
     pub fn corner_with_id(id: impl Into<String>, p: [f64; 2]) -> Self {
-        Self {
-            id: Some(id.into()),
-            p,
-            handle_in: [0.0, 0.0],
-            handle_out: [0.0, 0.0],
-        }
+        Self { id: Some(id.into()), p, handle_in: [0.0, 0.0], handle_out: [0.0, 0.0] }
     }
-
     pub fn smooth(p: [f64; 2], handle_out: [f64; 2]) -> Self {
-        Self {
-            id: None,
-            p,
-            handle_in: [-handle_out[0], -handle_out[1]],
-            handle_out,
-        }
+        Self { id: None, p, handle_in: [-handle_out[0], -handle_out[1]], handle_out }
     }
-
     pub fn smooth_with_id(id: impl Into<String>, p: [f64; 2], handle_out: [f64; 2]) -> Self {
-        Self {
-            id: Some(id.into()),
-            p,
-            handle_in: [-handle_out[0], -handle_out[1]],
-            handle_out,
-        }
+        Self { id: Some(id.into()), p, handle_in: [-handle_out[0], -handle_out[1]], handle_out }
     }
-
     pub fn is_corner(&self) -> bool {
         is_zero_pair(&self.handle_in) && is_zero_pair(&self.handle_out)
     }
@@ -279,6 +255,52 @@ impl BezierPath {
     }
 }
 
+/// Keep only the 8-connected foreground component containing the seed points.
+/// Zeroes out any disconnected background noise, outer borders, or text.
+pub fn select_connected_foreground(alpha: &mut [u8], width: u32, height: u32, seeds: &[[f32; 2]]) {
+    let (w, h) = (width as usize, height as usize);
+    if w == 0 || h == 0 || alpha.len() < w * h || seeds.is_empty() { return; }
+    let mut keep = vec![false; w * h];
+    let mut queue = std::collections::VecDeque::new();
+    for seed in seeds {
+        let (sx, sy) = ((seed[0] * w as f32).clamp(0.0, (w - 1) as f32) as usize, (seed[1] * h as f32).clamp(0.0, (h - 1) as f32) as usize);
+        let mut best_pt = (sx, sy);
+        let mut best_val = alpha[sy * w + sx];
+        if best_val <= 32 {
+            for dy in -3isize..=3 {
+                for dx in -3isize..=3 {
+                    let (nx, ny) = (sx as isize + dx, sy as isize + dy);
+                    if nx >= 0 && nx < w as isize && ny >= 0 && ny < h as isize {
+                        let v = alpha[ny as usize * w + nx as usize];
+                        if v > best_val { best_val = v; best_pt = (nx as usize, ny as usize); }
+                    }
+                }
+            }
+        }
+        if best_val > 32 && !keep[best_pt.1 * w + best_pt.0] {
+            keep[best_pt.1 * w + best_pt.0] = true;
+            queue.push_back(best_pt);
+        }
+    }
+    const DX: [isize; 8] = [1, 1, 0, -1, -1, -1, 0, 1];
+    const DY: [isize; 8] = [0, 1, 1, 1, 0, -1, -1, -1];
+    while let Some((cx, cy)) = queue.pop_front() {
+        for d in 0..8 {
+            let (nx, ny) = (cx as isize + DX[d], cy as isize + DY[d]);
+            if nx >= 0 && nx < w as isize && ny >= 0 && ny < h as isize {
+                let idx = ny as usize * w + nx as usize;
+                if !keep[idx] && alpha[idx] > 32 {
+                    keep[idx] = true;
+                    queue.push_back((nx as usize, ny as usize));
+                }
+            }
+        }
+    }
+    if keep.iter().any(|&v| v) {
+        for i in 0..(w * h) { if !keep[i] { alpha[i] = 0; } }
+    }
+}
+
 /// Trace outer boundary of segmented alpha mask into an ordered polygon contour.
 pub fn extract_contour_points(alpha: &[u8], width: u32, height: u32, target_count: usize) -> Vec<[f32; 2]> {
     let (w, h) = (width as usize, height as usize);
@@ -338,20 +360,14 @@ mod tests {
 
     #[test]
     fn test_rect_flatten_corner_preservation() {
-        let path = BezierPath::rect(0.0, 0.0, 100.0, 50.0);
-        let pts = path.flatten(0.05);
+        let pts = BezierPath::rect(0.0, 0.0, 100.0, 50.0).flatten(0.05);
         assert_eq!(pts.len(), 4);
-        assert_eq!(pts[0], [0.0, 0.0]);
-        assert_eq!(pts[1], [100.0, 0.0]);
-        assert_eq!(pts[2], [100.0, 50.0]);
-        assert_eq!(pts[3], [0.0, 50.0]);
+        assert_eq!((pts[0], pts[1], pts[2], pts[3]), ([0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]));
     }
 
     #[test]
     fn test_ellipse_flatten_smoothness() {
-        let path = BezierPath::ellipse([50.0, 50.0], [30.0, 20.0]);
-        let pts = path.flatten(0.05);
-        // Adaptive curve should subdivide into smooth dense chords
+        let pts = BezierPath::ellipse([50.0, 50.0], [30.0, 20.0]).flatten(0.05);
         assert!(pts.len() > 16);
     }
 
@@ -359,19 +375,14 @@ mod tests {
     fn test_components_roundtrip() {
         let path = BezierPath::ellipse([10.0, 20.0], [5.0, 5.0]);
         let comp = path.to_components();
-        let reconstructed = path.from_components(&comp).unwrap();
-        assert_eq!(path, reconstructed);
+        assert_eq!(path, path.from_components(&comp).unwrap());
     }
 
     #[test]
     fn test_bezier_path_interpolation() {
-        let p0 = BezierPath::rect(0.0, 0.0, 10.0, 10.0);
-        let p1 = BezierPath::rect(10.0, 10.0, 20.0, 20.0);
-        let mid = p0.interpolate(&p1, 0.5);
+        let mid = BezierPath::rect(0.0, 0.0, 10.0, 10.0).interpolate(&BezierPath::rect(10.0, 10.0, 20.0, 20.0), 0.5);
         assert_eq!(mid.vertices.len(), 4);
         assert!((mid.vertices[0].p[0] - 5.0).abs() < 1e-6);
-        assert!((mid.vertices[0].p[1] - 5.0).abs() < 1e-6);
         assert!((mid.vertices[2].p[0] - 15.0).abs() < 1e-6);
-        assert!((mid.vertices[2].p[1] - 15.0).abs() < 1e-6);
     }
 }

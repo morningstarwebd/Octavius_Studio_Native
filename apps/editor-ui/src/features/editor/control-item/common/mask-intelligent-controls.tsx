@@ -32,7 +32,7 @@ export const MaskIntelligentControls: React.FC<MaskIntelligentControlsProps> = (
       onUpdate({
         ...mask,
         maskAssetId: assetId,
-        matteSetId: assetId,
+        matteSetId: undefined,
         matteTimeDomain: "clip",
       });
       setStatusMessage("Intelligent mode enabled: Click on preview to add prompt points");
@@ -111,7 +111,7 @@ export const MaskIntelligentControls: React.FC<MaskIntelligentControlsProps> = (
         points: nextPoints,
         closed: true,
         maskAssetId: assetId,
-        matteSetId: assetId,
+        matteSetId: undefined,
         name: mask.name.includes("(AI)") ? mask.name : `${mask.name} (AI)`,
       });
       setStatusMessage("Object mask generated from prompts. Ready for temporal tracking.");

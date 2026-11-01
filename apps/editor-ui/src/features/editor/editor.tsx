@@ -139,7 +139,14 @@ function EditorShell() {
 					console.error("[editor] native asset storage init failed", error);
 				}
 				try {
-					await nativePersistenceClient.hydrateProject(project as unknown as Record<string, unknown>);
+					const p = project as unknown as Record<string, unknown>;
+					const clips = (p?.clips ?? {}) as Record<string, { details?: { masks?: { masks?: Array<Record<string, unknown>> } } }>;
+					for (const clip of Object.values(clips)) {
+						clip?.details?.masks?.masks?.forEach((m) => {
+							if (m.matteSetId && typeof m.matteVersion !== "number") delete m.matteSetId;
+						});
+					}
+					await nativePersistenceClient.hydrateProject(p);
 				} catch (error: unknown) {
 					console.error("[editor] native boot hydrate failed", error);
 				}
