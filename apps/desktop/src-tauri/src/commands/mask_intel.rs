@@ -6,9 +6,9 @@ use std::sync::Arc;
 use tauri::{Emitter, State};
 
 use ner_mask_intel::{
-    extract_contour_points, refine_frame, MatteFormat, MatteSetSpec, MatteSetStager, MediaTime,
-    NativePromptSegmentationEngine, PromptPolarity, SegmentationBackend, SegmentationRequest,
-    SelectionPrompt, TrackingState,
+    extract_contour_points, refine_frame, select_connected_foreground, MatteFormat, MatteSetSpec,
+    MatteSetStager, MediaTime, NativePromptSegmentationEngine, PromptPolarity,
+    SegmentationBackend, SegmentationRequest, SelectionPrompt, TrackingState,
 };
 use crate::mask_tracking::find_mask;
 use crate::AppState;
@@ -47,21 +47,11 @@ pub(crate) async fn octavius_mask_segment_frame(
     let mut native_prompts = Vec::new();
 
     for p in &prompts {
-        let pol = match p.polarity.as_deref() {
-            Some("negative") => PromptPolarity::Negative,
-            _ => PromptPolarity::Positive,
-        };
-        native_prompts.push(SelectionPrompt::Point {
-            position: p.position,
-            polarity: pol,
-        });
+        let pol = if p.polarity.as_deref() == Some("negative") { PromptPolarity::Negative } else { PromptPolarity::Positive };
+        native_prompts.push(SelectionPrompt::Point { position: p.position, polarity: pol });
     }
-
     if native_prompts.is_empty() {
-        native_prompts.push(SelectionPrompt::Point {
-            position: [0.5, 0.5],
-            polarity: PromptPolarity::Positive,
-        });
+        native_prompts.push(SelectionPrompt::Point { position: [0.5, 0.5], polarity: PromptPolarity::Positive });
     }
 
     let mut w = 128u32;
@@ -101,7 +91,23 @@ pub(crate) async fn octavius_mask_segment_frame(
             .unwrap_or_else(|| MediaTime::new(0, 1, 1000).unwrap()),
     };
 
-    let res = engine.segment_frame(&req).map_err(|e| e.to_string())?;
+    let mut res = engine.segment_frame(&req).map_err(|e| e.to_string())?;
+
+    let norm_seeds: Vec<[f32; 2]> = prompts
+        .iter()
+        .filter(|p| p.polarity.as_deref() != Some("negative"))
+        .map(|p| p.position)
+        .collect();
+    select_connected_foreground(&mut res.matte.data, res.matte.width, res.matte.height, &norm_seeds);
+
+    let active_pixels = res.matte.data.iter().filter(|&&a| a > 32).count();
+    let total_pixels = (res.matte.width * res.matte.height) as usize;
+    let pct = (active_pixels as f32 / total_pixels.max(1) as f32) * 100.0;
+    println!(
+        "[mask_intel] segment: size={}x{}, prompts={}, active={:.1}% ({} px), bounds={:?}, conf={:.2}",
+        res.matte.width, res.matte.height, prompts.len(), pct, active_pixels, res.bounds_norm, res.confidence
+    );
+
     let contour = extract_contour_points(&res.matte.data, res.matte.width, res.matte.height, 36);
 
     Ok(SegmentFrameResponse {
