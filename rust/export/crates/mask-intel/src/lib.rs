@@ -53,7 +53,7 @@ pub use backend::{
 pub use cache::{cache_key, CacheEntry, MatteCache};
 pub use combine::{combine_stack, CombineMode};
 pub use error::{MaskError, MaskResult};
-pub use geometry::{BezierPath, PathVertex, KAPPA};
+pub use geometry::{extract_contour_points, BezierPath, PathVertex, KAPPA};
 pub use inference::{NativePromptSegmentationEngine, QualityMode};
 pub use manifest::{
     compute_file_sha256, BundleArtifact, ModelInstallState, ModelManifest, ModelPackManager,
