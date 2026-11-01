@@ -328,12 +328,9 @@ impl NativePromptSegmentationEngine {
             }
         }
 
-        let radius = (w.min(h) as f32 * 0.40).max(120.0);
+        let radius = (w.min(h) as f32 * 0.22).clamp(40.0, 240.0);
         let two_s2 = 2.0 * radius * radius;
         let mut data = vec![0u8; w * h];
-        let mut min_x = w as f32; let mut min_y = h as f32;
-        let mut max_x = 0.0f32; let mut max_y = 0.0f32;
-        let mut active = 0usize;
 
         for y in 0..h {
             for x in 0..w {
@@ -350,15 +347,24 @@ impl NativePromptSegmentationEngine {
                     if sum < 1.0 { 0.5 } else { (min_d_bg / sum).clamp(0.0, 1.0) }
                 } else { 0.5 };
 
-                let score = (p_aff * 0.88 + (color_score - 0.5) * 0.25 - n_aff * 1.5).clamp(0.0, 1.0);
-                if score > 0.12 {
-                    let alpha = ((score - 0.12) / 0.88 * 255.0).clamp(0.0, 255.0) as u8;
+                let score = (p_aff * 0.85 + (color_score - 0.5) * 0.30 - n_aff * 1.5).clamp(0.0, 1.0);
+                if score > 0.18 {
+                    let alpha = ((score - 0.18) / 0.82 * 255.0).clamp(0.0, 255.0) as u8;
                     data[y * w + x] = alpha;
-                    if alpha > 32 {
-                        min_x = min_x.min(fx); min_y = min_y.min(fy);
-                        max_x = max_x.max(fx); max_y = max_y.max(fy);
-                        active += 1;
-                    }
+                }
+            }
+        }
+
+        let norm_seeds: Vec<[f32; 2]> = pos.iter().map(|&(px, py)| [px / w as f32, py / h as f32]).collect();
+        crate::geometry::select_connected_foreground(&mut data, req.width, req.height, &norm_seeds);
+
+        let (mut min_x, mut min_y, mut max_x, mut max_y, mut active) = (w as f32, h as f32, 0.0f32, 0.0f32, 0usize);
+        for y in 0..h {
+            for x in 0..w {
+                if data[y * w + x] > 32 {
+                    min_x = min_x.min(x as f32); min_y = min_y.min(y as f32);
+                    max_x = max_x.max(x as f32); max_y = max_y.max(y as f32);
+                    active += 1;
                 }
             }
         }
