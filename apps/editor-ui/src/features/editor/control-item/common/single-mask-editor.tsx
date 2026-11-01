@@ -176,7 +176,12 @@ export const SingleMaskEditor: React.FC<SingleMaskEditorProps> = ({
             <KeyRound className="w-2.5 h-2.5 text-muted-foreground" />
             <div className="flex-1">
               {clipId ? (
-                <MaskTrackControls clipId={clipId} maskId={mask.id} />
+                <MaskTrackControls
+                  clipId={clipId}
+                  maskId={mask.id}
+                  mask={mask}
+                  onUpdate={onUpdate}
+                />
               ) : (
                 <div className="text-[8px] text-muted-foreground">
                   Mask tracking needs a media clip.
@@ -188,6 +193,8 @@ export const SingleMaskEditor: React.FC<SingleMaskEditorProps> = ({
           <MaskIntelligentControls
             mask={mask}
             clipId={clipId}
+            canvasWidth={canvasWidth}
+            canvasHeight={canvasHeight}
             onUpdate={onUpdate}
           />
 
