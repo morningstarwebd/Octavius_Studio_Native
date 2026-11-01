@@ -40,41 +40,20 @@ pub struct NativePromptSegmentationEngine {
 
 impl NativePromptSegmentationEngine {
     pub fn new(manifest: ModelManifest, quality: QualityMode) -> Self {
-        Self {
-            manifest,
-            quality_mode: quality,
-            sam2_engine: None,
-            keyframe_memory: Arc::new(std::sync::Mutex::new(None)),
-            keyframe_color: Arc::new(std::sync::Mutex::new(None)),
-        }
+        Self { manifest, quality_mode: quality, sam2_engine: None, keyframe_memory: Arc::new(std::sync::Mutex::new(None)), keyframe_color: Arc::new(std::sync::Mutex::new(None)) }
     }
 
     pub fn with_sam2(manifest: ModelManifest, quality: QualityMode, engine: Arc<Sam2Engine>) -> Self {
-        Self {
-            manifest,
-            quality_mode: quality,
-            sam2_engine: Some(engine),
-            keyframe_memory: Arc::new(std::sync::Mutex::new(None)),
-            keyframe_color: Arc::new(std::sync::Mutex::new(None)),
-        }
+        Self { manifest, quality_mode: quality, sam2_engine: Some(engine), keyframe_memory: Arc::new(std::sync::Mutex::new(None)), keyframe_color: Arc::new(std::sync::Mutex::new(None)) }
     }
 
     pub fn try_load_sam2(bundle_dir: &Path, prefer_gpu: bool) -> MaskResult<Self> {
         let engine = Sam2Engine::load_from_dir(bundle_dir, prefer_gpu)?;
-        Ok(Self::with_sam2(
-            ModelManifest::sam2_tiny_video(),
-            QualityMode::HighQuality,
-            Arc::new(engine),
-        ))
+        Ok(Self::with_sam2(ModelManifest::sam2_tiny_video(), QualityMode::HighQuality, Arc::new(engine)))
     }
 
-    pub fn manifest(&self) -> &ModelManifest {
-        &self.manifest
-    }
-
-    pub fn has_live_neural_engine(&self) -> bool {
-        self.sam2_engine.is_some()
-    }
+    pub fn manifest(&self) -> &ModelManifest { &self.manifest }
+    pub fn has_live_neural_engine(&self) -> bool { self.sam2_engine.is_some() }
 }
 
 impl Default for NativePromptSegmentationEngine {
@@ -85,9 +64,7 @@ impl Default for NativePromptSegmentationEngine {
             PathBuf::from("D:/Octavius_Studio_Native/checkpoints/sam2.1-tiny-video-onnx"),
         ];
         if let Some(dir) = candidates.into_iter().find(|p| p.join("vision_encoder.onnx").exists()) {
-            if let Ok(engine) = Self::try_load_sam2(&dir, true) {
-                return engine;
-            }
+            if let Ok(engine) = Self::try_load_sam2(&dir, true) { return engine; }
         }
         Self::new(ModelManifest::sam2_tiny_video(), QualityMode::Balanced)
     }
@@ -95,21 +72,14 @@ impl Default for NativePromptSegmentationEngine {
 
 impl SegmentationBackend for NativePromptSegmentationEngine {
     fn backend_id(&self) -> &str {
-        if self.sam2_engine.is_some() {
-            "onnx:sam2.1-tiny-video"
-        } else {
-            &self.manifest.model_id
-        }
+        if self.sam2_engine.is_some() { "onnx:sam2.1-tiny-video" } else { &self.manifest.model_id }
     }
 
     fn capabilities(&self) -> BackendCapabilities {
         BackendCapabilities {
-            supports_point_prompts: true,
-            supports_negative_points: true,
-            supports_box_prompts: true,
-            supports_scribble_prompts: false,
-            supports_text_prompts: false,
-            supports_temporal_propagation: true,
+            supports_point_prompts: true, supports_negative_points: true,
+            supports_box_prompts: true, supports_scribble_prompts: false,
+            supports_text_prompts: false, supports_temporal_propagation: true,
             supports_gpu_acceleration: self.sam2_engine.as_ref().map_or(false, |e| e.directml_active),
         }
     }
@@ -150,18 +120,9 @@ impl SegmentationBackend for NativePromptSegmentationEngine {
                 return Err(MaskError::InvalidMatte("At least one point or box prompt is required".into()));
             }
 
-            let decoded = sam2.decode_mask(
-                &vision_feats.feats0,
-                &vision_feats.feats1,
-                &vision_feats.feats2_no_mem,
-                &points,
-                &labels,
-            )?;
-
+            let decoded = sam2.decode_mask(&vision_feats.feats0, &vision_feats.feats1, &vision_feats.feats2_no_mem, &points, &labels)?;
             let alpha = slice_and_resample_logits(&decoded.low_res_mask, &geom)?;
-            let mut min_x = w as f32; let mut min_y = h as f32;
-            let mut max_x = 0.0f32; let mut max_y = 0.0f32;
-            let mut active = 0usize;
+            let (mut min_x, mut min_y, mut max_x, mut max_y, mut active) = (w as f32, h as f32, 0.0f32, 0.0f32, 0usize);
             for y in 0..h {
                 for x in 0..w {
                     if alpha[(y * w + x) as usize] > 32 {
@@ -171,19 +132,13 @@ impl SegmentationBackend for NativePromptSegmentationEngine {
                     }
                 }
             }
-            let bounds_norm = if active > 0 {
-                [min_x / w as f32, min_y / h as f32, max_x / w as f32, max_y / h as f32]
-            } else { [0.0, 0.0, 0.0, 0.0] };
+            let bounds_norm = if active > 0 { [min_x / w as f32, min_y / h as f32, max_x / w as f32, max_y / h as f32] } else { [0.0, 0.0, 0.0, 0.0] };
 
-            if let Ok(kf_mem) = sam2.encode_memory(
-                &vision_feats.feats2,
-                &decoded.high_res_mask,
-                decoded.object_score_logits[0],
-            ) {
+            if let Ok(kf_mem) = sam2.encode_memory(&vision_feats.feats2, &decoded.high_res_mask, decoded.object_score_logits[0]) {
                 if let Ok(mut lock) = self.keyframe_memory.lock() { *lock = Some(kf_mem); }
             }
 
-            let mut cr = 0.0f32; let mut cg = 0.0f32; let mut cb = 0.0f32; let mut cc = 0.0f32;
+            let (mut cr, mut cg, mut cb, mut cc) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
             for i in 0..(w * h) as usize {
                 if alpha[i] > 128 {
                     cr += req.image_rgba[i * 4] as f32;
@@ -197,14 +152,7 @@ impl SegmentationBackend for NativePromptSegmentationEngine {
             }
 
             return Ok(SegmentationResult {
-                matte: MatteFrame {
-                    pts: req.reference_time,
-                    width: w,
-                    height: h,
-                    format: MatteFormat::R8Unorm,
-                    data: alpha,
-                    confidence: decoded.iou,
-                },
+                matte: MatteFrame { pts: req.reference_time, width: w, height: h, format: MatteFormat::R8Unorm, data: alpha, confidence: decoded.iou },
                 confidence: decoded.iou,
                 bounds_norm,
             });
@@ -353,21 +301,76 @@ impl NativePromptSegmentationEngine {
                 if *polarity == PromptPolarity::Positive { pos.push(p); } else { neg.push(p); }
             }
         }
-        let two_s2 = 2.0 * 1600.0f32;
+        if pos.is_empty() { pos.push((w as f32 * 0.5, h as f32 * 0.5)); }
+
+        // Sample foreground colors around positive prompts
+        let mut fg_colors: Vec<[f32; 3]> = Vec::new();
+        for &(px, py) in &pos {
+            let (ix, iy) = (px.clamp(0.0, (w - 1) as f32) as usize, py.clamp(0.0, (h - 1) as f32) as usize);
+            let idx = (iy * w + ix) * 4;
+            if idx + 2 < req.image_rgba.len() {
+                fg_colors.push([req.image_rgba[idx] as f32, req.image_rgba[idx + 1] as f32, req.image_rgba[idx + 2] as f32]);
+            }
+        }
+        // Sample background colors around negative prompts or corners
+        let mut bg_colors: Vec<[f32; 3]> = Vec::new();
+        for &(nx, ny) in &neg {
+            let (ix, iy) = (nx.clamp(0.0, (w - 1) as f32) as usize, ny.clamp(0.0, (h - 1) as f32) as usize);
+            let idx = (iy * w + ix) * 4;
+            if idx + 2 < req.image_rgba.len() {
+                bg_colors.push([req.image_rgba[idx] as f32, req.image_rgba[idx + 1] as f32, req.image_rgba[idx + 2] as f32]);
+            }
+        }
+        if bg_colors.is_empty() && req.image_rgba.len() >= w * h * 4 {
+            for &(cx, cy) in &[(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
+                let idx = (cy * w + cx) * 4;
+                bg_colors.push([req.image_rgba[idx] as f32, req.image_rgba[idx + 1] as f32, req.image_rgba[idx + 2] as f32]);
+            }
+        }
+
+        let radius = (w.min(h) as f32 * 0.40).max(120.0);
+        let two_s2 = 2.0 * radius * radius;
         let mut data = vec![0u8; w * h];
+        let mut min_x = w as f32; let mut min_y = h as f32;
+        let mut max_x = 0.0f32; let mut max_y = 0.0f32;
+        let mut active = 0usize;
+
         for y in 0..h {
             for x in 0..w {
                 let (fx, fy) = (x as f32, y as f32);
-                let p_aff = pos.iter().map(|&(px, py)| (-((fx-px).powi(2) + (fy-py).powi(2)) / two_s2).exp()).fold(0.0f32, f32::max);
-                let n_aff = neg.iter().map(|&(nx, ny)| (-((fx-nx).powi(2) + (fy-ny).powi(2)) / (two_s2 * 0.64)).exp()).fold(0.0f32, f32::max);
-                let score = (p_aff * 1.2 - n_aff * 1.5).clamp(0.0, 1.0);
-                if score > 0.40 { data[y * w + x] = ((score - 0.40) / 0.60 * 255.0).clamp(0.0, 255.0) as u8; }
+                let p_aff = pos.iter().map(|&(px, py)| (-((fx - px).powi(2) + (fy - py).powi(2)) / two_s2).exp()).fold(0.0f32, f32::max);
+                let n_aff = neg.iter().map(|&(nx, ny)| (-((fx - nx).powi(2) + (fy - ny).powi(2)) / (two_s2 * 0.5)).exp()).fold(0.0f32, f32::max);
+
+                let color_score = if !fg_colors.is_empty() && req.image_rgba.len() >= (y * w + x + 1) * 4 {
+                    let idx = (y * w + x) * 4;
+                    let (pr, pg, pb) = (req.image_rgba[idx] as f32, req.image_rgba[idx + 1] as f32, req.image_rgba[idx + 2] as f32);
+                    let min_d_fg = fg_colors.iter().map(|c| ((c[0] - pr).powi(2) + (c[1] - pg).powi(2) + (c[2] - pb).powi(2)).sqrt()).fold(f32::INFINITY, f32::min);
+                    let min_d_bg = bg_colors.iter().map(|c| ((c[0] - pr).powi(2) + (c[1] - pg).powi(2) + (c[2] - pb).powi(2)).sqrt()).fold(f32::INFINITY, f32::min);
+                    let sum = min_d_fg + min_d_bg;
+                    if sum < 1.0 { 0.5 } else { (min_d_bg / sum).clamp(0.0, 1.0) }
+                } else { 0.5 };
+
+                let score = (p_aff * 0.88 + (color_score - 0.5) * 0.25 - n_aff * 1.5).clamp(0.0, 1.0);
+                if score > 0.12 {
+                    let alpha = ((score - 0.12) / 0.88 * 255.0).clamp(0.0, 255.0) as u8;
+                    data[y * w + x] = alpha;
+                    if alpha > 32 {
+                        min_x = min_x.min(fx); min_y = min_y.min(fy);
+                        max_x = max_x.max(fx); max_y = max_y.max(fy);
+                        active += 1;
+                    }
+                }
             }
         }
+
+        let bounds_norm = if active > 0 {
+            [min_x / w as f32, min_y / h as f32, max_x / w as f32, max_y / h as f32]
+        } else { [0.0, 0.0, 1.0, 1.0] };
+
         Ok(SegmentationResult {
-            matte: MatteFrame { pts: req.reference_time, width: req.width, height: req.height, format: MatteFormat::R8Unorm, data, confidence: 0.85 },
-            confidence: 0.85,
-            bounds_norm: [0.0, 0.0, 1.0, 1.0],
+            matte: MatteFrame { pts: req.reference_time, width: req.width, height: req.height, format: MatteFormat::R8Unorm, data, confidence: 0.88 },
+            confidence: 0.88,
+            bounds_norm,
         })
     }
 
