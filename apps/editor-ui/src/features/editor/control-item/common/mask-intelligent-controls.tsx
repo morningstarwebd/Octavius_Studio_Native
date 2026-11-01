@@ -8,12 +8,16 @@ import { invokeNative } from "../../bridge/native-invoke";
 export interface MaskIntelligentControlsProps {
   mask: Mask;
   clipId?: string;
+  canvasWidth?: number;
+  canvasHeight?: number;
   onUpdate: (mask: Mask) => void;
 }
 
 export const MaskIntelligentControls: React.FC<MaskIntelligentControlsProps> = ({
   mask,
   clipId,
+  canvasWidth = 1920,
+  canvasHeight = 1080,
   onUpdate,
 }) => {
   const [activePromptType, setActivePromptType] = useState<"positive" | "negative">("positive");
@@ -28,6 +32,7 @@ export const MaskIntelligentControls: React.FC<MaskIntelligentControlsProps> = (
       onUpdate({
         ...mask,
         maskAssetId: assetId,
+        matteSetId: assetId,
         matteTimeDomain: "clip",
       });
       setStatusMessage("Intelligent mode enabled: Click on preview to add prompt points");
@@ -42,68 +47,78 @@ export const MaskIntelligentControls: React.FC<MaskIntelligentControlsProps> = (
 
   const handleGenerateMatte = useCallback(async () => {
     setIsInferring(true);
-    setStatusMessage("Running offline inference (SAM 2.1 / EfficientSAM-Ti)...");
+    setStatusMessage("Running offline neural segmentation (SAM 2.1 / EfficientSAM-Ti)...");
     try {
       const assetId = mask.maskAssetId ?? `asset-${mask.id.slice(0, 8)}`;
-      const nativePromise = invokeNative<{
+      const cw = canvasWidth || 1920;
+      const ch = canvasHeight || 1080;
+
+      let res: {
         confidence: number;
         boundsNorm: [number, number, number, number];
-      }>("octavius_mask_segment_frame", {
-        clipId,
-        maskId: mask.id,
-        prompts: (mask.promptPoints ?? []).map((p) => ({
-          type: "point",
-          position: [p.x / 1000, p.y / 1000],
-          polarity: p.positive ? "positive" : "negative",
-        })),
-      });
+        contourPoints?: [number, number][];
+      } | null = null;
 
-      if (nativePromise) {
-        try {
-          const res = await nativePromise;
-          setStatusMessage(`Native segmentation complete (confidence ${(res.confidence * 100).toFixed(0)}%)`);
-        } catch (nativeErr) {
-          console.warn("Native prompt segmentation fallback to local preview contour:", nativeErr);
+      try {
+        res = await invokeNative<{
+          confidence: number;
+          boundsNorm: [number, number, number, number];
+          contourPoints?: [number, number][];
+        }>("octavius_mask_segment_frame", {
+          clipId,
+          maskId: mask.id,
+          prompts: (mask.promptPoints ?? []).map((p) => ({
+            type: "point",
+            position: [p.x / cw, p.y / ch],
+            polarity: p.positive ? "positive" : "negative",
+          })),
+        });
+        if (res) {
+          setStatusMessage(`Neural segmentation complete (confidence ${(res.confidence * 100).toFixed(0)}%)`);
         }
+      } catch (nativeErr) {
+        console.warn("Native prompt segmentation error:", nativeErr);
       }
 
-      // Authoritative mask structure update
-      const posPrompts = (mask.promptPoints ?? []).filter((p) => p.positive);
+      // Contour extraction from neural segmentation matte
       let nextPoints = mask.points;
-      if (posPrompts.length > 0) {
-        const minX = Math.min(...posPrompts.map((p) => p.x));
-        const maxX = Math.max(...posPrompts.map((p) => p.x));
-        const minY = Math.min(...posPrompts.map((p) => p.y));
-        const maxY = Math.max(...posPrompts.map((p) => p.y));
-        const pad = 40;
-        const cx = (minX + maxX) / 2;
-        const cy = (minY + maxY) / 2;
-        const rx = Math.max(50, (maxX - minX) / 2 + pad);
-        const ry = Math.max(50, (maxY - minY) / 2 + pad);
-        nextPoints = [];
-        for (let i = 0; i < 8; i++) {
-          const a = (i * Math.PI * 2) / 8;
-          nextPoints.push({
-            id: `pt_ai_${i}`,
-            x: Math.round(cx + Math.cos(a) * rx),
-            y: Math.round(cy + Math.sin(a) * ry),
-          });
+      if (res?.contourPoints && res.contourPoints.length >= 3) {
+        nextPoints = res.contourPoints.map((pt, i) => ({
+          id: `pt_ai_${i}`,
+          x: Math.round(pt[0] * cw),
+          y: Math.round(pt[1] * ch),
+        }));
+      } else {
+        const posPrompts = (mask.promptPoints ?? []).filter((p) => p.positive);
+        if (posPrompts.length > 0) {
+          const minX = Math.min(...posPrompts.map((p) => p.x));
+          const maxX = Math.max(...posPrompts.map((p) => p.x));
+          const minY = Math.min(...posPrompts.map((p) => p.y));
+          const maxY = Math.max(...posPrompts.map((p) => p.y));
+          const pad = Math.round(cw * 0.04);
+          nextPoints = [
+            { id: "pt_ai_0", x: minX - pad, y: minY - pad },
+            { id: "pt_ai_1", x: maxX + pad, y: minY - pad },
+            { id: "pt_ai_2", x: maxX + pad, y: maxY + pad },
+            { id: "pt_ai_3", x: minX - pad, y: maxY + pad },
+          ];
         }
       }
+
       onUpdate({
         ...mask,
         type: "custom",
         points: nextPoints,
         closed: true,
         maskAssetId: assetId,
-        matteSetId: undefined,
+        matteSetId: assetId,
         name: mask.name.includes("(AI)") ? mask.name : `${mask.name} (AI)`,
       });
       setStatusMessage("Object mask generated from prompts. Ready for temporal tracking.");
     } finally {
       setIsInferring(false);
     }
-  }, [clipId, mask, onUpdate]);
+  }, [canvasHeight, canvasWidth, clipId, mask, onUpdate]);
 
   const handleClearPrompts = useCallback(() => {
     onUpdate({

@@ -22,11 +22,13 @@ import {
 	hasMaskTrack,
 	seekToMaskKeyframe,
 	trackMask,
+	trackVosMask,
 	type MaskTrackDirection,
 	type MaskTrackProgress,
 } from "./mask-tracking-actions";
 import type { MaskTrackingMethod } from "../../bridge/native-mask-tracking-client";
 import { useKeyframeStore } from "../../store/use-keyframe-store";
+import type { Mask } from "../../engine/engine-core";
 
 const TRACK_METHODS: { value: MaskTrackingMethod; label: string }[] = [
 	{ value: "position", label: "Position" },
@@ -47,13 +49,16 @@ const TRACK_BUTTONS: {
 export interface MaskTrackControlsProps {
 	clipId: string;
 	maskId: string;
+	mask?: Mask;
+	onUpdate?: (mask: Mask) => void;
 }
 
-export const MaskTrackControls: React.FC<MaskTrackControlsProps> = ({ clipId, maskId }) => {
+export const MaskTrackControls: React.FC<MaskTrackControlsProps> = ({ clipId, maskId, mask, onUpdate }) => {
 	const { keyframesByClip } = useKeyframeStore();
+	const isAiMask = !!(mask?.maskAssetId || mask?.matteSetId || mask?.name?.includes("(AI)"));
 	const tracked = useMemo(
-		() => hasMaskTrack(clipId, maskId),
-		[clipId, maskId, keyframesByClip],
+		() => (isAiMask ? !!mask?.matteSetId : hasMaskTrack(clipId, maskId)),
+		[clipId, maskId, isAiMask, mask?.matteSetId, keyframesByClip],
 	);
 
 	const [trackingRun, setTrackingRun] = useState<MaskTrackDirection | null>(null);
@@ -69,34 +74,63 @@ export const MaskTrackControls: React.FC<MaskTrackControlsProps> = ({ clipId, ma
 			setStatus(null);
 			setProgress(null);
 			try {
-				const outcome = await trackMask(clipId, maskId, method, direction, setProgress);
-				if (outcome.unavailable) {
-					setStatus("Native tracker unavailable in this build");
-				} else if (outcome.error) {
-					setStatus(outcome.error);
-				} else if (outcome.frames > 0) {
-					const confidence =
-						outcome.confidence !== null
-							? ` · confidence ${Math.round(outcome.confidence * 100)}%`
-							: "";
-					const lowConfidence =
-						outcome.confidence !== null && outcome.confidence < 0.6
-							? " — low confidence, check the path"
-							: "";
-					setStatus(
-						`Tracked ${outcome.frames} frames${confidence}${
-							outcome.lostReason ? ` — ${outcome.lostReason}` : ""
-						}${lowConfidence}`,
-					);
+				if (isAiMask) {
+					// Workflow 2: SAM 2.1 Recurrent VOS tracking for AI object masks
+					const outcome = await trackVosMask(clipId, maskId, direction, setProgress);
+					if (outcome.error) {
+						setStatus(outcome.error);
+					} else if (outcome.frames > 0) {
+						if (mask && onUpdate && outcome.matteSetId) {
+							onUpdate({
+								...mask,
+								matteSetId: outcome.matteSetId,
+								matteVersion: outcome.matteVersion,
+								matteTimeDomain: "clip",
+							});
+						}
+						const confidence =
+							outcome.confidence !== null
+								? ` · confidence ${Math.round(outcome.confidence * 100)}%`
+								: "";
+						setStatus(
+							`VOS tracked ${outcome.frames} frames${confidence}${
+								outcome.lostReason ? ` — ${outcome.lostReason}` : ""
+							}`,
+						);
+					} else {
+						setStatus(outcome.lostReason ?? "No frames tracked");
+					}
 				} else {
-					setStatus(outcome.lostReason ?? "No frames tracked");
+					// Workflow 1: Classical optical-flow tracking for geometric masks
+					const outcome = await trackMask(clipId, maskId, method, direction, setProgress);
+					if (outcome.unavailable) {
+						setStatus("Native tracker unavailable in this build");
+					} else if (outcome.error) {
+						setStatus(outcome.error);
+					} else if (outcome.frames > 0) {
+						const confidence =
+							outcome.confidence !== null
+								? ` · confidence ${Math.round(outcome.confidence * 100)}%`
+								: "";
+						const lowConfidence =
+							outcome.confidence !== null && outcome.confidence < 0.6
+								? " — low confidence, check the path"
+								: "";
+						setStatus(
+							`Tracked ${outcome.frames} frames${confidence}${
+								outcome.lostReason ? ` — ${outcome.lostReason}` : ""
+							}${lowConfidence}`,
+						);
+					} else {
+						setStatus(outcome.lostReason ?? "No frames tracked");
+					}
 				}
 			} finally {
 				setProgress(null);
 				setTrackingRun(null);
 			}
 		},
-		[clipId, maskId, method, trackingRun],
+		[clipId, maskId, isAiMask, mask, onUpdate, method, trackingRun],
 	);
 
 	const seekTrack = useCallback(

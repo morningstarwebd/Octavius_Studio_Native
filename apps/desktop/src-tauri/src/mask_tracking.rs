@@ -510,7 +510,7 @@ pub fn track_mask_cancellable(
 /// Locate a mask by id in any mask bag the clip owns: clip opacity masks,
 /// effect-level `effectMasks`, and the legacy CDL `cdlMasks` bag. All three
 /// store canvas-pixel geometry, so the seed conversion is identical.
-fn find_mask<'a>(
+pub(crate) fn find_mask<'a>(
     clip: &'a octavius_core::model::Clip,
     mask_id: &str,
 ) -> Option<&'a serde_json::Value> {

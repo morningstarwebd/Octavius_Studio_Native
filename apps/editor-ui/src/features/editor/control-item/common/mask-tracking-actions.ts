@@ -19,6 +19,7 @@ import { readClipTiming } from "./mask-tracking-run";
 // Re-export tracking orchestration & runner types and functions
 export {
 	trackMask,
+	trackVosMask,
 	runDirection,
 	buildFrameTimes,
 	readClipTiming,
@@ -26,6 +27,7 @@ export {
 	type MaskTrackDirection,
 	type MaskTrackProgress,
 	type MaskTrackRunOutcome,
+	type VosTrackRunOutcome,
 	type ClipTiming,
 	type DirectionRun,
 } from "./mask-tracking-run";
