@@ -6,6 +6,9 @@ export interface MaskDrawingTarget {
   effectId?: string;
 }
 
+/** Callback invoked when the user confirms an Object Selection. */
+export type ObjectSelectionConfirmCallback = (maskId: string) => void;
+
 interface MaskDrawingContextValue {
   isDrawingMode: boolean;
   /** Where mask drawing commits. null => clip details.masks (opacity system). */
@@ -17,6 +20,17 @@ interface MaskDrawingContextValue {
   setActiveMaskTarget: (target: MaskDrawingTarget | null) => void;
   isMaskDragging: boolean;
   setMaskDragging: (v: boolean) => void;
+
+  /** Object Selection overlay (AI prompt segmentation mode). */
+  isObjectSelectionMode: boolean;
+  /** Clip targeted by the active Object Selection session. */
+  objectSelectionClipId: string | null;
+  /** Effect id if selection is scoped to an effect mask bag; null for clip-level. */
+  objectSelectionEffectId: string | null;
+  /** Called by MaskEditor when the AI button is clicked. */
+  enterObjectSelectionMode: (clipId: string, effectId?: string) => void;
+  /** Called by the overlay on Confirm or Cancel. */
+  exitObjectSelectionMode: () => void;
 }
 
 const MaskDrawingContext = createContext<MaskDrawingContextValue>({
@@ -28,6 +42,11 @@ const MaskDrawingContext = createContext<MaskDrawingContextValue>({
   setActiveMaskTarget: () => {},
   isMaskDragging: false,
   setMaskDragging: () => {},
+  isObjectSelectionMode: false,
+  objectSelectionClipId: null,
+  objectSelectionEffectId: null,
+  enterObjectSelectionMode: () => {},
+  exitObjectSelectionMode: () => {},
 });
 
 export const MaskDrawingProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -35,6 +54,10 @@ export const MaskDrawingProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [drawingTarget, setDrawingTarget] = useState<MaskDrawingTarget | null>(null);
   const [activeMaskTarget, setActiveMaskTarget] = useState<MaskDrawingTarget | null>(null);
   const [isMaskDragging, setIsMaskDragging] = useState(false);
+
+  const [isObjectSelectionMode, setIsObjectSelectionMode] = useState(false);
+  const [objectSelectionClipId, setObjectSelectionClipId] = useState<string | null>(null);
+  const [objectSelectionEffectId, setObjectSelectionEffectId] = useState<string | null>(null);
 
   const enterDrawingMode = useCallback((target?: MaskDrawingTarget) => {
     setDrawingTarget(target ?? null);
@@ -50,6 +73,18 @@ export const MaskDrawingProvider: React.FC<{ children: React.ReactNode }> = ({ c
   );
   const setMaskDragging = useCallback((v: boolean) => setIsMaskDragging(v), []);
 
+  const enterObjectSelectionMode = useCallback((clipId: string, effectId?: string) => {
+    setObjectSelectionClipId(clipId);
+    setObjectSelectionEffectId(effectId ?? null);
+    setIsObjectSelectionMode(true);
+  }, []);
+
+  const exitObjectSelectionMode = useCallback(() => {
+    setIsObjectSelectionMode(false);
+    setObjectSelectionClipId(null);
+    setObjectSelectionEffectId(null);
+  }, []);
+
   return (
     <MaskDrawingContext.Provider
       value={{
@@ -61,6 +96,11 @@ export const MaskDrawingProvider: React.FC<{ children: React.ReactNode }> = ({ c
         setActiveMaskTarget: setActiveMaskTargetSafe,
         isMaskDragging,
         setMaskDragging,
+        isObjectSelectionMode,
+        objectSelectionClipId,
+        objectSelectionEffectId,
+        enterObjectSelectionMode,
+        exitObjectSelectionMode,
       }}
     >
       {children}
