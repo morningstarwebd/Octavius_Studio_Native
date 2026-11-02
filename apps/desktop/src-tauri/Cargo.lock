@@ -4235,6 +4235,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "octavius-core",
+ "octavius-format",
  "octavius-media",
  "serde",
  "serde_json",
@@ -4253,6 +4254,20 @@ dependencies = [
  "serde_json",
  "thiserror 1.0.69",
  "uuid",
+]
+
+[[package]]
+name = "octavius-format"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "flate2",
+ "octavius-core",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "uuid",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4325,9 +4340,11 @@ dependencies = [
  "ner-runtime",
  "octavius-app",
  "octavius-core",
+ "octavius-format",
  "octavius-media",
  "octavius-playback",
  "octavius-preview-cache",
+ "octavius-vcs",
  "parking_lot",
  "png 0.17.16",
  "reqwest 0.12.28",
@@ -4349,6 +4366,22 @@ dependencies = [
  "webview2-com",
  "windows 0.61.3",
  "zeroize",
+]
+
+[[package]]
+name = "octavius-vcs"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "flate2",
+ "hex",
+ "octavius-core",
+ "octavius-format",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 1.0.69",
+ "uuid",
 ]
 
 [[package]]
