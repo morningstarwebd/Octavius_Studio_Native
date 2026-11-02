@@ -1,0 +1,545 @@
+//! Domain module: vcs.rs
+//!
+//! Native version-control and crash-recovery commands bridging React UI to
+//! `octavius-vcs` and `octavius-format`.
+
+use crate::*;
+use octavius_format::{
+    atomic_write, decode, encode_project_file, scan_recovery_candidates, RecoveryCandidate,
+    RecoverySession,
+};
+use octavius_vcs::{
+    BranchRef, CommitSummary, ConflictResolutionMap, GraphView, MergeConflict, MilestoneRef,
+    SemanticDiffReport,
+};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+const RECOVERY_DEBOUNCE_DURATION: Duration = Duration::from_secs(5);
+const RECOVERY_MAX_WAIT_DURATION: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcsStateReport {
+    pub current_branch: BranchRef,
+    pub head_commit: Option<CommitSummary>,
+    pub is_dirty: bool,
+    pub current_revision: u64,
+    pub saved_revision: u64,
+    pub project_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveVersionResponse {
+    pub commit_id: String,
+    pub is_new: bool,
+    pub summary: CommitSummary,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type")]
+pub enum CombineResponse {
+    Success {
+        commit_id: String,
+        project: serde_json::Value,
+    },
+    Conflict {
+        conflicts: Vec<MergeConflict>,
+        partial_project: serde_json::Value,
+    },
+}
+
+/// Helper to execute the full native hydration pathway on project replacement.
+fn hydrate_and_broadcast(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    project: octavius_core::model::Project,
+) -> Result<serde_json::Value, String> {
+    let (revision, changed) = {
+        let mut store = state.store.lock();
+        store.replace_project(project);
+        revision_and_changed(&store)
+    };
+    state.invalidate_render_caches();
+    state.sync_project_assets()?;
+    crate::commands::mattes::sync_preview_matte(state, true)?;
+    emit_project_changed(app, revision, changed);
+    state.kick_gpu_warm();
+
+    let store = state.store.lock();
+    serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
+}
+
+/// Returns the current branch, HEAD version, and revision dirty state.
+#[tauri::command]
+pub(crate) fn octavius_vcs_current_state(
+    state: State<'_, AppState>,
+) -> Result<VcsStateReport, String> {
+    let engine = state.ensure_vcs_engine()?;
+    let current_branch = engine
+        .repo
+        .get_head_branch()
+        .map_err(|e| format!("{e:#}"))?;
+
+    let head_commit = if let Some(ref cid) = current_branch.head_commit_id {
+        engine.repo.read_summary(cid).ok()
+    } else {
+        None
+    };
+
+    let current_revision = state.store.lock().revision();
+    let saved_revision = state.saved_revision.load(Ordering::SeqCst);
+    let is_dirty = current_revision != saved_revision;
+
+    let project_path = state
+        .current_project_path
+        .lock()
+        .as_ref()
+        .map(|p| p.to_string_lossy().into_owned());
+
+    Ok(VcsStateReport {
+        current_branch,
+        head_commit,
+        is_dirty,
+        current_revision,
+        saved_revision,
+        project_path,
+    })
+}
+
+/// Saves the project to disk and captures an immutable VCS version.
+#[tauri::command]
+pub(crate) fn octavius_vcs_save_version(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    message: Option<String>,
+    description: Option<String>,
+    thumbnail_base64: Option<String>,
+) -> Result<SaveVersionResponse, String> {
+    let engine = state.ensure_vcs_engine()?;
+    let (project, revision) = {
+        let store = state.store.lock();
+        (store.project.clone(), store.revision())
+    };
+
+    // 1. Write the authoritative bare JSON project file if path is established
+    let proj_path = state.current_project_path.lock().clone();
+    if let Some(ref path) = proj_path {
+        let bytes = encode_project_file(&project).map_err(|e| format!("{e:#}"))?;
+        atomic_write(path, &bytes).map_err(|e| format!("{e:#}"))?;
+    }
+
+    // 2. Format commit message
+    let combined_message = match (message, description) {
+        (Some(m), Some(d)) if !d.trim().is_empty() => Some(format!("{m}\n\n{d}")),
+        (Some(m), _) => Some(m),
+        (None, Some(d)) if !d.trim().is_empty() => Some(d),
+        _ => None,
+    };
+
+    // 3. Decode thumbnail if provided
+    let thumb_bytes = thumbnail_base64
+        .as_deref()
+        .and_then(|b64| base64::engine::general_purpose::STANDARD.decode(b64).ok());
+
+    // 4. Save Version via VCS Engine
+    let res = engine
+        .save_version(
+            &project,
+            combined_message,
+            None,
+            thumb_bytes.as_deref(),
+        )
+        .map_err(|e| format!("{e:#}"))?;
+
+    // 5. Synchronize saved revision
+    state.saved_revision.store(revision, Ordering::SeqCst);
+    *state.recovery_first_dirty.lock() = None;
+
+    // 6. Broadcast VCS change to UI
+    let _ = app.emit("octavius://vcs-changed", ());
+
+    Ok(SaveVersionResponse {
+        commit_id: res.commit_id,
+        is_new: res.is_new,
+        summary: res.summary,
+    })
+}
+
+/// Retrieves complete DAG graph view for UI rendering.
+#[tauri::command]
+pub(crate) fn octavius_vcs_get_graph(
+    state: State<'_, AppState>,
+) -> Result<GraphView, String> {
+    let engine = state.ensure_vcs_engine()?;
+    engine.get_graph_view().map_err(|e| format!("{e:#}"))
+}
+
+/// Lists all commits on the active branch line.
+#[tauri::command]
+pub(crate) fn octavius_vcs_list_versions(
+    state: State<'_, AppState>,
+) -> Result<Vec<CommitSummary>, String> {
+    let engine = state.ensure_vcs_engine()?;
+    engine.list_versions().map_err(|e| format!("{e:#}"))
+}
+
+/// Compares two versions or current project against a version.
+#[tauri::command]
+pub(crate) fn octavius_vcs_compare_versions(
+    state: State<'_, AppState>,
+    base_commit_id: Option<String>,
+    target_commit_id: String,
+) -> Result<SemanticDiffReport, String> {
+    let engine = state.ensure_vcs_engine()?;
+
+    match base_commit_id {
+        Some(base_id) => engine
+            .compare_versions(&base_id, &target_commit_id)
+            .map_err(|e| format!("{e:#}")),
+        None => {
+            // Compare active in-memory project against target commit
+            let target_proj = engine
+                .preview_version(&target_commit_id)
+                .map_err(|e| format!("{e:#}"))?;
+            let current_proj = state.store.lock().project.clone();
+            Ok(octavius_vcs::diff_projects(&target_proj, &current_proj))
+        }
+    }
+}
+
+/// Switches the active branch line, restoring its project state and hydrating the store.
+#[tauri::command]
+pub(crate) fn octavius_vcs_switch_branch(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    target_branch_id: String,
+) -> Result<Option<serde_json::Value>, String> {
+    let engine = state.ensure_vcs_engine()?;
+    let restored = engine
+        .switch_branch(&target_branch_id)
+        .map_err(|e| format!("{e:#}"))?;
+
+    match restored {
+        Some(project) => {
+            let json = hydrate_and_broadcast(&app, &state, project)?;
+            let rev = state.store.lock().revision();
+            state.saved_revision.store(rev, Ordering::SeqCst);
+            let _ = app.emit("octavius://vcs-changed", ());
+            Ok(Some(json))
+        }
+        None => {
+            let _ = app.emit("octavius://vcs-changed", ());
+            Ok(None)
+        }
+    }
+}
+
+/// Creates a new branch line.
+#[tauri::command]
+pub(crate) fn octavius_vcs_create_branch(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    from_commit_id: Option<String>,
+    color: Option<String>,
+) -> Result<BranchRef, String> {
+    let engine = state.ensure_vcs_engine()?;
+    let branch = engine
+        .create_branch(&name, from_commit_id, color)
+        .map_err(|e| format!("{e:#}"))?;
+    let _ = app.emit("octavius://vcs-changed", ());
+    Ok(branch)
+}
+
+/// Restores project state from a previous version.
+#[tauri::command]
+pub(crate) fn octavius_vcs_restore_version(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    commit_id: String,
+    create_new_version: bool,
+) -> Result<serde_json::Value, String> {
+    let engine = state.ensure_vcs_engine()?;
+    let restored = engine
+        .restore_version(&commit_id, create_new_version)
+        .map_err(|e| format!("{e:#}"))?;
+
+    let json = hydrate_and_broadcast(&app, &state, restored.clone())?;
+
+    // Synchronize to file
+    let proj_path = state.current_project_path.lock().clone();
+    if let Some(ref path) = proj_path {
+        let bytes = encode_project_file(&restored).map_err(|e| format!("{e:#}"))?;
+        let _ = atomic_write(path, &bytes);
+    }
+
+    let rev = state.store.lock().revision();
+    state.saved_revision.store(rev, Ordering::SeqCst);
+    let _ = app.emit("octavius://vcs-changed", ());
+
+    Ok(json)
+}
+
+/// Previews project state from a previous version without modifying active branch HEAD.
+#[tauri::command]
+pub(crate) fn octavius_vcs_preview_version(
+    state: State<'_, AppState>,
+    commit_id: String,
+) -> Result<serde_json::Value, String> {
+    let engine = state.ensure_vcs_engine()?;
+    let proj = engine
+        .preview_version(&commit_id)
+        .map_err(|e| format!("{e:#}"))?;
+    serde_json::to_value(&proj).map_err(|e| format!("{e:#}"))
+}
+
+/// Queues an isolated background export directly from a historical snapshot
+/// without modifying or mutating the active project in memory.
+#[tauri::command]
+pub(crate) fn octavius_vcs_historical_export(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    commit_id: String,
+    output_path: String,
+    asset_dir: String,
+    fps: u32,
+    width: u32,
+    height: u32,
+    container: Option<String>,
+    codec: Option<String>,
+    audio_codec: Option<String>,
+    quality: Option<String>,
+) -> Result<String, String> {
+    let engine = state.ensure_vcs_engine()?;
+    let snapshot_proj = engine
+        .preview_version(&commit_id)
+        .map_err(|e| format!("Failed to read historical version '{commit_id}': {e:#}"))?;
+
+    crate::commands::export::queue_native_export(
+        app,
+        state,
+        output_path,
+        asset_dir,
+        fps,
+        width,
+        height,
+        container,
+        codec,
+        audio_codec,
+        quality,
+        Some(snapshot_proj),
+    )
+}
+
+/// Combines (merges) another branch or commit into the active branch line.
+#[tauri::command]
+pub(crate) fn octavius_vcs_combine_branches(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    source_commit_id: String,
+    resolutions: Option<ConflictResolutionMap>,
+    expected_head_commit_id: Option<String>,
+) -> Result<CombineResponse, String> {
+    let engine = state.ensure_vcs_engine()?;
+    let outcome = engine
+        .combine_branches(
+            &source_commit_id,
+            resolutions.as_ref(),
+            expected_head_commit_id.as_deref(),
+        )
+        .map_err(|e| format!("{e:#}"))?;
+
+    match outcome {
+        octavius_vcs::CombineResult::Success {
+            commit_id,
+            merged_project,
+        } => {
+            let json = hydrate_and_broadcast(&app, &state, merged_project.clone())?;
+
+            let proj_path = state.current_project_path.lock().clone();
+            if let Some(ref path) = proj_path {
+                let bytes = encode_project_file(&merged_project).map_err(|e| format!("{e:#}"))?;
+                let _ = atomic_write(path, &bytes);
+            }
+
+            let rev = state.store.lock().revision();
+            state.saved_revision.store(rev, Ordering::SeqCst);
+            let _ = app.emit("octavius://vcs-changed", ());
+
+            Ok(CombineResponse::Success {
+                commit_id,
+                project: json,
+            })
+        }
+        octavius_vcs::CombineResult::Conflict {
+            conflicts,
+            partial_project,
+        } => Ok(CombineResponse::Conflict {
+            conflicts,
+            partial_project: serde_json::to_value(&partial_project).unwrap_or_default(),
+        }),
+    }
+}
+
+/// Creates an independent milestone tag on a version.
+#[tauri::command]
+pub(crate) fn octavius_vcs_create_milestone(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    commit_id: String,
+    name: String,
+    description: Option<String>,
+    color: Option<String>,
+    is_protected: bool,
+) -> Result<MilestoneRef, String> {
+    let engine = state.ensure_vcs_engine()?;
+    let milestone = engine
+        .create_milestone(&commit_id, &name, description, color, is_protected)
+        .map_err(|e| format!("{e:#}"))?;
+    let _ = app.emit("octavius://vcs-changed", ());
+    Ok(milestone)
+}
+
+/// Deletes a milestone tag.
+#[tauri::command]
+pub(crate) fn octavius_vcs_delete_milestone(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    milestone_id: String,
+) -> Result<(), String> {
+    let engine = state.ensure_vcs_engine()?;
+    engine
+        .delete_milestone(&milestone_id)
+        .map_err(|e| format!("{e:#}"))?;
+    let _ = app.emit("octavius://vcs-changed", ());
+    Ok(())
+}
+
+/// Moves a branch pointer backwards with safety reference and hydrates project state.
+#[tauri::command]
+pub(crate) fn octavius_vcs_rollback_branch(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    branch_id: String,
+    target_commit_id: String,
+) -> Result<serde_json::Value, String> {
+    let engine = state.ensure_vcs_engine()?;
+    let rolled = engine
+        .rollback_branch(&branch_id, &target_commit_id)
+        .map_err(|e| format!("{e:#}"))?;
+
+    let json = hydrate_and_broadcast(&app, &state, rolled.clone())?;
+
+    let proj_path = state.current_project_path.lock().clone();
+    if let Some(ref path) = proj_path {
+        let bytes = encode_project_file(&rolled).map_err(|e| format!("{e:#}"))?;
+        let _ = atomic_write(path, &bytes);
+    }
+
+    let rev = state.store.lock().revision();
+    state.saved_revision.store(rev, Ordering::SeqCst);
+    let _ = app.emit("octavius://vcs-changed", ());
+
+    Ok(json)
+}
+
+/// Scans for crash recovery candidates for the active project.
+#[tauri::command]
+pub(crate) fn octavius_vcs_scan_recovery(
+    state: State<'_, AppState>,
+) -> Result<Vec<RecoveryCandidate>, String> {
+    let base_dir = state.assets_base.lock().clone();
+    let session_lock = state.recovery_session.lock();
+    let active_id = session_lock.as_ref().map(|s| s.session_id.as_str());
+    let candidates = scan_recovery_candidates(&base_dir, active_id);
+    Ok(candidates)
+}
+
+/// Recovers a chosen recovery candidate file into the store and saves.
+#[tauri::command]
+pub(crate) fn octavius_vcs_recover_candidate(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    candidate_path: String,
+) -> Result<serde_json::Value, String> {
+    let path = Path::new(&candidate_path);
+    let bytes = std::fs::read(path).map_err(|e| format!("{e:#}"))?;
+    let loaded = decode(&bytes).map_err(|e| format!("{e:#}"))?;
+    let project = loaded.project;
+
+    let json = hydrate_and_broadcast(&app, &state, project.clone())?;
+
+    let proj_path = state.current_project_path.lock().clone();
+    if let Some(ref p) = proj_path {
+        let bare = encode_project_file(&project).map_err(|e| format!("{e:#}"))?;
+        let _ = atomic_write(p, &bare);
+    }
+
+    let rev = state.store.lock().revision();
+    state.saved_revision.store(rev, Ordering::SeqCst);
+    let _ = app.emit("octavius://vcs-changed", ());
+
+    Ok(json)
+}
+
+/// Trigger an idle recovery snapshot with debounce and maximum-wait guarantee.
+#[tauri::command]
+pub(crate) fn octavius_vcs_trigger_recovery_snapshot(
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let current_rev = state.store.lock().revision();
+    let saved_rev = state.saved_revision.load(Ordering::SeqCst);
+    if current_rev == saved_rev {
+        return Ok(false); // Unmodified, no recovery snapshot needed
+    }
+
+    let now = Instant::now();
+    let mut first_dirty_slot = state.recovery_first_dirty.lock();
+    let first_dirty = *first_dirty_slot.get_or_insert(now);
+
+    let mut last_save_slot = state.last_recovery_save.lock();
+    let time_since_last_save = last_save_slot.map(|t| now.duration_since(t));
+    let time_since_first_dirty = now.duration_since(first_dirty);
+
+    // Write if debounce duration passed OR max-wait guarantee hit
+    let should_write = match time_since_last_save {
+        Some(elapsed) => elapsed >= RECOVERY_DEBOUNCE_DURATION || time_since_first_dirty >= RECOVERY_MAX_WAIT_DURATION,
+        None => true,
+    };
+
+    if should_write {
+        let (project, rev) = {
+            let store = state.store.lock();
+            (store.project.clone(), store.revision())
+        };
+        let payload = encode_project_file(&project).map_err(|e| format!("{e:#}"))?;
+
+        let base_dir = state.assets_base.lock().clone();
+        let proj_path = state.current_project_path.lock().clone();
+        let proj_path_str = proj_path.as_ref().map(|p| p.to_string_lossy().into_owned());
+
+        let mut session_slot = state.recovery_session.lock();
+        if session_slot.is_none() {
+            let session = RecoverySession::start(
+                &base_dir,
+                &project.id,
+                &project.name,
+                proj_path_str.as_deref(),
+                rev,
+            ).map_err(|e| format!("{e:#}"))?;
+            *session_slot = Some(session);
+        }
+
+        if let Some(ref mut session) = *session_slot {
+            session.mark_dirty(rev);
+            session.save_snapshot(&payload).map_err(|e| format!("{e:#}"))?;
+            *last_save_slot = Some(now);
+            *first_dirty_slot = None;
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
+}

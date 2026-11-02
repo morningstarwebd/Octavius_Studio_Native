@@ -14,6 +14,7 @@ pub mod preview;
 pub mod project;
 pub mod recording;
 pub mod system;
+pub mod vcs;
 
 pub(crate) use ai_cmd::*;
 pub(crate) use audio::*;
@@ -34,3 +35,4 @@ pub(crate) use recording::{
     octavius_recording_start, octavius_recording_status, octavius_recording_stop,
 };
 pub(crate) use system::*;
+pub(crate) use vcs::*;

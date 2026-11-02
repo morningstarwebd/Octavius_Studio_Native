@@ -47,27 +47,22 @@ pub struct ProjectFile {
     pub project: Project,
 }
 
-/// True when `value` looks like the legacy native envelope rather than a bare
-/// project. TS projects always carry `clips`/`tracks`/`sequences`; the envelope
-/// carries `project` + `schemaVersion` instead.
-fn is_legacy_envelope(value: &Value) -> bool {
-    value.get("project").is_some() && value.get("clips").is_none()
-}
 
-/// Serialize the project to JSON and write it to `path`.
+/// Serialize the project to JSON and write it to `path` using atomic durability.
 ///
 /// Writes the **bare `Project`**, byte-shaped like TS `JSON.stringify(project)`
-/// (editor.tsx:228).
+/// (editor.tsx:228), guaranteeing full compatibility with TypeScript readers.
 pub fn save_project_to_file(project: &Project, path: &Path) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("create parent {}", parent.display()))?;
-        }
-    }
-    let json = serde_json::to_string_pretty(project).with_context(|| "serialize project")?;
-    fs::write(path, json).with_context(|| format!("write {}", path.display()))?;
-    Ok(())
+    save_project_atomic(project, path).map(|_| ())
+}
+
+/// Atomically persists the project and returns the written payload bytes.
+pub fn save_project_atomic(project: &Project, path: &Path) -> Result<Vec<u8>> {
+    let bytes = octavius_format::encode_project_file(project)
+        .context("serialize bare project JSON")?;
+    octavius_format::atomic_write(path, &bytes)
+        .with_context(|| format!("atomic write {}", path.display()))?;
+    Ok(bytes)
 }
 
 /// Load a project from disk, accepting both the TS-shaped bare project and the
@@ -77,10 +72,15 @@ pub fn save_project_to_file(project: &Project, path: &Path) -> Result<()> {
 /// project the metadata fields are synthesised so existing callers keep
 /// working.
 pub fn load_project_from_file(path: &Path) -> Result<(Project, ProjectFile)> {
-    let raw = fs::read_to_string(path).with_context(|| format!("open {}", path.display()))?;
-    let value: Value =
-        serde_json::from_str(&raw).with_context(|| format!("parse {}", path.display()))?;
-    load_project_from_value(&value).with_context(|| format!("load {}", path.display()))
+    let raw = fs::read(path).with_context(|| format!("open {}", path.display()))?;
+    let loaded = octavius_format::decode(&raw)
+        .with_context(|| format!("decode project file {}", path.display()))?;
+    let meta = ProjectFile {
+        schema_version: loaded.schema_version,
+        octave_version: loaded.generator,
+        project: loaded.project.clone(),
+    };
+    Ok((loaded.project, meta))
 }
 
 /// Load a project from an already-deserialized JSON value (in-memory hydrate).
@@ -95,28 +95,14 @@ pub fn load_project_from_file(path: &Path) -> Result<(Project, ProjectFile)> {
 /// editor restores `acs_project_v1` locally and pushes the identical object
 /// here so both stores start from the same project.
 pub fn load_project_from_value(value: &Value) -> Result<(Project, ProjectFile)> {
-    if is_legacy_envelope(value) {
-        let parsed: ProjectFile = serde_json::from_value(value.clone())
-            .with_context(|| "parse legacy project envelope")?;
-        if parsed.schema_version != SCHEMA_VERSION {
-            anyhow::bail!(
-                "legacy project schema version {} not supported (expected {})",
-                parsed.schema_version,
-                SCHEMA_VERSION
-            );
-        }
-        return Ok((parsed.project.clone(), parsed));
-    }
-
-    // Bare TS-shaped project.
-    let project: Project =
-        serde_json::from_value(value.clone()).with_context(|| "parse bare project value")?;
+    let raw = serde_json::to_vec(value).context("serialize value to JSON bytes")?;
+    let loaded = octavius_format::decode(&raw).context("decode project value")?;
     let meta = ProjectFile {
-        schema_version: SCHEMA_VERSION,
-        octave_version: None,
-        project: project.clone(),
+        schema_version: loaded.schema_version,
+        octave_version: loaded.generator,
+        project: loaded.project.clone(),
     };
-    Ok((project, meta))
+    Ok((loaded.project, meta))
 }
 
 /// Convenience: like `load_project_from_file` but returns just the project,

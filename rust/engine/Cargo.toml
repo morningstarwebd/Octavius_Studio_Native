@@ -2,6 +2,8 @@
 resolver = "2"
 members = [
     "crates/octavius-core",
+    "crates/octavius-format",
+    "crates/octavius-vcs",
     "crates/octavius-app",
     "crates/octavius-media",
     "crates/octavius-playback",

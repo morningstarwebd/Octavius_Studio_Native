@@ -34,7 +34,9 @@ pub struct ExportRequest {
     pub codec: ner_protocol::messages::VideoCodec,
     pub container: ner_protocol::messages::Container,
     pub audio_codec: ner_protocol::messages::AudioCodec,
-    pub quality: ner_protocol::messages::Quality,}
+    pub quality: ner_protocol::messages::Quality,
+    pub project_override: Option<octavius_core::model::Project>,
+}
 
 /// The export queue: engine-owned job state + shell-owned render params, under
 /// one lock so they can never drift apart.
@@ -180,6 +182,36 @@ pub(crate) fn octavius_export_start(
     audio_codec: Option<String>,
     quality: Option<String>,
 ) -> Result<String, String> {
+    queue_native_export(
+        app,
+        state,
+        output_path,
+        asset_dir,
+        fps,
+        width,
+        height,
+        container,
+        codec,
+        audio_codec,
+        quality,
+        None,
+    )
+}
+
+pub(crate) fn queue_native_export(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    output_path: String,
+    asset_dir: String,
+    fps: u32,
+    width: u32,
+    height: u32,
+    container: Option<String>,
+    codec: Option<String>,
+    audio_codec: Option<String>,
+    quality: Option<String>,
+    project_override: Option<octavius_core::model::Project>,
+) -> Result<String, String> {
     // The export target. Empty, absent or unrecognised means "what we have
     // always done": H.264 in MP4 with AAC. That keeps every existing client,
     // script and test on its current behaviour, and means a newer UI talking to
@@ -300,6 +332,7 @@ pub(crate) fn octavius_export_start(
         container: chosen_container,
         audio_codec: chosen_audio,
         quality: chosen_quality,
+        project_override,
     };
 
     // Submit under one lock, and learn whether a worker is already draining.
@@ -332,9 +365,12 @@ fn spawn_export_worker(app: tauri::AppHandle) {
                 Some(id) => {
                     let job = q.manager.get(&id).cloned();
                     let req = q.requests.get(&id).cloned();
-                    // The project is snapshotted now, not at submit time: a job
-                    // must export what the user sees when it STARTS.
-                    let project = st.store.lock().project.clone();
+                    // The project is snapshotted now, or uses historical snapshot if provided:
+                    // an isolated historical export never mutates the active store.
+                    let project = req
+                        .as_ref()
+                        .and_then(|r| r.project_override.clone())
+                        .unwrap_or_else(|| st.store.lock().project.clone());
                     job.zip(req).map(|(job, req)| (job, req, project))
                 }
                 None => None,

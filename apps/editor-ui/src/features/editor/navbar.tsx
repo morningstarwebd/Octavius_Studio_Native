@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { MEDIA_ACCEPT } from "@/features/editor/media/detect/accept";
 import { Icons } from "@/components/shared/icons";
@@ -45,6 +45,11 @@ import { nativePersistenceClient } from "./bridge/native-persistence-client";
 import { hydrateFromNativeProject } from "./bridge/native-authority-hydrate";
 import { performUndo, performRedo } from "./bridge/native-history-actions";
 import { cn } from "@/lib/utils";
+import { GitBranch, History as HistoryIcon, Plus as PlusIcon, Circle as CircleIcon } from "lucide-react";
+import { nativeVcsClient, VcsStateReport } from "./bridge/native-vcs-client";
+import HistoryWorkspaceModal from "./history/history-workspace-modal";
+import SaveVersionDialog from "./history/save-version-dialog";
+import RecoveryDialog from "./history/recovery-dialog";
 // Engine is single source of truth for project state
 
 
@@ -68,6 +73,71 @@ export default function Navbar({
   const { actions: downloadActions } = useDownloadState();
   const exportActionsRef = useRef(downloadActions);
   exportActionsRef.current = downloadActions;
+
+  // VCS and Version Control State
+  const [vcsState, setVcsState] = useState<VcsStateReport | null>(null);
+  const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [saveVersionDialogOpen, setSaveVersionDialogOpen] = useState(false);
+
+  const fetchVcsState = useCallback(async () => {
+    try {
+      const state = await nativeVcsClient.getCurrentState();
+      setVcsState(state);
+    } catch (e) {
+      // Ignored if off-shell
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchVcsState();
+    const interval = setInterval(() => {
+      void fetchVcsState();
+      void nativeVcsClient.triggerRecoverySnapshot();
+    }, 5000);
+
+    const onVcsChange = () => void fetchVcsState();
+    window.addEventListener("octavius-vcs-changed", onVcsChange);
+
+    // Ctrl+S shortcut handler for auto-save version
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "s") {
+        e.preventDefault();
+        void (async () => {
+          try {
+            const canvas =
+              document.querySelector<HTMLCanvasElement>('canvas[data-scope-source="gpu"]') ??
+              document.querySelector<HTMLCanvasElement>('canvas');
+            let thumbnailBase64: string | undefined = undefined;
+            if (canvas && canvas.width > 0 && canvas.height > 0) {
+              try {
+                const dataUrl = canvas.toDataURL("image/jpeg", 0.7);
+                const prefix = "data:image/jpeg;base64,";
+                if (dataUrl.startsWith(prefix)) thumbnailBase64 = dataUrl.slice(prefix.length);
+              } catch {}
+            }
+            const res = await nativeVcsClient.saveVersion({ thumbnailBase64 });
+            if (res) {
+              showEditorNotice(
+                res.is_new
+                  ? `Version ${res.summary.sequence_number} saved permanently.`
+                  : `Project unchanged (already at Version ${res.summary.sequence_number}).`
+              );
+              void fetchVcsState();
+            }
+          } catch (err) {
+            console.error("Ctrl+S save failed:", err);
+          }
+        })();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("octavius-vcs-changed", onVcsChange);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [fetchVcsState]);
 
   // Phase 3 cutover: in the shell Rust owns history (120 entries). Native
   // undo → hydrate Rust truth locally (LOAD_PROJECT skipHistory +
@@ -328,6 +398,67 @@ export default function Navbar({
 
       <style>{`@keyframes agentx-bounce{0%{transform:scale(1)}18%{transform:scale(0.96)}34%{transform:scale(1.035)}55%{transform:scale(0.99)}76%{transform:scale(1.012)}100%{transform:scale(1)}} .agentx-btn{transition:transform 220ms cubic-bezier(0.34,1.56,0.64,1), background-color 180ms ease, color 180ms ease} .agentx-btn:hover{transform:scale(1.03)} .agentx-btn:active{animation:agentx-bounce 380ms cubic-bezier(0.34,1.56,0.64,1)} @media(prefers-reduced-motion:reduce){.agentx-btn:hover{transform:none}.agentx-btn:active{animation:none}}`}</style>
       <div className="flex h-12 items-center justify-end gap-2">
+        {/* VCS Status & Toolbar Controls */}
+        {vcsState && (
+          <div className="pointer-events-auto flex items-center gap-1.5 bg-[#141418] border border-[#25252D] rounded-lg px-2 py-1 text-xs">
+            {/* Version Line Badge */}
+            <div
+              className="flex items-center gap-1 font-medium px-1.5 py-0.5 rounded text-[11px]"
+              style={{
+                color: vcsState.current_branch.color || "#4ECDC4",
+                backgroundColor: `${vcsState.current_branch.color || "#4ECDC4"}15`,
+              }}
+            >
+              <GitBranch className="h-3 w-3" />
+              <span>{vcsState.current_branch.name}</span>
+            </div>
+
+            {/* Current Version Pill */}
+            {vcsState.head_commit && (
+              <span className="text-[11px] font-mono text-[#A0A0B0] bg-white/5 px-1.5 py-0.5 rounded">
+                v{vcsState.head_commit.sequence_number}
+              </span>
+            )}
+
+            {/* Saved / Unsaved Indicator */}
+            <div
+              className="flex items-center gap-1 text-[11px] px-1 font-medium"
+              title={vcsState.is_dirty ? "Unsaved changes in timeline" : "All changes saved to version control"}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  vcsState.is_dirty ? "bg-amber-400 animate-pulse" : "bg-emerald-400"
+                }`}
+              />
+              <span className={vcsState.is_dirty ? "text-amber-400" : "text-[#757582]"}>
+                {vcsState.is_dirty ? "Unsaved" : "Saved"}
+              </span>
+            </div>
+
+            {/* Save Version CTA Button */}
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setSaveVersionDialogOpen(true)}
+              className="h-6 px-2 text-[11px] text-[#A89AFF] hover:bg-[#7C6AFE]/15 hover:text-white"
+            >
+              <PlusIcon className="h-3 w-3 mr-1" />
+              Save Version
+            </Button>
+
+            {/* History Workspace Modal Button */}
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setHistoryModalOpen(true)}
+              className="h-6 px-2 text-[11px] text-white hover:bg-white/10"
+            >
+              <HistoryIcon className="h-3 w-3 mr-1 text-[#7C6AFE]" />
+              History
+            </Button>
+          </div>
+        )}
+
         <div className=" pointer-events-auto flex h-10 items-center gap-2 rounded-md px-2.5">
           <Button
             variant="ghost"
@@ -346,6 +477,19 @@ export default function Navbar({
         onOpenChange={setConnectorOpen}
         destination={connectorDest}
       />
+
+      {/* History Workspace Modal & Crash Recovery */}
+      <HistoryWorkspaceModal
+        open={historyModalOpen}
+        onClose={() => setHistoryModalOpen(false)}
+        onVersionSaved={fetchVcsState}
+      />
+      <SaveVersionDialog
+        open={saveVersionDialogOpen}
+        onClose={() => setSaveVersionDialogOpen(false)}
+        onSaved={fetchVcsState}
+      />
+      <RecoveryDialog />
     </div>
   );
 }

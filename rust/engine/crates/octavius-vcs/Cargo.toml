@@ -1,0 +1,21 @@
+[package]
+name = "octavius-vcs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native version-control engine for Project Octavius: snapshots, DAG, branching, merging, diff, and transactions"
+
+[dependencies]
+octavius-core = { path = "../octavius-core" }
+octavius-format = { path = "../octavius-format" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+uuid = { workspace = true }
+sha2 = "0.10"
+hex = "0.4"
+flate2 = "1.0"
+
+[dev-dependencies]
+tempfile = "3"
