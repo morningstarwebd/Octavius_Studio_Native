@@ -63,6 +63,14 @@ pub(crate) fn octavius_project_save(state: State<'_, AppState>, path: String) ->
     let bytes = serde_json::to_string(&store.project)
         .map(|s| s.len())
         .unwrap_or(0);
+    let rev = store.revision();
+    drop(store);
+
+    *state.current_project_path.lock() = Some(PathBuf::from(&path));
+    state.saved_revision.store(rev, Ordering::SeqCst);
+    *state.recovery_first_dirty.lock() = None;
+    *state.vcs_engine.lock() = None; // Invalidate cached engine so it resolves to the new project dir
+
     Ok(ProjectIo { path, bytes })
 }
 
@@ -83,6 +91,11 @@ pub(crate) fn octavius_project_load(
         store.replace_project(project);
         revision_and_changed(&store)
     };
+
+    *state.current_project_path.lock() = Some(PathBuf::from(&path));
+    state.saved_revision.store(revision, Ordering::SeqCst);
+    *state.recovery_first_dirty.lock() = None;
+    *state.vcs_engine.lock() = None;
     // Phase 11: a different project invalidates every cached frame.
     state.invalidate_render_caches();
     // Phase 0: the loaded project owns its own asset directory — repoint
