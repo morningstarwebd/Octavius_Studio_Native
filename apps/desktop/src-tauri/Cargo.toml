@@ -62,6 +62,8 @@ zeroize = "1"
 # NOTE: deliberately NOT depending on octavius-desktop (Slint/winit shell)
 # to avoid nesting two window runtimes in one process.
 octavius-core = { path = "../../../rust/engine/crates/octavius-core" }
+octavius-format = { path = "../../../rust/engine/crates/octavius-format" }
+octavius-vcs = { path = "../../../rust/engine/crates/octavius-vcs" }
 octavius-app = { path = "../../../rust/engine/crates/octavius-app" }
 octavius-media = { path = "../../../rust/engine/crates/octavius-media" }
 octavius-preview-cache = { path = "../../../rust/engine/crates/octavius-preview-cache" }
