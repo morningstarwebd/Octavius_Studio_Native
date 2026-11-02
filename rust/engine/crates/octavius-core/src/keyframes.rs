@@ -908,6 +908,10 @@ mod tests {
     /// not 0.0 so the test does not become flaky across MSVC/glibc libm builds.
     const PARITY_EPS: f64 = 1e-10;
 
+    fn evaluate_preset_progress(id: &str, u: f64) -> f64 {
+        ner_evaluation::easing_catalog::evaluate_preset(id, None, u)
+    }
+
     #[test]
     fn catalog_is_exactly_the_ts_catalog_plus_evaluator_only_variants() {
         // 36 catalog entries is the number asserted by the TS comment
