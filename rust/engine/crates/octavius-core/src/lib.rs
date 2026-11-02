@@ -12,6 +12,7 @@ pub mod commands;
 pub mod curves;
 pub mod effects;
 pub mod effects_registry;
+pub mod fixtures;
 pub mod fonts;
 pub mod fonts_registry;
 pub mod history;
