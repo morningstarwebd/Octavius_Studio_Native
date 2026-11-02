@@ -225,6 +225,18 @@ pub browser: Mutex<browser::runtime::BrowserRuntimeManager>,
     /// for its run gate (frames must be renderable while the transport is
     /// still paused), and the clock thread consumes it in its idle branch.
     pub playback_preroll: Mutex<Option<PlaybackPreroll>>,
+    /// Active file path for the authoritative project on disk.
+    pub current_project_path: Mutex<Option<PathBuf>>,
+    /// Native Version Control System (VCS) engine instance.
+    pub vcs_engine: Mutex<Option<octavius_vcs::VcsEngine>>,
+    /// Revision number when the project was last permanently saved.
+    pub saved_revision: AtomicU64,
+    /// Timestamp when crash recovery was last saved.
+    pub last_recovery_save: Mutex<Option<std::time::Instant>>,
+    /// Timestamp when project first became dirty since last recovery save.
+    pub recovery_first_dirty: Mutex<Option<std::time::Instant>>,
+    /// OS-locked crash recovery session.
+    pub recovery_session: Mutex<Option<octavius_format::RecoverySession>>,
 }
 
 /// Outcome of [`AppState::live_cache_insert`].
@@ -317,7 +329,38 @@ impl AppState {
             ai: ai::credentials::AiGatewayState::default(),
             warm_requests: std::sync::Arc::new(octavius_playback::scene::WarmRequestQueue::new()),
             preview_render: preview_render::PreviewRenderHolder::new(),
+            current_project_path: Mutex::new(None),
+            vcs_engine: Mutex::new(None),
+            saved_revision: AtomicU64::new(0),
+            last_recovery_save: Mutex::new(None),
+            recovery_first_dirty: Mutex::new(None),
+            recovery_session: Mutex::new(None),
         }
+    }
+
+    /// Resolves or initializes the VCS engine for the active project.
+    pub fn ensure_vcs_engine(&self) -> Result<octavius_vcs::VcsEngine, String> {
+        let mut vcs_slot = self.vcs_engine.lock();
+        if let Some(ref engine) = *vcs_slot {
+            return Ok(engine.clone());
+        }
+
+        let store = self.store.lock();
+        let proj_id = store.project.id.clone();
+        drop(store);
+
+        let proj_path = self.current_project_path.lock().clone();
+        let proj_dir = if let Some(ref path) = proj_path {
+            path.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."))
+        } else {
+            self.assets_base.lock().clone()
+        };
+
+        let engine = octavius_vcs::VcsEngine::open_or_init(&proj_dir, &proj_id)
+            .map_err(|e| format!("Failed to open or initialize VCS engine: {e}"))?;
+
+        *vcs_slot = Some(engine.clone());
+        Ok(engine)
     }
 
     /// Drop raster coverage and mark the immutable render snapshot stale after
