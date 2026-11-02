@@ -19,6 +19,7 @@ import { createPortal } from "react-dom";
 type NoticeKind = "info" | "confirm" | "prompt";
 
 interface NoticeRequest {
+  id?: number;
   kind: NoticeKind;
   title: string;
   /** Prefill for prompt kind. */
@@ -30,8 +31,8 @@ let queue: NoticeRequest[] = [];
 let listeners = new Set<() => void>();
 let seq = 0;
 
-function emit(req: NoticeRequest): void {
-  queue = [...queue, req];
+function emit(req: Omit<NoticeRequest, "id">): void {
+  queue = [...queue, { ...req, id: ++seq }];
   for (const l of listeners) l();
 }
 
@@ -62,21 +63,10 @@ function dismiss(req: NoticeRequest, result: string | boolean): void {
   for (const l of listeners) l();
 }
 
-export function EditorNoticeHost(): React.ReactElement | null {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const listener = () => setTick((t) => t + 1);
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  }, []);
-
-  if (typeof document === "undefined" || queue.length === 0) return null;
-  const req = queue[queue.length - 1];
+function NoticeDialog({ req }: { req: NoticeRequest }) {
   const [value, setValue] = useState(req.value ?? "");
 
-  return createPortal(
+  return (
     <div
       className="fixed inset-0 z-[10070] flex items-center justify-center bg-black/50"
       onClick={() => dismiss(req, req.kind === "confirm" ? false : req.kind === "prompt" ? "" : true)}
@@ -141,7 +131,25 @@ export function EditorNoticeHost(): React.ReactElement | null {
           )}
         </div>
       </div>
-    </div>,
+    </div>
+  );
+}
+
+export function EditorNoticeHost(): React.ReactElement | null {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const listener = () => setTick((t) => t + 1);
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }, []);
+
+  if (typeof document === "undefined" || queue.length === 0) return null;
+  const req = queue[queue.length - 1];
+
+  return createPortal(
+    <NoticeDialog key={req.id} req={req} />,
     document.body,
   );
 }
