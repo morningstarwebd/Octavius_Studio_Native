@@ -99,6 +99,23 @@ pub fn run() {
         Ok(())
     });
     let builder = builder.invoke_handler(tauri::generate_handler![
+        octavius_vcs_current_state,
+        octavius_vcs_save_version,
+        octavius_vcs_get_graph,
+        octavius_vcs_list_versions,
+        octavius_vcs_compare_versions,
+        octavius_vcs_switch_branch,
+        octavius_vcs_create_branch,
+        octavius_vcs_restore_version,
+        octavius_vcs_preview_version,
+        octavius_vcs_historical_export,
+        octavius_vcs_combine_branches,
+        octavius_vcs_create_milestone,
+        octavius_vcs_delete_milestone,
+        octavius_vcs_rollback_branch,
+        octavius_vcs_scan_recovery,
+        octavius_vcs_recover_candidate,
+        octavius_vcs_trigger_recovery_snapshot,
         octavius_ping,
         octavius_versions,
         octavius_new_project,
