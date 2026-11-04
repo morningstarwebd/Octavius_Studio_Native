@@ -22,6 +22,10 @@ pub(crate) fn octavius_new_project(
         store.replace_project(fresh.project);
         revision_and_changed(&store)
     };
+    *state.current_project_path.lock() = None;
+    *state.vcs_engine.lock() = None;
+    *state.recovery_first_dirty.lock() = None;
+    state.saved_revision.store(revision, Ordering::SeqCst);
     // Phase 11: a different project invalidates every cached frame.
     state.invalidate_render_caches();
     // Phase 0: the fresh project owns a fresh asset directory.
@@ -141,6 +145,7 @@ pub(crate) fn octavius_project_hydrate(
         store.replace_project(project);
         revision_and_changed(&store)
     };
+    *state.vcs_engine.lock() = None;
     // Same as File Open: a different project invalidates every cached frame.
     state.invalidate_render_caches();
     // A different project owns a different asset directory — repoint before
