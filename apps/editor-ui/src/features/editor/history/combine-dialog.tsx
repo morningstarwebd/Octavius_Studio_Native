@@ -129,8 +129,8 @@ export default function CombineDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-[600] flex items-center justify-center bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="relative w-full max-w-lg rounded-xl border border-[#2A2A32] bg-[#141418] p-6 text-white shadow-2xl">
+    <div className="fixed inset-0 z-[600] pointer-events-auto flex items-center justify-center bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
+      <div className="relative pointer-events-auto w-full max-w-lg rounded-xl border border-[#2A2A32] bg-[#141418] p-6 text-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-[#2A2A32]">
           <div className="flex items-center gap-2.5">
