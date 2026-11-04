@@ -394,4 +394,36 @@ mod tests {
         let _ = session.shutdown();
         let _ = fs::remove_dir_all(&temp_dir);
     }
+
+    #[test]
+    fn scan_and_discard_candidates_test() {
+        let temp_dir = std::env::temp_dir().join(format!("octavius-scan-discard-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp_dir);
+
+        // Simulate crashed session 1
+        let mut session = RecoverySession::start(&temp_dir, "proj-1", "Crashed Proj", None, 15).unwrap();
+        session.save_snapshot(b"{\"project\":\"data\"}").unwrap();
+        let session_id = session.session_id.clone();
+        let session_dir = session.session_dir.clone();
+
+        // Simulate crash: drop lock without calling shutdown()
+        drop(session.lock);
+
+        // Active session scanning from another process:
+        let candidates = scan_recovery_candidates(&temp_dir, None);
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].session_id, session_id);
+        assert_eq!(candidates[0].revision, 15);
+        assert_eq!(candidates[0].project_name, "Crashed Proj");
+
+        // Discard candidate
+        discard_candidate(&temp_dir, &session_id).unwrap();
+        assert!(!session_dir.exists());
+
+        // Subsequent scan must be empty
+        let candidates_after = scan_recovery_candidates(&temp_dir, None);
+        assert_eq!(candidates_after.len(), 0);
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
 }
