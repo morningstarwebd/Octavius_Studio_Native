@@ -317,10 +317,26 @@ pub(crate) fn octavius_vcs_historical_export(
         .preview_version(&commit_id)
         .map_err(|e| format!("Failed to read historical version '{commit_id}': {e:#}"))?;
 
+    // Ensure output path resolves to a valid, accessible user directory
+    let resolved_output = {
+        let p = Path::new(&output_path);
+        if p.is_relative() {
+            let base_dir = state
+                .current_project_path
+                .lock()
+                .clone()
+                .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+                .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+            base_dir.join(p).to_string_lossy().into_owned()
+        } else {
+            output_path
+        }
+    };
+
     crate::commands::export::queue_native_export(
         app,
         state,
-        output_path,
+        resolved_output,
         asset_dir,
         fps,
         width,
@@ -464,9 +480,13 @@ pub(crate) fn octavius_vcs_recover_candidate(
     state: State<'_, AppState>,
     candidate_path: String,
 ) -> Result<serde_json::Value, String> {
+    tracing::info!(target: "octavius_vcs", "[RECOVERY] Recover candidate requested for: {}", candidate_path);
     let path = Path::new(&candidate_path);
-    let bytes = std::fs::read(path).map_err(|e| format!("{e:#}"))?;
-    let loaded = decode(&bytes).map_err(|e| format!("{e:#}"))?;
+    if !path.exists() {
+        return Err(format!("Candidate snapshot file not found at: {}", candidate_path));
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("Failed to read snapshot file {}: {e:#}", path.display()))?;
+    let loaded = decode(&bytes).map_err(|e| format!("Failed to decode project snapshot: {e:#}"))?;
     let project = loaded.project;
 
     let json = hydrate_and_broadcast(&app, &state, project.clone())?;
@@ -479,9 +499,48 @@ pub(crate) fn octavius_vcs_recover_candidate(
 
     let rev = state.store.lock().revision();
     state.saved_revision.store(rev, Ordering::SeqCst);
+
+    // Clean up recovered candidate file and session directory so user is not prompted again
+    let _ = std::fs::remove_file(path);
+    if let Some(parent) = path.parent() {
+        if parent.exists() {
+            if let Ok(entries) = std::fs::read_dir(parent) {
+                for entry in entries.filter_map(|e| e.ok()) {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+            let _ = std::fs::remove_dir_all(parent);
+        }
+    }
+
+    tracing::info!(target: "octavius_vcs", "[RECOVERY] Candidate successfully recovered and directory cleaned up");
     let _ = app.emit("octavius://vcs-changed", ());
 
     Ok(json)
+}
+
+/// Discards a crash recovery candidate without recovering it.
+#[tauri::command]
+pub(crate) fn octavius_vcs_discard_recovery_candidate(
+    candidate_path: String,
+) -> Result<bool, String> {
+    tracing::info!(target: "octavius_vcs", "[RECOVERY] Discard candidate requested for: {}", candidate_path);
+    let path = Path::new(&candidate_path);
+    if path.exists() {
+        let _ = std::fs::remove_file(path);
+    }
+    if let Some(parent) = path.parent() {
+        if parent.exists() {
+            if let Ok(entries) = std::fs::read_dir(parent) {
+                for entry in entries.filter_map(|e| e.ok()) {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+            let _ = std::fs::remove_dir_all(parent);
+        }
+    }
+    tracing::info!(target: "octavius_vcs", "[RECOVERY] Candidate discarded and directory cleaned up");
+    Ok(true)
 }
 
 /// Trigger an idle recovery snapshot with debounce and maximum-wait guarantee.

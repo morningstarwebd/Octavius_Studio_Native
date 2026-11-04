@@ -1,4 +1,4 @@
-﻿# Environment & Secrets
+# Environment & Secrets
 .env
 .env.local
 service-role-key.json
@@ -232,9 +232,12 @@ apps/desktop/src-tauri/fmt.log
 # One-off probe scripts.
 apps/editor-ui/probe-tmp.cjs
 
-# Octavius local VCS runtime state (regenerable)
+# Octavius local VCS and runtime project state
 apps/desktop/src-tauri/.octavius-vcs/
 apps/desktop/src-tauri/.octavius-vcs-baseline-backup/
+apps/desktop/src-tauri/projects/
+apps/desktop/src-tauri/project-*/
+apps/desktop/src-tauri/Recovery/
 
 
 verify/parity/_scene-bundle.js

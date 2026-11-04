@@ -5,7 +5,20 @@
  * and crash-recovery infrastructure.
  */
 
-import { invokeNative } from "./native-event-bridge";
+import { invokeNative, listenNativeEvent } from "./native-event-bridge";
+
+// Setup event bridge between Tauri native shell and web DOM
+if (typeof window !== "undefined") {
+  listenNativeEvent("octavius://vcs-changed", () => {
+    window.dispatchEvent(new CustomEvent("octavius-vcs-changed"));
+  });
+}
+
+function notifyVcsChanged() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("octavius-vcs-changed"));
+  }
+}
 
 export interface BranchRef {
   id: string;
@@ -212,7 +225,9 @@ export class NativeVcsClient {
       description: params.description ?? null,
       thumbnailBase64: params.thumbnailBase64 ?? null,
     });
-    return res ? await res : null;
+    const result = res ? await res : null;
+    if (result) notifyVcsChanged();
+    return result;
   }
 
   async getGraph(): Promise<GraphView | null> {
@@ -240,7 +255,9 @@ export class NativeVcsClient {
     const res = invokeNative<Record<string, unknown> | null>("octavius_vcs_switch_branch", {
       targetBranchId,
     });
-    return res ? await res : null;
+    const result = res ? await res : null;
+    if (result) notifyVcsChanged();
+    return result;
   }
 
   async createBranch(
@@ -253,7 +270,9 @@ export class NativeVcsClient {
       fromCommitId: fromCommitId ?? null,
       color: color ?? null,
     });
-    return res ? await res : null;
+    const result = res ? await res : null;
+    if (result) notifyVcsChanged();
+    return result;
   }
 
   async restoreVersion(
@@ -264,7 +283,9 @@ export class NativeVcsClient {
       commitId,
       createNewVersion,
     });
-    return res ? await res : null;
+    const result = res ? await res : null;
+    if (result) notifyVcsChanged();
+    return result;
   }
 
   async previewVersion(commitId: string): Promise<Record<string, unknown> | null> {
@@ -311,7 +332,9 @@ export class NativeVcsClient {
       resolutions: resolutions ? { choices: resolutions } : null,
       expectedHeadCommitId: expectedHeadCommitId ?? null,
     });
-    return res ? await res : null;
+    const result = res ? await res : null;
+    if (result) notifyVcsChanged();
+    return result;
   }
 
   async createMilestone(params: {
@@ -328,13 +351,16 @@ export class NativeVcsClient {
       color: params.color ?? null,
       isProtected: params.isProtected ?? false,
     });
-    return res ? await res : null;
+    const result = res ? await res : null;
+    if (result) notifyVcsChanged();
+    return result;
   }
 
   async deleteMilestone(milestoneId: string): Promise<boolean> {
     const res = invokeNative<void>("octavius_vcs_delete_milestone", { milestoneId });
     if (!res) return false;
     await res;
+    notifyVcsChanged();
     return true;
   }
 
@@ -346,7 +372,9 @@ export class NativeVcsClient {
       branchId,
       targetCommitId,
     });
-    return res ? await res : null;
+    const result = res ? await res : null;
+    if (result) notifyVcsChanged();
+    return result;
   }
 
   async scanRecovery(): Promise<RecoveryCandidate[]> {
@@ -358,7 +386,16 @@ export class NativeVcsClient {
     const res = invokeNative<Record<string, unknown>>("octavius_vcs_recover_candidate", {
       candidatePath,
     });
-    return res ? await res : null;
+    const result = res ? await res : null;
+    if (result) notifyVcsChanged();
+    return result;
+  }
+
+  async discardCandidate(candidatePath: string): Promise<boolean> {
+    const res = invokeNative<boolean>("octavius_vcs_discard_recovery_candidate", {
+      candidatePath,
+    });
+    return res ? (await res) ?? false : false;
   }
 
   async triggerRecoverySnapshot(): Promise<boolean> {

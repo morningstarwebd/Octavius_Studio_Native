@@ -49,7 +49,6 @@ import { GitBranch, History as HistoryIcon, Plus as PlusIcon, Circle as CircleIc
 import { nativeVcsClient, VcsStateReport } from "./bridge/native-vcs-client";
 import HistoryWorkspaceModal from "./history/history-workspace-modal";
 import SaveVersionDialog from "./history/save-version-dialog";
-import RecoveryDialog from "./history/recovery-dialog";
 // Engine is single source of truth for project state
 
 
@@ -483,13 +482,13 @@ export default function Navbar({
         open={historyModalOpen}
         onClose={() => setHistoryModalOpen(false)}
         onVersionSaved={fetchVcsState}
+        projectName={projectName || "cartesia_audio_2026-03-23"}
       />
       <SaveVersionDialog
         open={saveVersionDialogOpen}
         onClose={() => setSaveVersionDialogOpen(false)}
         onSaved={fetchVcsState}
       />
-      <RecoveryDialog />
     </div>
   );
 }

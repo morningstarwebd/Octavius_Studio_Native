@@ -46,6 +46,7 @@ import type { SceneRef } from "./scene/scene.types";
 import Navbar from "./navbar";
 import FloatingControl from "./control-item/floating-controls/floating-control";
 import CropModal from "./crop-modal/crop-modal";
+import RecoveryDialog from "./history/recovery-dialog";
 import ControlItemHorizontal from "./control-item-horizontal";
 import DragOverlay from "./drag-overlay";
 import ColorWorkspace from "./panels/color-workspace";
@@ -298,6 +299,7 @@ function EditorShell() {
 					</div>
 					<FloatingControl />
 					<CropModal />
+					<RecoveryDialog />
 				</div>
 			</FullscreenProvider>
 		);
@@ -345,6 +347,7 @@ function EditorShell() {
 					</div>
 					<FloatingControl />
 					<CropModal />
+					<RecoveryDialog />
 					<VideoScopesPanelWrapper />
 					<RotoscopePanelWrapper />
 					<DragOverlay />
@@ -367,6 +370,8 @@ function EditorShell() {
 					<ControlItemHorizontal />
 				</div>
 				<FloatingControl />
+				<CropModal />
+				<RecoveryDialog />
 				<VideoScopesPanelWrapper />
 				<RotoscopePanelWrapper />
 				<DragOverlay />

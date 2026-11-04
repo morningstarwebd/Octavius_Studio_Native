@@ -45,6 +45,26 @@ pub fn run() {
     let probe_setup = probe.clone();
     let builder = builder.setup(move |app| {
         probe_setup.stage(Stage::SetupEnter);
+
+        // Initialize AppState assets_base to the canonical external AppData directory.
+        // Runtime project and VCS data must NEVER be written to the current working
+        // directory or watched source tree (e.g. `src-tauri/projects`), which triggers
+        // Tauri development watcher rebuild loops.
+        if let Ok(app_data) = app.path().app_data_dir() {
+            let base = app_data.join("projects");
+            if let Err(e) = std::fs::create_dir_all(&base) {
+                tracing::warn!(target: "octavius_shell", "Failed to create AppData projects base {}: {}", base.display(), e);
+            } else {
+                *app.state::<AppState>().assets_base.lock() = base.clone();
+                tracing::info!(target: "octavius_shell", "[STORAGE] Canonical assets_base initialized to AppData: {}", base.display());
+            }
+        }
+        tracing::info!(
+            target: "octavius_shell",
+            "[PROCESS] Octavius Studio startup PID={} (watcher safe)",
+            std::process::id()
+        );
+
         // The preview-render pipeline binds here: it needs the AppHandle.
         // Failure is LOUD (tracing) and the commands then report
         // `preview_render_not_ready` — never a silent no-cache mode.
@@ -115,6 +135,7 @@ pub fn run() {
         octavius_vcs_rollback_branch,
         octavius_vcs_scan_recovery,
         octavius_vcs_recover_candidate,
+        octavius_vcs_discard_recovery_candidate,
         octavius_vcs_trigger_recovery_snapshot,
         octavius_ping,
         octavius_versions,

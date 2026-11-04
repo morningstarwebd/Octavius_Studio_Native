@@ -314,6 +314,17 @@ pub fn three_way_merge(base: &Project, ours: &Project, theirs: &Project) -> Merg
                 let mut has_conflicts = false;
                 let mut conflicting_fields = Vec::new();
 
+                // Name
+                if o_clip.name == b_clip.name && t_clip.name != b_clip.name {
+                    combined_clip.name = t_clip.name.clone();
+                } else if o_clip.name != b_clip.name
+                    && t_clip.name != b_clip.name
+                    && o_clip.name != t_clip.name
+                {
+                    has_conflicts = true;
+                    conflicting_fields.push("name".to_string());
+                }
+
                 // If trim was changed only in theirs
                 if o_clip.trim == b_clip.trim && t_clip.trim != b_clip.trim {
                     combined_clip.trim = t_clip.trim;
@@ -570,6 +581,78 @@ pub fn three_way_merge(base: &Project, ours: &Project, theirs: &Project) -> Merg
         }
     }
 
+    // 8. Merge Effects (3-way merge on effect configs)
+    let base_effects = &base.effects;
+    let our_effects = &ours.effects;
+    let their_effects = &theirs.effects;
+    let all_effect_ids: HashSet<_> = base_effects
+        .keys()
+        .chain(our_effects.keys())
+        .chain(their_effects.keys())
+        .collect();
+
+    for &eff_id in &all_effect_ids {
+        let b = base_effects.get(eff_id);
+        let o = our_effects.get(eff_id);
+        let t = their_effects.get(eff_id);
+
+        match (b, o, t) {
+            (None, None, Some(t_val)) => {
+                merged.effects.insert(eff_id.clone(), t_val.clone());
+            }
+            (Some(b_val), Some(o_val), None) if b_val == o_val => {
+                merged.effects.remove(eff_id);
+            }
+            (Some(b_val), None, Some(t_val)) if b_val == t_val => {
+                merged.effects.remove(eff_id);
+            }
+            (Some(b_val), Some(o_val), Some(t_val)) if b_val == o_val => {
+                merged.effects.insert(eff_id.clone(), t_val.clone());
+            }
+            (Some(_), Some(o_val), Some(t_val)) if o_val != t_val => {
+                conflicts.push(MergeConflict {
+                    conflict_id: format!("effect_{eff_id}"),
+                    entity_type: "effect".to_string(),
+                    entity_id: eff_id.clone(),
+                    description: format!("Effect '{eff_id}' modified incompatibly in both version lines"),
+                    detail: MergeConflictDetail::TransitionConflict {
+                        transition_id: eff_id.clone(),
+                        description: "Conflicting effect parameter configuration".to_string(),
+                    },
+                    base_value: b.cloned(),
+                    our_value: Some(o_val.clone()),
+                    their_value: Some(t_val.clone()),
+                });
+            }
+            _ => {}
+        }
+    }
+
+    // 9. Merge Project Assets map (3-way merge on assets)
+    for (asset_id, t_val) in &theirs.assets {
+        let b = base.assets.get(asset_id);
+        let o = ours.assets.get(asset_id);
+        if b == o && !merged.assets.contains_key(asset_id) {
+            merged.assets.insert(asset_id.clone(), t_val.clone());
+        }
+    }
+
+    // 10. Merge Folders (Union by ID)
+    let our_folder_ids: HashSet<_> = ours.folders.iter().map(|f| &f.id).collect();
+    for f in &theirs.folders {
+        if !our_folder_ids.contains(&f.id) {
+            merged.folders.push(f.clone());
+        }
+    }
+
+    // 11. Merge Uploads (Union by ID)
+    let our_upload_ids: HashSet<_> = ours.uploads.iter().map(|u| &u.id).collect();
+    for u in &theirs.uploads {
+        if !our_upload_ids.contains(&u.id) {
+            merged.uploads.push(u.clone());
+        }
+    }
+
     if conflicts.is_empty() {
         MergeResult::Clean {
             merged_project: merged,
@@ -583,13 +666,21 @@ pub fn three_way_merge(base: &Project, ours: &Project, theirs: &Project) -> Merg
 }
 
 /// Applies user resolutions to a conflicted merge result, producing a finalized `Project`.
+///
+/// Starts from the partially merged project (which already contains all cleanly merged,
+/// non-conflicting additions, modifications, and deletions from both branches), and applies
+/// the user's explicit resolutions strictly to the conflicting entities.
 pub fn resolve_merge_conflicts(
     base: &Project,
     ours: &Project,
     theirs: &Project,
     resolutions: &ConflictResolutionMap,
 ) -> Project {
-    let mut resolved = ours.clone();
+    let partial = match three_way_merge(base, ours, theirs) {
+        MergeResult::Clean { merged_project } => merged_project,
+        MergeResult::Conflicted { partial_project, .. } => partial_project,
+    };
+    let mut resolved = partial;
 
     // 1. Resolve Tracks
     for (track_id, t_track) in &theirs.tracks {
@@ -601,11 +692,18 @@ pub fn resolve_merge_conflicts(
             .get(&conflict_id)
             .or_else(|| resolutions.choices.get(&mod_del_id))
         {
-            if *choice == ResolutionChoice::Theirs {
-                resolved.tracks.insert(track_id.clone(), t_track.clone());
+            match choice {
+                ResolutionChoice::Theirs => {
+                    resolved.tracks.insert(track_id.clone(), t_track.clone());
+                }
+                ResolutionChoice::Ours => {
+                    if let Some(o_track) = ours.tracks.get(track_id) {
+                        resolved.tracks.insert(track_id.clone(), o_track.clone());
+                    } else {
+                        resolved.tracks.remove(track_id);
+                    }
+                }
             }
-        } else if !base.tracks.contains_key(track_id) && !ours.tracks.contains_key(track_id) {
-            resolved.tracks.insert(track_id.clone(), t_track.clone());
         }
     }
 
@@ -621,11 +719,18 @@ pub fn resolve_merge_conflicts(
             .or_else(|| resolutions.choices.get(&fields_id))
             .or_else(|| resolutions.choices.get(&mod_del_id))
         {
-            if *choice == ResolutionChoice::Theirs {
-                resolved.clips.insert(clip_id.clone(), t_clip.clone());
+            match choice {
+                ResolutionChoice::Theirs => {
+                    resolved.clips.insert(clip_id.clone(), t_clip.clone());
+                }
+                ResolutionChoice::Ours => {
+                    if let Some(o_clip) = ours.clips.get(clip_id) {
+                        resolved.clips.insert(clip_id.clone(), o_clip.clone());
+                    } else {
+                        resolved.clips.remove(clip_id);
+                    }
+                }
             }
-        } else if !base.clips.contains_key(clip_id) && !ours.clips.contains_key(clip_id) {
-            resolved.clips.insert(clip_id.clone(), t_clip.clone());
         }
     }
 
@@ -633,11 +738,18 @@ pub fn resolve_merge_conflicts(
     for (cap_id, t_cap) in &theirs.captions {
         let conf_id = format!("caption_{cap_id}");
         if let Some(choice) = resolutions.choices.get(&conf_id) {
-            if *choice == ResolutionChoice::Theirs {
-                resolved.captions.insert(cap_id.clone(), t_cap.clone());
+            match choice {
+                ResolutionChoice::Theirs => {
+                    resolved.captions.insert(cap_id.clone(), t_cap.clone());
+                }
+                ResolutionChoice::Ours => {
+                    if let Some(o_cap) = ours.captions.get(cap_id) {
+                        resolved.captions.insert(cap_id.clone(), o_cap.clone());
+                    } else {
+                        resolved.captions.remove(cap_id);
+                    }
+                }
             }
-        } else if !base.captions.contains_key(cap_id) && !ours.captions.contains_key(cap_id) {
-            resolved.captions.insert(cap_id.clone(), t_cap.clone());
         }
     }
 
@@ -647,14 +759,47 @@ pub fn resolve_merge_conflicts(
             for (prop, val) in t_obj {
                 let conf_id = format!("kf_{clip_id}_{prop}");
                 if let Some(choice) = resolutions.choices.get(&conf_id) {
-                    if *choice == ResolutionChoice::Theirs {
-                        let entry = resolved
-                            .keyframes_by_clip
-                            .entry(clip_id.clone())
-                            .or_insert_with(|| serde_json::json!({}));
-                        if let Some(obj) = entry.as_object_mut() {
-                            obj.insert(prop.clone(), val.clone());
+                    let entry = resolved
+                        .keyframes_by_clip
+                        .entry(clip_id.clone())
+                        .or_insert_with(|| serde_json::json!({}));
+                    if let Some(obj) = entry.as_object_mut() {
+                        match choice {
+                            ResolutionChoice::Theirs => {
+                                obj.insert(prop.clone(), val.clone());
+                            }
+                            ResolutionChoice::Ours => {
+                                if let Some(o_val) = ours
+                                    .keyframes_by_clip
+                                    .get(clip_id)
+                                    .and_then(|o| o.as_object())
+                                    .and_then(|o| o.get(prop))
+                                {
+                                    obj.insert(prop.clone(), o_val.clone());
+                                } else {
+                                    obj.remove(prop);
+                                }
+                            }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // 5. Resolve Effects
+    for (eff_id, t_val) in &theirs.effects {
+        let conf_id = format!("effect_{eff_id}");
+        if let Some(choice) = resolutions.choices.get(&conf_id) {
+            match choice {
+                ResolutionChoice::Theirs => {
+                    resolved.effects.insert(eff_id.clone(), t_val.clone());
+                }
+                ResolutionChoice::Ours => {
+                    if let Some(o_val) = ours.effects.get(eff_id) {
+                        resolved.effects.insert(eff_id.clone(), o_val.clone());
+                    } else {
+                        resolved.effects.remove(eff_id);
                     }
                 }
             }
@@ -778,5 +923,49 @@ mod tests {
                 assert_eq!(conflicts[0].entity_type, "clip");
             }
         }
+    }
+
+    #[test]
+    fn conflict_resolution_preserves_non_conflicting_incoming_changes() {
+        let base = create_test_project("resolution_preservation");
+        let mut ours = base.clone();
+        let mut theirs = base.clone();
+
+        // 1. Both edit clip-video-interview-1 differently (conflict)
+        ours.clips.get_mut("clip-video-interview-1").unwrap().name = "Interview (Our Name)".to_string();
+        theirs.clips.get_mut("clip-video-interview-1").unwrap().name = "Interview (Their Name)".to_string();
+
+        // 2. Theirs also adds a new effect and a new clip (non-conflicting incoming work)
+        theirs.effects.insert("lumetri-color-pass".to_string(), serde_json::json!({
+            "tint": 15,
+            "saturation": 120
+        }));
+        let mut incoming_clip = base.clips.get("clip-video-interview-1").unwrap().clone();
+        incoming_clip.id = "clip-broll-new".to_string();
+        incoming_clip.name = "Incoming B-Roll".to_string();
+        theirs.clips.insert("clip-broll-new".to_string(), incoming_clip);
+
+        // Perform merge
+        let res = three_way_merge(&base, &ours, &theirs);
+        let conflicts = match res {
+            MergeResult::Conflicted { conflicts, .. } => conflicts,
+            MergeResult::Clean { .. } => panic!("Expected conflict"),
+        };
+        assert!(!conflicts.is_empty());
+
+        // Resolve conflict choosing 'Ours' for the conflicting clip
+        let mut resolutions = ConflictResolutionMap { choices: HashMap::new() };
+        for c in &conflicts {
+            resolutions.choices.insert(c.conflict_id.clone(), ResolutionChoice::Ours);
+        }
+
+        let resolved = resolve_merge_conflicts(&base, &ours, &theirs, &resolutions);
+
+        // Conflicting clip has our resolution
+        assert_eq!(resolved.clips.get("clip-video-interview-1").unwrap().name, "Interview (Our Name)");
+
+        // CRITICAL CHECK: Non-conflicting incoming clip and effect from 'theirs' MUST BE PRESERVED!
+        assert!(resolved.clips.contains_key("clip-broll-new"), "Incoming B-Roll clip from theirs must survive conflict resolution!");
+        assert!(resolved.effects.contains_key("lumetri-color-pass"), "Incoming effect from theirs must survive conflict resolution!");
     }
 }

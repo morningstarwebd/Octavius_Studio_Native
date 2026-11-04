@@ -298,7 +298,11 @@ impl AppState {
             media: MediaProviderCache::new(
                 std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             ),
-            assets_base: Mutex::new(std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
+            assets_base: Mutex::new(
+                std::env::var_os("APPDATA")
+                    .map(|d| PathBuf::from(d).join("studio.octavius.editor").join("projects"))
+                    .unwrap_or_else(|| std::env::temp_dir().join("octavius_projects")),
+            ),
             blob_uploads: Mutex::new(HashMap::new()),
             preview_scheduler: FrameScheduler::new(),
             preview_desired_stamp: Mutex::new(None),
@@ -340,24 +344,37 @@ impl AppState {
 
     /// Resolves or initializes the VCS engine for the active project.
     pub fn ensure_vcs_engine(&self) -> Result<octavius_vcs::VcsEngine, String> {
-        let mut vcs_slot = self.vcs_engine.lock();
-        if let Some(ref engine) = *vcs_slot {
-            return Ok(engine.clone());
-        }
-
         let store = self.store.lock();
         let proj_id = store.project.id.clone();
         drop(store);
+
+        let mut vcs_slot = self.vcs_engine.lock();
+        if let Some(ref engine) = *vcs_slot {
+            if engine.repo.meta.project_id == proj_id {
+                return Ok(engine.clone());
+            }
+        }
 
         let proj_path = self.current_project_path.lock().clone();
         let proj_dir = if let Some(ref path) = proj_path {
             path.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."))
         } else {
-            self.assets_base.lock().clone()
+            let base = self.assets_base.lock().clone();
+            if base.file_name().and_then(|s| s.to_str()) == Some("projects") {
+                base.join(format!("project-{proj_id}"))
+            } else {
+                base.join("projects").join(format!("project-{proj_id}"))
+            }
         };
 
+        tracing::info!(
+            target: "octavius_vcs",
+            "[VCS] Active engine target directory: {}",
+            proj_dir.display()
+        );
+
         let engine = octavius_vcs::VcsEngine::open_or_init(&proj_dir, &proj_id)
-            .map_err(|e| format!("Failed to open or initialize VCS engine: {e}"))?;
+            .map_err(|e| format!("Failed to open or initialize VCS engine at {}: {e}", proj_dir.display()))?;
 
         *vcs_slot = Some(engine.clone());
         Ok(engine)
