@@ -1,0 +1,12 @@
+# Ignore project runtime storage, VCS repositories and crash recovery data
+# so that the Tauri development watcher never triggers rebuilds from runtime operations
+projects/
+projects/**
+project-*/
+project-*/**
+Recovery/
+Recovery/**
+.octavius-vcs/
+.octavius-vcs/**
+.octavius-vcs-baseline-backup/
+.octavius-vcs-baseline-backup/**
