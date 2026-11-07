@@ -43,8 +43,9 @@ impl Stage for Delay {
             let fb_pct = auto.value("feedbackPct", t_ms, 35.0);
             let wet = (auto.value("wetPct", t_ms, 20.0) / 100.0) as f32;
             let dry = (auto.value("dryPct", t_ms, 100.0) / 100.0) as f32;
-            let lo_hz = auto.value("lowCutHz", t_ms, 200.0);
-            let hi_hz = auto.value("highCutHz", t_ms, 8000.0);
+            // `lowCutHz`/`highCutHz` are `freq`-domain automation bindings.
+            let lo_hz = auto.value_freq("lowCutHz", t_ms, 200.0);
+            let hi_hz = auto.value_freq("highCutHz", t_ms, 8000.0);
             let fb = (fb_pct / 100.0).min(0.95) as f32;
 
             let d = ((time_ms / 1000.0) * sr) as usize;

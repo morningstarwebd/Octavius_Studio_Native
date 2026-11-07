@@ -219,7 +219,11 @@ test("compileClipEffects orders production effects and skips policy-excluded kin
   ]);
   assert.ok(fx.chain, "chain built");
   assert.deepEqual(fx.skipped, ["loudness-meter"]);
-  assert.deepEqual(fx.errors, []);
+  // The TypeScript worklet DSP path is retired: noise-reduction is a worklet
+  // effect, so the web graph refuses to compile it instead of running browser
+  // DSP. Native effects (gain, biquad EQ, dynamics) still compile.
+  assert.equal(fx.errors.length, 1, "worklet DSP refused by the retired TS path");
+  assert.equal(fx.errors[0].kind, "noise-reduction");
   // Sequential connection: first effect's output feeds second's input.
   const gains = ctx.created.filter((n) => n.__kind === "gain");
   assert.ok(gains.length >= 4, "both effects constructed");

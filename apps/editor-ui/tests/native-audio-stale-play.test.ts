@@ -41,7 +41,7 @@ test("a pause during the buffer load cancels the deferred play", async () => {
 	});
 	const restore = installFakeAudioShell((command) => {
 		calls.push(command);
-		if (command === "octavius_audio_load") return loadGate;
+		if (command === "octavius_audio_session_create") return loadGate;
 		return Promise.resolve(null);
 	});
 	const teardown = installNativeAudioDriver();
@@ -54,10 +54,10 @@ test("a pause during the buffer load cancels the deferred play", async () => {
 		const played = await playPromise;
 		assert.equal(played, false, "a stale play must not arm the sink after pause");
 		assert.ok(
-			!calls.includes("octavius_audio_play"),
+			!calls.includes("octavius_audio_session_play"),
 			"no play command may reach Rust once the pause has won",
 		);
-		assert.ok(calls.includes("octavius_audio_pause"));
+		assert.ok(calls.includes("octavius_audio_session_pause"));
 	} finally {
 		teardown();
 		restore();
@@ -74,8 +74,11 @@ test("an uninterrupted play still reaches the sink after the load", async () => 
 	try {
 		const played = await driveNativeAudio({ type: "play" });
 		assert.equal(played, true);
-		assert.ok(calls.includes("octavius_audio_load"), "first play renders the buffer");
-		assert.ok(calls.includes("octavius_audio_play"), "then arms the sink");
+		assert.ok(
+			calls.includes("octavius_audio_session_create"),
+			"first play renders the buffer",
+		);
+		assert.ok(calls.includes("octavius_audio_session_play"), "then arms the sink");
 	} finally {
 		teardown();
 		restore();

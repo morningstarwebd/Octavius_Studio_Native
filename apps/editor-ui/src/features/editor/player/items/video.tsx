@@ -11,7 +11,6 @@ import { applyCDLTransform, normalizeCDLParams } from "../../render/grading/asc-
 import { GpuVideoWrapper } from "../../render/gpu-video-wrapper";
 import { RotoSubjectVideo } from "./roto-subject";
 import { engineStore } from "../../engine/engine-core";
-import { isAudioEffectLive } from "../../data/audio-effects";
 import { handoffTelemetry, cutReleaseTelemetry, logCutRelease } from "../handoff-telemetry";
 import { useKeyframeStore, sampleKeyframeTrack } from "../../store/use-keyframe-store";
 import { buildSourceTimeLUT } from "../../engine/keyframe-engine";
@@ -792,13 +791,12 @@ export const Video = ({
   let baseVolume = Math.max(0, Math.min(2, Number(details.volume ?? 100) / 100));
   // Keyframed volume wins over the static value while animating (rtValues are percent).
   if (rtValues?.volume != null) baseVolume = Math.max(0, Math.min(2, rtValues.volume / 100));
-  // When this clip carries live (production) audio effects, previewAudioMixer
-  // is the authoritative audio path. Keep the native <Video> mounted but
-  // silence it (volume 0) so its audio isn't doubled by the processed graph.
-  const liveAudioEffects = (engineStore.getState().clips?.[item.id]?.appliedEffects ?? [])
-    .filter((e: any) => e.enabled !== false && isAudioEffectLive(e.kind));
-  const drivenByMixer = liveAudioEffects.length > 0;
-  const effectiveVolume = isTrackMuted || drivenByMixer ? 0 : baseVolume;
+  // Audio processing is owned entirely by the native engine (the Rust session
+  // renders the effect rack into the mixed buffer). This element is only the
+  // fallback transport for genuinely web-playable sources; it never mutes
+  // itself because of effect presence. Muting here would permanently silence
+  // a clip now that no browser effect graph exists to take over.
+  const effectiveVolume = isTrackMuted ? 0 : baseVolume;
   // Element-level invariant: extracted-audio videos must never emit their own
   // embedded audio on any pipeline (normal RemotionVideo, raw <video>, GPU).
   // isSelfAudioMuted covers volume===0 and companion-exists regardless of volume.

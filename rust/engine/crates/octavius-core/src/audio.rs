@@ -164,7 +164,7 @@ mod tests {
     fn generated_audio_registry_matches_source_json_count_order_and_gates() {
         let inv = read_json("docs/native/AUDIO_INVENTORY.json");
         assert_eq!(inv["count"].as_u64().unwrap() as usize, AUDIO_EFFECTS.len());
-        assert_eq!(24, AUDIO_EFFECTS.len());
+        assert_eq!(29, AUDIO_EFFECTS.len());
         let source_ids: Vec<&str> = inv["effects"]
             .as_array()
             .unwrap()
@@ -279,10 +279,15 @@ mod tests {
                 "loudness-normalize",
                 "bass-treble",
                 "parametric-eq",
+                "graphic-eq",
                 "compressor",
+                "tube-compressor",
                 "limiter",
                 "noise-reduction",
+                "channel-mixer",
                 "reverb",
+                "multitap-delay",
+                "analog-delay",
                 "pitch-shift"
             ],
             audio_menu_kinds()

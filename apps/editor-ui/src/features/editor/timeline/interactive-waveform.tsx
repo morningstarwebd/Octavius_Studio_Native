@@ -15,7 +15,8 @@ const HANDLE_WIDTH = 8;
 const MIN_TRIM_MS = 100;
 
 interface InteractiveWaveformProps {
-	audioBuffer: AudioBuffer;
+	/** Amplitude envelope (0..1 per native analysis bucket). */
+	peaks: Float32Array | null;
 	regions: PreviewRegion[];
 	totalDurationMs: number;
 	trimStartMs: number;
@@ -30,7 +31,7 @@ interface InteractiveWaveformProps {
 }
 
 export default function InteractiveWaveform({
-	audioBuffer,
+	peaks,
 	regions,
 	totalDurationMs,
 	trimStartMs,
@@ -53,26 +54,26 @@ export default function InteractiveWaveform({
 
 	const canvasHeight = 160;
 
-	// ── Extract amplitude data from AudioBuffer (once) ────────────────
+	// ── Resample the native amplitude envelope to one value per pixel ──
 	const amplitudeData = useMemo(() => {
-		const channelData = audioBuffer.getChannelData(0);
-		const totalSamples = channelData.length;
-		const samplesPerPixel = Math.max(1, Math.floor(totalSamples / canvasWidth));
-		const numPixels = canvasWidth;
-		const amps: Float32Array = new Float32Array(numPixels);
-
-		for (let px = 0; px < numPixels; px++) {
-			const startSample = Math.floor((px / numPixels) * totalSamples);
-			const endSample = Math.min(startSample + samplesPerPixel, totalSamples);
+		if (!peaks || peaks.length === 0 || canvasWidth <= 0) {
+			return new Float32Array(0);
+		}
+		const amps: Float32Array = new Float32Array(canvasWidth);
+		for (let px = 0; px < canvasWidth; px++) {
+			const start = Math.floor((px / canvasWidth) * peaks.length);
+			const end = Math.max(
+				start + 1,
+				Math.min(peaks.length, Math.floor(((px + 1) / canvasWidth) * peaks.length)),
+			);
 			let peak = 0;
-			for (let s = startSample; s < endSample; s++) {
-				const abs = Math.abs(channelData[s]);
-				if (abs > peak) peak = abs;
+			for (let i = start; i < end; i++) {
+				if (peaks[i] > peak) peak = peaks[i];
 			}
 			amps[px] = peak;
 		}
 		return amps;
-	}, [audioBuffer, canvasWidth]);
+	}, [peaks, canvasWidth]);
 
 	// ── Measure container width ───────────────────────────────────────
 	useEffect(() => {

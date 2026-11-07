@@ -6,10 +6,11 @@ import {
   buildCutPlan,
 } from "@/features/editor/engine/silence-detection";
 import { applyAutoCutSilence } from "@/features/editor/engine/silence-apply";
+import { measureClipSpeechWindows } from "@/features/editor/engine/silence-native";
 import { engineStore } from "@/features/editor/engine";
 import { runTranscription } from "../utils/transcribe";
 import type { AnalysisMode } from "@/features/editor/engine/silence-types";
-import { resolveClipStrict, resolveUploadStrict, getClipSourceUrl, resolveUploadFile, resolutionError, resolveUploadCandidates } from "./resolve";
+import { resolveClipStrict, resolveUploadStrict, resolveUploadFile, resolutionError, resolveUploadCandidates } from "./resolve";
 import { requiresApproval } from "./approval-policy";
 import { needsInputResult } from "./preconditions";
 import { SILENCE_INTENSITIES } from "./silence-modes";
@@ -126,18 +127,31 @@ export function buildAITools() {
             choices: [...INTENSITIES],
           });
         }
-        const sourceUrl = await getClipSourceUrl(clip);
-        if (!sourceUrl) {
+        let measured;
+        try {
+          measured = await measureClipSpeechWindows(
+            clip,
+            clip.display.to - clip.display.from,
+          );
+        } catch (err) {
           return {
             ok: false,
-            error: "Could not resolve a playable source URL for this clip.",
+            error: err instanceof Error ? err.message : "Could not measure this clip natively.",
           };
         }
-        const result = await analyzeClipSpeechIslands(
-          clip.id,
-          sourceUrl,
-          mode as AnalysisMode,
-        );
+        let result;
+        try {
+          result = await analyzeClipSpeechIslands(
+            clip.id,
+            mode as AnalysisMode,
+            measured.windows,
+          );
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : "Silence analysis failed.",
+          };
+        }
         return {
           ok: true,
           verified: true,
@@ -191,18 +205,31 @@ export function buildAITools() {
             choices: [...INTENSITIES],
           });
         }
-        const sourceUrl = await getClipSourceUrl(clip);
-        if (!sourceUrl) {
+        let measured;
+        try {
+          measured = await measureClipSpeechWindows(
+            clip,
+            clip.display.to - clip.display.from,
+          );
+        } catch (err) {
           return {
             ok: false,
-            error: "Could not resolve a playable source URL for this clip.",
+            error: err instanceof Error ? err.message : "Could not measure this clip natively.",
           };
         }
-        const analysis = await analyzeClipSpeechIslands(
-          clip.id,
-          sourceUrl,
-          mode as AnalysisMode,
-        );
+        let analysis;
+        try {
+          analysis = await analyzeClipSpeechIslands(
+            clip.id,
+            mode as AnalysisMode,
+            measured.windows,
+          );
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : "Silence analysis failed.",
+          };
+        }
         const previewRegions = buildPreviewRegions(
           analysis,
           clip.display.from,

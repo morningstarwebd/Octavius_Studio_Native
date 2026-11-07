@@ -41,8 +41,8 @@ export function isControlAnimatable(control: EffectControl): boolean {
 /**
  * Audio effects applied to a video clip whose window is shadowed by a
  * standalone audio clip (video+audio split) would store keyframes under
- * the video clip id, but previewAudioMixer and audio-renderer only look
- * under the audio clip id → silent keyframes while the panel animates.
+ * the video clip id, but the native audio session and export renderer only
+ * look under the audio clip id → silent keyframes while the panel animates.
  * Resolve to the sibling audio clip id so writes and reads share one id.
  */
 function resolveAudioEffectClipId(

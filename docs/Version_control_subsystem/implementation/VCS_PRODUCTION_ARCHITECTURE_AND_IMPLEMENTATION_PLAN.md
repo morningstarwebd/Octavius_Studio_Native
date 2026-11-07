@@ -1,6 +1,6 @@
 # Octavius Studio — VCS Production Architecture and Implementation Plan
 
-**Status:** Approved architecture (frozen v3.1) plus Implementation Quality and Verification Addendum v1.0; not yet implemented
+**Status:** Approved architecture (frozen v3.1) plus Implementation Quality and Verification Addendum v1.2; not yet implemented
 **Scope:** Native version control for Octavius Studio (`octavius-vcs`, `octavius-core`, `octavius-format`, Tauri bridge, presentation layer)
 **Audience:** The implementing agent, reviewers, and the independent production auditor
 **Rule:** Every statement is either marked **VERIFIED** against source, **PROPOSED** design, or **UNRESOLVED**. No claim of production readiness is made here.
@@ -11,10 +11,10 @@ This document supersedes prior architecture drafts in this folder for *design au
 
 | Field | Value |
 |---|---|
-| Version | 3.1 (frozen architecture) + **Implementation Quality and Verification Addendum v1.1** |
+| Version | 3.1 (frozen architecture) + **Implementation Quality and Verification Addendum v1.2** |
 | Date | 2026-11-05 |
 | Predecessors | `implementation plan.md`, `implmentation plan fixes.md`, `limitations.md`, v3.0 of this document |
-| Change class | Final targeted contract corrections (rollback generation, store boundary), the controlled §20 addendum, and the five pre-implementation clarifications in §20.10; no source modified |
+| Change class | Final targeted contract corrections (rollback generation, store boundary), the controlled §20 addendum, the five pre-implementation clarifications in §20.10, and the seven second-review corrections in §20.11; no source modified |
 | Next action | **Frozen.** P0-1 implementation begins only after the §20 gates are adopted. Further changes require implementation evidence of a genuine defect |
 | Readiness claim | **Approved design is not production readiness.** No phase, and no P0–P3 completion, is evidence of a production-ready VCS. See §1.4 and §20.9 |
 
@@ -40,7 +40,7 @@ This document supersedes prior architecture drafts in this folder for *design au
 - [17. Unresolved decisions](#17-unresolved-decisions)
 - [18. Residual risks](#18-residual-risks)
 - [19. Appendices](#19-appendices)
-- [20. Implementation Quality and Verification Addendum — v1.0](#20-implementation-quality-and-verification-addendum--v10)
+- [20. Implementation Quality and Verification Addendum — v1.2](#20-implementation-quality-and-verification-addendum--v12)
 
 ---
 
@@ -125,6 +125,13 @@ These are recorded so the reasoning cannot be lost or silently reversed later.
 | R37 | The 400-line limit had no counting rule, so two implementers could measure the same file differently. | **Corrected** | Physical-line counting is defined explicitly: blank, comment-only and doc-comment lines count; macro-expanded code does not exempt the handwritten file; a final line without a newline counts; CRLF and LF are equivalent; the checker scans all maintained handwritten files and exemptions are auditable. (§20.2) PROPOSED; ambiguity VERIFIED. |
 | R38 | Folder terminology implied a folder hierarchy that does not exist in the model. | **Corrected** | `ProjectFolder` is `{ id, name, created_at }` with no `parent_id` (`model.rs:782-786`). The only library relationship is `UploadedFile.folder_id`, a 0..1 membership edge to a flat folder. No folder→folder edge, no nesting; "folder contents" is the `Project.uploads` subsequence filtered by `folder_id`. (§8.2, §9.2, §7.3.1, P3, §15.21) **VERIFIED** model shape; terminology corrected. |
 | R39 | No fixture exercised the whole project across every subsystem and the full lifecycle. | **Corrected** | §15.17.1 adds the T3 Complex Project Preservation fixture and the Create → Save → Commit → Branch → Edit → Merge → Restore → Restart → Verify journey, plus an explicit output-verification tolerance policy. (§15.2, §15.17.1, §20.6) PROPOSED; coverage gap VERIFIED. |
+| R40 | Cycle handling contradicted itself: Kahn-left nodes (in-cycle *and* downstream) were described, but only cycle members were omitted from `order`, so a downstream node could be emitted before its unresolved predecessor. | **Corrected** | §7.3.1 defines cycle members via strongly connected components and a separate **blocked set** (cycle members + every node transitively reachable from them). Neither set is emitted; both appear in one `OrderConflict` as `cycle_ids` + `deferred_ids`; an `Order` resolution must permute all of them. Step 7 admits both. (§7.3.1, §15.13, §20.11) PROPOSED; contradiction VERIFIED and now closed. |
+| R41 | The `O(n log n + a log a)` bound was asserted, but no indexing or one-pass strategy was specified for anchors, transitive additions or nested-pair comparison, so a naive implementation could rescan per addition and become quadratic. | **Corrected** | §7.3.1 Step 4 is now a one-pass scan with `id → index` maps, left-to-right anchor tracking, a topological pass over the addition-anchor graph, and O(1) nested-pair comparison; §15.20 benchmarks adversarial insertion patterns, not only the 5,000-element happy path. (§7.3.1, §15.20, §20.11) PROPOSED; gap VERIFIED and now specified. |
+| R42 | `OrderDecision` canonical sorting used `(collection, anchor_prev, anchor_next)`, which is not unique, yet the record is content-addressed and part of commit identity. | **Corrected** | Canonical ordering is now the total key `(collection, anchor_prev_or_empty, anchor_next_or_empty, reason, parent_order, ours_ids, theirs_ids, decision_id)` where `decision_id = SHA-256(canonical bytes of the single decision)`; identical decisions are deduplicated before hashing. (§7.3.1, §15.14.1, §20.11) PROPOSED; non-uniqueness VERIFIED and now total. |
+| R43 | `TransactionRecord` carried mutable `status` and `compensated_by_txn_id` fields while the same section declared the record immutable and status/link changes as an append-only event fold — two competing authorities for recovery. | **Corrected** | §10.8 now separates **immutable intent** (`TransactionIntent`, written once, no status/link fields), **append-only events** (`transactions/<txn_id>.events.jsonl`: `Pending`, `Committed`, `RolledBack`, `Conflict`, `RecoveryRequired`, `CompensationStarted`, `CompensationCompleted`, `Resolved`, `Abandoned`) and a **derived `TransactionView`** (effective status + compensation links) obtained by folding the events. Recovery replays intent + events. (§10.8, §10.1.1, §15.12, §20.11) PROPOSED; contradiction VERIFIED and now separated. |
+| R44 | §15.13 tested contradictory reorders but did not distinguish cycle members, downstream-blocked nodes and independent nodes. | **Corrected** | §15.13 gains separate fixtures for a pure cycle, a cycle with a downstream chain, a cycle with an independent component, two disjoint cycles, and nodes anchored to blocked IDs. (§15.13, §20.6, §20.11) PROPOSED; coverage gap VERIFIED and now closed. |
+| R45 | The complex-project fixture allowed either a conflict-free merge or one conflict per subsystem, so unnecessary conflicts would still pass. | **Corrected** | §15.17.0 now prescribes the expected outcome per subsystem: disjoint edits **must merge clean**, genuinely incompatible edits **must conflict**, and opaque subsystems **must be preserved without a semantic-merge claim**. (§15.17.0, §20.6, §20.11) PROPOSED; ambiguity VERIFIED and now prescribed. |
+| R46 | Navigation metadata was inconsistent: the contents list linked §20 as v1.0 while the document control said v1.1. | **Corrected** | Header, contents and headings all read **v1.2**; §20.10 (v1.1 clarifications) and §20.11 (this pass) are distinct. (§0, §20, §20.11) Editorial; inconsistency VERIFIED and now fixed. |
 
 ---
 
@@ -1181,9 +1188,13 @@ pub struct OrderedSequenceResult {
 
 impl OrderedSequenceResult {
     pub fn decisions_bytes(&self) -> CanonicalBytes {
-        // canonical serialisation, decisions sorted by
-        // (collection, anchor_prev, anchor_next); hashed for
-        // order_decisions_id (§C2). Provenance, not snapshot identity.
+        // Canonical ordering is a TOTAL key, not (collection, prev, next):
+        //   (collection, anchor_prev_or_empty, anchor_next_or_empty,
+        //    reason, parent_order, ours_ids, theirs_ids, decision_id)
+        // where decision_id = SHA-256(canonical bytes of that single
+        // decision). Two decisions identical in all fields are
+        // deduplicated before hashing. Hashed for order_decisions_id
+        // (§C2). Provenance, not snapshot identity.
         todo!()
     }
 }
@@ -1216,22 +1227,35 @@ Run a deterministic topological sort (Kahn's algorithm with a priority queue key
 (base_index if present, ours_index if present, theirs_index if present, canonical_id)
 ```
 
-Cycle detection operates on this sparse graph: after Kahn's algorithm, the nodes with non-zero in-degree are exactly the nodes on or reachable from a cycle. The cycle is reported as the lexicographically smallest cycle found by a deterministic traversal, not an arbitrary one; all cycle members are listed in canonical order. The partial order keeps every node not in the cycle; cycle members remain in the entity state but are omitted from `order` until an explicit `Order` resolution places them. An addition anchored only to a cycle member is `OrderAmbiguous`, not a guess.
+Cycle analysis operates on this sparse graph in two phases:
+
+1. **Strongly connected components (Tarjan, deterministic visit order).** A node is a *cycle member* iff its SCC has more than one node, or it has a self-loop. Cycle members are the only nodes actually *in* a cycle.
+2. **Blocked set.** A node is *blocked* iff it is neither a cycle member nor emitted yet and is transitively reachable from a cycle member following edge direction (`a → b` means `a` must precede `b`, so everything downstream of a cycle depends on an unresolved predecessor). After Kahn's algorithm, the non-zero-in-degree remainder is exactly *cycle members ∪ blocked* — Kahn alone cannot distinguish the two, which is why the SCC pass is required. The earlier text conflated them; that was a defect.
+
+**Emission rule.** The partial order emits only nodes that are neither cycle members nor blocked. Cycle members and blocked nodes are *both* omitted from `order`, remain in the entity state, and are reported in a single `OrderConflict` whose payload lists `cycle_ids` (canonical order) and `deferred_ids` (blocked nodes, canonical order). The lexicographically smallest cycle (deterministic traversal) is reported; its members are listed separately from the blocked nodes so a consumer can tell "contradiction" from "consequence".
+
+**Resolution of deferred nodes.** An `Order` resolution for this conflict must name a permutation of `cycle_ids ∪ deferred_ids` (complete and exact, per §9.5). Only then are those nodes placed; they are never emitted piecemeal, never "kept in relative order", and never restored by a later merge without an explicit resolution. An addition anchored only to a cycle member **or** to a blocked node is `OrderAmbiguous`, not placed by guessing transitively through an unresolved node.
+
+**Step 7 output check (amended).** The result must contain every surviving ID exactly once, except IDs represented by (a) an `OrderAmbiguous` conflict, (b) an `OrderConflict`'s `cycle_ids`, or (c) an `OrderConflict`'s `deferred_ids`. A duplicate or any other missing ID is `OrderInvariantViolation`, not a merge result. Emitting a blocked node is an `OrderInvariantViolation` even if the ID set is otherwise complete.
 
 **Step 4 — additions.** `added = added(O) ∪ added(T)`. The same ID added on both sides is **one entity**, placed once. Each added occurrence carries `(side, index_in_side)`.
 
-For each added ID, compute its anchors in the side that introduced it:
+**One-pass indexing strategy (normative — this is what makes the complexity bound real, not aspirational):**
 
-```
-prev = nearest preceding ID in that side that survives presence
-next = nearest following ID in that side that survives presence
-```
+1. Build `id → index` maps for `B`, `O` and `T` in one linear pass each, plus a merged-common-order position map (`id → position in the Step-3 order`) in one linear pass. All lookups below are O(1).
+2. For each side, compute every addition's `(prev, next)` in **one left-to-right scan** of that side's sequence, tracking the last surviving ID seen and looking ahead only to the next surviving ID. No per-addition rescan of the sequence. Cost: `O(|side|)` per side.
+3. The addition-anchor dependency graph is built during the same scans (an edge `addition → anchor` when an anchor is itself an addition). Resolve anchors in **one topological pass** over that graph (DFS with three-colour marking, deterministic visit order); a back edge is an anchor cycle → `OrderAmbiguous`. Cost: `O(a + e)` with `e ≤ 2a`.
+4. Nested-pair comparison for a both-sides addition is O(1): compare `pos[prev_a] ≤ pos[prev_b]` and `pos[next_b] ≤ pos[next_a]` using the merged-common position map. Never compare by scanning either sequence again.
+5. Grouping additions by `(prev, next)` (Step 5) uses a single hash/btree keyed by the resolved pair: `O(a log a)`.
+
+Total: `O(n + a log a)` time, `O(n + a)` storage. An implementation that rescans a side sequence per addition, walks the full sequence to resolve each transitive anchor, or compares pairs by scanning is **non-conforming**, even if it passes the correctness tests, and it will fail §15.20.
 
 Anchor resolution:
 
 - Only one side introduced the ID → use that side's `(prev, next)`.
-- Both sides introduced it → if the pairs are identical, use them. If one pair is nested inside the other in the merged common order (`prev_a <= prev_b` and `next_b <= next_a`), use the narrower pair. Otherwise emit `OrderAmbiguous { entity_id, prev_candidates, next_candidates }` and omit the ID from `order`.
-- If `prev` or `next` is itself an addition, resolve transitively; a cycle in addition anchors is `OrderAmbiguous`, not a guess.
+- Both sides introduced it → if the pairs are identical, use them. If one pair is nested inside the other in the merged common order (`prev_a <= prev_b` and `next_b <= next_a`, compared via the position map), use the narrower pair. Otherwise emit `OrderAmbiguous { entity_id, prev_candidates, next_candidates }` and omit the ID from `order`.
+- If `prev` or `next` is itself an addition, resolve transitively **through the addition-anchor graph built in (3)**, not by recursion that rescans; a cycle in addition anchors is `OrderAmbiguous`, not a guess.
+- An anchor that is a cycle member or a blocked node (Step 3) makes the addition `OrderAmbiguous` immediately; transitive resolution never passes through an unresolved node.
 
 **Step 5 — same-anchor insertions.** Group additions by their resolved `(prev, next)` pair.
 
@@ -1243,7 +1267,7 @@ Anchor resolution:
 
 **Step 6 — ambiguity.** `OrderAmbiguous` is emitted per unresolved addition, never per collection. Independent ambiguous additions accumulate. An ambiguous ID is omitted from `order`; it is not appended at the end and not sorted by ID.
 
-**Step 7 — output check.** The result must contain every surviving ID exactly once, except IDs represented by an `OrderAmbiguous` conflict or members of an `OrderConflict` cycle. A duplicate or a missing ID otherwise is `OrderInvariantViolation`, not a merge result.
+**Step 7 — output check.** As amended in Step 3: every surviving ID exactly once, except (a) `OrderAmbiguous` IDs, (b) an `OrderConflict`'s `cycle_ids`, or (c) an `OrderConflict`'s `deferred_ids` (blocked nodes). Emitting a cycle member or a blocked node is an `OrderInvariantViolation`. Any other duplicate or missing ID is likewise `OrderInvariantViolation`, not a merge result.
 
 **Fast path:** if `B == O` or `B == T`, the changed side is the result after presence filtering (subject to deletion rules). If `O == T`, that order wins. These are optimisations only; they must produce the same output as the general algorithm.
 
@@ -1674,7 +1698,7 @@ Every reference-like object is listed here. There is exactly one authority per c
 | Reflog | `reflog/**` (append-only) | Append after manifest commit | Not signed; audit only | None | **Not a root.** It never protects an object |
 | Lease | `leases/<lease-id>.json` | Temp write + fsync + rename under the repository lock | Integrity hash; signature optional | None (not a ref) | Root while unexpired, plus the grace period |
 | Recovery object | `recovery/<txn-id>.json` | Written once at step 2, immutable | Hash recorded in the transaction | None | Root while its transaction is pending, `Conflict` or `RecoveryRequired` |
-| Pending transaction | `transactions/<txn-id>.json` + `.events.jsonl` | Record written once; events append-only | Optional signature; hash chain | Carries `before`/`target`; no generation of its own | Root while non-terminal; retained for audit after terminal |
+| Pending transaction | `transactions/<txn-id>.json` (immutable `TransactionIntent`) + `.events.jsonl` | Intent written once, never rewritten; all status/link changes are append-only events; `TransactionView` is the fold (§10.8) | Optional signature; hash chain | Carries `before`/`target`; no generation of its own | Root while non-terminal; retained for audit after terminal |
 | Compensating transaction | Same as pending, `kind = CompensatingRollback` | Same, plus link events | Same | Same | Root while the original or the compensation is non-terminal |
 | Commit index / summary | `metadata/commit-index/**`, `metadata/summaries/**` | Derived after commit | None | None | **Not a root.** Rebuildable cache |
 | Object signature | `objects/signatures/<commit>.sig` | Written with the object | Signature itself | None | Not a root; follows its commit |
@@ -1884,10 +1908,10 @@ The transaction must cover the complete transition, not only objects and refs. A
 | Recovery journal | previous sequence | new sequence |
 | Branch refs | unchanged | unchanged (switch); changed only for merge/restore that create a commit |
 
-**Transaction record (enumerates every intended mutation):**
+**Transaction intent — immutable, written once (this replaces the old single `TransactionRecord` struct, which wrongly mixed intent with mutable status):**
 
 ```rust
-TransactionRecord {
+TransactionIntent {           // immutable after write; never rewritten
     id, operation,
     before: WorkingSnapshot {
         active_branch, head_commit,
@@ -1912,13 +1936,43 @@ TransactionRecord {
 
     // Rollback is itself a transaction. It never rewrites an old generation.
     kind: Forward | CompensatingRollback,
-    compensates_txn_id: Option<TransactionId>, // set only for CompensatingRollback
-    compensated_by_txn_id: Option<TransactionId>, // set on the original when compensation commits
+    compensates_txn_id: Option<TransactionId>, // set only for CompensatingRollback.
+                                              // Immutable: it is part of intent.
 
     recovery_policy: CompleteTarget | Rollback,
-    status: Pending | Committed | RolledBack | Conflict | RecoveryRequired,
+    // NOTE: no `status` and no `compensated_by_txn_id` here. Both are
+    // derived from the event journal below, never stored in the intent.
 }
 ```
+
+**Append-only event journal — the only place status changes live:**
+
+```rust
+TransactionEvent {            // one line per event in
+                              // transactions/<txn_id>.events.jsonl
+    seq: u64,                 // strictly increasing within the file
+    txn_id: TransactionId,
+    kind: Pending | Committed | RolledBack | Conflict
+        | RecoveryRequired | Resolved | Abandoned
+        | CompensationStarted | CompensationCompleted,
+    compensates_txn_id: Option<TransactionId>,  // on Compensation* events
+    compensated_by_txn_id: Option<TransactionId>, // on RolledBack, when compensated
+    note: Option<String>,
+}
+```
+
+**Derived transaction view — computed, never stored:**
+
+```rust
+TransactionView {
+    intent: TransactionIntent,
+    status: Pending | Committed | RolledBack | Conflict | RecoveryRequired,
+    compensated_by_txn_id: Option<TransactionId>,
+    compensation_of: Option<TransactionId>,
+}
+```
+
+`TransactionView = fold(events, over intent)`: replay events in `seq` order; the last status-bearing event determines `status`; `CompensationCompleted` sets `compensated_by_txn_id` on the compensated transaction's view and `compensation_of` on the compensating transaction's view. Folding is deterministic and idempotent — replaying the same journal twice yields the same view (§15.12 asserts this). No code may read a `status` field from disk, because there is none; every reader folds intent + events. That is what lets recovery replay the journal after an interrupted write and still distinguish a completed compensation from an unfinished original: the evidence is the event stream, not a mutable field in a record that a crash could have half-updated.
 
 **Status semantics:** `Committed` and `RolledBack` are terminal. `Conflict` and `RecoveryRequired` are **not** terminal. `Conflict` means the transaction cannot be completed automatically and awaits an explicit user decision. `RecoveryRequired` means a post-publication failure left the target or before state unresolved in-process; it blocks every state-changing command until recovery resolves it. Both permanently retain their staging object, `refs_before`/`refs_target` and recovery object until the state is resolved or abandoned. No GC, maintenance pass or cleanup rule may delete them while either status is set.
 
@@ -1926,7 +1980,7 @@ TransactionRecord {
 
 **Generation rule:** a published generation is immutable and is never reused, including by rollback. Operational rollback restores ref *contents*, not a generation number.
 
-**Transaction records are append-only.** The record written at step 3 is never deleted and never rewritten in place. Status transitions and links are appended as events to `transactions/<txn_id>.events.jsonl`; the effective status and `compensated_by_txn_id` are the fold of that event stream. Recovery reads the stream, so a crash during a status update cannot erase the evidence that a compensation was started, committed or linked. This is what lets recovery distinguish a completed compensation from an unfinished original after another crash.
+**Transaction records are append-only.** The intent written at step 3 is never deleted and never rewritten in place. **All** status transitions and compensation links are appended as events to `transactions/<txn_id>.events.jsonl`; there is no mutable field to update. The `TransactionView` (effective status + `compensated_by_txn_id` + `compensation_of`) is the fold of that event stream over the immutable intent. Recovery always reconstructs the view by folding, so a crash during an event append cannot introduce a state that a half-updated record field would have allowed. Event-append interruption, truncated lines and replay idempotence are specified and tested in §15.12.
 
 **Staging object rules:**
 
@@ -1959,7 +2013,7 @@ TransactionRecord {
 9b. only after step 9 is durable, swap the native store to the validated candidate
     with one atomic pointer replace; the live store is never mutated before this point
 10. persist dirty=false and advance the journal sequence; fsync the journal
-11. commit transaction (status = Committed); delete staging
+11. append a `Committed` event to the transaction journal; delete staging
 12. release lock
 ```
 
@@ -1977,9 +2031,9 @@ The refs manifest is one file replaced by one rename, so the ref state is exactl
 
 **Step 0 — resolve compensation links before applying generation rules.** The transaction journal is append-only and is scanned on recovery. For the transaction `T` under examination:
 
-- If a `CompensatingRollback` transaction `C` with `compensates_txn_id == T.id` exists and is `Committed`: finalize `T` by appending a `RolledBack` event with `compensated_by_txn_id = C.id`, and treat the current generation as `C.refs_generation_target`. Do **not** re-examine `T`'s older target generation.
-- If `C` exists and is `Pending`: resume `C` using the forward rules below. Never start a second compensation for `T`.
-- If `C` exists and is `Conflict`: `T` remains blocked; both records and their staging objects are retained until explicit user action.
+- If a `CompensatingRollback` transaction `C` with intent `compensates_txn_id == T.id` exists and its derived view is `Committed`: finalize `T` by appending a `RolledBack` event with `compensated_by_txn_id = C.id` (its derived view updates; its intent does not), and treat the current generation as `C.refs_generation_target`. Do **not** re-examine `T`'s older target generation.
+- If `C` exists and its derived view is `Pending`: resume `C` using the forward rules below. Never start a second compensation for `T`.
+- If `C` exists and its derived view is `Conflict` or `RecoveryRequired`: `T` remains blocked; both intents, journals and their staging objects are retained until explicit user action.
 
 **Step 1 — no compensation exists:**
 
@@ -1987,7 +2041,7 @@ The refs manifest is one file replaced by one rename, so the ref state is exactl
 - Working file == `target_project_hash` and manifest generation == `refs_generation_target` → roll forward; status `Committed`.
 - Manifest generation == `refs_generation_target` but working file is still `before` (crash between 8 and 9):
   - `recovery_policy == CompleteTarget`: verify `target_project_staging_ref` exists, `SHA-256(staging) == target_project_hash`, and the decoded project validates. Then re-create `working_temp_ref` from staging if necessary, fsync, rename, fsync the directory, rebuild projections, swap the store from the persisted file, and mark `Committed`.
-  - Staging missing, hash mismatched, or validation fails → `RecoveryConflict`; do **not** invent a target and do **not** pair the new HEAD with the old working project. Transaction status becomes `Conflict` and retains staging.
+  - Staging missing, hash mismatched, or validation fails → `RecoveryConflict`; do **not** invent a target and do **not** pair the new HEAD with the old working project. Append a `Conflict` event (derived view status `Conflict`) and retain staging.
   - `recovery_policy == Rollback` → **compensating rollback**, never a generation rewrite:
     1. Create a new transaction `C` with `kind = CompensatingRollback`, `compensates_txn_id = T.id`, target refs = `refs_before`, target project = the before recovery object, target hash = `before.working_project_hash`.
     2. `C.refs_generation_before` is the current generation (normally `T.refs_generation_target`); `C.refs_generation_target = C.refs_generation_before + 1`. Generation 42 is never written again after 43 has been published; the rollback publishes 44.
@@ -1995,7 +2049,7 @@ The refs manifest is one file replaced by one rename, so the ref state is exactl
     4. When `C` commits: append `T = RolledBack` with `compensated_by_txn_id = C.id`; `C` is `Committed`. The original `T` record is preserved forever.
     5. The compensating manifest is the only write that restores the before *contents*. It carries a new generation and `updated_by_txn = C.id`.
 - Working file == `target` but manifest generation == `refs_generation_before` (impossible by ordering) → `RecoveryConflict`; status `Conflict`.
-- Manifest generation is neither the transaction's `before` nor its `target`, and no compensation explains it → `RecoveryConflict`; status `Conflict`. Never reconstruct refs from projections.
+- Manifest generation is neither the transaction's `before` nor its `target`, and no compensation explains it → `RecoveryConflict`; append a `Conflict` event. Never reconstruct refs from projections.
 - Projection files (`HEAD`, `refs/heads/*`) disagreeing with the manifest are stale, not authoritative. They are rebuilt; this is a warning, not a conflict.
 - Never delete objects or staging files during recovery. Staging cleanup is a separate maintenance pass that runs only after the transaction is terminal, and `Conflict` is not terminal.
 
@@ -2009,7 +2063,7 @@ After the boundary, every failure must resolve to exactly one of:
 
 1. **Complete.** Retry the remaining steps (`9`, `9b`, `10`, `11`). If they succeed, return success. This is the required path when step 9 or 9b already succeeded and only the journal/dirty write or the final transaction event failed: the file and store are target, so rolling back would be the wrong outcome.
 2. **Compensate.** Publish a `CompensatingRollback` at the next generation and return `RolledBack` together with the original error. Only legal when the target project is not already durably installed, or when the product explicitly chooses rollback; never after a successful step 9.
-3. **`RecoveryRequired`.** Persist `status = RecoveryRequired`, retain staging, journal, ref snapshots and the recovery object, block every state-changing command, and return `RecoveryRequired { transaction_id }` — not a generic error. Read-only commands and diagnostics remain available. On restart, recovery runs before any mutation is accepted.
+3. **`RecoveryRequired`.** Append a `RecoveryRequired` event (the derived view's status becomes `RecoveryRequired`; no intent field changes), retain staging, journal, ref snapshots and the recovery object, block every state-changing command, and return `RecoveryRequired { transaction_id }` — not a generic error. Read-only commands and diagnostics remain available. On restart, recovery runs before any mutation is accepted.
 
 Selection is deterministic:
 
@@ -2660,7 +2714,7 @@ The same matrix runs for ordered membership, media assets, markers, folders, upl
 **Compensating-rollback fixtures (mandatory):**
 
 - Transaction publishes generation 43, project rename fails, policy is `Rollback` → compensation publishes generation 44 with before contents; generation 42 is never written again. Assert `generation` is strictly increasing across the whole test.
-- The compensation record has `kind = CompensatingRollback` and `compensates_txn_id` set; the original record is preserved and gains `compensated_by_txn_id` only when the compensation commits.
+- The compensation intent has `kind = CompensatingRollback` and immutable `compensates_txn_id` set; the original intent is preserved and its derived view gains `compensated_by_txn_id` only when a `CompensationCompleted` event is appended — there is no field on the original record that changes.
 - Crash after the compensation manifest rename but before its project rename → restart resumes the compensation and converges to before; no second compensation is created.
 - Crash after the compensation commits but before the original is marked `RolledBack` → step 0 finalizes the original from the committed compensation.
 - Crash during the original rollback attempt, then during the compensation, then restart → refs, working project, journal and generation all converge to the before-state, with exactly one committed compensation.
@@ -2759,8 +2813,9 @@ These fixtures do **not** kill the process. They inject an error at a specific s
 - Malformed event payload and unknown event version → `RecoveryConflict`, not silent skip.
 - Duplicated event append (retry) → replay is idempotent; status fold is unchanged.
 - Interrupted append (partial write) → the valid prefix is replayed and the partial suffix is discarded only if the append protocol marks it; otherwise `RecoveryConflict`.
-- Event log says `Committed` but the record says `Pending` → the event fold wins only when the event is valid and linked; otherwise `RecoveryConflict`.
-- Record says `Committed` but the event log has no commit event → `RecoveryConflict`; never assume success.
+- Event journal contains a `Committed` event but the intent file is missing or its hash mismatches → `RecoveryConflict`; the event alone is never trusted without its intent.
+- Intent exists but the event journal has no commit event → derived view is not `Committed` → `RecoveryConflict`; never assume success from the intent.
+- No code path reads a `status` field from the intent file: fold intent + events to build the view; a test that writes a status into the intent and expects it to be honoured must fail.
 - Replaying the event stream twice yields the same effective status and the same `compensated_by_txn_id`.
 
 ### 15.13 Ordered-sequence merge (normative algorithm)
@@ -2771,7 +2826,16 @@ Every case calls `merge_sequence(B, O, T)` directly; the same cases run through 
 - Fast path: `B == O` and `T` reordered → `T` wins; `B == T` and `O` reordered → `O` wins; `O == T` → that order wins.
 - Full permutation of `common` on one side → that permutation, no conflict.
 - Independent reorders that compose without a cycle → composed order.
-- Contradictory reorders forming a cycle → `OrderConflict` listing the lexicographically smallest deterministic cycle; non-cycle members retained.
+- Contradictory reorders forming a cycle → `OrderConflict` listing the lexicographically smallest deterministic cycle; the conflict payload separates `cycle_ids` from `deferred_ids` (see the cycle fixtures below).
+
+**Cycle fixtures (separate cases — cycle members, downstream-blocked and independent nodes are never lumped together):**
+
+- **Pure cycle.** `common = [a, b, c]`; ours `[a, b, c]`, theirs `[c, a, b]` arranged so all three are mutually cyclic → `cycle_ids = [a, b, c]`, `deferred_ids = []`, `order` empty for this collection; no node is emitted; an `Order` resolution permuting exactly `[a, b, c]` is required and accepted, a partial permutation is rejected.
+- **Cycle with a downstream chain.** A feasible component `[x, y]` precedes a cycle `[a, b]` which precedes `[d, e]` (both sides agree `a,b < d < e`, disagree within the cycle) → `cycle_ids = [a, b]`, `deferred_ids = [d, e]` (blocked, not cyclic); `order` contains only `[x, y]`; `d`/`e` are absent even though their relative order is undisputed; an `Order` resolution naming only `[a, b]` is rejected as incomplete; naming `[a, b, d, e]` in a consistent order is accepted.
+- **Cycle with an independent component.** One component is cyclic, another component's relative order is identical on both sides → the independent component is fully emitted in `order`; the cyclic component contributes only the conflict; no independent node is deferred.
+- **Two disjoint cycles.** Each cycle produces its own `OrderConflict` (or one conflict listing both cycles' members distinctly); emitting either cycle's nodes while omitting the other is a failure.
+- **Addition anchored to a blocked node.** A new ID anchored only to a deferred node → `OrderAmbiguous` for that addition; transitive resolution never passes through the blocked node.
+- **Emission invariant.** In every fixture above, asserting that `order` contains any `cycle_ids` or `deferred_ids` member fails the test immediately (that is the defect R40 closed); Step 7's exception list is exercised explicitly.
 - Simultaneous insertion at the same anchor by both sides → deterministic `Ours`-then-`Theirs` order; the result records the convention.
 - Same ID added on both sides → placed once, never duplicated.
 - Insert on one side, delete a neighbour on the other → deletion wins; the addition anchors to the nearest surviving predecessor.
@@ -2782,8 +2846,8 @@ Every case calls `merge_sequence(B, O, T)` directly; the same cases run through 
 - Addition whose anchors are themselves additions → transitive resolution; an anchor cycle is `OrderAmbiguous`.
 - Duplicate ID in one input → `DuplicateOrderEntry`, integrity error, not a merge conflict.
 - Unknown ID in an input → `DanglingReference`.
-- Result contains every surviving ID exactly once except ambiguous ones → `OrderInvariantViolation` otherwise.
-- 5,000-element sequence with 40 insertions and 3 reorders → deterministic output, bounded time, no quadratic scan.
+- Result contains every surviving ID exactly once except `OrderAmbiguous` IDs, `cycle_ids` and `deferred_ids` → `OrderInvariantViolation` otherwise (including emitting a blocked node).
+- 5,000-element sequence with 40 insertions and 3 reorders → deterministic output, bounded time **and** measured peak memory, no quadratic scan; the same input under the adversarial patterns in §15.20 also passes.
 - Re-running on identical inputs → identical order and identical conflict vector.
 - No `HashSet` iteration, locale collation or filesystem order influences the result.
 
@@ -2866,7 +2930,27 @@ The fixture contains, at minimum:
 - `timeline_markers`, folders, uploads with `folder_id` edges, and project metadata;
 - persistent work-area marks (`ui.markIn`, `ui.markOut`).
 
-**The journey edits every subsystem at least once on both branches** — reorder clips on one, change an effect parameter on the other, edit a duplicate-timestamp keyframe, move a mask point, adjust a fade, edit a caption word, toggle global grading, rename a folder — so the merge must negotiate them all, and a conflict-free merge or one explicit conflict on each subsystem is recorded.
+**The journey edits every subsystem on both branches, with a prescribed expected outcome per subsystem.** "Whatever it merges" is not an acceptable assertion: an implementation that conflicts on everything, or that silently merges something it should preserve, must fail this fixture.
+
+| Subsystem | Ours edit | Theirs edit | **Expected outcome** |
+|---|---|---|---|
+| Track rename | Rename track 1 | Add a clip on track 2 | **Merge clean** — distinct entities/fields; no conflict |
+| Clip order | Reorder clips on track 1 | Add a clip at the end of track 2 | **Merge clean** — the added clip is placed; no conflict |
+| Effect parameter (same effect) | Change blur radius | Change colour temperature of a *different* effect in the same stack | **Merge clean** — different property paths |
+| Effect parameter (same path) | Change blur radius to 10 | Change blur radius to 20 | **Must conflict** — `ModifiedModified` on that path |
+| Keyframe (different times) | Move keyframe at t=100 | Move keyframe at t=300 | **Merge clean** |
+| Keyframe (same timestamp, duplicate) | Change value of the first of two equal-time keyframes | Change value of the second | **Merge clean** — equal-time order is preserved, identities are distinct |
+| Mask point | Move point A | Move point B in the same mask | **Merge clean** — distinct `MaskPoint` IDs |
+| Transition endpoint | Retarget `outgoing_clip_id` | Edit the transition's handles | **Merge clean** — different fields; endpoint still resolves |
+| Audio fade | Change `fadeInMs` | Change gain | **Merge clean** — different paths; both are clip-local |
+| Caption word | Edit word 3 | Edit word 7 of the same cue | **Merge clean** |
+| Global grading | Toggle `global_grading.enabled` | Change a per-clip grade | **Merge clean** — different scopes |
+| Folder | Rename folder "B-roll" | Move an upload into a *different* folder | **Merge clean** — scalar rename vs `folder_id` edge on a different entity |
+| Delete vs edit | Delete clip C | Edit clip C's trim | **Must conflict** — `ModifiedDeleted`; clip C is absent from the partial state |
+| `clip.keyframe_ids` (opaque legacy) | Preserve verbatim | Preserve verbatim | **Preserved, not merged** — reported as `UnverifiedLegacyProjection`; never claimed as a semantic merge |
+| `clip.details.transition` (residue) | Untouched | Untouched | **Preserved opaque**; deleting the top-level transition deletes the residue, never the reverse |
+
+An implementation that produces a conflict for any row marked **merge clean**, that merges silently for any row marked **must conflict**, or that describes an opaque row as semantically merged fails this fixture. Each row's actual outcome is asserted, not merely recorded.
 
 **Assertions:**
 
@@ -2948,6 +3032,18 @@ Cross-platform durability:
 - comparison against the same input with the all-pairs graph disabled, if a legacy implementation is available, or against the analytical bound `O(n log n + a log a)`.
 
 A run that is merely "under a wall-clock budget" without a reported memory figure does not satisfy the test; memory is part of the claim.
+
+**Adversarial insertion patterns (mandatory — the happy path alone does not prove the bound).** The same 5,000-element merge is run under each pattern below, with runtime, peak RSS, graph edge count and output checksum recorded for each:
+
+- all 40 insertions clustered at one anchor (worst case for same-anchor grouping);
+- insertions alternating sides at the same anchor;
+- insertions all at the head, and all at the tail (anchor = `None` on one side);
+- insertions interleaved with deletions of their neighbours (deletion wins; anchors must be recomputed in one pass);
+- additions whose anchors are themselves additions in a long chain (transitive resolution depth = `a`), plus one anchor cycle;
+- reverse-order insertion (each new ID's anchor is the previous new ID);
+- a pattern that would be quadratic if anchor lookup rescanned: insertions at strictly increasing positions with a large sparse tail.
+
+Each pattern asserts the §7.3.1 indexing strategy (one scan per side, one topological pass over the addition-anchor graph, O(1) nested-pair comparison). A super-linear time or memory growth across the patterns fails the test even if each individual run is "fast enough".
 
 > Note: this replaces the earlier §15.13 line which listed time and "no quadratic scan" without a memory figure.
 
@@ -3393,12 +3489,19 @@ Applied after the v3.1 review. No source was modified. Scope was restricted to t
 | 30 | 400-line limit had no counting rule | §20.2 (R37), §20.10 | PROPOSED; ambiguity VERIFIED, now corrected |
 | 31 | Folder terminology implied a hierarchy that the model does not have | §8.2 (R38), §9.2, §7.3.1, P3, §15.17.1, §20.10 | **VERIFIED** `ProjectFolder` is `{ id, name, created_at }`, no `parent_id` |
 | 32 | No whole-project lifecycle fixture | §15.17.1 (R39), §15.2, §20.6, §20.10 | PROPOSED; coverage gap VERIFIED |
+| 33 | Cycle handling: Kahn-left nodes were called "on or reachable from a cycle" but only cycle members were omitted, and Step 7 admitted only those — downstream nodes could be emitted before their unresolved predecessor | §7.3.1 (R40), §15.13, §20.11 | PROPOSED; contradiction VERIFIED, now closed by SCC + blocked set |
+| 34 | `O(n log n + a log a)` was asserted without an indexing strategy for anchors, transitive additions or nested-pair comparison | §7.3.1 Step 4 (R41), §15.20 adversarial patterns, §20.11 | PROPOSED; gap VERIFIED, now specified as a one-pass strategy |
+| 35 | `OrderDecision` canonical sort key `(collection, anchor_prev, anchor_next)` was not unique, yet the record is content-addressed and part of commit identity | §7.3.1 (R42), §15.14.1, §20.11 | PROPOSED; non-uniqueness VERIFIED, now a total key |
+| 36 | `TransactionRecord` mixed immutable intent with mutable `status`/`compensated_by_txn_id`, contradicting the append-only event-fold design in the same section | §10.8 (R43), §10.1.1, §15.12, §20.11 | PROPOSED; contradiction VERIFIED, now split into intent / events / derived view |
+| 37 | §15.13 did not separate cycle members, downstream-blocked nodes and independent nodes | §15.13 (R44), §20.6, §20.11 | PROPOSED; coverage gap VERIFIED, now closed |
+| 38 | Complex-project fixture allowed either a clean merge or a conflict per subsystem, so unnecessary conflicts would pass | §15.17.0 (R45), §20.6, §20.11 | PROPOSED; ambiguity VERIFIED, now prescribed per subsystem |
+| 39 | Contents list linked §20 as v1.0 while document control said v1.1 | §0, §20.11 (R46) | Editorial; inconsistency VERIFIED, now v1.2 everywhere |
 
 **Freeze statement:** after this appendix and the §20 addendum, the document is the implementation contract. Further architecture changes require implementation evidence of a genuine contradiction, not a style preference. The addendum may tighten engineering rules without reopening the architecture; it may not silently relax a contract, invariant or gate.
 
 ---
 
-## 20. Implementation Quality and Verification Addendum — v1.1
+## 20. Implementation Quality and Verification Addendum — v1.2
 
 ### 20.1 Status and scope
 
@@ -3666,6 +3769,9 @@ Every requirement has an owner, a fixture and a tier. A requirement without a te
 | Folder model | `folders_are_flat`, `folder_id_membership` | T1/T2 | P3 |
 | Complex Project Preservation | `complex_project_preservation`, `output_tolerance` | T3 | P0-2 / P3 |
 | 400-line counting | `line_size_checker`, `macro_generated_lines` | T0 | Every phase |
+| §7.3.1 cycle/blocked | `ordering_pure_cycle`, `ordering_cycle_downstream`, `ordering_cycle_independent`, `ordering_two_cycles`, `ordering_blocked_anchor` | T1/T3 | P0-1 |
+| §7.3.1 anchor indexing | `ordering_adversarial_patterns` (clustered, alternating, head/tail, delete-interleaved, anchor chains) | T1/T4 | P0-1/P5 |
+| Transaction intent/events/view | `txn_intent_immutable`, `txn_event_fold`, `txn_no_status_field` | T1/T3 | P0-3 |
 
 **Rule:** the matrix is updated in the same change that adds or alters a requirement. T4 runs at phase gates and in scheduled CI/release verification only, and every T4 run is deterministic and reproducible (§20.4). A phase report lists any matrix row that is not yet covered, with the reason. An uncovered row is an explicit gap, never a silent pass.
 
@@ -3730,6 +3836,24 @@ The final review found five specific defects and ambiguities. They are narrower 
 | 3 | The 400-line limit had no counting rule | Blank and comment-only lines count; doc-comments count; macro-expanded code does not exempt the handwritten file; a final line without a newline counts; CRLF and LF are equivalent; the checker scans every maintained handwritten production and test file; exemptions are explicit, auditable and never apply to handwritten code | §20.2 |
 | 4 | Folder terminology implied a hierarchy that the model does not have | `ProjectFolder` is `{ id, name, created_at }` with no `parent_id` (**VERIFIED** `model.rs:782-786`). The only library relationship is `UploadedFile.folder_id`, a 0..1 membership edge. No folder→folder edge, no nesting, no "hierarchy edge". "Folder contents" is the `Project.uploads` subsequence ordered by the uploads order, filtered by `folder_id` | §8.2, §9.2, §7.3.1, P3, §15.17.1, §16 Q39, §20.6 |
 | 5 | No whole-project lifecycle fixture existed | §15.17.1 adds the T3 Complex Project Preservation fixture (≥2 sequences, 3 tracks, 12 clips, every subsystem), the `Create → Save → Commit → Branch → Edit → Merge → Restore → Restart → Verify` journey, six explicit assertions, and an output-verification policy (equality where deterministic; an explicitly declared tolerance otherwise). T1/T2 fixtures stay small | §15.2, §15.17.1, §16 Q40, §20.6 |
+
+### 20.11 The seven second-review corrections (v1.2)
+
+The second review found seven specific defects — four blockers and three tightenings. They are narrower than the earlier passes and do not reopen the architecture; v3.1 stays frozen and these are recorded as a controlled addendum correction.
+
+| # | Defect | Resolution | Location |
+|---|---|---|---|
+| 1 | Cycle handling contradicted itself: Kahn-left nodes are in-cycle **or** downstream, but only cycle members were omitted, and Step 7 admitted only those | Cycle members are now identified by **strongly connected components** (SCC size > 1, or a self-loop). A separate **blocked set** is every node transitively reachable from a cycle member. Neither is emitted; both appear in one `OrderConflict` as `cycle_ids` + `deferred_ids`. An `Order` resolution must permute `cycle_ids ∪ deferred_ids` exactly. Step 7 admits both; emitting a blocked node is `OrderInvariantViolation` | §7.3.1, §15.13, §16 Q37 |
+| 2 | `O(n log n + a log a)` was asserted without an indexing strategy, so a naive per-addition rescan could be quadratic | One-pass strategy is now normative: `id → index` maps for `B`/`O`/`T`, one merged-common position map, one left-to-right scan per side for anchors, one topological pass over the addition-anchor graph (≤ `2a` edges), O(1) nested-pair comparison via the position map. Rescanning implementations are non-conforming. Adversarial patterns (clustered, alternating, head/tail, delete-interleaved, long anchor chains, reverse-order, sparse-tail) are benchmarked in §15.20 | §7.3.1 Step 4, §15.20, §20.8 |
+| 3 | `OrderDecision` canonical ordering `(collection, anchor_prev, anchor_next)` was not unique, yet the record is content-addressed and part of commit identity | Total key: `(collection, anchor_prev_or_empty, anchor_next_or_empty, reason, parent_order, ours_ids, theirs_ids, decision_id)` with `decision_id = SHA-256(canonical bytes of the single decision)`; identical decisions are deduplicated before hashing. Sorting is now deterministic across runs and machines, which is what makes `order_decisions_id` reproducible | §7.3.1, §15.14.1 |
+| 4 | `TransactionRecord` carried mutable `status` and `compensated_by_txn_id` while the same section declared the record immutable and status/links as an append-only fold — two authorities for recovery | Split into **immutable `TransactionIntent`** (operation, before/target, staging refs, generations, recovery policy; `compensates_txn_id` only — it is part of intent), **append-only `TransactionEvent`** journal (`Pending`, `Committed`, `RolledBack`, `Conflict`, `RecoveryRequired`, `Resolved`, `Abandoned`, `CompensationStarted`, `CompensationCompleted` with `seq`), and **derived `TransactionView`** = `fold(events, over intent)`. No `status` field exists on disk to half-update; recovery replays intent + events | §10.8, §10.1.1, §15.12 |
+| 5 | §15.13 did not distinguish cycle members, downstream-blocked nodes and independent nodes | Separate fixtures: pure cycle; cycle + downstream chain (downstream undisputed order still deferred); cycle + independent component (independent component fully emitted); two disjoint cycles; addition anchored to a blocked node → `OrderAmbiguous`; and an explicit assertion that no `cycle_ids`/`deferred_ids` member appears in `order` | §15.13, §20.6 |
+| 6 | The complex-project fixture allowed either outcome per subsystem, so unnecessary conflicts would pass | §15.17.0 now prescribes the outcome per subsystem in a table: disjoint edits **must merge clean**, the same-path effect change and delete-vs-edit **must conflict**, and `clip.keyframe_ids` / `clip.details.transition` **must be preserved opaque, never claimed as semantically merged**. Each row's actual outcome is asserted | §15.17.0, §20.6 |
+| 7 | Contents list linked §20 as v1.0 while document control said v1.1 | Header, contents, headings and this section all read **v1.2**; §20.10 remains the record of the v1.1 clarifications and §20.11 of this pass | §0, §20 |
+
+**Why each fix is the small one, not a redesign.** (1) SCC + reachability is the minimal change that makes Step 3 and Step 7 agree; it does not alter the sparse graph, the tie-breaks or the resolution model. (2) The indexing strategy is a *requirement on how* Step 4 is implemented, not a new algorithm; the bound was already claimed, this makes it provable. (3) A total sort key is a serialisation detail; it changes no merge semantics. (4) The intent/events/view split is a representation correction: the fold already existed in prose at §10.8's append-only paragraph — the defect was that the struct contradicted it. (5)–(6) are test-precision fixes. (7) is editorial. None moves a phase, adds a subsystem or changes an invariant.
+
+**P0-1 sequencing (unchanged, now unambiguous).** P0-1 is the first milestone: merge presence, entity/property merging, ordered sequences with this cycle and anchor strategy, conflict accumulation, typed resolution, merge-base refusal, and the initial refs-manifest foundation. It must pass its focused T1/T2 tests and an independent audit before P0-2 begins. The baseline audit (existing modules, files over 400 lines, duplication, test layout, build status) still precedes any code change, and the §20.3 tree remains a target layout, not a claim.
 
 **Counting-rule detail (§20.2 normativity).** The checker computes the number of newline-terminated lines plus one if the final byte is not a newline. It counts every physical line regardless of content, normalises CRLF/LF, and reports a count per file. Macro-expanded code exists only in the compiler's view; it does not add lines to the checked file, and it does not exempt the handwritten file that invoked the macro. Exemptions are declared in the CI configuration with a reason and are limited to generated, minified, binary, lock and vendor files.
 

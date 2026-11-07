@@ -34,17 +34,12 @@ import {
   type EqBandSpec,
 } from "../../audio/dsp/math";
 import { latestGateStates, onGateState } from "../../audio/diagnostics";
-import { engineStore } from "../../engine/engine-core";
-import { previewAudioMixer } from "../../audio/preview-mixer";
-import { isAudioEffectChainable, isAudioEffectLive } from "../../data/audio-effects";
-import { measurePeak, measureLufs } from "../../audio/measure/analyze";
+import { nativeAudioTransport } from "../../bridge/native-audio-transport";
 import {
-  MEASURE_KINDS,
-  measureSource,
-  getDecodedSource,
-  type AppliedEffectLike,
-  type SourceMeasurements,
-} from "../../audio/measure/source-measure";
+  isNativeAudioUnsupported,
+  NativeAudioUnsupportedError,
+} from "../../bridge/native-audio-errors";
+import { isNativeShell } from "../../bridge/native-event-bridge";
 
 // Phase 6 (Audacity model): the primary EQ curve and dynamics transfer are
 // computed through audio/dsp/math.ts — the SAME formulas the processors and
@@ -318,53 +313,18 @@ function plotWaveform(
 // ─── Theoretical / model overlays (DASHED, parameter-derived, clearly marked) ──
 
 import {
-  type BiquadConfig,
-  renderEffectToBuffer,
   SAMPLE_RATE,
-  getEqMeasureContext,
-  measureResponse,
   collectEqConfigs,
-  compressorTransfer,
-  buildTransfer,
+  configsToBands,
+  exactValueLinesFromNative,
+  peaksFromColumns,
   dominantFreq,
   bandMeanDb,
   harmonicBandDb,
   peakSpacingMs,
-  bufferToPeaks,
-  fullRackEffects,
-  exactValueLines,
-  getClipSourceUrl,
   dbToColor,
-  configsToBands,
-  normalizeSpecToWave
+  normalizeSpecToWave,
 } from "./audio-effect-graph-calc";
-function plotEqModel(
-  ctx: CanvasRenderingContext2D,
-  model: { freqs: Float32Array; totalDb: Float32Array } | null,
-  w: number,
-  h: number,
-  minDb: number,
-  maxDb: number
-) {
-  if (!model) return;
-  const { freqs, totalDb } = model;
-  const dbToY = (db: number) => {
-    const v = (db - minDb) / (maxDb - minDb);
-    return h - Math.max(0, Math.min(1, v)) * h;
-  };
-  ctx.beginPath();
-  for (let i = 0; i < freqs.length; i++) {
-    const x = PAD_X + xAtFreq(freqs[i], w - PAD_X * 2);
-    const y = dbToY(totalDb[i]);
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.setLineDash([4, 3]);
-  ctx.strokeStyle = MODEL_COLOR;
-  ctx.lineWidth = 1.25;
-  ctx.stroke();
-  ctx.setLineDash([]);
-}
 
 /** Soft-knee compressor transfer (dB in → dB out). */
 function plotTransfer(
@@ -493,27 +453,10 @@ interface RendererProps {
 }
 
 /** Spectrum-based: EQ, de-esser, de-hum, noise-reduction, speech-focus, flanger, phaser, spectrum-analyzer */
-/** Spectrum-based live graph (measured signal + optional de-hum/de-esser markers). */
-export const SpectrumGraph: React.FC<RendererProps & { eqModel?: boolean }> = ({ clipId, kind, params, eqModel }) => {
+/** Spectrum-based live graph (measured native signal + de-hum/de-esser markers). */
+export const SpectrumGraph: React.FC<RendererProps> = ({ clipId, kind, params }) => {
   const paramsRef = React.useRef(params);
   paramsRef.current = params;
-  const modelRef = React.useRef<{ freqs: Float32Array; totalDb: Float32Array } | null>(null);
-  const eqModelRef = React.useRef(false);
-  eqModelRef.current = !!eqModel;
-
-  React.useEffect(() => {
-    let cancelled = false;
-    if (eqModelRef.current) {
-      measureResponse(collectEqConfigs(kind, paramsRef.current)).then((r) => {
-        if (!cancelled) modelRef.current = r;
-      });
-    } else {
-      modelRef.current = null;
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [kind, JSON.stringify(params), eqModel]);
 
   const canvasRef = useFrameSubscription(clipId, (ctx, w, h, frame) => {
     ctx.fillStyle = BG;
@@ -555,9 +498,6 @@ export const SpectrumGraph: React.FC<RendererProps & { eqModel?: boolean }> = ({
     if (kind === "speech-focus") {
       shadeBand(ctx, 300, 3000, w, h, "rgba(155,115,255,0.07)");
     }
-
-    // Dashed theoretical model overlay (parameter-derived, NOT the signal)
-    if (eqModelRef.current) plotEqModel(ctx, modelRef.current, w, h, minDb, maxDb);
 
     // ── M2C measured readouts (computed from the REAL spectra, not the sliders) ──
     const items: Readout[] = [];
@@ -711,231 +651,6 @@ export const WaveformGraph: React.FC<RendererProps> = ({ clipId, kind, params })
   );
 };
 
-/** Dynamics: compressor, limiter, expander, noise-gate.
- *  Shows the REAL measured gain reduction from this effect's own telemetry taps
- *  (input/output boundary), isolated from the rest of the rack. */
-const DynamicsGraph: React.FC<RendererProps> = ({ clipId, effectId, kind, params }) => {
-  const paramsRef = React.useRef(params);
-  paramsRef.current = params;
-  const modelRef = React.useRef<{ pts: { x: number; y: number }[]; thresholdX: number | null }>({ pts: [], thresholdX: null });
-  const telRef = React.useRef<EffectTelemetryFrame>(emptyTelemetry());
-
-  React.useEffect(() => {
-    modelRef.current = buildTransfer(kind, paramsRef.current);
-  }, [kind, JSON.stringify(params)]);
-
-  React.useEffect(() => {
-    if (!clipId || !effectId) return;
-    const unsub = audioAnalysisEngine.subscribeEffectTelemetry(clipId, effectId, (t) => {
-      telRef.current = t;
-    });
-    return unsub;
-  }, [clipId, effectId]);
-
-  const canvasRef = useFrameSubscription(clipId, (ctx, w, h, frame) => {
-    ctx.fillStyle = BG;
-    ctx.fillRect(0, 0, w, h);
-    if (!frame.hasSignal) {
-      drawEmpty(ctx, w, h);
-      return;
-    }
-    // Top ~55%: actual input/output waveforms
-    const waveH = h * 0.55;
-    plotWaveform(ctx, frame.dryWave, w, 0, waveH, DRY_COLOR, 0.9);
-    plotWaveform(ctx, frame.wetWave, w, 0, waveH, WET_COLOR, 1.4);
-
-    // Bottom: dashed model transfer curve (parameter-derived)
-    const tH = h - waveH - 14;
-    const tTop = waveH + 12;
-    plotTransfer(ctx, modelRef.current.pts, modelRef.current.thresholdX, w, tTop, tH);
-
-    labelCorners(ctx, w, h, "IN/OUT + TRANSFER");
-    ctx.fillStyle = LABEL_COLOR;
-    ctx.font = "9px ui-monospace, monospace";
-    ctx.textAlign = "left";
-    ctx.fillText("DRY — INPUT", 4, waveH - 2);
-
-    // REAL per-effect telemetry (measured at this effect's boundary).
-    const tel = telRef.current;
-    const isGate = kind === "noise-gate";
-    const items: Readout[] = [];
-    if (tel.gainReductionDb != null) {
-      // True detector GR, if a processor ever exposes it ([DSP]).
-      pushReadout(items, "gr-dsp", `GR ${tel.gainReductionDb >= 0 ? "+" : ""}${tel.gainReductionDb.toFixed(1)} dB`);
-    } else if (tel.inputOutputDeltaDb != null) {
-      // Generic measured boundary level change (NOT internal GR — makeup gain
-      // can offset it). For a gate it reads as attenuation below threshold.
-      const v = tel.inputOutputDeltaDb;
-      if (isGate) {
-        pushReadout(items, "boundary-delta", v <= -1 ? `GATE ATT ${(-v).toFixed(1)} dB` : "GATE OPEN");
-      } else {
-        pushReadout(items, "boundary-delta", `boundary Δ ${v >= 0 ? "+" : ""}${v.toFixed(1)} dB`);
-      }
-    } else {
-      pushReadout(items, "boundary-delta", "boundary Δ — (no tap)");
-    }
-    const startY = h - 3 - (items.length - 1) * 10;
-    drawReadouts(ctx, 4, startY, items);
-
-    // Honest secondary diagnostic: rack-level delta (NOT this effect's GR).
-    ctx.textAlign = "right";
-    ctx.fillStyle = LABEL_COLOR;
-    if (frame.dryWetLevelDeltaDb != null) {
-      ctx.fillText(`RACK Δ ${frame.dryWetLevelDeltaDb >= 0 ? "+" : ""}${frame.dryWetLevelDeltaDb.toFixed(1)} dB (rack)`, w - 4, h - 3);
-    }
-  });
-  return (
-    <div className="pb-1">
-      <canvas ref={canvasRef} className={FX_GRAPH_CANVAS_CLASS} style={{ height: DYN_HEIGHT }} />
-    </div>
-  );
-};
-
-/** Pitch: pitch-shift — show actual dominant frequency dry vs wet */
-const PitchGraph: React.FC<RendererProps> = ({ clipId, kind, params }) => {
-  const canvasRef = useFrameSubscription(clipId, (ctx, w, h, frame) => {
-    ctx.fillStyle = BG;
-    ctx.fillRect(0, 0, w, h);
-    drawGrid(ctx, w, h, [0.25, 0.5, 0.75], [0.5]);
-    if (!frame.hasSignal) {
-      drawEmpty(ctx, w, h);
-      return;
-    }
-    plotWaveform(ctx, frame.dryWave, w, 0, h, DRY_COLOR, 0.9);
-    plotWaveform(ctx, frame.wetWave, w, 0, h, WET_COLOR, 1.4);
-
-    const binCount = frame.drySpec?.length ?? 1024;
-    const fftSize = binCount * 2;
-    const sr = frame.sampleRate ?? 48000;
-    const fDry = dominantFreq(frame.drySpec, binCount, fftSize, sr);
-    const fWet = dominantFreq(frame.wetSpec, binCount, fftSize, sr);
-    labelCorners(ctx, w, h, "PITCH");
-    const items: Readout[] = [];
-    pushReadout(items, "pitch-in", `IN  ${fDry ? fDry.toFixed(0) + " Hz" : "—"}`);
-    pushReadout(items, "pitch-out", `OUT ${fWet ? fWet.toFixed(0) + " Hz" : "—"}`);
-    if (fDry && fWet && fDry > 0) {
-      const semi = 12 * Math.log2(fWet / fDry);
-      pushReadout(items, "pitch-delta", `Δ ${semi >= 0 ? "+" : ""}${semi.toFixed(1)} st`);
-    }
-    ctx.fillStyle = "rgba(0,0,0,0.5)";
-    ctx.fillRect(2, 16, 92, items.length * 10 + 4);
-    drawReadouts(ctx, 6, 25, items);
-  });
-  return (
-    <div className="pb-1">
-      <canvas ref={canvasRef} className={FX_GRAPH_CANVAS_CLASS} style={{ height: WAVE_HEIGHT }} />
-    </div>
-  );
-};
-
-/** Stereo: stereo-tools — real L/R waveforms (dry + wet) + field readouts. */
-const StereoGraph: React.FC<RendererProps> = ({ clipId }) => {
-  const canvasRef = useFrameSubscription(clipId, (ctx, w, h, frame) => {
-    ctx.fillStyle = BG;
-    ctx.fillRect(0, 0, w, h);
-    drawGrid(ctx, w, h, [0.25, 0.5, 0.75], [0.25, 0.5, 0.75]);
-    if (!frame.hasSignal) {
-      drawEmpty(ctx, w, h);
-      return;
-    }
-    // Two stacked lanes: top = L, bottom = R. Dry (slate) + wet (cyan) per lane.
-    const laneH = h / 2;
-    plotWaveform(ctx, frame.dryLWave ?? frame.dryWave, w, 0, laneH, DRY_COLOR, 0.9);
-    plotWaveform(ctx, frame.wetLWave ?? frame.wetWave, w, 0, laneH, WET_COLOR, 1.2);
-    plotWaveform(ctx, frame.dryRWave ?? frame.dryWave, w, laneH, laneH, DRY_COLOR, 0.9);
-    plotWaveform(ctx, frame.wetRWave ?? frame.wetWave, w, laneH, laneH, WET_COLOR, 1.2);
-
-    // lane divider
-    ctx.strokeStyle = GRID_COLOR;
-    ctx.beginPath();
-    ctx.moveTo(0, laneH + 0.5);
-    ctx.lineTo(w, laneH + 0.5);
-    ctx.stroke();
-
-    labelCorners(ctx, w, h, "STEREO");
-    ctx.font = "9px ui-monospace, monospace";
-    ctx.textAlign = "left";
-    ctx.fillStyle = DRY_COLOR;
-    ctx.fillText("L", 4, laneH - 3);
-    ctx.fillText("R", 4, h - 3);
-
-    // Measured field readouts: pan, correlation, width. These reveal pan /
-    // mono / swap / phase-invert directly from the signal.
-    const items: Readout[] = [];
-    const corr = frame.correlation;
-    const width = frame.stereoWidth;
-    if (frame.wetLRmsDb != null && frame.wetRRmsDb != null) {
-      const pan = frame.wetRRmsDb - frame.wetLRmsDb;
-      pushReadout(items, "stereo-pan", `PAN ${pan >= 0 ? "R" : "L"} ${Math.abs(pan).toFixed(1)}`);
-    }
-    if (corr != null) pushReadout(items, "stereo-corr", `CORR ${corr.toFixed(2)}`);
-    if (width != null) pushReadout(items, "stereo-width", `WIDTH ${(width * 100).toFixed(0)}%`);
-    if (items.length) {
-      ctx.fillStyle = "rgba(0,0,0,0.5)";
-      ctx.fillRect(2, 16, 96, items.length * 10 + 4);
-      drawReadouts(ctx, 6, 25, items);
-    }
-    ctx.textAlign = "left";
-    ctx.fillStyle = DRY_COLOR;
-    ctx.fillText("DRY — INPUT", 14, laneH - 3);
-  });
-  return (
-    <div className="pb-1">
-      <canvas ref={canvasRef} className={FX_GRAPH_CANVAS_CLASS} style={{ height: WAVE_HEIGHT }} />
-    </div>
-  );
-};
-
-/** Loudness: loudness-normalize, loudness-meter — measured level readouts + targets */
-const LoudnessGraph: React.FC<RendererProps> = ({ clipId, kind, params }) => {
-  const paramsRef = React.useRef(params);
-  paramsRef.current = params;
-  const canvasRef = useFrameSubscription(clipId, (ctx, w, h, frame) => {
-    ctx.fillStyle = BG;
-    ctx.fillRect(0, 0, w, h);
-    drawGrid(ctx, w, h, [0.25, 0.5, 0.75], [0.25, 0.5, 0.75]);
-    if (!frame.hasSignal) {
-      drawEmpty(ctx, w, h);
-      return;
-    }
-    // Level bars (measured peak)
-    const barX = 40;
-    const barW = w - barX - 70;
-    const drawBar = (y: number, db: number | null, color: string, label: string) => {
-      const maxDb = 0;
-      const minDb = frame.minDb;
-      const frac = db == null ? 0 : Math.max(0, Math.min(1, (db - minDb) / (maxDb - minDb)));
-      ctx.fillStyle = "rgba(255,255,255,0.08)";
-      ctx.fillRect(barX, y, barW, 12);
-      ctx.fillStyle = color;
-      ctx.fillRect(barX, y, barW * frac, 12);
-      ctx.fillStyle = LABEL_COLOR;
-      ctx.font = "9px ui-monospace, monospace";
-      ctx.textAlign = "left";
-      ctx.fillText(label, 4, y + 10);
-      ctx.textAlign = "right";
-      ctx.fillText(db == null ? "—" : `${db.toFixed(1)}`, w - 4, y + 10);
-    };
-    drawBar(14, frame.dryPeakDb, DRY_COLOR, "DRY");
-    drawBar(34, frame.wetPeakDb, WET_COLOR, "WET");
-    drawBar(54, frame.dryRmsDb, "rgba(133,128,147,0.45)", "DRY RMS");
-    drawBar(74, frame.wetRmsDb, "rgba(180,148,255,0.55)", "WET RMS");
-
-    const p = paramsRef.current;
-    const target = typeof p.targetLufs === "number" ? p.targetLufs : typeof p.targetPeakDb === "number" ? p.targetPeakDb : null;
-    ctx.fillStyle = MARK_COLOR;
-    ctx.font = "9px ui-monospace, monospace";
-    ctx.textAlign = "left";
-    if (target != null) ctx.fillText(`target ${target} ${typeof p.targetLufs === "number" ? "LUFS" : "dB"}`, 4, h - 4);
-    labelCorners(ctx, w, h, "LEVEL");
-  });
-  return (
-    <div className="pb-1">
-      <canvas ref={canvasRef} className={FX_GRAPH_CANVAS_CLASS} style={{ height: 96 }} />
-    </div>
-  );
-};
-
 // ─── MeterGraph: amplify-gain live dB meter (Mono | Stereo) ─────────────────
 // The user's amplify/gain measurement: post-effect (complete-rack WET) peak
 // and RMS bars with a dB scale. Mono = combined; Stereo = separate L/R bars
@@ -1044,9 +759,9 @@ const MeterGraph: React.FC<RendererProps> = ({ clipId }) => {
 // ─── StaticWaveformGraph: the whole-clip POST-EFFECT waveform ────────────────
 // User directive: "show the real static waveform of the audio — and on moving
 // sliders how it's changing... always show what it looks like AFTER the added
-// effect." This is a STATIC (whole-clip) view that re-renders through the REAL
-// effect chain (compileClipEffects in an OfflineAudioContext) whenever params
-// change (debounced) — not a decoration, the actual DSP output drawn as peaks.
+// effect." The NATIVE engine renders the clip's rack (`session_clip_preview`)
+// and returns the measured output peaks and levels; TypeScript only draws
+// them. No OfflineAudioContext, decode, or effect re-render happens here.
 
 const STATIC_WAVEFORM_HEIGHT = 72;
 const STATIC_WF_COLUMNS = 240;
@@ -1060,46 +775,72 @@ const StaticWaveformGraph: React.FC<RendererProps & { chain?: "single" | "full" 
   chainRef.current = chain ?? "single";
   const [renderTick, setRenderTick] = React.useState(0);
   const peaksRef = React.useRef<Float32Array | null>(null);
-  // Exact values MEASURED from the actual source + rendered buffers — never
-  // derived from sliders (user directive: "show the proper values, exact
-  // values"). E.g. normalize: TGT −1.0 dBFS · PEAK −1.0 dBFS · Δ +11.0 dB.
+  // Exact values MEASURED natively from the source + rendered rack — never
+  // derived from sliders. E.g. normalize: TGT −1.0 dBFS · PEAK −1.0 dBFS · Δ +11.0 dB.
   const metaRef = React.useRef<{ lines: string[] }>({ lines: [] });
   const [status, setStatus] = React.useState<"idle" | "rendering" | "error">("idle");
+  const [message, setMessage] = React.useState("");
 
   React.useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const run = async () => {
-      const url = getClipSourceUrl(clipId);
-      if (!url) return;
+      if (!clipId) return;
       setStatus("rendering");
+      setMessage("");
+      if (!isNativeShell()) {
+        peaksRef.current = null;
+        metaRef.current = { lines: [] };
+        setStatus("error");
+        setMessage("Native clip preview requires the desktop app.");
+        return;
+      }
       try {
-        // Decode via the SHARED per-URL cache (same buffer the mixer and the
-        // normalize measurement use — one decode, many consumers).
-        const decodeCtx = previewAudioMixer.getContext() ?? new OfflineAudioContext(2, 128, 48000);
-        const source = await getDecodedSource(decodeCtx, url);
-        if (!source) throw new Error("decode failed");
-        // Rendering happens in a DEDICATED OfflineAudioContext sized to the
-        // source — the live mixer AudioContext has no startRendering(), so
-        // handing it here would throw and the card would read "Source
-        // unavailable" forever (the previous single-effect path's defect).
-        const off = new OfflineAudioContext(
-          Math.max(1, source.numberOfChannels),
-          Math.max(1, source.length),
-          source.sampleRate
-        );
-        const effects =
+        const effect =
           chainRef.current === "full"
-            ? fullRackEffects(clipId, effectIdRef.current, kind, paramsRef.current)
-            : [{ id: `wf-${kind}`, kind, params: paramsRef.current }];
-        const rendered = await renderEffectToBuffer(off, source, effects);
+            ? null
+            : {
+                id: effectIdRef.current ?? `wf-${kind}`,
+                kind,
+                params: paramsRef.current as Record<string, unknown>,
+                enabled: true,
+              };
+        const preview = await nativeAudioTransport.sessionClipPreview(
+          clipId,
+          effect,
+          STATIC_WF_COLUMNS
+        );
         if (cancelled) return;
-        peaksRef.current = bufferToPeaks(rendered, STATIC_WF_COLUMNS);
-        metaRef.current = { lines: exactValueLines(kind, paramsRef.current, source, rendered) };
+        if (!preview) {
+          peaksRef.current = null;
+          metaRef.current = { lines: [] };
+          setStatus("error");
+          setMessage("No native audio session is active for clip preview.");
+          return;
+        }
+        peaksRef.current = peaksFromColumns(preview.peaks);
+        metaRef.current = {
+          lines: exactValueLinesFromNative(kind, paramsRef.current, preview),
+        };
         setStatus("idle");
         setRenderTick((t) => t + 1);
-      } catch {
-        if (!cancelled) setStatus("error");
+      } catch (error) {
+        if (cancelled) return;
+        peaksRef.current = null;
+        metaRef.current = { lines: [] };
+        const raw = error instanceof Error ? error.message : String(error);
+        if (isNativeAudioUnsupported(error)) {
+          setStatus("error");
+          setMessage(raw);
+        } else if (/no native audio session/i.test(raw)) {
+          setStatus("error");
+          setMessage(
+            new NativeAudioUnsupportedError("no-session", raw).message
+          );
+        } else {
+          setStatus("error");
+          setMessage(`Native clip preview failed: ${raw}`);
+        }
       }
     };
     // Debounce slider drags: re-render ~150ms after the last param change.
@@ -1130,13 +871,16 @@ const StaticWaveformGraph: React.FC<RendererProps & { chain?: "single" | "full" 
       ctx.fillRect(0, 0, w, h);
       drawGrid(ctx, w, h, [0.25, 0.5, 0.75], [0.5]);
       const peaks = peaksRef.current;
-      if (!peaks) {
+      if (!peaks || peaks.length === 0) {
         ctx.fillStyle = LABEL_COLOR;
         ctx.font = "9px ui-monospace, monospace";
         ctx.textAlign = "center";
         ctx.fillText(
-          status === "rendering" ? "Rendering post-effect waveform…" : status === "error" ? "Source unavailable" : "No source",
-          w / 2, h / 2
+          status === "rendering"
+            ? "Rendering post-effect waveform (native)..."
+            : message || "No native preview",
+          w / 2,
+          h / 2
         );
         return;
       }
@@ -1164,7 +908,7 @@ const StaticWaveformGraph: React.FC<RendererProps & { chain?: "single" | "full" 
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(draw) : null;
     if (ro) ro.observe(canvas);
     return () => ro?.disconnect();
-  }, [renderTick, status]);
+  }, [renderTick, status, message]);
 
   return (
     <div className="pb-1">
@@ -1528,7 +1272,7 @@ const DynamicsCurveGraphV2: React.FC<RendererProps> = ({ clipId, effectId, kind,
  * frozen visualization table; values are MEASURED (live frame taps) where the
  * row says so, parameters otherwise — the effect never fakes a number.
  */
-const NumericReadoutCard: React.FC<RendererProps & { rows: NumericRowSpec[] }> = ({ clipId, rows, params, kind }) => {
+const NumericReadoutCard: React.FC<RendererProps & { rows: NumericRowSpec[] }> = ({ clipId, rows, params }) => {
   const frameRef = React.useRef<AudioAnalysisFrame | null>(null);
   const [, forceRender] = React.useReducer((n: number) => n + 1, 0);
   React.useEffect(() => {
@@ -1539,39 +1283,10 @@ const NumericReadoutCard: React.FC<RendererProps & { rows: NumericRowSpec[] }> =
     });
   }, [clipId]);
 
-  // Measurement-driven effects (Normalize / Loudness Normalize): the chain
-  // compiler receives measurements through its PER-COMPILE params copy —
-  // engine state is intentionally never polluted. For the readout rows that
-  // derive from the whole-clip measurement (Required Gain), resolve the SAME
-  // cached measurement the mixer uses (audio/measure/source-measure.ts) so
-  // the UI shows the real number instead of an honest "—".
-  const [measured, setMeasured] = React.useState<SourceMeasurements>({});
-  React.useEffect(() => {
-    if (!clipId || !MEASURE_KINDS.has(kind)) return;
-    let cancelled = false;
-    (async () => {
-      const url = getClipSourceUrl(clipId);
-      const ctx = previewAudioMixer.getContext();
-      if (!url || !ctx) return;
-      const m = await measureSource(ctx, url);
-      if (!cancelled) {
-        setMeasured(m);
-        forceRender();
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [clipId, kind]);
-
-  const mergedParams = React.useMemo(() => {
-    if (!MEASURE_KINDS.has(kind)) return params ?? {};
-    return {
-      __measuredPeakDb: measured.peakDb,
-      __measuredLufs: measured.lufs,
-      ...params,
-    };
-  }, [kind, params, measured]);
+  // Rows are parameter-derived, or measured from the live native tap frame.
+  // There is no browser measurement path any more: values the native engine
+  // does not supply render as an honest "—" rather than a fabricated number.
+  const mergedParams = params ?? {};
 
   return (
     <div className="pb-1">

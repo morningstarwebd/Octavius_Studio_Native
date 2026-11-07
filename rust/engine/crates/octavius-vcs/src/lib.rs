@@ -4,6 +4,7 @@
 //! branch lines, semantic timeline diffing, three-way combine (merge), milestones,
 //! transaction safety, and maintenance.
 
+pub mod adapter;
 pub mod canonical;
 pub mod dag;
 pub mod diff;
@@ -11,8 +12,19 @@ pub mod maintenance;
 pub mod merge;
 pub mod objects;
 pub mod operations;
+pub mod relationships;
+pub mod migration;
 pub mod repository;
+pub mod schema;
 pub mod transaction;
+
+pub use adapter::{
+    create_core_subsystem_registry, AdapterError, CapabilitySet, CapabilityTier, Change,
+    ChangeKind, ClipAdapter, Dependency, DependencyKind, MergeOutcome, ProjectAdapter,
+    RegistryError, RestoreMutation, RestorePlan, SequenceAdapter, SubsystemAdapter,
+    SubsystemCoverageEntry, SubsystemCoverageReport, SubsystemCoverageStatus, SubsystemId,
+    SubsystemRegistry, SubsystemState, TrackAdapter, Violation, ViolationSeverity,
+};
 
 pub use canonical::{canonicalize_project, sha256_hex, strip_transient_ui_state};
 pub use dag::{all_ancestors, find_merge_base, generate_graph_view, GraphEdge, GraphNode, GraphView};
@@ -21,10 +33,15 @@ pub use diff::{
     TrackDiffItem, TransitionDiffItem,
 };
 pub use maintenance::{GcReport, IntegrityReport, VcsMaintenance};
+pub use relationships::{
+    extract_project_edges, validate_project_relationships, EdgeKind, RelationshipEdge,
+    RelationshipValidationError,
+};
 pub use merge::{
     resolve_merge_conflicts, three_way_merge, ConflictResolutionMap, MergeConflict,
-    MergeConflictDetail, MergeResult, ResolutionChoice,
+    MergeResult, ResolutionChoice,
 };
+pub use migration::{migrate_v1_to_v2, MigrationReport};
 pub use objects::{
     compress_payload, decompress_payload, BranchRef, CommitObject, CommitSummary, CompressionCodec,
     DiffSummary, MilestoneRef, ReflogEntry, SnapshotObject, FORMAT_COMMIT, FORMAT_SNAPSHOT,
@@ -54,6 +71,29 @@ impl VcsEngine {
         Ok(Self { repo })
     }
 
+    /// Loads and hydrates the authoritative active project for the editor shell,
+    /// timeline editing initialization, render/export, and playback.
+    /// Fails closed if any transaction is in Conflict or RecoveryRequired state (§10.8, §15.12).
+    pub fn load_active_project(&self) -> io::Result<Project> {
+        TransactionManager::check_recovery_required(&self.repo.root)?;
+        let active_branch = self.repo.get_head_branch()?;
+        if let Some(head_commit_id) = &active_branch.head_commit_id {
+            let commit = self.repo.read_commit(head_commit_id)?;
+            let snapshot = self.repo.read_snapshot(&commit.snapshot_id)?;
+            snapshot.decode_project()
+        } else {
+            let working_path = self.repo.project_dir.join(format!("{}.octavius", self.repo.meta.project_id));
+            if working_path.exists() {
+                let bytes = std::fs::read(&working_path)?;
+                let file = octavius_format::decode(&bytes)
+                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+                Ok(file.project)
+            } else {
+                Ok(octavius_core::model::create_empty_project(&self.repo.meta.project_id))
+            }
+        }
+    }
+
     /// Saves the current project state as a permanent version on the active branch line.
     pub fn save_version(
         &self,
@@ -63,6 +103,23 @@ impl VcsEngine {
         thumbnail_bytes: Option<&[u8]>,
     ) -> io::Result<SaveVersionResult> {
         VcsOperations::save_version(&self.repo, project, message, author, thumbnail_bytes)
+    }
+
+    /// Saves a version after applying mutations through the candidate-project rule (§B).
+    pub fn save_candidate_version(
+        &self,
+        active_project: &Project,
+        mutations: &[(SubsystemId, SubsystemState)],
+        message: Option<String>,
+        author: Option<String>,
+        thumbnail_bytes: Option<&[u8]>,
+    ) -> io::Result<(SaveVersionResult, Project)> {
+        let registry = adapter::create_core_subsystem_registry();
+        let candidate = registry
+            .write_candidate(active_project, mutations)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let res = self.save_version(&candidate, message, author, thumbnail_bytes)?;
+        Ok((res, candidate))
     }
 
     /// Retrieves complete DAG graph view for UI rendering.
@@ -175,9 +232,26 @@ impl VcsEngine {
             .create_milestone(commit_id, name, is_protected, description.as_deref())
     }
 
-    /// Deletes a milestone tag.
+    /// Deletes a milestone tag (protected milestones must be unprotected first).
     pub fn delete_milestone(&self, milestone_id: &str) -> io::Result<()> {
         self.repo.delete_milestone(milestone_id)
+    }
+
+    /// Updates milestone metadata or protection status (§10.1.1).
+    pub fn update_milestone(
+        &self,
+        milestone_id: &str,
+        name: Option<&str>,
+        description: Option<&str>,
+        protected: Option<bool>,
+    ) -> io::Result<MilestoneRef> {
+        self.repo
+            .update_milestone(milestone_id, name, description, protected, None)
+    }
+
+    /// Unprotects a protected milestone (§10.1.1, Invariant I16).
+    pub fn unprotect_milestone(&self, milestone_id: &str) -> io::Result<MilestoneRef> {
+        self.repo.unprotect_milestone(milestone_id)
     }
 
     /// Rolls back branch pointer backwards with an automatic safety reference.
@@ -197,5 +271,10 @@ impl VcsEngine {
     /// Verifies repository integrity.
     pub fn verify_integrity(&self) -> io::Result<IntegrityReport> {
         VcsMaintenance::verify_integrity(&self.repo)
+    }
+
+    /// Runs repository v1 -> v2 migration runner conforming to §10.1, §10.3, §15.14, and Runbook F.
+    pub fn migrate_v1_to_v2(&mut self) -> io::Result<MigrationReport> {
+        migrate_v1_to_v2(&mut self.repo)
     }
 }

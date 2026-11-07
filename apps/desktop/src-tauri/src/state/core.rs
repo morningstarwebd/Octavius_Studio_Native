@@ -48,6 +48,14 @@ pub struct AppState {
     /// compiled in; `NullSink` otherwise. Driven by the transport so audio
     /// follows the native video clock.
     pub audio: Mutex<PreviewAudioSink>,
+    /// Native audio SESSION (audio-effect migration, Milestone 1). A long-lived,
+    /// seekable per-clip mixer: per-clip decoded PCM + racks, one shared cpal
+    /// output lifecycle, cursor-only seeks, and live effect-parameter updates
+    /// that never re-render the whole project. `None` until
+    /// `octavius_audio_session_create`. Deliberately separate from `audio`
+    /// above: the legacy render-once sink stays untouched until adoption is
+    /// separately approved.
+    pub audio_session: Mutex<Option<octavius_playback::audio_session::AudioSession>>,
     /// Per-clip media-resolution outcome from the last `octavius_audio_load`.
     ///
     /// Diagnostic only, and the reason it exists: a clip whose `src` is a
@@ -290,6 +298,7 @@ impl AppState {
             playback_preroll: Mutex::new(None),
             preview: Mutex::new(PreviewConfig::default()),
             audio: Mutex::new(PreviewAudioSink::new()),
+            audio_session: Mutex::new(None),
             audio_sources: Mutex::new(Vec::new()),
             frame_cache: Mutex::new(frame_cache),
             export: Mutex::new(ExportQueue::default()),

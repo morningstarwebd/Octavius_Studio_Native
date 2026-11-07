@@ -76,12 +76,11 @@ fn test_crash_interruption_and_startup_rollback() {
         "Branch pointer must be restored to pre-crash initial_head"
     );
 
-    // Verify transaction record was preserved as an audit log and marked RolledBack
-    let tx_bytes = std::fs::read(&tx_file).expect("Transaction file must exist as audit record");
-    let record: octavius_vcs::TransactionRecord =
-        serde_json::from_slice(&tx_bytes).expect("Valid transaction JSON");
+    // Verify transaction view derived from journal is transitioned to RolledBack
+    let view = TransactionManager::load_view(&recovered_engine.repo, &tx.tx_id)
+        .expect("Transaction view should fold cleanly from intent and events");
     assert_eq!(
-        record.status,
+        view.status,
         octavius_vcs::TransactionStatus::RolledBack,
         "Interrupted transaction must be transitioned to RolledBack status"
     );

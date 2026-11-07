@@ -54,46 +54,44 @@ use crate::*;
 // the bridge-wiring gate are unaffected.
 #[tauri::command]
 pub(crate) async fn octavius_audio_load(state: State<'_, AppState>, assets_dir: String) -> Result<(), String> {
-    // Phase 0: the live caller
-    // passes "" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â and "" now means the active project's asset directory, not
-    // the process working directory. Audio and preview resolve against the
-    // same base, which is the only way "renders but is silent" stays closed.
+    let (project, dir, report) = resolve_project_media(&state, &assets_dir)?;
+    // Publish the report BEFORE loading, so a mixer failure and a resolution
+    // failure are distinguishable from one another at the call site.
+    *state.audio_sources.lock() = report;
+    state
+        .audio
+        .lock()
+        .load(&project, &dir)
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// Resolve every media clip's source to a REAL FILE through the shared native
+/// resolver, rewriting `details.src` on the returned project, and return the
+/// per-clip report plus the assets base.
+///
+/// Shared by the legacy sink load and the native audio session create so both
+/// consume exactly ONE interpretation of `details.src`: nativePath first, then
+/// the src round trip, then the stored file NAME inside THIS project's assets
+/// directory (project-scoped). The report is what makes "renders but is silent"
+/// attributable per clip instead of a silent zero-length mix.
+fn resolve_project_media(
+    state: &AppState,
+    assets_dir: &str,
+) -> Result<(octavius_core::model::Project, PathBuf, Vec<AudioSourceReport>), String> {
+    // Phase 0: an empty `assets_dir` means the active project's asset
+    // directory, not the process working directory.
     let dir = if assets_dir.is_empty() {
         state.sync_project_assets()?
     } else {
-        PathBuf::from(&assets_dir)
+        PathBuf::from(assets_dir)
     };
     let mut project = {
         let s = state.store.lock();
         s.project.clone()
     };
-    // Resolve every clip's media to a REAL FILE through the shared native
-    // resolver, and record what happened per clip.
-    //
-    // The bug this closes: the shell writes a Tauri asset-protocol URL into
-    // `details.src` so the *webview* can load it. A browser URL is not something
-    // a native mixer can open, and when the asset protocol refuses the request
-    // (403 ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â scope or token) the URL decodes to nothing at all. The old code
-    // left the URL in place, the mixer joined it against the assets dir, opened
-    // nothing, and produced a zero-length PCM buffer ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â silence, with no error
-    // anywhere. `resolve_clip_media` prefers the clip's own `nativePath`, then
-    // the src round trip, then the stored file NAME inside the assets dir, so a
-    // native reader never depends on the browser's asset authorization.
-    // Pass 1 (immutable): resolve every media clip's media to a REAL FILE,
-    // PROJECT-SCOPED. The resolution needs `&project`; the rewrite below
-    // needs `&mut project`, so the two cannot be the same pass.
-    //
-    // `resolve_clip_media` resolves by PATH: it prefers the clip's own
-    // `nativePath` and accepts any absolute path. A clip whose stored path
-    // points into ANOTHER project's assets directory was therefore opened by
-    // the mixer while the preview and the waveform refused it — the same
-    // clip, two truths, and the audio that played was not the audio on
-    // screen.
-    //
-    // `resolve_clip_asset_in_project` resolves by ASSET IDENTITY when the
-    // clip has one (the record must be registered in THIS project) and
-    // otherwise requires the path to be CONTAINED in this project's assets
-    // directory.
+    // Pass 1 (immutable): resolve every media clip to a REAL FILE,
+    // PROJECT-SCOPED. The resolution needs `&project`; the rewrite below needs
+    // `&mut project`, so the two cannot be the same pass.
     let mut resolved_sources: Vec<(String, Result<PathBuf, String>)> = Vec::new();
     for clip in project.clips.values() {
         // Only media clips carry a file reference; text/shape clips do not
@@ -148,14 +146,266 @@ pub(crate) async fn octavius_audio_load(state: State<'_, AppState>, assets_dir: 
             }
         }
     }
-    // Publish the report BEFORE loading, so a mixer failure and a resolution
-    // failure are distinguishable from one another at the call site.
+    Ok((project, dir, report))
+}
+
+// ---------------------------------------------------------------------------
+// Native audio SESSION (audio-effect migration, Milestone 1).
+//
+// The session is the Rust-authoritative playback primitive: per-clip decoded
+// PCM + per-clip rack, mixed through one shared cpal output lifecycle. It never
+// re-renders the whole project for a transport action or a live effect change.
+// These commands are additive — the legacy `octavius_audio_*` sink above is
+// untouched, and no TypeScript DSP path is changed or disabled.
+// ---------------------------------------------------------------------------
+
+/// Summary of a freshly created native audio session.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioSessionInfo {
+    /// Audible clips prepared (muted / unresolvable clips are skipped).
+    pub clip_count: usize,
+    /// Playable timeline length in milliseconds.
+    pub duration_ms: f64,
+}
+
+/// Create (or replace) the native audio session for the active project.
+/// Decodes + racks every audible clip once. Opens no device until play.
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_create(
+    state: State<'_, AppState>,
+    assets_dir: String,
+) -> Result<AudioSessionInfo, String> {
+    let (project, dir, report) = resolve_project_media(&state, &assets_dir)?;
     *state.audio_sources.lock() = report;
-    state
-        .audio
+    let session = octavius_playback::audio_session::AudioSession::create(&project, &dir)
+        .map_err(|e| format!("audio session create failed: {e:#}"))?;
+    let info = AudioSessionInfo {
+        clip_count: session.clip_count(),
+        duration_ms: session.duration_ms(),
+    };
+    *state.audio_session.lock() = Some(session);
+    tracing::info!(
+        target: "native_preview",
+        clip_count = info.clip_count,
+        duration_ms = info.duration_ms,
+        "[NATIVE-PREVIEW][AUDIO] session created",
+    );
+    Ok(info)
+}
+
+/// Start (or resume) the native audio session.
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_play(state: State<'_, AppState>) -> Result<(), String> {
+    if let Some(session) = state.audio_session.lock().as_mut() {
+        session.play();
+    }
+    Ok(())
+}
+
+/// Park the native audio session (device keeps running, emits silence).
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_pause(state: State<'_, AppState>) -> Result<(), String> {
+    if let Some(session) = state.audio_session.lock().as_mut() {
+        session.pause();
+    }
+    Ok(())
+}
+
+/// Seek the session to an absolute playhead (ms). Repositions the cursor only.
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_seek(
+    state: State<'_, AppState>,
+    time_ms: f64,
+) -> Result<(), String> {
+    if let Some(session) = state.audio_session.lock().as_mut() {
+        session.seek_ms(time_ms);
+    }
+    Ok(())
+}
+
+/// Current session playhead (ms).
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_playhead(
+    state: State<'_, AppState>,
+) -> Result<f64, String> {
+    Ok(state
+        .audio_session
         .lock()
-        .load(&project, &dir)
-        .map_err(|e| format!("{e:#}"))
+        .as_ref()
+        .map(|s| s.playhead_ms())
+        .unwrap_or(0.0))
+}
+
+/// Whether the session holds audible clips (so the UI can show a meter).
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_is_active(
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    Ok(state
+        .audio_session
+        .lock()
+        .as_ref()
+        .map(|s| s.is_active())
+        .unwrap_or(false))
+}
+
+/// Whether the session transport is armed.
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_is_playing(
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    Ok(state
+        .audio_session
+        .lock()
+        .as_ref()
+        .map(|s| s.is_playing())
+        .unwrap_or(false))
+}
+
+/// Live-update one effect parameter on one clip WITHOUT rebuilding the mix.
+///
+/// Accepts a JSON value so a non-numeric (string/enum/boolean) parameter is a
+/// TYPED refusal instead of a silent coercion. The `unsupported:` prefix is the
+/// machine-readable contract the frontend maps to
+/// `NativeAudioUnsupportedError`.
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_set_effect_param(
+    state: State<'_, AppState>,
+    clip_id: String,
+    effect_id: String,
+    param: String,
+    value: serde_json::Value,
+) -> Result<(), String> {
+    let numeric = match &value {
+        serde_json::Value::Number(n) => n.as_f64().ok_or_else(|| {
+            "unsupported:non-numeric-param: value is not a finite number".to_string()
+        })?,
+        other => {
+            return Err(format!(
+                "unsupported:non-numeric-param: '{param}' = {other} cannot be live-updated; \
+                 only numeric parameters update without a session rebuild"
+            ))
+        }
+    };
+    let mut guard = state.audio_session.lock();
+    let Some(session) = guard.as_mut() else {
+        return Err("unsupported:no-session: no native audio session is active".to_string());
+    };
+    session
+        .set_effect_param(&clip_id, &effect_id, &param, numeric)
+        .map_err(|e| e.to_string())
+}
+
+/// Live-update one clip's volume (percent) without rebuilding the mix.
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_set_clip_volume(
+    state: State<'_, AppState>,
+    clip_id: String,
+    volume_pct: f64,
+) -> Result<(), String> {
+    let mut guard = state.audio_session.lock();
+    let Some(session) = guard.as_mut() else {
+        return Err("unsupported:no-session: no native audio session is active".to_string());
+    };
+    session
+        .set_clip_volume(&clip_id, volume_pct)
+        .map_err(|e| e.to_string())
+}
+
+/// Master session volume (0..1, clamped to 4 by the engine).
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_set_volume(
+    state: State<'_, AppState>,
+    volume01: f64,
+) -> Result<(), String> {
+    let mut guard = state.audio_session.lock();
+    let Some(session) = guard.as_mut() else {
+        return Err("unsupported:no-session: no native audio session is active".to_string());
+    };
+    session.set_volume(volume01 as f32);
+    Ok(())
+}
+
+/// Replace ONE clip's automation (keyframe) tracks and re-render only that
+/// clip, without rebuilding the project mix.
+///
+/// `tracks` is the serialized `Project.keyframes_by_clip[clipId]` map. Both the
+/// canonical editor object shape and the legacy bare-array shape are accepted;
+/// an empty map clears that clip's automation.
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_set_clip_keyframes(
+    state: State<'_, AppState>,
+    clip_id: String,
+    tracks: std::collections::HashMap<String, serde_json::Value>,
+) -> Result<(), String> {
+    let mut guard = state.audio_session.lock();
+    let Some(session) = guard.as_mut() else {
+        return Err("no native audio session is active".to_string());
+    };
+    session
+        .set_clip_keyframes(&clip_id, &tracks)
+        .map_err(|e| e.to_string())
+}
+
+/// Live measurement of the session mix at the current cursor.
+///
+/// Read-only: sums already-rendered clip PCM. The frontend meters, scope and
+/// analysis drawer read this instead of owning a second Web Audio graph.
+/// Resolves `null` when no session exists (native audio unavailable).
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_tap(
+    state: State<'_, AppState>,
+    frames: Option<usize>,
+    columns: Option<usize>,
+    fft_size: Option<usize>,
+) -> Result<Option<octavius_playback::audio_session::SessionTap>, String> {
+    let guard = state.audio_session.lock();
+    let Some(session) = guard.as_ref() else {
+        return Ok(None);
+    };
+    Ok(Some(session.tap(
+        frames.unwrap_or(2048),
+        columns.unwrap_or(256),
+        fft_size.unwrap_or(1024),
+    )))
+}
+
+/// Render one clip's rack (or one candidate effect on it) natively and return
+/// the measured peaks/levels — the native replacement for the browser graph's
+/// `OfflineAudioContext` preview and for `measureSource`.
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_clip_preview(
+    state: State<'_, AppState>,
+    clip_id: String,
+    effect: Option<serde_json::Value>,
+    columns: Option<usize>,
+) -> Result<octavius_playback::audio_session::ClipPreview, String> {
+    let parsed: Option<ner_protocol::snapshot::Effect> = match effect {
+        None | Some(serde_json::Value::Null) => None,
+        Some(value) => Some(
+            serde_json::from_value(value)
+                .map_err(|e| format!("invalid effect payload: {e}"))?,
+        ),
+    };
+    let guard = state.audio_session.lock();
+    let Some(session) = guard.as_ref() else {
+        return Err("no native audio session is active".to_string());
+    };
+    session
+        .clip_preview(&clip_id, parsed.as_ref(), columns.unwrap_or(320))
+        .map_err(|e| e.to_string())
+}
+
+/// Dispose the native audio session (closes the device, frees clip PCM).
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_dispose(
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    if let Some(session) = state.audio_session.lock().take() {
+        session.dispose();
+    }
+    Ok(())
 }
 
 /// Per-clip media resolution outcome from the last `octavius_audio_load`.
@@ -268,6 +518,44 @@ pub(crate) fn octavius_audio_waveform_bytes(
         mime_type: waveform_mime(&path).to_string(),
         size_bytes: bytes.len() as u64,
     })
+}
+
+/// Authoritative audio analysis for one native-stored asset.
+///
+/// The measurements live in `ner_audio::analysis` (sample levels, BS.1770
+/// momentary/short-term/integrated loudness and LRA, true peak, waveform
+/// pyramid, one FFT spectrum, the stereo field, and the clipping/silence
+/// regions the timeline markers and auto-cut panel consume). This command owns
+/// only the two things the shell owns:
+///
+///   * resolving `nativePath` inside THIS project's storage, through the same
+///     `resolve_waveform_asset_path` the timeline waveform uses — one
+///     interpretation of where a clip's audio lives, and a typed refusal for a
+///     path that belongs to another project;
+///   * decoding, through the mixer's own symphonia→ffmpeg chain (never a second
+///     decoder), so analysis sees the exact samples playback and export see.
+///
+/// Async on purpose: a full analysis is CPU work (≈0.3 s per analysed minute on
+/// a release build). Run synchronously it would execute on the Tauri main
+/// thread and starve the presentation path for its whole duration.
+///
+/// `options` is the typed `AnalysisOptions` shape; omitting it asks for the full
+/// drawer set. Sections the caller does not ask for are not computed at all.
+#[tauri::command]
+pub(crate) async fn octavius_audio_analyze(
+    state: State<'_, AppState>,
+    native_path: String,
+    options: Option<ner_audio::analysis::AnalysisOptions>,
+) -> Result<ner_audio::analysis::AnalysisReport, String> {
+    let dir = state.sync_project_assets()?;
+    let project = {
+        let store = state.store.lock();
+        store.project.clone()
+    };
+    let path = media_providers::resolve_waveform_asset_path(&project, &native_path, &dir)
+        .map_err(|error| error.to_string())?;
+    let opts = options.unwrap_or_else(ner_audio::analysis::AnalysisOptions::full);
+    ner_audio::analysis::analyze_file(&path, &opts).map_err(|error| format!("{error:#}"))
 }
 
 /// Start (or resume) native audio from the sink's current read position.

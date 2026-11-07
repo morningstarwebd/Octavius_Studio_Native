@@ -252,6 +252,8 @@ pub struct Track {
     pub paired_track_id: Option<String>,
 }
 
+pub use crate::timebase::{SequenceTimebase, TimebaseError};
+
 /// TS `Sequence` (engine-core.ts:146).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -265,6 +267,41 @@ pub struct Sequence {
     pub canvas: CanvasSize,
     pub track_ids: Vec<String>,
     pub background: Background,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timebase: Option<SequenceTimebase>,
+}
+
+impl Sequence {
+    /// Exact rate. Errors with ZeroNumerator, ZeroDenominator, or LegacyAmbiguousRate (§C3).
+    pub fn timebase(&self) -> Result<crate::time::FrameRate, TimebaseError> {
+        if let Some(tb) = self.timebase {
+            if tb.num == 0 {
+                return Err(TimebaseError::ZeroNumerator);
+            }
+            if tb.den == 0 {
+                return Err(TimebaseError::ZeroDenominator);
+            }
+            return Ok(crate::time::FrameRate {
+                num: tb.num as i64,
+                den: tb.den as i64,
+            });
+        }
+        Self::derive_timebase_from_fps(self.fps)
+    }
+
+    pub fn derive_timebase_from_fps(fps: f64) -> Result<crate::time::FrameRate, TimebaseError> {
+        crate::timebase::derive_timebase_from_fps(fps)
+    }
+
+    /// Display/legacy only. Never feeds conform, export or VCS hashing decisions.
+    pub fn fps_f64(&self) -> f64 {
+        if let Some(tb) = self.timebase {
+            if tb.den > 0 {
+                return tb.num as f64 / tb.den as f64;
+            }
+        }
+        self.fps
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
@@ -908,6 +945,7 @@ pub struct Project {
     pub keyframes: HashMap<String, serde_json::Value>,
     #[serde(default)]
     pub markers: HashMap<String, serde_json::Value>,
+    #[serde(default)]
     pub ui: UiState,
     #[serde(default)]
     pub uploads: Vec<UploadedFile>,
@@ -988,6 +1026,7 @@ pub fn create_empty_project(name: &str) -> Project {
             bg_type: "color".to_string(),
             value: "#000000".to_string(),
         },
+        timebase: Some(SequenceTimebase { num: 30, den: 1 }),
     };
 
     Project {

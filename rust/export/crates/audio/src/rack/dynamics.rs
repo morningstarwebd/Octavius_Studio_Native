@@ -57,7 +57,9 @@ impl Stage for EqCascade {
             // Refresh coefficients per block (contract §7: smooth parameter
             // updates, per-block coefficient recompute — never per-sample).
             for band in self.bands.iter_mut() {
-                let f = auto.value(&band.param_freq, t_ms, band.default_freq);
+                // Frequency-domain: exponential (log-Hz) trajectory, matching
+                // the editor's exponential AudioParam ramp for `freq` bindings.
+                let f = auto.value_freq(&band.param_freq, t_ms, band.default_freq);
                 let g = if band.gain_is_db_param {
                     auto.value(&band.param_gain, t_ms, band.default_gain)
                 } else {
@@ -447,6 +449,24 @@ impl Stage for StaticGain {
         }
         for v in buf.r.iter_mut() {
             *v *= self.gain;
+        }
+    }
+}
+
+/// Per-channel peak-normalize (normalize parity). Linked mode carries the
+/// same gain on both channels; unlinked carries independent L/R gains
+/// computed from per-channel measured peaks (TS `normalizeChannelsTogether`).
+pub struct Normalize {
+    pub gain_l: f32,
+    pub gain_r: f32,
+}
+impl Stage for Normalize {
+    fn process(&mut self, buf: &mut StereoBuf, _sr: f64, _auto: &EffectAutomation) {
+        for v in buf.l.iter_mut() {
+            *v *= self.gain_l;
+        }
+        for v in buf.r.iter_mut() {
+            *v *= self.gain_r;
         }
     }
 }

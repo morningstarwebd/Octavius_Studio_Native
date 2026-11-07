@@ -1,0 +1,553 @@
+//! Authoritative audio analysis.
+//!
+//! One entry point — [`analyze`] — turns decoded PCM into every measurement the
+//! editor's analysis surfaces consume: sample levels, true peak, BS.1770
+//! loudness (momentary / short-term / integrated / LRA), waveform envelopes at
+//! several resolutions, one FFT spectrum, the stereo field and the clipping /
+//! silence regions used by the timeline markers and auto-cut panel.
+//!
+//! Design rules:
+//!
+//! - **Pure and stateless.** No hidden caches, no globals, no threads: the
+//!   caller decides when to re-run and what to keep. Re-analysis of an edited
+//!   clip is therefore just another call, and it cannot block the audio callback
+//!   because it never touches the playback session.
+//! - **Nothing is re-rendered.** Analysis consumes PCM that was decoded for it
+//!   (or the mixer's own output); it never asks the project to render again.
+//! - **Sections are opt-in.** A caller that only wants waveform peaks does not
+//!   pay for true-peak interpolation or K-weighting.
+//! - **Typed absence.** Unsupported inputs return `None` fields rather than
+//!   sentinel numbers (except `-inf` dB, which is the correct measurement for
+//!   digital silence and is what every existing graph already handles).
+
+pub mod detect;
+pub mod loudness;
+pub mod spectrum;
+pub mod stereo;
+pub mod waveform;
+
+use serde::{Deserialize, Serialize};
+
+pub use detect::{DetectionReport, DetectOptions, Region};
+pub use loudness::{Loudness, TruePeak};
+pub use spectrum::Spectrum;
+pub use stereo::StereoReport;
+pub use waveform::WaveformLevel;
+
+/// Bumped whenever a numeric definition changes, so cached payloads on the
+/// frontend side can be invalidated without guessing.
+pub const ANALYSIS_VERSION: u32 = 1;
+
+/// Decoded PCM in planar form (one `Vec` per channel, all the same length).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pcm {
+    pub sample_rate: u32,
+    pub channels: Vec<Vec<f32>>,
+    pub frames: usize,
+}
+
+impl Pcm {
+    pub fn new(sample_rate: u32, channels: Vec<Vec<f32>>) -> Self {
+        let frames = channels.iter().map(|c| c.len()).min().unwrap_or(0);
+        Self {
+            sample_rate: sample_rate.max(1),
+            channels,
+            frames,
+        }
+    }
+
+    /// De-interleave `channel_count`-channel PCM.
+    pub fn from_interleaved(samples: &[f32], sample_rate: u32, channel_count: usize) -> Self {
+        let ch = channel_count.max(1);
+        if samples.is_empty() {
+            return Self::new(sample_rate, vec![Vec::new(); ch]);
+        }
+        let frames = samples.len() / ch;
+        let mut channels = vec![Vec::with_capacity(frames); ch];
+        for frame in 0..frames {
+            for (c, out) in channels.iter_mut().enumerate() {
+                out.push(samples[frame * ch + c]);
+            }
+        }
+        Self {
+            sample_rate: sample_rate.max(1),
+            channels,
+            frames,
+        }
+    }
+
+    pub fn channel_count(&self) -> usize {
+        self.channels.len()
+    }
+
+    pub fn duration_secs(&self) -> f64 {
+        self.frames as f64 / self.sample_rate.max(1) as f64
+    }
+}
+
+/// Which measurements to produce. Sections are opt-in; the defaults are the
+/// cheap ones (levels + waveform) so a first paint stays fast.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AnalysisOptions {
+    /// Waveform columns in the finest level (0 = skip waveforms).
+    pub waveform_buckets: usize,
+    /// Extra pyramid levels (1 = finest level only).
+    pub waveform_levels: usize,
+    /// FFT size for the single spectrum (0 = skip). Must be a power of two.
+    pub spectrum_fft_size: usize,
+    /// Window centre in seconds; `None` = middle of the file.
+    pub spectrum_position_sec: Option<f64>,
+    pub loudness: bool,
+    pub true_peak: bool,
+    pub stereo: bool,
+    pub detection: bool,
+    pub detect: DetectOptions,
+}
+
+impl Default for AnalysisOptions {
+    fn default() -> Self {
+        Self {
+            waveform_buckets: 1024,
+            waveform_levels: 1,
+            spectrum_fft_size: 0,
+            spectrum_position_sec: None,
+            loudness: false,
+            true_peak: false,
+            stereo: false,
+            detection: false,
+            detect: DetectOptions::default(),
+        }
+    }
+}
+
+impl AnalysisOptions {
+    /// Everything the Analysis Drawer shows.
+    pub fn full() -> Self {
+        Self {
+            waveform_buckets: 2048,
+            waveform_levels: 3,
+            spectrum_fft_size: 2048,
+            loudness: true,
+            true_peak: true,
+            stereo: true,
+            detection: true,
+            ..Self::default()
+        }
+    }
+}
+
+/// Sample-peak and RMS levels, per channel and combined.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Levels {
+    /// Loudest sample across all channels, dBFS (`-inf` for silence).
+    pub peak_db: f64,
+    /// RMS across all channels, dBFS.
+    pub rms_db: f64,
+    pub channel_peak_db: Vec<f64>,
+    pub channel_rms_db: Vec<f64>,
+}
+
+fn db(x: f64) -> f64 {
+    if x > 0.0 {
+        20.0 * x.log10()
+    } else {
+        f64::NEG_INFINITY
+    }
+}
+
+impl Levels {
+    pub fn measure(pcm: &Pcm) -> Self {
+        let mut channel_peak_db = Vec::with_capacity(pcm.channels.len());
+        let mut channel_rms_db = Vec::with_capacity(pcm.channels.len());
+        let mut peak = 0.0f64;
+        let mut mean_squares = 0.0f64;
+        for ch in &pcm.channels {
+            let mut p = 0.0f64;
+            let mut sum_sq = 0.0f64;
+            for &s in ch {
+                let a = (s as f64).abs();
+                if a > p {
+                    p = a;
+                }
+                sum_sq += (s as f64) * (s as f64);
+            }
+            let ms = if ch.is_empty() {
+                0.0
+            } else {
+                sum_sq / ch.len() as f64
+            };
+            mean_squares += ms;
+            peak = peak.max(p);
+            channel_peak_db.push(db(p));
+            channel_rms_db.push(db(ms.sqrt()));
+        }
+        let combined_ms = if pcm.channels.is_empty() {
+            0.0
+        } else {
+            mean_squares / pcm.channels.len() as f64
+        };
+        Self {
+            peak_db: db(peak),
+            rms_db: db(combined_ms.sqrt()),
+            channel_peak_db,
+            channel_rms_db,
+        }
+    }
+}
+
+/// The full analysis payload. Optional sections are `None` when not requested
+/// or not applicable (e.g. stereo on a mono source).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnalysisReport {
+    pub analysis_version: u32,
+    pub sample_rate: u32,
+    pub channel_count: usize,
+    pub frames: usize,
+    pub duration_secs: f64,
+    pub levels: Levels,
+    pub loudness: Option<Loudness>,
+    pub true_peak: Option<TruePeak>,
+    /// Waveform pyramid: index 0 is the finest level.
+    pub waveform: Vec<WaveformLevel>,
+    pub spectrum: Option<Spectrum>,
+    pub stereo: Option<StereoReport>,
+    pub detection: Option<DetectionReport>,
+}
+
+/// Decode a stored audio file into planar PCM through the mixer's existing
+/// decoder chain (symphonia, then the shared ffmpeg fallback). No second
+/// decoder: analysis sees exactly the samples playback and export see.
+pub fn decode_file_to_pcm(path: &std::path::Path) -> anyhow::Result<Pcm> {
+    // Only `decode_audio_file` is used, and it does not read the mixer's target
+    // format — the source rate/channels come back untouched so the report
+    // describes the file, not the export target.
+    let mixer = crate::AudioMixer::new(48_000, 2);
+    let decoded = mixer.decode_audio_file(path)?;
+    Ok(Pcm::from_interleaved(
+        &decoded.samples,
+        decoded.sample_rate,
+        decoded.channels.max(1) as usize,
+    ))
+}
+
+/// Decode then analyse a stored file.
+pub fn analyze_file(path: &std::path::Path, opts: &AnalysisOptions) -> anyhow::Result<AnalysisReport> {
+    let pcm = decode_file_to_pcm(path)?;
+    Ok(analyze(&pcm, opts))
+}
+
+/// Analyse decoded PCM. This is the only entry point the native shell needs.
+pub fn analyze(pcm: &Pcm, opts: &AnalysisOptions) -> AnalysisReport {
+    let levels = Levels::measure(pcm);
+
+    let loudness = if opts.loudness && pcm.frames > 0 {
+        Some(loudness::measure_loudness(
+            &pcm.channels,
+            pcm.frames,
+            pcm.sample_rate,
+        ))
+    } else {
+        None
+    };
+
+    let true_peak = if opts.true_peak && pcm.frames > 0 {
+        Some(loudness::true_peak(&pcm.channels))
+    } else {
+        None
+    };
+
+    let waveform = if opts.waveform_buckets > 0 && pcm.frames > 0 {
+        waveform::waveform_pyramid(
+            &pcm.channels,
+            pcm.frames,
+            opts.waveform_buckets,
+            opts.waveform_levels.max(1),
+        )
+    } else {
+        Vec::new()
+    };
+
+    let spectrum = if opts.spectrum_fft_size > 0 && pcm.frames > 0 {
+        let position = opts
+            .spectrum_position_sec
+            .unwrap_or_else(|| pcm.duration_secs() / 2.0);
+        spectrum::spectrum_at_sec(
+            &pcm.channels,
+            pcm.frames,
+            pcm.sample_rate,
+            position,
+            opts.spectrum_fft_size,
+        )
+    } else {
+        None
+    };
+
+    let stereo = if opts.stereo && pcm.channels.len() >= 2 {
+        stereo::stereo_report(&pcm.channels[0], &pcm.channels[1])
+    } else {
+        None
+    };
+
+    let detection = if opts.detection && pcm.frames > 0 {
+        Some(detect::detect(
+            &pcm.channels,
+            pcm.frames,
+            pcm.sample_rate,
+            &opts.detect,
+        ))
+    } else {
+        None
+    };
+
+    AnalysisReport {
+        analysis_version: ANALYSIS_VERSION,
+        sample_rate: pcm.sample_rate,
+        channel_count: pcm.channels.len(),
+        frames: pcm.frames,
+        duration_secs: pcm.duration_secs(),
+        levels,
+        loudness,
+        true_peak,
+        waveform,
+        spectrum,
+        stereo,
+        detection,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SR: u32 = 48_000;
+
+    fn sine(frames: usize, hz: f64, amp: f64) -> Vec<f32> {
+        (0..frames)
+            .map(|i| {
+                let t = i as f64 / SR as f64;
+                (2.0 * std::f64::consts::PI * hz * t).sin() as f32 * amp as f32
+            })
+            .collect()
+    }
+
+    #[test]
+    fn silence_fixture_is_measured_as_silence() {
+        let pcm = Pcm::new(SR, vec![vec![0.0; SR as usize], vec![0.0; SR as usize]]);
+        let r = analyze(&pcm, &AnalysisOptions::full());
+        assert!(r.levels.peak_db.is_infinite() && r.levels.peak_db < 0.0);
+        assert!(r.levels.rms_db.is_infinite());
+        assert!((r.duration_secs - 1.0).abs() < 1e-9);
+        assert_eq!(
+            1,
+            r.detection.as_ref().expect("detection").silence.len(),
+            "1 s of digital silence is one silence region"
+        );
+        assert!(r
+            .detection
+            .as_ref()
+            .expect("detection")
+            .clipping
+            .is_empty());
+        assert!(r.waveform[0].buckets.iter().all(|b| b.peak == 0.0));
+        // Mono width on a silent stereo field is 0, not a division by zero.
+        assert_eq!(0.0, r.stereo.expect("stereo").width);
+    }
+
+    #[test]
+    fn impulse_fixture_has_a_full_scale_peak_and_low_rms() {
+        let frames = 4800;
+        let mut data = vec![0.0f32; frames];
+        data[1000] = 1.0;
+        let pcm = Pcm::new(SR, vec![data]);
+        let r = analyze(&pcm, &AnalysisOptions::default());
+        assert!((r.levels.peak_db - 0.0).abs() < 1e-9);
+        // RMS = sqrt(1/4800) → -36.8 dBFS.
+        assert!((r.levels.rms_db + 36.8).abs() < 0.1, "{}", r.levels.rms_db);
+        // The bucket containing the impulse must carry the peak.
+        let bucket = r.waveform[0]
+            .buckets
+            .iter()
+            .find(|b| b.peak > 0.5)
+            .expect("impulse bucket");
+        assert!((bucket.max - 1.0).abs() < 1e-6);
+        assert_eq!(1, r.waveform[0].buckets.iter().filter(|b| b.peak > 0.0).count());
+    }
+
+    #[test]
+    fn sine_fixture_matches_analytic_peak_and_rms() {
+        let frames = SR as usize;
+        let data = sine(frames, 1000.0, 0.5);
+        let pcm = Pcm::new(SR, vec![data.clone(), data]);
+        let r = analyze(
+            &pcm,
+            &AnalysisOptions {
+                loudness: true,
+                true_peak: true,
+                ..AnalysisOptions::default()
+            },
+        );
+        // Peak ≈ -6.02 dBFS (quantised by the sample grid, hence the tolerance).
+        assert!((r.levels.peak_db + 6.02).abs() < 0.1, "{}", r.levels.peak_db);
+        // RMS of a sine = A/√2 → -9.03 dBFS.
+        assert!((r.levels.rms_db + 9.03).abs() < 0.1, "{}", r.levels.rms_db);
+        assert_eq!(2, r.levels.channel_peak_db.len());
+        let tp = r.true_peak.expect("true peak");
+        assert!(
+            tp.peak_dbtp > r.levels.peak_db - 1e-9,
+            "true peak can never be below the sample peak"
+        );
+        assert!(
+            (tp.peak_dbtp - r.levels.peak_db).abs() < 0.1,
+            "a bin-centred 1 kHz tone has almost no ISP overshoot"
+        );
+        assert!(r.loudness.expect("loudness").integrated_lufs.is_finite());
+    }
+
+    #[test]
+    fn stereo_fixture_reports_the_field() {
+        let frames = SR as usize;
+        let left = sine(frames, 440.0, 0.5);
+        let right = sine(frames, 880.0, 0.5);
+        let pcm = Pcm::new(SR, vec![left.clone(), left.clone()]);
+        let mono_ish = analyze(&pcm, &AnalysisOptions::full());
+        let s = mono_ish.stereo.expect("stereo");
+        assert!(s.correlation > 0.999);
+        assert!(s.width < 0.001);
+
+        let pcm = Pcm::new(SR, vec![left, right]);
+        let wide = analyze(&pcm, &AnalysisOptions::full()).stereo.expect("stereo");
+        // Uncorrelated equal-power channels put mid and side at the same RMS,
+        // which is the midpoint of the 0 (mono) … 1 (anti-phase) width scale.
+        assert!(
+            (wide.width - 0.5).abs() < 0.02,
+            "independent channels sit at the width midpoint, got {}",
+            wide.width
+        );
+        assert!(wide.correlation.abs() < 0.1);
+    }
+
+    #[test]
+    fn clipping_fixture_is_reported() {
+        let frames = 4800;
+        let hard: Vec<f32> = (0..frames)
+            .map(|i| if (i / 8) % 2 == 0 { 1.0 } else { -1.0 })
+            .collect();
+        let pcm = Pcm::new(SR, vec![hard]);
+        let r = analyze(&pcm, &AnalysisOptions::full());
+        let d = r.detection.expect("detection");
+        assert_eq!(1, d.clipping.len(), "{:?}", d.clipping);
+        assert!((d.clipping[0].duration_sec - 0.1).abs() < 1e-6);
+    }
+
+    #[test]
+    fn optional_sections_are_absent_when_not_requested() {
+        let pcm = Pcm::new(SR, vec![sine(1000, 440.0, 0.3)]);
+        let r = analyze(
+            &pcm,
+            &AnalysisOptions {
+                waveform_buckets: 0,
+                waveform_levels: 0,
+                spectrum_fft_size: 0,
+                loudness: false,
+                true_peak: false,
+                stereo: false,
+                detection: false,
+                ..AnalysisOptions::default()
+            },
+        );
+        assert!(r.loudness.is_none());
+        assert!(r.true_peak.is_none());
+        assert!(r.spectrum.is_none());
+        assert!(r.stereo.is_none(), "mono has no stereo field");
+        assert!(r.detection.is_none());
+        assert!(r.waveform.is_empty());
+        assert!(r.levels.peak_db.is_finite());
+    }
+
+    #[test]
+    fn spectrum_section_is_requested_at_a_position() {
+        let frames = SR as usize;
+        let data = sine(frames, 2000.0, 1.0);
+        let r = analyze(
+            &Pcm::new(SR, vec![data]),
+            &AnalysisOptions {
+                spectrum_fft_size: 4096,
+                spectrum_position_sec: Some(0.5),
+                ..AnalysisOptions::default()
+            },
+        );
+        let spec = r.spectrum.expect("spectrum");
+        let (hz, _) = spec.dominant().expect("dominant");
+        assert!((hz - 2000.0).abs() < spec.bin_hz);
+        assert!((spec.start_sec - (0.5 - 4096.0 / 2.0 / SR as f64)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn interleaved_pcm_deinterleaves_in_frame_order() {
+        let interleaved = [0.1f32, 0.2, 0.3, 0.4, 0.5, 0.6];
+        let pcm = Pcm::from_interleaved(&interleaved, SR, 2);
+        assert_eq!(3, pcm.frames);
+        assert_eq!(vec![0.1, 0.3, 0.5], pcm.channels[0]);
+        assert_eq!(vec![0.2, 0.4, 0.6], pcm.channels[1]);
+        assert!((pcm.duration_secs() - 3.0 / SR as f64).abs() < 1e-12);
+    }
+
+    /// Performance/memory evidence for the acceptance report. Not a strict
+    /// timing gate (host speed varies) — it prints throughput and guards only
+    /// against pathological cost. Run with `--nocapture` to see the numbers.
+    #[test]
+    fn performance_report_for_sixty_seconds_of_stereo() {
+        let frames = SR as usize * 60;
+        let left = sine(frames, 440.0, 0.4);
+        let right = sine(frames, 660.0, 0.4);
+        let pcm = Pcm::new(SR, vec![left.clone(), right.clone()]);
+        let audio_bytes = (left.len() + right.len()) * std::mem::size_of::<f32>();
+
+        let t0 = std::time::Instant::now();
+        let quick = analyze(&pcm, &AnalysisOptions::default());
+        let quick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t1 = std::time::Instant::now();
+        let full = analyze(&pcm, &AnalysisOptions::full());
+        let full_ms = t1.elapsed().as_secs_f64() * 1000.0;
+
+        let waveform_bytes: usize = full
+            .waveform
+            .iter()
+            .map(|l| l.buckets.len() * std::mem::size_of::<waveform::PeakBucket>())
+            .sum();
+        let spectrum_bytes = full
+            .spectrum
+            .as_ref()
+            .map(|s| s.magnitude_db.len() * std::mem::size_of::<f32>())
+            .unwrap_or(0);
+        println!(
+            "analysis perf: 60 s stereo 48 kHz ({:.1} MiB PCM) — levels+waveform {:.0} ms, \
+             full {:.0} ms; payload ≈ {:.0} KiB (waveform {:.0} KiB, spectrum {:.0} KiB); \
+             true-peak interpolated {} samples",
+            audio_bytes as f64 / (1024.0 * 1024.0),
+            quick_ms,
+            full_ms,
+            (waveform_bytes + spectrum_bytes) as f64 / 1024.0,
+            waveform_bytes as f64 / 1024.0,
+            spectrum_bytes as f64 / 1024.0,
+            full.true_peak.as_ref().map(|t| t.interpolated_samples).unwrap_or(0),
+        );
+        assert!(quick.waveform.len() == 1);
+        assert!(quick_ms < 5_000.0, "levels+waveform took {quick_ms} ms");
+        assert!(full_ms < 30_000.0, "full analysis took {full_ms} ms");
+    }
+
+    #[test]
+    fn empty_pcm_produces_an_empty_report_instead_of_panicking() {
+        let pcm = Pcm::new(SR, vec![Vec::new(), Vec::new()]);
+        let r = analyze(&pcm, &AnalysisOptions::full());
+        assert_eq!(0, r.frames);
+        assert!(r.loudness.is_none(), "no frames → no loudness section");
+        assert!(r.true_peak.is_none());
+        assert!(r.waveform.is_empty());
+        assert!(r.detection.is_none());
+        assert!(r.levels.peak_db.is_infinite());
+    }
+}

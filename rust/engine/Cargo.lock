@@ -269,6 +269,9 @@ name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
+dependencies = [
+ "serde_core",
+]
 
 [[package]]
 name = "bitstream-io"
@@ -1776,6 +1779,7 @@ dependencies = [
  "ner-decoder",
  "ner-protocol",
  "rubato",
+ "serde",
  "serde_json",
  "symphonia",
  "tracing",
@@ -2199,6 +2203,7 @@ dependencies = [
  "ner-renderer",
  "ner-snapshot",
  "octavius-core",
+ "octavius-format",
  "octavius-media",
  "parking_lot",
  "serde",
@@ -2228,6 +2233,7 @@ name = "octavius-vcs"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bitflags 2.13.2",
  "flate2",
  "hex",
  "octavius-core",

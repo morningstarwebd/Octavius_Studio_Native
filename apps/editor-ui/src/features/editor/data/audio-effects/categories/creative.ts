@@ -95,8 +95,8 @@ export const PITCH_SHIFT: AudioEffectDef = {
   controls: [
     { key: "semitones", label: "Semitones", type: "range", default: 0, min: -24, max: 24, step: 1, unit: "st", animatable: true },
     { key: "cents", label: "Cents", type: "range", default: 0, min: -100, max: 100, step: 1, animatable: true },
-    { key: "preserveFormants", label: "Preserve Formants (unavailable — see description)", type: "toggle", default: true },
-    { key: "quality", label: "Quality (unavailable — see description)", type: "select", default: "balanced", options: [
+    { key: "preserveFormants", label: "Preserve Formants (unavailable — fixed-config worklet)", type: "toggle", default: true, advanced: true },
+    { key: "quality", label: "Quality (unavailable — fixed-config worklet)", type: "select", default: "balanced", advanced: true, options: [
       { label: "Draft (fast)", value: "draft" },
       { label: "Balanced", value: "balanced" },
       { label: "High (slow)", value: "high" },

@@ -6,15 +6,19 @@
  * Everything between speech islands becomes a candidate for removal.
  *
  * The algorithm:
- * 1. Decode audio via Web Audio API
- * 2. Compute RMS energy per 30ms analysis window
- * 3. Adaptively derive threshold from noise floor + speech energy
- * 4. Mark windows as speech or non-speech
- * 5. Merge adjacent speech windows into SpeechIslands
- * 6. Classify gaps by duration (natural_pause / transitional / dead_air)
- * 7. Apply merge rules (nearby gaps, minimum keep segment)
+ * 1. Obtain per-window RMS energy from the native analysis engine (Rust
+ *    `octavius_audio_analyze` waveform buckets) — never a browser decode.
+ * 2. Adaptively derive threshold from noise floor + speech energy
+ * 3. Mark windows as speech or non-speech
+ * 4. Merge adjacent speech windows into SpeechIslands
+ * 5. Classify gaps by duration (natural_pause / transitional / dead_air)
+ * 6. Apply merge rules (nearby gaps, minimum keep segment)
+ *
+ * Pure decision logic: this module performs NO audio I/O and owns NO Web
+ * Audio graph. Measurement is the native engine's job.
  */
 
+import type { AudioAnalysisReport } from "../bridge/native-audio-analysis-client";
 import type {
 	AnalysisMode,
 	CutPlan,
@@ -187,64 +191,123 @@ function findHistogramValley(samples: number[]): number | null {
 	return min + (valleyIdx + 0.5) * binWidth;
 }
 
-// ─── Core Analysis Function ─────────────────────────────────────────────────
+// ─── Native measurement → analysis windows ─────────────────────────────────
 
-export async function analyzeClipSpeechIslands(
-	clipId: string,
-	sourceUrl: string,
-	mode: AnalysisMode,
-	onProgress?: (progress: number, status: string) => void,
-): Promise<SilenceAnalysisResult> {
-	const config = { ...MODE_CONFIGS[mode] };
+/** Target analysis-window width. The native waveform buckets are aggregated
+ *  to roughly this duration. */
+export const ANALYSIS_WINDOW_MS = 30;
 
-	onProgress?.(0, "Decoding audio...");
+/**
+ * Per-window RMS energy for the speech-island decision logic. Produced from
+ * the native analysis report's waveform buckets — this is MEASUREMENT, not
+ * parameter inference, and it never comes from a browser audio decode.
+ */
+export interface SpeechEnergyWindows {
+	/** RMS energy per analysis window, dBFS (-100 for digital silence). */
+	energyDb: number[];
+	/** Window start time (ms, source-local). */
+	windowTimeMs: number[];
+	/** Actual window width (ms; ≈ ANALYSIS_WINDOW_MS). */
+	windowMs: number;
+	/** Source duration (ms). */
+	totalDurationMs: number;
+}
 
-	// ── Step 1: Decode audio via Web Audio API ──────────────────────────────
-	const audioContext = new (
-		window.AudioContext || (window as any).webkitAudioContext
-	)();
-	let audioBuffer: AudioBuffer;
-	try {
-		const response = await fetch(sourceUrl);
-		if (!response.ok) {
-			throw new Error(
-				`Failed to fetch audio: ${response.status} ${response.statusText}`,
-			);
-		}
-		const arrayBuffer = await response.arrayBuffer();
-		audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
-	} catch (err) {
-		audioContext.close();
-		throw new Error(
-			`Could not decode audio from this clip. ${
-				err instanceof Error
-					? err.message
-					: "The file format may not be supported."
-			}`,
-		);
+/**
+ * Fold the native waveform envelope (finest level) into fixed ≈30ms energy
+ * windows. `PeakBucket.rms` is the RMS of that bucket's samples, so the mean
+ * square across a group of buckets is the group's true RMS.
+ */
+export function energyWindowsFromAnalysis(
+	report: AudioAnalysisReport,
+): SpeechEnergyWindows {
+	const level = report.waveform?.[0];
+	const totalDurationMs = Number.isFinite(report.durationSecs)
+		? report.durationSecs * 1000
+		: report.sampleRate > 0
+			? (report.frames / report.sampleRate) * 1000
+			: 0;
+
+	if (
+		!level ||
+		level.buckets.length === 0 ||
+		level.framesPerBucket <= 0 ||
+		report.sampleRate <= 0
+	) {
+		return {
+			energyDb: [],
+			windowTimeMs: [],
+			windowMs: ANALYSIS_WINDOW_MS,
+			totalDurationMs,
+		};
 	}
 
-	onProgress?.(20, "Analyzing audio energy...");
-
-	// ── Step 2: Convert to mono and compute energy ──────────────────────────
-	const monoData = convertToMono(audioBuffer);
-	const sampleRate = audioBuffer.sampleRate;
-
-	// Analysis window: 30ms for good granularity
-	const windowMs = 30;
-	const windowSamples = Math.floor((sampleRate * windowMs) / 1000);
-	const hopSamples = Math.floor(windowSamples / 2); // 50% overlap
-	const totalMs = audioBuffer.duration * 1000;
-
-	// Compute RMS energy per window in dB
+	const bucketMs = (level.framesPerBucket / report.sampleRate) * 1000;
+	const bucketsPerWindow = Math.max(
+		1,
+		Math.round(ANALYSIS_WINDOW_MS / Math.max(bucketMs, 1e-9)),
+	);
+	const windowMs = bucketsPerWindow * bucketMs;
 	const energyDb: number[] = [];
 	const windowTimeMs: number[] = [];
 
-	for (let i = 0; i + windowSamples <= monoData.length; i += hopSamples) {
-		const rms = computeRms(monoData, i, windowSamples);
-		const db = rms > 0 ? 20 * Math.log10(rms) : -100;
-		energyDb.push(db);
-		windowTimeMs.push((i / sampleRate) * 1000);
+	for (let start = 0; start < level.buckets.length; start += bucketsPerWindow) {
+		const end = Math.min(level.buckets.length, start + bucketsPerWindow);
+		let sumSq = 0;
+		for (let i = start; i < end; i++) {
+			const rms = level.buckets[i].rms;
+			sumSq += rms * rms;
+		}
+		const rms = Math.sqrt(sumSq / Math.max(1, end - start));
+		energyDb.push(rms > 0 ? 20 * Math.log10(rms) : -100);
+		windowTimeMs.push((start * level.framesPerBucket * 1000) / report.sampleRate);
+	}
+
+	return { energyDb, windowTimeMs, windowMs, totalDurationMs };
+}
+
+/**
+ * Amplitude envelope (0..1 per bucket) for drawing the auto-cut waveform.
+ * This is presentation data derived from the same native analysis report.
+ */
+export function peakEnvelopeFromAnalysis(report: AudioAnalysisReport): Float32Array {
+	const level = report.waveform?.[0];
+	if (!level || level.buckets.length === 0) return new Float32Array(0);
+	const out = new Float32Array(level.buckets.length);
+	for (let i = 0; i < level.buckets.length; i++) out[i] = level.buckets[i].peak;
+	return out;
+}
+
+// ─── Core Analysis Function ─────────────────────────────────────────────────
+
+/**
+ * Detect speech islands from MEASURED energy windows. Performs no audio I/O:
+ * the caller obtains `windows` from the native analysis engine.
+ */
+export async function analyzeClipSpeechIslands(
+	clipId: string,
+	mode: AnalysisMode,
+	windows: SpeechEnergyWindows,
+	onProgress?: (progress: number, status: string) => void,
+): Promise<SilenceAnalysisResult> {
+	const config = { ...MODE_CONFIGS[mode] };
+	const { energyDb, windowTimeMs, windowMs, totalDurationMs: totalMs } = windows;
+
+	if (energyDb.length === 0) {
+		return {
+			clipId,
+			speechIslands: [],
+			gapRegions: [],
+			totalDurationMs: totalMs,
+			removableDurationMs: 0,
+			removablePercentage: 0,
+			noiseFloorDb: -100,
+			avgSpeechEnergyDb: -100,
+			peakSpeechEnergyDb: -100,
+			derivedThresholdDb: config.speechThresholdDb,
+			energyDb,
+			windowTimeMs,
+		};
 	}
 
 	onProgress?.(40, "Computing adaptive thresholds...");
@@ -370,8 +433,6 @@ export async function analyzeClipSpeechIslands(
 		),
 	});
 
-	audioContext.close();
-
 	return {
 		clipId,
 		speechIslands: finalSpeech,
@@ -389,26 +450,6 @@ export async function analyzeClipSpeechIslands(
 }
 
 // ─── Helper Functions ───────────────────────────────────────────────────────
-
-function convertToMono(buffer: AudioBuffer): Float32Array {
-	if (buffer.numberOfChannels === 1) return buffer.getChannelData(0);
-	const left = buffer.getChannelData(0);
-	const right = buffer.getChannelData(1);
-	const mono = new Float32Array(left.length);
-	for (let i = 0; i < left.length; i++) {
-		mono[i] = (left[i] + right[i]) / 2;
-	}
-	return mono;
-}
-
-function computeRms(data: Float32Array, start: number, length: number): number {
-	let sum = 0;
-	const end = Math.min(start + length, data.length);
-	for (let i = start; i < end; i++) {
-		sum += data[i] * data[i];
-	}
-	return Math.sqrt(sum / (end - start));
-}
 
 export function medianFilter(values: number[], windowSize: number): number[] {
 	const half = Math.floor(windowSize / 2);

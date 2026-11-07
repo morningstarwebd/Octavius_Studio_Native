@@ -189,6 +189,70 @@ fn test_rack_keyframed_gain_drives_output() {
     );
 }
 
+/// Saturation's animatable params (`toneHz`/`mixPct`/`outputGainDb`) must reach
+/// the stage per block. They used to be read with `value2` (static), so a
+/// keyframed Output gain was silently ignored.
+#[test]
+fn test_saturation_honors_keyframed_output_gain() {
+    let dir = temp_dir();
+    let src = write_const_wav(&dir, "sat_in.wav", 2.0, 0.25);
+
+    let sat = Effect {
+        id: "fx1".into(),
+        kind: "audio-saturation".into(),
+        params: {
+            let mut m = HashMap::new();
+            m.insert("drive".into(), json!(20.0));
+            m.insert("bias".into(), json!(0.0));
+            // Dry: output == the shaped signal, so the gain is the only variable.
+            m.insert("mixPct".into(), json!(0.0));
+            m.insert("toneHz".into(), json!(12000.0));
+            m.insert("outputGainDb".into(), json!(0.0));
+            m
+        },
+        enabled: true,
+    };
+    let mut snap = empty_snapshot();
+    snap.clips = vec![audio_clip(
+        "a1",
+        0.0,
+        2000.0,
+        src.to_str().unwrap(),
+        vec![sat],
+    )];
+    snap.keyframes_by_clip.insert(
+        "a1".into(),
+        HashMap::from([(
+            "effect.fx1.outputGainDb".into(),
+            ExportKeyframeTrack {
+                property: "effect.fx1.outputGainDb".into(),
+                keyframes: vec![kf(0.0, 0.0), kf(1000.0, 6.0206)],
+                default_value: 0.0,
+                value_type_name: None,
+            },
+        )]),
+    );
+
+    let mixer = AudioMixer::new(48000, 2);
+    let result = mixer.render_audio(&snap, &dir).unwrap();
+    let frames = result.samples.len() / 2;
+    let amp_at = |frame: usize| result.samples[frame * 2].abs();
+    // Measure at the track's endpoints: t≈0 (0 dB) and t≈1 s (+6.02 dB).
+    let early = amp_at(10);
+    let late = amp_at(frames / 2 - 10);
+
+    // tanh(2.8 × 0.25) ≈ 0.604 at 0 dB; +6.02 dB doubles it.
+    assert!(
+        (early - 0.604).abs() < 0.02,
+        "early amplitude should be the shaped source (~0.604), got {early}"
+    );
+    assert!(
+        (late / early - 2.0).abs() < 0.05,
+        "keyframed output gain must double the level (ratio {})",
+        late / early
+    );
+}
+
 /// Static limiter holds a hot source at the −6 dBFS ceiling.
 #[test]
 fn test_rack_limiter_holds_ceiling() {
@@ -1106,7 +1170,6 @@ fn test_graphic_eq_boosts_band() {
             500.0,
             src.to_str().unwrap(),
             vec![mk(HashMap::from([
-                ("bands".into(), json!("10")),
                 ("masterGainDb".into(), json!(0.0)),
             ]))],
         )];
@@ -1123,8 +1186,26 @@ fn test_graphic_eq_boosts_band() {
             500.0,
             src.to_str().unwrap(),
             vec![mk(HashMap::from([
+                ("b14".into(), json!(12.0)),
+                ("masterGainDb".into(), json!(0.0)),
+            ]))],
+        )];
+        AudioMixer::new(48000, 2)
+            .render_audio(&snap, &dir)
+            .unwrap()
+            .samples
+    };
+    // Legacy "bands" (10/20) must NOT override the canonical 30-band layout.
+    let legacy_still_30 = {
+        let mut snap = empty_snapshot();
+        snap.clips = vec![audio_clip(
+            "ag",
+            0.0,
+            500.0,
+            src.to_str().unwrap(),
+            vec![mk(HashMap::from([
                 ("bands".into(), json!("10")),
-                ("b6".into(), json!(12.0)),
+                ("b14".into(), json!(12.0)),
                 ("masterGainDb".into(), json!(0.0)),
             ]))],
         )];
@@ -1136,9 +1217,19 @@ fn test_graphic_eq_boosts_band() {
     let energy = |s: &[f32]| s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32;
     assert!(
         energy(&boosted) > energy(&flat) * 1.5,
-        "1 kHz boost must raise energy ({} vs {})",
+        "440 Hz boost must raise energy ({} vs {})",
         energy(&boosted),
         energy(&flat)
+    );
+    // Legacy bands hint is a no-op: output equals explicit 30-band b17 boost.
+    let max_diff = boosted
+        .iter()
+        .zip(&legacy_still_30)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    assert!(
+        max_diff < 1e-5,
+        "legacy bands param must not change b17 30-band result (max diff {max_diff})"
     );
 }
 
@@ -1322,4 +1413,126 @@ fn test_channel_mixer_routes() {
         .fold(0.0f32, f32::max);
     assert!(l_peak < 0.01, "left must be silenced, got {l_peak}");
     assert!(r_peak > 0.3, "right must carry the sine, got {r_peak}");
+}
+
+#[test]
+fn test_normalize_linked_both_channels_same_gain() {
+    let dir = temp_dir();
+    let src = write_lr_wav(&dir, "norm_linked.wav", 0.5, 0.5, 0.25);
+    let mk = |linked: bool| Effect {
+        id: "norml".into(),
+        kind: "normalize".into(),
+        params: HashMap::from([
+            ("targetPeakDb".into(), json!(-1.0)),
+            ("maxBoostDb".into(), json!(24.0)),
+            ("maxCutDb".into(), json!(36.0)),
+            ("normalizeChannelsTogether".into(), json!(linked)),
+        ]),
+        enabled: true,
+    };
+    let run = |fx: Effect| {
+        let mut snap = empty_snapshot();
+        snap.clips = vec![audio_clip(
+            "n1",
+            0.0,
+            500.0,
+            src.to_str().unwrap(),
+            vec![fx],
+        )];
+        AudioMixer::new(48000, 2)
+            .render_audio(&snap, &dir)
+            .unwrap()
+            .samples
+    };
+    let linked = run(mk(true));
+    let l = linked.iter().step_by(2).map(|v| v.abs()).fold(0.0f32, f32::max);
+    let r = linked.iter().skip(1).step_by(2).map(|v| v.abs()).fold(0.0f32, f32::max);
+    assert!((l - r * 2.0).abs() < l * 0.12, "linked ratio must be preserved (l {l} vs r {r})");
+    assert!(l <= 10f32.powf(-1.0 / 20.0) + 0.02, "linked peak must approach target, got {l}");
+}
+
+#[test]
+fn test_normalize_unlinked_independent_channels() {
+    let dir = temp_dir();
+    let src = write_lr_wav(&dir, "norm_unlinked.wav", 0.5, 0.5, 0.25);
+    let fx = Effect {
+        id: "norm_u".into(),
+        kind: "normalize".into(),
+        params: HashMap::from([
+            ("targetPeakDb".into(), json!(-1.0)),
+            ("maxBoostDb".into(), json!(24.0)),
+            ("maxCutDb".into(), json!(36.0)),
+            ("normalizeChannelsTogether".into(), json!(false)),
+        ]),
+        enabled: true,
+    };
+    let mut snap = empty_snapshot();
+    snap.clips = vec![audio_clip(
+        "n2",
+        0.0,
+        500.0,
+        src.to_str().unwrap(),
+        vec![fx],
+    )];
+    let out = AudioMixer::new(48000, 2)
+        .render_audio(&snap, &dir)
+        .unwrap()
+        .samples;
+    let l = out.iter().step_by(2).map(|v| v.abs()).fold(0.0f32, f32::max);
+    let r = out.iter().skip(1).step_by(2).map(|v| v.abs()).fold(0.0f32, f32::max);
+    // Left needs less gain (is hotter); both must land at target independently.
+    let target = 10f32.powf(-1.0 / 20.0);
+    assert!((l - target).abs() < target * 0.15, "L target {target}, got {l}");
+    assert!((r - target).abs() < target * 0.15, "R target {target}, got {r}");
+}
+
+#[test]
+fn test_graphic_eq_master_gain_and_b30_band() {
+    let dir = temp_dir();
+    let src = write_sine_wav(&dir, "geq30.wav", 0.25, 0.4);
+    let run = |params: HashMap<String, serde_json::Value>| {
+        let fx = Effect {
+            id: "geq30".into(),
+            kind: "graphic-eq".into(),
+            params,
+            enabled: true,
+        };
+        let mut snap = empty_snapshot();
+        snap.clips = vec![audio_clip(
+            "ge30",
+            0.0,
+            250.0,
+            src.to_str().unwrap(),
+            vec![fx],
+        )];
+        AudioMixer::new(48000, 2)
+            .render_audio(&snap, &dir)
+            .unwrap()
+            .samples
+    };
+    let base = run(HashMap::from([("masterGainDb".into(), json!(0.0))]));
+    let boosted_master = run(HashMap::from([("masterGainDb".into(), json!(-6.0))]));
+    let base_peak = base.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+    let soft_peak = boosted_master.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+    assert!(soft_peak < base_peak, "masterGainDb -6 must attenuate ({soft_peak} vs {base_peak})");
+    let b30 = run(HashMap::from([("b30".into(), json!(12.0)), ("masterGainDb".into(), json!(0.0))]));
+    assert_ne!(base, b30, "b30 +12 dB must produce a different spectrum");
+    assert!(b30.iter().any(|v| v.abs() > 0.01), "b30 boost must remain audible");
+}
+
+#[test]
+fn test_graphic_eq_parameter_update_and_export_same_mapping() {
+    let dir = temp_dir();
+    let src = write_sine_wav(&dir, "geq30b.wav", 0.25, 0.4);
+    let boost_b17 = HashMap::from([("b17".into(), json!(12.0)), ("masterGainDb".into(), json!(0.0))]);
+    let static_fx = Effect { id: "geq17".into(), kind: "graphic-eq".into(), params: boost_b17.clone(), enabled: true };
+    let mut snap = empty_snapshot();
+    snap.clips = vec![audio_clip("ge17", 0.0, 250.0, src.to_str().unwrap(), vec![static_fx])];
+    let a = AudioMixer::new(48000, 2).render_audio(&snap, &dir).unwrap().samples;
+    let fx2 = Effect { id: "geq17b".into(), kind: "graphic-eq".into(), params: boost_b17, enabled: true };
+    let mut snap2 = empty_snapshot();
+    snap2.clips = vec![audio_clip("ge17b", 0.0, 250.0, src.to_str().unwrap(), vec![fx2])];
+    let b = AudioMixer::new(48000, 2).render_audio(&snap2, &dir).unwrap().samples;
+    let max_diff = a.iter().zip(&b).map(|(x, y)| (x - y).abs()).fold(0.0f32, f32::max);
+    assert!(max_diff < 1e-6, "identical param maps must produce identical export output (max diff {max_diff})");
 }

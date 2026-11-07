@@ -147,14 +147,19 @@ function installFakeShell(): FakeShell {
 			case "octavius_playback_sync_from_store":
 				return Promise.resolve(transport());
 
-			// Native audio sink — these commands resolve to `null` in Rust.
-			case "octavius_audio_load":
-			case "octavius_audio_play":
-			case "octavius_audio_pause":
-			case "octavius_audio_seek":
+			// Native audio session — the only playback authority.
+			case "octavius_audio_session_create":
+				return Promise.resolve({ clipCount: 0, durationMs: 0 });
+			case "octavius_audio_session_play":
+			case "octavius_audio_session_pause":
+			case "octavius_audio_session_seek":
+			case "octavius_audio_session_dispose":
 				return Promise.resolve(null);
-			case "octavius_audio_is_active":
+			case "octavius_audio_session_is_active":
+			case "octavius_audio_session_is_playing":
 				return Promise.resolve(true);
+			case "octavius_audio_session_playhead":
+				return Promise.resolve(0);
 
 			// Preview.
 			case "octavius_preview_config":
@@ -269,8 +274,8 @@ test("performing the transport gestures reaches every headlessly-drivable surfac
 			"the seek gesture must reach Rust",
 		);
 		assert.ok(
-			sent.includes("octavius_audio_play"),
-			"the audio leg must reach the native sink",
+			sent.includes("octavius_audio_session_play"),
+			"the audio leg must reach the native session",
 		);
 
 		// The surfaces the proof reports for these gestures.

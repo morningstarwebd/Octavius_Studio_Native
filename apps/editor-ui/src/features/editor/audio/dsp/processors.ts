@@ -923,18 +923,14 @@ registerProcessor('tube-compressor-processor', TubeCompressorProcessor);
 const registered = new WeakMap<BaseAudioContext, Promise<void>>();
 
 export function registerAudioDspProcessors(ctx: BaseAudioContext): Promise<void> {
-  let p = registered.get(ctx);
-  if (!p) {
-    const blob = new Blob([AUDIO_DSP_PROCESSOR_SOURCE], {
-      type: "application/javascript",
-    });
-    const url = URL.createObjectURL(blob);
-    p = ctx.audioWorklet
-      .addModule(url)
-      .finally(() => URL.revokeObjectURL(url));
-    registered.set(ctx, p);
-  }
-  return p;
+  // TypeScript DSP execution is not permitted in this configuration.
+  // All supported dynamics (Gain, EQ, Compression) are handled by the Rust rack.
+  // Unsupported effects must have a Rust implementation or be explicitly rejected.
+  throw new Error(
+    "[octavius] TypeScript DSP execution is not permitted. "+
+    "All audio effect processing is handled by the native Rust rack. "+
+    "To add a new effect, implement it in Rust and register through the native rack."
+  );
 }
 
 export type DspProcessorName =

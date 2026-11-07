@@ -1,7 +1,7 @@
 /**
- * Test helper mirroring the scheduler's value transform (schedule-webaudio.ts).
- * Kept separate so tests exercise the same math without importing Web Audio
- * scheduling code.
+ * Test helper mirroring the automation value transform (Rust rack binds the
+ * same UI-domain → DSP-domain mapping). Kept separate so tests exercise the
+ * math without importing any scheduling code.
  */
 export function applyTransform(
   v: number,

@@ -1,3 +1,4 @@
+pub mod analysis;
 pub mod automation;
 pub mod dsp;
 pub mod rack;
@@ -355,7 +356,10 @@ impl AudioMixer {
         })
     }
 
-    fn decode_audio_file(&self, path: &Path) -> Result<DecodedAudioData> {
+    /// Decode one stored audio file to interleaved PCM (symphonia first, the
+    /// shared ffmpeg fallback second). Public so `analysis` can reuse this one
+    /// decoder chain instead of growing a second one.
+    pub fn decode_audio_file(&self, path: &Path) -> Result<DecodedAudioData> {
         // Two decoders, in order of cost:
         //
         // 1. symphonia, in-process, which covers WAV, AIFF, FLAC, MP3, AAC,
@@ -644,10 +648,21 @@ fn inject_measurements(
         .map(|s| s.abs())
         .fold(0.0f32, f32::max);
     let peak_db = 20.0 * (peak.max(1e-6) as f64).log10();
+    // Per-channel peaks for unlinked peak-normalize (TS parity).
+    let peak_l_db = 20.0 * (l.iter().map(|s| s.abs()).fold(0.0f32, f32::max).max(1e-6) as f64).log10();
+    let peak_r_db = 20.0 * (r.iter().map(|s| s.abs()).fold(0.0f32, f32::max).max(1e-6) as f64).log10();
     for e in effects.iter_mut() {
         if e.kind == "normalize" && !e.params.contains_key("__measuredPeakDb") {
             e.params
                 .insert("__measuredPeakDb".into(), serde_json::json!(peak_db));
+        }
+        if e.kind == "normalize" && !e.params.contains_key("__measuredPeakL") {
+            e.params
+                .insert("__measuredPeakL".into(), serde_json::json!(peak_l_db));
+        }
+        if e.kind == "normalize" && !e.params.contains_key("__measuredPeakR") {
+            e.params
+                .insert("__measuredPeakR".into(), serde_json::json!(peak_r_db));
         }
         if e.kind == "loudness-normalize" && !e.params.contains_key("__measuredLufs") {
             let lufs = rack::measure_lufs_stereo(l, r, sample_rate as f64);
@@ -659,11 +674,152 @@ fn inject_measurements(
     }
 }
 
-struct DecodedAudioData {
-    sample_rate: u32,
-    channels: u16,
-    samples: Vec<f32>,
-    duration_secs: f64,
+/// One dry clip prepared for the live session path (octavius-playback's
+/// `AudioSession`): decode → resample → trim → rate → stereo, with the
+/// measurement-driven `__` params injected into the enabled effect list.
+///
+/// This is the per-clip pipeline of `render_audio` WITHOUT the rack/volume/
+/// fade legs — those are applied by the session so a live parameter change
+/// re-renders ONE clip, never the whole timeline. The two paths share decode,
+/// resample, trim and rate BY CONSTRUCTION (they call the same private
+/// helpers); keep the duplicated trim/rate/stereo block in sync with
+/// `render_audio` if that pipeline ever changes.
+#[derive(Debug, Clone)]
+pub struct PreparedDryClip {
+    pub clip_id: String,
+    /// Planar dry PCM, at this mixer's target sample rate.
+    pub l: Vec<f32>,
+    pub r: Vec<f32>,
+    /// Enabled effects for the clip, with `__measured*` params injected.
+    pub effects: Vec<ner_protocol::snapshot::Effect>,
+}
+
+impl AudioMixer {
+    /// Prepare ONE clip's dry PCM + measurement-injected effect list, mirroring
+    /// the per-clip leg of `render_audio` exactly. Returns `Ok(None)` when the
+    /// clip is not audible through this path (muted track, missing/unresolvable
+    /// source, decode failure, zero-length output) — the same skips
+    /// `render_audio` performs silently, kept as an explicit `None` so the
+    /// session can report a prepared-clip count.
+    pub fn prepare_dry_clip(
+        &self,
+        snapshot: &ExportSnapshot,
+        clip: &ner_protocol::snapshot::ExportClip,
+        assets_dir: &Path,
+    ) -> Result<Option<PreparedDryClip>> {
+        let is_video = clip.clip_type == "video";
+        if clip.clip_type != "audio" && !is_video {
+            return Ok(None);
+        }
+        let track_muted = snapshot
+            .tracks
+            .iter()
+            .find(|t| t.id == clip.track_id)
+            .map(|t| t.muted)
+            .unwrap_or(false);
+        if track_muted {
+            return Ok(None);
+        }
+        let Some(src_str) = clip.details.get("src").and_then(|v| v.as_str()) else {
+            return Ok(None);
+        };
+        let native = clip
+            .details
+            .get("nativePath")
+            .or_else(|| clip.details.get("native_path"))
+            .and_then(|v| v.as_str());
+        let Some(asset_path) = ner_decoder::resolve_media_path(src_str, native, assets_dir) else {
+            debug!("AudioSession: asset not found: {src_str}");
+            return Ok(None);
+        };
+        let decoded = match self.decode_audio_file(&asset_path) {
+            Ok(d) => d,
+            Err(e) => {
+                if is_video {
+                    debug!("AudioSession: video has no decodable audio {}: {e:#}", asset_path.display());
+                } else {
+                    warn!("AudioSession: failed to decode {}: {e:#}", asset_path.display());
+                }
+                return Ok(None);
+            }
+        };
+        let channels = decoded.channels.max(1);
+        let samples = if decoded.sample_rate != self.target_sample_rate {
+            self.resample(&decoded.samples, decoded.sample_rate, channels)?
+        } else {
+            decoded.samples
+        };
+        // Trim offset BEFORE rate manipulation (source-time domain).
+        let trim_offset_secs = clip.trim.from.max(0.0) / 1000.0;
+        let trim_samples = (trim_offset_secs * self.target_sample_rate as f64) as usize
+            * channels as usize;
+        let trimmed: Vec<f32> = if trim_samples < samples.len() {
+            samples[trim_samples..].to_vec()
+        } else {
+            Vec::new()
+        };
+        // Effective rate: (timeRemap/100) * playbackRate — static or keyframed.
+        let static_pr: f64 = clip
+            .details
+            .get("playbackRate")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1.0);
+        let static_tr_pct: f64 = clip
+            .details
+            .get("timeRemap")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(100.0);
+        let static_effective = ((static_tr_pct / 100.0) * static_pr.max(0.0)).max(0.0625);
+        let rate_auto = rack::automation_helpers::playback_rate_automation(snapshot, clip);
+        let tr_auto = rack::automation_helpers::time_remap_automation(snapshot, clip);
+        let needs_resample = (static_effective - 1.0).abs() > 1e-9
+            || rate_auto.is_some()
+            || tr_auto.is_some();
+        let rated = if needs_resample {
+            rack::automation_helpers::apply_effective_rate(
+                &trimmed,
+                channels,
+                static_pr,
+                static_tr_pct,
+                rate_auto.as_ref(),
+                tr_auto.as_ref(),
+                self.target_sample_rate as f64,
+            )
+        } else {
+            trimmed
+        };
+        let (l, r) = to_stereo(&rated, channels);
+        if l.is_empty() {
+            return Ok(None);
+        }
+        // Effect rack: enabled effects in clip order, video clips limited to
+        // audio kinds (same as render_audio), with __measured injection so
+        // measurement-driven stages see the same values the export path feeds.
+        let mut owned: Vec<ner_protocol::snapshot::Effect> = clip
+            .applied_effects
+            .iter()
+            .filter(|e| e.enabled)
+            .filter(|e| !is_video || rack::is_supported_kind(&e.kind))
+            .cloned()
+            .collect();
+        if !owned.is_empty() {
+            inject_measurements(&mut owned, &(l.clone(), r.clone()), self.target_sample_rate);
+        }
+        Ok(Some(PreparedDryClip {
+            clip_id: clip.id.clone(),
+            l,
+            r,
+            effects: owned,
+        }))
+    }
+}
+
+/// Decoded interleaved PCM plus its source format.
+pub struct DecodedAudioData {
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub samples: Vec<f32>,
+    pub duration_secs: f64,
 }
 
 #[cfg(test)]

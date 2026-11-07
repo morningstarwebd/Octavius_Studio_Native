@@ -123,13 +123,27 @@ pub fn build_rack(
                 Box::new(Gain { linked })
             }
             "normalize" => {
-                let measured = pj(params, "__measuredPeakDb", -6.0);
                 let target = pj(params, "targetPeakDb", -1.0);
                 let max_boost = pj(params, "maxBoostDb", 24.0);
                 let max_cut = pj(params, "maxCutDb", 36.0);
-                let raw = target - measured;
-                let g = db_to_gain(raw.clamp(-max_cut, max_boost));
-                Box::new(StaticGain { gain: g })
+                let linked = pb(params, "normalizeChannelsTogether", true);
+                let gain_for = |measured: f64| {
+                    let raw = target - measured;
+                    db_to_gain(raw.clamp(-max_cut, max_boost))
+                };
+                if linked {
+                    let g = gain_for(pj(params, "__measuredPeakDb", -6.0));
+                    Box::new(Normalize { gain_l: g, gain_r: g })
+                } else {
+                    // Unlinked: independent per-channel gains (TS parity).
+                    // Measurement injection supplies per-channel peaks in
+                    // the session path; export injection does too. Missing
+                    // per-channel values fall back to the linked measurement.
+                    let linked_meas = pj(params, "__measuredPeakDb", -6.0);
+                    let gl = gain_for(pj(params, "__measuredPeakL", linked_meas));
+                    let gr = gain_for(pj(params, "__measuredPeakR", linked_meas));
+                    Box::new(Normalize { gain_l: gl, gain_r: gr })
+                }
             }
             "loudness-normalize" => {
                 let measured = pj(params, "__measuredLufs", -18.0);
@@ -299,11 +313,10 @@ pub fn build_rack(
                 spread_oct: pj(params, "spread", 50.0) / 50.0,
             }),
             "graphic-eq" => Box::new(GraphicEq {
-                band_count: match ps(params, "bands", "30").as_str() {
-                    "10" => 10,
-                    "20" => 20,
-                    _ => 30,
-                },
+                // Canonical frontend contract is 30 bands (b1..b30 +
+                // masterGainDb). Legacy "bands" values (10/20) are ignored;
+                // the GraphicEq stage itself clamps to 30.
+                band_count: 30,
             }),
             "multitap-delay" => Box::new(MultitapDelay),
             "analog-delay" => Box::new(AnalogDelay {
