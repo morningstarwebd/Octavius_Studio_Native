@@ -29,7 +29,7 @@
  *   - "high"    — best correlation, more CPU
  */
 
-import { wsola, type WsolaQuality } from "./wsola";
+import type { WsolaQuality } from "./wsola";
 import { defaultAudioParams, getAudioEffectDef } from "../../data/audio-effects";
 
 export interface TimeStretchParams {
@@ -97,29 +97,14 @@ export function applyTimeStretchToClip(
   }
 
   // Path B: pitch-preserved WSOLA pre-render.
-  const chans: Float32Array[] = [];
-  for (let c = 0; c < source.numberOfChannels; c++) {
-    chans.push(new Float32Array(source.getChannelData(c)));
-  }
-  const res = wsola(chans, source.sampleRate, { stretch, quality });
-
-  // Build an AudioBuffer from the WSOLA output. We use an OfflineAudioContext
-  // to allocate a real AudioBuffer (the host's AudioContext is also OK, but
-  // this avoids stealing from a live graph).
-  const outLen = res.outLength;
-  const out = new (globalThis as any).AudioBuffer({
-    numberOfChannels: res.channels.length,
-    length: outLen,
-    sampleRate: source.sampleRate,
-  });
-  for (let c = 0; c < res.channels.length; c++) {
-    out.copyToChannel(res.channels[c], c, 0);
-  }
-
-  return {
-    source: out,
-    durationSec: outLen / source.sampleRate,
-    playbackRate: 1,
-    prerendered: true,
-  };
+  // WSOLA is not yet implemented in Rust; report unsupported explicitly
+  // rather than silently falling back. The host should surface this to the
+  // user as a developer-facing refusal rather than doubling audio.
+  // TODO: remove this guard and enable the wsola() call when a native
+  // implementation is available (see rust/export/crates/audio/src/analysis/).
+  throw new Error(
+    "[octavius] time-stretch pitch-preserved (WSOLA) is not yet supported natively. " +
+    "This is a developer-gated feature: add a Rust WSOLA implementation " +
+    "or select non-pitch-preserving stretch.",
+  );
 }
