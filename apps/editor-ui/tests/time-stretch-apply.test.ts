@@ -11,8 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { applyTimeStretchToClip } from "../src/features/editor/audio/time-stretch/apply";
-import { sineTone, percussivePattern, stereoL_R } from "../src/features/editor/audio/measure/fixtures";
-import { measurePeak, measurePitch } from "../src/features/editor/audio/measure/analyze";
+import { sineTone } from "../src/features/editor/audio/measure/fixtures";
 
 const SR = 48000;
 const FIXTURE_SEC = 1.0;
@@ -76,58 +75,33 @@ test("applyTimeStretchToClip: preservePitch=false, 50% speed → playbackRate=0.
   assert.ok(Math.abs(r.durationSec - 2.0) < 0.001);
 });
 
-test("applyTimeStretchToClip: preservePitch=true, 50% speed → re-render, duration 2×", () => {
+/**
+ * Pitch-preserved WSOLA is a browser-DSP implementation that has been retired:
+ * Rust is the only audio authority, and it does not implement native WSOLA yet.
+ * The contract is therefore an explicit refusal, never a silent browser
+ * fallback. When the native implementation lands, restore the execution
+ * assertions from this test's git history against the native path.
+ */
+test("applyTimeStretchToClip: preservePitch=true fails explicitly instead of running browser WSOLA", () => {
   const fx = sineTone({ freq: 440, durationSec: FIXTURE_SEC, sampleRate: SR, amplitude: 0.7 });
   const buf = fixtureToAudioBuffer(fx);
-  const r = applyTimeStretchToClip(buf, { speedPct: 50, preservePitch: true });
-  assert.equal(r.prerendered, true);
-  assert.equal(r.playbackRate, 1);
-  assert.notEqual(r.source, buf);
-  // Duration: 1 sec * 2 = 2 sec.
-  assert.ok(Math.abs(r.durationSec - 2.0) < 0.05, `durationSec=${r.durationSec}`);
-});
-
-test("applyTimeStretchToClip: preservePitch=true, 200% speed → re-render, duration 0.5×", () => {
-  const fx = sineTone({ freq: 440, durationSec: FIXTURE_SEC, sampleRate: SR, amplitude: 0.7 });
-  const buf = fixtureToAudioBuffer(fx);
-  const r = applyTimeStretchToClip(buf, { speedPct: 200, preservePitch: true });
-  assert.equal(r.prerendered, true);
-  assert.ok(Math.abs(r.durationSec - 0.5) < 0.05);
-});
-
-test("applyTimeStretchToClip: pitch is preserved through preservePitch=true path", () => {
-  const fx = sineTone({ freq: 440, durationSec: FIXTURE_SEC, sampleRate: SR, amplitude: 0.7 });
-  const buf = fixtureToAudioBuffer(fx);
-  const r = applyTimeStretchToClip(buf, { speedPct: 50, preservePitch: true, quality: "balanced" });
-  const p = measurePitch(r.source);
-  assert.ok(p.hz !== null && Math.abs(p.hz! - 440) < 15, `pitch ${p.hz}`);
-});
-
-test("applyTimeStretchToClip: quality=high uses a larger analysis window than quality=draft", () => {
-  const fx = sineTone({ freq: 440, durationSec: FIXTURE_SEC, sampleRate: SR, amplitude: 0.7 });
-  const buf = fixtureToAudioBuffer(fx);
-  const draft = applyTimeStretchToClip(buf, { speedPct: 200, preservePitch: true, quality: "draft" });
-  const high = applyTimeStretchToClip(buf, { speedPct: 200, preservePitch: true, quality: "high" });
-  // Both should be valid buffers; the WSOLA window difference is internal.
-  assert.ok(draft.source.length > 0);
-  assert.ok(high.source.length > 0);
-});
-
-test("applyTimeStretchToClip: percussive material does not produce NaN/Inf in pre-render", () => {
-  const fx = percussivePattern({ durationSec: 0.5, sampleRate: SR });
-  const buf = fixtureToAudioBuffer(fx);
-  const r = applyTimeStretchToClip(buf, { speedPct: 50, preservePitch: true });
-  const data = r.source.getChannelData(0);
-  for (let i = 0; i < data.length; i++) {
-    assert.ok(isFinite(data[i]), `NaN/Inf at ${i}`);
+  const cases: Array<{
+    speedPct: number;
+    preservePitch: boolean;
+    quality?: "draft" | "balanced" | "high";
+  }> = [
+    { speedPct: 50, preservePitch: true },
+    { speedPct: 200, preservePitch: true },
+    { speedPct: 50, preservePitch: true, quality: "draft" },
+    { speedPct: 50, preservePitch: true, quality: "high" },
+  ];
+  for (const params of cases) {
+    assert.throws(
+      () => applyTimeStretchToClip(buf, params),
+      /time-stretch pitch-preserved \(WSOLA\) is not yet supported natively/,
+      JSON.stringify(params),
+    );
   }
-});
-
-test("applyTimeStretchToClip: stereo source produces 2-channel output", () => {
-  const fx = stereoL_R({ durationSec: 0.5, leftHz: 440, rightHz: 660, sampleRate: SR });
-  const buf = fixtureToAudioBuffer(fx);
-  const r = applyTimeStretchToClip(buf, { speedPct: 50, preservePitch: true });
-  assert.equal(r.source.numberOfChannels, 2);
 });
 
 test("applyTimeStretchToClip: speedPct out of range is clamped to [25, 400]", () => {
