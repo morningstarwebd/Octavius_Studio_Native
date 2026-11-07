@@ -5,9 +5,10 @@
  * clip and produces AutomationLanes (specs/AUDIO_DSP_CONTRACT.md §4).
  *
  * The resolver is PURE with respect to rendering: it never touches AudioNodes.
- * Both runners consume its output — preview (schedule-webaudio.ts) and export
- * (AutomationSchedule attached to compileClipEffects options, consumed by the
- * Rust rack through the snapshot's keyframesByClip).
+ * Automation now executes ONLY in Rust: the native rack consumes the same
+ * resolved parameter semantics through the snapshot's `keyframesByClip`.
+ * `resolveClipLanes`/`sampleLane` remain the shared UI/test resolver for
+ * keyframe visualization and parameter sampling.
  */
 
 import type { AutomationLane, AutomationLanePoint, LaneInterpolation } from "./types";
