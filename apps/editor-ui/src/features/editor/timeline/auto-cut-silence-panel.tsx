@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 /**
  * auto-cut-silence-panel.tsx â€” Redesigned Dialog for Smart Auto Cut Silence
@@ -19,9 +19,9 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Play, Scissors, Square } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPreviewBuffer, playAudioBuffer } from "../engine/audio-preview";
+import { AlertCircle, Scissors } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { measureClipSpeechWindows } from "../engine/silence-native";
 import { setPlayhead } from "../engine/commands";
 import { engineStore } from "../engine/engine-core";
 import { applyAutoCutSilence, formatTime } from "../engine/silence-apply";
@@ -34,7 +34,6 @@ import {
 import { rethreshold } from "../engine/silence-rethreshold";
 import type {
 	CutPlan,
-	FadeConfig,
 	PreviewRegion,
 	SilenceAnalysisResult,
 } from "../engine/silence-types";
@@ -72,14 +71,8 @@ export default function AutoCutSilencePanel({
 	const [result, setResult] = useState<SilenceAnalysisResult | null>(null);
 	const [previewRegions, setPreviewRegions] = useState<PreviewRegion[]>([]);
 	const [error, setError] = useState<string | null>(null);
-	const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
+	const [peaks, setPeaks] = useState<Float32Array | null>(null);
 
-	// â”€â”€ Playback state â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-	const [isPlaying, setIsPlaying] = useState(false);
-	const [isOriginalPlaying, setIsOriginalPlaying] = useState(false);
-	const [playheadMs, setPlayheadMs] = useState(-1);
-	const previewStopRef = useRef<(() => void) | null>(null);
-	const originalStopRef = useRef<(() => void) | null>(null);
 
 	// Get clip from engine store
 	const clip = useMemo(() => {
@@ -93,38 +86,12 @@ export default function AutoCutSilencePanel({
 		return clip.display.to - clip.display.from;
 	}, [clip]);
 
-	// â”€â”€ Decode and cache audio buffer â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-	const decodeAudio = useCallback(
-		async (sourceUrl: string): Promise<AudioBuffer> => {
-			const ctx = new (
-				window.AudioContext || (window as any).webkitAudioContext
-			)();
-			try {
-				const response = await fetch(sourceUrl);
-				if (!response.ok) {
-					throw new Error(`Failed to fetch audio: ${response.status}`);
-				}
-				const arrayBuffer = await response.arrayBuffer();
-				return await ctx.decodeAudioData(arrayBuffer);
-			} finally {
-				ctx.close();
-			}
-		},
-		[],
-	);
-
-	// â”€â”€ Auto-analyze on mount â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+	// --- Native measurement + analysis (no browser decode) ---
 	const runAnalysis = useCallback(async () => {
-		const src = clip?.details?.src as string | undefined;
-		if (!src) {
-			setError("No audio source found on this clip.");
-			return;
-		}
-
 		setIsAnalyzing(true);
 		setError(null);
 		setProgress(0);
-		setStatusText("Starting analysis...");
+		setStatusText("Measuring audio natively...");
 		setThresholdDb(-38);
 		setTrimStartMs(0);
 		setTrimEndMs(0);
@@ -132,16 +99,27 @@ export default function AutoCutSilencePanel({
 		setFadeOutMs(0);
 
 		try {
-			const [analysisResult, decodedBuffer] = await Promise.all([
-				analyzeClipSpeechIslands(clipId, src, "balanced", (p, s) => {
+			const measured = await measureClipSpeechWindows(
+				{
+					assetId: clip?.assetId,
+					details: clip?.details as Record<string, unknown> | undefined,
+				},
+				clipDurationMs || 0,
+			);
+			setPeaks(measured.peaks);
+			setProgress(60);
+			setStatusText("Detecting speech islands...");
+			const analysisResult = await analyzeClipSpeechIslands(
+				clipId,
+				"balanced",
+				measured.windows,
+				(p, s) => {
 					setProgress(p);
 					setStatusText(s);
-				}),
-				decodeAudio(src),
-			]);
+				},
+			);
 
 			setResult(analysisResult);
-			setAudioBuffer(decodedBuffer);
 			setPreviewRegions(
 				buildPreviewRegions(
 					analysisResult,
@@ -156,18 +134,15 @@ export default function AutoCutSilencePanel({
 		}
 	}, [
 		clipId,
-		clip?.details?.src,
+		clip?.assetId,
+		clip?.details,
 		clip?.display?.from,
 		clip?.display?.to,
-		decodeAudio,
+		clipDurationMs,
 	]);
 
 	useEffect(() => {
 		runAnalysis();
-		return () => {
-			previewStopRef.current?.();
-			originalStopRef.current?.();
-		};
 	}, []);
 
 	// â”€â”€ Live re-threshold when slider changes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -261,174 +236,14 @@ export default function AutoCutSilencePanel({
 		);
 	}, []);
 
-	// â”€â”€ Stop all playback â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-	const stopAllPlayback = useCallback(() => {
-		previewStopRef.current?.();
-		previewStopRef.current = null;
-		setIsPlaying(false);
-		originalStopRef.current?.();
-		originalStopRef.current = null;
-		setIsOriginalPlaying(false);
-		setPlayheadMs(-1);
-	}, []);
-
-	// â”€â”€ Preview edited audio with playhead â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-	const handlePreviewToggle = useCallback(() => {
-		if (isPlaying) {
-			stopAllPlayback();
-			return;
-		}
-
-		stopAllPlayback();
-		if (!audioBuffer) return;
-
-		const fade: FadeConfig = { fadeInMs, fadeOutMs };
-		const previewBuf = createPreviewBuffer(audioBuffer, trimmedRegions, fade);
-		if (!previewBuf) return;
-
-		const previewDurationMs = previewBuf.duration * 1000;
-
-		// Build a mapping: preview time â†’ original time
-		// Each keep region maps a segment of preview time to original time
-		const keepRegions = trimmedRegions
-			.filter((r) => r.action === "keep" || r.excluded)
-			.sort((a, b) => a.startMs - b.startMs);
-
-		const segmentOffsets: {
-			previewStart: number;
-			originalStart: number;
-			duration: number;
-		}[] = [];
-		let previewOffset = 0;
-		for (const region of keepRegions) {
-			const dur = region.endMs - region.startMs;
-			segmentOffsets.push({
-				previewStart: previewOffset,
-				originalStart: region.startMs,
-				duration: dur,
-			});
-			previewOffset += dur;
-		}
-
-		// Map preview time â†’ original time (for playhead positioning)
-		const mapPreviewToOriginal = (previewMs: number): number => {
-			for (const seg of segmentOffsets) {
-				if (
-					previewMs >= seg.previewStart &&
-					previewMs < seg.previewStart + seg.duration
-				) {
-					return seg.originalStart + (previewMs - seg.previewStart);
-				}
-			}
-			// Past the last segment
-			if (segmentOffsets.length > 0) {
-				const last = segmentOffsets[segmentOffsets.length - 1];
-				return last.originalStart + last.duration;
-			}
-			return 0;
-		};
-
-		setPlayheadMs(0);
-
-		const { stop } = playAudioBuffer(
-			previewBuf,
-			() => {
-				setIsPlaying(false);
-				setPlayheadMs(-1);
-				previewStopRef.current = null;
-			},
-			(currentMs) => {
-				setPlayheadMs(mapPreviewToOriginal(currentMs));
-			},
-		);
-
-		previewStopRef.current = stop;
-		setIsPlaying(true);
-	}, [
-		audioBuffer,
-		trimmedRegions,
-		fadeInMs,
-		fadeOutMs,
-		isPlaying,
-		stopAllPlayback,
-	]);
-
 	// â”€â”€ Threshold slider change â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 	const handleThresholdChange = useCallback((value: number) => {
 		setThresholdDb(value);
 	}, []);
 
-	// â”€â”€ Play original audio (no cuts) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-	const handleOriginalToggle = useCallback(() => {
-		if (isOriginalPlaying) {
-			originalStopRef.current?.();
-			originalStopRef.current = null;
-			setIsOriginalPlaying(false);
-			return;
-		}
-
-		stopAllPlayback();
-		if (!audioBuffer) return;
-
-		const startMs = trimStartMs;
-		const endMs =
-			clipDurationMs > 0
-				? clipDurationMs - trimEndMs
-				: audioBuffer.duration * 1000;
-		const durationMs = endMs - startMs;
-
-		const sampleRate = audioBuffer.sampleRate;
-		const channels = audioBuffer.numberOfChannels;
-		const startSample = Math.floor((startMs / 1000) * sampleRate);
-		const length = Math.floor((durationMs / 1000) * sampleRate);
-
-		if (length <= 0) return;
-
-		const outputBuffer = new AudioBuffer({
-			length: Math.min(length, audioBuffer.length - startSample),
-			numberOfChannels: channels,
-			sampleRate,
-		});
-
-		for (let ch = 0; ch < channels; ch++) {
-			const sourceData = audioBuffer.getChannelData(ch);
-			const outputData = outputBuffer.getChannelData(ch);
-			outputData.set(
-				sourceData.subarray(startSample, startSample + outputBuffer.length),
-			);
-		}
-
-		// Map playback time â†’ original time for playhead
-		setPlayheadMs(startMs);
-
-		const { stop } = playAudioBuffer(
-			outputBuffer,
-			() => {
-				setIsOriginalPlaying(false);
-				setPlayheadMs(-1);
-				originalStopRef.current = null;
-			},
-			(currentMs) => {
-				setPlayheadMs(startMs + currentMs);
-			},
-		);
-
-		originalStopRef.current = stop;
-		setIsOriginalPlaying(true);
-	}, [
-		audioBuffer,
-		clipDurationMs,
-		trimStartMs,
-		trimEndMs,
-		isOriginalPlaying,
-		stopAllPlayback,
-	]);
-
 	// â”€â”€ Apply cuts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 	const handleApply = useCallback(async () => {
 		if (!clip || !result) return;
-
-		stopAllPlayback();
 
 		const removeRegions = cutPlan.regions
 			.filter((r) => r.action === "remove" && !r.excluded)
@@ -465,7 +280,7 @@ export default function AutoCutSilencePanel({
 		}
 
 		onClose();
-	}, [clip, result, cutPlan, onClose, stopAllPlayback]);
+	}, [clip, result, cutPlan, onClose]);
 
 	// â”€â”€ Error states â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 	if (!clip) {
@@ -632,7 +447,7 @@ export default function AutoCutSilencePanel({
 					{/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 					   SECTION 4: Interactive Waveform + Fade Controls
 					   â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */}
-					{result && !isAnalyzing && audioBuffer && (
+					{result && !isAnalyzing && peaks && (
 						<div className="space-y-3 min-w-0">
 							<div className="flex items-center justify-between gap-2">
 								<Label className="text-[13px] font-medium text-[#9A9AA3] shrink-0">
@@ -656,13 +471,13 @@ export default function AutoCutSilencePanel({
 
 							<div className="rounded-xl overflow-hidden border border-white/[0.06] bg-[#0E0E12] w-full">
 								<InteractiveWaveform
-									audioBuffer={audioBuffer}
+									peaks={peaks}
 									regions={trimmedRegions}
 									totalDurationMs={clipDurationMs}
 									trimStartMs={trimStartMs}
 									trimEndMs={trimEndMs}
-									playheadMs={playheadMs}
-									isPlaying={isPlaying}
+									playheadMs={-1}
+									isPlaying={false}
 									fadeInMs={fadeInMs}
 									fadeOutMs={fadeOutMs}
 									onTrimChange={(start, end) => {
@@ -670,9 +485,6 @@ export default function AutoCutSilencePanel({
 										setTrimEndMs(end);
 									}}
 									onRegionToggle={toggleRegion}
-									onSeek={(ms) => {
-										if (!isPlaying) setPlayheadMs(ms);
-									}}
 								/>
 							</div>
 
@@ -740,51 +552,15 @@ export default function AutoCutSilencePanel({
 						</div>
 					)}
 
-					{/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-					   SECTION 5: Audio Preview (Original + Edited)
-					   â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */}
-					{result && !isAnalyzing && audioBuffer && (
-						<div className="flex gap-2">
-							<Button
-								onClick={handleOriginalToggle}
-								className="flex-1 h-9 rounded-lg font-medium text-[13px] flex items-center justify-center gap-2 transition-[color,background-color,border-color] duration-150 bg-white/[0.04] text-[#9A9AA3] border border-white/[0.06] hover:bg-white/[0.06] hover:text-[#EAEAEA]"
-							>
-								{isOriginalPlaying ? (
-									<>
-										<Square className="w-3.5 h-3.5" />
-										Stop Original
-									</>
-								) : (
-									<>
-										<Play className="w-3.5 h-3.5" />
-										Play Original
-									</>
-								)}
-							</Button>
-							<Button
-								onClick={handlePreviewToggle}
-								disabled={cutPlan.cutCount === 0}
-								className={`
-									flex-1 h-9 rounded-lg font-medium text-[13px] flex items-center justify-center gap-2 transition-[color,background-color,border-color] duration-150
-									${
-										isPlaying
-											? "bg-[#C5AEFF]/15 text-[#C5AEFF] border border-[#C5AEFF]/30 hover:bg-[#C5AEFF]/20"
-											: "bg-[#C5AEFF]/10 text-[#C5AEFF] border border-[#C5AEFF]/20 hover:bg-[#C5AEFF]/15"
-									}
-								`}
-							>
-								{isPlaying ? (
-									<>
-										<Square className="w-3.5 h-3.5" />
-										Stop Edited
-									</>
-								) : (
-									<>
-										<Play className="w-3.5 h-3.5" />
-										Play Edited
-									</>
-								)}
-							</Button>
+					{/* SECTION 5: Audio Preview (engine spliced monitor unavailable) */}
+					{result && !isAnalyzing && (
+						<div className="flex items-start gap-2 bg-[#18181D] border border-white/[0.05] text-[#9A9AA3] p-3 rounded-xl text-[11px]">
+							<AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#C5AEFF]" />
+							<span>
+								Edited-audio preview needs an engine-side spliced monitor, which
+								the native audio engine does not expose. Apply the cuts and use
+								timeline playback to hear the result.
+							</span>
 						</div>
 					)}
 				</div>
