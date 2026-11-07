@@ -11,6 +11,7 @@
 
 pub mod audio_chain;
 pub mod audio_export;
+pub mod audio_session;
 pub mod audio_sink;
 #[cfg(test)]
 mod color_chain;
