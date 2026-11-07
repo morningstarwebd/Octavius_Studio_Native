@@ -24,7 +24,8 @@ impl Stage for Chorus {
         let mut out_r = vec![0.0f32; n];
         for i in 0..n {
             let t_ms = i as f64 / sr * 1000.0;
-            let rate = auto.value("rateHz", t_ms, 1.5).max(0.0);
+            // `rateHz` is a `freq`-domain binding in the editor.
+            let rate = auto.value_freq("rateHz", t_ms, 1.5).max(0.0);
             let mix = (auto.value("mixPct", t_ms, 40.0) / 100.0).clamp(0.0, 1.0) as f32;
             let step = rate / sr.max(1.0);
             // Host graph: base 25 ms L, 25 ms + spread R; ±depthMs swing.
@@ -70,7 +71,8 @@ impl Stage for Flanger {
         let mut out_r = vec![0.0f32; n];
         for i in 0..n {
             let t_ms = i as f64 / sr * 1000.0;
-            let rate = auto.value("rateHz", t_ms, 0.5).max(0.0);
+            // `rateHz` is a `freq`-domain binding in the editor.
+            let rate = auto.value_freq("rateHz", t_ms, 0.5).max(0.0);
             let fb = (auto.value("feedbackPct", t_ms, 45.0) / 100.0).clamp(0.0, 0.9) as f32;
             let mix = (auto.value("mixPct", t_ms, 50.0) / 100.0).clamp(0.0, 1.0) as f32;
             let depth_ms = auto.value("depthPct", t_ms, 50.0) / 100.0 * 2.0;
@@ -126,7 +128,8 @@ impl Stage for Phaser {
         let mut out_r = vec![0.0f32; n];
         for i in 0..n {
             let t_ms = i as f64 / sr * 1000.0;
-            let rate = auto.value("rateHz", t_ms, 0.8).max(0.0);
+            // `rateHz` is a `freq`-domain binding in the editor.
+            let rate = auto.value_freq("rateHz", t_ms, 0.8).max(0.0);
             let depth = (auto.value("depthPct", t_ms, 60.0) / 100.0).clamp(0.0, 1.0);
             let fb = (auto.value("feedbackPct", t_ms, 30.0) / 100.0).clamp(0.0, 0.9) as f32;
             let mix = (auto.value("mixPct", t_ms, 50.0) / 100.0).clamp(0.0, 1.0) as f32;
@@ -480,11 +483,10 @@ pub struct Saturation;
 impl Stage for Saturation {
     fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
         let mode = ps(&EMPTY, "mode", "soft-clip");
+        // Drive/Bias are NOT animatable in the editor (no `animatable` flag, no
+        // automation binding), so they stay build-time constants here.
         let drive = (auto.value2("drive", 20.0) / 100.0) as f32;
         let bias = (auto.value2("bias", 0.0) / 100.0) as f32;
-        let mix = (auto.value2("mixPct", 100.0) / 100.0) as f32;
-        let out_gain = db_to_gain(auto.value2("outputGainDb", 0.0)) as f32;
-        let tone_hz = auto.value2("toneHz", 12000.0);
         let d = 1.0 + drive.max(0.0).min(1.0) * 9.0;
         let shape = |x: f32| -> f32 {
             let xd = (x * d + bias).clamp(-2.0, 2.0);
@@ -517,12 +519,35 @@ impl Stage for Saturation {
                 _ => xd.tanh(), // soft-clip
             }
         };
-        let mut tone = Biquad::new(BiquadType::LowPass, tone_hz, 0.7, 0.0, sr);
-        for i in 0..buf.len() {
-            let y = shape(buf.l[i]);
-            let y2 = shape(buf.r[i]);
-            buf.l[i] = (mix * tone.tick(y) + (1.0 - mix) * y) * out_gain;
-            buf.r[i] = (mix * tone.tick(y2) + (1.0 - mix) * y2) * out_gain;
+        // Tone (frequency domain), Mix and Output gain ARE animatable: refresh
+        // them per 128-frame block, re-coefficienting the low-pass WITHOUT
+        // resetting its state (per-block, never per-sample — contract §7).
+        let mut tone = Biquad::new(
+            BiquadType::LowPass,
+            auto.value_freq("toneHz", 0.0, 12000.0),
+            0.7,
+            0.0,
+            sr,
+        );
+        for start in (0..buf.len()).step_by(BLOCK) {
+            let t_ms = start as f64 / sr * 1000.0;
+            let end = (start + BLOCK).min(buf.len());
+            let tone_hz = auto.value_freq("toneHz", t_ms, 12000.0);
+            tone.set_coeffs(crate::dsp::rbj_coeffs(
+                BiquadType::LowPass,
+                tone_hz,
+                0.7,
+                0.0,
+                sr,
+            ));
+            let mix = (auto.value("mixPct", t_ms, 100.0) / 100.0) as f32;
+            let out_gain = db_to_gain(auto.value("outputGainDb", t_ms, 0.0)) as f32;
+            for i in start..end {
+                let y = shape(buf.l[i]);
+                let y2 = shape(buf.r[i]);
+                buf.l[i] = (mix * tone.tick(y) + (1.0 - mix) * y) * out_gain;
+                buf.r[i] = (mix * tone.tick(y2) + (1.0 - mix) * y2) * out_gain;
+            }
         }
     }
 }
