@@ -29,10 +29,12 @@ pub mod selectors;
 pub mod silence_types;
 pub mod text;
 pub mod time;
+pub mod timebase;
 pub mod timeline_ops;
 pub mod transitions;
 pub mod transitions_registry;
 
 pub use history::History;
-pub use model::{create_empty_project, Clip, Project, Track};
+pub use model::{create_empty_project, Clip, Project, Sequence, Track};
 pub use reducer::{is_undoable, reduce};
+pub use timebase::{SequenceTimebase, TimebaseError};
