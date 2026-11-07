@@ -1,24 +1,23 @@
 /**
  * bridge/native-audio-transport.ts
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Typed client over the native audio SESSION (`octavius_audio_session_*`).
  *
- * Native audio-transport surface (plan V2 Phase 9 shell).
+ * WHAT CHANGED (audio cleanup campaign)
+ * -------------------------------------
+ * This client used to expose TWO layers: the legacy cpal sink
+ * (`octavius_audio_load/play/pause/seek/set_volume/set_fade/playhead`) and the
+ * per-clip session. The TypeScript audio execution path is gone, so the legacy
+ * sink leg is gone with it: the session is the only playback authority and the
+ * only thing this module drives.
  *
- * WHAT THIS IS
- * ------------
- * Injectable client over the EXISTING audio-transport endpoints
- * (`octavius_audio_load/play/pause/seek/set_volume/playhead/is_active` in
- * apps/desktop/src-tauri/src/lib.rs): cpal sink control + playhead reads.
- * Rack DSP stays parked (E2); this module never touches effect math.
- *
- * SCOPE NOTE: output routing is now WIRED (driveNativeAudio alongside the
- * video transport with explicit WebAudio mute arbitration — see
- * player/native-audio-driver.ts). Rack DSP stays parked (E2); this module
- * never touches effect math.
- *
- * CONVENTIONS: gate-visible literals, off-shell nulls, rejections propagate.
+ * Every call resolves `null` off-shell (native audio unavailable). There is
+ * deliberately NO TypeScript DSP fallback anywhere behind this client — callers
+ * surface a typed `NativeAudioUnsupportedError` instead.
  */
 
 import { invokeNative } from "./native-event-bridge";
+import { fromNativeRejection } from "./native-audio-errors";
 
 /** The injectable IPC entry point, so the client is testable without Tauri. */
 export type NativeInvoke = <T>(
@@ -26,34 +25,122 @@ export type NativeInvoke = <T>(
 	args?: Record<string, unknown>,
 ) => Promise<T> | null;
 
+/** Summary returned by `octavius_audio_session_create`. */
+export interface NativeAudioSessionInfo {
+	/** Audible clips prepared (muted / unresolvable clips are skipped). */
+	clipCount: number;
+	/** Playable timeline length in milliseconds. */
+	durationMs: number;
+}
+
+/** `[min, max]` per waveform column. */
+export type NativeWaveColumn = [number, number];
+
+/** Live measurement of the session mix at the cursor (`session_tap`). */
+export interface NativeSessionTap {
+	sampleRate: number;
+	positionMs: number;
+	playing: boolean;
+	frames: number;
+	/** Post-rack, post-fade, post-master-volume. */
+	left: NativeWaveColumn[];
+	right: NativeWaveColumn[];
+	peakDb: number | null;
+	rmsDb: number | null;
+	leftRmsDb: number | null;
+	rightRmsDb: number | null;
+	correlation: number | null;
+	stereoWidth: number | null;
+	spectrumDb: number[] | null;
+	spectrumBinHz: number | null;
+	hasSignal: boolean;
+}
+
+/** One clip's rendered evidence (`session_clip_preview`). */
+export interface NativeClipPreview {
+	clipId: string;
+	sampleRate: number;
+	frames: number;
+	/** Measurement of the clip's dry source. */
+	sourcePeakDb: number | null;
+	sourceLufs: number | null;
+	/** Measurement of the rendered output after the requested rack. */
+	outputPeakDb: number | null;
+	outputRmsDb: number | null;
+	outputLufs: number | null;
+	peaks: NativeWaveColumn[];
+}
+
+/** A single effect, as the native rack receives it. */
+export interface NativeEffectPayload {
+	id: string;
+	kind: string;
+	params: Record<string, unknown>;
+	enabled: boolean;
+}
+
 /**
- * Routes audio-transport intents to the native engine.
+ * Routes audio-transport intents to the native session.
  *
- * Pure with respect to app state — output routing decisions belong to the
- * future routing slice, not to this client.
+ * Pure with respect to app state — routing decisions belong to the driver.
  */
 export interface NativeAudioTransport {
-	/** Point the sink at an assets directory. */
-	load(assetsDir: string): Promise<null>;
-	/** Start the sink. */
-	play(): Promise<null>;
-	/** Pause the sink. */
-	pause(): Promise<null>;
-	/** Seek the sink (ms). */
-	seek(timeMs: number): Promise<null>;
-	/** Master sink volume 0–1. */
-	setVolume(volume01: number): Promise<null>;
+	/** Create (or replace) the native session for the active project. */
+	sessionCreate(assetsDir: string): Promise<NativeAudioSessionInfo | null>;
+	/** Start (or resume) the session. */
+	sessionPlay(): Promise<null>;
+	/** Park the session (device keeps running, emits silence). */
+	sessionPause(): Promise<null>;
+	/** Seek the session (ms). Cursor move only — no re-render. */
+	sessionSeek(timeMs: number): Promise<null>;
+	/** Current session playhead (ms). */
+	sessionPlayhead(): Promise<number | null>;
+	/** Whether the session holds audible clips. */
+	sessionIsActive(): Promise<boolean | null>;
+	/** Whether the session transport is armed. */
+	sessionIsPlaying(): Promise<boolean | null>;
 	/**
-	 * Transport-gain fade ramps (ms). Linear in/out on the native pull —
-	 * the native side of the TS export `linearRamp` preview fades.
-	 * Per-clip fade-curve mapping is follow-up (no commit path exists yet);
-	 * this leg is API-complete for the routing slice.
+	 * Live-update one numeric effect parameter on one clip. Non-numeric
+	 * (string/enum/boolean) values are rejected as `unsupported:non-numeric-param`.
 	 */
-	setFade(fadeInMs: number, fadeOutMs: number): Promise<null>;
-	/** Current sink playhead (ms). */
-	playhead(): Promise<number | null>;
-	/** Whether the sink is active. */
-	isActive(): Promise<boolean | null>;
+	sessionSetEffectParam(
+		clipId: string,
+		effectId: string,
+		param: string,
+		value: number,
+	): Promise<null>;
+	/** Live-update one clip's volume (percent). */
+	sessionSetClipVolume(clipId: string, volumePct: number): Promise<null>;
+	/** Master session volume (0..1). */
+	sessionSetVolume(volume01: number): Promise<null>;
+	/**
+	 * Replace one clip's automation (keyframe) tracks without rebuilding the
+	 * project mix. `tracks` is that clip's complete `keyframesByClip[clipId]`
+	 * map (`effect.{effectId}.{param}`, `volume`, `playbackRate`, `timeRemap`);
+	 * an empty object clears the clip's automation.
+	 */
+	sessionSetClipKeyframes(
+		clipId: string,
+		tracks: Record<string, unknown>,
+	): Promise<null>;
+	/** Live measurement of the mix at the cursor. `null` without a session. */
+	sessionTap(options?: {
+		frames?: number;
+		columns?: number;
+		fftSize?: number;
+	}): Promise<NativeSessionTap | null>;
+	/**
+	 * Render one clip's rack natively and measure it. Pass `effect` to preview
+	 * a single candidate effect over the clip's dry PCM, omit it for the whole
+	 * rack. Rejects when no session exists.
+	 */
+	sessionClipPreview(
+		clipId: string,
+		effect?: NativeEffectPayload | null,
+		columns?: number,
+	): Promise<NativeClipPreview | null>;
+	/** Dispose the session (closes the device, frees clip PCM). */
+	sessionDispose(): Promise<null>;
 }
 
 /**
@@ -65,31 +152,107 @@ export interface NativeAudioTransport {
 export function createNativeAudioTransport(invoke: NativeInvoke): NativeAudioTransport {
 	const settle = <T>(pending: Promise<T> | null): Promise<T | null> =>
 		pending ?? Promise.resolve(null);
+	/** Native refusals keep their `unsupported:` code; real errors propagate. */
+	const typed = <T>(pending: Promise<T> | null): Promise<T | null> => {
+		if (!pending) return Promise.resolve(null);
+		return pending.catch((error: unknown) => {
+			throw fromNativeRejection(error);
+		});
+	};
 
 	return {
 		// `assets_dir` on Rust; camelCase from JS.
-		load: (assetsDir: string) =>
-			settle(invoke<null>("octavius_audio_load", { assetsDir })),
+		sessionCreate: (assetsDir: string) =>
+			typed(
+				invoke<NativeAudioSessionInfo>("octavius_audio_session_create", {
+					assetsDir,
+				}),
+			),
 
-		play: () => settle(invoke<null>("octavius_audio_play")),
+		sessionPlay: () => settle(invoke<null>("octavius_audio_session_play")),
 
-		pause: () => settle(invoke<null>("octavius_audio_pause")),
+		sessionPause: () => settle(invoke<null>("octavius_audio_session_pause")),
 
 		// `time_ms` on Rust; camelCase from JS.
-		seek: (timeMs: number) =>
-			settle(invoke<null>("octavius_audio_seek", { timeMs })),
+		sessionSeek: (timeMs: number) =>
+			settle(invoke<null>("octavius_audio_session_seek", { timeMs })),
+
+		sessionPlayhead: () =>
+			settle(invoke<number>("octavius_audio_session_playhead")),
+
+		sessionIsActive: () =>
+			settle(invoke<boolean>("octavius_audio_session_is_active")),
+
+		sessionIsPlaying: () =>
+			settle(invoke<boolean>("octavius_audio_session_is_playing")),
+
+		// `clip_id`/`effect_id` on Rust; camelCase from JS.
+		sessionSetEffectParam: (
+			clipId: string,
+			effectId: string,
+			param: string,
+			value: number,
+		) =>
+			typed(
+				invoke<null>("octavius_audio_session_set_effect_param", {
+					clipId,
+					effectId,
+					param,
+					value,
+				}),
+			),
+
+		sessionSetClipVolume: (clipId: string, volumePct: number) =>
+			typed(
+				invoke<null>("octavius_audio_session_set_clip_volume", {
+					clipId,
+					volumePct,
+				}),
+			),
 
 		// `volume_0_1: f32` on Rust; Tauri camelCase gives `volume01`.
-		setVolume: (volume01: number) =>
-			settle(invoke<null>("octavius_audio_set_volume", { volume01 })),
+		sessionSetVolume: (volume01: number) =>
+			typed(invoke<null>("octavius_audio_session_set_volume", { volume01 })),
 
-		// `fade_in_ms`/`fade_out_ms` on Rust; camelCase from JS.
-		setFade: (fadeInMs: number, fadeOutMs: number) =>
-			settle(invoke<null>("octavius_audio_set_fade", { fadeInMs, fadeOutMs })),
+		// `clip_id`/`tracks` on Rust; camelCase from JS. Only the touched clip
+		// is re-rendered natively.
+		sessionSetClipKeyframes: (
+			clipId: string,
+			tracks: Record<string, unknown>,
+		) =>
+			typed(
+				invoke<null>("octavius_audio_session_set_clip_keyframes", {
+					clipId,
+					tracks,
+				}),
+			),
 
-		playhead: () => settle(invoke<number>("octavius_audio_playhead")),
+		// `fft_size` on Rust; camelCase from JS.
+		sessionTap: (options) =>
+			typed(
+				invoke<NativeSessionTap>("octavius_audio_session_tap", {
+					frames: options?.frames,
+					columns: options?.columns,
+					fftSize: options?.fftSize,
+				}),
+			),
 
-		isActive: () => settle(invoke<boolean>("octavius_audio_is_active")),
+		// `clip_id` on Rust; camelCase from JS.
+		sessionClipPreview: (
+			clipId: string,
+			effect?: NativeEffectPayload | null,
+			columns?: number,
+		) =>
+			typed(
+				invoke<NativeClipPreview>("octavius_audio_session_clip_preview", {
+					clipId,
+					effect: effect ?? null,
+					columns,
+				}),
+			),
+
+		sessionDispose: () =>
+			settle(invoke<null>("octavius_audio_session_dispose")),
 	};
 }
 
