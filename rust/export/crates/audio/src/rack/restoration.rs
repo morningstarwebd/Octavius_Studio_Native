@@ -14,7 +14,8 @@ impl Stage for DeEsser {
         for start in (0..buf.len()).step_by(BLOCK) {
             let t_ms = start as f64 / sr * 1000.0;
             let end = (start + BLOCK).min(buf.len());
-            let freq = auto.value("freqHz", t_ms, 6500.0);
+            // `freqHz` is a `freq`-domain automation binding in the editor.
+            let freq = auto.value_freq("freqHz", t_ms, 6500.0);
             let threshold = auto.value("thresholdDb", t_ms, -30.0);
             let reduction = auto.value("reductionDb", t_ms, -8.0);
             let bandwidth = auto.value2("bandwidthOct", 1.0);
