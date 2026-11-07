@@ -83,7 +83,14 @@ impl CommitDag {
                 if let Ok(files) = std::fs::read_dir(prefix_entry.path()) {
                     for file_entry in files.filter_map(|e| e.ok()) {
                         if let Ok(bytes) = std::fs::read(file_entry.path()) {
-                            if let Ok(commit) = serde_json::from_slice::<CommitObject>(&bytes) {
+                            if let Ok(mut commit) = serde_json::from_slice::<CommitObject>(&bytes) {
+                                if commit.id.is_empty() { commit.id = crate::canonical::sha256_hex(&bytes); }
+                                if commit.branch_id.is_empty() {
+                                    if let Ok(s) = repo.read_summary(&commit.id) {
+                                        commit.branch_id = s.branch_id;
+                                        commit.sequence_number = s.sequence_number;
+                                    }
+                                }
                                 commits.push(commit);
                             }
                         }
@@ -234,7 +241,8 @@ impl CommitDag {
 
         // Lane allocation
         let mut branch_lanes: HashMap<String, usize> = HashMap::new();
-        // Main branch always gets lane 0
+        // Active and main branch get lane 0
+        branch_lanes.insert(active_branch_id.to_string(), 0);
         branch_lanes.insert("main".to_string(), 0);
         let mut next_lane = 1;
 
@@ -319,18 +327,12 @@ mod tests {
 
     fn dummy_commit(id: &str, parents: Vec<&str>, branch: &str, ts: i64) -> CommitObject {
         CommitObject {
-            format: crate::objects::FORMAT_COMMIT.to_string(),
-            schema_version: 1,
-            id: id.to_string(),
-            parents: parents.into_iter().map(|s| s.to_string()).collect(),
-            snapshot_id: format!("snap-{id}"),
-            sequence_number: 1,
-            created_at: ts,
-            message: Some(id.to_string()),
-            author: None,
-            project_schema_version: 1,
-            application_version: "0.1.0".to_string(),
-            branch_id: branch.to_string(),
+            format: crate::objects::FORMAT_COMMIT.to_string(), schema_version: 1,
+            id: id.to_string(), parents: parents.into_iter().map(|s| s.to_string()).collect(),
+            snapshot_id: format!("snap-{id}"), sequence_number: 1, created_at: ts,
+            message: Some(id.to_string()), author: None, project_schema_version: 1,
+            application_version: "0.1.0".to_string(), branch_id: branch.to_string(),
+            render_manifest_id: None, order_decisions_id: None,
         }
     }
 
