@@ -135,4 +135,18 @@ mod tests {
 
         assert_ne!(h1, h2, "Moving a clip must alter canonical snapshot hash");
     }
+
+    #[test]
+    fn editing_work_area_marks_changes_hash() {
+        let p1 = create_test_project("Marks Test");
+        let mut p2 = p1.clone();
+
+        p2.ui.mark_in = Some(1500.0);
+        p2.ui.mark_out = Some(8000.0);
+
+        let (_, h1) = canonicalize_project(&p1).unwrap();
+        let (_, h2) = canonicalize_project(&p2).unwrap();
+
+        assert_ne!(h1, h2, "Editing persistent work-area marks must alter canonical snapshot hash");
+    }
 }
