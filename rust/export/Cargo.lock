@@ -1968,6 +1968,7 @@ dependencies = [
  "ner-decoder",
  "ner-protocol",
  "rubato",
+ "serde",
  "serde_json",
  "symphonia",
  "tracing",
