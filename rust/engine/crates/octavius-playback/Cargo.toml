@@ -37,3 +37,8 @@ audio-device = ["cpal"]
 # workspace into the export workspace for this purpose, so the edge stays
 # dev-only — the same pattern the keyframe easing mirror uses.
 ner-gpu.workspace = true
+
+# DEV-ONLY, same reason: Milestone 5 verifies that EXISTING project documents
+# still load through the production reader. The edge stays out of the
+# production dependency graph.
+octavius-format = { path = "../octavius-format" }
