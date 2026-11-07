@@ -1,0 +1,301 @@
+//! Sequence SubsystemAdapter conforming to Appendix B, §4 C3, and §5.4.
+//!
+//! Owns sequence identity, temporal configuration, and the shared rational timebase:
+//! `sequence.id`, `sequence.name`, `sequence.fps`, `sequence.duration`,
+//! `sequence.track_ids`, `sequence.timebase.num`, `sequence.timebase.den`.
+
+use crate::adapter::error::AdapterError;
+use crate::adapter::traits::{CapabilitySet, SubsystemAdapter};
+use crate::adapter::types::{
+    Change, ChangeKind, Dependency, MergeOutcome, RestoreMutation, RestorePlan, SubsystemId,
+    SubsystemState, Violation, ViolationSeverity,
+};
+use crate::merge::conflict::{ConflictKind, ConflictSide, MergeConflict};
+use crate::schema::property::{
+    CollectionKind, IdentityRule, MergePolicy, PropertySchema, SupportLevel, Unit, ValueType,
+};
+use octavius_core::model::{CanvasSize, Project, Sequence, SequenceTimebase};
+use serde_json::json;
+use std::collections::{BTreeMap, HashSet};
+
+pub static SEQUENCE_SCHEMA: &[PropertySchema] = &[
+    PropertySchema {
+        path: "sequence.id", value_type: ValueType::String, unit: Unit::Unitless,
+        temporal: None, collection_kind: None, merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported, identity: IdentityRule::EntityId,
+        transient: false, since_schema: 1,
+    },
+    PropertySchema {
+        path: "sequence.name", value_type: ValueType::String, unit: Unit::Unitless,
+        temporal: None, collection_kind: None, merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported, identity: IdentityRule::None,
+        transient: false, since_schema: 1,
+    },
+    PropertySchema {
+        path: "sequence.fps", value_type: ValueType::Number, unit: Unit::Frames,
+        temporal: None, collection_kind: None, merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported, identity: IdentityRule::None,
+        transient: false, since_schema: 1,
+    },
+    PropertySchema {
+        path: "sequence.duration", value_type: ValueType::Number, unit: Unit::Milliseconds,
+        temporal: None, collection_kind: None, merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported, identity: IdentityRule::None,
+        transient: false, since_schema: 1,
+    },
+    PropertySchema {
+        path: "sequence.track_ids", value_type: ValueType::Reference, unit: Unit::Unitless,
+        temporal: None, collection_kind: Some(CollectionKind::OrderedMembership),
+        merge_policy: MergePolicy::OrderedSequence, support_level: SupportLevel::FullySupported,
+        identity: IdentityRule::None, transient: false, since_schema: 1,
+    },
+    PropertySchema {
+        path: "sequence.timebase.num", value_type: ValueType::Integer, unit: Unit::Unitless,
+        temporal: None, collection_kind: None, merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported, identity: IdentityRule::None,
+        transient: false, since_schema: 2,
+    },
+    PropertySchema {
+        path: "sequence.timebase.den", value_type: ValueType::Integer, unit: Unit::Unitless,
+        temporal: None, collection_kind: None, merge_policy: MergePolicy::Scalar,
+        support_level: SupportLevel::FullySupported, identity: IdentityRule::None,
+        transient: false, since_schema: 2,
+    },
+];
+
+#[derive(Debug, Default, Clone)]
+pub struct SequenceAdapter;
+
+impl SequenceAdapter {
+    pub fn new() -> Self { Self }
+}
+
+impl SubsystemAdapter for SequenceAdapter {
+    fn id(&self) -> SubsystemId { SubsystemId::new(SubsystemId::SEQUENCE) }
+    fn capabilities(&self) -> CapabilitySet { CapabilitySet::all() }
+    fn schema(&self) -> &'static [PropertySchema] { SEQUENCE_SCHEMA }
+
+    fn read(&self, p: &Project) -> Result<SubsystemState, AdapterError> {
+        let mut map = BTreeMap::new();
+        for (seq_id, seq) in &p.sequences {
+            let tb = seq.timebase.as_ref().map(|tb| json!({ "num": tb.num, "den": tb.den }));
+            map.insert(
+                seq_id.clone(),
+                json!({
+                    "id": seq.id, "name": seq.name, "fps": seq.fps, "duration": seq.duration,
+                    "track_ids": seq.track_ids, "canvas": { "width": seq.canvas.width, "height": seq.canvas.height },
+                    "timebase": tb,
+                }),
+            );
+        }
+        Ok(SubsystemState::new(self.id(), json!({ "sequences": map }), 2))
+    }
+
+    fn diff(&self, base: &SubsystemState, target: &SubsystemState) -> Result<Vec<Change>, AdapterError> {
+        let mut changes = Vec::new();
+        let empty = serde_json::Map::new();
+        let b_map = base.payload.get("sequences").and_then(|v| v.as_object()).unwrap_or(&empty);
+        let t_map = target.payload.get("sequences").and_then(|v| v.as_object()).unwrap_or(&empty);
+
+        for (id, val) in t_map {
+            if !b_map.contains_key(id) {
+                changes.push(Change {
+                    path: "sequence".to_string(), entity_id: Some(id.clone()),
+                    kind: ChangeKind::Added, before: None, after: Some(val.clone()),
+                });
+            }
+        }
+        for (id, val) in b_map {
+            if !t_map.contains_key(id) {
+                changes.push(Change {
+                    path: "sequence".to_string(), entity_id: Some(id.clone()),
+                    kind: ChangeKind::Deleted, before: Some(val.clone()), after: None,
+                });
+            }
+        }
+        for (id, b_val) in b_map {
+            if let Some(t_val) = t_map.get(id) {
+                if b_val != t_val {
+                    changes.push(Change {
+                        path: "sequence".to_string(), entity_id: Some(id.clone()),
+                        kind: ChangeKind::Modified, before: Some(b_val.clone()), after: Some(t_val.clone()),
+                    });
+                }
+            }
+        }
+        Ok(changes)
+    }
+
+    fn merge(
+        &self, base: &SubsystemState, ours: &SubsystemState, theirs: &SubsystemState,
+    ) -> Result<MergeOutcome, AdapterError> {
+        let empty = serde_json::Map::new();
+        let b_map = base.payload.get("sequences").and_then(|v| v.as_object()).unwrap_or(&empty);
+        let o_map = ours.payload.get("sequences").and_then(|v| v.as_object()).unwrap_or(&empty);
+        let t_map = theirs.payload.get("sequences").and_then(|v| v.as_object()).unwrap_or(&empty);
+
+        let mut all_ids = HashSet::new();
+        all_ids.extend(b_map.keys());
+        all_ids.extend(o_map.keys());
+        all_ids.extend(t_map.keys());
+
+        let mut merged = serde_json::Map::new();
+        let mut conflicts = Vec::new();
+
+        for id in all_ids {
+            let (b, o, t) = (b_map.get(id), o_map.get(id), t_map.get(id));
+            match (b, o, t) {
+                (None, Some(ov), None) => { merged.insert(id.clone(), ov.clone()); }
+                (None, None, Some(tv)) => { merged.insert(id.clone(), tv.clone()); }
+                (None, Some(ov), Some(tv)) => {
+                    if ov == tv { merged.insert(id.clone(), ov.clone()); }
+                    else {
+                        conflicts.push(MergeConflict::new(
+                            format!("sequence.{}", id), "sequence", id,
+                            ConflictKind::ScalarDivergence, ConflictSide::Both, 1,
+                            "Concurrent addition of divergent sequence",
+                        ));
+                        merged.insert(id.clone(), ov.clone());
+                    }
+                }
+                (Some(_), None, None) => {}
+                (Some(bv), None, Some(tv)) => {
+                    if bv != tv {
+                        conflicts.push(MergeConflict::new(
+                            format!("sequence.{}", id), "sequence", id,
+                            ConflictKind::ModifiedDeleted, ConflictSide::Both, 1,
+                            "Sequence deleted in ours while modified in theirs",
+                        ));
+                    }
+                }
+                (Some(bv), Some(ov), None) => {
+                    if bv != ov {
+                        conflicts.push(MergeConflict::new(
+                            format!("sequence.{}", id), "sequence", id,
+                            ConflictKind::ModifiedDeleted, ConflictSide::Both, 1,
+                            "Sequence modified in ours while deleted in theirs",
+                        ));
+                        merged.insert(id.clone(), ov.clone());
+                    }
+                }
+                (Some(bv), Some(ov), Some(tv)) => {
+                    if ov == tv || ov == bv { merged.insert(id.clone(), tv.clone()); }
+                    else if tv == bv { merged.insert(id.clone(), ov.clone()); }
+                    else {
+                        conflicts.push(MergeConflict::new(
+                            format!("sequence.{}", id), "sequence", id,
+                            ConflictKind::ScalarDivergence, ConflictSide::Both, 1,
+                            "Concurrent divergent modification of sequence",
+                        ));
+                        merged.insert(id.clone(), ov.clone());
+                    }
+                }
+                (None, None, None) => {}
+            }
+        }
+
+        let state = SubsystemState::new(self.id(), json!({ "sequences": merged }), 2);
+        if conflicts.is_empty() { Ok(MergeOutcome::Merged(state)) }
+        else { Ok(MergeOutcome::Conflicted { state, conflicts }) }
+    }
+
+    fn plan_restore(&self, p: &Project, s: &SubsystemState) -> Result<RestorePlan, AdapterError> {
+        let mut plan = RestorePlan::new(self.id());
+        let current = self.read(p)?;
+        let empty = serde_json::Map::new();
+        let cur = current.payload.get("sequences").and_then(|v| v.as_object()).unwrap_or(&empty);
+        let tgt = s.payload.get("sequences").and_then(|v| v.as_object()).unwrap_or(&empty);
+
+        for (id, val) in tgt {
+            if !cur.contains_key(id) {
+                plan.mutations.push(RestoreMutation::EntityAdded {
+                    entity_type: "sequence".to_string(), entity_id: id.clone(), state: val.clone(),
+                });
+            } else if cur.get(id) != Some(val) {
+                plan.mutations.push(RestoreMutation::FieldChanged {
+                    entity_type: "sequence".to_string(), entity_id: id.clone(), field: "all".to_string(),
+                    before: cur[id].clone(), after: val.clone(),
+                });
+            }
+        }
+        for (id, val) in cur {
+            if !tgt.contains_key(id) {
+                plan.mutations.push(RestoreMutation::EntityRemoved {
+                    entity_type: "sequence".to_string(), entity_id: id.clone(), prior_state: val.clone(),
+                });
+            }
+        }
+        Ok(plan)
+    }
+
+    fn write(&self, candidate: &mut Project, s: &SubsystemState) -> Result<(), AdapterError> {
+        let empty = serde_json::Map::new();
+        let seqs_obj = s.payload.get("sequences").and_then(|v| v.as_object()).unwrap_or(&empty);
+
+        candidate.sequences.clear();
+        for (id, val) in seqs_obj {
+            let name = val.get("name").and_then(|v| v.as_str()).unwrap_or("Sequence").to_string();
+            let fps = val.get("fps").and_then(|v| v.as_f64()).unwrap_or(30.0);
+            let duration = val.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let track_ids: Vec<String> = val.get("track_ids").and_then(|v| v.as_array())
+                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .unwrap_or_default();
+
+            let timebase = if let Some(tb) = val.get("timebase") {
+                if tb.is_null() { None }
+                else {
+                    let num = tb.get("num").and_then(|v| v.as_u64()).map(|n| n as u32).unwrap_or(30);
+                    let den = tb.get("den").and_then(|v| v.as_u64()).map(|d| d as u32).unwrap_or(1);
+                    Some(SequenceTimebase { num, den })
+                }
+            } else { None };
+
+            candidate.sequences.insert(
+                id.clone(),
+                Sequence {
+                    id: id.clone(), name, duration, fps,
+                    canvas: CanvasSize { width: 1920, height: 1080 },
+                    track_ids, background: Default::default(), timebase,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    fn validate(&self, p: &Project) -> Result<Vec<Violation>, AdapterError> {
+        let mut violations = Vec::new();
+        for (id, seq) in &p.sequences {
+            if seq.fps <= 0.0 {
+                violations.push(Violation {
+                    code: "INVALID_FPS".to_string(),
+                    path: format!("sequence.{}.fps", id),
+                    message: format!("Sequence '{}' has non-positive fps: {}", id, seq.fps),
+                    severity: ViolationSeverity::Fatal,
+                });
+            }
+            if seq.duration < 0.0 {
+                violations.push(Violation {
+                    code: "NEGATIVE_DURATION".to_string(),
+                    path: format!("sequence.{}.duration", id),
+                    message: format!("Sequence '{}' has negative duration: {}", id, seq.duration),
+                    severity: ViolationSeverity::Fatal,
+                });
+            }
+            if let Some(tb) = &seq.timebase {
+                if tb.num == 0 || tb.den == 0 {
+                    violations.push(Violation {
+                        code: "ZERO_TIMEBASE".to_string(),
+                        path: format!("sequence.{}.timebase", id),
+                        message: format!("Sequence '{}' has invalid zero timebase {}/{}", id, tb.num, tb.den),
+                        severity: ViolationSeverity::Fatal,
+                    });
+                }
+            }
+        }
+        Ok(violations)
+    }
+
+    fn dependencies(&self, _p: &Project) -> Result<Vec<Dependency>, AdapterError> {
+        Ok(Vec::new())
+    }
+}
