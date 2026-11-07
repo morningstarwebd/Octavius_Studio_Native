@@ -260,7 +260,7 @@ pub fn project_to_audio_snapshot(project: &Project) -> ExportSnapshot {
 fn build_keyframes_by_clip(
     project: &Project,
 ) -> HashMap<String, HashMap<String, ner_protocol::snapshot::ExportKeyframeTrack>> {
-    use ner_protocol::snapshot::{ExportKeyframeTrack, Keyframe, KeyframeHandle};
+    use ner_protocol::snapshot::ExportKeyframeTrack;
     let mut out: HashMap<String, HashMap<String, ExportKeyframeTrack>> = HashMap::new();
     for (clip_id, value) in &project.keyframes_by_clip {
         let Some(track_map) = value.as_object() else {
@@ -268,71 +268,166 @@ fn build_keyframes_by_clip(
         };
         let inner = out.entry(clip_id.clone()).or_default();
         for (prop, raw) in track_map {
-            let Some(list) = raw.as_array() else { continue };
-            let mut keys: Vec<Keyframe> = Vec::with_capacity(list.len());
-            for (i, k) in list.iter().enumerate() {
-                let time = k.get("time").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                let value = k.get("value").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                let interp = k
-                    .get("interpolation")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("linear")
-                    .to_string();
-                let id = k
-                    .get("id")
-                    .and_then(|v| v.as_str())
-                    .map(String::from)
-                    .unwrap_or_else(|| format!("{clip_id}:{prop}:{i}"));
-                let preset = k.get("preset").and_then(|v| v.as_str()).map(String::from);
-                let h_out: Option<KeyframeHandle> =
-                    k.get("outHandle").and_then(|v| v.as_array()).and_then(|a| {
-                        if a.len() == 2 {
-                            Some([a[0].as_f64()?, a[1].as_f64()?])
-                        } else {
-                            None
-                        }
-                    });
-                let h_in: Option<KeyframeHandle> =
-                    k.get("inHandle").and_then(|v| v.as_array()).and_then(|a| {
-                        if a.len() == 2 {
-                            Some([a[0].as_f64()?, a[1].as_f64()?])
-                        } else {
-                            None
-                        }
-                    });
-                keys.push(Keyframe {
-                    id,
-                    time,
-                    value,
-                    interpolation: interp,
-                    handles: None,
-                    outgoing_interpolation: None,
-                    incoming_interpolation: None,
-                    out_handle: h_out,
-                    in_handle: h_in,
-                    preset_id: preset,
-                    preset_params: None,
-                });
+            let fallback_default = track_default(project, clip_id, prop);
+            if let Some(track) = keyframe_track_from_json(clip_id, prop, raw, fallback_default) {
+                inner.insert(prop.clone(), track);
             }
-            // Sort by time so the runtime sees a monotonic track.
-            keys.sort_by(|a, b| {
-                a.time
-                    .partial_cmp(&b.time)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| a.id.cmp(&b.id))
-            });
-            inner.insert(
-                prop.clone(),
-                ExportKeyframeTrack {
-                    property: prop.clone(),
-                    keyframes: keys,
-                    default_value: track_default(project, clip_id, prop),
-                    value_type_name: Some("number".into()),
-                },
-            );
         }
     }
     out
+}
+
+/// Parse ONE serialized keyframe track into its snapshot form.
+///
+/// Two shapes exist in the wild and BOTH must ingest:
+///   - canonical editor/reducer shape — an object
+///     `{ property, keyframes: [...], defaultValue, valueTypeName? }`
+///   - legacy shape — a bare keyframe array
+///
+/// The canonical shape is what `Project.keyframes_by_clip` actually holds for
+/// real projects (`octavius_core::keyframes::KeyframeTrack::to_json`), so
+/// requiring an array silently dropped every automation track and made native
+/// playback/export evaluate static values only.
+///
+/// Returns `None` when the value is neither shape or carries no keyframe list.
+pub fn keyframe_track_from_json(
+    clip_id: &str,
+    property: &str,
+    raw: &serde_json::Value,
+    fallback_default: f64,
+) -> Option<ner_protocol::snapshot::ExportKeyframeTrack> {
+    use ner_protocol::snapshot::{ExportKeyframeTrack, Keyframe};
+
+    let (list, default_value, value_type_name) = match raw {
+        serde_json::Value::Array(list) => (list.as_slice(), fallback_default, None),
+        serde_json::Value::Object(obj) => {
+            let list = obj.get("keyframes")?.as_array()?;
+            let default_value = obj
+                .get("defaultValue")
+                .or_else(|| obj.get("default_value"))
+                .and_then(|v| v.as_f64())
+                .unwrap_or(fallback_default);
+            let value_type_name = obj
+                .get("valueTypeName")
+                .or_else(|| obj.get("value_type_name"))
+                .and_then(|v| v.as_str())
+                .map(String::from);
+            (list.as_slice(), default_value, value_type_name)
+        }
+        _ => return None,
+    };
+
+    let mut keys: Vec<Keyframe> = Vec::with_capacity(list.len());
+    for (i, k) in list.iter().enumerate() {
+        if !k.is_object() {
+            continue;
+        }
+        let time = k.get("time").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let value = k.get("value").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let interpolation = k
+            .get("interpolation")
+            .and_then(|v| v.as_str())
+            .unwrap_or("linear")
+            .to_string();
+        let id = k
+            .get("id")
+            .and_then(|v| v.as_str())
+            .map(String::from)
+            .unwrap_or_else(|| format!("{clip_id}:{property}:{i}"));
+        // Per-segment interpolation decides the audible curve (the editor
+        // treats the LEFT keyframe's outgoing mode as authoritative), so it
+        // must survive the boundary or easing silently degrades to `linear`.
+        let outgoing_interpolation = k
+            .get("outgoingInterpolation")
+            .or_else(|| k.get("outgoing_interpolation"))
+            .and_then(|v| v.as_str())
+            .map(String::from);
+        let incoming_interpolation = k
+            .get("incomingInterpolation")
+            .or_else(|| k.get("incoming_interpolation"))
+            .and_then(|v| v.as_str())
+            .map(String::from);
+        // The editor writes `presetRef: {id, params}`; snapshot/export writers
+        // use `presetId`/`presetParams`; older data used a bare `preset`.
+        let preset_ref = k.get("presetRef");
+        let preset_id = k
+            .get("presetId")
+            .and_then(|v| v.as_str())
+            .or_else(|| {
+                preset_ref
+                    .and_then(|r| r.get("id"))
+                    .and_then(|v| v.as_str())
+            })
+            .or_else(|| k.get("preset").and_then(|v| v.as_str()))
+            .map(String::from);
+        let preset_params = json_preset_params(k.get("presetParams"))
+            .or_else(|| preset_ref.and_then(|r| json_preset_params(r.get("params"))));
+        keys.push(Keyframe {
+            id,
+            time,
+            value,
+            interpolation,
+            handles: json_handles(k.get("handles")),
+            outgoing_interpolation,
+            incoming_interpolation,
+            out_handle: json_handle(k.get("outHandle").or_else(|| k.get("out_handle"))),
+            in_handle: json_handle(k.get("inHandle").or_else(|| k.get("in_handle"))),
+            preset_id,
+            preset_params,
+        });
+    }
+    // Sort by time so the runtime sees a monotonic track.
+    keys.sort_by(|a, b| {
+        a.time
+            .partial_cmp(&b.time)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+
+    Some(ExportKeyframeTrack {
+        property: property.to_string(),
+        keyframes: keys,
+        default_value,
+        value_type_name: value_type_name.or_else(|| Some("number".into())),
+    })
+}
+
+fn json_handle(v: Option<&serde_json::Value>) -> Option<ner_protocol::snapshot::KeyframeHandle> {
+    let a = v?.as_array()?;
+    if a.len() != 2 {
+        return None;
+    }
+    Some([a[0].as_f64()?, a[1].as_f64()?])
+}
+
+fn json_handles(
+    v: Option<&serde_json::Value>,
+) -> Option<ner_protocol::snapshot::KeyframeHandles> {
+    let o = v?.as_object()?;
+    let h = ner_protocol::snapshot::KeyframeHandles {
+        r#in: json_handle(o.get("in")),
+        out: json_handle(o.get("out")),
+    };
+    if h.r#in.is_none() && h.out.is_none() {
+        None
+    } else {
+        Some(h)
+    }
+}
+
+fn json_preset_params(
+    v: Option<&serde_json::Value>,
+) -> Option<std::collections::HashMap<String, f64>> {
+    let o = v?.as_object()?;
+    let m: std::collections::HashMap<String, f64> = o
+        .iter()
+        .filter_map(|(k, v)| v.as_f64().map(|n| (k.clone(), n)))
+        .collect();
+    if m.is_empty() {
+        None
+    } else {
+        Some(m)
+    }
 }
 
 fn track_default(project: &Project, clip_id: &str, prop: &str) -> f64 {
@@ -527,6 +622,105 @@ mod tests {
         assert_eq!(2, track.keyframes.len());
         assert_eq!(0.0, track.keyframes[0].time);
         assert_eq!(500.0, track.keyframes[1].time);
+    }
+
+    #[test]
+    fn canonical_object_track_ingests_with_all_metadata() {
+        // The shape `Project.keyframes_by_clip` ACTUALLY holds for real
+        // projects (`octavius_core::keyframes::KeyframeTrack::to_json`).
+        let mut p = project_with_track_and_clip();
+        p.keyframes_by_clip.insert(
+            "c1".into(),
+            json!({
+                "effect.ef1.gainDb": {
+                    "property": "effect.ef1.gainDb",
+                    "keyframes": [
+                        {
+                            "id": "k0",
+                            "time": 0,
+                            "value": 0.0,
+                            "interpolation": "linear",
+                            "outgoingInterpolation": "hold",
+                            "incomingInterpolation": "ease-in",
+                            "outHandle": [0.3, 0.7],
+                            "inHandle": [0.7, 0.3],
+                            "presetRef": { "id": "quadIn", "params": { "amp": 1.5 } }
+                        },
+                        { "id": "k1", "time": 500, "value": 6.0, "interpolation": "ease-out" }
+                    ],
+                    "defaultValue": 2.5,
+                    "valueTypeName": "number"
+                }
+            }),
+        );
+
+        let snap = project_to_audio_snapshot(&p);
+        let track = snap
+            .keyframes_by_clip
+            .get("c1")
+            .and_then(|m| m.get("effect.ef1.gainDb"))
+            .expect("canonical object-shaped effect track must ingest");
+
+        assert_eq!(2, track.keyframes.len());
+        assert_eq!(2.5, track.default_value);
+        assert_eq!(Some("number"), track.value_type_name.as_deref());
+        let k0 = &track.keyframes[0];
+        assert_eq!(Some("hold"), k0.outgoing_interpolation.as_deref());
+        assert_eq!(Some("ease-in"), k0.incoming_interpolation.as_deref());
+        assert_eq!(Some([0.3, 0.7]), k0.out_handle);
+        assert_eq!(Some([0.7, 0.3]), k0.in_handle);
+        assert_eq!(Some("quadIn"), k0.preset_id.as_deref());
+        assert_eq!(
+            Some(1.5),
+            k0.preset_params
+                .as_ref()
+                .and_then(|m| m.get("amp"))
+                .copied()
+        );
+    }
+
+    #[test]
+    fn legacy_array_and_canonical_object_shapes_yield_the_same_track() {
+        let mut legacy_project = project_with_track_and_clip();
+        legacy_project.keyframes_by_clip.insert(
+            "c1".into(),
+            json!({"volume": [
+                {"id":"k0","time":0,"value":0.5,"interpolation":"linear"},
+                {"id":"k1","time":500,"value":1.5,"interpolation":"ease-in"}
+            ]}),
+        );
+        let legacy = project_to_audio_snapshot(&legacy_project)
+            .keyframes_by_clip
+            .get("c1")
+            .and_then(|m| m.get("volume"))
+            .cloned()
+            .expect("legacy array track");
+
+        let mut object_project = project_with_track_and_clip();
+        object_project.keyframes_by_clip.insert(
+            "c1".into(),
+            json!({"volume": {
+                "property": "volume",
+                "keyframes": [
+                    {"id":"k0","time":0,"value":0.5,"interpolation":"linear"},
+                    {"id":"k1","time":500,"value":1.5,"interpolation":"ease-in"}
+                ],
+                "defaultValue": 0.0
+            }}),
+        );
+        let canonical = project_to_audio_snapshot(&object_project)
+            .keyframes_by_clip
+            .get("c1")
+            .and_then(|m| m.get("volume"))
+            .cloned()
+            .expect("canonical object track");
+
+        assert_eq!(legacy.keyframes.len(), canonical.keyframes.len());
+        for (a, b) in legacy.keyframes.iter().zip(canonical.keyframes.iter()) {
+            assert_eq!(a.time, b.time);
+            assert_eq!(a.value, b.value);
+            assert_eq!(a.interpolation, b.interpolation);
+        }
     }
 
     #[test]
