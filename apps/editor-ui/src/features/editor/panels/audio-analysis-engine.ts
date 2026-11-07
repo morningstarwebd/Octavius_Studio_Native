@@ -3,25 +3,33 @@
 /**
  * audio-analysis-engine.ts — THE single source of audio measurement.
  *
- * Architecture (per the approved plan):
- *   AnalyserNode ──▶ AudioAnalysisEngine ──▶ AudioAnalysisFrame ──▶ any # of graphs
+ * Architecture (native-authority):
+ *   Rust AudioSession::tap ──▶ AudioAnalysisEngine ──▶ AudioAnalysisFrame ──▶ graphs
  *
  * Rules enforced here:
- *   1. The engine owns ALL analyser reads. Graph components MUST NOT call
- *      AnalyserNode methods directly — they receive an AudioAnalysisFrame.
+ *   1. The engine owns ALL measurement reads. Graph components MUST NOT call
+ *      any audio API directly — they receive an AudioAnalysisFrame.
  *   2. Exactly ONE requestAnimationFrame loop drives every subscriber, across
  *      every clipId. There is never one rAF per visible graph.
- *   3. Float32Array buffers are allocated ONCE per clip and REUSED every frame
- *      (no per-frame garbage / GC pressure).
+ *   3. The measurement is the NATIVE session mix (`octavius_audio_session_tap`):
+ *      post-rack, post-fade, post-master-volume. TypeScript owns no Web Audio
+ *      graph and creates no AudioContext / AnalyserNode anywhere.
  *   4. The frame is a MEASUREMENT of the real processed signal — nothing here
  *      is derived from effect parameters.
  *
- * The wet tap is post-complete-rack. We therefore label it "COMPLETE RACK" and
- * never attribute it to a single effect. True per-effect gain reduction / gate
- * state belongs in EffectTelemetry (future), NOT in this measured frame.
+ * The native tap is a MIX measurement: it has no pre-rack (dry) branch and no
+ * per-effect boundary taps. Those fields stay `null` rather than being faked;
+ * per-effect live telemetry is a documented native capability gap and is
+ * reported through `onUnsupported`.
  */
 
-import { previewAudioMixer } from "../audio/preview-mixer";
+import { isNativeShell } from "../bridge/native-event-bridge";
+import { NativeAudioUnsupportedError } from "../bridge/native-audio-errors";
+import {
+  nativeAudioTransport,
+  type NativeSessionTap,
+  type NativeWaveColumn,
+} from "../bridge/native-audio-transport";
 
 export interface AudioAnalysisFrame {
   /** Time-domain samples in [-1, 1]. Persistent buffer — draw synchronously in the listener. */
@@ -39,6 +47,7 @@ export interface AudioAnalysisFrame {
   /**
    * Rough level difference between the complete-rack wet and the dry input.
    * Labeled ONLY as "rack level delta" — it is NOT compressor gain reduction.
+   * The native tap exposes no dry branch, so this is null.
    */
   dryWetLevelDeltaDb: number | null;
 
@@ -68,27 +77,11 @@ export interface AudioAnalysisFrame {
 type Listener = (frame: AudioAnalysisFrame) => void;
 
 interface ClipState {
-  dryWave: Float32Array<ArrayBuffer> | null;
-  wetWave: Float32Array<ArrayBuffer> | null;
-  drySpec: Float32Array<ArrayBuffer> | null;
-  wetSpec: Float32Array<ArrayBuffer> | null;
-  dryLWave: Float32Array<ArrayBuffer> | null;
-  dryRWave: Float32Array<ArrayBuffer> | null;
-  wetLWave: Float32Array<ArrayBuffer> | null;
-  wetRWave: Float32Array<ArrayBuffer> | null;
-  fftSize: number;
-  binCount: number;
   listeners: Set<Listener>;
   lastFrame: AudioAnalysisFrame;
 }
 
 interface TelemetryState {
-  inputBuf: Float32Array<ArrayBuffer> | null;
-  outputBuf: Float32Array<ArrayBuffer> | null;
-  inputSpecBuf: Float32Array<ArrayBuffer> | null;
-  outputSpecBuf: Float32Array<ArrayBuffer> | null;
-  fftSize: number;
-  binCount: number;
   listeners: Set<(t: EffectTelemetryFrame) => void>;
 }
 
@@ -171,19 +164,61 @@ export function emptyTelemetry(): EffectTelemetryFrame {
   };
 }
 
-function peakRms(arr: Float32Array): { peakDb: number; rmsDb: number } {
-  let peak = 0;
-  let sumSq = 0;
-  for (let i = 0; i < arr.length; i++) {
-    const v = arr[i];
-    const a = v < 0 ? -v : v;
-    if (a > peak) peak = a;
-    sumSq += v * v;
+/** Native tap cadence. 20 Hz is smooth on screen and cheap on IPC. */
+const TAP_INTERVAL_MS = 50;
+const TAP_FRAMES = 2048;
+const TAP_COLUMNS = 256;
+const TAP_FFT = 1024;
+
+function finiteOrNull(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** Interleave `[min,max]` columns into a drawable time-domain envelope. */
+function columnsToWave(columns: NativeWaveColumn[] | null | undefined): Float32Array | null {
+  if (!columns || columns.length === 0) return null;
+  const out = new Float32Array(columns.length * 2);
+  for (let i = 0; i < columns.length; i++) {
+    out[i * 2] = columns[i][0];
+    out[i * 2 + 1] = columns[i][1];
   }
-  const rms = Math.sqrt(sumSq / arr.length);
-  const peakDb = peak > 0 ? 20 * Math.log10(peak) : -Infinity;
-  const rmsDb = rms > 0 ? 20 * Math.log10(rms) : -Infinity;
-  return { peakDb, rmsDb };
+  return out;
+}
+
+/** Map one native session tap into the UI frame contract. */
+function frameFromTap(tap: NativeSessionTap): AudioAnalysisFrame {
+  const wetL = columnsToWave(tap.left);
+  const wetR = columnsToWave(tap.right);
+  const wetSpec = tap.spectrumDb
+    ? Float32Array.from(tap.spectrumDb, (db) => (Number.isFinite(db) ? db : -100))
+    : null;
+  return {
+    // The native tap is the MIX (post-rack). There is no dry branch.
+    dryWave: null,
+    // A mono-summed envelope is the mix's visible waveform.
+    wetWave: wetL ?? wetR,
+    drySpec: null,
+    wetSpec,
+    dryPeakDb: null,
+    wetPeakDb: finiteOrNull(tap.peakDb),
+    dryRmsDb: null,
+    wetRmsDb: finiteOrNull(tap.rmsDb),
+    dryWetLevelDeltaDb: null,
+    dryLWave: null,
+    dryRWave: null,
+    wetLWave: wetL,
+    wetRWave: wetR,
+    dryLRmsDb: null,
+    dryRRmsDb: null,
+    wetLRmsDb: finiteOrNull(tap.leftRmsDb),
+    wetRRmsDb: finiteOrNull(tap.rightRmsDb),
+    correlation: finiteOrNull(tap.correlation),
+    stereoWidth: finiteOrNull(tap.stereoWidth),
+    sampleRate: Number.isFinite(tap.sampleRate) ? tap.sampleRate : null,
+    minDb: -100,
+    maxDb: 0,
+    hasSignal: tap.hasSignal,
+  };
 }
 
 class AudioAnalysisEngine {
@@ -191,26 +226,34 @@ class AudioAnalysisEngine {
   private telemetryStates = new Map<string, TelemetryState>();
   private raf = 0;
   private running = false;
+  private lastTapAt = 0;
+  private pendingTap = false;
+  private reportedUnsupported = new Set<string>();
+
+  /**
+   * Receives documented native capability gaps (e.g. per-effect live
+   * telemetry). Defaults to a single loud console report per code.
+   */
+  onUnsupported: (error: NativeAudioUnsupportedError) => void = (error) => {
+    if (this.reportedUnsupported.has(error.code)) return;
+    this.reportedUnsupported.add(error.code);
+    console.warn(`[audio-analysis] ${error.code}: ${error.message}`);
+  };
+
+  private reportUnsupported(error: NativeAudioUnsupportedError): void {
+    try {
+      this.onUnsupported(error);
+    } catch {
+      /* never let reporting break metering */
+    }
+  }
 
   /** Subscribe a graph to a clip's measured frames. Returns an unsubscribe fn. */
   subscribe(clipId: string, cb: Listener): () => void {
     if (typeof window === "undefined") return () => undefined;
     let st = this.states.get(clipId);
     if (!st) {
-      st = {
-        dryWave: null,
-        wetWave: null,
-        drySpec: null,
-        wetSpec: null,
-        dryLWave: null,
-        dryRWave: null,
-        wetLWave: null,
-        wetRWave: null,
-        fftSize: 0,
-        binCount: 0,
-        listeners: new Set(),
-        lastFrame: emptyFrame(),
-      };
+      st = { listeners: new Set(), lastFrame: emptyFrame() };
       this.states.set(clipId, st);
     }
     st.listeners.add(cb);
@@ -230,11 +273,19 @@ class AudioAnalysisEngine {
     const key = `${clipId}|${effectId}`;
     let st = this.telemetryStates.get(key);
     if (!st) {
-      st = { inputBuf: null, outputBuf: null, inputSpecBuf: null, outputSpecBuf: null, fftSize: 0, binCount: 0, listeners: new Set() };
+      st = { listeners: new Set() };
       this.telemetryStates.set(key, st);
     }
     st.listeners.add(cb);
     cb(emptyTelemetry());
+    // Per-effect boundary telemetry is not exposed by the native engine. This
+    // is reported explicitly instead of being silently synthesized.
+    this.reportUnsupported(
+      new NativeAudioUnsupportedError(
+        "live-telemetry",
+        "per-effect live input/output telemetry is not exposed by the native audio engine"
+      )
+    );
     this.ensureRunning();
     return () => {
       const s = this.telemetryStates.get(key);
@@ -257,6 +308,7 @@ class AudioAnalysisEngine {
     if (this.running) return;
     if (typeof requestAnimationFrame === "undefined") return;
     this.running = true;
+    this.lastTapAt = 0;
     this.raf = requestAnimationFrame(this.tick);
   }
 
@@ -268,176 +320,75 @@ class AudioAnalysisEngine {
 
   private tick = (): void => {
     if (!this.running) return;
-    for (const [clipId, st] of this.states) this.sample(clipId, st);
-    for (const [key, st] of this.telemetryStates) this.sampleTelemetry(key, st);
-    if ((this.states.size > 0 || this.telemetryStates.size > 0) && typeof requestAnimationFrame !== "undefined") {
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (!this.pendingTap && now - this.lastTapAt >= TAP_INTERVAL_MS) {
+      this.lastTapAt = now;
+      void this.fetchTap();
+    }
+    // Telemetry has no native boundary tap; keep subscribers on the empty
+    // frame so parameter-driven readouts remain stable.
+    for (const st of this.telemetryStates.values()) {
+      st.listeners.forEach((l) => l(emptyTelemetry()));
+    }
+    if (
+      (this.states.size > 0 || this.telemetryStates.size > 0) &&
+      typeof requestAnimationFrame !== "undefined"
+    ) {
       this.raf = requestAnimationFrame(this.tick);
     } else {
       this.running = false;
     }
   };
 
-  private sample(clipId: string, st: ClipState): void {
-    const analysers = previewAudioMixer.getAnalysers(clipId);
-    const frame = emptyFrame();
-    if (!analysers || (!analysers.dry && !analysers.wet)) {
-      st.lastFrame = frame;
-      st.listeners.forEach((l) => l(frame));
-      return;
-    }
-
-    const ref = (analysers.dry ?? analysers.wet)!;
-    const fftSize = ref.fftSize;
-    const binCount = ref.frequencyBinCount;
-
-    // (Re)allocate persistent buffers ONLY when the size changes.
-    if (!st.dryWave || st.fftSize !== fftSize) {
-      st.dryWave = new Float32Array(fftSize);
-      st.wetWave = new Float32Array(fftSize);
-      st.drySpec = new Float32Array(binCount);
-      st.wetSpec = new Float32Array(binCount);
-      st.dryLWave = new Float32Array(fftSize);
-      st.dryRWave = new Float32Array(fftSize);
-      st.wetLWave = new Float32Array(fftSize);
-      st.wetRWave = new Float32Array(fftSize);
-      st.fftSize = fftSize;
-      st.binCount = binCount;
-    }
-
-    frame.sampleRate = ref.context.sampleRate;
-    frame.minDb = ref.minDecibels;
-    frame.maxDb = ref.maxDecibels;
-
-    let hasSignal = false;
-
-    if (analysers.dry && st.dryWave && st.drySpec) {
-      analysers.dry.getFloatTimeDomainData(st.dryWave);
-      analysers.dry.getFloatFrequencyData(st.drySpec);
-      const { peakDb, rmsDb } = peakRms(st.dryWave);
-      frame.dryPeakDb = isFinite(peakDb) ? peakDb : null;
-      frame.dryRmsDb = isFinite(rmsDb) ? rmsDb : null;
-      if ((frame.dryPeakDb ?? -Infinity) > frame.minDb + 6) hasSignal = true;
-    }
-    if (analysers.wet && st.wetWave && st.wetSpec) {
-      analysers.wet.getFloatTimeDomainData(st.wetWave);
-      analysers.wet.getFloatFrequencyData(st.wetSpec);
-      const { peakDb, rmsDb } = peakRms(st.wetWave);
-      frame.wetPeakDb = isFinite(peakDb) ? peakDb : null;
-      frame.wetRmsDb = isFinite(rmsDb) ? rmsDb : null;
-      if ((frame.wetPeakDb ?? -Infinity) > frame.minDb + 6) hasSignal = true;
-    }
-
-    // Per-channel stereo-field taps (M2A).
-    const readCh = (
-      la: AnalyserNode | null,
-      ra: AnalyserNode | null,
-      lBuf: Float32Array<ArrayBuffer>,
-      rBuf: Float32Array<ArrayBuffer>,
-      side: "dry" | "wet"
-    ) => {
-      let lDb: number | null = null;
-      let rDb: number | null = null;
-      if (la) {
-        la.getFloatTimeDomainData(lBuf);
-        const { rmsDb } = peakRms(lBuf);
-        lDb = isFinite(rmsDb) ? rmsDb : null;
+  private async fetchTap(): Promise<void> {
+    this.pendingTap = true;
+    try {
+      if (!isNativeShell()) {
+        this.reportUnsupported(
+          new NativeAudioUnsupportedError(
+            "no-session",
+            "live audio analysis requires the native Tauri audio session"
+          )
+        );
+        this.emitFrame(emptyFrame());
+        return;
       }
-      if (ra) {
-        ra.getFloatTimeDomainData(rBuf);
-        const { rmsDb } = peakRms(rBuf);
-        rDb = isFinite(rmsDb) ? rmsDb : null;
+      const tap = await nativeAudioTransport.sessionTap({
+        frames: TAP_FRAMES,
+        columns: TAP_COLUMNS,
+        fftSize: TAP_FFT,
+      });
+      if (!tap) {
+        this.reportUnsupported(
+          new NativeAudioUnsupportedError(
+            "no-session",
+            "no native audio session is active for live analysis"
+          )
+        );
+        this.emitFrame(emptyFrame());
+        return;
       }
-      if (side === "dry") {
-        frame.dryLRmsDb = lDb;
-        frame.dryRRmsDb = rDb;
-      } else {
-        frame.wetLRmsDb = lDb;
-        frame.wetRRmsDb = rDb;
-      }
-    };
-    if (analysers.dryL && analysers.dryR && st.dryLWave && st.dryRWave) {
-      readCh(analysers.dryL, analysers.dryR, st.dryLWave, st.dryRWave, "dry");
+      this.emitFrame(frameFromTap(tap));
+    } catch (error) {
+      this.reportUnsupported(
+        error instanceof NativeAudioUnsupportedError
+          ? error
+          : new NativeAudioUnsupportedError(
+              "no-session",
+              `native audio tap failed: ${error instanceof Error ? error.message : String(error)}`
+            )
+      );
+      this.emitFrame(emptyFrame());
+    } finally {
+      this.pendingTap = false;
     }
-    if (analysers.wetL && analysers.wetR && st.wetLWave && st.wetRWave) {
-      readCh(analysers.wetL, analysers.wetR, st.wetLWave, st.wetRWave, "wet");
-      // Correlation + stereo width from the wet (post-rack) stereo signal.
-      let sumLR = 0, sumL2 = 0, sumR2 = 0, sumMid2 = 0, sumSide2 = 0;
-      const n = st.wetLWave.length;
-      for (let i = 0; i < n; i++) {
-        const l = st.wetLWave[i];
-        const r = st.wetRWave[i];
-        sumLR += l * r;
-        sumL2 += l * l;
-        sumR2 += r * r;
-        const mid = (l + r) * 0.5;
-        const side = (l - r) * 0.5;
-        sumMid2 += mid * mid;
-        sumSide2 += side * side;
-      }
-      const normL = Math.sqrt(sumL2);
-      const normR = Math.sqrt(sumR2);
-      frame.correlation = normL > 1e-6 && normR > 1e-6 ? sumLR / (normL * normR) : 0;
-      const midRms = Math.sqrt(sumMid2 / n);
-      const sideRms = Math.sqrt(sumSide2 / n);
-      const denom = midRms + sideRms;
-      frame.stereoWidth = denom > 1e-9 ? sideRms / denom : 0;
-    }
-
-    frame.dryLWave = st.dryLWave;
-    frame.dryRWave = st.dryRWave;
-    frame.wetLWave = st.wetLWave;
-    frame.wetRWave = st.wetRWave;
-    frame.hasSignal = hasSignal;
-
-    if (frame.dryRmsDb != null && frame.wetRmsDb != null) {
-      frame.dryWetLevelDeltaDb = frame.dryRmsDb - frame.wetRmsDb;
-    }
-
-    st.lastFrame = frame;
-    st.listeners.forEach((l) => l(frame));
   }
 
-  private sampleTelemetry(key: string, st: TelemetryState): void {
-    const [clipId, effectId] = key.split("|");
-    const taps = previewAudioMixer.getEffectTelemetry(clipId, effectId);
-    const frame = emptyTelemetry();
-    if (taps && taps.input && taps.output) {
-      const fft = taps.input.fftSize;
-      const bin = taps.input.frequencyBinCount;
-      if (!st.inputBuf || st.fftSize !== fft) {
-        st.inputBuf = new Float32Array(fft);
-        st.outputBuf = new Float32Array(fft);
-        st.inputSpecBuf = new Float32Array(bin);
-        st.outputSpecBuf = new Float32Array(bin);
-        st.fftSize = fft;
-        st.binCount = bin;
-      }
-      const ib = st.inputBuf as Float32Array<ArrayBuffer>;
-      const ob = st.outputBuf as Float32Array<ArrayBuffer>;
-      const isb = st.inputSpecBuf as Float32Array<ArrayBuffer>;
-      const osb = st.outputSpecBuf as Float32Array<ArrayBuffer>;
-      taps.input.getFloatTimeDomainData(ib);
-      taps.output.getFloatTimeDomainData(ob);
-      taps.input.getFloatFrequencyData(isb);
-      taps.output.getFloatFrequencyData(osb);
-      const inRms = peakRms(ib).rmsDb;
-      const outRms = peakRms(ob).rmsDb;
-      frame.inputLevelDb = isFinite(inRms) ? inRms : null;
-      frame.outputLevelDb = isFinite(outRms) ? outRms : null;
-      if (frame.inputLevelDb != null && frame.outputLevelDb != null) {
-        frame.inputOutputDeltaDb = frame.outputLevelDb - frame.inputLevelDb;
-      }
-      // gainReductionDb stays null until a processor exposes its detector.
-      frame.beforeWave = ib;
-      frame.afterWave = ob;
-      frame.beforeSpec = isb;
-      frame.afterSpec = osb;
-      frame.minDb = taps.input.minDecibels;
-      frame.maxDb = taps.input.maxDecibels;
-      frame.sampleRate = taps.input.context.sampleRate;
-      frame.hasSignal = (frame.inputLevelDb ?? -Infinity) > -90;
+  private emitFrame(frame: AudioAnalysisFrame): void {
+    for (const st of this.states.values()) {
+      st.lastFrame = frame;
+      st.listeners.forEach((l) => l(frame));
     }
-    st.listeners.forEach((l) => l(frame));
   }
 }
 
