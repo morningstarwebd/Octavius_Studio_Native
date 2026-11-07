@@ -23,14 +23,11 @@
 
 import {
   getAudioEffectDef,
-  getAutomationBindings,
   isAudioEffectChainable,
 } from "../../data/audio-effects";
 import type { CompiledAudioChain } from "./types";
 import { compileAudioChain } from "./graph-compiler";
 import { measurePeak, measureLufs } from "../measure/analyze";
-import type { AutomationLane, AutomationScheduleOpts } from "../automation/types";
-import { scheduleEffectLanes } from "../automation/schedule-webaudio";
 
 export interface EffectCompileError {
   kind: string;
@@ -83,19 +80,6 @@ export async function compileClipEffects(
      * analysis; `sourceBuffer` remains the export path.
      */
     measuredSource?: { peakDb?: number | null; lufs?: number | null };
-    /**
-     * Automation lanes per effect instance id (contract §4). When provided,
-     * lanes are scheduled onto the compiled nodes' AudioParams (audioParam
-     * mode) or delivered as k-rate worklet params (block mode). Absent ⇒
-     * pure static path, bit-identical to the legacy behavior.
-     */
-    lanesByEffectId?: Map<string, AutomationLane[]>;
-    /** Clip start on the timeline (ms) — required with lanes offline. */
-    clipStartMs?: number;
-    /** Preview anchor: clip-local ms under the playhead at rack build. */
-    anchorLocalMs?: number;
-    /** "preview" (default) | "offline" time base for lane scheduling. */
-    scheduling?: "preview" | "offline";
   } = {}
 ): Promise<ClipEffectsResult> {
   const telemetry = new Map<string, EffectTelemetryTaps>();
@@ -187,43 +171,6 @@ export async function compileClipEffects(
       result.latencySamples +=
         def.latencySamples?.(params, ctx.sampleRate) ?? chain.latencySamples;
       result.tailSeconds = Math.max(result.tailSeconds, def.tailSeconds?.(params) ?? 0);
-
-      // ── Automation binding (contract §4): the RUNNER binds streams. ──
-      // Static config is already armed by node-factory (spec params → node
-      // params at creation); lanes add the time-varying part on top.
-      const lanes = opts.lanesByEffectId?.get(effect.id);
-      if (lanes && lanes.length > 0 && def.automationTargets) {
-        try {
-          const scheduleOpts = {
-            mode: opts.scheduling ?? "preview" as const,
-            clipStartMs: opts.clipStartMs ?? 0,
-            anchorLocalMs: opts.anchorLocalMs ?? 0,
-          };
-          let scheduledEvents = 0;
-          for (const lane of lanes) {
-            const bindings = getAutomationBindings(effect.kind, lane.paramKey);
-            if (bindings.length === 0) {
-              // Panel-vs-audio divergence guard: the keyframe UI sampled this
-              // lane (values visibly moved) but the rack has no target to
-              // bind — the automation is silently inaudible. Surface it.
-              console.warn(
-                `[audio-automation] no binding for ${effect.kind}.${lane.paramKey} ` +
-                `(${lane.points.length} keyframes inaudible)`
-              );
-              continue;
-            }
-            scheduledEvents += scheduleEffectLanes([lane], bindings, chain.nodes, ctx, scheduleOpts, effect.params);
-          }
-          if (scheduledEvents === 0 && lanes.length > 0) {
-            console.warn(
-              `[audio-automation] effect "${effect.kind}" (${effect.id}): ` +
-              `${lanes.length} lane(s) resolved but 0 events scheduled`
-            );
-          }
-        } catch {
-          // Automation must never break the rack — static values already hold.
-        }
-      }
     } catch (err) {
       result.errors.push({
         kind: effect.kind,
