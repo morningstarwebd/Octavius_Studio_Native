@@ -1,8 +1,6 @@
 import type { IAudio } from "@/features/editor/types";
 import { BaseSequence, SequenceItemOptions } from "../base-sequence";
 import { Audio as RemotionAudio } from "remotion";
-import { engineStore } from "../../engine/engine-core";
-import { isAudioEffectLive } from "../../data/audio-effects";
 
 export default function Audio({
   item,
@@ -21,14 +19,11 @@ export default function Audio({
   // with "Rendered fewer hooks than expected" on enable/disable toggles.
   // Instead we simply omit the <RemotionAudio> child.
 
-  // When this clip carries live (production) audio effects, the authoritative
-  // preview path is the WebAudio effect graph owned by previewAudioMixer. We
-  // keep the native Remotion <Audio> element mounted (so transport/timeline
-  // stays correct) but mute it; the mixer plays the processed audio. This
-  // avoids double-play / echo while guaranteeing audio never fully disappears.
-  const liveEffects = (engineStore.getState().clips?.[item.id]?.appliedEffects ?? [])
-    .filter((e: any) => e.enabled !== false && isAudioEffectLive(e.kind));
-  const drivenByMixer = liveEffects.length > 0;
+  // Audio processing is owned entirely by the native engine (the Rust session
+  // renders the effect rack into the mixed buffer). This element is only the
+  // fallback transport for genuinely web-playable sources; it never mutes
+  // itself because of effect presence. Muting here would permanently silence
+  // a clip now that no browser effect graph exists to take over.
 
   const playbackRate = ((details as any).playbackRate || 1) as number;
   const timeRemap = (details as any).timeRemap as number;
@@ -38,7 +33,7 @@ export default function Audio({
   // parameter, see setVolume in engine/commands.ts). Remotion's <Audio
   // volume> expects a gain, so convert; boost up to 200% is allowed.
   const baseVolume = Math.max(0, Math.min(2, Number(details.volume ?? 100) / 100));
-  const effectiveVolume = isTrackMuted || drivenByMixer ? 0 : baseVolume;
+  const effectiveVolume = isTrackMuted ? 0 : baseVolume;
 
   const children = details.enabled === false ? null : (
     <RemotionAudio
