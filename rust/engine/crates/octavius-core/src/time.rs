@@ -164,6 +164,55 @@ impl FrameRate {
         Tick(n.div_euclid(num as i128) as i64)
     }
 
+    /// Checked timebase calculation using i128 arithmetic preventing overflow (§4 C3).
+    pub fn checked_tick_of(self, f: i64) -> Result<Tick, crate::model::TimebaseError> {
+        if self.num <= 0 {
+            return Err(crate::model::TimebaseError::ZeroNumerator);
+        }
+        if self.den <= 0 {
+            return Err(crate::model::TimebaseError::ZeroDenominator);
+        }
+        let f_128 = f as i128;
+        let tps_128 = TICKS_PER_SECOND as i128;
+        let den_128 = self.den as i128;
+        let num_128 = self.num as i128;
+
+        let n = f_128
+            .checked_mul(tps_128)
+            .and_then(|v| v.checked_mul(den_128))
+            .ok_or(crate::model::TimebaseError::TemporalOverflow)?;
+
+        let res = n.div_euclid(num_128);
+        let tick_i64 = i64::try_from(res).map_err(|_| crate::model::TimebaseError::TemporalOverflow)?;
+        Ok(Tick(tick_i64))
+    }
+
+    /// Checked frame calculation using i128 arithmetic preventing overflow (§4 C3).
+    pub fn checked_frame_at(self, t: Tick) -> Result<i64, crate::model::TimebaseError> {
+        if self.num <= 0 {
+            return Err(crate::model::TimebaseError::ZeroNumerator);
+        }
+        if self.den <= 0 {
+            return Err(crate::model::TimebaseError::ZeroDenominator);
+        }
+        let t_128 = t.0 as i128;
+        let num_128 = self.num as i128;
+        let tps_128 = TICKS_PER_SECOND as i128;
+        let den_128 = self.den as i128;
+
+        let n = t_128
+            .checked_mul(num_128)
+            .ok_or(crate::model::TimebaseError::TemporalOverflow)?;
+
+        let denom = tps_128
+            .checked_mul(den_128)
+            .ok_or(crate::model::TimebaseError::TemporalOverflow)?;
+
+        let res = n.div_euclid(denom);
+        let frame_i64 = i64::try_from(res).map_err(|_| crate::model::TimebaseError::TemporalOverflow)?;
+        Ok(frame_i64)
+    }
+
     #[inline]
     pub fn snap(self, t: Tick) -> Tick {
         self.tick_of(self.frame_at(t))
