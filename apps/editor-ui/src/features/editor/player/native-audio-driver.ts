@@ -1,7 +1,7 @@
 /**
  * player/native-audio-driver.ts
- *
- * Phase 9 wiring — drives the native cpal sink alongside the video
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Phase 9 wiring — drives the native audio SESSION alongside the video
  * transport so sound follows playhead, seek, pause and stop natively.
  *
  * DOUBLE-AUDIO INVARIANT (why no mute arbitration): each clip is playable
@@ -42,29 +42,19 @@ export type NativeAudioIntent =
 
 let installed = false;
 let loadedRevision = -1;
-/**
- * Stale-play guard: a `play` intent is deferred behind `ensureFreshBuffer`
- * (a full project mix render — unbounded latency), so a `pause`/`stop` that
- * lands while the buffer loads must win. Without this the late `play`
- * continuation re-arms the sink AFTER the pause committed — audio over a
- * paused timeline, exactly the reported symptom. Set at intent time, checked
- * after the buffer resolves; seeks never arm it (a seek during load must not
- * cancel the play it accompanies).
- */
+
+/** Stale-play guard: a `play` intent is deferred behind `ensureFreshBuffer` */
 let pendingPlayStale = false;
 
 function reportAudioError(error: unknown): void {
-	console.error("[octavius] native audio command failed; staying on the web path", error);
+	console.error(
+		"[octavius] native audio command failed; no TypeScript DSP fallback exists",
+		error,
+	);
 }
 
-/**
- * Whether `src` is the Tauri asset-protocol alias of a native file rather
- * than an independent web source. Such a URL names the SAME file the native
- * engine opens via `nativePath` — one engine, one file — so it must never
- * count as a second playable source. (The webview can only load native files
- * through this alias, which is exactly what the shell writes into
- * `details.src` at import/extraction time.)
- */
+/** Whether `src` is the Tauri asset-protocol alias of a native file rather
+ * than an independent web source. */
 function isAssetProtocolAlias(src: unknown): boolean {
 	return (
 		typeof src === "string" &&
@@ -74,19 +64,10 @@ function isAssetProtocolAlias(src: unknown): boolean {
 	);
 }
 
-/**
- * Loud double-coverage check: a clip carrying both a genuinely web-playable
+/** Loud double-coverage check: a clip carrying both a genuinely web-playable
  * source and a native path would play through both engines. Reports (Lock 7)
  * and returns true so the caller can stand the web engine down for that
  * gesture instead of doubling.
- *
- * NATIVE AUTHORITY: in the shell a clip with `nativePath` is natively
- * playable, and an asset-protocol `src` is just the webview alias of that
- * same file — not a second engine. Only a real web source (`blob:`,
- * `objectUrl`, `previewUrl`, remote `http(s):`, `data:`, …) alongside a
- * native path counts. In particular an extracted companion (`src` =
- * asset alias + `nativePath` = stored WAV, video muted) must drive the
- * native sink, never stand it down.
  */
 export function hasDoubleCoveredClips(): boolean {
 	const state = engineStore.getState();
@@ -95,8 +76,7 @@ export function hasDoubleCoveredClips(): boolean {
 		const details = (clip as { details?: Record<string, unknown> }).details ?? {};
 		const webSrc =
 			["objectUrl", "previewUrl"].some(
-				(key) =>
-					typeof details[key] === "string" && (details[key] as string).length > 0,
+				(key) => typeof details[key] === "string" && (details[key] as string).length > 0,
 			) ||
 			(typeof details["src"] === "string" &&
 				(details["src"] as string).length > 0 &&
@@ -114,11 +94,13 @@ let audioLoadCooldownUntilMs = 0;
 
 async function ensureFreshBuffer(): Promise<boolean> {
 	const currentRevision = getLastSeenNativeRevision();
-	const transportActive = await nativeAudioTransport.isActive().catch(() => null);
+	// `sessionIsActive` resolves null off-shell; if there's no session we
+	// fall back to a buffer re-render.
+	const sessionActive = await nativeAudioTransport.sessionIsActive().catch(() => null);
 	if (
 		loadedRevision === currentRevision &&
 		loadedRevision !== -1 &&
-		transportActive
+		sessionActive
 	) {
 		return true;
 	}
@@ -130,11 +112,9 @@ async function ensureFreshBuffer(): Promise<boolean> {
 	}
 	pendingAudioLoad = (async () => {
 		try {
-			// Empty string is the documented contract: `octavius_audio_load`
-			// resolves "" to the active project's assets dir (the same base the
-			// preview providers use), so the mixer and the preview can never
-			// disagree about a clip. Do not pass a browser-side dir here.
-			await nativeAudioTransport.load("");
+			// Empty string is the documented contract: the session create
+			// resolves "" to the active project's assets dir.
+			await nativeAudioTransport.sessionCreate("");
 			loadedRevision = getLastSeenNativeRevision();
 			audioLoadCooldownUntilMs = 0;
 			return true;
@@ -149,12 +129,11 @@ async function ensureFreshBuffer(): Promise<boolean> {
 	return pendingAudioLoad;
 }
 
-/**
- * Route an audio-transport intent to the native sink (if installed).
+/** Route an audio-transport intent to the native session.
  *
- * Resolves to whether the native sink ACCEPTED the gesture. Callers that report
- * their own surface should await it so their verdict reflects the outcome rather
- * than the intent — see `reviseExecution`.
+ * Resolves to whether the native session ACCEPTED the gesture. Callers that
+ * report their own surface should await it so their verdict reflects the
+ * outcome rather than the intent — see `reviseExecution`.
  */
 export function driveNativeAudio(intent: NativeAudioIntent): Promise<boolean> {
 	if (!installed) {
@@ -167,7 +146,6 @@ export function driveNativeAudio(intent: NativeAudioIntent): Promise<boolean> {
 	}
 	recordExecution("timeline.audio", "native", `intent:${intent.type}`);
 
-	// The sink did not take this gesture, so the web path is what is audible.
 	// The verdict is REVISED rather than re-recorded: one gesture is one
 	// invocation, and re-recording would double-count it.
 	const standDown = (reason: string): boolean => {
@@ -175,23 +153,24 @@ export function driveNativeAudio(intent: NativeAudioIntent): Promise<boolean> {
 		return false;
 	};
 
+	/** Revise a native dispatch that rejected; never leave an unhandled failure. */
+	const dispatch = (pending: Promise<unknown>): Promise<boolean> =>
+		pending.then(
+			() => true,
+			(error: unknown) => {
+				reportAudioError(error);
+				return standDown("native-audio-dispatch-failed");
+			},
+		);
+
 	switch (intent.type) {
 		case "play": {
 			pendingPlayStale = false;
-			// Buffer-load age: transport activation and audible start are NOT
-			// simultaneous (the mix render takes however long it takes), so
-			// the play-after-load below reports how long audio lagged the
-			// visual clock at startup. Compare with the Rust TRANSPORT play
-			// line for the same gesture.
 			const playIssuedAt = Date.now();
 			if (hasDoubleCoveredClips()) {
 				console.error(
-					"[octavius] native audio: a clip carries both a web source and a native path; " +
-						"standing down the native sink for this gesture to avoid double audio.",
+					"[octavius] native audio: a clip carries both a web source and a native path; standing down the native sink for this gesture to avoid double audio.",
 				);
-				// A DELIBERATE stand-down (Lock 7), not a failure: reported as
-				// `degraded` so it is never confused with either a pass or a
-				// silent TypeScript takeover.
 				reviseExecution("timeline.audio", "degraded", "double-covered-clip");
 				return Promise.resolve(false);
 			}
@@ -207,48 +186,33 @@ export function driveNativeAudio(intent: NativeAudioIntent): Promise<boolean> {
 				if (isNativeShell()) {
 					pvLog(`audio play issued ${Date.now() - playIssuedAt}ms after intent (buffer load)`);
 				}
-				return nativeAudioTransport
-					.play()
-					.then(() => true)
-					.catch((error) => {
-						reportAudioError(error);
-						return standDown("native-audio-dispatch-failed");
-					});
+				// Use the native session play — no Web Audio graph.
+				return dispatch(nativeAudioTransport.sessionPlay());
 			});
 		}
-		case "pause":
+		case "pause": {
 			pendingPlayStale = true;
 			if (isNativeShell()) {
 				pvLog("audio pause issued (cancels any play waiting on a buffer load)");
 			}
-			return nativeAudioTransport
-				.pause()
-				.then(() => true)
-				.catch((error) => {
-					reportAudioError(error);
-					return standDown("native-audio-dispatch-failed");
-				});
-		case "seek":
-			return nativeAudioTransport
-				.seek(intent.timeMs)
-				.then(() => true)
-				.catch((error) => {
-					reportAudioError(error);
-					return standDown("native-audio-dispatch-failed");
-				});
-		case "stop":
+			return dispatch(nativeAudioTransport.sessionPause());
+		}
+		case "seek": {
+			return dispatch(nativeAudioTransport.sessionSeek(intent.timeMs));
+		}
+		case "stop": {
 			pendingPlayStale = true;
-			return Promise.all([nativeAudioTransport.pause(), nativeAudioTransport.seek(0)])
-				.then(() => true)
-				.catch((error) => {
-					reportAudioError(error);
-					return standDown("native-audio-dispatch-failed");
-				});
+			return dispatch(
+				Promise.all([
+					nativeAudioTransport.sessionPause(),
+					nativeAudioTransport.sessionSeek(0),
+				]),
+			);
+		}
 	}
 }
 
-/**
- * Install the native audio driver. No-op outside the shell. Returns a
+/** Install the native audio driver. No-op outside the shell. Returns a
  * teardown that releases the sink (pause) so disabling the bridge restores
  * the web path exactly.
  */
@@ -267,7 +231,8 @@ export function uninstallNativeAudioDriver(): void {
 	// A play deferred on a buffer load must not survive teardown: the sink it
 	// would arm no longer belongs to this lifetime.
 	pendingPlayStale = true;
-	void nativeAudioTransport.pause().catch(() => {
+	// Best effort: the session may already be gone.
+	void nativeAudioTransport.sessionDispose().catch(() => {
 		// Best effort: the webview may already be gone.
 	});
 }
@@ -277,8 +242,7 @@ export function isNativeAudioDriving(): boolean {
 	return installed;
 }
 
-/**
- * Forget the buffer freshness watermark. Native-authority hydrators
+/** Forget the buffer freshness watermark. Native-authority hydrators
  * (undo/redo/paste/open) call this after applying Rust truth locally: the
  * mixed buffer describes the pre-hydrate project, so the next play must
  * re-render even if no `project-changed` event has landed yet.
