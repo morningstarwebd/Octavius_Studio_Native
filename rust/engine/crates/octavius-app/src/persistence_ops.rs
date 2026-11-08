@@ -372,4 +372,191 @@ mod tests {
         assert_eq!(loaded.name, store.project.name);
         assert_eq!(loaded.tracks.len(), store.project.tracks.len());
     }
+
+    #[test]
+    fn round_trip_preserves_audio_effects_with_full_parameters_and_bypass() {
+        use octavius_core::model::AppliedEffect;
+
+        let mut store = _StoreAlias::new("audio-fx-persistence");
+        store.dispatch(add_track(octavius_core::model::Track {
+            id: "a1".into(),
+            track_type: TrackType::Audio,
+            group: TrackGroup::Audio,
+            name: "A1".into(),
+            order: 0,
+            locked: false,
+            muted: false,
+            hidden: false,
+            clip_ids: vec![],
+            paired_track_id: None,
+        }));
+
+        let effects = vec![
+            AppliedEffect {
+                id: "mb1".into(),
+                kind: "multiband-compressor".into(),
+                params: json!({
+                    "crossoverLowHz": 150.0,
+                    "crossoverMidLowHz": 1200.0,
+                    "crossoverHighHz": 6000.0,
+                    "threshold1Db": -18.0,
+                    "ratio1": 3.5,
+                    "gain1Db": 1.5,
+                    "bypass1": false,
+                    "solo1": false,
+                    "threshold2Db": -15.0,
+                    "ratio2": 2.5,
+                    "gain2Db": 0.0,
+                    "bypass2": false,
+                    "solo2": false,
+                    "threshold3Db": -20.0,
+                    "ratio3": 4.0,
+                    "gain3Db": -1.0,
+                    "bypass3": false,
+                    "solo3": false,
+                    "threshold4Db": -24.0,
+                    "ratio4": 5.0,
+                    "gain4Db": 2.0,
+                    "bypass4": false,
+                    "solo4": false,
+                    "outputGainDb": 1.0,
+                    "mix": 90.0,
+                }),
+                enabled: true,
+            },
+            AppliedEffect {
+                id: "sc1".into(),
+                kind: "scientific-filter".into(),
+                params: json!({
+                    "family": "chebyshev1",
+                    "mode": "lowpass",
+                    "order": 6,
+                    "cutoffHz": 3200.0,
+                    "rippleDb": 1.5,
+                    "gainDb": -0.5,
+                }),
+                enabled: true,
+            },
+            AppliedEffect {
+                id: "sf1".into(),
+                kind: "standalone-filter".into(),
+                params: json!({
+                    "mode": "2",
+                    "cutoffHz": 1400.0,
+                    "q": 3.2,
+                    "slopeDb": "24",
+                    "gainDb": 2.0,
+                    "mix": 100.0,
+                }),
+                enabled: false, // Bypassed effect
+            },
+            AppliedEffect {
+                id: "dr1".into(),
+                kind: "dereverb".into(),
+                params: json!({
+                    "decayMs": 1800.0,
+                    "suppressionDb": 14.5,
+                    "profile": "hall",
+                    "dryWet": 85.0,
+                }),
+                enabled: true,
+            },
+            AppliedEffect {
+                id: "fft1".into(),
+                kind: "fft-filter".into(),
+                params: json!({
+                    "lowGainDb": 2.5,
+                    "midGainDb": -3.0,
+                    "highGainDb": 1.5,
+                    "mix": 80.0,
+                }),
+                enabled: true,
+            },
+            AppliedEffect {
+                id: "dc1".into(),
+                kind: "de-click".into(),
+                params: json!({
+                    "threshold": 0.75,
+                    "sensitivity": 65.0,
+                    "maxBurstMs": 4.0,
+                }),
+                enabled: true,
+            },
+            AppliedEffect {
+                id: "geq1".into(),
+                kind: "graphic-eq".into(),
+                params: json!({
+                    "b0": 3.0,
+                    "b1": -2.0,
+                    "b17": 4.5,
+                    "b30": 1.0,
+                    "masterGainDb": -1.5,
+                }),
+                enabled: true,
+            },
+        ];
+
+        store.dispatch(add_clip(
+            octavius_core::model::Clip {
+                id: "ac1".into(),
+                clip_type: ClipType::Audio,
+                track_id: "a1".into(),
+                asset_id: Some("asset-audio-1".into()),
+                name: "Dialogue.wav".into(),
+                display: TimeRange { from: 0.0, to: 10000.0 },
+                trim: TimeRange { from: 0.0, to: 10000.0 },
+                transform: Transform::default(),
+                details: json!({"volume": 100.0}),
+                applied_effects: effects.clone(),
+                effect_ids: effects.iter().map(|e| e.id.clone()).collect(),
+                keyframe_ids: vec![],
+                metadata: None,
+                link_group_id: None,
+                is_rotoscope_subject: false,
+                rotoscope_source_track_id: None,
+                rotoscope_matte_set_id: None,
+                rotoscope_matte_version: None,
+                rotoscope_matte_quality: None,
+                label: None,
+                is_merged: false,
+                merged_clip_data: None,
+                source_fps: None,
+                source_duration: Some(10000.0),
+                insertion_in: None,
+                insertion_out: None,
+            },
+            None,
+        ));
+
+        let dir = std::env::temp_dir().join("octavius-audio-fx-persistence");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("audio_effects_project.json");
+
+        // 1. Save project to disk
+        save_project_to_file(&store.project, &path).expect("save audio effects project");
+
+        // 2. Load project from disk
+        let loaded = load_project_only(&path).expect("load audio effects project");
+        let clip = loaded.clips.get("ac1").expect("ac1 must exist in loaded project");
+
+        // 3. Verify exact count, ordering, IDs, kinds, enabled/bypass flags
+        assert_eq!(clip.applied_effects.len(), effects.len(), "All effects must survive save/load");
+        for (i, expected) in effects.iter().enumerate() {
+            let actual = &clip.applied_effects[i];
+            assert_eq!(actual.id, expected.id, "Effect index {i} id mismatch");
+            assert_eq!(actual.kind, expected.kind, "Effect index {i} kind mismatch");
+            assert_eq!(actual.enabled, expected.enabled, "Effect index {i} enabled state must match");
+
+            // Compare parameters
+            let exp_obj = expected.params.as_object().unwrap();
+            let act_obj = actual.params.as_object().expect("params must be object");
+            for (key, exp_val) in exp_obj {
+                let act_val = act_obj.get(key).unwrap_or_else(|| panic!("Missing param {key} in effect {i}"));
+                assert_eq!(act_val, exp_val, "Param {key} in effect {i} ({}) must match", expected.kind);
+            }
+        }
+
+        // 4. Verify effect_ids matches applied_effects order
+        assert_eq!(clip.effect_ids, clip.applied_effects.iter().map(|e| e.id.clone()).collect::<Vec<_>>());
+    }
 }
