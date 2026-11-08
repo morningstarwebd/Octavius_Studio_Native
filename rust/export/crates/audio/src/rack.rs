@@ -11,15 +11,27 @@
 
 pub mod automation_helpers;
 pub mod builder;
+pub mod dereverb;
 pub mod dynamics;
+pub mod fft_filter;
 pub mod modulation_and_filters;
+pub mod multiband_compressor;
+pub mod reverb_live;
 pub mod restoration;
+pub mod scientific_filter;
+pub mod standalone_filter;
 pub mod time_effects;
 pub mod types;
 
 pub use builder::*;
+pub use dereverb::*;
 pub use dynamics::*;
+pub use fft_filter::*;
 pub use modulation_and_filters::*;
+pub use multiband_compressor::*;
+pub use reverb_live::*;
 pub use restoration::*;
+pub use scientific_filter::*;
+pub use standalone_filter::*;
 pub use time_effects::*;
 pub use types::*;
