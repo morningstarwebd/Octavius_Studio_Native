@@ -45,6 +45,7 @@ import {
   NativeAudioUnsupportedError,
 } from "../../bridge/native-audio-errors";
 import { isNativeShell } from "../../bridge/native-event-bridge";
+import { VectorscopeGraph, PhaseScopeGraph, RoomResponseRadar } from "./audio-graphs";
 
 // Phase 6 (Audacity model): the primary EQ curve and dynamics transfer are
 // computed through audio/dsp/math.ts — the SAME formulas the processors and
@@ -1453,112 +1454,15 @@ const NumericReadoutCard: React.FC<RendererProps & { rows: NumericRowSpec[] }> =
 
 // ─── Reverb Spatial Hexagonal Graph (matches concept screenshot) ─────────────
 
-export const ReverbSpatialGraph: React.FC<RendererProps> = ({ clipId, kind, params }) => {
-  const paramsRef = React.useRef(params);
-  paramsRef.current = params;
-
-  const canvasRef = useFrameSubscription(clipId, (ctx, w, h, frame) => {
-    ctx.fillStyle = BG;
-    ctx.fillRect(0, 0, w, h);
-
-    const cx = w / 2;
-    const cy = h / 2;
-    const maxR = Math.min(w * 0.45, h * 0.44);
-    const p = paramsRef.current;
-    const decay = typeof p.decayTime === "number" ? p.decayTime : 1.8;
-    const roomSize = String(p.roomSize ?? "Small Room");
-    const damping = typeof p.dampingPct === "number" ? p.dampingPct : 40;
-
-    // Outer subtle grid circle
-    ctx.strokeStyle = "rgba(255,255,255,0.06)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Hexagonal vertices calculation
-    const getHexPoints = (radius: number) => {
-      const pts: { x: number; y: number }[] = [];
-      for (let i = 0; i < 6; i++) {
-        const theta = (i * Math.PI) / 3 - Math.PI / 6;
-        pts.push({ x: cx + radius * Math.cos(theta), y: cy + radius * Math.sin(theta) });
-      }
-      return pts;
-    };
-
-    // Draw 3 concentric isometric hexagons
-    const rings = [0.35, 0.68, 1.0];
-    rings.forEach((scale, idx) => {
-      const r = maxR * scale;
-      const pts = getHexPoints(r);
-
-      ctx.beginPath();
-      pts.forEach((pt, i) => {
-        if (i === 0) ctx.moveTo(pt.x, pt.y);
-        else ctx.lineTo(pt.x, pt.y);
-      });
-      ctx.closePath();
-
-      if (idx === rings.length - 1) {
-        // Outer glowing facet fill
-        const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, maxR);
-        grad.addColorStop(0, "rgba(168,139,250,0.35)");
-        grad.addColorStop(0.5, "rgba(139,92,246,0.18)");
-        grad.addColorStop(1, "rgba(109,40,217,0.05)");
-        ctx.fillStyle = grad;
-        ctx.fill();
-        ctx.strokeStyle = "rgba(168,139,250,0.75)";
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      } else {
-        ctx.strokeStyle = "rgba(168,139,250,0.25)";
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-    });
-
-    // Radial perspective lines from center to outer vertices
-    const outerPts = getHexPoints(maxR);
-    ctx.strokeStyle = "rgba(168,139,250,0.22)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    outerPts.forEach((pt) => {
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(pt.x, pt.y);
-    });
-    ctx.stroke();
-
-    // Vertex nodes
-    outerPts.forEach((pt) => {
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, 2.5, 0, Math.PI * 2);
-      ctx.fillStyle = "#D8B4FE";
-      ctx.fill();
-    });
-
-    // Central illuminated core node
-    const coreGrad = ctx.createRadialGradient(cx, cy, 1, cx, cy, 8);
-    coreGrad.addColorStop(0, "#FFFFFF");
-    coreGrad.addColorStop(0.4, "#D8B4FE");
-    coreGrad.addColorStop(1, "rgba(168,139,250,0)");
-    ctx.fillStyle = coreGrad;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 7, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Top-left and bottom-right info
-    ctx.font = "9px ui-monospace, monospace";
-    ctx.fillStyle = LABEL_COLOR;
-    ctx.textAlign = "left";
-    ctx.fillText(`Room: ${roomSize}`, 6, 12);
-    ctx.textAlign = "right";
-    ctx.fillStyle = WET_COLOR;
-    ctx.fillText(`Decay: ${decay.toFixed(1)}s`, w - 6, 12);
-  });
-
+export const ReverbSpatialGraph: React.FC<RendererProps> = ({ params }) => {
+  // Room Response radar — six axes, each mapped 1:1 to the native reverb's
+  // six parameters (decaySec, roomSize, damping, preDelayMs, wetPct, dryPct),
+  // normalized against the defs' ranges. Parameter-derived, so the card is
+  // tagged MODEL (not a measured impulse response) and carries the raw
+  // parameter readouts below the radar. Subscribes to no audio tap.
   return (
     <div className="pb-1">
-      <canvas ref={canvasRef} className={FX_GRAPH_CANVAS_CLASS} style={{ height: DYN_V2_HEIGHT }} />
+      <RoomResponseRadar params={params} height={150} />
     </div>
   );
 };
@@ -1839,37 +1743,14 @@ export const ChannelMatrixGraph: React.FC<RendererProps> = ({ clipId, params }) 
   );
 };
 
-export const StereoScopeGraph: React.FC<RendererProps> = ({ clipId, params }) => {
-  const canvasRef = useFrameSubscription(clipId, (ctx, w, h, frame) => {
-    ctx.fillStyle = BG;
-    ctx.fillRect(0, 0, w, h);
-    const cx = w / 2;
-    const cy = h / 2;
-    const r = Math.min(cx, cy) * 0.85;
-
-    ctx.strokeStyle = "rgba(255,255,255,0.08)";
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.moveTo(cx - r, cy);
-    ctx.lineTo(cx + r, cy);
-    ctx.moveTo(cx, cy - r);
-    ctx.lineTo(cx, cy + r);
-    ctx.stroke();
-
-    // Polar points from stereo frame
-    if (frame && frame.wetWave) {
-      ctx.fillStyle = "rgba(168,139,250,0.6)";
-      for (let i = 0; i < Math.min(frame.wetWave.length, 128); i++) {
-        const s = frame.wetWave[i] * r * 0.8;
-        const angle = (i / 128) * Math.PI * 2;
-        ctx.fillRect(cx + s * Math.cos(angle), cy + s * Math.sin(angle), 1.5, 1.5);
-      }
-    }
-  });
-
+export const StereoScopeGraph: React.FC<RendererProps> = ({ clipId }) => {
+  // Stereo Tools card: Vectorscope (top) + Phase Scope (below) — both live,
+  // both driven by the native tap and by the card's own Pan/Width/Phase params
+  // (they flow through the same post-rack mix).
   return (
-    <div className="pb-1">
-      <canvas ref={canvasRef} className={FX_GRAPH_CANVAS_CLASS} style={{ height: DYN_V2_HEIGHT }} />
+    <div className="pb-1 flex flex-col gap-1">
+      <VectorscopeGraph clipId={clipId} height={132} />
+      <PhaseScopeGraph clipId={clipId} height={64} />
     </div>
   );
 };
