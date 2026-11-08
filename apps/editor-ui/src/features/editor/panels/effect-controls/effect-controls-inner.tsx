@@ -14,6 +14,7 @@ import { useMaskDrawing } from "../mask-drawing-context";
 import { syncAdjustmentEffects, verifyAdjustmentSync, ADJUSTMENT_DEFS, isAdjustmentKey } from "../../engine/adjustment-effects";
 import { isNativeShell } from "../../bridge/native-event-bridge";
 import { pvLog } from "../../bridge/preview-diag";
+import { syncAudioClipVolume } from "../../bridge/audio-param-sync";
 import { endEffectDrag } from "../../player/effect-drag";
 import { getTimelineTimeMs } from "../../engine/clip-time";
 import { ClipInfoSection } from "../components/clip-info-section";
@@ -56,6 +57,7 @@ export const EffectControlsInner: React.FC = () => {
     const clamped = Math.min(200, Math.max(0, v));
     for (const id of targets) {
       engineDispatch({ type: "UPDATE_CLIP", payload: { clipId: id, details: { volume: clamped } } });
+      syncAudioClipVolume(id, clamped);
     }
   }, [selectedClipIds, engineDispatch]);
   const handleVolumeChangeRaf = useRafThrottle(handleVolumeChange);
