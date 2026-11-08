@@ -161,6 +161,74 @@ export const SPEECH_FOCUS: AudioEffectDef = {
   },
 };
 
+export const DE_CLICK: AudioEffectDef = {
+  id: "audio-de-click",
+  kind: "de-click",
+  name: "De-Click",
+  category: "cleanup",
+  description:
+    "Transient detector and cubic-spline interpolator: removes digital clicks, vinyl ticks and burst dropouts up to maxClickMs in length.",
+  implementation: "native-rust",
+  status: "production",
+  phase: 6,
+  controls: [
+    { key: "maxClickMs", label: "Max Click Duration", type: "range", default: 5, min: 0.5, max: 20, step: 0.5, unit: "ms", animatable: false },
+    { key: "thresholdDb", label: "Sensitivity Threshold", type: "range", default: -12, min: -36, max: 0, step: 0.5, unit: "dB", animatable: true },
+    { key: "mix", label: "Mix", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true, advanced: true },
+  ],
+  automationTargets: {
+    thresholdDb: { node: "declick", param: "thresholdDb", domain: "db", transform: "none" },
+    mix: { node: "declick", param: "mix", domain: "linear", transform: "pct" },
+  },
+  buildChain: (params) => series([
+    {
+      id: "declick",
+      type: "worklet",
+      params: {
+        processor: "declick-processor",
+        maxClickMs: pv(params, "maxClickMs", 5),
+        thresholdDb: pv(params, "thresholdDb", -12),
+        mix: pv(params, "mix", 100),
+      },
+    },
+  ]),
+};
+
+export const DE_REVERB: AudioEffectDef = {
+  id: "audio-dereverb",
+  kind: "dereverb",
+  name: "DeReverb",
+  category: "cleanup",
+  description:
+    "Statistical late-reverberation suppression: suppresses diffuse reverberant energy predicted by exponential acoustic decay (Polack model).",
+  implementation: "native-rust",
+  status: "production",
+  phase: 6,
+  controls: [
+    { key: "reductionDb", label: "Reduction", type: "range", default: 6, min: 0, max: 24, step: 0.5, unit: "dB", animatable: true },
+    { key: "rt60", label: "Room RT60", type: "range", default: 1.2, min: 0.2, max: 5.0, step: 0.1, unit: "s", animatable: true },
+    { key: "mix", label: "Dry/Wet Mix", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true, advanced: true },
+  ],
+  automationTargets: {
+    reductionDb: { node: "dereverb", param: "reductionDb", domain: "db", transform: "none" },
+    rt60: { node: "dereverb", param: "rt60", domain: "time", transform: "none" },
+    mix: { node: "dereverb", param: "mix", domain: "linear", transform: "pct" },
+  },
+  buildChain: (params) => series([
+    {
+      id: "dereverb",
+      type: "worklet",
+      params: {
+        processor: "dereverb-processor",
+        reductionDb: pv(params, "reductionDb", 6),
+        rt60: pv(params, "rt60", 1.2),
+        mix: pv(params, "mix", 100),
+      },
+    },
+  ]),
+};
+
+
 // ═════════════════════════════════════════════════════════════════════════════
 // SPATIAL (Phase 5)
 // ═════════════════════════════════════════════════════════════════════════════
