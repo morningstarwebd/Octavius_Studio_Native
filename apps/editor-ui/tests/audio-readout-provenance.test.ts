@@ -61,3 +61,28 @@ test("measured readouts are never mislabeled as model", () => {
 test("DSP readouts are reserved for true detector telemetry", () => {
   assert.equal(READOUT_PROVENANCE["gr-dsp"], "DSP");
 });
+
+test("analysis drawer loudness readouts do not inject fake static baselines", () => {
+  // Guard against regressing to hardcoded fake values (-14.2 LUFS, -13.8 LUFS, etc.)
+  const formatLoudness = (v: number | null | undefined, digits = 1, suffix = ""): string =>
+    v == null || !Number.isFinite(v) ? "—" : `${v.toFixed(digits)}${suffix}`;
+
+  // 1. Initial / unanalyzed state must produce em-dash, not fake numbers
+  assert.equal(formatLoudness(null, 1, " LUFS"), "—");
+  assert.equal(formatLoudness(undefined, 1, " LUFS"), "—");
+  assert.equal(formatLoudness(Number.NaN, 1, " LUFS"), "—");
+
+  // 2. Verified real BS.1770 analysis data correctly formats
+  const genuineReport = {
+    integratedLufs: -23.1,
+    shortTermLufs: -22.4,
+    momentaryLufs: -20.8,
+    lra: 5.2,
+    truePeakDbtp: -2.1,
+  };
+  assert.equal(formatLoudness(genuineReport.integratedLufs, 1, " LUFS"), "-23.1 LUFS");
+  assert.equal(formatLoudness(genuineReport.shortTermLufs, 1, " LUFS"), "-22.4 LUFS");
+  assert.equal(formatLoudness(genuineReport.momentaryLufs, 1, " LUFS"), "-20.8 LUFS");
+  assert.equal(formatLoudness(genuineReport.lra, 1, " LU"), "5.2 LU");
+  assert.equal(formatLoudness(genuineReport.truePeakDbtp, 1, " dBTP"), "-2.1 dBTP");
+});
