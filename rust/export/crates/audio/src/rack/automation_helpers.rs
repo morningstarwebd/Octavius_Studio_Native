@@ -261,6 +261,134 @@ pub fn apply_playback_rate(
     out
 }
 
+/// Block-origin variant of [`apply_volume`]: applies gain to a slice of
+/// clip-local frames starting at `origin_frames`. Static-volume and keyframed
+/// paths reproduce `apply_volume` exactly; keyframed values are read at the
+/// absolute frame index so a streaming block renderer samples the lane at the
+/// same times the whole-buffer render does.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_volume_block(
+    l: &mut [f32],
+    r: &mut [f32],
+    origin_frames: u64,
+    static_volume: f64,
+    auto: Option<&crate::automation::ParamAutomation>,
+    sr: f64,
+) {
+    match auto {
+        None => {
+            if (static_volume - 1.0).abs() > 1e-9 {
+                let g = if static_volume > 1.0 {
+                    static_volume / 100.0
+                } else {
+                    static_volume
+                };
+                let g = g as f32;
+                for v in l.iter_mut() {
+                    *v *= g;
+                }
+                for v in r.iter_mut() {
+                    *v *= g;
+                }
+            }
+        }
+        Some(a) => {
+            // Chunk on ABSOLUTE 128-frame boundaries (identical t grid to
+            // `apply_volume` on origin==0 whole buffers), intersected with
+            // this slice.
+            let apply = |data: &mut [f32]| {
+                let mut abs = (origin_frames / 128) * 128;
+                while abs < origin_frames + data.len() as u64 {
+                    let t_ms = abs as f64 / sr * 1000.0;
+                    let v = a.value_at(t_ms);
+                    let g = (if v > 1.0 { v / 100.0 } else { v }) as f32;
+                    let lo = abs.max(origin_frames) - origin_frames;
+                    let hi = (abs + 128).min(origin_frames + data.len() as u64) - origin_frames;
+                    for s in data[lo as usize..hi as usize].iter_mut() {
+                        *s *= g;
+                    }
+                    abs += 128;
+                }
+            };
+            apply(l);
+            apply(r);
+        }
+    }
+}
+
+/// Block-origin variant of [`apply_fades`]: applies the same fade curves as
+/// `apply_fades` (non-overlapping fast path and overlapping attack*release)
+/// to a slice whose first sample is clip-local frame `origin_frames`, where
+/// `len_frames` is the FULL clip length those fades were authored against.
+/// Gains are bit-identical to `apply_fades` for the same absolute indices.
+pub fn apply_fades_block(
+    l: &mut [f32],
+    r: &mut [f32],
+    origin_frames: u64,
+    len_frames: u64,
+    fade_in_ms: f64,
+    fade_out_ms: f64,
+    sr: f64,
+) {
+    if (fade_in_ms <= 0.0 && fade_out_ms <= 0.0) || sr <= 0.0 {
+        return;
+    }
+    if len_frames == 0 {
+        return;
+    }
+    let len = len_frames as usize;
+    let duration_ms = (len as f64 / sr) * 1000.0;
+    let fade_in_samples = if fade_in_ms > 0.0 {
+        ((fade_in_ms / 1000.0) * sr).round() as usize
+    } else {
+        0
+    };
+    let fade_out_samples = if fade_out_ms > 0.0 {
+        ((fade_out_ms / 1000.0) * sr).round() as usize
+    } else {
+        0
+    };
+
+    let gain_at = |i: u64| -> f32 {
+        let i_usize = i as usize;
+        if fade_in_samples + fade_out_samples <= len {
+            let mut g = 1.0f32;
+            if fade_in_samples > 0 && i_usize < fade_in_samples {
+                g = (i_usize as f32) / (fade_in_samples as f32);
+            }
+            if fade_out_samples > 0 {
+                let start = len.saturating_sub(fade_out_samples);
+                if i_usize >= start {
+                    let remain = (len - 1 - i_usize) as f32;
+                    g *= (remain / (fade_out_samples as f32)).clamp(0.0, 1.0);
+                }
+            }
+            g
+        } else {
+            let pos_ms = (i_usize as f64 / sr) * 1000.0;
+            let attack = if fade_in_ms > 0.0 {
+                (pos_ms / fade_in_ms).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let remain = duration_ms - pos_ms;
+            let release = if fade_out_ms > 0.0 {
+                (remain / fade_out_ms).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            (attack * release) as f32
+        }
+    };
+
+    for (k, s) in l.iter_mut().enumerate() {
+        *s *= gain_at(origin_frames + k as u64);
+    }
+    for (k, s) in r.iter_mut().enumerate() {
+        *s *= gain_at(origin_frames + k as u64);
+    }
+}
+
 /// Apply linear fade-in and fade-out to planar stereo audio buffers.
 ///
 /// Fades are specified in milliseconds and ramp linear gain from 0.0 to 1.0
