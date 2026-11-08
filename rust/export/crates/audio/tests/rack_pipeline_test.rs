@@ -1536,3 +1536,207 @@ fn test_graphic_eq_parameter_update_and_export_same_mapping() {
     let max_diff = a.iter().zip(&b).map(|(x, y)| (x - y).abs()).fold(0.0f32, f32::max);
     assert!(max_diff < 1e-6, "identical param maps must produce identical export output (max diff {max_diff})");
 }
+
+#[test]
+fn test_graphic_eq_31_band_alignment_and_legacy_compatibility() {
+    use ner_audio::rack::GraphicEq;
+    let freqs31 = GraphicEq::freqs(31);
+    assert_eq!(freqs31.len(), 31, "31-band graphic EQ must have exactly 31 frequency centers");
+    assert_eq!(freqs31[0], 20.0, "First band must be 20 Hz");
+    assert_eq!(freqs31[1], 25.0, "Second band must be 25 Hz (b1)");
+    assert_eq!(freqs31[30], 20000.0, "Last band must be 20 kHz (b30)");
+
+    // Test render with b0 (20 Hz) boost
+    let dir = temp_dir();
+    let src = write_sine_wav(&dir, "geq31_test.wav", 0.3, 0.4);
+    let run = |params: HashMap<String, serde_json::Value>| {
+        let fx = Effect {
+            id: "geq31".into(),
+            kind: "graphic-eq".into(),
+            params,
+            enabled: true,
+        };
+        let mut snap = empty_snapshot();
+        snap.clips = vec![audio_clip("ge31", 0.0, 250.0, src.to_str().unwrap(), vec![fx])];
+        AudioMixer::new(48000, 2)
+            .render_audio(&snap, &dir)
+            .unwrap()
+            .samples
+    };
+
+    // Flat baseline
+    let flat = run(HashMap::from([("masterGainDb".into(), json!(0.0))]));
+    assert!(flat.iter().all(|s| s.is_finite()), "Flat EQ output must be finite");
+
+    // Legacy params omitting b0: must match explicit b0=0.0
+    let legacy_params = run(HashMap::from([
+        ("b1".into(), json!(3.0)),
+        ("b17".into(), json!(-4.0)),
+        ("b30".into(), json!(2.0)),
+        ("masterGainDb".into(), json!(0.0)),
+    ]));
+    let explicit_b0_zero = run(HashMap::from([
+        ("b0".into(), json!(0.0)),
+        ("b1".into(), json!(3.0)),
+        ("b17".into(), json!(-4.0)),
+        ("b30".into(), json!(2.0)),
+        ("masterGainDb".into(), json!(0.0)),
+    ]));
+    let max_diff = legacy_params.iter().zip(&explicit_b0_zero).map(|(x, y)| (x - y).abs()).fold(0.0f32, f32::max);
+    assert!(max_diff < 1e-6, "Omitting b0 must be bit-identical to explicit b0=0.0 (diff {max_diff})");
+
+    // Boosting b0 (20 Hz) must alter signal and remain strictly finite
+    let b0_boost = run(HashMap::from([
+        ("b0".into(), json!(12.0)),
+        ("masterGainDb".into(), json!(0.0)),
+    ]));
+    assert_ne!(flat, b0_boost, "b0 (+12 dB at 20 Hz) must affect output spectrum");
+    assert!(b0_boost.iter().all(|s| s.is_finite()), "b0 boost must produce finite output");
+}
+
+#[test]
+fn test_multiband_compressor_processing_and_export() {
+    let dir = temp_dir();
+    let src = write_sine_wav(&dir, "mb_test.wav", 0.5, 0.5);
+    let fx = Effect {
+        id: "mb1".into(),
+        kind: "multiband-compressor".into(),
+        params: HashMap::from([
+            ("crossoverLowHz".into(), json!(120.0)),
+            ("crossoverMidLowHz".into(), json!(1500.0)),
+            ("crossoverMidHighHz".into(), json!(5000.0)),
+            ("lowThresholdDb".into(), json!(-12.0)),
+            ("lowRatio".into(), json!(4.0)),
+            ("midLowThresholdDb".into(), json!(-12.0)),
+            ("midLowRatio".into(), json!(4.0)),
+            ("outputGainDb".into(), json!(0.0)),
+            ("mix".into(), json!(100.0)),
+        ]),
+        enabled: true,
+    };
+    let mut snap = empty_snapshot();
+    snap.clips = vec![audio_clip("mb_clip", 0.0, 500.0, src.to_str().unwrap(), vec![fx])];
+    let res = AudioMixer::new(48000, 2).render_audio(&snap, &dir).unwrap().samples;
+    assert!(!res.is_empty());
+    assert!(res.iter().all(|v| v.is_finite()), "Multiband compressor samples must be finite");
+    assert!(res.iter().any(|v| v.abs() > 0.01), "Multiband compressor must output audible audio");
+}
+
+#[test]
+fn test_scientific_filter_processing_and_export() {
+    let dir = temp_dir();
+    let src = write_sine_wav(&dir, "sci_test.wav", 0.5, 0.5);
+    let fx = Effect {
+        id: "sci1".into(),
+        kind: "scientific-filter".into(),
+        params: HashMap::from([
+            ("family".into(), json!("butterworth")),
+            ("mode".into(), json!("lowpass")),
+            ("order".into(), json!(4.0)),
+            ("cutoffHz".into(), json!(1000.0)),
+            ("rippleDb".into(), json!(1.0)),
+            ("gainDb".into(), json!(0.0)),
+        ]),
+        enabled: true,
+    };
+    let mut snap = empty_snapshot();
+    snap.clips = vec![audio_clip("sci_clip", 0.0, 500.0, src.to_str().unwrap(), vec![fx])];
+    let res = AudioMixer::new(48000, 2).render_audio(&snap, &dir).unwrap().samples;
+    assert!(!res.is_empty());
+    assert!(res.iter().all(|v| v.is_finite()), "Scientific filter samples must be finite");
+}
+
+#[test]
+fn test_standalone_filter_processing_and_export() {
+    let dir = temp_dir();
+    let src = write_sine_wav(&dir, "std_filter_test.wav", 0.5, 0.5);
+    let fx = Effect {
+        id: "flt1".into(),
+        kind: "standalone-filter".into(),
+        params: HashMap::from([
+            ("mode".into(), json!(0)), // lowpass
+            ("cutoffHz".into(), json!(800.0)),
+            ("q".into(), json!(1.0)),
+            ("slopeDb".into(), json!(24.0)),
+            ("gainDb".into(), json!(0.0)),
+            ("mix".into(), json!(100.0)),
+        ]),
+        enabled: true,
+    };
+    let mut snap = empty_snapshot();
+    snap.clips = vec![audio_clip("flt_clip", 0.0, 500.0, src.to_str().unwrap(), vec![fx])];
+    let res = AudioMixer::new(48000, 2).render_audio(&snap, &dir).unwrap().samples;
+    assert!(!res.is_empty());
+    assert!(res.iter().all(|v| v.is_finite()), "Standalone filter samples must be finite");
+}
+
+#[test]
+fn test_dereverb_processing_and_export() {
+    let dir = temp_dir();
+    let src = write_sine_wav(&dir, "dereverb_test.wav", 0.5, 0.5);
+    let fx = Effect {
+        id: "drv1".into(),
+        kind: "dereverb".into(),
+        params: HashMap::from([
+            ("reductionDb".into(), json!(6.0)),
+            ("rt60".into(), json!(1.2)),
+            ("mix".into(), json!(100.0)),
+        ]),
+        enabled: true,
+    };
+    let mut snap = empty_snapshot();
+    snap.clips = vec![audio_clip("drv_clip", 0.0, 500.0, src.to_str().unwrap(), vec![fx])];
+    let res = AudioMixer::new(48000, 2).render_audio(&snap, &dir).unwrap().samples;
+    assert!(!res.is_empty());
+    assert!(res.iter().all(|v| v.is_finite()), "DeReverb samples must be finite");
+}
+
+#[test]
+fn test_fft_filter_processing_and_export() {
+    let dir = temp_dir();
+    let src = write_sine_wav(&dir, "fft_filter_test.wav", 0.5, 0.5);
+    let fx = Effect {
+        id: "fft1".into(),
+        kind: "fft-filter".into(),
+        params: HashMap::from([
+            ("lowGainDb".into(), json!(2.0)),
+            ("midGainDb".into(), json!(-3.0)),
+            ("highGainDb".into(), json!(0.0)),
+            ("mix".into(), json!(100.0)),
+        ]),
+        enabled: true,
+    };
+    let mut snap = empty_snapshot();
+    snap.clips = vec![audio_clip("fft_clip", 0.0, 500.0, src.to_str().unwrap(), vec![fx])];
+    let res = AudioMixer::new(48000, 2).render_audio(&snap, &dir).unwrap().samples;
+    assert!(!res.is_empty());
+    assert!(res.iter().all(|v| v.is_finite()), "FFT filter samples must be finite");
+}
+
+#[test]
+fn test_compressor_stereo_attack_symmetry() {
+    // Left and right channels with identical high transients must compress with identical attack curves
+    let mut comp = ner_audio::rack::Compressor::new();
+    let static_params = HashMap::from([
+        ("thresholdDb".into(), json!(-20.0)),
+        ("ratio".into(), json!(4.0)),
+        ("attackMs".into(), json!(5.0)),
+        ("releaseMs".into(), json!(100.0)),
+    ]);
+    let auto = ner_audio::rack::EffectAutomation::collect(None, "", "", &static_params);
+
+    let frames = 512;
+    let mut buf = ner_audio::rack::StereoBuf {
+        l: vec![0.8; frames],
+        r: vec![0.8; frames],
+    };
+
+    use ner_audio::rack::Stage;
+    comp.process(&mut buf, 48000.0, &auto, 0);
+
+    for i in 0..frames {
+        let diff = (buf.l[i] - buf.r[i]).abs();
+        assert!(diff < 1e-6, "Left and right compressor envelope must match exactly on identical input (frame {i}: L={}, R={})", buf.l[i], buf.r[i]);
+    }
+}
+
