@@ -97,7 +97,8 @@ export type AudioImplementation =
   | "native-webaudio"
   | "worklet"
   | "wasm"
-  | "analysis";
+  | "analysis"
+  | "native-rust";
 
 /**
  * Lifecycle status — WHETHER it actually works today.
