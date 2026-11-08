@@ -1,6 +1,12 @@
+use super::reverb_live::*;
+use super::dereverb::*;
 use super::dynamics::*;
+use super::fft_filter::*;
 use super::modulation_and_filters::*;
+use super::multiband_compressor::*;
 use super::restoration::*;
+use super::scientific_filter::*;
+use super::standalone_filter::*;
 use super::time_effects::*;
 use super::types::*;
 use crate::dsp::{db_to_gain, Biquad, BiquadType};
@@ -11,7 +17,69 @@ pub struct Rack {
     pub stages: Vec<(Box<dyn Stage>, EffectAutomation, String)>,
 }
 
+/// Per-stage entry of a [`RackLatency`] report.
+#[derive(Clone, Debug)]
+pub struct RackLatencyStage {
+    pub label: String,
+    pub frames: usize,
+    pub kind: LatencyKind,
+}
+
+/// Authoritative, integer-only cumulative latency report for one rack
+/// (Batch 2B Stage E). For diagnostics/seek planning — see the per-field
+/// semantics on the [`Stage`] trait.
+#[derive(Clone, Debug, Default)]
+pub struct RackLatency {
+    pub stages: Vec<RackLatencyStage>,
+    /// Sum of reported (algorithmic/lookahead/warm-up) latencies.
+    pub total_frames: usize,
+    /// Sum of direct-path compensation latencies (what ALC shifts by).
+    pub compensation_frames: usize,
+}
+
+impl RackLatency {
+    pub fn bypassed_or_zero(&self) -> bool {
+        self.total_frames == 0 && self.compensation_frames == 0
+    }
+}
+
 impl Rack {
+    pub fn latency_report(&self, sr: f64) -> RackLatency {
+        let mut rep = RackLatency::default();
+        for (s, _, label) in &self.stages {
+            let info = s.latency_info(sr);
+            rep.total_frames += info.frames;
+            rep.compensation_frames += s.compensation_latency_samples(sr);
+            rep.stages.push(RackLatencyStage {
+                label: label.clone(),
+                frames: info.frames,
+                kind: info.kind,
+            });
+        }
+        rep
+    }
+    /// Sum of direct-path compensation latencies, integer frames. This is
+    /// what track/clip latency compensation shifts by.
+    pub fn compensation_latency_samples(&self, sr: f64) -> usize {
+        self.stages
+            .iter()
+            .map(|(s, _, _)| s.compensation_latency_samples(sr))
+            .sum()
+    }
+    /// How many frames of dry-source history this rack needs before processing
+    /// from clip-local frame `at_local` for the result to be state-consistent
+    /// with continuous playback. A stateful stage whose rate lane is animated
+    /// (incremental phase accumulator) forces a full rebuild from frame 0.
+    pub fn seek_window_frames(&self, sr: f64, at_local: u64) -> u64 {
+        let mut window = 0u64;
+        for (s, auto, _) in &self.stages {
+            if s.rebuild_from_zero_on_seek(auto) {
+                return at_local;
+            }
+            window = window.max(s.preroll_frames(auto, sr));
+        }
+        window
+    }
     pub fn latency_samples(&self, sr: f64) -> usize {
         self.stages
             .iter()
@@ -39,8 +107,27 @@ impl Rack {
     /// permanently silent/corrupt files. Mirrors the preview's quarantine:
     /// preview keeps audio flowing with a UI banner; export produces NO FILE.
     pub fn process(&mut self, buf: &mut StereoBuf, sr: f64) -> Result<(), String> {
+        self.process_from(buf, sr, 0)
+    }
+    /// Process a block whose first sample is at absolute frame `origin_frames`
+    /// in the clip-local processed-PCM timeline. Used by the live streaming
+    /// renderer; `process` stays whole-buffer with origin 0.
+    pub fn process_block(
+        &mut self,
+        buf: &mut StereoBuf,
+        sr: f64,
+        origin_frames: u64,
+    ) -> Result<(), String> {
+        self.process_from(buf, sr, origin_frames)
+    }
+    fn process_from(
+        &mut self,
+        buf: &mut StereoBuf,
+        sr: f64,
+        origin_frames: u64,
+    ) -> Result<(), String> {
         for (idx, (stage, auto, label)) in self.stages.iter_mut().enumerate() {
-            stage.process(buf, sr, auto);
+            stage.process(buf, sr, auto, origin_frames);
             if buf.l.iter().any(|v| !v.is_finite()) || buf.r.iter().any(|v| !v.is_finite()) {
                 return Err(format!(
                     "audio rack stage #{} ({label}) produced non-finite samples; \
@@ -90,6 +177,58 @@ pub fn is_supported_kind(kind: &str) -> bool {
             | "stereo-tools"
             | "speech-focus"
             | "audio-saturation"
+            | "multiband-compressor"
+            | "scientific-filter"
+            | "standalone-filter"
+            | "dereverb"
+            | "fft-filter"
+    )
+}
+
+/// Whether [`ner_audio::rack::build_rack`] can stream this effect in
+/// 128-frame blocks with correct persistent state (Batch 2B Stage B).
+///
+/// Block-safe = all DSP state lives in the stage struct and every per-block
+/// decision depends only on absolute clip-local frame parity with a
+/// whole-buffer render (proven by the Stage A parity harness for the kinds
+/// below at 128-frame-aligned grids). The 128-cadence stages (graphic-eq,
+/// speech-focus, scientific-filter: biquad banks rebuilt, or sections
+/// redesigned, per internal 128-frame block) are bit-exact at aligned grids
+/// and remain excluded whenever the streaming grid could ever desynchronize
+/// from 128 frames. Everything not listed stays on the whole-clip fallback.
+pub fn is_live_safe_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "amplify-gain"
+            | "normalize"
+            | "bass-treble"
+            | "parametric-eq"
+            | "compressor"
+            | "noise-gate"
+            | "expander"
+            | "gate-expander"
+            | "de-esser"
+            | "de-hum"
+            | "graphic-eq"
+            | "channel-mixer"
+            | "stereo-tools"
+            | "audio-saturation"
+            | "multiband-compressor"
+            | "scientific-filter"
+            | "standalone-filter"
+            | "fft-filter"
+            | "dereverb"
+            | "speech-focus"
+            // Stage C: refactored to persistent, streaming-ready state.
+            | "delay"
+            | "chorus"
+            | "flanger"
+            | "phaser"
+            | "limiter"
+            | "reverb"
+            // Stage D: newly migrated persistent streaming backends.
+            | "tube-compressor"
+            | "loudness-normalize"
     )
 }
 
@@ -107,6 +246,27 @@ pub fn build_rack(
     effects: &[ner_protocol::snapshot::Effect],
     clip_id: &str,
     auto_for: &dyn Fn(&ner_protocol::snapshot::Effect) -> EffectAutomation,
+) -> Result<Rack, String> {
+    build_rack_impl(effects, clip_id, auto_for, false)
+}
+
+/// Same as [`build_rack`] but builds stages suitable for the live streaming
+/// path (persistent racks ticking every 128-frame block). Currently this
+/// selects the streaming convolver for `reverb`; everything else is identical
+/// to [`build_rack`].
+pub fn build_rack_live(
+    effects: &[ner_protocol::snapshot::Effect],
+    clip_id: &str,
+    auto_for: &dyn Fn(&ner_protocol::snapshot::Effect) -> EffectAutomation,
+) -> Result<Rack, String> {
+    build_rack_impl(effects, clip_id, auto_for, true)
+}
+
+fn build_rack_impl(
+    effects: &[ner_protocol::snapshot::Effect],
+    clip_id: &str,
+    auto_for: &dyn Fn(&ner_protocol::snapshot::Effect) -> EffectAutomation,
+    live: bool,
 ) -> Result<Rack, String> {
     let mut stages: Vec<(Box<dyn Stage>, EffectAutomation, String)> = Vec::new();
 
@@ -147,9 +307,7 @@ pub fn build_rack(
             }
             "loudness-normalize" => {
                 let measured = pj(params, "__measuredLufs", -18.0);
-                Box::new(LoudnessNormalize {
-                    measured_lufs: measured,
-                })
+                Box::new(LoudnessNormalize::new(measured, 48000.0))
             }
             "bass-treble" => Box::new(EqCascade {
                 bands: vec![
@@ -233,7 +391,14 @@ pub fn build_rack(
                 Box::new(EqCascade { bands })
             }
             "compressor" => Box::new(Compressor::new()),
-            "limiter" => Box::new(Limiter::new(pj(params, "lookaheadMs", 5.0), 48000.0)),
+            "limiter" => {
+                if live {
+                    // True-latency streaming mode for the live path.
+                    Box::new(Limiter::streaming(pj(params, "lookaheadMs", 5.0), 48000.0))
+                } else {
+                    Box::new(Limiter::new(pj(params, "lookaheadMs", 5.0), 48000.0))
+                }
+            }
             "noise-gate" => Box::new(GateExpander {
                 mode: GateMode::Gate,
                 gain: 0.0,
@@ -291,32 +456,29 @@ pub fn build_rack(
             "de-click" => Box::new(DeClick {
                 max_click_ms: pj(params, "maxClickMs", 5.0),
             }),
-            "delay" => Box::new(Delay {
-                ping_pong: pb(params, "pingPong", false),
-            }),
+            "delay" => Box::new(Delay::new(pb(params, "pingPong", false))),
             // Modulation (native offline mirrors of the preview graphs).
-            "chorus" => Box::new(Chorus {
-                triangle: ps(params, "waveform", "sine") == "triangle",
-                depth_ms: pj(params, "depthPct", 30.0) / 100.0 * 5.0,
-                spread_ms: pj(params, "spreadMs", 8.0),
-            }),
-            "flanger" => Box::new(Flanger {
-                triangle: ps(params, "waveform", "sine") == "triangle",
-                phase_off: pj(params, "phaseDeg", 90.0) / 360.0,
-            }),
-            "phaser" => Box::new(Phaser {
-                stages: ps(params, "stages", "4")
+            "chorus" => Box::new(Chorus::new(
+                ps(params, "waveform", "sine") == "triangle",
+                pj(params, "depthPct", 30.0) / 100.0 * 5.0,
+                pj(params, "spreadMs", 8.0),
+            )),
+            "flanger" => Box::new(Flanger::new(
+                ps(params, "waveform", "sine") == "triangle",
+                pj(params, "phaseDeg", 90.0) / 360.0,
+            )),
+            "phaser" => Box::new(Phaser::new(
+                ps(params, "stages", "4")
                     .parse::<usize>()
                     .unwrap_or(4)
                     .clamp(2, 8),
-                center: pj(params, "centerHz", 800.0).clamp(40.0, 20000.0),
-                spread_oct: pj(params, "spread", 50.0) / 50.0,
-            }),
+                pj(params, "centerHz", 800.0).clamp(40.0, 20000.0),
+                pj(params, "spread", 50.0) / 50.0,
+            )),
             "graphic-eq" => Box::new(GraphicEq {
-                // Canonical frontend contract is 30 bands (b1..b30 +
-                // masterGainDb). Legacy "bands" values (10/20) are ignored;
-                // the GraphicEq stage itself clamps to 30.
-                band_count: 30,
+                // Canonical frontend contract is 31 bands (b0..b30 +
+                // masterGainDb; ISO standard 20 Hz to 20 kHz).
+                band_count: 31,
             }),
             "multitap-delay" => Box::new(MultitapDelay),
             "analog-delay" => Box::new(AnalogDelay {
@@ -326,14 +488,24 @@ pub fn build_rack(
                     _ => 0,
                 },
             }),
-            "tube-compressor" => Box::new(TubeCompressor),
+            "tube-compressor" => Box::new(TubeCompressor::new()),
             "channel-mixer" => Box::new(ChannelMixer),
-            "reverb" => Box::new(Reverb {
-                room_size: ps(params, "roomSize", "room"),
-            }),
+            "reverb" => {
+                let room_size = ps(params, "roomSize", "room");
+                if live {
+                    Box::new(ReverbLive::new(&room_size))
+                } else {
+                    Box::new(Reverb { room_size })
+                }
+            }
             "stereo-tools" => Box::new(StereoTools),
-            "speech-focus" => Box::new(SpeechFocus),
-            "audio-saturation" => Box::new(Saturation),
+            "speech-focus" => Box::new(SpeechFocus::new()),
+            "audio-saturation" => Box::new(Saturation::new()),
+            "multiband-compressor" => Box::new(MultibandCompressor::new(48000.0)),
+            "scientific-filter" => Box::new(ScientificFilter::new()),
+            "standalone-filter" => Box::new(StandaloneFilter::new(48000.0)),
+            "dereverb" => Box::new(DeReverb::new()),
+            "fft-filter" => Box::new(FftFilter::new()),
             other => {
                 // Hard fail (contract): no native implementation → no export.
                 return Err(format!(
