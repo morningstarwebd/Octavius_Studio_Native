@@ -1,0 +1,261 @@
+/**
+ * bridge/audio-param-sync.ts
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Phase 3: Coalesced native audio parameter synchronization.
+ *
+ * Bridges UI sliders/knobs/inputs and automation keyframes to the native
+ * audio session (`sessionSetEffectParam`, `sessionSetClipVolume`,
+ * `sessionSetClipKeyframes`) without full session recreation.
+ *
+ * KEY GUARANTEES:
+ * 1. Frame coalescing: rapid pointermove events (up to 120Hz) are coalesced
+ *    to at most one native IPC per frame per parameter.
+ * 2. Monotonic revision tracking: out-of-order IPC responses cannot overwrite
+ *    newer values.
+ * 3. Freshness alignment: successful live parameter updates advance
+ *    `markNativeAudioSessionCurrent()`, preventing `ensureFreshBuffer()` from
+ *    executing a disruptive full-session `sessionCreate("")` on play.
+ * 4. Non-blocking & graceful: fails closed / silently off-shell or before
+ *    initial session creation, without throwing or degrading the UI.
+ */
+
+import { nativeAudioTransport, type NativeAudioTransport } from "./native-audio-transport";
+import { isNativeShell } from "./native-event-bridge";
+import { pvLog } from "./preview-diag";
+import { markNativeAudioSessionCurrent } from "../player/native-audio-driver";
+
+export interface AudioParamUpdate {
+  type: "effect-param";
+  clipId: string;
+  effectId: string;
+  param: string;
+  value: number;
+}
+
+export interface AudioClipVolumeUpdate {
+  type: "clip-volume";
+  clipId: string;
+  volumePct: number;
+}
+
+export interface AudioClipKeyframesUpdate {
+  type: "clip-keyframes";
+  clipId: string;
+  tracks: Record<string, unknown>;
+}
+
+export type AudioSyncUpdate =
+  | AudioParamUpdate
+  | AudioClipVolumeUpdate
+  | AudioClipKeyframesUpdate;
+
+interface PendingEntry {
+  seq: number;
+  update: AudioSyncUpdate;
+}
+
+interface InFlightEntry {
+  seq: number;
+  promise: Promise<void>;
+}
+
+export interface AudioParamSyncOptions {
+  transport?: NativeAudioTransport;
+  scheduleFrame?: (cb: () => void) => number;
+  cancelFrame?: (id: number) => void;
+  onSessionCurrent?: () => void;
+}
+
+function defaultSchedule(cb: () => void): number {
+  if (typeof requestAnimationFrame === "function") {
+    return requestAnimationFrame(cb);
+  }
+  return setTimeout(cb, 16) as unknown as number;
+}
+
+function defaultCancel(id: number): void {
+  if (typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(id);
+    return;
+  }
+  clearTimeout(id as unknown as ReturnType<typeof setTimeout>);
+}
+
+export class AudioParamSyncController {
+  private transport: NativeAudioTransport;
+  private schedule: (cb: () => void) => number;
+  private cancel: (id: number) => void;
+  private onSessionCurrent: () => void;
+
+  private seqCounter = 0;
+  private pending = new Map<string, PendingEntry>();
+  private inFlight = new Map<string, InFlightEntry>();
+  private frameId: number | null = null;
+
+  constructor(options: AudioParamSyncOptions = {}) {
+    this.transport = options.transport ?? nativeAudioTransport;
+    this.schedule = options.scheduleFrame ?? defaultSchedule;
+    this.cancel = options.cancelFrame ?? defaultCancel;
+    this.onSessionCurrent = options.onSessionCurrent ?? markNativeAudioSessionCurrent;
+  }
+
+  private getKey(update: AudioSyncUpdate): string {
+    switch (update.type) {
+      case "effect-param":
+        return `param:${update.clipId}:${update.effectId}:${update.param}`;
+      case "clip-volume":
+        return `volume:${update.clipId}`;
+      case "clip-keyframes":
+        return `keyframes:${update.clipId}`;
+    }
+  }
+
+  public queue(update: AudioSyncUpdate): void {
+    const key = this.getKey(update);
+    const seq = ++this.seqCounter;
+    this.pending.set(key, { seq, update });
+    this.scheduleDispatch();
+  }
+
+  private scheduleDispatch(): void {
+    if (this.frameId !== null) return;
+    this.frameId = this.schedule(() => {
+      this.frameId = null;
+      void this.dispatchBatch();
+    });
+  }
+
+  private async dispatchBatch(): Promise<void> {
+    if (this.pending.size === 0) return;
+
+    const entriesToDispatch: Array<[string, PendingEntry]> = [];
+    for (const [key, entry] of this.pending.entries()) {
+      if (!this.inFlight.has(key)) {
+        entriesToDispatch.push([key, entry]);
+      }
+    }
+
+    for (const [key, entry] of entriesToDispatch) {
+      this.pending.delete(key);
+      const seq = entry.seq;
+
+      const promise = this.executeUpdate(entry.update)
+        .then(() => {
+          this.onSessionCurrent();
+        })
+        .catch((err) => {
+          if (isNativeShell()) {
+            pvLog(`audio-param-sync failed for ${key}: ${String(err)}`);
+          }
+        })
+        .finally(() => {
+          this.inFlight.delete(key);
+          // If a newer update was queued while this one was in-flight, schedule another dispatch
+          if (this.pending.has(key)) {
+            this.scheduleDispatch();
+          }
+        });
+
+      this.inFlight.set(key, { seq, promise });
+    }
+  }
+
+  private async executeUpdate(update: AudioSyncUpdate): Promise<unknown> {
+    switch (update.type) {
+      case "effect-param":
+        return this.transport.sessionSetEffectParam(
+          update.clipId,
+          update.effectId,
+          update.param,
+          update.value,
+        );
+      case "clip-volume":
+        return this.transport.sessionSetClipVolume(
+          update.clipId,
+          update.volumePct,
+        );
+      case "clip-keyframes":
+        return this.transport.sessionSetClipKeyframes(
+          update.clipId,
+          update.tracks,
+        );
+    }
+  }
+
+  public async flush(): Promise<void> {
+    if (this.frameId !== null) {
+      this.cancel(this.frameId);
+      this.frameId = null;
+    }
+    await this.dispatchBatch();
+    // Wait for all in-flight promises to complete
+    while (this.inFlight.size > 0 || this.pending.size > 0) {
+      const active = Array.from(this.inFlight.values()).map((e) => e.promise);
+      await Promise.all(active);
+      if (this.pending.size > 0) {
+        await this.dispatchBatch();
+      }
+    }
+  }
+
+  public getPendingCount(): number {
+    return this.pending.size;
+  }
+
+  public getInFlightCount(): number {
+    return this.inFlight.size;
+  }
+
+  public reset(): void {
+    if (this.frameId !== null) {
+      this.cancel(this.frameId);
+      this.frameId = null;
+    }
+    this.pending.clear();
+    this.inFlight.clear();
+  }
+}
+
+// Global default singleton for production UI
+export const defaultAudioParamSync = new AudioParamSyncController();
+
+export function syncAudioEffectParam(
+  clipId: string,
+  effectId: string,
+  param: string,
+  value: number,
+): void {
+  defaultAudioParamSync.queue({
+    type: "effect-param",
+    clipId,
+    effectId,
+    param,
+    value,
+  });
+}
+
+export function syncAudioClipVolume(
+  clipId: string,
+  volumePct: number,
+): void {
+  defaultAudioParamSync.queue({
+    type: "clip-volume",
+    clipId,
+    volumePct,
+  });
+}
+
+export function syncAudioClipKeyframes(
+  clipId: string,
+  tracks: Record<string, unknown>,
+): void {
+  defaultAudioParamSync.queue({
+    type: "clip-keyframes",
+    clipId,
+    tracks,
+  });
+}
+
+export function flushAudioParamSync(): Promise<void> {
+  return defaultAudioParamSync.flush();
+}
