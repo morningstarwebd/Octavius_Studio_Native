@@ -41,6 +41,7 @@ import { engineStore } from "../engine";
 import { setKeyframeTrack, removeKeyframeTrack, clearKeyframesForClip } from "../engine/commands";
 import { nativeContentRouter } from "../bridge/native-content-driver";
 import { dispatchEditorCommand } from "../bridge/dispatch-facade";
+import { syncAudioClipKeyframes } from "../bridge/audio-param-sync";
 import {
   BUILTIN_PROPERTIES,
   resolvePropertyDefinition,
@@ -277,6 +278,10 @@ function syncToEngine(clipId: string, property: PropertyId) {
     // hydration subscriber "this external-looking change was ours".
     const s = engineStore.getState() as { keyframesByClip?: Record<string, ClipKeyframes> };
     _lastPushedEngineKeyframes = s.keyframesByClip;
+
+    if (property === "volume" || property.startsWith("effect.")) {
+      syncAudioClipKeyframes(clipId, (s.keyframesByClip?.[clipId] ?? {}) as Record<string, unknown>);
+    }
   }
 }
 
@@ -456,6 +461,7 @@ export function removeEffectParamTracks(clipId: string, effectId?: string): void
   }
   const s = engineStore.getState() as { keyframesByClip?: Record<string, ClipKeyframes> };
   _lastPushedEngineKeyframes = s.keyframesByClip;
+  syncAudioClipKeyframes(clipId, (s.keyframesByClip?.[clipId] ?? {}) as Record<string, unknown>);
 }
 
 export function useKeyframeStore() {

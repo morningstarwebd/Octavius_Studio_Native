@@ -739,4 +739,52 @@ mod tests {
         let clip_types: Vec<&str> = snap.clips.iter().map(|c| c.clip_type.as_str()).collect();
         assert_eq!(vec!["audio"], clip_types);
     }
+
+    #[test]
+    fn test_audio_export_snapshot_preserves_new_effects_and_bypass() {
+        let mut p = project_with_track_and_clip();
+        let clip = p.clips.get_mut("c1").unwrap();
+        clip.applied_effects = vec![
+            AppliedEffect {
+                id: "mb1".into(),
+                kind: "multiband-compressor".into(),
+                params: json!({"threshold1Db": -12.0, "ratio1": 4.0, "mix": 100.0}),
+                enabled: true,
+            },
+            AppliedEffect {
+                id: "sc1".into(),
+                kind: "scientific-filter".into(),
+                params: json!({"family": "chebyshev1", "cutoffHz": 3000.0, "order": 4}),
+                enabled: false, // Bypassed
+            },
+            AppliedEffect {
+                id: "g31".into(),
+                kind: "graphic-eq".into(),
+                params: json!({"b0": 2.5, "b17": 5.0, "masterGainDb": -1.0}),
+                enabled: true,
+            },
+        ];
+        clip.effect_ids = vec!["mb1".into(), "sc1".into(), "g31".into()];
+
+        let snap = project_to_audio_snapshot(&p);
+        let audio_clip = snap.clips.iter().find(|c| c.id == "c1").expect("c1");
+        assert_eq!(3, audio_clip.applied_effects.len(), "All 3 effects must exist in export snapshot");
+
+        // Verify order and enabled status preserved
+        assert_eq!("mb1", audio_clip.applied_effects[0].id);
+        assert_eq!("multiband-compressor", audio_clip.applied_effects[0].kind);
+        assert!(audio_clip.applied_effects[0].enabled);
+        assert_eq!(json!(-12.0), audio_clip.applied_effects[0].params["threshold1Db"]);
+
+        assert_eq!("sc1", audio_clip.applied_effects[1].id);
+        assert_eq!("scientific-filter", audio_clip.applied_effects[1].kind);
+        assert!(!audio_clip.applied_effects[1].enabled, "Bypass status must be preserved");
+        assert_eq!(json!("chebyshev1"), audio_clip.applied_effects[1].params["family"]);
+
+        assert_eq!("g31", audio_clip.applied_effects[2].id);
+        assert_eq!("graphic-eq", audio_clip.applied_effects[2].kind);
+        assert!(audio_clip.applied_effects[2].enabled);
+        assert_eq!(json!(2.5), audio_clip.applied_effects[2].params["b0"]);
+        assert_eq!(json!(5.0), audio_clip.applied_effects[2].params["b17"]);
+    }
 }

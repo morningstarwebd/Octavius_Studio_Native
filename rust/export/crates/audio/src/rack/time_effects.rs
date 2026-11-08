@@ -3,8 +3,50 @@ use crate::dsp::{db_to_gain, fft, Biquad, BiquadType};
 
 pub struct Delay {
     pub ping_pong: bool,
+    // Persistent processing state — delay lines and in-loop filters survive
+    // between process calls so the live path stays time- and phase-aligned.
+    dl_l: Vec<f32>,
+    dl_r: Vec<f32>,
+    lo_l: Biquad,
+    hi_l: Biquad,
+    lo_r: Biquad,
+    hi_r: Biquad,
+    last_params: (f64, f64, f64, f64, f64),
+}
+
+impl Delay {
+    pub fn new(ping_pong: bool) -> Self {
+        Self {
+            ping_pong,
+            dl_l: Vec::new(),
+            dl_r: Vec::new(),
+            lo_l: Biquad::new(BiquadType::HighPass, 200.0, 0.7, 0.0, 48000.0),
+            hi_l: Biquad::new(BiquadType::LowPass, 8000.0, 0.7, 0.0, 48000.0),
+            lo_r: Biquad::new(BiquadType::HighPass, 200.0, 0.7, 0.0, 48000.0),
+            hi_r: Biquad::new(BiquadType::LowPass, 8000.0, 0.7, 0.0, 48000.0),
+            last_params: (f64::NAN, 0.0, 0.0, 0.0, 0.0),
+        }
+    }
+}
+impl Default for Delay {
+    fn default() -> Self {
+        Self::new(false)
+    }
 }
 impl Stage for Delay {
+    fn preroll_frames(&self, auto: &EffectAutomation, sr: f64) -> u64 {
+        // Delay line content matters back to the maximum applied delay;
+        // the feedback recursion decays as fb^n, so preroll covers
+        // ceil(log(1e-2)/log(fb)) echo-lengths (bounded by 32 and the worker cap).
+        let d = ((auto.value2("timeMs", 250.0).max(1.0) / 1000.0) * sr).ceil() as u64;
+        let fb = (auto.value2("feedbackPct", 35.0) / 100.0).clamp(0.0, 0.95);
+        let n = if fb <= 0.01 {
+            1
+        } else {
+            ((1e-2f64).ln() / fb.ln()).ceil().clamp(1.0, 32.0) as u64
+        };
+        d.saturating_mul(n).clamp(1024, 192_000)
+    }
     fn tail_seconds(&self, auto: &EffectAutomation) -> f64 {
         let fb = auto
             .params
@@ -24,21 +66,14 @@ impl Stage for Delay {
         let iters = (0.001f64.ln()) / (fb.max(1e-3).ln());
         (t * iters).min(8.0)
     }
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
+        // Persistent state: delay lines and in-loop filters live in `self`.
         let n = buf.len();
         let mut out_l = vec![0.0f32; n];
         let mut out_r = vec![0.0f32; n];
-        // Feedback loops with in-loop filters: iterative per-sample simulation.
-        let mut dl_l: Vec<f32> = Vec::new();
-        let mut dl_r: Vec<f32> = Vec::new();
-        let mut lo_l = Biquad::new(BiquadType::HighPass, 200.0, 0.7, 0.0, sr);
-        let mut hi_l = Biquad::new(BiquadType::LowPass, 8000.0, 0.7, 0.0, sr);
-        let mut lo_r = Biquad::new(BiquadType::HighPass, 200.0, 0.7, 0.0, sr);
-        let mut hi_r = Biquad::new(BiquadType::LowPass, 8000.0, 0.7, 0.0, sr);
-        let mut last_params: (f64, f64, f64, f64, f64) = (f64::NAN, 0.0, 0.0, 0.0, 0.0);
-
+        let sr = sr.max(1.0);
         for i in 0..n {
-            let t_ms = i as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + i as u64) as f64 / sr * 1000.0;
             let time_ms = auto.value("timeMs", t_ms, 250.0);
             let fb_pct = auto.value("feedbackPct", t_ms, 35.0);
             let wet = (auto.value("wetPct", t_ms, 20.0) / 100.0) as f32;
@@ -49,42 +84,42 @@ impl Stage for Delay {
             let fb = (fb_pct / 100.0).min(0.95) as f32;
 
             let d = ((time_ms / 1000.0) * sr) as usize;
-            if (time_ms, fb_pct, lo_hz, hi_hz, wet as f64) != last_params {
-                last_params = (time_ms, fb_pct, lo_hz, hi_hz, wet as f64);
+            if (time_ms, fb_pct, lo_hz, hi_hz, wet as f64) != self.last_params {
+                self.last_params = (time_ms, fb_pct, lo_hz, hi_hz, wet as f64);
                 let c_lo = crate::dsp::rbj_coeffs(BiquadType::HighPass, lo_hz, 0.7, 0.0, sr);
                 let c_hi = crate::dsp::rbj_coeffs(BiquadType::LowPass, hi_hz, 0.7, 0.0, sr);
-                lo_l.set_coeffs(c_lo);
-                hi_l.set_coeffs(c_hi);
-                lo_r.set_coeffs(c_lo);
-                hi_r.set_coeffs(c_hi);
+                self.lo_l.set_coeffs(c_lo);
+                self.hi_l.set_coeffs(c_hi);
+                self.lo_r.set_coeffs(c_lo);
+                self.hi_r.set_coeffs(c_hi);
             }
 
             let xl = buf.l[i];
             let xr = buf.r[i];
             // Read delayed sample (fractional ignored per-block: D quantized —
             // documented smooth-mode approximation for integer ring buffer).
-            let echo_l = if d < dl_l.len() {
-                dl_l[dl_l.len() - 1 - d]
+            let echo_l = if d < self.dl_l.len() {
+                self.dl_l[self.dl_l.len() - 1 - d]
             } else {
                 0.0
             };
-            let echo_r = if d < dl_r.len() {
-                dl_r[dl_r.len() - 1 - d]
+            let echo_r = if d < self.dl_r.len() {
+                self.dl_r[self.dl_r.len() - 1 - d]
             } else {
                 0.0
             };
 
-            let filtered_l = hi_l.tick(lo_l.tick(echo_l));
-            let filtered_r = hi_r.tick(lo_r.tick(echo_r));
+            let filtered_l = self.hi_l.tick(self.lo_l.tick(echo_l));
+            let filtered_r = self.hi_r.tick(self.lo_r.tick(echo_r));
 
-            dl_l.push(
+            self.dl_l.push(
                 xl + if self.ping_pong {
                     filtered_r * fb
                 } else {
                     filtered_l * fb
                 },
             );
-            dl_r.push(
+            self.dl_r.push(
                 xr + if self.ping_pong {
                     filtered_l * fb
                 } else {
@@ -93,9 +128,9 @@ impl Stage for Delay {
             );
             // Cap history: only the last 2s window matters.
             let max_len = (2.0 * sr) as usize;
-            if dl_l.len() > max_len + 4 {
-                dl_l.drain(0..4);
-                dl_r.drain(0..4);
+            if self.dl_l.len() > max_len + 4 {
+                self.dl_l.drain(0..4);
+                self.dl_r.drain(0..4);
             }
 
             out_l[i] = dry * xl + wet * filtered_l;
@@ -169,14 +204,14 @@ impl Stage for MultitapDelay {
         }
         tail.min(8.0)
     }
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         let n = buf.len();
         // 4 taps × 2 channels of delay lines (donor `lines[ch * TAPS + k]`).
         let mut lines: Vec<Vec<f32>> = vec![Vec::new(); 8];
         let mut out_l = vec![0.0f32; n];
         let mut out_r = vec![0.0f32; n];
         for start in (0..n).step_by(BLOCK) {
-            let t_ms = start as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + start as u64) as f64 / sr * 1000.0;
             let end = (start + BLOCK).min(n);
             let mut tm = [0.0f64; 4];
             let mut fb = [0.0f32; 4];
@@ -245,7 +280,7 @@ impl Stage for AnalogDelay {
         // Saturating loop: bound by the linear estimate, capped.
         (t * (0.001f64.ln()) / fb.max(1e-3).ln()).min(8.0).max(t)
     }
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         let n = buf.len();
         let cutoff = [6500.0, 5000.0, 3200.0][self.mode.min(2)];
         let a = 1.0 - (-2.0 * std::f64::consts::PI * cutoff / sr).exp();
@@ -255,7 +290,7 @@ impl Stage for AnalogDelay {
         let mut out_l = vec![0.0f32; n];
         let mut out_r = vec![0.0f32; n];
         for start in (0..n).step_by(BLOCK) {
-            let t_ms = start as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + start as u64) as f64 / sr * 1000.0;
             let end = (start + BLOCK).min(n);
             let delay_ms = auto.value("delayMs", t_ms, 250.0).clamp(5.0, 8000.0);
             let fb = (auto.value("feedbackPct", t_ms, 40.0) / 100.0).clamp(0.0, 2.0) as f32;
@@ -377,7 +412,7 @@ impl Stage for Reverb {
             / 1000.0;
         pre + decay
     }
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, _origin_frames: u64) {
         let decay = auto.value2("decaySec", 1.8);
         let damping = auto.value2("damping", 40.0) / 100.0;
         let pre_ms = auto.value2("preDelayMs", 20.0);

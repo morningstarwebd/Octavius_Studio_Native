@@ -10,6 +10,7 @@ import { setEffectParamValue } from "../../engine/property-registry";
 import { isNativeShell } from "../../bridge/native-event-bridge";
 import { pvLog } from "../../bridge/preview-diag";
 import { tickEffectDrag } from "../../player/effect-drag";
+import { syncAudioEffectParam } from "../../bridge/audio-param-sync";
 import { useEngineDispatch, useEngineSelector } from "../../engine/engine-provider";
 import { selectCanvasSize } from "../../engine/selectors";
 import AudioFxCard from "../components/audio-fx/AudioFxCard";
@@ -80,6 +81,9 @@ export const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({
         payload: { clipId, effectId: effect.id, params },
       });
       for (const entry of entries) {
+        if (audioDef && typeof entry.value === "number") {
+          syncAudioEffectParam(clipId, effect.id, entry.key, entry.value);
+        }
         const value = entry.value;
         if (typeof value === "number" || typeof value === "string" || typeof value === "boolean") {
           kf.autoKeyframeIfAnimated(entry.key, value);
@@ -87,7 +91,7 @@ export const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({
       }
       tickEffectDrag();
     },
-    [clipId, effect, engineDispatch, kf]
+    [clipId, effect, engineDispatch, kf, audioDef]
   );
 
   const { gesture, handleChange: handleGestureChange, handleCommit: handleGestureCommit } =
@@ -112,8 +116,15 @@ export const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({
         type: "UPDATE_EFFECT",
         payload: { clipId, effectId: effect.id, params: { ...(effect.params ?? {}), ...p.params, __preset: p.id } },
       });
+      if (audioDef) {
+        for (const [key, val] of Object.entries(p.params)) {
+          if (typeof val === "number") {
+            syncAudioEffectParam(clipId, effect.id, key, val);
+          }
+        }
+      }
     },
-    [clipId, effect, engineDispatch]
+    [clipId, effect, engineDispatch, audioDef]
   );
 
   const handleClearAudioPreset = useCallback(() => {
@@ -134,7 +145,14 @@ export const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({
       type: "UPDATE_EFFECT",
       payload: { clipId, effectId: effect.id, params: defaultParams },
     });
-  }, [clipId, effect, effectDef, engineDispatch]);
+    if (audioDef) {
+      for (const [key, val] of Object.entries(defaultParams)) {
+        if (typeof val === "number") {
+          syncAudioEffectParam(clipId, effect.id, key, val);
+        }
+      }
+    }
+  }, [clipId, effect, effectDef, engineDispatch, audioDef]);
 
   if (!effectDef) return null;
 

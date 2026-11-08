@@ -250,3 +250,17 @@ export function isNativeAudioDriving(): boolean {
 export function markNativeAudioStale(): void {
 	loadedRevision = -1;
 }
+
+/** Mark the native session as current up to the latest revision.
+ * Used when continuous parameter updates (volume, effect param, keyframes)
+ * were applied live directly to the active session, so `ensureFreshBuffer()`
+ * doesn't need to destroy and re-create the session on next play.
+ */
+export function markNativeAudioSessionCurrent(): void {
+	loadedRevision = getLastSeenNativeRevision();
+}
+
+/** Read the currently recorded loaded revision (useful for tests and telemetry). */
+export function getNativeAudioLoadedRevision(): number {
+	return loadedRevision;
+}

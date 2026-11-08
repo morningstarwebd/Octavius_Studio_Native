@@ -13,6 +13,8 @@ pub mod audio_chain;
 pub mod audio_export;
 pub mod audio_session;
 pub mod audio_sink;
+pub mod param_mailbox;
+pub mod pcm_ring;
 #[cfg(test)]
 mod color_chain;
 pub mod effect_chain;

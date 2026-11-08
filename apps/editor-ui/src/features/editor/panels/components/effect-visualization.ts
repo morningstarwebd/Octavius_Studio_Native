@@ -20,12 +20,21 @@
 import type { AudioAnalysisFrame } from "../audio-analysis-engine";
 
 export type EffectVisualization =
-  | { type: "eqCurve"; variant: "full" | "compact" }
-  | { type: "dynamicsCurve"; /** Attach the post-effect static waveform under the transfer curve (user directive: compressor). */ withWaveform?: boolean }
+  | { type: "eqCurve"; variant: "full" | "compact" | "graphic" | "scientific" | "filter" | "fft" }
+  | { type: "dynamicsCurve"; withWaveform?: boolean; variant?: "standard" | "tube" | "multiband" | "gate" | "expander" | "limiter" }
+  | { type: "deEsserCurve" }
+  | { type: "deHumCurve" }
   | { type: "localWaveform" }
   | { type: "spectralPreview"; collapsed: boolean }
-  /** Live dB meter (peak/RMS bars) — amplify/gain measurement. */
   | { type: "levelMeter" }
+  | { type: "reverbSpatial" }
+  | { type: "reverbDecay" }
+  | { type: "delayTaps" }
+  | { type: "modulationGraph"; mode: "chorus" | "flanger" | "phaser" }
+  | { type: "waveshaperCurve" }
+  | { type: "channelMatrix" }
+  | { type: "stereoScope" }
+  | { type: "dereverbGraph" }
   /**
    * Whole-clip POST-EFFECT waveform, re-rendered as params change.
    * `chain: "full"` renders the clip's ENTIRE live rack (e.g. Gain → Normalize)
@@ -61,77 +70,82 @@ const V = <T,>(v: T): EffectVisualization => v as unknown as EffectVisualization
  */
 export function effectVisualization(kind: string): EffectVisualization {
   switch (kind) {
-    // A. EQ curve — the one effect family where a big graph is justified.
+    // A. EQ & filter curves
     case "parametric-eq":
       return V({ type: "eqCurve", variant: "full" });
     case "bass-treble":
       return V({ type: "eqCurve", variant: "compact" });
+    case "graphic-eq":
+      return V({ type: "eqCurve", variant: "graphic" });
+    case "scientific-filter":
+      return V({ type: "eqCurve", variant: "scientific" });
+    case "standalone-filter":
+      return V({ type: "eqCurve", variant: "filter" });
+    case "fft-filter":
+      return V({ type: "eqCurve", variant: "fft" });
 
-    // B. Shared dynamics transfer curve + live GR/state.
-    //    Compressor additionally carries the post-effect static waveform
-    //    (user directive) — one card, transfer curve on top, waveform under.
+    // B. Dynamics transfer curves
     case "compressor":
-      return V({ type: "dynamicsCurve", withWaveform: true });
+      return V({ type: "dynamicsCurve", withWaveform: true, variant: "standard" });
+    case "tube-compressor":
+      return V({ type: "dynamicsCurve", variant: "tube" });
     case "limiter":
+      return V({ type: "dynamicsCurve", variant: "limiter" });
     case "noise-gate":
+      return V({ type: "dynamicsCurve", variant: "gate" });
     case "expander":
-      return V({ type: "dynamicsCurve" });
+    case "gate-expander":
+      return V({ type: "dynamicsCurve", variant: "expander" });
+    case "multiband-compressor":
+      return V({ type: "dynamicsCurve", variant: "multiband" });
 
-    // C. Local waveform — only where the waveform itself explains the effect.
+    // C. Specialized response curves
+    case "de-esser":
+      return V({ type: "deEsserCurve" });
+    case "de-hum":
+      return V({ type: "deHumCurve" });
+
+    // D. Waveforms & transient visuals
     case "de-click":
       return V({ type: "localWaveform" });
 
-    // D. Spectral preview — collapsed by default.
+    // E. Spectral preview
     case "noise-reduction":
       return V({ type: "spectralPreview", collapsed: true });
     case "spectrum-analyzer":
       return V({ type: "spectralPreview", collapsed: false });
 
-    // Live dB meter (user directive: replace the numeric card with a real
-    // meter; Mono/Stereo toggle lives in the MeterGraph component itself).
+    // F. Reverb & Spatial
+    case "reverb":
+      return V({ type: "reverbSpatial" });
+    case "stereo-tools":
+      return V({ type: "stereoScope" });
+    case "channel-mixer":
+      return V({ type: "channelMatrix" });
+    case "dereverb":
+      return V({ type: "dereverbGraph" });
+
+    // G. Time & Modulation
+    case "delay":
+    case "multitap-delay":
+    case "analog-delay":
+      return V({ type: "delayTaps" });
+    case "chorus":
+      return V({ type: "modulationGraph", mode: "chorus" });
+    case "flanger":
+      return V({ type: "modulationGraph", mode: "flanger" });
+    case "phaser":
+      return V({ type: "modulationGraph", mode: "phaser" });
+    case "audio-saturation":
+      return V({ type: "waveshaperCurve" });
+
+    // H. Meters & Static Waveforms
     case "amplify-gain":
       return V({ type: "levelMeter" });
-    // Whole-clip post-effect waveform over the FULL live rack (user directive:
-    // normalize/loudness-normalize show the CURRENT status of the audio — a
-    // Gain applied before Normalize must visibly change the graph). Graph-only:
-    // the numeric card was replaced by this static snapshot per user decision.
     case "normalize":
     case "loudness-normalize":
       return V({ type: "staticWaveform", chain: "full" });
-    case "de-hum":
-      return V({
-        type: "numeric",
-        rows: [
-          { label: "Frequency", source: { kind: "param", key: "baseFreq" }, format: "hz" },
-          { label: "Harmonics", source: { kind: "param", key: "harmonics" }, format: "raw" },
-          { label: "Reduction", source: { kind: "param", key: "reductionDb", unit: "dB" }, format: "db" },
-          { label: "Detected", source: { kind: "harmonics" }, format: "hzList" },
-        ],
-      });
-    case "de-esser":
-      return V({
-        type: "numeric",
-        rows: [
-          { label: "Sibilance Frequency", source: { kind: "param", key: "freqHz", unit: "Hz" }, format: "hz" },
-          { label: "Max Reduction", source: { kind: "param", key: "reductionDb", unit: "dB" }, format: "db" },
-        ],
-      });
-    case "stereo-tools":
-      return V({
-        type: "numeric",
-        rows: [
-          { label: "Width", source: { kind: "param", key: "widthPct", unit: "%" }, format: "pct" },
-          { label: "Output Level", source: { kind: "frame", key: "wetRmsDb" }, format: "dbfs" },
-        ],
-      });
 
-    // Controls only — no graph, no fake decoration.
-    case "reverb":
-    case "delay":
-    case "chorus":
-    case "flanger":
-    case "phaser":
-    case "audio-saturation":
     case "speech-focus":
     case "pitch-shift":
     case "time-stretch":

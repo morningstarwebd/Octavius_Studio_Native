@@ -10,9 +10,13 @@ pub struct DeEsser {
     pub(crate) last_freq: f64,
 }
 impl Stage for DeEsser {
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn preroll_frames(&self, auto: &EffectAutomation, sr: f64) -> u64 {
+        let release_ms = auto.value2("releaseMs", 60.0).max(1.0);
+        ((release_ms * 10.0) * 0.001 * sr).clamp(4800.0, 96_000.0) as u64
+    }
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         for start in (0..buf.len()).step_by(BLOCK) {
-            let t_ms = start as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + start as u64) as f64 / sr * 1000.0;
             let end = (start + BLOCK).min(buf.len());
             // `freqHz` is a `freq`-domain automation binding in the editor.
             let freq = auto.value_freq("freqHz", t_ms, 6500.0);
@@ -70,13 +74,16 @@ pub struct DeHum {
     pub(crate) notches: Vec<Biquad>,
 }
 impl Stage for DeHum {
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn preroll_frames(&self, _auto: &EffectAutomation, sr: f64) -> u64 {
+        (0.5 * sr) as u64 // IIR notch chain reconstruction
+    }
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         // Static topology params; reduction automates.
         let base: f64 = auto.value2("baseFreq", 60.0);
         let harmonics = auto.value2("harmonics", 4.0) as usize;
         let q = auto.value2("notchQ", 18.0);
         for start in (0..buf.len()).step_by(BLOCK) {
-            let t_ms = start as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + start as u64) as f64 / sr * 1000.0;
             let end = (start + BLOCK).min(buf.len());
             let g = db_to_gain(-auto.value("reductionDb", t_ms, 12.0)) as f32;
             for i in start..end {
@@ -106,7 +113,16 @@ impl Stage for NoiseReduction {
     fn latency_samples(&self, _sr: f64) -> usize {
         Self::N - Self::HOP
     }
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn latency_info(&self, _sr: f64) -> LatencyInfo {
+        LatencyInfo {
+            frames: Self::N - Self::HOP,
+            kind: LatencyKind::Algorithmic,
+        }
+    }
+    fn compensation_latency_samples(&self, _sr: f64) -> usize {
+        Self::N - Self::HOP
+    }
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         let n = Self::N;
         let hop = Self::HOP;
         let half = n / 2;
@@ -129,7 +145,7 @@ impl Stage for NoiseReduction {
             let mut im = vec![0.0f32; n];
             let frames_total = ext.len() / hop;
             for f in 0..frames_total {
-                let t_ms = (f * hop) as f64 / sr * 1000.0;
+                let t_ms = (origin_frames + (f * hop) as u64) as f64 / sr * 1000.0;
                 let amount_db = auto.value("amountDb", t_ms, -12.0);
                 let sensitivity = auto.value("sensitivity", t_ms, 50.0);
                 let freq_smoothing = auto.value("freqSmoothing", t_ms, 30.0);
@@ -245,10 +261,19 @@ impl DeClick {
     }
 }
 impl Stage for DeClick {
+    fn latency_info(&self, sr: f64) -> LatencyInfo {
+        LatencyInfo {
+            frames: self.latency_samples(sr),
+            kind: LatencyKind::Lookahead,
+        }
+    }
+    fn compensation_latency_samples(&self, sr: f64) -> usize {
+        self.latency_samples(sr)
+    }
     fn latency_samples(&self, sr: f64) -> usize {
         self.lookahead_samples(sr)
     }
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, _origin_frames: u64) {
         let _ = auto;
         let max_len = ((self.max_click_ms / 1000.0) * sr) as usize;
         let pad = 24usize;
@@ -323,11 +348,30 @@ impl Stage for DeClick {
 
 // ─── 5.15 Speech focus (biquad + compressor composite) ─────────────────────
 
-pub struct SpeechFocus;
+/// SpeechFocus with persistent-but-block-reset DSP state by design:
+/// filter coefficients recompute per 128-frame cadence (intentional), while
+/// working buffers are reused across calls instead of re-allocated.
+pub struct SpeechFocus {
+    scratch_l: Vec<f32>,
+    scratch_r: Vec<f32>,
+}
+impl SpeechFocus {
+    pub fn new() -> Self {
+        Self {
+            scratch_l: Vec::new(),
+            scratch_r: Vec::new(),
+        }
+    }
+}
+impl Default for SpeechFocus {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl Stage for SpeechFocus {
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         for start in (0..buf.len()).step_by(BLOCK) {
-            let t_ms = start as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + start as u64) as f64 / sr * 1000.0;
             let end = (start + BLOCK).min(buf.len());
             let amount = (auto.value("amount", t_ms, 70.0) / 100.0) as f64;
             let clarity = (auto.value("clarity", t_ms, 50.0) / 100.0) as f64;
@@ -377,22 +421,24 @@ impl Stage for SpeechFocus {
                 crate::automation::ParamAutomation::constant(100.0),
             );
 
-            let mut seg = StereoBuf {
-                l: buf.l[start..end].to_vec(),
-                r: buf.r[start..end].to_vec(),
-            };
             let mut tmp = StereoBuf {
-                l: seg.l.clone(),
-                r: seg.r.clone(),
+                l: std::mem::take(&mut self.scratch_l),
+                r: std::mem::take(&mut self.scratch_r),
             };
-            for i in 0..seg.len() {
-                tmp.l[i] = lpf_l.tick(pr_l.tick(lm_l.tick(hpf_l.tick(seg.l[i]))));
-                tmp.r[i] = lpf_r.tick(pr_r.tick(lm_r.tick(hpf_r.tick(seg.r[i]))));
+            tmp.l.clear();
+            tmp.l.extend_from_slice(&buf.l[start..end]);
+            tmp.r.clear();
+            tmp.r.extend_from_slice(&buf.r[start..end]);
+            let slen = tmp.l.len();
+            for i in 0..slen {
+                tmp.l[i] = lpf_l.tick(pr_l.tick(lm_l.tick(hpf_l.tick(tmp.l[i]))));
+                tmp.r[i] = lpf_r.tick(pr_r.tick(lm_r.tick(hpf_r.tick(tmp.r[i]))));
             }
-            comp.process(&mut tmp, sr, &c_auto);
+            comp.process(&mut tmp, sr, &c_auto, origin_frames + start as u64);
             buf.l[start..end].copy_from_slice(&tmp.l);
             buf.r[start..end].copy_from_slice(&tmp.r);
-            let _ = &mut seg;
+            self.scratch_l = tmp.l;
+            self.scratch_r = tmp.r;
         }
     }
 }

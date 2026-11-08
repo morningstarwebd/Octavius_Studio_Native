@@ -248,3 +248,82 @@ export function dynamicsTransferDb(
   }
   return out;
 }
+
+/** Tube Compressor transfer: soft quadratic knee and progressive tube compression. */
+export function tubeCompressorTransferDb(inDb: number, thresholdDb: number, ratio: number): number {
+  const r = Math.max(1, ratio);
+  if (inDb <= thresholdDb - 5) return inDb;
+  if (inDb >= thresholdDb + 5) {
+    const excess = inDb - (thresholdDb + 5);
+    return thresholdDb + 5 + excess / r;
+  }
+  // 10 dB quadratic soft knee between (threshold - 5) and (threshold + 5)
+  const t = (inDb - (thresholdDb - 5)) / 10;
+  const compressionRatio = 1 + (r - 1) * t * t;
+  return thresholdDb - 5 + (inDb - (thresholdDb - 5)) / compressionRatio;
+}
+
+/** Graphic EQ composite magnitude response for 31 third-octave bands (20 Hz - 20 kHz). */
+export function graphicEqResponseDb(
+  bandGains: number[],
+  freq: number,
+  sampleRate: number = 48000
+): number {
+  const freqs = [
+    20.0, 25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 315.0, 400.0, 500.0, 630.0, 800.0, 1000.0, 1250.0, 1600.0, 2000.0, 2500.0, 3150.0,
+    4000.0, 5000.0, 6300.0, 8000.0, 10000.0, 12500.0, 16000.0, 20000.0,
+  ];
+  const p = Math.pow(2, 1.0 / 3.0);
+  const q = Math.sqrt(p) / (p - 1);
+  let totalDb = 0;
+  for (let i = 0; i < freqs.length; i++) {
+    const gain = bandGains[i] ?? 0;
+    if (Math.abs(gain) < 0.01) continue;
+    const c = rbjCoeffs("peaking", freqs[i], q, gain, sampleRate);
+    totalDb += biquadResponseDb(c, freq, sampleRate);
+  }
+  return totalDb;
+}
+
+/** De-hum harmonic notches response curve: dips at baseFreq * 1..N. */
+export function deHumResponseDb(
+  baseFreq: number,
+  harmonics: number,
+  reductionDb: number,
+  notchQ: number,
+  freq: number,
+  sampleRate: number = 48000
+): number {
+  let totalDb = 0;
+  for (let h = 1; h <= harmonics; h++) {
+    const f0 = baseFreq * h;
+    if (f0 > 18000) break;
+    // Notch dip depth scaled by reductionDb
+    const c = rbjCoeffs("peaking", f0, notchQ, -Math.min(36, reductionDb), sampleRate);
+    totalDb += biquadResponseDb(c, freq, sampleRate);
+  }
+  return totalDb;
+}
+
+/** De-Esser sibilance band attenuation curve at target frequency. */
+export function deEsserResponseDb(
+  freqHz: number,
+  reductionDb: number,
+  bandwidthOct: number,
+  freq: number,
+  sampleRate: number = 48000
+): number {
+  const p = Math.pow(2, bandwidthOct / 2);
+  const q = Math.sqrt(p) / Math.max(0.1, p - 1);
+  const c = rbjCoeffs("peaking", freqHz, q, reductionDb, sampleRate);
+  return biquadResponseDb(c, freq, sampleRate);
+}
+
+/** Nonlinear waveshaper saturation curve: input [-1, 1] -> output [-1, 1]. */
+export function waveshaperCurve(x: number, drive: number = 1.0): number {
+  const d = Math.max(0.1, drive);
+  const norm = Math.tanh(d);
+  const out = norm > 1e-6 ? Math.tanh(d * x) / norm : x;
+  return Math.max(-1.0, Math.min(1.0, out));
+}
+

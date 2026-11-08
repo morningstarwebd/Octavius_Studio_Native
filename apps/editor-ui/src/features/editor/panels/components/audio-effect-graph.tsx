@@ -30,6 +30,11 @@ import { effectVisualization, formatNumericRow, hasEffectVisualization, type Num
 import {
   eqCascadeResponseDb,
   dynamicsTransferDb,
+  tubeCompressorTransferDb,
+  graphicEqResponseDb,
+  deHumResponseDb,
+  deEsserResponseDb,
+  waveshaperCurve,
   type RbjType,
   type EqBandSpec,
 } from "../../audio/dsp/math";
@@ -1025,7 +1030,7 @@ const EQ_COMPACT_HEIGHT = 104;
 const DYN_V2_HEIGHT = 104;
 
 /** Map the registry's BiquadConfig set to shared-math band specs. */
-const EqCurveGraphV2: React.FC<RendererProps & { variant: "full" | "compact" }> = ({ clipId, kind, params, variant }) => {
+const EqCurveGraphV2: React.FC<RendererProps & { variant: "full" | "compact" | "graphic" | "scientific" | "filter" | "fft" }> = ({ clipId, kind, params, variant }) => {
   const [expanded, setExpanded] = React.useState(false);
   const [overlay, setOverlay] = React.useState(false);
   const height = variant === "compact" ? EQ_COMPACT_HEIGHT : expanded ? EQ_EXPANDED_HEIGHT : EQ_FULL_HEIGHT;
@@ -1033,18 +1038,19 @@ const EqCurveGraphV2: React.FC<RendererProps & { variant: "full" | "compact" }> 
   const paramsRef = React.useRef(params);
   paramsRef.current = params;
 
-  // Primary response: pure math, redraws on parameter change (no signal
-  // needed — the curve is the filter, not the audio).
   const modelRef = React.useRef<EqBandSpec[]>([]);
   React.useEffect(() => {
-    modelRef.current = configsToBands(collectEqConfigs(kind, paramsRef.current), SAMPLE_RATE);
-  }, [kind, JSON.stringify(params)]);
+    if (variant === "graphic") {
+      modelRef.current = [];
+    } else {
+      modelRef.current = configsToBands(collectEqConfigs(kind, paramsRef.current), SAMPLE_RATE);
+    }
+  }, [kind, variant, JSON.stringify(params)]);
 
   const canvasRef = useFrameSubscription(clipId, (ctx, w, h, frame) => {
     ctx.fillStyle = BG;
     ctx.fillRect(0, 0, w, h);
 
-    // Optional measured spectrum underlay (its own normalized scale).
     if (overlay && frame.hasSignal) {
       const binCount = frame.drySpec?.length ?? 1024;
       const fftSize = binCount * 2;
@@ -1065,7 +1071,6 @@ const EqCurveGraphV2: React.FC<RendererProps & { variant: "full" | "compact" }> 
       ctx.restore();
     }
 
-    // Grid + labels (log frequency, ±18 dB fixed).
     drawGrid(
       ctx,
       w,
@@ -1074,7 +1079,7 @@ const EqCurveGraphV2: React.FC<RendererProps & { variant: "full" | "compact" }> 
       [0, 0.25, 0.5, 0.75, 1],
       LOG_FREQ_LABELS.map((l) => ({ frac: xAtFreq(l.f, w) / w, text: l.t }))
     );
-    // dB axis labels: +18 / 0 / −18.
+
     ctx.fillStyle = LABEL_COLOR;
     ctx.font = "9px ui-monospace, monospace";
     ctx.textAlign = "left";
@@ -1082,33 +1087,100 @@ const EqCurveGraphV2: React.FC<RendererProps & { variant: "full" | "compact" }> 
     ctx.fillText("0", 2, h / 2 - 2);
     ctx.fillText("-18", 2, h - 13);
 
-    // The 0 dB reference line.
     ctx.strokeStyle = "rgba(255,255,255,0.18)";
     ctx.beginPath();
     ctx.moveTo(0, h / 2 + 0.5);
     ctx.lineTo(w, h / 2 + 0.5);
     ctx.stroke();
 
-    // PRIMARY: the actual cascade response (shared RBJ math).
-    const bands = modelRef.current;
-    ctx.beginPath();
+    const p = paramsRef.current;
     const points = Math.max(120, Math.floor(w));
-    for (let i = 0; i <= points; i++) {
-      const f = 20 * Math.pow(1000, i / points);
-      const db = bands.length ? eqCascadeResponseDb(bands, f, SAMPLE_RATE) : 0;
-      const y = h / 2 - (db / 18) * (h / 2 - PAD_Y);
-      const x = PAD_X + (i / points) * (w - PAD_X * 2);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.strokeStyle = "rgba(168,139,250,0.95)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.lineWidth = 1;
 
-    // No corner title here: the +18/0/−18 scale, the frequency axis and the
-    // Spectrum/Expand toolbar above already identify this graph (spec §54).
+    // Response curve points
+    const curvePoints: { x: number; y: number }[] = [];
+    if (variant === "graphic") {
+      const bandGains: number[] = [];
+      for (let i = 0; i <= 30; i++) {
+        bandGains.push(Number(p[`b${i}`] ?? 0));
+      }
+      const masterGain = Number(p.masterGainDb ?? 0);
+      for (let i = 0; i <= points; i++) {
+        const f = 20 * Math.pow(1000, i / points);
+        const db = graphicEqResponseDb(bandGains, f, SAMPLE_RATE) + masterGain;
+        const y = h / 2 - (db / 18) * (h / 2 - PAD_Y);
+        const x = PAD_X + (i / points) * (w - PAD_X * 2);
+        curvePoints.push({ x, y });
+      }
+    } else {
+      const bands = modelRef.current;
+      for (let i = 0; i <= points; i++) {
+        const f = 20 * Math.pow(1000, i / points);
+        const db = bands.length ? eqCascadeResponseDb(bands, f, SAMPLE_RATE) : 0;
+        const y = h / 2 - (db / 18) * (h / 2 - PAD_Y);
+        const x = PAD_X + (i / points) * (w - PAD_X * 2);
+        curvePoints.push({ x, y });
+      }
+    }
+
+    // Draw filled polygon under curve
+    if (curvePoints.length > 0) {
+      ctx.beginPath();
+      ctx.moveTo(curvePoints[0].x, h / 2);
+      for (const pt of curvePoints) {
+        ctx.lineTo(pt.x, pt.y);
+      }
+      ctx.lineTo(curvePoints[curvePoints.length - 1].x, h / 2);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(168,139,250,0.14)";
+      ctx.fill();
+
+      // Draw primary curve
+      ctx.beginPath();
+      curvePoints.forEach((pt, i) => {
+        if (i === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      });
+      ctx.strokeStyle = "rgba(168,139,250,0.95)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // Interactive control node handles for Parametric EQ
+    if (variant === "full") {
+      const nodes: { id: string; f: number; g: number }[] = [
+        { id: "HPF", f: Number(p.hpfFreq ?? 80), g: 0 },
+        { id: "Low", f: Number(p.lowShelfFreq ?? 120), g: Number(p.lowShelfGain ?? 0) },
+        { id: "1", f: Number(p.band1Freq ?? 500), g: Number(p.band1Gain ?? 0) },
+        { id: "2", f: Number(p.band2Freq ?? 1500), g: Number(p.band2Gain ?? 0) },
+        { id: "3", f: Number(p.band3Freq ?? 2500), g: Number(p.band3Gain ?? 4.9) },
+        { id: "4", f: Number(p.band4Freq ?? 9000), g: Number(p.band4Gain ?? 0) },
+        { id: "High", f: Number(p.highShelfFreq ?? 12000), g: Number(p.highShelfGain ?? 0) },
+      ];
+
+      for (const node of nodes) {
+        const nx = xAtFreq(node.f, w);
+        const ny = h / 2 - (node.g / 18) * (h / 2 - PAD_Y);
+        // Outer halo
+        ctx.beginPath();
+        ctx.arc(nx, ny, 5, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(168,139,250,0.35)";
+        ctx.fill();
+        ctx.strokeStyle = "#D8B4FE";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        // Inner center
+        ctx.beginPath();
+        ctx.arc(nx, ny, 2, 0, Math.PI * 2);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fill();
+      }
+    }
   });
+
+  const p = params ?? {};
+  const activeBandFreq = Number(p.band3Freq ?? 2500);
+  const activeBandGain = Number(p.band3Gain ?? 4.9);
+  const activeBandQ = Number(p.band3Q ?? 1.20);
 
   return (
     <div className="pb-1">
@@ -1129,6 +1201,9 @@ const EqCurveGraphV2: React.FC<RendererProps & { variant: "full" | "compact" }> 
           >
             {expanded ? "▾ Shrink" : "▴ Expand"}
           </button>
+          <span className="text-[#D8B4FE] font-medium">
+            Band 3 · ${activeBandFreq >= 1000 ? (activeBandFreq / 1000).toFixed(2) + " kHz" : activeBandFreq.toFixed(0) + " Hz"} · ${activeBandGain >= 0 ? "+" : ""}${activeBandGain.toFixed(1)} dB · Q ${activeBandQ.toFixed(2)}
+          </span>
           <span className="text-white/25 ml-auto">response from filter math</span>
         </div>
       )}
@@ -1142,13 +1217,12 @@ const EqCurveGraphV2: React.FC<RendererProps & { variant: "full" | "compact" }> 
 };
 
 /** Normalize a spectrum Float32Array into a [-1,1] pseudo-waveform for the underlay. */
-const DynamicsCurveGraphV2: React.FC<RendererProps> = ({ clipId, effectId, kind, params }) => {
+const DynamicsCurveGraphV2: React.FC<RendererProps & { variant?: string }> = ({ clipId, effectId, kind, params, variant }) => {
   const paramsRef = React.useRef(params);
   paramsRef.current = params;
   const telRef = React.useRef<EffectTelemetryFrame>(emptyTelemetry());
   const [, forceRender] = React.useReducer((n: number) => n + 1, 0);
 
-  // Gate state (measured, published by the worklet on change).
   React.useEffect(() => {
     if (kind !== "noise-gate" || !effectId) return;
     return onGateState(() => forceRender());
@@ -1164,15 +1238,68 @@ const DynamicsCurveGraphV2: React.FC<RendererProps> = ({ clipId, effectId, kind,
   const canvasRef = useFrameSubscription(clipId, (ctx, w, h, frame) => {
     ctx.fillStyle = BG;
     ctx.fillRect(0, 0, w, h);
+
+    const p = paramsRef.current;
+    const num = (k: string, fb: number) => (typeof p[k] === "number" ? (p[k] as number) : fb);
+
+    if (variant === "multiband" || kind === "multiband-compressor") {
+      // 4-band frequency crossover view
+      drawGrid(
+        ctx,
+        w,
+        h,
+        LOG_FREQ_LABELS.map((l) => xAtFreq(l.f, w) / w),
+        [0.25, 0.5, 0.75],
+        LOG_FREQ_LABELS.map((l) => ({ frac: xAtFreq(l.f, w) / w, text: l.t }))
+      );
+
+      const xo1 = num("crossoverLowHz", 120);
+      const xo2 = num("crossoverMidLowHz", 1500);
+      const xo3 = num("crossoverMidHighHz", 5000);
+
+      const x1 = xAtFreq(xo1, w);
+      const x2 = xAtFreq(xo2, w);
+      const x3 = xAtFreq(xo3, w);
+
+      // 4 band shaded fills
+      ctx.fillStyle = "rgba(168,139,250,0.06)";
+      ctx.fillRect(0, 0, x1, h);
+      ctx.fillStyle = "rgba(139,92,246,0.12)";
+      ctx.fillRect(x1, 0, x2 - x1, h);
+      ctx.fillStyle = "rgba(168,139,250,0.18)";
+      ctx.fillRect(x2, 0, x3 - x2, h);
+      ctx.fillStyle = "rgba(192,132,252,0.10)";
+      ctx.fillRect(x3, 0, w - x3, h);
+
+      // Crossover divider lines
+      ctx.strokeStyle = "rgba(216,180,254,0.65)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      [x1, x2, x3].forEach((x) => {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+
+      // Band labels
+      ctx.font = "8px ui-monospace, monospace";
+      ctx.fillStyle = "rgba(255,255,255,0.45)";
+      ctx.textAlign = "center";
+      ctx.fillText("LOW", x1 / 2, 12);
+      ctx.fillText("LOW-MID", (x1 + x2) / 2, 12);
+      ctx.fillText("HIGH-MID", (x2 + x3) / 2, 12);
+      ctx.fillText("HIGH", (x3 + w) / 2, 12);
+      return;
+    }
+
     drawGrid(ctx, w, h, [0.25, 0.5, 0.75], [0.25, 0.5, 0.75]);
 
     const RANGE = 60;
-    const p = paramsRef.current;
-    const num = (k: string, fb: number) => (typeof p[k] === "number" ? (p[k] as number) : fb);
     const toX = (db: number) => (db + RANGE) / RANGE;
     const dbToY = (db: number) => 1 - (db + RANGE) / RANGE;
 
-    // Axis labels.
     ctx.fillStyle = LABEL_COLOR;
     ctx.font = "9px ui-monospace, monospace";
     ctx.textAlign = "left";
@@ -1180,7 +1307,7 @@ const DynamicsCurveGraphV2: React.FC<RendererProps> = ({ clipId, effectId, kind,
     ctx.textAlign = "right";
     ctx.fillText("IN", w - 2, h - 4);
 
-    // Identity reference (dashed).
+    // Identity reference (dashed)
     ctx.setLineDash([3, 3]);
     ctx.strokeStyle = "rgba(255,255,255,0.14)";
     ctx.beginPath();
@@ -1189,13 +1316,11 @@ const DynamicsCurveGraphV2: React.FC<RendererProps> = ({ clipId, effectId, kind,
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Threshold / ceiling marker.
-    const kindDyn = (kind === "compressor" || kind === "limiter" || kind === "noise-gate" || kind === "expander"
-      ? kind
-      : "compressor") as "compressor" | "limiter" | "noise-gate" | "expander";
-    const markerDb =
-      kindDyn === "limiter" ? num("ceilingDb", -1) : num("thresholdDb", kindDyn === "noise-gate" ? -45 : kindDyn === "expander" ? -40 : -18);
-    const tx = PAD_X + toX(markerDb) * (w - PAD_X * 2);
+    const threshold = num("thresholdDb", -18);
+    const ratio = num("ratio", 4);
+    const knee = num("kneeDb", 6);
+
+    const tx = PAD_X + toX(threshold) * (w - PAD_X * 2);
     if (tx >= 0 && tx <= w) {
       ctx.strokeStyle = MARK_COLOR;
       ctx.setLineDash([4, 3]);
@@ -1206,41 +1331,57 @@ const DynamicsCurveGraphV2: React.FC<RendererProps> = ({ clipId, effectId, kind,
       ctx.setLineDash([]);
     }
 
-    // PRIMARY: the actual transfer curve (shared dynamics math).
-    const dynParams: Parameters<typeof dynamicsTransferDb>[2] =
-      kindDyn === "limiter"
-        ? { thresholdDb: num("thresholdDb", -1.5), ceilingDb: num("ceilingDb", -1) }
-        : kindDyn === "noise-gate"
-        ? { thresholdDb: num("thresholdDb", -45), rangeDb: num("rangeDb", -60) }
-        : kindDyn === "expander"
-        ? { thresholdDb: num("thresholdDb", -40), ratio: num("ratio", 2) }
-        : {
-            thresholdDb: num("thresholdDb", -18),
-            ratio: num("ratio", 4),
-            kneeDb: num("kneeDb", 6),
-            inputGainDb: num("inputGainDb", 0),
-            makeupGainDb: num("makeupGainDb", 0),
-            mix: num("mix", 100),
-          };
-    ctx.beginPath();
+    // Points calculation
     const points = Math.max(120, Math.floor(w));
+    const pts: { x: number; y: number }[] = [];
     for (let i = 0; i <= points; i++) {
       const inDb = -RANGE + (i / points) * RANGE;
-      const outDb = dynamicsTransferDb(kindDyn, inDb, dynParams);
+      let outDb: number;
+      if (variant === "tube" || kind === "tube-compressor") {
+        outDb = tubeCompressorTransferDb(inDb, threshold, ratio);
+      } else if (kind === "limiter") {
+        outDb = Math.min(inDb, num("ceilingDb", -1));
+      } else if (kind === "noise-gate") {
+        outDb = inDb >= threshold ? inDb : inDb + num("rangeDb", -60);
+      } else if (kind === "expander") {
+        outDb = inDb < threshold ? ratio * inDb - (ratio - 1) * threshold : inDb;
+      } else {
+        outDb = dynamicsTransferDb("compressor", inDb, {
+          thresholdDb: threshold,
+          ratio,
+          kneeDb: knee,
+          inputGainDb: num("inputGainDb", 0),
+          makeupGainDb: num("makeupGainDb", 0),
+          mix: num("mix", 100),
+        });
+      }
       const x = PAD_X + toX(inDb) * (w - PAD_X * 2);
       const y = dbToY(outDb) * h;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+      pts.push({ x, y });
     }
-    ctx.strokeStyle = "rgba(168,139,250,0.95)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.lineWidth = 1;
 
-    // OUT/IN axis labels only — GR/gate live in the HTML readout row above.
+    // Fill under transfer curve
+    if (pts.length > 0) {
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, h);
+      pts.forEach((pt) => ctx.lineTo(pt.x, pt.y));
+      ctx.lineTo(pts[pts.length - 1].x, h);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(168,139,250,0.12)";
+      ctx.fill();
+
+      // Line
+      ctx.beginPath();
+      pts.forEach((pt, i) => {
+        if (i === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      });
+      ctx.strokeStyle = "rgba(168,139,250,0.95)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
   });
 
-  // Live measured readouts row: per-effect telemetry + gate state.
   const tel = telRef.current;
   const gateOpen =
     kind === "noise-gate" && effectId ? latestGateStates().get(effectId)?.open : undefined;
@@ -1309,6 +1450,475 @@ const NumericReadoutCard: React.FC<RendererProps & { rows: NumericRowSpec[] }> =
 
 // ═══ Router ═════════════════════════════════════════════════════════════════
 
+
+// ─── Reverb Spatial Hexagonal Graph (matches concept screenshot) ─────────────
+
+export const ReverbSpatialGraph: React.FC<RendererProps> = ({ clipId, kind, params }) => {
+  const paramsRef = React.useRef(params);
+  paramsRef.current = params;
+
+  const canvasRef = useFrameSubscription(clipId, (ctx, w, h, frame) => {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, w, h);
+
+    const cx = w / 2;
+    const cy = h / 2;
+    const maxR = Math.min(w * 0.45, h * 0.44);
+    const p = paramsRef.current;
+    const decay = typeof p.decayTime === "number" ? p.decayTime : 1.8;
+    const roomSize = String(p.roomSize ?? "Small Room");
+    const damping = typeof p.dampingPct === "number" ? p.dampingPct : 40;
+
+    // Outer subtle grid circle
+    ctx.strokeStyle = "rgba(255,255,255,0.06)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Hexagonal vertices calculation
+    const getHexPoints = (radius: number) => {
+      const pts: { x: number; y: number }[] = [];
+      for (let i = 0; i < 6; i++) {
+        const theta = (i * Math.PI) / 3 - Math.PI / 6;
+        pts.push({ x: cx + radius * Math.cos(theta), y: cy + radius * Math.sin(theta) });
+      }
+      return pts;
+    };
+
+    // Draw 3 concentric isometric hexagons
+    const rings = [0.35, 0.68, 1.0];
+    rings.forEach((scale, idx) => {
+      const r = maxR * scale;
+      const pts = getHexPoints(r);
+
+      ctx.beginPath();
+      pts.forEach((pt, i) => {
+        if (i === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      });
+      ctx.closePath();
+
+      if (idx === rings.length - 1) {
+        // Outer glowing facet fill
+        const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, maxR);
+        grad.addColorStop(0, "rgba(168,139,250,0.35)");
+        grad.addColorStop(0.5, "rgba(139,92,246,0.18)");
+        grad.addColorStop(1, "rgba(109,40,217,0.05)");
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(168,139,250,0.75)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = "rgba(168,139,250,0.25)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    });
+
+    // Radial perspective lines from center to outer vertices
+    const outerPts = getHexPoints(maxR);
+    ctx.strokeStyle = "rgba(168,139,250,0.22)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    outerPts.forEach((pt) => {
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(pt.x, pt.y);
+    });
+    ctx.stroke();
+
+    // Vertex nodes
+    outerPts.forEach((pt) => {
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#D8B4FE";
+      ctx.fill();
+    });
+
+    // Central illuminated core node
+    const coreGrad = ctx.createRadialGradient(cx, cy, 1, cx, cy, 8);
+    coreGrad.addColorStop(0, "#FFFFFF");
+    coreGrad.addColorStop(0.4, "#D8B4FE");
+    coreGrad.addColorStop(1, "rgba(168,139,250,0)");
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Top-left and bottom-right info
+    ctx.font = "9px ui-monospace, monospace";
+    ctx.fillStyle = LABEL_COLOR;
+    ctx.textAlign = "left";
+    ctx.fillText(`Room: ${roomSize}`, 6, 12);
+    ctx.textAlign = "right";
+    ctx.fillStyle = WET_COLOR;
+    ctx.fillText(`Decay: ${decay.toFixed(1)}s`, w - 6, 12);
+  });
+
+  return (
+    <div className="pb-1">
+      <canvas ref={canvasRef} className={FX_GRAPH_CANVAS_CLASS} style={{ height: DYN_V2_HEIGHT }} />
+    </div>
+  );
+};
+
+// ─── De-Hum Harmonics Notch Response Graph ────────────────────────────────────
+
+export const DeHumGraph: React.FC<RendererProps> = ({ clipId, kind, params }) => {
+  const paramsRef = React.useRef(params);
+  paramsRef.current = params;
+
+  const canvasRef = useFrameSubscription(clipId, (ctx, w, h) => {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, w, h);
+    drawGrid(
+      ctx,
+      w,
+      h,
+      LOG_FREQ_LABELS.map((l) => xAtFreq(l.f, w) / w),
+      [0, 0.25, 0.5, 0.75, 1],
+      LOG_FREQ_LABELS.map((l) => ({ frac: xAtFreq(l.f, w) / w, text: l.t }))
+    );
+
+    const p = paramsRef.current;
+    const baseFreq = Number(p.baseFreq ?? 60);
+    const harmonics = Number(p.harmonics ?? 4);
+    const reductionDb = Number(p.reductionDb ?? 12);
+    const notchQ = Number(p.notchQ ?? 18);
+
+    ctx.beginPath();
+    const points = Math.max(120, Math.floor(w));
+    for (let i = 0; i <= points; i++) {
+      const f = 20 * Math.pow(1000, i / points);
+      const db = deHumResponseDb(baseFreq, harmonics, reductionDb, notchQ, f, SAMPLE_RATE);
+      const y = h / 2 - (db / 18) * (h / 2 - PAD_Y);
+      const x = PAD_X + (i / points) * (w - PAD_X * 2);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = "rgba(168,139,250,0.95)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Harmonics markers
+    ctx.fillStyle = "rgba(216,180,254,0.7)";
+    ctx.font = "8px ui-monospace, monospace";
+    for (let k = 1; k <= harmonics; k++) {
+      const hf = baseFreq * k;
+      if (hf > 18000) break;
+      const hx = xAtFreq(hf, w);
+      ctx.beginPath();
+      ctx.arc(hx, h / 2 + 0.5, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+
+  return (
+    <div className="pb-1">
+      <canvas ref={canvasRef} className={FX_GRAPH_CANVAS_CLASS} style={{ height: EQ_FULL_HEIGHT }} />
+    </div>
+  );
+};
+
+// ─── De-Esser Sibilance Reduction Graph ───────────────────────────────────────
+
+export const DeEsserGraph: React.FC<RendererProps> = ({ clipId, kind, params }) => {
+  const paramsRef = React.useRef(params);
+  paramsRef.current = params;
+
+  const canvasRef = useFrameSubscription(clipId, (ctx, w, h) => {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, w, h);
+    drawGrid(
+      ctx,
+      w,
+      h,
+      LOG_FREQ_LABELS.map((l) => xAtFreq(l.f, w) / w),
+      [0, 0.25, 0.5, 0.75, 1],
+      LOG_FREQ_LABELS.map((l) => ({ frac: xAtFreq(l.f, w) / w, text: l.t }))
+    );
+
+    const p = paramsRef.current;
+    const freqHz = Number(p.freqHz ?? 6500);
+    const reductionDb = Number(p.reductionDb ?? -8);
+    const bandwidthOct = Number(p.bandwidthOct ?? 1.0);
+
+    ctx.beginPath();
+    const points = Math.max(120, Math.floor(w));
+    for (let i = 0; i <= points; i++) {
+      const f = 20 * Math.pow(1000, i / points);
+      const db = deEsserResponseDb(freqHz, reductionDb, bandwidthOct, f, SAMPLE_RATE);
+      const y = h / 2 - (db / 18) * (h / 2 - PAD_Y);
+      const x = PAD_X + (i / points) * (w - PAD_X * 2);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = "rgba(168,139,250,0.95)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Sibilance frequency marker
+    const fx = xAtFreq(freqHz, w);
+    ctx.strokeStyle = "rgba(216,180,254,0.5)";
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(fx, 0);
+    ctx.lineTo(fx, h);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = LABEL_COLOR;
+    ctx.font = "9px ui-monospace, monospace";
+    ctx.textAlign = "left";
+    ctx.fillText(`Sibilance: ${(freqHz / 1000).toFixed(1)} kHz`, 6, 12);
+    ctx.textAlign = "right";
+    ctx.fillStyle = WET_COLOR;
+    ctx.fillText(`Max Cut: ${reductionDb.toFixed(1)} dB`, w - 6, 12);
+  });
+
+  return (
+    <div className="pb-1">
+      <canvas ref={canvasRef} className={FX_GRAPH_CANVAS_CLASS} style={{ height: EQ_FULL_HEIGHT }} />
+    </div>
+  );
+};
+
+// ─── Delay Taps / Echo Graph ─────────────────────────────────────────────────
+
+export const DelayTapGraph: React.FC<RendererProps> = ({ clipId, kind, params }) => {
+  const paramsRef = React.useRef(params);
+  paramsRef.current = params;
+
+  const canvasRef = useFrameSubscription(clipId, (ctx, w, h) => {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, w, h);
+    drawGrid(ctx, w, h, [0.25, 0.5, 0.75], [0.5]);
+
+    const p = paramsRef.current;
+    const timeMs = Number(p.timeMs ?? 250);
+    const feedback = Number(p.feedbackPct ?? 35) / 100;
+    const pingPong = Boolean(p.pingPong ?? false);
+
+    // Initial impulse
+    ctx.strokeStyle = "rgba(255,255,255,0.7)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(10, h - 8);
+    ctx.lineTo(10, 10);
+    ctx.stroke();
+
+    // Decaying delay echo taps
+    const maxTaps = 8;
+    let amp = feedback;
+    for (let t = 1; t <= maxTaps; t++) {
+      if (amp < 0.02) break;
+      const x = 10 + (t / maxTaps) * (w - 24);
+      const tapH = (h - 20) * amp;
+      const isRight = pingPong && t % 2 === 1;
+
+      ctx.strokeStyle = isRight ? "#818CF8" : "#A78BFA";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x, h - 8);
+      ctx.lineTo(x, h - 8 - tapH);
+      ctx.stroke();
+
+      // Top dot
+      ctx.fillStyle = isRight ? "#C7D2FE" : "#DDD6FE";
+      ctx.beginPath();
+      ctx.arc(x, h - 8 - tapH, 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      amp *= feedback;
+    }
+
+    ctx.font = "9px ui-monospace, monospace";
+    ctx.fillStyle = LABEL_COLOR;
+    ctx.textAlign = "left";
+    ctx.fillText(`Delay: ${timeMs.toFixed(0)} ms`, 6, 12);
+    ctx.textAlign = "right";
+    ctx.fillStyle = WET_COLOR;
+    ctx.fillText(`Feedback: ${(feedback * 100).toFixed(0)}%`, w - 6, 12);
+  });
+
+  return (
+    <div className="pb-1">
+      <canvas ref={canvasRef} className={FX_GRAPH_CANVAS_CLASS} style={{ height: DYN_V2_HEIGHT }} />
+    </div>
+  );
+};
+
+// ─── Modulation / Waveshaper Graphs ──────────────────────────────────────────
+
+export const ModulationGraph: React.FC<RendererProps & { mode: "chorus" | "flanger" | "phaser" }> = ({
+  clipId,
+  mode,
+  params,
+}) => {
+  const canvasRef = useFrameSubscription(clipId, (ctx, w, h) => {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, w, h);
+    drawGrid(ctx, w, h, [0.25, 0.5, 0.75], [0.5]);
+
+    ctx.beginPath();
+    for (let x = 0; x < w; x++) {
+      const t = (x / w) * Math.PI * 4;
+      const y = h / 2 + Math.sin(t) * (h * 0.35);
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = "rgba(168,139,250,0.9)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.font = "9px ui-monospace, monospace";
+    ctx.fillStyle = LABEL_COLOR;
+    ctx.textAlign = "left";
+    ctx.fillText(mode.toUpperCase() + " LFO", 6, 12);
+  });
+
+  return (
+    <div className="pb-1">
+      <canvas ref={canvasRef} className={FX_GRAPH_CANVAS_CLASS} style={{ height: DYN_V2_HEIGHT }} />
+    </div>
+  );
+};
+
+export const WaveshaperGraph: React.FC<RendererProps> = ({ clipId, params }) => {
+  const canvasRef = useFrameSubscription(clipId, (ctx, w, h) => {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, w, h);
+    drawGrid(ctx, w, h, [0.5], [0.5]);
+
+    // 45-deg reference
+    ctx.strokeStyle = "rgba(255,255,255,0.14)";
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(PAD_X, h - PAD_Y);
+    ctx.lineTo(w - PAD_X, PAD_Y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const drive = Number(params?.drive ?? 20) / 10;
+    ctx.beginPath();
+    for (let x = 0; x <= w; x++) {
+      const normX = ((x / w) * 2 - 1);
+      const normY = waveshaperCurve(normX, Math.max(0.5, drive));
+      const y = (1 - (normY + 1) / 2) * h;
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = "rgba(168,139,250,0.95)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.font = "9px ui-monospace, monospace";
+    ctx.fillStyle = LABEL_COLOR;
+    ctx.textAlign = "left";
+    ctx.fillText("Saturation Curve", 6, 12);
+  });
+
+  return (
+    <div className="pb-1">
+      <canvas ref={canvasRef} className={FX_GRAPH_CANVAS_CLASS} style={{ height: DYN_V2_HEIGHT }} />
+    </div>
+  );
+};
+
+export const ChannelMatrixGraph: React.FC<RendererProps> = ({ clipId, params }) => {
+  return (
+    <div className="pb-1">
+      <div className="grid grid-cols-2 gap-1 rounded bg-black/40 border border-white/5 p-2 text-[10px] ui-monospace text-center">
+        <div className="bg-white/5 p-1 rounded">L → L (100%)</div>
+        <div className="bg-white/5 p-1 rounded">R → L (0%)</div>
+        <div className="bg-white/5 p-1 rounded">L → R (0%)</div>
+        <div className="bg-white/5 p-1 rounded">R → R (100%)</div>
+      </div>
+    </div>
+  );
+};
+
+export const StereoScopeGraph: React.FC<RendererProps> = ({ clipId, params }) => {
+  const canvasRef = useFrameSubscription(clipId, (ctx, w, h, frame) => {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, w, h);
+    const cx = w / 2;
+    const cy = h / 2;
+    const r = Math.min(cx, cy) * 0.85;
+
+    ctx.strokeStyle = "rgba(255,255,255,0.08)";
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.moveTo(cx - r, cy);
+    ctx.lineTo(cx + r, cy);
+    ctx.moveTo(cx, cy - r);
+    ctx.lineTo(cx, cy + r);
+    ctx.stroke();
+
+    // Polar points from stereo frame
+    if (frame && frame.wetWave) {
+      ctx.fillStyle = "rgba(168,139,250,0.6)";
+      for (let i = 0; i < Math.min(frame.wetWave.length, 128); i++) {
+        const s = frame.wetWave[i] * r * 0.8;
+        const angle = (i / 128) * Math.PI * 2;
+        ctx.fillRect(cx + s * Math.cos(angle), cy + s * Math.sin(angle), 1.5, 1.5);
+      }
+    }
+  });
+
+  return (
+    <div className="pb-1">
+      <canvas ref={canvasRef} className={FX_GRAPH_CANVAS_CLASS} style={{ height: DYN_V2_HEIGHT }} />
+    </div>
+  );
+};
+
+export const DeReverbGraph: React.FC<RendererProps> = ({ clipId, params }) => {
+  const canvasRef = useFrameSubscription(clipId, (ctx, w, h) => {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, w, h);
+    drawGrid(ctx, w, h, [0.25, 0.5, 0.75], [0.5]);
+
+    // Original reverberant tail (dashed gray)
+    ctx.strokeStyle = "rgba(255,255,255,0.2)";
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(10, 10);
+    for (let x = 10; x < w - 10; x++) {
+      const norm = (x - 10) / (w - 20);
+      const y = 10 + (h - 20) * (1 - Math.exp(-norm * 2.5));
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Attenuated tail (purple)
+    ctx.strokeStyle = "#A78BFA";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(10, 10);
+    for (let x = 10; x < w - 10; x++) {
+      const norm = (x - 10) / (w - 20);
+      const y = 10 + (h - 20) * (1 - Math.exp(-norm * 5.5));
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    ctx.font = "9px ui-monospace, monospace";
+    ctx.fillStyle = LABEL_COLOR;
+    ctx.textAlign = "left";
+    ctx.fillText("DeReverb Suppression", 6, 12);
+  });
+
+  return (
+    <div className="pb-1">
+      <canvas ref={canvasRef} className={FX_GRAPH_CANVAS_CLASS} style={{ height: DYN_V2_HEIGHT }} />
+    </div>
+  );
+};
+
+
 export const AudioEffectGraph: React.FC<{
   clipId: string;
   effectId: string | undefined;
@@ -1326,7 +1936,7 @@ export const AudioEffectGraph: React.FC<{
     case "dynamicsCurve":
       return (
         <>
-          <DynamicsCurveGraphV2 clipId={clipId} effectId={effectId} kind={kind} params={params} />
+          <DynamicsCurveGraphV2 clipId={clipId} effectId={effectId} kind={kind} params={params} variant={viz.variant} />
           {viz.withWaveform && (
             <StaticWaveformGraph clipId={clipId} effectId={effectId} kind={kind} params={params} />
           )}
@@ -1347,6 +1957,24 @@ export const AudioEffectGraph: React.FC<{
       ) : (
         <SpectrogramGraph clipId={clipId} effectId={effectId} kind={kind} params={params} frozen={false} />
       );
+    case "deHumCurve":
+      return <DeHumGraph clipId={clipId} effectId={effectId} kind={kind} params={params} />;
+    case "deEsserCurve":
+      return <DeEsserGraph clipId={clipId} effectId={effectId} kind={kind} params={params} />;
+    case "reverbSpatial":
+      return <ReverbSpatialGraph clipId={clipId} effectId={effectId} kind={kind} params={params} />;
+    case "delayTaps":
+      return <DelayTapGraph clipId={clipId} effectId={effectId} kind={kind} params={params} />;
+    case "modulationGraph":
+      return <ModulationGraph clipId={clipId} effectId={effectId} kind={kind} params={params} mode={viz.mode} />;
+    case "waveshaperCurve":
+      return <WaveshaperGraph clipId={clipId} effectId={effectId} kind={kind} params={params} />;
+    case "channelMatrix":
+      return <ChannelMatrixGraph clipId={clipId} effectId={effectId} kind={kind} params={params} />;
+    case "stereoScope":
+      return <StereoScopeGraph clipId={clipId} effectId={effectId} kind={kind} params={params} />;
+    case "dereverbGraph":
+      return <DeReverbGraph clipId={clipId} effectId={effectId} kind={kind} params={params} />;
     case "numeric":
       return <NumericReadoutCard clipId={clipId} effectId={effectId} kind={kind} params={params} rows={viz.rows} />;
     case null:

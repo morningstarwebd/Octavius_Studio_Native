@@ -5,9 +5,9 @@ pub struct Gain {
     pub linked: bool,
 }
 impl Stage for Gain {
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         for start in (0..buf.len()).step_by(BLOCK) {
-            let t_ms = start as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + start as u64) as f64 / sr * 1000.0;
             let end = (start + BLOCK).min(buf.len());
             if self.linked {
                 let g = db_to_gain(auto.value("gainDb", t_ms, 0.0));
@@ -50,9 +50,14 @@ pub struct EqBand {
 }
 
 impl Stage for EqCascade {
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn preroll_frames(&self, _auto: &EffectAutomation, sr: f64) -> u64 {
+        // IIR sections ring at Q/(π f₀); 0.5 s covers every musical
+        // resonance (τ ≤ 50 ms ⇒ ≥10 e-folds), reconstructing state.
+        (0.5 * sr) as u64
+    }
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         for start in (0..buf.len()).step_by(BLOCK) {
-            let t_ms = start as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + start as u64) as f64 / sr * 1000.0;
             let end = (start + BLOCK).min(buf.len());
             // Refresh coefficients per block (contract §7: smooth parameter
             // updates, per-block coefficient recompute — never per-sample).
@@ -104,10 +109,14 @@ impl Default for Compressor {
     }
 }
 impl Stage for Compressor {
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn preroll_frames(&self, auto: &EffectAutomation, sr: f64) -> u64 {
+        let release_ms = auto.value2("releaseMs", 150.0).max(1.0);
+        ((release_ms * 10.0) * 0.001 * sr).clamp(4800.0, 96_000.0) as u64
+    }
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         let block_ms = BLOCK as f64 / sr * 1000.0;
         for start in (0..buf.len()).step_by(BLOCK) {
-            let t_ms = start as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + start as u64) as f64 / sr * 1000.0;
             let end = (start + BLOCK).min(buf.len());
             let threshold = auto.value("thresholdDb", t_ms, -18.0);
             let ratio = auto.value("ratio", t_ms, 4.0).max(1.0);
@@ -137,7 +146,7 @@ impl Stage for Compressor {
                     al + (self.env_l - al) * rel
                 };
                 self.env_r = if ar > self.env_r {
-                    ar + (self.env_r - ar) * rel
+                    ar + (self.env_r - ar) * atk
                 } else {
                     ar + (self.env_r - ar) * rel
                 };
@@ -189,20 +198,49 @@ fn gain_reduction(level_db: f64, threshold_db: f64, knee_db: f64, one_minus_inv_
 
 pub struct Limiter {
     lookahead_ms: f64,
+    /// `true` for the live-streaming path (persistent backlog, true lookahead
+    /// latency); `false` (default, export/offline) keeps the original
+    /// whole-buffer `ext` implementation, byte-for-byte unchanged.
+    streaming: bool,
     delay_l: Vec<f32>,
     delay_r: Vec<f32>,
     pos: usize,
     env: f32,
+    /// Streaming mode only: output backlog (frames not yet emitted). Starts
+    /// with `lat` warm-up zeros and holds exactly `lat` entries at every call
+    /// boundary; draining one entry per input frame is what makes the stage
+    /// emit true-latency lookahead with a constant, self-terminating stream.
+    backlog_l: std::collections::VecDeque<f32>,
+    backlog_r: std::collections::VecDeque<f32>,
 }
 impl Limiter {
     pub fn new(lookahead_ms: f64, sr: f64) -> Self {
         let n = ((lookahead_ms / 1000.0) * sr).ceil().max(1.0) as usize;
         Self {
             lookahead_ms,
+            streaming: false,
             delay_l: vec![0.0; n],
             delay_r: vec![0.0; n],
             pos: 0,
             env: 1.0,
+            backlog_l: std::collections::VecDeque::new(),
+            backlog_r: std::collections::VecDeque::new(),
+        }
+    }
+    /// Live playback mode: true lookahead latency, persistent backlog with
+    /// `lat` warm-up zeros; emits exactly `lat` frames later than the detector
+    /// sees, like every brickwall limiter in live audio.
+    pub fn streaming(lookahead_ms: f64, sr: f64) -> Self {
+        let n = ((lookahead_ms / 1000.0) * sr).ceil().max(1.0) as usize;
+        Self {
+            lookahead_ms,
+            streaming: true,
+            delay_l: vec![0.0; n],
+            delay_r: vec![0.0; n],
+            pos: 0,
+            env: 1.0,
+            backlog_l: std::collections::VecDeque::from(vec![0.0; n]),
+            backlog_r: std::collections::VecDeque::from(vec![0.0; n]),
         }
     }
 }
@@ -217,7 +255,84 @@ impl Stage for Limiter {
             .unwrap_or(100.0)
             / 1000.0
     }
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn latency_info(&self, sr: f64) -> LatencyInfo {
+        LatencyInfo {
+            frames: self.latency_samples(sr),
+            // Whole-buffer mode self-compensates via the zero-tail `ext[lat..]`
+            // trick (direct path unshifted); streaming mode is true lookahead
+            // latency on the direct path.
+            kind: LatencyKind::Lookahead,
+        }
+    }
+    fn compensation_latency_samples(&self, sr: f64) -> usize {
+        if self.streaming {
+            self.latency_samples(sr)
+        } else {
+            0
+        }
+    }
+    fn preroll_frames(&self, auto: &EffectAutomation, sr: f64) -> u64 {
+        // Envelope memory is release-dominated; ~48k frames (1 s) drives the
+        // ballistics to <1e-3 of their long-run value for ≤100 ms releases.
+        let release_ms = auto.value2("releaseMs", 100.0).max(1.0);
+        ((release_ms * 10.0) * 0.001 * sr).clamp(4800.0, 96_000.0) as u64
+    }
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
+        if self.streaming {
+            self.process_streaming(buf, sr, auto, origin_frames);
+        } else {
+            self.process_whole_buffer(buf, sr, auto, origin_frames);
+        }
+    }
+}
+
+impl Limiter {
+    /// Lookahead engine: identical math in both paths (per-frame ops in the
+    /// same order), so results are bit-identical wherever the stream is
+    /// aligned the same way.
+    #[inline]
+    fn engine_step(
+        &mut self,
+        xl: f32,
+        xr: f32,
+        out_gain: f32,
+        th_lin: f32,
+        ceil_lin: f32,
+        rel: f32,
+    ) -> (f32, f32) {
+        // Read-before-write ring: `dl` is the DELAYED sample (the one
+        // being output at this step); the detector watches the
+        // CURRENT input — the future relative to the output.
+        let dl = self.delay_l[self.pos];
+        let dr = self.delay_r[self.pos];
+        self.delay_l[self.pos] = xl * out_gain;
+        self.delay_r[self.pos] = xr * out_gain;
+        self.pos = (self.pos + 1) % self.delay_l.len();
+
+        // Peak detector on the LOOKAHEAD (input) signal.
+        let peak = xl.abs().max(xr.abs());
+        let target = if peak > th_lin { th_lin / peak } else { 1.0 };
+        if target < self.env {
+            self.env = target; // instant attack
+        } else {
+            self.env = target + (self.env - target) * rel;
+        }
+        let mut gl = dl * self.env;
+        let mut gr = dr * self.env;
+        if gl > ceil_lin {
+            gl = ceil_lin;
+        } else if gl < -ceil_lin {
+            gl = -ceil_lin;
+        }
+        if gr > ceil_lin {
+            gr = ceil_lin;
+        } else if gr < -ceil_lin {
+            gr = -ceil_lin;
+        }
+        (gl, gr)
+    }
+
+    fn process_whole_buffer(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         let lat = self.latency_samples(sr);
         // True lookahead structure (contract §17): the detector watches the
         // INPUT (pre-delay) copy — n samples ahead of the delayed signal —
@@ -225,67 +340,67 @@ impl Stage for Limiter {
         // Tail zeros give the last samples their lookahead window; taking
         // out[lat..] keeps the output time-aligned with the input (the rack
         // self-compensates; the host needs no per-stage latency shift).
+        let n = buf.len();
         let mut ext = StereoBuf {
-            l: vec![0.0; buf.len() + lat],
-            r: vec![0.0; buf.len() + lat],
+            l: vec![0.0; n + lat],
+            r: vec![0.0; n + lat],
         };
-        ext.l[..buf.len()].copy_from_slice(&buf.l);
-        ext.r[..buf.len()].copy_from_slice(&buf.r);
+        ext.l[..n].copy_from_slice(&buf.l);
+        ext.r[..n].copy_from_slice(&buf.r);
 
         for start in (0..ext.len()).step_by(BLOCK) {
-            let t_ms = (start.saturating_sub(lat)) as f64 / sr * 1000.0;
+            let t_ms = ((origin_frames + start as u64).saturating_sub(lat as u64)) as f64 / sr * 1000.0;
             let end = (start + BLOCK).min(ext.len());
             // Reviewer guardrail (§17): never allow a ceiling above 0 dBTP.
             let ceiling = auto.value("ceilingDb", t_ms, -1.0).min(0.0);
             let threshold = auto.value("thresholdDb", t_ms, -1.5).min(ceiling);
             let release_ms = auto.value("releaseMs", t_ms, 100.0);
-            // Phase 4 parity fix: the def binds outputGainDb to a pre-limiter
-            // inGain node in preview (output gain MUST sit BEFORE the
-            // brickwall, otherwise it could push peaks past the ceiling).
-            // The native stage consumed this param only via automation
-            // metadata — never applied it. Apply it to the INPUT here,
-            // exactly like the preview's inGain node.
+            // Phase 4 parity fix: outputGainDb sits BEFORE the brickwall
+            // (preview's inGain node) — applied to the INPUT like the
+            // whole-buffer path does.
             let out_gain = db_to_gain(auto.value("outputGainDb", t_ms, 0.0)) as f32;
             let th_lin = db_to_gain(threshold);
             let ceil_lin = db_to_gain(ceiling);
             let rel = crate::dsp::coef_from_ms(release_ms, sr as f32);
 
             for i in start..end {
-                // Read-before-write ring: `dl` is the DELAYED sample (the one
-                // being output at this step); the detector watches the
-                // CURRENT input — the future relative to the output.
-                let dl = self.delay_l[self.pos];
-                let dr = self.delay_r[self.pos];
-                self.delay_l[self.pos] = ext.l[i] * out_gain;
-                self.delay_r[self.pos] = ext.r[i] * out_gain;
-                self.pos = (self.pos + 1) % self.delay_l.len();
-
-                // Peak detector on the LOOKAHEAD (input) signal.
-                let peak = ext.l[i].abs().max(ext.r[i].abs());
-                let target = if peak > th_lin { th_lin / peak } else { 1.0 };
-                if target < self.env {
-                    self.env = target; // instant attack
-                } else {
-                    self.env = target + (self.env - target) * rel;
-                }
-                let mut gl = dl * self.env;
-                let mut gr = dr * self.env;
-                if gl > ceil_lin {
-                    gl = ceil_lin;
-                } else if gl < -ceil_lin {
-                    gl = -ceil_lin;
-                }
-                if gr > ceil_lin {
-                    gr = ceil_lin;
-                } else if gr < -ceil_lin {
-                    gr = -ceil_lin;
-                }
+                let (gl, gr) = self.engine_step(ext.l[i], ext.r[i], out_gain, th_lin, ceil_lin, rel);
                 ext.l[i] = gl;
                 ext.r[i] = gr;
             }
         }
         buf.l.copy_from_slice(&ext.l[lat..]);
         buf.r.copy_from_slice(&ext.r[lat..]);
+    }
+
+    fn process_streaming(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
+        let lat = self.latency_samples(sr);
+        let n = buf.len();
+        // Streaming lookahead: the delayed signal exits `lat` frames behind
+        // the detector's view — true lookahead latency, exactly like every
+        // brickwall limiter in live audio. The whole-buffer path keeps the
+        // export's offline zero-tail semantics; both call the same
+        // `engine_step`, so per-frame DSP is identical — the timelines
+        // differ by exactly `lat` frames of intentional, reported latency.
+        for i in 0..n {
+            let start = i - i % BLOCK; // internal 128-block boundary in this buffer
+            let t_ms = ((origin_frames + start as u64).saturating_sub(lat as u64)) as f64 / sr * 1000.0;
+            let ceiling = auto.value("ceilingDb", t_ms, -1.0).min(0.0);
+            let threshold = auto.value("thresholdDb", t_ms, -1.5).min(ceiling);
+            let release_ms = auto.value("releaseMs", t_ms, 100.0);
+            let out_gain = db_to_gain(auto.value("outputGainDb", t_ms, 0.0)) as f32;
+            let th_lin = db_to_gain(threshold);
+            let ceil_lin = db_to_gain(ceiling);
+            let rel = crate::dsp::coef_from_ms(release_ms, sr as f32);
+
+            let (gl, gr) = self.engine_step(buf.l[i], buf.r[i], out_gain, th_lin, ceil_lin, rel);
+            self.backlog_l.push_back(gl);
+            self.backlog_r.push_back(gr);
+        }
+        for i in 0..n {
+            buf.l[i] = self.backlog_l.pop_front().unwrap_or(0.0);
+            buf.r[i] = self.backlog_r.pop_front().unwrap_or(0.0);
+        }
     }
 }
 
@@ -303,9 +418,13 @@ pub enum GateMode {
     Expander,
 }
 impl Stage for GateExpander {
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn preroll_frames(&self, auto: &EffectAutomation, sr: f64) -> u64 {
+        let release_ms = auto.value2("releaseMs", 250.0).max(1.0);
+        ((release_ms * 10.0) * 0.001 * sr).clamp(4800.0, 96_000.0) as u64
+    }
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         for start in (0..buf.len()).step_by(BLOCK) {
-            let t_ms = start as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + start as u64) as f64 / sr * 1000.0;
             let end = (start + BLOCK).min(buf.len());
             let threshold = auto.value("thresholdDb", t_ms, -45.0);
             let range = auto.value("rangeDb", t_ms, -60.0);
@@ -333,7 +452,13 @@ impl Stage for GateExpander {
                     GateMode::Gate => {
                         if self.open {
                             if self.env < close_th {
-                                self.open = false;
+                                if self.hold_frames < hold_n {
+                                    self.hold_frames += 1;
+                                } else {
+                                    self.open = false;
+                                }
+                            } else {
+                                self.hold_frames = 0;
                             }
                         } else if self.env > open_th {
                             self.open = true;
@@ -362,16 +487,38 @@ impl Stage for GateExpander {
                 buf.l[i] *= self.gain;
                 buf.r[i] *= self.gain;
             }
-            let _ = hold_n;
         }
     }
 }
 
 // ─── 5.10 De-esser ──────────────────────────────────────────────────────────
 
-pub struct TubeCompressor;
+pub struct TubeCompressor {
+    ms: f32,
+    env: f32,
+    slow: f32,
+}
+impl TubeCompressor {
+    pub fn new() -> Self {
+        Self {
+            ms: 0.0,
+            env: 0.0,
+            slow: 0.0,
+        }
+    }
+}
+impl Default for TubeCompressor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl Stage for TubeCompressor {
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn preroll_frames(&self, auto: &EffectAutomation, sr: f64) -> u64 {
+        // The 1.5 s `slow` ballistic converges slowly; preroll 2 s of history.
+        let _ = auto;
+        (2.0 * sr) as u64
+    }
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         fn coef_ms(ms: f64, sr: f64) -> f32 {
             if ms <= 0.0 {
                 0.0
@@ -391,11 +538,13 @@ impl Stage for TubeCompressor {
             }
         }
         let n = buf.len();
-        let (mut ms, mut env, mut slow) = (0.0f32, 0.0f32, 0.0f32);
+        let mut ms = self.ms;
+        let mut env = self.env;
+        let mut slow = self.slow;
         // Donor rms average coefficient: coef(5 ms).
         let slow_c = coef_ms(1500.0, sr);
         for start in (0..n).step_by(BLOCK) {
-            let t_ms = start as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + start as u64) as f64 / sr * 1000.0;
             let end = (start + BLOCK).min(n);
             let t = auto.value("thresholdDb", t_ms, -20.0) as f32;
             let r = auto.value("ratio", t_ms, 4.0).max(1.0) as f32;
@@ -434,6 +583,9 @@ impl Stage for TubeCompressor {
                 }
             }
         }
+        self.ms = ms;
+        self.env = env;
+        self.slow = slow;
     }
 }
 
@@ -443,7 +595,7 @@ pub struct StaticGain {
     pub gain: f32,
 }
 impl Stage for StaticGain {
-    fn process(&mut self, buf: &mut StereoBuf, _sr: f64, _auto: &EffectAutomation) {
+    fn process(&mut self, buf: &mut StereoBuf, _sr: f64, _auto: &EffectAutomation, _origin_frames: u64) {
         for v in buf.l.iter_mut() {
             *v *= self.gain;
         }
@@ -461,7 +613,7 @@ pub struct Normalize {
     pub gain_r: f32,
 }
 impl Stage for Normalize {
-    fn process(&mut self, buf: &mut StereoBuf, _sr: f64, _auto: &EffectAutomation) {
+    fn process(&mut self, buf: &mut StereoBuf, _sr: f64, _auto: &EffectAutomation, _origin_frames: u64) {
         for v in buf.l.iter_mut() {
             *v *= self.gain_l;
         }

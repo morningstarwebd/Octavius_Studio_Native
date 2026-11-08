@@ -7,44 +7,86 @@ pub struct Chorus {
     pub triangle: bool,
     pub depth_ms: f64,
     pub spread_ms: f64,
+    dl_l: Vec<f32>,
+    dl_r: Vec<f32>,
+    phase_l: f64,
+    phase_r: f64,
+}
+impl Chorus {
+    pub fn new(triangle: bool, depth_ms: f64, spread_ms: f64) -> Self {
+        Self {
+            triangle,
+            depth_ms,
+            spread_ms,
+            dl_l: Vec::new(),
+            dl_r: Vec::new(),
+            phase_l: 0.0,
+            phase_r: 0.25,
+        }
+    }
+}
+impl Default for Chorus {
+    fn default() -> Self {
+        Self::new(false, 1.5, 8.0)
+    }
 }
 impl Stage for Chorus {
     fn tail_seconds(&self, _auto: &EffectAutomation) -> f64 {
         0.1
     }
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn preroll_frames(&self, _auto: &EffectAutomation, sr: f64) -> u64 {
+        (0.1 * sr) as u64 // delay lines (~35 ms) + margin
+    }
+    fn rebuild_from_zero_on_seek(&self, auto: &EffectAutomation) -> bool {
+        auto.is_animated("rateHz") // incremental phase accumulator
+    }
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         let n = buf.len();
         let triangle = self.triangle;
         let depth_ms = self.depth_ms;
         let spread_ms = self.spread_ms;
-        let mut dl_l: Vec<f32> = Vec::new();
-        let mut dl_r: Vec<f32> = Vec::new();
-        let (mut ph_l, mut ph_r) = (0.0f64, 0.25f64);
         let mut out_l = vec![0.0f32; n];
         let mut out_r = vec![0.0f32; n];
         for i in 0..n {
-            let t_ms = i as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + i as u64) as f64 / sr * 1000.0;
             // `rateHz` is a `freq`-domain binding in the editor.
             let rate = auto.value_freq("rateHz", t_ms, 1.5).max(0.0);
             let mix = (auto.value("mixPct", t_ms, 40.0) / 100.0).clamp(0.0, 1.0) as f32;
             let step = rate / sr.max(1.0);
             // Host graph: base 25 ms L, 25 ms + spread R; ±depthMs swing.
-            let dl = (25.0 + lfo_wave(triangle, ph_l) as f64 * depth_ms) / 1000.0 * sr;
-            let dr = (25.0 + spread_ms + lfo_wave(triangle, ph_r) as f64 * depth_ms) / 1000.0 * sr;
-            ph_l = (ph_l + step).rem_euclid(1.0);
-            ph_r = (ph_r + step).rem_euclid(1.0);
+            // Phase is a closed-form function of absolute clip-local frame
+            // for static `rateHz` (bit-exact across whole-buffer/block
+            // renders and after seeks/structural swaps). Only an animated
+            // rate lane needs incremental integration — and that forces a
+            // full rebuild-from-zero on seek (worker handles it).
+            let t_frames = (origin_frames + i as u64) as f64;
+            let (phase_l, phase_r) = if auto.is_animated("rateHz") {
+                let pl = self.phase_l;
+                let pr = self.phase_r;
+                self.phase_l = (self.phase_l + step).rem_euclid(1.0);
+                self.phase_r = (self.phase_r + step).rem_euclid(1.0);
+                (pl, pr)
+            } else {
+                (
+                    (rate * t_frames / sr).rem_euclid(1.0),
+                    (rate * t_frames / sr + 0.25).rem_euclid(1.0),
+                )
+            };
+            let dl = (25.0 + lfo_wave(triangle, phase_l) as f64 * depth_ms) / 1000.0 * sr;
+            let dr =
+                (25.0 + spread_ms + lfo_wave(triangle, phase_r) as f64 * depth_ms) / 1000.0 * sr;
             let xl = buf.l[i];
             let xr = buf.r[i];
-            dl_l.push(xl);
-            dl_r.push(xr);
-            let wl = delay_read_linear(&dl_l, dl.max(0.0));
-            let wr = delay_read_linear(&dl_r, dr.max(0.0));
+            self.dl_l.push(xl);
+            self.dl_r.push(xr);
+            let wl = delay_read_linear(&self.dl_l, dl.max(0.0));
+            let wr = delay_read_linear(&self.dl_r, dr.max(0.0));
             out_l[i] = xl + mix * (wl - xl);
             out_r[i] = xr + mix * (wr - xr);
             let max_len = (0.5 * sr) as usize + 8;
-            if dl_l.len() > max_len {
-                dl_l.drain(0..4);
-                dl_r.drain(0..4);
+            if self.dl_l.len() > max_len {
+                self.dl_l.drain(0..4);
+                self.dl_r.drain(0..4);
             }
         }
         buf.l = out_l;
@@ -55,22 +97,40 @@ impl Stage for Chorus {
 pub struct Flanger {
     pub triangle: bool,
     pub phase_off: f64,
+    dl_l: Vec<f32>,
+    dl_r: Vec<f32>,
+    phase_l: f64,
+    phase_r: f64,
+}
+impl Flanger {
+    pub fn new(triangle: bool, phase_off: f64) -> Self {
+        Self {
+            triangle,
+            phase_off,
+            dl_l: Vec::new(),
+            dl_r: Vec::new(),
+            phase_l: 0.0,
+            phase_r: phase_off.rem_euclid(1.0),
+        }
+    }
 }
 impl Stage for Flanger {
     fn tail_seconds(&self, _auto: &EffectAutomation) -> f64 {
         0.1
     }
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn preroll_frames(&self, _auto: &EffectAutomation, sr: f64) -> u64 {
+        (0.1 * sr) as u64 // delay lines (~7 ms) + feedback margin
+    }
+    fn rebuild_from_zero_on_seek(&self, auto: &EffectAutomation) -> bool {
+        auto.is_animated("rateHz")
+    }
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         let n = buf.len();
         let triangle = self.triangle;
-        let phase_off = self.phase_off;
-        let mut dl_l: Vec<f32> = Vec::new();
-        let mut dl_r: Vec<f32> = Vec::new();
-        let (mut ph_l, mut ph_r) = (0.0f64, phase_off.rem_euclid(1.0));
         let mut out_l = vec![0.0f32; n];
         let mut out_r = vec![0.0f32; n];
         for i in 0..n {
-            let t_ms = i as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + i as u64) as f64 / sr * 1000.0;
             // `rateHz` is a `freq`-domain binding in the editor.
             let rate = auto.value_freq("rateHz", t_ms, 0.5).max(0.0);
             let fb = (auto.value("feedbackPct", t_ms, 45.0) / 100.0).clamp(0.0, 0.9) as f32;
@@ -78,22 +138,33 @@ impl Stage for Flanger {
             let depth_ms = auto.value("depthPct", t_ms, 50.0) / 100.0 * 2.0;
             let step = rate / sr.max(1.0);
             // Host graph: 5 ms base with ±depthMs swing, feedback loop.
-            let dl = (5.0 + lfo_wave(triangle, ph_l) as f64 * depth_ms) / 1000.0 * sr;
-            let dr = (5.0 + lfo_wave(triangle, ph_r) as f64 * depth_ms) / 1000.0 * sr;
-            ph_l = (ph_l + step).rem_euclid(1.0);
-            ph_r = (ph_r + step).rem_euclid(1.0);
+            let t_frames = (origin_frames + i as u64) as f64;
+            let (phase_l, phase_r) = if auto.is_animated("rateHz") {
+                let pl = self.phase_l;
+                let pr = self.phase_r;
+                self.phase_l = (self.phase_l + step).rem_euclid(1.0);
+                self.phase_r = (self.phase_r + step).rem_euclid(1.0);
+                (pl, pr)
+            } else {
+                (
+                    (rate * t_frames / sr).rem_euclid(1.0),
+                    (rate * t_frames / sr + self.phase_off).rem_euclid(1.0),
+                )
+            };
+            let dl = (5.0 + lfo_wave(triangle, phase_l) as f64 * depth_ms) / 1000.0 * sr;
+            let dr = (5.0 + lfo_wave(triangle, phase_r) as f64 * depth_ms) / 1000.0 * sr;
             let xl = buf.l[i];
             let xr = buf.r[i];
-            let yl = delay_read_linear(&dl_l, dl.max(0.0));
-            let yr = delay_read_linear(&dl_r, dr.max(0.0));
-            dl_l.push(xl + fb * yl);
-            dl_r.push(xr + fb * yr);
+            let yl = delay_read_linear(&self.dl_l, dl.max(0.0));
+            let yr = delay_read_linear(&self.dl_r, dr.max(0.0));
+            self.dl_l.push(xl + fb * yl);
+            self.dl_r.push(xr + fb * yr);
             out_l[i] = xl + mix * (yl - xl);
             out_r[i] = xr + mix * (yr - xr);
             let max_len = (0.5 * sr) as usize + 8;
-            if dl_l.len() > max_len {
-                dl_l.drain(0..4);
-                dl_r.drain(0..4);
+            if self.dl_l.len() > max_len {
+                self.dl_l.drain(0..4);
+                self.dl_r.drain(0..4);
             }
         }
         buf.l = out_l;
@@ -105,39 +176,71 @@ pub struct Phaser {
     pub stages: usize,
     pub center: f64,
     pub spread_oct: f64,
+    ap_l: Vec<Biquad>,
+    ap_r: Vec<Biquad>,
+    loop_l: Vec<f32>,
+    loop_r: Vec<f32>,
+    loop_pos: u64,
+    phase: f64,
+}
+impl Phaser {
+    pub fn new(stages: usize, center: f64, spread_oct: f64) -> Self {
+        let stages = stages.clamp(2, 8);
+        let center = center.clamp(40.0, 20000.0);
+        let ap_l: Vec<Biquad> = (0..stages)
+            .map(|_| Biquad::new(BiquadType::AllPass, center, 1.0, 0.0, 48000.0))
+            .collect();
+        let loop_d = ((0.001 * 48000.0) as usize).max(1);
+        Self {
+            stages,
+            center,
+            spread_oct,
+            ap_l: ap_l.clone(),
+            ap_r: ap_l,
+            loop_l: vec![0.0; loop_d],
+            loop_r: vec![0.0; loop_d],
+            loop_pos: 0,
+            phase: 0.0,
+        }
+    }
 }
 impl Stage for Phaser {
     fn tail_seconds(&self, _auto: &EffectAutomation) -> f64 {
         0.05
     }
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn preroll_frames(&self, _auto: &EffectAutomation, sr: f64) -> u64 {
+        (0.1 * sr) as u64 // feedback loop + allpass memory margin
+    }
+    fn rebuild_from_zero_on_seek(&self, auto: &EffectAutomation) -> bool {
+        auto.is_animated("rateHz")
+    }
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         let n = buf.len();
         let stages = self.stages.clamp(2, 8);
         let center = self.center.clamp(40.0, 20000.0);
         let spread_oct = self.spread_oct;
-        let mut ap_l: Vec<Biquad> = (0..stages)
-            .map(|_| Biquad::new(BiquadType::AllPass, center, 1.0, 0.0, sr))
-            .collect();
-        let mut ap_r = ap_l.clone();
-        // 1 ms cycle-breaker on the feedback path (host graph loopDelay).
-        let loop_d = ((0.001 * sr) as usize).max(1);
-        let mut loop_l: Vec<f32> = vec![0.0; loop_d];
-        let mut loop_r: Vec<f32> = vec![0.0; loop_d];
-        let mut phase = 0.0f64;
         let mut out_l = vec![0.0f32; n];
         let mut out_r = vec![0.0f32; n];
+        let loop_d = self.loop_l.len().max(1);
         for i in 0..n {
-            let t_ms = i as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + i as u64) as f64 / sr * 1000.0;
             // `rateHz` is a `freq`-domain binding in the editor.
             let rate = auto.value_freq("rateHz", t_ms, 0.8).max(0.0);
             let depth = (auto.value("depthPct", t_ms, 60.0) / 100.0).clamp(0.0, 1.0);
             let fb = (auto.value("feedbackPct", t_ms, 30.0) / 100.0).clamp(0.0, 0.9) as f32;
             let mix = (auto.value("mixPct", t_ms, 50.0) / 100.0).clamp(0.0, 1.0) as f32;
-            phase = (phase + rate / sr.max(1.0)).rem_euclid(1.0);
+            let t_frames = (origin_frames + i as u64) as f64;
+            let phase = if auto.is_animated("rateHz") {
+                let p = self.phase;
+                self.phase = (self.phase + rate / sr.max(1.0)).rem_euclid(1.0);
+                p
+            } else {
+                (rate * t_frames / sr).rem_euclid(1.0)
+            };
             let sweep = (std::f64::consts::TAU * phase).sin() * depth;
             // Re-coeff every stage around its own center (host modulation
             // edges; swing capped so stages stay >= 20 Hz).
-            for (s, ap) in ap_l.iter_mut().enumerate() {
+            for (s, ap) in self.ap_l.iter_mut().enumerate() {
                 let pos = if stages > 1 {
                     s as f64 / (stages - 1) as f64 - 0.5
                 } else {
@@ -154,7 +257,7 @@ impl Stage for Phaser {
                     sr,
                 ));
             }
-            for (s, ap) in ap_r.iter_mut().enumerate() {
+            for (s, ap) in self.ap_r.iter_mut().enumerate() {
                 let pos = if stages > 1 {
                     s as f64 / (stages - 1) as f64 - 0.5
                 } else {
@@ -171,19 +274,20 @@ impl Stage for Phaser {
                     sr,
                 ));
             }
-            let li = i % loop_d;
-            let xl = buf.l[i] + fb * loop_l[li];
-            let xr = buf.r[i] + fb * loop_r[li];
+            let li = (self.loop_pos as usize) % loop_d;
+            self.loop_pos = self.loop_pos.wrapping_add(1);
+            let xl = buf.l[i] + fb * self.loop_l[li];
+            let xr = buf.r[i] + fb * self.loop_r[li];
             let mut yl = xl;
             let mut yr = xr;
-            for ap in ap_l.iter_mut() {
+            for ap in self.ap_l.iter_mut() {
                 yl = ap.tick(yl);
             }
-            for ap in ap_r.iter_mut() {
+            for ap in self.ap_r.iter_mut() {
                 yr = ap.tick(yr);
             }
-            loop_l[li] = yl;
-            loop_r[li] = yr;
+            self.loop_l[li] = yl;
+            self.loop_r[li] = yr;
             out_l[i] = buf.l[i] + mix * (yl - buf.l[i]);
             out_r[i] = buf.r[i] + mix * (yr - buf.r[i]);
         }
@@ -206,13 +310,13 @@ fn graphic_q(octaves: f64) -> f64 {
     p.sqrt() / (p - 1.0)
 }
 
-/// Constant-Q graphic EQ: 10/20/30 peaking bands + master gain (donor
+/// Constant-Q graphic EQ: 10/20/30/31 peaking bands + master gain (donor
 /// `GraphicEq`, `filters.rs:133-199`).
 pub struct GraphicEq {
     pub band_count: usize,
 }
 impl GraphicEq {
-    fn freqs(band_count: usize) -> &'static [f32] {
+    pub fn freqs(band_count: usize) -> &'static [f32] {
         match band_count {
             10 => &[
                 31.5, 63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0,
@@ -221,14 +325,19 @@ impl GraphicEq {
                 31.5, 44.0, 63.0, 88.0, 125.0, 177.0, 250.0, 355.0, 500.0, 710.0, 1000.0, 1400.0,
                 2000.0, 2800.0, 4000.0, 5600.0, 8000.0, 11200.0, 16000.0, 22400.0,
             ],
-            _ => &[
+            30 => &[
                 25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 315.0,
+                400.0, 500.0, 630.0, 800.0, 1000.0, 1250.0, 1600.0, 2000.0, 2500.0, 3150.0, 4000.0,
+                5000.0, 6300.0, 8000.0, 10000.0, 12500.0, 16000.0, 20000.0,
+            ],
+            _ => &[
+                20.0, 25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 315.0,
                 400.0, 500.0, 630.0, 800.0, 1000.0, 1250.0, 1600.0, 2000.0, 2500.0, 3150.0, 4000.0,
                 5000.0, 6300.0, 8000.0, 10000.0, 12500.0, 16000.0, 20000.0,
             ],
         }
     }
-    fn q(band_count: usize) -> f64 {
+    pub fn q(band_count: usize) -> f64 {
         graphic_q(match band_count {
             10 => 1.0,
             20 => 0.5,
@@ -237,34 +346,47 @@ impl GraphicEq {
     }
 }
 impl Stage for GraphicEq {
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
-        let n = self.band_count.clamp(10, 30);
+    fn preroll_frames(&self, _auto: &EffectAutomation, sr: f64) -> u64 {
+        (0.5 * sr) as u64 // IIR bank reconstruction (see EqCascade)
+    }
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
+        let n = self.band_count.clamp(10, 31);
         let freqs = Self::freqs(if n <= 10 {
             10
         } else if n <= 20 {
             20
-        } else {
+        } else if n == 30 {
             30
+        } else {
+            31
         });
         let q = Self::q(if n <= 10 {
             10
         } else if n <= 20 {
             20
         } else {
-            30
+            31
         });
         let nb = freqs.len();
+        let is_31 = freqs.len() == 31;
         let mut bands_l: Vec<Biquad> = Vec::with_capacity(nb);
         let mut bands_r: Vec<Biquad> = Vec::with_capacity(nb);
         for start in (0..buf.len()).step_by(BLOCK) {
-            let t_ms = start as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + start as u64) as f64 / sr * 1000.0;
             let end = (start + BLOCK).min(buf.len());
             // Per-block coefficients (donor smooths per-sample; block-rate
             // is the host automation contract §2).
             bands_l.clear();
             bands_r.clear();
             for (i, &f) in freqs.iter().enumerate() {
-                let g = auto.value(&format!("b{}", i + 1), t_ms, 0.0);
+                // In 31-band mode: i=0 is 20 Hz ("b0"), i=1..30 is 25 Hz..20 kHz ("b1".."b30").
+                // In 30-band or legacy mode: i=0 is 25 Hz ("b1").
+                let key = if is_31 {
+                    format!("b{}", i)
+                } else {
+                    format!("b{}", i + 1)
+                };
+                let g = auto.value(&key, t_ms, 0.0);
                 let c = crate::dsp::rbj_coeffs(BiquadType::Peaking, f as f64, q, g, sr);
                 bands_l.push(Biquad::from_coeffs(c));
                 bands_r.push(Biquad::from_coeffs(c));
@@ -291,10 +413,10 @@ impl Stage for GraphicEq {
 
 pub struct ChannelMixer;
 impl Stage for ChannelMixer {
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         let n = buf.len();
         for start in (0..n).step_by(BLOCK) {
-            let t_ms = start as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + start as u64) as f64 / sr * 1000.0;
             let end = (start + BLOCK).min(n);
             let lfl = auto.value("leftFromLeftPct", t_ms, 100.0) / 100.0;
             let lfr = auto.value("leftFromRightPct", t_ms, 0.0) / 100.0;
@@ -323,13 +445,13 @@ impl Stage for ChannelMixer {
 
 pub struct StereoTools;
 impl Stage for StereoTools {
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         let mono = auto.bool("monoFold", false);
         let swap = auto.bool("swapChannels", false);
         let inv_l = auto.bool("invertPhaseL", false);
         let inv_r = auto.bool("invertPhaseR", false);
         for start in (0..buf.len()).step_by(BLOCK) {
-            let t_ms = start as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + start as u64) as f64 / sr * 1000.0;
             let end = (start + BLOCK).min(buf.len());
             let width = (auto.value("widthPct", t_ms, 100.0) / 100.0) as f32;
             let pan = (auto.value("pan", t_ms, 0.0) / 100.0) as f32;
@@ -364,8 +486,20 @@ impl Stage for StereoTools {
 
 // ─── 5.7 Noise reduction (STFT spectral subtraction, TS mirror) ────────────
 
+/// Persistent limiter state. A fresh instance is bit-exact against the
+/// previous per-call-construction version for a single whole-buffer call,
+/// and correctly persistent across block calls for live playback.
 pub struct LoudnessNormalize {
     pub measured_lufs: f64,
+    limiter: Limiter,
+}
+impl LoudnessNormalize {
+    pub fn new(measured_lufs: f64, sr: f64) -> Self {
+        Self {
+            measured_lufs,
+            limiter: Limiter::streaming(2.5, sr),
+        }
+    }
 }
 /// K-weighting (BS.1770-4 Annex 1, 48 kHz coefficients — TS mirror).
 fn k_weight_48k() -> (BiquadCoeffs, BiquadCoeffs) {
@@ -446,7 +580,23 @@ impl Stage for LoudnessNormalize {
     fn tail_seconds(&self, _auto: &EffectAutomation) -> f64 {
         0.15
     }
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn latency_samples(&self, sr: f64) -> usize {
+        self.limiter.latency_samples(sr)
+    }
+    fn latency_info(&self, sr: f64) -> LatencyInfo {
+        LatencyInfo {
+            frames: self.latency_samples(sr),
+            // Internal brickwall (streaming lookahead) — true shift.
+            kind: LatencyKind::Lookahead,
+        }
+    }
+    fn compensation_latency_samples(&self, sr: f64) -> usize {
+        self.latency_samples(sr)
+    }
+    fn preroll_frames(&self, _auto: &EffectAutomation, sr: f64) -> u64 {
+        (1.0 * sr) as u64 // ballistics settle-in for the brickwall stage
+    }
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         let target = auto.value2("targetLufs", -14.0);
         let ceiling = auto.value2("truePeakCeiling", -1.0);
         let measured = if self.measured_lufs.is_finite() {
@@ -461,8 +611,7 @@ impl Stage for LoudnessNormalize {
         for v in buf.r.iter_mut() {
             *v *= gain;
         }
-        // Safety stage: brickwall at the ceiling (lookahead 2.5 ms).
-        let mut lim = Limiter::new(2.5, sr);
+        // Safety stage: brickwall at the ceiling (lookahead 2.5 ms), persistent state.
         let mut lim_auto = EffectAutomation::default();
         lim_auto.params.insert(
             "ceilingDb".into(),
@@ -472,16 +621,34 @@ impl Stage for LoudnessNormalize {
             "thresholdDb".into(),
             crate::automation::ParamAutomation::constant(ceiling),
         );
-        lim.process(buf, sr, &lim_auto);
-        let _ = auto;
+        self.limiter.process(buf, sr, &lim_auto, origin_frames);
     }
 }
 
 // ─── 5.9 De-click (V1: detection + AR repair) ──────────────────────────────
 
-pub struct Saturation;
+/// Saturation. The tone low-pass is persistent processing state (per-block
+/// re-coefficienting, never resetting z-history — contract §7). It was
+/// constructed fresh per `process` call, which silently zeroed filter memory
+/// on every call; whole-buffer renders saw one extra construction per clip,
+/// block renders saw one per block. Persistent now.
+pub struct Saturation {
+    tone: Biquad,
+}
+impl Saturation {
+    pub fn new() -> Self {
+        Self {
+            tone: Biquad::new(BiquadType::LowPass, 12000.0, 0.7, 0.0, 48000.0),
+        }
+    }
+}
+impl Default for Saturation {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl Stage for Saturation {
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         let mode = ps(&EMPTY, "mode", "soft-clip");
         // Drive/Bias are NOT animatable in the editor (no `animatable` flag, no
         // automation binding), so they stay build-time constants here.
@@ -522,15 +689,9 @@ impl Stage for Saturation {
         // Tone (frequency domain), Mix and Output gain ARE animatable: refresh
         // them per 128-frame block, re-coefficienting the low-pass WITHOUT
         // resetting its state (per-block, never per-sample — contract §7).
-        let mut tone = Biquad::new(
-            BiquadType::LowPass,
-            auto.value_freq("toneHz", 0.0, 12000.0),
-            0.7,
-            0.0,
-            sr,
-        );
+        let tone = &mut self.tone;
         for start in (0..buf.len()).step_by(BLOCK) {
-            let t_ms = start as f64 / sr * 1000.0;
+            let t_ms = (origin_frames + start as u64) as f64 / sr * 1000.0;
             let end = (start + BLOCK).min(buf.len());
             let tone_hz = auto.value_freq("toneHz", t_ms, 12000.0);
             tone.set_coeffs(crate::dsp::rbj_coeffs(
@@ -563,7 +724,16 @@ impl Stage for PitchShift {
     fn latency_samples(&self, _sr: f64) -> usize {
         Self::N - Self::HOP
     }
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation) {
+    fn latency_info(&self, _sr: f64) -> LatencyInfo {
+        LatencyInfo {
+            frames: Self::N - Self::HOP,
+            kind: LatencyKind::Algorithmic,
+        }
+    }
+    fn compensation_latency_samples(&self, _sr: f64) -> usize {
+        Self::N - Self::HOP
+    }
+    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
         let n = Self::N;
         let hop = Self::HOP;
         let half = n / 2;
@@ -582,7 +752,7 @@ impl Stage for PitchShift {
             let mut im = vec![0.0f32; n];
             let frames_total = ext.len() / hop;
             for f in 0..frames_total {
-                let t_ms = (f * hop) as f64 / sr * 1000.0;
+                let t_ms = (origin_frames + (f * hop) as u64) as f64 / sr * 1000.0;
                 let semis = auto.value("semitones", t_ms, 0.0);
                 let cents = auto.value("cents", t_ms, 0.0);
                 let ratio = (2.0f64).powf((semis * 100.0 + cents) / 1200.0);
