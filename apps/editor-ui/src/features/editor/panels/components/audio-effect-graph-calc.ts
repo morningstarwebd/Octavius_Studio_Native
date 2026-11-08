@@ -54,6 +54,40 @@ function collectEqConfigs(kind: string, params: Record<string, any>): BiquadConf
     }
     return out;
   }
+  if (kind === "standalone-filter") {
+    const mode = String(params.mode ?? "0");
+    const type: BiquadFilterType =
+      mode === "1" ? "highpass" : mode === "2" ? "bandpass" : mode === "3" ? "notch" : "lowpass";
+    const freq = num("cutoffHz", 1000);
+    const q = num("q", 0.7071);
+    const slope = String(params.slopeDb ?? "12");
+    const count = slope === "24" ? 2 : 1;
+    const out: BiquadConfig[] = [];
+    for (let i = 0; i < count; i++) {
+      out.push({ type, frequency: freq, q });
+    }
+    return out;
+  }
+  if (kind === "scientific-filter") {
+    const mode = String(params.mode ?? "lowpass");
+    const type: BiquadFilterType =
+      mode === "highpass" ? "highpass" : mode === "bandpass" ? "bandpass" : mode === "notch" ? "notch" : "lowpass";
+    const freq = num("cutoffHz", 1000);
+    const order = Math.min(12, Math.max(1, Math.round(num("order", 4))));
+    const count = Math.ceil(order / 2);
+    const out: BiquadConfig[] = [];
+    for (let i = 0; i < count; i++) {
+      out.push({ type, frequency: freq, q: 0.7071 + i * 0.2 });
+    }
+    return out;
+  }
+  if (kind === "fft-filter") {
+    return [
+      { type: "lowshelf", frequency: 500, gainDb: num("lowGainDb", 0) },
+      { type: "peaking", frequency: 1500, gainDb: num("midGainDb", 0), q: 0.8 },
+      { type: "highshelf", frequency: 4000, gainDb: num("highGainDb", 0) },
+    ];
+  }
   return [];
 }
 
