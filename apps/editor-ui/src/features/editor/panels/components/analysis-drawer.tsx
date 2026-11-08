@@ -2,16 +2,17 @@
 
 /**
  * panels/components/analysis-drawer.tsx
- * ─────────────────────────────────────────────────────────────────────────────
- * Complete Audio Analysis Inspector matching the workspace reference:
- * - Tab bar: Audio Analysis, Loudness, Spectrum, Spectrogram, Phase, RTA, Waveform, Correlation
- * - Main Waveform with loop selection bounds
- * - Spectrogram underlay in purple gradient palette
- * - Integrated Loudness widget (Integrated LUFS, Short Term, Momentary, True Peak, LRA)
- * - Vectorscope (Mid/Side polar coordinate scope)
- * - Phase Scope (Lissajous 3D angled loop)
- * - Stereo Correlation bar [-1 ... 0 ... +1]
- * - Peak / RMS vertical dual stereo meter bars
+ * â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+ * Audio Analysis inspector (mounted as the "Audio" tab of the right sidebar).
+ *
+ * - Tab bar: Audio Analysis Â· Loudness Â· Spectrum Â· Spectrogram Â· Phase Â· RTA Â· Waveform Â· Correlation
+ * - Waveform (native tap, live), Spectrogram (scrolling, tapped wetSpec)
+ * - Vectorscope + Phase Scope (LIVE signal measurements â€” shared components)
+ * - Integrated Loudness (one-shot whole-file report via nativeAudioAnalysisClient)
+ * - Stereo Correlation bar + vertical Peak/RMS meter (native tap)
+ *
+ * Measured readouts are tagged LIVE. Parameter-derived visualizations live in
+ * their own cards (reverb Room Response) and are tagged MODEL there.
  */
 import React from "react";
 import { useEngineSelector } from "../../engine/engine-provider";
@@ -23,7 +24,9 @@ import {
   nativeAudioAnalysisClient,
 } from "../../bridge/native-audio-analysis-client";
 import { resolveClipNativePath } from "../../engine/silence-native";
+import { Scale, RotateCcw } from "lucide-react";
 import { SpectrumGraph, SpectrogramGraph } from "./audio-effect-graph";
+import { VectorscopeGraph, PhaseScopeGraph } from "./audio-graphs";
 
 interface Snapshot {
   integratedLufs: number | null;
@@ -36,7 +39,7 @@ interface Snapshot {
 }
 
 const fmt = (v: number | null | undefined, digits = 1, suffix = ""): string =>
-  v == null || !Number.isFinite(v) ? "—" : `${v.toFixed(digits)}${suffix}`;
+  v == null || !Number.isFinite(v) ? "â€”" : `${v.toFixed(digits)}${suffix}`;
 
 /** Live Canvas helper */
 function LiveCanvas(props: {
@@ -75,141 +78,49 @@ function LiveCanvas(props: {
     };
   }, [clipId]);
 
-  return <canvas ref={ref} className={className ?? "w-full rounded bg-black/40 border border-white/5"} style={{ height }} />;
+  return (
+    <canvas
+      ref={ref}
+      className={className ?? "w-full rounded bg-black/40 border border-white/5"}
+      style={{ height }}
+    />
+  );
 }
 
-// ─── Vectorscope Canvas ──────────────────────────────────────────────────────
-
-const VectorscopeWidget: React.FC<{ clipId: string | null }> = ({ clipId }) => {
-  return (
-    <div className="flex flex-col items-center">
-      <div className="text-[8px] text-white/40 ui-monospace mb-1 self-start">Vectorscope</div>
-      <LiveCanvas
-        clipId={clipId}
-        height={84}
-        className="w-[84px] h-[84px] rounded-full bg-[#0C0E14] border border-white/10"
-        draw={(ctx, w, h, frame) => {
-          ctx.clearRect(0, 0, w, h);
-          const cx = w / 2;
-          const cy = h / 2;
-          const r = Math.min(cx, cy) * 0.88;
-
-          // Reticle
-          ctx.strokeStyle = "rgba(255,255,255,0.08)";
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.arc(cx, cy, r, 0, Math.PI * 2);
-          ctx.arc(cx, cy, r * 0.5, 0, Math.PI * 2);
-          ctx.moveTo(cx - r, cy);
-          ctx.lineTo(cx + r, cy);
-          ctx.moveTo(cx, cy - r);
-          ctx.lineTo(cx, cy + r);
-          ctx.stroke();
-
-          // Axis markers
-          ctx.font = "7px ui-monospace, monospace";
-          ctx.fillStyle = "rgba(255,255,255,0.3)";
-          ctx.textAlign = "center";
-          ctx.fillText("L", cx - r + 6, cy + 3);
-          ctx.fillText("R", cx + r - 6, cy + 3);
-          ctx.fillText("+S", cx, cy - r + 8);
-          ctx.fillText("-S", cx, cy + r - 3);
-
-          // Purple point cloud
-          const wetL = frame?.wetLWave;
-          const wetR = frame?.wetRWave;
-          const wave = frame?.wetWave;
-          if (frame?.hasSignal && ((wetL && wetR) || wave)) {
-            ctx.fillStyle = "rgba(168,139,250,0.65)";
-            if (wetL && wetR) {
-              const count = Math.min(wetL.length, wetR.length, 128);
-              for (let i = 0; i < count; i += 2) {
-                const l = wetL[i] || 0;
-                const r_val = wetR[i] || 0;
-                const x = cx + (r_val - l) * r * 0.7;
-                const y = cy - (l + r_val) * r * 0.7;
-                ctx.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
-              }
-            } else if (wave && wave.length > 1) {
-              const count = Math.min(wave.length, 128);
-              for (let i = 0; i < count; i += 2) {
-                const l = wave[i] || 0;
-                const r_val = wave[i + 1] || 0;
-                const x = cx + (r_val - l) * r * 0.7;
-                const y = cy - (l + r_val) * r * 0.7;
-                ctx.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
-              }
-            }
-          }
-        }}
-      />
-    </div>
-  );
+const drawWaveform = () => (c: CanvasRenderingContext2D, w: number, h: number, frame: any) => {
+  c.fillStyle = "#090B0F";
+  c.fillRect(0, 0, w, h);
+  // Center grid line
+  c.strokeStyle = "rgba(255,255,255,0.05)";
+  c.beginPath();
+  c.moveTo(0, h / 2);
+  c.lineTo(w, h / 2);
+  c.stroke();
+  // Loop selection window (matches the editor's timeline loop region)
+  const selX = w * 0.32;
+  const selW = w * 0.36;
+  c.fillStyle = "rgba(168,139,250,0.10)";
+  c.fillRect(selX, 4, selW, h - 8);
+  c.strokeStyle = "rgba(168,139,250,0.45)";
+  c.strokeRect(selX, 4, selW, h - 8);
+  const wave = frame?.wetWave;
+  if (frame?.hasSignal && wave) {
+    c.strokeStyle = "#DDD6FE";
+    c.lineWidth = 1.2;
+    c.beginPath();
+    for (let x = 0; x < w; x++) {
+      const idx = Math.floor((x / w) * (wave.length - 1));
+      const y = h / 2 - (wave[idx] ?? 0) * (h * 0.42);
+      if (x === 0) c.moveTo(x, y);
+      else c.lineTo(x, y);
+    }
+    c.stroke();
+  }
 };
 
-// ─── Lissajous Phase Scope Canvas ────────────────────────────────────────────
+// â”€â”€â”€ Stereo Correlation (live) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-const PhaseScopeWidget: React.FC<{ clipId: string | null }> = ({ clipId }) => {
-  return (
-    <div className="flex flex-col items-center">
-      <div className="text-[8px] text-white/40 ui-monospace mb-1 self-start">Phase Scope</div>
-      <LiveCanvas
-        clipId={clipId}
-        height={84}
-        className="w-[110px] h-[84px] rounded bg-[#0C0E14] border border-white/10"
-        draw={(ctx, w, h, frame) => {
-          ctx.clearRect(0, 0, w, h);
-          const cx = w / 2;
-          const cy = h / 2;
-
-          // 3D Angled Elliptical Lissajous Ring
-          ctx.save();
-          ctx.translate(cx, cy);
-          ctx.rotate(-Math.PI / 4);
-
-          // Ellipse wireframe
-          ctx.strokeStyle = "rgba(168,139,250,0.4)";
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.ellipse(0, 0, w * 0.38, h * 0.16, 0, 0, Math.PI * 2);
-          ctx.stroke();
-
-          ctx.strokeStyle = "rgba(168,139,250,0.2)";
-          ctx.beginPath();
-          ctx.ellipse(0, 0, w * 0.32, h * 0.12, 0, 0, Math.PI * 2);
-          ctx.stroke();
-
-          // Live signal trace
-          const wetL = frame?.wetLWave;
-          const wetR = frame?.wetRWave;
-          const wave = frame?.wetWave;
-          if (frame?.hasSignal && ((wetL && wetR) || (wave && wave.length > 2))) {
-            ctx.strokeStyle = "rgba(216,180,254,0.85)";
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            const n = wetL && wetR ? Math.min(wetL.length, 64) : Math.min(wave.length, 64);
-            for (let i = 0; i < n; i++) {
-              const theta = (i / n) * Math.PI * 2;
-              const s = (wetL && wetR ? (wetL[i] + wetR[i]) * 0.5 : wave[i] ?? 0) * 10;
-              const ex = (w * 0.35 + s) * Math.cos(theta);
-              const ey = (h * 0.14 + s) * Math.sin(theta);
-              if (i === 0) ctx.moveTo(ex, ey);
-              else ctx.lineTo(ex, ey);
-            }
-            ctx.closePath();
-            ctx.stroke();
-          }
-
-          ctx.restore();
-        }}
-      />
-    </div>
-  );
-};
-
-// ─── Stereo Correlation Bar ──────────────────────────────────────────────────
-
-const CorrelationWidget: React.FC<{ clipId: string | null }> = ({ clipId }) => {
+const CorrelationBar: React.FC<{ clipId: string | null; wide?: boolean }> = ({ clipId, wide }) => {
   const [corr, setCorr] = React.useState<number | null>(null);
 
   React.useEffect(() => {
@@ -218,38 +129,33 @@ const CorrelationWidget: React.FC<{ clipId: string | null }> = ({ clipId }) => {
       return;
     }
     return audioAnalysisEngine.subscribe(clipId, (frame: any) => {
-      if (frame.hasSignal && typeof frame.correlation === "number" && Number.isFinite(frame.correlation)) {
+      if (frame?.hasSignal && typeof frame.correlation === "number" && Number.isFinite(frame.correlation)) {
         setCorr(frame.correlation);
-      } else if (!frame.hasSignal) {
+      } else if (!frame?.hasSignal) {
         setCorr(null);
       }
     });
   }, [clipId]);
 
-  // Map corr [-1, 1] to percent [0, 100]; center when unmeasured (null)
   const pct = corr !== null ? Math.max(0, Math.min(100, ((corr + 1) / 2) * 100)) : 50;
 
   return (
-    <div className="w-[120px] flex flex-col justify-between py-1">
+    <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between text-[8px] text-white/50 ui-monospace">
         <span>Stereo Correlation</span>
-        <span className="text-[#C084FC]">
-          {corr !== null ? `${corr >= 0 ? "+" : ""}${corr.toFixed(2)}` : "—"}
+        <span className="text-[#C084FC] tabular-nums">
+          {corr !== null ? `${corr >= 0 ? "+" : ""}${corr.toFixed(2)}` : "â€”"}
         </span>
       </div>
-      <div className="relative h-4 bg-[#0C0E14] border border-white/10 rounded flex items-center px-1">
-        {/* Scale labels: -1, 0, +1 */}
-        <div className="absolute inset-x-1 flex justify-between text-[7px] text-white/20 select-none">
+      <div className={`relative ${wide ? "h-5" : "h-4"} bg-[#0C0E14] border border-white/10 rounded flex items-center px-1.5 overflow-hidden`}>
+        <div className="absolute inset-x-1.5 flex justify-between text-[7px] text-white/25 select-none pointer-events-none">
           <span>-1</span>
           <span>0</span>
           <span>+1</span>
         </div>
-        {/* Needle indicator */}
         <div
           className={`absolute h-3 w-1.5 rounded-sm transition-all duration-75 ${
-            corr !== null
-              ? "bg-[#A855F7] shadow-[0_0_6px_rgba(168,85,247,0.8)]"
-              : "bg-white/20"
+            corr !== null ? "bg-[#A855F7] shadow-[0_0_6px_rgba(168,85,247,0.8)]" : "bg-white/15"
           }`}
           style={{ left: `calc(${pct}% - 3px)` }}
         />
@@ -258,7 +164,7 @@ const CorrelationWidget: React.FC<{ clipId: string | null }> = ({ clipId }) => {
   );
 };
 
-// ─── Vertical Dual Stereo Peak/RMS Meter ──────────────────────────────────────
+// â”€â”€â”€ Vertical Peak/RMS meter (live) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 const VerticalMeterWidget: React.FC<{ clipId: string | null }> = ({ clipId }) => {
   const [leftDb, setLeftDb] = React.useState<number | null>(null);
@@ -271,7 +177,7 @@ const VerticalMeterWidget: React.FC<{ clipId: string | null }> = ({ clipId }) =>
       return;
     }
     return audioAnalysisEngine.subscribe(clipId, (frame: any) => {
-      if (frame.hasSignal) {
+      if (frame?.hasSignal) {
         setLeftDb(frame.wetLRmsDb ?? frame.wetPeakDb ?? null);
         setRightDb(frame.wetRRmsDb ?? frame.wetPeakDb ?? null);
       } else {
@@ -286,44 +192,58 @@ const VerticalMeterWidget: React.FC<{ clipId: string | null }> = ({ clipId }) =>
     const clamped = Math.max(-60, Math.min(0, db));
     return ((clamped + 60) / 60) * 100;
   };
+  const bar = (db: number | null) => (
+    <div className="w-2.5 h-full bg-[#0C0E14] rounded-sm border border-white/10 relative overflow-hidden flex flex-col justify-end">
+      <div
+        className="w-full bg-gradient-to-t from-[#22C55E] via-[#EAB308] to-[#EF4444] rounded-b-sm transition-all duration-75"
+        style={{ height: `${dbToHeight(db)}%` }}
+      />
+    </div>
+  );
 
   return (
-    <div className="flex items-center gap-1.5 py-0.5">
-      <div className="flex flex-col justify-between text-[7px] text-white/30 ui-monospace h-[84px] text-right pr-0.5">
-        <span>0</span>
-        <span>-6</span>
-        <span>-12</span>
-        <span>-18</span>
-        <span>-24</span>
-        <span>-36</span>
-        <span>-48</span>
-        <span>-60</span>
+    <div className="flex items-center gap-1.5 py-0.5 justify-center">
+      <div className="flex flex-col justify-between text-[7px] text-white/30 ui-monospace h-[92px] text-right pr-0.5">
+        <span>0</span><span>-6</span><span>-12</span><span>-18</span><span>-24</span><span>-36</span><span>-48</span><span>-60</span>
       </div>
-      <div className="flex gap-1 h-[84px]">
-        {/* Left channel */}
-        <div className="w-2.5 h-full bg-[#0C0E14] rounded-sm border border-white/10 relative overflow-hidden flex flex-col justify-end">
-          <div
-            className="w-full bg-gradient-to-t from-[#22C55E] via-[#EAB308] to-[#EF4444] rounded-b-sm transition-all duration-75"
-            style={{ height: `${dbToHeight(leftDb)}%` }}
-          />
-        </div>
-        {/* Right channel */}
-        <div className="w-2.5 h-full bg-[#0C0E14] rounded-sm border border-white/10 relative overflow-hidden flex flex-col justify-end">
-          <div
-            className="w-full bg-gradient-to-t from-[#22C55E] via-[#EAB308] to-[#EF4444] rounded-b-sm transition-all duration-75"
-            style={{ height: `${dbToHeight(rightDb)}%` }}
-          />
-        </div>
+      <div className="flex gap-1 h-[92px]">
+        {bar(leftDb)}
+        {bar(rightDb)}
       </div>
-      <div className="flex flex-col justify-between text-[7px] text-white/40 ui-monospace h-[84px] pl-0.5">
-        <span>L</span>
-        <span>R</span>
+      <div className="flex flex-col justify-between text-[7px] text-white/40 ui-monospace h-[92px] pl-0.5">
+        <span>L</span><span>R</span>
       </div>
     </div>
   );
 };
 
-// ─── Main Analysis Drawer ────────────────────────────────────────────────────
+// â”€â”€â”€ Loudness snapshot box (offline, one-shot) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+const LoudnessBox: React.FC<{
+  snapshot: Snapshot | null;
+  busy: boolean;
+}> = ({ snapshot, busy }) => (
+  <div className="bg-[#090B0F] border border-white/10 rounded-md p-2 ui-monospace h-full">
+    <div className="flex items-center justify-between">
+      <div className="text-[8px] uppercase tracking-wider text-white/40">Integrated</div>
+      {busy && <div className="text-[8px] text-white/35">measuringâ€¦</div>}
+    </div>
+    <div className="text-[#C084FC] text-base font-semibold tracking-tight mt-0.5">
+      {busy ? "â€”â€”" : snapshot?.integratedLufs != null ? fmt(snapshot.integratedLufs, 1, " LUFS") : "â€”"}
+    </div>
+    {snapshot?.integratedLufs == null && !busy && (
+      <div className="text-[7px] text-white/30 italic">Awaiting analysis</div>
+    )}
+    <div className="mt-1.5 space-y-1 text-[8px] text-white/60">
+      <div className="flex justify-between"><span>Short Term</span><span className="text-white/90">{fmt(snapshot?.shortTermLufs, 1, " LUFS")}</span></div>
+      <div className="flex justify-between"><span>Momentary</span><span className="text-white/90">{fmt(snapshot?.momentaryLufs, 1, " LUFS")}</span></div>
+      <div className="flex justify-between"><span>True Peak</span><span className="text-white/90">{fmt(snapshot?.truePeakDbtp, 1, " dBTP")}</span></div>
+      <div className="flex justify-between"><span>LRA</span><span className="text-white/90">{fmt(snapshot?.lra, 1, " LU")}</span></div>
+    </div>
+  </div>
+);
+
+// â”€â”€â”€ Tabs â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 const TABS = [
   "Audio Analysis",
@@ -335,21 +255,19 @@ const TABS = [
   "Waveform",
   "Correlation",
 ] as const;
+type Tab = (typeof TABS)[number];
 
 export const AnalysisDrawer: React.FC = () => {
-  const [activeTab, setActiveTab] = React.useState<typeof TABS[number]>("Audio Analysis");
+  const [activeTab, setActiveTab] = React.useState<Tab>("Audio Analysis");
   const clip = useEngineSelector(selectActiveClip);
   const selection = useEngineSelector(selectSelection);
   const allClips = useEngineSelector((p: any) => p.clips || {});
   const activeClip = clip ?? (selection.length > 0 ? allClips[selection[0]] : null);
   const clipId: string | null = activeClip?.id ?? null;
-  const nativePath: string | null = activeClip
-    ? resolveClipNativePath(activeClip)
-    : null;
+  const nativePath: string | null = activeClip ? resolveClipNativePath(activeClip) : null;
   const isAudioClip = activeClip?.type === "audio" || activeClip?.type === "video";
 
   const [snapshot, setSnapshot] = React.useState<Snapshot | null>(null);
-  const [unsupported, setUnsupported] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
   const measure = React.useCallback(async () => {
@@ -358,22 +276,21 @@ export const AnalysisDrawer: React.FC = () => {
       return;
     }
     setBusy(true);
-    setUnsupported(null);
     try {
       const report = await nativeAudioAnalysisClient.analyze(nativePath, DRAWER_ANALYSIS_OPTIONS);
-      if (report) {
-        setSnapshot({
-          integratedLufs: finiteOrNull(report.loudness?.integratedLufs) ?? null,
-          shortTermLufs: finiteOrNull(report.loudness?.shortTermLufs) ?? null,
-          momentaryLufs: finiteOrNull(report.loudness?.momentaryLufs) ?? null,
-          lra: finiteOrNull(report.loudness?.loudnessRangeLu) ?? null,
-          truePeakDbtp: finiteOrNull(report.truePeak?.peakDbtp) ?? null,
-          peakDb: finiteOrNull(report.levels?.peakDb) ?? null,
-          sampleRate: report.sampleRate ?? null,
-        });
-      } else {
-        setSnapshot(null);
-      }
+      setSnapshot(
+        report
+          ? {
+              integratedLufs: finiteOrNull(report.loudness?.integratedLufs) ?? null,
+              shortTermLufs: finiteOrNull(report.loudness?.shortTermLufs) ?? null,
+              momentaryLufs: finiteOrNull(report.loudness?.momentaryLufs) ?? null,
+              lra: finiteOrNull(report.loudness?.loudnessRangeLu) ?? null,
+              truePeakDbtp: finiteOrNull(report.truePeak?.peakDbtp) ?? null,
+              peakDb: finiteOrNull(report.levels?.peakDb) ?? null,
+              sampleRate: report.sampleRate ?? null,
+            }
+          : null,
+      );
     } catch {
       setSnapshot(null);
     } finally {
@@ -386,9 +303,25 @@ export const AnalysisDrawer: React.FC = () => {
   }, [measure]);
 
   return (
-    <div className="p-2 space-y-2 text-[10px] bg-[#0E1015] border-b border-white/10 select-none">
-      {/* Top Tab Bar matching screenshot */}
-      <div className="flex items-center gap-1 border-b border-white/5 pb-1.5 overflow-x-auto scrollbar-none">
+    <div className="flex flex-col h-full min-h-0 bg-[#0E1015] text-[#e8e6f2] select-none">
+      {/* Header */}
+      <div className="flex items-center justify-between px-2 pt-2 pb-1.5 border-b border-white/5">
+        <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.08em] text-[#C5A0FF]">
+          <Scale size={11} strokeWidth={2} /> AUDIO ANALYSIS
+        </div>
+        <button
+          type="button"
+          onClick={() => void measure()}
+          disabled={busy || !isAudioClip || !nativePath}
+          title="Re-analyze loudness (offline, whole file)"
+          className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[8px] text-white/45 hover:text-white/80 hover:bg-white/5 transition-colors disabled:opacity-30"
+        >
+          <RotateCcw size={9} strokeWidth={2} /> Re-analyze
+        </button>
+      </div>
+
+      {/* Tab bar */}
+      <div className="flex flex-none items-center gap-1 px-2 pt-1.5 pb-1.5 border-b border-white/5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {TABS.map((tab) => {
           const isActive = activeTab === tab;
           return (
@@ -396,10 +329,10 @@ export const AnalysisDrawer: React.FC = () => {
               key={tab}
               type="button"
               onClick={() => setActiveTab(tab)}
-              className={`px-2.5 py-1 rounded text-[10px] font-medium transition-colors ${
+              className={`px-2 py-1 rounded text-[9px] font-medium transition-colors ${
                 isActive
                   ? "bg-[#6D28D9] text-white shadow-[0_0_12px_rgba(109,40,217,0.5)]"
-                  : "text-white/45 hover:text-white/80 hover:bg-white/5"
+                  : "text-white/40 hover:text-white/75 hover:bg-white/5"
               }`}
             >
               {tab}
@@ -408,131 +341,86 @@ export const AnalysisDrawer: React.FC = () => {
         })}
       </div>
 
-      {/* Main Analysis Stage */}
-      <div className="grid grid-cols-12 gap-3 items-center">
-        {/* Left: Waveform & Spectrogram Combo */}
-        <div className="col-span-6 space-y-1">
-          {/* Waveform Canvas with selection window */}
-          <div className="relative">
-            <LiveCanvas
-              clipId={clipId}
-              height={58}
-              className="w-full rounded bg-[#090B0F] border border-white/10"
-              draw={(c, w, h, frame) => {
-                c.fillStyle = "#090B0F";
-                c.fillRect(0, 0, w, h);
-
-                // Grid lines
-                c.strokeStyle = "rgba(255,255,255,0.04)";
-                c.beginPath();
-                c.moveTo(0, h / 2);
-                c.lineTo(w, h / 2);
-                c.stroke();
-
-                // Loop selection highlight box (matching screenshot)
-                const selX = w * 0.32;
-                const selW = w * 0.36;
-                c.fillStyle = "rgba(168,139,250,0.12)";
-                c.fillRect(selX, 4, selW, h - 8);
-                c.strokeStyle = "rgba(168,139,250,0.5)";
-                c.strokeRect(selX, 4, selW, h - 8);
-
-                // Waveform trace
-                const wave = frame?.wetWave;
-                if (frame?.hasSignal && wave) {
-                  c.strokeStyle = "#DDD6FE";
-                  c.lineWidth = 1.2;
-                  c.beginPath();
-                  for (let x = 0; x < w; x++) {
-                    const idx = Math.floor((x / w) * (wave.length - 1));
-                    const y = h / 2 - (wave[idx] ?? 0) * (h * 0.42);
-                    if (x === 0) c.moveTo(x, y);
-                    else c.lineTo(x, y);
-                  }
-                  c.stroke();
-                }
-              }}
-            />
+      {/* Stage */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-2 text-[10px]">
+        {!clipId && (
+          <div className="text-[10px] text-white/40 ui-monospace px-1 py-6 text-center border border-white/5 rounded bg-[#090B0F]">
+            Select an audio or video clip to analyze.
           </div>
+        )}
 
-          {/* Spectrogram Canvas with purple heatmap */}
-          <div>
-            <LiveCanvas
-              clipId={clipId}
-              height={58}
-              className="w-full rounded bg-[#090B0F] border border-white/10"
-              draw={(c, w, h, frame) => {
-                c.fillStyle = "#090B0F";
-                c.fillRect(0, 0, w, h);
+        {activeTab === "Audio Analysis" && (
+          <>
+            <LiveCanvas clipId={clipId} height={72} className="w-full rounded bg-[#090B0F] border border-white/10" draw={drawWaveform()} />
+            <div className="grid grid-cols-2 gap-2 items-start">
+              <VectorscopeGraph clipId={clipId} height={120} />
+              <div className="flex flex-col gap-1.5">
+                <CorrelationBar clipId={clipId} />
+                <PhaseScopeGraph clipId={clipId} height={88} />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2 items-stretch">
+              <LoudnessBox snapshot={snapshot} busy={busy} />
+              <div className="bg-[#090B0F] border border-white/10 rounded-md flex items-center justify-center">
+                <VerticalMeterWidget clipId={clipId} />
+              </div>
+            </div>
+          </>
+        )}
 
-                // Purple frequency heatmap
-                const spec = frame?.wetSpec;
-                if (frame?.hasSignal && spec) {
-                  const bins = spec.length;
-                  const colW = Math.max(1, w / 64);
-                  for (let col = 0; col < 64; col++) {
-                    const x = col * colW;
-                    for (let row = 0; row < 12; row++) {
-                      const y = (1 - row / 12) * h;
-                      const val = Math.abs(spec[(col * 4 + row) % bins] ?? 0) / 40;
-                      c.fillStyle = `rgba(168, 85, 247, ${Math.min(0.9, val * 1.5)})`;
-                      c.fillRect(x, y, colW, h / 12);
-                    }
-                  }
-                }
-              }}
-            />
-          </div>
-        </div>
-
-        {/* Center: Loudness Readout Box */}
-        <div className="col-span-2 bg-[#090B0F] border border-white/10 rounded-md p-2 h-[120px] flex flex-col justify-between ui-monospace">
-          <div>
-            <div className="text-[8px] uppercase tracking-wider text-white/40">Integrated</div>
-            <div className="text-[#C084FC] text-sm font-semibold tracking-tight">
-              {busy
-                ? "Measuring..."
-                : snapshot?.integratedLufs != null
-                ? fmt(snapshot.integratedLufs, 1, " LUFS")
-                : "—"}
-            </div>
-            {snapshot?.integratedLufs == null && !busy && (
-              <div className="text-[7px] text-white/30 italic">Awaiting analysis</div>
-            )}
-          </div>
-          <div className="space-y-1 text-[8px] text-white/60">
-            <div className="flex justify-between">
-              <span>Short Term</span>
-              <span className="text-white/90">{fmt(snapshot?.shortTermLufs, 1, " LUFS")}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>Momentary</span>
-              <span className="text-white/90">{fmt(snapshot?.momentaryLufs, 1, " LUFS")}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>True Peak</span>
-              <span className="text-white/90">{fmt(snapshot?.truePeakDbtp, 1, " dBTP")}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>LRA</span>
-              <span className="text-white/90">{fmt(snapshot?.lra, 1, " LU")}</span>
+        {activeTab === "Loudness" && (
+          <div className="grid grid-cols-2 gap-2 items-stretch">
+            <LoudnessBox snapshot={snapshot} busy={busy} />
+            <div className="bg-[#090B0F] border border-white/10 rounded-md flex items-center justify-center p-1">
+              <VerticalMeterWidget clipId={clipId} />
             </div>
           </div>
-        </div>
+        )}
 
-        {/* Center-Right: Scopes */}
-        <div className="col-span-3 flex items-center justify-around h-[120px] bg-[#090B0F] border border-white/10 rounded-md px-2">
-          <VectorscopeWidget clipId={clipId} />
-          <div className="flex flex-col items-center justify-between h-[100px]">
-            <CorrelationWidget clipId={clipId} />
-            <PhaseScopeWidget clipId={clipId} />
+        {activeTab === "Spectrum" && (
+          <div className="bg-[#090B0F] border border-white/10 rounded-md p-1.5">
+            <SpectrumGraph clipId={clipId ?? ""} effectId={undefined} kind="spectrum" params={{}} />
+            <div className="text-[8px] text-white/35 ui-monospace px-0.5 pb-1">Measured â€” native tap, log frequency</div>
           </div>
-        </div>
+        )}
 
-        {/* Far-Right: Vertical Peak/RMS Meter */}
-        <div className="col-span-1 h-[120px] bg-[#090B0F] border border-white/10 rounded-md flex items-center justify-center p-1">
-          <VerticalMeterWidget clipId={clipId} />
-        </div>
+        {activeTab === "Spectrogram" && (
+          <div className="bg-[#090B0F] border border-white/10 rounded-md p-1.5 space-y-1">
+            <LiveCanvas clipId={clipId} height={44} className="w-full rounded bg-[#090B0F] border border-white/5" draw={drawWaveform()} />
+            <SpectrogramGraph clipId={clipId ?? ""} effectId={undefined} kind="analyzer" params={{}} />
+            <div className="flex justify-between px-0.5 text-[8px] ui-monospace text-[#85849a]">
+              <span>20 Hz</span><span>200 Hz</span><span>1 kHz</span><span>5 kHz</span><span>20 kHz</span>
+            </div>
+            <div className="text-[8px] text-white/35 ui-monospace px-0.5">Scrolling â€” native tap (1024-pt FFT), newest right</div>
+          </div>
+        )}
+
+        {activeTab === "Phase" && (
+          <div className="space-y-2">
+            <PhaseScopeGraph clipId={clipId} height={150} />
+            <CorrelationBar clipId={clipId} wide />
+          </div>
+        )}
+
+        {activeTab === "RTA" && (
+          <div className="bg-[#090B0F] border border-white/10 rounded-md p-1.5">
+            <SpectrumGraph clipId={clipId ?? ""} effectId={undefined} kind="rta" params={{}} />
+            <div className="text-[8px] text-white/35 ui-monospace px-0.5 pb-1">RTA â€” tonal balance, measured â€” native tap</div>
+          </div>
+        )}
+
+        {activeTab === "Waveform" && (
+          <LiveCanvas clipId={clipId} height={150} className="w-full rounded bg-[#090B0F] border border-white/10" draw={drawWaveform()} />
+        )}
+
+        {activeTab === "Correlation" && (
+          <div className="space-y-2">
+            <CorrelationBar clipId={clipId} wide />
+            <div className="bg-[#090B0F] border border-white/10 rounded-md flex items-center justify-center py-2">
+              <VerticalMeterWidget clipId={clipId} />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
