@@ -16,13 +16,94 @@ impl StereoBuf {
     }
 }
 
-pub trait Stage: Send {
-    fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation);
+/// Absolute origin, in frames, of the buffer passed to [`Stage::process`].
+///
+/// This is the clip-local processed-PCM frame coordinate — the same value the
+/// whole-clip renderer used when it derived `t_ms` from the buffer-local
+/// offset. Block processing passes the running frame position so animated
+/// automation reads the same times and FFT/STFT hop gates phase-align exactly
+/// with a whole-buffer render. `Rack::process` passes 0 (whole-buffer).
+///
+/// Latency model (Stage E, integer frames only):
+///
+/// * `latency_samples` — *reported* latency: what the algorithm embodies
+///   (diagnostics, `StreamStats`, seek-preroll planning). Integer sum over
+///   stages; no float accumulation anywhere.
+/// * `compensation_latency_samples` — how much the **direct/dominant path** is
+///   shifted. Tail-only processors (reverb wet branch) report 0 here; true
+///   lookahead processors (streaming limiter) report their lookahead; the
+///   whole-buffer limiter self-compensates and reports 0.
+/// * `LatencyKind` — algorithmic / lookahead / warm-up classification of the
+///   reported latency.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LatencyKind {
+    None,
+    /// Latency from buffering windows (FFT/STFT partition fill).
+    Algorithmic,
+    /// Latency from a lookahead (brickwall limiter, de-click, pitch shift).
+    Lookahead,
+    /// Latency from an internal ramp that must fill before steady state.
+    WarmUp,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LatencyInfo {
+    pub frames: usize,
+    pub kind: LatencyKind,
+}
+
+impl Default for LatencyInfo {
+    fn default() -> Self {
+        Self {
+            frames: 0,
+            kind: LatencyKind::None,
+        }
+    }
+}
+
+pub trait Stage: Send + Sync {
+    fn process(
+        &mut self,
+        buf: &mut StereoBuf,
+        sr: f64,
+        auto: &EffectAutomation,
+        origin_frames: u64,
+    );
     fn latency_samples(&self, _sr: f64) -> usize {
         0
     }
     fn tail_seconds(&self, _auto: &EffectAutomation) -> f64 {
         0.0
+    }
+    /// Reported latency, classified. Default derives from `latency_samples`.
+    fn latency_info(&self, sr: f64) -> LatencyInfo {
+        let frames = self.latency_samples(sr);
+        LatencyInfo {
+            frames,
+            kind: if frames == 0 {
+                LatencyKind::None
+            } else {
+                LatencyKind::Algorithmic
+            },
+        }
+    }
+    /// How much this stage shifts the direct path, in integer frames. Drives
+    /// latency-compensation (ALC) at the session mixer. Defaults to 0 (most
+    /// stages are direct-path transparent).
+    fn compensation_latency_samples(&self, _sr: f64) -> usize {
+        0
+    }
+    /// Preroll history this stage needs to reconstruct deterministically at a
+    /// seek destination (frames of the *dry* source fed before the
+    /// destination, discarded from output). 0 = stateless or fast-decaying.
+    fn preroll_frames(&self, _auto: &EffectAutomation, _sr: f64) -> u64 {
+        0
+    }
+    /// When true, the stage's state cannot be reconstructed from a bounded
+    /// window (e.g. an incremental phase accumulator whose rate lane is
+    /// animated) — the worker must preroll from frame 0 for the clip.
+    fn rebuild_from_zero_on_seek(&self, _auto: &EffectAutomation) -> bool {
+        false
     }
 }
 
