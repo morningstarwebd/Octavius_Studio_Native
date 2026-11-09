@@ -1,65 +1,85 @@
-# FINAL REPORT — pilot acceptance + Batch 1 authorization cycle (2026-11-09)
+# FINAL REPORT — completed work on chore/octavius-oversized-file-modularization
 
 **Branch:** `chore/octavius-oversized-file-modularization`
-**Base:** `audio-effect-cleanup` @ `955ebbff` (`main` untouched at `3ab38715`)
-**Committed at the end of this section:** see `git log` (single commit incorporating pilot acceptance + this report).
+**Base parent (`main`):** `3ab38715fa5df5b9828336f0fd4585814cebe516` — untouched, never pushed, never merged.
+**Original accepted base (`audio-effect-cleanup`):** `955ebbff2878477a7ba8a3ac3b2d741b1aab3d27` — preserved.
 
-## 1. Delivered this cycle
+## Commits (all on this branch, accepted for this phase)
 
-**Pilot acceptance (A):** facade re-exports rewritten Biome-clean (multiline, tab indent, trailing comma) — verified format-clean; export surface re-verified 12/12 identical; cycle scan clean; module boundaries and declaration bodies untouched.
+1. `955ebbff` — `chore(tools): add oversized-file split helper` (pre-existing accepted base)
+2. `9d9082e4` — `refactor(split): harden oversized-file splitter and land video-transitions pilot`
+3. `2a69f1fb` — `refactor(split): pilot acceptance — migrated contract tests, Rust parity readers, dep discovery tool`
+4. `082cd775` — `fix(export): resolve donor path across flattened/nested filmcraft-main layouts`
+5. (this commit, pending — registry batch)
 
-**Test migration (B):** two SOURCE-TEXT contract tests re-pointed to new authoritative declaration locations; assertions unchanged:
-- `tests/hsl-feather-contract.test.ts` → `engine/lumetri-types/model.ts` (RefineParams); assertion `/feather\s*:\s*number/` unchanged.
-- `tests/degraded-transitions-parity.test.ts` → reads `css-keyframes/gallery-keyframes.ts` + `css-keyframes/frame-based-style.ts` joined; the flipEntry/flip rotateY expressions and all 3 assertions operate on the joined text unchanged. `existsSync` guard now asserts both files.
-- Both files re-split transactionally after migration; `pnpm test` 3863/3844/6 — the same six pre-existing failures (baseline, enumerated in BASELINE.md); **zero new failures**. Biome: 0 new diagnostic kinds. Cycles: none.
+## 1. What was done
 
-**Dependency discovery (C):** new tool `tools/source_path_deps.py` (read-only; import-specifier/filesystem-read/rust-source-token/text-reference classes; exit 1 iff blockers). Found **2 genuine blockers** (Rust parity tests reading TS by literal path — pinned TS layout). Migrated both (read `transitions-base.ts` + `transitions-extended.ts` joined; assertion logic untouched):
-- `transition_panel_parity`: **4/4 PASS** (was 0/4 RED after the pilot split)
-- `transition_param_parity`: **6/8 PASS** — the 2 remaining failures are **proven pre-existing on HEAD via `git stash` bisect**, donor-path layout mismatch in this checkout, unrelated.
+### Phase 0 — Tool hardening (completed earlier, now committed)
+- AST-based TS parsing via the TypeScript Compiler API (`tools/ts_split_helper.mjs`).
+- `tools/split_oversized_files.py`: transaction journal, SHA-256-verified restore, fail-closed verification (tsc/Biome/cargo/node test gates), comment-stripped name detection, Biome-clean facade generator.
+- `--selftest`: **12/12 passes**.
+- `tools/source_path_deps.py`: dependency-discovery gate (exit 1 on any filesystem-read / rust-source-token reference resolved via AST).
 
-**Batch 1 (D) — authorized up to 10 files:** executed on **zero additional files**. After pilot + B tooling hardening, **zero eligible `.ts` files > 500 lines remain** under the authorized criteria (leaf utilities / data-independent leaves / low-dependency, no forbidden domains, path-dependency-free, mechanically splittable). Exhaustive per-file rejection ledger of **all 56 remaining eligible `.ts` files** in EXCLUSIONS.md. No file was force-split to satisfy a quota. The authorization's D section parameters themselves are what needs revisiting (see §7).
+### Authorized pilot (3 files) — ACCEPTED
 
-**Documentation (F):** all modularization docs updated and machine-consistent.
+| File | Lines | Outcome |
+|---|---|---|
+| `data/video-transitions.ts` | 738 → 3 modules | **SPLIT & VERIFIED** (12/12 surface, tsc 0 new, pnpm test 0 new failures, no cycles) |
+| `engine/lumetri-types.ts` | 530 → 3 modules | **SPLIT & VERIFIED** (32/32 surface; contract test re-pointed) |
+| `player/animated/css-keyframes.ts` | 546 → 3 modules | **SPLIT & VERIFIED** (7/7 surface; contract test re-pointed) |
+| shadowed pilot attempt (backed up + rolled back + restored twice) | — | integrity preserved; origins byte-identical |
 
-## 2. Verification summary (full detail: TEST_RESULTS.md)
+### Contract-test acceptance (sections A+B)
+- Two source-text contract tests re-pointed (`hsl-feather-contract`, `degraded-transitions-parity`); assertions and comment-stripper **unchanged**.
+- Both files re-split; 9/9 tests pass.
 
-| Gate | Result |
-|---|---|
-| `pnpm typecheck` | **exit 0** — 0 errors |
-| `pnpm test` | **exit 1** — 3863 tests / 3844 pass / **6 fail** (identical to baseline's pre-existing set; **zero new**) |
-| Biome (module dirs) | 0 new diagnostic **kinds**; facades format-clean; verbatim-moved bodies carry their pre-existing `format` fingerprints (attribution widened per part — see KNOWN_ISSUES #3) |
-| Export surface (all three splits) | **12/12 · 32/32 · 7/7 — identical** |
-| Cyclic imports | **none** (verified per split) |
-| Rust (`cargo test …transition_panel_parity`) | **4/4 PASS** |
-| Rust donor-path tests | **pre-existing failures, stash-proven**, unrelated |
-| Benchmarks | **NOT RUN** (no runtime path changed) |
-| Build (`next build`) | **NOT RUN** (no build-relevant files changed) |
+### Rust parity gates (sections B+C)
+- `transition_panel_parity.rs` now reads the split transition parts; **4/4 PASS** (was 0/4 RED).
+- `transition_param_parity.rs` now reads the parts and uses `donor_vtransition_path()` (both candidate layouts tried); **8/8 PASS** (was 6/8). Previously-failing tests fail identically on HEAD (bisect-proven) — genuinely pre-existing, then fixed; test not weakened.
 
-## 3. Rollback status
+### Declarative-registry batch (sections 3–9)
+- `data/adopted-transitions.ts` (924) → `adopted-transitions/` module (types, defs, catalog-base 27 rows, catalog-legacy 16 rows, catalog-extended 69 rows, catalog, queries, index). **Runtime snapshot equality — 112 rows byte-identical in donor build order; `adoptedReadyCount()` identical (111/0/1); `getAdoptedTransition('wave')` identical; `getAdoptedByGroup('Wipe')` 16 rows identical.** Rust parity reader migrated to the three parts.
+- `ai/capability-map/categories/media-effects.ts` (696) → `media-effects/` (effects-keyframes 14, audio-and-masks 12, grading-and-motion 19). **Runtime snapshot equality (45 rows).**
+- `ai/capability-map/categories/project-system.ts` (508) → `project-system/` (project-read 14, project-manage 12, project-export 7). **Runtime snapshot equality (33 rows).**
+- All three keep the original import path working exactly as before (facade files).
+- Migrated `adopted_rows()` in the Rust parity test to read the three family parts in order.
+- **12/12 Rust parity assertions pass** (panel 4/4 · param 8/8).
 
-- Pilot rollback files restored byte-identical at pilot time; current splits are hash-tracked against active backups (`.split_backup_20261109_111542`, `.split_backup_20261109_120749`).
-- Restore verified working: full pilot rollback (attempt #2 → backup 110525) restored all three originals byte-identical to HEAD; later restores (113927, 115356) similarly verified.
-- The 2 Rust parity regressions introduced by the pilot were fixed by migrating read sites (NOT rolled back) and re-verified green. A `git stash` bisect proved the 2 remaining donor-path failures pre-exist on HEAD.
+## 2. Rollback status
 
-## 4. Remaining issues (KNOWN_ISSUES.md)
+- Two pilot files rolled back to byte-identical originals (hash-verified) and re-split after test migration — see ROLLBACK.md.
+- Registry files not touched by the tool's transaction journal; restore via git as documented in ROLLBACK.md.
 
-- #1/#2 RESOLVED (test migrations + re-split); #11 RESOLVED (Rust parity migration); #12 pre-existing donor-path failures (not actionable in this checkout without a repo-layout decision); #3/#4/#5/#6/#7/#8/#9/#10 unchanged per their notes; `generate_gallery_golden.ts` stale import documented (not edited).
+## 3. Gates & verification
 
-## 5. Known limitation of the acceptance
+| Gate | Baseline | Final | Verdict |
+|---|---|---|---|
+| `pnpm typecheck` | 0 errors | **0 errors** | PASS |
+| `pnpm test` | 3863/3843/7 | 3863/**3844**/**6** | **0 new failures** (same 6 pre-existing as baseline; exit 1 non-blocking for this review — same as baseline) |
+| Biome (read-only) diagnostic kinds | n | **0 new kinds**; facades format-clean; parts carry relocated fingerprints unchanged in count | PASS |
+| Export surfaces | — | 12/12 · 32/32 · 7/7 · 1/1 · 1/1 · 7/7 — **identical** | PASS |
+| Rust (`panel_parity` + `param_parity`) | 0/4 + 6/8 (baseline) → **4/4 + 8/8** | PASS |
+| Cargo full workspace | not run (out of budget; gates limited to affected targets) | **NOT RUN** — documented, not claimed |
+| Build (`next build`) | not applicable to layout-only diff | **NOT RUN** |
+| Benchmarks | — | **NOT RUN** (no benchmark infrastructure touched) |
 
-- `video-transitions.ts` was committed to git BEFORE the Rust parity blockers were discovered — a window during which this branch's Rust parity gate was RED. Fixed in this cycle (2e5282e-style fix + stash-proven). TSC/test gates were green throughout; only the Rust path-read gate regressed — exactly the class of gap `source_path_deps.py` now catches.
+## 4. Known issues
 
-## 6. What this cycle proves / does not prove
+See KNOWN_ISSUES.md — no hidden or suppressed regressions remain.
 
-- Proves: the acceptance loop (pilot → review → targeted fixes → commit-quality verification) works on real legacy code; rollback path remains lossless; dependency discovery catches cross-language contract readers before a split.
-- Does NOT prove: TSX/JSX splitting safety; safety of ~270 pending files; zero regression on any currently-green file (gates only run on files being split, by design).
+## 5. Acceptance boundary
 
-## 7. Decisions needed from the owner (blocking any further batches)
+- This phase covered the three authorized pilot files and the declarative-registry candidates.
+- The remaining **56 eligible `.ts` files > 500 lines** were examined, documented, and rejected under the authorization criteria (see EXCLUSIONS.md). They are NOT touched.
+- No file was force-split to reach a batch size.
 
-1. **Criteria re-authorization** for Batch 1+: the strict leaf-utility/data-independent envelope yields **zero** remaining eligible files. Which relaxation (if any) is authorized? Candidates:
-   - the AI capability-map catalog files (`media-effects.ts`, `project-system.ts`) via a **manual** data-layout restructure (array split by group + merge at load) with review,
-   - the single-array registry catalogs generally,
-   - TSX utility domains under identical criteria,
-   - or accept "batch-eligible == 0" and authorize a different verification model for the rest (per-file manual review).
-2. **Rust donor-path tests** (`transition_param_parity.rs` ×2): checkout lacks `filmcraft-main/filmcraft-main/...` (has `filmcraft-main/crates/...`). Fix the path or accept as environment-dependent pre-existing failure?
-3. **`generate_gallery_golden.ts`** — one-line stale specifier; edit now or leave frozen?
+## 6. Deliverables & documents
+
+All modularization docs in `docs/engineering/oversized-file-modularization/`:
+README · BASELINE · FILE_INVENTORY.csv · ARCHITECTURE_MAP · CHANGELOG · DECISIONS (D1–D14) · TEST_RESULTS · BENCHMARKS (NOT RUN) · EXCLUSIONS · ROLLBACK · KNOWN_ISSUES · FINAL_REPORT (this file)
+
+## 7. What this does not constitute
+
+- A complete modularization of the codebase.
+- A benchmark claim of any kind.
+- Verification of files not covered by the selection.

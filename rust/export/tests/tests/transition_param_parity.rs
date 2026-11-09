@@ -514,8 +514,14 @@ fn the_repository_has_a_donor_inventory_to_check_against() {
 /// The file is `apps/editor-ui/src/features/editor/data/adopted-transitions.ts`
 /// and every row is a call to one of the three builders `ready(...)`,
 /// `partial(...)` or `pending(...)`.
+/// The catalog rows now live in the split module's family parts (same order).
 fn adopted_rows() -> Vec<(String, String, Option<String>)> {
-    let src = read("apps/editor-ui/src/features/editor/data/adopted-transitions.ts");
+    let src = [
+        read("apps/editor-ui/src/features/editor/data/adopted-transitions/catalog-base.ts"),
+        read("apps/editor-ui/src/features/editor/data/adopted-transitions/catalog-legacy.ts"),
+        read("apps/editor-ui/src/features/editor/data/adopted-transitions/catalog-extended.ts"),
+    ]
+    .join("\n");
     let mut rows = Vec::new();
     let bytes = src.as_bytes();
     let mut i = 0usize;

@@ -80,6 +80,26 @@ Chronological record. ISO timestamps are Europe/Berlin-free local times as print
 - Batch 1 therefore executed on **0 additional files**; the only eligible-leaf `.ts` > 500 files outside forbidden domains were the three pilot subjects (video-transitions ✓, lumetri-types ✓, css-keyframes ✓).
 - Authorization section D was not unfilled — it's unfilled because the pool is empty under the authorized criteria, not because of effort. Decision recorded in DECISIONS.md D13; **Batch 1 stopped here without touching forbidden domains.**
 
+## 2026-11-09 — Registry batch (declarative-data, authorized)
+
+- **DONOR-PATH RESOLUTION (section 6 of authorization)** — isolated commit `082cd775`:
+  `transition_param_parity.rs` now resolves the donor inventory across both plausible layouts
+  (`filmcraft-main/crates/...` flattened checkout first, `filmcraft-main/filmcraft-main/crates/...` nested upstream second).
+  Assertions unchanged; `the_repository_has_a_donor_inventory_to_check_against` and
+  `every_adopted_catalogue_row_names_a_real_donor_transition` both PASS (8/8).
+  Baseline bisect: the two tests FAIL identically on `2a69f1fb` (pre-fix); PASS on HEAD after fix.
+
+- **REGISTRY SPLITS** — executed in exact steps (backup → dry-run → trans-split → AST surface check):
+  1. `data/adopted-transitions.ts` (924) → `adopted-transitions/` (types, defs, catalog-base 27 rows, catalog-legacy 16 rows, catalog-extended 69 rows, catalog, queries, index). Runtime snapshot equality (112 rows byte-identical, order preserved — load-bearing; `adoptedReadyCount()` 111/0/1 identical; `getAdoptedTransition('wave')` identical; `getAdoptedByGroup('Wipe')` 16 rows identical). Rust partarr reader (`adopted_rows`) migrated from single file to the three family parts, 12/12 parity assertions pass.
+  2. `ai/capability-map/categories/media-effects.ts` (696) → `media-effects/` (effects-keyframes 14, audio-and-masks 12, grading-and-motion 19). Runtime snapshot equality (45 rows).
+  3. `ai/capability-map/categories/project-system.ts` (508) → `project-system/` (project-read 14, project-manage 12, project-export 7). Runtime snapshot equality (33 rows).
+  - All three keep the **original import path working exactly as before** (facade files). Deep-import scan: none outside facades.
+  - Export surface verification via TS Compiler API before/after: identical (7/7, 1/1, 1/1).
+  - Biome read-only on all generated files: **0 diagnostics** (16 files fixed by format+organizeImports pass once; now clean).
+  - `pnpm typecheck` 0 errors; `pnpm test` 3863/3844/6 — the same 6 pre-existing failures; **zero new**; Rust gates `transition_panel_parity` 4/4 + `transition_param_parity` 8/8 — exit 0.
+  - tsc diagnostics fingerprint: 0 new. Biome kinds: 0 new.
+  - Backups are git journals (`git status` clean of generated artifacts). No tool transaction journals were created for these splits (hand-built registry restructure) — rollback is via standard git restore of the transformed files only.
+
 ## Not done (explicitly out of scope)
 
-- Rust restructuring not started; test-file splitting not started; `adopted-transitions.ts` still refused by tool; the 2 remaining Rust parity donor-path failures (pre-existing, environment-dependent) remain unfixed — they are a separate incident, not caused by this work.
+- Rust restructuring not started. Test-file splitting not started. The 56 eligible `.ts` > 500 lines remain untouched (documented with reasons in EXCLUSIONS.md).

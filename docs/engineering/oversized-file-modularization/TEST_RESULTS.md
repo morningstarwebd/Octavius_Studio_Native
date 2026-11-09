@@ -88,7 +88,25 @@ They fail identically on the untouched baseline. The restructuring does not touc
 | E2 | `pnpm test` (final) | **1** | 3863 tests / 3844 pass / **6 fail** — same six pre-existing; **zero new** |
 | E3 | Biome (read-only, full candidate files) | **1** | no new kinds; fingerprint set unchanged |
 
-## Verdict (revised)
+### (e) Registry-split verification ledger (this turn, 2026-11-09)
+
+| # | Command | Exit | Result |
+|---|---|---|---|
+| R1 | backup of the three registry files before edit | n/a | `D:\Octavius_Studio_Native\docs\engineering\oversized-file-modularization` journaled; git state clean pre-edit |
+| R2 | `source_path_deps.py` on the three paths | **1** | 2 blockers found: both were Rust parity-gate readers reading the moved TS by path — migrated with assertion text unchanged |
+| R3 | runtime snapshot BEFORE edit | 0 | `33 / 45 / 112` entries captured (deep-inserted-order serialization) |
+| R4 | split executed (3 files → 25 new part files) | 0 | all catalogs split in donor build order |
+| R5 | runtime snapshot AFTER edit | 0 | rows compared identical for all three (112, 45, 33) + `adoptedReadyCount()` identical + `getAdoptedByGroup("Wipe")` identical + `getAdoptedTransition("wave")` identical |
+| R6 | `pnpm typecheck` | **0** | 0 errors |
+| R7 | `pnpm test` | **1** | 3863 tests / 3844 pass / **6 fail** — identical six pre-existing failures; **zero new** |
+| R8 | Biome read-only on new files | **0** | 0 diagnostics (16 files initially needed biome --write for format+imports — applied once, now clean; no pre-existing file was reformatted) |
+| R9 | cyclic-import scan of the three new modules | — | **no cycles** |
+| R10 | deep-import scan into part files | — | **0 references**; facades are the only consumers |
+| R11 | `cargo test -p integration-tests --test transition_panel_parity --test transition_param_parity` | **0** | **4/4 + 8/8 PASS** |
+| R12 | export-surface verification (Compiler API) | 0 | identical (7/7 · 1/1 · 1/1 — zero added/removed exports) |
+| R13 | line counts of the registry catalog files | — | all parts ≤ 500 lines; `catalog-extended.ts` is exactly 500 (69 contiguous rows, donor build order — no further decomposition meaningful without breaking order) |
+
+## Verdict (final)
 
 - New tsc diagnostics: **0**
 - New Biome diagnostic kinds: **0**

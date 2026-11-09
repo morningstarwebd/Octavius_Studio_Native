@@ -12,13 +12,11 @@
 | CSS/SCSS, docs, binaries, `.d.ts`, images | various | not TypeScript/Rust source |
 | Bands 400–500 lines | inventory `watchlist` rows | monitor-only by project policy |
 
-## Indivisible / refused-by-tool cases
+## Registry-split cases (resolved 2026-11-09)
 
-| File | Lines | Reason |
-|---|---:|---|
-| `apps/editor-ui/src/features/editor/data/adopted-transitions.ts` | 924 | single array literal `ADOPTED_TRANSITIONS` > 500 lines; refused pre-write; manual restructure needed |
-| `apps/editor-ui/src/features/editor/ai/capability-map/categories/media-effects.ts` | 696 | single array literal; same refusal class |
-| `apps/editor-ui/src/features/editor/ai/capability-map/categories/project-system.ts` | 508 | single array literal; same refusal class |
+- `apps/editor-ui/src/features/editor/data/adopted-transitions.ts` (924) — **SPLIT & VERIFIED** (declarative registry); isolated donor-path fix committed separately (`082cd775`).
+- `apps/editor-ui/src/features/editor/ai/capability-map/categories/media-effects.ts` (696) — **SPLIT & VERIFIED**.
+- `apps/editor-ui/src/features/editor/ai/capability-map/categories/project-system.ts` (508) — **SPLIT & VERIFIED**.
 
 ## Batch 1 rejected ledger — 56 eligible `.ts` > 500 lines, zero criterion-clean leaf modules remain
 

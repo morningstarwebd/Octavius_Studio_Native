@@ -69,3 +69,11 @@
 ## D9. Documentation as you go
 
 - **Decision:** `BASELINE.md` written before any split; `CHANGELOG.md` per operation; `FILE_INVENTORY.csv` machine-generated, never hand-counted; this file logs every non-obvious call.
+
+## D14. Declarative-registry classification and equivalence gating
+
+- **Decision:** a separate candidate class `declarative-registry` is introduced — static transition registries, effect catalogs, preset catalogs, metadata registries, configuration tables, large declarative arrays, other data-only definitions. Files in otherwise sensitive subsystems are eligible provided no EXECUTION logic moves (the module-init work stays verbatim, the composed order stays intact).
+- **Eligibility rules:** the catalog must be data-only (no computed spreads, no non-deterministic calls, no side effects at init other than object construction); field types must be scalars/plain objects; ordering verified load-bearing → parts concatenate in the original index order.
+- **Execution rules:** (1) `source_path_deps.py` before every split; (2) runtime snapshot equality BEFORE→AFTER (entries serialized with deep-equality via `JSON.stringify` with stable insertion order); (3) function outputs and group queries verified identical (wave query, wipe group, ready counts); (4) fallback rollback via git restore if any gate fails.
+- **Outcome this cycle:** 3/3 candidates split and equivalently verified. Rust parity reader migrated by path to the three family parts (the semantics of the gate unchanged).
+- **What this did NOT authorize:** touching any of the 56 eligible `.ts` > 500 lines that rely on forbidden domains. This class is exactly the three registry files, plus the prior three pilot files.
