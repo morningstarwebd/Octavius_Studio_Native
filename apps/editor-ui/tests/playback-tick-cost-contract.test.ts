@@ -50,7 +50,11 @@ const playheadCode = readCode("timeline", "playhead.tsx");
 const keyframePanel = read("panels", "keyframe-panel.tsx");
 const engineCore = read("engine", "engine-core.ts");
 const livePlayhead = read("player", "live-playhead.ts");
-const selectors = read("engine", "selectors.ts");
+const selectors = [
+	readFileSync(join(ROOT, "engine", "selectors", "index.ts"), "utf8"),
+	readFileSync(join(ROOT, "engine", "selectors", "part_01.ts"), "utf8"),
+	readFileSync(join(ROOT, "engine", "selectors", "part_02.ts"), "utf8"),
+].join("\n");
 
 test("the playhead head holds no React playhead subscription", () => {
 	// Match real use (an import or a call), not a mention in a comment — the

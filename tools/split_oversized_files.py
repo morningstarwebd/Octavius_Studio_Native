@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+from collections import Counter
 import json
 import re
 import shutil
@@ -795,6 +796,22 @@ def transform_ts(file: Path, rel: str, cap: int, names):
         return [f"{kw} {{" + nl, *lines_out, f'}} from "./{tgt}";' + nl]
 
     idx = ["// Split module entry point (mechanical restructure — public API unchanged)." + nl] + list(header_lines)
+    # Catch-all: attach any ORIGINAL comment lines that would otherwise vanish
+    # (e.g. section banners sitting between body items and imports) to the facade.
+    out_text = "".join(idx) + nl + nl.join(c for _, c in parts)
+    # multiset-subtract original comment lines that appear verbatim in output
+    out_counts = Counter(out_text.splitlines())
+    leftover = []
+    for ln in lines:
+        st = _strip_for_boundary(ln)
+        if not st.startswith(("//", "/*", "*", "@")):
+            continue
+        s = ln.rstrip("\r\n")
+        if out_counts[s] > 0:
+            out_counts[s] -= 1
+        else:
+            leftover.append(ln)
+    idx.extend(leftover)
     item_to_part_decl = {}  # local name -> declaring chunk idx (for local re-export lists)
     for ci, name, is_type, exported, is_def in decls_full:
         item_to_part_decl.setdefault(name, ci)
