@@ -4,7 +4,7 @@
 //! Create -> Save -> Commit -> Branch -> Independent Edits -> Merge -> Restore -> Restart -> Verify.
 
 use octavius_core::model::{
-    create_empty_project, Background, CanvasSize, Clip, ClipType, Project, Sequence,
+    create_empty_project, Background, CanvasSize, Clip, ClipType, MediaAsset, Project, Sequence,
     SequenceTimebase, TimeRange, Track, TrackGroup, TrackType, Transform,
 };
 use octavius_vcs::adapter::*;
@@ -70,6 +70,21 @@ fn build_lifecycle_project(proj_id: &str) -> Project {
     p.clips.insert("clip-v1-hero".to_string(), mk_clip("clip-v1-hero", "Hero Master", "trk-v1", "asset-v1.mp4", 0.0, 5000.0, ClipType::Video));
     p.clips.insert("clip-v2-broll".to_string(), mk_clip("clip-v2-broll", "B-Roll Cut", "trk-v2", "asset-v2.mp4", 1000.0, 4000.0, ClipType::Video));
     p.clips.insert("clip-a1-voice".to_string(), mk_clip("clip-a1-voice", "Voiceover Track", "trk-a1", "asset-a1.wav", 0.0, 5000.0, ClipType::Audio));
+
+    // The Item 12 publication gate requires clip→asset references to resolve;
+    // register the three referenced assets (previously the project relied on
+    // dangling clip references).
+    let mk_asset = |id: &str, name: &str, kind: &str, dur: f64| MediaAsset {
+        id: id.to_string(), name: name.to_string(), kind: kind.to_string(),
+        duration: Some(dur), width: Some(1920), height: Some(1080), fps: Some(23.976),
+        probe: None, persist_status: Some("persisted".to_string()),
+        asset_ref: Some(format!("sha256-{}", id.replace(['.', '-'], "0"))),
+        decode_strategy: Some("browser".to_string()), native_path: Some(id.to_string()),
+        source_url: None, provenance: None,
+    };
+    p.media_assets.push(mk_asset("asset-v1.mp4", "Hero.mp4", "video", 5000.0));
+    p.media_assets.push(mk_asset("asset-v2.mp4", "Broll.mp4", "video", 3000.0));
+    p.media_assets.push(mk_asset("asset-a1.wav", "Voice.wav", "audio", 5000.0));
     p
 }
 
@@ -79,26 +94,73 @@ fn lifecycle_restart_worker() {
     if action == "reopen_and_verify" {
         let repo_dir = std::env::var("OCTAVIUS_LIFECYCLE_REPO").unwrap();
         let proj_id = std::env::var("OCTAVIUS_LIFECYCLE_PROJ_ID").unwrap();
-        let expected_commit = std::env::var("OCTAVIUS_LIFECYCLE_COMMIT").unwrap();
+        let restore_commit_id = std::env::var("OCTAVIUS_LIFECYCLE_COMMIT").unwrap();
+        let merge_commit_id = std::env::var("OCTAVIUS_LIFECYCLE_MERGE_COMMIT").unwrap();
+        let base_commit_id = std::env::var("OCTAVIUS_LIFECYCLE_BASE_COMMIT").unwrap();
+        let main_commit_id = std::env::var("OCTAVIUS_LIFECYCLE_MAIN_COMMIT").unwrap();
+        let feat_commit_id = std::env::var("OCTAVIUS_LIFECYCLE_FEAT_COMMIT").unwrap();
+        let feat_branch_id = std::env::var("OCTAVIUS_LIFECYCLE_FEAT_BRANCH").unwrap();
 
         let engine = VcsEngine::open_or_init(std::path::Path::new(&repo_dir), &proj_id)
             .expect("Fresh process repo open failed");
-        let active_proj = engine.load_active_project().expect("Fresh project hydration failed");
 
+        // 1. Recovery status verification
+        octavius_vcs::transaction::TransactionManager::check_recovery_required(&engine.repo.root)
+            .expect("Fresh process recovery check failed");
+
+        // 2. HEAD and active branch verification
+        let head = engine.repo.get_head_branch().unwrap();
+        assert_eq!(head.id, "main");
+        assert_eq!(head.name, "Main");
+        assert_eq!(head.head_commit_id.as_deref(), Some(restore_commit_id.as_str()));
+        let manifest = RefsManifest::load(&engine.repo.root).unwrap();
+        assert_eq!(manifest.head.branch.as_deref(), Some(head.id.as_str()));
+        assert!(manifest.head.detached_commit.is_none());
+
+        // 3. Branch reference targets
+        let feat_branch = engine.repo.get_branch(&feat_branch_id).unwrap();
+        assert_eq!(feat_branch.head_commit_id.as_deref(), Some(feat_commit_id.as_str()));
+
+        // 4. Commit DAG and merge parents
+        let restore_commit = engine.repo.read_commit(&restore_commit_id).unwrap();
+        assert_eq!(restore_commit.parents, vec![merge_commit_id.clone()]);
+        let merge_commit = engine.repo.read_commit(&merge_commit_id).unwrap();
+        assert_eq!(merge_commit.parents, vec![main_commit_id.clone(), feat_commit_id.clone()]);
+
+        // 5. Historical merge commit readability & project verification
+        let merge_snapshot = engine.repo.read_snapshot(&merge_commit.snapshot_id).unwrap();
+        let merge_proj = merge_snapshot.decode_project().unwrap();
+        assert_eq!(merge_proj.tracks["trk-v1"].name, "Track 1 - Hero Master");
+        assert_eq!(merge_proj.clips.len(), 4);
+
+        // 6. Restored project canonical content hash & hydration
+        let active_proj = engine.load_active_project().expect("Fresh project hydration failed");
+        let (_, active_hash) = octavius_vcs::canonical::canonicalize_project(&active_proj).unwrap();
+        assert_eq!(active_hash, restore_commit.snapshot_id);
+        let base_commit = engine.repo.read_commit(&base_commit_id).unwrap();
+        assert_eq!(restore_commit.snapshot_id, base_commit.snapshot_id);
+
+        // 7. Project, sequence, track and clip identity
         assert_eq!(active_proj.id, proj_id);
         assert_eq!(active_proj.name, "Feature Film Cut");
-        assert_eq!(active_proj.tracks["trk-v1"].name, "V1");
-        assert_eq!(active_proj.tracks["trk-v1"].clip_ids, vec!["clip-v1-hero"]);
-        assert_eq!(active_proj.clips["clip-v1-hero"].track_id, "trk-v1");
+        assert!(active_proj.sequences.contains_key("seq-main"));
+        assert_eq!(active_proj.tracks.len(), 3);
         assert_eq!(active_proj.clips.len(), 3);
         assert!(!active_proj.clips.contains_key("clip-v2-drone"));
 
+        // 8. Ordered track membership and derived clip projections
+        assert_eq!(active_proj.tracks["trk-v1"].name, "V1");
+        assert_eq!(active_proj.tracks["trk-v1"].clip_ids, vec!["clip-v1-hero"]);
+        assert_eq!(active_proj.clips["clip-v1-hero"].track_id, "trk-v1");
+        assert_eq!(active_proj.tracks["trk-v2"].clip_ids, vec!["clip-v2-broll"]);
+        assert_eq!(active_proj.clips["clip-v2-broll"].track_id, "trk-v2");
+
+        // 9. Exact sequence rational timebase
         let tb = active_proj.sequences["seq-main"].timebase.as_ref().unwrap();
         assert_eq!(tb.num, 24000);
         assert_eq!(tb.den, 1001);
 
-        let head = engine.repo.get_head_branch().unwrap();
-        assert_eq!(head.head_commit_id.as_deref(), Some(expected_commit.as_str()));
+        // 10. Repository integrity
         let integ = VcsMaintenance::verify_integrity(&engine.repo).unwrap();
         assert!(integ.is_healthy);
         std::process::exit(0);
@@ -151,8 +213,19 @@ fn test_nine_step_lifecycle_validation() {
         "id": "clip-v2-drone", "name": "Drone Cut", "track_id": "trk-v2", "asset_id": "asset-drone.mp4",
         "type": "video", "display": { "from": 4000.0, "to": 7000.0 }, "source": { "from": 0.0, "to": 3000.0 }
     });
+    // Item 12 gate: clip→asset references must resolve, so the drone asset is
+    // registered in the same candidate (clip + track + media candidate).
+    let mut media_state_b = reg.read(&SubsystemId::new("media"), &p_initial).unwrap();
+    let mut assets = media_state_b.payload["media_assets"].as_array().unwrap().clone();
+    assets.push(json!({
+        "id": "asset-drone.mp4", "name": "Drone.mp4", "kind": "video",
+        "duration": 3000.0, "width": 1920, "height": 1080, "fps": 23.976,
+        "persistStatus": "persisted", "assetRef": "sha256-drone-ref",
+        "decodeStrategy": "native", "nativePath": "asset-drone.mp4"
+    }));
+    media_state_b.payload["media_assets"] = json!(assets);
     let (s_main, _) = engine.save_candidate_version(&p_initial, &[
-        (SubsystemId::new("track"), trk_state_b), (SubsystemId::new("clip"), clip_state_b),
+        (SubsystemId::new("track"), trk_state_b), (SubsystemId::new("clip"), clip_state_b), (SubsystemId::new("media"), media_state_b),
     ], Some("Add Drone Clip to Track 2".into()), None, None).unwrap();
     let main_commit_id = s_main.commit_id;
 
@@ -179,9 +252,26 @@ fn test_nine_step_lifecycle_validation() {
     assert_eq!(restored.tracks["trk-v2"].clip_ids, vec!["clip-v2-broll"]);
     assert!(!restored.clips.contains_key("clip-v2-drone"));
     assert_eq!(restored.clips.len(), 3);
-    let restore_commit_id = engine.repo.get_head_branch().unwrap().head_commit_id.unwrap();
+
+    let head_after_restore = engine.repo.get_head_branch().unwrap();
+    assert_eq!(head_after_restore.name, "Main");
+    let restore_commit_id = head_after_restore.head_commit_id.unwrap();
     assert_ne!(restore_commit_id, merge_commit_id);
-    assert_eq!(engine.repo.read_commit(&base_commit_id).unwrap().snapshot_id, c1.snapshot_id);
+
+    let restore_commit = engine.repo.read_commit(&restore_commit_id).unwrap();
+    assert_eq!(restore_commit.parents, vec![merge_commit_id.clone()]);
+    assert_eq!(restore_commit.snapshot_id, c1.snapshot_id);
+
+    let historical_merge = engine.repo.read_commit(&merge_commit_id).unwrap();
+    assert_eq!(historical_merge.parents, vec![main_commit_id.clone(), feat_commit_id.clone()]);
+
+    let feat_check = engine.repo.get_branch(&feature_branch.id).unwrap();
+    assert_eq!(feat_check.head_commit_id.as_deref(), Some(feat_commit_id.as_str()));
+
+    let manifest_after_restore = RefsManifest::load(&engine.repo.root).unwrap();
+    assert!(manifest_after_restore.generation >= 5);
+    assert_eq!(manifest_after_restore.head.branch.as_deref(), Some(head_after_restore.id.as_str()));
+    assert!(manifest_after_restore.head.detached_commit.is_none());
 
     // STEP 8: RESTART (FRESH PROCESS)
     let exe = std::env::current_exe().unwrap();
@@ -191,6 +281,11 @@ fn test_nine_step_lifecycle_validation() {
         .env("OCTAVIUS_LIFECYCLE_REPO", proj_dir.to_str().unwrap())
         .env("OCTAVIUS_LIFECYCLE_PROJ_ID", proj_id)
         .env("OCTAVIUS_LIFECYCLE_COMMIT", &restore_commit_id)
+        .env("OCTAVIUS_LIFECYCLE_MERGE_COMMIT", &merge_commit_id)
+        .env("OCTAVIUS_LIFECYCLE_BASE_COMMIT", &base_commit_id)
+        .env("OCTAVIUS_LIFECYCLE_MAIN_COMMIT", &main_commit_id)
+        .env("OCTAVIUS_LIFECYCLE_FEAT_COMMIT", &feat_commit_id)
+        .env("OCTAVIUS_LIFECYCLE_FEAT_BRANCH", &feature_branch.id)
         .status().expect("Failed to spawn fresh process");
     assert_eq!(status.code(), Some(0));
 
