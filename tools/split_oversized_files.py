@@ -399,9 +399,20 @@ def integrity_report(original_text, new_texts):
         if not st:
             continue
         filtered.append(l)
+    # body lines whose relative specifiers were rewritten by the split are
+    # expected to differ; compare against both the raw and rewritten form
     orig = Counter(norm(l) for l in filtered)
     new = Counter(norm(l) for t in new_texts for l in t.splitlines() if l.strip())
-    return [l for l, c in orig.items() if new[l] < c]
+    missing = []
+    for l, c in orig.items():
+        short = c - new[l]
+        if short <= 0:
+            continue
+        rw = norm(rewrite_relative_paths(l))
+        if rw != l and new[rw] >= short:
+            continue
+        missing.append(l)
+    return missing
 
 # ---------------------------------------------------------------- Rust transform
 
@@ -664,6 +675,10 @@ def _ts_build_parts(body, chunks, lines, external_imports, nl, total_names_hint)
             depth += ln.count("{") - ln.count("}")
             fixed.append(ln)
         body_text = "".join(fixed)
+        # The file moved one level deeper into a new directory — rewrite every
+        # relative specifier in the body (dynamic imports, export-from in the
+        # body) the same way import/export blocks are rewritten.
+        body_text = rewrite_relative_paths(body_text)
 
         body_scan = _strip_comments_for_scan(body_text)
 
