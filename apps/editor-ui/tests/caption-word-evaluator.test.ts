@@ -3,8 +3,8 @@
  *
  * Verifies the headless TS caption evaluator:
  *  - the animation math (former inline preview math) is reproduced exactly
- *    (stagger, settled fast path, blur, easing) and is SHARED via the
- *    caption-word-animations.ts shim (no duplicated evaluation logic);
+ *    (stagger, settled fast path, blur, easing) by the single caption-word
+ *    evaluator used by both the export snapshot and the captions panel;
  *  - full per-word resolution (layout positions, colors, opacity, animation)
  *    matches the preview renderer's semantics (getWordColor/getWordOpacity);
  *  - canonical emission carries the FULL resolved word (inventory key set).
@@ -28,13 +28,6 @@ import {
   resolveLineAlignment,
   justifyContentForAlign,
 } from "../src/features/editor/render/shared/caption-layout";
-// The shim must expose the exact same functions (single source of truth).
-import {
-  ANIMATION_FUNCTIONS as SHIM_FUNCTIONS,
-  ANIMATION_CONFIGS as SHIM_CONFIGS,
-  createAnimationFunctions as SHIM_CREATE,
-  evaluateWordAnimationAtFrame as SHIM_EVAL,
-} from "../src/features/editor/player/items/caption-word-animations";
 import { serializeCanonicalWord, type CanonicalWord } from "../src/features/editor/render/shared/canonical";
 
 const FPS = 30;
@@ -89,13 +82,6 @@ test("clampInterpolate matches Remotion clamp semantics", () => {
   assert.equal(clampInterpolate(20, [0, 10], [0, 100]), 100);
   assert.equal(clampInterpolate(5, [0, 10], [0, 100]), 50);
   assert.equal(clampInterpolate(5, [0, 10], [0, 100], (t) => t * t), 25);
-});
-
-test("shim re-exports identical animation functions (no duplicated math)", () => {
-  assert.deepEqual(Object.keys(SHIM_FUNCTIONS).sort(), Object.keys(ANIMATION_FUNCTIONS).sort());
-  assert.deepEqual(Object.keys(SHIM_CONFIGS).sort(), Object.keys(ANIMATION_CONFIGS).sort());
-  assert.equal(SHIM_EVAL, evaluateWordAnimationAtFrame);
-  assert.equal(typeof SHIM_CREATE, "function");
 });
 
 test("every known animation function key is present", () => {

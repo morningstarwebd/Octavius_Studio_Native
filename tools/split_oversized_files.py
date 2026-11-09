@@ -1349,7 +1349,7 @@ def _run_single_split(p: Path, fx: Path, max_lines: int):
 
 def _restore_via_latest_backup(fx: Path, rel: str) -> None:
     """Thin wrapper used by selftest to exercise the normal restore path."""
-    backups = sorted(fx.glob(".split_backup_*"), key=lambda p: p.stat().st_mtime, reverse=True)
+    backups = sorted(fx.glob(".split_backups/.split_backup_*"), key=lambda p: p.stat().st_mtime, reverse=True)
     if not backups:
         raise AssertionError("no backup found for restore check")
     rc = restore_from_backup(fx, backups[0])
@@ -1388,7 +1388,7 @@ def rollback_split(entry, backup_root, root, stats, reason):
 
 def _apply_files(files, root, ns, max_lines):
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    backup_root = root / f".split_backup_{stamp}"
+    backup_root = root / ".split_backups" / f".split_backup_{stamp}"
     created_backup = False
     stats = {
         "scanned": len(files), "already_ok": 0, "split": 0,

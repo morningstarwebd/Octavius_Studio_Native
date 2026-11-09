@@ -6,6 +6,8 @@
 **Primary Project:** Octavius Studio Native  
 **Date of Audit:** October 2026  
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical donor-vs-host snapshot. Present-tense Octavius audio claims are superseded: as of 2026-11-09 the rack implements 28+ kinds (hand-written scalar Rust, no SIMD), the audible preview is the native `AudioSession` (render worker → 128-frame blocks → SPSC ring → zero-DSP cpal callback; the Web Audio/`audio_sink` paths are dev/test-only or legacy), loudness analysis is BS.1770-4 native, meters use rAF+imperative DOM or the 20 Hz native tap (no `octavius://meter*` events exist), and the mix sums per-clip racks additively to a **fixed stereo master** — no buses, no track-level FX, no GPU audio. FilmCraft's `filmcraft-audio-dsp` remains unused. **No per-effect CPU cost, dropout rate, underrun telemetry, or min-spec hardware is measured anywhere in this repo.** Only recorded audio cost numbers anywhere: the 18.22 s fixture's whole-project mix ≈ 2.6 s CPU and the N27 buffer-load logs; hardware unrecorded. FFmpeg WASM (line referenced below) remains for the browser muxer path only, not for audio playback.
+
 ---
 
 ## 1. Global Engineering Inventory

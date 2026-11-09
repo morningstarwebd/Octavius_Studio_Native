@@ -5,7 +5,9 @@
  */
 import type { ExportSnapshot, ExportClip } from "../src/features/editor/render/export/types";
 import { getFamily } from "../src/features/editor/transitions/family-map";
-import { resolveParameters } from "../src/features/editor/transitions/pipeline";
+import { resolveUniformBag } from "../src/features/editor/transitions/params";
+import { getTransitionDef } from "../src/features/editor/data/video-transitions";
+import { TRANSITION_DEFAULT_UNIFORMS } from "../src/features/editor/transitions/uniform-defaults";
 
 function rustClipToBrowser(raw: Record<string, unknown>): ExportClip {
   const t = (raw.transform ?? {}) as Record<string, unknown>;
@@ -100,7 +102,7 @@ export function rustToBrowser(raw: Record<string, unknown>): ExportSnapshot {
         reverse: (tr.reverse as boolean) ?? false,
         family: getFamily(kind) ?? "",
         shader: kind,
-        resolvedControls: resolveParameters(kind, params),
+        resolvedControls: resolveUniformBag(getTransitionDef(kind), params, TRANSITION_DEFAULT_UNIFORMS[kind]),
       };
     }),
     keyframesByClip,

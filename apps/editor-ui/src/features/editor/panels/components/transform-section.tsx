@@ -110,7 +110,7 @@ const PropertyRow: React.FC<PropertyRowProps> = ({
     const def = PROPERTY_DEFAULTS[property];
     setLocalValue(def);
     // Clear any keyframe track for this property so the engine override
-    // (base-sequence.tsx merges keyframe overrides on top of transform)
+    // (the engine merges keyframe overrides on top of transform)
     // does not keep the element offscreen after reset.
     if (hasKeyframes(clipId, property)) {
       const track = getTrack(clipId, property);

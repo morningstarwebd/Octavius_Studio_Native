@@ -1,6 +1,12 @@
 # Octavius Studio — Native Preview and Editor-Panel Correctness
 ## Final integrated implementation specification
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical spec. The audible preview authority is now the native `AudioSession` (`rust/engine/crates/octavius-playback/src/audio_session.rs`): render worker → 128-frame blocks → SPSC ring (default 2048 f ≈ 42.7 ms) → zero-DSP cpal callback. The Web Audio / legacy `CpalSink` paths this spec describes are dev/test-only or superseded. Specifically:
+> - **N27 remains OPEN** — the whole-project render-on-load and the global-revision validity key defect are unchanged in the legacy path; the native session path avoids them by construction (per-clip decode + streaming blocks), but the clock still re-seeks the legacy sink at > 50 ms drift and the native path has no drift correction of its own.
+> - The "measured interactive render ~19–32 ms per drag frame" figure and all other performance numbers in this spec are single-capture point values with **hardware unrecorded**; they were not re-measured on 2026-11-09 and are not reproducible baselines.
+> - **A/V drift has never been measured**; no dropout counters are archived; `batch_2b_stage_b_streaming_benchmark` output has never been recorded.
+> - Spec-era claims about the audio pipeline (e.g. `audio_sink.rs` "render once then stream") describe the legacy sink; `AudioSession` is the current architecture.
+
 **Purpose:** implement the confirmed native-preview correctness fixes, the editor-to-renderer contract fixes, transition/effect parity corrections, bounded resource reuse, and the specific timeline/panel defects identified by the preview-pipeline report and full editor-panel audit.
 
 **Important baseline rule:** the reports describe source snapshots, including an editor audit explicitly pinned to commit `534fd988`. Before editing, compare the current working tree and current HEAD against those snapshots and mark each finding `ACTIVE`, `ALREADY FIXED`, `CHANGED/REPLACED`, or `NOT PRESENT`. This is source reconciliation, not an experimental phase. Never paste a reported patch over a later fix. The final implementation is one coordinated change set, with automated tests added alongside the corresponding code changes and one manual acceptance pass at the end.

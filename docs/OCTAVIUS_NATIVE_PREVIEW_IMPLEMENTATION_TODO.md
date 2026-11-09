@@ -1,5 +1,11 @@
 # Octavius Native Preview — Implementation Checklist
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical checklist. The audible preview authority is now the native `AudioSession` (`rust/engine/crates/octavius-playback/src/audio_session.rs`): render worker → 128-frame blocks → SPSC ring (default 2048 f ≈ 42.7 ms) → zero-DSP cpal callback. The Web Audio / legacy `CpalSink` path this checklist describes is dev/test-only or superseded. Specifically:
+> - **N27 remains OPEN** (verified in source 2026-11-09): whole-project render-on-load still exists in `CpalSink::load`; the new `AudioSession` path does not use it, but the playback clock still re-seeks the legacy sink at > 50 ms drift and the legacy callback is not RT-safe (`audio_sink.rs:458, :511`).
+> - The recorded audio numbers (2.6 s mix of the 18.22 s fixture; "audio play issued 8328 ms / 710 ms after intent (buffer load)") are from that single fixture, **hardware unrecorded**; there is no newer measurement. `batch_2b_stage_b_streaming_benchmark` (`audio_session.rs:5187-5317`) output has never been archived; underruns were never persisted.
+> - **A/V drift has never been measured;** W12.1 (see `system_INFO/IMPLEMENTATION_CHECKLIST.md`) remains open; the native session path has no drift correction at all.
+> - The N33 benchmark counters referenced by rows in this checklist print to stdout only under `--nocapture`; they are not CI-gated and not stored.
+
 Source of truth: `docs/OCTAVIUS_NATIVE_PREVIEW_FINAL_IMPLEMENTATION_SPEC.md`
 Baseline: commit `534fd988` (HEAD at task start). Working tree clean except this
 checklist + the spec doc (both untracked, under `docs/`).

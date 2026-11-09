@@ -1,5 +1,11 @@
 # Octavius Studio — Native Preview: Complete Session Handoff
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical document. The audible preview authority is now the native `AudioSession` (`rust/engine/crates/octavius-playback/src/audio_session.rs`): render worker → 128-frame blocks → SPSC ring (default 2048 f ≈ 42.7 ms @ 48 kHz) → zero-DSP cpal callback. The Web Audio / "preview-mixer" path this document describes is dev/test-only. Specifically:
+> - **N27 remains OPEN.** The legacy render-once `CpalSink` — the path the 8328 ms / 710 ms logs came from — is still wired into `state.audio`, still drift-corrected by the playback clock (`playback_clock.rs:368-383`), and **its callback is not real-time safe** (per-callback `Vec` alloc + blocking `state` mutex, `audio_sink.rs:511, :458`). Fix direction is the AudioSession path.
+> - The recorded audio numbers in this document (2.6 s whole-project mix of the 18.22 s fixture; "audio play issued 8328 ms after intent") are from that single fixture, **hardware unrecorded**; no newer audio cost measurement exists.
+> - `batch_2b_stage_b_streaming_benchmark` (`audio_session.rs:5187-5317`) prints per-block µs / ring pressure / underruns but **its output was never archived anywhere**; the underrun counter (`StreamStats.underruns`) has never been persisted; A/V drift has never been measured on any hardware.
+> - Anywhere this document says "Web Audio preview" or implies a threaded Web Audio graph, read "native AudioSession is live; TS mirror is dev/test-only".
+
 **Written:** 21 Oct 2026
 **Repo:** `D:\Octavius_Studio_Native` (Windows, PowerShell, Tauri + React/Next + Rust)
 **Baseline commit:** `534fd988` → **HEAD `681218af`** → **179 commits** → **167 files**

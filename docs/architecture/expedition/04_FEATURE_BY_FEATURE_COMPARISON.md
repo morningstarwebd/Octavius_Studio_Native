@@ -7,6 +7,8 @@
 **Reference Project:** FilmCraft  
 **Date of Audit:** October 2026  
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical donor-vs-host snapshot. Its present-tense Octavius audio verdicts are corrected inline above (the doc predates the 28+-kind rack, the native `AudioSession` preview, and native BS.1770-4 loudness). Remaining truths as of 2026-11-09: **no buses, no submixes, no sends/ducking** (FilmCraft retains real advantages there); FilmCraft's `filmcraft-audio-dsp` is still unused; **no per-effect CPU costs, dropout rates, underrun telemetry, or min-spec hardware are measured anywhere in this repo**; only recorded audio cost numbers are the 18.22 s fixture whole-project mix ≈ 2.6 s CPU and the N27 buffer-load logs; hardware unrecorded. The "ADOPT FILMCRAFT" recommendation below was not executed and is reopened by this addendum, not endorsed.
+
 ---
 
 ## 1. Subsystem Deep-Dive Comparisons
@@ -112,16 +114,16 @@ FilmCraft:
 
 ### 7. Audio Processing and Mixing
 
-- **Octavius Implementation:**
+- **Octavius Implementation:** [2026-11-09: heavily grown since this writing — hand-written Rust rack in `ner-audio`; native `AudioSession` preview; BS.1770-4 loudness analysis; no FilmCraft adoption.]
   - Uses `symphonia` + `rubato` for audio decoding and resampling.
-  - Ported 8 rack stages in `rust/export/crates/audio/src/rack/` (Gain, EQ, Dynamics).
-  - Playback via `cpal`. Web fallback uses Web Audio API nodes.
+  - Ported 8 rack stages in `rust/export/crates/audio/src/rack/` (Gain, EQ, Dynamics). **[stale: 28+ kinds, see below.]**
+  - Playback via `cpal`. Web fallback uses Web Audio API nodes. **[2026-11-09: native `AudioSession` is the audible preview; Web Audio is dev/test-only.]**
 - **FilmCraft Implementation:**
   - `filmcraft-audio-dsp`: Comprehensive broadcast DSP crate. EBU R128 loudness metering, sidechain music ducking, convolution reverb, multiband compressor, de-clicking, parametric EQ.
   - Mixer: Full DAW mixing console (`MixerStrip`) with submixes, auxiliary sends, track volume/pan automation.
-- **Comparison & Verdict:**
-  - FilmCraft's audio DSP is professional broadcast quality; Octavius's audio capabilities are currently basic.
-- **Recommendation:** **ADOPT FILMCRAFT**. Replace Octavius's partial audio rack with `filmcraft-audio-dsp`.
+- **Comparison & Verdict:** [2026-11-09: stale on both sides — Octavius's rack now spans EQ family, compressor/gate/expander/limiter/tube/multiband dynamics, STFT NR, de-hum/de-click/fft filters, chorus/flanger/phaser, delay family, reverb (export + streaming live), speech-focus, saturation, BS.1770-4 loudness. FilmCraft overlap is now substantial in-kind, though FilmCraft's EBU R128 *delivery QC*, smart ducking, submix/send buses remain unimplemented in Octavius (there are no buses at all). No Octavius audio path has measured CPU cost, dropout data, or min-spec hardware verification.]
+  - FilmCraft's audio DSP is professional broadcast quality; Octavius's audio capabilities are currently basic. **[stale — see addendum above.]**
+- **Recommendation:** **ADOPT FILMCRAFT**. Replace Octavius's partial audio rack with `filmcraft-audio-dsp`. **[2026-11-09: NOT ADOPTED. All first-party DSP is hand-written scalar Rust; `filmcraft-audio-dsp` remains unused. The replace-vs-keep decision is reopened by this addendum, not endorsed.]**
 
 ---
 

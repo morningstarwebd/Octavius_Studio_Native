@@ -72,6 +72,13 @@ are renderer capability tiers. They measure different things.
    webaudio, export `ner-audio` refuses loudly), then convolution/studio
    reverb, multitap/analog delay, multiband/tube compressor, graphic/scientific
    EQ per matrix `missing-adoptable` audio rows.
+   **(2026-11-09: SUPERSEDED — all of the above are implemented in hand-written
+   Rust inside `ner-audio` (`rust/export/crates/audio/src/rack/`): chorus/flanger/phaser
+   (`modulation_and_filters.rs`), multitap/analog delay (`time_effects.rs`), multiband and
+   tube compressors, graphic EQ (31-band), scientific filter, convolution reverb (export,
+   `Reverb`) and streaming `ReverbLive` (live), delay, de-esser/de-hum/de-click,
+   speech-focus, saturation. None of this is FilmCraft-adopted; the matrix above is a
+   donor-adoption ledger, not the DSP state of the tree.)**
 4. Phase 6: shared temporal frame-access (neighbor frames + analysis cache) →
    remap Nearest/Blend/Flow (donor "optical flow" is blending — do not
    mislabel), reverse playback.

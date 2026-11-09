@@ -18,7 +18,9 @@ import {
 import type { ExportSnapshot, ExportClip, ExportTransition } from "../src/features/editor/render/export/types";
 import { CANONICAL_KEYFRAME_PROPERTIES } from "../src/features/editor/render/export/types";
 import { getFamily } from "../src/features/editor/transitions/family-map";
-import { resolveParameters } from "../src/features/editor/transitions/pipeline";
+import { resolveUniformBag } from "../src/features/editor/transitions/params";
+import { getTransitionDef } from "../src/features/editor/data/video-transitions";
+import { TRANSITION_DEFAULT_UNIFORMS } from "../src/features/editor/transitions/uniform-defaults";
 
 /** Mirrors the production mapping in render/export/snapshot.ts. */
 function makeTransition(overrides?: Partial<ExportTransition>): ExportTransition {
@@ -35,7 +37,7 @@ function makeTransition(overrides?: Partial<ExportTransition>): ExportTransition
     reverse: false,
     family: getFamily(kind) ?? "",
     shader: kind,
-    resolvedControls: resolveParameters(kind, {}),
+    resolvedControls: resolveUniformBag(getTransitionDef(kind), {}, TRANSITION_DEFAULT_UNIFORMS[kind]),
     ...overrides,
   };
 }

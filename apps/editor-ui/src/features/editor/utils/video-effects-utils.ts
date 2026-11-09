@@ -1,22 +1,18 @@
 /**
  * video-effects-utils.ts
- * ─────────────────────────────────────────────────────
- * ⚠️ DEPRECATED - This file is kept for legacy compatibility only.
- * 
- * The real color grading now happens in:
- *   - render/color-grading-pipeline.ts (GPU pipeline)
- *   - render/backends/webgl.ts (grading shaders)
- *   - render/effect-executor.ts (pass execution)
- * 
- * This file should ONLY be used for:
+ * CSS-filter string building for the TypeScript evaluation mirror
+ * used by the export snapshot and the caption preview.
+ *
+ * The REAL pixel pipeline for effects and grading is the native Rust
+ * engine (ner-renderer / ner-gpu). This module only produces CSS `filter`
+ * approximations (TS evaluation mirror and export metadata).
+ *
+ * Allowed uses:
  *   - Parameter normalization
  *   - Old-clip migration
- *   - CSS fallback for non-critical preview (when GPU unavailable)
- * 
- * DO NOT use this as the final grading truth.
  */
 
-import { getEffectDef, AppliedEffect } from "../data/video-effects";
+import { getEffectDef, isGpuCapable, AppliedEffect } from "../data/video-effects";
 import { isAudioEffectKind } from "../data/audio-effects";
 import {
   type LumetriColorParams,
@@ -442,15 +438,13 @@ export function mergeEffectFilter(
   return parts.join(" ");
 }
 
-// Split effects: GPU-capable go to WebGL path, CSS-only use filter strings
+// Split effects: GPU-capable kinds take the WebGL shader path, the rest use CSS filter strings
 export function splitEffectsByExecution(
   applied: AppliedEffect[]
 ): {
   gpu: AppliedEffect[];
   css: AppliedEffect[];
 } {
-  const { isGpuCapable } = require("../data/video-effects");
-  
   const gpu: AppliedEffect[] = [];
   const css: AppliedEffect[] = [];
 

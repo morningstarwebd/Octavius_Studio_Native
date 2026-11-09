@@ -1,5 +1,11 @@
 # Session Context — Octavius Native Preview
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical snapshot. The audible preview authority is now the native `AudioSession` (`rust/engine/crates/octavius-playback/src/audio_session.rs`): render worker → 128-frame blocks → SPSC ring (default 2048 f ≈ 42.7 ms) → zero-DSP cpal callback. Web Audio is dev/test-only. Specifically:
+> - **N27 remains OPEN** — the legacy `CpalSink` still performs a whole-project render on load and is still the drift-corrected legacy path (`playback_clock.rs:368-383`); its callback is not RT-safe (`audio_sink.rs:458, :511`). The 8328 ms figure in this document was re-verified as "still the only recorded buffer-load number" on 2026-11-09; **hardware unrecorded**.
+> - No per-effect CPU cost tables, dropout counters, underrun telemetry, min-spec hardware, or bus/track-level FX exist anywhere in this repo; `batch_2b_stage_b_streaming_benchmark` output was never archived.
+> - **A/V drift has never been measured**; the native session path has no drift correction.
+> - Measured render-pipeline numbers in this document (N20, N23, N27, N33, N35, N39, N44, etc.) are single-capture point values with hardware unrecorded; they are not reproducible baselines and were not re-measured on 2026-11-09.
+
 **Generated:** 20 Oct 2026
 **Repo:** `D:\Octavius_Studio_Native` (Windows, PowerShell, Tauri + React + Rust)
 **Baseline commit:** `534fd988`

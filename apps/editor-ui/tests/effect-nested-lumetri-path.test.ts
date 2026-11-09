@@ -10,12 +10,10 @@
  *      back);
  *   2. the panel write path and the Rust command write the NESTED branch —
  *      never a literal dotted key that would shadow the nested object;
- *   3. the browser preview merge writes the nested value too (a shallow
- *      spread used to let the nested object win over the animated value);
- *   4. a keyframe evaluated at the CLIP-LOCAL time (the clip's
+ *   3. a keyframe evaluated at the CLIP-LOCAL time (the clip's
  *      `display.from` offset included) resolves the nested value, and the
  *      half-frame epsilon still finds the keyframe at the playhead;
- *   5. undo / redo restores BOTH the parameter and its keyframe track.
+ *   4. undo / redo restores BOTH the parameter and its keyframe track.
  *
  * The native half of the round trip (the Rust evaluator resolving the same
  * dotted path against the nested params) is pinned by the Rust unit test in
@@ -47,7 +45,6 @@ import {
   updateLumetriPath,
 } from "../src/features/editor/engine/commands";
 import { getClipLocalTimeMs } from "../src/features/editor/engine/clip-time";
-import { mergeEffectParams } from "../src/features/editor/player/effect-param-override-context";
 import { sampleKeyValue, type KeyframeTrack } from "../src/features/editor/engine/keyframe-engine";
 
 const PARAM_PATH = "basicCorrection.whiteBalance.temperature";
@@ -166,29 +163,6 @@ test("the engine's effect update also writes the nested branch", () => {
   assert.equal(whiteBalance(params).tint, 7);
 });
 
-test("the browser preview merge writes the nested value", () => {
-  const overrides = new Map<string, Record<string, Record<string, unknown>>>();
-  overrides.set("clip-preview", { "fx-preview": { [PARAM_PATH]: 55 } });
-  const merged = mergeEffectParams(
-    { current: overrides } as never,
-    "clip-preview",
-    "fx-preview",
-    { basicCorrection: { whiteBalance: { temperature: 0, tint: 7 } } },
-  );
-  const wb = (merged.basicCorrection as Record<string, unknown>)
-    .whiteBalance as Record<string, unknown>;
-  assert.equal(
-    wb.temperature,
-    55,
-    "the animated value must replace the nested branch (a shallow spread let the nested object win)",
-  );
-  assert.equal(wb.tint, 7, "the sibling must survive the merge");
-  assert.ok(
-    !Object.prototype.hasOwnProperty.call(merged, PARAM_PATH),
-    "the merged params must not carry a literal dotted key",
-  );
-});
-
 test("a keyframe resolves the nested value at the clip-local time", () => {
   const { clipId, effectId } = seedClip("kf");
   const propertyId = makeEffectPropertyId(effectId, PARAM_PATH);
@@ -235,20 +209,6 @@ test("a keyframe resolves the nested value at the clip-local time", () => {
     "the keyframe must still be found half a frame away",
   );
   engineStore.dispatch(setPlayhead(1500));
-
-  // And the resolved value reaches the preview as a NESTED value.
-  const overrides = new Map<string, Record<string, Record<string, unknown>>>();
-  overrides.set(clipId, { [effectId]: { [propertyId.split(".").slice(2).join(".")]: value } });
-  const merged = mergeEffectParams(
-    { current: overrides } as never,
-    clipId,
-    effectId,
-    { basicCorrection: { whiteBalance: { temperature: 0, tint: 7 } } },
-  );
-  const wb = (merged.basicCorrection as Record<string, unknown>)
-    .whiteBalance as Record<string, unknown>;
-  assert.equal(wb.temperature, 50, "the animated value must reach the nested branch");
-  assert.equal(wb.tint, 7);
 });
 
 test("undo and redo restore both the parameter and its keyframe track", () => {

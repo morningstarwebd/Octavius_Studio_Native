@@ -13,7 +13,6 @@ import { useIsLargeScreen } from "@/hooks/use-media-query";
 import { useEngineDispatch, useEngineSelector, EngineProvider } from "./engine/engine-provider";
 import { engineStore, createEmptyProject } from "./engine/engine-core";
 import { setGlobalGrading } from "./engine/commands";
-import { createGradingEngine } from "./render/color-grading-engine";
 import { isNativeShell, reportBootReady } from "./bridge/native-event-bridge";
 import { nativePersistenceClient } from "./bridge/native-persistence-client";
 import { installNativeTransport, uninstallNativeTransport } from "./player/native-transport";
@@ -55,31 +54,6 @@ import PointerMediaDragLayer from "./drag/pointer-media-drag-layer";
 
 export { usePanelSelection };
 
-let gradingEngineInitialized = false;
-async function initializeGradingEngine(): Promise<boolean> {
-	if (gradingEngineInitialized) return true;
-	try {
-		const canvas = document.createElement("canvas");
-		canvas.width = 1920;
-		canvas.height = 1080;
-		const engine = createGradingEngine({
-			width: 1920,
-			height: 1080,
-			enableFloatTextures: true,
-			enableLinearProcessing: true,
-		});
-		const success = await engine.initialize(canvas);
-		if (success) {
-			gradingEngineInitialized = true;
-			console.log("✅ Color Grading Engine initialized");
-		}
-		return success;
-	} catch (error) {
-		console.error("❌ Failed to initialize grading engine:", error);
-		return false;
-	}
-}
-
 async function maybeMountAudioTestApi(): Promise<void> {
 	if (typeof window === "undefined") return;
 	if ((window as any).__audioTest) return;
@@ -115,10 +89,6 @@ function EditorShell() {
 		const stored = loadProjectFromStorage();
 		let project = stored ?? createEmptyProject();
 		project = validateProjectLumetri(project);
-
-		initializeGradingEngine().then((success) => {
-			console.log(success ? "🟢 Grading ready" : "⚠️ Grading fallback mode");
-		});
 
 		engineStore.dispatch({ type: "LOAD_PROJECT", payload: { project } });
 

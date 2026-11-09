@@ -1,5 +1,11 @@
 # Octavius Studio Native — End-to-End Low-Level Direct-Conversion Plan (Lifetime: agent.md)
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical conversion plan. Its audio directives are stale as written:
+> - "Audio: existing `ner-audio` rack; replace `schedule-webaudio.ts`, `preview-mixer.ts` WebAudio scheduling with native sink (`octavius-playback::audio_sink`)" — the Web Audio scheduling path was removed from the live spine; the audible preview is the native `AudioSession` (`audio_session.rs`), not `audio_sink.rs`. `preview-mixer.ts` is dev/test-only.
+> - "WebAudio" listed under REMOVE from shipped runtime — done in the P5 cleanup; the TS audio stack is a parity mirror only.
+> - The Slint/wgpu target itself is obsolete (the shipped architecture is Tauri + React). Nothing in this plan should be used as implementation guidance for audio.
+> - All performance figures in this document are pre-implementation speculation or single-capture logs with hardware unrecorded.
+
 > Lifetime rule: **Take the existing React+TypeScript video editor and convert it into Rust+Slint/wgpu,
 > preserving the existing product exactly. Do not redesign. Do not recreate. Do not build another editor.**
 > Target is **native desktop software, NOT a web app.**

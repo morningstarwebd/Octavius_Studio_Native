@@ -1,3 +1,4 @@
+"use client";
 // Part 1 of the split module (mechanical; logic unchanged).
 import ColorPicker from "@/components/color-picker";
 import { Input } from "@/components/ui/input";
@@ -14,9 +15,6 @@ import {
 	X,
 } from "lucide-react";
 import React, { useState, useEffect, useRef } from "react";
-
-"use client";
-
 export interface BackgroundSectionProps {
 	details: Record<string, any>;
 	onPropertyChange: (property: string | Record<string, unknown>, value?: any) => void;

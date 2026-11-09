@@ -7,6 +7,8 @@
 **Reference Project:** FilmCraft  
 **Date of Audit:** October 2026  
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical donor-vs-host snapshot. Present-tense Octavius audio claims are corrected inline where they carried specifics. Remaining truths as of 2026-11-09: loudness **is** measured natively (BS.1770-4, `ner-audio/src/analysis/loudness.rs`); EQ/dynamics/restoration/modulation/time effects are implemented hand-written in `ner-audio`; **smart ducking, sidechain, submixes, sends, and all multi-track DAW routing are still absent — there are no buses**; FilmCraft's `filmcraft-audio-dsp` remains unused. **No per-effect CPU costs, dropout rates, underrun telemetry, or min-spec hardware are measured anywhere in this repo.** Only recorded audio cost numbers: the 18.22 s fixture whole-project mix ≈ 2.6 s CPU and the N27 buffer-load logs; hardware unrecorded. The "ADOPT FILMCRAFT" recommendation below was not executed and is reopened by this addendum, not endorsed.
+
 ---
 
 ## 1. Categorization of FilmCraft Functionality Lacking in Octavius
@@ -73,7 +75,7 @@ graph TD
   - Dynamics: Multiband compressor, noise gate, expander, and de-clicker (`effects/`).
   - Smart Ducking: Automatically attenuates music beds when speech is detected on dialog tracks (`ducking.rs`).
   - Mixing Console: Multi-track mixer strips with master bus, submix tracks, auxiliary sends, and keyframed volume/pan automation.
-- **Octavius Status:** Basic audio playback via `cpal` with 8 partially ported rack stages; lacks loudness measurement, ducking, and DAW-style routing.
+- **Octavius Status:** Basic audio playback via `cpal` with 8 partially ported rack stages; lacks loudness measurement, ducking, and DAW-style routing. **[2026-11-09: STALE on loudness — BS.1770-4 integrated/short-term/momentary/LRA/true-peak analysis exists natively (`ner-audio/src/analysis/loudness.rs`) and runs on demand via `octavius_audio_analyze` / the analysis drawer (20 Hz tap). Still accurate: no ducking, no DAW-style routing — there are no buses/submixes/sends anywhere; mix is a fixed stereo additive sum of per-clip racks. "cpal playback" is now the native `AudioSession`.]**
 - **Potential Value:** **High**. Delivers broadcast-ready audio directly within the editor.
 - **Compatibility:** **High**. Crate is completely standalone with zero UI dependencies.
 

@@ -1,17 +1,8 @@
 /**
- * transitions/easing.ts — THE canonical transition easing contract.
+ * transitions/easing.ts - THE canonical transition easing contract.
  *
- * One implementation, four call sites. The engine, the preview context, the
- * WebGL transition engine and the legacy executor each used to carry their
- * OWN copy of these formulae, and they did not agree:
- *
- *   - `engine/transition-overlap.ts` and `engine/transition-context.ts` used
- *     the smoothstep `ease-in-out` (3t² − 2t³);
- *   - `render/transition-engine.ts` and `render/transition-executor.ts` used
- *     the QUADRATIC `ease-in-out` (`2t²` below the midpoint) — so the
- *     browser preview and the editor computed a different blend curve;
- *   - `render/transition-executor.ts` had no `spring` case at all, so an
- *     offered easing was silently coerced to linear.
+ * Used by `engine/transition-overlap.ts` (the project model the engine and
+ * the export snapshot both rely on).
  *
  * The Rust evaluator (`ner-evaluation/src/transition_eval.rs::apply_easing`)
  * is the native authority and uses the polynomial set below. This module is

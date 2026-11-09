@@ -1,12 +1,10 @@
+"use client";
 // Part 1 of the split module (mechanical; logic unchanged).
 import React, { useCallback } from "react";
 import { z } from "zod";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
-
-"use client";
-
 /* ── Zod introspection helpers ──────────────────────────────── */
 
 export type ZodLike = z.ZodTypeAny;

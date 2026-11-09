@@ -1222,6 +1222,7 @@ integration tests or real GUI/hardware tests. Micro-case count is not a finish l
 
 - [ ] **W12.1** Audio clock contract: no blocking work in the CPAL callback; specify the
       audio↔video↔timeline drift bound (replaces today's single 50 ms re-seek).
+      *(2026-11-09: re-verified STILL OPEN — the native `AudioSession` path has NO drift correction at all; the 50 ms re-seek exists only in `playback_clock.rs:368-383` against the legacy `CpalSink`. The legacy sink's callback allocates a Vec per callback and takes a blocking Mutex (`audio_sink.rs:458, :511`), so the "no blocking work in the CPAL callback" half is violated by the legacy path; only the new session path honors the no-DSP/no-alloc callback contract. A/V drift has never been measured on any hardware.)*
 - [ ] **W12.2** Typography semantics contract: rasterizer-independent, deterministic shaping over
       shipped fonts.
 - [ ] **W12.3** Color/render contract: working space, transfer fn, linear-vs-gamma op order,

@@ -1,9 +1,7 @@
+"use client";
 // Part 1 of the split module (mechanical; logic unchanged).
 import type { Track } from "../../engine/engine-core";
 import { createTrack, getTrackGroup, engineStore } from "../../engine/engine-core";
-
-"use client";
-
 export function assignLabels(tracks: Track[]) {
   const labels = new Map<string, { label: string; group: string }>();
   const groupOrder: { group: string; tracks: Track[] }[] = [];

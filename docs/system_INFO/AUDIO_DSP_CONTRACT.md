@@ -26,6 +26,20 @@ test vectors in §20 pass on both sides.
 
 ---
 
+## Verification addendum — 2026-11-09 (non-normative diagnostic record)
+
+Recorded by the 2026-11-09 audio engine re-audit; the binding sections above are unchanged (change control applies). Where this document and the running code diverge:
+
+1. **Preview authority is native, not Web Audio.** The audible preview is the `AudioSession` (`rust/engine/crates/octavius-playback/src/audio_session.rs`): render worker → 128-frame blocks → SPSC ring (default 2048 f ≈ 42.7 ms) → zero-DSP cpal callback. The §2 "Mechanism (preview)" column describes the TS parity mirror (`apps/editor-ui/src/features/editor/audio/`), which is dev/test-only.
+2. **Sample rate is fixed 48 kHz natively** (`SESSION_RATE`); §1's "Preview: the live `AudioContext` rate" applies to the TS mirror only.
+3. **§16 master stage steps 3–4 (QC pass; ceiling enforcement) are not implemented anywhere** — live playback applies master volume only; export sums clips and hands the mix to ffmpeg with no QC/true-peak/ceiling stage. The contract's removal of per-mix-sample soft clip (§16.1) *is* implemented (pure additive f32 sum, no soft clip).
+4. **§17 track-level effects (V1: NR on a track bus) are not implemented** — all effects are per-clip; no track bus exists anywhere in the codebase.
+5. **§18 "Analysis drawer: TS-only" is superseded** — the drawer taps the native session at 20 Hz (`TAP_INTERVAL_MS=50`, `audio-analysis-engine.ts`) and renders `ner_audio::analysis` results (BS.1770-4 LUFS/true-peak/LRA); the TS engines remain as fallback only.
+6. The §2/§3.6 default `τ = 15 ms` is DSP-internal and unchanged; the native *mailbox* slews Continuous param deliveries at a 20 ms time constant at block boundaries (`TAU_MS = 20.0`, `audio_session.rs`) — a transport detail, not a DSP change.
+7. **No performance figures in this document are measured.** The re-audit found zero benchmarked CPU costs for any effect on any hardware; `batch_2b_stage_b_streaming_benchmark` output has never been archived.
+
+---
+
 ## 1. Global conventions
 
 | Item | Value |

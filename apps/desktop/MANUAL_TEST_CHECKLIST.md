@@ -1,5 +1,7 @@
 # Manual side-by-side test — web (localhost:3000) vs Tauri shell (same URL, native window)
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Rows A6 ("Audio stays in sync ~10s") and E12/E14 ("Playhead smooth, no jitter/drift") remain valid as **manual** gates, but note: A/V drift has never been measured anywhere; the Tauri shell's native `AudioSession` path has no drift correction of its own (the 8 ms clock re-seeks only the legacy `CpalSink` at > 50 ms, `playback_clock.rs:368-383`); the web reference and the shell therefore use different audio engines and may legitimately differ at the drift you can hear. Any pass here is a human-ear verdict, not a measurement; no dropout/underrun telemetry exists to back it.
+
 > Phase 1 rule: FIRST priority is preserving the exact vis behaviors.
 > Do NOT fix, migrate, or rewire anything while testing. Record only.
 > The diff report at the bottom decides what gets implemented.

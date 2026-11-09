@@ -1,3 +1,4 @@
+"use client";
 // Part 1 of the split module (mechanical; logic unchanged).
 import React, { useState, useMemo, useCallback } from "react";
 import { cn } from "@/lib/utils";
@@ -10,9 +11,6 @@ import {
   isEffectDisabled,
 } from "../../data/video-effects";
 import { setDragData } from "@/components/shared/drag-data";
-
-"use client";
-
 export const EDIT_OBJECT = "EDIT_OBJECT";
 
 export const dispatch = (key: string, payload: { payload?: unknown; options?: unknown }) => {

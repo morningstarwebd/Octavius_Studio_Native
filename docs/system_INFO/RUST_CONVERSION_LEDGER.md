@@ -1,5 +1,12 @@
 # Rust Conversion Ledger — Octavius Studio Native
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical ledger (2026-09-17, read-only). Its audio verdicts are superseded or unverified as of this date:
+> - "fades consumed TS-only … or record gap" (audio-rack row, ~line 154) — **fades are implemented natively** (`apply_fades`/`apply_fades_block`, `rust/export/crates/audio/src/rack/automation_helpers.rs`); corrected inline.
+> - The live preview authority is the native `AudioSession`; "Web Audio mixer" statements in this ledger are dev/test-only history.
+> - "AUDIO_DSP_CONTRACT (binding) + CERTIFICATION_REPORT (5 certified effects)" remain binding for the TS mirror; the native rack conforms to the same contract (see `docs/system_INFO/PREVIEW_EXPORT_PARITY.md` §5, re-verified 2026-11-09).
+> - All performance figures in this ledger are single-capture logs with hardware unrecorded; nothing in this file should be read as measured audio CPU cost.
+> - Line numbers throughout are stale by construction; verify against the working tree before citing.
+
 > Purpose: single file preserving every detail gathered on what exists in TypeScript,
 > what already exists in Rust, and what must still be created to reach a fully
 > native system with zero functionality change.
@@ -151,7 +158,7 @@ Per family (params → kernel → gap):
 | Global grading | same params global | inspector + `grading-bridge.ts` | `grading.rs` CPU mirror exists | RUST-PARTIAL — preflight self-blocks it; decision: unblock (then test) or delete path |
 | CSS-FX catch-all (24) | lens-distortion, magnify, mirror, offset, spherize, turbulent-displace, twirl, wave-warp, fi-* | mapped params | `apply_css_fx` single chain | RUST-OK (approximations documented; long-shadow/echo-glow never reach pixels in either — record) |
 | GPU-only preview kinds | extract, sharpen, asc-cdl, lumetri (+rough CSS fallbacks for balance/directional/levels/unsharp/tint) | `GPU_CAPABLE_EFFECTS` (24) | executed natively | No action — capability routing stays TS (`player.tsx:69-91` skip logic) |
-| Audio rack (20) | gain, bass-treble, parametric-eq, compressor, limiter, gate/expander, de-esser, de-hum, delay, stereo-tools, NR, reverb, normalize, loudness, de-click, speech-focus, saturation, pitch-shift, volume, rate | `data/audio-effects.ts` + 33-control bandControls expansion | `rack.rs` per-stage DSP (see analysis) | RUST-PARTIAL — fix saturation mode bug (always soft-clip, `rack.rs:1542-1591` ignores param); verify tail-padding parity (`computeTailPadding` vs native tail); fades consumed TS-only — implement fade ramps natively (`audio-renderer.ts:334-345` math) or record gap |
+| Audio rack (20) | gain, bass-treble, parametric-eq, compressor, limiter, gate/expander, de-esser, de-hum, delay, stereo-tools, NR, reverb, normalize, loudness, de-click, speech-focus, saturation, pitch-shift, volume, rate | `data/audio-effects.ts` + 33-control bandControls expansion | `rack.rs` per-stage DSP (see analysis) | RUST-PARTIAL — fix saturation mode bug (always soft-clip, `rack.rs:1542-1591` ignores param); verify tail-padding parity (`computeTailPadding` vs native tail); fades consumed TS-only — implement fade ramps natively (`audio-renderer.ts:334-345` math) or record gap **[2026-11-09: fades ARE implemented natively — `apply_fades` in `rust/export/crates/audio/src/rack/automation_helpers.rs` (whole-buffer + `apply_fades_block`); claim stale]** |
 | Unknown kinds | skipped silently (preview) | — | `Err` loudly (export) | Intentional divergence — keep; ensure preflight message actionable |
 
 Effect controllers (sliders/params) — full per-effect control inventory (keys, types, defaults, min/max/step, animatable) is being deep-dived in the follow-up investigation (Section 9) and will be appended here per effect.

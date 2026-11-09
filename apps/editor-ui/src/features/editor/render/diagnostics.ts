@@ -812,11 +812,8 @@ export function initDiagnostics(): void {
   initLongTaskObserver();
   startMemoryMonitoring();
 
-  // Start sub-monitors (lazy imports to avoid circular deps)
-  import("./webgl-tracker").then((m) => m.webglTracker.startMonitoring()).catch(() => {});
+  // Live sub-monitor (lazy import to avoid circular deps)
   import("./raf-monitor").then((m) => m.rafMonitor.startMonitoring()).catch(() => {});
-  import("./media-monitor").then((m) => m.mediaMonitor.startMonitoring()).catch(() => {});
-  import("./phase-timer").then((m) => m.phaseTimer.startMonitoring()).catch(() => {});
 }
 
 // Auto-init on import (browser only)

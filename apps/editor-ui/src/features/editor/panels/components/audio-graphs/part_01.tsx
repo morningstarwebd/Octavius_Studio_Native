@@ -1,11 +1,9 @@
+"use client";
 // Part 1 of the split module (mechanical; logic unchanged).
 import React from "react";
 import { audioAnalysisEngine } from "../../audio-analysis-engine";
 import type { AudioAnalysisFrame } from "../../audio-analysis-engine";
 import { getLatestAnchor } from "../../../player/native-playhead-anchor";
-
-"use client";
-
 export const isNativePlaying = (): boolean => !!getLatestAnchor()?.playing;
 
 // ─── Shared canvas subscription helper ───────────────────────────────────────

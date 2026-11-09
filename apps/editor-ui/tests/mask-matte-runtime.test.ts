@@ -1,17 +1,11 @@
 /**
- * Matte runtime behaviour on the browser side:
- *  - luminance fold matches the Rust mask semantics;
- *  - a matte layer renders as an embedded image and ignores feather/affine;
- *  - the three-clock resolver mirrors `clip_eval::source_time`.
+ * Matte clock resolution (three-clock) — mirrors the Rust mask semantics.
+ * The browser matte-rendering chain that consumed the fold was removed with
+ * the dead browser preview path; the timebase resolver is shared with the
+ * rotoscope export bridge.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  defaultMatteSemantics,
-  matteCoverage,
-  matteLuminanceRgba,
-} from "../src/features/editor/player/mask/matte-luminance";
-import { getCombinedMaskStyle } from "../src/features/editor/player/mask/layer-spec";
 import {
   matteFrameIndex,
   matteTimeSeconds,
@@ -46,67 +40,6 @@ function matteMask(extra: Record<string, unknown> = {}) {
     ...extra,
   };
 }
-
-test("matte luminance applies invert/opacity exactly like the native fold", () => {
-  const s = defaultMatteSemantics();
-  assert.equal(matteCoverage(255, s), 1);
-  assert.equal(matteCoverage(0, s), 0);
-  assert.ok(near(matteCoverage(0, { ...s, opacity: 0.5 }), 0.5));
-  assert.ok(near(matteCoverage(255, { ...s, inverted: true }), 0));
-  assert.ok(near(matteCoverage(0, { ...s, inverted: true }), 1));
-  // Matte alpha "inverted" flips before mask semantics, as in the wire contract.
-  assert.ok(near(matteCoverage(255, { ...s, alpha: "inverted" }), 0));
-  // Subtract paints the complement.
-  assert.ok(near(matteCoverage(255, { ...s, subtract: true }), 0));
-  assert.ok(near(matteCoverage(0, { ...s, subtract: true }), 1));
-});
-
-test("luminance RGBA is opaque white-scaled and quantized", () => {
-  const rgba = matteLuminanceRgba(new Uint8Array([0, 128, 255]), defaultMatteSemantics());
-  assert.equal(rgba.length, 12);
-  assert.deepEqual(Array.from(rgba.slice(0, 4)), [0, 0, 0, 255]);
-  assert.deepEqual(Array.from(rgba.slice(4, 8)), [128, 128, 128, 255]);
-  assert.deepEqual(Array.from(rgba.slice(8, 12)), [255, 255, 255, 255]);
-});
-
-test("a matte layer embeds its frame and ignores feather", () => {
-  const style = getCombinedMaskStyle([matteMask()] as any, 320, 180, "clip-1", {
-    matteHref: () => "data:image/png;base64,AAAA",
-  });
-  const svg = decodeURIComponent(style.maskImage!.replace(/^url\("data:image\/svg\+xml,/, "").replace(/"\)$/, ""));
-  assert.ok(svg.includes('<image href="data:image/png;base64,AAAA"'));
-  assert.ok(svg.includes('preserveAspectRatio="none"'));
-  assert.ok(!svg.includes("feGaussianBlur"), "matte coverage has no feather band");
-  assert.ok(svg.includes("mix-blend-mode: lighten"));
-});
-
-test("a loading matte paints the transparent placeholder, never a stale frame", () => {
-  const svgOf = (mask: any) =>
-    decodeURIComponent(
-      getCombinedMaskStyle([mask], 320, 180, "clip-1").maskImage!
-        .replace(/^url\("data:image\/svg\+xml,/, "")
-        .replace(/"\)$/, ""),
-    );
-  // Normal opacity 100: coverage 0 → visibility 0 → black.
-  assert.ok(svgOf(matteMask()).includes("rgb(0,0,0)"));
-  // Inverted opacity 100: coverage 0 → visibility 1 → white.
-  assert.ok(svgOf(matteMask({ inverted: true })).includes("white"));
-  // Subtract paints the complement of the placeholder (white).
-  assert.ok(svgOf(matteMask({ combine: "subtract" })).includes("white"));
-});
-
-test("geometry and matte entries share the stack's combine/seed rules", () => {
-  const stack = [
-    matteMask({ id: "m1", combine: "subtract" }),
-    { ...matteMask({ id: "m2", matteSetId: undefined, inverted: true }), type: "oval", centerX: 50, centerY: 50, radiusX: 20, radiusY: 20, combine: "lighten" },
-  ];
-  const style = getCombinedMaskStyle(stack as any, 320, 180, "clip-1", { matteHref: () => "data:x" });
-  const svg = decodeURIComponent(style.maskImage!.replace(/^url\("data:image\/svg\+xml,/, "").replace(/"\)$/, ""));
-  // First mask is subtract → the union seed is white.
-  assert.ok(/<rect width="320" height="180" fill="white"\/>/.test(svg));
-  assert.ok(svg.includes("<ellipse"));
-  assert.ok(svg.includes('<image href="data:x"'));
-});
 
 test("source clock: trim, speed, reverse, LUT and clamp match the Rust mapping", () => {
   const trim = { from: 20_000, to: 80_000 };
