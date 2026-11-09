@@ -10,7 +10,10 @@
 2. `9d9082e4` — `refactor(split): harden oversized-file splitter and land video-transitions pilot`
 3. `2a69f1fb` — `refactor(split): pilot acceptance — migrated contract tests, Rust parity readers, dep discovery tool`
 4. `082cd775` — `fix(export): resolve donor path across flattened/nested filmcraft-main layouts`
-5. (this commit, pending — registry batch)
+5. `b96bc206` — `refactor(split): registry batch — 3 declarative-data catalogs modularized`
+
+**Module files created by the six splits: exactly 23** (added files only; excludes renames of existing `.ts` files):
+video-transitions 3 · lumetri-types 2 · css-keyframes 2 · media-effects 4 · project-system 4 · adopted-transitions 8.
 
 ## 1. What was done
 
@@ -55,9 +58,19 @@
 | Gate | Baseline | Final | Verdict |
 |---|---|---|---|
 | `pnpm typecheck` | 0 errors | **0 errors** | PASS |
-| `pnpm test` | 3863/3843/7 | 3863/**3844**/**6** | **0 new failures** (same 6 pre-existing as baseline; exit 1 non-blocking for this review — same as baseline) |
+| `pnpm test` | 3863/3843/7 | 3863/**3844**/**6** | **0 new failures** (same 6 pre-existing as baseline; exit 1 — same as baseline) |
+| `pnpm build` (Next.js production build) | — | **exit 0** | **PASS** |
+| `cargo check --all-targets` (rust/export workspace) | — | **exit 0** | **PASS** |
+| `pnpm lint:full` | exit 1 — pre-existing diagnostics in 8 unmodified files | exit 1 — **same 8 files** (all byte-identical to accepted base; this branch introduces **zero** lint diagnostics) | unchanged / no regression |
 | Biome (read-only) diagnostic kinds | n | **0 new kinds**; facades format-clean; parts carry relocated fingerprints unchanged in count | PASS |
-| Export surfaces | — | 12/12 · 32/32 · 7/7 · 1/1 · 1/1 · 7/7 — **identical** | PASS |
+| Export surfaces | — | 12/12 · 32/32 · 7/7 · 1/1 · 1/1 · 7/7 — identical | PASS |
+| Rust `integration-tests` (panel + param parity) | 0/4 + 6/8 (baseline) | **4/4 + 8/8** | **PASS** |
+| Benchmarks | — | **NOT RUN** (no benchmark infrastructure touched) |
+| Cargo full workspace | — | **NOT RUN** across the entire workspace (scoped to `integration-tests` gates; `cargo check --all-targets` runs clean on rust/export) |
+| `pnpm build` (Next.js) | — | **PASS** — exit 0 |
+| `cargo check --all-targets` | — | **PASS** — exit 0 (rust/export workspace) |
+| `pnpm lint:full` | exit 1 — 8 pre-existing drift files | exit 1 — same 8 files, byte-identical to base; **zero lint diagnostics introduced** |
+
 | Rust (`panel_parity` + `param_parity`) | 0/4 + 6/8 (baseline) → **4/4 + 8/8** | PASS |
 | Cargo full workspace | not run (out of budget; gates limited to affected targets) | **NOT RUN** — documented, not claimed |
 | Build (`next build`) | not applicable to layout-only diff | **NOT RUN** |
