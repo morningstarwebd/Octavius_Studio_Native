@@ -1,16 +1,10 @@
-/**
- * effect-executor.ts
- * ─────────────────────────────────────────────────────────────
- * Executes video effects using WebGL shaders.
- * Manages effect pass compilation and execution.
- * Now uses ColorGradingEngine for Lumetri effects.
- */
+// Part 1 of the split module (mechanical; logic unchanged).
+import type { EffectPass, EffectPassParams, RenderSize } from "../render-types";
+import { createWebGLBackend, type WebGLBackend } from "../backends/webgl";
+import { ColorGradingEngine, createGradingEngine } from "../color-grading-engine";
+import { applyCDLTransform, normalizeCDLParams, type CDLParams } from "../grading/asc-cdl";
+import { applyTintCanvasFallback } from "../grading/tint";
 
-import type { EffectPass, EffectPassParams, RenderSize } from "./render-types";
-import { createWebGLBackend, type WebGLBackend } from "./backends/webgl";
-import { ColorGradingEngine, createGradingEngine } from "./color-grading-engine";
-import { applyCDLTransform, normalizeCDLParams, type CDLParams } from "./grading/asc-cdl";
-import { applyTintCanvasFallback } from "./grading/tint";
 
 export interface EffectExecutionContext {
   backend: WebGLBackend;
@@ -285,7 +279,7 @@ export class EffectExecutor {
   }
 }
 
-const EFFECT_SHADER_MAP: Record<string, string> = {
+export const EFFECT_SHADER_MAP: Record<string, string> = {
   "gaussian-blur": `precision highp float;
     uniform sampler2D uTexture;
     uniform float uRadius;

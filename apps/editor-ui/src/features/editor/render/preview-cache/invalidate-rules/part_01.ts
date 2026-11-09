@@ -1,36 +1,9 @@
-/**
- * preview-cache/invalidate-rules.ts
- *
- * Smart invalidation rules for the preview cache.
- *
- * When the engine state changes (clip added/removed, effect toggled,
- * transition modified, etc.), we need to invalidate cached segments
- * that are now stale.  Instead of invalidating entire segments (which
- * can be 5-60s), we return the precise dirty time ranges so only the
- * affected sub-ranges need re-rendering.
- *
- * This enables partial re-bake: if an effect is toggled at 15s, only
- * the segment(s) covering that time are invalidated, not the entire
- * timeline.
- *
- * Rules:
- *   1. Clip display range change → invalidate the union of old and new ranges
- *   2. Effect added/removed/toggled → invalidate the clip's display range
- *   3. Transition added/removed/modified → invalidate the transition window
- *   4. Global grading toggled → invalidate everything
- *   5. Track order changed → invalidate everything (layering changed)
- *   6. Clip trim change → invalidate the clip's display range
- *   7. Clip transform change → invalidate the clip's display range
- *   8. Clip removed → invalidate the clip's old display range
- *   9. Keyframes changed → invalidate from the earliest changed keyframe frame
- *      to the clip's display end (the value is only wrong from the first
- *      changed keyframe onward; everything before it still renders correctly)
- */
+// Part 1 of the split module (mechanical; logic unchanged).
+import type { Clip, Project, Transition } from "../../../engine/engine-core";
+import type { InvalidateContext, SegmentCacheEntry } from "../types";
+import { hashSegment, clipsInRange, transitionsInRange } from "../hash";
+import { dbg } from "../../../utils/debug-logger";
 
-import type { Clip, Project, Transition } from "../../engine/engine-core";
-import type { InvalidateContext, SegmentCacheEntry } from "./types";
-import { hashSegment, clipsInRange, transitionsInRange } from "./hash";
-import { dbg } from "../../utils/debug-logger";
 
 // ---- Dirty range types ----
 
@@ -42,14 +15,14 @@ export interface DirtyRange {
 
 // ---- Helpers ----
 
-function clipRange(clip: Clip): { startMs: number; endMs: number } {
+export function clipRange(clip: Clip): { startMs: number; endMs: number } {
   return {
     startMs: clip.display.from,
     endMs: clip.display.to,
   };
 }
 
-function transitionRange(
+export function transitionRange(
   t: Transition,
   state: Project,
 ): { startMs: number; endMs: number } | null {
@@ -69,14 +42,14 @@ function transitionRange(
   }
 }
 
-function rangesOverlap(
+export function rangesOverlap(
   a: { startMs: number; endMs: number },
   b: { startMs: number; endMs: number },
 ): boolean {
   return a.startMs < b.endMs && b.startMs < a.endMs;
 }
 
-function expandRange(
+export function expandRange(
   range: { startMs: number; endMs: number },
   padMs: number,
 ): { startMs: number; endMs: number } {
@@ -101,7 +74,7 @@ function expandRange(
  * timeline) would re-bake frames that are provably still correct. We return the
  * first differing time and let the caller invalidate from there to the end.
  */
-function earliestChangedKeyframeMs(
+export function earliestChangedKeyframeMs(
   prev: Project,
   next: Project,
   clipId: string,
@@ -447,7 +420,7 @@ export async function invalidateOnEngineChange(
 
 // ---- Range merging ----
 
-function mergeDirtyRanges(ranges: DirtyRange[]): DirtyRange[] {
+export function mergeDirtyRanges(ranges: DirtyRange[]): DirtyRange[] {
   if (ranges.length === 0) return [];
 
   // Sort by start time.
@@ -472,7 +445,7 @@ function mergeDirtyRanges(ranges: DirtyRange[]): DirtyRange[] {
 
 // ---- Helpers ----
 
-function getNextDuration(state: Project): number {
+export function getNextDuration(state: Project): number {
   const seq = state.sequences?.[state.rootSequenceId];
   return seq?.duration ?? 0;
 }
@@ -508,34 +481,4 @@ export function findAffectedSegments(
     (s) =>
       s.startMs < dirtyRange.endMs && s.endMs > dirtyRange.startMs,
   );
-}
-
-/**
- * Given a dirty range and existing segment boundaries, compute the
- * minimal sub-ranges that need re-rendering.
- *
- * For example, if a dirty range is [10s, 20s] and segments are at
- * [0-15s, 15-30s], the sub-ranges are [10-15s, 15-20s].
- */
-export function computeSubRanges(
-  dirtyRange: DirtyRange,
-  segmentBoundaries: number[],
-): Array<{ startMs: number; endMs: number }> {
-  const subs: Array<{ startMs: number; endMs: number }> = [];
-  const sorted = [...segmentBoundaries].sort((a, b) => a - b);
-
-  // Find the first boundary >= dirtyRange.startMs.
-  let start = dirtyRange.startMs;
-  for (const b of sorted) {
-    if (b <= start) continue;
-    if (b >= dirtyRange.endMs) break;
-    subs.push({ startMs: start, endMs: b });
-    start = b;
-  }
-  // Final sub-range.
-  if (start < dirtyRange.endMs) {
-    subs.push({ startMs: start, endMs: dirtyRange.endMs });
-  }
-
-  return subs;
 }

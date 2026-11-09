@@ -374,16 +374,31 @@ def joined(lines, ranges):
     return "".join(out)
 
 def integrity_report(original_text, new_texts):
-    """Every non-blank original line must appear in the new texts (counts may
-    increase only by our synthetic lines)."""
+    """Every non-blank, non-import/non-export original line must appear in the
+    new texts (counts may increase only by our synthetic lines)."""
     def norm(l):
         l = re.sub(r"^pub\(in crate(::[A-Za-z0-9_:]+)?\) ", "", l)
         l = re.sub(r"^export ", "", l)
         return l
-    def skip(l):
-        return bool(re.match(r"^\s*(import\b|export\b|export\s+type\b)", l))
     from collections import Counter
-    orig = Counter(norm(l) for l in original_text.splitlines() if l.strip() and not skip(l))
+    filtered = []
+    depth = 0
+    for l in original_text.splitlines():
+        st = l.lstrip("\ufeff ").strip()
+        if depth:
+            depth += l.count("{") - l.count("}")
+            if depth <= 0:
+                depth = 0
+            continue  # inside a multi-line import/export statement
+        if st.startswith(("import", "export")):
+            depth = l.count("{") - l.count("}")
+            if depth <= 0:
+                depth = 0
+            continue  # single-line or opening of multi-line import/export
+        if not st:
+            continue
+        filtered.append(l)
+    orig = Counter(norm(l) for l in filtered)
     new = Counter(norm(l) for t in new_texts for l in t.splitlines() if l.strip())
     return [l for l, c in orig.items() if new[l] < c]
 
@@ -727,6 +742,37 @@ def transform_ts(file: Path, rel: str, cap: int, names):
             continue
         part_of.setdefault((name, is_type), ci)
 
+    # capture every comment block/section that sits in the file prefix
+    # (before the first non-import/non-export item) so they flow into the
+    # facade instead of disappearing
+    all_body_starts = [it["start"]["line"] - 1 for it in scan["items"]
+                       if it["kind"] not in ("import", "reexport")]
+    first_item = min(all_body_starts) if all_body_starts else 0
+    header_lines = []
+    i = 0
+    while i < first_item and i < len(lines):
+        st = _strip_for_boundary(lines[i])
+        if st == "":
+            i += 1
+            continue
+        if st.startswith(("import", "export")):
+            depth = lines[i].count("{") - lines[i].count("}")
+            i += 1
+            while depth > 0 and i < len(lines):
+                depth += lines[i].count("{") - lines[i].count("}")
+                i += 1
+            continue
+        # collect the whole comment block
+        while i < first_item and i < len(lines):
+            st = _strip_for_boundary(lines[i])
+            if st == "" or st.startswith(("//", "/*", "*", "@")):
+                header_lines.append(lines[i])
+                i += 1
+                continue
+            break
+    while header_lines and _strip_for_boundary(header_lines[-1]) == "":
+        header_lines.pop()
+
     # index: re-export EXACTLY the original module surface, grouped per part
     value_by_part: dict[int, list[str]] = {}
     type_by_part: dict[int, list[str]] = {}
@@ -748,7 +794,7 @@ def transform_ts(file: Path, rel: str, cap: int, names):
         lines_out = [f"\t{n}," + nl for n in names]
         return [f"{kw} {{" + nl, *lines_out, f'}} from "./{tgt}";' + nl]
 
-    idx = ["// Split module entry point (mechanical restructure — public API unchanged)." + nl]
+    idx = ["// Split module entry point (mechanical restructure — public API unchanged)." + nl] + list(header_lines)
     item_to_part_decl = {}  # local name -> declaring chunk idx (for local re-export lists)
     for ci, name, is_type, exported, is_def in decls_full:
         item_to_part_decl.setdefault(name, ci)
@@ -1125,6 +1171,20 @@ export const after = 1;
             check("ts: CRLF line endings preserved", all("\r\n" in read_text_preserve(f) for f in parts))
         else:
             check("ts: CRLF line endings preserved", False)
+
+        # --- TS: file-header doc comment is preserved (attached to facade)
+        p = _write_fixture(
+            fx, "apps/editor-ui/src/headdoc.ts",
+            "/**\n * headerdoc comment block describing the file.\n * spanning multiple lines.\n */\n\n"
+            + "".join(f"export const X{i} = {i};\n" for i in range(20)))
+        stats = _run_single_split(p, fx, max_lines=10)
+        if stats["split"] == 1:
+            facade = read_text_preserve(fx / "apps/editor-ui/src/headdoc/index.ts")
+            check("ts: file-header doc comment preserved in facade",
+                  "headerdoc comment block" in facade and "spanning multiple" in facade)
+        else:
+            check("ts: file-header doc comment preserved in facade", False,
+                  f"split failed: {stats['failed']}")
 
         # --- TS: a declaration name mentioned only in a comment must NOT trigger a sibling import
         comment_pad = "\n".join(f"export const PAD{i} = {i};" for i in range(24))

@@ -1,22 +1,10 @@
+// Part 1 of the split module (mechanical; logic unchanged).
 import { engineStore } from "@/features/editor/engine/engine-core";
-import { CAPABILITIES } from "./capability-map";
-import { ANIM_KEYS } from "./tools/animation-tools";
-/**
- * Slash-command layer.
- *
- * Slash commands are DETERMINISTIC ALIASES over the existing AI tools — they do
- * NOT implement any editing logic of their own. `/delete last clip` resolves to
- * the same `delete_clip` tool with `clipId: "last clip"`, which then goes through
- * the exact same semantic resolver, the same approval policy (APPROVAL_REQUIRED_TOOLS),
- * and the same tool .execute() that a natural-language request would.
- *
- * The trailing text after the command name is passed straight through as the
- * tool's primary reference argument, so positional/semantic references
- * ("last clip", "on V1", "at 32s") work identically whether typed or spoken.
- */
-import { parseTimeMs } from "./tools/semantic-resolve";
-import { BLEND_MODES } from "./tools/style-tools";
-import { isSilenceIntensity } from "./tools/silence-modes";
+import { ANIM_KEYS } from "../tools/animation-tools";
+import { parseTimeMs } from "../tools/semantic-resolve";
+import { BLEND_MODES } from "../tools/style-tools";
+import { isSilenceIntensity } from "../tools/silence-modes";
+
 
 /**
  * Current playhead in ms, for commands where "no time given" means "here".
@@ -24,12 +12,12 @@ import { isSilenceIntensity } from "./tools/silence-modes";
  * `/go` silently operated on time zero instead of where the user was looking —
  * a data-destroying surprise (split at 0, move the clip to 0).
  */
-function playheadMs(): number {
+export function playheadMs(): number {
 	return engineStore.getState().ui?.playheadTime ?? 0;
 }
 
 /** Case-insensitive lookup against a tool's enum values. */
-function matchEnum(
+export function matchEnum(
 	value: string,
 	values: readonly string[],
 ): string | undefined {
@@ -44,12 +32,12 @@ export type SlashCommand =
 	| { kind: "help"; reason?: string; suggestion?: string };
 
 /** Strip leading filler words that remain after a time token is removed. */
-function stripFiller(text: string): string {
+export function stripFiller(text: string): string {
 	return text.replace(/^(at|on|to|in|the)\s+/i, "").trim();
 }
 
 /** Pull the first time expression out of a string, returning ms and the remainder. */
-function pullTime(text: string): { ms: number | null; rest: string } {
+export function pullTime(text: string): { ms: number | null; rest: string } {
 	const timeMatch = text.match(
 		/(\d{1,3}:[0-5]?\d(?::[0-5]?\d)?)|\b(\d+(?:\.\d+)?\s*(?:ms|s|sec|secs|seconds|second))\b/i,
 	);
@@ -67,7 +55,7 @@ function pullTime(text: string): { ms: number | null; rest: string } {
 	return { ms, rest };
 }
 
-function pullAllTimes(text: string): { times: number[]; rest: string } {
+export function pullAllTimes(text: string): { times: number[]; rest: string } {
 	let rest = text;
 	const times: number[] = [];
 	for (;;) {
@@ -79,7 +67,7 @@ function pullAllTimes(text: string): { times: number[]; rest: string } {
 	return { times, rest };
 }
 
-const TOOLS: Record<
+export const TOOLS: Record<
 	string,
 	(rest: string) => { name: string; args: Record<string, unknown> }
 > = {
@@ -447,12 +435,12 @@ const TOOLS: Record<
 	},
 };
 
-const ENGINE: Record<string, "undo" | "redo"> = {
+export const ENGINE: Record<string, "undo" | "redo"> = {
 	undo: "undo",
 	redo: "redo",
 };
 
-const SETTINGS: Record<string, "model" | "provider"> = {
+export const SETTINGS: Record<string, "model" | "provider"> = {
 	model: "model",
 	models: "model",
 	provider: "provider",
@@ -492,63 +480,4 @@ export const SLASH_COMMAND_NAMES = [
 	...Object.keys(ENGINE),
 	...Object.keys(SETTINGS),
 	"help",
-];
-
-/**
- * Aliases that are COMPLETE on their own — they take no arguments, so Enter
- * should run them immediately instead of only completing them to "/alias ".
- * Without this, `/import` + Enter appeared to do nothing (the first Enter
- * completed the alias, the second ran it).
- */
-export const NO_ARG_SLASH_COMMANDS = new Set<string>([
-	"import",
-	"export",
-	"play",
-	"pause",
-	"stop",
-	"select-all",
-	"usage",
-	"context",
-	"skill",
-	"duck",
-	"undo",
-	"redo",
-	"undo-agent",
-	"redo-agent",
-	"help",
-	"?",
-]);
-
-/** True when `alias` is a complete command needing no further input. */
-export function isNoArgSlashCommand(alias: string): boolean {
-	return NO_ARG_SLASH_COMMANDS.has(alias.toLowerCase());
-}
-
-/** Command palette entries for the AI input dropdown (P5): alias → tool id + label. */
-export interface SlashPaletteEntry {
-	alias: string;
-	toolId: string;
-	description?: string;
-}
-
-export const SLASH_PALETTE: SlashPaletteEntry[] = [
-	...Object.keys(TOOLS).map((alias) => {
-		const { name } = TOOLS[alias]("");
-		return {
-			alias,
-			toolId: name,
-			description: CAPABILITIES.find((c) => c.id === name)?.label,
-		};
-	}),
-	...Object.keys(ENGINE).map((alias) => ({
-		alias,
-		toolId: `engine:${alias}`,
-		description: alias,
-	})),
-	...Object.keys(SETTINGS).map((alias) => ({
-		alias,
-		toolId: `settings:${alias}`,
-		description: alias,
-	})),
-	{ alias: "help", toolId: "help", description: "Show available commands" },
 ];

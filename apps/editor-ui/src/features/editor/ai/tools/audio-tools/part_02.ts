@@ -1,3 +1,5 @@
+// Part 2 of the split module (mechanical; logic unchanged).
+import { describeAudioDef, isAudioClip, validateAudioParams } from "./part_01";
 import {
 	AUDIO_EFFECTS,
 	defaultAudioParams,
@@ -19,113 +21,16 @@ import {
 	type KeyframeTrack,
 	addKeyframe,
 } from "@/features/editor/engine/keyframe-engine";
-/**
- * Audio tool suite — exposes the production audio DSP library
- * (data/audio-effects.ts: 22 production kinds) that was previously
- * unreachable by the agent, plus fades, loudness normalization and a
- * real ducking recipe built on the keyframe engine.
- */
 import { tool, zodSchema } from "ai";
 import { z } from "zod";
-import { requiresApproval } from "./approval-policy";
+import { requiresApproval } from "../approval-policy";
 import {
 	resolutionError,
 	resolveClipStrict,
 	resolveTrackStrict,
-} from "./resolve";
+} from "../resolve";
 import { dispatchEditorCommand, dispatchEditorCommands } from "@/features/editor/bridge/dispatch-facade";
 
-function controlOptionValues(control: { options?: unknown }):
-	| string[]
-	| undefined {
-	if (!Array.isArray(control.options)) return undefined;
-	return control.options.map((o) =>
-		typeof o === "string" ? o : (o as { value: string }).value,
-	);
-}
-
-function describeAudioDef(def: ReturnType<typeof getAudioEffectDef>) {
-	if (!def) return null;
-	return {
-		kind: def.kind,
-		name: def.name,
-		category: def.category,
-		status: def.status,
-		description: def.description,
-		keyframableParams: Object.keys(
-			(
-				AUDIO_EFFECTS.find((e) => e.kind === def.kind) as unknown as {
-					automationTargets?: Record<string, unknown>;
-				}
-			)?.automationTargets ?? {},
-		),
-		controls: (def.controls ?? []).map((c) => ({
-			key: c.key,
-			type: c.type,
-			label: (c as { label?: string }).label,
-			...(typeof (c as { min?: number }).min === "number"
-				? { min: (c as { min: number }).min }
-				: {}),
-			...(typeof (c as { max?: number }).max === "number"
-				? { max: (c as { max: number }).max }
-				: {}),
-			...(typeof (c as { default?: unknown }).default !== "undefined"
-				? { default: (c as { default: unknown }).default }
-				: {}),
-			...(controlOptionValues(c) ? { options: controlOptionValues(c) } : {}),
-			...((c as { requires?: Record<string, unknown> }).requires
-				? { requires: (c as { requires: Record<string, unknown> }).requires }
-				: {}),
-		})),
-	};
-}
-
-function validateAudioParams(
-	def: NonNullable<ReturnType<typeof getAudioEffectDef>>,
-	params: Record<string, unknown>,
-) {
-	for (const [key, value] of Object.entries(params)) {
-		const control = def.controls.find((c) => c.key === key);
-		if (!control) continue;
-		if (control.type === "range") {
-			const n = Number(value);
-			if (Number.isNaN(n))
-				return {
-					ok: false as const,
-					error: `Param "${key}" must be a number.`,
-				};
-			if (typeof control.min === "number" && n < control.min)
-				return {
-					ok: false as const,
-					error: `Param "${key}" must be >= ${control.min}.`,
-				};
-			if (typeof control.max === "number" && n > control.max)
-				return {
-					ok: false as const,
-					error: `Param "${key}" must be <= ${control.max}.`,
-				};
-		} else if (control.type === "select") {
-			const allowed = controlOptionValues(control);
-			if (allowed && !allowed.includes(String(value)))
-				return {
-					ok: false as const,
-					error: `Param "${key}" must be one of: ${allowed.join(", ")}.`,
-				};
-		} else if (control.type === "toggle") {
-			if (typeof value !== "boolean")
-				return {
-					ok: false as const,
-					error: `Param "${key}" must be a boolean.`,
-				};
-		}
-	}
-	return { ok: true as const };
-}
-
-function isAudioClip(clip: { type?: string }): boolean {
-	const t = (clip.type ?? "").toLowerCase();
-	return t === "audio" || t === "video"; // video clips carry audio too
-}
 
 export function buildAudioTools() {
 	return {
