@@ -128,7 +128,7 @@ pub static CLIP_PROPERTIES: &[PropertySchema] = &[
         since_schema: 1,
     },
     PropertySchema {
-        path: "clip.details.audio.fadeInMs",
+        path: "clip.details.fadeInMs",
         value_type: ValueType::Number,
         unit: Unit::Milliseconds,
         temporal: Some(TemporalSemantics {
@@ -144,7 +144,7 @@ pub static CLIP_PROPERTIES: &[PropertySchema] = &[
         since_schema: 1,
     },
     PropertySchema {
-        path: "clip.details.audio.fadeOutMs",
+        path: "clip.details.fadeOutMs",
         value_type: ValueType::Number,
         unit: Unit::Milliseconds,
         temporal: Some(TemporalSemantics {
@@ -159,14 +159,16 @@ pub static CLIP_PROPERTIES: &[PropertySchema] = &[
         transient: false,
         since_schema: 1,
     },
+    // Managed by EffectAdapter since Phase 3, Item 4 (fully merged, validated,
+    // restore-planned). Kept in sync with EFFECT_SCHEMA support level.
     PropertySchema {
         path: "clip.applied_effects",
         value_type: ValueType::Opaque,
         unit: Unit::Unitless,
         temporal: None,
-        collection_kind: Some(CollectionKind::OrderedStack),
+        collection_kind: Some(CollectionKind::OrderedEntityList),
         merge_policy: MergePolicy::OrderedSequence,
-        support_level: SupportLevel::PartiallySupported,
+        support_level: SupportLevel::FullySupported,
         identity: IdentityRule::EntityId,
         transient: false,
         since_schema: 1,
