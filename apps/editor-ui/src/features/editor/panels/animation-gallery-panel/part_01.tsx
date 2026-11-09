@@ -1,8 +1,7 @@
+"use client";
 // Part 1 of the split module (mechanical; logic unchanged).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { computeFrameBasedStyle, resolveGalleryAnimation } from "../../player/animated/css-keyframes";
-
-﻿"use client";
 
 export type AnimKind = {
   key: string;
