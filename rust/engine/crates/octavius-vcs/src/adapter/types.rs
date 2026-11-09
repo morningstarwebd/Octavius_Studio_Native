@@ -14,12 +14,23 @@ impl SubsystemId {
     pub const SEQUENCE: &'static str = "sequence";
     pub const TRACK: &'static str = "track";
     pub const CLIP: &'static str = "clip";
+    pub const CLIP_TRANSFORM: &'static str = "clip-transform";
     pub const TRANSITION: &'static str = "transition";
     pub const KEYFRAME: &'static str = "keyframe";
     pub const CAPTION: &'static str = "caption";
     pub const MARKER: &'static str = "marker";
     pub const EFFECT: &'static str = "effect";
+    pub const MASK: &'static str = "mask";
+    pub const FONTS: &'static str = "fonts";
+    pub const LIBRARY: &'static str = "library";
     pub const MEDIA: &'static str = "media";
+    pub const MARKERS: &'static str = "markers";
+
+    pub const AUDIO: &'static str = "audio";
+
+    pub const TEXT: &'static str = "text";
+
+    pub const COLOR_GRADING: &'static str = "color-grading";
 
     pub fn new(id: impl Into<String>) -> Self {
         Self(id.into())
