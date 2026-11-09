@@ -71,6 +71,9 @@ impl SequenceAdapter {
 }
 
 impl SubsystemAdapter for SequenceAdapter {
+    /// Sequence writes establish structure before entity-dependent adapters run.
+    fn write_order(&self) -> u32 { 0 }
+
     fn id(&self) -> SubsystemId { SubsystemId::new(SubsystemId::SEQUENCE) }
     fn capabilities(&self) -> CapabilitySet { CapabilitySet::all() }
     fn schema(&self) -> &'static [PropertySchema] { SEQUENCE_SCHEMA }
@@ -232,33 +235,48 @@ impl SubsystemAdapter for SequenceAdapter {
         let empty = serde_json::Map::new();
         let seqs_obj = s.payload.get("sequences").and_then(|v| v.as_object()).unwrap_or(&empty);
 
-        candidate.sequences.clear();
+        // Mutate existing sequences from owned state; absent-from-state ids
+        // are deletions; missing-from-candidate ids are created minimally.
+        // Un-owned persistent data (canvas, background) is never rebuilt.
         for (id, val) in seqs_obj {
             let name = val.get("name").and_then(|v| v.as_str()).unwrap_or("Sequence").to_string();
-            let fps = val.get("fps").and_then(|v| v.as_f64()).unwrap_or(30.0);
-            let duration = val.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let track_ids: Vec<String> = val.get("track_ids").and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
-                .unwrap_or_default();
-
-            let timebase = if let Some(tb) = val.get("timebase") {
-                if tb.is_null() { None }
-                else {
+            let fps = val.get("fps").and_then(|v| v.as_f64());
+            let duration = val.get("duration").and_then(|v| v.as_f64());
+            let track_ids: Option<Vec<String>> = val.get("track_ids").and_then(|v| v.as_array())
+                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect());
+            let timebase: Option<Option<SequenceTimebase>> = val.get("timebase").map(|tb| {
+                if tb.is_null() { None } else {
                     let num = tb.get("num").and_then(|v| v.as_u64()).map(|n| n as u32).unwrap_or(30);
                     let den = tb.get("den").and_then(|v| v.as_u64()).map(|d| d as u32).unwrap_or(1);
                     Some(SequenceTimebase { num, den })
                 }
-            } else { None };
+            });
 
-            candidate.sequences.insert(
-                id.clone(),
-                Sequence {
-                    id: id.clone(), name, duration, fps,
-                    canvas: CanvasSize { width: 1920, height: 1080 },
-                    track_ids, background: Default::default(), timebase,
-                },
-            );
+            match candidate.sequences.get_mut(id) {
+                Some(seq) => {
+                    seq.name = name;
+                    if let Some(v) = fps { seq.fps = v; }
+                    if let Some(v) = duration { seq.duration = v; }
+                    if let Some(v) = track_ids { seq.track_ids = v; }
+                    if let Some(v) = timebase { seq.timebase = v; }
+                }
+                None => {
+                    // TS-parity defaults (createEmptyProject): vertical 1080x1920, color #000000.
+                    candidate.sequences.insert(
+                        id.clone(),
+                        Sequence {
+                            id: id.clone(), name, duration: duration.unwrap_or(0.0), fps: fps.unwrap_or(30.0),
+                            canvas: CanvasSize { width: 1080, height: 1920 },
+                            track_ids: track_ids.unwrap_or_default(),
+                            background: octavius_core::model::Background { bg_type: "color".to_string(), value: "#000000".to_string() },
+                            timebase: timebase.flatten(),
+                        },
+                    );
+                }
+            }
         }
+        let keep: std::collections::HashSet<&str> = seqs_obj.keys().map(|k| k.as_str()).collect();
+        candidate.sequences.retain(|id, _| keep.contains(id.as_str()));
         Ok(())
     }
 
