@@ -38,12 +38,46 @@ fn test_truncated_object_detected_fail_closed() {
     let save = engine.save_version(&project, Some("Commit 1".into()), None, None).unwrap();
 
     let commit = engine.repo.read_commit(&save.commit_id).unwrap();
-    let snap_path = engine.repo.snapshot_path(&commit.snapshot_id);
+    let repo_root = dir.path().join(".octavius-vcs");
 
-    // Truncate snapshot file to 8 bytes
-    fs::write(&snap_path, b"{\"format").unwrap();
+    // Pre-Phase-5.1 snapshots: the legacy .snap file itself.
+    let legacy = engine.repo.snapshot_path(&commit.snapshot_id);
+    if legacy.exists() {
+        fs::write(&legacy, b"{\"format").unwrap();
+        let read_snap = engine.repo.read_snapshot(&commit.snapshot_id);
+        assert!(read_snap.is_err(), "Truncated snapshot must fail closed");
+        return;
+    }
+
+    // Chunked snapshots (Phase 5.1): corrupt the manifest first; then a chunk.
+    let manifest_path = repo_root.join(format!("objects/snapshot-manifests/{}.json", commit.snapshot_id));
+    assert!(manifest_path.exists(), "either a legacy snapshot or a chunked manifest must exist");
+    let original_manifest = fs::read(&manifest_path).unwrap();
+    fs::write(&manifest_path, b"{\"format").unwrap();
     let read_snap = engine.repo.read_snapshot(&commit.snapshot_id);
-    assert!(read_snap.is_err(), "Truncated snapshot must fail closed");
+    assert!(read_snap.is_err(), "Truncated manifest must fail closed");
+    fs::write(&manifest_path, &original_manifest).unwrap();
+
+    // Find and truncate one chunk file.
+    let chunks_dir = repo_root.join("objects/chunks");
+    let mut chunk_path = None;
+    if let Ok(iter) = fs::read_dir(&chunks_dir) {
+        for e in iter.flatten() {
+            if let Ok(inner) = fs::read_dir(e.path()) {
+                for sub in inner.flatten() {
+                    chunk_path = Some(sub.path());
+                    break;
+                }
+            }
+            if chunk_path.is_some() { break; }
+        }
+    }
+    let chunk_path = chunk_path.expect("must have at least one chunk");
+    let original_chunk = fs::read(&chunk_path).unwrap();
+    fs::write(&chunk_path, b"\x00\x01\x02\x03\x04\x05\x06\x07").unwrap();
+    let read_snap = engine.repo.read_snapshot(&commit.snapshot_id);
+    assert!(read_snap.is_err(), "Truncated chunk must fail closed");
+    fs::write(&chunk_path, &original_chunk).unwrap();
 }
 
 #[test]
