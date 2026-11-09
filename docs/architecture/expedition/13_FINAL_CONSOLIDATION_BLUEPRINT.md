@@ -7,6 +7,8 @@
 **Reference Project:** FilmCraft  
 **Date of Audit:** October 2026  
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical consolidation blueprint. Its audio target-state ("Adopt `filmcraft-audio-dsp` … EBU R128, ducking, dynamics, EQ, multi-track bus routing") **was not executed**. As shipped: Octavius implements its own DSP (28+ kinds, hand-written Rust); BS.1770-4 loudness analysis exists natively; ducking, submixes, sends, bus routing, and FilmCraft's EBU R128 delivery-QC stage do not; the mix is a fixed stereo additive sum; FilmCraft's crate is unused. **No per-effect CPU costs, dropout rates, or min-spec hardware are measured anywhere in this repo.** This file should be read as donor-planning history, not current architecture.
+
 ---
 
 ## 1. Architectural Strategy & Blueprint Directives
