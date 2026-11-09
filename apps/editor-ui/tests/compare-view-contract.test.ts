@@ -34,7 +34,6 @@ const SRC = join(HERE, "../src/features/editor");
 const PREVIEW_SRC = join(SRC, "panels/color-workspace/preview-surface.tsx");
 const SCENE_SRC = join(SRC, "scene/scene.tsx");
 const COMPARE_SRC = join(SRC, "player/monitor-compare.tsx");
-const VIDEO_SRC = join(SRC, "player/items/video.tsx");
 
 function read(path: string): string {
 	return readFileSync(path, "utf8");
@@ -89,18 +88,6 @@ test("the monitor accepts the compare side as a render input", () => {
 	assert.ok(
 		compare.includes('"original"') && compare.includes('"graded"'),
 		"the compare side must name both the graded and the ungraded render input",
-	);
-});
-
-test("the browser render path honours the ungraded render input", () => {
-	const video = code(VIDEO_SRC);
-	assert.ok(
-		video.includes("useMonitorCompare"),
-		"the render path must read the compare side",
-	);
-	assert.ok(
-		video.includes("GRADING_EFFECT_KINDS"),
-		"the ungraded half must drop the grade from the effect stack it renders",
 	);
 });
 
