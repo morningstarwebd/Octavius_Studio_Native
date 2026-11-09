@@ -30,11 +30,38 @@ pub(crate) fn unmerge_clip(project: &mut Project, clip_id: &str) -> bool {
     let Some(track) = project.tracks.get(&src.track_id).cloned() else {
         return false;
     };
-    let children = match src.merged_clip_data {
+    let mut children = match src.merged_clip_data {
         Some(children) if !children.is_empty() => children,
         _ => return false,
     };
+    // merged_clip_data is display-ordered by construction; sort defensively so
+    // the boundary mapping (entrance -> first, exit -> last) stays sound.
+    children.sort_by(|a, b| {
+        a.display
+            .from
+            .partial_cmp(&b.display.from)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let first_child_id = children[0].id.clone();
+    let last_child_id = children[children.len() - 1].id.clone();
 
+    // Plan the transition remap BEFORE any mutation (fail-closed on ambiguity).
+    let transition_plan = match plan_transition_actions(project, |id, role| {
+        if id == clip_id {
+            match role {
+                TransitionRole::Entrance => EndpointMap::Retarget(first_child_id.clone()),
+                TransitionRole::Exit => EndpointMap::Retarget(last_child_id.clone()),
+            }
+        } else {
+            EndpointMap::Identity
+        }
+    }) {
+        Ok(p) => p,
+        Err(TransitionRetargetError::Ambiguous { .. }) => return false,
+    };
+    // Partition the merged clip's keyframe bag across the restored children.
+    let merged_bag = project.keyframes_by_clip.remove(clip_id);
+    let partitions = partition_keyframe_values_multi(merged_bag.as_ref(), &children);
     let mut new_clip_ids: Vec<String> = track
         .clip_ids
         .iter()
@@ -61,6 +88,10 @@ pub(crate) fn unmerge_clip(project: &mut Project, clip_id: &str) -> bool {
     if let Some(t) = project.tracks.get_mut(&src.track_id) {
         t.clip_ids = new_clip_ids;
     }
+    for (id, bag) in partitions {
+        project.keyframes_by_clip.insert(id, bag);
+    }
+    apply_transition_actions(project, transition_plan);
     project.ui.selection = children.iter().map(|c| c.id.clone()).collect();
     true
 }
@@ -330,13 +361,31 @@ pub(crate) fn split_clip(project: &mut Project, clip_id: &str, split_time_ms: f6
     let left_group = is_multi.then(|| uuid::Uuid::new_v4().to_string());
     let right_group = is_multi.then(|| uuid::Uuid::new_v4().to_string());
     let mut selection = Vec::new();
-    for c in group_clips {
+    // Plan the transition boundary remap BEFORE mutating anything: an
+    // ambiguous mapping must reject the whole split atomically. Pieces take
+    // pre-generated ids so the plan can reference them.
+    let piece_ids: Vec<(String, String)> = group_clips
+        .iter()
+        .map(|_| (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string()))
+        .collect();
+    let transition_plan = match plan_transition_actions(project, |id, role| {
+        match group_clips.iter().position(|c| c.id == id) {
+            Some(i) => match role {
+                TransitionRole::Entrance => EndpointMap::Retarget(piece_ids[i].0.clone()),
+                TransitionRole::Exit => EndpointMap::Retarget(piece_ids[i].1.clone()),
+            },
+            None => EndpointMap::Identity,
+        }
+    }) {
+        Ok(p) => p,
+        Err(TransitionRetargetError::Ambiguous { .. }) => return false,
+    };
+    for (index, c) in group_clips.into_iter().enumerate() {
         let Some(original) = project.clips.remove(&c.id) else {
             continue;
         };
+        let (first_id, second_id) = piece_ids[index].clone();
         let delta = split_time_ms - original.display.from;
-        let first_id = uuid::Uuid::new_v4().to_string();
-        let second_id = uuid::Uuid::new_v4().to_string();
         let first = Clip {
             id: first_id.clone(),
             display: TimeRange {
@@ -385,6 +434,7 @@ pub(crate) fn split_clip(project: &mut Project, clip_id: &str, split_time_ms: f6
         selection.push(first_id);
         selection.push(second_id);
     }
+    apply_transition_actions(project, transition_plan);
     project.ui.selection = selection;
     true
 }
@@ -444,6 +494,31 @@ pub(crate) fn merge_clips(project: &mut Project, clip_ids: Vec<String>) -> bool 
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     let merged_id = uuid::Uuid::new_v4().to_string();
+    // Plan the transition boundary remap BEFORE any mutation (fail-closed).
+    let transition_plan = match plan_transition_actions(project, |id, role| {
+        if id == first.id {
+            match role {
+                TransitionRole::Entrance => EndpointMap::Retarget(merged_id.clone()),
+                TransitionRole::Exit => EndpointMap::Lost,
+            }
+        } else if id == second.id {
+            match role {
+                TransitionRole::Exit => EndpointMap::Retarget(merged_id.clone()),
+                TransitionRole::Entrance => EndpointMap::Lost,
+            }
+        } else {
+            EndpointMap::Identity
+        }
+    }) {
+        Ok(p) => p,
+        Err(TransitionRetargetError::Ambiguous { .. }) => return false,
+    };
+    // Merge the two adjacent clips' keyframe bags (second bag's times shift
+    // by the first half's span) into the compound clip.
+    let shift = second.display.from - first.display.from;
+    let first_bag = project.keyframes_by_clip.remove(&first.id);
+    let second_bag = project.keyframes_by_clip.remove(&second.id);
+    let merged_bag = merge_keyframe_values(first_bag, second_bag, shift);
     let merged = Clip {
         id: merged_id.clone(),
         clip_type: first.clip_type.clone(),
@@ -501,6 +576,10 @@ pub(crate) fn merge_clips(project: &mut Project, clip_ids: Vec<String>) -> bool 
     if let Some(t) = project.tracks.get_mut(&first.track_id) {
         t.clip_ids = new_clip_ids;
     }
+    if let Some(bag) = merged_bag {
+        project.keyframes_by_clip.insert(merged_id.clone(), bag);
+    }
+    apply_transition_actions(project, transition_plan);
     project.ui.selection = vec![merged_id];
     true
 }
