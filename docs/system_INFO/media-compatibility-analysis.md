@@ -111,7 +111,7 @@ jpeg, png, webp, bmp, tiff, gif, apng, raw (image kind returns dedicated `IMAGE_
 2. **LOG not auto-normalized** — Apple Log / S-Log / C-Log decode flat/desaturated; no color-management pipeline. Users apply LUT manually (color workspace has LUT + ASC CDL modes).
 3. **Color matrix guessing** — ffmpeg default may mis-detect BT.601 vs BT.709 on ProRes → slight color shift.
 4. **No HDR tone mapping** — HDR10/HLG exports washed-out (8-bit SDR pipeline).
-5. **Audio codec gap (the one exception)** — Symphonia `features = ["all"]` still excludes **AC3, E-AC3, DTS, TrueHD, WMA**. The format table overclaims `native: true` for these. Such audio is **silently skipped** at export (warn log; export continues). ProRes with PCM/AAC is fine.
+5. **Audio codec gap (the one exception)** — Symphonia `features = ["all"]` still excludes **AC3, E-AC3, DTS, TrueHD, WMA**. The format table overclaims `native: true` for these. Such audio is **silently skipped** at export (warn log; export continues). ProRes with PCM/AAC is fine. *(2026-11-09: flagged UNVERIFIED — the export decode chain falls back to the ffmpeg subprocess on any symphonia failure, so AC3/DTS/TrueHD decode via ffmpeg rather than being skipped; whether this specific claim still holds has not been re-tested. Symphonia itself indeed lacks those codecs; the fallback is the only reason they decode at all.)*
 6. **Interlaced footage** — no deinterlace filter in decode command → combing on DV/MPEG-2 sources.
 7. **VFR sources** — fps parsed from ffmpeg stderr average; variable-frame-rate phone/screen recordings can drift A/V.
 8. **Performance** — one ffmpeg subprocess per frame (3-attempt seek). Long-GOP H.264/HEVC exports are slow; ProRes all-intra is the good case.
