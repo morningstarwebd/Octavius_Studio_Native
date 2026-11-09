@@ -1,11 +1,15 @@
-//! History manipulation: Restore, Rollback, Cherry-pick, and Revert (§10.1, §10.8).
+//! History manipulation: Restore and Rollback (§10.1, §10.8).
+//!
+//! Phase 4 note: `cherry_pick` and `revert_commit` were re-implemented in
+//! `operations::delta_apply` (typed conflicts, resolution support, ancestry
+//! guards, first-parent multi-parent handling, staleness guards, dedicated
+//! TransactionTypes). The blind snapshot-op versions were removed by
+//! documented Phase 4 decision.
 
-use crate::merge::{three_way_merge, MergeResult};
-use crate::operations::save::{save_version, SaveVersionResult};
-use crate::repository::Repository;
+use crate::operations::save::save_version;
+use crate::repository::{refs_manifest::{RefsManifest, SafetyRef}, Repository};
 use crate::transaction::{RepoLock, TransactionManager, TransactionType};
 use octavius_core::model::Project;
-use std::fs;
 use std::io;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -64,15 +68,29 @@ pub fn rollback_branch(
         }),
     )?;
 
-    // Create safety reference before moving pointer backwards
-    let safety_dir = repo.root.join("refs").join("safety");
-    let _ = fs::create_dir_all(&safety_dir);
+    // Register the safety reference in the authoritative manifest before any
+    // projection synchronization runs (§10.1, §10.6). Replacing it with a raw,
+    // unregistered refs/safety file meant the next manifest save removed it.
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i64;
-    let safety_file = safety_dir.join(format!("rollback_{branch_id}_{now}.txt"));
-    let _ = octavius_format::atomic_write(&safety_file, current_head.as_bytes());
+    let safety_id = format!("rollback_{}_{}", branch_id, now);
+    {
+        let mut manifest = RefsManifest::load(&repo.root)?;
+        let old_gen = manifest.generation;
+        manifest.generation += 1;
+        manifest.safety.insert(
+            safety_id.clone(),
+            SafetyRef {
+                commit: current_head.clone(),
+                reason: format!("branch_rollback:{}", branch_id),
+                created_at: now,
+                expires_at: None,
+            },
+        );
+        manifest.save(&repo.root, Some(old_gen))?;
+    }
 
     // Update branch HEAD
     repo.update_branch_head(branch_id, target_commit_id, "rollback", Some("Rollback branch"))?;
@@ -99,105 +117,3 @@ pub fn rollback_branch(
     Ok(project)
 }
 
-/// Brings a single change from `source_commit_id` over to the active branch (Cherry-pick).
-pub fn cherry_pick(repo: &Repository, source_commit_id: &str) -> io::Result<SaveVersionResult> {
-    let active_branch = repo.get_head_branch()?;
-    let our_head_id = active_branch.head_commit_id.ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Active branch has no commits to cherry-pick onto",
-        )
-    })?;
-
-    let source_commit = repo.read_commit(source_commit_id)?;
-    if source_commit.parents.len() > 1 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!(
-                "Cannot cherry-pick merge commit '{}': multi-parent commits require explicit mainline parent specification (-m 1)",
-                source_commit_id
-            ),
-        ));
-    }
-    let source_parent_id = source_commit.parents.first().cloned();
-
-    let base_proj = if let Some(ref pid) = source_parent_id {
-        repo.read_snapshot(&repo.read_commit(pid)?.snapshot_id)?
-            .decode_project()?
-    } else {
-        octavius_core::model::create_empty_project("Empty")
-    };
-
-    let source_proj = repo
-        .read_snapshot(&source_commit.snapshot_id)?
-        .decode_project()?;
-
-    let our_proj = repo
-        .read_snapshot(&repo.read_commit(&our_head_id)?.snapshot_id)?
-        .decode_project()?;
-
-    let merge_res = three_way_merge(&base_proj, &our_proj, &source_proj);
-    match merge_res {
-        MergeResult::Clean { merged_project } => {
-            let msg = format!(
-                "Brought over changes from Version {} ({})",
-                source_commit.sequence_number,
-                &source_commit_id[..8.min(source_commit_id.len())]
-            );
-            save_version(repo, &merged_project, Some(msg), None, None)
-        }
-        MergeResult::Conflicted { .. } => Err(io::Error::other(
-            "Cherry-pick has conflicting changes that cannot be automatically applied",
-        )),
-    }
-}
-
-/// Undoes the changes introduced by `commit_id` by inverting the diff against its parent.
-pub fn revert_commit(repo: &Repository, commit_id: &str) -> io::Result<SaveVersionResult> {
-    let target_commit = repo.read_commit(commit_id)?;
-    if target_commit.parents.len() > 1 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!(
-                "Cannot revert merge commit '{}': multi-parent commits require explicit mainline parent specification (-m 1)",
-                commit_id
-            ),
-        ));
-    }
-    let parent_id = target_commit.parents.first().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Cannot revert initial commit (no parent)",
-        )
-    })?;
-
-    let base_proj = repo
-        .read_snapshot(&target_commit.snapshot_id)?
-        .decode_project()?;
-
-    let reverted_target = repo
-        .read_snapshot(&repo.read_commit(parent_id)?.snapshot_id)?
-        .decode_project()?;
-
-    let active_branch = repo.get_head_branch()?;
-    let our_head_id = active_branch.head_commit_id.unwrap_or_default();
-    let our_proj = repo
-        .read_snapshot(&repo.read_commit(&our_head_id)?.snapshot_id)?
-        .decode_project()?;
-
-    // Merge: Base is target_commit, Ours is current state, Theirs is parent (reverted target)
-    let merge_res = three_way_merge(&base_proj, &our_proj, &reverted_target);
-    match merge_res {
-        MergeResult::Clean { merged_project } => {
-            let msg = format!(
-                "Reverted Version {} ({})",
-                target_commit.sequence_number,
-                &commit_id[..8.min(commit_id.len())]
-            );
-            save_version(repo, &merged_project, Some(msg), None, None)
-        }
-        MergeResult::Conflicted { .. } => Err(io::Error::other(
-            "Revert has conflicts with subsequent edits",
-        )),
-    }
-}
