@@ -66,10 +66,33 @@ Tests #1–#6 are byte-string/source-location assertions unrelated to the pilot 
 mapping), `frontend-conventions` (transition-all call-site strings in history TSX).
 They fail identically on the untouched baseline. The restructuring does not touch them.
 
-## Verdict
+### (d) State after pilot acceptance + tests verification (this turn, 2026-11-09)
+
+| # | Command | Exit | Result |
+|---|---|---|---|
+| A1 | `node biome check` on the 3 generated files | **1** | facade clean; part files carry relocated pre-existing `format` fingerprint (1→2 paths, 0 new kinds); 4 noParameterAssign unchanged |
+| A2 | export surface check (Compiler API, backup facade vs new) | **0** | **12/12 identical** |
+| A3 | cyclic import scan | — | **NO CYCLES** (index→base/extended; extended→base; base→∅) |
+| B1 | `node --test tests/hsl-feather-contract.test.ts tests/degraded-transitions-parity.test.ts` (pre-split, updated paths) | **1** | **RED as expected** (paths don't exist) |
+| B2 | same, post-split | **0** | **9/9 PASS** |
+| B3 | Biome on 2 module dirs | **1** | 17 diagnostics, **0 new kinds** vs baselines (types filters/lint rule relocations + 1→2 format attribution) |
+| B4 | export surface check (both) | **0** | **lumetri-types 32/32 · css-keyframes 7/7 identical** |
+| B5 | cycle scan | — | **NO CYCLES** (post tool fix; comment-only name references no longer emit imports) |
+| B6 | `pnpm typecheck` | **0** | 0 errors |
+| B7 | `pnpm test` (full) | **1** | 3863 tests / 3844 pass / **6 fail** — same six pre-existing failures as baseline; **zero new** |
+| C1 | `source_path_deps.py` design + gate | — | blockers found: **2** (both video-transitions Rust parity readers); both migrated |
+| C2 | `cargo test -p integration-tests --test transition_panel_parity` (post-fix) | **0** | **4/4 PASS** |
+| C3 | `cargo test -p integration-tests --test transition_param_parity` (post-fix) | **101** | **6/8 PASS; 2 pre-existing donor-path failures** (PROVEN pre-existing via `git stash` on HEAD; unrelated) |
+| D-gate | dependency sweep of all 57 eligible `.ts` (`source_path_deps.py`) | — | **0 files meet Batch-1 criteria** (see EXCLUSIONS.md); **Batch 1 = 0 additional files by construction** |
+| E1 | `pnpm typecheck` (final) | **0** | 0 errors |
+| E2 | `pnpm test` (final) | **1** | 3863 tests / 3844 pass / **6 fail** — same six pre-existing; **zero new** |
+| E3 | Biome (read-only, full candidate files) | **1** | no new kinds; fingerprint set unchanged |
+
+## Verdict (revised)
 
 - New tsc diagnostics: **0**
-- New Biome diagnostic kinds: **0** (attribution of one `format` fingerprint widened — see KNOWN_ISSUES)
-- New test failures: **0**
-- Build regressions: **not applicable** (no build run; pilot is layout-only; `tsc` is the compile gate used)
-- Rust gates: **not applicable / not run**
+- New Biome diagnostic kinds: **0**
+- New TS/node test failures: **0**
+- Rust regressions introduced: **0** — two pre-existing donor-path failures remain (not caused by this work; baseline-proven)
+- Build regressions: **not applicable** (`tsc` is the compile gate used; no build-relevant sources changed)
+- Rust gates: **run and PASS for the aspects the pilot could affect** (4/4 panel parity)

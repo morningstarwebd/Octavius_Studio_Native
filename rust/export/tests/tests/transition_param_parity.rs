@@ -107,7 +107,11 @@ fn read(rel: &str) -> String {
 /// The panel is the SOURCE OF TRUTH: the registry is generated from it, so
 /// this is what the user can actually control.
 fn panel_controls() -> BTreeMap<String, BTreeSet<String>> {
-    let src = read("apps/editor-ui/src/features/editor/data/video-transitions.ts");
+    let src = [
+        read("apps/editor-ui/src/features/editor/data/video-transitions/transitions-base.ts"),
+        read("apps/editor-ui/src/features/editor/data/video-transitions/transitions-extended.ts"),
+    ]
+    .join("\n");
     let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     // The panel has three shapes:
     //   const X: VideoTransitionDef = { ... kind: "x", controls: [...] };

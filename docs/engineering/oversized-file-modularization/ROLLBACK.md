@@ -1,44 +1,29 @@
 # ROLLBACK
 
-## Recovery commands
+## Recovery commands (journaled restore; never deletes user-modified files)
 
 ```powershell
-# Undo an entire run (restores the originals listed in the journal, removes only
-# hash-verified files created by that run, keeps files modified after the split):
 py tools/split_oversized_files.py --restore <backup-dir>
-
-# Example (what was actually executed this pilot):
-py tools/split_oversized_files.py --restore .split_backup_20261109_110525
 ```
 
-Journal format: `<backup>/manifest.json` — original paths, created files with SHA-256,
-created directories. Restore is lossless for untouched outputs.
-
-## Backups from this pilot
+## Backups from this effort
 
 | Backup directory | Contents | Status |
 |---|---|---|
-| `.split_backup_20261109_110525` | journal + originals of the three pilot files (attempt #2) | Restore **completed 2026-11-09** — reverted lumetri-types, css-keyframes, video-transitions to byte-identical originals |
-| `.split_backup_20261109_111542` | journal + originals of `video-transitions.ts` (successful re-apply) | **Active** — holds the pristine original of the currently-split file |
+| `.split_backup_20261109_110525` | journal + originals of the three pilot files (attempt #2) | Restore executed 2026-11-09 (full pilot rollback); origins re-verified byte-identical |
+| `.split_backup_20261109_111542` | journal + original video-transitions.ts | **Active** — holds the pristine video-transitions original |
+| `.split_backup_20261109_113927` | journal + originals (first attempt at the two contract-blocked files) | Restore executed; originals re-verified before the re-split below |
+| `.split_backup_20261109_115356` | journal + originals (B splits with unfixed facade format) | Restore executed after generator fix |
+| `.split_backup_20261109_120749` | journal + originals (B splits, final state) | **Active** — holds pristine originals of currently-split lumetri-types.ts + css-keyframes.ts |
 
-The failing run from attempt #1 did not get far enough to write anything (fail-closed at baseline); it produced only `.split_report.json`.
+Restored originals were `git hash-object`-verified byte-identical to HEAD each time.
 
-## Rollbacks executed (with verification)
+## Rolls held today
 
-1. **`apps/editor-ui/src/features/editor/data/video-transitions.ts`** → restored, then **re-split** on attempt #3.
-2. **`apps/editor-ui/src/features/editor/engine/lumetri-types.ts`** → restored byte-identical (`git hash-object` == `git rev-parse HEAD:...`).
-3. **`apps/editor-ui/src/features/editor/player/animated/css-keyframes.ts`** → restored byte-identical (same check).
+- If any of video-transitions, lumetri-types, css-keyframes need undoing: `py tools/split_oversized_files.py --restore .split_backup_20261109_111542` (choice video-transitions) / `--restore .split_backup_20261109_120749` (choice for the other two) — created files removed by hash, originals copied back byte-identically.
+- Backup of environment/harness state (not tracked): the two patched Rust parity tests are part of the tree, not this journal.
 
-## Failed/not-applied-but-touched
+## Rules applied this cycle
 
-- `.split_backup_20261109_111542/apps/editor-ui/src/features/editor/data/video-transitions.ts` — pristine copy; restore path is `--restore .split_backup_20261109_111542` (verified working mechanics: journal-driven, hash-verified, refuse to delete user-modified outputs).
-
-## Rules for this project
-
-- Never delete a `.split_backup_*` directory during this task.
-- If a split file is modified after generation, `--restore` **keeps** it and only that file (reported, not silently dropped).
-- Restore does not touch unrelated files.
-
-## Outstanding recovery concerns
-
-- None beyond the two intentionally-rolled-back files (see `KNOWN_ISSUES.md` #1/#2) which are in **exact pristine condition** in both working tree and `HEAD`.
+- Never deleted a `.split_backup_*` directory.
+- Rolls are used against plan failures only (gates/integrity) — not to "clean up" unexpected results: the 2 Rust-gate failures were DIAGNOSED and the gate was FIXED at the source read site, then re-run, instead of rolled back blindly (the split itself was correct; the contract-discovery step had missed a file class).

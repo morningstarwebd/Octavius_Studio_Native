@@ -571,15 +571,28 @@ def _ts_chunk_greedy(body, cap):
 
 
 def _ts_prune_external_imports(body_text, import_items):
+    """Keep only external import blocks whose bindings appear in the body's
+    non-comment code. The import TEXT itself is preserved verbatim."""
+    body_scan = _strip_comments_for_scan(body_text)
     ext = []
     for (_s, _e, meta) in import_items:
         block = meta.get("text", "")
         bindings = list(meta.get("bindings", []))
-        keep = (not bindings) or any(re.search(rf"\b{re.escape(b)}\b", body_text) for b in bindings)
+        keep = (not bindings) or any(re.search(rf"\b{re.escape(b)}\b", body_scan) for b in bindings)
         if keep:
             ext.append(rewrite_relative_paths(block.rstrip("\n")))
     return ext
 
+
+def _strip_comments_for_scan(src: str) -> str:
+    """Comment-stripped text used ONLY for name-usage detection, never written
+    to disk. Mirrors the repo's contract-test comment stripping. Otherwise a
+    declaration referenced by name inside a comment or JSDoc text would emit a
+    spurious sibling import (and, for external imports, a keep of a binding the
+    code never uses)."""
+    no_block = re.sub(r"/\*[\s\S]*?\*/", " ", src)
+    no_line = re.sub(r"(^|[^:])//[^\n]*", r"\1 ", no_block, flags=re.M)
+    return no_line
 
 def _ts_build_parts(body, chunks, lines, external_imports, nl, total_names_hint):
     """Full assembly of parts from chunks. Sibling/cross-chunk imports are
@@ -630,13 +643,15 @@ def _ts_build_parts(body, chunks, lines, external_imports, nl, total_names_hint)
             fixed.append(ln)
         body_text = "".join(fixed)
 
+        body_scan = _strip_comments_for_scan(body_text)
+
         sib = []
         for dj in range(len(chunks)):
             if dj == ci:
                 continue
             used = {n for (dk, n, _t, _e, _d) in decls_full
                     if dk == dj and n != "default"
-                    and re.search(rf"\b{re.escape(n)}\b", body_text)}
+                    and re.search(rf"\b{re.escape(n)}\b", body_scan)}
             type_names = sorted({n for (dk, n, is_type, _e, _d) in decls_full
                                  if dk == dj and is_type and n in used})
             default_names = sorted({n for (dk, n, is_type, _e, is_def) in decls_full
@@ -725,6 +740,14 @@ def transform_ts(file: Path, rel: str, cap: int, names):
             continue
         (type_by_part if is_type else value_by_part).setdefault(ci, []).append(name)
 
+    # Grouped re-exports, emitted Biome-formatter style (tab-indented, one name
+    # per line, trailing comma). Single-name groups stay single-line.
+    def emit_group(kw, names, tgt):
+        if len(names) == 1:
+            return [f'{kw} {{ {names[0]} }} from "./{tgt}";' + nl]
+        lines_out = [f"\t{n}," + nl for n in names]
+        return [f"{kw} {{" + nl, *lines_out, f'}} from "./{tgt}";' + nl]
+
     idx = ["// Split module entry point (mechanical restructure — public API unchanged)." + nl]
     item_to_part_decl = {}  # local name -> declaring chunk idx (for local re-export lists)
     for ci, name, is_type, exported, is_def in decls_full:
@@ -738,6 +761,7 @@ def transform_ts(file: Path, rel: str, cap: int, names):
         exported_names = mm.get("names", [])
         local_names = mm.get("locals", [])
         is_type_only = bool(mm.get("isTypeOnly"))
+        kw = "export type" if is_type_only else "export"
         target = None
         for ln_ in local_names:
             if ln_ in item_to_part_decl:
@@ -745,17 +769,22 @@ def transform_ts(file: Path, rel: str, cap: int, names):
                 break
         if target is None:
             raise RuntimeError(f"local re-export list has no local declarations (span lines {s + 1}-{e + 1})")
-        joined_names = ", ".join(f"{l} as {x}" if l != x else l for l, x in zip(local_names, exported_names))
-        kw = "export type" if is_type_only else "export"
-        idx.append(f'{kw} {{ {joined_names} }} from "./{chunk_names[target]}";' + nl)
+        width_joined = ", ".join(f"{l} as {x}" if l != x else l for l, x in zip(local_names, exported_names))
+        if len(width_joined) <= 72:
+            idx.append(f'{kw} {{ {width_joined} }} from "./{chunk_names[target]}";' + nl)
+        else:
+            idx.append(f"{kw} {{" + nl)
+            for l, x in zip(local_names, exported_names):
+                idx.append((f"\t{l} as {x}," if l != x else f"\t{l},") + nl)
+            idx.append(f'}} from "./{chunk_names[target]}";' + nl)
     for ci in sorted(set(value_by_part) | set(type_by_part)):
         tgt = chunk_names[ci]
         vals = value_by_part.get(ci)
         types = type_by_part.get(ci)
         if vals:
-            idx.append(f'export {{ {", ".join(vals)} }} from "./{tgt}";' + nl)
+            idx.extend(emit_group("export", vals, tgt))
         if types:
-            idx.append(f'export type {{ {", ".join(types)} }} from "./{tgt}";' + nl)
+            idx.extend(emit_group("export type", types, tgt))
     if default_part is not None:
         idx.append(f'export {{ default }} from "./{chunk_names[default_part]}";' + nl)
 
@@ -1096,6 +1125,27 @@ export const after = 1;
             check("ts: CRLF line endings preserved", all("\r\n" in read_text_preserve(f) for f in parts))
         else:
             check("ts: CRLF line endings preserved", False)
+
+        # --- TS: a declaration name mentioned only in a comment must NOT trigger a sibling import
+        comment_pad = "\n".join(f"export const PAD{i} = {i};" for i in range(24))
+        p = _write_fixture(
+            fx, "apps/editor-ui/src/commentref.ts",
+            "export const SHARED = 1;\n" + comment_pad
+            + "\n// SHARED documents the shared helper for tooling\nexport const USAGE = 1;\n")
+        stats = _run_single_split(p, fx, max_lines=8)
+        if stats["split"] == 1:
+            import_lines = []
+            for f in (fx / "apps/editor-ui/src/commentref").glob("*.ts"):
+                if f.name == "index.ts":
+                    continue  # index re-exports the original surface by design
+                for ln in f.read_text(encoding="utf-8").splitlines():
+                    if ln.startswith(("import type", "import {")) and './part_' in ln:
+                        import_lines.append(ln)
+            check("ts: comment-only declaration reference emits no sibling import",
+                  len(import_lines) == 0, "; ".join(import_lines))
+        else:
+            check("ts: comment-only declaration reference emits no sibling import", False,
+                  f"split failed: {stats['failed']}")
 
         # --- Rust: pub visibility preserved via re-export glob (needs cargo)
         crate = """[package]

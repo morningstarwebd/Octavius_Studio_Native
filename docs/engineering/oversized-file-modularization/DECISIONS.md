@@ -43,6 +43,29 @@
 
 - **Decision:** `adopted-transitions.ts` was refused by the tool before writing because `ADOPTED_TRANSITIONS` (a single array literal) exceeds the 500-line budget; it requires a manual data-layout restructure (split the registry by category with a final spread), not a mechanical move. Reported as BLOCKED, not attempted.
 
+## D10. Generated facades must be Biome-clean (tool fix, not one-off edit)
+
+- **Decision:** facade re-exports are emitted tab-indented, one name per line, trailing comma (Biome `quoteStyle: double`, `indentStyle: tab`); single-name groups stay single-line. Implemented in `emit_group()` used by the TS generator; `video-transitions/index.ts` (committed hand-fixed at pilot) matches exactly what the tool now emits.
+- **Consequence:** every future split ships a format-clean facade; the partial-line-compensation problem found at pilot (1→3 format fingerprints) cannot recur from facades.
+
+## D11. Name-usage detection matches code, not comments
+
+- **Decision:** sibling-import and external-import pruning heuristics run on comment-stripped body text (`_strip_comments_for_scan`, mirrors the repo contract-test comment stripping).
+- **Why:** the css-keyframes split emitted a spurious `import { computeFrameBasedStyle }` purely because a JSDoc `*` comment mentions the name. tsc caught it only through the runtime cycle, not at compile time (both files compiled). A behavioral cycle check is now part of B-phase verification (`cycles*.py` used for every split).
+- **Consequence:** parts no longer import siblings for comment-only references; selftest 12/12 covers the fixture.
+
+## D12. Cross-language contract tests read TS by path — they ARE part of the verification chain
+
+- **Decision:** when a Rust or TS contract test reads a TS source file by literal path, the test follows the declaration to its new authoritative location(s); if the declaration is split, the read joins BOTH parts. Assertion logic, comment-stripping, and regexes are never modified.
+- **Evidence this cycle:** two front-end contract tests (`hsl-feather-contract`, `degraded-transitions-parity`) migrated identically; two Rust parity tests (`transition_panel_parity`, `transition_param_parity`) migrated the same way; `git stash` before/after proved the two `donor-path` failures pre-exist on HEAD and are unrelated.
+- **Consequence:** any future file split must run `source_path_deps.py` first; path-pinned files split only after read sites migrate. This is now a gate, not a preference.
+
+## D13. Batch 1 executed on zero additional files (authorized criteria exhausted)
+
+- **Decision:** after pilot + B, zero eligible `.ts` files > 500 lines in the authorized envelope (leaf utilities / data-independent, zero or trivially few dependencies, not rendering/WebGL/audio/playback/export/timeline/masks/Rust-integration domains, path-dependency-free, mechanically splittable) remain in the 276-file inventory. Full ledger in EXCLUSIONS.md.
+- **Alternatives rejected:** silently include forbidden-domain files to "fill" a 10-file quota; split single-array catalogs manually to meet the count; relax the criteria without the owner's explicit sign-off.
+- **Consequence:** authorization sections D–G produce no new splits and no new TS changes this cycle; the batch decision stands for the owner to re-authorize (e.g. allow registry-catalog files, allow manual data restructuring of adopted/media-effects/project-system, or allow indivisibility-exempt carve-outs).
+
 ## D9. Documentation as you go
 
 - **Decision:** `BASELINE.md` written before any split; `CHANGELOG.md` per operation; `FILE_INVENTORY.csv` machine-generated, never hand-counted; this file logs every non-obvious call.

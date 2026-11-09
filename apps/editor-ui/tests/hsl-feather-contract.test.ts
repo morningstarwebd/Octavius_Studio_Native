@@ -31,7 +31,9 @@ import { VIDEO_EFFECTS } from "../src/features/editor/data/video-effects";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, "../src/features/editor");
 
-const TYPES_SRC = join(SRC, "engine/lumetri-types.ts");
+// The `RefineParams` interface now lives in the split module's declaration part.
+// The module path is unchanged for imports; only the source-text location moved.
+const TYPES_SRC = join(SRC, "engine/lumetri-types/model.ts");
 const EFFECTS_SRC = join(SRC, "data/video-effects.ts");
 const WRAPPER_SRC = join(SRC, "render/gpu-video-wrapper.tsx");
 

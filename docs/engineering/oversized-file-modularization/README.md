@@ -1,9 +1,9 @@
 # Oversized File Modularization — Project Overview
 
 **Branch:** `chore/octavius-oversized-file-modularization`
-**Base:** `audio-effect-cleanup` @ `955ebbff2878477a7ba8a3ac3b2d741b1aab3d27` (this branch preserves all pre-existing work; `main` untouched)
+**Base:** `audio-effect-cleanup` @ `955ebbff` (this branch preserves all pre-existing work; `main` untouched)
 **Owner:** Octavius Studio native/editor codebase
-**Status:** Phase 0/1 (tool reliability + first controlled pilot) — STARTED 2026-11-09
+**Status:** Phase 2 (controlled batches) — 2026-11-09
 
 ## Why this exists
 
@@ -18,41 +18,45 @@ tertiary one.
 - **Changing:** file layout only. Declarations are moved verbatim (plus the minimum
   mechanical edits required to keep sibling modules linkable: forced top-level
   exports on part files, generated re-export façades, import rewrites).
-- **NOT changing:** runtime behavior, algorithms, data models, tests, public APIs,
+- **NOT changing:** runtime behavior, algorithms, data models, public APIs,
   build configuration, dependencies, feature flags, or any user-facing behavior.
+  Tests change ONLY where a source-text contract test must follow the module to
+  its new location (assertion logic unchanged — see DECISIONS.md D12).
 
-## Phases
+## Current state (2026-11-09)
 
-- Phase 0 — Tool inventory, exclusions, dry-run (done before this doc existed)
-- Phase 1 — Restructuring tool reliability hardening (AST-based TS parsing via the
-  TypeScript Compiler API; fail-closed gates; unified rollback/journal; fixture
-  self-tests 11/11 passing; integrity checks; CRLF preservation). See DECISIONS.md.
-- Phase 2 — TypeScript/TSX production source, in controlled batches. **Pilot of 3
-  files authorized and executed 2026-11-09; stopped after the pilot as instructed.**
-- Phase 3–7 — Rust engine, Rust export, tests, scripts, final audit (NOT STARTED).
-
-## Result of the authorized three-file pilot
-
-Three files were selected per the pilot criteria. Outcome:
-
-| File | Outcome |
+| Item | State |
 |---|---|
-| `apps/editor-ui/src/features/editor/data/video-transitions.ts` (738 lines) | **SPLIT** into `video-transitions/index.ts` + `transitions-base.ts` (492) + `transitions-extended.ts` (252). Public export surface byte-identical (12/12 entries). No new tsc/test/biome-kind diagnostics. |
-| `apps/editor-ui/src/features/editor/engine/lumetri-types.ts` (530 lines) | **ROLLED BACK** — repository source-text contract test pins the original path and its declaration text; split broke it. Restored byte-identical. |
-| `apps/editor-ui/src/features/editor/player/animated/css-keyframes.ts` (546 lines) | **ROLLED BACK** — same class of contract-test failure. Restored byte-identical. |
-
-Full details: `TEST_RESULTS.md`, `KNOWN_ISSUES.md`, `EXCLUSIONS.md`.
+| `video-transitions.ts` (738) | **SPLIT & VERIFIED** — `video-transitions/` module; facade 12/12 surface |
+| `engine/lumetri-types.ts` (530) | **SPLIT & VERIFIED** — `lumetri-types/` module; facade 32/32 surface; contract test re-pointed |
+| `player/animated/css-keyframes.ts` (546) | **SPLIT & VERIFIED** — `css-keyframes/` module; facade 7/7 surface; contract test re-pointed |
+| `data/adopted-transitions.ts` | **BLOCKED for automation** — single >500-line declaration |
+| front-end contract tests (2) | **migrated**, both GREEN |
+| Rust parity gate reads (2) | **migrated** — `transition_panel_parity` 4/4 PASS |
+| Batch 1 (authorized ≤10 files) | **0 additional files** — eligibility pool exhausted; ledger in `EXCLUSIONS.md` |
+| `pnpm typecheck` | **exit 0**, 0 errors |
+| `pnpm test` | **exit 1** — same 6 deterministic pre-existing failures as baseline; **zero new** (exit 1) |
+| Biome | **0 new diagnostic kinds**; facades format-clean |
+| Benchmarks | **NOT RUN** |
+| Rust | gates re-verified for the affected paths |
 
 ## Documents in this directory
 
-- `BASELINE.md` — repository state and baseline measurements before the pilot
-- `FILE_INVENTORY.csv` — machine-generated inventory (276 eligible `PENDING` + 250 watchlist rows; pilot files annotated)
-- `ARCHITECTURE_MAP.md` — new module layout for the split file
+- `BASELINE.md` — recorded pre-pilot baseline (branch, tsc 0 errors, 3863/3843/7, biome 20, Rust NOT RUN)
+- `FILE_INVENTORY.csv` — machine-generated; 3 VERIFIED / 1 BLOCKED / 522 PENDING incl 400–500 watchlist
+- `ARCHITECTURE_MAP.md` — all three split modules
 - `CHANGELOG.md` — chronological record of every operation
-- `DECISIONS.md` — architectural decisions and reasons
-- `TEST_RESULTS.md` — verification ledger (commands, exit codes, results)
-- `BENCHMARKS.md` — benchmarks (NOT RUN — see file)
-- `EXCLUSIONS.md` — files excluded/blocked and why
-- `ROLLBACK.md` — backup locations, restore commands, what was rolled back
-- `KNOWN_ISSUES.md` — unresolved issues, honestly recorded
-- `FINAL_REPORT.md` — engineering report for this pilot
+- `DECISIONS.md` — D1–D13 (facade rules, name-detection rule, contract-test rule, batch-exhaustion rule)
+- `TEST_RESULTS.md` — verification ledger (commands, exit codes, comparisons)
+- `BENCHMARKS.md` — benchmarks (NOT RUN)
+- `EXCLUSIONS.md` — standing exclusions + full Batch-1 rejection ledger (56 eligible .ts files, reasons)
+- `ROLLBACK.md` — backup inventory (5 backups, hash-verified restores)
+- `KNOWN_ISSUES.md` — open issues (#3–#10 unchanged; #12 pre-existing donor-path failures)
+- `FINAL_REPORT.md` — pilot acceptance + Batch 1 authorization report
+
+## What still blocks progress
+
+- Re-authorization for any further batch: every remaining eligible `.ts` violates
+  the authorized criteria (forbidden domains, indivisible single declarations, or
+  contract complexity). See `FINAL_REPORT.md` §7 for the specific relaxations the
+  owner could grant.
