@@ -1,3 +1,5 @@
+> **Verification — 2026-11-09 (audio engine re-audit).** The latency and error-bound figures in this ledger (ReverbLive 1024 f ≈ 21.3 ms wet-branch lag; Limiter streaming 240 f @ 5 ms/48 kHz, derived via `ceil`; EQ seek residue ≈ 7.3e-5; `SEEK_PREROLL_MAX_FRAMES = 96,000`; block parity 26/26) were re-checked against the current source and are accurate as written. All numbers in this document are **correctness bounds, not performance timings**: no CPU-time, dropout, or buffer-underrun measurements exist for any of these paths on any recorded hardware, and the underrun counter (`StreamStats.underruns`) has never been archived.
+
 # Preview vs Export — Audio Parity Ledger (Batch 2B Stage E)
 
 This document records exactly where the live preview path and the offline
