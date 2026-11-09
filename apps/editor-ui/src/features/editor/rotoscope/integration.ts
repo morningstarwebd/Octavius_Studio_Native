@@ -164,10 +164,10 @@ export function applyRotoscopeToTimeline(
   });
 
 
-  // 3. Stamp rotoscope provenance. The renderer (Phase 4) reads
+  // 3. Stamp rotoscope provenance. The renderer (native engine) reads
   //    rotoscopeMatteSetId + rotoscopeMatteVersion to composite the
-  //    IndexedDB-stored matte via player/items/roto-subject.tsx +
-  //    rotoscope/render/matte-source.ts; no server artifact is referenced.
+  //    IndexedDB-stored matte via rotoscope/render/matte-source.ts;
+  //    no server artifact is referenced.
 	void dispatchEditorCommand(
 		setClipRotoscopeFlags(subjectClipId, {
 			isRotoscopeSubject: true,
