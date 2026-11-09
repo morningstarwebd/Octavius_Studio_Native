@@ -1,0 +1,374 @@
+// Part 2 of the split module (mechanical; logic unchanged).
+import type { EasingPresetRef, InterpolationType, KeyValue, Keyframe, KeyframeHandle, KeyframeTrack } from "./part_01";
+import { EASE_PRESETS, addKeyframe, cubicBezier, ensureSorted, evaluatePresetProgress, lerp, segmentInterpolation } from "./part_01";
+
+
+/**
+ * Set a preset-based easing on one keyframe's OUTGOING segment.
+ * Pass `preset === null` to clear the preset and fall back to the
+ * track's previous interpolation.
+ */
+export function updateKeyframePreset(
+  track: KeyframeTrack,
+  id: string,
+  preset: EasingPresetRef | null,
+): KeyframeTrack {
+  return {
+    ...track,
+    keyframes: track.keyframes.map((k) => {
+      if (k.id !== id) return k;
+      if (preset === null) {
+        const { presetRef: _dropped, ...rest } = k;
+        // If this keyframe was in "preset" mode, revert to linear
+        const nextInterp: InterpolationType =
+          k.outgoingInterpolation === "preset" || k.interpolation === "preset"
+            ? "linear"
+            : k.interpolation;
+        return {
+          ...rest,
+          interpolation: nextInterp,
+          ...(k.outgoingInterpolation === "preset"
+            ? { outgoingInterpolation: "linear" as InterpolationType }
+            : k.outgoingInterpolation
+              ? { outgoingInterpolation: k.outgoingInterpolation }
+              : {}),
+        };
+      }
+      return {
+        ...k,
+        presetRef: { ...preset },
+        outgoingInterpolation: "preset",
+      };
+    }),
+  };
+}
+
+// ─── Copy/Paste + Snapping ───────────────────────────────────────────────────
+
+/** One copied keyframe; times are RELATIVE to the first copied keyframe. */
+export interface CopiedKeyframe {
+  /** Offset from the first keyframe in the copy set (ms). First is always 0. */
+  relTime: number;
+  value: KeyValue;
+  interpolation: InterpolationType;
+  handles?: KeyframeHandle;
+  outgoingInterpolation?: InterpolationType;
+  incomingInterpolation?: InterpolationType;
+  outHandle?: [number, number];
+  inHandle?: [number, number];
+  presetRef?: EasingPresetRef;
+}
+
+/**
+ * Extract keyframes (by id) as a relative-time copy set preserving values,
+ * interpolation and handles (spec §28). Returns null when nothing matches.
+ */
+export function copyKeyframes(track: KeyframeTrack, ids: string[]): CopiedKeyframe[] | null {
+  const picked = track.keyframes.filter((k) => ids.includes(k.id));
+  if (picked.length === 0) return null;
+  const sorted = ensureSorted(picked);
+  const base = sorted[0].time;
+  return sorted.map((k) => ({
+    relTime: k.time - base,
+    value: k.value,
+    interpolation: k.interpolation,
+    ...(k.handles ? { handles: k.handles } : {}),
+    ...(k.outgoingInterpolation ? { outgoingInterpolation: k.outgoingInterpolation } : {}),
+    ...(k.incomingInterpolation ? { incomingInterpolation: k.incomingInterpolation } : {}),
+    ...(k.outHandle ? { outHandle: k.outHandle } : {}),
+    ...(k.inHandle ? { inHandle: k.inHandle } : {}),
+    ...(k.presetRef ? { presetRef: k.presetRef } : {}),
+  }));
+}
+
+/**
+ * Paste a copy set into a track starting at `atTimeMs`. Existing keyframes at
+ * identical timestamps are replaced (canonical "one timestamp = one keyframe"
+ * rule). Mutates nothing — returns the new track.
+ */
+export function pasteKeyframes(
+  track: KeyframeTrack,
+  copied: CopiedKeyframe[],
+  atTimeMs: number
+): KeyframeTrack {
+  let next = track;
+  for (const c of copied) {
+    next = addKeyframe(next, {
+      time: Math.max(0, Math.round(atTimeMs + c.relTime)),
+      value: c.value,
+      interpolation: c.interpolation,
+      ...(c.handles ? { handles: c.handles } : {}),
+      ...(c.outgoingInterpolation ? { outgoingInterpolation: c.outgoingInterpolation } : {}),
+      ...(c.incomingInterpolation ? { incomingInterpolation: c.incomingInterpolation } : {}),
+      ...(c.outHandle ? { outHandle: c.outHandle } : {}),
+      ...(c.inHandle ? { inHandle: c.inHandle } : {}),
+      ...(c.presetRef ? { presetRef: c.presetRef } : {}),
+    });
+  }
+  return next;
+}
+
+export interface SnapOptions {
+  /** Frame grid (fps). Snap to nearest frame boundary. */
+  fps?: number;
+  /** Additional absolute candidate times (other keyframes, playhead…). */
+  candidates?: number[];
+  /** Tolerance for candidate snaps (ms). Default 100. */
+  toleranceMs?: number;
+}
+
+/**
+ * Snap a keyframe time (spec §29): first to any nearby candidate within
+ * tolerance, else to the frame grid. Operates purely in clip-local ms.
+ */
+export function snapKeyframeTime(timeMs: number, opts: SnapOptions): number {
+  const { fps, candidates, toleranceMs = 100 } = opts;
+
+  let best = timeMs;
+  let bestDist = Number.POSITIVE_INFINITY;
+  if (candidates && candidates.length > 0) {
+    for (const t of candidates) {
+      const d = Math.abs(t - timeMs);
+      if (d <= toleranceMs && d < bestDist) {
+        best = t;
+        bestDist = d;
+      }
+    }
+    if (bestDist <= toleranceMs) return best;
+  }
+
+  if (fps && fps > 0) {
+    const frameMs = 1000 / fps;
+    return Math.round(timeMs / frameMs) * frameMs;
+  }
+  return timeMs;
+}
+
+// ─── Speed Curve Integration (Time Remapping) ────────────────────────────────
+
+/** Numeric coercion for speed math (speed tracks are always numeric). */
+export function num(v: KeyValue): number {
+  return typeof v === "number" ? v : Number(v) || 0;
+}
+
+/**
+ * Compute cumulative source time by integrating the speed curve.
+ *
+ * speed values are percentages (100 = 1x). The integral is:
+ *   sourceTime(t) = integral from 0 to t of (speed(tau) / 100) d(tau)
+ *
+ * Uses trapezoidal numerical integration over keyframe segments.
+ * For linear interpolation, the integral is exact.
+ * For bezier/ease, we subdivide each segment into steps.
+ */
+export function computeSourceTimeAtFrame(
+  track: KeyframeTrack,
+  outputTimeMs: number,
+  stepsPerSegment: number = 16
+): number {
+  const { keyframes, defaultValue } = track;
+
+  // No keyframes: constant speed
+  if (!keyframes || keyframes.length === 0) {
+    return outputTimeMs * (defaultValue / 100);
+  }
+
+  const sorted = ensureSorted(keyframes);
+
+  // Before first keyframe: constant speed at first keyframe value
+  if (outputTimeMs <= sorted[0].time) {
+    return outputTimeMs * (num(sorted[0].value) / 100);
+  }
+
+  // After last keyframe: constant speed at last keyframe value
+  if (outputTimeMs >= sorted[sorted.length - 1].time) {
+    // Integrate up to last keyframe, then constant speed beyond
+    let accumulated = integrateUpTo(sorted, sorted[sorted.length - 1].time, defaultValue, stepsPerSegment);
+    const remaining = outputTimeMs - sorted[sorted.length - 1].time;
+    accumulated += remaining * (num(sorted[sorted.length - 1].value) / 100);
+    return accumulated;
+  }
+
+  return integrateUpTo(sorted, outputTimeMs, defaultValue, stepsPerSegment);
+}
+
+/** Integrate speed curve from 0 to targetTimeMs */
+export function integrateUpTo(
+  sorted: Keyframe[],
+  targetTimeMs: number,
+  defaultValue: number,
+  stepsPerSegment: number
+): number {
+  let accumulated = 0;
+
+  // Before first keyframe
+  if (targetTimeMs <= sorted[0].time) {
+    return targetTimeMs * (num(sorted[0].value) / 100);
+  }
+
+  // Integrate segment before first keyframe (constant speed)
+  accumulated += sorted[0].time * (num(sorted[0].value) / 100);
+
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const k0 = sorted[i];
+    const k1 = sorted[i + 1];
+
+    if (k0.time >= targetTimeMs) break;
+
+    const segmentEnd = Math.min(k1.time, targetTimeMs);
+    const segmentDuration = segmentEnd - k0.time;
+    if (segmentDuration <= 0) continue;
+
+    const interp = segmentInterpolation(k0);
+
+    if (interp === "hold") {
+      // Hold: constant speed at k0 value
+      accumulated += segmentDuration * (num(k0.value) / 100);
+    } else if (interp === "linear") {
+      // Linear: integral of lerp is exact (trapezoid)
+      const speed0 = num(k0.value) / 100;
+      const speed1 = lerp(num(k0.value), num(k1.value), (segmentEnd - k0.time) / (k1.time - k0.time)) / 100;
+      accumulated += segmentDuration * (speed0 + speed1) / 2;
+    } else {
+      // Bezier/ease: subdivide into steps
+      const steps = stepsPerSegment;
+      const dt = segmentDuration / steps;
+      let prevSpeed = num(k0.value) / 100;
+
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
+        // Sample the interpolation curve
+        let y: number;
+        if (interp === "bezier") {
+          const outH = k0.outHandle ?? k0.handles?.out ?? [0.42, 0];
+          const inH = k1.inHandle ?? k0.handles?.in ?? [0.58, 1];
+          y = cubicBezier(t, outH[0], outH[1], inH[0], inH[1]);
+        } else if (interp === "preset") {
+          y = evaluatePresetProgress(k0.presetRef?.id ?? "linear", k0.presetRef?.params, t);
+        } else {
+          const preset = EASE_PRESETS[interp] || EASE_PRESETS["linear"];
+          y = cubicBezier(t, preset[0], preset[1], preset[2], preset[3]);
+        }
+        const curSpeed = lerp(num(k0.value), num(k1.value), y) / 100;
+        accumulated += dt * (prevSpeed + curSpeed) / 2;
+        prevSpeed = curSpeed;
+      }
+    }
+  }
+
+  return accumulated;
+}
+
+/**
+ * Build a lookup table mapping output frame number to source time (ms).
+ * Index i = output frame, value = source time in milliseconds.
+ * This is O(1) per frame during playback.
+ */
+export function buildSourceTimeLUT(
+  track: KeyframeTrack,
+  outputDurationMs: number,
+  fps: number
+): Float64Array {
+  const totalFrames = Math.ceil((outputDurationMs / 1000) * fps) + 1;
+  const lut = new Float64Array(totalFrames);
+
+  for (let frame = 0; frame < totalFrames; frame++) {
+    const outputTimeMs = (frame / fps) * 1000;
+    lut[frame] = computeSourceTimeAtFrame(track, outputTimeMs);
+  }
+
+  return lut;
+}
+
+/**
+ * Inverse of computeSourceTimeAtFrame: given a source time (ms), return the
+ * output/timeline time (ms) that produces it.
+ *
+ * Speed is always >= 0 so the mapping is monotonic non-decreasing and
+ * invertible by binary search. Handles:
+ *  - no keyframes (constant speed via defaultValue)
+ *  - before first / after last keyframe (constant speed at edge value)
+ *  - hold / linear / bezier / preset segments (via integrateUpTo)
+ */
+export function computeOutputTimeFromSourceTime(
+  track: KeyframeTrack,
+  sourceTimeMs: number,
+  outputDurationMs: number,
+  stepsPerSegment: number = 16,
+  epsMs: number = 0.5
+): number {
+  const { keyframes, defaultValue } = track;
+
+  if (sourceTimeMs <= 0) return 0;
+  if (outputDurationMs <= 0) return 0;
+
+  // No keyframes: constant speed — direct inversion.
+  if (!keyframes || keyframes.length === 0) {
+    const rate = (defaultValue as number) / 100;
+    if (Math.abs(rate) < 1e-9) return 0;
+    const out = sourceTimeMs / rate;
+    return Math.max(0, Math.min(out, outputDurationMs));
+  }
+
+  const maxSource = computeSourceTimeAtFrame(track, outputDurationMs, stepsPerSegment);
+  if (sourceTimeMs >= maxSource) {
+    // Source beyond the clip's available mapping — extrapolate at last-keyframe speed
+    // so the playhead clamps to clip end instead of jumping.
+    if (sourceTimeMs <= maxSource + 1e-9) return outputDurationMs;
+    const sorted = ensureSorted(keyframes);
+    const lastRate = num(sorted[sorted.length - 1].value) / 100;
+    if (Math.abs(lastRate) < 1e-9) return outputDurationMs;
+    const extra = (sourceTimeMs - maxSource) / lastRate;
+    return Math.max(0, Math.min(outputDurationMs + extra, outputDurationMs));
+  }
+
+  // Source before the integrated region — the binary search still works, but
+  // fast-path the before-first-keyframe linear region for precision.
+  const sorted = ensureSorted(keyframes);
+  if (sourceTimeMs <= sorted[0].time * (num(sorted[0].value) / 100) + 1e-9) {
+    const rate0 = num(sorted[0].value) / 100;
+    if (Math.abs(rate0) < 1e-9) return 0;
+    return Math.max(0, Math.min(sourceTimeMs / rate0, outputDurationMs));
+  }
+
+  // Binary search output time whose source equals target source.
+  let lo = 0;
+  let hi = outputDurationMs;
+  for (let iter = 0; iter < 40; iter++) {
+    const mid = (lo + hi) / 2;
+    const midSource = computeSourceTimeAtFrame(track, mid, stepsPerSegment);
+    const diff = midSource - sourceTimeMs;
+    if (Math.abs(diff) <= epsMs) return mid;
+    if (midSource < sourceTimeMs) lo = mid;
+    else hi = mid;
+    if (hi - lo <= epsMs) return (lo + hi) / 2;
+  }
+  return (lo + hi) / 2;
+}
+
+/**
+ * Binary-search a prebuilt source-time LUT for the output time that yields a
+ * given source time. Faster than computeOutputTimeFromSourceTime when a LUT
+ * is already available (e.g. preview rendering).
+ */
+export function invertSourceTimeLUT(lut: Float64Array, fps: number, sourceTimeMs: number): number {
+  if (lut.length === 0) return 0;
+  if (sourceTimeMs <= lut[0]) return 0;
+  if (sourceTimeMs >= lut[lut.length - 1]) return ((lut.length - 1) / fps) * 1000;
+  let lo = 0;
+  let hi = lut.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (lut[mid] < sourceTimeMs) lo = mid + 1;
+    else hi = mid;
+  }
+  // lo is first index >= sourceTimeMs — interpolate between lo-1 and lo for sub-frame precision.
+  if (lo === 0) return 0;
+  const s0 = lut[lo - 1];
+  const s1 = lut[lo];
+  const t0 = ((lo - 1) / fps) * 1000;
+  const t1 = (lo / fps) * 1000;
+  if (s1 === s0) return t0;
+  const f = (sourceTimeMs - s0) / (s1 - s0);
+  return t0 + f * (t1 - t0);
+}

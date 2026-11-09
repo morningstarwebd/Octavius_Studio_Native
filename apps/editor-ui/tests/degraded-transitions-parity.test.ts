@@ -36,9 +36,19 @@ function stripComments(src: string): string {
 }
 
 test("the TS flip animations are genuinely 3D rotateY (so native degradation is inherent)", () => {
-  const f = resolve(ROOT, "apps/editor-ui/src/features/editor/player/animated/css-keyframes.ts");
-  assert.ok(existsSync(f), "TS gallery source must exist");
-  const clean = stripComments(readFileSync(f, "utf8"));
+  const gallery = resolve(
+    ROOT,
+    "apps/editor-ui/src/features/editor/player/animated/css-keyframes/gallery-keyframes.ts",
+  );
+  const frameBasedStyle = resolve(
+    ROOT,
+    "apps/editor-ui/src/features/editor/player/animated/css-keyframes/frame-based-style.ts",
+  );
+  assert.ok(existsSync(gallery), "TS gallery source must exist");
+  assert.ok(existsSync(frameBasedStyle), "TS frame-based style source must exist");
+  const clean = stripComments(
+    readFileSync(gallery, "utf8") + "\n" + readFileSync(frameBasedStyle, "utf8"),
+  );
   // flipEntry: perspective(600px) rotateY(lerp(-35,0,spring(vt)))
   // flip:      perspective(600px) rotateY(t*360)
   assert.ok(/flipEntry[\s\S]{0,400}rotateY/.test(clean), "flipEntry must use 3D rotateY in TS");

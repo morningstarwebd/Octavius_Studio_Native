@@ -21,7 +21,7 @@
  */
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -30,7 +30,18 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const editor = join(HERE, "../src/features/editor");
 
 function source(path: string): string {
-	return readFileSync(join(editor, path), "utf8");
+	// Tolerate split modules: fall back to joining the split module directory.
+	try {
+		return readFileSync(join(editor, path), "utf8");
+	} catch {
+		const dir = path.replace(/\.tsx$|\.ts$/, "");
+		const children = readdirSync(join(editor, dir), { withFileTypes: true });
+		return children
+			.filter((d) => d.isFile() && /\.(ts|tsx)$/.test(d.name))
+			.sort()
+			.map((d) => readFileSync(join(editor, dir, d.name), "utf8"))
+			.join("\n");
+	}
 }
 
 // ─── 1. one gesture = one undo entry ─────────────────────────────────────────

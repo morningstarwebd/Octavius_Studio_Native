@@ -107,7 +107,11 @@ fn read(rel: &str) -> String {
 /// The panel is the SOURCE OF TRUTH: the registry is generated from it, so
 /// this is what the user can actually control.
 fn panel_controls() -> BTreeMap<String, BTreeSet<String>> {
-    let src = read("apps/editor-ui/src/features/editor/data/video-transitions.ts");
+    let src = [
+        read("apps/editor-ui/src/features/editor/data/video-transitions/transitions-base.ts"),
+        read("apps/editor-ui/src/features/editor/data/video-transitions/transitions-extended.ts"),
+    ]
+    .join("\n");
     let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     // The panel has three shapes:
     //   const X: VideoTransitionDef = { ... kind: "x", controls: [...] };
@@ -498,13 +502,9 @@ fn the_repository_has_a_donor_inventory_to_check_against() {
     // The donor inventory gate needs the donor's own registry. If the
     // donor folder is not present the other gates still run, but this one
     // cannot - so it is a hard requirement of the checkout.
-    let p: PathBuf =
-        repo_root().join("filmcraft-main/filmcraft-main/crates/project/src/vtransition.rs");
-    assert!(
-        p.is_file(),
-        "the donor transition inventory is missing: {}",
-        p.display()
-    );
+    let p: PathBuf = donor_vtransition_path();
+    // (kept for assertion parity with the original test)
+    assert!(p.is_file(), "the donor transition inventory is missing: {}", p.display());
 }
 
 // ── The Adopted catalogue ────────────────────────────────────────────────
@@ -514,8 +514,14 @@ fn the_repository_has_a_donor_inventory_to_check_against() {
 /// The file is `apps/editor-ui/src/features/editor/data/adopted-transitions.ts`
 /// and every row is a call to one of the three builders `ready(...)`,
 /// `partial(...)` or `pending(...)`.
+/// The catalog rows now live in the split module's family parts (same order).
 fn adopted_rows() -> Vec<(String, String, Option<String>)> {
-    let src = read("apps/editor-ui/src/features/editor/data/adopted-transitions.ts");
+    let src = [
+        read("apps/editor-ui/src/features/editor/data/adopted-transitions/catalog-base.ts"),
+        read("apps/editor-ui/src/features/editor/data/adopted-transitions/catalog-legacy.ts"),
+        read("apps/editor-ui/src/features/editor/data/adopted-transitions/catalog-extended.ts"),
+    ]
+    .join("\n");
     let mut rows = Vec::new();
     let bytes = src.as_bytes();
     let mut i = 0usize;
@@ -588,9 +594,34 @@ fn adopted_rows() -> Vec<(String, String, Option<String>)> {
     rows
 }
 
+/// The donor registry, resolved across both plausible layouts: this
+/// checkout imports `filmcraft-main/` flattened, while the upstream clone
+/// (nested) has the same crates under `filmcraft-main/filmcraft-main/`.
+/// Asserts with both candidates listed, never a silent guess.
+fn donor_vtransition_path() -> PathBuf {
+    const CANDIDATES: &[&str] = &[
+        "filmcraft-main/crates/project/src/vtransition.rs",
+        "filmcraft-main/filmcraft-main/crates/project/src/vtransition.rs",
+    ];
+    let root = repo_root();
+    for rel in CANDIDATES {
+        let p = root.join(rel);
+        if p.is_file() {
+            return p;
+        }
+    }
+    panic!(
+        "the donor transition inventory is missing. Checked (relative to repo root {}): {}",
+        root.display(),
+        CANDIDATES.join(", ")
+    );
+}
+
 /// The donor's own transition ids, from the donor's registry.
 fn donor_ids() -> std::collections::BTreeSet<String> {
-    let src = read("filmcraft-main/filmcraft-main/crates/project/src/vtransition.rs");
+    let src = std::fs::read_to_string(donor_vtransition_path()).unwrap_or_else(|e| {
+        panic!("cannot read the donor's vtransition.rs: {e}")
+    });
     let mut ids = std::collections::BTreeSet::new();
     // The donor's definitions are `tr("id", "Name", ...)`. The `fn tr(` at
     // the top of the file is the BUILDER, so the quote must follow the

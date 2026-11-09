@@ -22,6 +22,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import {
 	applyEffect,
@@ -84,14 +86,13 @@ test("effect builders are pure — no dispatch facade import in commands.ts", ()
 	// Lock 1 invariant: builders never dispatch. If commands.ts imported the
 	// facade, effect commands would take a platform branch at build time and the
 	// wiring gate could no longer see the single literal that owns the branch.
-	const src = require("node:fs").readFileSync(
-		require("node:path").join(
-			__dirname,
-			"..",
-			"src/features/editor/engine/commands.ts",
-		),
-		"utf8",
-	) as string;
+	const commandsParts = [
+		join(__dirname, "..", "src/features/editor/engine/commands", "index.ts"),
+		join(__dirname, "..", "src/features/editor/engine/commands", "part_01.ts"),
+		join(__dirname, "..", "src/features/editor/engine/commands", "part_02.ts"),
+		join(__dirname, "..", "src/features/editor/engine/commands", "part_03.ts"),
+	];
+	const src = commandsParts.map((p) => readFileSync(p, "utf8")).join("\n");
 	assert.ok(
 		!src.includes("dispatch-facade") && !src.includes("native-content-driver"),
 		"commands.ts must stay a pure builder module (Lock 1)",

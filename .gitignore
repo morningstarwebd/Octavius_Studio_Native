@@ -244,3 +244,7 @@ verify/parity/_scene-bundle.js
 
 checkpoints
 Recordly-main
+# Oversized-file splitter artifacts (tool backups + reports)
+.split_backup_*/
+.split_report.json
+

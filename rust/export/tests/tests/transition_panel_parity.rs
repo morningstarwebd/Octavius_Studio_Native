@@ -1,8 +1,9 @@
 //! Transition panel parity gate — Phase 2 CI.
 //!
 //! SINGLE SOURCE OF TRUTH: the editor's transition panel
-//! (`video-editor/src/features/editor/data/video-transitions.ts`). This test
-//! parses the panel's user-selectable kinds directly from the editor source
+//! (`video-editor/src/features/editor/data/video-transitions/` — split module;
+//! facade at `video-transitions/index.ts` re-exports the original surface).
+//! This test parses the panel's user-selectable kinds directly from the editor source
 //! (both literal `kind: "..."` definitions and factory-built
 //! `make*("id", "kind", ...)` definitions) and asserts:
 //!
@@ -32,37 +33,46 @@ use ner_evaluation::{
 /// The editor transition panel source, resolved by walking up from the CWD
 /// to the repo root (the marker is `Cargo.toml` at `rust/engine`), so this
 /// works regardless of which workspace directory cargo runs the test from.
+// NOTE: the panel source now lives in the split module
+// (`video-transitions/transitions-base.ts` + `transitions-extended.ts`);
+// the original single file is kept as a re-export facade.
 fn panel_source() -> String {
-    const REL: &str = "apps/editor-ui/src/features/editor/data/video-transitions.ts";
+    const REL_BASE: &str = "apps/editor-ui/src/features/editor/data/video-transitions/transitions-base.ts";
+    const REL_EXT: &str = "apps/editor-ui/src/features/editor/data/video-transitions/transitions-extended.ts";
 
     // Walk up from the CWD looking for a directory that contains the editor
-    // path. The repo root is above `rust/export`, `rust/engine`, etc.
+    // sources (works from any cargo run directory).
     let mut dir = std::env::current_dir().ok();
     let mut checked: Vec<String> = Vec::new();
     while let Some(d) = dir {
-        let candidate = d.join(REL);
+        let candidate = d.join(REL_BASE);
         checked.push(candidate.display().to_string());
-        if let Ok(src) = std::fs::read_to_string(&candidate) {
-            return src;
+        if candidate.is_file() {
+            let base = std::fs::read_to_string(&candidate);
+            let ext = std::fs::read_to_string(d.join(REL_EXT));
+            if let (Ok(base), Ok(ext)) = (base, ext) {
+                return format!("{base}\n{ext}");
+            }
         }
         dir = d.parent().map(|p| p.to_path_buf());
     }
 
     // Legacy layouts (a sibling `video-editor` tree) as a fallback.
     const FALLBACKS: &[&str] = &[
-        "../video-editor/src/features/editor/data/video-transitions.ts",
-        "video-editor/src/features/editor/data/video-transitions.ts",
-        "src/features/editor/data/video-transitions.ts",
+        "../video-editor/src/features/editor/data/video-transitions/transitions-base.ts",
     ];
     for path in FALLBACKS {
         checked.push(path.to_string());
-        if let Ok(src) = std::fs::read_to_string(path) {
-            return src;
+        if let (Ok(base), Ok(ext)) = (
+            std::fs::read_to_string(path),
+            std::fs::read_to_string(path.replace("transitions-base.ts", "transitions-extended.ts")),
+        ) {
+            return format!("{base}\n{ext}");
         }
     }
 
     panic!(
-        "transition_panel_parity: cannot locate video-transitions.ts. Checked: {}",
+        "transition_panel_parity: cannot locate the split video-transitions module. Checked: {}",
         checked.join(", ")
     );
 }

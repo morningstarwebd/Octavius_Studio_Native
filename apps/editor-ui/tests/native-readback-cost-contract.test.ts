@@ -28,14 +28,28 @@
  */
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
 const here = join(import.meta.dirname ?? ".", "..");
 
 function read(rel: string): string {
-	return readFileSync(join(here, rel), "utf8");
+	// The panel may be split into a module directory; fall back to joining the
+	// parts if the original single file is no longer present.
+	const single = join(here, rel);
+	try {
+		return readFileSync(single, "utf8");
+	} catch {
+		// <module>.tsx -> <module>/index.tsx + part_N.tsx
+		const dir = rel.replace(/\.tsx$|\.ts$/, "");
+		const children = readdirSync(join(here, dir), { withFileTypes: true });
+		const joined = children
+			.filter((d) => d.isFile() && /\.(ts|tsx)$/.test(d.name))
+			.sort()
+			.map((d) => readFileSync(join(here, dir, d.name), "utf8"));
+		return joined.join("\n");
+	}
 }
 
 /** Strip comments so prose about a symbol cannot satisfy a code assertion. */

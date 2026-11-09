@@ -18,7 +18,7 @@
 //       loop.
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { isStaleRefusal } from "../src/features/browser-agent/types";
@@ -130,10 +130,27 @@ test("every ref-taking tool is wrapped in withStaleRecovery", () => {
 test("the retry count is 1, not configurable", () => {
 	// Typed as the literal `1` in `BrowserTaskBudget`, and asserted here so a
 	// widening to `number` would need this test deleted deliberately.
-	const types = readFileSync(
-		new URL("../src/features/browser-agent/types.ts", import.meta.url),
-		"utf8",
-	);
+	const types = (() => {
+		const typesUrl = new URL(
+			"../src/features/browser-agent/types.ts",
+			import.meta.url,
+		);
+		try {
+			return readFileSync(typesUrl, "utf8");
+		} catch {
+			const dir = new URL(
+				"../src/features/browser-agent/types",
+				import.meta.url,
+			);
+			return readdirSync(dir)
+				.filter((f) => /\.(ts|tsx)$/.test(f))
+				.sort()
+				.map((f) =>
+					readFileSync(new URL(`${dir}/${f}`), "utf8"),
+				)
+				.join("\n");
+		}
+	})();
 	assert.match(types, /maxRetriesPerAction:\s*1;/);
 	assert.equal(source.includes("maxRetriesPerAction: 5"), false);
 });
