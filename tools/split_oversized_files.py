@@ -545,6 +545,12 @@ def transform_rust(file: Path, rel: str, cap: int, names, stats):
 # ---------------------------------------------------------------- TS transform
 
 _TS_BANNED = "export-assignment"
+
+
+def _kind_is_non_body(kind):
+    """Declared non-body items: import statements and re-export lists.
+    `export-default` is a body item (it belongs to the chunk declaring its referent)."""
+    return kind in ("import", "reexport")
 _TS_DECL_LINE = re.compile(
     r"^(?:declare\s+)?(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(?:async\s+)?"
     r"(?:function|class|interface|type|enum|const|let|var|namespace|module)\s")
@@ -562,7 +568,7 @@ def _ts_body_items(scan, lines):
         items.append((it["start"]["line"] - 1, it["end"]["line"] - 1, it))
     body = []
     for (s, e, m) in items:
-        if m["kind"] in ("import", "reexport"):
+        if _kind_is_non_body(m["kind"]):
             continue
         s0 = s
         while s0 > 0 and (_strip_for_boundary(lines[s0 - 1]) == "" or
@@ -705,7 +711,7 @@ def transform_ts(file: Path, rel: str, cap: int, names):
     import_items = [(it["start"]["line"] - 1, it["end"]["line"] - 1, it)
                     for it in scan["items"] if it["kind"] == "import"]
     reexport_items = [(it["start"]["line"] - 1, it["end"]["line"] - 1, it)
-                      for it in scan["items"] if it["kind"] == "reexport"]
+                      for it in scan["items"] if it["kind"] == "reexport"]  # only true `export { x } from "./y"`
     body = _ts_body_items(scan, lines)
     if not body:
         raise RuntimeError("no top-level items found")

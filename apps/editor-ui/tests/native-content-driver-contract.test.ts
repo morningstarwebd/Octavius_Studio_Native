@@ -328,8 +328,22 @@ test("facade-backed sites route once; nothing outside the bridge mirrors", () =>
 	// straight into the TS store with no native leg at all, so a clip dropped on
 	// the monitor existed only in TypeScript — the native renderer never had it
 	// and drew black, and the next hydrate wiped it from the UI.
+	function sourceText(rel: string): string {
+		try {
+			return readFileSync(join(HERE, "..", rel), "utf8");
+		} catch {
+			const dir = rel.replace(/\.tsx$|\.ts$/, "");
+			const children = readdirSync(join(HERE, "..", dir), { withFileTypes: true });
+			return children
+				.filter((d) => d.isFile() && /\.(ts|tsx)$/.test(d.name))
+				.sort()
+				.map((d) => readFileSync(join(HERE, "..", dir, d.name), "utf8"))
+				.join("\n");
+		}
+	}
+
 	const FACADE_SITES: Array<{ file: string; label: string }> = [
-		{ file: "src/features/editor/panels/effects-tab.tsx", label: "effects tab" },
+		{ file: "src/features/editor/panels/effects-tab", label: "effects tab" },
 		{ file: "src/features/editor/panels/transition-panel.tsx", label: "transition panel" },
 		{ file: "src/features/editor/timeline-toolbar.tsx", label: "timeline toolbar" },
 		{ file: "src/features/editor/editing-toolbar.tsx", label: "editing toolbar" },
@@ -339,7 +353,7 @@ test("facade-backed sites route once; nothing outside the bridge mirrors", () =>
 	];
 
 	for (const { file, label } of FACADE_SITES) {
-		const raw = readFileSync(join(HERE, "..", file), "utf8");
+		const raw = sourceText(file);
 		const src = raw
 			.replace(/\/\*[\s\S]*?\*\//g, "")
 			.replace(/\/\/.*$/gm, "");
@@ -357,14 +371,14 @@ test("facade-backed sites route once; nothing outside the bridge mirrors", () =>
 	const NO_RAW_DISPATCH_SITES: Array<{ file: string; label: string }> = [
 		{ file: "src/features/editor/scene/droppable.tsx", label: "scene droppable" },
 		{ file: "src/features/editor/ai/tools/transition-tools.ts", label: "AI transition tools" },
-		{ file: "src/features/editor/panels/effects-tab.tsx", label: "effects tab" },
+		{ file: "src/features/editor/panels/effects-tab", label: "effects tab" },
 		{ file: "src/features/editor/panels/transition-panel.tsx", label: "transition panel" },
 		{ file: "src/features/editor/timeline-toolbar.tsx", label: "timeline toolbar" },
 		{ file: "src/features/editor/editing-toolbar.tsx", label: "editing toolbar" },
 	];
 
 	for (const { file, label } of NO_RAW_DISPATCH_SITES) {
-		const src = readFileSync(join(HERE, "..", file), "utf8");
+		const src = sourceText(file);
 		assert.ok(
 			!src.includes("engineStore.dispatch("),
 			`${label} (${file}) must route content mutations through the facade, not engineStore.dispatch`,

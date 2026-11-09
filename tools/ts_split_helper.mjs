@@ -164,10 +164,23 @@ for (const stmt of sf.statements) {
 
   const info = exportedNamesOfStatement(stmt);
   if (ts.isExportAssignment(stmt)) {
-    // `export = Foo` — CommonJS-style; unsafe to split mechanically
+    // Distinguish `export = Foo` (CommonJS-style, forbids splitting) from
+    // `export default Foo` (standard ES default; splitting is fine).
+    const isDefault = !stmt.isExportEquals;
     const pos = lc(stmt.getStart(sf));
-    moduleExports.push({ kind: 'export-assignment', line: pos.line, character: pos.char });
-    items.push({ kind: 'export-assignment', ...r, exported: true, names: [] });
+    if (isDefault) {
+      const dts = r;
+      items.push({
+        kind: 'export-default',
+        ...r,
+        exported: true,
+        names: [{ name: 'default', isType: false }],
+        text: stmt.getText(sf),
+      });
+    } else {
+      moduleExports.push({ kind: 'export-assignment', line: pos.line, character: pos.char });
+      items.push({ kind: 'export-assignment', ...r, exported: true, names: [] });
+    }
     continue;
   }
   if (ts.isExpressionStatement(stmt)) {

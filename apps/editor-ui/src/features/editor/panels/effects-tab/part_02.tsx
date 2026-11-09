@@ -1,27 +1,6 @@
-"use client";
-
-/**
- * effects-tab.tsx
- * ──────────────────────────────────────────────────────────────
- * The "Effects" tab for the Project Panel.
- * Drop this next to the existing ProjectPanel media content and
- * wrap both in a two-tab layout (Media | Effects).
- *
- * INTEGRATION:
- *  1. Import this component in project-panel.tsx
- *  2. Add a state: const [tab, setTab] = useState<"media" | "effects">("media")
- *  3. Show <TabBar> at the top of the panel
- *  4. Conditionally render <EffectsTab /> or the existing media content
- *
- * DRAG TO TIMELINE:
- *  Dragging an effect card sets drag data that the timeline's drop handler
- *  reads to apply the effect to the clip under the cursor.
- *
- * DRAGGING A TRANSITION:
- *  Dragging a transition card sets drag data with type "transition" which
- *  the timeline reads to insert a transition between two clips.
- */
-
+// Part 2 of the split module (mechanical; logic unchanged).
+import type { SubTab } from "./part_01";
+import { EffectCard } from "./part_01";
 import React, { useState, useMemo, useCallback } from "react";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
@@ -40,7 +19,7 @@ import {
   EFFECT_CATEGORY_ORDER,
   getEffectsByCategory,
   isEffectDisabled,
-} from "../data/video-effects";
+} from "../../data/video-effects";
 import {
   AUDIO_EFFECTS,
   AudioEffectDef,
@@ -49,87 +28,16 @@ import {
   AUDIO_EFFECT_REMOVED_KINDS,
   getAudioEffectDef,
   defaultAudioParams,
-} from "../data/audio-effects";
+} from "../../data/audio-effects";
 import { setDragData } from "@/components/shared/drag-data";
-import { useEngineSelection, useEngineDispatch, useEngineSelector } from "../engine/engine-provider";
-import { selectActiveClip, selectClipAtPlayhead } from "../engine/selectors";
-import { pickApplyTargetClip } from "../utils/effect-apply-target";
-import { updateDetails } from "../engine/commands";
-import { engineStore, newEffectId } from "../engine/engine-core";
-import type { Clip } from "../engine/engine-core";
-import { usePresetStore, DEFAULT_PRESETS } from "../store/use-preset-store";
+import { useEngineSelection, useEngineDispatch, useEngineSelector } from "../../engine/engine-provider";
+import { selectActiveClip, selectClipAtPlayhead } from "../../engine/selectors";
+import { pickApplyTargetClip } from "../../utils/effect-apply-target";
+import { engineStore, newEffectId } from "../../engine/engine-core";
+import { usePresetStore, DEFAULT_PRESETS } from "../../store/use-preset-store";
 
-const EDIT_OBJECT = "EDIT_OBJECT";
 
-const dispatch = (key: string, payload: { payload?: unknown; options?: unknown }) => {
-  console.log("dispatch", key, payload);
-};
-
-type SubTab = "effects" | "audio";
-
-const EffectCard: React.FC<{
-  effect: VideoEffectDef;
-  onApply: (effect: VideoEffectDef) => void;
-  disabled?: boolean;
-}> = ({ effect, onApply, disabled = false }) => {
-  const handleDragStart = useCallback(
-    (e: React.DragEvent) => {
-      if (disabled) { e.preventDefault(); return; }
-      e.dataTransfer.effectAllowed = "copy";
-      const payload = {
-        type: "video-effect",
-        effectKind: effect.kind,
-        effectName: effect.name,
-      };
-      setDragData(payload);
-      e.dataTransfer.setData("text/plain", JSON.stringify(payload));
-    },
-    [effect, disabled]
-  );
-
-  return (
-    <div
-      data-no-panel-toggle
-      draggable={!disabled}
-      onDragStart={handleDragStart}
-      onDoubleClick={disabled ? undefined : (e: React.MouseEvent) => { e.stopPropagation(); onApply(effect); }}
-      title={
-        disabled
-          ? `${effect.name} — disabled (coming soon)`
-          : `${effect.name} — ${effect.description}\n\nDouble-click to apply | Drag to clip`
-      }
-      className={cn(
-        "group flex items-center gap-2 px-2.5 py-1.5 rounded transition-colors select-none",
-        disabled
-          ? "opacity-40 cursor-not-allowed"
-          : "cursor-grab active:cursor-grabbing hover:bg-white/8"
-      )}
-    >
-      <div className={cn("flex-none w-1 h-5 flex flex-col gap-[2px] justify-center", disabled ? "opacity-20" : "opacity-30 group-hover:opacity-60")}>
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="w-1 h-[2px] rounded-full bg-current" />
-        ))}
-      </div>
-
-      <span className="text-[11px] font-light tracking-wide text-foreground/75 truncate flex-1 leading-tight">
-        {effect.name}
-      </span>
-
-      {disabled ? (
-        <span className="text-[9px] font-light tracking-wide text-muted-foreground/50 shrink-0 italic">Disabled</span>
-      ) : (
-        <button
-          onClick={(e) => { e.stopPropagation(); onApply(effect); }}
-          className="opacity-0 group-hover:opacity-100 transition-opacity text-[9px] font-light tracking-wide text-primary/70 hover:text-primary px-1.5 py-0.5 rounded bg-primary/10 hover:bg-primary/15 shrink-0"
-        >
-          Apply
-        </button>
-      )}
-    </div>
-  );
-};
-
-const CategorySection: React.FC<{
+export const CategorySection: React.FC<{
   label: string;
   icon?: React.ReactNode;
   count: number;
@@ -160,7 +68,7 @@ const CategorySection: React.FC<{
   );
 };
 
-const EffectsSubTab: React.FC<{ search: string }> = ({ search }) => {
+export const EffectsSubTab: React.FC<{ search: string }> = ({ search }) => {
   const engineSelection = useEngineSelection();
   const activeClip = useEngineSelector(selectActiveClip);
   const legacyActiveIds = activeClip ? [activeClip.id] : [];
@@ -329,7 +237,7 @@ const EffectsSubTab: React.FC<{ search: string }> = ({ search }) => {
   );
 };
 
-const AudioEffectCard: React.FC<{
+export const AudioEffectCard: React.FC<{
   def: AudioEffectDef;
   onApply: (def: AudioEffectDef) => void;
 }> = ({ def, onApply }) => {
@@ -393,7 +301,7 @@ const AudioEffectCard: React.FC<{
   );
 };
 
-const AudioSubTab: React.FC<{ search: string }> = ({ search }) => {
+export const AudioSubTab: React.FC<{ search: string }> = ({ search }) => {
   const engineSelection = useEngineSelection();
   const activeClip = useEngineSelector(selectActiveClip);
   const playheadClip = useEngineSelector(selectClipAtPlayhead);
@@ -480,7 +388,7 @@ const AudioSubTab: React.FC<{ search: string }> = ({ search }) => {
   );
 };
 
-const EffectsTab: React.FC = () => {
+export const EffectsTab: React.FC = () => {
   const [subTab, setSubTab] = useState<SubTab>("effects");
   const [search, setSearch] = useState("");
 
