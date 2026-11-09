@@ -1,22 +1,10 @@
 /**
  * render/raf-monitor.ts
- * ─────────────────────────────────────────────────────────────
  * Per-loop frame timing with percentiles (p50/p95/max), not
  * averages. Tracks sliding windows of 120 frames per loop and
  * detects RAF starvation.
  *
- * Monitored loops:
- *   1. cached-playhead  (use-cached-playhead-advance.ts)  — VERBOSE
- *   2. live-playhead    (playhead-context.tsx)            — VERBOSE
- *   3. boundary         (use-segment-cache.ts)            — VERBOSE
- *   4. transition       (webgl-transition-compositor.tsx)  — FULL
- *   5. gpu-wrapper      (gpu-video-wrapper.tsx)            — FULL
- *
- * Usage:
- *   import { rafMonitor } from "./raf-monitor";
- *   const end = rafMonitor.startFrame("cached-playhead");
- *   // ... do frame work ...
- *   end();  // or end(performance.now()) to record a specific end time
+ * Used by diagnostics and the live playhead clock (playhead-context.tsx).
  */
 
 import { diagnostics, DiagLevel, getDiagLevel } from "./diagnostics";
