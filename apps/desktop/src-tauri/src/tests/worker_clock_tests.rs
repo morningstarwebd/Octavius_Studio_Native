@@ -271,6 +271,9 @@ fn export_queue_starts_empty_and_round_trips_a_job() {
                 container: Container::Mp4,
                 audio_codec: AudioCodec::Aac,
                 quality: Quality::High,
+                // Pre-existing field added to ExportRequest after this test was
+                // written; this test is about queueing rather than formats.
+                project_override: None,
             },
         );
         id
