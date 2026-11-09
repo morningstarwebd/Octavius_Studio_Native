@@ -6,6 +6,8 @@
 **Primary Project:** Octavius Studio Native  
 **Date of Audit:** October 2026  
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical UI-preservation/integration plan. The audio migration directive below ("migrate to native `filmcraft-audio-dsp`") **was not executed and would contradict the shipped architecture** — all first-party DSP is hand-written scalar Rust in `ner-audio` (audio is already native; no external DSP crate adopted). The audible preview is the native `AudioSession`; scope drawing uses canvas on a 20 Hz native tap (`octavius_audio_session_tap`) — still not SIMD/GPU, still unmeasured. **No per-effect CPU costs or min-spec hardware are measured anywhere in this repo.**
+
 ---
 
 ## 1. UI Protection Mandate & Scope
