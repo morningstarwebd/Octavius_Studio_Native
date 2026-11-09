@@ -5,6 +5,13 @@
 **Method:** Six parallel deep-trace investigations across Preview, snapshot bridge, effects/registry, native visual pipeline, audio, and timeline/temporal systems. Every conclusion is cited to exact files/functions.
 **Status:** No files were modified during the audit. This document is the consolidated deliverable.
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical gap audit (2026-08-22). Its audio items are superseded as follows:
+> - The G-series audio entries are resolved in the current tree: fades/volume/mute are consumed natively (`automation_helpers.rs`; corrected inline in `PIPELINE_SUBSYSTEM_AUDIT_2026-10-27.md`), rack effects exist for the 20 audio kinds, and live preview runs on the native `AudioSession` with a zero-DSP callback.
+> - "Audio goes from 'distorted when touched' to trustworthy (G2/G3)" — implemented and block-parity-tested (`rack_block_parity_test`); re-verified 2026-11-09.
+> - The "Broken/BROKEN" audio volume-units entry is historical; current code applies volume percent `%→linear` per block on both paths.
+> - Audio loudness analysis exists natively (BS.1770-4, `analysis/loudness.rs`); the claim of no loudness measurement was stale at the time of this audit.
+> - All figures in this audit (frame costs, decode times, gaps) are unrecorded-hardware point values from 2026-08-22; none were re-measured on 2026-11-09.
+
 ---
 
 ## A. Executive summary
