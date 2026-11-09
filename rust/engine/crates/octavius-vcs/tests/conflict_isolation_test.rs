@@ -104,7 +104,7 @@ fn test_missing_staging_enters_persistent_conflict_and_blocks_mutations() {
     assert!(engine.combine_branches("cid", None, None).is_err(), "combine_branches must fail closed");
     assert!(engine.restore_version("cid", false).is_err(), "restore_version must fail closed");
     assert!(engine.rollback_branch("main", "cid").is_err(), "rollback_branch must fail closed");
-    assert!(engine.revert_commit("cid").is_err(), "revert_commit must fail closed");
+    assert!(engine.revert_commit("cid", None, None).is_err(), "revert_commit must fail closed");
 }
 
 #[test]
