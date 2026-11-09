@@ -109,8 +109,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         "revert" => {
             let commit_id = &args[2];
-            let res = engine.revert_commit(commit_id)?;
-            println!("Revert forward commit created: commit_id={}, v{}", res.commit_id, res.summary.sequence_number);
+            match engine.revert_commit(commit_id, None, None)? {
+                octavius_vcs::DeltaResult::Reverted { commit_id, revert_of, .. } => {
+                    println!("Revert forward commit created: commit_id={} (revert of {})", commit_id, revert_of);
+                }
+                octavius_vcs::DeltaResult::Conflict { conflicts, .. } => {
+                    println!("Revert has conflicts with subsequent edits: {} conflicts; nothing published", conflicts.len());
+                }
+                other => {
+                    eprintln!("unexpected revert result: {:?}", other);
+                }
+            }
         }
         "restore" => {
             let commit_id = &args[2];
