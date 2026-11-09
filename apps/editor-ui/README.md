@@ -53,13 +53,11 @@ apps/editor-ui/src/
         │   │   ├── effect-section.tsx      # Accordion property sections
         │   │   └── clip-info-section.tsx   # Metadata & timecode readouts
         │   └── effect-controls-panel.tsx   # Inspected clip properties & applied effects
-        ├── player/                         # Hybrid WebGL & native video playback loop
+        ├── player/                         # Native Rust preview transport & monitor surface
         │   ├── live-playhead.ts            # High-rate hardware-synced playhead
         │   ├── native-audio-driver.ts      # Low-latency native audio transport
         │   └── native-transport-driver.ts  # Rust engine playback clock bridge
-        ├── render/                         # WebGL2 compositing & shader engines
-        │   ├── gpu-video-wrapper/          # Video layer WebGL pipeline (textures, uniforms, upload, mega-shader)
-        │   └── transition-shaders/         # GLSL transition shader families (dissolve, wipes, slides, motion, distort, lights, transforms, vr)
+        ├── render/                         # Export snapshot builder & native export bridge
         └── timeline/                       # Interactive multi-track timeline UI
             ├── items/                      # Timeline clips & handles
             ├── timeline-constants.ts       # Track geometry & height tokens
