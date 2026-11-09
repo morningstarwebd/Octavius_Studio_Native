@@ -240,24 +240,34 @@ fn test_milestone_protection_persists_across_restart() {
     let _ = fs::remove_dir_all(&proj_dir);
 }
 
+fn repo_root(proj_dir: &std::path::Path, id: &str) -> PathBuf {
+    proj_dir.join(".octavius-vcs").join("objects").join("commits").join(&id[..2]).join(format!("{}.json", &id[2..]))
+}
+
+fn write_test_commit(repo_dir: &std::path::Path, tag: &str, seq: u32) -> String {
+    let payload = format!(
+        "{{\"format\":\"octavius.commit\",\"schema_version\":1,\"parents\":[],\"snapshot_id\":\"{:0>64}\",\"created_at\":0,\"message\":\"test-{tag}\",\"author\":null,\"project_schema_version\":1,\"application_version\":\"test\",\"branch_id\":\"test-branch\",\"sequence_number\":{seq},\"render_manifest_id\":null,\"order_decisions_id\":null}}",
+        "0".repeat(64),
+        seq = seq,
+    );
+    let bytes = payload.into_bytes();
+    let id = octavius_vcs::canonical::sha256_hex(&bytes);
+    let sub = repo_dir.join("objects/commits").join(&id[..2]);
+    fs::create_dir_all(&sub).unwrap();
+    fs::write(sub.join(format!("{}.json", &id[2..])), &bytes).unwrap();
+    id
+}
+
 #[test]
 fn test_gc_milestone_reachability_protected_and_unprotected_across_reopen() {
     let proj_dir = temp_repo_dir("gc-milestone-semantics");
     let repo = Repository::init(&proj_dir, "proj-gc-milestone").unwrap();
-    let commit_a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    let commit_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-
-    let dir_a = repo.root.join("objects/commits/aa");
-    fs::create_dir_all(&dir_a).unwrap();
-    fs::write(dir_a.join(format!("{}.json", &commit_a[2..])), b"{}").unwrap();
-
-    let dir_b = repo.root.join("objects/commits/bb");
-    fs::create_dir_all(&dir_b).unwrap();
-    fs::write(dir_b.join(format!("{}.json", &commit_b[2..])), b"{}").unwrap();
+    let commit_a = write_test_commit(&repo.root, "a", 1);
+    let commit_b = write_test_commit(&repo.root, "b", 2);
 
     // 1. Both unprotected and protected milestones are GC roots while present in RefsManifest (A 10.1.1)
-    let m_unprot = repo.create_milestone(commit_a, "draft-milestone", false, None).unwrap();
-    let m_prot = repo.create_milestone(commit_b, "v1.0-release", true, None).unwrap();
+    let m_unprot = repo.create_milestone(&commit_a, "draft-milestone", false, None).unwrap();
+    let m_prot = repo.create_milestone(&commit_b, "v1.0-release", true, None).unwrap();
 
     // 2. Reopen repository from disk (simulating restart)
     let repo_reopened = Repository::open(&proj_dir).unwrap();
@@ -271,9 +281,12 @@ fn test_gc_milestone_reachability_protected_and_unprotected_across_reopen() {
         false,
     )
     .unwrap();
+    let path_a = repo_root(&proj_dir, &commit_a);
+    let path_b = repo_root(&proj_dir, &commit_b);
+
     assert!(report1.reachable_commits >= 2);
-    assert!(dir_a.join(format!("{}.json", &commit_a[2..])).is_file());
-    assert!(dir_b.join(format!("{}.json", &commit_b[2..])).is_file());
+    assert!(path_a.is_file());
+    assert!(path_b.is_file());
 
     // 4. Deleting protected milestone is refused (Invariant I16)
     assert!(repo_reopened.delete_milestone(&m_prot.id).is_err());
@@ -289,8 +302,8 @@ fn test_gc_milestone_reachability_protected_and_unprotected_across_reopen() {
     )
     .unwrap();
     assert_eq!(report2.pruned_commits, 1);
-    assert!(!dir_a.join(format!("{}.json", &commit_a[2..])).exists());
-    assert!(dir_b.join(format!("{}.json", &commit_b[2..])).is_file());
+    assert!(!path_a.exists());
+    assert!(path_b.is_file());
 
     // 7. Fresh reopen verifies final state
     let repo_final = Repository::open(&proj_dir).unwrap();
