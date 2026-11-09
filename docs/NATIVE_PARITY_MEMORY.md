@@ -1,5 +1,11 @@
 # Native Parity Memory
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical memory file; audio claims below are superseded or unverified as of this date:
+> - The live preview audio authority is the native `AudioSession` (`octavius-playback/src/audio_session.rs`); "Web Audio preview" references are dev/test-only mirrors. Meter feed reads the browser-side FFT or the 20 Hz native tap (`octavius_audio_session_tap`); there is no Tauri meter event.
+> - **Known-open, never fixed:** A/V drift has never been measured; the native `AudioSession` path has no drift correction (only the legacy `CpalSink` is re-seeked at > 50 ms by the clock thread); W12.1 remains unchecked in `system_INFO/IMPLEMENTATION_CHECKLIST.md`.
+> - Undo touching audio never re-renders on the native path (per-clip rack re-render only); on the legacy sink it re-renders the whole project (N27 class).
+> - All performance figures in this file (if any) are single-capture measurements with hardware unrecorded.
+
 > Build-mode write artifact. Captures blob-vs-native decisions, parked scopes, undo record, per-surface done-definitions. Read this whenever context is lost.
 
 ## M1 blob-vs-native decision: OPEN
