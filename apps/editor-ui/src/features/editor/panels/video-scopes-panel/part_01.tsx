@@ -1,36 +1,25 @@
-"use client";
-
-/**
- * Video Scopes Panel — Premiere Pro-style floating scope window
- *
- * Features:
- * - Draggable header
- * - Resizable via corner handle
- * - Scope toggles (Waveform, RGB Parade, Vectorscope, Histogram)
- * - Layout modes (2×2, Horizontal, Vertical, Single)
- * - Real-time scope rendering at ~30fps
- * - Vertical scroll for scope area
- */
-
+// Part 1 of the split module (mechanical; logic unchanged).
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { X, Settings, Move } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useEngineSelector } from "../engine/engine-provider";
-import { setShowVideoScopes } from "../engine/commands";
-import { usePanelSelection } from "../editor";
-import { usePanelVisibility } from "../panel-visibility-context";
-import { captureFrameForScopes, computeScopes, getScopeData } from "./video-scopes/compute-scopes";
+import { useEngineSelector } from "../../engine/engine-provider";
+import { setShowVideoScopes } from "../../engine/commands";
+import { usePanelSelection } from "../../editor";
+import { usePanelVisibility } from "../../panel-visibility-context";
+import { captureFrameForScopes, computeScopes, getScopeData } from "../video-scopes/compute-scopes";
 import {
   drawWaveform,
   drawRGBParade,
   drawVectorscope,
   drawHistogram,
-} from "./video-scopes/render-scopes";
-import { dispatchEditorCommand } from "../bridge/dispatch-facade";
+} from "../video-scopes/render-scopes";
+import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 
-type LayoutMode = "2x2" | "horizontal" | "vertical" | "single";
+"use client";
 
-interface ScopeConfig {
+export type LayoutMode = "2x2" | "horizontal" | "vertical" | "single";
+
+export interface ScopeConfig {
   id: string;
   label: string;
   enabled: boolean;
@@ -38,7 +27,7 @@ interface ScopeConfig {
 
 // Presentational-only header mapping (title + quiet secondary tag).
 // Falls back to scope.label for any unknown id; does not affect state.
-const SCOPE_HEADERS: Record<string, { title: string; tag?: string }> = {
+export const SCOPE_HEADERS: Record<string, { title: string; tag?: string }> = {
   waveform: { title: "Waveform", tag: "Luma" },
   rgbParade: { title: "RGB Parade" },
   vectorscope: { title: "Vectorscope", tag: "YUV" },

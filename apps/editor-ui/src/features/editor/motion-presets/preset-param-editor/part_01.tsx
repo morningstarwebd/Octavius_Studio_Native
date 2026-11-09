@@ -1,16 +1,17 @@
-"use client";
-
+// Part 1 of the split module (mechanical; logic unchanged).
 import React, { useCallback } from "react";
 import { z } from "zod";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
 
+"use client";
+
 /* ── Zod introspection helpers ──────────────────────────────── */
 
-type ZodLike = z.ZodTypeAny;
+export type ZodLike = z.ZodTypeAny;
 
-interface FieldMeta {
+export interface FieldMeta {
   key: string;
   type: "string" | "number" | "boolean" | "array-strings" | "array-objects" | "unknown";
   label: string;
@@ -24,7 +25,7 @@ interface FieldMeta {
   objectFields?: FieldMeta[];
 }
 
-const COLOR_FIELDS = new Set([
+export const COLOR_FIELDS = new Set([
   "color", "colorbackground", "colortext", "colormuted", "coloraxis",
   "colorbar", "colorbaraccent", "colorlabel", "colorvalue", "colorgrid",
   "colorglassborder", "colorglassfill", "backgroundtop", "backgroundbottom",
@@ -36,7 +37,7 @@ const COLOR_FIELDS = new Set([
   "diamondfrom", "diamondto",
 ]);
 
-function isColorField(key: string): boolean {
+export function isColorField(key: string): boolean {
   const k = key.toLowerCase().replace(/[_\-\s]/g, "");
   for (const c of COLOR_FIELDS) {
     if (k.includes(c) || c.includes(k)) return true;
@@ -45,7 +46,7 @@ function isColorField(key: string): boolean {
   return false;
 }
 
-function unwrap(def: ZodLike): ZodLike {
+export function unwrap(def: ZodLike): ZodLike {
   // Unwrap ZodDefault, ZodOptional, ZodEffects, etc.
   let cur = def;
   for (let i = 0; i < 5; i++) {
@@ -56,11 +57,11 @@ function unwrap(def: ZodLike): ZodLike {
   return cur;
 }
 
-function getZodTypeName(def: ZodLike): string {
+export function getZodTypeName(def: ZodLike): string {
   return (def as any)._def?.typeName ?? (def as any)._def?.type ?? "unknown";
 }
 
-function getDefaultValue(def: ZodLike): unknown {
+export function getDefaultValue(def: ZodLike): unknown {
   const d = (def as any)._def;
   if (d?.defaultValue !== undefined) {
     const dv = d.defaultValue;
@@ -69,7 +70,7 @@ function getDefaultValue(def: ZodLike): unknown {
   return undefined;
 }
 
-function extractObjectFields(schema: ZodLike): FieldMeta[] {
+export function extractObjectFields(schema: ZodLike): FieldMeta[] {
   const inner = unwrap(schema);
   const shape = (inner as any)._def?.shape;
   if (!shape) return [];
@@ -79,7 +80,7 @@ function extractObjectFields(schema: ZodLike): FieldMeta[] {
   return extractFieldsFromShape(shape);
 }
 
-function extractFieldsFromShape(shape: Record<string, ZodLike>): FieldMeta[] {
+export function extractFieldsFromShape(shape: Record<string, ZodLike>): FieldMeta[] {
   const fields: FieldMeta[] = [];
   for (const [key, zodDef] of Object.entries(shape)) {
     fields.push(analyzeField(key, zodDef));
@@ -87,7 +88,7 @@ function extractFieldsFromShape(shape: Record<string, ZodLike>): FieldMeta[] {
   return fields;
 }
 
-function analyzeField(key: string, zodDef: ZodLike): FieldMeta {
+export function analyzeField(key: string, zodDef: ZodLike): FieldMeta {
   const typeName = getZodTypeName(zodDef);
   const def = getDefaultValue(zodDef);
 
@@ -154,7 +155,7 @@ function analyzeField(key: string, zodDef: ZodLike): FieldMeta {
   return { key, type: "unknown", label: humanLabel(key), default: def };
 }
 
-function humanLabel(key: string): string {
+export function humanLabel(key: string): string {
   return key
     .replace(/([A-Z])/g, " $1")
     .replace(/[_-]/g, " ")
@@ -169,7 +170,7 @@ export function extractFields(schema: ZodLike): FieldMeta[] {
 
 /* ── Color picker (native input) ────────────────────────────── */
 
-function ColorInput({
+export function ColorInput({
   value,
   onChange,
   label,
@@ -213,7 +214,7 @@ function ColorInput({
 
 /* ── Number slider with value display ───────────────────────── */
 
-function NumberSlider({
+export function NumberSlider({
   value,
   onChange,
   field,
@@ -265,7 +266,7 @@ function NumberSlider({
 
 /* ── Object array editor (for data tables) ──────────────────── */
 
-function ObjectArrayEditor({
+export function ObjectArrayEditor({
   value,
   onChange,
   fields,
@@ -380,7 +381,7 @@ function ObjectArrayEditor({
 
 /* ── String array editor ────────────────────────────────────── */
 
-function StringArrayEditor({
+export function StringArrayEditor({
   value,
   onChange,
 }: {
@@ -436,7 +437,7 @@ function StringArrayEditor({
 
 /* ── Single field renderer ──────────────────────────────────── */
 
-function FieldRow({
+export function FieldRow({
   field,
   value,
   onChange,
@@ -493,28 +494,3 @@ function FieldRow({
     </div>
   );
 }
-
-/* ── Main editor ────────────────────────────────────────────── */
-
-export interface PresetParamEditorProps {
-  fields: FieldMeta[];
-  values: Record<string, unknown>;
-  onChange: (key: string, value: unknown) => void;
-}
-
-export function PresetParamEditor({ fields, values, onChange }: PresetParamEditorProps) {
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      {fields.map((field) => (
-        <FieldRow
-          key={field.key}
-          field={field}
-          value={values[field.key] ?? field.default}
-          onChange={(v) => onChange(field.key, v)}
-        />
-      ))}
-    </div>
-  );
-}
-
-export type { FieldMeta };

@@ -1,60 +1,18 @@
-"use client";
-
+// Part 2 of the split module (mechanical; logic unchanged).
+import type { TrackHeadersProps } from "./part_01";
+import { assignLabels } from "./part_01";
 import { useCallback, useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { Lock, Unlock, Eye, EyeOff, VolumeX, Volume2 } from "lucide-react";
-import { useEngineDispatch, useEngineSelector } from "../engine/engine-provider";
-import { updateTrack, addTrack, removeTrack } from "../engine/commands";
-import type { Track } from "../engine/engine-core";
-import { createTrack, getTrackGroup, engineStore } from "../engine/engine-core";
-import { nativeContentRouter } from "../bridge/native-content-driver";
-import ContextMenu from "./context-menu";
-import AddTracksModal from "./add-tracks-modal";
-import DeleteTrackModal from "./delete-track-modal";
-import { NewTrackPreviewHeaderRow } from "./track-preview-lane";
+import { useEngineDispatch, useEngineSelector } from "../../engine/engine-provider";
+import { updateTrack, addTrack, removeTrack } from "../../engine/commands";
+import { createTrack, getTrackGroup, engineStore } from "../../engine/engine-core";
+import { nativeContentRouter } from "../../bridge/native-content-driver";
+import ContextMenu from "../context-menu";
+import AddTracksModal from "../add-tracks-modal";
+import DeleteTrackModal from "../delete-track-modal";
+import { NewTrackPreviewHeaderRow } from "../track-preview-lane";
 
-function assignLabels(tracks: Track[]) {
-  const labels = new Map<string, { label: string; group: string }>();
-  const groupOrder: { group: string; tracks: Track[] }[] = [];
-  
-  const groups = { subtitle: [] as Track[], video: [] as Track[], text: [] as Track[], audio: [] as Track[] };
-  
-  for (const track of tracks) {
-    const group = getTrackGroup(track);
-    if (groups[group]) {
-      groups[group].push(track);
-    }
-  }
-  
-  for (const group of ["subtitle", "text", "video", "audio"] as const) {
-    if (groups[group].length > 0) {
-      // Visual tracks (video/text/subtitle) grow upward: reverse so V2 is above V1
-      const tracks = group === "audio" ? groups[group] : [...groups[group]].reverse();
-      groupOrder.push({ group, tracks });
-    }
-  }
-  
-  for (const { group, tracks: groupTracks } of groupOrder) {
-    for (const track of groupTracks) {
-      labels.set(track.id, { label: track.name, group });
-    }
-  }
-  
-  return { labels, groupOrder };
-}
-
-interface TrackHeadersProps {
-  scrollLeft?: number;
-  tracks: Track[];
-  segmentHeights?: Record<string, number>;
-  /** Cumulative delta from drag start (px, positive = taller). */
-  onSegmentResize?: (group: string, deltaY: number) => void;
-  /** Called once at drag start so the parent can reset its delta bookkeeping. */
-  onSegmentResizeStart?: (group: string) => void;
-  contentMinHeight?: number;
-  previewTrackId?: string;
-  previewCollapsing?: boolean;
-}
 
 export default function TrackHeaders({ tracks, segmentHeights = {}, onSegmentResize, onSegmentResizeStart, contentMinHeight, previewTrackId, previewCollapsing }: TrackHeadersProps) {
   const dispatch = useEngineDispatch();
