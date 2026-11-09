@@ -20,7 +20,7 @@ import { FONT_DEFINITIONS } from "../../data/font-definitions";
 import { getFamily } from "../../transitions/family-map";
 import { resolveUniformBag } from "../../transitions/params";
 import { getTransitionDef } from "../../data/video-transitions";
-import { getTransitionShader } from "../transition-shaders";
+import { TRANSITION_DEFAULT_UNIFORMS } from "../../transitions/uniform-defaults";
 
 const FONT_WEIGHT_SUFFIXES = [
   "regular", "bold", "light", "medium", "semibold", "demibold",
@@ -186,8 +186,7 @@ export function createExportSnapshot(projectOverride?: Project): ExportSnapshot 
       resolvedControls: resolveUniformBag(
         getTransitionDef(t.kind),
         t.params,
-        (getTransitionShader(t.kind) as { defaultUniforms?: Record<string, number> })
-          ?.defaultUniforms,
+        TRANSITION_DEFAULT_UNIFORMS[t.kind],
       ),
       reverse: t.reverse,
       // Editor placement (IN / OUT / BETWEEN) — the native runtime needs it to
