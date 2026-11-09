@@ -1,5 +1,11 @@
 # Octavius Studio — Pipeline & Subsystem Audit (2026-10-27)
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** This document is a historical snapshot. The following audio claims in it are corrected or superseded as of this date (see the two marked cells above for detail):
+> - **G-C / "NOT EXPORTED — audio fades" is stale** — fades are consumed by the Rust export mixer via `apply_fades`/`apply_fades_block` in `rust/export/crates/audio/src/rack/automation_helpers.rs`.
+> - Line 212's "Audio drift threshold **50 ms**" remains accurate (`playback_clock.rs:368-383`, legacy sink only); the native `AudioSession` path has **no drift correction**; A/V drift has never been measured; W12.1 remains open.
+> - § metering ("peak/RMS", `audio_chain.rs`) describes test/tooling helpers, not the live path — live meters tap the native session at 20 Hz or run browser FFTs on the UI thread.
+> - All numbers cited anywhere in this document are point-in-time measurements with hardware unrecorded; none were re-measured on 2026-11-09.
+
 Covers: the native-preview multiply-overflow panic (fixed), the EXPORT pipeline
 (analysis only — **no export code was changed**), and the PLAYBACK / LIVE
 RENDERING / PREVIEW machinery (analysis only). Every claim cites `file:line`.
@@ -117,7 +123,7 @@ Key mechanics:
 | Blur / sharpen / brightness / contrast / adjust | CSS filter | ✅ browser percent → canonical factor (`from_browser.rs:21-36,202-219`) | ✅ | **EXPORTED FULLY** |
 | Audio volume / mute / mixer rack | audio sink graph | ✅ `details.volume`, track muted, effects | ✅ track mute honored, rack with automation (`export/crates/audio/src/lib.rs:58-66,156-216`) | **EXPORTED FULLY** |
 | Global grading (Color workspace flag) | workspace tint | ✅ in snapshot (`snapshot.ts:452`) | ❌ preflight marks unsupported on BOTH backends → **hard abort** (`analyzer.rs:202-216` → `pipeline.rs:172-174`) | **NOT EXPORTED — blocks export when enabled** |
-| Audio fades (fadeInMs/fadeOutMs) | native preview applies (`engine/audio-preview.ts:26-34` → `audio_sink.rs:251`) | ✅ keys written (`audio_export.rs:61-69`) | ❌ **zero consumers in the Rust export mixer** | **NOT EXPORTED** |
+| Audio fades (fadeInMs/fadeOutMs) | native preview applies (`engine/audio-preview.ts:26-34` → `audio_sink.rs:251`) | ✅ keys written (`audio_export.rs:61-69`) | ✅ **Consumer EXISTS — `apply_fades` in `rust/export/crates/audio/src/rack/automation_helpers.rs`** (whole-buffer + `apply_fades_block` for the 128-frame live path) | **EXPORTED** (corrected 2026-11-09) |
 | Overlays / stickers | video clips on overlay tracks | serialized but **rejected** | skipped (`clip_eval.rs:105-114`) | **NOT EXPORTED — export BLOCKED** (frontend gate `use-download-state.ts:162-167`, `snapshot-validator.ts:66`) |
 | Motion graphics | React preset components | serialized but rejected | skipped | **NOT EXPORTED — export BLOCKED** |
 | Adjustment layers | applied to underlying clips | ✅ | rendered with warn (`core.rs:490`) | **EXPORTED (warn)** |
@@ -132,7 +138,7 @@ Key mechanics:
 |---|---|---|
 | **G-A** | **markIn/markOut mis-render (WS path)** — `totalFrames = endFrame − startFrame` is honored as *length*, but the frame loop renders `t = frame_idx/fps·1000` starting at **0**; `start_frame` is used only for asset-range validation, never to offset evaluation time. With markIn=5s the export has the right *length* but contains the FIRST (end−start) ms of the timeline | `snapshot.ts:64-68` vs `pipeline.rs:438,454`; `validate.rs:274-276` |
 | **G-B** | **Tauri path ignores marks entirely** — total computed from `state.duration_ms`; marks never part of the request | `export.rs:384-386` |
-| **G-C** | **Audio fades silently dropped** — `fadeInMs/fadeOutMs` defined (`protocol/snapshot.rs:44-45`), written (`audio_export.rs:55-70`), applied in preview (`audio_sink.rs:251`), but **zero consumers** in `rust/export/crates/audio` or anywhere in the Rust workspace | grep across `rust/export` |
+| **G-C** | **Audio fades silently dropped** — `fadeInMs/fadeOutMs` defined (`protocol/snapshot.rs:44-45`), written (`audio_export.rs:55-70`), applied in preview (`audio_sink.rs:251`), but **zero consumers** in `rust/export/crates/audio` or anywhere in the Rust workspace | grep across `rust/export` | [**CORRECTED 2026-11-09**: the finding is stale — fades are consumed by the export mixer (`apply_fades`, `rust/export/crates/audio/src/rack/automation_helpers.rs`). This cell was not re-run; the original grep predated `automation_helpers`. Live preview uses the frame-indexed `apply_fades_block`.] |
 | **G-D** | **Transition `reverse` dropped** — editor-first-class property (`engine-core/commands.ts:75-77`, `reducer.ts:962`, `transition-tools.ts:82,123`), sent by WS adapter (`native-export-adapter.ts:541`), but native `Transition` struct has no field (`project_state.rs:96-113,279-297`); zero references in `rust/export`. Reversed transitions export unreversed | — |
 | **G-E** | **Merged clips render wrong content** — editor keeps parent `type:"video"` + `isMerged` + children (`reducer.ts:680-695`); renderer only renders children for `ClipType::Merged` (`core.rs:505-522`), which neither transport produces: WS sends `"video"` → `render_media_clip` renders the parent's own `details.src` over the whole merged span; Tauri projection explicitly empties children. Net: a merged clip exports as **only its first child's media** | `projection.rs:361-362`, `clips.rs:10-22` |
 | **G-F** | **Global grading hard-aborts export** from the Color workspace — `analyzer.rs:202-216` pushes LumetriColor as unsupported on both backends when `global_grading.enabled`, aborting the job. Export works from the edit workspace (auto-off, `editor.tsx:248-254`) but fails from the color workspace | — |
