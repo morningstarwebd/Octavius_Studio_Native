@@ -1,5 +1,12 @@
 # Audio Effects Production-Readiness Certification — Final Report
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** This report certifies behavior of the **TypeScript/Web Audio mirror** only, which is now dev/test-only. The audible preview is the native `AudioSession` (`rust/engine/crates/octavius-playback/src/audio_session.rs`) and is **not covered by this certification in any way**. Corrections as of 2026-11-09:
+> - "All 32 browser tests will run in CI" (§ How to run) is **stale** — no CI workflow in `.github/workflows/` runs the Playwright audio specs (only `bridge-wiring-gate` and `canonical-parity`, whose perf job gates text-parity budgets, not audio).
+> - The 32 browser specs were **never executed** in the certification environment (the report itself says "not executed in this environment"), so "runtime-certified" refers to the Node harness only.
+> - WSOLA is still the one unowned native capability: `audio/time-stretch/apply.ts:103` still carries `// TODO: remove this guard and enable the wsola() call when a native …`.
+> - **No performance data exists in this report** — no CPU cost, no latency, no dropout/underrun accounting, and no hardware record. "Production-ready" here are functional/labeling claims for the TS mirror only.
+> - The Node/test counts below are recorded as-is from 2026-08-27 and were not re-run for this addendum.
+
 **Date:** 2026-08-27
 **Scope:** 5 audio effects taken from "not production-ready" to "production + runtime-certified".
 **Out of scope (intentionally not modified):** PreviewAudioMixer, native/mixer ownership, transport-sync fix, Audio Graph architecture, already-working production effects, ML models, Python, paid backends.
