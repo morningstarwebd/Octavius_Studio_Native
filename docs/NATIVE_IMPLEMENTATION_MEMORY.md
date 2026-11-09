@@ -1,5 +1,11 @@
 # Native Implementation Memory (agent reread anchor)
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical build ledger; audio claims below are superseded or unverified as of this date:
+> - "REMAINS: output routing (mixer/device winner + echo proof, needs on-device verification)" — still true: no on-device verification exists anywhere; the native `AudioSession` opens the default output device via cpal with `BufferSize::Default` and no MMCSS/SCHED_FIFO; hardware behavior is unverified.
+> - "E2: audio rack DSP + WSOLA + loudness DSP (transport fades in scope, rack parked)" — rack DSP shipped (hand-written Rust, `ner-audio`), WSOLA remains TS-only/unadopted; fade ramps exist natively (`apply_fades`/`apply_fades_block`, `rust/export/crates/audio/src/rack/automation_helpers.rs`).
+> - The live preview audio authority is the native `AudioSession`; "Web Audio preview" references are dev/test-only.
+> - All performance figures in this file are single-capture measurements with hardware unrecorded; no dropout/underrun telemetry is archived; A/V drift has never been measured.
+
 > Read this first whenever context is lost, then `NATIVE_MIGRATION_PLAN_V2.md`.
 > Rule: update this file at the end of every implementation turn (statuses, files, gates).
 > rust-core protocol binds all Rust work: no `unsafe` without approval + `// SAFETY:`;
