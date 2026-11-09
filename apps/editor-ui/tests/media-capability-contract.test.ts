@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 /**
  * media-capability-contract.test.ts — GATE 10: browser-first media.
  *
@@ -107,10 +107,20 @@ test("GATE10: packaged app prefers native media paths (dev keeps /api)", () => {
 });
 
 function readToolsSource(): string {
-	return readFileSync(
-		"src/features/editor/ai/tools/media-search-tools.ts",
-		"utf8",
-	);
+	/** If split into a module directory, join the parts instead. */
+	try {
+		return readFileSync(
+			"src/features/editor/ai/tools/media-search-tools.ts",
+			"utf8",
+		);
+	} catch {
+		const dir = "src/features/editor/ai/tools/media-search-tools";
+		return readdirSync(dir)
+			.filter((f) => /\.(ts|tsx)$/.test(f))
+			.sort()
+			.map((f) => readFileSync(`${dir}/${f}`, "utf8"))
+			.join("\n");
+	}
 }
 
 test("GATE10: native provider responses feed the store like streaming events", () => {

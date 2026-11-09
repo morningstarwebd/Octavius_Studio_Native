@@ -13,6 +13,20 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
+/** Read a source file; if it was split into a module directory, join the parts. */
+const readModule = (rel: string): string => {
+	try {
+		return readFileSync(rel, "utf8");
+	} catch {
+		const dir = rel.replace(/\.(ts|tsx)$/, "");
+		return readdirSync(dir)
+			.filter((f) => /\.(ts|tsx)$/.test(f))
+			.sort()
+			.map((f) => readFileSync(join(dir, f), "utf8"))
+			.join("\n");
+	}
+};
+
 /** Module roots are thin; the bodies live in per-concern submodules. */
 const readTree = (dir: string): string =>
 	readdirSync(dir, { recursive: true, encoding: "utf8" })
@@ -31,7 +45,7 @@ const interaction = readFileSync(
 );
 const host = `${readFileSync("../desktop/src-tauri/src/browser/host.rs", "utf8")}\n${readTree("../desktop/src-tauri/src/browser/host")}`;
 const runtime = `${readFileSync("../desktop/src-tauri/src/browser/runtime.rs", "utf8")}\n${readTree("../desktop/src-tauri/src/browser/runtime")}`;
-const types = readFileSync("src/features/browser-agent/types.ts", "utf8");
+const types = readModule("src/features/browser-agent/types.ts");
 
 test("OWNERSHIP: Owner::None exists and is distinct from agent authority", () => {
 	assert.match(model, /enum Owner \{[\s\S]*?\bNone,/);

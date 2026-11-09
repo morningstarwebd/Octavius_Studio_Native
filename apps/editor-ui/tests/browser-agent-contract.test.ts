@@ -11,6 +11,20 @@ const readTree = (dir: string): string =>
 		.map((file) => readFileSync(join(dir, file), "utf8"))
 		.join("\n");
 
+/** Read a source file; if it was split into a module directory, join the parts. */
+const readModule = (rel: string): string => {
+	try {
+		return readFileSync(rel, "utf8");
+	} catch {
+		const dir = rel.replace(/\.(ts|tsx)$/, "");
+		return readdirSync(dir)
+			.filter((f) => /\.(ts|tsx)$/.test(f))
+			.sort()
+			.map((f) => readFileSync(join(dir, f), "utf8"))
+			.join("\n");
+	}
+};
+
 const client = readFileSync(
 	"src/features/browser-agent/browser-agent-client.ts",
 	"utf8",
@@ -106,7 +120,7 @@ test("tab tools drive the same-session worker protocol", () => {
 });
 
 test("browser observations are tagged untrusted with stale-ref support", () => {
-	const types = readFileSync("src/features/browser-agent/types.ts", "utf8");
+	const types = readModule("src/features/browser-agent/types.ts");
 	assert.match(types, /untrusted-web-content/);
 	assert.match(types, /pageStateId/);
 	assert.match(tools, /pageStateId/);

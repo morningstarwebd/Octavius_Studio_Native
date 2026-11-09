@@ -18,6 +18,20 @@ import { test } from "node:test";
 
 const ROOT = "src";
 
+/** Read a source file; if it was split into a module directory, join the parts. */
+function readModule(rel: string): string {
+	try {
+		return readFileSync(rel, "utf8");
+	} catch {
+		const dir = rel.replace(/\.(ts|tsx)$/, "");
+		return readdirSync(dir)
+			.filter((f) => /\.(ts|tsx)$/.test(f))
+			.sort()
+			.map((f) => readFileSync(join(dir, f), "utf8"))
+			.join("\n");
+	}
+}
+
 function walk(dir: string, out: string[] = []): string[] {
 	for (const entry of readdirSync(dir)) {
 		const full = join(dir, entry);
@@ -111,9 +125,8 @@ test("INVOKE-CASE: no Tauri command payload uses snake_case argument keys", () =
 test("INVOKE-CASE: media search sends the arg names the Rust command declares", () => {
 	// Guards the specific regression: Rust takes `page_size` / `api_key`, and
 	// Tauri expects them as `pageSize` / `apiKey`.
-	const src = readFileSync(
+	const src = readModule(
 		"src/features/editor/ai/tools/media-search-tools.ts",
-		"utf8",
 	);
 	const call = nativeInvokeCalls(src).find(
 		(c) => c.command === "octavius_media_search",

@@ -680,21 +680,36 @@ def _ts_build_parts(body, chunks, lines, external_imports, nl, total_names_hint)
                                     if dk == dj and not is_type and is_def and n in used})
             val_names = sorted({n for (dk, n, is_type, _e, is_def) in decls_full
                                 if dk == dj and not is_type and n in used and not is_def})
+
+            def _import_group(kw, nlist, target):
+                # Biome wraps import lists longer than ~80 cols; match that
+                # style so the parts pass the format gate unchanged.
+                part = f"import {kw} {{" if kw else "import {"
+                joined_single = f'import {kw} {{ {", ".join(nlist)} }} from "./{names_list[target]}";' if kw else f'import {{ {", ".join(nlist)} }} from "./{names_list[target]}";'
+                if len(joined_single) <= 80:
+                    return [joined_single]
+                return ([part] + [f"\t{n}," for n in nlist]
+                        + [f'}} from "./{names_list[target]}";'])
+
             if type_names:
-                sib.append(f'import type {{ {", ".join(type_names)} }} from "./{names_list[dj]}";')
+                sib.extend(_import_group("type", type_names, dj))
             for n in default_names:
                 sib.append(f'import {n} from "./{names_list[dj]}";')
             if val_names:
-                sib.append(f'import {{ {", ".join(val_names)} }} from "./{names_list[dj]}";')
+                sib.extend(_import_group("", val_names, dj))
 
         ext = _ts_prune_external_imports(body_text, external_imports)
         header = f"// Part {ci + 1} of the split module (mechanical; logic unchanged).{nl}"
         content = header
-        if sib:
-            content += nl.join(sib) + nl
+        # external imports first, relative sibling imports last (Biome organizeImports)
         if ext:
             content += nl.join(ext) + nl
-        content += nl + body_text
+        if sib:
+            content += nl.join(sib) + nl
+        content += nl + body_text.lstrip(nl + "\r")
+        # collapse 2+ consecutive blank lines (Biome wants exactly one)
+        while (nl + nl) in content:
+            content = content.replace(nl + nl, nl)
         parts.append((names_list[ci], content))
     return parts, decls_full
 
