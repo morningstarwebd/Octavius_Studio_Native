@@ -24,6 +24,39 @@ pub fn clamp_playhead_to_content(project: &Project, time_ms: f64) -> f64 {
     time_ms.max(0.0).min(seq_duration.min(natural_end))
 }
 
+/// Cascade delete: remove the typed keyframe tracks (`keyframes_by_clip`)
+/// belonging to the given clips. Called atomically at every candidate-project
+/// deletion path so a published candidate never carries dangling track data.
+pub fn cascade_keyframes_by_clip_delete(
+    project: &mut Project,
+    clip_ids: impl IntoIterator<Item = String>,
+) {
+    for id in clip_ids {
+        project.keyframes_by_clip.remove(&id);
+    }
+}
+
+/// Cascade delete: remove typed transition entries from `project.transitions`
+/// whose endpoints intersect the deleted clip ids (outgoing or incoming).
+pub fn cascade_transitions_delete(
+    project: &mut Project,
+    clip_ids: impl IntoIterator<Item = String>,
+) {
+    let doomed: std::collections::HashSet<String> = clip_ids.into_iter().collect();
+    let dead: Vec<String> = project
+        .transitions
+        .values()
+        .filter(|tr| {
+            doomed.contains(&tr.outgoing_clip_id)
+                || tr.incoming_clip_id.as_deref().is_some_and(|id| doomed.contains(id))
+        })
+        .map(|tr| tr.id.clone())
+        .collect();
+    for id in dead {
+        project.transitions.remove(&id);
+    }
+}
+
 /// Read the clip-local keyframe track for `property` (`keyframes_by_clip`).
 /// Missing / malformed entries yield a fresh track seeded with the property
 /// default, so an edit on an un-keyframed property still creates a real track.
