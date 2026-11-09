@@ -7,7 +7,7 @@ import {
 /**
  * Style tools — clip-level compositing style + project-wide grading:
  *  - set_blend_mode: the 27-mode Premiere-style blend system
- *    (details.blendMode, consumed by render/render-graph.ts and the GPU renderer)
+ *    (details.blendMode, consumed by the export snapshot and the native renderer)
  *  - set_global_grading / get_global_grading: project-wide grade (SET_GLOBAL_GRADING)
  *  - toggle_effect: generic effect enable/disable (works for ANY applied effect,
  *    not just Lumetri)
