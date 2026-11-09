@@ -1,5 +1,12 @@
 # TypeScript Audio Cleanup Inventory (Milestone 6)
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** The P5 end state (Rust sole execution authority) is confirmed in code: audible preview = `AudioSession`; meters tap via `octavius_audio_session_tap` @ 20 Hz; analysis drawer calls `ner_audio::analysis`; `preview-mixer.ts` and the worklet processors remain as dev/test mirrors only. Corrections and untracked facts as of this date:
+> - `audio/time-stretch/apply.ts:103` remains the one unimplemented native capability (WSOLA; native time-stretch does not exist).
+> - The class table above does not track JS-side audio state: the timeline waveform caches (`audioDataCache` / `nativeAudioDataCache` in `timeline/items/audio-waveform.tsx`) are **unbounded module-level Maps**; native analysis pyramids are transient and never persisted; `octavius_audio_waveform_bytes` is capped at 32 MiB per call and is project-scoped.
+> - The P2 blocker "hardware playback verification" has **never been performed** — no on-device test of the native path exists in this repo; treat all hardware claims (this doc and elsewhere) as unverified.
+> - `is_supported_kind` vs registry drift (residual-risk #3) has not been re-checked; no parity test enforces it.
+> - No performance figures exist anywhere in this inventory; per-effect CPU costs are unmeasured.
+
 > **STATUS (P5 complete): the proposal below has been executed.**
 > Rust is now the sole audio execution authority for playback, effect racks,
 > automation, live analysis and silence measurement. The removals are:
