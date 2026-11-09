@@ -1,0 +1,469 @@
+apps/ — 246 files (73 in 400–500, 173 >500)
+1719 [data] apps\editor-ui\src\features\editor\data\fonts\sans-serif\part-1.ts
+1719 [data] apps\editor-ui\src\features\editor\data\fonts\sans-serif\part-2.ts
+1719 [data] apps\editor-ui\src\features\editor\data\fonts\sans-serif\part-3.ts
+1719 [data] apps\editor-ui\src\features\editor\data\fonts\sans-serif\part-4.ts
+1706 [data] apps\editor-ui\src\features\editor\data\fonts\sans-serif\part-5.ts
+1705 apps\editor-ui\src\features\editor\panels\components\audio-effect-graph.tsx
+1703 apps\desktop\src-tauri\src\preview_pipeline\tests.rs
+1699 apps\editor-ui\scripts\cert\native-cert.ts
+1560 apps\editor-ui\src\features\editor\engine\engine-core\reducer.ts
+1544 apps\desktop\src-tauri\src\html_dom.rs
+1542 apps\desktop\src-tauri\src\browser\research_session.rs
+1528 apps\desktop\src-tauri\src\preview_loop\render.rs
+1493 apps\desktop\src-tauri\src\preview_sink.rs
+1472 apps\editor-ui\src\features\editor\player\items\caption-word-renderer.tsx
+1371 apps\desktop\src-tauri\src\browser\act.rs
+1329 apps\editor-ui\src\features\editor\player\items\video.tsx
+1290 [data] apps\editor-ui\src\features\editor\data\fonts\serif\part-1.ts
+1290 [data] apps\editor-ui\src\features\editor\data\fonts\serif\part-2.ts
+1264 apps\desktop\src-tauri\src\preview_diag.rs
+1254 apps\editor-ui\tests\native-preview-contract.test.ts
+1240 apps\editor-ui\src\features\editor\ai\tools\browser-tools.ts
+1210 apps\desktop\src-tauri\src\browser\research_candidates.rs
+1195 apps\desktop\src-tauri\src\browser\research_start.rs
+1172 apps\editor-ui\src\features\browser-agent\browser-agent-client.ts
+1145 apps\editor-ui\src\features\editor\menu-bar.tsx
+1135 apps\editor-ui\src\features\editor\render\shared\caption-word-evaluator.ts
+1127 apps\editor-ui\src\features\editor\ai\gateway\gateway-model.ts
+1121 apps\editor-ui\src\features\editor\history\history-workspace-modal.tsx
+1121 apps\editor-ui\src\store\upload-store.ts
+1117 apps\editor-ui\src\features\editor\player\mask-overlay.tsx
+1104 apps\editor-ui\src\features\editor\panels\components\color-controls.tsx
+1092 apps\editor-ui\src\features\editor\render\transition-debug.ts
+1085 apps\editor-ui\src\features\editor\ai\ui\ai-panel.tsx
+1077 apps\editor-ui\src\features\editor\render\backends\webgl.ts
+1045 apps\desktop\src-tauri\src\tests\benchmark_timing_tests.rs
+1018 apps\editor-ui\src\features\editor\panels\keyframe-panel.tsx
+1010 apps\editor-ui\src\features\editor\panels\project-panel.tsx
+1003 apps\desktop\src-tauri\src\browser\cursor.rs
+ 970 apps\editor-ui\src\app\globals.css
+ 958 apps\editor-ui\src\features\editor\ai\tools\media-workflow.ts
+ 957 apps\desktop\src-tauri\src\browser\research_scoring.rs
+ 924 apps\desktop\src-tauri\src\mask_tracking.rs
+ 919 apps\desktop\src-tauri\src\browser\perception\cdp\ax.rs
+ 917 apps\editor-ui\src\features\editor\audio\dsp\processors.ts
+ 913 [data] apps\editor-ui\src\features\editor\data\fonts\display.ts
+ 906 apps\desktop\src-tauri\src\tests\preview_pipeline_tests.rs
+ 903 apps\editor-ui\src\features\editor\data\adopted-transitions.ts
+ 896 apps\desktop\src-tauri\examples\wv2_common\mod.rs
+ 871 apps\editor-ui\src\features\editor\timeline\header.tsx
+ 870 apps\desktop\src-tauri\src\browser\chromium_host\diagnostics.rs
+ 869 apps\editor-ui\src\features\editor\panels\source-control-panel.tsx
+ 867 apps\desktop\src-tauri\src\commands\browser_cmd\research_acquisition.rs
+ 860 apps\editor-ui\src\features\editor\player\native-preview-shared.ts
+ 857 apps\desktop\src-tauri\src\browser\window_state.rs
+ 836 apps\editor-ui\src\features\editor\ai\runtime\agent-tasks.ts
+ 831 apps\editor-ui\src\features\editor\ai\hooks\use-agent-chat.ts
+ 826 apps\desktop\src-tauri\src\browser\protocol.rs
+ 826 apps\editor-ui\src\features\editor\render\native-export-adapter.ts
+ 808 apps\editor-ui\src\features\editor\ai\capability-map\categories\research-browser.ts
+ 800 apps\editor-ui\src\features\editor\ai\ui\ai-settings-dialog.tsx
+ 796 apps\editor-ui\tests\browser-first-research.test.ts
+ 793 apps\desktop\src-tauri\src\browser\chromium_host\lifecycle.rs
+ 791 apps\editor-ui\src\features\editor\ai\tools\capability-planner.ts
+ 787 apps\editor-ui\tests\media-workflow.test.ts
+ 785 apps\editor-ui\src\features\editor\engine\commands.ts
+ 785 apps\editor-ui\src\features\editor\render\gpu-video-wrapper\uniforms.ts
+ 775 apps\editor-ui\src\features\editor\store\use-keyframe-store.ts
+ 770 apps\editor-ui\src\features\editor\engine\keyframe-engine.ts
+ 766 apps\editor-ui\src\features\editor\ai\capability-map\categories\timeline.ts
+ 760 apps\desktop\src-tauri\src\commands\browser_cmd\win32_e2e.rs
+ 757 apps\editor-ui\src\features\editor\panels\rotoscope\rotoscope-panel.tsx
+ 757 apps\desktop\src-tauri\src\commands\vcs.rs
+ 755 apps\desktop\src-tauri\src\tests\transport_tests.rs
+ 753 apps\editor-ui\src\features\editor\render\render-orchestrator.ts
+ 752 apps\editor-ui\tests\snapshot-validator.test.ts
+ 746 apps\desktop\src-tauri\src\commands\preview.rs
+ 744 apps\editor-ui\src\features\editor\render\diagnostics.ts
+ 742 apps\editor-ui\src\features\editor\engine\selectors.ts
+ 738 apps\editor-ui\tests\agent-x-acceptance.test.ts
+ 738 apps\editor-ui\src\features\editor\engine\silence-detection.ts
+ 736 apps\desktop\src-tauri\src\state\core.rs
+ 729 apps\desktop\src-tauri\src\browser\host\imp\windows_imp\lifecycle.rs
+ 729 apps\desktop\src-tauri\src\browser\perception\model.rs
+ 729 apps\editor-ui\src\features\editor\render\render.worker.ts
+ 726 apps\desktop\src-tauri\src\ai\credentials.rs
+ 725 apps\editor-ui\src\features\editor\data\video-effects\categories\color.ts
+ 723 apps\editor-ui\src\features\editor\scene\interactions.tsx
+ 722 apps\editor-ui\tests\gateway-conformance.test.ts
+ 722 apps\editor-ui\tests\native-transport-driver-contract.test.ts
+ 706 apps\editor-ui\src\features\editor\media-toolbar.tsx
+ 706 apps\editor-ui\src\features\editor\player\native-preview.ts
+ 704 apps\editor-ui\src\features\editor\render\color-grading-engine.ts
+ 695 apps\editor-ui\src\features\editor\ai\capability-map\categories\media-effects.ts
+ 695 apps\editor-ui\src\features\editor\render\gpu-video-wrapper.tsx
+ 692 apps\desktop\src-tauri\src\preview_render\service.rs
+ 688 apps\desktop\src-tauri\src\browser\host\imp\windows_imp\events_sync.rs
+ 687 apps\desktop\src-tauri\src\browser\dispatch.rs
+ 686 apps\desktop\src-tauri\src\browser\embedded.rs
+ 685 apps\editor-ui\src\features\editor\control-item\common\caption-words.tsx
+ 685 apps\desktop\src-tauri\src\browser\research_acquisition.rs
+ 684 apps\desktop\src-tauri\src\tests\storage_readback_tests.rs
+ 682 apps\editor-ui\src\features\editor\panels\caption-preview.tsx
+ 682 apps\editor-ui\src\features\editor\render\shared\pipeline-instrumentor.ts
+ 682 apps\desktop\src-tauri\src\tests\state_cache_tests.rs
+ 672 apps\editor-ui\tests\native-execution-proof.test.ts
+ 669 apps\editor-ui\src\features\editor\player\animated\presets.ts
+ 667 apps\editor-ui\src\features\editor\data\video-transitions.ts
+ 657 apps\desktop\src-tauri\src\browser\runtime\dispatch.rs
+ 653 apps\editor-ui\src\features\editor\render\shared\renderers\canvas-renderer.ts
+ 647 apps\editor-ui\src\features\editor\control-item-horizontal.tsx
+ 644 apps\desktop\src-tauri\src\ai\streaming.rs
+ 638 apps\desktop\src-tauri\examples\webview2_cdp_spike.rs
+ 637 apps\editor-ui\tests\native-preview-scrub-contract.test.ts
+ 632 apps\editor-ui\src\features\editor\navbar.tsx
+ 623 apps\editor-ui\src\features\editor\control-item\common\text.tsx
+ 622 apps\editor-ui\src\features\editor\motion-presets\presets\ai-benchmark\Composition.tsx
+ 620 apps\desktop\src-tauri\src\commands\dispatch.rs
+ 619 apps\desktop\src-tauri\src\browser\research_budget.rs
+ 614 apps\editor-ui\src\features\editor\engine\engine-core\types.ts
+ 612 apps\editor-ui\src\features\editor\panels\components\appearance-section.tsx
+ 609 apps\desktop\src-tauri\src\browser\region.rs
+ 606 apps\desktop\src-tauri\src\commands\audio.rs
+ 604 apps\desktop\src-tauri\src\browser\research_expand.rs
+ 604 apps\editor-ui\src\features\editor\store\use-preset-store.ts
+ 602 apps\editor-ui\src\features\editor\ai\gateway\gateway-client.ts
+ 600 apps\editor-ui\src\features\editor\ai\ui\ai-input.tsx
+ 598 apps\editor-ui\src\features\browser-agent\types.ts
+ 586 apps\editor-ui\src\features\editor\panels\panel-animation-layer.tsx
+ 585 apps\desktop\src-tauri\src\commands\export.rs
+ 583 apps\editor-ui\src\features\editor\panels\components\text-section.tsx
+ 582 apps\editor-ui\src\features\editor\data\audio-effects\categories\delay-reverb.ts
+ 577 apps\desktop\src-tauri\src\tests\worker_clock_tests.rs
+ 569 apps\desktop\src-tauri\src\state\transport.rs
+ 569 apps\editor-ui\src\features\editor\ai\tools\media-search-tools.ts
+ 567 apps\editor-ui\src\features\editor\panels\components\background-section.tsx
+ 567 apps\editor-ui\src\features\editor\panels\components\effects-section.tsx
+ 566 apps\editor-ui\src\features\editor\timeline\auto-cut-silence-panel.tsx
+ 564 apps\desktop\src-tauri\src\preview_render\worker.rs
+ 561 apps\editor-ui\src\features\editor\player\native-transport-driver.ts
+ 558 apps\desktop\src-tauri\src\browser\chromium_host\tabs_cdp.rs
+ 556 apps\desktop\src-tauri\src\browser\search.rs
+ 554 apps\desktop\src-tauri\src\browser\perception\policy.rs
+ 552 apps\desktop\src-tauri\src\preview_perf.rs
+ 548 apps\editor-ui\src\features\editor\render\shared\compile-scene.ts
+ 547 apps\desktop\src-tauri\src\preview_pipeline\ring.rs
+ 545 apps\desktop\src-tauri\src\tests\browser_perception_tests.rs
+ 542 apps\editor-ui\tests\native-transport-contract.test.ts
+ 540 apps\desktop\src-tauri\src\browser\perception\cdp\observe.rs
+ 540 apps\editor-ui\src\features\editor\render\preview-cache\manager.ts
+ 536 apps\editor-ui\src\features\editor\ai\slash-commands.ts
+ 536 apps\editor-ui\src\features\editor\panels\animation-gallery-panel.tsx
+ 531 apps\editor-ui\src\features\editor\panels\subtitle-edit-panel.tsx
+ 530 apps\desktop\src-tauri\src\browser\chromium_host\process.rs
+ 530 apps\editor-ui\src\features\editor\player\native-preview-scrub.ts
+ 527 apps\editor-ui\src\features\editor\render\shared\canonical.ts
+ 525 apps\editor-ui\src\features\editor\panels\transition-panel.tsx
+ 524 apps\editor-ui\tests\tool-execution-regression.test.ts
+ 524 apps\editor-ui\src\features\editor\panels\components\asccdl-panel.tsx
+ 523 apps\editor-ui\src\features\editor\ai\tools\audio-tools.ts
+ 519 apps\editor-ui\src\features\editor\curves\graph\curve-graph.tsx
+ 518 apps\desktop\src-tauri\src\browser\upload_policy.rs
+ 518 apps\editor-ui\src\features\editor\render\transition-engine.ts
+ 518 apps\editor-ui\tests\capability-planner.test.ts
+ 513 apps\editor-ui\src\features\editor\player\animated\css-keyframes.ts
+ 507 apps\editor-ui\src\features\editor\ai\capability-map\categories\project-system.ts
+ 506 apps\editor-ui\src\features\editor\timeline\interactive-waveform.tsx
+ 506 apps\editor-ui\src\features\editor\panels\timeline-markers.tsx
+ 505 apps\desktop\src-tauri\examples\webview2_zorder_gate.rs
+ 504 apps\desktop\src-tauri\src\commands\media.rs
+ 504 apps\editor-ui\src\features\editor\render\color-grading-pipeline.ts
+ 502 apps\editor-ui\tests\editor-dispatch-facade-contract.test.ts
+ 502 apps\editor-ui\src\features\editor\panels\components\audio-graphs.tsx
+ 501 apps\editor-ui\src\features\editor\panels\effects-tab.tsx
+ 500 apps\editor-ui\src\features\editor\player\styles.ts
+ 499 apps\desktop\src-tauri\src\browser\perception\cdp\dom.rs
+ 499 apps\editor-ui\tests\browser-perception-contract.test.ts
+ 499 apps\desktop\src-tauri\src\browser\host\types.rs
+ 498 apps\editor-ui\src\features\editor\menu-item\ai-voice.tsx
+ 498 apps\desktop\src-tauri\src\browser\chromium_host\win32_window.rs
+ 497 apps\editor-ui\src\features\editor\engine\lumetri-types.ts
+ 495 apps\desktop\src-tauri\src\research.rs
+ 494 apps\editor-ui\src\features\editor\render\shared\snapshot-validator.ts
+ 494 apps\editor-ui\tests\browser-host-state.test.ts
+ 491 apps\editor-ui\src\features\editor\render\proxy-generator.ts
+ 490 apps\editor-ui\src\features\editor\timeline\track-headers.tsx
+ 489 apps\editor-ui\src\features\editor\render\preview-cache\invalidate-rules.ts
+ 484 [data] apps\editor-ui\src\features\editor\data\fonts\handwriting.ts
+ 483 apps\desktop\src-tauri\src\browser\host\imp\windows_imp\placement_cdp.rs
+ 483 apps\desktop\src-tauri\examples\webview2_composition_gate.rs
+ 481 apps\editor-ui\src\features\editor\player\use-media-pacing.ts
+ 480 apps\desktop\src-tauri\src\browser\perception\cdp\navigation.rs
+ 479 apps\desktop\src-tauri\src\preview_pipeline\render.rs
+ 477 apps\editor-ui\src\features\editor\panels\components\animations-section.tsx
+ 476 apps\editor-ui\src\features\editor\data\caption-templates.ts
+ 476 apps\editor-ui\src\features\editor\motion-presets\preset-param-editor.tsx
+ 476 apps\editor-ui\tests\transitions\golden\transition-context.test.ts
+ 476 apps\editor-ui\tests\native-preview-overlay-contract.test.ts
+ 475 apps\editor-ui\src\features\editor\timeline\items\video.ts
+ 475 apps\desktop\src-tauri\src\media_search.rs
+ 475 apps\desktop\src-tauri\src\browser\runtime\policy.rs
+ 474 apps\desktop\src-tauri\src\browser\host\imp\windows_imp\win32.rs
+ 474 apps\desktop\src-tauri\examples\webview2_perception_gate.rs
+ 468 apps\editor-ui\src\features\editor\render\preview-cache\opfs-storage.ts
+ 467 apps\editor-ui\tests\native-preview-driver-contract.test.ts
+ 466 apps\editor-ui\src\features\editor\control-item\common\subtitle-text-effects.tsx
+ 463 apps\editor-ui\src\features\editor\panels\ripple-delete-preview-panel.tsx
+ 457 apps\editor-ui\src\features\editor\data\effect-capability-manifest.ts
+ 457 apps\desktop\src-tauri\src\media_providers\resolution.rs
+ 456 apps\editor-ui\src\features\editor\render\export\snapshot.ts
+ 454 apps\editor-ui\src\features\editor\scene\native-preview-surface.tsx
+ 453 apps\editor-ui\src\features\editor\render\effect-executor.ts
+ 453 apps\desktop\src-tauri\src\browser\perception\cdp\ax_extract.rs
+ 450 apps\editor-ui\src\features\editor\panels\video-scopes-panel.tsx
+ 450 apps\editor-ui\src\features\editor\history\history-graph-tab.tsx
+ 450 apps\editor-ui\src\features\editor\panels\components\audio-fx\primitives.tsx
+ 449 apps\editor-ui\tests\transport-entrypoint-parity-contract.test.ts
+ 445 apps\editor-ui\src\features\editor\scene\guides\GuidesPopover.tsx
+ 444 apps\editor-ui\src\features\editor\utils\video-effects-utils.ts
+ 443 apps\desktop\src-tauri\src\browser\cdp_client.rs
+ 439 apps\editor-ui\src\features\editor\player\native-preview-driver.ts
+ 437 apps\desktop\src-tauri\src\browser\research_fulfillment.rs
+ 437 apps\desktop\src-tauri\src\browser\chord_policy.rs
+ 436 apps\desktop\src-tauri\src\browser\chromium_host\events_input.rs
+ 435 apps\editor-ui\src\features\editor\player\transitions\transition-series.tsx
+ 429 apps\desktop\src-tauri\src\browser\acquisition_validate.rs
+ 428 apps\desktop\src-tauri\src\browser\perception\cdp\outcome.rs
+ 428 apps\editor-ui\src\features\editor\curves\graph\curve-tab.tsx
+ 427 apps\editor-ui\src\features\editor\engine\legacy-state-adapter.ts
+ 427 apps\desktop\src-tauri\src\recording\session\mod.rs
+ 424 apps\editor-ui\src\features\editor\engine\ripple-delete\plan.ts
+ 422 apps\editor-ui\tests\native-preview-shared-contract.test.ts
+ 421 apps\editor-ui\tests\transitions\golden\render-graph-ir.test.ts
+ 420 apps\editor-ui\tests\native-content-driver-contract.test.ts
+ 419 apps\editor-ui\src\features\editor\data\video-effects\categories\transform.ts
+ 419 apps\editor-ui\src\features\editor\panels\components\extract-panel.tsx
+ 419 apps\editor-ui\tests\preview-perf-contract.test.ts
+ 417 apps\editor-ui\src\features\editor\rotoscope\browser\matte-store.ts
+ 413 apps\desktop\src-tauri\src\browser\chromium_host\tests.rs
+ 412 apps\editor-ui\src\features\editor\audio\measure\analyze.ts
+ 412 apps\desktop\src-tauri\src\media_providers\cache.rs
+ 410 apps\editor-ui\src\features\editor\render\transition-shaders\families\film-impact-transforms.ts
+ 408 apps\editor-ui\src\features\editor\panels\components\tint-panel.tsx
+ 406 apps\desktop\src-tauri\src\browser\host\facade.rs
+ 404 apps\editor-ui\tests\canonical-schema.test.ts
+ 402 apps\editor-ui\src\features\editor\ai\runtime\research-intake.ts
+ 402 apps\desktop\src-tauri\src\browser\runtime\tests.rs
+rust/engine — 63 files (19 in 400–500, 44 >500)
+5416 rust\engine\crates\octavius-playback\src\audio_session.rs
+3391 rust\engine\crates\octavius-core\src\transitions_registry.rs
+1806 rust\engine\crates\octavius-core\src\commands.rs
+1346 rust\engine\crates\octavius-core\src\model.rs
+1319 rust\engine\crates\octavius-app\src\timeline_ops\tests.rs
+1252 rust\engine\crates\octavius-playback\src\scene\tests.rs
+1172 rust\engine\crates\octavius-core\src\reducer\reduce.rs
+1043 rust\engine\crates\octavius-core\src\keyframes.rs
+1001 rust\engine\crates\octavius-preview-cache\src\store.rs
+ 971 rust\engine\crates\octavius-core\src\reducer\tests\state_tests.rs
+ 927 rust\engine\crates\octavius-core\src\effects_registry\color\lumetri.rs
+ 895 rust\engine\crates\octavius-core\src\effects_registry\film_impact.rs
+ 869 rust\engine\crates\octavius-playback\src\audio_sink.rs
+ 818 rust\engine\crates\octavius-core\src\masks.rs
+ 808 rust\engine\crates\octavius-preview-cache\src\deps.rs
+ 807 rust\engine\crates\octavius-core\src\effects_registry\transform.rs
+ 795 rust\engine\crates\octavius-app\src\dispatch.rs
+ 782 rust\engine\crates\octavius-playback\tests\export_mp4_audio_validation.rs
+ 772 rust\engine\crates\octavius-core\src\effects_registry\stylize.rs
+ 761 rust\engine\crates\octavius-app\src\colorpicker.rs
+ 747 rust\engine\crates\octavius-core\src\ripple_delete\tests.rs
+ 745 rust\engine\crates\octavius-core\src\effects_registry\distort.rs
+ 745 rust\engine\crates\octavius-playback\src\audio_export.rs
+ 726 rust\engine\crates\octavius-playback\src\scene\context.rs
+ 680 rust\engine\crates\octavius-playback\src\frame_cache.rs
+ 678 rust\engine\crates\octavius-media\src\source.rs
+ 668 rust\engine\crates\octavius-playback\src\fast_path.rs
+ 647 rust\engine\crates\octavius-playback\src\scene\projection.rs
+ 646 rust\engine\crates\octavius-playback\src\transition_chain.rs
+ 643 rust\engine\crates\octavius-app\src\media_ops.rs
+ 636 rust\engine\crates\octavius-core\src\effects_registry\lights.rs
+ 622 rust\engine\crates\octavius-core\src\effects_registry\generate.rs
+ 613 rust\engine\crates\octavius-core\src\reducer\clips.rs
+ 605 rust\engine\crates\octavius-media\src\media_probe.rs
+ 588 rust\engine\crates\octavius-core\src\ripple_delete\planner.rs
+ 571 rust\engine\crates\octavius-core\src\mask_assets.rs
+ 562 rust\engine\crates\octavius-playback\src\export_chain.rs
+ 541 rust\engine\crates\octavius-app\src\source_ops.rs
+ 524 rust\engine\crates\octavius-app\src\persistence_ops.rs
+ 520 rust\engine\crates\octavius-playback\src\engine.rs
+ 518 rust\engine\crates\octavius-app\src\timeline_view.rs
+ 517 rust\engine\crates\octavius-core\src\reducer\tests\keyframe_mask_tests.rs
+ 516 rust\engine\crates\octavius-app\src\timeline_ops\drop.rs
+ 507 rust\engine\crates\octavius-core\src\transitions.rs
+ 497 rust\engine\crates\octavius-core\src\effects_registry\blur.rs
+ 482 rust\engine\crates\octavius-core\src\effects_registry\utility.rs
+ 480 rust\engine\crates\octavius-core\src\effects_registry\keying.rs
+ 477 rust\engine\crates\octavius-playback\src\audio_chain.rs
+ 473 rust\engine\crates\octavius-preview-cache\src\queue.rs
+ 473 rust\engine\crates\octavius-playback\tests\project_compatibility_test.rs
+ 466 rust\engine\crates\octavius-core\src\reducer\tests\edit_ops_tests.rs
+ 455 rust\engine\crates\octavius-playback\src\color_chain.rs
+ 447 rust\engine\crates\octavius-playback\src\effect_chain.rs
+ 446 rust\engine\crates\octavius-core\src\lumetri.rs
+ 446 rust\engine\crates\octavius-core\src\fixtures.rs
+ 442 rust\engine\crates\octavius-app\tests\bridge_wire_contract.rs
+ 434 rust\engine\crates\octavius-app\src\changed_slices.rs
+ 426 rust\engine\crates\octavius-app\src\shell_bindings.rs
+ 423 rust\engine\crates\octavius-app\src\timeline_ops\tracks.rs
+ 423 rust\engine\crates\octavius-core\src\selectors.rs
+ 409 rust\engine\crates\octavius-preview-cache\src\codec.rs
+ 407 rust\engine\crates\octavius-core\src\audio_registry.rs
+ 404 rust\engine\crates\octavius-core\src\reducer\tests\transition_tests.rs
+rust/export — 157 files (27 in 400–500, 130 >500)
+4279 rust\export\crates\mask-intel\onnxruntime_c_api.h   (vendored C header)
+1843 rust\export\crates\renderer\src\vendor\adopted.rs
+1753 rust\export\crates\renderer\src\tests\effects_tests.rs
+1701 rust\export\crates\renderer\src\vendor\transitions\motion.rs
+1674 rust\export\crates\runtime\src\pipeline.rs
+1672 rust\export\crates\gpu\src\executor\transitions.rs
+1669 rust\export\crates\muxer\src\profiles.rs
+1658 rust\export\crates\audio\tests\rack_pipeline_test.rs
+1613 rust\export\crates\renderer\src\tests\temporal_live_tests.rs
+1564 rust\export\crates\renderer\src\timeline\effects.rs
+1408 rust\export\crates\runtime\src\job.rs
+1382 rust\export\crates\preflight\tests\preflight_test.rs
+1334 rust\export\crates\evaluation\src\animation_eval\tests_browser_ref.rs
+1325 rust\export\crates\evaluation\src\text_renderer\tests\mod.rs
+1322 rust\export\crates\evaluation\src\word_resolve.rs
+1317 rust\export\crates\renderer\src\timeline\clips.rs
+1294 rust\export\crates\renderer\src\pipeline.rs
+1259 rust\export\crates\evaluation\src\text_render_ir\tests.rs
+1258 rust\export\crates\evaluation\src\clip_eval\tests.rs
+1228 rust\export\crates\evaluation\src\transition_eval.rs
+1207 rust\export\crates\evaluation\src\types\effects\from_browser.rs
+1205 rust\export\crates\runtime\src\transport_parity.rs
+1200 rust\export\crates\gpu\src\executor\pipelines\transitions.rs
+1185 rust\export\crates\gpu\src\executor\effects\shader.rs
+1180 rust\export\crates\renderer\src\vendor\transitions\lights.rs
+1163 rust\export\crates\renderer\src\transitions.rs
+1149 rust\export\crates\decoder\tests\streaming_test.rs
+1140 rust\export\crates\renderer\src\vendor\transitions\special.rs
+1110 rust\export\crates\evaluation\src\typography_eval\tests.rs
+1084 rust\export\crates\protocol\src\perf.rs
+1061 rust\export\crates\renderer\src\vendor\transitions\legacy.rs
+1051 rust\export\crates\renderer\src\vendor\transitions\grunge.rs
+1038 rust\export\crates\audio\src\lib.rs
+1031 rust\export\crates\evaluation\src\canonical.rs
+1025 rust\export\tests\tests\e2e_export_test.rs
+1014 rust\export\tests\tests\minimal_export_verify.rs
+1004 rust\export\crates\render-graph\src\builder.rs
+ 995 rust\export\tests\tests\golden_parity_test.rs
+ 938 rust\export\crates\audio\tests\rack_block_parity_test.rs
+ 920 rust\export\crates\renderer\src\vendor\transitions\mod.rs
+ 911 rust\export\crates\effects\src\color_matrix.rs
+ 879 rust\export\crates\effects\src\definitions.rs
+ 874 rust\export\crates\evaluation\src\typography\animation\gallery.rs
+ 857 rust\export\crates\muxer\src\lib.rs
+ 850 rust\export\crates\renderer\src\tests\transform_composite_tests.rs
+ 840 rust\export\crates\snapshot\src\validate.rs
+ 838 rust\export\crates\evaluation\src\text_render_ir\builder.rs
+ 831 rust\export\crates\gpu\src\shaders\transitions.rs
+ 827 rust\export\crates\decoder\src\video_provider.rs
+ 812 rust\export\crates\render-graph\tests\golden_fixtures.rs
+ 810 rust\export\crates\evaluation\src\effect_eval\tests.rs
+ 809 rust\export\crates\evaluation\src\diag.rs
+ 807 rust\export\crates\evaluation\src\types\effects\params.rs
+ 802 rust\export\crates\evaluation\src\typography_eval\builder.rs
+ 795 rust\export\crates\evaluation\src\text_renderer\tests\phase_h_effects.rs
+ 791 rust\export\crates\evaluation\src\feature_registry.rs
+ 791 rust\export\crates\evaluation\tests\evaluation_test\temporal.rs
+ 787 rust\export\crates\audio\src\rack\modulation_and_filters.rs
+ 785 rust\export\crates\decoder\src\formats.rs
+ 785 rust\export\tests\tests\feature_coverage_test\typography.rs
+ 779 rust\export\crates\evaluation\src\text_renderer\layout.rs
+ 769 rust\export\crates\gpu\src\executor\core.rs
+ 746 rust\export\crates\evaluation\src\keyframe_eval.rs
+ 734 rust\export\crates\render-graph\tests\builder_roundtrip\text_and_transforms.rs
+ 725 rust\export\crates\renderer\src\lumetri.rs
+ 724 rust\export\crates\evaluation\tests\torture_pipeline.rs
+ 698 rust\export\crates\evaluation\src\effect_eval\bridges.rs
+ 692 rust\export\crates\audio\src\analysis\loudness.rs
+ 692 rust\export\crates\evaluation\src\text_renderer\pipeline.rs
+ 690 rust\export\crates\evaluation\tests\evaluation_test\transitions.rs
+ 690 rust\export\crates\gpu\src\executor\composite.rs
+ 685 rust\export\crates\gpu\src\shaders\effects.rs
+ 682 rust\export\crates\evaluation\src\easing_catalog.rs
+ 674 rust\export\crates\evaluation\src\word_animation.rs
+ 670 rust\export\crates\gpu\src\executor\types.rs
+ 670 rust\export\tests\tests\transition_param_parity.rs
+ 659 rust\export\crates\gpu\src\executor\passes.rs
+ 659 rust\export\crates\forensic\src\validators.rs
+ 651 rust\export\tests\tests\transition_between_ab_invariant.rs
+ 651 rust\export\crates\gpu\tests\executor_test\transitions.rs
+ 647 rust\export\crates\effects\src\blur.rs
+ 645 rust\export\tests\tests\feature_coverage_test\effects.rs
+ 645 rust\export\crates\renderer\src\tests\transitions_tests.rs
+ 645 rust\export\crates\gpu\src\executor\transform.rs
+ 643 rust\export\crates\renderer\src\effects\lights.rs
+ 643 rust\export\crates\decoder\tests\format_support.rs
+ 626 rust\export\crates\renderer\src\color.rs
+ 622 rust\export\crates\gpu\src\shaders\composite.rs
+ 622 rust\export\crates\renderer\src\effects\motion.rs
+ 620 rust\export\crates\audio\src\automation.rs
+ 612 rust\export\crates\evaluation\src\typography_eval\layout.rs
+ 611 rust\export\crates\renderer\src\vendor\track_donor.rs
+ 611 rust\export\crates\evaluation\src\text_render_ir\parity.rs
+ 603 rust\export\crates\forensic\src\property_trace.rs
+ 603 rust\export\tests\tests\integration_test.rs
+ 601 rust\export\crates\gpu\src\executor\media.rs
+ 595 rust\export\crates\audio\src\rack\dynamics.rs
+ 594 rust\export\tests\tests\certification_export_test.rs
+ 587 rust\export\crates\renderer\src\timeline\core.rs
+ 586 rust\export\tests\tests\end_to_end_test.rs
+ 579 rust\export\crates\evaluation\tests\evaluation_test\effects.rs
+ 578 rust\export\crates\evaluation\src\text_renderer\word_run.rs
+ 576 rust\export\crates\decoder\src\streaming\provider.rs
+ 575 rust\export\crates\decoder\src\streaming\windows.rs
+ 574 rust\export\crates\decoder\src\tests.rs
+ 571 rust\export\crates\render-graph\tests\builder_roundtrip\clips_and_grading.rs
+ 568 rust\export\tests\tests\transition_export_matrix.rs
+ 567 rust\export\crates\renderer\src\fonts.rs
+ 567 rust\export\crates\renderer\src\vendor\transitions\dissolve.rs
+ 563 rust\export\crates\renderer\src\vendor\transitions\wipe.rs
+ 557 rust\export\crates\evaluation\src\types\effects\defaults.rs
+ 556 rust\export\crates\forensic\src\recorder.rs
+ 554 rust\export\crates\runtime\src\export_diag\typography_trace_tests.rs
+ 550 rust\export\crates\evaluation\src\text_renderer\background.rs
+ 538 rust\export\tests\tests\representation_audit_test.rs
+ 532 rust\export\crates\renderer\src\tests\shapes_masks_tests.rs
+ 531 rust\export\crates\audio\src\rack\builder.rs
+ 531 rust\export\crates\snapshot\src\project_state.rs
+ 529 rust\export\crates\gpu\src\shaders\wipes.rs
+ 523 rust\export\tests\tests\transition_parity_18.rs
+ 522 rust\export\crates\runtime\src\export_diag\pipeline_logging.rs
+ 521 rust\export\crates\gpu\tests\executor_test\media_streaming.rs
+ 517 rust\export\tests\tests\interaction_test.rs
+ 513 rust\export\crates\evaluation\src\grading.rs
+ 512 rust\export\crates\renderer\src\tests\color_lut_tests.rs
+ 512 rust\export\crates\renderer\src\vendor\stylize.rs
+ 511 rust\export\crates\renderer\src\effects\stylize.rs
+ 510 rust\export\crates\audio\src\analysis\mod.rs
+ 503 rust\export\crates\preflight\src\capability\transitions.rs
+ 502 rust\export\crates\muxer\tests\export_formats.rs
+ 500 rust\export\crates\evaluation\src\text_renderer\tests\consumption_probe.rs
+ 499 rust\export\crates\gpu\src\executor\pipelines\effects.rs
+ 493 rust\export\tests\tests\representative_visual_audit.rs
+ 487 rust\export\crates\renderer\src\vendor\lights.rs
+ 482 rust\export\crates\preflight\tests\export_capability_parity.rs
+ 479 rust\export\crates\audio\src\rack\time_effects.rs
+ 468 rust\export\crates\evaluation\src\raster_scale.rs
+ 460 rust\export\tests\tests\phase0_export_gate_guard.rs
+ 459 rust\export\crates\renderer\src\tests\helpers.rs
+ 453 rust\export\crates\evaluation\src\animation_eval\tests.rs
+ 452 rust\export\crates\renderer\src\timeline\recordly\css_backdrop.rs
+ 447 rust\export\crates\renderer\src\grading.rs
+ 445 rust\export\crates\protocol\src\messages.rs
+ 439 rust\export\crates\audio\src\rack\automation_helpers.rs
+ 437 rust\export\crates\render-graph\src\types.rs
+ 433 rust\export\crates\render-graph\src\validate.rs
+ 428 rust\export\tests\tests\executor_error_test.rs
+ 427 rust\export\crates\audio\src\rack\restoration.rs
+ 424 rust\export\crates\renderer\src\types.rs
+ 421 rust\export\crates\evaluation\src\clip_eval.rs
+ 417 rust\export\tests\tests\golden_harness_test.rs
+ 413 rust\export\crates\evaluation\src\typography_eval\word_box.rs
+ 405 rust\export\crates\decoder\src\ffmpeg.rs
+ 405 rust\export\crates\evaluation\src\text_renderer\font_store.rs
+ 405 rust\export\crates\evaluation\src\text_render_ir\consumption.rs
+ 404 rust\export\crates\decoder\src\streaming\tests.rs
+ 401 rust\export\crates\runtime\src\export_diag\typography_trace.rs
