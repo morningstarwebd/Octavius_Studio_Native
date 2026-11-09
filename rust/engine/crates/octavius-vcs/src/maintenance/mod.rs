@@ -3,6 +3,7 @@
 //! Modular architecture conforming to §10.1, §10.8, and §20.2 physical line limit.
 
 pub mod gc;
+pub(crate) mod gc_roots;
 pub mod integrity;
 pub mod lease;
 
@@ -91,6 +92,25 @@ mod tests {
         let mut p = create_test_project("gc");
         p.clips.get_mut("clip-video-interview-1").unwrap().asset_id =
             Some("asset-uuid-critical".to_string());
+        // The garbage collector scans clip→asset references; the gate now
+        // requires the referenced asset to exist, so the critical asset is
+        // registered here (previously the project relied on dangling refs).
+        p.media_assets.push(octavius_core::model::MediaAsset {
+            id: "asset-uuid-critical".to_string(),
+            name: "CriticalSource.mp4".to_string(),
+            kind: "video".to_string(),
+            duration: Some(5000.0),
+            width: Some(1920),
+            height: Some(1080),
+            fps: Some(30.0),
+            probe: None,
+            persist_status: Some("persisted".to_string()),
+            asset_ref: Some("sha256-ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff".to_string()),
+            decode_strategy: Some("browser".to_string()),
+            native_path: Some("/media/footage/critical.mp4".to_string()),
+            source_url: None,
+            provenance: None,
+        });
 
         let res = VcsOperations::save_version(&repo, &p, Some("v1".into()), None, None).unwrap();
 

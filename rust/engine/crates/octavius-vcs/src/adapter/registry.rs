@@ -211,13 +211,38 @@ impl SubsystemRegistry {
     /// Never mutates the active project directly. Creates a candidate clone, applies
     /// writes for all specified subsystem states, executes post-write validation across
     /// all registered validating adapters, and returns the verified candidate.
+    ///
+    /// **Mutation ordering contract (D-boundary):** mutations are applied in
+    /// ascending `SubsystemAdapter::write_order` (stable for equal keys), NOT in
+    /// caller order, so valid candidate mutations cannot be rejected merely because
+    /// the caller supplied them in an unlucky sequence. Validation still decides
+    /// success/failure after the writes.
     pub fn write_candidate(
         &self,
         active_project: &Project,
         mutations: &[(SubsystemId, SubsystemState)],
     ) -> Result<Project, AdapterError> {
+        // Fail fast on unknown subsystem ids before any write touches the candidate.
+        for (id, _) in mutations {
+            self.get_checked(id)?;
+        }
+        let mut ordered: Vec<(u32, usize, &SubsystemId, &SubsystemState)> = mutations
+            .iter()
+            .enumerate()
+            .map(|(idx, (id, state))| {
+                let order = self
+                    .adapters
+                    .get(id)
+                    .map(|a| a.write_order())
+                    .unwrap_or(100);
+                (order, idx, id, state)
+            })
+            .collect();
+        // Stable sort: ascending order, caller order preserved within a tier.
+        ordered.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+
         let mut candidate = active_project.clone();
-        for (subsystem_id, state) in mutations {
+        for (_, _, subsystem_id, state) in ordered {
             self.write(subsystem_id, &mut candidate, state)?;
         }
 

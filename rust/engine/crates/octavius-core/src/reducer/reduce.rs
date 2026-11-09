@@ -21,9 +21,12 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             let Some(track) = project.tracks.remove(&trackId) else {
                 return false;
             };
-            for cid in track.clip_ids {
-                project.clips.remove(&cid);
+            let doomed: Vec<String> = track.clip_ids.clone();
+            for cid in &doomed {
+                project.clips.remove(cid);
             }
+            crate::reducer::helpers::cascade_keyframes_by_clip_delete(project, doomed.clone());
+            crate::reducer::helpers::cascade_transitions_delete(project, doomed);
             if let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) {
                 seq.track_ids.retain(|t| t != &trackId);
             }
@@ -123,6 +126,8 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             project.tracks.clear();
             project.sequences.clear();
             project.transitions.clear();
+            // Clear dependent keyframe tracks too — every clip dies.
+            project.keyframes_by_clip.clear();
             // §1 #10 unification: TS clears the dead `markers` map while Rust
             // cleared only the live `timeline_markers` array. Clear BOTH so no
             // stale marker survives a clear-all on either side.

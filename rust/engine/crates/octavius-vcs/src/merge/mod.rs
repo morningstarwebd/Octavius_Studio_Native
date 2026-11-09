@@ -2,14 +2,26 @@
 
 pub mod conflict;
 pub mod cycles;
+pub mod captions;
+pub mod effects;
+pub mod grading;
 pub mod entity;
+pub(crate) mod json_object;
+pub(crate) mod json_path;
 pub mod merge_base;
+pub mod media;
+pub mod masks;
+pub mod fonts;
+pub mod library;
+pub mod markers;
 pub mod ordering;
 pub mod presence;
 pub mod resolution;
+pub mod transform;
+pub mod transitions;
 
 use std::collections::HashMap;
-use octavius_core::model::{Clip, MediaAsset, Project, Sequence, TimelineMarker, Track};
+use octavius_core::model::{Clip, Project, Sequence, Track};
 use serde::{Deserialize, Serialize};
 
 pub use conflict::{ConflictKind, ConflictSide, MergeConflict};
@@ -17,6 +29,8 @@ pub use ordering::{OrderDecision, OrderOrigin, OrderedSequenceResult};
 pub use presence::{merge_membership, MembershipMergeResult};
 pub use resolution::{validate_resolution_completeness, Resolution, ResolutionError};
 pub use merge_base::{find_unique_merge_base, MergeBaseResult, MergeBaseError};
+pub(crate) mod resolve_scope;
+use resolve_scope::{apply_project_scope_resolution, ScopeOutcome};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -74,6 +88,10 @@ pub fn three_way_merge_accumulate(
     let mut origin = OrderOrigin::UserReorder;
 
     // 1. Merge scalar root fields
+    // `version` is a monotonic file/schema counter (Rust & TS both persist it),
+    // never user content: deterministic max() — a project that passed through a
+    // newer editor carries the newer version. Documented in Item 16 classification.
+    merged.version = ours.version.max(theirs.version);
     merged.name = entity::merge_scalar(
         "project.name", "project", &ours.id,
         Some(&base.name), &ours.name, &theirs.name, &mut conflicts,
@@ -101,6 +119,18 @@ pub fn three_way_merge_accumulate(
             s.fps = entity::merge_scalar(
                 "sequence.fps", "sequence", &o.id,
                 b_opt.map(|b| &b.fps), &o.fps, &t.fps, &mut seq_conflicts,
+            );
+            s.canvas = entity::merge_scalar(
+                "sequence.canvas", "sequence", &o.id,
+                b_opt.map(|b| &b.canvas), &o.canvas, &t.canvas, &mut seq_conflicts,
+            );
+            s.background = entity::merge_scalar(
+                "sequence.background", "sequence", &o.id,
+                b_opt.map(|b| &b.background), &o.background, &t.background, &mut seq_conflicts,
+            );
+            s.timebase = entity::merge_scalar(
+                "sequence.timebase", "sequence", &o.id,
+                b_opt.map(|b| &b.timebase), &o.timebase, &t.timebase, &mut seq_conflicts,
             );
             (s, seq_conflicts)
         },
@@ -154,41 +184,15 @@ pub fn three_way_merge_accumulate(
     merged.clips = clip_merge.entities;
     conflicts.extend(clip_merge.conflicts);
 
-    // 5. Merge Media Assets (presence-based, fixing Defect D5)
-    let b_media: HashMap<String, MediaAsset> = base.media_assets.iter().map(|m| (m.id.clone(), m.clone())).collect();
-    let o_media: HashMap<String, MediaAsset> = ours.media_assets.iter().map(|m| (m.id.clone(), m.clone())).collect();
-    let t_media: HashMap<String, MediaAsset> = theirs.media_assets.iter().map(|m| (m.id.clone(), m.clone())).collect();
-    let media_merge = presence::merge_membership(
-        &b_media, &o_media, &t_media, "media_asset",
-        |a: &MediaAsset, b: &MediaAsset| a == b,
-        |_id, b_opt, o, t| {
-            let mut sub_c = Vec::new();
-            let mut m = o.clone();
-            m.name = entity::merge_scalar("media_asset.name", "media_asset", &o.id, b_opt.map(|b| &b.name), &o.name, &t.name, &mut sub_c);
-            (m, sub_c)
-        },
+    // 5. Merge Media Assets (presence-based; deterministic id-ordered output)
+    merged.media_assets = media::merge_media_assets(
+        &base.media_assets, &ours.media_assets, &theirs.media_assets, &mut conflicts,
     );
-    merged.media_assets = media_merge.entities.into_values().collect();
-    conflicts.extend(media_merge.conflicts);
 
-    // 6. Merge Timeline Markers (presence-based + sorted time, fixing Defect D5)
-    let b_markers: HashMap<String, TimelineMarker> = base.timeline_markers.iter().map(|m| (m.id.clone(), m.clone())).collect();
-    let o_markers: HashMap<String, TimelineMarker> = ours.timeline_markers.iter().map(|m| (m.id.clone(), m.clone())).collect();
-    let t_markers: HashMap<String, TimelineMarker> = theirs.timeline_markers.iter().map(|m| (m.id.clone(), m.clone())).collect();
-    let marker_merge = presence::merge_membership(
-        &b_markers, &o_markers, &t_markers, "timeline_marker",
-        |a: &TimelineMarker, b: &TimelineMarker| a == b,
-        |_id, b_opt, o, t| {
-            let mut sub_c = Vec::new();
-            let mut m = o.clone();
-            m.label = entity::merge_scalar("timeline_marker.label", "timeline_marker", &o.id, b_opt.map(|b| &b.label), &o.label, &t.label, &mut sub_c);
-            m.time_ms = entity::merge_scalar("timeline_marker.time_ms", "timeline_marker", &o.id, b_opt.map(|b| &b.time_ms), &o.time_ms, &t.time_ms, &mut sub_c);
-            (m, sub_c)
-        },
+    // 6. Merge Timeline Markers (presence-based; deterministic (time_ms, id) order)
+    merged.timeline_markers = markers::merge_timeline_markers(
+        &base.timeline_markers, &ours.timeline_markers, &theirs.timeline_markers, &mut conflicts,
     );
-    merged.timeline_markers = marker_merge.entities.into_values().collect();
-    merged.timeline_markers.sort_by(|a, b| a.time_ms.partial_cmp(&b.time_ms).unwrap_or(std::cmp::Ordering::Equal));
-    conflicts.extend(marker_merge.conflicts);
 
     // 7. Detect relationship conflicts & reconstruct dual projections (§7.5, Invariant I4)
     conflicts.extend(crate::relationships::detect_relationship_conflicts(base, ours, theirs));
@@ -199,21 +203,21 @@ pub fn three_way_merge_accumulate(
     merged.ui.mark_out = entity::merge_scalar("ui.markOut", "ui", "singleton", Some(&base.ui.mark_out), &ours.ui.mark_out, &theirs.ui.mark_out, &mut conflicts);
 
     // 9. Merge opaque & partially supported persistent subsystems (fail-closed)
-    merged.transitions = entity::merge_opaque_field("project.transitions", "project", &ours.id, &base.transitions, &ours.transitions, &theirs.transitions, &mut conflicts);
-    merged.folders = entity::merge_opaque_field("project.folders", "project", &ours.id, &base.folders, &ours.folders, &theirs.folders, &mut conflicts);
-    merged.fonts = entity::merge_opaque_field("project.fonts", "project", &ours.id, &base.fonts, &ours.fonts, &theirs.fonts, &mut conflicts);
-    merged.uploads = entity::merge_opaque_field("project.uploads", "project", &ours.id, &base.uploads, &ours.uploads, &theirs.uploads, &mut conflicts);
+    merged.transitions = transitions::merge_transitions(&base.transitions, &ours.transitions, &theirs.transitions, &ours.id, &mut conflicts);
+    merged.folders = library::merge_folders(&base.folders, &ours.folders, &theirs.folders, &mut conflicts);
+    merged.uploads = library::merge_uploads(&base.uploads, &ours.uploads, &theirs.uploads, &mut conflicts);
+    merged.fonts = fonts::merge_fonts(&base.fonts, &ours.fonts, &theirs.fonts, &mut conflicts);
     merged.assets = entity::merge_opaque_field("project.assets", "project", &ours.id, &base.assets, &ours.assets, &theirs.assets, &mut conflicts);
-    merged.effects = entity::merge_opaque_field("project.effects", "project", &ours.id, &base.effects, &ours.effects, &theirs.effects, &mut conflicts);
-    merged.captions = entity::merge_opaque_field("project.captions", "project", &ours.id, &base.captions, &ours.captions, &theirs.captions, &mut conflicts);
-    merged.keyframes = entity::merge_opaque_field("project.keyframes", "project", &ours.id, &base.keyframes, &ours.keyframes, &theirs.keyframes, &mut conflicts);
+    merged.effects = effects::merge_effects_map(&base.effects, &ours.effects, &theirs.effects, &ours.id, &mut conflicts);
+    merged.captions = captions::merge_captions(&base.captions, &ours.captions, &theirs.captions, &ours.id, &mut conflicts);
+    merged.keyframes = json_object::merge_keyed_map("project.keyframes", &ours.id, &base.keyframes, &ours.keyframes, &theirs.keyframes, &mut conflicts);
     // Composite keyframe identity: (clip_id, canonical_property_path)
     merged.keyframes_by_clip = crate::relationships::merge_composite_keyframe_tracks(
         base, ours, theirs, &merged.clips.keys().cloned().collect(), &mut conflicts,
     );
     merged.markers = entity::merge_opaque_field("project.markers", "project", &ours.id, &base.markers, &ours.markers, &theirs.markers, &mut conflicts);
     merged.background = entity::merge_opaque_field("project.background", "project", &ours.id, &base.background, &ours.background, &theirs.background, &mut conflicts);
-    merged.global_grading = entity::merge_opaque_field("project.global_grading", "project", &ours.id, &base.global_grading, &ours.global_grading, &theirs.global_grading, &mut conflicts);
+    merged.global_grading = grading::merge_global_grading(&base.global_grading, &ours.global_grading, &theirs.global_grading, &ours.id, &mut conflicts);
 
     // 10. Validate relationship closure on clean merge (§7.6, Invariant I4)
     if conflicts.is_empty() {
@@ -265,6 +269,20 @@ pub fn resolve_merge_conflicts(
     let mut resolved = outcome.merged;
     for conflict in &outcome.conflicts {
         let choice = &resolutions.choices[&conflict.id];
+        let side = match choice {
+            ResolutionChoice::Ours => &ours,
+            ResolutionChoice::Theirs => &theirs,
+        };
+        match apply_project_scope_resolution(&mut resolved, side, conflict) {
+            ScopeOutcome::Applied => continue,
+            ScopeOutcome::NotProjectScope => {}
+            ScopeOutcome::Unsupported => {
+                return Err(ResolutionError::UnsupportedResolutionScope(
+                    conflict.id.clone(),
+                    conflict.path.clone(),
+                ))
+            }
+        }
         match choice {
             ResolutionChoice::Theirs => {
                 match conflict.entity_type.as_str() {
@@ -282,7 +300,12 @@ pub fn resolve_merge_conflicts(
                             resolved.clips.remove(&conflict.entity_id);
                         }
                     }
-                    _ => {}
+                    _ => {
+                        return Err(ResolutionError::UnsupportedResolutionScope(
+                            conflict.id.clone(),
+                            conflict.path.clone(),
+                        ))
+                    }
                 }
             }
             ResolutionChoice::Ours => {
@@ -301,7 +324,12 @@ pub fn resolve_merge_conflicts(
                             resolved.clips.remove(&conflict.entity_id);
                         }
                     }
-                    _ => {}
+                    _ => {
+                        return Err(ResolutionError::UnsupportedResolutionScope(
+                            conflict.id.clone(),
+                            conflict.path.clone(),
+                        ))
+                    }
                 }
             }
         }

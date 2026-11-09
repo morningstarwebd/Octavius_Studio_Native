@@ -101,6 +101,20 @@ pub trait SubsystemAdapter: Send + Sync + std::fmt::Debug {
     /// Unique identifier for this subsystem.
     fn id(&self) -> SubsystemId;
 
+    /// Deterministic ordering key for candidate mutation writes (D-boundary contract).
+    ///
+    /// `SubsystemRegistry::write_candidate` applies mutations in ascending
+    /// `write_order`; equal keys keep their caller order (stable sort). Adapters
+    /// whose `write` requires entities materialized by another adapter MUST declare
+    /// a higher order than that adapter — e.g. `ClipAdapter` (0) creates clips, so
+    /// `ClipTransformAdapter` declares 10.
+    ///
+    /// This contract exists so a caller can supply valid mutations in any order
+    /// without accidental failures; it does not relax validation. Default: 100.
+    fn write_order(&self) -> u32 {
+        100
+    }
+
     /// Explicit runtime capability declaration.
     fn capabilities(&self) -> CapabilitySet;
 

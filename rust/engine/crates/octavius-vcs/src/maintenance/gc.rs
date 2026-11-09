@@ -1,23 +1,48 @@
-//! Garbage collection and media asset reachability scanning (§10.1, §10.8).
+//! Garbage collection with chunk-aware reachability (Phase 5.3).
+//!
+//! Roots (see `gc_roots`): branch heads, detached HEAD, milestones,
+//! safety refs, active leases, active transactions. All ancestry expansion
+//! is strict — any unreadable or missing object aborts the pass BEFORE any
+//! deletion happens. A partially-read DAG can never reclassify live history.
+//!
+//! Chunk lifecycle:
+//! - Manifests are the reachability anchor for chunked snapshots. A chunk is
+//!   kept iff some manifest referencing it is reachable (or the snapshot is
+//!   pinned by an active transaction/lease).
+//! - Sweep order: manifests → legacy snapshots → commits → chunks. Chunks
+//!   are collected last against the FULL set of manifests (including ones
+//!   kept from this pass), so chunks shared with surviving snapshots are
+//!   never deleted.
+//! - Dry-run lists up to 128 candidate object ids with reasons and deletes
+//!   nothing (including expired lease files — those are pruned only in
+//!   non-dry runs, as before).
 
-use crate::dag::CommitDag;
 use crate::maintenance::lease::ObjectLease;
 use crate::repository::Repository;
-use crate::transaction::{RepoLock, TransactionManager};
+use crate::transaction::RepoLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+const WOULD_PRUNE_CAP: usize = 128;
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct GcReport {
     pub reachable_commits: usize,
     pub reachable_snapshots: usize,
+    pub reachable_chunks: usize,
     pub pruned_commits: usize,
     pub pruned_snapshots: usize,
+    pub pruned_manifests: usize,
+    pub pruned_chunks: usize,
     pub active_leases_protected: usize,
     pub referenced_media_assets: HashSet<String>,
+    /// Objects that would be (or were) collected, "<kind>:<id>" — capped at 128.
+    pub would_prune: Vec<String>,
+    /// True when no deletions were performed.
+    pub dry_run: bool,
 }
 
 pub fn garbage_collect(
@@ -28,132 +53,28 @@ pub fn garbage_collect(
     // GC refuses to run if repo lock cannot be acquired (§10.9)
     let _lock = RepoLock::acquire(&repo.root, "garbage_collect")?;
 
-    let mut reachable_commits = HashSet::new();
-    let mut reachable_snapshots = HashSet::new();
-    let mut active_leases_count = 0usize;
+    let roots = crate::maintenance::gc_roots::collect_roots(repo, dry_run)?;
 
-    // Load authoritative refs manifest (§10.1, §10.6)
-    let manifest = crate::repository::refs_manifest::RefsManifest::load(&repo.root)?;
-
-    // 1. Gather all Branch heads and their ancestors
-    for branch in repo.list_branches()? {
-        if let Some(head) = branch.head_commit_id {
-            reachable_commits.insert(head.clone());
-            if let Ok(ancestors) = all_ancestors(repo, &head) {
-                reachable_commits.extend(ancestors);
+    // 2. Chunk reachability for SURVIVING snapshots — computed BEFORE any
+    // deletion starts. A reachable snapshot with an unreadable/corrupt manifest
+    // aborts the whole pass before a single object is deleted. (Snapshots that
+    // are unreachable this pass are garbage; their manifests are not read.)
+    let mut referenced_chunks = HashSet::new();
+    for sid in &roots.reachable_snapshots {
+        match crate::objects_chunked::manifest_chunk_hashes(&repo.root, sid) {
+            Ok(hashes) => referenced_chunks.extend(hashes),
+            Err(e) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("GC aborted before any deletion: surviving snapshot manifest '{sid}' unreadable: {e}"),
+                ));
             }
         }
     }
 
-    // 2. Gather detached HEAD and its ancestors (Invariant I15)
-    if let Some(ref detached) = manifest.head.detached_commit {
-        reachable_commits.insert(detached.clone());
-        if let Ok(ancestors) = all_ancestors(repo, detached) {
-            reachable_commits.extend(ancestors);
-        }
-    }
-
-    // 3. Gather all Milestones and their ancestors (Invariant I16)
-    for ms in repo.list_milestones()? {
-        reachable_commits.insert(ms.commit_id.clone());
-        if let Ok(ancestors) = all_ancestors(repo, &ms.commit_id) {
-            reachable_commits.extend(ancestors);
-        }
-    }
-
-    // 4. Gather Safety references (authoritative manifest + safety projections)
-    for (_s_id, s_ref) in &manifest.safety {
-        if !s_ref.commit.is_empty() {
-            reachable_commits.insert(s_ref.commit.clone());
-            if let Ok(ancestors) = all_ancestors(repo, &s_ref.commit) {
-                reachable_commits.extend(ancestors);
-            }
-        }
-    }
-
-    // 3. Gather Safety references (from rollbacks)
-    let safety_dir = repo.root.join("refs").join("safety");
-    if safety_dir.exists() {
-        if let Ok(entries) = fs::read_dir(&safety_dir) {
-            for entry in entries.filter_map(|e| e.ok()) {
-                if let Ok(content) = fs::read_to_string(entry.path()) {
-                    let cid = content.trim().to_string();
-                    if !cid.is_empty() {
-                        reachable_commits.insert(cid.clone());
-                        if let Ok(ancestors) = all_ancestors(repo, &cid) {
-                            reachable_commits.extend(ancestors);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 4. Gather Active Leases (for active previews and background exports)
-    let lease_dir = repo.root.join("leases");
-    let now_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64;
-
-    if lease_dir.exists() {
-        if let Ok(entries) = fs::read_dir(&lease_dir) {
-            for entry in entries.filter_map(|e| e.ok()) {
-                let path = entry.path();
-                if let Ok(bytes) = fs::read(&path) {
-                    if let Ok(lease) = serde_json::from_slice::<ObjectLease>(&bytes) {
-                        if lease.expires_at > now_ms {
-                            active_leases_count += 1;
-                            if let Some(ref cid) = lease.commit_id {
-                                reachable_commits.insert(cid.clone());
-                                if let Ok(ancestors) = all_ancestors(repo, cid) {
-                                    reachable_commits.extend(ancestors);
-                                }
-                            }
-                            if let Some(ref sid) = lease.snapshot_id {
-                                reachable_snapshots.insert(sid.clone());
-                            }
-                        } else if !dry_run {
-                            // Prune expired lease file
-                            let _ = fs::remove_file(&path);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 5. Gather Active Transactions (§10.9)
-    if let Ok(active_views) = TransactionManager::scan_active_views(&repo.root) {
-        for view in active_views {
-            if let Some(ref cid) = view.intent.before.head_commit {
-                reachable_commits.insert(cid.clone());
-                if let Ok(ancestors) = all_ancestors(repo, cid) {
-                    reachable_commits.extend(ancestors);
-                }
-            }
-            if let Some(ref cid) = view.intent.target.head_commit {
-                reachable_commits.insert(cid.clone());
-                if let Ok(ancestors) = all_ancestors(repo, cid) {
-                    reachable_commits.extend(ancestors);
-                }
-            }
-            if !view.intent.target_project_hash.is_empty() {
-                reachable_snapshots.insert(view.intent.target_project_hash.clone());
-            }
-        }
-    }
-
-    // 6. Gather all snapshots referenced by reachable commits
-    for cid in &reachable_commits {
-        if let Ok(commit) = repo.read_commit(cid) {
-            reachable_snapshots.insert(commit.snapshot_id);
-        }
-    }
-
-    // 7. Scan all reachable snapshots for referenced media assets
+    // Scan reachable snapshots for referenced media assets (read-only; failures are skipped)
     let mut referenced_media_assets = HashSet::new();
-    for sid in &reachable_snapshots {
+    for sid in &roots.reachable_snapshots {
         if let Ok(snapshot) = repo.read_snapshot(sid) {
             if let Ok(project) = snapshot.decode_project() {
                 for clip in project.clips.values() {
@@ -168,67 +89,133 @@ pub fn garbage_collect(
         }
     }
 
+    let now = SystemTime::now();
+    let mut would_prune: Vec<String> = Vec::new();
+    let mut note = |kind: &str, id: String| {
+        if would_prune.len() < WOULD_PRUNE_CAP {
+            would_prune.push(format!("{kind}:{id}"));
+        }
+    };
+
     let mut report = GcReport {
-        reachable_commits: reachable_commits.len(),
-        reachable_snapshots: reachable_snapshots.len(),
-        active_leases_protected: active_leases_count,
+        reachable_commits: roots.reachable_commits.len(),
+        reachable_snapshots: roots.reachable_snapshots.len(),
+        reachable_chunks: referenced_chunks.len(),
+        active_leases_protected: roots.active_leases_protected,
         referenced_media_assets,
+        dry_run,
         ..Default::default()
     };
 
-    let now = SystemTime::now();
-
-    // 8. Check and prune unreachable commits older than grace period
-    let commits_dir = repo.root.join("objects").join("commits");
-    if commits_dir.exists() {
-        for entry in fs::read_dir(&commits_dir)? {
+    // 8a. Snapshot manifests (chunked snapshots)
+    let manifests_dir = repo.root.join("objects/snapshot-manifests");
+    if manifests_dir.exists() {
+        for entry in fs::read_dir(&manifests_dir)? {
             let entry = entry?;
-            if entry.file_type()?.is_dir() {
-                for sub_entry in fs::read_dir(entry.path())? {
-                    let sub_entry = sub_entry?;
-                    let path = sub_entry.path();
-                    if let Some(file_name) = path.file_stem().and_then(|s| s.to_str()) {
-                        let parent_dir =
-                            entry.file_name().into_string().unwrap_or_default();
-                        let commit_id = format!("{parent_dir}{file_name}");
-
-                        if !reachable_commits.contains(&commit_id) {
-                            let metadata = sub_entry.metadata()?;
-                            let modified = metadata.modified().unwrap_or(UNIX_EPOCH);
-                            if now.duration_since(modified).unwrap_or_default() >= grace_period
-                            {
-                                report.pruned_commits += 1;
-                                if !dry_run {
-                                    let _ = fs::remove_file(&path);
-                                }
-                            }
-                        }
+            let path = entry.path();
+            if let Some(file_name) = path.file_stem().and_then(|s| s.to_str()) {
+                let sid = file_name.to_string();
+                if roots.reachable_snapshots.contains(&sid) {
+                    continue;
+                }
+                let metadata = entry.metadata()?;
+                let modified = metadata.modified().unwrap_or(UNIX_EPOCH);
+                if now.duration_since(modified).unwrap_or_default() >= grace_period {
+                    report.pruned_manifests += 1;
+                    note("manifest", sid);
+                    if !dry_run {
+                        let _ = fs::remove_file(&path);
                     }
                 }
             }
         }
     }
 
-    // 9. Check and prune unreachable snapshots older than grace period
-    let snapshots_dir = repo.root.join("objects").join("snapshots");
+    // 8b. Legacy snapshots
+    let snapshots_dir = repo.root.join("objects/snapshots");
     if snapshots_dir.exists() {
-        for entry in fs::read_dir(&snapshots_dir)? {
-            let entry = entry?;
-            if entry.file_type()?.is_dir() {
-                for sub_entry in fs::read_dir(entry.path())? {
+        for prefix in fs::read_dir(&snapshots_dir)? {
+            let prefix = prefix?;
+            if prefix.file_type()?.is_dir() {
+                for sub_entry in fs::read_dir(prefix.path())? {
                     let sub_entry = sub_entry?;
                     let path = sub_entry.path();
                     if let Some(file_name) = path.file_stem().and_then(|s| s.to_str()) {
-                        let parent_dir =
-                            entry.file_name().into_string().unwrap_or_default();
+                        let parent_dir = prefix.file_name().into_string().unwrap_or_default();
                         let snapshot_id = format!("{parent_dir}{file_name}");
+                        if roots.reachable_snapshots.contains(&snapshot_id) {
+                            continue;
+                        }
+                        let metadata = sub_entry.metadata()?;
+                        let modified = metadata.modified().unwrap_or(UNIX_EPOCH);
+                        if now.duration_since(modified).unwrap_or_default() >= grace_period {
+                            report.pruned_snapshots += 1;
+                            note("snapshot", snapshot_id);
+                            if !dry_run {
+                                let _ = fs::remove_file(&path);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
-                        if !reachable_snapshots.contains(&snapshot_id) {
+    // 8c. Commits
+    let commits_dir = repo.root.join("objects/commits");
+    if commits_dir.exists() {
+        for prefix in fs::read_dir(&commits_dir)? {
+            let prefix = prefix?;
+            if prefix.file_type()?.is_dir() {
+                for sub_entry in fs::read_dir(prefix.path())? {
+                    let sub_entry = sub_entry?;
+                    let path = sub_entry.path();
+                    if let Some(file_name) = path.file_stem().and_then(|s| s.to_str()) {
+                        let parent_dir = prefix.file_name().into_string().unwrap_or_default();
+                        let commit_id = format!("{parent_dir}{file_name}");
+                        if roots.reachable_commits.contains(&commit_id) {
+                            continue;
+                        }
+                        let metadata = sub_entry.metadata()?;
+                        let modified = metadata.modified().unwrap_or(UNIX_EPOCH);
+                        if now.duration_since(modified).unwrap_or_default() >= grace_period {
+                            report.pruned_commits += 1;
+                            note("commit", commit_id);
+                            if !dry_run {
+                                let _ = fs::remove_file(&path);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 8d. Chunks — collect only those unreferenced by any SURVIVING manifest
+    // (validated before any deletion above; no re-scan needed here).
+    let surviving_chunks = referenced_chunks;
+    let chunks_dir = repo.root.join("objects/chunks");
+    if chunks_dir.exists() {
+        for prefix in fs::read_dir(&chunks_dir)? {
+            let prefix = prefix?;
+            if prefix.file_type()?.is_dir() {
+                let prefix_str = prefix.file_name().into_string().unwrap_or_default();
+                for sub_entry in fs::read_dir(prefix.path())? {
+                    let sub_entry = sub_entry?;
+                    let path = sub_entry.path();
+                    if let Some(file_name) = path.file_name().and_then(|s| s.to_str()) {
+                        if let Some(suffix) = file_name.strip_suffix(".chunk") {
+                            // chunks are stored as <2-char prefix dir>/<62-char rest>.chunk
+                            // under the full sha-256 hash; reconstruct the full hash.
+                            let full_hash = format!("{}{}", prefix_str, suffix);
+                            if surviving_chunks.contains(&full_hash) {
+                                continue;
+                            }
                             let metadata = sub_entry.metadata()?;
                             let modified = metadata.modified().unwrap_or(UNIX_EPOCH);
-                            if now.duration_since(modified).unwrap_or_default() >= grace_period
-                            {
-                                report.pruned_snapshots += 1;
+                            if now.duration_since(modified).unwrap_or_default() >= grace_period {
+                                report.pruned_chunks += 1;
+                                note("chunk", full_hash);
                                 if !dry_run {
                                     let _ = fs::remove_file(&path);
                                 }
@@ -240,10 +227,26 @@ pub fn garbage_collect(
         }
     }
 
-    Ok(report)
-}
+    // 9. Expired lease files are pruned only in a real run
+    if !dry_run {
+        let lease_dir = repo.root.join("leases");
+        if lease_dir.exists() {
+            let now_ms = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
+            if let Ok(entries) = fs::read_dir(&lease_dir) {
+                for entry in entries.filter_map(|e| e.ok()) {
+                    let path = entry.path();
+                    if let Ok(bytes) = fs::read(&path) {
+                        if let Ok(lease) = serde_json::from_slice::<ObjectLease>(&bytes) {
+                            if lease.expires_at <= now_ms {
+                                let _ = fs::remove_file(&path);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
-fn all_ancestors(repo: &Repository, start_id: &str) -> io::Result<HashSet<String>> {
-    let dag = CommitDag::load_from_repo(repo)?;
-    Ok(dag.get_ancestors(start_id))
+    report.would_prune = would_prune;
+    Ok(report)
 }

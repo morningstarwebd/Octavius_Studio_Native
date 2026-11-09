@@ -32,20 +32,8 @@ pub fn save_version(
     let active_branch_id = active_branch.id;
     let head_commit_id = active_branch.head_commit_id;
 
-    // 0. Validate relationship closure and core adapters before saving (§B)
-    crate::relationships::validate_project_relationships(project)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("Relationship closure violation: {}", e)))?;
-    let registry = crate::adapter::create_core_subsystem_registry();
-    for v in registry.validate_all(project).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))? {
-        if v.severity == crate::adapter::ViolationSeverity::Error
-            || v.severity == crate::adapter::ViolationSeverity::Fatal
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("Adapter validation violation [{}] at {}: {}", v.code, v.path, v.message),
-            ));
-        }
-    }
+    // 0. Canonical publication validation gate (§B, §10.1, §10.8)
+    super::validate_publication_gate(project)?;
 
     // 1. Canonicalize project payload and compute hash
     let (canonical_bytes, snapshot_hash) = canonicalize_project(project)
@@ -81,15 +69,24 @@ pub fn save_version(
         .unwrap_or_default()
         .as_millis() as i64;
 
-    // 4. Save snapshot object
-    let snapshot_obj = SnapshotObject::new(
+    // 4. Save snapshot object (chunked storage first; legacy fallback is the invariant)
+    if let Err(e) = crate::objects_chunked::write_chunked_snapshot(
+        &repo.root,
         &canonical_bytes,
         &snapshot_hash,
-        1,
         now,
-        CompressionCodec::Gzip,
-    )?;
-    repo.write_snapshot(&snapshot_obj)?;
+        &repo.meta.application_version,
+    ) {
+        eprintln!("chunked snapshot write failed: {e}; falling back to legacy single-payload storage");
+        let snapshot_obj = SnapshotObject::new(
+            &canonical_bytes,
+            &snapshot_hash,
+            1,
+            now,
+            CompressionCodec::Gzip,
+        )?;
+        repo.write_snapshot(&snapshot_obj)?;
+    }
 
     // 5. Calculate Diff against parent
     let (diff_summary, sequence_number) = if let Some(ref parent_id) = head_commit_id {

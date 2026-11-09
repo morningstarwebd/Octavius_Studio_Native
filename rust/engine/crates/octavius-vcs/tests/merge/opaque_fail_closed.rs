@@ -82,11 +82,22 @@ fn test_opaque_subsystems_divergent_changes_fail_closed_with_typed_conflicts() {
     ours.background.value = "#AAAAAA".to_string();
     theirs.background.value = "#BBBBBB".to_string();
 
-    // 2. Divergent edits to captions
-    ours.captions.insert("cap-1".to_string(), serde_json::json!({ "text": "Hello world" }));
-    theirs.captions.insert("cap-1".to_string(), serde_json::json!({ "text": "Greetings universe" }));
+    // 2. Divergent same-key adds to captions (keyed-map presence semantics)
+    // Mirror trans-diverge below — divergent same-key adds must fail closed
+    // with a typed ScalarDivergence at the caption key path.
+    let cap_diverge: serde_json::Value = serde_json::json!({
+        "id": "cap-diverge",
+        "startMs": 0.0,
+        "endMs": 1000.0,
+        "text": "Hello world"
+    });
+    let mut cap_diverge_theirs = cap_diverge.clone();
+    cap_diverge_theirs["text"] = serde_json::json!("Greetings universe");
+    ours.captions.insert("cap-diverge".to_string(), cap_diverge);
+    theirs.captions.insert("cap-diverge".to_string(), cap_diverge_theirs);
 
-    // 3. Divergent edits to global_grading
+    // 3. Divergent edits to global_grading (presence-merge: divergent edits
+    //    at the same sub-key fail closed at that sub-key)
     ours.global_grading.params = serde_json::json!({ "saturation": 1.2 });
     theirs.global_grading.params = serde_json::json!({ "saturation": 0.8 });
 
@@ -112,9 +123,9 @@ fn test_opaque_subsystems_divergent_changes_fail_closed_with_typed_conflicts() {
     let result = three_way_merge_accumulate(&base, &ours, &theirs);
     assert!(!result.conflicts.is_empty(), "Divergent opaque edits must fail closed");
 
-    // Verify all 4 divergent subsystems generated typed ScalarDivergence conflicts
+    // Verify the divergent edits generated typed conflicts with the new keyed-map presence merge
     assert!(result.conflicts.iter().any(|c| c.path == "project.background" && c.kind == ConflictKind::ScalarDivergence));
-    assert!(result.conflicts.iter().any(|c| c.path == "project.captions" && c.kind == ConflictKind::ScalarDivergence));
-    assert!(result.conflicts.iter().any(|c| c.path == "project.global_grading" && c.kind == ConflictKind::ScalarDivergence));
-    assert!(result.conflicts.iter().any(|c| c.path == "project.transitions" && c.kind == ConflictKind::ScalarDivergence));
+    assert!(result.conflicts.iter().any(|c| c.path == "project.captions.cap-diverge" && c.kind == ConflictKind::ScalarDivergence));
+    assert!(result.conflicts.iter().any(|c| c.path == "project.global_grading.params.saturation" && c.kind == ConflictKind::ScalarDivergence));
+    assert!(result.conflicts.iter().any(|c| c.path == "project.transitions.tr-diverge" && c.kind == ConflictKind::ScalarDivergence));
 }

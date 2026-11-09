@@ -102,6 +102,9 @@ impl ProjectAdapter {
 }
 
 impl SubsystemAdapter for ProjectAdapter {
+    /// Project writes establish root configuration before any entity-dependent adapter runs.
+    fn write_order(&self) -> u32 { 0 }
+
     fn id(&self) -> SubsystemId {
         SubsystemId::new(SubsystemId::PROJECT)
     }

@@ -1,4 +1,4 @@
-//! Standard compatibility and end-to-end test fixtures for Octavius projects.
+﻿//! Standard compatibility and end-to-end test fixtures for Octavius projects.
 //!
 //! Generates full-fidelity Project instances containing:
 //! - Multiple video & audio tracks
@@ -402,7 +402,7 @@ pub fn create_test_project(name: &str) -> Project {
         probe: Some(json!({"codec": "h264", "bitrate": 45000000})),
         persist_status: Some("persisted".to_string()),
         asset_ref: Some("sha256-abc123interview".to_string()),
-        decode_strategy: Some("hardware".to_string()),
+        decode_strategy: Some("native".to_string()),
         native_path: Some("/media/footage/interview.mp4".to_string()),
         source_url: None,
         provenance: Some(AssetProvenance {
@@ -416,6 +416,38 @@ pub fn create_test_project(name: &str) -> Project {
             commercial_use: Some(true),
             retrieved_at_ms: 1730500000000,
             sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".to_string(),
+        }),
+    });
+
+    // Second asset — clips below reference it. (The fixture previously
+    // dropped this record — a dangling clip→asset reference; the Item 12
+    // publication gate correctly rejects such projects, so the fixture is
+    // repaired here rather than weakening the gate.)
+    project.media_assets.push(MediaAsset {
+        id: "asset-broll-city".to_string(),
+        name: "Broll_City.mp4".to_string(),
+        kind: "video".to_string(),
+        duration: Some(8000.0),
+        width: Some(3840),
+        height: Some(2160),
+        fps: Some(29.97),
+        probe: Some(json!({"codec": "h264", "bitrate": 40000000})),
+        persist_status: Some("persisted".to_string()),
+        asset_ref: Some("sha256-b7f1a4c52e9d3a8b".to_string()),
+        decode_strategy: Some("native".to_string()),
+        native_path: Some("/media/footage/broll_city.mp4".to_string()),
+        source_url: None,
+        provenance: Some(AssetProvenance {
+            source_url: None,
+            source_domain: None,
+            original_url: None,
+            creator: Some("Director".to_string()),
+            license_name: Some("Internal Commercial".to_string()),
+            license_url: None,
+            attribution_required: Some(false),
+            commercial_use: Some(true),
+            retrieved_at_ms: 1730500001000,
+            sha256: "1b4f0e985197241c8a1f513e8e72d1b63f69f95d45534dcae3b47ca4b92be890".to_string(),
         }),
     });
 

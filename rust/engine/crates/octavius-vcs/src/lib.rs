@@ -7,10 +7,12 @@
 pub mod adapter;
 pub mod canonical;
 pub mod dag;
+pub mod dag_index;
 pub mod diff;
 pub mod maintenance;
 pub mod merge;
 pub mod objects;
+pub mod objects_chunked;
 pub mod operations;
 pub mod relationships;
 pub mod migration;
@@ -20,13 +22,17 @@ pub mod transaction;
 
 pub use adapter::{
     create_core_subsystem_registry, AdapterError, CapabilitySet, CapabilityTier, Change,
-    ChangeKind, ClipAdapter, Dependency, DependencyKind, MergeOutcome, ProjectAdapter,
-    RegistryError, RestoreMutation, RestorePlan, SequenceAdapter, SubsystemAdapter,
+    ChangeKind, AudioAdapter, CaptionAdapter, ClipAdapter, ClipTransformAdapter, ColorGradingAdapter,
+    FontAdapter, MediaAdapter, MarkerAdapter, LibraryAdapter,
+    Dependency, DependencyKind, EffectAdapter, KeyframeAdapter, MaskAdapter, MergeOutcome,
+    ProjectAdapter, RegistryError, RestoreMutation, RestorePlan, SequenceAdapter, SubsystemAdapter,
     SubsystemCoverageEntry, SubsystemCoverageReport, SubsystemCoverageStatus, SubsystemId,
-    SubsystemRegistry, SubsystemState, TrackAdapter, Violation, ViolationSeverity,
+    SubsystemRegistry, SubsystemState, TextAdapter, TrackAdapter, TransitionAdapter, Violation,
+    ViolationSeverity,
 };
 
 pub use canonical::{canonicalize_project, sha256_hex, strip_transient_ui_state};
+pub use dag_index::{load_dag_index, rebuild_dag_index, CommitDagIndex, DagIndexEntry};
 pub use dag::{all_ancestors, find_merge_base, generate_graph_view, GraphEdge, GraphNode, GraphView};
 pub use diff::{
     diff_projects, ChangeType, ClipChangeDetail, ClipDiffItem, MarkerDiffItem, SemanticDiffReport,
@@ -46,7 +52,11 @@ pub use objects::{
     compress_payload, decompress_payload, BranchRef, CommitObject, CommitSummary, CompressionCodec,
     DiffSummary, MilestoneRef, ReflogEntry, SnapshotObject, FORMAT_COMMIT, FORMAT_SNAPSHOT,
 };
-pub use operations::{CombineResult, SaveVersionResult, VcsOperations};
+pub use operations::{
+    build_render_manifest, manifest_to_json, verify_render_manifest, CombineResult,
+    DeltaResult, ManifestVerificationReport, RenderManifest, RenderManifestEntry,
+    SaveVersionResult, VcsOperations, EXPORT_SNAPSHOT_ABI, MASK_SEGMENTATION_MODEL,
+};
 pub use repository::{
     Repository, DEFAULT_BRANCH_COLOR, DEFAULT_BRANCH_NAME, HEAD_FILE, REPO_META_FILE, VCS_DIR,
 };
@@ -149,6 +159,29 @@ impl VcsEngine {
         Ok(summaries)
     }
 
+    /// Loads (or rebuilds) the derived commit DAG index used for fast ancestor
+    /// queries and history pagination. Always validated against refs.
+    pub fn dag_index(&self) -> io::Result<crate::dag_index::CommitDagIndex> {
+        crate::dag_index::load_dag_index(&self.repo)
+    }
+
+    /// Paginated first-parent history from `anchor` (defaults to branch HEAD), newest first.
+    pub fn history_page(
+        &self,
+        anchor: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> io::Result<Vec<crate::dag_index::DagIndexEntry>> {
+        let index = crate::dag_index::load_dag_index(&self.repo)?;
+        let anchor = match anchor {
+            Some(a) => a.to_string(),
+            None => self.repo.get_head_branch()?.head_commit_id.ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "branch has no versions yet")
+            })?,
+        };
+        Ok(index.history_page(&anchor, offset, limit))
+    }
+
     /// Compares two versions or current project against a version.
     pub fn compare_versions(
         &self,
@@ -218,6 +251,38 @@ impl VcsEngine {
         )
     }
 
+    /// Reverts commit `commit_id` on the active branch line (inverse delta as a
+    /// new single-parent commit; history is never rewritten). Multi-parent
+    /// commits revert against their first parent.
+    pub fn revert_commit(
+        &self,
+        commit_id: &str,
+        resolutions: Option<&ConflictResolutionMap>,
+        expected_head_commit_id: Option<&str>,
+    ) -> io::Result<DeltaResult> {
+        VcsOperations::revert_commit(&self.repo, commit_id, resolutions, expected_head_commit_id)
+    }
+
+    /// Applies commit `commit_id` from this branch's history or any branch
+    /// line onto the active branch line (new single-parent commit). The source
+    /// commit must not already be incorporated into the active branch.
+    pub fn cherry_pick(
+        &self,
+        source_commit_id: &str,
+        resolutions: Option<&ConflictResolutionMap>,
+        expected_head_commit_id: Option<&str>,
+    ) -> io::Result<DeltaResult> {
+        VcsOperations::cherry_pick(&self.repo, source_commit_id, resolutions, expected_head_commit_id)
+    }
+
+    /// Builds the deterministic render dependency manifest for the active
+    /// project state. Rebuilt on demand (never stored); byte-identical for
+    /// identical project content and application version.
+    pub fn render_dependency_manifest(&self) -> io::Result<RenderManifest> {
+        let project = self.load_active_project()?;
+        Ok(build_render_manifest(&project, &self.repo.meta.application_version.clone()))
+    }
+
     /// Creates an independent milestone tag on a version.
     pub fn create_milestone(
         &self,
@@ -261,11 +326,6 @@ impl VcsEngine {
         target_commit_id: &str,
     ) -> io::Result<Project> {
         VcsOperations::rollback_branch(&self.repo, branch_id, target_commit_id)
-    }
-
-    /// Inverts the changes introduced by a specific historical version and creates a forward commit.
-    pub fn revert_commit(&self, commit_id: &str) -> io::Result<SaveVersionResult> {
-        VcsOperations::revert_commit(&self.repo, commit_id)
     }
 
     /// Verifies repository integrity.

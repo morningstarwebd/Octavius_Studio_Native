@@ -1,4 +1,12 @@
 //! Unified static `manifest-lite` property registry conforming to §14.0, §5.5, and §C3.
+//!
+//! **ADVISORY ONLY — NOT AUTHORITATIVE.** This registry exists for doc-level
+//! coverage reporting (§14.0). The authoritative source of subsystem ownership
+//! is the `SubsystemRegistry` built from adapter schemas
+//! (`create_core_subsystem_registry`); `write_candidate` and the publication
+//! gate resolve ownership through it, never through this file. Entries here
+//! may drift from adapter schemas; on any disagreement, adapter schemas win.
+//! Declared-unsupported values here are historical, not enforced. (F-10)
 
 use super::clip_schema::CLIP_PROPERTIES;
 use super::core_schema::CORE_PROPERTIES;

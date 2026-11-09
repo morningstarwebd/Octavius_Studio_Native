@@ -1,10 +1,11 @@
 //! Combine (merge) operation and multi-parent merge commits (§9.6, §10.1).
 
 use crate::canonical::canonicalize_project;
-use crate::dag::find_merge_base;
+use crate::dag::CommitDag;
 use crate::diff::diff_projects;
 use crate::merge::{
-    resolve_merge_conflicts, three_way_merge, ConflictResolutionMap, MergeConflict, MergeResult,
+    find_unique_merge_base, resolve_merge_conflicts, three_way_merge, ConflictResolutionMap,
+    MergeConflict, MergeResult, MergeBaseResult,
 };
 use crate::objects::{
     CommitObject, CommitSummary, CompressionCodec, SnapshotObject,
@@ -73,9 +74,29 @@ pub fn combine_branches(
         });
     }
 
-    // 1. Find Lowest Common Ancestor (LCA)
-    let lca_id = find_merge_base(repo, &our_head_id, source_commit_id)?
-        .unwrap_or_else(|| our_head_id.clone());
+    // 1. Find the unique maximal common ancestor (MCA). Fail closed on
+    // ambiguous bases or unrelated histories — an arbitrary tie-break would
+    // silently merge against the wrong base (R4).
+    let dag = CommitDag::load_from_repo(repo)?;
+    let lca_id = match find_unique_merge_base(&dag, &our_head_id, source_commit_id) {
+        MergeBaseResult::Unique(id) => id,
+        MergeBaseResult::AmbiguousMergeBase { candidates } => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "Ambiguous merge base between '{our_head_id}' and '{source_commit_id}'; maximal common ancestors: {candidates:?}; refusing to merge against an arbitrary base"
+                ),
+            ));
+        }
+        MergeBaseResult::UnrelatedHistories => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "Unrelated histories between '{our_head_id}' and '{source_commit_id}'; refusing to combine without a common ancestor"
+                ),
+            ));
+        }
+    };
 
     // 2. Decode snapshots
     let base_proj = repo
@@ -124,10 +145,14 @@ pub fn combine_branches(
                             merged_project: resolved_project,
                         })
                     }
-                    Err(_) => Ok(CombineResult::Conflict {
-                        conflicts,
-                        partial_project,
-                    }),
+                    Err(e) => {
+                        // Fail closed with error specificity (directive: unsupported
+                        // scopes must be clearly identified; refs preserved unchanged).
+                        Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            format!("Resolution failed (nothing published): {e}"),
+                        ))
+                    }
                 }
             } else {
                 Ok(CombineResult::Conflict {
@@ -147,6 +172,9 @@ fn save_merge_commit(
     parent2: &str,
     message: &str,
 ) -> io::Result<String> {
+    // 0. Canonical publication validation gate (§B, §10.1, §10.8)
+    super::validate_publication_gate(project)?;
+
     let active_branch = repo.get_head_branch()?;
     let active_branch_id = active_branch.id;
     let (canonical_bytes, snapshot_hash) = canonicalize_project(project)
@@ -167,14 +195,24 @@ fn save_merge_commit(
         .unwrap_or_default()
         .as_millis() as i64;
 
-    let snapshot_obj = SnapshotObject::new(
+    // Persist the snapshot object (chunked first; legacy single-payload fallback is the invariant)
+    if let Err(e) = crate::objects_chunked::write_chunked_snapshot(
+        &repo.root,
         &canonical_bytes,
         &snapshot_hash,
-        1,
         now,
-        CompressionCodec::Gzip,
-    )?;
-    repo.write_snapshot(&snapshot_obj)?;
+        &repo.meta.application_version,
+    ) {
+        eprintln!("chunked snapshot write failed: {e}; falling back to legacy single-payload storage");
+        let snapshot_obj = SnapshotObject::new(
+            &canonical_bytes,
+            &snapshot_hash,
+            1,
+            now,
+            CompressionCodec::Gzip,
+        )?;
+        repo.write_snapshot(&snapshot_obj)?;
+    }
 
     let parent_commit = repo.read_commit(parent1)?;
     let sequence_number = parent_commit.sequence_number + 1;

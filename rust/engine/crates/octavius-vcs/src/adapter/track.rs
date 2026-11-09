@@ -76,6 +76,9 @@ impl TrackAdapter {
 }
 
 impl SubsystemAdapter for TrackAdapter {
+    /// Track writes establish ordering before entity-dependent adapters run.
+    fn write_order(&self) -> u32 { 0 }
+
     fn id(&self) -> SubsystemId { SubsystemId::new(SubsystemId::TRACK) }
     fn capabilities(&self) -> CapabilitySet { CapabilitySet::all() }
     fn schema(&self) -> &'static [PropertySchema] { TRACK_SCHEMA }
@@ -256,25 +259,43 @@ impl SubsystemAdapter for TrackAdapter {
         let empty = serde_json::Map::new();
         let tracks_obj = s.payload.get("tracks").and_then(|v| v.as_object()).unwrap_or(&empty);
 
-        candidate.tracks.clear();
+        // Mutate entities present in both (owned fields only); entities absent
+        // from the state are deletions; entities missing from the candidate
+        // are created minimally. Un-owned persistent fields
+        // (track_type, group, paired_track_id) are never rebuilt.
         for (id, val) in tracks_obj {
             let name = val.get("name").and_then(|v| v.as_str()).unwrap_or("Track").to_string();
-            let order = val.get("order").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let locked = val.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
-            let muted = val.get("muted").and_then(|v| v.as_bool()).unwrap_or(false);
-            let hidden = val.get("hidden").and_then(|v| v.as_bool()).unwrap_or(false);
-            let clip_ids: Vec<String> = val.get("clip_ids").and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
-                .unwrap_or_default();
+            let order = val.get("order").and_then(|v| v.as_i64()).map(|n| n as i32);
+            let locked = val.get("locked").and_then(|v| v.as_bool());
+            let muted = val.get("muted").and_then(|v| v.as_bool());
+            let hidden = val.get("hidden").and_then(|v| v.as_bool());
+            let clip_ids: Option<Vec<String>> = val.get("clip_ids").and_then(|v| v.as_array())
+                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect());
 
-            candidate.tracks.insert(
-                id.clone(),
-                Track {
-                    id: id.clone(), track_type: TrackType::Video, group: TrackGroup::Video,
-                    name, order, locked, muted, hidden, clip_ids, paired_track_id: None,
-                },
-            );
+            match candidate.tracks.get_mut(id) {
+                Some(track) => {
+                    track.name = name;
+                    if let Some(v) = order { track.order = v; }
+                    if let Some(v) = locked { track.locked = v; }
+                    if let Some(v) = muted { track.muted = v; }
+                    if let Some(v) = hidden { track.hidden = v; }
+                    if let Some(v) = clip_ids { track.clip_ids = v; }
+                }
+                None => {
+                    candidate.tracks.insert(
+                        id.clone(),
+                        Track {
+                            id: id.clone(), track_type: TrackType::Video, group: TrackGroup::Video,
+                            name, order: order.unwrap_or(0), locked: locked.unwrap_or(false),
+                            muted: muted.unwrap_or(false), hidden: hidden.unwrap_or(false),
+                            clip_ids: clip_ids.unwrap_or_default(), paired_track_id: None,
+                        },
+                    );
+                }
+            }
         }
+        let keep: std::collections::HashSet<&str> = tracks_obj.keys().map(|k| k.as_str()).collect();
+        candidate.tracks.retain(|id, _| keep.contains(id.as_str()));
         Ok(())
     }
 

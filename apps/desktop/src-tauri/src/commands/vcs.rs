@@ -1,4 +1,4 @@
-//! Domain module: vcs.rs
+﻿//! Domain module: vcs.rs
 //!
 //! Native version-control and crash-recovery commands bridging React UI to
 //! `octavius-vcs` and `octavius-format`.
@@ -601,4 +601,241 @@ pub(crate) fn octavius_vcs_trigger_recovery_snapshot(
     }
 
     Ok(false)
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Phase 4 commands: revert / cherry-pick / milestones / render dependencies.
+// Error taxonomy (stable, additive): stale_head | conflict_rejected |
+// invalid_operation | not_found | internal. Unsupported conflict scopes come
+// through as conflict_rejected with the native message preserved verbatim —
+// unsupported != successful merge; refs and working state are preserved.
+// ─────────────────────────────────────────────────────────────────────────────
+
+use octavius_vcs::{
+    build_render_manifest, verify_render_manifest, DeltaResult, ManifestVerificationReport,
+    RenderManifest,
+};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct VcsCommandError {
+    pub category: String,
+    pub message: String,
+}
+
+fn map_vcs_err(e: std::io::Error) -> VcsCommandError {
+    let category = match e.kind() {
+        std::io::ErrorKind::WouldBlock => "stale_head",
+        std::io::ErrorKind::NotFound => "not_found",
+        std::io::ErrorKind::InvalidInput | std::io::ErrorKind::InvalidData => {
+            let msg = e.to_string();
+            if msg.contains("Resolution failed") { "conflict_rejected" } else { "invalid_operation" }
+        }
+        std::io::ErrorKind::PermissionDenied => "permission_denied",
+        _ => "internal",
+    };
+    VcsCommandError {
+        category: category.to_string(),
+        message: format!("{e:#}"),
+    }
+}
+
+fn map_vcs_err_string(m: String) -> VcsCommandError {
+    // The engine state layer signals engine-open failure as an already-rendered
+    // string; categorize as internal (engine unavailable). io::Error-carrying
+    // commands use map_vcs_err for stable taxonomy.
+    VcsCommandError {
+        category: "internal".to_string(),
+        message: m,
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type")]
+pub enum VcsDeltaResponse {
+    /// The revert/cherry-pick delta was validated and published as a new
+    /// single-parent commit. `project` is the post-publication state.
+    Published {
+        commit_id: String,
+        message: String,
+        project: serde_json::Value,
+    },
+    /// The delta produces typed conflicts. Nothing is published; refs and the
+    /// working project are unchanged. `conflicts` carry the native detail for
+    /// the resolution workflow; resolutions flow through this same command.
+    Conflict {
+        conflicts: Vec<octavius_vcs::MergeConflict>,
+        partial_project: serde_json::Value,
+    },
+}
+
+fn apply_delta_response(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    outcome: octavius_vcs::DeltaResult,
+) -> Result<VcsDeltaResponse, VcsCommandError> {
+    match outcome {
+        DeltaResult::Reverted { commit_id, revert_of, project } => {
+            let json = hydrate_and_broadcast(app, state, project).map_err(|m| VcsCommandError { category: "internal".into(), message: m })?;
+            // Synchronize the authoritative project file like restore/rollback do.
+            let proj_path = state.current_project_path.lock().clone();
+            if let Some(ref path) = proj_path {
+                let store = state.store.lock();
+                if let Ok(bytes) = encode_project_file(&store.project) {
+                    let _ = atomic_write(path, &bytes);
+                }
+            }
+            let rev = state.store.lock().revision();
+            state.saved_revision.store(rev, Ordering::SeqCst);
+            let _ = app.emit("octavius://vcs-changed", ());
+            Ok(VcsDeltaResponse::Published {
+                commit_id,
+                message: format!("Revert of {revert_of}"),
+                project: json,
+            })
+        }
+        DeltaResult::CherryPicked { commit_id, source_commit_id, project } => {
+            let json = hydrate_and_broadcast(app, state, project).map_err(|m| VcsCommandError { category: "internal".into(), message: m })?;
+            let proj_path = state.current_project_path.lock().clone();
+            if let Some(ref path) = proj_path {
+                let store = state.store.lock();
+                if let Ok(bytes) = encode_project_file(&store.project) {
+                    let _ = atomic_write(path, &bytes);
+                }
+            }
+            let rev = state.store.lock().revision();
+            state.saved_revision.store(rev, Ordering::SeqCst);
+            let _ = app.emit("octavius://vcs-changed", ());
+            Ok(VcsDeltaResponse::Published {
+                commit_id,
+                message: format!("Pick of {source_commit_id}"),
+                project: json,
+            })
+        }
+        DeltaResult::Conflict { conflicts, partial_project } => {
+            Ok(VcsDeltaResponse::Conflict {
+                conflicts,
+                partial_project: serde_json::to_value(&partial_project).unwrap_or_default(),
+            })
+        }
+    }
+}
+
+/// Reverts commit `commit_id` on the active branch (append-only; new single-parent commit).
+#[tauri::command]
+pub(crate) async fn octavius_vcs_revert_commit(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    commit_id: String,
+    resolutions: Option<ConflictResolutionMap>,
+    expected_head_commit_id: Option<String>,
+) -> Result<VcsDeltaResponse, VcsCommandError> {
+    let engine = state.ensure_vcs_engine().map_err(map_vcs_err_string)?;
+    let outcome = engine
+        .revert_commit(&commit_id, resolutions.as_ref(), expected_head_commit_id.as_deref())
+        .map_err(map_vcs_err)?;
+    apply_delta_response(&app, &state, outcome)
+}
+
+/// Cherry-picks commit `commit_id` onto the active branch (append-only).
+#[tauri::command]
+pub(crate) async fn octavius_vcs_cherry_pick(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    source_commit_id: String,
+    resolutions: Option<ConflictResolutionMap>,
+    expected_head_commit_id: Option<String>,
+) -> Result<VcsDeltaResponse, VcsCommandError> {
+    let engine = state.ensure_vcs_engine().map_err(map_vcs_err_string)?;
+    let outcome = engine
+        .cherry_pick(&source_commit_id, resolutions.as_ref(), expected_head_commit_id.as_deref())
+        .map_err(map_vcs_err)?;
+    apply_delta_response(&app, &state, outcome)
+}
+
+/// Lists all milestones on the repository (ordered by creation time).
+#[tauri::command]
+pub(crate) async fn octavius_vcs_list_milestones(
+    state: State<'_, AppState>,
+) -> Result<Vec<MilestoneRef>, VcsCommandError> {
+    let engine = state.ensure_vcs_engine().map_err(map_vcs_err_string)?;
+    engine.repo.list_milestones().map_err(map_vcs_err)
+}
+
+/// Builds the deterministic render dependency manifest for the active project
+/// (rebuilt on demand; byte-identical for identical content and app version).
+#[tauri::command]
+pub(crate) async fn octavius_vcs_render_dependency_manifest(
+    state: State<'_, AppState>,
+) -> Result<RenderManifest, VcsCommandError> {
+    let engine = state.ensure_vcs_engine().map_err(map_vcs_err_string)?;
+    let project = engine.load_active_project().map_err(map_vcs_err)?;
+    Ok(build_render_manifest(&project, &engine.repo.meta.application_version))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VerifyDependenciesRequest {
+    /// Root directory containing resolvable media files (defaults to current project dir).
+    #[serde(default)]
+    pub asset_dir: Option<String>,
+}
+
+/// Verifies the render dependency manifest against the filesystem.
+/// URLs are reported, not fetched (offline verification cannot establish URL
+/// availability). `ok` is true only when every required file resource exists
+/// and every recorded hash matches.
+#[tauri::command]
+pub(crate) async fn octavius_vcs_verify_render_dependencies(
+    state: State<'_, AppState>,
+    request: VerifyDependenciesRequest,
+) -> Result<ManifestVerificationReport, VcsCommandError> {
+    let engine = state.ensure_vcs_engine().map_err(map_vcs_err_string)?;
+    let project = engine.load_active_project().map_err(map_vcs_err)?;
+    let manifest = build_render_manifest(&project, &engine.repo.meta.application_version);
+
+    let asset_dir: Option<std::path::PathBuf> = request
+        .asset_dir
+        .map(std::path::PathBuf::from)
+        .or_else(|| state.current_project_path.lock().as_ref().and_then(|p| p.parent().map(|d| d.to_path_buf())));
+
+    let resolver = |path: &str| -> Option<Vec<u8>> {
+        let p = std::path::Path::new(path);
+        if p.exists() {
+            return std::fs::read(p).ok();
+        }
+        if let Some(ref dir) = asset_dir {
+            let candidate = dir.join(p.file_name()?);
+            if candidate.exists() {
+                return std::fs::read(&candidate).ok();
+            }
+        }
+        None
+    };
+    Ok(verify_render_manifest(&manifest, &resolver))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn map_vcs_err_classifies_expected_kinds() {
+        let e = map_vcs_err(std::io::Error::new(std::io::ErrorKind::WouldBlock, "stale"));
+        assert_eq!(e.category, "stale_head");
+        let e = map_vcs_err(std::io::Error::new(std::io::ErrorKind::NotFound, "gone"));
+        assert_eq!(e.category, "not_found");
+        let e = map_vcs_err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Resolution failed (nothing published): unsupported"));
+        assert_eq!(e.category, "conflict_rejected");
+        let e = map_vcs_err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "bad"));
+        assert_eq!(e.category, "invalid_operation");
+        let e = map_vcs_err(std::io::Error::new(std::io::ErrorKind::Other, "boom"));
+        assert_eq!(e.category, "internal");
+        assert!(e.message.contains("boom"));
+    }
+
+    #[test]
+    fn map_vcs_err_string_classifies_engine_open_failure() {
+        let e = map_vcs_err_string("engine not ready".to_string());
+        assert_eq!(e.category, "internal");
+        assert_eq!(e.message, "engine not ready");
+    }
 }

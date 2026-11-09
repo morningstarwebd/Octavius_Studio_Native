@@ -186,7 +186,13 @@ pub fn overwrite_clip(
         }
     }
 
-    // Apply deletions
+    // Apply deletions (compound: clip + dependent keyframe tracks atomically)
+    let removed_for_delete: Vec<String> = to_delete
+        .iter()
+        .filter(|id| project.clips.get(*id).is_some())
+        .cloned()
+        .collect();
+    crate::reducer::helpers::cascade_transitions_delete(project, removed_for_delete.clone());
     for id in &to_delete {
         if let Some(c) = project.clips.remove(id) {
             if let Some(t) = project.tracks.get_mut(&c.track_id) {
@@ -194,6 +200,7 @@ pub fn overwrite_clip(
             }
         }
     }
+    crate::reducer::helpers::cascade_keyframes_by_clip_delete(project, removed_for_delete);
 
     // Apply updates
     for (id, (disp, trim)) in to_update {

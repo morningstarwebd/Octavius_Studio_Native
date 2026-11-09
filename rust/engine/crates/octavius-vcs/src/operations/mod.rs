@@ -4,12 +4,20 @@
 
 pub mod branch;
 pub mod combine;
+pub mod delta_apply;
 pub mod history;
+pub mod render_manifest;
 pub mod save;
 
 pub use branch::{create_branch, switch_branch};
 pub use combine::{combine_branches, CombineResult};
-pub use history::{cherry_pick, restore_version, revert_commit, rollback_branch};
+pub use delta_apply::{cherry_pick_commit, revert_commit, DeltaResult};
+pub use history::{restore_version, rollback_branch};
+pub use render_manifest::{
+    build_render_manifest, manifest_to_json, verify_render_manifest, ManifestVerificationReport,
+    RenderManifest, RenderManifestEntry, EXPORT_SNAPSHOT_ABI, MANIFEST_SCHEMA_VERSION,
+    MASK_SEGMENTATION_MODEL,
+};
 pub use save::{save_version, SaveVersionResult};
 
 use crate::merge::ConflictResolutionMap;
@@ -76,14 +84,54 @@ impl VcsOperations {
     }
 
     #[inline]
-    pub fn cherry_pick(repo: &Repository, source_commit_id: &str) -> io::Result<SaveVersionResult> {
-        history::cherry_pick(repo, source_commit_id)
+    pub fn cherry_pick(
+        repo: &Repository,
+        source_commit_id: &str,
+        resolutions: Option<&ConflictResolutionMap>,
+        expected_head_commit_id: Option<&str>,
+    ) -> io::Result<DeltaResult> {
+        delta_apply::cherry_pick_commit(repo, source_commit_id, resolutions, expected_head_commit_id)
     }
 
     #[inline]
-    pub fn revert_commit(repo: &Repository, commit_id: &str) -> io::Result<SaveVersionResult> {
-        history::revert_commit(repo, commit_id)
+    pub fn revert_commit(
+        repo: &Repository,
+        commit_id: &str,
+        resolutions: Option<&ConflictResolutionMap>,
+        expected_head_commit_id: Option<&str>,
+    ) -> io::Result<DeltaResult> {
+        delta_apply::revert_commit(repo, commit_id, resolutions, expected_head_commit_id)
     }
+
+    #[inline]
+    pub fn validate_publication_gate(project: &Project) -> io::Result<()> {
+        validate_publication_gate(project)
+    }
+}
+
+/// Canonical pre-publication validation gate conforming to §B, §10.1, and §10.8.
+///
+/// Must be executed before beginning a transaction or writing any snapshot/commit
+/// for both normal version saves (`save_version`) and branch merges (`save_merge_commit`).
+///
+/// 1. Validates whole-project relational closure (`validate_project_relationships`).
+/// 2. Validates all registered subsystem adapters (`create_core_subsystem_registry().validate_all`).
+/// 3. Severity policy: `Error` and `Fatal` block publication; `Warning` and `Info` are permitted.
+pub fn validate_publication_gate(project: &Project) -> io::Result<()> {
+    crate::relationships::validate_project_relationships(project)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("Relationship closure violation: {}", e)))?;
+    let registry = crate::adapter::create_core_subsystem_registry();
+    for v in registry.validate_all(project).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))? {
+        if v.severity == crate::adapter::ViolationSeverity::Error
+            || v.severity == crate::adapter::ViolationSeverity::Fatal
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("Adapter validation violation [{}] at {}: {}", v.code, v.path, v.message),
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

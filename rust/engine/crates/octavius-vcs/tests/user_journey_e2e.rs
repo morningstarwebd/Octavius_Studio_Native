@@ -110,9 +110,12 @@ fn test_end_to_end_user_journey() {
         octavius_vcs::CombineResult::Conflict { conflicts, .. } => panic!("Unexpected conflicts: {:?}", conflicts),
     }
 
-    // Verify multi-parent merge cannot be ambiguously cherry-picked or reverted
-    assert_eq!(octavius_vcs::VcsOperations::cherry_pick(&engine.repo, &clean_merge_commit_id).unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
-    assert_eq!(octavius_vcs::VcsOperations::revert_commit(&engine.repo, &clean_merge_commit_id).unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
+    // Multi-parent merge commits revert/pick against their FIRST PARENT
+    // (operations/delta_apply.rs; git -m 1 semantics). The merge commit is
+    // already incorporated in this branch, so cherry-picking it is refused by
+    // the ancestry guard. Dedicated multi-parent coverage lives in
+    // `delta_apply_test.rs` (revert/pick an on-branch merge commit there):
+    assert_eq!(octavius_vcs::VcsOperations::cherry_pick(&engine.repo, &clean_merge_commit_id, None, None).unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
 
     // 13. COMBINE WITH CONFLICT RESOLUTION
     let branch_alt = engine.create_branch("Alt-Pacing", Some(v2_commit_id.clone()), None).unwrap();
