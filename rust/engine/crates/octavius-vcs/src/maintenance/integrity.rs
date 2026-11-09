@@ -90,6 +90,32 @@ pub fn verify_integrity(repo: &Repository) -> io::Result<IntegrityReport> {
         }
     }
 
+    // 2b. Verify chunked snapshot manifests + chunks (Phase 5.1)
+    let manifests_dir = repo.root.join("objects").join("snapshot-manifests");
+    if manifests_dir.exists() {
+        for entry in fs::read_dir(&manifests_dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if let Some(file_name) = path.file_stem().and_then(|s| s.to_str()) {
+                let snapshot_id = file_name.to_string();
+                report.total_snapshots += 1;
+
+                match repo.read_snapshot(&snapshot_id) {
+                    Ok(snapshot) => {
+                        if snapshot.verify_checksum(&snapshot_id).is_err() {
+                            report.corrupt_snapshots.push(snapshot_id);
+                            report.is_healthy = false;
+                        }
+                    }
+                    Err(_) => {
+                        report.corrupt_snapshots.push(snapshot_id);
+                        report.is_healthy = false;
+                    }
+                }
+            }
+        }
+    }
+
     // 3. Verify Branch References
     for branch in repo.list_branches()? {
         if let Some(head) = branch.head_commit_id {
