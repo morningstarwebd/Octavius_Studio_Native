@@ -1,3 +1,4 @@
+"use client";
 // Part 1 of the split module (mechanical; logic unchanged).
 import { WordSelectorPanel } from "./part_02";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -8,8 +9,6 @@ import {
 	computeFrameBasedStyle,
 } from "../../../player/animated/css-keyframes";
 import { ANIMATIONS } from "../../animation-gallery-panel";
-
-﻿"use client";
 
 export interface AnimationsSectionProps {
 	clipId: string | null;
