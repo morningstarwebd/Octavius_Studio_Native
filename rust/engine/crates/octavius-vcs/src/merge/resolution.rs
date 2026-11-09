@@ -25,6 +25,8 @@ pub enum ResolutionError {
     UnknownConflict(String),
     #[error("Resolution {0:?} is illegal for conflict kind {1:?}")]
     IllegalResolution(String, ConflictKind),
+    #[error("No path-aware resolution arm exists for conflict {0:?} at path {1:?}; merge was NOT published")]
+    UnsupportedResolutionScope(String, String),
     #[error("Order resolution for conflict {0} must permute cycle_ids and deferred_ids exactly: expected {1:?}, got {2:?}")]
     InvalidOrderPermutation(String, Vec<String>, Vec<String>),
     #[error("Duplicate resolution provided for conflict {0}")]
