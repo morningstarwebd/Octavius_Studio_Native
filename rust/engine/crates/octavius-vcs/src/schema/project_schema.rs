@@ -3,7 +3,8 @@
 use super::property::*;
 
 pub static PROJECT_PROPERTIES: &[PropertySchema] = &[
-    // Fully Supported Media Assets
+    // PartiallySupported; authoritative leaf ownership of `project.media_assets` lives in
+    // MEDIA_SCHEMA (Phase 3, Item 12). Manifest-lite is descriptive, not enforced.
     PropertySchema {
         path: "project.media_assets",
         value_type: ValueType::Opaque,
@@ -56,7 +57,8 @@ pub static PROJECT_PROPERTIES: &[PropertySchema] = &[
         transient: false,
         since_schema: 1,
     },
-    // Fully Supported Timeline Markers
+    // Authoritative ownership of `project.timeline_markers` and `timeline_marker.*` lives in
+    // MARKER_SCHEMA (Phase 3, Item 13). Manifest-lite is descriptive; values unchanged (FullySupported).
     PropertySchema {
         path: "project.timeline_markers",
         value_type: ValueType::Opaque,
@@ -122,6 +124,23 @@ pub static PROJECT_PROPERTIES: &[PropertySchema] = &[
         transient: false,
         since_schema: 1,
     },
+    // Managed by CaptionAdapter since Phase 3, Item 9 (per-key presence merge,
+    // validated as JSON objects with timing closure). Kept in sync with
+    // CAPTION_SCHEMA support level.
+    PropertySchema {
+        path: "project.captions",
+        value_type: ValueType::Opaque,
+        unit: Unit::Milliseconds,
+        temporal: None,
+        collection_kind: Some(CollectionKind::KeyedMap),
+        merge_policy: MergePolicy::Set,
+        support_level: SupportLevel::FullySupported,
+        identity: IdentityRule::EntityId,
+        transient: false,
+        since_schema: 2,
+    },
+    // Authoritative ownership of `project.folders` and `folder.*` lives in
+    // LIBRARY_SCHEMA (Phase 3, Item 15). Manifest-lite is descriptive.
     PropertySchema {
         path: "project.folders",
         value_type: ValueType::Opaque,
@@ -134,6 +153,8 @@ pub static PROJECT_PROPERTIES: &[PropertySchema] = &[
         transient: false,
         since_schema: 1,
     },
+    // Authoritative ownership of `project.fonts` and `font.*` lives in
+    // FONTS_SCHEMA (Phase 3, Item 14). Manifest-lite is descriptive.
     PropertySchema {
         path: "project.fonts",
         value_type: ValueType::Opaque,
@@ -146,6 +167,8 @@ pub static PROJECT_PROPERTIES: &[PropertySchema] = &[
         transient: false,
         since_schema: 1,
     },
+    // Authoritative ownership of `project.uploads` and `upload.*` lives in
+    // LIBRARY_SCHEMA (Phase 3, Item 15). Manifest-lite is descriptive.
     PropertySchema {
         path: "project.uploads",
         value_type: ValueType::Opaque,
@@ -171,6 +194,8 @@ pub static PROJECT_PROPERTIES: &[PropertySchema] = &[
         transient: false,
         since_schema: 1,
     },
+    // Managed by EffectAdapter since Phase 3, Item 4 (per-key presence merge,
+    // validated as JSON objects). Kept in sync with EFFECT_SCHEMA support level.
     PropertySchema {
         path: "project.effects",
         value_type: ValueType::Opaque,
@@ -178,19 +203,7 @@ pub static PROJECT_PROPERTIES: &[PropertySchema] = &[
         temporal: None,
         collection_kind: Some(CollectionKind::KeyedMap),
         merge_policy: MergePolicy::Structural,
-        support_level: SupportLevel::Opaque,
-        identity: IdentityRule::EntityId,
-        transient: false,
-        since_schema: 1,
-    },
-    PropertySchema {
-        path: "project.captions",
-        value_type: ValueType::Opaque,
-        unit: Unit::Unitless,
-        temporal: None,
-        collection_kind: Some(CollectionKind::KeyedMap),
-        merge_policy: MergePolicy::Structural,
-        support_level: SupportLevel::Opaque,
+        support_level: SupportLevel::FullySupported,
         identity: IdentityRule::EntityId,
         transient: false,
         since_schema: 1,
@@ -243,6 +256,8 @@ pub static PROJECT_PROPERTIES: &[PropertySchema] = &[
         transient: false,
         since_schema: 1,
     },
+    // PartiallySupported; authoritative scalar ownership of `project.global_grading.enabled`
+    // + `project.global_grading.params` lives in COLOR_GRADING_SCHEMA (Phase 3, Item 11).
     PropertySchema {
         path: "project.global_grading",
         value_type: ValueType::Opaque,
@@ -250,7 +265,7 @@ pub static PROJECT_PROPERTIES: &[PropertySchema] = &[
         temporal: None,
         collection_kind: None,
         merge_policy: MergePolicy::Singleton,
-        support_level: SupportLevel::Opaque,
+        support_level: SupportLevel::PartiallySupported,
         identity: IdentityRule::None,
         transient: false,
         since_schema: 1,
