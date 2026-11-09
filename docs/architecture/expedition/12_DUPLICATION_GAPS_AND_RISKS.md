@@ -7,6 +7,8 @@
 **Reference Project:** FilmCraft  
 **Date of Audit:** October 2026  
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical risk register. RISK-07 is corrected inline (loudness now native; ducking still absent; no buses anywhere). The floating-point-accumulation audio-drift narrative (top rows) describes a risk class the engine currently avoids by frame-indexed transport math, but A/V drift has never been measured; the native `AudioSession` has no drift correction of its own (the clock re-seeks only the legacy sink at > 50 ms). **No audio performance, dropout, or telemetry numbers anywhere in this document were measured on recorded hardware.**
+
 ---
 
 ## 1. Executive Summary of Engineering Risks
@@ -109,5 +111,5 @@ The multi-repository audit identified significant duplication, structural fragme
 | **RISK-04** | Render Performance | Vendored FilmCraft kernels were artificially de-parallelized (no `rayon`) | **HIGH** | **NO** | Restore `rayon` multi-threading across all image processing kernels |
 | **RISK-05** | Video Scopes | JavaScript Canvas pixel iteration chokes UI thread during color grading | **MEDIUM** | **NO** | Offload scope calculations to native `filmcraft-scopes` SIMD/GPU engine |
 | **RISK-06** | Interchange | Duplicate FCP7 XML parsers in TypeScript (`connector`) and Rust | **LOW** | **NO** | Standardize on `filmcraft-interchange` for native desktop operations |
-| **RISK-07** | Audio DSP | Partial audio rack lacks loudness normalization and smart ducking | **MEDIUM** | **NO** | Adopt `filmcraft-audio-dsp` directly into `ner-audio` pipeline |
+| **RISK-07** | Audio DSP | Partial audio rack lacks loudness normalization and smart ducking | **MEDIUM** | **PARTIALLY RESOLVED (2026-11-09)** | ~~Adopt `filmcraft-audio-dsp`~~ — loudness normalize exists natively (`LoudnessNormalize` + BS.1770-4 analysis + `__measuredLufs` injection; not adopted from FilmCraft). **Ducking still absent; no buses/sends exist.** |
 | **RISK-08** | Screen Recording | Capture subsystem is incomplete and partially coupled to Recordly concepts | **MEDIUM** | **NO** | Complete native Win32 capture commands (`commands/recording.rs`) |
