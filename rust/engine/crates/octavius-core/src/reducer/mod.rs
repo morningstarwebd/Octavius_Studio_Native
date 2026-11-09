@@ -42,12 +42,14 @@ pub mod keyframes;
 pub mod reduce;
 pub mod text;
 pub mod tracks;
+pub mod transition_retarget;
 pub mod transitions;
 pub mod trim;
 
 pub use clips::*;
 pub use helpers::*;
 pub(crate) use keyframes::*;
+pub(crate) use transition_retarget::{apply_transition_actions, plan_transition_actions, EndpointMap, TransitionRetargetError, TransitionRole};
 pub use reduce::*;
 pub use text::*;
 pub(crate) use tracks::*;
