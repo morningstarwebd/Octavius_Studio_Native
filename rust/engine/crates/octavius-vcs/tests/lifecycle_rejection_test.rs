@@ -57,6 +57,24 @@ fn build_valid_project(proj_id: &str) -> Project {
     };
     p.clips.insert("c-1".to_string(), mk("c-1", "trk-1", 0.0, 3000.0));
     p.clips.insert("c-2".to_string(), mk("c-2", "trk-2", 1000.0, 4000.0));
+    // The Item 12 publication gate requires clip→asset references to
+    // resolve; register the referenced asset (previously dangling).
+    p.media_assets.push(octavius_core::model::MediaAsset {
+        id: "asset-1.mp4".to_string(),
+        name: "ClipSource.mp4".to_string(),
+        kind: "video".to_string(),
+        duration: Some(5000.0),
+        width: Some(1920),
+        height: Some(1080),
+        fps: Some(30.0),
+        probe: None,
+        persist_status: Some("persisted".to_string()),
+        asset_ref: Some("sha256-0000000000000000000000000000000000000000000000000000000000000001".to_string()),
+        decode_strategy: Some("native".to_string()),
+        native_path: Some("/media/footage/source.mp4".to_string()),
+        source_url: None,
+        provenance: None,
+    });
     p
 }
 
