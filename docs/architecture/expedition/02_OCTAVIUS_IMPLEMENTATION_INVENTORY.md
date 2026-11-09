@@ -6,6 +6,8 @@
 **Primary Project:** Octavius Studio Native  
 **Date of Audit:** October 2026  
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical donor-vs-host snapshot. The "8 ops / HYBRID / Web Audio" inventory rows below are corrected inline where they carried stale specifics (Audio Mixing, Audio DSP Rack). General deltas: 28+ rack kinds; native `AudioSession` preview (render worker → SPSC ring → zero-DSP cpal callback); native BS.1770-4 loudness analysis; no buses/threads-of-DAW/ducking/sends anywhere; mixing is an additive stereo sum of per-clip racks. **No per-effect CPU costs, dropout rates, underrun telemetry, or min-spec hardware are measured anywhere in this repo.** Only recorded audio cost numbers anywhere: the 18.22 s fixture whole-project mix ≈ 2.6 s CPU and the N27 buffer-load logs; hardware unrecorded.
+
 ---
 
 ## 1. Subsystem-by-Subsystem Technical Audit
@@ -97,8 +99,8 @@
 
 1. **Audio Decoding & Mixing:**
    - **Export Engine:** `rust/export/crates/audio/` uses `symphonia` for MP3/AAC/WAV/FLAC decoding and `rubato` for sinc resampling to sequence sample rate (48 kHz).
-   - **Rack Effects:** `rust/export/crates/audio/src/rack/` implements 8 stages: Gain, EQ Cascade (parametric biquad filters), Dynamics, De-click, Reverb, Chorus/Flanger, Delay, and Channel Split.
-   - **Playback:** `rust/engine/crates/octavius-playback` streams mixed audio to the system output device via `cpal`.
+   - **Rack Effects:** `rust/export/crates/audio/src/rack/` implements 8 stages: Gain, EQ Cascade (parametric biquad filters), Dynamics, De-click, Reverb, Chorus/Flanger, Delay, and Channel Split. **[2026-11-09: stale — the rack now implements 28+ kinds (dynamics, EQ family, restoration, modulation, time effects, filters, multiband, reverb live + export).]**
+   - **Playback:** `rust/engine/crates/octavius-playback` streams mixed audio to the system output device via `cpal`. **[2026-11-09: architecture is now `AudioSession` (render worker → SPSC ring → zero-DSP callback) + legacy render-once `CpalSink`; see addendum above.]**
    - **Status:** **RUST ONLY (Native) / HYBRID (Web fallback uses Web Audio API)**.
 
 ---
@@ -168,8 +170,8 @@
 | **Export Runtime** | Offline rendering pipeline | `tauri-export-adapter.ts` | `ner-runtime/src/pipeline.rs` | Rust (`ner-runtime`) | Complete | RUST ONLY |
 | **Video Decoding** | Frame extraction from files | FFmpeg WASM (Web) | `ner-decoder/src/ffmpeg.rs` | Rust (`ffmpeg.exe` CLI) | Complete | HYBRID |
 | **Video Encoding** | Final MP4 video compression | FFmpeg WASM (Web) | `ner-encoder/src/` | Rust (CLI / NVENC) | Complete | HYBRID |
-| **Audio Mixing** | Gain, fades, audio curves | Web Audio API (Web) | `ner-audio/src/` + `cpal` | Rust (`ner-audio` / `cpal`)| Complete | HYBRID |
-| **Audio DSP Rack** | EQ, dynamics, reverb, delay | Web Audio nodes (Web) | `ner-audio/src/rack/` | Rust (`ner-audio/rack`) | Complete (8 ops) | HYBRID |
+| **Audio Mixing** | Gain, fades, audio curves | Web Audio API (Web) — **dev/test-only since 2026-11-09** | `ner-audio/src/` + `cpal` | Rust (`ner-audio` / `cpal`)| Complete | **RUST (native)** |
+| **Audio DSP Rack** | EQ, dynamics, reverb, delay | Web Audio nodes (Web) — **dev/test-only since 2026-11-09** | `ner-audio/src/rack/` | Rust (`ner-audio/rack`) | Complete (28+ kinds) | **RUST (native)** |
 | **Effect Registry** | Parameter schemas & UI controls | `property-registry.ts` | `octavius-core/effects_registry`| Shared (120 effects) | Complete | SHARED |
 | **Effect Execution** | Image processing shaders/kernels | WebGL shaders (Preview) | `ner-renderer/src/vendor/` | Rust (Export / CPU) | Complete (81 ops) | HYBRID |
 | **Transitions** | Wipes, dissolves, motions | WebGL transitions | `ner-renderer/src/vendor/` | Rust (Export / CPU) | Complete (67 ops) | HYBRID |
