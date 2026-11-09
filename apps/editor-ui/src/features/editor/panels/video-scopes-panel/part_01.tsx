@@ -1,3 +1,4 @@
+"use client";
 // Part 1 of the split module (mechanical; logic unchanged).
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { X, Settings, Move } from "lucide-react";
@@ -14,9 +15,6 @@ import {
   drawHistogram,
 } from "../video-scopes/render-scopes";
 import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
-
-"use client";
-
 export type LayoutMode = "2x2" | "horizontal" | "vertical" | "single";
 
 export interface ScopeConfig {
