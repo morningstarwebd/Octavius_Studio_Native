@@ -1,5 +1,11 @@
 # Octavius Studio Native — Migration Plan V2 (React UI kept, Rust becomes the engine)
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical plan; audio phase records below are accurate only as history:
+> - "Phase 9 — Audio transport (DSP excluded)" describes the pre-`AudioSession` state: `audio_sink.rs` (cpal render-once, whole-project mix) and TS-transport-only. As of 2026-11-09 the live preview audio is the native `AudioSession` (`audio_session.rs`); the legacy `CpalSink` remains only for the playback clock's legacy drift-check path and its callback is not RT-safe (`audio_sink.rs:458, :511`).
+> - "filmstrip/waveform peaks MISSING natively -> port `octavius-media` peaks or keep TS viz (meters stay TS)" — waveforms remain Remotion-`@remotion/media-utils` SVG in the timeline (static, memoized, not GPU), meters stay TS-side (rAF, imperative DOM writes at ~60 Hz, or the 20 Hz native tap); no native peaks pyramid is shipped for the timeline; analysis-drawer pyramids are transient/never persisted.
+> - Line "document resampler/device constraint" — done in code: mix is fixed 48 kHz; device renegotiation falls back to device-min rate without resample (documented `audio_session.rs:1856-1864`).
+> - Nothing in this plan is authority on current code; use the source and `docs/system_INFO/PREVIEW_EXPORT_PARITY.md` (re-verified 2026-11-09) instead.
+
 > **Progress and live state:** [`docs/NATIVE_PARITY_MEMORY.md`](./docs/NATIVE_PARITY_MEMORY.md)
 > (per-surface ownership, parked scopes, lock closures, gate results) and
 > [`docs/NATIVE_IMPLEMENTATION_MEMORY.md`](./docs/NATIVE_IMPLEMENTATION_MEMORY.md) (build notes).
