@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCAN_EXTS = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json", ".md",
              ".yml", ".yaml", ".snap", ".rs", ".txt", ".csv"}
 SKIP_DIRS = {"node_modules", "target", ".git", "filmcraft-main", ".split_backup_",
+             ".split_backups",
              "native", "verify", "dist", ".next", "out", "coverage", "build"}
 SKIP_FILES = {".split_report.json", "pocket-inline.json"}
 INFORMATIONAL_DIRS = ("docs/engineering/oversized-file-modularization",)
@@ -86,7 +87,7 @@ def main():
         if not p.is_file():
             continue
         rel = str(p.relative_to(ROOT)).replace("\\", "/")
-        if rel.startswith(".split_backup_") or rel in SKIP_FILES:
+        if rel.startswith((".split_backup_", ".split_backups/")) or rel in SKIP_FILES:
             continue
         if any(rel.startswith(d) for d in INFORMATIONAL_DIRS):
             continue
