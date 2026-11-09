@@ -265,6 +265,10 @@ pub fn read_commit_object(repo_root: &Path, hash: &str) -> Result<CommitObject, 
 }
 
 pub fn read_snapshot_object(repo_root: &Path, hash: &str) -> Result<SnapshotObject, ObjectReadError> {
+    // Phase 5.1: chunked manifests are authoritative when present.
+    if let Some(obj) = crate::objects_chunked::read_chunked_snapshot(repo_root, hash)? {
+        return Ok(obj);
+    }
     let snap_dir = repo_root.join("objects/snapshots");
     let path = resolve_contained_path(&snap_dir, hash, "snap")?;
     let bytes = read_bounded_file(&path, MAX_COMPRESSED_OBJECT_BYTES)?;
