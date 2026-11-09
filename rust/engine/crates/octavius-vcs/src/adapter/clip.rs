@@ -87,6 +87,9 @@ impl ClipAdapter {
 }
 
 impl SubsystemAdapter for ClipAdapter {
+    /// ClipAdapter materializes clip entities; dependent adapters declare a higher write_order.
+    fn write_order(&self) -> u32 { 0 }
+
     fn id(&self) -> SubsystemId { SubsystemId::new(SubsystemId::CLIP) }
     fn capabilities(&self) -> CapabilitySet { CapabilitySet::all() }
     fn schema(&self) -> &'static [PropertySchema] { CLIP_SCHEMA }
@@ -98,7 +101,7 @@ impl SubsystemAdapter for ClipAdapter {
                 clip_id.clone(),
                 json!({
                     "id": clip.id, "name": clip.name, "track_id": clip.track_id,
-                    "asset_id": clip.asset_id,
+                    "asset_id": clip.asset_id, "clip_type": clip.clip_type,
                     "display": { "from": clip.display.from, "to": clip.display.to },
                     "trim": { "from": clip.trim.from, "to": clip.trim.to },
                     "details": clip.details,
@@ -245,31 +248,66 @@ impl SubsystemAdapter for ClipAdapter {
     fn write(&self, candidate: &mut Project, s: &SubsystemState) -> Result<(), AdapterError> {
         let empty = serde_json::Map::new();
         let clips_obj = s.payload.get("clips").and_then(|v| v.as_object()).unwrap_or(&empty);
-        candidate.clips.clear();
+
+        // Entities absent from the state are deletions — the state emitted by
+        // read() is the complete clip collection. Everything else mutates the
+        // candidate entity in place, applying ONLY the owned fields; un-owned
+        // persistent data (clip_type, transform, effects, metadata, ...) is
+        // never rebuilt from defaults.
         for (id, val) in clips_obj {
             let name = val.get("name").and_then(|v| v.as_str()).unwrap_or("Clip").to_string();
-            let track_id = val.get("track_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let asset_id = val.get("asset_id").and_then(|v| v.as_str()).map(|s| s.to_string());
-            let d_from = val.get("display").and_then(|d| d.get("from")).and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let d_to = val.get("display").and_then(|d| d.get("to")).and_then(|v| v.as_f64()).unwrap_or(1000.0);
-            let t_from = val.get("trim").and_then(|d| d.get("from")).and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let t_to = val.get("trim").and_then(|d| d.get("to")).and_then(|v| v.as_f64()).unwrap_or(1000.0);
-            let details = val.get("details").cloned().unwrap_or_else(|| json!({}));
+            let track_id = val.get("track_id").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let asset_id = val.get("asset_id").map(|v| v.as_str().map(|s| s.to_string()));
+            let d_from = val.get("display").and_then(|d| d.get("from")).and_then(|v| v.as_f64());
+            let d_to = val.get("display").and_then(|d| d.get("to")).and_then(|v| v.as_f64());
+            let t_from = val.get("trim").and_then(|d| d.get("from")).and_then(|v| v.as_f64());
+            let t_to = val.get("trim").and_then(|d| d.get("to")).and_then(|v| v.as_f64());
+            let details = val.get("details").cloned();
 
-            candidate.clips.insert(
-                id.clone(),
-                Clip {
-                    id: id.clone(), clip_type: ClipType::Video, track_id, asset_id, name,
-                    display: TimeRange { from: d_from, to: d_to }, trim: TimeRange { from: t_from, to: t_to },
-                    transform: Transform::default(), details, applied_effects: Vec::new(),
-                    effect_ids: Vec::new(), keyframe_ids: Vec::new(), metadata: None, link_group_id: None,
-                    is_rotoscope_subject: false, rotoscope_source_track_id: None, rotoscope_matte_set_id: None,
-                    rotoscope_matte_version: None, rotoscope_matte_quality: None, label: None,
-                    is_merged: false, merged_clip_data: None, source_fps: None, source_duration: None,
-                    insertion_in: None, insertion_out: None,
-                },
-            );
+            match candidate.clips.get_mut(id) {
+                Some(clip) => {
+                    clip.name = name;
+                    if let Some(tid) = track_id { clip.track_id = tid; }
+                    match asset_id {
+                        Some(Some(a)) => clip.asset_id = Some(a),
+                        Some(None) => clip.asset_id = None,
+                        None => {}
+                    }
+                    if let Some(v) = d_from { clip.display.from = v; }
+                    if let Some(v) = d_to { clip.display.to = v; }
+                    if let Some(v) = t_from { clip.trim.from = v; }
+                    if let Some(v) = t_to { clip.trim.to = v; }
+                    if let Some(obj) = details {
+                        if obj.is_object() { clip.details = obj; }
+                    }
+                }
+                None => {
+                    let clip_type = val.get("clip_type")
+                        .and_then(|v| serde_json::from_value::<ClipType>(v.clone()).ok())
+                        .unwrap_or(ClipType::Video);
+                    candidate.clips.insert(
+                        id.clone(),
+                        Clip {
+                            id: id.clone(), clip_type, track_id: track_id.unwrap_or_default(), asset_id: asset_id.flatten(), name,
+                            display: TimeRange {
+                                from: d_from.unwrap_or(0.0), to: d_to.unwrap_or(1000.0),
+                            },
+                            trim: TimeRange {
+                                from: t_from.unwrap_or(0.0), to: t_to.unwrap_or(1000.0),
+                            },
+                            transform: Transform::default(), details: details.unwrap_or_else(|| json!({})), applied_effects: Vec::new(),
+                            effect_ids: Vec::new(), keyframe_ids: Vec::new(), metadata: None, link_group_id: None,
+                            is_rotoscope_subject: false, rotoscope_source_track_id: None, rotoscope_matte_set_id: None,
+                            rotoscope_matte_version: None, rotoscope_matte_quality: None, label: None,
+                            is_merged: false, merged_clip_data: None, source_fps: None, source_duration: None,
+                            insertion_in: None, insertion_out: None,
+                        },
+                    );
+                }
+            }
         }
+        let keep: std::collections::HashSet<&str> = clips_obj.keys().map(|k| k.as_str()).collect();
+        candidate.clips.retain(|id, _| keep.contains(id.as_str()));
         Ok(())
     }
 
