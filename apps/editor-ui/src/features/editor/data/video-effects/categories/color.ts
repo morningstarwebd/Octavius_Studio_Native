@@ -350,9 +350,8 @@ export const LUMETRI_COLOR: VideoEffectDef = {
     { key: "vignette.feather", label: "Feather", type: "range", default: 50, min: 0, max: 100, step: 1, animatable: true },
   ],
 buildFilter: (params) => {
-    // CRITICAL: Lumotri is GPU-only via the render pipeline.
-    // The CSS below is a LEGACY FALLBACK only when WebGL is unavailable.
-    // All real color grading happens in: render/color-grading-pipeline.ts
+    // Lumetri is rendered by the native Rust engine (never by CSS).
+    // The filter string below is only the TS evaluation mirror's approximation.
     
     const filters: string[] = [];
     const style: Record<string, string | number> = {};
@@ -687,9 +686,8 @@ buildFilter: (params) => {
       style,
     };
   },
-  // CRITICAL: Lumetri is a GPU-first effect. The CSS fallback below is ONLY for 
-  // legacy compatibility when WebGL is not available. The real grading happens in
-  // the GPU pipeline (render/color-grading-pipeline.ts -> WebGL shaders).
+  // Lumetri is a Rust-first effect: pixels are rendered by the native engine.
+  // The CSS fallback below only feeds the TS evaluation mirror.
   executionProfile: {
     preferred: "webgl",
     fallback: ["canvas2d"],
