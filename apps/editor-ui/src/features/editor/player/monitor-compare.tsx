@@ -21,9 +21,9 @@
  *
  * ── What honours it today ──────────────────────────────────────────────
  *
- * The browser render path (`player/items/video.tsx`) reads this context and
- * drops the grading effects from the effect stack it hands to the GPU
- * renderer, so the "original" half is genuinely ungraded there.
+ * The old browser render path (which read this context and dropped the
+ * grading effects) was removed with the WebGL preview; the context remains
+ * so a native ungraded mode can honour it.
  *
  * The native path CANNOT honour it yet: the Rust renderer has no "render
  * this clip ungraded" mode (there is no bypass flag in the CPU renderer or
