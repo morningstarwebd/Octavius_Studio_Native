@@ -6,6 +6,8 @@
 **Primary Project:** Octavius Studio Native  
 **Date of Audit:** October 2026  
 
+> **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical architecture assessment. Present-tense audio claims are superseded: as of 2026-11-09 audio state authority = native `AudioSession` (`octavius-playback/src/audio_session.rs`); the mix is a fixed stereo additive sum of per-clip racks (no buses, no DAW mixer, no sidechain/ducking); the audible path is cpal → (ring → zero-DSP callback); **meters no longer depend on a live AudioContext** (rAF + imperative DOM writes, or the 20 Hz native tap); Rust (`ner-audio`) implements the DSP — the "UI currently relies on browser AudioContext for volume meter visualization" line is historical. **No per-effect CPU costs, dropout rates, underrun telemetry, A/V drift, or min-spec hardware are measured anywhere in this repo.** Only recorded audio cost numbers: the 18.22 s fixture whole-project mix ≈ 2.6 s CPU and the N27 buffer-load logs; hardware unrecorded. FilmCraft's EBU R128 delivery QC is not adopted/implemented.
+
 ---
 
 ## 1. Current State: Multi-Engine Fragmentation
