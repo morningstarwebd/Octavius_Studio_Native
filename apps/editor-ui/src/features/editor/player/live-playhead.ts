@@ -12,11 +12,10 @@
 // After: the live playback drivers write the frame-accurate value into
 // `livePlayheadRef` on EVERY frame (so the compositor stays smooth, reading it
 // via useLivePlayheadMs), but only push the value into the global store at
-// `NATIVE_CLOCK_STORE_INTERVAL_MS` (33ms ≈ 30Hz) — the rate the native clock
-// installs below. The store write is what wakes the UI subscribers; a
-// scrubber / timecode does not need more, and 30Hz is three times the rate the
-// ~10Hz figure quoted in older comments here and in `engine-core.ts` described.
-// Critical handoff positions (segment boundaries, mark-out loops, seeks, pause)
+// `STORE_INTERVAL_MS` (100 ms) — the shared store-throttle budget below. The
+// store write is what wakes the UI subscribers; a
+// scrubber / timecode does not need more. Critical handoff positions
+// (segment boundaries, mark-out loops, seeks, pause)
 // use { force: true } to land in the store immediately.
 //
 // Phase 6 (preview-pipeline refactor): the native Rust clock publishes a
@@ -142,12 +141,9 @@ export function pushPlayheadStore(ms: number, opts?: { force?: boolean }): void 
 // visible playhead used to depend on IPC delivery cadence. This loop instead
 // samples the transition anchor directly on every animation frame and derives
 // the continuous position locally — the advertised anchor design, actually
-// wired. The store is updated at ~30 Hz (enough for a smooth timeline;
-// cheaper than per-frame React cascades).
-const NATIVE_CLOCK_STORE_INTERVAL_MS = 33;
+// wired. The store mirror is throttled to the shared 100 ms budget.
 
 let clockRaf: number | null = null;
-let clockLastStoreWrite = 0;
 
 /**
  * One step of the native playhead clock. Pure with respect to scheduling —
@@ -189,9 +185,10 @@ export function uninstallNativePlayheadClock(): void {
   clockRaf = null;
 }
 
-/** Test-only reset for the clock's store-write throttle. */
+/** Test-only reset for the native clock's store-write throttle (the shared budget). */
 export function __resetNativePlayheadClockForTests(): void {
-  clockLastStoreWrite = 0;
+  lastStoreWrite = 0;
+  lastStoredMs = NaN;
 }
 
 export function flushLivePlayhead(): void {
