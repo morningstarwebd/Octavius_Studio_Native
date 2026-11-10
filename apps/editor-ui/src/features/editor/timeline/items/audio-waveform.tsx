@@ -26,7 +26,47 @@ const MIN_SAMPLES = 32;
 const MAX_SAMPLES = 800;
 const POINTS_PER_CYCLE = 4;
 
-const audioDataCache = new Map<string, AudioData>();
+class WaveformLruCache {
+  private readonly maxEntries = 256;
+  private readonly maxBytes = 64 * 1024 * 1024;
+  private currentBytes = 0;
+  private readonly map = new Map<string, { data: AudioData; bytes: number }>();
+
+  get(key: string): AudioData | undefined {
+    const entry = this.map.get(key);
+    if (!entry) return undefined;
+    this.map.delete(key);
+    this.map.set(key, entry);
+    return entry.data;
+  }
+
+  set(key: string, data: AudioData): void {
+    if (this.map.has(key)) {
+      this.currentBytes -= this.map.get(key)!.bytes;
+      this.map.delete(key);
+    }
+    let bytes = 1024;
+    if (data?.channelData) {
+      for (const ch of data.channelData) {
+        if (ch?.byteLength) bytes += ch.byteLength;
+      }
+    }
+    while (
+      (this.map.size >= this.maxEntries || this.currentBytes + bytes > this.maxBytes) &&
+      this.map.size > 0
+    ) {
+      const oldestKey = this.map.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.currentBytes -= this.map.get(oldestKey)!.bytes;
+        this.map.delete(oldestKey);
+      }
+    }
+    this.map.set(key, { data, bytes });
+    this.currentBytes += bytes;
+  }
+}
+
+const audioDataCache = new WaveformLruCache();
 const loadingPromises = new Map<string, Promise<AudioData | null>>();
 
 function loadAudioData(src: string): Promise<AudioData | null> {
@@ -53,7 +93,7 @@ function loadAudioData(src: string): Promise<AudioData | null> {
   return p;
 }
 
-const nativeAudioDataCache = new Map<string, AudioData>();
+const nativeAudioDataCache = new WaveformLruCache();
 const nativeLoadingPromises = new Map<string, Promise<AudioData | null>>();
 
 function base64ToBlob(base64: string, mimeType: string): Blob {

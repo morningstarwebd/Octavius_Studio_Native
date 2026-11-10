@@ -1180,35 +1180,48 @@ impl AudioSession {
         let frames = frames.clamp(64, 1 << 17);
         let columns = columns.clamp(1, 4096);
         let start = self.shared.position_frames.load(Ordering::Relaxed);
-        let win_end = start + frames as u64;
-        let volume = self.shared.volume_f32();
+        let playing = self.shared.playing.load(Ordering::Relaxed);
 
         let mut l = vec![0.0f32; frames];
         let mut r = vec![0.0f32; frames];
-        for clip in &self.state.lock().unwrap().clips {
-            let clen = clip.rendered.frames() as u64;
-            if clen == 0 {
-                continue;
-            }
-            let clip_start = clip.start_frame;
-            let from = clip_start.max(start);
-            let to = (clip_start + clen).min(win_end);
-            if to <= from {
-                continue;
-            }
-            for f in from..to {
-                let si = (f - clip_start) as usize;
-                let di = (f - start) as usize;
-                l[di] += clip.rendered.l[si];
-                r[di] += clip.rendered.r[si];
-            }
+
+        let mut got_live_frames = 0;
+        if playing {
+            got_live_frames = self.shared.ring.peek_recent(frames, &mut l, &mut r);
         }
-        if volume != 1.0 {
-            for v in l.iter_mut() {
-                *v *= volume;
+
+        if got_live_frames == 0 {
+            let win_end = start + frames as u64;
+            let volume = self.shared.volume_f32();
+            if let Ok(state) = self.state.try_lock() {
+                for clip in &state.clips {
+                    let clen = clip.rendered.frames() as u64;
+                    if clen == 0 {
+                        continue;
+                    }
+                    let clip_start = clip.start_frame;
+                    let from = clip_start.max(start);
+                    let to = (clip_start + clen).min(win_end);
+                    if to <= from {
+                        continue;
+                    }
+                    for f in from..to {
+                        let si = (f - clip_start) as usize;
+                        let di = (f - start) as usize;
+                        if di < frames {
+                            l[di] += clip.rendered.l[si];
+                            r[di] += clip.rendered.r[si];
+                        }
+                    }
+                }
             }
-            for v in r.iter_mut() {
-                *v *= volume;
+            if volume != 1.0 {
+                for v in l.iter_mut() {
+                    *v *= volume;
+                }
+                for v in r.iter_mut() {
+                    *v *= volume;
+                }
             }
         }
 
@@ -3912,6 +3925,25 @@ mod tests {
     }
 
     #[test]
+    fn tap_tracks_live_mix_ring_during_playback() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = temp_assets("session-tap-live");
+        let project = project_with_gain(&dir, "beep.wav", 500.0, 0.0, 0.0, 100.0, 0.0, 0.0);
+        let mut session = AudioSession::create(&project, &dir).unwrap();
+        session.play();
+
+        // Let the worker produce blocks into the ring
+        std::thread::sleep(std::time::Duration::from_millis(50));
+
+        let tap = session.tap(256, 16, 256);
+        assert!(tap.playing, "tap must report playing = true");
+        assert!(tap.has_signal, "tap must read live signal from the mix ring");
+        assert!(tap.peak_db > -30.0, "peak db must reflect live audio: {}", tap.peak_db);
+
+        session.pause();
+    }
+
+    #[test]
     fn clip_preview_renders_one_effect_and_measures_source_and_output() {
         let _cache_lock = decode_cache_test_lock();
         let dir = temp_assets("session-preview");
@@ -4076,11 +4108,15 @@ mod tests {
         let shared_clone = Arc::clone(&session.shared);
         let stop_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stop_clone = Arc::clone(&stop_flag);
+        let started_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let started_clone = Arc::clone(&started_flag);
 
         let callback_handle = std::thread::spawn(move || {
             let mut out_buffer = vec![0.0f32; 128 * 2]; // 128 frames stereo
             let mut max_lock_dur = std::time::Duration::ZERO;
             let mut callback_count = 0usize;
+
+            started_clone.store(true, std::sync::atomic::Ordering::Release);
 
             while !stop_clone.load(std::sync::atomic::Ordering::Relaxed) {
                 let t_start = std::time::Instant::now();
@@ -4101,11 +4137,15 @@ mod tests {
         // cheap, so updates no longer serialize on a full-clip re-render; the
         // pacing keeps this a genuine concurrency probe rather than a race
         // for CPU time.
-        for i in 0..24 {
+        while !started_flag.load(std::sync::atomic::Ordering::Acquire) {
+            std::thread::yield_now();
+        }
+
+        for i in 0..40 {
             session
                 .set_effect_param("c1", "peq", "band1Gain", 1.0 + (i as f64) * 0.5)
                 .unwrap();
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            std::thread::sleep(std::time::Duration::from_millis(2));
         }
 
         stop_flag.store(true, std::sync::atomic::Ordering::Relaxed);

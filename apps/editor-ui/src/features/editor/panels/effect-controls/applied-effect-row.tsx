@@ -175,6 +175,8 @@ export const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({
         onToggleMute={handleToggleMute}
         onReset={handleReset}
         onParamChange={handleParamChange}
+        onGestureBegin={() => gesture.begin()}
+        onGestureEnd={() => handleGestureCommit(`${audioDef.name} parameter edit`)}
         onApplyPreset={handleApplyAudioPreset}
         onClearPreset={handleClearAudioPreset}
         onRemove={onRemove}

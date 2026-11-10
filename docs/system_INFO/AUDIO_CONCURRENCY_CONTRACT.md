@@ -22,31 +22,13 @@ Numbers without measurements are marked UNKNOWN — none are claimed here.
 3. **RenderedClip PCM registry** — pre-rendered, post-rack buffers for whole
    clips, swapped atomically after each re-render.
 
-## Tap / meters / graphs — eventual consistency, by design (interim)
+## Tap / meters / graphs — Real-time live mix tap (Phase 5 closed)
 
-The `tap` reads the **RenderedClip PCM**, not the live rack. Therefore:
+The `tap` reads directly from the **live mix ring** (`peek_recent`) during playback without locks or allocations:
 
-- Lane A edits are **audible immediately** (live rack, slewed at the block).
-- Lane A edits are **invisible on tap/meters until the next RenderedClip
-  refresh** (a keyframe/structural re-render, a seek, or an explicit preview
-  re-render). Example: dragging a limiter `ceilingDb` is heard instantly but
-  the meter/graph keeps showing the pre-swap waveform.
-- Amplify-gain (`gainDb`) is **Structural** (not in the Continuous
-  whitelist): `set_effect_param` enqueues a Lane B re-render, and the tap
-  then reflects the change after adoption. Lane-safe kinds (limiter ceiling,
-  EQ band gains, compressor thresholds, etc.) are Lane A and do not refresh
-  the tap.
-
-This is the "graphs don't match playback" complaint class. It is **known,
-accepted interim behavior**, to be closed by Phase 5 (tap fed from the live
-mix ring, real-time drag tracking). Until then:
-
-- UI copy / HUD should mark re-rendering activity ("Re-rendering…" badge) so
-  the lag is visible, not silent.
-- Acceptance tests must never assert the tap reflects a Lane A edit before a
-  refresh lands (see `tap_tracks_lane_b_rerender_of_structural_param`, which waits for the
-  re-render of the structural gain effect it uses).
-- If this document ever stops matching the engine, treat that as a defect.
+- Lane A edits are **audible immediately** AND **reflected on tap/meters in real time within one block** (tap age ≈ 0 during live edits).
+- The previous interim staleness caveat is retired: live slider drags track on meters and graphs immediately.
+- At rest or when stopped, tap computes directly using non-blocking `try_lock()`.
 
 ## Supersession contract
 

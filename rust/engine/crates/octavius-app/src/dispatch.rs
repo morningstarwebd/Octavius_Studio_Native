@@ -100,6 +100,53 @@ impl Store {
             }
             return applied;
         }
+        if let EditorCommand::UpdateEffect {
+            clipId,
+            effectId,
+            ..
+        } = &cmd
+        {
+            let cid = clipId.clone();
+            let eid = effectId.clone();
+            let before_params = self.project.clips.get(&cid).and_then(|c| {
+                c.applied_effects
+                    .iter()
+                    .find(|e| e.id == eid)
+                    .map(|e| e.params.clone())
+            });
+            let slices = changed_slices(&cmd);
+            if !reduce(&mut self.project, cmd) {
+                return false;
+            }
+            if self.batch_depth == 0 {
+                if let Some(before) = before_params {
+                    let after = self
+                        .project
+                        .clips
+                        .get(&cid)
+                        .and_then(|c| {
+                            c.applied_effects
+                                .iter()
+                                .find(|e| e.id == eid)
+                                .map(|e| e.params.clone())
+                        })
+                        .unwrap_or_default();
+                    self.history.push_param_diff(
+                        cid,
+                        eid,
+                        before,
+                        after,
+                    );
+                } else {
+                    self.history.push(&self.project);
+                }
+                self.revision += 1;
+                self.last_changed = slices;
+            } else {
+                self.last_changed = vec![SLICE_PROJECT.to_string()];
+            }
+            return true;
+        }
         let before = self.project.clone();
         let slices = changed_slices(&cmd);
         if !reduce(&mut self.project, cmd) {
@@ -295,7 +342,52 @@ impl Store {
         if self.batch_depth == 0 {
             if let Some(before) = self.batch_before.take() {
                 if before != self.project {
-                    self.history.push(&before);
+                    let mut diff_pushed = false;
+                    if before.clips.len() == self.project.clips.len() {
+                        let mut diff_clip: Option<(&String, &Clip, &Clip)> = None;
+                        for (id, b_clip) in &before.clips {
+                            if let Some(a_clip) = self.project.clips.get(id) {
+                                if b_clip != a_clip {
+                                    if diff_clip.is_some() {
+                                        diff_clip = None;
+                                        break;
+                                    }
+                                    diff_clip = Some((id, b_clip, a_clip));
+                                }
+                            } else {
+                                diff_clip = None;
+                                break;
+                            }
+                        }
+                        if let Some((cid, b_clip, a_clip)) = diff_clip {
+                            if b_clip.applied_effects.len() == a_clip.applied_effects.len() {
+                                let mut diff_eff: Option<(&AppliedEffect, &AppliedEffect)> = None;
+                                for (be, ae) in b_clip.applied_effects.iter().zip(&a_clip.applied_effects) {
+                                    if be != ae {
+                                        if diff_eff.is_some() {
+                                            diff_eff = None;
+                                            break;
+                                        }
+                                        diff_eff = Some((be, ae));
+                                    }
+                                }
+                                if let Some((be, ae)) = diff_eff {
+                                    if be.id == ae.id && be.kind == ae.kind && be.enabled == ae.enabled {
+                                        self.history.push_param_diff(
+                                            cid.clone(),
+                                            ae.id.clone(),
+                                            be.params.clone(),
+                                            ae.params.clone(),
+                                        );
+                                        diff_pushed = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !diff_pushed {
+                        self.history.push(&before);
+                    }
                     self.revision += 1;
                     // A gesture spans arbitrary commands; report the whole
                     // project rather than guess the union of member slices.

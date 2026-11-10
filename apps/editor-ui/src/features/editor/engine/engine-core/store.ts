@@ -13,11 +13,24 @@ import { markSpan, perfProbeEnabled, publishPerfSection } from "../../render/per
 
 // ─── History ──────────────────────────────────────────────────────────────────
 
-interface HistoryEntry {
+interface SnapshotHistoryEntry {
+  kind?: "snapshot";
   before: Project;
   command: EditorCommand;
   description?: string;
 }
+
+interface ParamDiffHistoryEntry {
+  kind: "param_diff";
+  clipId: string;
+  effectId: string;
+  beforeParams: Record<string, unknown>;
+  afterParams: Record<string, unknown>;
+  command: EditorCommand;
+  description?: string;
+}
+
+type HistoryEntry = SnapshotHistoryEntry | ParamDiffHistoryEntry;
 
 // Web-build undo cap, pinned by tests/history-depth-contract.test.ts (Lock 2).
 // Native authority uses 120 (octavius-core history.rs, user decision 2026-09-19).
@@ -249,6 +262,15 @@ export class EngineStore {
   ): void {
     const t0 = performance.now();
     const before = this.state;
+    let effectBeforeParams: Record<string, unknown> | null = null;
+    if (command.type === "UPDATE_EFFECT") {
+      const clip = before.clips?.[command.payload.clipId];
+      const eff = clip?.appliedEffects?.find((e: AppliedEffect) => e.id === command.payload.effectId);
+      if (eff?.params) {
+        effectBeforeParams = { ...(eff.params as Record<string, unknown>) };
+      }
+    }
+
     const next = reducer(this.state, command);
     if (next === this.state) return;
 
@@ -263,7 +285,21 @@ export class EngineStore {
       command.type === "SET_SELECTION" ||
       command.type === "SET_PLAYHEAD";
     if (!opts?.skipHistory && this.batchDepth === 0 && !isNonTimelineUI) {
-      this.past.push({ before, command });
+      if (command.type === "UPDATE_EFFECT" && effectBeforeParams) {
+        const nextClip = next.clips?.[command.payload.clipId];
+        const nextEff = nextClip?.appliedEffects?.find((e: AppliedEffect) => e.id === command.payload.effectId);
+        const afterParams = nextEff?.params ? { ...(nextEff.params as Record<string, unknown>) } : {};
+        this.past.push({
+          kind: "param_diff",
+          clipId: command.payload.clipId,
+          effectId: command.payload.effectId,
+          beforeParams: effectBeforeParams,
+          afterParams,
+          command,
+        });
+      } else {
+        this.past.push({ before, command });
+      }
       if (this.past.length > MAX_HISTORY) this.past.shift();
       this.future = [];
     }
@@ -313,7 +349,65 @@ export class EngineStore {
     if (this.batchDepth <= 0) return;
     this.batchDepth--;
     if (this.batchDepth === 0 && this.batchBefore && this.batchBefore !== this.state) {
-      this.past.push({ before: this.batchBefore, command: { type: "LOAD_PROJECT", payload: { project: this.state } }, description });
+      let diffEntry: HistoryEntry | null = null;
+      const beforeClips = this.batchBefore.clips || {};
+      const afterClips = this.state.clips || {};
+      const clipKeys = Object.keys(afterClips);
+      if (Object.keys(beforeClips).length === clipKeys.length) {
+        let changedClipId: string | null = null;
+        let multiple = false;
+        for (const cid of clipKeys) {
+          if (beforeClips[cid] !== afterClips[cid]) {
+            if (changedClipId !== null) { multiple = true; break; }
+            changedClipId = cid;
+          }
+        }
+        if (!multiple && changedClipId) {
+          const bClip = beforeClips[changedClipId];
+          const aClip = afterClips[changedClipId];
+          const bEffects = bClip.appliedEffects || [];
+          const aEffects = aClip.appliedEffects || [];
+          if (bEffects.length === aEffects.length) {
+            let changedEffIdx = -1;
+            for (let i = 0; i < aEffects.length; i++) {
+              if (bEffects[i] !== aEffects[i]) {
+                if (changedEffIdx !== -1) { changedEffIdx = -2; break; }
+                changedEffIdx = i;
+              }
+            }
+            if (changedEffIdx >= 0) {
+              const bEff = bEffects[changedEffIdx];
+              const aEff = aEffects[changedEffIdx];
+              if (bEff.id === aEff.id && bEff.kind === aEff.kind) {
+                diffEntry = {
+                  kind: "param_diff",
+                  clipId: changedClipId,
+                  effectId: aEff.id,
+                  beforeParams: (bEff.params ?? {}) as Record<string, unknown>,
+                  afterParams: (aEff.params ?? {}) as Record<string, unknown>,
+                  command: {
+                    type: "UPDATE_EFFECT",
+                    payload: {
+                      clipId: changedClipId,
+                      effectId: aEff.id,
+                      params: (aEff.params ?? {}) as Record<string, unknown>,
+                    },
+                  },
+                  description,
+                };
+              }
+            }
+          }
+        }
+      }
+
+      this.past.push(
+        diffEntry ?? {
+          before: this.batchBefore,
+          command: { type: "LOAD_PROJECT", payload: { project: this.state } },
+          description,
+        }
+      );
       if (this.past.length > MAX_HISTORY) this.past.shift();
       this.future = [];
       this.batchBefore = null;
@@ -358,9 +452,21 @@ export class EngineStore {
   undo(): void {
     if (!this.past.length) return;
     const entry = this.past[this.past.length - 1];
-    this.future.unshift(entry.command);
     this.past.pop();
-    this.state = entry.before;
+    if (entry.kind === "param_diff") {
+      this.future.unshift(entry.command);
+      this.state = reducer(this.state, {
+        type: "UPDATE_EFFECT",
+        payload: {
+          clipId: entry.clipId,
+          effectId: entry.effectId,
+          params: entry.beforeParams,
+        },
+      });
+    } else {
+      this.future.unshift(entry.command);
+      this.state = entry.before;
+    }
     this.notify(null);
   }
 
@@ -369,8 +475,30 @@ export class EngineStore {
     const command = this.future[0];
     this.future.shift();
     const before = this.state;
+    let effectBeforeParams: Record<string, unknown> | null = null;
+    if (command.type === "UPDATE_EFFECT") {
+      const clip = before.clips?.[command.payload.clipId];
+      const eff = clip?.appliedEffects?.find((e: AppliedEffect) => e.id === command.payload.effectId);
+      if (eff?.params) {
+        effectBeforeParams = { ...(eff.params as Record<string, unknown>) };
+      }
+    }
     const next = reducer(this.state, command);
-    this.past.push({ before, command });
+    if (command.type === "UPDATE_EFFECT" && effectBeforeParams) {
+      const nextClip = next.clips?.[command.payload.clipId];
+      const nextEff = nextClip?.appliedEffects?.find((e: AppliedEffect) => e.id === command.payload.effectId);
+      const afterParams = nextEff?.params ? { ...(nextEff.params as Record<string, unknown>) } : {};
+      this.past.push({
+        kind: "param_diff",
+        clipId: command.payload.clipId,
+        effectId: command.payload.effectId,
+        beforeParams: effectBeforeParams,
+        afterParams,
+        command,
+      });
+    } else {
+      this.past.push({ before, command });
+    }
     if (this.past.length > MAX_HISTORY) this.past.shift();
     this.state = next;
     this.notify(command);

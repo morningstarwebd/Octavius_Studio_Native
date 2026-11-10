@@ -46,6 +46,7 @@ import {
   NativeAudioUnsupportedError,
 } from "../../bridge/native-audio-errors";
 import { isNativeShell } from "../../bridge/native-event-bridge";
+import { isEffectDragGestureActive } from "../../player/native-preview-revision";
 import { VectorscopeGraph, PhaseScopeGraph, RoomResponseRadar } from "./audio-graphs";
 
 // Phase 6 (Audacity model): the primary EQ curve and dynamics transfer are
@@ -114,6 +115,11 @@ function useFrameSubscription(
 
     const render = (frame: AudioAnalysisFrame) => {
       if (frozenRef.current) return; // freeze/hold: keep the last painted frame
+      if (isEffectDragGestureActive()) {
+        const now = performance.now();
+        if (now - (window as any).__lastGraphRender < 66.6) return;
+        (window as any).__lastGraphRender = now;
+      }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       cbRef.current(ctx, cssW, cssH, frame);
     };
@@ -1039,6 +1045,7 @@ const hashParams = (params: unknown): string => fnv1a32(stableStringify(params))
 /** Deterministic stringify with sorted keys (params are plain JSON values). */
 const stableStringify = (value: unknown): string => {
   if (value === null || value === undefined) return "null";
+  if (typeof value === "number") return (Math.round(value * 10000) / 10000).toString();
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
   if (typeof value === "object") {
     const obj = value as Record<string, unknown>;

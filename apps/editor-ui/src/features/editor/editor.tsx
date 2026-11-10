@@ -185,9 +185,15 @@ function EditorShell() {
 	useEffect(() => {
 		let timer: ReturnType<typeof setTimeout> | null = null;
 		let pendingState: any = null;
+		let firstPendingTime = 0;
+		const MAX_SAVE_WAIT_MS = 5000;
 
 		const flush = () => {
-			timer = null;
+			if (timer !== null) {
+				clearTimeout(timer);
+				timer = null;
+			}
+			firstPendingTime = 0;
 			if (pendingState) {
 				saveProjectToStorage(pendingState);
 				pendingState = null;
@@ -197,7 +203,14 @@ function EditorShell() {
 		const unsub = engineStore.subscribe((state, command) => {
 			if (command?.type === "SET_PLAYHEAD") return;
 			pendingState = state;
-			if (timer === null) timer = setTimeout(flush, PROJECT_SAVE_DEBOUNCE_MS);
+			const now = Date.now();
+			if (firstPendingTime === 0) firstPendingTime = now;
+			if (timer !== null) clearTimeout(timer);
+			const delay = Math.min(
+				PROJECT_SAVE_DEBOUNCE_MS,
+				Math.max(0, MAX_SAVE_WAIT_MS - (now - firstPendingTime))
+			);
+			timer = setTimeout(flush, delay);
 		});
 
 		const onFlushEvent = () => {
