@@ -69,7 +69,7 @@ const ALLOWED_DIRECT_DISPATCH: Record<string, number> = {
 	// (`mirrorGestureToNative`) — the same hand-rolled-batch shape as
 	// menu-bar.tsx above. The new-lane drop and the overwrite plan are the two
 	// legs of that commit, so they apply locally and travel in the batch.
-	"timeline/timeline-drag-session.ts": 4,
+	"timeline/timeline-drag-session.ts": 8, // 4 = moveClip/overwrite/preview lanes; +4 = paired-audio lane creation at the video-ghost commit (create paired A{1..n}, pair both directions, move the linked audio there)
 	// The throttled playhead ECHO of the clock the native side already owns:
 	// mirroring it back would re-anchor the Rust clock and cancel in-flight
 	// preview renders at the echo rate.
