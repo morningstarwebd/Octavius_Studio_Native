@@ -124,10 +124,7 @@ impl SnapEngine {
         points
     }
 
-    /// TS `clampToCollision`: push out of same-track overlaps to the nearest
-    /// non-overlapping position; floor at 0.
-    pub fn clamp_to_collision(
-        &self,
+    fn clamp_to_collision_impl(
         desired_ms: f64,
         clip_duration_ms: f64,
         track_id: &str,
@@ -135,7 +132,10 @@ impl SnapEngine {
         exclude_clip_id: &str,
     ) -> f64 {
         let mut pos = desired_ms;
-        for c in self.same_track(clips, track_id, exclude_clip_id) {
+        for c in clips
+            .iter()
+            .filter(|c| c.track_id == track_id && c.id != exclude_clip_id)
+        {
             let would_overlap = pos < c.display.to && pos + clip_duration_ms > c.display.from;
             if !would_overlap {
                 continue;
@@ -151,8 +151,26 @@ impl SnapEngine {
         pos.max(0.0)
     }
 
+    /// TS `clampToCollision`: push out of same-track overlaps to the nearest
+    /// non-overlapping position; floor at 0.
+    pub fn clamp_to_collision(
+        &self,
+        desired_ms: f64,
+        clip_duration_ms: f64,
+        track_id: &str,
+        clips: &[Clip],
+        exclude_clip_id: &str,
+    ) -> f64 {
+        Self::clamp_to_collision_impl(desired_ms, clip_duration_ms, track_id, clips, exclude_clip_id)
+    }
+
     /// TS `magneticSnap` steps 1–5: collision clamp is applied as the final
     /// step so the position can never cross a boundary.
+    ///
+    /// `allow_overlap` mirrors the TS `allowOverlap` option: during a live
+    /// drag the clip must follow the pointer through neighbours (the drop
+    /// resolves overlaps via overwrite), so the collision wall is replaced
+    /// by a floor at 0 ms. Snap/lock still apply.
     pub fn magnetic_snap(
         &mut self,
         desired_ms: f64,
@@ -162,7 +180,21 @@ impl SnapEngine {
         track_id: &str,
         clips: &[Clip],
         playhead_ms: f64,
+        allow_overlap: bool,
     ) -> MagneticSnapResult {
+        let resolve = |position: f64| {
+            if allow_overlap {
+                position.max(0.0)
+            } else {
+                Self::clamp_to_collision_impl(
+                    position,
+                    clip_duration_ms,
+                    track_id,
+                    clips,
+                    exclude_clip_id,
+                )
+            }
+        };
         let no_snap = MagneticSnapResult {
             position: desired_ms,
             in_magnetic_zone: false,
@@ -228,13 +260,7 @@ impl SnapEngine {
                     desired_ms + clip_duration_ms
                 };
                 if (cur - edge).abs() <= unlock_ms {
-                    let p = self.clamp_to_collision(
-                        locked_pos(self.locked_edge_is_start, clip_duration_ms, edge),
-                        clip_duration_ms,
-                        track_id,
-                        clips,
-                        exclude_clip_id,
-                    );
+                    let p = resolve(locked_pos(self.locked_edge_is_start, clip_duration_ms, edge));
                     return MagneticSnapResult {
                         position: p,
                         in_magnetic_zone: true,
@@ -250,13 +276,7 @@ impl SnapEngine {
                 }
                 self.clear_lock();
             }
-            let p = self.clamp_to_collision(
-                desired_ms,
-                clip_duration_ms,
-                track_id,
-                clips,
-                exclude_clip_id,
-            );
+            let p = resolve(desired_ms);
             return MagneticSnapResult {
                 position: p,
                 ..no_snap
@@ -277,13 +297,7 @@ impl SnapEngine {
             if (cur - edge).abs() > unlock_ms {
                 self.clear_lock();
             } else {
-                let p = self.clamp_to_collision(
-                    locked_pos(self.locked_edge_is_start, clip_duration_ms, edge),
-                    clip_duration_ms,
-                    track_id,
-                    clips,
-                    exclude_clip_id,
-                );
+                let p = resolve(locked_pos(self.locked_edge_is_start, clip_duration_ms, edge));
                 return MagneticSnapResult {
                     position: p,
                     in_magnetic_zone: true,
@@ -305,8 +319,7 @@ impl SnapEngine {
             self.locked_edge_is_start = edge_type == TrimEdge::Left;
             self.has_lock = true;
             let locked = locked_pos(self.locked_edge_is_start, clip_duration_ms, boundary);
-            let p =
-                self.clamp_to_collision(locked, clip_duration_ms, track_id, clips, exclude_clip_id);
+            let p = resolve(locked);
             return MagneticSnapResult {
                 position: p,
                 in_magnetic_zone: true,
@@ -332,7 +345,7 @@ impl SnapEngine {
         } else {
             pulled_edge - clip_duration_ms
         };
-        let p = self.clamp_to_collision(pulled, clip_duration_ms, track_id, clips, exclude_clip_id);
+        let p = resolve(pulled);
         MagneticSnapResult {
             position: p,
             in_magnetic_zone: true,
