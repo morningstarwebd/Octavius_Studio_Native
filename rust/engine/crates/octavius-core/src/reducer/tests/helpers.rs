@@ -19,7 +19,7 @@ pub(crate) fn track(id: &str, order: i32) -> Track {
         muted: false,
         hidden: false,
         clip_ids: vec![],
-        paired_track_id: None,
+        paired_track_id: None, format: None,
     }
 }
 

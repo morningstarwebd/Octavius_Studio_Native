@@ -21,7 +21,7 @@ pub fn matte_project() -> Project {
             muted: false,
             hidden: false,
             clip_ids: vec!["c1".to_string()],
-            paired_track_id: None,
+            paired_track_id: None, format: None,
         },
     );
     p.clips.insert(

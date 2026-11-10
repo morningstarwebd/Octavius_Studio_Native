@@ -100,10 +100,16 @@ test("the Lumetri eyedropper writes through the dispatch facade", () => {
 });
 
 test("a clip drag move reaches the native store", () => {
-	const code = source("engine/subsystems/drag-engine.ts");
-	assert.match(code, /dispatch-facade/, "the drag engine imports the dispatch facade");
-	assert.match(code, /dispatchEditorCommand\(/, "the clip move goes through the facade");
-	assert.doesNotMatch(code, /engineStore\.dispatch\(/, "the clip move must not bypass Rust");
+	// The legacy `engine/subsystems/drag-engine.ts` was removed; the live
+	// gesture path is `timeline-drag-session.ts`. Live moves paint into the
+	// local projection per frame, and the release commit mirrors the whole
+	// gesture to Rust as one batch (batchBegin → per-command dispatch →
+	// batchEnd), which is why the assertion targets the mirror helper.
+	const code = source("timeline/timeline-drag-session.ts");
+	assert.match(code, /mirrorGestureToNative\(/, "the release commit hands the gesture to the native mirror");
+	assert.match(code, /nativeContentRouter\.batchBegin\(/, "the mirror opens one native batch per gesture");
+	assert.match(code, /nativeContentRouter\.dispatch\(/, "every committed command is dispatched to the native store");
+	assert.match(code, /nativeContentRouter\.batchEnd\(/, "the mirror closes the batch, publishing one undoable step");
 });
 
 // ─── 3. one canonical zoom Fit formula ────────────────────────────────────────

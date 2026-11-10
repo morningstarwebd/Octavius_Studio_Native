@@ -194,7 +194,7 @@ fn make_track(id: &str, name: &str, group: TrackGroup, track_type: TrackType, or
         muted: false,
         hidden: false,
         clip_ids: vec![],
-        paired_track_id: None,
+        paired_track_id: None, format: None,
     }
 }
 

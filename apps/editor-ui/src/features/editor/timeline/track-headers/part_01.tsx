@@ -25,7 +25,12 @@ export function assignLabels(tracks: Track[]) {
   
   for (const { group, tracks: groupTracks } of groupOrder) {
     for (const track of groupTracks) {
-      labels.set(track.id, { label: track.name, group });
+      const format = (track as { format?: string }).format;
+      const badge = format === "mono" ? " · Mono"
+        : format === "adaptive" ? " · Adaptive"
+        : format === "5.1" ? " · 5.1"
+        : ""; // stereo renders like today
+      labels.set(track.id, { label: `${track.name}${badge}`, group });
     }
   }
   
@@ -43,4 +48,5 @@ export interface TrackHeadersProps {
   contentMinHeight?: number;
   previewTrackId?: string;
   previewCollapsing?: boolean;
+  previewActive?: boolean;
 }

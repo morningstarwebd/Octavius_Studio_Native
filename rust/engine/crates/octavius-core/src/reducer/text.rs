@@ -14,7 +14,7 @@ pub fn make_text_track(order: i32) -> Track {
         muted: false,
         hidden: false,
         clip_ids: Vec::new(),
-        paired_track_id: None,
+        paired_track_id: None, format: None,
     }
 }
 

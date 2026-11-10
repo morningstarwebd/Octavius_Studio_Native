@@ -76,7 +76,7 @@ pub fn create_text_clip(project: &Project, clip_id: &str) -> (Track, Clip) {
             muted: false,
             hidden: false,
             clip_ids: vec![],
-            paired_track_id: None,
+            paired_track_id: None, format: None,
         }
     };
     let start_ms = if !track.id.is_empty() {
@@ -265,7 +265,7 @@ pub fn create_caption_track(project: &Project) -> Track {
         muted: false,
         hidden: false,
         clip_ids: vec![],
-        paired_track_id: None,
+        paired_track_id: None, format: None,
     }
 }
 
@@ -349,7 +349,7 @@ mod tests {
             muted: false,
             hidden: false,
             clip_ids: vec![],
-            paired_track_id: None,
+            paired_track_id: None, format: None,
         };
         p.tracks.insert(tr.id.clone(), tr.clone());
         let (_, mut clip) = create_text_clip(&p, "c1");

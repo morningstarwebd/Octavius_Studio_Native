@@ -31,7 +31,6 @@ function createProjectWithAudioClip(): Project {
 			{
 				id: "fx-gain-1",
 				kind: "gain",
-				name: "Gain",
 				enabled: true,
 				params: { gainDb: 0 },
 			},

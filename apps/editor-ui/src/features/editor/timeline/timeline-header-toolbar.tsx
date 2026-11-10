@@ -34,7 +34,7 @@ export const TimelineHeaderToolbar: React.FC<TimelineHeaderToolbarProps> = ({
         <button
           onClick={() => setSnapEnabled((prev) => !prev)}
           className={`p-1 rounded transition-colors ${
-            snapEnabled ? "text-gray-400" : "text-muted-foreground/50"
+            snapEnabled ? "text-primary" : "text-muted-foreground/50"
           }`}
           title={snapEnabled ? "Snap Enabled" : "Snap Disabled"}
         >

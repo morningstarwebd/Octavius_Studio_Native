@@ -175,7 +175,7 @@ mod tests {
                 muted: false,
                 hidden: false,
                 clip_ids: vec![],
-                paired_track_id: None,
+                paired_track_id: None, format: None,
             }),
         );
         for (id, from, to) in [("a", 0.0, 1000.0), ("b", 1000.0, 2000.0)] {

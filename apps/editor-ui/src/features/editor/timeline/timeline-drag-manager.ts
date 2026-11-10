@@ -10,24 +10,24 @@ import {
   engineStore,
   getTrackGroup,
   getLinkedClipIds,
+  createTrack,
   validateClipMoveToTrack,
   type Clip,
 } from "../engine/engine-core";
-import { moveClip } from "../engine/commands";
+import { moveClip, addTrack, updateTrack } from "../engine/commands";
 import { msToPx } from "../engine/time-scale";
 import {
   PREVIEW_TRACK_ID,
   computeNewVideoTrackIdentity,
+  computeNewAudioTrackIdentity,
   deriveFileTypeGroup,
-  getTopVideoLaneTopY,
-  hasVideoTracks,
-  shouldActivateNewTrackPreview,
 } from "./new-track-drop-resolver";
 import { trackPreviewManager } from "./track-preview-manager";
 import {
   getFileTypeFromDrag,
   handleTransitionDrop,
   handleEffectDrop,
+  detectTrackFromMousePosition,
 } from "./timeline-drop-helpers";
 import { clearDragData } from "@/components/shared/drag-data";
 
@@ -40,54 +40,37 @@ export function resolveDragTargetLane(
   previewState: any,
   pixelsPerMs: number,
   newStart: number,
+  displayTracks?: any[],
 ): { moveLane: string | undefined; isPreview: boolean } {
-  let detectedTrackId: string | null = null;
-  for (const el of document.querySelectorAll("[data-track-id]")) {
-    const rect = el.getBoundingClientRect();
-    if (pointer.y >= rect.top && pointer.y <= rect.bottom) {
-      detectedTrackId = (el as HTMLElement).dataset.trackId ?? null;
-      break;
-    }
-  }
+  // Zero layout reads per frame: walk the (already laid out) display track
+  // geometry arithmetically. The list includes the virtual new-track lane
+  // when the affordance is open, so strip hits resolve geometrically.
+  const timelineElement = timelineRef.current;
+  const hit = timelineElement
+    ? detectTrackFromMousePosition(pointer.y, timelineElement, displayTracks ?? tracks, segmentHeights)
+    : null;
+  const detectedTrackId: string | null = hit?.trackId ?? null;
 
   const clipGroup = deriveFileTypeGroup(clip.type);
-  const topVideoTopY = getTopVideoLaneTopY(tracks, segmentHeights);
-  const relativeY = timelineRef.current
-    ? pointer.y -
-      timelineRef.current.getBoundingClientRect().top +
-      timelineRef.current.scrollTop
-    : null;
-  const shouldPreviewInternal = shouldActivateNewTrackPreview({
-    fileOrClipGroup: clipGroup,
-    hitTrackId: detectedTrackId,
-    relativeY,
-    topVideoTopY,
-    hasVideoTracks: hasVideoTracks(tracks),
-  });
-  // The virtual lane is rendered by `NewTrackPreviewLane`, which carries
-  // `data-preview-track` rather than `data-track-id`; without this rect check
-  // a drop on the lane the drag itself summoned was never recognised.
-  const previewLaneEl = document.querySelector("[data-preview-track]") as HTMLElement | null;
-  const previewLaneRect = previewLaneEl?.getBoundingClientRect();
-  const isOverVirtualLane =
-    detectedTrackId === PREVIEW_TRACK_ID ||
-    (!!previewLaneRect && pointer.y >= previewLaneRect.top && pointer.y <= previewLaneRect.bottom);
+  const isOverVirtualLane = detectedTrackId === PREVIEW_TRACK_ID;
 
-  if (shouldPreviewInternal && !isOverVirtualLane) {
+  // Track creation arms ONLY while the pointer is over the new-track
+  // affordance lane itself. Real lanes, clips on them and arbitrary
+  // whitespace never arm it — dropping there moves the clip; it never
+  // creates a track.
+  if (isOverVirtualLane && clipGroup === "video") {
     if (!previewState.active) {
-      trackPreviewManager.show(computeNewVideoTrackIdentity(tracks), "internal");
+      trackPreviewManager.show(computeNewVideoTrackIdentity(tracks), "internal", "video");
     }
-  } else if (
-    previewState.active &&
-    !isOverVirtualLane &&
-    !shouldPreviewInternal &&
-    detectedTrackId !== null
-  ) {
+  } else if (isOverVirtualLane && clipGroup === "audio") {
+    if (!previewState.active) {
+      trackPreviewManager.show(computeNewAudioTrackIdentity(tracks), "internal", "audio");
+    }
+  } else if (previewState.active && !isOverVirtualLane) {
     trackPreviewManager.collapse();
   }
 
-  const previewActiveNow =
-    previewState.active || shouldPreviewInternal || isOverVirtualLane;
+  const previewActiveNow = isOverVirtualLane || previewState.active;
   if (previewActiveNow) {
     trackPreviewManager.updatePayload({
       name: clip.name || clip.type,
@@ -115,20 +98,84 @@ export function resolveDragTargetLane(
   return { moveLane, isPreview: previewActiveNow };
 }
 
+/**
+ * Resolve (creating on demand) the lane paired with `targetLaneId` suitable
+ * for a companion clip of `linkedGroup`. Pairing is symmetric — either side
+ * may hold the pointer. When a lane has no companion (e.g. a video track
+ * created without its audio lane), the companion is created on first need
+ * and the two lanes point at each other, so Premiere-style linked AV slots
+ * follow each other both up (split) and back (return) regardless of how the
+ * lanes were born.
+ */
+function resolveLinkedPairLane(
+  state: any,
+  targetLaneId: string,
+  linkedGroup: "video" | "audio",
+  dispatch: (cmd: any) => void,
+  record?: Array<import("../engine/engine-core").EditorCommand>,
+): string | undefined {
+  const target = state.tracks[targetLaneId];
+  if (!target) return undefined;
+  // 1. Direct pairing on the target.
+  const direct = target.pairedTrackId ? state.tracks[target.pairedTrackId] : null;
+  if (direct && getTrackGroup(direct) === linkedGroup) return direct.id;
+  // 2. Reverse pairing — any lane of the needed group pointing at targetLaneId.
+  for (const t of Object.values(state.tracks) as any[]) {
+    if (t && t.pairedTrackId === targetLaneId && getTrackGroup(t) === linkedGroup) {
+      return t.id;
+    }
+  }
+  // 3. No companion exists — create it, wire both lanes, apply locally AND
+  // record for the native mirror batch (engineStore.dispatch does not mirror).
+  const allTracks = Object.values(state.tracks) as any[];
+  const identity =
+    linkedGroup === "audio"
+      ? computeNewAudioTrackIdentity(allTracks)
+      : computeNewVideoTrackIdentity(allTracks);
+  const companion = createTrack(linkedGroup, { name: identity.name, order: identity.order });
+  const cmds: Array<import("../engine/engine-core").EditorCommand> = [
+    addTrack(companion),
+    updateTrack(targetLaneId, { pairedTrackId: companion.id }),
+    updateTrack(companion.id as string, { pairedTrackId: targetLaneId }),
+  ];
+  for (const cmd of cmds) {
+    dispatch(cmd);
+    record?.push(cmd);
+  }
+  return companion.id;
+}
+
 export function moveLinkedClips(
   state: any,
   clip: Clip,
   dragClipId: string,
   newStart: number,
   dispatch: (cmd: any) => void,
+  newLane?: string,
+  record?: Array<import("../engine/engine-core").EditorCommand>,
 ) {
   if (clip.linkGroupId) {
     const linkedIds = getLinkedClipIds(state, dragClipId);
     const delta = newStart - clip.display.from;
+    const draggedGroup = deriveFileTypeGroup(clip.type);
+    const targetGroup = newLane && state.tracks[newLane] ? getTrackGroup(state.tracks[newLane]) : null;
     for (const linkedId of linkedIds) {
-      if (linkedId !== dragClipId && state.clips[linkedId]) {
-        dispatch(moveClip(linkedId, Math.max(0, state.clips[linkedId].display.from + delta)));
+      if (linkedId === dragClipId) continue;
+      const linked = state.clips[linkedId];
+      if (!linked) continue;
+      let lane: string | undefined;
+      // Linked companions follow the dragged clip INTO the paired lane, but
+      // only when the gesture crosses groups (video↔audio) — text/title pairs
+      // and same-group companions stay on their own lanes (time delta only).
+      const linkedGroup = deriveFileTypeGroup(linked.type);
+      if (
+        newLane &&
+        ((draggedGroup === "video" && linkedGroup === "audio" && targetGroup === "video") ||
+          (draggedGroup === "audio" && linkedGroup === "video" && targetGroup === "audio"))
+      ) {
+        lane = resolveLinkedPairLane(state, newLane, linkedGroup as "video" | "audio", dispatch, record);
       }
+      dispatch(moveClip(linkedId, Math.max(0, linked.display.from + delta), lane));
     }
   }
 }

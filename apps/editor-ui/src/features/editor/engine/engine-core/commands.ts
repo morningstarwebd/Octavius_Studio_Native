@@ -215,5 +215,6 @@ export type EditorCommand =
   | { type: "SET_GUIDES"; payload: { visible?: boolean; composition?: Partial<PreviewGuideState["composition"]>; aspectRatio?: Partial<PreviewGuideState["aspectRatio"]>; safeZone?: { enabled?: boolean; presetId?: string | null; visibleKinds?: Partial<Record<import("../../scene/guides/types").SafeZoneKind, boolean>>; opacity?: number }; customOverlay?: Partial<PreviewGuideState["customOverlay"]> } }
 
   // ── Ripple Delete (canonical timeline primitive) ───────────────────────
-  | { type: "RIPPLE_DELETE"; payload: { regions: { from: number; to: number }[]; scope: { mode: "all-unlocked" } | { mode: "selected-tracks"; trackIds: string[] }; preserveLinkedSync?: boolean } };
+  | { type: "RIPPLE_DELETE"; payload: { regions: { from: number; to: number }[]; scope: { mode: "all-unlocked" } | { mode: "selected-tracks"; trackIds: string[] }; preserveLinkedSync?: boolean } }
+ | { type: "RESOLVE_OVERWRITE"; payload: { clipIds: string[] } };
 

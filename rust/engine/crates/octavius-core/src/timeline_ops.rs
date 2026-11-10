@@ -233,6 +233,229 @@ pub fn overwrite_clip(
     Ok(affected_ids)
 }
 
+/// Overwrite resolve after a drag release: apply the standard overwrite
+/// policy to the lanes the dropped clips land on.
+///
+/// The live drag deliberately ignores collision walls (a full track would
+/// clamp the clip back to its origin and read as a dead drag — see the snap
+/// engine's `allow_overlap`). The committed position can therefore overlap
+/// neighbours. This command resolves those overlaps, per moved clip vs its
+/// own lane:
+///
+///   - neighbour fully covered by the moved clip → delete it (link group
+///     cascade included)
+///   - overlap on the neighbour's head (it starts before the lane) →
+///     shorten its end to the lane start
+///   - overlap on the neighbour's tail (it ends after the lane) →
+///     shorten its start to the lane end
+///   - moved clip sits inside a longer neighbour → split the neighbour in
+///     two; carved tails share ONE new link group id per split pair
+///
+/// Linked companions sharing the neighbour's exact display range are edited
+/// with it. `moved_ids` is the whole placed link group and is excluded from
+/// neighbour resolution (those clips are being placed, not overwritten).
+/// Clips on other lanes are untouched.
+///
+/// Port of the TS `planOverwriteCommands` (`timeline/timeline-overwrite.ts`);
+/// semantics matched 1:1, including the shared `rightGroupId` for carved
+/// tails and the 0.5 ms epsilon.
+pub fn resolve_overwrite_clips(
+    project: &mut Project,
+    moved_ids: &[String],
+) -> Result<Vec<String>, String> {
+    let eps = EPSILON_MS;
+    let moved: HashSet<String> = moved_ids.iter().cloned().collect();
+    let mut handled: HashSet<String> = HashSet::new();
+    let mut affected: Vec<String> = Vec::new();
+    let mut to_delete: HashSet<String> = HashSet::new();
+    let mut to_update: HashMap<String, (TimeRange, TimeRange)> = HashMap::new();
+    let mut to_add: Vec<Clip> = Vec::new();
+
+    for moved_id in moved_ids {
+        let Some(moving) = project.clips.get(moved_id).cloned() else {
+            continue;
+        };
+        let lane_start = moving.display.from;
+        let lane_end = moving.display.to;
+        if (lane_end - lane_start) <= eps {
+            continue;
+        }
+
+        let mut lane_neighbors: Vec<Clip> = project
+            .clips
+            .values()
+            .filter(|c| c.track_id == moving.track_id)
+            .cloned()
+            .collect();
+        lane_neighbors.sort_by(|a, b| {
+            a.display
+                .from
+                .total_cmp(&b.display.from)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+
+        for neighbor in lane_neighbors {
+            if moved.contains(&neighbor.id) || handled.contains(&neighbor.id) {
+                continue;
+            }
+            let overlap_start = lane_start.max(neighbor.display.from);
+            let overlap_end = lane_end.min(neighbor.display.to);
+            if overlap_end - overlap_start <= eps {
+                continue;
+            }
+
+            // Linked companions covering exactly the same display range
+            // (extracted audio) get the same edit, matching `linkedPeers`.
+            let link_peers: Vec<Clip> = neighbor
+                .link_group_id
+                .as_deref()
+                .map(|group| {
+                    project
+                        .clips
+                        .values()
+                        .filter(|peer| {
+                            peer.id != neighbor.id
+                                && peer.link_group_id.as_deref() == Some(group)
+                                && (peer.display.from - neighbor.display.from).abs() < eps
+                                && (peer.display.to - neighbor.display.to).abs() < eps
+                        })
+                        .cloned()
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let group: Vec<Clip> = std::iter::once(neighbor.clone())
+                .chain(link_peers)
+                .collect();
+            for member in &group {
+                handled.insert(member.id.clone());
+            }
+
+            let covers_whole = neighbor.display.from >= lane_start - eps
+                && neighbor.display.to <= lane_end + eps;
+            if covers_whole {
+                for member in &group {
+                    to_delete.insert(member.id.clone());
+                    affected.push(member.id.clone());
+                }
+                continue;
+            }
+
+            let covers_head = neighbor.display.from < lane_start;
+            let covers_tail = neighbor.display.to > lane_end;
+
+            if covers_head && covers_tail {
+                // Moved clip sits inside the neighbour: carve the tail out
+                // as new pieces so the remainder stays linked as a pair.
+                let right_group = format!("link-{}", Uuid::new_v4());
+                for member in &group {
+                    if lane_start - member.display.from > eps {
+                        let new_disp = TimeRange {
+                            from: member.display.from,
+                            to: lane_start,
+                        };
+                        let new_trim = TimeRange {
+                            from: member.trim.from,
+                            to: source_at_ms(member, lane_start),
+                        };
+                        to_update.insert(member.id.clone(), (new_disp, new_trim));
+                        affected.push(member.id.clone());
+                    } else {
+                        to_delete.insert(member.id.clone());
+                        affected.push(member.id.clone());
+                    }
+                    if member.display.to - lane_end > eps {
+                        let mut tail_piece = member.clone();
+                        tail_piece.id = format!("clip-{}", Uuid::new_v4());
+                        tail_piece.display = TimeRange {
+                            from: lane_end,
+                            to: member.display.to,
+                        };
+                        tail_piece.trim = TimeRange {
+                            from: source_at_ms(member, lane_end),
+                            to: member.trim.to,
+                        };
+                        tail_piece.link_group_id = if member.link_group_id.is_some() {
+                            Some(right_group.clone())
+                        } else {
+                            None
+                        };
+                        to_add.push(tail_piece.clone());
+                        affected.push(tail_piece.id.clone());
+                    }
+                }
+                continue;
+            }
+
+            if covers_head {
+                for member in &group {
+                    let new_disp = TimeRange {
+                        from: member.display.from,
+                        to: lane_start,
+                    };
+                    let new_trim = TimeRange {
+                        from: member.trim.from,
+                        to: source_at_ms(member, lane_start),
+                    };
+                    to_update.insert(member.id.clone(), (new_disp, new_trim));
+                    affected.push(member.id.clone());
+                }
+                continue;
+            }
+
+            if covers_tail {
+                for member in &group {
+                    let new_disp = TimeRange {
+                        from: lane_end,
+                        to: member.display.to,
+                    };
+                    let new_trim = TimeRange {
+                        from: source_at_ms(member, lane_end),
+                        to: member.trim.to,
+                    };
+                    to_update.insert(member.id.clone(), (new_disp, new_trim));
+                    affected.push(member.id.clone());
+                }
+            }
+        }
+    }
+
+    // Apply deletions (compound: clip + dependent keyframe tracks atomically).
+    let removed_for_delete: Vec<String> = to_delete
+        .iter()
+        .filter(|id| project.clips.get(*id).is_some())
+        .cloned()
+        .collect();
+    crate::reducer::helpers::cascade_transitions_delete(project, removed_for_delete.clone());
+    for id in &to_delete {
+        if let Some(c) = project.clips.remove(id) {
+            if let Some(t) = project.tracks.get_mut(&c.track_id) {
+                t.clip_ids.retain(|cid| cid != id);
+            }
+        }
+    }
+    crate::reducer::helpers::cascade_keyframes_by_clip_delete(project, removed_for_delete);
+
+    // Apply updates
+    for (id, (disp, trim)) in to_update {
+        if let Some(c) = project.clips.get_mut(&id) {
+            c.display = disp;
+            c.trim = trim;
+        }
+    }
+
+    // Apply additions (carved tails)
+    for tail in to_add {
+        let tid = tail.track_id.clone();
+        let cid = tail.id.clone();
+        project.clips.insert(cid.clone(), tail);
+        if let Some(t) = project.tracks.get_mut(&tid) {
+            t.clip_ids.push(cid);
+        }
+    }
+
+    Ok(affected)
+}
+
 /// Roll edit between two adjacent clips on the same track.
 /// Moves cut point by `delta_ms` without changing overall track duration.
 pub fn roll_edit(

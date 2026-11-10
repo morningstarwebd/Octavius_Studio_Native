@@ -24,6 +24,46 @@ export interface ExtractedMedia {
  * Extract audio-only from video source
  * Uses Web Audio API to decode and re-encode audio track
  */
+// ── Prefetched A/V-split buffers ─────────────────────────────────────────────
+// The full-file fetch + decodeAudioData dominates the "drop a video and wait
+// for the audio companion" path. Panels call `prewarmSplit` when an eligible
+// media drag BEGINS, so by the time the user drops, the decode is usually
+// done and the companion lands almost instantly. Single-use — a consumed
+// buffer never serves a second clip.
+const splitBufferCache = new Map<string, Promise<AudioBuffer>>();
+
+/** Kick off the decode half of the A/V split. Fire-and-forget; failures self-clean. */
+export function prewarmSplit(sourceUrl: string): void {
+  if (!sourceUrl || splitBufferCache.has(sourceUrl)) return;
+  if (splitBufferCache.size >= 4) {
+    const oldest = splitBufferCache.keys().next();
+    if (!oldest.done) splitBufferCache.delete(oldest.value);
+  }
+  const promise = (async () => {
+    const response = await fetch(sourceUrl);
+    if (!response.ok) throw new Error(`prewarm fetch failed: ${response.status}`);
+    const arr = await response.arrayBuffer();
+    const ctx = new AudioContext();
+    try {
+      return await ctx.decodeAudioData(arr);
+    } finally {
+      void ctx.close();
+    }
+  })();
+  splitBufferCache.set(sourceUrl, promise);
+  // Drop failed entries so the drop path falls back to a fresh fetch+decode.
+  void promise.catch(() => {
+    if (splitBufferCache.get(sourceUrl) === promise) splitBufferCache.delete(sourceUrl);
+  });
+}
+
+/** Consume the prefetched decode, leaving the cache clean. */
+export function takePrewarmedSplit(sourceUrl: string): Promise<AudioBuffer> | undefined {
+  const p = splitBufferCache.get(sourceUrl);
+  if (p) splitBufferCache.delete(sourceUrl);
+  return p;
+}
+
 export async function extractAudioOnly(
   sourceUrl: string,
   inTime: number,
@@ -64,14 +104,26 @@ export async function extractAudioOnly(
         const clampedOutTime = Math.max(clampedInTime, Math.min(outTime, audio.duration));
 
         const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
-        console.log("[extractAudio] Fetching source...");
-        const response = await fetch(sourceUrl);
-        console.log("[extractAudio] Fetch response:", response.status, response.headers.get("content-type"));
-        const arrayBuffer = await response.arrayBuffer();
-        console.log("[extractAudio] ArrayBuffer size:", arrayBuffer.byteLength);
-        console.log("[extractAudio] Decoding audio data...");
-        const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
-        console.log("[extractAudio] Decoded: sampleRate=", audioBuffer.sampleRate, "channels=", audioBuffer.numberOfChannels, "duration=", audioBuffer.duration);
+        const prewarmed = takePrewarmedSplit(sourceUrl);
+        let audioBuffer: AudioBuffer | undefined;
+        if (prewarmed) {
+          console.log("[extractAudio] Using prewarmed decode — split starts immediately");
+          try {
+            audioBuffer = await prewarmed;
+          } catch (e) {
+            console.warn("[extractAudio] Prewarmed decode failed; falling back to fetch+decode", e);
+          }
+        }
+        if (!audioBuffer) {
+          console.log("[extractAudio] Fetching source...");
+          const response = await fetch(sourceUrl);
+          console.log("[extractAudio] Fetch response:", response.status, response.headers.get("content-type"));
+          const arrayBuffer = await response.arrayBuffer();
+          console.log("[extractAudio] ArrayBuffer size:", arrayBuffer.byteLength);
+          console.log("[extractAudio] Decoding audio data...");
+          audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+          console.log("[extractAudio] Decoded: sampleRate=", audioBuffer.sampleRate, "channels=", audioBuffer.numberOfChannels, "duration=", audioBuffer.duration);
+        }
         
         const sampleRate = audioBuffer.sampleRate;
         const channels = audioBuffer.numberOfChannels;

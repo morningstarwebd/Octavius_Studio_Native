@@ -126,6 +126,18 @@ pub fn is_undoable(cmd: &EditorCommand) -> bool {
         EditorCommand::SetSelection { .. }
             | EditorCommand::SetPlayhead { .. }
             | EditorCommand::SetExportState { .. }
+            // Transport-mirror commands: the playback clock dispatches these
+            // continuously (play/pause flips, drift re-anchors), so they must
+            // not push native undo history, and — critically — must NOT bump
+            // the Lock 3 revision. A bumped revision tells the desktop audio
+            // driver (`ensureFreshBuffer` in native-audio-driver.ts) that the
+            // project changed and the audible buffer must be re-rendered, which
+            // destroys and re-creates the audio session at position 0 on EVERY
+            // pause→resume. The video clock then got dragged back to 0 by the
+            // audio-master drift correction. TS already skips history for
+            // these dispatches; this keeps the native store at parity.
+            | EditorCommand::SetPlaying { .. }
+            | EditorCommand::SetPlaybackRate { .. }
             | EditorCommand::Undo
             | EditorCommand::Redo
     )

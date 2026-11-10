@@ -1,4 +1,4 @@
-﻿/**
+/**
  * engine/subsystems/snap-engine.ts
  *
  * Premiere-style tactile snap system:

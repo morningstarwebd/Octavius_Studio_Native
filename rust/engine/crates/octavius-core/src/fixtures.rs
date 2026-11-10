@@ -1,4 +1,4 @@
-﻿//! Standard compatibility and end-to-end test fixtures for Octavius projects.
+//! Standard compatibility and end-to-end test fixtures for Octavius projects.
 //!
 //! Generates full-fidelity Project instances containing:
 //! - Multiple video & audio tracks
@@ -48,6 +48,7 @@ pub fn create_test_project(name: &str) -> Project {
             hidden: false,
             clip_ids: vec![clip1_id.clone(), clip2_id.clone()],
             paired_track_id: Some(a1_id.clone()),
+            format: None,
         },
     );
 
@@ -64,7 +65,7 @@ pub fn create_test_project(name: &str) -> Project {
             muted: false,
             hidden: false,
             clip_ids: vec![clip3_id.clone()],
-            paired_track_id: None,
+            paired_track_id: None, format: None,
         },
     );
 
@@ -82,6 +83,7 @@ pub fn create_test_project(name: &str) -> Project {
             hidden: false,
             clip_ids: vec![audio1_id.clone()],
             paired_track_id: Some(v1_id.clone()),
+            format: None,
         },
     );
 

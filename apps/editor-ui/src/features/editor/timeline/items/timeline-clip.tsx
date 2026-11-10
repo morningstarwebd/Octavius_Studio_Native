@@ -99,7 +99,7 @@ const TimelineClipComponent: React.FC<TimelineClipProps> = ({
 			className={`clip absolute text-white select-none ${
 				labelColor ? "" : isAudio ? "border-[#6FD3A4]" : typeColorClass
 			} ${
-				isSnapBoundary ? "ring-[1.5px] ring-blue-400/60" : ""
+				isSnapBoundary ? "ring-[1.5px] ring-white" : ""
 			} ${cursorClass}`}
 			style={{
 				left: `${left}px`,

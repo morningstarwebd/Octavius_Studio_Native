@@ -70,6 +70,16 @@ fn canonical_clip_details(clip: &Clip) -> HashMap<String, serde_json::Value> {
     d
 }
 
+fn format_str(f: &octavius_core::model::AudioTrackFormat) -> &'static str {
+    use octavius_core::model::AudioTrackFormat;
+    match f {
+        AudioTrackFormat::Stereo => "stereo",
+        AudioTrackFormat::Mono => "mono",
+        AudioTrackFormat::Adaptive => "adaptive",
+        AudioTrackFormat::FivePointOne => "5.1",
+    }
+}
+
 fn snapshot_track(t: &Track) -> ExportTrack {
     ExportTrack {
         id: t.id.clone(),
@@ -81,6 +91,7 @@ fn snapshot_track(t: &Track) -> ExportTrack {
         muted: t.muted,
         hidden: t.hidden,
         clip_ids: t.clip_ids.clone(),
+        format: t.format.as_ref().map(|f| format_str(f).to_string()),
     }
 }
 
@@ -482,7 +493,7 @@ mod tests {
                 muted: false,
                 hidden: false,
                 clip_ids: vec!["c1".into()],
-                paired_track_id: None,
+                paired_track_id: None, format: None,
             },
         );
         p.clips.insert(

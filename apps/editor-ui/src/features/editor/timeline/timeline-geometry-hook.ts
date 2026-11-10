@@ -31,26 +31,44 @@ export function useTimelineGeometry({
   pixelsPerMs,
 }: UseTimelineGeometryParams) {
   const displayTracks = useMemo(() => {
-    if (!previewState.active && !previewState.collapsing) return tracks;
-    const virtualLane = {
+    const wants = previewState.active || previewState.collapsing || previewState.affordance != null;
+    if (!wants) return tracks;
+    // Premiere placement:
+    //   video ghost → on top of the video stack (ascending order; lanes render reversed)
+    //   audio ghost → BELOW the audio stack (audio grows downward)
+    // Lanes render in `getTrackGroups` order, which reverses non-audio groups
+    // (visual tracks grow upward). Video: splice after the last video lane
+    // (reversed walk then paints it on top). Audio: splice after the last
+    // audio lane (unreversed walk then paints it below).
+    const kind: "video" | "audio" = (previewState.trackGroup ?? "video") as "video" | "audio";
+    const virtualLane: any = {
       id: PREVIEW_TRACK_ID,
-      type: "video",
-      group: "video",
-      name: previewState.identity?.name ?? "V?",
+      type: kind,
+      group: kind,
+      name: previewState.identity?.name ?? (kind === "audio" ? "A?" : "V?"),
       locked: false,
     };
-    const out: any[] = [];
-    let inserted = false;
-    for (const t of tracks) {
-      if (!inserted && getTrackGroup(t) === "video") {
-        out.push(virtualLane);
-        inserted = true;
-      }
-      out.push(t);
+    const out = [...tracks];
+    const anchorGroup = kind === "audio" ? "audio" : "video";
+    let lastAnchorIdx = -1;
+    for (let i = 0; i < out.length; i++) {
+      if (getTrackGroup(out[i]) === anchorGroup) lastAnchorIdx = i;
     }
-    if (!inserted) out.unshift(virtualLane);
+    if (lastAnchorIdx >= 0) {
+      out.splice(lastAnchorIdx + 1, 0, virtualLane);
+    } else if (kind === "audio") {
+      // No audio lanes yet — append the audio ghost below the video/text/
+      // subtitle stack, right where audio would render.
+      let lastVideoIdx = -1;
+      for (let i = 0; i < out.length; i++) {
+        if (getTrackGroup(out[i]) === "video") lastVideoIdx = i;
+      }
+      out.splice(lastVideoIdx >= 0 ? lastVideoIdx + 1 : out.length, 0, virtualLane);
+    } else {
+      out.unshift(virtualLane);
+    }
     return out;
-  }, [tracks, previewState.active, previewState.collapsing, previewState.identity]);
+  }, [tracks, previewState.active, previewState.collapsing, previewState.affordance, previewState.identity, previewState.trackGroup]);
 
   const timelineInnerHeight = useMemo(() => {
     let total = 0;

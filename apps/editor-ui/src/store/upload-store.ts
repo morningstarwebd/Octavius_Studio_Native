@@ -755,166 +755,151 @@ export async function addVideoWithAudioExtraction(
   // Stage 1 invariant: no timeline clip may reference a `blob:` URL in a
   // native project. Browser-side decode failures fall back to an audible
   // video-only clip (the video file itself still carries audio for the native
-  // mixer). Native-ingest failures are NOT a fallback case: nothing is placed
-  // on the timeline, so a muted video + unresolvable companion can never make
-  // the project silently lose audio.
-  let extracted: { url: string; file: File };
-  try {
-    const extraction = extractAudioOnly(sourceUrl, sourceRange.sourceInMs / 1000, sourceRange.sourceOutMs / 1000);
-    // Watchdog: if metadata never loads / decode hangs, don't leave the + button dead forever.
-    const timeoutMs = 25000;
-    extracted = await Promise.race([
-      extraction,
-      new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("Audio extraction timed out")), timeoutMs)),
-    ]);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const isTimeout = msg.includes("timed out");
-    console.warn(isTimeout ? "[audio-split] Audio extraction timed out, adding video without audio split" : "[audio-split] Audio extraction failed, adding video without audio split:", err);
-    const r = await addFileToTimeline(resolvedUpload, targetTrackId, dropTimeMs, range);
-    return { success: r.success, error: r.error, videoClipId: r.clipId ?? null };
-  }
-  // The extraction re-encodes audio into FRESH bytes. They must go through the
-  // same project-owned native storage as every other import, and the companion
-  // clip points at that stored file via BOTH the asset URL (`details.src`) AND
-  // the absolute stored path (`details.nativePath`, preferred by
-  // `octavius_media::resolve_clip_media`). A failure here aborts the whole
-  // split — no muted video, no blob companion, no silent timeline.
-  let adopted: Awaited<ReturnType<typeof adoptExtractedAudioUrl>>;
-  try {
-    adopted = await adoptExtractedAudioUrl(extracted);
-  } catch (err) {
-    console.error("[audio-split] native ingest of extracted audio failed; refusing to place a silent split", err);
-    const reason = err instanceof Error ? err.message : String(err);
-    return { success: false, error: `Audio split failed during native import: ${reason}`, videoClipId: null, audioClipId: null };
-  }
-  const extractedAudioUrl = adopted.url;
-  const extractedAudioNativePath = adopted.nativePath;
-  const extractedAudioAssetId = adopted.assetId;
-  console.log("[audio-split] Audio extracted successfully:", extractedAudioUrl);
-  // [media-debug] timeline diagnosis: what the companion clip will reference.
-  console.debug("[media-debug] audio-split adopted", {
-    extractedAudioUrl,
-    extractedAudioNativePath,
-    extractedAudioAssetId,
-    displayName: adopted.displayName,
-    durationSec: adopted.durationSec ?? null,
-    sizeBytes: adopted.sizeBytes ?? null,
-  });
-
-  // Step 1: Add the video clip (muted, since audio is extracted) — use the resolved upload so details.src is playable
+  // mixer). Native-ingest failures are NOT a fallback case: the placed video
+  // clip stays audible and the companion simply never lands — a muted video
+  // without a resolvable companion can never make the project silently lose
+  // audio.
+  //
+  // PLACE FIRST, EXTRACT IN BACKGROUND: the full-file fetch + decode below
+  // takes seconds on long videos — awaiting it before placement made drops
+  // look dead for up to 10s. The video clip is placed immediately; the audio
+  // companion (mute, paired track, wav ingest, linked clip) is dispatched as
+  // soon as the extraction finishes. Selection is not re-stolen after the
+  // user has already moved on.
   const result = await addFileToTimeline(resolvedUpload, targetTrackId, dropTimeMs, range);
-  if (!result.success) return result;
+  if (!result.success) {
+    return { success: false, error: result.error, videoClipId: null, audioClipId: null };
+  }
+  const videoClipId = result.clipId ?? null;
 
-  // Step 2: Mute the video clip (addFileToTimeline sets volume: 100).
-  // Use the exact clip that was just created — never a "most recently added"
-  // heuristic, which can pick an unrelated existing clip (e.g. an older clip
-  // later on V1) and route the audio to the wrong track.
-  const freshState = engineStore.getState();
-  const videoClip = result.clipId
-    ? (freshState.clips[result.clipId] as Clip | undefined)
-    : undefined;
-  if (videoClip) {
+  void (async () => {
+    let extracted: { url: string; file: File };
+    try {
+      const extraction = extractAudioOnly(sourceUrl, sourceRange.sourceInMs / 1000, sourceRange.sourceOutMs / 1000);
+      // Watchdog: if metadata never loads / decode hangs, don't spin forever.
+      const timeoutMs = 25000;
+      extracted = await Promise.race([
+        extraction,
+        new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("Audio extraction timed out")), timeoutMs)),
+      ]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(msg.includes("timed out") ? "[audio-split] Audio extraction timed out" : "[audio-split] Audio extraction failed", "— video clip stays audible", err);
+      return;
+    }
+    // The extraction re-encodes audio into FRESH bytes. They must go through the
+    // same project-owned native storage as every other import, and the companion
+    // clip points at that stored file via BOTH the asset URL (`details.src`) AND
+    // the absolute stored path (`details.nativePath`, preferred by
+    // `octavius_media::resolve_clip_media`). On failure the video clip stays as
+    // placed (audible) — never mute a video whose companion failed to ingest.
+    let adopted: Awaited<ReturnType<typeof adoptExtractedAudioUrl>>;
+    try {
+      adopted = await adoptExtractedAudioUrl(extracted);
+    } catch (err) {
+      console.error("[audio-split] native ingest of extracted audio failed; video clip stays audible", err);
+      return;
+    }
+    const extractedAudioUrl = adopted.url;
+    const extractedAudioNativePath = adopted.nativePath;
+    const extractedAudioAssetId = adopted.assetId;
+    // Re-fetch state: the user may have deleted the video clip (or the whole
+    // lane) while the extraction was running — a companion for a dead clip
+    // must never land.
+    const freshState = engineStore.getState();
+    const videoClip = videoClipId ? (freshState.clips[videoClipId] as Clip | undefined) : undefined;
+    if (!videoClip) {
+      console.warn("[audio-split] video clip no longer exists — skipping audio companion");
+      return;
+    }
+    // Mute the video clip (addFileToTimeline sets volume: 100).
     void dispatchEditorCommand({
       type: "UPDATE_CLIP",
       payload: { clipId: videoClip.id, details: { volume: 0 } },
     });
-  }
 
-  // Step 3: Resolve (or create) the audio track paired with the video track.
-  // Pairing is via stable track identity (pairedTrackId), never track names.
-  const videoTrackId = videoClip?.trackId ?? targetTrackId;
-  const audioTrack = ensurePairedAudioTrack(freshState, videoTrackId);
+    const freshState2 = engineStore.getState();
+    const videoTrackId = videoClip.trackId ?? targetTrackId;
+    // Pairing via stable track identity (pairedTrackId), never track names.
+    const audioTrack = ensurePairedAudioTrack(freshState2, videoTrackId);
+    const videoStartMs = videoClip.display.from ?? 0;
+    const videoEndMs = videoClip.display.to ?? videoStartMs + sourceRange.durationMs;
 
-  // Step 4: Create the audio clip with the extracted audio blob
-  const videoStartMs = videoClip?.display.from ?? 0;
-  const videoEndMs = videoClip?.display.to ?? videoStartMs + sourceRange.durationMs;
-
-  // Mirror the natively registered wav asset into the TS store so the media
-  // library, persistence and reopen resolve the same identity the Rust reducer
-  // already holds (import_stored_media_as registered it under adopted.assetId).
-  const wavAsset: MediaAsset = {
-    id: extractedAudioAssetId,
-    name: adopted.displayName,
-    kind: "audio",
-    duration: adopted.durationSec ?? sourceDurationSec,
-    nativePath: extractedAudioNativePath,
-  };
-  void dispatchEditorCommand(addMediaAssetCmd(wavAsset));
-  void dispatchEditorCommand(
-    addUploadCmd({
+    // Mirror the natively registered wav asset into the TS store so the media
+    // library, persistence and reopen resolve the same identity the Rust reducer
+    // already holds (import_stored_media_as registered it under adopted.assetId).
+    const wavAsset: MediaAsset = {
       id: extractedAudioAssetId,
-      fileName: adopted.displayName,
-      filePath: extractedAudioNativePath,
-      fileSize: adopted.sizeBytes ?? 0,
-      contentType: "audio/wav",
-      type: "audio",
-      objectUrl: extractedAudioUrl,
-      nativePath: extractedAudioNativePath,
-      status: "completed",
-      progress: 100,
-      createdAt: Date.now(),
+      name: adopted.displayName,
+      kind: "audio",
       duration: adopted.durationSec ?? sourceDurationSec,
-    } as UploadedFile),
-  );
-
-  const audioClipId = nanoid();
-  const audioClip: Clip = {
-    id: audioClipId,
-    type: "audio",
-    trackId: audioTrack.id,
-    // The companion's media is the INGESTED wav, not the video upload. Never
-    // fall back to the video asset id: that misattributes bytes and breaks
-    // reopen/probe accounting for both clips.
-    assetId: extractedAudioAssetId,
-    name: upload.fileName,
-    display: { from: videoStartMs, to: videoEndMs },
-    trim: { from: sourceRange.sourceInMs, to: sourceRange.sourceOutMs },
-    sourceDuration: sourceDurationSec,
-    insertionIn: sourceRange.sourceInMs,
-    insertionOut: sourceRange.sourceOutMs,
-    transform: {
-      x: 0, y: 0, scaleX: 1, scaleY: 1,
-      rotate: 0, opacity: 1, flipX: false, flipY: false,
-      anchorX: 0.5, anchorY: 0.5,
-    },
-    details: {
-      src: extractedAudioUrl,
-      // Native identity for `octavius_media::resolve_clip_media` (preferred
-      // over `src`, immune to asset-protocol scope/authorization failures).
-      // Always present: adoptExtractedAudioUrl throws rather than returning
-      // a blob fallback, so reaching here with no native path is impossible.
       nativePath: extractedAudioNativePath,
-      width: 0, height: 0,
+    };
+    void dispatchEditorCommand(addMediaAssetCmd(wavAsset));
+    void dispatchEditorCommand(
+      addUploadCmd({
+        id: extractedAudioAssetId,
+        fileName: adopted.displayName,
+        filePath: extractedAudioNativePath,
+        fileSize: adopted.sizeBytes ?? 0,
+        contentType: "audio/wav",
+        type: "audio",
+        objectUrl: extractedAudioUrl,
+        nativePath: extractedAudioNativePath,
+        status: "completed",
+        progress: 100,
+        createdAt: Date.now(),
+        duration: adopted.durationSec ?? sourceDurationSec,
+      } as UploadedFile),
+    );
+
+    const audioClipId = nanoid();
+    const audioClip: Clip = {
+      id: audioClipId,
+      type: "audio",
+      trackId: audioTrack.id,
+      // The companion's media is the INGESTED wav, not the video upload. Never
+      // fall back to the video asset id: that misattributes bytes and breaks
+      // reopen/probe accounting for both clips.
+      assetId: extractedAudioAssetId,
       name: upload.fileName,
-      volume: 100,
-      playbackRate: 1,
-      audioSourceType: "extracted",
-    },
-    appliedEffects: [],
-    effectIds: [],
-    keyframeIds: [],
-    metadata: {
-      duration: sourceDurationSec,
-    },
-  };
+      display: { from: videoStartMs, to: videoEndMs },
+      trim: { from: sourceRange.sourceInMs, to: sourceRange.sourceOutMs },
+      sourceDuration: sourceDurationSec,
+      insertionIn: sourceRange.sourceInMs,
+      insertionOut: sourceRange.sourceOutMs,
+      transform: {
+        x: 0, y: 0, scaleX: 1, scaleY: 1,
+        rotate: 0, opacity: 1, flipX: false, flipY: false,
+        anchorX: 0.5, anchorY: 0.5,
+      },
+      details: {
+        src: extractedAudioUrl,
+        // Native identity for `octavius_media::resolve_clip_media` (preferred
+        // over `src`, immune to asset-protocol scope/authorization failures).
+        // Always present: adoptExtractedAudioUrl throws rather than returning
+        // a blob fallback, so reaching here with no native path is impossible.
+        nativePath: extractedAudioNativePath,
+        width: 0, height: 0,
+        name: upload.fileName,
+        volume: 100,
+        playbackRate: 1,
+        audioSourceType: "extracted",
+      },
+      appliedEffects: [],
+      effectIds: [],
+      keyframeIds: [],
+      metadata: {
+        duration: sourceDurationSec,
+      },
+    };
 
-  void dispatchEditorCommand(addClip(audioClip, audioTrack.id));
-
-  // Step 5: Link the video clip to its audio companion via linkGroupId
-  if (videoClip) {
+    void dispatchEditorCommand(addClip(audioClip, audioTrack.id));
+    // Link the video clip to its audio companion via linkGroupId
     void dispatchEditorCommand(linkClips([videoClip.id, audioClipId]));
-  }
+  })();
 
-  // Step 6: Select both clips
-  if (videoClip) {
-    void dispatchEditorCommand({
-      type: "SET_SELECTION",
-      payload: { clipIds: [videoClip.id, audioClipId] },
-    });
-  }
-
-  return { success: true, error: null, videoClipId: videoClip?.id ?? null, audioClipId };
+  return { success: true, error: null, videoClipId, audioClipId: null };
 }
 
 export interface MediaDropPlacement {

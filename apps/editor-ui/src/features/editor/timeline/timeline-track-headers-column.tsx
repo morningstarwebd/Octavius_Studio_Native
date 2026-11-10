@@ -49,6 +49,7 @@ export const TimelineTrackHeadersColumn: React.FC<TimelineTrackHeadersColumnProp
           contentMinHeight={timelineInnerHeight}
           previewTrackId={PREVIEW_TRACK_ID}
           previewCollapsing={previewState.collapsing}
+          previewActive={previewState.active}
         />
       </div>
     </div>

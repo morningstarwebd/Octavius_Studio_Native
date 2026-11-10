@@ -179,6 +179,13 @@ pub(crate) async fn octavius_audio_session_create(
     *state.audio_sources.lock() = report;
     let session = octavius_playback::audio_session::AudioSession::create(&project, &dir)
         .map_err(|e| format!("audio session create failed: {e:#}"))?;
+    // The fresh session starts at frame 0; seek to the store playhead before
+    // installing it so a re-creation triggered by a content edit (or a first
+    // play after an external hydrate) never restarts audio from 0 while the
+    // video clock is parked mid-timeline.
+    let playhead_ms = state.store.lock().project.ui.playhead_time;
+    let mut session = session;
+    session.seek_ms(playhead_ms);
     let info = AudioSessionInfo {
         clip_count: session.clip_count(),
         duration_ms: session.duration_ms(),

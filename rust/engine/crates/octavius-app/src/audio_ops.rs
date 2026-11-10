@@ -113,7 +113,7 @@ mod tests {
             muted: false,
             hidden: false,
             clip_ids: vec!["c1".into()],
-            paired_track_id: None,
+            paired_track_id: None, format: None,
         }));
         s.dispatch(add_clip(
             octavius_core::model::Clip {

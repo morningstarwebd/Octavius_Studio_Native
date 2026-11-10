@@ -144,7 +144,7 @@ mod tests {
                 muted: false,
                 hidden: false,
                 clip_ids: vec!["c1".into()],
-                paired_track_id: None,
+                paired_track_id: None, format: None,
             },
         );
         project.tracks.insert(
@@ -159,7 +159,7 @@ mod tests {
                 muted: false,
                 hidden: false,
                 clip_ids: vec![],
-                paired_track_id: None,
+                paired_track_id: None, format: None,
             },
         );
         let mut store = _StoreAlias::new("test");
@@ -253,7 +253,7 @@ mod tests {
             muted: false,
             hidden: false,
             clip_ids: vec![],
-            paired_track_id: None,
+            paired_track_id: None, format: None,
         }));
         // Legacy envelope with an unsupported version must still be rejected.
         let envelope = serde_json::json!({
@@ -388,7 +388,7 @@ mod tests {
             muted: false,
             hidden: false,
             clip_ids: vec![],
-            paired_track_id: None,
+            paired_track_id: None, format: None,
         }));
 
         let effects = vec![

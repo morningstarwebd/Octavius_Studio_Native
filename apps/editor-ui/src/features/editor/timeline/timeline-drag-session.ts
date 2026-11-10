@@ -34,15 +34,15 @@ import {
 	type EditorCommand,
 	type Project,
 } from "../engine/engine-core";
-import { addTrack, moveClip } from "../engine/commands";
+import { addTrack, moveClip, resolveOverwrite, updateTrack } from "../engine/commands";
 import { snapEngine } from "../engine/subsystems/snap-engine";
 import { nativeContentRouter } from "../bridge/native-content-driver";
 import { nativePersistenceClient } from "../bridge/native-persistence-client";
 import { hydrateFromNativeProject } from "../bridge/native-authority-hydrate";
 import { isNativeShell } from "../bridge/native-event-bridge";
 import { resolveDragTargetLane, moveLinkedClips } from "./timeline-drag-manager";
-import { planOverwriteCommands } from "./timeline-overwrite";
 import { trackPreviewManager } from "./track-preview-manager";
+import { computePushZoneKind } from "./new-track-drop-resolver";
 
 const EDGE_SCROLL_ZONE_PX = 40;
 const EDGE_SCROLL_STEP_PX = 18;
@@ -51,6 +51,7 @@ const POSITION_EPSILON_MS = 0.5;
 interface DragSession {
 	clipId: string;
 	startX: number;
+	startY: number;
 	startTime: number;
 	startScrollLeft: number;
 	snapshot: Project;
@@ -67,7 +68,9 @@ export interface TimelineDragOptions {
 	tracks: any[];
 	segmentHeights: Record<string, number>;
 	timelineRef: React.RefObject<HTMLDivElement | null>;
-	previewState: { active: boolean; identity: { name: string; order: number } | null };
+	previewState: import("./track-preview-manager").TrackPreviewNonPayload;
+	/** Display tracks incl. the virtual new-track lane — for zero-layout-read lane hit testing. */
+	displayTracks?: any[];
 }
 
 export interface TimelineDragApi {
@@ -109,17 +112,26 @@ function mirrorGestureToNative(commands: EditorCommand[]): void {
 
 export function useTimelineDragSession(options: TimelineDragOptions): TimelineDragApi {
 	const [state, setState] = useState<DragState>({ active: false, clipId: null });
+	// Window-listener gate — independent of the visual drag state so a plain
+	// selection click (mousedown before the deadzone is crossed) still keeps
+	// the move/up listeners alive and tears them down on release.
+	const [sessionActive, setSessionActive] = useState(false);
 	const [snapBoundaryClipId, setSnapBoundaryClipId] = useState<string | null>(null);
 
 	const sessionRef = useRef<DragSession | null>(null);
 	const pointerRef = useRef<{ x: number; y: number } | null>(null);
 	const lastAppliedRef = useRef<{ start: number; lane: string | null } | null>(null);
 	const didMoveRef = useRef(false);
+	// Commands emitted while the drag is in flight that must be mirrored to
+	// Rust as part of the gesture's single undo batch at commit time (e.g. the
+	// on-demand companion lane for a linked AV pair). Local-only at emission
+	// time — engineStore.dispatch does not mirror.
+	const pendingMirrorCmdsRef = useRef<EditorCommand[]>([]);
 	const flushRafRef = useRef<number | null>(null);
 	const edgeRef = useRef<-1 | 0 | 1>(0);
 	const autoScrollRafRef = useRef<number | null>(null);
 
-	const { pixelsPerMs, snapEnabled, tracks, segmentHeights, timelineRef, previewState } = options;
+	const { pixelsPerMs, snapEnabled, tracks, segmentHeights, timelineRef, previewState, displayTracks } = options;
 
 	const flush = useCallback(() => {
 		flushRafRef.current = null;
@@ -130,16 +142,43 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 		const clip = state.clips[session.clipId];
 		if (!clip) return;
 
+		// Deadzone — a click, or the sub-3px wobble of a text selection gesture,
+		// must NOT move the clip, summon the new-track affordance, shift the
+		// lanes, or dispatch anything. Only a real drag starts past this line.
+		if (Math.hypot(pointer.x - session.startX, pointer.y - session.startY) < 3) {
+			return;
+		}
+
+		// New-track zone — the ask appears ONLY while the pointer is pushed
+		// into the sliver along the stack boundary (the Premiere "shove past
+		// the edge" gesture). Anywhere else: no creation option, no ask.
+		const rect = timelineRef.current?.getBoundingClientRect();
+		const relY = rect
+			? pointer.y - rect.top + (timelineRef.current?.scrollTop ?? 0)
+			: null;
+		const zoneGroup =
+			clip.type === "audio"
+				? "audio"
+				: clip.type === "text" || clip.type === "caption"
+					? null
+					: "video";
+		const zone = zoneGroup
+			? computePushZoneKind({ group: zoneGroup, relativeY: relY, tracks, segmentHeights })
+			: null;
+		if (zone) trackPreviewManager.setAffordance(zone);
+		else trackPreviewManager.clearAffordance();
+
 		const scrollDelta = (timelineRef.current?.scrollLeft ?? 0) - session.startScrollLeft;
-		let newStart = Math.max(
+		const desired = Math.max(
 			0,
 			session.startTime + (pointer.x - session.startX + scrollDelta) / pixelsPerMs,
 		);
 
 		const { moveLane } = resolveDragTargetLane(
-			pointer, clip, tracks, segmentHeights, timelineRef, previewState, pixelsPerMs, newStart,
+			pointer, clip, tracks, segmentHeights, timelineRef, previewState, pixelsPerMs, desired, displayTracks,
 		);
 
+		let newStart = desired;
 		if (snapEnabled) {
 			const snap = snapEngine.magneticSnap(
 				newStart,
@@ -147,7 +186,7 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 				pixelsPerMs,
 				session.clipId,
 				moveLane ?? clip.trackId,
-				{ allowOverlap: true },
+				{ allowOverlap: false },
 			);
 			newStart = snap.position;
 			setSnapBoundaryClipId(snap.snapEdge !== null ? snap.boundaryClipId : null);
@@ -163,10 +202,15 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 			return;
 		}
 		lastAppliedRef.current = { start: newStart, lane: appliedLane };
+		if (!didMoveRef.current) {
+			// First real movement — activate the drag visuals here, never on a
+			// mere click. (Affordance is zone-gated above, not opened here.)
+			setState({ active: true, clipId: session.clipId });
+		}
 		didMoveRef.current = true;
 		engineStore.dispatch(moveClip(session.clipId, newStart, moveLane));
-		moveLinkedClips(state, clip, session.clipId, newStart, engineStore.dispatch);
-	}, [pixelsPerMs, snapEnabled, tracks, segmentHeights, timelineRef, previewState]);
+		moveLinkedClips(state, clip, session.clipId, newStart, engineStore.dispatch, moveLane, pendingMirrorCmdsRef.current);
+	}, [pixelsPerMs, snapEnabled, tracks, segmentHeights, timelineRef, previewState, displayTracks]);
 
 	const flushRef = useRef(flush);
 	flushRef.current = flush;
@@ -211,8 +255,10 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 
 	const resetUi = useCallback(() => {
 		setState({ active: false, clipId: null });
+		setSessionActive(false);
 		setSnapBoundaryClipId(null);
-		snapEngine.clearLock();
+		pendingMirrorCmdsRef.current = [];
+		trackPreviewManager.clearAffordance();
 		lastAppliedRef.current = null;
 		pointerRef.current = null;
 		edgeRef.current = 0;
@@ -228,9 +274,11 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 			const clip = engineStore.getState().clips[clipId];
 			if (!clip) return;
 			engineStore.beginBatch();
+			pendingMirrorCmdsRef.current = [];
 			sessionRef.current = {
 				clipId,
 				startX: e.clientX,
+				startY: e.clientY,
 				startTime: clip.display.from,
 				startScrollLeft: timelineRef.current?.scrollLeft ?? 0,
 				snapshot: engineStore.getState(),
@@ -238,7 +286,10 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 			pointerRef.current = { x: e.clientX, y: e.clientY };
 			lastAppliedRef.current = null;
 			didMoveRef.current = false;
-			setState({ active: true, clipId });
+			// Listeners live from session start (before the deadzone is crossed);
+			// visual drag state activates on the first real movement (see flush).
+			setSessionActive(true);
+			setState({ active: false, clipId: null });
 		},
 		[timelineRef],
 	);
@@ -247,6 +298,7 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 		const session = sessionRef.current;
 		if (!session) return;
 		sessionRef.current = null;
+		trackPreviewManager.clearAffordance();
 		engineStore.cancelBatch(session.snapshot);
 		if (previewState.active) trackPreviewManager.collapse();
 		resetUi();
@@ -263,16 +315,59 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 		flushRef.current();
 		sessionRef.current = null;
 
-		const commands: EditorCommand[] = [];
+		// Prepend anything the gesture itself emitted mid-flight (linked-pair
+		// companion creation) so the native batch applies lanes before moves.
+		const commands: EditorCommand[] = [...pendingMirrorCmdsRef.current];
 		let clip = engineStore.getState().clips[session.clipId];
 		if (clip && pointerOverPreviewLane(pointerRef.current) && previewState.identity) {
 			const identity = previewState.identity;
-			const track = createTrack("video", { name: identity.name, order: identity.order });
+			const kind = previewState.trackGroup ?? "video";
+			const track = createTrack(kind === "audio" ? "audio" : "video", {
+				name: identity.name,
+				order: identity.order,
+			});
 			const add = addTrack(track);
 			const place = moveClip(clip.id, clip.display.from, track.id);
 			engineStore.dispatch(add);
 			engineStore.dispatch(place);
 			commands.push(add, place);
+
+			// Linked audio companions on a video-lane commit must DETACH and
+			// land on a fresh paired audio lane below the audio stack
+			// (Premiere: dropping the pair on a new lane births both lanes).
+			if (kind === "video" && clip.linkGroupId) {
+				const stateNow = engineStore.getState();
+				const linkedIds = getLinkedClipIds(stateNow, clip.id) as string[];
+				const linkedAudioIds = linkedIds.filter((id) => stateNow.clips[id]?.type === "audio");
+				if (linkedAudioIds.length) {
+					const audioTracks = (Object.values(stateNow.tracks) as Array<{
+						type: string; group: string; id: string; name: string; order: number;
+					}>).filter((t) => t.group === "audio");
+					const maxAudioOrder = audioTracks.reduce((m, t) => Math.max(m, t.order ?? 0), 0);
+					const takenA = new Set(audioTracks.map((t) => t.name));
+					let aNum = audioTracks.length + 1;
+					while (takenA.has(`A${aNum}`)) aNum++;
+					const pairedAudioTrack = createTrack("audio", {
+						name: `A${aNum}`,
+						order: maxAudioOrder + 1,
+					});
+					const addA = addTrack(pairedAudioTrack);
+					const pairVp = updateTrack(track.id, { pairedTrackId: pairedAudioTrack.id });
+					const pairAp = updateTrack(pairedAudioTrack.id, { pairedTrackId: track.id });
+					engineStore.dispatch(addA);
+					engineStore.dispatch(pairVp);
+					engineStore.dispatch(pairAp);
+					commands.push(addA, pairVp, pairAp);
+					for (const audioId of linkedAudioIds) {
+						const aClip = stateNow.clips[audioId];
+						if (aClip) {
+							const moveAudio = moveClip(audioId, aClip.display.from, pairedAudioTrack.id);
+							engineStore.dispatch(moveAudio);
+							commands.push(moveAudio);
+						}
+					}
+				}
+			}
 			clip = engineStore.getState().clips[clip.id];
 		}
 
@@ -285,9 +380,14 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 				const moved = state.clips[id];
 				if (moved) commands.push(moveClip(id, moved.display.from, moved.trackId));
 			}
-			const overwrite = planOverwriteCommands(state, movedIds);
-			for (const command of overwrite) engineStore.dispatch(command);
-			commands.push(...overwrite);
+			// One RESOLVE_OVERWRITE command resolves whatever the drop covers
+			// (delete/trim/split on each lane). The TS reducer applies the TS
+			// algorithm for the immediate preview; the Rust reducer applies the
+			// same algorithm natively (`resolve_overwrite_clips`) in the mirrored
+			// batch — both converge on the identical resolution, one command each.
+			const overwrite = resolveOverwrite([...movedIds]);
+			engineStore.dispatch(overwrite);
+			commands.push(overwrite);
 		}
 
 		engineStore.endBatch("Move clip");
@@ -308,7 +408,7 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 	edgeScrollRef.current = updateEdgeScroll;
 
 	useEffect(() => {
-		if (!state.active) return;
+		if (!sessionActive) return;
 		const onMove = (e: MouseEvent) => {
 			pointerRef.current = { x: e.clientX, y: e.clientY };
 			edgeScrollRef.current(e.clientX);
@@ -333,7 +433,7 @@ export function useTimelineDragSession(options: TimelineDragOptions): TimelineDr
 			window.removeEventListener("blur", onBlur);
 			window.removeEventListener("keydown", onKeyDown, true);
 		};
-	}, [state.active]);
+	}, [sessionActive]);
 
 	return {
 		isDraggingClip: state.active,

@@ -17,12 +17,24 @@ import {
 	getTrackGroups,
 	isTrackValidForFileType,
 } from "./timeline-drop-helpers";
-import { NewTrackPreviewLane } from "./track-preview-lane";
+import { NewTrackPreviewLane, InLaneDropGhost } from "./track-preview-lane";
+import type { TrackPreviewNonPayload } from "./track-preview-manager";
+
+/** Soft tint for every lane that can accept the dragged file type, shown
+ *  only during an in-flight drag. */
+const VALID_LANE_TINT: Record<string, string> = {
+	video: "rgba(77, 82, 217, 0.12)",
+	audio: "rgba(84, 227, 168, 0.12)",
+	text: "rgba(124, 92, 255, 0.12)",
+	subtitle: "rgba(163, 163, 163, 0.12)",
+};
 
 export const getTypeColor = (type: string) => {
 	switch (type) {
 		case "video":
-			return "bg-blue-600/30 border-blue-500/50 text-blue-200";
+			// Light purple from the navbar Download button gradient (mid stop) —
+			// the app's primary light-purple used for video layers.
+			return "bg-[#B9A3FF]/30 border-[#CDB9FF]/50 text-[#CDB9FF]";
 		case "audio":
 			return "bg-green-600/30 border-green-500/50 text-green-200";
 		case "image":
@@ -41,7 +53,7 @@ interface TimelineTracksLayerProps {
 	getTrackHeight: (group: string) => number;
 	hoveredTrackId: string | null;
 	dropError: string | null;
-	previewState: any;
+	previewState: TrackPreviewNonPayload;
 	clips: Clip[];
 	trackInfoById: Map<
 		string,
@@ -97,8 +109,24 @@ export const TimelineTracksLayer: React.FC<TimelineTracksLayerProps> = ({
 		() => new Map(clips.map((c) => [c.id, getTypeColor(c.type)])),
 		[clips],
 	);
+	// Drag-in-flight context — lane highlights and drop ghosts exist only
+	// while an actual drag is happening (internal clip drag or panel media
+	// drag). When the drop lands (or the drag is cancelled), everything resets.
+	// For internal drags the "hovered" lane is the dragged clip's live lane;
+	// for external drags it is the reported hovered lane.
+	const draggedClip = React.useMemo(
+		() =>
+			isDraggingClip && dragClipId
+				? clips.find((c) => c.id === dragClipId) ?? null
+				: null,
+		[isDraggingClip, dragClipId, clips],
+	);
+	const dragInFlight = isDraggingClip || hoveredTrackId != null;
+	const dragType = dragInFlight
+		? draggedClip?.type ?? getFileTypeFromDrag(getDragData())
+		: null;
+	const effectiveHoveredId = draggedClip?.trackId ?? hoveredTrackId;
 	let cumulativeHeight = 0;
-
 	return (
 		<>
 			{/* Track lanes with group separators */}
@@ -122,32 +150,39 @@ export const TimelineTracksLayer: React.FC<TimelineTracksLayerProps> = ({
 									<NewTrackPreviewLane
 										key={`lane-${track.id}`}
 										label={track.name ?? previewState.identity?.name ?? "V?"}
-										payload={
-											previewState.payload
-												? {
-														name: previewState.payload.name,
-														type: previewState.payload.type,
-														durationMs: previewState.payload.durationMs,
-														x: previewState.payload.x,
-														widthPx: previewState.payload.widthPx,
-													}
-												: null
-										}
 										trackHeight={trackHeight}
-										collapsing={previewState.collapsing}
+										isAudio={(track.type ?? "video") === "audio"}
 									/>
 								);
 							}
 
-							const isThisTrackHovered = hoveredTrackId === track.id;
+							const isThisTrackHovered = effectiveHoveredId === track.id;
 							const trackGroup = getTrackGroup(track);
-							const fileType = getFileTypeFromDrag(getDragData());
+							const fileType = dragType ?? getFileTypeFromDrag(getDragData());
 							const isValidDrop =
 								isTrackValidForFileType(trackGroup, fileType) && !dropError;
 
 							let trackHoverStyle: React.CSSProperties = {};
 							let trackHoverClass = "";
-							if (isThisTrackHovered) {
+							if (dragInFlight && dragType) {
+								// Dragging — valid lanes get a soft tint, the hovered lane
+								// a strong tint + inset ring, an invalid hovered lane red.
+								if (isThisTrackHovered) {
+									if (!isValidDrop) {
+										trackHoverClass = "bg-red-500/15";
+									} else {
+										const hoverColor = TRACK_GROUP_HOVER_COLOR[trackGroup];
+										if (hoverColor)
+											trackHoverStyle = { backgroundColor: hoverColor };
+										else trackHoverClass = "bg-primary/20";
+										trackHoverClass += " ring-1 ring-inset ring-white/20";
+									}
+								} else if (isValidDrop) {
+									trackHoverStyle = {
+										backgroundColor: VALID_LANE_TINT[trackGroup] ?? "rgba(77,82,217,0.12)",
+									};
+								}
+							} else if (isThisTrackHovered) {
 								if (dropError || !isValidDrop) {
 									trackHoverClass = "bg-red-500/15";
 								} else {
@@ -183,6 +218,16 @@ export const TimelineTracksLayer: React.FC<TimelineTracksLayerProps> = ({
 					No tracks yet. Add media to create tracks.
 				</div>
 			)}
+
+			{/* In-lane drop shadow — clip-length chip at the drop position in the
+			    hovered real lane. Self-subscribed (only the chip repaints at
+			    pointer rate); hidden during internal drags and once the drop lands. */}
+			<InLaneDropGhost
+				hoveredTrackId={hoveredTrackId}
+				isInternalDrag={isDraggingClip}
+				trackPositions={trackPositions}
+				trackInfoById={trackInfoById}
+			/>
 
 			{/* Render clips */}
 			{clips.map((clip) => {

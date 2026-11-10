@@ -44,7 +44,7 @@ fn test_project() -> Project {
         muted: false,
         hidden: false,
         clip_ids: Vec::new(),
-        paired_track_id: None,
+        paired_track_id: None, format: None,
     };
     p.tracks.insert("track-1".to_string(), track);
     p

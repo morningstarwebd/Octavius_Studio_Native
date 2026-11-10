@@ -310,8 +310,8 @@ export class EngineStore {
     // opt out via subscribe(..., { skipPlayhead: true }). This keeps the 100+
     // structural useEngineSelector subscribers from being woken on every
     // playback tick (the store-cascade hot spot) without changing their
-    // behavior. The tick rate is set by the native clock in
-    // `player/live-playhead.ts` (NATIVE_CLOCK_STORE_INTERVAL_MS), not by this
+    // behavior. The store-push rate is set by the shared 100 ms budget in
+    // `player/live-playhead.ts` (`STORE_INTERVAL_MS`), not by this
     // file.
     const playheadWake = this.notify(command);
     _storePerf.playheadWake = command.type === "SET_PLAYHEAD" ? playheadWake : _storePerf.playheadWake;

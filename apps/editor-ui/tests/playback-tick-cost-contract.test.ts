@@ -135,24 +135,31 @@ test("keyframe discovery is memoized on the clip and the keyframe version", () =
 	);
 });
 
-test("the playhead cascade comment states the rate the native clock actually uses", () => {
-	// `NATIVE_CLOCK_STORE_INTERVAL_MS` is 33ms, so the cascade runs at ~30Hz.
-	// Comments claiming 10Hz send the next engineer chasing a rate that is not
-	// the one in the code.
+test("the playhead store cascade uses the shared 100 ms store budget", () => {
+	// The store mirror of the native playhead is throttled by the shared
+	// STORE_INTERVAL_MS budget in live-playhead.ts; comments claiming a
+	// 10 Hz or ~30 Hz store cadence send the next engineer chasing the wrong
+	// rate. The throttle must be the 100 ms budget, and the retired
+	// NATIVE_CLOCK_STORE_INTERVAL_MS const must not come back.
 	assert.equal(
-		/NATIVE_CLOCK_STORE_INTERVAL_MS\s*=\s*33/.test(livePlayhead),
+		/STORE_INTERVAL_MS\s*=\s*100\b/.test(livePlayhead),
 		true,
-		"the store-tick interval is the source of truth for the cascade rate",
+		"the shared store-throttle budget is 100 ms",
 	);
 	assert.equal(
-		/~10Hz|~10Hz/.test(engineCore),
+		/NATIVE_CLOCK_STORE_INTERVAL_MS/.test(livePlayhead),
 		false,
-		"engine-core must not claim a 10Hz playhead cascade; it is ~30Hz",
+		"the retired NATIVE_CLOCK_STORE_INTERVAL_MS const must not come back",
+	);
+	assert.equal(
+		/~10Hz|~30Hz|NATIVE_CLOCK_STORE_INTERVAL_MS/.test(engineCore),
+		false,
+		"engine-core must not claim a 10 Hz or ~30 Hz playhead cascade",
 	);
 	assert.equal(
 		/at ~10Hz\. The store write/.test(livePlayhead),
 		false,
-		"live-playhead must not claim a 10Hz store write; it is ~30Hz",
+		"live-playhead must not claim a ~10 Hz store write",
 	);
 });
 

@@ -1,4 +1,4 @@
-// Part 2 of the split module (mechanical; logic unchanged).
+﻿// Part 2 of the split module (mechanical; logic unchanged).
 import type { TrackHeadersProps } from "./part_01";
 import { assignLabels } from "./part_01";
 import { useCallback, useState, useEffect } from "react";
@@ -14,7 +14,7 @@ import DeleteTrackModal from "../delete-track-modal";
 import { NewTrackPreviewHeaderRow } from "../track-preview-lane";
 
 
-export default function TrackHeaders({ tracks, segmentHeights = {}, onSegmentResize, onSegmentResizeStart, contentMinHeight, previewTrackId, previewCollapsing }: TrackHeadersProps) {
+export default function TrackHeaders({ tracks, segmentHeights = {}, onSegmentResize, onSegmentResizeStart, contentMinHeight, previewTrackId, previewCollapsing, previewActive }: TrackHeadersProps) {
   const dispatch = useEngineDispatch();
   const { labels, groupOrder } = assignLabels(tracks);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
@@ -220,7 +220,7 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, onSegmentRes
                   // rAF-coalesced: the resize callback drives a full timeline
                   // re-layout, so it must run once per FRAME, not per event.
                   // Delta is cumulative from drag start (see
-                  // onSegmentResizeStart) — the old per-event cumulative
+                  // onSegmentResizeStart) â€” the old per-event cumulative
                   // delta applied against already-updated state made heights
                   // compound to the clamp almost instantly.
                   let raf: number | null = null;
@@ -264,6 +264,8 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, onSegmentRes
                     label={label}
                     trackHeight={getTrackHeight(group)}
                     collapsing={!!previewCollapsing}
+                    active={!!previewActive}
+                    isAudio={isAudio}
                   />
                 );
               }
@@ -355,96 +357,124 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, onSegmentRes
               console.error("[timeline] native add-tracks batch begin failed", error);
             });
             try {
-            // Parse placement and add tracks with smart renaming
-            const addTracksOfType = (type: "video" | "audio" | "submix", amount: number, placement: string) => {
-              const tracksOfType = Object.values(allTracks).filter(t => 
-                type === "video" ? t.group === "video" : t.group === "audio"
+            // Premiere-style: after insertion, EVERY track in the group is
+            // renumbered contiguously (1..n) with unique names; both
+            // `name` and `order` are dispatched — no ties, no duplicates.
+            // New lanes carry the chosen audio format through createTrack.
+            const addTracksOfType = (
+              type: "video" | "audio" | "submix",
+              amount: number,
+              placement: string,
+              format?: "stereo" | "mono" | "adaptive" | "5.1",
+            ) => {
+              const groupKind = type === "submix" ? "audio" : type;
+              const prefix = groupKind === "video" ? "V" : "A";
+              const createType: "video" | "audio" =
+                groupKind === "video" ? "video" : "audio";
+              const tracksOfType = Object.values(allTracks).filter(t =>
+                t.group === groupKind
               );
-              
-              // Sort by order to get correct sequence
+
+              // Sort by order to get the current visual sequence.
               tracksOfType.sort((a, b) => a.order - b.order);
-              
-              const prefix = type === "video" ? "V" : "A";
-              
-              // Parse placement - "After V1" -> find V1
+
+              // Parse placement - "After Vx" -> find that lane.
               let insertIndex = tracksOfType.length;
               if (placement !== "At End") {
                 const afterTrackName = placement.replace("After ", "");
-                const afterTrack = tracksOfType.find(t => t.name === afterTrackName);
-                if (afterTrack) {
-                  insertIndex = tracksOfType.indexOf(afterTrack) + 1;
+                const afterIdx = tracksOfType.findIndex(t => t.name === afterTrackName);
+                if (afterIdx >= 0) {
+                  insertIndex = afterIdx + 1;
                 }
               }
-              
-              // Add tracks with smart renaming
-              for (let i = 0; i < amount; i++) {
-                const newIndex = insertIndex + i;
-                
-                // Rename tracks that come after the insert point
-                for (let j = tracksOfType.length - 1; j >= newIndex; j--) {
-                  const track = tracksOfType[j];
-                  const currentNum = parseInt(track.name.replace(prefix, ""));
-                  track.name = `${prefix}${currentNum + 1}`;
-                  dispatch(updateTrack(track.id, { name: track.name }));
+
+              const newTracks = Array.from({ length: amount }, (_, i) =>
+                createTrack(createType, {
+                  name: `${prefix}${insertIndex + i + 1}`,
+                  order: insertIndex + i,
+                  ...(format !== undefined ? { format } : {}),
+                })
+              );
+
+              const merged = [
+                ...tracksOfType.slice(0, insertIndex),
+                ...newTracks,
+                ...tracksOfType.slice(insertIndex),
+              ];
+
+              // Renumber the whole merged group to unique contiguous names
+              // and orders; the new tracks keep their creation identity and
+              // are dispatched afterwards.
+              for (let idx = 0; idx < merged.length; idx++) {
+                const name = `${prefix}${idx + 1}`;
+                const existing = merged[idx];
+                if (newTracks.includes(existing as any)) continue;
+                if (existing.name !== name || existing.order !== idx) {
+                  dispatch(updateTrack(existing.id, { name, order: idx }));
                 }
-                
-                // Create new track
-                const newNum = newIndex + 1;
-                const newTrack = createTrack(type === "submix" ? "audio" : type, {
-                  name: `${prefix}${newNum}`,
-                  order: newIndex,
-                });
-                dispatch(addTrack(newTrack));
-                
-                // Refresh tracks list for next iteration
-                tracksOfType.splice(newIndex, 0, newTrack);
+              }
+              for (const track of newTracks) {
+                dispatch(addTrack(track));
               }
             };
-            
+
             if (config.video.enabled && config.video.amount > 0) {
               addTracksOfType("video", config.video.amount, config.video.placement);
             }
             if (config.audio.enabled && config.audio.amount > 0) {
-              addTracksOfType("audio", config.audio.amount, config.audio.placement);
+              const label = config.audio.trackType as "Stereo" | "5.1" | "Adaptive" | "Mono" | undefined;
+              const format = label === "Stereo" ? "stereo" : label === "5.1" ? "5.1" : label === "Adaptive" ? "adaptive" : label === "Mono" ? "mono" : undefined;
+              addTracksOfType("audio", config.audio.amount, config.audio.placement, format);
             }
             if (config.submix.enabled && config.submix.amount > 0) {
-              addTracksOfType("submix", config.submix.amount, config.submix.placement);
+              const label = config.submix.trackType as "Stereo" | "5.1" | "Adaptive" | "Mono" | undefined;
+              const format = label === "Stereo" ? "stereo" : label === "5.1" ? "5.1" : label === "Adaptive" ? "adaptive" : label === "Mono" ? "mono" : undefined;
+              addTracksOfType("submix", config.submix.amount, config.submix.placement, format);
             }
             // Handle text tracks
+            const addMergedTracksOfGroup = (
+              group: "text" | "subtitle",
+              prefix: string,
+              type: "text" | "caption",
+              amount: number,
+              placement: string,
+            ) => {
+              const groupTracks = Object.values(allTracks).filter(t => t.group === group);
+              groupTracks.sort((a, b) => a.order - b.order);
+              let insertIndex = groupTracks.length;
+              if (placement !== "At End") {
+                const afterTrackName = placement.replace("After ", "");
+                const afterIdx = groupTracks.findIndex(t => t.name === afterTrackName);
+                if (afterIdx >= 0) insertIndex = afterIdx + 1;
+              }
+              const created = Array.from({ length: amount }, (_, i) =>
+                createTrack(type, {
+                  name: `${prefix}${insertIndex + i + 1}`,
+                  order: insertIndex + i,
+                })
+              );
+              const merged = [
+                ...groupTracks.slice(0, insertIndex),
+                ...created,
+                ...groupTracks.slice(insertIndex),
+              ];
+              for (let idx = 0; idx < merged.length; idx++) {
+                const name = `${prefix}${idx + 1}`;
+                const existing = merged[idx];
+                if (created.includes(existing as any)) continue;
+                if (existing.name !== name || existing.order !== idx) {
+                  dispatch(updateTrack(existing.id, { name, order: idx }));
+                }
+              }
+              for (const track of created) {
+                dispatch(addTrack(track));
+              }
+            };
             if (config.text?.enabled && config.text.amount > 0) {
-              const textTracks = Object.values(allTracks).filter(t => t.group === "text");
-              textTracks.sort((a, b) => a.order - b.order);
-              let insertIndex = textTracks.length;
-              if (config.text.placement !== "At End") {
-                const afterTrackName = config.text.placement.replace("After ", "");
-                const afterTrack = textTracks.find(t => t.name === afterTrackName);
-                if (afterTrack) insertIndex = textTracks.indexOf(afterTrack) + 1;
-              }
-              for (let i = 0; i < config.text.amount; i++) {
-                const newTrack = createTrack("text", {
-                  name: `T${insertIndex + i + 1}`,
-                  order: insertIndex + i,
-                });
-                dispatch(addTrack(newTrack));
-              }
+              addMergedTracksOfGroup("text", "T", "text", config.text.amount, config.text.placement);
             }
-            // Handle subtitle tracks
             if (config.subtitle?.enabled && config.subtitle.amount > 0) {
-              const subtitleTracks = Object.values(allTracks).filter(t => t.group === "subtitle");
-              subtitleTracks.sort((a, b) => a.order - b.order);
-              let insertIndex = subtitleTracks.length;
-              if (config.subtitle.placement !== "At End") {
-                const afterTrackName = config.subtitle.placement.replace("After ", "");
-                const afterTrack = subtitleTracks.find(t => t.name === afterTrackName);
-                if (afterTrack) insertIndex = subtitleTracks.indexOf(afterTrack) + 1;
-              }
-              for (let i = 0; i < config.subtitle.amount; i++) {
-                const newTrack = createTrack("caption", {
-                  name: `S${insertIndex + i + 1}`,
-                  order: insertIndex + i,
-                });
-                dispatch(addTrack(newTrack));
-              }
+              addMergedTracksOfGroup("subtitle", "S", "caption", config.subtitle.amount, config.subtitle.placement);
             }
             } finally {
               engineStore.endBatch("Add tracks");

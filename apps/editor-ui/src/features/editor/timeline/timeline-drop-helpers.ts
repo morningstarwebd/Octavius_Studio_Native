@@ -120,7 +120,9 @@ export function detectTrackFromMousePosition(
   displayTracks: any[],
   segmentHeights: Record<string, number>,
 ): { trackId: string; trackGroup: string } | null {
-  const scrollContainer = timelineElement.querySelector("[data-timeline]");
+  const scrollContainer = timelineElement.matches?.("[data-timeline]")
+    ? timelineElement
+    : timelineElement.querySelector("[data-timeline]");
   let trackAreaTop = 0;
   let scrollTop = 0;
 

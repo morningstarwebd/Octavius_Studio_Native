@@ -124,6 +124,10 @@ pub struct ExportTrack {
     pub hidden: bool,
     #[serde(default)]
     pub clip_ids: Vec<String>,
+    /// Audio channel format on the audio lane (TS/Project Track["format"]).
+    /// Absent = stereo. Wire literals: "stereo" | "mono" | "adaptive" | "5.1".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
