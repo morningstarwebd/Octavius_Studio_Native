@@ -46,8 +46,8 @@ class WaveformLruCache {
       this.map.delete(key);
     }
     let bytes = 1024;
-    if (data?.channelData) {
-      for (const ch of data.channelData) {
+    if (data?.channelWaveforms) {
+      for (const ch of data.channelWaveforms) {
         if (ch?.byteLength) bytes += ch.byteLength;
       }
     }
