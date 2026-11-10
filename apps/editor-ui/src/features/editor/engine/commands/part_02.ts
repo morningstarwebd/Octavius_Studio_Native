@@ -149,7 +149,7 @@ export function removeTrack(trackId: string): EditorCommand {
 
 export function updateTrack(
   trackId: string,
-  patch: { locked?: boolean; muted?: boolean; hidden?: boolean; name?: string; order?: number }
+  patch: { locked?: boolean; muted?: boolean; hidden?: boolean; name?: string; order?: number; pairedTrackId?: string }
 ): EditorCommand {
   return { type: "UPDATE_TRACK", payload: { trackId, ...patch } };
 }
