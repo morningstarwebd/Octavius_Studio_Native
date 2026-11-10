@@ -15,7 +15,7 @@ import {
 } from "../engine/commands";
 import { selectOrderedTracks, selectTrackClips, selectTracksByGroup } from "../engine/selectors";
 import { nanoid } from "../engine/engine-core";
-import { computeTrackForwardSelection } from "../engine/track-select";
+import { trackForwardSelection } from "../engine/track-forward-selection";
 import type { EditorTool } from "../editing-toolbar";
 
 interface ToolState {
@@ -58,14 +58,16 @@ export function useToolBehavior(activeTool: EditorTool) {
       case "trackSelect": {
         const clip = state.clips[clipId];
         if (!clip) break;
-        const ids = computeTrackForwardSelection(state, {
-          anchorClipId: clipId,
-          originTimeMs: 0,
-          allTracks: e.shiftKey,
-        });
-        if (ids.length > 0) {
-          void dispatchEditorCommand(setSelection(ids));
-        }
+        void (async () => {
+          const ids = await trackForwardSelection(state, {
+            anchorClipId: clipId,
+            originTimeMs: 0,
+            allTracks: e.shiftKey,
+          });
+          if (ids.length > 0) {
+            void dispatchEditorCommand(setSelection(ids));
+          }
+        })();
         break;
       }
       
@@ -102,13 +104,15 @@ export function useToolBehavior(activeTool: EditorTool) {
         break;
         
       case "trackSelect": {
-        const ids = computeTrackForwardSelection(state, {
-          originTimeMs: timeMs,
-          allTracks: true,
-        });
-        if (ids.length > 0) {
-          void dispatchEditorCommand(setSelection(ids));
-        }
+        void (async () => {
+          const ids = await trackForwardSelection(state, {
+            originTimeMs: timeMs,
+            allTracks: true,
+          });
+          if (ids.length > 0) {
+            void dispatchEditorCommand(setSelection(ids));
+          }
+        })();
         break;
       }
       
