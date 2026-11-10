@@ -60,6 +60,10 @@ export interface AudioFxCardProps {
 	onReset: () => void;
 	/** Param edit — invalidates the applied-preset claim + auto-keyframes. */
 	onParamChange: (key: string, value: number | string | boolean) => void;
+	/** Gesture hooks — slider pointer-down / pointer-up & input focus/blur
+	 *  open and close the native gesture batch (one drag = one undo entry). */
+	onGestureBegin?: () => void;
+	onGestureEnd?: () => void;
 	/** Apply a preset with the ORIGINAL semantics: merge into current params
 	 *  + stamp __preset (one dispatch, no auto-keyframing of preset values). */
 	onApplyPreset: (presetId: string) => void;
@@ -78,6 +82,8 @@ export const AudioFxCard: React.FC<AudioFxCardProps> = ({
 	onToggleMute,
 	onReset,
 	onParamChange,
+	onGestureBegin,
+	onGestureEnd,
 	onApplyPreset,
 	onClearPreset,
 	onRemove,
@@ -156,6 +162,8 @@ export const AudioFxCard: React.FC<AudioFxCardProps> = ({
 							typeof ctrl.default === "number" ? ctrl.default : undefined
 						}
 						onChange={(v) => onParamChange(ctrl.key, v)}
+						onGestureBegin={onGestureBegin}
+						onGestureEnd={onGestureEnd}
 					/>
 				</FxParamRow>
 			);

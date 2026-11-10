@@ -25,12 +25,12 @@
 //! `Send + Sync`.
 
 use std::path::Path;
-#[cfg(feature = "audio-device")]
+#[cfg(feature = "legacy-audio-sink")]
 use std::sync::{Arc, Mutex};
 
 use octavius_core::model::Project;
 
-#[cfg(feature = "audio-device")]
+#[cfg(feature = "legacy-audio-sink")]
 use crate::audio_export::{project_to_audio_snapshot, AUDIO_TARGET_CHANNELS, AUDIO_TARGET_RATE};
 
 /// Native audio output contract.
@@ -44,29 +44,54 @@ pub trait AudioSink {
     fn set_volume(&mut self, volume_0_1: f32);
 }
 
-/// No-op sink for headless/tests (and the build with `audio-device` off).
+/// No-op sink for headless/tests (and the build with `legacy-audio-sink` off).
 #[derive(Debug, Default)]
 pub struct NullSink {
     pub volume: f32,
-    /// Stored transport-gain ramps (no output to shape, kept for parity).
     pub fade_in_ms: f64,
     pub fade_out_ms: f64,
+    pub playing: bool,
+    pub active: bool,
+    pub playhead_ms: f64,
 }
 
 impl AudioSink for NullSink {
-    fn play(&mut self) {}
-    fn pause(&mut self) {}
+    fn play(&mut self) {
+        if self.active {
+            self.playing = true;
+        }
+    }
+    fn pause(&mut self) {
+        self.playing = false;
+    }
     fn set_volume(&mut self, volume_0_1: f32) {
         self.volume = volume_0_1;
     }
 }
 
+impl NullSink {
+    pub fn seek(&mut self, playhead_ms: f64) {
+        self.playhead_ms = playhead_ms;
+    }
+    pub fn current_playhead_ms(&self) -> f64 {
+        self.playhead_ms
+    }
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
+    pub fn is_playing(&self) -> bool {
+        self.playing
+    }
+    pub fn install_test_buffer(&mut self, samples: Vec<f32>) {
+        self.active = !samples.is_empty();
+    }
+}
+
 // ---------------------------------------------------------------------------
-// cpal device sink (feature-gated so the headless/CI path needs no platform
-// audio stack and no audio device).
+// cpal device sink (legacy render-once sink, gated behind `legacy-audio-sink`).
 // ---------------------------------------------------------------------------
 
-#[cfg(feature = "audio-device")]
+#[cfg(feature = "legacy-audio-sink")]
 mod cpal_impl {
     use super::*;
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -665,14 +690,14 @@ mod cpal_impl {
     }
 }
 
-#[cfg(feature = "audio-device")]
+#[cfg(feature = "legacy-audio-sink")]
 pub use cpal_impl::CpalSink;
 
 /// Feature-aware sink handle used by the Tauri shell. Selects `CpalSink` when
-/// the `audio-device` feature is compiled in, otherwise `NullSink`, so the
+/// the legacy `legacy-audio-sink` feature is compiled in, otherwise `NullSink`, so the
 /// shell code is identical across both builds.
 pub enum PreviewAudioSink {
-    #[cfg(feature = "audio-device")]
+    #[cfg(feature = "legacy-audio-sink")]
     Cpal(CpalSink),
     Null(NullSink),
 }
@@ -685,11 +710,11 @@ impl Default for PreviewAudioSink {
 
 impl PreviewAudioSink {
     pub fn new() -> Self {
-        #[cfg(feature = "audio-device")]
+        #[cfg(feature = "legacy-audio-sink")]
         {
             PreviewAudioSink::Cpal(CpalSink::new())
         }
-        #[cfg(not(feature = "audio-device"))]
+        #[cfg(not(feature = "legacy-audio-sink"))]
         {
             PreviewAudioSink::Null(NullSink::default())
         }
@@ -698,27 +723,27 @@ impl PreviewAudioSink {
     /// Render the project PCM (device-free). No-op on `NullSink`.
     pub fn load(&mut self, _project: &Project, _assets_dir: &Path) -> anyhow::Result<()> {
         match self {
-            #[cfg(feature = "audio-device")]
+            #[cfg(feature = "legacy-audio-sink")]
             PreviewAudioSink::Cpal(s) => s.load(_project, _assets_dir),
             PreviewAudioSink::Null(_) => Ok(()),
         }
     }
 
-    /// Seek to an absolute playhead (ms). No-op on `NullSink`.
+    /// Seek to an absolute playhead (ms).
     pub fn seek(&mut self, _playhead_ms: f64) {
         match self {
-            #[cfg(feature = "audio-device")]
+            #[cfg(feature = "legacy-audio-sink")]
             PreviewAudioSink::Cpal(s) => s.seek(_playhead_ms),
-            PreviewAudioSink::Null(_) => {}
+            PreviewAudioSink::Null(s) => s.seek(_playhead_ms),
         }
     }
 
     /// Current playhead in ms (audio-device clock). 0.0 on `NullSink`.
     pub fn current_playhead_ms(&self) -> f64 {
         match self {
-            #[cfg(feature = "audio-device")]
+            #[cfg(feature = "legacy-audio-sink")]
             PreviewAudioSink::Cpal(s) => s.current_playhead_ms(),
-            PreviewAudioSink::Null(_) => 0.0,
+            PreviewAudioSink::Null(s) => s.current_playhead_ms(),
         }
     }
 
@@ -726,9 +751,9 @@ impl PreviewAudioSink {
     /// should steer the video clock toward this playhead).
     pub fn is_active(&self) -> bool {
         match self {
-            #[cfg(feature = "audio-device")]
+            #[cfg(feature = "legacy-audio-sink")]
             PreviewAudioSink::Cpal(s) => s.buffer_len() > 0,
-            PreviewAudioSink::Null(_) => false,
+            PreviewAudioSink::Null(s) => s.is_active(),
         }
     }
 
@@ -739,11 +764,9 @@ impl PreviewAudioSink {
     /// outlive it.
     pub fn is_playing(&self) -> bool {
         match self {
-            #[cfg(feature = "audio-device")]
+            #[cfg(feature = "legacy-audio-sink")]
             PreviewAudioSink::Cpal(s) => s.is_playing(),
-            // `NullSink` keeps no transport flag (its play/pause are no-ops),
-            // so "playing" is meaningless — report parked, never armed.
-            PreviewAudioSink::Null(_) => false,
+            PreviewAudioSink::Null(s) => s.is_playing(),
         }
     }
 
@@ -755,16 +778,16 @@ impl PreviewAudioSink {
     /// the state the shell's pause/seek tripwires assert on.
     pub fn install_test_buffer(&mut self, _samples: Vec<f32>) {
         match self {
-            #[cfg(feature = "audio-device")]
+            #[cfg(feature = "legacy-audio-sink")]
             PreviewAudioSink::Cpal(s) => s.install_test_buffer(_samples),
-            PreviewAudioSink::Null(_) => {}
+            PreviewAudioSink::Null(s) => s.install_test_buffer(_samples),
         }
     }
 
     /// Transport-gain fade ramps (ms). No-op on `NullSink` output.
     pub fn set_fade(&mut self, fade_in_ms: f64, fade_out_ms: f64) {
         match self {
-            #[cfg(feature = "audio-device")]
+            #[cfg(feature = "legacy-audio-sink")]
             PreviewAudioSink::Cpal(s) => s.set_fade(fade_in_ms, fade_out_ms),
             PreviewAudioSink::Null(s) => {
                 s.fade_in_ms = fade_in_ms.max(0.0);
@@ -775,7 +798,7 @@ impl PreviewAudioSink {
 
     pub fn is_ended(&self) -> bool {
         match self {
-            #[cfg(feature = "audio-device")]
+            #[cfg(feature = "legacy-audio-sink")]
             PreviewAudioSink::Cpal(s) => s.is_ended(),
             PreviewAudioSink::Null(_) => false,
         }
@@ -785,28 +808,28 @@ impl PreviewAudioSink {
 impl AudioSink for PreviewAudioSink {
     fn play(&mut self) {
         match self {
-            #[cfg(feature = "audio-device")]
+            #[cfg(feature = "legacy-audio-sink")]
             PreviewAudioSink::Cpal(s) => s.play(),
             PreviewAudioSink::Null(s) => s.play(),
         }
     }
     fn pause(&mut self) {
         match self {
-            #[cfg(feature = "audio-device")]
+            #[cfg(feature = "legacy-audio-sink")]
             PreviewAudioSink::Cpal(s) => s.pause(),
             PreviewAudioSink::Null(s) => s.pause(),
         }
     }
     fn set_volume(&mut self, volume_0_1: f32) {
         match self {
-            #[cfg(feature = "audio-device")]
+            #[cfg(feature = "legacy-audio-sink")]
             PreviewAudioSink::Cpal(s) => s.set_volume(volume_0_1),
             PreviewAudioSink::Null(s) => s.set_volume(volume_0_1),
         }
     }
 }
 
-#[cfg(all(test, feature = "audio-device"))]
+#[cfg(all(test, feature = "legacy-audio-sink"))]
 mod tests {
     use super::*;
     use crate::audio_chain::{project_with_audio_clip, synthesize_sine, temp_assets, write_wav};

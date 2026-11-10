@@ -235,17 +235,13 @@ fn record_mask_bag(
         else {
             continue;
         };
-        let version = match mask
+        let version = mask
             .get("matteVersion")
             .and_then(|value| value.as_u64())
             .and_then(|value| u32::try_from(value).ok())
-        {
-            Some(v) => v,
-            None => {
-                eprintln!("{owner} mask references matte set '{set_id}' without a published version; preserving as vector mask");
-                continue;
-            }
-        };
+            .ok_or_else(|| {
+                format!("{owner} mask references matte set '{set_id}' without a matte version")
+            })?;
         record_version(out, set_id, version, owner)?;
     }
     Ok(())

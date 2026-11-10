@@ -207,6 +207,8 @@ pub fn run() {
         octavius_audio_session_playhead,
         octavius_audio_session_is_active,
         octavius_audio_session_is_playing,
+        octavius_audio_session_stats,
+        octavius_audio_session_is_rerendering,
         octavius_audio_session_set_effect_param,
         octavius_audio_session_set_clip_volume,
         octavius_audio_session_set_volume,

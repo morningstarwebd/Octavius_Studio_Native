@@ -29,6 +29,8 @@ cpal = { workspace = true, optional = true }
 # stack and no device is required. The Tauri shell enables it (see its manifest).
 default = []
 audio-device = ["cpal"]
+# One-release transitional flag for legacy render-once CpalSink (Phase 2).
+legacy-audio-sink = ["audio-device"]
 
 [dev-dependencies]
 # DEV-ONLY. The memory-budget parity test below compares the SHARED PREVIEW

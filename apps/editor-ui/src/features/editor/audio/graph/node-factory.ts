@@ -79,7 +79,7 @@ export function buildSaturationCurve(
         // Quantize to ~5 effective bits scaled by drive (drive crushes more).
         const levels = Math.max(3, Math.round(31 - drive * 26));
         y = Math.round((Math.max(-1, Math.min(1, x)) * levels) / 2) / (levels / 2);
-        continue; // bit-crush ignores drive pre-scaling by design
+        break; // bit-crush ignores drive pre-scaling by design
       }
       default:
         y = Math.tanh(xd);

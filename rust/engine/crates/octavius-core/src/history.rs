@@ -13,15 +13,21 @@ use crate::model::Project;
 const MAX_DEPTH: usize = 120;
 
 #[derive(Debug, Clone)]
-struct Entry {
-    snapshot: String,
+pub enum HistoryEntry {
+    Snapshot(String),
+    ParamDiff {
+        clip_id: String,
+        effect_id: String,
+        before: serde_json::Value,
+        after: serde_json::Value,
+    },
 }
 
-/// Undo/redo stacks over serialized project snapshots.
+/// Undo/redo stacks over serialized project snapshots or lightweight parameter diffs.
 #[derive(Debug, Default)]
 pub struct History {
-    past: std::collections::VecDeque<Entry>,
-    future: Vec<Entry>,
+    past: std::collections::VecDeque<HistoryEntry>,
+    future: Vec<HistoryEntry>,
 }
 
 impl History {
@@ -39,10 +45,30 @@ impl History {
         self.push(project);
     }
 
+    /// Push lightweight parameter diff (~200 B) instead of whole-project snapshot.
+    pub fn push_param_diff(
+        &mut self,
+        clip_id: String,
+        effect_id: String,
+        before: serde_json::Value,
+        after: serde_json::Value,
+    ) {
+        self.past.push_back(HistoryEntry::ParamDiff {
+            clip_id,
+            effect_id,
+            before,
+            after,
+        });
+        while self.past.len() > MAX_DEPTH {
+            self.past.pop_front();
+        }
+        self.future.clear();
+    }
+
     /// Push pre-mutation snapshot. Drops oldest beyond 120.
     pub fn push(&mut self, project: &Project) {
         let snapshot = serde_json::to_string(project).unwrap_or_default();
-        self.past.push_back(Entry { snapshot });
+        self.past.push_back(HistoryEntry::Snapshot(snapshot));
         while self.past.len() > MAX_DEPTH {
             self.past.pop_front();
         }
@@ -64,9 +90,33 @@ impl History {
             Some(e) => e,
             None => return false,
         };
-        let cur = serde_json::to_string(project).unwrap_or_default();
-        self.future.push(Entry { snapshot: cur });
-        Self::restore(project, &entry.snapshot)
+        match entry {
+            HistoryEntry::Snapshot(snap) => {
+                let cur = serde_json::to_string(project).unwrap_or_default();
+                self.future.push(HistoryEntry::Snapshot(cur));
+                Self::restore(project, &snap)
+            }
+            HistoryEntry::ParamDiff {
+                clip_id,
+                effect_id,
+                before,
+                after,
+            } => {
+                if let Some(c) = project.clips.get_mut(&clip_id) {
+                    if let Some(e) = c.applied_effects.iter_mut().find(|e| e.id == effect_id) {
+                        e.params = before.clone();
+                        self.future.push(HistoryEntry::ParamDiff {
+                            clip_id,
+                            effect_id,
+                            before,
+                            after,
+                        });
+                        return true;
+                    }
+                }
+                false
+            }
+        }
     }
 
     pub fn redo(&mut self, project: &mut Project) -> bool {
@@ -74,9 +124,33 @@ impl History {
             Some(e) => e,
             None => return false,
         };
-        let cur = serde_json::to_string(project).unwrap_or_default();
-        self.past.push_back(Entry { snapshot: cur });
-        Self::restore(project, &entry.snapshot)
+        match entry {
+            HistoryEntry::Snapshot(snap) => {
+                let cur = serde_json::to_string(project).unwrap_or_default();
+                self.past.push_back(HistoryEntry::Snapshot(cur));
+                Self::restore(project, &snap)
+            }
+            HistoryEntry::ParamDiff {
+                clip_id,
+                effect_id,
+                before,
+                after,
+            } => {
+                if let Some(c) = project.clips.get_mut(&clip_id) {
+                    if let Some(e) = c.applied_effects.iter_mut().find(|e| e.id == effect_id) {
+                        e.params = after.clone();
+                        self.past.push_back(HistoryEntry::ParamDiff {
+                            clip_id,
+                            effect_id,
+                            before,
+                            after,
+                        });
+                        return true;
+                    }
+                }
+                false
+            }
+        }
     }
 
     pub fn depth(&self) -> usize {
@@ -132,5 +206,50 @@ mod tests {
         assert_eq!(h.redo_depth(), 1);
         assert!(h.redo(&mut p));
         assert_eq!(p.ui.playhead_time, 999.0);
+    }
+
+    #[test]
+    fn undo_redo_param_diff() {
+        use crate::model::{AppliedEffect, Clip};
+        let mut h = History::new();
+        let mut p = create_empty_project("t");
+        let mut clip: Clip = serde_json::from_value(serde_json::json!({
+            "id": "c1",
+            "type": "audio",
+            "trackId": "a1",
+            "display": { "from": 0.0, "to": 1000.0 },
+            "trim": { "from": 0.0, "to": 1000.0 }
+        })).unwrap();
+        clip.applied_effects.push(AppliedEffect {
+            id: "e1".into(),
+            kind: "gain".into(),
+            enabled: true,
+            params: serde_json::json!({ "gain": 0.0 }),
+        });
+        p.clips.insert("c1".into(), clip);
+
+        // Mutate params: 0.0 -> 6.0
+        h.push_param_diff(
+            "c1".into(),
+            "e1".into(),
+            serde_json::json!({ "gain": 0.0 }),
+            serde_json::json!({ "gain": 6.0 }),
+        );
+        p.clips.get_mut("c1").unwrap().applied_effects[0].params = serde_json::json!({ "gain": 6.0 });
+
+        // Undo -> restores 0.0 without cloning/serializing project
+        assert!(h.undo(&mut p));
+        assert_eq!(
+            p.clips.get("c1").unwrap().applied_effects[0].params["gain"],
+            0.0
+        );
+        assert_eq!(h.redo_depth(), 1);
+
+        // Redo -> restores 6.0
+        assert!(h.redo(&mut p));
+        assert_eq!(
+            p.clips.get("c1").unwrap().applied_effects[0].params["gain"],
+            6.0
+        );
     }
 }

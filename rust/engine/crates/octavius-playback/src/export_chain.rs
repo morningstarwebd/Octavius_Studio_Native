@@ -182,18 +182,17 @@ pub fn export_project_to_mp4_with_providers(
 
     // Audio path: write mixed PCM into a temp WAV (the muxer writes audio
     // via ffmpeg -i), so we materialise the mixed buffer to WAV first.
-    let audio_samples = render_project_audio(project, asset_dir).ok();
-    let audio_sample_count = audio_samples.as_ref().map(|s| s.len() / 2).unwrap_or(0);
-    let audio_path = audio_samples
-        .as_ref()
-        .map(|samples| {
-            // Write to a sibling `<output>.mix.wav`; muxer consumes the file.
-            let wav = config.output.with_extension("mix.wav");
-            crate::audio_chain::write_wav(&wav, samples, AUDIO_TARGET_RATE, AUDIO_TARGET_CHANNELS)
-                .context("write temp wav for muxer")?;
-            Ok::<_, anyhow::Error>(wav)
-        })
-        .transpose()?;
+    let audio_samples = render_project_audio(project, asset_dir)?;
+    let audio_sample_count = audio_samples.len() / 2;
+    let audio_path = if audio_sample_count > 0 {
+        // Write to a sibling `<output>.mix.wav`; muxer consumes the file.
+        let wav = config.output.with_extension("mix.wav");
+        crate::audio_chain::write_wav(&wav, &audio_samples, AUDIO_TARGET_RATE, AUDIO_TARGET_CHANNELS)
+            .context("write temp wav for muxer")?;
+        Some(wav)
+    } else {
+        None
+    };
 
     let chunks: Vec<EncodedChunk> = encoder
         .take_frames()
@@ -209,7 +208,11 @@ pub fn export_project_to_mp4_with_providers(
     let output_path = config.output.to_string_lossy().to_string();
     muxer.mux(
         &chunks,
-        audio_samples.as_deref(),
+        if audio_sample_count > 0 {
+            Some(&audio_samples[..])
+        } else {
+            None
+        },
         AUDIO_TARGET_RATE,
         AUDIO_TARGET_CHANNELS,
         &output_path,

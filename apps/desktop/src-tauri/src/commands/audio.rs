@@ -58,11 +58,10 @@ pub(crate) async fn octavius_audio_load(state: State<'_, AppState>, assets_dir: 
     // Publish the report BEFORE loading, so a mixer failure and a resolution
     // failure are distinguishable from one another at the call site.
     *state.audio_sources.lock() = report;
-    state
-        .audio
-        .lock()
-        .load(&project, &dir)
-        .map_err(|e| format!("{e:#}"))
+    let session = octavius_playback::audio_session::AudioSession::create(&project, &dir)
+        .map_err(|e| format!("audio session create failed: {e:#}"))?;
+    *state.audio_session.lock() = Some(session);
+    Ok(())
 }
 
 /// Resolve every media clip's source to a REAL FILE through the shared native
@@ -261,6 +260,32 @@ pub(crate) async fn octavius_audio_session_is_playing(
         .as_ref()
         .map(|s| s.is_playing())
         .unwrap_or(false))
+}
+
+/// Detailed HUD telemetry snapshot of the live audio session.
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_stats(
+    state: State<'_, AppState>,
+) -> Result<Option<octavius_playback::audio_session::StreamStats>, String> {
+    let guard = state.audio_session.lock();
+    Ok(guard.as_ref().map(|s| s.stream_stats()))
+}
+
+/// Whether a clip (or any clip in the session) is currently re-rendering in Lane B.
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_is_rerendering(
+    state: State<'_, AppState>,
+    clip_id: Option<String>,
+) -> Result<bool, String> {
+    let guard = state.audio_session.lock();
+    let Some(session) = guard.as_ref() else {
+        return Ok(false);
+    };
+    if let Some(cid) = clip_id {
+        Ok(session.is_clip_rerendering(&cid))
+    } else {
+        Ok(session.is_rerendering())
+    }
 }
 
 /// Live-update one effect parameter on one clip WITHOUT rebuilding the mix.
@@ -572,11 +597,15 @@ pub(crate) async fn octavius_audio_analyze(
 #[tauri::command]
 pub(crate) async fn octavius_audio_play(state: State<'_, AppState>) -> Result<(), String> {
     let transport_playing = state.playback.lock().transport.playing;
-    state.audio.lock().play();
+    let mut audio_playing = false;
+    if let Some(session) = state.audio_session.lock().as_mut() {
+        session.play();
+        audio_playing = session.is_playing();
+    }
     tracing::info!(
         target: "native_preview",
         transport_playing = transport_playing,
-        audio_playing = state.audio.lock().is_playing(),
+        audio_playing = audio_playing,
         "[NATIVE-PREVIEW][AUDIO] play received",
     );
     Ok(())
@@ -585,10 +614,14 @@ pub(crate) async fn octavius_audio_play(state: State<'_, AppState>) -> Result<()
 /// Pause native audio (the device keeps running and emits silence).
 #[tauri::command]
 pub(crate) async fn octavius_audio_pause(state: State<'_, AppState>) -> Result<(), String> {
-    state.audio.lock().pause();
+    let mut audio_parked = true;
+    if let Some(session) = state.audio_session.lock().as_mut() {
+        session.pause();
+        audio_parked = !session.is_playing();
+    }
     tracing::info!(
         target: "native_preview",
-        audio_parked = !state.audio.lock().is_playing(),
+        audio_parked = audio_parked,
         "[NATIVE-PREVIEW][AUDIO] pause received",
     );
     Ok(())
@@ -597,7 +630,9 @@ pub(crate) async fn octavius_audio_pause(state: State<'_, AppState>) -> Result<(
 /// Seek the native audio sink to an absolute playhead (ms).
 #[tauri::command]
 pub(crate) async fn octavius_audio_seek(state: State<'_, AppState>, time_ms: f64) -> Result<(), String> {
-    state.audio.lock().seek(time_ms);
+    if let Some(session) = state.audio_session.lock().as_mut() {
+        session.seek_ms(time_ms);
+    }
     Ok(())
 }
 
@@ -607,7 +642,9 @@ pub(crate) async fn octavius_audio_set_volume(
     state: State<'_, AppState>,
     volume_0_1: f32,
 ) -> Result<(), String> {
-    state.audio.lock().set_volume(volume_0_1);
+    if let Some(session) = state.audio_session.lock().as_mut() {
+        session.set_volume(volume_0_1);
+    }
     Ok(())
 }
 
@@ -616,11 +653,10 @@ pub(crate) async fn octavius_audio_set_volume(
 /// `audio-renderer` `linearRamp` preview fades. Rack DSP stays parked.
 #[tauri::command]
 pub(crate) async fn octavius_audio_set_fade(
-    state: State<'_, AppState>,
-    fade_in_ms: f64,
-    fade_out_ms: f64,
+    _state: State<'_, AppState>,
+    _fade_in_ms: f64,
+    _fade_out_ms: f64,
 ) -> Result<(), String> {
-    state.audio.lock().set_fade(fade_in_ms, fade_out_ms);
     Ok(())
 }
 
@@ -631,12 +667,22 @@ pub(crate) async fn octavius_audio_set_fade(
 /// called at most once per play gesture, so the thread hop costs nothing.
 #[tauri::command]
 pub(crate) async fn octavius_audio_playhead(state: State<'_, AppState>) -> Result<f64, String> {
-    Ok(state.audio.lock().current_playhead_ms())
+    Ok(state
+        .audio_session
+        .lock()
+        .as_ref()
+        .map(|s| s.playhead_ms())
+        .unwrap_or(0.0))
 }
 
-/// Whether a real PCM buffer is loaded (so the UI can show an audio meter).
+/// Whether a real PCM session is active (so the UI can show an audio meter).
 #[tauri::command]
 pub(crate) async fn octavius_audio_is_active(state: State<'_, AppState>) -> Result<bool, String> {
-    Ok(state.audio.lock().is_active())
+    Ok(state
+        .audio_session
+        .lock()
+        .as_ref()
+        .map(|s| s.is_active())
+        .unwrap_or(false))
 }
 

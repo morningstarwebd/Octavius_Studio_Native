@@ -253,11 +253,15 @@ function MediaToolbar() {
   // For the volume control, extraction-muted videos (volume 0 + linked
   // extracted audio companion) are NOT real sources — redirect to the
   // companion so the slider reads/writes only audible audio.
-  const volumeTargetIds = useEngineSelector((p) => selectAudibleVolumeTargets(p));
-  const volumeTargets = useEngineSelector((p) => {
+  // Compute the targets and their ids in ONE selector pass (each store
+  // notification used to re-run selectAudibleVolumeTargets twice).
+  const { ids: volumeTargetIds, targets: volumeTargets } = useEngineSelector((p) => {
     const ids = selectAudibleVolumeTargets(p);
     const clips = (p as unknown as { clips?: Record<string, Clip> }).clips ?? {};
-    return ids.map((id) => clips[id]).filter((c): c is Clip => !!c);
+    return {
+      ids,
+      targets: ids.map((id) => clips[id]).filter((c): c is Clip => !!c),
+    };
   });
   // Keep the original filter for the "no clip selected" empty state
   const hasVolumeClips = selectedClips.some((c) => c.type === "video" || c.type === "audio");

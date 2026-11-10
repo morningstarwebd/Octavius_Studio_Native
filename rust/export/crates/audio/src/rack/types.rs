@@ -150,5 +150,4 @@ pub fn val(
 
 // ─── 5.1 Gain ───────────────────────────────────────────────────────────────
 
-pub(crate) static EMPTY: std::sync::LazyLock<std::collections::HashMap<String, serde_json::Value>> =
-    std::sync::LazyLock::new(|| std::collections::HashMap::new());
+

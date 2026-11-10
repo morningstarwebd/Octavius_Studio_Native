@@ -155,8 +155,12 @@ impl AppState {
                 timeMs: t.playhead_ms,
             });
         }
-        // Phase 10: start native audio from the new playhead.
+        // Phase 2 / Phase 10: start native audio from the new playhead.
         {
+            if let Some(session) = self.audio_session.lock().as_mut() {
+                session.seek_ms(t.playhead_ms);
+                session.play();
+            }
             let mut a = self.audio.lock();
             a.seek(t.playhead_ms);
             a.play();
@@ -167,8 +171,12 @@ impl AppState {
         // is superseded instead of racing the new live frames.
         self.bump_preview_generation();
         let (audio_active, audio_playing, audio_playhead) = {
-            let a = self.audio.lock();
-            (a.is_active(), a.is_playing(), a.current_playhead_ms())
+            if let Some(session) = self.audio_session.lock().as_ref() {
+                (session.is_active(), session.is_playing(), session.playhead_ms())
+            } else {
+                let a = self.audio.lock();
+                (a.is_active(), a.is_playing(), a.current_playhead_ms())
+            }
         };
         tracing::info!(
             target: "native_preview",
@@ -197,7 +205,10 @@ impl AppState {
                 timeMs: t.playhead_ms,
             });
         }
-        // Phase 10: pause native audio alongside the transport.
+        // Phase 2 / Phase 10: pause native audio alongside the transport.
+        if let Some(session) = self.audio_session.lock().as_mut() {
+            session.pause();
+        }
         self.audio.lock().pause();
         // Park the preview workers until the next transition.
         self.bump_preview_generation();
@@ -235,8 +246,12 @@ impl AppState {
             s.dispatch(EditorCommand::SetPlaying { playing: false });
             s.dispatch(EditorCommand::SetPlayhead { timeMs: 0.0 });
         }
-        // Phase 10: rewind native audio to the top with the transport.
+        // Phase 2 / Phase 10: rewind native audio to the top with the transport.
         {
+            if let Some(session) = self.audio_session.lock().as_mut() {
+                session.pause();
+                session.seek_ms(0.0);
+            }
             let mut a = self.audio.lock();
             a.pause();
             a.seek(0.0);
@@ -296,6 +311,14 @@ impl AppState {
             }
         }
         {
+            if let Some(session) = self.audio_session.lock().as_mut() {
+                session.seek_ms(t.playhead_ms);
+                if was_playing {
+                    session.play();
+                } else if session.is_playing() {
+                    session.pause();
+                }
+            }
             let mut a = self.audio.lock();
             // Resync audio to the landed position and preserve the
             // pre-seek playing state.
@@ -367,6 +390,12 @@ impl AppState {
             }
         }
         {
+            if let Some(session) = self.audio_session.lock().as_mut() {
+                if was_playing {
+                    session.pause();
+                }
+                session.seek_ms(t.playhead_ms);
+            }
             let mut a = self.audio.lock();
             if was_playing {
                 a.pause();

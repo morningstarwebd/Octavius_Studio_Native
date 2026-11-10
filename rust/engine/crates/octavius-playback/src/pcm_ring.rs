@@ -148,6 +148,30 @@ impl PcmRing {
         Some([l, rr])
     }
 
+    /// Non-destructive tap reader (Phase 5): peeks up to `count` most recent
+    /// stereo frames written by the producer without consuming them or taking locks.
+    /// Returns the number of frames actually read into `(out_l, out_r)`.
+    pub fn peek_recent(&self, count: usize, out_l: &mut [f32], out_r: &mut [f32]) -> usize {
+        let w = self.write.load(Ordering::Acquire);
+        let r = self.read.load(Ordering::Acquire);
+        let queued = w.saturating_sub(r).min(self.capacity_frames);
+        let n = (count as u64)
+            .min(queued)
+            .min(out_l.len() as u64)
+            .min(out_r.len() as u64) as usize;
+        if n == 0 {
+            return 0;
+        }
+        let start_frame = w - n as u64;
+        let cap = self.capacity_frames;
+        for i in 0..n {
+            let idx = ((start_frame + i as u64) % cap) as usize * 2;
+            out_l[i] = f32::from_bits(self.buf[idx].load(Ordering::Relaxed));
+            out_r[i] = f32::from_bits(self.buf[idx + 1].load(Ordering::Relaxed));
+        }
+        n
+    }
+
     /// Producer/control: drop every queued frame. Used on generation changes
     /// (seek, stop, parameter-fallback switch) together with the consumer's
     /// generation check — belt and braces against stale audio reaching the
@@ -235,6 +259,33 @@ mod tests {
         ring.add_underrun(3);
         ring.add_underrun(0);
         assert_eq!(ring.underrun_frames(), 3);
+    }
+
+    #[test]
+    fn peek_recent_reads_latest_frames_without_consuming() {
+        let ring = PcmRing::new(8);
+        let pcm: Vec<f32> = [1, 2, 3, 4]
+            .iter()
+            .flat_map(|&n| [n as f32, -(n as f32)])
+            .collect();
+        assert_eq!(ring.write_block(&pcm), 4);
+        assert_eq!(ring.occupancy_frames(), 4);
+
+        let mut out_l = vec![0.0; 2];
+        let mut out_r = vec![0.0; 2];
+        // Peek the 2 most recent frames (3 and 4)
+        let peeked = ring.peek_recent(2, &mut out_l, &mut out_r);
+        assert_eq!(peeked, 2);
+        assert_eq!(out_l, vec![3.0, 4.0]);
+        assert_eq!(out_r, vec![-3.0, -4.0]);
+
+        // Verify occupancy and read pointer are completely untouched
+        assert_eq!(ring.occupancy_frames(), 4);
+        assert_eq!(ring.read_frame(), Some(frame(1)));
+        assert_eq!(ring.read_frame(), Some(frame(2)));
+        assert_eq!(ring.read_frame(), Some(frame(3)));
+        assert_eq!(ring.read_frame(), Some(frame(4)));
+        assert_eq!(ring.read_frame(), None);
     }
 
     #[test]

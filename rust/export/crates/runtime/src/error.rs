@@ -46,6 +46,10 @@ pub enum ExportError {
     #[error("mux failed: {0}")]
     Mux(#[from] MuxError),
 
+    /// Audio mix failure.
+    #[error("audio mix failed: {0}")]
+    AudioMix(String),
+
     /// Job was cancelled; never reported as success.
     #[error("export cancelled")]
     Cancelled,

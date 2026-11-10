@@ -271,7 +271,7 @@ fn build_rack_impl(
     let mut stages: Vec<(Box<dyn Stage>, EffectAutomation, String)> = Vec::new();
 
     for effect in effects {
-        if !effect.enabled {
+        if !effect.is_enabled() {
             continue;
         }
         let params = &effect.params;
@@ -500,7 +500,7 @@ fn build_rack_impl(
             }
             "stereo-tools" => Box::new(StereoTools),
             "speech-focus" => Box::new(SpeechFocus::new()),
-            "audio-saturation" => Box::new(Saturation::new()),
+            "audio-saturation" => Box::new(Saturation::with_mode(ps(params, "mode", "soft-clip"))),
             "multiband-compressor" => Box::new(MultibandCompressor::new(48000.0)),
             "scientific-filter" => Box::new(ScientificFilter::new()),
             "standalone-filter" => Box::new(StandaloneFilter::new(48000.0)),
