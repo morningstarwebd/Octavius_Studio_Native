@@ -71,7 +71,7 @@ pub(crate) fn insert_track_at(project: &mut Project, source_track_id: &str, delt
         muted: false,
         hidden: false,
         clip_ids: Vec::new(),
-        paired_track_id: None,
+        paired_track_id: None, format: None,
     };
     if insert_index >= seq.track_ids.len() {
         seq.track_ids.push(id.clone());
