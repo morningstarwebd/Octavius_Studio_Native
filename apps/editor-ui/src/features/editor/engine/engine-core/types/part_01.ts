@@ -145,6 +145,8 @@ export interface Track {
    * This is NOT derived from track names — names are a UI concern and may be
    * renamed freely. The pairing is authoritative via pairedTrackId.
    */
+  /** Audio channel format on an audio lane (Premiere Add Tracks → Mono / Stereo / 5.1 / Adaptive). Absent on non-audio lanes and on legacy stereo lanes (undefined ≈ stereo). */
+  format?: "stereo" | "mono" | "adaptive" | "5.1";
   pairedTrackId?: string;
 }
 
