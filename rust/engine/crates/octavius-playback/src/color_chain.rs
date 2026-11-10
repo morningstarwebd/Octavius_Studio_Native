@@ -57,7 +57,7 @@ fn graded_project(params: Value) -> Project {
             muted: false,
             hidden: false,
             clip_ids: Vec::new(),
-            paired_track_id: None,
+            paired_track_id: None, format: None,
         },
     );
     for (n, (id, color, x, y)) in QUADRANTS.into_iter().enumerate() {
@@ -231,7 +231,7 @@ fn media_project(
             muted: false,
             hidden: false,
             clip_ids: vec!["media".to_string()],
-            paired_track_id: None,
+            paired_track_id: None, format: None,
         },
     );
     p.clips.insert(
