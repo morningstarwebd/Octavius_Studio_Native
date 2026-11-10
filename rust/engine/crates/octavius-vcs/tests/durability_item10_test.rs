@@ -26,7 +26,7 @@ fn fixture() -> (Project, String) {
         hidden: false,
         muted: false,
         clip_ids: vec![id.clone()],
-        paired_track_id: None,
+        paired_track_id: None, format: None,
     };
     p.tracks.insert("t1".to_string(), track);
     (p, id)
