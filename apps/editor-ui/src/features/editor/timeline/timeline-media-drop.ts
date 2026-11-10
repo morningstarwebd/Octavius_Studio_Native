@@ -14,12 +14,16 @@ import {
 import { addTrack } from "../engine/commands";
 import { preferredMediaSrc } from "../bridge/native-asset-url";
 import { pxToMs } from "../engine/time-scale";
+import { snapTimeMs } from "../engine/snap-time";
 import { validateFileTypeForTrack, type UploadedFile } from "@/store/upload-store";
 import {
   PREVIEW_TRACK_ID,
   computeNewVideoTrackIdentity,
+  computeNewAudioTrackIdentity,
+  deriveFileTypeGroup,
   isVideoGroupFileType,
   hasVideoTracks,
+  hasAudioTracks,
 } from "./new-track-drop-resolver";
 import { trackPreviewManager } from "./track-preview-manager";
 import {
@@ -39,6 +43,7 @@ interface PrepareMediaDropParams {
   timelineContentRef: React.RefObject<HTMLDivElement | null>;
   dispatch: (cmd: any) => void;
   setDropError: (err: string | null) => void;
+  snapEnabled?: boolean;
 }
 
 export function prepareMediaDrop({
@@ -52,6 +57,7 @@ export function prepareMediaDrop({
   timelineContentRef,
   dispatch,
   setDropError,
+  snapEnabled = true,
 }: PrepareMediaDropParams): {
   mockUpload: UploadedFile | null;
   effectiveTargetTrackId: string | null;
@@ -90,6 +96,13 @@ export function prepareMediaDrop({
       trackPreviewManager.commit();
       effectiveTargetTrackId = newTrack.id;
       effectiveTargetTrackGroup = "video";
+    } else if (deriveFileTypeGroup(fileType) === "audio" && hasAudioTracks(tracks)) {
+      const newTrack = createTrack("audio", computeNewAudioTrackIdentity(tracks));
+      dispatch(addTrack(newTrack));
+      createdPreviewTrackId = newTrack.id;
+      trackPreviewManager.commit();
+      effectiveTargetTrackId = newTrack.id;
+      effectiveTargetTrackGroup = "audio";
     } else {
       trackPreviewManager.collapse();
       effectiveTargetTrackId = null;
@@ -144,7 +157,10 @@ export function prepareMediaDrop({
 
   const dropRect = resolveTimelineContent(timelineElement, timelineContentRef).getBoundingClientRect();
   const dropX = e.clientX - dropRect.left;
-  const dropTimeMs = dropX > 0 ? pxToMs(dropX, pixelsPerMs) : undefined;
+  let dropTimeMs = dropX > 0 ? pxToMs(dropX, pixelsPerMs) : undefined;
+  if (dragData && dropTimeMs !== undefined && snapEnabled) {
+    dropTimeMs = snapTimeMs(dropTimeMs, pixelsPerMs, engineStore.getState());
+  }
 
   return {
     mockUpload,
