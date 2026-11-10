@@ -3,13 +3,9 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { usePanelVisibility } from "../panel-visibility-context";
 import { useEngineSelector, useEngineDispatch } from "../engine/engine-provider";
-import { selectSelection, selectFps, selectRotoscopePanelOpen } from "../engine/selectors";
-import { engineStore } from "../engine/engine-core";
+import { selectSelection, selectRotoscopePanelOpen } from "../engine/selectors";
 import { setShowVideoScopes, setRotoscopePanelOpen } from "../engine/commands";
-import { readNativePlayheadMs } from "../player/native-playhead-anchor";
-import { useAudioMeterFeed } from "../player/lib/use-audio-meter-feed";
-import { audioDataManager } from "../player/lib/audio-data";
-import { getRMS, toDecibel } from "../player/items/audio-bars/audio-utils";
+import { pollNativeMeter, meterDbToUnit } from "../player/lib/native-meter-tick";
 import { usePanelSelection } from "./editor-context";
 import { GeniePanel } from "./genie-panel";
 import { ResizablePanelWrapper } from "./resizable-panel-wrapper";
@@ -187,8 +183,6 @@ export const RotoscopePanelWrapper = () => {
 };
 
 export function VerticalTimelineMeter() {
-	useAudioMeterFeed();
-	const fps = useEngineSelector(selectFps);
 	const isPlaying = useEngineSelector((s) => s.ui?.isPlaying ?? false);
 	const fillRef = useRef<HTMLDivElement>(null);
 	const peakLineRef = useRef<HTMLDivElement>(null);
@@ -199,29 +193,42 @@ export function VerticalTimelineMeter() {
 
 	const isPlayingRef = useRef(isPlaying);
 	isPlayingRef.current = isPlaying;
-	const fpsRef = useRef(fps);
-	fpsRef.current = fps;
+	// Tapped frames from the native session mix (PCM post-rack) — the file's
+	// web decode is gone. A `null` tap holds the last known level (meter dark),
+	// never snaps to silence.
+	const latestDbRef = useRef<number | null>(null);
+	const lastPollRef = useRef(0);
+	const pendingRef = useRef(false);
 
 	useEffect(() => {
 		const tick = () => {
 			rafRef.current = requestAnimationFrame(tick);
 			if (!isPlayingRef.current) return;
-			const fpsNow = fpsRef.current || 30;
-			const playheadMs = readNativePlayheadMs() ?? engineStore.getState().ui?.playheadTime ?? 0;
-			const currentFrame = Math.floor((playheadMs / 1000) * fpsNow);
-			const fft = audioDataManager.getAudioDataForFrame(currentFrame);
-			const rms = getRMS(fft);
-			const db = rms > 0 ? toDecibel(rms) : -Infinity;
-			const normalized = Math.max(0, Math.min(1, (db - -60) / (0 - -60)));
+			const now = performance.now();
+			if (!pendingRef.current && now - lastPollRef.current >= 100) {
+				lastPollRef.current = now;
+				pendingRef.current = true;
+				void pollNativeMeter().then(
+					(frame) => {
+						pendingRef.current = false;
+						latestDbRef.current = frame ? frame.rmsDb : null;
+					},
+					() => {
+						pendingRef.current = false;
+					},
+				);
+			}
+			const db = latestDbRef.current;
+			const normalized = meterDbToUnit(db ?? -Infinity);
 			if (fillRef.current) fillRef.current.style.height = `${normalized * 100}%`;
-			if (dbTextRef.current) dbTextRef.current.textContent = rms > 0 ? db.toFixed(1) : "-∞";
+			if (dbTextRef.current) dbTextRef.current.textContent = db !== null ? db.toFixed(1) : "-∞";
 			if (normalized >= levelPeakRef.current) {
 				levelPeakRef.current = normalized;
 				peakTimerRef.current = 0;
 				if (peakLineRef.current) peakLineRef.current.style.bottom = `${normalized * 100}%`;
 			} else {
 				peakTimerRef.current++;
-				if (peakTimerRef.current > 30 * (fpsNow / 30)) {
+				if (peakTimerRef.current > 30) {
 					levelPeakRef.current = normalized;
 					peakTimerRef.current = 0;
 					if (peakLineRef.current) peakLineRef.current.style.bottom = `${normalized * 100}%`;
