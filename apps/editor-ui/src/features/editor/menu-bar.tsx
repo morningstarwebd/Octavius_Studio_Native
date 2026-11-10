@@ -1065,9 +1065,13 @@ export default function MenuBar({
   const sequenceActions = {
     onAddTrack: () => {
       const state = engineStore.getState();
-      const tracks = selectOrderedTracks(state);
-      const videoCount = tracks.filter((t) => t.type === "video").length;
-      const track = createTrack("video", { name: `V${videoCount + 1}`, order: tracks.length });
+      const videoTracks = selectOrderedTracks(state).filter((t) => t.group === "video");
+      const maxNum = videoTracks.reduce((m, t) => {
+        const n = Number(String(t.name).replace(/^V/i, ""));
+        return Number.isFinite(n) ? Math.max(m, n) : m;
+      }, 0);
+      const maxOrder = videoTracks.reduce((m, t) => Math.max(m, t.order), -1);
+      const track = createTrack("video", { name: `V${maxNum + 1}`, order: maxOrder + 1 });
       dispatch(addTrack(track));
     },
     onDeleteTrack: () => {
