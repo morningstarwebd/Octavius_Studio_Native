@@ -29,7 +29,7 @@ fn mk_track(id: &str, order: i32) -> Track {
         muted: false,
         hidden: false,
         clip_ids: vec![],
-        paired_track_id: None,
+        paired_track_id: None, format: None,
     }
 }
 
@@ -165,14 +165,14 @@ fn snap_magnetic_locks_within_2px() {
     // ppm 0.1 → lock zone 20ms, magnetic zone 200ms. Desired 1400
     // (dur 500, end edge 1900) sits 100ms off b.start=2000: the end edge
     // is pulled but not locked, with no collision (lands at 1425).
-    let r = e.magnetic_snap(1400.0, 500.0, 0.1, "c", "v1", &clips, 0.0);
+    let r = e.magnetic_snap(1400.0, 500.0, 0.1, "c", "v1", &clips, 0.0, false);
     assert!(r.in_magnetic_zone && !r.locked);
     assert!((r.position - 1425.0).abs() < 1e-9);
     assert_eq!(r.snap_edge, Some(2000.0));
     assert_eq!(r.snap_edge_type, Some(TrimEdge::Right));
     // Within 2px on the end edge (1990 vs 2000, 10ms) → hard lock pulls
     // the end to 2000, i.e. start lands on 1500 with no collision.
-    let r = e.magnetic_snap(1490.0, 500.0, 0.1, "c", "v1", &clips, 0.0);
+    let r = e.magnetic_snap(1490.0, 500.0, 0.1, "c", "v1", &clips, 0.0, false);
     assert!(r.locked && r.position == 1500.0 && r.snap_edge == Some(2000.0));
 }
 
@@ -180,13 +180,153 @@ fn snap_magnetic_locks_within_2px() {
 fn snap_disabled_passes_through_and_clears_lock() {
     let mut e = SnapEngine::default();
     e.enabled = false;
-    let r = e.magnetic_snap(1995.0, 500.0, 0.1, "c", "v1", &[], 0.0);
+    let r = e.magnetic_snap(1995.0, 500.0, 0.1, "c", "v1", &[], 0.0, false);
     assert_eq!(r.position, 1995.0);
     assert!(!r.in_magnetic_zone);
 }
 
-/// Regression: collision clamp is the FINAL step — a lock target that
-/// overlaps a neighbor loses to the push-out (TS step-5 ordering).
+#[test]
+fn snap_allow_overlap_skips_collision_wall_keeps_pull() {
+    let s = seeded();
+    let clips: Vec<Clip> = s.project.clips.values().cloned().collect();
+    // TS `allowOverlap: true`: live drag passes through neighbours — the
+    // collision wall is replaced by a floor at 0, while magnetic pull and
+    // hard lock still apply toward boundaries.
+    let mut e = SnapEngine::default();
+    // End edge 2995 vs b.end=3000 (5ms <= lock zone) → hard lock to 3000.
+    // The clamped path would then sit INSIDE b and be pushed out to 3000;
+    // allow_overlap lets it stay at 2500 (the live-drag behavior).
+    let r = e.magnetic_snap(2495.0, 500.0, 0.1, "a", "v1", &clips, 0.0, true);
+    assert!(r.locked);
+    assert_eq!(r.position, 2500.0);
+    assert_eq!(r.snap_edge, Some(3000.0));
+    // The clamp path (allow_overlap=false) — same lock, then collision push-out.
+    let mut e2 = SnapEngine::default();
+    let r = e2.magnetic_snap(2495.0, 500.0, 0.1, "a", "v1", &clips, 0.0, false);
+    assert!(r.locked);
+    assert_eq!(r.position, 3000.0);
+    // Floor at 0 is still enforced with allow_overlap.
+    let r = e.magnetic_snap(-50.0, 500.0, 0.1, "a", "v1", &clips, 0.0, true);
+    assert!(r.position >= 0.0);
+}
+
+#[test]
+fn resolve_overwrite_covered_neighbor_is_deleted_with_link_peers() {
+    let mut s = Store::new_without_default_lanes("t");
+    s.dispatch(add_track(mk_track("v1", 0)));
+    s.dispatch(add_clip(
+        mk_clip("na", "v1", 1000.0, 2000.0),
+        Some("v1".to_string()),
+    ));
+    s.dispatch(add_clip(
+        mk_clip("nb", "v1", 1000.0, 2000.0),
+        Some("v1".to_string()),
+    ));
+    // Give them a shared link group.
+    assert!(s.dispatch(link_clips(vec!["na".into(), "nb".into()])));
+    // Moved clip covers both ranges.
+    s.dispatch(add_clip(
+        mk_clip("m", "v1", 800.0, 2200.0),
+        Some("v1".to_string()),
+    ));
+    let affected = octavius_core::timeline_ops::resolve_overwrite_clips(&mut s.project, &["m".to_string()]).unwrap();
+    assert!(s.project.clips.get("na").is_none());
+    assert!(s.project.clips.get("nb").is_none());
+    assert!(s.project.clips.get("m").is_some(), "moved clip is not overwritten");
+    let t = &s.project.tracks["v1"];
+    assert!(!t.clip_ids.iter().any(|id| id == "na" || id == "nb"));
+    assert!(affected.contains(&"na".to_string()) && affected.contains(&"nb".to_string()));
+}
+
+#[test]
+fn resolve_overwrite_tail_overlap_trims_neighbor_head() {
+    let mut s = Store::new_without_default_lanes("t");
+    s.dispatch(add_track(mk_track("v1", 0)));
+    s.dispatch(add_clip(
+        mk_clip("nb", "v1", 1000.0, 2000.0),
+        Some("v1".to_string()),
+    ));
+    s.dispatch(add_clip(
+        mk_clip("m", "v1", 0.0, 1500.0),
+        Some("v1".to_string()),
+    ));
+    octavius_core::timeline_ops::resolve_overwrite_clips(&mut s.project, &["m".to_string()]).unwrap();
+    let nb = &s.project.clips["nb"];
+    // covers_tail: neighbor ends after the lane end (2000 > 1500) → head cut at lane_end.
+    assert_eq!(nb.display.from, 1500.0);
+    assert_eq!(nb.trim.from, 1000.0 + (1500.0 - 1000.0)); // source_at_ms(nb, 1500)
+    assert_eq!(nb.display.to, 2000.0);
+}
+
+#[test]
+fn resolve_overwrite_head_overlap_trims_neighbor_tail() {
+    let mut s = Store::new_without_default_lanes("t");
+    s.dispatch(add_track(mk_track("v1", 0)));
+    s.dispatch(add_clip(
+        mk_clip("nb", "v1", 1000.0, 2000.0),
+        Some("v1".to_string()),
+    ));
+    s.dispatch(add_clip(
+        mk_clip("m", "v1", 1500.0, 2500.0),
+        Some("v1".to_string()),
+    ));
+    octavius_core::timeline_ops::resolve_overwrite_clips(&mut s.project, &["m".to_string()]).unwrap();
+    let nb = &s.project.clips["nb"];
+    // covers_head: neighbour starts before the lane (1000 < 1500) → tail cut at lane_start.
+    assert_eq!(nb.display.from, 1000.0);
+    assert_eq!(nb.display.to, 1500.0);
+    assert_eq!(nb.trim.to, 1000.0 + (1500.0 - 1000.0));
+}
+
+#[test]
+fn resolve_overwrite_inside_split_carves_linked_pair_tails_sharing_group() {
+    let mut s = Store::new_without_default_lanes("t");
+    s.dispatch(add_track(mk_track("v1", 0)));
+    s.dispatch(add_clip(
+        mk_clip("na", "v1", 1000.0, 2000.0),
+        Some("v1".to_string()),
+    ));
+    s.dispatch(add_clip(
+        mk_clip("nb", "v1", 1000.0, 2000.0),
+        Some("v1".to_string()),
+    ));
+    // Linked pair on ONE lane — same range, one link group.
+    assert!(s.dispatch(link_clips(vec!["na".into(), "nb".into()])));
+    s.dispatch(add_clip(
+        mk_clip("m", "v1", 1400.0, 1600.0),
+        Some("v1".to_string()),
+    ));
+    octavius_core::timeline_ops::resolve_overwrite_clips(&mut s.project, &["m".to_string()]).unwrap();
+    let na = &s.project.clips["na"];
+    assert_eq!(na.display.from, 1000.0);
+    assert_eq!(na.display.to, 1400.0, "head keeps the original id");
+    let nb = &s.project.clips["nb"];
+    assert_eq!(nb.display.from, 1000.0);
+    assert_eq!(nb.display.to, 1400.0);
+    // Carved tails: two new ids, both share ONE new link group id
+    // (TS `rightGroupId` contract) — distinct from the head link group.
+    let tails: Vec<&Clip> = s
+        .project
+        .clips
+        .values()
+        .filter(|c| c.display.from == 1600.0 && c.display.to == 2000.0)
+        .collect();
+    assert_eq!(tails.len(), 2, "both members of the pair were carved");
+    assert!(tails.iter().all(|c| c.link_group_id.is_some()));
+    assert_eq!(
+        tails[0].link_group_id, tails[1].link_group_id,
+        "tails share one new link group"
+    );
+    assert_ne!(
+        na.link_group_id, tails[0].link_group_id,
+        "tail group differs from head group"
+    );
+    // head tails trimmed exactly at lane start.
+    assert_eq!(na.trim.to, 1000.0 + 400.0);
+    // Track bookkeeping: the two tails were appended to the lane.
+    let ids = &s.project.tracks["v1"].clip_ids;
+    assert!(tails.iter().all(|c| ids.contains(&c.id)));
+}
 #[test]
 fn snap_collision_wins_over_lock_target() {
     let mut s = seeded();
