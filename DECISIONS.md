@@ -21,3 +21,7 @@ Fallback swap crossfade inert (blend computed at consumer pos inside already-com
 2026-11-10 · Export failure behavior: export audio mix failures now immediately fail the job with `ExportError::AudioMix` (AUDIO_MIX_ERROR) rather than silently returning empty audio.
 2026-11-10 · Effect enablement unification: `Effect::is_enabled()` unified `enabled && !params["__muted"]` across export snapshot, rack builder, and audio session.
 2026-11-10 · Release acceptance verified: full debug suite (212 passed), release acceptance suite (5 passed), release streaming benchmark (0 underruns, p99 = 50.8 µs vs 1,000 µs gate, param update p50 = 4.2-7.3 µs n=5). Commit 2 pre-authorized.
+2026-11-10 · Phase 2 Cutover: Legacy CpalSink (whole-project pre-render, blocking mutex in callback) gated behind optional `legacy-audio-sink` feature; all shell commands (`octavius_audio_*`) and desktop transport routed to `AudioSession`.
+2026-11-10 · Phase 2 Clock Unification: Audio device is master (`media_time = position_frames / 48000`); video skips/seeks if |video - audio| > 20 ms; deleted 50 ms audio re-seek (closing W12.1).
+2026-11-10 · Phase 2 Buffering: Output stream requests `BufferSize::Fixed(512)` with default fallback; `DEFAULT_RING_BLOCKS` increased 16 -> 32 (85.3 ms at 48 kHz).
+2026-11-10 · Matte validation integrity: Preserved test invariant in `commands/mattes.rs` requiring explicit matte version for matte bag records.

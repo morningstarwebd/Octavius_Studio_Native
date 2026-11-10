@@ -344,6 +344,9 @@ fn playback_clock_main(app: tauri::AppHandle) {
             let ended_transition = hit_end && playing;
             if ended_transition {
                 state.playback.lock().pause_at_end(upper);
+                if let Some(s) = state.audio_session.lock().as_mut() {
+                    s.pause();
+                }
                 state.audio.lock().pause();
                 state.bump_preview_generation();
                 let ended = state.playback.lock().transport;
@@ -373,11 +376,21 @@ fn playback_clock_main(app: tauri::AppHandle) {
             // real-time advance keeps drift below the threshold, so this is
             // a correction rather than a per-tick reset (no audio stutter).
             {
-                let mut a = state.audio.lock();
-                if a.is_active() {
-                    let drift = (effective_playhead - a.current_playhead_ms()).abs();
-                    if drift > 50.0 {
-                        a.seek(effective_playhead);
+                // 6. Audio-master drift model (Phase 2):
+                // Audio device is master. position_frames / 48000 is media time.
+                // If |video_time - media_time| > 20 ms -> video seeks/aligns to audio.
+                // Audio is never re-seeked for drift (closes W12.1).
+                if next_playing {
+                    if let Some(session) = state.audio_session.lock().as_ref() {
+                        if session.is_active() && session.is_playing() {
+                            let media_time = session.playhead_ms();
+                            let drift = (effective_playhead - media_time).abs();
+                            if drift > 20.0 {
+                                let mut pb = state.playback.lock();
+                                pb.seek(media_time, upper);
+                                pb.play(upper);
+                            }
+                        }
                     }
                 }
             }

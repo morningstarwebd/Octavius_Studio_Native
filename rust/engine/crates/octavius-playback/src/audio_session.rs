@@ -98,7 +98,7 @@ pub const SEEK_PREROLL_MAX_FRAMES: u64 = 96_000;
 /// 48 kHz Ã¢â‚¬â€ measured headroom against an 8 ms worker wake granularity; the
 /// benchmark in `deterministic_batch_8_streaming_acceptance` validates both
 /// 8 and 16).
-const DEFAULT_RING_BLOCKS: usize = 16;
+const DEFAULT_RING_BLOCKS: usize = 32;
 
 /// Summary returned to the IPC layer after a successful `create`.
 #[derive(Debug, Clone, PartialEq)]
@@ -2191,19 +2191,30 @@ mod cpal_impl {
         };
 
         macro_rules! output_stream {
-            ($ty:ty) => {
+            ($ty:ty) => {{
+                let mut fixed_config = stream_config.clone();
+                fixed_config.buffer_size = cpal::BufferSize::Fixed(512);
+                let shared_clone = shared.clone();
                 device.build_output_stream(
-                    &stream_config,
-                    {
-                        let shared = shared.clone();
-                        move |data: &mut [$ty], _info: &cpal::OutputCallbackInfo| {
-                            write_samples(&shared, device_channels, data)
-                        }
+                    &fixed_config,
+                    move |data: &mut [$ty], _info: &cpal::OutputCallbackInfo| {
+                        write_samples(&shared_clone, device_channels, data)
                     },
                     err_fn,
                     None,
                 )
-            };
+                .or_else(|_| {
+                    let shared_clone2 = shared.clone();
+                    device.build_output_stream(
+                        &stream_config,
+                        move |data: &mut [$ty], _info: &cpal::OutputCallbackInfo| {
+                            write_samples(&shared_clone2, device_channels, data)
+                        },
+                        err_fn,
+                        None,
+                    )
+                })
+            }};
         }
 
         let stream = match sample_format {
