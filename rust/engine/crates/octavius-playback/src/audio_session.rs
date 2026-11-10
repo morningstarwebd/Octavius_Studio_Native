@@ -612,9 +612,16 @@ struct WorkerClipSpec {
     /// `max over all clips of effective latency Ã¢Ë†â€™ this clip's effective
     /// latency`. 0 when ALC has nothing to align (single-clip sessions,
     /// uniform-latency sessions, or all-zero-latency chains).
+    /// Stage E: effective latency-compensation shift for THIS clip (frames).
+    /// `max over all clips of effective latency − this clip's effective
+    /// latency`. 0 when ALC has nothing to align (single-clip sessions,
+    /// uniform-latency sessions, or all-zero-latency chains).
     alc_shift: u64,
     /// Effective direct-path latency of this clip's chain (frames).
     eff_latency: u64,
+    /// The clip's audio track is mono-formatted (`Track["format"] ===
+    /// "mono"`); the clip's contribution to the bus is folded to mono.
+    track_mono: bool,
 }
 
 /// Immutable plan published by the control thread. The worker turns it into
@@ -1527,6 +1534,12 @@ impl AudioSession {
         let total_frames = recompute_total_frames(&clips_guard.clips);
         self.shared.total_frames.store(total_frames, Ordering::Relaxed);
 
+        let track_formats: HashMap<&str, &str> = self
+            .snapshot
+            .tracks
+            .iter()
+            .filter_map(|t| t.format.as_deref().map(|f| (t.id.as_str(), f)))
+            .collect();
         let mut specs = Vec::with_capacity(self.prep.len());
         for (idx, prep) in self.prep.iter().enumerate() {
             let Some(entry) = clips_guard.clips.get(idx) else {
@@ -1604,6 +1617,11 @@ impl AudioSession {
                 }
             };
 
+            let track_mono = track_formats
+                .get(prep.clip.track_id.as_str())
+                .copied()
+                == Some("mono");
+
             specs.push(WorkerClipSpec {
                 start_frame: entry.start_frame,
                 clip_id: prep.clip_id.clone(),
@@ -1618,6 +1636,7 @@ impl AudioSession {
                 fallback,
                 alc_shift: 0,       // set below once every clip's latency is known
                 eff_latency,
+                track_mono,
             });
         }
         // Stage E: effective direct-path latency per clip (integer frames).
@@ -2426,6 +2445,10 @@ struct LocalClip {
     audio: LocalAudio,
     fallback: Arc<RenderedClip>,
     alc: AlcDelay,
+    /// Mono-formatted track — the clip's contribution is folded to mono
+    /// (l=r=(l+r)/2) before entering the bus, so mono content stays
+    /// centred and mono playback matches Premiere's mono lane semantics.
+    track_mono: bool,
     /// Live post volume (percent, 0..200) when a `__clip__` mailbox delivery
     /// has adjusted it. Seeded from `post.volume` at adoption.
     volume_current: f64,
@@ -2461,6 +2484,7 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
                             len_frames: spec.post.len_frames,
                             clip_id: spec.clip_id.clone(),
                             volume_current: spec.post.volume,
+                            track_mono: spec.track_mono,
                             post: spec.post,
                             audio: match spec.live {
                                 Some(live) => {
@@ -2910,8 +2934,14 @@ fn mix_block_clip(
                 let (sl, sr) =
                     clip.alc
                         .push(clip.fallback.l[l0 as usize + k], clip.fallback.r[l0 as usize + k]);
-                mix_l[m0 + k] += sl;
-                mix_r[m0 + k] += sr;
+                if clip.track_mono {
+                    let s = (sl + sr) * 0.5;
+                    mix_l[m0 + k] += s;
+                    mix_r[m0 + k] += s;
+                } else {
+                    mix_l[m0 + k] += sl;
+                    mix_r[m0 + k] += sr;
+                }
             }
         }
         LocalAudio::Live(live) => {
@@ -2976,8 +3006,14 @@ fn mix_block_clip(
                     );
                     for k in 0..count {
                         let (sl, sr) = clip.alc.push(l[k], r[k]);
-                        mix_l[m0 + k] += sl;
-                        mix_r[m0 + k] += sr;
+                        if clip.track_mono {
+                            let s = (sl + sr) * 0.5;
+                            mix_l[m0 + k] += s;
+                            mix_r[m0 + k] += s;
+                        } else {
+                            mix_l[m0 + k] += sl;
+                            mix_r[m0 + k] += sr;
+                        }
                     }
                 }
                 Err(_) => {
@@ -2989,8 +3025,14 @@ fn mix_block_clip(
                             clip.fallback.l[l0 as usize + k],
                             clip.fallback.r[l0 as usize + k],
                         );
-                        mix_l[m0 + k] += sl;
-                        mix_r[m0 + k] += sr;
+                        if clip.track_mono {
+                            let s = (sl + sr) * 0.5;
+                            mix_l[m0 + k] += s;
+                            mix_r[m0 + k] += s;
+                        } else {
+                            mix_l[m0 + k] += sl;
+                            mix_r[m0 + k] += sr;
+                        }
                     }
                     clip.audio = LocalAudio::Fallback;
                 }
@@ -5017,7 +5059,7 @@ mod tests {
                 muted: false,
                 hidden: false,
                 clip_ids: vec!["c2".into()],
-                paired_track_id: None,
+                paired_track_id: None, format: None,
             },
         );
         p.clips.insert("c2".into(), clip_b);
@@ -7110,7 +7152,7 @@ mod tests {
                 muted: false,
                 hidden: false,
                 clip_ids: vec!["c2".into()],
-                paired_track_id: None,
+                paired_track_id: None, format: None,
             },
         );
         let mut clip_b = p.clips.get("c1").unwrap().clone();
