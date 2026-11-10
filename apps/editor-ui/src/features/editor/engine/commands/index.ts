@@ -145,5 +145,6 @@ export {
 	clearMarks,
 	setTimelinePlaybackRate,
 	rippleDelete,
+	resolveOverwrite,
 } from "./part_03";
 export type { EditorTool } from "./part_03";
