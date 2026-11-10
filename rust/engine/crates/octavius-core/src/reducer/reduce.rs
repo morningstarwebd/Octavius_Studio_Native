@@ -108,6 +108,25 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
                 Err(_) => false,
             }
         }
+        EditorCommand::ResolveOverwrite { clipIds } => {
+            // Drop-overwrite after a drag release. The moved clips were
+            // already committed by the preceding MOVE_CLIP in the same batch;
+            // this only resolves the neighbours now overlapping them.
+            match crate::timeline_ops::resolve_overwrite_clips(project, &clipIds) {
+                Ok(_) => {
+                    let end = project
+                        .clips
+                        .values()
+                        .map(|c| c.display.to)
+                        .fold(0.0_f64, f64::max);
+                    if let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) {
+                        seq.duration = seq.duration.max(end);
+                    }
+                    true
+                }
+                Err(_) => false,
+            }
+        }
         EditorCommand::RollClip {
             leftClipId,
             rightClipId,
