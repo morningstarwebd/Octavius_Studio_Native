@@ -212,6 +212,7 @@ pub fn commit_move_full(
                 &track_id,
                 &clips,
                 store.project.ui.playhead_time,
+                false,
             );
             let pos = r.position.max(0.0);
             snap_out = Some(MagneticSnapResult { position: pos, ..r });
