@@ -1,4 +1,4 @@
-﻿//! Phase 3 - Item 10 (Text): adapter contract, validation, gate, merge.
+//! Phase 3 - Item 10 (Text): adapter contract, validation, gate, merge.
 
 use octavius_core::fixtures::create_test_project;
 use octavius_core::model::{Project, ClipType, FontData, Track, TrackGroup, TrackType};
@@ -29,7 +29,7 @@ fn fixture_with_text_clip() -> (Project, String) {
         hidden: false,
         muted: false,
         clip_ids: vec![id.clone()],
-        paired_track_id: None,
+        paired_track_id: None, format: None,
     };
     p.tracks.insert("t1".to_string(), text_track);
     (p, id)
