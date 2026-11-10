@@ -16,6 +16,7 @@ import {
 import type { PreviewGuideState } from "../../scene/guides/types";
 import { computeTrimEdge } from "../trim-logic";
 import { planRippleDelete, applyRippleDeletePlan } from "../ripple-delete";
+import { planOverwriteCommands } from "../../timeline/timeline-overwrite";
 
 // ─── Reducer ──────────────────────────────────────────────────────────────────
 // Every case in EditorCommand must appear here. TypeScript's never check
@@ -1679,6 +1680,18 @@ export function reducer(state: Project, command: EditorCommand): Project {
         };
       }
       return { ...state, clips: newClips };
+    }
+
+    case "RESOLVE_OVERWRITE": {
+      // Drop-overwrite after a drag release. Resolve neighbours the moved
+      // link group landed on: fully covered -> delete; partial head/tail
+      // coverage -> trim; inside -> split in two. The Rust reducer applies
+      // the same algorithm natively (`resolve_overwrite_clips`), so both
+      // stores converge on the identical resolution.
+      const { clipIds } = command.payload;
+      const sub = planOverwriteCommands(state, clipIds);
+      if (sub.length === 0) return state;
+      return sub.reduce((acc, cmd) => reducer(acc, cmd), state);
     }
 
     case "RIPPLE_DELETE": {
