@@ -1,5 +1,6 @@
 import { useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import type { MediaDragPayload } from "@/components/shared/media-drop-contract";
+import { PREVIEW_TRACK_ID } from "../timeline/new-track-drop-resolver";
 
 export type { MediaDragPayload };
 
@@ -94,6 +95,26 @@ class PointerMediaDragSession {
     const x = options.x ?? 0;
     const y = options.y ?? 0;
     this.activeTargetId = null;
+    // Pre-warm the audio decode half of the A/V split — dropping a video on
+    // the timeline pays for this at drop-time otherwise (the companion lands
+    // almost instantly when the drag prewarmed it).
+    void (async () => {
+      try {
+        const { prewarmSplit } = await import("@/features/editor/utils/media-extraction");
+        const { preferredMediaSrc } = await import("@/features/editor/bridge/native-asset-url");
+        const fileType = String(payload.type ?? payload.fileType ?? payload.mediaType ?? "");
+        if (fileType.toLowerCase() !== "video") return;
+        const rawNative = payload.nativePath ?? payload.details?.nativePath ?? null;
+        const rawSrc = payload.src ?? payload.details?.src ?? "";
+        const url = preferredMediaSrc({
+          nativePath: typeof rawNative === "string" ? rawNative : null,
+          objectUrl: String(rawSrc ?? ""),
+        });
+        if (url) prewarmSplit(url);
+      } catch {
+        // best-effort only
+      }
+    })();
     this.snapshot = {
       status: "pending",
       payload,
@@ -200,12 +221,23 @@ class PointerMediaDragSession {
       return { zone: null, trackId: null, x, y };
     }
     const lane = element?.closest?.(TRACK_LANE_SELECTOR) ?? null;
-    return {
-      zone: "timeline",
-      trackId: lane?.getAttribute?.("data-track-id") ?? null,
-      x,
-      y,
-    };
+    if (lane) {
+      return {
+        zone: "timeline",
+        trackId: lane?.getAttribute?.("data-track-id") ?? null,
+        x,
+        y,
+      };
+    }
+    // The new-track ghost lane has no data-track-id (it is not a real track
+    // until committed). Dropping onto it must commit the preview lane — it
+    // is the only drop interpretation that produces the track. Without
+    // this, pointer drags can never land on the ghost.
+    const ghost = element?.closest?.("[data-preview-track]") ?? null;
+    if (ghost) {
+      return { zone: "timeline", trackId: PREVIEW_TRACK_ID, x, y };
+    }
+    return { zone: "timeline", trackId: null, x, y };
   }
 
   private elementFromPoint(x: number, y: number): Element | null {
