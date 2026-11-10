@@ -402,6 +402,10 @@ export function setTimelinePlaybackRate(rate: number): EditorCommand {
   return { type: "SET_PLAYBACK_RATE", payload: { rate } };
 }
 
+export function resolveOverwrite(clipIds: string[]): EditorCommand {
+  return { type: "RESOLVE_OVERWRITE", payload: { clipIds } };
+}
+
 export function rippleDelete(
   regions: { from: number; to: number }[],
   scope: { mode: "all-unlocked" } | { mode: "selected-tracks"; trackIds: string[] },
