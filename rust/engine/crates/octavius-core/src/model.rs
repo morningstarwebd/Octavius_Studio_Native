@@ -229,6 +229,20 @@ pub enum TrackGroup {
     Subtitle,
 }
 
+/// TS `Track["format"]` union. Present only on audio lanes; absent = stereo.
+/// Wire literals match TS and the Add Tracks dialog exactly.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum AudioTrackFormat {
+    #[serde(rename = "stereo")]
+    Stereo,
+    #[serde(rename = "mono")]
+    Mono,
+    #[serde(rename = "adaptive")]
+    Adaptive,
+    #[serde(rename = "5.1")]
+    FivePointOne,
+}
+
 /// TS `Track` (engine-core.ts:158). `clipIds` is authoritative membership;
 /// `pairedTrackId` pairs V↔A (never derived from names).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -250,6 +264,9 @@ pub struct Track {
     pub clip_ids: Vec<String>,
     #[serde(default)]
     pub paired_track_id: Option<String>,
+    /// Audio channel format on an audio lane (`stereo` default when absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<AudioTrackFormat>,
 }
 
 pub use crate::timebase::{SequenceTimebase, TimebaseError};
@@ -995,6 +1012,7 @@ pub fn create_empty_project(name: &str) -> Project {
         clip_ids: Vec::new(),
         // TS pairs by stable track identity, never by name (names are UI).
         paired_track_id: Some(audio_track_id.clone()),
+        format: None,
     };
     let audio_track = Track {
         id: audio_track_id.clone(),
@@ -1007,6 +1025,7 @@ pub fn create_empty_project(name: &str) -> Project {
         hidden: false,
         clip_ids: Vec::new(),
         paired_track_id: Some(video_track_id.clone()),
+        format: None,
     };
 
     let sequence = Sequence {
