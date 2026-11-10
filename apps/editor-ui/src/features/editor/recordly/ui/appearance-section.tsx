@@ -15,7 +15,7 @@ import {
 	PADDING_SCALE_FACTOR,
 } from "../defaults";
 import { normalizeCropRegion, resolveCanvasSize } from "../layout";
-import { resolveRecordingVideoSize } from "../../render/shared/screen-recording-evaluation";
+import { resolveRecordingVideoSize } from "../video-size";
 import {
 	ASPECT_RATIOS,
 	type AppearanceSettings,
