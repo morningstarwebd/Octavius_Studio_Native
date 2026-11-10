@@ -37,7 +37,7 @@ fn track(id: &str, name: &str, order: i32, locked: bool) -> Track {
         muted: false,
         hidden: false,
         clip_ids: Vec::new(),
-        paired_track_id: None,
+        paired_track_id: None, format: None,
     }
 }
 
