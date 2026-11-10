@@ -274,6 +274,19 @@ fn build_rack_impl(
         if !effect.enabled {
             continue;
         }
+        // UI bypass sentinel: the editor toggles an effect's bypass by writing
+        // `__muted: true` into `params`; treat it as disabled so the native
+        // rack honors the same bypass the UI shows (previously only the TS
+        // video-filter path honored it, so bypassed audio effects still
+        // processed natively).
+        if effect
+            .params
+            .get("__muted")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        {
+            continue;
+        }
         let params = &effect.params;
         let auto = auto_for(effect);
         let label = format!("{} (effect {})", effect.kind, effect.id);
@@ -500,7 +513,7 @@ fn build_rack_impl(
             }
             "stereo-tools" => Box::new(StereoTools),
             "speech-focus" => Box::new(SpeechFocus::new()),
-            "audio-saturation" => Box::new(Saturation::new()),
+            "audio-saturation" => Box::new(Saturation::with_mode(ps(params, "mode", "soft-clip"))),
             "multiband-compressor" => Box::new(MultibandCompressor::new(48000.0)),
             "scientific-filter" => Box::new(ScientificFilter::new()),
             "standalone-filter" => Box::new(StandaloneFilter::new(48000.0)),

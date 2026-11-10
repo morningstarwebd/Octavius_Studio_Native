@@ -296,7 +296,7 @@ fn best_alignment(expected: &[f32], actual: &[f32], max_lag: i64) -> (i64, f64) 
     // envelope (fades, onsets, automation) is what pins the alignment.
     let window = frames_of(expected).min(frames_of(actual));
     let a_frames = frames_of(actual);
-    let mut eval = |lag: i64, stride: usize| -> f64 {
+    let eval = |lag: i64, stride: usize| -> f64 {
         let mut sum_xy = 0.0f64;
         let mut sum_xx = 0.0f64;
         let mut sum_yy = 0.0f64;
@@ -320,7 +320,7 @@ fn best_alignment(expected: &[f32], actual: &[f32], max_lag: i64) -> (i64, f64) 
         }
     };
     let mut best = (0i64, f64::NEG_INFINITY);
-    let mut consider = |lag: i64, corr: f64, best: &mut (i64, f64)| {
+    let consider = |lag: i64, corr: f64, best: &mut (i64, f64)| {
         // AAC noise means two lags never tie exactly; treat anything within
         // 1e-3 as the same alignment and prefer the smaller |lag|.
         let better = corr > best.1 + 1e-3
@@ -366,7 +366,7 @@ fn audio_clip(
     track: &str,
     from_ms: f64,
     to_ms: f64,
-    src: &str,
+    _src: &str,
     details: Value,
 ) -> Clip {
     Clip {

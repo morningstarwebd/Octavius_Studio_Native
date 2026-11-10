@@ -634,11 +634,26 @@ impl Stage for LoudnessNormalize {
 /// block renders saw one per block. Persistent now.
 pub struct Saturation {
     tone: Biquad,
+    mode: String,
 }
 impl Saturation {
     pub fn new() -> Self {
+        Self::with_mode("soft-clip")
+    }
+    /// The waveshaper mode is a static, build-time constant (it changes the
+    /// topology of the shaping function, never mutates per block). Callers
+    /// that have the real parameter MUST pass it; unknown modes fall back to
+    /// `soft-clip` (the historical silent default).
+    pub fn with_mode(mode: impl Into<String>) -> Self {
+        let mode = mode.into();
+        let mode = match mode.as_str() {
+            "tube" | "tape" | "overdrive" | "hard-clip" | "foldback" | "bit-crush"
+            | "soft-clip" => mode,
+            _ => "soft-clip".to_string(),
+        };
         Self {
             tone: Biquad::new(BiquadType::LowPass, 12000.0, 0.7, 0.0, 48000.0),
+            mode,
         }
     }
 }
@@ -649,7 +664,7 @@ impl Default for Saturation {
 }
 impl Stage for Saturation {
     fn process(&mut self, buf: &mut StereoBuf, sr: f64, auto: &EffectAutomation, origin_frames: u64) {
-        let mode = ps(&EMPTY, "mode", "soft-clip");
+        let mode = self.mode.clone();
         // Drive/Bias are NOT animatable in the editor (no `animatable` flag, no
         // automation binding), so they stay build-time constants here.
         let drive = (auto.value2("drive", 20.0) / 100.0) as f32;

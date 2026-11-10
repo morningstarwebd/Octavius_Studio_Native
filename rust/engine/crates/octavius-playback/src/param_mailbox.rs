@@ -50,6 +50,18 @@ pub struct ParamMailbox {
     pub dropped_oldest: AtomicU64,
     /// Count of coalesced (same-slot) rewrites (diagnostic).
     pub coalesced: AtomicU64,
+    /// Count of publishes dropped because their revision was older than the
+    /// slot's pending entry (out-of-order publish between two control
+    /// threads — the older one loses).
+    pub dropped_stale: AtomicU64,
+    /// Count of non-finite values rejected at publish time (never reach the
+    /// rack — keeps NaN/inf out of the DSP forever).
+    pub dropped_nonfinite: AtomicU64,
+    /// Shadow of the LATEST published value per slot. Never drained; used by
+    /// the worker to re-seed a freshly adopted rack with the user's latest
+    /// gesture — otherwise an adoption can revert a mailbox edit that raced
+    /// the render (the pending map was already drained into the old rack).
+    latest: Mutex<HashMap<ParamSlot, f64>>,
 }
 
 impl ParamMailbox {
@@ -60,12 +72,22 @@ impl ParamMailbox {
             capacity: capacity.max(1),
             dropped_oldest: AtomicU64::new(0),
             coalesced: AtomicU64::new(0),
+            dropped_stale: AtomicU64::new(0),
+            dropped_nonfinite: AtomicU64::new(0),
+            latest: Mutex::new(HashMap::with_capacity(64)),
         }
     }
 
     /// Publish a new value for `slot`. Returns the revision this publish
     /// carries (freshness marker used for diagnostics/acceptance asserts).
+    /// Non-finite values are rejected: nothing is stored and the current
+    /// revision is returned unchanged. A publish is NEVER allowed to
+    /// overwrite a newer pending entry for the same slot.
     pub fn set(&self, slot: ParamSlot, value: f64) -> u64 {
+        if !value.is_finite() {
+            self.dropped_nonfinite.fetch_add(1, Ordering::Relaxed);
+            return self.revision.load(Ordering::Acquire);
+        }
         let rev = self.revision.fetch_add(1, Ordering::AcqRel) + 1;
         let mut g = match self.inner.lock() {
             Ok(g) => g,
@@ -73,10 +95,20 @@ impl ParamMailbox {
         };
         match g.get_mut(&slot) {
             Some(entry) => {
+                // Out-of-order publish guard: a revision may arrive at the
+                // lock after a newer one already landed. The newer pending
+                // entry wins; the older publish is dropped (never applied).
+                if entry.revision > rev {
+                    self.dropped_stale.fetch_add(1, Ordering::Relaxed);
+                    return rev;
+                }
                 // Coalesce same-slot publishes: newest revision supersedes.
                 entry.value = value;
                 entry.revision = rev;
                 self.coalesced.fetch_add(1, Ordering::Relaxed);
+                drop(g);
+                self.record_latest(&slot, value);
+                return rev;
             }
             None => {
                 if g.len() >= self.capacity {
@@ -89,10 +121,41 @@ impl ParamMailbox {
                         self.dropped_oldest.fetch_add(1, Ordering::Relaxed);
                     }
                 }
-                g.insert(slot, PendingParam { revision: rev, value });
+                g.insert(slot.clone(), PendingParam { revision: rev, value });
+                drop(g);
+                self.record_latest(&slot, value);
             }
         }
         rev
+    }
+
+    fn record_latest(&self, slot: &ParamSlot, value: f64) {
+        let mut g = match self.latest.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        if g.len() >= self.capacity {
+            // Bounded shadow: drop an arbitrary (oldest-loaded) entry; an
+            // eviction loses the re-seed for one param until its next edit.
+            if let Some(k) = g.keys().next().cloned() {
+                g.remove(&k);
+            }
+        }
+        g.insert(slot.clone(), value);
+    }
+
+    /// Snapshot of the LATEST published values for one clip (never drains
+    /// anything). Used by the worker to re-seed a freshly adopted rack with
+    /// the user's latest gesture, closing the Lane A × Lane B race.
+    pub fn latest_for_clip(&self, clip_id: &str) -> Vec<(ParamSlot, f64)> {
+        let g = match self.latest.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        g.iter()
+            .filter(|(s, _)| s.clip_id == clip_id)
+            .map(|(s, v)| (s.clone(), *v))
+            .collect()
     }
 
     /// Drain every pending slot (worker-side; called once per block).
@@ -102,6 +165,58 @@ impl ParamMailbox {
             Err(p) => p.into_inner(),
         };
         g.drain().collect()
+    }
+
+    /// Test-only: publish with an explicit (possibly stale) revision,
+    /// reproducing the two-control-thread interleaving where the older
+    /// revision lands at the lock after the newer one.
+    #[cfg(test)]
+    pub(crate) fn set_with_forced_revision(&self, slot: &ParamSlot, value: f64, rev: u64) {
+        if !value.is_finite() {
+            self.dropped_nonfinite.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        let mut g = match self.inner.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        match g.get_mut(slot) {
+            Some(entry) => {
+                if entry.revision > rev {
+                    self.dropped_stale.fetch_add(1, Ordering::Relaxed);
+                    return;
+                }
+                entry.value = value;
+                entry.revision = rev;
+
+                self.coalesced.fetch_add(1, Ordering::Relaxed);
+            }
+            None => {
+                g.insert(slot.clone(), PendingParam { revision: rev, value });
+            }
+        }
+    }
+
+    /// Drain at most `limit` pending slots (worker-side; called once per
+    /// block). The remaining slots stay pending for the next block. Used to
+    /// bound per-block mailbox work — a burst of >64 edits drains over the
+    /// following blocks instead of hogging one boundary (they were coalesced
+    /// per slot on publish anyway).
+    pub fn drain_capped(&self, limit: usize) -> Vec<(ParamSlot, PendingParam)> {
+        let limit = limit.max(1);
+        let mut g = match self.inner.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        if g.len() <= limit {
+            return g.drain().collect();
+        }
+        // Take an arbitrary subset (HashMap order) — every slot drains within
+        // the next ceil(pending / limit) blocks; order does not matter.
+        let keys: Vec<ParamSlot> = g.keys().take(limit).cloned().collect();
+        keys.into_iter()
+            .map(|k| (k.clone(), g.remove(&k).expect("key collected from the map")))
+            .collect()
     }
 
     /// Peek at the number of pending slots without disturbing them.
@@ -127,6 +242,13 @@ impl ParamMailbox {
 /// | speech-focus | amount, clarity, backgroundSuppression | — | 0 | per-128-block (by design) | yes | biquads rebuilt per internal 128 f; compressor state persists |
 /// | fft-filter | lowGainDb, midGainDb, highGainDb, mix | window/hop (fixed) | 1024 f + 256 absorbed by P+HOP pipeline | STFT window fill | yes | STFT overlap/history persists |
 /// | dereverb | reductionDb, rt60, mix | — | 1024 f | PSD history warm-up | yes | STFT + estimate history persists |
+/// | amplify-gain | gainDb, leftGainDb, rightGainDb, channelLink | — | 0 | 0 | static | stateless gain stage |
+/// | noise-gate / expander / gate-expander | thresholdDb, rangeDb, attackMs, releaseMs, holdMs, hysteresisDb, ratio | — | 0 | per-ms | yes | env/hold state persists |
+/// | de-esser | freqHz, thresholdDb, reductionDb, attackMs, releaseMs | bandwidthOct (silent without freq change) | 0 | per-block | yes | detector biquads + env persist |
+/// | de-hum | reductionDb | baseFreq, harmonics, notchQ (topology) | 0 | IIR notch chain | static | notches persist; blend is per-block |
+/// | channel-mixer | leftFromLeftPct, leftFromRightPct, rightFromLeftPct, rightFromRightPct, invertLeft, invertRight | — | 0 | 0 | yes | stateless routing |
+/// | stereo-tools | monoFold, swapChannels, invertPhaseL, invertPhaseR, widthPct, pan | — | 0 | 0 | yes | M/S math per block, no state |
+/// | audio-saturation | drive, bias, toneHz, mixPct, outputGainDb | mode (waveshaper topology) | 0 | 0 | static | tone Biquad z-state persists |
 /// | noise-reduction | (not migrated — fallback) | all | n/a | n/a | no (fallback) | see report |
 /// | de-click | (not migrated — fallback) | all | n/a | n/a | no (fallback) | see report |
 /// | pitch-shift / time-stretch | (not migrated) | all | n/a | n/a | no (fallback) | see report |
@@ -148,6 +270,51 @@ pub enum ParamCap {
 /// build-time constants, measurement injection, or whole-buffer-only DSP).
 pub fn param_capability(effect_kind: &str, param: &str) -> ParamCap {
     match effect_kind {
+        // ── Gain-class & dynamics scalars (2026-11-10 enumeration) ────────
+        // Scalar coefficients recomputed per block, persistent envelope/z
+        // state, no topology rebuild — same class as the compressor entry.
+        "amplify-gain" => match param {
+            "gainDb" | "leftGainDb" | "rightGainDb" | "channelLink" => ParamCap::Continuous,
+            _ => ParamCap::Structural,
+        },
+        "noise-gate" | "expander" | "gate-expander" => match param {
+            "thresholdDb" | "rangeDb" | "attackMs" | "releaseMs" | "holdMs" | "hysteresisDb" | "ratio" => {
+                ParamCap::Continuous
+            }
+            _ => ParamCap::Structural,
+        },
+        "de-esser" => match param {
+            // freqHz re-coeffs the detector banks (z-state persists per src).
+            // bandwidthOct re-coeffs ONLY when freq moves in the current
+            // backend — a bandwidth-only edit would be swallowed silently.
+            "freqHz" | "thresholdDb" | "reductionDb" | "attackMs" | "releaseMs" => {
+                ParamCap::Continuous
+            }
+            _ => ParamCap::Structural, // bandwidthOct (silent dead edit), redesign params
+        },
+        "de-hum" => match param {
+            // Only reductionDb touches the per-block blend; the notch chain is
+            // built at construction (baseFreq/harmonics/notchQ are topology).
+            "reductionDb" => ParamCap::Continuous,
+            _ => ParamCap::Structural,
+        },
+        "channel-mixer" => match param {
+            "leftFromLeftPct" | "leftFromRightPct" | "rightFromLeftPct" | "rightFromRightPct"
+            | "invertLeft" | "invertRight" => ParamCap::Continuous,
+            _ => ParamCap::Structural,
+        },
+        "stereo-tools" => match param {
+            "monoFold" | "swapChannels" | "invertPhaseL" | "invertPhaseR" | "widthPct" | "pan" => {
+                ParamCap::Continuous
+            }
+            _ => ParamCap::Structural,
+        },
+        "audio-saturation" => match param {
+            // toneHz re-coeffs the persistent tone Biquad; mixPct/outGain are
+            // per-block scalars; drive/bias are per-call scalars (d, bias).
+            "drive" | "bias" | "toneHz" | "mixPct" | "outputGainDb" => ParamCap::Continuous,
+            _ => ParamCap::Structural, // mode (waveshaper topology)
+        },
         "parametric-eq" | "bass-treble" => match param {
             "hpfFreq" | "hpfQ" => ParamCap::Continuous,
             "lowShelfFreq" | "lowShelfGain" | "lowShelfQ" => ParamCap::Continuous,
@@ -179,10 +346,15 @@ pub fn param_capability(effect_kind: &str, param: &str) -> ParamCap {
             _ => ParamCap::Structural, // roomSize/decay/damping/preDelay build the IR
         },
         "delay" => match param {
-            "timeMs" | "feedbackPct" | "wetPct" | "dryPct" | "mixPct" | "lowCutHz" | "highCutHz" => {
+            // `timeMs` is NOT Continuous: a linear slew over the delay line is
+            // a pitch-shifter, and the mailbox has no jump+crossfade class
+            // for distance params yet. Structural until the jump class lands
+            // (the fallback-swap machinery is the future carrier — see
+            // row `delay.timeMs` in docs/system_INFO/AUDIO_PARAM_CLASSIFICATION.md).
+            "feedbackPct" | "wetPct" | "dryPct" | "mixPct" | "lowCutHz" | "highCutHz" => {
                 ParamCap::Continuous
             }
-            _ => ParamCap::Structural, // pingPong (routing topology)
+            _ => ParamCap::Structural, // timeMs (see above), pingPong (routing topology)
         },
         "chorus" => match param {
             "rateHz" | "mixPct" => ParamCap::Continuous,
@@ -301,14 +473,71 @@ mod tests {
     }
 
     #[test]
+    fn nonfinite_values_are_rejected_and_counted() {
+        let mb = ParamMailbox::new(16);
+        let slot = || ParamSlot { clip_id: "c".into(), effect_id: "e".into(), param: "x".into() };
+        let rev_before = mb.revision();
+        mb.set(slot(), f64::NAN);
+        mb.set(slot(), f64::INFINITY);
+        mb.set(slot(), f64::NEG_INFINITY);
+        assert_eq!(mb.pending_len(), 0);
+        assert_eq!(mb.revision(), rev_before, "non-finite publish must not advance the revision");
+        assert_eq!(mb.dropped_nonfinite.load(std::sync::atomic::Ordering::Relaxed), 3);
+    }
+
+    #[test]
+    fn out_of_order_publish_cannot_overwrite_newer_entry() {
+        // Reproduce the two-control-thread interleaving: slot published with
+        // rev 6 first (newer), then rev 5 lands late (older). The older
+        // publish must be dropped, not overwrite the newer one.
+        let mb = ParamMailbox::new(16);
+        let slot = ParamSlot { clip_id: "c".into(), effect_id: "e".into(), param: "x".into() };
+        let r6 = mb.set(slot.clone(), 2.0); // newest real publish
+        assert_eq!(r6, 1);
+        mb.set_with_forced_revision(&slot, 1.0, 0); // older publish lands late
+        let got = mb.drain();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].1.value, 2.0, "stale publish must not clobber the newer pending entry");
+        assert_eq!(mb.dropped_stale.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn drain_capped_leaves_remainder_pending() {
+        let mb = ParamMailbox::new(256);
+        for i in 0..100 {
+            mb.set(
+                ParamSlot { clip_id: "c".into(), effect_id: "e".into(), param: format!("p{i}") },
+                i as f64,
+            );
+        }
+        let first = mb.drain_capped(64);
+        assert_eq!(first.len(), 64);
+        assert_eq!(mb.pending_len(), 36);
+        let second = mb.drain_capped(64);
+        assert_eq!(second.len(), 36);
+        assert_eq!(mb.pending_len(), 0);
+    }
+
+    #[test]
     fn freshness_marker_monotonically_increases() {
         let mb = ParamMailbox::new(16);
         let r1 = mb.revision();
-        mb.set(
-            ParamSlot { clip_id: "c1".into(), effect_id: "e1".into(), param: "x".into() },
-            1.0,
-        );
+        let slot = ParamSlot { clip_id: "c1".into(), effect_id: "e1".into(), param: "gainDb".into() };
+        mb.set(slot.clone(), 1.0);
+        mb.set(slot.clone(), 2.0);
         assert!(mb.revision() > r1);
+        // Latest-value shadow survives drain and keeps the coalesced winner.
+        assert_eq!(mb.latest_for_clip("c1").len(), 1);
+        assert_eq!(mb.latest_for_clip("c1")[0].1, 2.0);
+        let _ = mb.drain();
+        assert_eq!(
+            mb.latest_for_clip("c1")[0].1,
+            2.0,
+            "latest shadow is not drained with the pending map"
+        );
+        // A stale forced revision never reaches the shadow.
+        mb.set_with_forced_revision(&slot, 5.0, 0);
+        assert_eq!(mb.latest_for_clip("c1")[0].1, 2.0);
     }
 
     #[test]
@@ -323,7 +552,9 @@ mod tests {
         assert_eq!(param_capability("graphic-eq", "b31"), ParamCap::Structural);
         assert_eq!(param_capability("chorus", "rateHz"), ParamCap::Continuous);
         assert_eq!(param_capability("chorus", "depthPct"), ParamCap::Structural);
-        assert_eq!(param_capability("delay", "timeMs"), ParamCap::Continuous);
+        // timeMs went Structural in 2026-11-10 (no mailbox jump class).
+        // See AUDIO_PARAM_CLASSIFICATION.md §10 and the TODO at the whitelist.
+        assert_eq!(param_capability("delay", "timeMs"), ParamCap::Structural);
         assert_eq!(param_capability("delay", "pingPong"), ParamCap::Structural);
         assert_eq!(param_capability("flanger", "depthPct"), ParamCap::Continuous);
         assert_eq!(param_capability("phaser", "stages"), ParamCap::Structural);
@@ -348,5 +579,33 @@ mod tests {
         assert_eq!(param_capability("noise-reduction", "amountDb"), ParamCap::Structural);
         assert_eq!(param_capability("de-click", "maxClickMs"), ParamCap::Structural);
         assert_eq!(param_capability("pitch-shift", "semitones"), ParamCap::Structural);
+        // ── 2026-11-10 enumeration: gain-class & dynamics scalars ───────
+        assert_eq!(param_capability("amplify-gain", "gainDb"), ParamCap::Continuous);
+        assert_eq!(param_capability("amplify-gain", "leftGainDb"), ParamCap::Continuous);
+        assert_eq!(param_capability("amplify-gain", "rightGainDb"), ParamCap::Continuous);
+        assert_eq!(param_capability("amplify-gain", "channelLink"), ParamCap::Continuous);
+        // measurement-injected gains are build-time — Structural
+        assert_eq!(param_capability("normalize", "targetPeakDb"), ParamCap::Structural);
+        assert_eq!(param_capability("normalize", "__measuredPeakDb"), ParamCap::Structural);
+        assert_eq!(param_capability("noise-gate", "thresholdDb"), ParamCap::Continuous);
+        assert_eq!(param_capability("expander", "rangeDb"), ParamCap::Continuous);
+        assert_eq!(param_capability("gate-expander", "holdMs"), ParamCap::Continuous);
+        assert_eq!(param_capability("gate-expander", "hysteresisDb"), ParamCap::Continuous);
+        assert_eq!(param_capability("de-esser", "freqHz"), ParamCap::Continuous);
+        assert_eq!(param_capability("de-esser", "reductionDb"), ParamCap::Continuous);
+        // bandwidth change without freq change is swallowed silently — Structural
+        assert_eq!(param_capability("de-esser", "bandwidthOct"), ParamCap::Structural);
+        assert_eq!(param_capability("de-hum", "reductionDb"), ParamCap::Continuous);
+        assert_eq!(param_capability("de-hum", "baseFreq"), ParamCap::Structural);
+        assert_eq!(param_capability("channel-mixer", "leftFromRightPct"), ParamCap::Continuous);
+        assert_eq!(param_capability("channel-mixer", "invertLeft"), ParamCap::Continuous);
+        assert_eq!(param_capability("stereo-tools", "widthPct"), ParamCap::Continuous);
+        assert_eq!(param_capability("stereo-tools", "swapChannels"), ParamCap::Continuous);
+        assert_eq!(param_capability("audio-saturation", "drive"), ParamCap::Continuous);
+        assert_eq!(param_capability("audio-saturation", "toneHz"), ParamCap::Continuous);
+        assert_eq!(param_capability("audio-saturation", "outputGainDb"), ParamCap::Continuous);
+        // mode is the waveshaper topology — Structural
+        assert_eq!(param_capability("audio-saturation", "mode"), ParamCap::Structural);
+        assert_eq!(param_capability("delay", "feedbackPct"), ParamCap::Continuous);
     }
 }
