@@ -13,7 +13,7 @@ import {
   type Clip,
 } from "../engine/engine-core";
 import { setSelection, splitClip } from "../engine/commands";
-import { computeTrackForwardSelection } from "../engine/track-select";
+import { trackForwardSelection } from "../engine/track-forward-selection";
 import { startClipTrimDrag } from "./timeline-trim-handler";
 
 interface ClipInteractionsParams {
@@ -111,12 +111,14 @@ export function useTimelineClipInteractions({
         const state = engineStore.getState();
         const clip = state.clips[clipId];
         if (!clip) return;
-        const ids = computeTrackForwardSelection(state, {
-          anchorClipId: clipId,
-          originTimeMs: 0,
-          allTracks: e.shiftKey,
-        });
-        if (ids.length > 0) dispatch(setSelection(ids));
+        void (async () => {
+          const ids = await trackForwardSelection(state, {
+            anchorClipId: clipId,
+            originTimeMs: 0,
+            allTracks: e.shiftKey,
+          });
+          if (ids.length > 0) dispatch(setSelection(ids));
+        })();
       } else if (activeTool === "razor") {
         const clip = engineStore.getState().clips[clipId];
         if (!clip) return;
