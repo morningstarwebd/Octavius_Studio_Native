@@ -99,9 +99,16 @@ export const AppliedEffectRow: React.FC<AppliedEffectRowProps> = ({
 
   const handleParamChange = useCallback(
     (key: string, value: unknown) => {
-      applyParamChanges([{ key, value }]);
+      // Numbers ride the coalescer (≤1 dispatch per frame, one undo entry per
+      // drag). Bools/strings/colors/selects are discrete actions — dispatch
+      // directly.
+      if (typeof value === "number") {
+        handleGestureChange(key, value as number);
+      } else {
+        applyParamChanges([{ key, value }]);
+      }
     },
-    [applyParamChanges]
+    [applyParamChanges, handleGestureChange]
   );
 
   const handleToggleMute = useCallback(() => {

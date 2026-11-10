@@ -1,0 +1,294 @@
+{
+  "defender": "active (exclusion not permitted)",
+  "fixture": {
+    "geometry": "60.000 s stereo @ 48 kHz, 2_880_000 frames/clip, DSP quantum 128 frames",
+    "rows": [
+      {
+        "blocks": 22500,
+        "capacity": 1024,
+        "high_water": 1024,
+        "label": "fallback(reverb) ring=8 ",
+        "underruns": 0,
+        "wall_s": 21.5959242,
+        "worker_max_us": 12076.8,
+        "worker_mean_us": 797.2223688888888,
+        "worker_p50_us": 15.3,
+        "worker_p95_us": 6155.3,
+        "worker_p99_us": 6799.2
+      },
+      {
+        "blocks": 22500,
+        "capacity": 2048,
+        "high_water": 2048,
+        "label": "fallback(reverb) ring=16",
+        "underruns": 0,
+        "wall_s": 20.0081554,
+        "worker_max_us": 55010.6,
+        "worker_mean_us": 804.0626133333333,
+        "worker_p50_us": 15.2,
+        "worker_p95_us": 6100.1,
+        "worker_p99_us": 6946.5
+      },
+      {
+        "blocks": 22500,
+        "capacity": 1024,
+        "high_water": 1024,
+        "label": "live(peq+comp)  ring=8 ",
+        "underruns": 0,
+        "wall_s": 4.0324134,
+        "worker_max_us": 105.4,
+        "worker_mean_us": 10.989635555555555,
+        "worker_p50_us": 8.2,
+        "worker_p95_us": 24.8,
+        "worker_p99_us": 57.5
+      },
+      {
+        "blocks": 22500,
+        "capacity": 2048,
+        "high_water": 2048,
+        "label": "live(peq+comp)  ring=16",
+        "underruns": 0,
+        "wall_s": 2.2561337,
+        "worker_max_us": 224.8,
+        "worker_mean_us": 9.68133777777778,
+        "worker_p50_us": 8.1,
+        "worker_p95_us": 13.7,
+        "worker_p99_us": 50.8
+      }
+    ]
+  },
+  "hardware": {
+    "cores": 8,
+    "cpu": "Intel64 Family 6 Model 165 Stepping 2, GenuineIntel",
+    "ram_gb": 7.84
+  },
+  "param_update_latencies_n5": [
+    {
+      "clip_duration_s": 5.0,
+      "max_us": 4.5,
+      "min_us": 4.0,
+      "n": 5,
+      "p50_us": 4.2,
+      "p95_us": 4.5
+    },
+    {
+      "clip_duration_s": 30.0,
+      "max_us": 39.6,
+      "min_us": 6.7,
+      "n": 5,
+      "p50_us": 7.3,
+      "p95_us": 39.6
+    },
+    {
+      "clip_duration_s": 60.0,
+      "max_us": 9.0,
+      "min_us": 4.1,
+      "n": 5,
+      "p50_us": 4.2,
+      "p95_us": 9.0
+    }
+  ],
+  "per_effect_us_10s_silence": [
+    {
+      "block_mean_us": 0.28053333333333336,
+      "block_p50_us": 0.3,
+      "block_p95_us": 0.4,
+      "block_p99_us": 0.4,
+      "kind": "amplify-gain",
+      "total_us": 1303.0
+    },
+    {
+      "block_mean_us": 1.5227466666666667,
+      "block_p50_us": 1.2,
+      "block_p95_us": 2.0,
+      "block_p99_us": 2.2,
+      "kind": "noise-gate",
+      "total_us": 5997.0
+    },
+    {
+      "block_mean_us": 1.1893333333333334,
+      "block_p50_us": 1.2,
+      "block_p95_us": 1.2,
+      "block_p99_us": 1.8,
+      "kind": "expander",
+      "total_us": 4641.0
+    },
+    {
+      "block_mean_us": 1.7702666666666667,
+      "block_p50_us": 1.9,
+      "block_p95_us": 2.0,
+      "block_p99_us": 2.1,
+      "kind": "gate-expander",
+      "total_us": 6977.0
+    },
+    {
+      "block_mean_us": 2.462613333333333,
+      "block_p50_us": 2.4,
+      "block_p95_us": 3.1,
+      "block_p99_us": 3.3,
+      "kind": "de-esser",
+      "total_us": 9598.0
+    },
+    {
+      "block_mean_us": 3.43928,
+      "block_p50_us": 3.4,
+      "block_p95_us": 3.5,
+      "block_p99_us": 3.7,
+      "kind": "de-hum",
+      "total_us": 13248.0
+    },
+    {
+      "block_mean_us": 0.43749333333333335,
+      "block_p50_us": 0.4,
+      "block_p95_us": 0.5,
+      "block_p99_us": 0.5,
+      "kind": "channel-mixer",
+      "total_us": 1906.0
+    },
+    {
+      "block_mean_us": 0.37938666666666665,
+      "block_p50_us": 0.4,
+      "block_p95_us": 0.5,
+      "block_p99_us": 0.5,
+      "kind": "stereo-tools",
+      "total_us": 1667.0
+    },
+    {
+      "block_mean_us": 2.2538400000000003,
+      "block_p50_us": 1.9,
+      "block_p95_us": 3.4,
+      "block_p99_us": 3.6,
+      "kind": "audio-saturation",
+      "total_us": 8805.0
+    },
+    {
+      "block_mean_us": 1.6351466666666667,
+      "block_p50_us": 1.6,
+      "block_p95_us": 1.7,
+      "block_p99_us": 1.7,
+      "kind": "parametric-eq",
+      "total_us": 6475.0
+    },
+    {
+      "block_mean_us": 1.6914666666666667,
+      "block_p50_us": 1.7,
+      "block_p95_us": 1.8,
+      "block_p99_us": 1.9,
+      "kind": "bass-treble",
+      "total_us": 6694.0
+    },
+    {
+      "block_mean_us": 38.936746666666664,
+      "block_p50_us": 37.3,
+      "block_p95_us": 46.0,
+      "block_p99_us": 65.5,
+      "kind": "graphic-eq",
+      "total_us": 146402.0
+    },
+    {
+      "block_mean_us": 2.77024,
+      "block_p50_us": 2.7,
+      "block_p95_us": 2.7,
+      "block_p99_us": 4.4,
+      "kind": "compressor",
+      "total_us": 10746.0
+    },
+    {
+      "block_mean_us": 3.17984,
+      "block_p50_us": 3.0,
+      "block_p95_us": 3.8,
+      "block_p99_us": 4.1,
+      "kind": "limiter",
+      "total_us": 12149.0
+    },
+    {
+      "block_mean_us": 11918.056293333333,
+      "block_p50_us": 11487.2,
+      "block_p95_us": 14409.3,
+      "block_p99_us": 18252.8,
+      "kind": "reverb",
+      "total_us": 44694517.0
+    },
+    {
+      "block_mean_us": 453.04338666666666,
+      "block_p50_us": 549.3,
+      "block_p95_us": 633.1,
+      "block_p99_us": 701.5,
+      "kind": "delay",
+      "total_us": 1699364.0
+    },
+    {
+      "block_mean_us": 95.51301333333333,
+      "block_p50_us": 95.1,
+      "block_p95_us": 124.4,
+      "block_p99_us": 145.4,
+      "kind": "chorus",
+      "total_us": 358487.0
+    },
+    {
+      "block_mean_us": 95.71373333333334,
+      "block_p50_us": 96.6,
+      "block_p95_us": 124.2,
+      "block_p99_us": 141.4,
+      "kind": "flanger",
+      "total_us": 359214.0
+    },
+    {
+      "block_mean_us": 32.388,
+      "block_p50_us": 30.4,
+      "block_p95_us": 43.6,
+      "block_p99_us": 64.4,
+      "kind": "phaser",
+      "total_us": 121855.0
+    },
+    {
+      "block_mean_us": 21.511200000000002,
+      "block_p50_us": 19.4,
+      "block_p95_us": 34.4,
+      "block_p99_us": 43.2,
+      "kind": "multiband-compressor",
+      "total_us": 81050.0
+    },
+    {
+      "block_mean_us": 1.9010933333333333,
+      "block_p50_us": 1.7,
+      "block_p95_us": 2.4,
+      "block_p99_us": 2.5,
+      "kind": "scientific-filter",
+      "total_us": 7463.0
+    },
+    {
+      "block_mean_us": 0.77048,
+      "block_p50_us": 0.8,
+      "block_p95_us": 0.8,
+      "block_p99_us": 0.8,
+      "kind": "standalone-filter",
+      "total_us": 3064.0
+    },
+    {
+      "block_mean_us": 3.7485066666666667,
+      "block_p50_us": 3.7,
+      "block_p95_us": 3.8,
+      "block_p99_us": 6.0,
+      "kind": "tube-compressor",
+      "total_us": 14402.0
+    },
+    {
+      "block_mean_us": 17.889813333333333,
+      "block_p50_us": 16.9,
+      "block_p95_us": 27.4,
+      "block_p99_us": 32.0,
+      "kind": "loudness-normalize",
+      "total_us": 67441.0
+    },
+    {
+      "block_mean_us": 7.21872,
+      "block_p50_us": 7.0,
+      "block_p95_us": 7.4,
+      "block_p99_us": 11.7,
+      "kind": "speech-focus",
+      "total_us": 27277.0
+    }
+  ],
+  "profile": "release"
+}

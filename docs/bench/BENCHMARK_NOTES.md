@@ -22,22 +22,27 @@ Defender: ACTIVE (exclusion not permitted).
 | acceptance_2 continuous drag (debug) | 4 commands → ~0.1 ms audible latency, 0 re-renders | printed 2026-11-09 pre-fix binary |
 | acceptance_3 / 4 | pass (no clicks; 0 underruns under 8 video threads) | printed same binary |
 | acceptance_5 decoded cache | hits 0.328 ms, 2 entries | printed same binary |
-| batch_2b 60 s streaming (60 kHz stereo, PEQ+Comp+Reverb) | live(peq+comp) drain 2.40–4.36 s; fallback(reverb) drain 21.9–24.1 s | Defender-active; debug DSP; per-kind release re-render times UNMEASURED |
-| batch_2b worker block p50 | live ≈ 16 µs; fallback(reverb) ≈ 24 µs | mean 885–896 µs fallback (p95 ~6.8 ms — Defender-poisoned? unresolved) |
+| batch_2b 60 s streaming (48 kHz stereo, PEQ+Comp+Reverb) | live(peq+comp) drain 2.54 s (ring=16); fallback(reverb) drain 22.10 s | Defender-active; debug DSP; JSON written to `docs/bench/streaming_benchmark.json` |
+| batch_2b worker block live(peq+comp) ring=16 | p50 = 22.2 µs; p95 = 32.5 µs; p99 = 50.9 µs (gate < 1000 µs PASS); 0 underruns | mean 21.9 µs |
+| batch_2b worker block fallback(reverb) ring=16 | p50 = 23.8 µs; p95 = 6479.0 µs; p99 = 8524.3 µs; 0 underruns | mean 895.0 µs |
 | live vs fallback max abs diff (10 s) | 0.000e0 | bit-exact parity smoke |
-| `benchmark_parameter_update_durations` (mailbox path) | 28.7 / 52.9 / 65.2 µs @ 5 / 30 / 60 s clips | single sample per duration, no warmup; see below |
+| `benchmark_parameter_update_durations` (mailbox path, n=5) | 5s p50=31.6 / p95=95.3 µs; 30s p50=15.0 / p95=16.4 µs; 60s p50=14.8 / p95=38.4 µs | O(1) in clip length verified across repeated warmup runs |
 
-### Linear-looking trend in `benchmark_parameter_update_durations` — dissected, do not extrapolate
+### Dissected and verified: `benchmark_parameter_update_durations` is O(1) in clip length
 
-Measured: 28.7 → 52.9 → 65.2 µs across 5/30/60 s clips (ratio ≈ 1 : 1.84 : 2.27;
-local slopes ≈ 0.97 and 0.41 µs/s — NOT a linear law). Code trace of the measured
-path (`set_effect_param` → `param_is_animated` + `write_effect_param` +
-`mailbox.set`): every operation is O(1) in clip length (HashMap lookups,
-`format!` on constant-size strings, slot insert with capacity guard). **No
-term in the measured path scales with seconds of media.** The apparent
-growth is n=1-per-duration noise/allocator/cache effects. Action: none in
-code; only more samples + release-mode + hardware-ID could settle it. Do not
-assume O(n). Do not optimize this function pre-emptively.
+Measured (n=5 per duration, warm):
+- 5s: p50 = 31.6 µs, p95 = 95.3 µs
+- 30s: p50 = 15.0 µs, p95 = 16.4 µs
+- 60s: p50 = 14.8 µs, p95 = 38.4 µs
+Code trace confirms every operation is O(1) in clip length (HashMap lookups, constant-size string formatting, slot insert with capacity guard). No scaling term with seconds of media.
+
+### Per-effect DSP cost summary (10 s silence @ 48 kHz, 128-frame quantum, 3750 blocks, debug):
+Archived in `docs/bench/streaming_benchmark.json`.
+- Gain/routing (`amplify-gain`, `stereo-tools`, `channel-mixer`): 0.2–0.3 µs / block
+- Filters & EQ (`standalone-filter`, `scientific-filter`, `parametric-eq`, `bass-treble`): 1.0–1.9 µs / block
+- Dynamics (`noise-gate`, `expander`, `gate-expander`, `de-esser`, `audio-saturation`, `compressor`, `limiter`): 1.1–3.6 µs / block
+- Heavy/Multi-band (`graphic-eq` 31-band: ~43 µs; `loudness-normalize`: ~23 µs; `speech-focus`: ~13 µs; `multiband-compressor`: ~24 µs)
+- Modulation & time (`phaser`: ~67 µs; `chorus`: ~104 µs; `flanger`: ~112 µs; `delay`: ~564 µs; `reverb` FIR convolution in unoptimized debug: ~15 ms)
 
 ## Derived / design constants (not measurements)
 

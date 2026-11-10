@@ -126,7 +126,11 @@ export const FxSliderValue: React.FC<{
 	disabled?: boolean;
 	resetValue?: number;
 	onChange: (v: number) => void;
-}> = ({ value, min, max, step, unit, disabled, resetValue, onChange }) => (
+	/** Opens an undo/gesture batch — pointer-down on the slider. */
+	onGestureBegin?: () => void;
+	/** Closes the batch — pointer commit on the slider; blur of the input. */
+	onGestureEnd?: () => void;
+}> = ({ value, min, max, step, unit, disabled, resetValue, onChange, onGestureBegin, onGestureEnd }) => (
 	<>
 		<div className="flex-1 min-w-0">
 			<Slider
@@ -136,6 +140,8 @@ export const FxSliderValue: React.FC<{
 				step={step}
 				disabled={disabled}
 				onValueChange={([v]) => !disabled && onChange(v)}
+				onPointerDown={() => onGestureBegin?.()}
+				onValueCommit={() => onGestureEnd?.()}
 				className="h-0.5"
 			/>
 		</div>
@@ -147,6 +153,8 @@ export const FxSliderValue: React.FC<{
 			max={max}
 			step={step}
 			disabled={disabled}
+			onFocus={() => onGestureBegin?.()}
+			onBlur={() => onGestureEnd?.()}
 			onChange={(e) => {
 				const v = Number.parseFloat(e.target.value);
 				if (!Number.isNaN(v)) onChange(v);

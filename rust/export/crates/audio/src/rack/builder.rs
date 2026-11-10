@@ -271,20 +271,7 @@ fn build_rack_impl(
     let mut stages: Vec<(Box<dyn Stage>, EffectAutomation, String)> = Vec::new();
 
     for effect in effects {
-        if !effect.enabled {
-            continue;
-        }
-        // UI bypass sentinel: the editor toggles an effect's bypass by writing
-        // `__muted: true` into `params`; treat it as disabled so the native
-        // rack honors the same bypass the UI shows (previously only the TS
-        // video-filter path honored it, so bypassed audio effects still
-        // processed natively).
-        if effect
-            .params
-            .get("__muted")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
-        {
+        if !effect.is_enabled() {
             continue;
         }
         let params = &effect.params;

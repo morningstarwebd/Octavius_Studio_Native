@@ -264,6 +264,7 @@ fn error_code(e: &ExportError) -> &'static str {
         ExportError::Busy(_) => "BUSY",
         ExportError::UnknownJob(_) => "UNKNOWN_JOB",
         ExportError::Io(_) => "IO_ERROR",
+        ExportError::AudioMix(_) => "AUDIO_MIX_ERROR",
     }
 }
 

@@ -65,8 +65,9 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use serde::Serialize;
 
 use anyhow::{anyhow, Result};
 use ner_protocol::snapshot::{Effect, ExportClip, ExportSnapshot};
@@ -221,6 +222,47 @@ struct SharedIo {
     block_durations_ns: Mutex<Vec<u64>>,
     callback_durations_ns: Mutex<Vec<u64>>,
     callback_count: AtomicU64,
+    block_durations_1s: Mutex<BlockDurationRing375>,
+    underrun_window_count: AtomicU32,
+    underrun_window_start_frame: AtomicU64,
+    underrun_autopause: AtomicBool,
+}
+
+/// Fixed-capacity 375-element ring buffer holding the most recent 1-second of 128-frame block durations (ns) at 48 kHz.
+struct BlockDurationRing375 {
+    buf: [u64; 375],
+    idx: usize,
+    count: usize,
+}
+
+impl BlockDurationRing375 {
+    const fn new() -> Self {
+        Self {
+            buf: [0u64; 375],
+            idx: 0,
+            count: 0,
+        }
+    }
+
+    fn push(&mut self, duration_ns: u64) {
+        self.buf[self.idx] = duration_ns;
+        self.idx = (self.idx + 1) % 375;
+        if self.count < 375 {
+            self.count += 1;
+        }
+    }
+
+    fn p99_us(&self) -> f64 {
+        if self.count == 0 {
+            return 0.0;
+        }
+        let mut copy = [0u64; 375];
+        copy[..self.count].copy_from_slice(&self.buf[..self.count]);
+        let slice = &mut copy[..self.count];
+        slice.sort_unstable();
+        let p99_idx = ((self.count * 99) / 100).min(self.count - 1);
+        slice[p99_idx] as f64 / 1_000.0
+    }
 }
 
 impl SharedIo {
@@ -257,6 +299,10 @@ impl SharedIo {
             block_durations_ns: Mutex::new(Vec::with_capacity(1 << 16)),
             callback_durations_ns: Mutex::new(Vec::with_capacity(1 << 16)),
             callback_count: AtomicU64::new(0),
+            block_durations_1s: Mutex::new(BlockDurationRing375::new()),
+            underrun_window_count: AtomicU32::new(0),
+            underrun_window_start_frame: AtomicU64::new(0),
+            underrun_autopause: AtomicBool::new(false),
         })
     }
 
@@ -279,6 +325,9 @@ impl SharedIo {
     }
 
     fn record_block_duration(&self, ns: u64) {
+        if let Ok(mut g) = self.block_durations_1s.lock() {
+            g.push(ns);
+        }
         if self.record_perf.load(Ordering::Relaxed) {
             if let Ok(mut g) = self.block_durations_ns.lock() {
                 if g.len() < g.capacity() {
@@ -336,6 +385,20 @@ struct LaneBJob {
     snapshot: ExportSnapshot,
 }
 
+struct InFlightGuard<'a> {
+    clip_id_lock: &'a Mutex<Option<String>>,
+    counter: &'a AtomicUsize,
+}
+
+impl<'a> Drop for InFlightGuard<'a> {
+    fn drop(&mut self) {
+        if let Ok(mut g) = self.clip_id_lock.lock() {
+            *g = None;
+        }
+        self.counter.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 /// Shared Lane B state (control â†’ lane-B thread).
 struct LaneBShared {
     /// Pending re-render requests, newest-per-clip on top; capped at 64
@@ -343,6 +406,8 @@ struct LaneBShared {
     /// workflow; the oldest pending jobs are dropped).
     jobs: Mutex<std::collections::VecDeque<LaneBJob>>,
     shutdown: AtomicBool,
+    rerenders_in_flight: Arc<AtomicUsize>,
+    in_flight_clip_id: Mutex<Option<String>>,
     /// Test hook: artificial per-job render delay. Lets tests force a
     /// mid-flight supersession deterministically. Unused in production.
     #[cfg(test)]
@@ -389,6 +454,13 @@ fn lane_b_main(
         let Some(job) = job else {
             std::thread::sleep(std::time::Duration::from_millis(2));
             continue;
+        };
+        if let Ok(mut g) = lane_b.in_flight_clip_id.lock() {
+            *g = Some(job.clip_id.clone());
+        }
+        let _in_flight_guard = InFlightGuard {
+            clip_id_lock: &lane_b.in_flight_clip_id,
+            counter: &lane_b.rerenders_in_flight,
         };
         #[cfg(test)]
         {
@@ -460,14 +532,14 @@ fn lane_b_main(
                 let live_eligible = job
                     .effects
                     .iter()
-                    .filter(|e| e.enabled)
+                    .filter(|e| e.is_enabled())
                     .filter(|e| !is_video || ner_audio::rack::is_supported_kind(&e.kind))
                     .all(|e| ner_audio::rack::is_live_safe_kind(&e.kind));
                 if live_eligible {
                     let owned: Vec<Effect> = job
                         .effects
                         .iter()
-                        .filter(|e| e.enabled)
+                        .filter(|e| e.is_enabled())
                         .filter(|e| !is_video || ner_audio::rack::is_supported_kind(&e.kind))
                         .cloned()
                         .collect();
@@ -555,7 +627,8 @@ struct WorkerPlanSeed {
 }
 
 /// Immutable statistics snapshot for benchmarks and acceptance runs.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StreamStats {
     pub ring_blocks: usize,
     pub capacity_frames: u64,
@@ -594,6 +667,20 @@ pub struct StreamStats {
     /// DURING the render (in-flight supersession). Counted separately so the
     /// mid-flight guard is independently assertable.
     pub laneb_postrender_dropped: u64,
+    /// HUD: rolling 1-second p99 block render duration (µs).
+    pub block_p99_us: f64,
+    /// HUD: background Lane B clip re-renders currently queued or in-flight.
+    pub rerenders_in_flight: u64,
+    /// HUD: pending mailbox parameter entries.
+    pub mailbox_depth: usize,
+    /// HUD: age of the most recent tap call in milliseconds.
+    pub tap_age_ms: f64,
+    /// HUD: active clips in the current session.
+    pub active_clips: usize,
+    /// HUD: active enabled effects across all clips.
+    pub active_effects: usize,
+    /// HUD: whether the transport was auto-paused due to an underrun burst.
+    pub underrun_autopaused: bool,
 }
 
 /// Transport commands to the dedicated audio thread that owns the `!Send` cpal
@@ -623,6 +710,7 @@ pub struct AudioSession {
     /// immediately â€” never renders.
     lane_b: Arc<LaneBShared>,
     lane_b_thread: Mutex<Option<std::thread::JoinHandle<()>>>,
+    last_tap: Mutex<Option<std::time::Instant>>,
     /// Test-only counter of per-clip re-renders, proving a live parameter
     /// change re-renders exactly the touched clip. The whole-project renderer
     /// is proven NOT to run by the EXTERNAL `ner_protocol::perf` counter
@@ -721,6 +809,8 @@ impl AudioSession {
         let lane_b = Arc::new(LaneBShared {
             jobs: Mutex::new(std::collections::VecDeque::with_capacity(16)),
             shutdown: AtomicBool::new(false),
+            rerenders_in_flight: Arc::new(AtomicUsize::new(0)),
+            in_flight_clip_id: Mutex::new(None),
             #[cfg(test)]
             test_delay_ns: AtomicU64::new(0),
             #[cfg(test)]
@@ -757,6 +847,7 @@ impl AudioSession {
             worker: Mutex::new(Some(worker)),
             lane_b,
             lane_b_thread: Mutex::new(Some(lane_b_thread)),
+            last_tap: Mutex::new(None),
             #[cfg(test)]
             clip_rerenders: rerenders,
         })
@@ -1083,6 +1174,9 @@ impl AudioSession {
     /// callback Ã¢â‚¬â€ the UI meters, the scope and the effect graphs read this
     /// instead of owning a second Web Audio graph.
     pub fn tap(&self, frames: usize, columns: usize, fft_size: usize) -> SessionTap {
+        if let Ok(mut lt) = self.last_tap.lock() {
+            *lt = Some(std::time::Instant::now());
+        }
         let frames = frames.clamp(64, 1 << 17);
         let columns = columns.clamp(1, 4096);
         let start = self.shared.position_frames.load(Ordering::Relaxed);
@@ -1175,7 +1269,7 @@ impl AudioSession {
             .ok_or_else(|| anyhow!("no prepared clip '{clip_id}' in this session"))?;
         let columns = columns.clamp(1, 4096);
         let effects: Vec<Effect> = match effect {
-            Some(e) if e.enabled => vec![e.clone()],
+            Some(e) if e.is_enabled() => vec![e.clone()],
             Some(_) => Vec::new(),
             None => prep.effects.clone(),
         };
@@ -1278,11 +1372,11 @@ impl AudioSession {
         let mut out = vec![0.0f32; frames * dv_ch];
         let chunk_cap = self.shared.ring.capacity_frames();
         let mut filled = 0usize;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while filled < frames {
             let want = frames - filled;
             let chunk = want.min(chunk_cap);
             if self.shared.playing.load(Ordering::Acquire) {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
                 // Wait until at least one chunk of audio is queued, the
                 // timeline runs dry, transport parks, or the deadline hits.
                 loop {
@@ -1353,11 +1447,18 @@ impl AudioSession {
             snapshot: self.snapshot.clone(),
         };
         if let Ok(mut q) = self.lane_b.jobs.lock() {
+            let prev_len = q.len();
             q.retain(|j| j.clip_id != job.clip_id);
+            let dropped = prev_len - q.len();
+            if dropped > 0 {
+                self.lane_b.rerenders_in_flight.fetch_sub(dropped, Ordering::Relaxed);
+            }
             if q.len() >= 64 {
                 q.pop_front();
+                self.lane_b.rerenders_in_flight.fetch_sub(1, Ordering::Relaxed);
             }
             q.push_back(job);
+            self.lane_b.rerenders_in_flight.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -1399,7 +1500,7 @@ impl AudioSession {
         let is_video = prep.clip.clip_type == "video";
         prep.effects
             .iter()
-            .filter(|e| e.enabled)
+            .filter(|e| e.is_enabled())
             .filter(|e| !is_video || ner_audio::rack::is_supported_kind(&e.kind))
             .all(|e| ner_audio::rack::is_live_safe_kind(&e.kind))
     }
@@ -1425,7 +1526,7 @@ impl AudioSession {
                 let owned: Vec<Effect> = prep
                     .effects
                     .iter()
-                    .filter(|e| e.enabled)
+                    .filter(|e| e.is_enabled())
                     .filter(|e| prep.clip.clip_type != "video" || ner_audio::rack::is_supported_kind(&e.kind))
                     .cloned()
                     .collect();
@@ -1471,7 +1572,7 @@ impl AudioSession {
                     let owned: Vec<Effect> = prep
                         .effects
                         .iter()
-                        .filter(|e| e.enabled)
+                        .filter(|e| e.is_enabled())
                         .filter(|e| {
                             prep.clip.clip_type != "video" || ner_audio::rack::is_supported_kind(&e.kind)
                         })
@@ -1536,6 +1637,11 @@ impl AudioSession {
         let (b_mean, b_max, b_p50, b_p95, b_p99) = duration_summary(&self.shared.block_durations_ns);
         let (c_mean, c_max, _c_p50, _c_p95, _c_p99) =
             duration_summary(&self.shared.callback_durations_ns);
+        let p99_1s = self.shared.block_durations_1s.lock().map(|r| r.p99_us()).unwrap_or(0.0);
+        let tap_age = self.last_tap.lock().ok().and_then(|t| t.as_ref().map(|inst| inst.elapsed().as_secs_f64() * 1000.0)).unwrap_or(0.0);
+        let active_c = self.state.lock().ok().map(|s| s.clips.len()).unwrap_or(0);
+        let active_fx = self.prep.iter().map(|p| p.effects.iter().filter(|e| e.is_enabled()).count()).sum();
+
         StreamStats {
             ring_blocks: self.shared.ring.capacity_frames() / BLOCK_FRAMES,
             capacity_frames: rs.capacity_frames,
@@ -1567,7 +1673,39 @@ impl AudioSession {
                 .shared
                 .laneb_postrender_dropped
                 .load(Ordering::Relaxed),
+            block_p99_us: if p99_1s > 0.0 { p99_1s } else { b_p99 as f64 / 1_000.0 },
+            rerenders_in_flight: self.lane_b.rerenders_in_flight.load(Ordering::Relaxed) as u64,
+            mailbox_depth: self.shared.mailbox.pending_len(),
+            tap_age_ms: tap_age,
+            active_clips: active_c,
+            active_effects: active_fx,
+            underrun_autopaused: self.shared.underrun_autopause.load(Ordering::Relaxed),
         }
+    }
+
+    /// Whether a specific clip is currently being re-rendered or queued in Lane B.
+    pub fn is_clip_rerendering(&self, clip_id: &str) -> bool {
+        if let Ok(g) = self.lane_b.in_flight_clip_id.lock() {
+            if g.as_deref() == Some(clip_id) {
+                return true;
+            }
+        }
+        if let Ok(q) = self.lane_b.jobs.lock() {
+            if q.iter().any(|j| j.clip_id == clip_id) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether any Lane B re-render is in-flight or queued.
+    pub fn is_rerendering(&self) -> bool {
+        self.lane_b.rerenders_in_flight.load(Ordering::Relaxed) > 0
+    }
+
+    /// Read and reset the underrun auto-pause flag.
+    pub fn was_underrun_autopaused(&self) -> bool {
+        self.shared.underrun_autopause.swap(false, Ordering::AcqRel)
     }
 
     /// Test/benchmark hook: record per-block and per-callback durations.
@@ -1847,7 +1985,7 @@ fn render_clip(
 
     let owned: Vec<Effect> = effects
         .iter()
-        .filter(|e| e.enabled)
+        .filter(|e| e.is_enabled())
         .filter(|e| !is_video || ner_audio::rack::is_supported_kind(&e.kind))
         .cloned()
         .collect();
@@ -1947,7 +2085,21 @@ fn drain_ring(
         for rest in f..frames {
             emit(rest, 0.0, 0.0);
         }
-        shared.ring.add_underrun((frames - f) as u64);
+        let underrun_f = (frames - f) as u64;
+        shared.ring.add_underrun(underrun_f);
+        let cur_pos = shared.position_frames.load(Ordering::Relaxed);
+        let win_start = shared.underrun_window_start_frame.load(Ordering::Relaxed);
+        let count = if cur_pos >= win_start && cur_pos - win_start < SESSION_RATE as u64 {
+            shared.underrun_window_count.fetch_add(1, Ordering::Relaxed) + 1
+        } else {
+            shared.underrun_window_start_frame.store(cur_pos, Ordering::Relaxed);
+            shared.underrun_window_count.store(1, Ordering::Relaxed);
+            1
+        };
+        if count >= 3 {
+            shared.playing.store(false, Ordering::Release);
+            shared.underrun_autopause.store(true, Ordering::Release);
+        }
     }
     let mut pos = shared.position_frames.load(Ordering::Relaxed);
     pos += frames as u64;
@@ -3850,13 +4002,23 @@ mod tests {
             clip.effect_ids = vec!["peq".into(), "comp".into()];
 
             let mut session = AudioSession::create(&project, &dir).unwrap();
-            let t0 = std::time::Instant::now();
-            session.set_effect_param("c1", "peq", "band1Gain", 4.5).unwrap();
-            let elapsed = t0.elapsed();
+            // Warmup runs
+            for _ in 0..2 {
+                session.set_effect_param("c1", "peq", "band1Gain", 4.0).unwrap();
+            }
+            let mut samples_us = Vec::with_capacity(5);
+            for i in 0..5 {
+                let val = 4.0 + (i as f64) * 0.5;
+                let t0 = std::time::Instant::now();
+                session.set_effect_param("c1", "peq", "band1Gain", val).unwrap();
+                samples_us.push(t0.elapsed().as_nanos() as f64 / 1_000.0);
+            }
+            samples_us.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            let p50 = samples_us[samples_us.len() / 2];
+            let p95 = samples_us[(samples_us.len() * 95) / 100];
             println!(
-                "BENCHMARK: {duration_secs}s clip parameter update took: {:.2?} ({:.2} ms)",
-                elapsed,
-                elapsed.as_secs_f64() * 1000.0
+                "BENCHMARK: {duration_secs}s clip parameter update (n=5): p50={:.2} µs, p95={:.2} µs (min={:.2} µs, max={:.2} µs)",
+                p50, p95, samples_us[0], samples_us[samples_us.len() - 1]
             );
         }
     }
@@ -4946,6 +5108,47 @@ mod tests {
         session.inject_worker_delay_ns(0);
         std::thread::sleep(std::time::Duration::from_millis(200));
         assert_eq!(session.shared.ring.underrun_frames(), 128, "underrun counter must not double-count recovered frames");
+    }
+
+    /// ≥3 underruns in any 1-second window auto-pauses transport and sets the underrun_autopaused flag.
+    #[test]
+    fn stage_b_underrun_auto_pause_burst() {
+        let _cache_lock = decode_cache_test_lock();
+        let dir = temp_assets("stageb-underrun-autopause");
+        let duration_ms = 1000.0;
+        let filename = "underrun_pause.wav";
+        let samples = synthesize_sine(duration_ms, 48_000, 440.0, 660.0, 0.5);
+        write_wav(&dir.join(filename), &samples, 48_000, 2).unwrap();
+        let project = project_with_audio_clip(
+            &dir,
+            filename,
+            duration_ms,
+            json!({ "src": filename, "volume": 100.0 }),
+        );
+        let mut session = AudioSession::create_with_ring_blocks(&project, &dir, 4).unwrap();
+        session.arm_transport(true);
+        assert!(session.is_playing());
+        assert!(!session.was_underrun_autopaused());
+
+        // Worker delay so the ring remains empty
+        session.inject_worker_delay_ns(600_000_000);
+
+        let mut out = vec![0.0f32; 128 * 2];
+        // 1st underrun
+        fill_f32(&session.shared, 2, &mut out);
+        assert!(session.is_playing(), "1 underrun must not auto-pause");
+        assert!(!session.was_underrun_autopaused());
+
+        // 2nd underrun
+        fill_f32(&session.shared, 2, &mut out);
+        assert!(session.is_playing(), "2 underruns must not auto-pause");
+        assert!(!session.was_underrun_autopaused());
+
+        // 3rd underrun within the 1-second window -> auto-pause!
+        fill_f32(&session.shared, 2, &mut out);
+        assert!(!session.is_playing(), "3rd underrun in 1s window MUST auto-pause transport");
+        assert!(session.was_underrun_autopaused(), "flag must be raised");
+        assert!(!session.was_underrun_autopaused(), "flag must be cleared on read");
     }
 
     /// Ring capacity is honored and reported in stats.
@@ -6178,6 +6381,282 @@ mod tests {
             assert_eq!(row.underruns, 0, "{:?}: underruns must be zero headless", row.label);
             assert!(row.blocks > 0);
         }
+
+        // CI gate: underruns == 0 and block p99 < 1,000 µs on the fixture
+        assert!(
+            live_16.worker_p99_us < 1000.0,
+            "live_16 block p99 must be < 1,000 µs (got {:.2} µs)",
+            live_16.worker_p99_us
+        );
+
+        // Per-effect benchmark: 1 instance each, 48 kHz, 10 s of silence (3750 blocks)
+        let effect_kinds = [
+            "amplify-gain",
+            "noise-gate",
+            "expander",
+            "gate-expander",
+            "de-esser",
+            "de-hum",
+            "channel-mixer",
+            "stereo-tools",
+            "audio-saturation",
+            "parametric-eq",
+            "bass-treble",
+            "graphic-eq",
+            "compressor",
+            "limiter",
+            "reverb",
+            "delay",
+            "chorus",
+            "flanger",
+            "phaser",
+            "multiband-compressor",
+            "scientific-filter",
+            "standalone-filter",
+            "tube-compressor",
+            "loudness-normalize",
+            "speech-focus",
+        ];
+
+        let mut per_effect_rows = Vec::new();
+        let silence_blocks = 3750usize; // 10 s @ 48 kHz / 128 frames
+        for &kind in &effect_kinds {
+            let mut params = std::collections::HashMap::new();
+            if kind == "audio-saturation" {
+                params.insert("mode".to_string(), serde_json::json!("soft-clip"));
+            }
+            let effect = Effect {
+                id: format!("bench_{kind}"),
+                kind: kind.to_string(),
+                params,
+                enabled: true,
+            };
+            if let Ok(mut rack) = ner_audio::rack::build_rack(&[effect], "c1", &|e| {
+                ner_audio::rack::EffectAutomation::collect(None, "c1", &e.id, &e.params)
+            }) {
+                let mut buf = ner_audio::rack::StereoBuf {
+                    l: vec![0.0f32; BLOCK_FRAMES],
+                    r: vec![0.0f32; BLOCK_FRAMES],
+                };
+                let mut durations_ns = Vec::with_capacity(silence_blocks);
+                let t_start = std::time::Instant::now();
+                for b in 0..silence_blocks {
+                    buf.l.fill(0.0);
+                    buf.r.fill(0.0);
+                    let origin_frames = (b * BLOCK_FRAMES) as u64;
+                    let t0 = std::time::Instant::now();
+                    let _ = rack.process_block(&mut buf, SESSION_RATE as f64, origin_frames);
+                    durations_ns.push(t0.elapsed().as_nanos() as u64);
+                }
+                let total_us = t_start.elapsed().as_micros() as f64;
+                durations_ns.sort_unstable();
+                let len = durations_ns.len();
+                let mean_us = (durations_ns.iter().sum::<u64>() as f64 / len as f64) / 1000.0;
+                let p50_us = durations_ns[len / 2] as f64 / 1000.0;
+                let p95_us = durations_ns[(len * 95) / 100] as f64 / 1000.0;
+                let p99_us = durations_ns[(len * 99) / 100] as f64 / 1000.0;
+                per_effect_rows.push((kind, total_us, mean_us, p50_us, p95_us, p99_us));
+            }
+        }
+
+        println!("\nPer-effect DSP cost (10 s silence @ 48 kHz, 128-frame quantum, 3750 blocks):");
+        println!("{:24} | {:10} | {:10} | {:10} | {:10} | {:10}", "effect kind", "total (µs)", "mean (µs)", "p50 (µs)", "p95 (µs)", "p99 (µs)");
+        println!("{:-<24}-+-{:-<10}-+-{:-<10}-+-{:-<10}-+-{:-<10}-+-{:-<10}", "", "", "", "", "", "");
+        for (k, total, mean, p50, p95, p99) in &per_effect_rows {
+            println!("{:24} | {:10.1} | {:10.2} | {:10.2} | {:10.2} | {:10.2}", k, total, mean, p50, p95, p99);
+        }
+
+        // Measure param-update p50/p95 (n=5) for 5s, 30s, 60s clips
+        let mut param_update_bench = Vec::new();
+        for duration_secs in [5.0, 30.0, 60.0] {
+            let duration_ms = duration_secs * 1000.0;
+            let filename = format!("bench_param_{}s.wav", duration_secs as u64);
+            let mut project = project_with_audio_clip(
+                &dir,
+                &filename,
+                duration_ms,
+                json!({
+                    "src": filename,
+                    "volume": 100.0,
+                }),
+            );
+            let samples = synthesize_sine(duration_ms, 48_000, 440.0, 880.0, 0.5);
+            write_wav(&dir.join(&filename), &samples, 48_000, 2).unwrap();
+
+            let clip = project.clips.get_mut("c1").unwrap();
+            clip.applied_effects = vec![
+                AppliedEffect {
+                    id: "peq".into(),
+                    kind: "parametric-eq".into(),
+                    params: json!({
+                        "band1Enable": true,
+                        "band1Freq": 1000.0,
+                        "band1Gain": 0.0,
+                        "band1Q": 1.0,
+                        "band1Type": "peaking",
+                    }),
+                    enabled: true,
+                },
+            ];
+            clip.effect_ids = vec!["peq".into()];
+
+            let mut session = AudioSession::create(&project, &dir).unwrap();
+            for _ in 0..2 {
+                session.set_effect_param("c1", "peq", "band1Gain", 4.0).unwrap();
+            }
+            let mut samples_us = Vec::with_capacity(5);
+            for i in 0..5 {
+                let val = 4.0 + (i as f64) * 0.5;
+                let t0 = std::time::Instant::now();
+                session.set_effect_param("c1", "peq", "band1Gain", val).unwrap();
+                samples_us.push(t0.elapsed().as_nanos() as f64 / 1_000.0);
+            }
+            samples_us.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            let p50 = samples_us[samples_us.len() / 2];
+            let p95 = samples_us[(samples_us.len() * 95) / 100];
+            param_update_bench.push(serde_json::json!({
+                "clip_duration_s": duration_secs,
+                "n": 5,
+                "p50_us": p50,
+                "p95_us": p95,
+                "min_us": samples_us[0],
+                "max_us": samples_us[samples_us.len() - 1],
+            }));
+        }
+
+        // Hardware detection and benchmark JSON archive
+        let (cpu, cores, ram_gb) = detect_hardware();
+        let bench_json = serde_json::json!({
+            "hardware": {
+                "cpu": cpu,
+                "cores": cores,
+                "ram_gb": (ram_gb * 100.0).round() / 100.0,
+            },
+            "defender": "active (exclusion not permitted)",
+            "profile": if cfg!(debug_assertions) { "debug" } else { "release" },
+            "param_update_latencies_n5": param_update_bench,
+            "fixture": {
+                "geometry": "60.000 s stereo @ 48 kHz, 2_880_000 frames/clip, DSP quantum 128 frames",
+                "rows": [
+                    {
+                        "label": fallback_8.label,
+                        "underruns": fallback_8.underruns,
+                        "high_water": fallback_8.high_water,
+                        "capacity": fallback_8.capacity,
+                        "blocks": fallback_8.blocks,
+                        "worker_mean_us": fallback_8.worker_mean_us,
+                        "worker_p50_us": fallback_8.worker_p50_us,
+                        "worker_p95_us": fallback_8.worker_p95_us,
+                        "worker_p99_us": fallback_8.worker_p99_us,
+                        "worker_max_us": fallback_8.worker_max_us,
+                        "wall_s": fallback_8.wall_s,
+                    },
+                    {
+                        "label": fallback_16.label,
+                        "underruns": fallback_16.underruns,
+                        "high_water": fallback_16.high_water,
+                        "capacity": fallback_16.capacity,
+                        "blocks": fallback_16.blocks,
+                        "worker_mean_us": fallback_16.worker_mean_us,
+                        "worker_p50_us": fallback_16.worker_p50_us,
+                        "worker_p95_us": fallback_16.worker_p95_us,
+                        "worker_p99_us": fallback_16.worker_p99_us,
+                        "worker_max_us": fallback_16.worker_max_us,
+                        "wall_s": fallback_16.wall_s,
+                    },
+                    {
+                        "label": live_8.label,
+                        "underruns": live_8.underruns,
+                        "high_water": live_8.high_water,
+                        "capacity": live_8.capacity,
+                        "blocks": live_8.blocks,
+                        "worker_mean_us": live_8.worker_mean_us,
+                        "worker_p50_us": live_8.worker_p50_us,
+                        "worker_p95_us": live_8.worker_p95_us,
+                        "worker_p99_us": live_8.worker_p99_us,
+                        "worker_max_us": live_8.worker_max_us,
+                        "wall_s": live_8.wall_s,
+                    },
+                    {
+                        "label": live_16.label,
+                        "underruns": live_16.underruns,
+                        "high_water": live_16.high_water,
+                        "capacity": live_16.capacity,
+                        "blocks": live_16.blocks,
+                        "worker_mean_us": live_16.worker_mean_us,
+                        "worker_p50_us": live_16.worker_p50_us,
+                        "worker_p95_us": live_16.worker_p95_us,
+                        "worker_p99_us": live_16.worker_p99_us,
+                        "worker_max_us": live_16.worker_max_us,
+                        "wall_s": live_16.wall_s,
+                    }
+                ]
+            },
+            "per_effect_us_10s_silence": per_effect_rows.iter().map(|(k, total, mean, p50, p95, p99)| {
+                serde_json::json!({
+                    "kind": k,
+                    "total_us": total,
+                    "block_mean_us": mean,
+                    "block_p50_us": p50,
+                    "block_p95_us": p95,
+                    "block_p99_us": p99,
+                })
+            }).collect::<Vec<_>>()
+        });
+
+        if let Ok(cur) = std::env::current_dir() {
+            if let Some(bench_dir) = cur.ancestors().find_map(|p| {
+                let d = p.join("docs").join("bench");
+                if d.is_dir() { Some(d) } else { None }
+            }) {
+                let target = bench_dir.join("streaming_benchmark.json");
+                if let Ok(f) = std::fs::File::create(&target) {
+                    let _ = serde_json::to_writer_pretty(f, &bench_json);
+                    println!("Benchmark JSON successfully written to {}", target.display());
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn detect_hardware() -> (String, usize, f64) {
+        let cpu = std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_else(|_| "Unknown CPU".to_string());
+        let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+        #[repr(C)]
+        struct MEMORYSTATUSEX {
+            dw_length: u32,
+            dw_memory_load: u32,
+            ull_total_phys: u64,
+            ull_avail_phys: u64,
+            ull_total_page_file: u64,
+            ull_avail_page_file: u64,
+            ull_total_virtual: u64,
+            ull_avail_virtual: u64,
+            ull_avail_extended_virtual: u64,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GlobalMemoryStatusEx(lp_buffer: *mut MEMORYSTATUSEX) -> i32;
+        }
+        let mut mem = MEMORYSTATUSEX {
+            dw_length: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+            dw_memory_load: 0,
+            ull_total_phys: 0,
+            ull_avail_phys: 0,
+            ull_total_page_file: 0,
+            ull_avail_page_file: 0,
+            ull_total_virtual: 0,
+            ull_avail_virtual: 0,
+            ull_avail_extended_virtual: 0,
+        };
+        let ram_gb = unsafe {
+            if GlobalMemoryStatusEx(&mut mem) != 0 {
+                mem.ull_total_phys as f64 / (1024.0 * 1024.0 * 1024.0)
+            } else {
+                0.0
+            }
+        };
+        (cpu, cores, ram_gb)
     }
 
     // â”€â”€â”€ Batch 2B Stage E: latency alignment, swaps and seek reconstruction â”€â”€

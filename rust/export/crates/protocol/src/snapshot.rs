@@ -204,6 +204,18 @@ pub struct Effect {
     pub enabled: bool,
 }
 
+impl Effect {
+    #[inline]
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+            && !self
+                .params
+                .get("__muted")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExportTransition {
     pub id: String,

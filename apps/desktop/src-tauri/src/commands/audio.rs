@@ -263,6 +263,32 @@ pub(crate) async fn octavius_audio_session_is_playing(
         .unwrap_or(false))
 }
 
+/// Detailed HUD telemetry snapshot of the live audio session.
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_stats(
+    state: State<'_, AppState>,
+) -> Result<Option<octavius_playback::audio_session::StreamStats>, String> {
+    let guard = state.audio_session.lock();
+    Ok(guard.as_ref().map(|s| s.stream_stats()))
+}
+
+/// Whether a clip (or any clip in the session) is currently re-rendering in Lane B.
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_is_rerendering(
+    state: State<'_, AppState>,
+    clip_id: Option<String>,
+) -> Result<bool, String> {
+    let guard = state.audio_session.lock();
+    let Some(session) = guard.as_ref() else {
+        return Ok(false);
+    };
+    if let Some(cid) = clip_id {
+        Ok(session.is_clip_rerendering(&cid))
+    } else {
+        Ok(session.is_rerendering())
+    }
+}
+
 /// Live-update one effect parameter on one clip WITHOUT rebuilding the mix.
 ///
 /// Accepts a JSON value so a non-numeric (string/enum/boolean) parameter is a

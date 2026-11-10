@@ -591,17 +591,14 @@ pub(crate) async fn run_export_pipeline(
 
     let start_frame = u64::from(snapshot.start_frame);
     let audio_mixer = AudioMixer::new(48000, 2);
-    let mixed_audio = audio_mixer
-        .render_audio(&snapshot, &assets_dir)
-        .unwrap_or_else(|e| {
-            tracing::warn!("Audio mixing warning: {}", e);
-            ner_audio::MixedAudio {
-                sample_rate: 48000,
-                channels: 2,
-                samples: Vec::new(),
-                duration_secs: 0.0,
-            }
-        });
+    let mixed_audio = match audio_mixer.render_audio(&snapshot, &assets_dir) {
+        Ok(m) => m,
+        Err(e) => {
+            let msg = format!("Audio mixing failed: {e}");
+            send_log(&log_tx, &job_id, None, "audio", LogLevel::Error, &msg).await;
+            anyhow::bail!("{}", msg);
+        }
+    };
     let mixed_audio =
         pipe::slice_audio_to_window(mixed_audio, start_frame, u64::from(snapshot.end_frame), fps);
 

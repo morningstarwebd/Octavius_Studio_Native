@@ -24,6 +24,7 @@
  */
 
 import React from "react";
+import { fnv1a32 } from "../../render/preview-cache/hash";
 import { audioAnalysisEngine, AudioAnalysisFrame, EffectTelemetryFrame, emptyTelemetry } from "../audio-analysis-engine";
 import { READOUT_PROVENANCE, Provenance, PROVENANCE_TAG } from "./audio-readout-provenance";
 import { effectVisualization, formatNumericRow, hasEffectVisualization, type NumericRowSpec } from "./effect-visualization";
@@ -1031,6 +1032,22 @@ const EQ_COMPACT_HEIGHT = 104;
 const DYN_V2_HEIGHT = 104;
 
 /** Map the registry's BiquadConfig set to shared-math band specs. */
+/** Stable, cheap hash of the params object — used as a useEffect dep so the
+ * effect re-runs only when params actually change, not on every render. */
+const hashParams = (params: unknown): string => fnv1a32(stableStringify(params));
+
+/** Deterministic stringify with sorted keys (params are plain JSON values). */
+const stableStringify = (value: unknown): string => {
+  if (value === null || value === undefined) return "null";
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  if (typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    const keys = Object.keys(obj).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+};
+
 const EqCurveGraphV2: React.FC<RendererProps & { variant: "full" | "compact" | "graphic" | "scientific" | "filter" | "fft" }> = ({ clipId, kind, params, variant }) => {
   const [expanded, setExpanded] = React.useState(false);
   const [overlay, setOverlay] = React.useState(false);
@@ -1038,6 +1055,11 @@ const EqCurveGraphV2: React.FC<RendererProps & { variant: "full" | "compact" | "
 
   const paramsRef = React.useRef(params);
   paramsRef.current = params;
+  // Stable hash — JSON.stringify(params) in deps re-allocates on every render.
+  const paramsHash = React.useMemo(() => hashParams(params), [params]);
+  // EQ response points depend only on params + variant + canvas size —
+  // recompute on change, not per analysis tap.
+  const curveCacheRef = React.useRef<{ key: string; points: { x: number; y: number }[] } | null>(null);
 
   const modelRef = React.useRef<EqBandSpec[]>([]);
   React.useEffect(() => {
@@ -1046,7 +1068,7 @@ const EqCurveGraphV2: React.FC<RendererProps & { variant: "full" | "compact" | "
     } else {
       modelRef.current = configsToBands(collectEqConfigs(kind, paramsRef.current), SAMPLE_RATE);
     }
-  }, [kind, variant, JSON.stringify(params)]);
+  }, [kind, variant, paramsHash]);
 
   const canvasRef = useFrameSubscription(clipId, (ctx, w, h, frame) => {
     ctx.fillStyle = BG;
@@ -1097,31 +1119,37 @@ const EqCurveGraphV2: React.FC<RendererProps & { variant: "full" | "compact" | "
     const p = paramsRef.current;
     const points = Math.max(120, Math.floor(w));
 
-    // Response curve points
-    const curvePoints: { x: number; y: number }[] = [];
-    if (variant === "graphic") {
-      const bandGains: number[] = [];
-      for (let i = 0; i <= 30; i++) {
-        bandGains.push(Number(p[`b${i}`] ?? 0));
+    // Response curve points — cached on (params, variant, size); recomputed
+    // only when the cache key changes, not per analysis tap.
+    const curveCacheKey = `${paramsHash}|${variant}|${Math.floor(w)}|${Math.floor(h)}`;
+    if (!curveCacheRef.current || curveCacheRef.current.key !== curveCacheKey) {
+      const computed: { x: number; y: number }[] = [];
+      if (variant === "graphic") {
+        const bandGains: number[] = [];
+        for (let i = 0; i <= 30; i++) {
+          bandGains.push(Number(p[`b${i}`] ?? 0));
+        }
+        const masterGain = Number(p.masterGainDb ?? 0);
+        for (let i = 0; i <= points; i++) {
+          const f = 20 * Math.pow(1000, i / points);
+          const db = graphicEqResponseDb(bandGains, f, SAMPLE_RATE) + masterGain;
+          const y = h / 2 - (db / 18) * (h / 2 - PAD_Y);
+          const x = PAD_X + (i / points) * (w - PAD_X * 2);
+          computed.push({ x, y });
+        }
+      } else {
+        const bands = modelRef.current;
+        for (let i = 0; i <= points; i++) {
+          const f = 20 * Math.pow(1000, i / points);
+          const db = bands.length ? eqCascadeResponseDb(bands, f, SAMPLE_RATE) : 0;
+          const y = h / 2 - (db / 18) * (h / 2 - PAD_Y);
+          const x = PAD_X + (i / points) * (w - PAD_X * 2);
+          computed.push({ x, y });
+        }
       }
-      const masterGain = Number(p.masterGainDb ?? 0);
-      for (let i = 0; i <= points; i++) {
-        const f = 20 * Math.pow(1000, i / points);
-        const db = graphicEqResponseDb(bandGains, f, SAMPLE_RATE) + masterGain;
-        const y = h / 2 - (db / 18) * (h / 2 - PAD_Y);
-        const x = PAD_X + (i / points) * (w - PAD_X * 2);
-        curvePoints.push({ x, y });
-      }
-    } else {
-      const bands = modelRef.current;
-      for (let i = 0; i <= points; i++) {
-        const f = 20 * Math.pow(1000, i / points);
-        const db = bands.length ? eqCascadeResponseDb(bands, f, SAMPLE_RATE) : 0;
-        const y = h / 2 - (db / 18) * (h / 2 - PAD_Y);
-        const x = PAD_X + (i / points) * (w - PAD_X * 2);
-        curvePoints.push({ x, y });
-      }
+      curveCacheRef.current = { key: curveCacheKey, points: computed };
     }
+    const curvePoints = curveCacheRef.current.points;
 
     // Draw filled polygon under curve
     if (curvePoints.length > 0) {

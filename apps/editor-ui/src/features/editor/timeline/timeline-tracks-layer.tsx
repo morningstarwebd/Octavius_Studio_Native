@@ -88,7 +88,15 @@ export const TimelineTracksLayer: React.FC<TimelineTracksLayerProps> = ({
 	handleClipMouseLeaveStable,
 	handleTrimStartFor,
 }) => {
-	const trackGroups = getTrackGroups(displayTracks);
+	// Memoized derivations — not recomputed on every store notification.
+	const trackGroups = React.useMemo(
+		() => getTrackGroups(displayTracks),
+		[displayTracks],
+	);
+	const typeColorByClipId = React.useMemo(
+		() => new Map(clips.map((c) => [c.id, getTypeColor(c.type)])),
+		[clips],
+	);
 	let cumulativeHeight = 0;
 
 	return (
@@ -207,7 +215,7 @@ export const TimelineTracksLayer: React.FC<TimelineTracksLayerProps> = ({
 						height={clipHeight - 1}
 						pixelsPerMs={pixelsPerMs}
 						hasRecordly={hasRecordly}
-						typeColorClass={getTypeColor(clip.type)}
+						typeColorClass={typeColorByClipId.get(clip.id) ?? "bg-gray-600/30 border-gray-500/50 text-gray-200"}
 						labelColor={clipLabelColor}
 						isAudio={isAudio}
 						isSelected={selectedIdSet.has(clip.id)}

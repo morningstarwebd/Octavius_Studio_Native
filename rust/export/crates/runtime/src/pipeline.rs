@@ -294,24 +294,20 @@ pub async fn run_export_job(
         total_frames,
         "Decoding audio",
     );
-    let mixed_audio = AudioMixer::new(48000, 2)
-        .render_audio(&snapshot, &assets_dir)
-        .unwrap_or_else(|e| {
+    let mixed_audio = match AudioMixer::new(48000, 2).render_audio(&snapshot, &assets_dir) {
+        Ok(m) => m,
+        Err(e) => {
             log(
                 sink,
                 &job_id,
                 None,
                 "audio",
-                Level::Warning,
-                format!("mix warning: {e}"),
+                Level::Error,
+                format!("mix failed: {e}"),
             );
-            ner_audio::MixedAudio {
-                sample_rate: 48000,
-                channels: 2,
-                samples: Vec::new(),
-                duration_secs: 0.0,
-            }
-        });
+            return Err(ExportError::AudioMix(e.to_string()));
+        }
+    };
     // G-A: the mixer places clips at ABSOLUTE timeline times
     // (`clip.display.from / 1000`), so a marked window starting at
     // `start_frame` would otherwise mux audio that begins at timeline 0 —
