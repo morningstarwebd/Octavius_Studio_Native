@@ -125,7 +125,7 @@ fn move_clip_moves_only_the_named_clip_and_validates_track_group() {
                 muted: false,
                 hidden: false,
                 clip_ids: vec![],
-                paired_track_id: None,
+                paired_track_id: None, format: None,
             },
         },
     );
