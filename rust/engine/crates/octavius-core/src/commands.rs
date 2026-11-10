@@ -135,6 +135,8 @@ pub enum EditorCommand {
         #[serde(default)]
         trackId: Option<String>,
     },
+    #[serde(rename = "RESOLVE_OVERWRITE")]
+    ResolveOverwrite { clipIds: Vec<String> },
     #[serde(rename = "ROLL_CLIP")]
     RollClip {
         leftClipId: String,
@@ -705,6 +707,14 @@ pub fn delete_clip(clip_id: &str) -> EditorCommand {
 pub fn delete_clips(clip_ids: Vec<String>) -> EditorCommand {
     EditorCommand::DeleteClip { clipIds: clip_ids }
 }
+/// TS `resolveOverwrite(clipIds)` — drop-overwrite resolve after a drag
+/// release. The moved clips (a placed link group) are NOT re-inserted —
+/// they are already at their committed position; this command only resolves
+/// the now-overlapping neighbours on each moved clip's lane.
+pub fn resolve_overwrite(clip_ids: Vec<String>) -> EditorCommand {
+    EditorCommand::ResolveOverwrite { clipIds: clip_ids }
+}
+
 /// TS: `moveClip(clipId, newStart, newTrackId?)`.
 pub fn move_clip(clip_id: &str, new_start: f64, new_track_id: Option<String>) -> EditorCommand {
     EditorCommand::MoveClip {
@@ -1305,6 +1315,7 @@ pub fn is_edit_mutation_command(cmd: &EditorCommand) -> bool {
             | EditorCommand::TrimClip { .. }
             | EditorCommand::TrimClipEdge { .. }
             | EditorCommand::MoveClip { .. }
+            | EditorCommand::ResolveOverwrite { .. }
             | EditorCommand::CloneClip { .. }
             | EditorCommand::CloneClipToNewLane { .. }
             | EditorCommand::DeleteClip { .. }
@@ -1609,7 +1620,7 @@ mod tests {
                     muted: false,
                     hidden: false,
                     clip_ids: vec![],
-                    paired_track_id: None,
+                    paired_track_id: None, format: None,
                 },
             },
             "the wire form must round-trip into the SAME value the reducer expects"
