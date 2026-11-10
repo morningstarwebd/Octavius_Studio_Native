@@ -94,7 +94,7 @@ fn project_with_clip() -> Project {
             muted: false,
             hidden: false,
             clip_ids: vec!["c1".to_string()],
-            paired_track_id: None,
+            paired_track_id: None, format: None,
         },
     );
     p.clips.insert(
@@ -239,7 +239,7 @@ fn the_warm_policy_covers_the_current_position_and_the_incoming_side() {
             muted: false,
             hidden: false,
             clip_ids: vec!["a".to_string(), "b".to_string()],
-            paired_track_id: None,
+            paired_track_id: None, format: None,
         },
     );
     let video = |id: &str, from: f64, to: f64| Clip {
