@@ -22,15 +22,13 @@ import {
 	useEngineSelector,
 } from "../../engine/engine-provider";
 import { selectCanvasSize, selectPlayheadTime } from "../../engine/selectors";
-import {
-	findDominantRegion,
-	readRecordlyData,
-	resolveCameraGeometry,
-} from "../../recordly";
+import { findDominantRegion } from "../../recordly/zoom-regions";
+import { readRecordlyData } from "../../recordly/schema";
+import { resolveCameraGeometry } from "../../recordly/layout";
 import { updateZoomRegionCommand } from "../../recordly/commands";
 import { focusFromPreviewPoint } from "../../recordly/preview-focus";
 import type { ZoomDepth, ZoomFocus } from "../../recordly/types";
-import { resolveRecordingVideoSize } from "../../render/shared/screen-recording-evaluation";
+import { resolveRecordingVideoSize } from "../../recordly/video-size";
 
 interface FocusGesture {
 	clipId: string;

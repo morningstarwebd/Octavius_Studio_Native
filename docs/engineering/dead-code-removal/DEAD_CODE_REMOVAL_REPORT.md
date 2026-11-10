@@ -153,3 +153,76 @@ Everything is on branch `dead-code-removal-of-the-webeditor` from `chore/octaviu
 ## 9. Appendix — deleted-file inventory
 
 See `git status --short` on the branch for the authoritative list. `git diff --stat -- . ':!docs' ':!tools' ':!.gitignore'` → **253 files changed, 65 insertions(+), 50,149 deletions(-)**.
+
+---
+
+## 10. Keyframe & Mask / Rotoscope TS cleanup (2026-11-10)
+
+**Branch:** `typescript-cleanup` (forked from `dead-code-removal-of-the-webeditor` @ `5c6587f4`)
+**Scope:** Editor UI (`apps/editor-ui`) — the same class of dead code as S2, applied to the **keyframe** and **masking/rotoscope** systems, requested by the user after S2 with "verify that as you did for the effects and transitions".
+
+> **Nothing has been committed.** The user said "do not commit anything just remove it and verify it properly so that you never break anything". The whole change is the uncommitted working-tree diff: **61 deleted + 4 modified + 1 added, ~10,050 lines removed** (`git diff --stat`: 65 files changed, 14 insertions(+), 10,050 deletions(-)).
+
+### 10.0 Product reality (verified, not assumed)
+
+- **Keyframe and mask/matte evaluation (pixels) is Rust** in both native preview and export: `ner-evaluation`/`ner-curves` (`keyframe_eval.rs`, `easing_catalog.rs`), `clip_eval/masks.rs`, `clip_eval/mask_anim.rs`, `clip_eval/matte_pts_parity_tests.rs`, the `mask-intel` SAM 2.1 engine (invoked in-app via `octavius_mask_segment_frame`), and `octavius-playback`'s `keyframe_chain.rs` pixel boundary test.
+- The TS that remains is: editor/authoring UI (keyframe panel, curve editor, mask editors), native bridges/staging (`rotoscope/bridge/matte-*`, `bridge/native-mask-tracking-client.ts`, `player/mask/matte-time.ts`), the export snapshot path (`render/export/*`, `snapshot-validator/*`), and a **retained TS mirror used only by parity tests** (see 10.3).
+- Unlike effects/transitions, masking is **not** fully Rust-backed in the app: the rotoscope panel's "Auto Mask" runs **browser MediaPipe** (`rotoscope/browser/*`, live) and stages mattes to native disk for the Rust renderer. That path is live and was kept. The intelligent-mask path (`mask-intelligent-controls.tsx`) uses the **native** SAM 2.1 command. Both stay.
+
+### 10.1 What was removed — Group 2 (dead-in-app TS evaluation mirror + its pinned parity consumers)
+
+**Rendering mirror (`render/shared/`):** `preview-evaluation*.ts` (8 files), `evaluate-dynamic.ts`, `evaluation-cache.ts`, `evaluation-input.ts`, `evaluated-scene.ts`, `revision-token.ts`, `scene-ir.ts`, `render-instruction*.ts`, `renderer-interface.ts`, `renderers/canvas-renderer.ts`, `compile-scene/` (4), `compile-cache.ts`, `clip-box.ts`, `canonical/` (3), `caption-word-evaluator/` (5), `caption-details-validator.ts`, `caption-feature-registry.ts`, `golden-harness.ts`, `screen-recording-evaluation.ts` (see 10.2 — its one live helper was extracted first).
+
+**Pinned parity consumers:** `tests/{canonical-schema, canonical-parity-gate, canonical-golden-write, caption-feature-registry, caption-node-contract, caption-template-suite, caption-word-evaluator, crop-compile-contract, flip-tracks-contract, golden-harness, screen-recording-preview-parity}.test.ts`, `tests/helpers/canonical-parity-utils.ts`, `scripts/{generate_certification_preview, w1-browser, w1-debug, w1-debug2, w1-pixcheck}.ts`.
+
+### 10.2 Preparatory changes (live consumers extracted/re-pointed before deletion)
+
+| Change | File |
+|---|---|
+| Slimmed to the two live alignment helpers (`resolveLineAlignment`, `justifyContentForAlign`) used by `panels/caption-preview.tsx`; dead evaluator + type mirror removed | `apps/editor-ui/.../render/shared/caption-layout.ts` |
+| Extracted `resolveRecordingVideoSize` (only live consumer of `screen-recording-evaluation.ts`) | new `recordly/video-size.ts` (untracked, added by this change) |
+| Re-pointed imports | `player/items/screen-recording-preview-focus.tsx` (barrel import → `zoom-regions`/`schema`/`layout`/`video-size`), `recordly/ui/appearance-section.tsx` |
+
+### 10.3 What was kept — deliberately (and why)
+
+- **`recordly/` TS evaluation island** (`evaluate.ts`, `camera.ts`, `spring.ts`, `time-map.ts`, `scene-effects.ts`, `frame.ts`, `cursor-loop.ts`, barrel `index.ts`): a TS↔Rust mirror of the native recordly engine, pinned by **green** parity tests (`recordly-*.test.ts`, imported via the barrel). NOT in the deletion set: it was not part of the approved scope and those tests are green. The same future trade as S2/S10.1 applies if the user approves it explicitly.
+- **`render/preview-cache/`** (5 files): dead in app, pinned by `tests/keyframe-cache-invalidation.test.ts`; the user said keep it.
+- **`recordly/types-frames.ts`** and **`render/preview-cache/types.ts`**: referenced type-only; must stay resolvable for `tsc --noEmit`.
+- **`rotoscope/browser/rotoscope.worker.ts`**: referenced via webpack `new Worker(new URL(...))` in `worker-client.ts` — invisible to import graphs, keep.
+- **Export gate + tracer** (`snapshot-validator/*`, `export-tracer.ts`, `debug-config.ts`, `protocol.ts`, `caption-box-style.ts`): live.
+- **Browser MediaPipe rotoscope path** (`rotoscope/browser/*`, panel `autoMaskFrame`/`autoMaskAll`): the live Auto-Mask generator; replacing it with native SAM 2.1 is a feature migration, not dead-code removal.
+
+### 10.4 CI trimmed (would otherwise be red)
+
+`.github/workflows/canonical-parity.yml`: `ts-parity` job (TS parity gate) removed; TS half of `perf-budget` (TS golden-writer timer) removed; TS-mirror paths removed from triggers (only `specs/canonical-text-schema/**` + `rust/**` paths kept); `perf-budget.needs` now `[rust-parity]`; explanatory header comment added. **Rust gates unchanged** (`canonical_parity_test` against the committed goldens in `rust/export/tests/fixtures/`, ner-evaluation lib tests, transition GPU parity, Rust perf budget).
+
+### 10.5 Group 1 — zero references anywhere (src/tests/scripts, verified)
+
+`control-item/keyframes/keyframe-row.tsx` · `curves/graph/curve-toolbar.tsx` · `curves/index.ts` · `curves/presets-store.ts` · `lib/curves/curve-engine.ts` · `panels/rotoscope/{index.ts, rotoscope-mount.tsx, rotoscope-trigger.tsx}` (mutually referencing, unreferenced by anything else; both barrels had no consumers)
+
+### 10.6 Verification (all on the final working tree, nothing committed)
+
+| Check | Result |
+|---|---|
+| `npx tsc --noEmit` | **exit 2 — exactly the 2 PRE-EXISTING errors** present before this change on the branch tip (`audio-waveform.tsx` ×2, `diff-based-undo.test.ts` ×1 — audio-engine agent's commits, not this change). The 4 errors introduced mid-refactor by the slimmed `caption-layout.ts` are gone. |
+| `node --import tsx --test tests/*.test.ts` | **3647 tests / 3628 pass / 7 fail**. Failures: 5 audio-agent-area (`P-B de-hum card`, `V6 table` ×4, `undo/redo diff-based-undo`) + `frontend-conventions: no transition-all` — all present on the branch tip before this change; **0 failures attributable to this change**. The 36 mirror parity failures that existed on the base (e.g. `TS canonical parity gate` — 21 subtests, `caption template suite` — 2) were deleted with their suites; net delta of 36 failing tests accounted for by the deleted mirror tests. |
+| `pnpm build` | Fails on the **same pre-existing** `audio-waveform.tsx(49,15)` type error — i.e. the build on this branch tip was already red before this change (verified: `git stash` + `tsc` on base reports the same errors). `✓ Compiled successfully in 16.5s` — bundling succeeds with this change; the TS step stops at the pre-existing error. |
+| `verify/bridge-wiring-gate.mjs` | **56 problems — identical to the accepted baseline** (same audio-allowlist class; 0 introduced) |
+| Repo-wide string sweep for all 61 deleted module paths + directory names | No code references remain (only historical audit JSON under `rust/engine/docs`, `rust/engine/tools/audit`, `specs/**` fixtures, and `.split_report.json` — history, left intact) |
+| TS-AST reachability (app + tests + scripts, type-imports erased) | No new zero-ref in-scope stragglers beyond the deliberately-kept recordly island |
+
+### 10.7 Maintenance notes / honest history
+
+1. **Never reintroduce a TS evaluation mirror.** Keyframe/mask/caption/zoom evaluation semantics belong in Rust (`ner-*`). TS mirrors may exist only as deliberate, app-unreachable parity evidence pinned by their own test — and their deletion means deleting the evidence suite (this S10), a separate, explicit decision for a future session.
+2. **`recordly/` island = retained parity evidence** (see 10.3). Its live consumers were re-pointed in 10.2 so the island no longer sits in the app bundle path; it remains importable by its tests. If removed later: same procedure — extract live helpers, re-point, delete island + `recordly-*.test.ts` together.
+3. **The committed goldens** (`rust/export/tests/fixtures/**`) are consumed by `canonical_parity_test.rs` — do not regenerate them with TS tooling (the TS generator was deleted by this change).
+4. **`docs/engineering/dead-code-removal/DEAD_CODE_REMOVAL_REPORT.md`** is the index; this S10 is the keyframe/mask/rotoscope counterpart of S2.
+5. **Concurrent agent work is not part of this change** — the branch tip already carried the audio engine agent's commits; this cleanup leaves them untouched. Nothing here is committed; `git status` shows the full footprint (66 entries).
+6. **`.github/workflows/canonical-parity.yml` was edited** (S10.4) — CI for canonical parity is now Rust-only. If the TS parity gate is ever wanted back, the TS mirror must be resurrected too — it was removed on purpose.
+7. Line endings UTF-8 LF; no BOM (see S5.6).
+
+---
+
+## 11. Rollback for S10
+
+Nothing is committed on `typescript-cleanup`. To undo everything: `git checkout -- apps/editor-ui/src/features/editor/render/shared/caption-layout.ts apps/editor-ui/src/features/editor/player/items/screen-recording-preview-focus.tsx apps/editor-ui/src/features/editor/recordly/ui/appearance-section.tsx .github/workflows/canonical-parity.yml && git checkout -- . && git clean -fd` (the deleted files are all recoverable via `git checkout`). Do NOT commit without the user's explicit instruction.
