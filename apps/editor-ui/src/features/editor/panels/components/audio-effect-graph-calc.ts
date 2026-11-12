@@ -14,7 +14,7 @@ import type {
   NativeClipPreview,
   NativeWaveColumn,
 } from "../../bridge/native-audio-transport";
-import type { EqBandSpec, RbjType } from "../../audio/dsp/math";
+import type { EqBandSpec, RbjType } from "./audio-effect-graph-math";
 
 const FMAX = 20000;
 
