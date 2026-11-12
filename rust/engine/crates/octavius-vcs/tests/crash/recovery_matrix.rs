@@ -10,6 +10,55 @@ use octavius_vcs::transaction::{
 };
 use octavius_vcs::Repository;
 use tempfile::tempdir;
+use octavius_vcs::transaction::refs_publication::{refs_transition_id, RefsBeforeEvidence};
+
+/// Journals the full evidence chain of a crash publication for `tx_id`, exactly
+/// as the funnel emits it: before-image evidence, prepared target-image evidence
+/// (hash of the bumped manifest), then the manifest save itself. The intent must
+/// already exist and Pending must already be journaled.
+fn journal_crash_publication(repo_root: &std::path::Path, tx_id: &str) {
+    let manifest = RefsManifest::load(repo_root).unwrap();
+    let initial_gen = manifest.generation;
+    let target_gen = initial_gen + 1;
+    let before_evidence = RefsBeforeEvidence::from_manifest(&manifest).expect("evidence");
+    RefsBeforeEvidence::journal(repo_root, tx_id, &before_evidence).expect("evidence journal");
+
+    let mut bumped = manifest.clone();
+    bumped.generation = target_gen;
+    bumped.updated_by_txn = Some(tx_id.to_string());
+    let target_manifest_hash = bumped.canonical_hash().expect("target hash");
+
+    let seq = {
+        let events = TransactionEvent::read_journal(repo_root, tx_id).unwrap();
+        events.last().map(|e| e.seq + 1).unwrap_or(2)
+    };
+    TransactionEvent::append(
+        repo_root,
+        &TransactionEvent::new(
+            seq,
+            tx_id,
+            TransactionEventKind::RefsTransitionPrepared,
+            None,
+            None,
+            None,
+        )
+        .with_payload(serde_json::json!({
+            "target_manifest_hash": target_manifest_hash,
+            "target_generation": target_gen,
+            "target_updated_by_txn": tx_id,
+            "transitions": [{
+                "transition_id": refs_transition_id(),
+                "transition_index": 0,
+                "op": "save_version",
+                "ref": {"scope": "whole_manifest"},
+                "before": manifest.to_value(),
+                "after": bumped.to_value(),
+            }],
+        })),
+    )
+    .unwrap();
+    bumped.save(repo_root, Some(initial_gen)).unwrap();
+}
 
 #[test]
 fn test_crash_before_step_8_rolls_back_in_place() {
@@ -88,11 +137,6 @@ fn test_crash_between_step_8_and_9_complete_target() {
     let staging_path = StagingManager::write_staging(&repo.root, "tx_post8", &target_bytes, &target_hash).unwrap();
     assert!(staging_path.exists());
 
-    // Step 8: Manifest was bumped to target_gen
-    let mut bumped_manifest = manifest.clone();
-    bumped_manifest.generation = target_gen;
-    bumped_manifest.save(&repo.root, Some(initial_gen)).unwrap();
-
     let intent = TransactionIntent {
         id: "tx_post8".to_string(),
         operation: TransactionType::SaveVersion,
@@ -128,6 +172,9 @@ fn test_crash_between_step_8_and_9_complete_target() {
     let ev1 = TransactionEvent::new(1, "tx_post8", TransactionEventKind::Pending, None, None, None);
     TransactionEvent::append(&repo.root, &ev1).unwrap();
 
+    // Step 8 publication: evidence chain + manifest save, minus post-publication breadcrumbs.
+    journal_crash_publication(&repo.root, "tx_post8");
+
     let view = TransactionManager::load_view(&repo.root, "tx_post8").unwrap();
 
     // Run recovery: Must complete target installation from verified staging!
@@ -154,12 +201,7 @@ fn test_crash_between_step_8_and_9_missing_staging_conflicts() {
     let before_hash = sha256_hex(before_bytes);
     std::fs::write(&working_file, before_bytes).unwrap();
 
-    // Bump manifest generation to target
-    let mut bumped_manifest = manifest.clone();
-    bumped_manifest.generation = target_gen;
-    bumped_manifest.save(&repo.root, Some(initial_gen)).unwrap();
-
-    // Intent has CompleteTarget but staging file was NOT created or lost
+    // Step 8 succeeded (publication happened); staging was lost — evidence still proves publication.
     let intent = TransactionIntent {
         id: "tx_nostage".to_string(),
         operation: TransactionType::SaveVersion,
@@ -188,6 +230,7 @@ fn test_crash_between_step_8_and_9_missing_staging_conflicts() {
 
     let ev1 = TransactionEvent::new(1, "tx_nostage", TransactionEventKind::Pending, None, None, None);
     TransactionEvent::append(&repo.root, &ev1).unwrap();
+    journal_crash_publication(&repo.root, "tx_nostage");
 
     let view = TransactionManager::load_view(&repo.root, "tx_nostage").unwrap();
 
@@ -210,11 +253,6 @@ fn test_crash_between_step_8_and_9_compensating_rollback_monotonic_generation() 
     let before_bytes = b"{\"name\":\"Before State\"}";
     let before_hash = sha256_hex(before_bytes);
     std::fs::write(&working_file, before_bytes).unwrap();
-
-    // Step 8 succeeded: Manifest generation is target_gen (2)
-    let mut bumped_manifest = manifest.clone();
-    bumped_manifest.generation = target_gen;
-    bumped_manifest.save(&repo.root, Some(initial_gen)).unwrap();
 
     // Intent specifies Rollback recovery policy
     let intent = TransactionIntent {
@@ -245,6 +283,7 @@ fn test_crash_between_step_8_and_9_compensating_rollback_monotonic_generation() 
 
     let ev1 = TransactionEvent::new(1, "tx_comp_orig", TransactionEventKind::Pending, None, None, None);
     TransactionEvent::append(&repo.root, &ev1).unwrap();
+    journal_crash_publication(&repo.root, "tx_comp_orig");
 
     let view = TransactionManager::load_view(&repo.root, "tx_comp_orig").unwrap();
 
