@@ -56,14 +56,14 @@ impl RuntimeState {
                 caps
             }
             RuntimeStatus::Degraded { .. } => {
-                // Always include CpuRender in degraded mode
+                // Degraded = software path only. Do NOT advertise GPU/alpha
+                // capabilities here; degrade honestly to CPU render.
                 vec![
                     Capability::ExportSubmit,
                     Capability::ExportCancel,
                     Capability::CpuRender,
                     Capability::ConnectorPackageSubmit,
                     Capability::ConnectorBakeSubmit,
-                    Capability::AlphaRender,
                 ]
             }
             RuntimeStatus::WarmingUp | RuntimeStatus::Busy | RuntimeStatus::Unavailable { .. } => {
