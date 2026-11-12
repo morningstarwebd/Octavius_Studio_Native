@@ -15,6 +15,42 @@ use octavius_vcs::VcsEngine;
 use std::fs::{self, File};
 use std::process::Command;
 use tempfile::tempdir;
+use octavius_vcs::transaction::refs_publication::{refs_transition_id, RefsBeforeEvidence};
+
+/// Journals the full evidence chain of a publication for `tx_id`, exactly as the
+/// funnel emits it: Pending(1), before-image evidence(2), prepared target-image
+/// evidence(3), then the manifest save. Handed-crash workers use this in place of
+/// bumping the manifest by hand so that the crash boundary is a REAL crashed
+/// publication, not an out-of-band manifest edit.
+fn journal_crash_publication(vcs_dir: &std::path::Path, tx_id: &str) -> u64 {
+    let manifest = RefsManifest::load(vcs_dir).unwrap();
+    let old_gen = manifest.generation;
+    let evidence = RefsBeforeEvidence::from_manifest(&manifest).expect("evidence");
+    RefsBeforeEvidence::journal(vcs_dir, tx_id, &evidence).expect("evidence journal");
+
+    let mut bumped = manifest.clone();
+    bumped.generation = old_gen + 1;
+    bumped.updated_by_txn = Some(tx_id.to_string());
+    let target_manifest_hash = bumped.canonical_hash().expect("target hash");
+
+    let event = TransactionEvent::new(3, tx_id, TransactionEventKind::RefsTransitionPrepared, None, None, None)
+        .with_payload(serde_json::json!({
+            "target_manifest_hash": target_manifest_hash,
+            "target_generation": old_gen + 1,
+            "target_updated_by_txn": tx_id,
+            "transitions": [{
+                "transition_id": refs_transition_id(),
+                "transition_index": 0,
+                "op": "save_version",
+                "ref": {"scope": "whole_manifest"},
+                "before": manifest.to_value(),
+                "after": bumped.to_value(),
+            }],
+        }));
+    TransactionEvent::append(vcs_dir, &event).unwrap();
+    bumped.save(vcs_dir, Some(old_gen)).unwrap();
+    old_gen + 1
+}
 
 fn build_post_intent(txn_id: &str, repo_path: &std::path::Path, target_hash: &str) -> TransactionIntent {
     let manifest = RefsManifest::load(&repo_path.join(".octavius-vcs")).unwrap();
@@ -64,10 +100,7 @@ fn subprocess_post_pub_worker() {
             let ev = TransactionEvent::new(1, "tx_b6", TransactionEventKind::Pending, None, None, None);
             TransactionEvent::append(&vcs_dir, &ev).unwrap();
             StagingManager::write_staging(&vcs_dir, "tx_b6", &target_bytes, &target_hash).unwrap();
-            let mut manifest = RefsManifest::load(&vcs_dir).unwrap();
-            let old_gen = manifest.generation;
-            manifest.generation += 1;
-            manifest.save(&vcs_dir, Some(old_gen)).unwrap();
+            journal_crash_publication(&vcs_dir, "tx_b6");
             std::process::exit(99);
         }
         "b7_manifest_dir_sync" => {
@@ -78,10 +111,7 @@ fn subprocess_post_pub_worker() {
             let ev = TransactionEvent::new(1, "tx_b7", TransactionEventKind::Pending, None, None, None);
             TransactionEvent::append(&vcs_dir, &ev).unwrap();
             StagingManager::write_staging(&vcs_dir, "tx_b7", &target_bytes, &target_hash).unwrap();
-            let mut manifest = RefsManifest::load(&vcs_dir).unwrap();
-            let old_gen = manifest.generation;
-            manifest.generation += 1;
-            manifest.save(&vcs_dir, Some(old_gen)).unwrap();
+            journal_crash_publication(&vcs_dir, "tx_b7");
             if let Ok(dir) = File::open(&vcs_dir) {
                 let _ = dir.sync_all();
             }
@@ -95,10 +125,7 @@ fn subprocess_post_pub_worker() {
             let ev = TransactionEvent::new(1, "tx_b8", TransactionEventKind::Pending, None, None, None);
             TransactionEvent::append(&vcs_dir, &ev).unwrap();
             let s_path = StagingManager::write_staging(&vcs_dir, "tx_b8", &target_bytes, &target_hash).unwrap();
-            let mut manifest = RefsManifest::load(&vcs_dir).unwrap();
-            let old_gen = manifest.generation;
-            manifest.generation += 1;
-            manifest.save(&vcs_dir, Some(old_gen)).unwrap();
+            journal_crash_publication(&vcs_dir, "tx_b8");
             let temp_path = StagingManager::working_temp_path(&working_file, "tx_b8");
             StagingManager::materialize_working_temp(&s_path, &temp_path, &target_hash).unwrap();
             StagingManager::atomic_swap_working_file(&temp_path, &working_file).unwrap();
@@ -112,10 +139,7 @@ fn subprocess_post_pub_worker() {
             let ev = TransactionEvent::new(1, "tx_b9", TransactionEventKind::Pending, None, None, None);
             TransactionEvent::append(&vcs_dir, &ev).unwrap();
             let s_path = StagingManager::write_staging(&vcs_dir, "tx_b9", &target_bytes, &target_hash).unwrap();
-            let mut manifest = RefsManifest::load(&vcs_dir).unwrap();
-            let old_gen = manifest.generation;
-            manifest.generation += 1;
-            manifest.save(&vcs_dir, Some(old_gen)).unwrap();
+            journal_crash_publication(&vcs_dir, "tx_b9");
             let temp_path = StagingManager::working_temp_path(&working_file, "tx_b9");
             StagingManager::materialize_working_temp(&s_path, &temp_path, &target_hash).unwrap();
             StagingManager::atomic_swap_working_file(&temp_path, &working_file).unwrap();
@@ -134,14 +158,11 @@ fn subprocess_post_pub_worker() {
             let ev1 = TransactionEvent::new(1, "tx_b10", TransactionEventKind::Pending, None, None, None);
             TransactionEvent::append(&vcs_dir, &ev1).unwrap();
             let s_path = StagingManager::write_staging(&vcs_dir, "tx_b10", &target_bytes, &target_hash).unwrap();
-            let mut manifest = RefsManifest::load(&vcs_dir).unwrap();
-            let old_gen = manifest.generation;
-            manifest.generation += 1;
-            manifest.save(&vcs_dir, Some(old_gen)).unwrap();
+            journal_crash_publication(&vcs_dir, "tx_b10");
             let temp_path = StagingManager::working_temp_path(&working_file, "tx_b10");
             StagingManager::materialize_working_temp(&s_path, &temp_path, &target_hash).unwrap();
             StagingManager::atomic_swap_working_file(&temp_path, &working_file).unwrap();
-            let ev2 = TransactionEvent::new(2, "tx_b10", TransactionEventKind::Committed, None, None, None);
+            let ev2 = TransactionEvent::new(4, "tx_b10", TransactionEventKind::Committed, None, None, None);
             TransactionEvent::append(&vcs_dir, &ev2).unwrap();
             std::process::exit(99);
         }
@@ -153,11 +174,8 @@ fn subprocess_post_pub_worker() {
             let ev1 = TransactionEvent::new(1, "tx_b11", TransactionEventKind::Pending, None, None, None);
             TransactionEvent::append(&vcs_dir, &ev1).unwrap();
             let _s_path = StagingManager::write_staging(&vcs_dir, "tx_b11", &target_bytes, &target_hash).unwrap();
-            let mut manifest = RefsManifest::load(&vcs_dir).unwrap();
-            let old_gen = manifest.generation;
-            manifest.generation += 1;
-            manifest.save(&vcs_dir, Some(old_gen)).unwrap();
-            let ev2 = TransactionEvent::new(2, "tx_b11", TransactionEventKind::Committed, None, None, None);
+            journal_crash_publication(&vcs_dir, "tx_b11");
+            let ev2 = TransactionEvent::new(4, "tx_b11", TransactionEventKind::Committed, None, None, None);
             TransactionEvent::append(&vcs_dir, &ev2).unwrap();
             StagingManager::clean_staging(&vcs_dir, "tx_b11");
             let _lock = RepoLock::acquire(&vcs_dir, "b11_held_lock").unwrap();
