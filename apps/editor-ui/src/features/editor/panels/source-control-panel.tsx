@@ -91,6 +91,29 @@ export default function SourceControlPanel() {
 	const videoRef = useRef<HTMLVideoElement>(null);
 	const scrubberRef = useRef<HTMLDivElement>(null);
 	const [playing, setPlaying] = useState(false);
+	// The <video> element is the single authority for playback state; React
+	// only mirrors it for rendering. (The old mirror was hand-maintained across
+	// togglePlay/handleEnded/… and drifted — a dead click where the UI showed
+	// "Pause" while the element was already paused.)
+	// Deps intentionally empty: the <video> element identity is stable and the
+	// subscription covers every src change. eslint suppressed for the same reason.
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	useEffect(() => {
+		const v = videoRef.current;
+		if (!v) return;
+		const onPlay = () => setPlaying(true);
+		const onPause = () => setPlaying(false);
+		const onEnded = () => setPlaying(false);
+		v.addEventListener("play", onPlay);
+		v.addEventListener("pause", onPause);
+		v.addEventListener("ended", onEnded);
+		return () => {
+			v.removeEventListener("play", onPlay);
+			v.removeEventListener("pause", onPause);
+			v.removeEventListener("ended", onEnded);
+		};
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
 	const [duration, setDuration] = useState(0);
 	const [currentFrame, setCurrentFrame] = useState(0);
 	const [inFrame, setInFrame] = useState<number | null>(null);
@@ -200,11 +223,9 @@ export default function SourceControlPanel() {
 				videoRef.current.currentTime = inFrameClamped / DEFAULT_FPS;
 				setCurrentFrame(inFrameClamped);
 				videoRef.current.play();
-				setPlaying(true);
 				startPlaybackLoop();
 			}
 		} else {
-			setPlaying(false);
 			stopPlaybackLoop();
 		}
 	}, [inFrameClamped, outFrameClamped, startPlaybackLoop, stopPlaybackLoop]);
@@ -219,7 +240,6 @@ export default function SourceControlPanel() {
 		try {
 			if (playing) {
 				video.pause();
-				setPlaying(false);
 				stopPlaybackLoop();
 			} else {
 				if (inFrameClamped !== null && outFrameClamped !== null) {
@@ -228,12 +248,10 @@ export default function SourceControlPanel() {
 					setCurrentFrame(inFrameClamped);
 				}
 				await video.play();
-				setPlaying(true);
 				startPlaybackLoop();
 			}
 		} catch (err) {
 			console.error("Play/Pause error:", err);
-			setPlaying(false);
 			stopPlaybackLoop();
 		}
 	}, [
@@ -248,7 +266,6 @@ export default function SourceControlPanel() {
 		(direction: number) => {
 			if (!videoRef.current) return;
 			videoRef.current.pause();
-			setPlaying(false);
 			stopPlaybackLoop();
 			const newTime = videoRef.current.currentTime + direction / DEFAULT_FPS;
 			videoRef.current.currentTime = Math.max(0, Math.min(newTime, duration));
@@ -518,7 +535,6 @@ export default function SourceControlPanel() {
 				setInFrame(null);
 				setOutFrame(null);
 				setCurrentFrame(0);
-				setPlaying(false);
 				stopPlaybackLoop();
 				if (videoRef.current) {
 					videoRef.current.currentTime = 0;
@@ -544,7 +560,6 @@ export default function SourceControlPanel() {
 					setOutFrame(null);
 					setVideoDimensions(null);
 					setCurrentFrame(0);
-					setPlaying(false);
 					stopPlaybackLoop();
 					if (videoRef.current) videoRef.current.currentTime = 0;
 				}
