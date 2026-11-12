@@ -79,6 +79,12 @@ pub fn migrate_v1_to_v2(repo: &mut Repository) -> io::Result<MigrationReport> {
         backup_path: Some(backup_dir.clone()),
     };
 
+    // Track whether the refs rewrite landed durably. If it did, any failure
+    // afterwards must NOT wipe the repository — the durable refs publication is
+    // the committed state; recovery is a manual, evidence-based operation, never
+    // an unconditional restore.
+    let mut refs_published = false;
+
     let result = (|| -> io::Result<()> {
         let commits_dir = repo.root.join("objects/commits");
         let mut old_commits: Vec<CommitObject> = Vec::new();
@@ -198,40 +204,149 @@ pub fn migrate_v1_to_v2(repo: &mut Repository) -> io::Result<MigrationReport> {
             check_migration_crash_point("b5_during_commits");
         }
 
-        let mut manifest = RefsManifest::load(&repo.root)?;
-        let old_gen = manifest.generation;
-        manifest.generation += 1;
+        // Refs rewrite is published through the same evidence protocol as every
+        // refs-bearing mutation (M-5 Batch A): durable before/target evidence under
+        // a stable migration transaction id, exactly one generation bump, and
+        // updated_by_txn attribution. Idempotent resume: if a previous attempt
+        // already published the rewrite (commit ids are final), no new publication
+        // is performed.
+        let manifest = RefsManifest::load(&repo.root)?;
+        let needs_refs_rewrite = manifest
+            .branches
+            .values()
+            .flatten()
+            .any(|c| report.commit_id_map.contains_key(c))
+            || manifest
+                .milestones
+                .values()
+                .any(|c| report.commit_id_map.contains_key(c))
+            || manifest
+                .safety
+                .values()
+                .any(|s| report.commit_id_map.contains_key(&s.commit))
+            || manifest
+                .head
+                .detached_commit
+                .as_ref()
+                .is_some_and(|d| report.commit_id_map.contains_key(d));
 
-        for (_b_id, commit_slot) in manifest.branches.iter_mut() {
-            if let Some(ref old_cid) = commit_slot {
-                if let Some(new_cid) = report.commit_id_map.get(old_cid) {
-                    *commit_slot = Some(new_cid.clone());
-                    report.migrated_branches += 1;
-                }
-            }
+        if needs_refs_rewrite {
+            check_migration_crash_point("b7_during_refs_rewrite");
+
+            // Give the migration its own transaction identity so the recovery
+            // inventory sees the rewrite and mutations stay blocked until reconciled.
+            let migration_intent = crate::transaction::TransactionIntent {
+                id: "migration_v1_to_v2".to_string(),
+                operation: crate::transaction::TransactionType::MigrationRewrite,
+                before: crate::transaction::WorkingSnapshot::default(),
+                target: crate::transaction::WorkingSnapshot::default(),
+                target_project_staging_ref: crate::transaction::StagingManager::staging_ref("migration_v1_to_v2"),
+                target_project_hash: String::new(),
+                working_temp_ref: None,
+                refs_generation_before: manifest.generation,
+                refs_generation_target: manifest.generation + 1,
+                refs_before: crate::transaction::RefsManifestSnapshot::from_manifest(&manifest),
+                refs_target: crate::transaction::RefsManifestSnapshot::from_manifest(&manifest),
+                kind: crate::transaction::TransactionKind::Forward,
+                compensates_txn_id: None,
+                recovery_policy: crate::transaction::RecoveryPolicy::CompleteTarget,
+                metadata: serde_json::json!({"migration": "v1_to_v2"}),
+                created_at_ms: now_ms,
+            };
+            migration_intent.write_once(&repo.root)?;
+            crate::transaction::TransactionEvent::append(
+                &repo.root,
+                &crate::transaction::TransactionEvent::new(
+                    1,
+                    "migration_v1_to_v2",
+                    crate::transaction::TransactionEventKind::Pending,
+                    None,
+                    None,
+                    None,
+                ),
+            )?;
+
+            let before_evidence = crate::transaction::RefsBeforeEvidence::from_manifest(&manifest)?;
+            crate::transaction::RefsBeforeEvidence::journal(&repo.root, "migration_v1_to_v2", &before_evidence)?;
+            let before_value = manifest.to_value();
+            let transitions = vec![crate::transaction::RefsTransition {
+                transition_id: crate::transaction::refs_transition_id(),
+                transition_index: 0,
+                op: "migration_refs_rewrite".to_string(),
+                r#ref: serde_json::json!({"migration": "v1_to_v2"}),
+                before: before_value,
+                after: serde_json::json!({"migration": "v1_to_v2", "rewritten": true}),
+            }];
+            crate::transaction::refs_publication::publish_refs_transitions_path(
+                &repo.root,
+                "migration_v1_to_v2",
+                manifest,
+                transitions,
+                Some(&before_evidence),
+                |m| {
+
+                    for (_b_id, commit_slot) in m.branches.iter_mut() {
+                        if let Some(ref old_cid) = commit_slot {
+                            if let Some(new_cid) = report.commit_id_map.get(old_cid) {
+                                *commit_slot = Some(new_cid.clone());
+                                report.migrated_branches += 1;
+                            }
+                        }
+                    }
+                    for (_m_id, commit_target) in m.milestones.iter_mut() {
+                        if let Some(new_cid) = report.commit_id_map.get(commit_target) {
+                            *commit_target = new_cid.clone();
+                            report.migrated_milestones += 1;
+                        }
+                    }
+                    for (_s_id, s_ref) in m.safety.iter_mut() {
+                        if let Some(new_cid) = report.commit_id_map.get(&s_ref.commit) {
+                            s_ref.commit = new_cid.clone();
+                        }
+                    }
+                    if let Some(ref old_det) = m.head.detached_commit {
+                        if let Some(new_cid) = report.commit_id_map.get(old_det) {
+                            m.head.detached_commit = Some(new_cid.clone());
+                        }
+                    }
+                },
+            )?;
+            refs_published = true;
+
+            // The rewrite is durable; close the migration transaction atomically.
+            // The reflog/ledger/schema steps are crash-safe and idempotent on their own.
+            let seq = crate::transaction::TransactionEvent::read_journal(&repo.root, "migration_v1_to_v2")
+                .map(|ev| ev.last().map(|e| e.seq + 1).unwrap_or(2))
+                .map_err(|e| {
+                    io::Error::new(
+                        io::ErrorKind::Other,
+                        format!(
+                            "RefsPublishedCommitLost: refs were durably published but Committed could not be journaled for migration_v1_to_v2: {e}. \
+                             Recovery must reconcile from the durable publication evidence; do not roll back."
+                        ),
+                    )
+                })?;
+            crate::transaction::TransactionEvent::append(
+                &repo.root,
+                &crate::transaction::TransactionEvent::new(
+                    seq,
+                    "migration_v1_to_v2",
+                    crate::transaction::TransactionEventKind::Committed,
+                    None,
+                    None,
+                    Some("Migration refs rewrite committed".to_string()),
+                ),
+            )
+            .map_err(|e| {
+                io::Error::new(
+                    io::ErrorKind::Other,
+                    format!(
+                        "RefsPublishedCommitLost: refs were durably published but Committed could not be journaled for migration_v1_to_v2: {e}. \
+                         Recovery must reconcile from the durable publication evidence; do not roll back."
+                    ),
+                )
+            })?;
         }
-
-        for (_m_id, commit_target) in manifest.milestones.iter_mut() {
-            if let Some(new_cid) = report.commit_id_map.get(commit_target) {
-                *commit_target = new_cid.clone();
-                report.migrated_milestones += 1;
-            }
-        }
-
-        for (_s_id, s_ref) in manifest.safety.iter_mut() {
-            if let Some(new_cid) = report.commit_id_map.get(&s_ref.commit) {
-                s_ref.commit = new_cid.clone();
-            }
-        }
-
-        if let Some(ref old_det) = manifest.head.detached_commit {
-            if let Some(new_cid) = report.commit_id_map.get(old_det) {
-                manifest.head.detached_commit = Some(new_cid.clone());
-            }
-        }
-
-        check_migration_crash_point("b7_during_refs_rewrite");
-        manifest.save(&repo.root, Some(old_gen))?;
 
         let reflogs_heads = repo.root.join("reflog/heads");
         if reflogs_heads.exists() {
@@ -286,6 +401,62 @@ pub fn migrate_v1_to_v2(repo: &mut Repository) -> io::Result<MigrationReport> {
             Ok(report)
         }
         Err(e) => {
+            if refs_published
+                || crate::transaction::is_breadcrumb_lost(&e)
+                || crate::transaction::is_projection_sync_lost(&e)
+            {
+                // The refs rewrite is the committed state. Wiping and restoring
+                // the backup would silently destroy a durable, evidenced
+                // publication — forbidden. Journal RecoveryRequired (best effort)
+                // and require manual reconciliation per Runbook F. The returned
+                // class keeps its marker so downstream callers classify this as
+                // a durable-publication loss, not a pre-publication failure.
+                let prefix = if crate::transaction::is_projection_sync_lost(&e) {
+                    "RefsProjectionSyncLost"
+                } else if crate::transaction::is_breadcrumb_lost(&e) {
+                    "RefsPublishedBreadcrumbLost"
+                } else {
+                    "MigrationRefsPublicationLost"
+                };
+                let mut msg = format!(
+                    "{prefix}: refs publication landed durably but migration could not complete: {e}. \
+                     The repository is blocked pending manual reconciliation. The refs image was NOT restored \
+                     from the backup; inspect the refs manifest, journal 'migration_v1_to_v2', and backup '{:?}'.",
+                    backup_dir
+                );
+                match crate::transaction::TransactionEvent::read_journal(&repo.root, "migration_v1_to_v2")
+                    .map(|ev| ev.last().map(|e| e.seq + 1).unwrap_or(2))
+                {
+                    Ok(seq) => {
+                        if let Err(rr) = crate::transaction::TransactionEvent::append(
+                            &repo.root,
+                            &crate::transaction::TransactionEvent::new(
+                                seq,
+                                "migration_v1_to_v2",
+                                crate::transaction::TransactionEventKind::RecoveryRequired,
+                                None,
+                                None,
+                                Some(msg.clone()),
+                            ),
+                        ) {
+                            eprintln!("octavius-vcs: additionally, journaling RecoveryRequired for migration_v1_to_v2 failed: {rr}");
+                            msg.push_str(&format!(
+                                "; additionally, journaling RecoveryRequired for migration_v1_to_v2 failed: {rr}"
+                            ));
+                        }
+                    }
+                    Err(seq_err) => {
+                        eprintln!(
+                            "octavius-vcs: migration_v1_to_v2: journal is unreadable at the failure-reporting boundary: {seq_err}; \
+                             failing closed without fabricating a sequence number."
+                        );
+                        msg.push_str(&format!(
+                            "; additionally, journal read for RecoveryRequired accounting failed: {seq_err}"
+                        ));
+                    }
+                }
+                return Err(io::Error::new(io::ErrorKind::Other, msg));
+            }
             let _ = fs::remove_dir_all(&repo.root);
             let _ = copy_dir_all(&backup_dir, &repo.root);
             let _ = remove_active_marker(&repo.root);
