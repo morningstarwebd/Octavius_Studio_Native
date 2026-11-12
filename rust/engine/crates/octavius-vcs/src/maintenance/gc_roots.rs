@@ -109,18 +109,25 @@ pub fn collect_roots(repo: &Repository, read_only: bool) -> io::Result<GcRoots> 
         }
     }
 
-    // 6. Active transactions (§10.9) — before/target heads + target project hash
-    if let Ok(active_views) = TransactionManager::scan_active_views(&repo.root) {
-        for view in active_views {
-            if let Some(ref cid) = view.intent.before.head_commit {
-                expand_with_ancestors(repo, &dag_index, cid, &mut reachable_commits)?;
-            }
-            if let Some(ref cid) = view.intent.target.head_commit {
-                expand_with_ancestors(repo, &dag_index, cid, &mut reachable_commits)?;
-            }
-            if !view.intent.target_project_hash.is_empty() {
-                reachable_snapshots.insert(view.intent.target_project_hash.clone());
-            }
+    // 6. Active transactions (§10.9) — FAIL-CLOSED: if the transaction scan
+    // cannot be trusted, the pass ABORTS before any deletion. An interrupted
+    // transaction's target snapshot and head are GC roots; collecting without
+    // them can orphan in-flight work.
+    let active_views = TransactionManager::scan_active_views(&repo.root).map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("GC aborted: unreadable transaction state ({e}); refusing to collect without complete root visibility"),
+        )
+    })?;
+    for view in active_views {
+        if let Some(ref cid) = view.intent.before.head_commit {
+            expand_with_ancestors(repo, &dag_index, cid, &mut reachable_commits)?;
+        }
+        if let Some(ref cid) = view.intent.target.head_commit {
+            expand_with_ancestors(repo, &dag_index, cid, &mut reachable_commits)?;
+        }
+        if !view.intent.target_project_hash.is_empty() {
+            reachable_snapshots.insert(view.intent.target_project_hash.clone());
         }
     }
 
