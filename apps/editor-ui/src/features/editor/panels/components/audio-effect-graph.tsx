@@ -791,7 +791,7 @@ const StaticWaveformGraph: React.FC<RendererProps & { chain?: "single" | "full" 
   // Exact values MEASURED natively from the source + rendered rack — never
   // derived from sliders. E.g. normalize: TGT −1.0 dBFS · PEAK −1.0 dBFS · Δ +11.0 dB.
   const metaRef = React.useRef<{ lines: string[] }>({ lines: [] });
-  const [status, setStatus] = React.useState<"idle" | "rendering" | "error">("idle");
+  const [status, setStatus] = React.useState<"idle" | "rendering" | "ready" | "error">("idle");
   const [message, setMessage] = React.useState("");
 
   React.useEffect(() => {
@@ -835,7 +835,7 @@ const StaticWaveformGraph: React.FC<RendererProps & { chain?: "single" | "full" 
         metaRef.current = {
           lines: exactValueLinesFromNative(kind, paramsRef.current, preview),
         };
-        setStatus("idle");
+        setStatus("ready");
         setRenderTick((t) => t + 1);
       } catch (error) {
         if (cancelled) return;

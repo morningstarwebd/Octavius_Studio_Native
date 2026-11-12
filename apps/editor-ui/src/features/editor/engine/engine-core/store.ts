@@ -350,10 +350,17 @@ export class EngineStore {
     this.batchDepth--;
     if (this.batchDepth === 0 && this.batchBefore && this.batchBefore !== this.state) {
       let diffEntry: HistoryEntry | null = null;
+      // The param-diff shortcut restores ONLY the effect's params — it cannot
+      // see keyframesByClip. If this batch touched keyframes, falling back to a
+      // full snapshot is mandatory: collapsing to param_diff would silently
+      // orphan the keyframe track on undo (the lumetri-undo regression class).
+      const keyframesTouched =
+        this.batchBefore.keyframesByClip !== this.state.keyframesByClip;
       const beforeClips = this.batchBefore.clips || {};
       const afterClips = this.state.clips || {};
       const clipKeys = Object.keys(afterClips);
-      if (Object.keys(beforeClips).length === clipKeys.length) {
+      if (!keyframesTouched) {
+        if (Object.keys(beforeClips).length === clipKeys.length) {
         let changedClipId: string | null = null;
         let multiple = false;
         for (const cid of clipKeys) {
@@ -399,6 +406,7 @@ export class EngineStore {
             }
           }
         }
+      }
       }
 
       this.past.push(

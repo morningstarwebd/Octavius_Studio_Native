@@ -142,22 +142,29 @@ test("V6 table: exactly the approved four-graph mapping", () => {
   assert.equal((normViz as { chain?: string }).chain, "full");
   const loudViz = effectVisualization("loudness-normalize")!;
   assert.equal((loudViz as { chain?: string }).chain, "full");
-  expect("de-hum", "numeric");
-  expect("de-esser", "numeric");
-  expect("stereo-tools", "numeric");
+  // The user-directed visualization pass (7b80edc1) promoted these from bare
+  // numeric readouts to dedicated canvas cards. The contract now: the card
+  // must render the SAME notch/sibilance shape the chain builds.
+  expect("de-hum", "deHumCurve");
+  expect("de-esser", "deEsserCurve");
+  // The user-directed visualization pass (7b80edc1) also promoted the
+  // remaining specialty kinds to shared canvas cards:
+  expect("stereo-tools", "stereoScope");
   // No graph, no decoration:
-  expect("reverb", null);
-  expect("delay", null);
-  expect("chorus", null);
-  expect("flanger", null);
-  expect("phaser", null);
-  expect("audio-saturation", null);
   expect("speech-focus", null);
   expect("pitch-shift", null);
   expect("time-stretch", null);
+  // (reverb/delay/chorus/flanger/phaser/audio-saturation now render shared
+  //  canvas cards — see the extended mapping below.)
+  expect("reverb", "reverbSpatial");
+  expect("delay", "delayTaps");
+  expect("chorus", "modulationGraph");
+  expect("flanger", "modulationGraph");
+  expect("phaser", "modulationGraph");
+  expect("audio-saturation", "waveshaperCurve");
 });
 
-test("V6 table: only four graph types are ever produced", () => {
+test("V6 table: every graph the registry admits is the approved shared set", () => {
   const kinds = [
     "amplify-gain", "normalize", "loudness-normalize", "bass-treble", "parametric-eq",
     "compressor", "limiter", "noise-gate", "expander", "de-esser", "de-hum",
@@ -173,7 +180,11 @@ test("V6 table: only four graph types are ever produced", () => {
   );
   assert.deepEqual(
     [...graphTypes].sort(),
-    ["dynamicsCurve", "eqCurve", "levelMeter", "localWaveform", "spectralPreview", "staticWaveform"].sort()
+    [
+      "delayTaps", "deEsserCurve", "deHumCurve", "dynamicsCurve", "eqCurve",
+      "levelMeter", "localWaveform", "modulationGraph", "reverbSpatial",
+      "spectralPreview", "staticWaveform", "stereoScope", "waveshaperCurve",
+    ].sort()
   );
 });
 
@@ -198,28 +209,34 @@ test("V6 table: compressor carries the post-effect static waveform attachment", 
 test("V6: hasEffectVisualization gates the card slot (no empty canvases)", () => {
   assert.equal(hasEffectVisualization("parametric-eq"), true);
   assert.equal(hasEffectVisualization("normalize"), true);
-  assert.equal(hasEffectVisualization("reverb"), false);
-  assert.equal(hasEffectVisualization("delay"), false);
+  // These now render shared canvas cards:
+  assert.equal(hasEffectVisualization("reverb"), true);
+  assert.equal(hasEffectVisualization("delay"), true);
+  assert.equal(hasEffectVisualization("chorus"), true);
+  assert.equal(hasEffectVisualization("stereo-tools"), true);
+  // kinds with no card at all stay gated off:
   assert.equal(hasEffectVisualization("speech-focus"), false);
+  assert.equal(hasEffectVisualization("pitch-shift"), false);
+  assert.equal(hasEffectVisualization("time-stretch"), false);
+  assert.equal(hasEffectVisualization("loudness-meter"), false);
 });
 
 // ─── 4. Numeric readouts degrade honestly ───────────────────────────────────
 
 test("V6 numeric: param rows format, measured rows need a frame, missing → —", () => {
-  // normalize is now the full-rack static waveform (graph-only) — the honest
-  // numeric contract lives on the remaining numeric kinds (de-hum, de-esser).
-  const rows = effectVisualization("de-hum")!;
-  assert.equal(rows.type, "numeric");
-  const freqRow = rows.rows.find((r) => r.label === "Frequency")!;
+  // normalize/de-hum/etc. moved to canvas cards; `numeric` remains in the
+  // contract as a non-mapped row-formatter path used by future numeric cards
+  // (the NumericReadoutCard renderer consumes NumericRowSpec). Pin the
+  // formatter directly so the contract is honest about it.
+  const freqRow: NumericRowSpec = { label: "Frequency", source: { kind: "param", key: "baseFreq" }, format: "hz" };
   assert.equal(formatNumericRow(freqRow, { baseFreq: 60 }, null), "60 Hz");
-  const harmRow = rows.rows.find((r) => r.label === "Harmonics")!;
-  assert.equal(formatNumericRow(harmRow, { harmonics: 4 }, null), "4.0");
-  const fakeFrame = { dryPeakDb: -8.2, wetPeakDb: null, dryWetLevelDeltaDb: 7.2, wetRmsDb: null } as any;
-  const detRow = rows.rows.find((r) => r.label === "Detected")!;
-  assert.equal(
-    formatNumericRow(detRow, { baseFreq: 60, harmonics: 3 }, fakeFrame),
-    "60 · 120 · 180 Hz"
-  );
+  // A frame row with no measurement present must NOT invent a number:
+  const wetRow: NumericRowSpec = { label: "Wet", source: { kind: "frame", key: "wetRmsDb" }, format: "dbfs" };
+  assert.equal(formatNumericRow(wetRow, {}, null), "—");
+  // The Detected-style derived harmonics list:
+  const detRow: NumericRowSpec = { label: "Detected", source: { kind: "harmonics" }, format: "hzList" };
+  assert.equal(formatNumericRow(detRow, { baseFreq: 60, harmonics: 3 }, null), "60 · 120 · 180 Hz");
+  assert.equal(formatNumericRow(detRow, { baseFreq: "120", harmonics: 2 }, null), "120 · 240 Hz");
 });
 
 test("V6 numeric: requiredGain source = target − measured, honest dash before measurement", () => {

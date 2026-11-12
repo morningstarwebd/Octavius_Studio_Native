@@ -104,7 +104,7 @@ export default function HistoryVersionsTab({
             return (
               <div
                 key={v.commit_id}
-                className={`flex items-center justify-between rounded-xl border p-4 transition-all duration-150 ${
+                className={`flex items-center justify-between rounded-xl border p-4 transition-colors duration-150 ${
                   isHead
                     ? "border-[#7C6AFE]/60 bg-[#14141E] shadow-sm shadow-[#7C6AFE]/10"
                     : "border-[#25252D] bg-[#141418] hover:border-[#353540] hover:bg-[#181820]"

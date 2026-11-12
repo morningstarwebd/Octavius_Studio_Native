@@ -184,7 +184,7 @@ export default function CombineDialog({
                     <div
                       key={b.id}
                       onClick={() => setSelectedBranchId(b.id)}
-                      className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-all ${
+                      className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-colors ${
                         selectedBranchId === b.id
                           ? "border-[#4ECDC4] bg-[#4ECDC4]/10"
                           : "border-[#25252D] bg-[#1A1A22] hover:border-[#353540]"

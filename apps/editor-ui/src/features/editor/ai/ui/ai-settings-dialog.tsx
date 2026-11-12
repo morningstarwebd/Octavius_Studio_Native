@@ -92,6 +92,20 @@ export function AISettingsDialog({
 		return modelOptions.filter((m) => m.toLowerCase().includes(q));
 	}, [modelOptions, modelQuery]);
 
+	// A probe belongs to the provider that produced it. Switching providers
+	// without clearing it leaves a stale "Agent path ready" lying on screen.
+	useEffect(() => {
+		setProbeResult(null);
+	}, [providerId]);
+
+	// The keyboard highlight can point past the end of a filtered list —
+	// clamp it so Enter always confirms an item the user can see.
+	useEffect(() => {
+		setModelActiveIndex((i) =>
+			Math.min(i, Math.max(0, filteredModelOptions.length - 1))
+		);
+	}, [filteredModelOptions.length]);
+
 	// Sync local form from the stored (keyless) connection when the dialog opens.
 	// Self-heal: a stale/mismatched stored endpoint (e.g. OpenCode id with an
 	// OpenRouter URL from an older build) is repaired to the preset canonical
