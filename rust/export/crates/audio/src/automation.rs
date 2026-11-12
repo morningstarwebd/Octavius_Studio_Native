@@ -423,7 +423,9 @@ impl EffectAutomation {
     ) -> Self {
         let mut params = std::collections::HashMap::new();
         // Static numeric + boolean values first (constants). Booleans become
-        // 0.0/1.0 so `bool()` can read them.
+        // 0.0/1.0 so `bool()` can read them. Numeric strings (select options,
+        // e.g. "60" for 60 Hz) promote too — otherwise a user-chosen select
+        // value would be invisible to every stage reading `value()`/`value2()`.
         for (k, v) in static_params {
             if let Some(n) = v.as_f64() {
                 params.insert(k.clone(), ParamAutomation::constant(n));
@@ -432,6 +434,10 @@ impl EffectAutomation {
                     k.clone(),
                     ParamAutomation::constant(if b { 1.0 } else { 0.0 }),
                 );
+            } else if let Some(s) = v.as_str() {
+                if let Ok(n) = s.trim().parse::<f64>() {
+                    params.insert(k.clone(), ParamAutomation::constant(n));
+                }
             }
         }
         // Keyframed tracks override constants.
