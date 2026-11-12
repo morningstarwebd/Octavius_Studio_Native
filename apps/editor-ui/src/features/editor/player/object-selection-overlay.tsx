@@ -45,6 +45,9 @@ export const ObjectSelectionOverlay: React.FC = () => {
   const [segResult, setSegResult] = useState<SegmentResult | null>(null);
   const [isInferring, setIsInferring] = useState(false);
   const [statusMsg, setStatusMsg] = useState("Click on subject to select it (+) or exclude (-)");
+  // Monotonic request id — rapid clicks fire overlapping segmentations; only the
+  // newest may swap segResult in.
+  const segReqRef = useRef(0);
 
   const clip = useEngineSelector((s) => {
     const clips = (s as { clips?: Record<string, { details?: { masks?: ClipMasks } }> }).clips;
@@ -70,6 +73,7 @@ export const ObjectSelectionOverlay: React.FC = () => {
 
   const runSegmentation = useCallback(async (pts: PromptPoint[]) => {
     if (!objectSelectionClipId || pts.length === 0) return;
+    const req = ++segReqRef.current;
     setIsInferring(true);
     setStatusMsg("Segmenting with SAM 2.1…");
     try {
@@ -90,6 +94,12 @@ export const ObjectSelectionOverlay: React.FC = () => {
           polarity: p.polarity,
         })),
       });
+
+      if (req !== segReqRef.current) {
+        // A newer click superseded this request — drop it silently; its
+        // result would paint the wrong matte over the current prompts.
+        return;
+      }
 
       if (res) {
         let matteUrl: string | undefined;
@@ -123,9 +133,15 @@ export const ObjectSelectionOverlay: React.FC = () => {
       }
     } catch (err) {
       console.warn("Segmentation error:", err);
-      setStatusMsg("Segmentation complete — confirm selection");
+      // An error is not a success: never invite the user to Confirm a stale or
+      // absent matte.
+      if (req === segReqRef.current) {
+        setStatusMsg(`Segmentation failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
     } finally {
-      setIsInferring(false);
+      if (req === segReqRef.current) {
+        setIsInferring(false);
+      }
     }
   }, [objectSelectionClipId, playheadTime]);
 
