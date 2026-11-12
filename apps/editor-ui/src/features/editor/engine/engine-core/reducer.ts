@@ -1432,9 +1432,7 @@ export function reducer(state: Project, command: EditorCommand): Project {
     // ── Download State ───────────────────────────────────────────────────────
     case "SET_EXPORT_STATE": {
       const { payload } = command;
-      return {
-        ...state,
-        ui: {
+      const mergedUi = {
           ...state.ui,
           projectId: payload.projectId ?? state.ui.projectId,
           exporting: payload.exporting ?? state.ui.exporting,
@@ -1448,7 +1446,25 @@ export function reducer(state: Project, command: EditorCommand): Project {
           exportEstimatedMs: payload.exportEstimatedMs ?? state.ui.exportEstimatedMs,
           exportTotalFrames: payload.exportTotalFrames ?? state.ui.exportTotalFrames,
           exportCurrentFrame: payload.exportCurrentFrame ?? state.ui.exportCurrentFrame,
-        },
+      };
+      // Fail-explicit cross-field invariants instead of blind merging — a
+      // terminal stage can never coexist with `exporting: true`; otherwise the
+      // UI lies about an export that no longer exists.
+      const terminalStage =
+        mergedUi.exportStage === "done" ||
+        mergedUi.exportStage === "cancelled" ||
+        mergedUi.exportStage === "error";
+      if (terminalStage && mergedUi.exporting) {
+        if (typeof console !== "undefined") {
+          console.warn(
+            `[SET_EXPORT_STATE] forcing exporting=false; terminal stage "${mergedUi.exportStage}" with exporting=true is incoherent`,
+          );
+        }
+        mergedUi.exporting = false;
+      }
+      return {
+        ...state,
+        ui: mergedUi,
       };
     }
 
