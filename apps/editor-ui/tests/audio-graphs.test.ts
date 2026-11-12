@@ -9,7 +9,7 @@ import {
   waveshaperCurve,
   compressorTransferDb,
   eqCascadeResponseDb,
-} from "../src/features/editor/audio/dsp/math";
+} from "../src/features/editor/panels/components/audio-effect-graph-math";
 import { effectVisualization, hasEffectVisualization } from "../src/features/editor/panels/components/effect-visualization";
 import { AUDIO_EFFECTS, getAudioEffectDef } from "../src/features/editor/data/audio-effects";
 
