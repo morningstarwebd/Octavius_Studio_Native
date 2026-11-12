@@ -17,7 +17,7 @@ function resetStore() {
 	useAIStore.setState({
 		connection: null,
 		gateway: null,
-		busy: false,
+		vaultBusy: false,
 		lastError: null,
 	});
 }

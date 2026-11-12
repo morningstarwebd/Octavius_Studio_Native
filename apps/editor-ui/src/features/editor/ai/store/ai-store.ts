@@ -1,4 +1,4 @@
-import { create } from "zustand";
+﻿import { create } from "zustand";
 import {
 	type GatewayStatus,
 	type GatewayTransport,
@@ -36,13 +36,19 @@ interface AIStoreState {
 	connection: AIConnectionConfig | null;
 	/** Last known vault status (connected / provider / model / persisted). */
 	gateway: GatewayStatus | null;
-	busy: boolean;
+	/**
+	 * A vault mutation (submit/activate/forget) is in flight. This is NOT the
+	 * run lifecycle — the run authority is `AgentRun` (see ai/runtime/agent-run.ts)
+	 * and the panel busy signal is `isAgentBusy()`. Renamed from `busy` because
+	 * the names collided.
+	 */
+	vaultBusy: boolean;
 	lastError: string | null;
 	setConnection: (cfg: AIConnectionConfig | null) => void;
 	clearConnection: () => void;
 	/**
 	 * Submit a credential to the vault and, on success, remember the
-	 * (keyless) connection. The key is a transient argument — it is never
+	 * (keyless) connection. The key is a transient argument â€” it is never
 	 * written into the store. Returns `{ ok: false, error }` instead of
 	 * throwing so the settings UI can toast the reason.
 	 */
@@ -100,7 +106,7 @@ function toErrorMessage(err: unknown): string {
 export const useAIStore = create<AIStoreState>((set, get) => ({
 	connection: null,
 	gateway: null,
-	busy: false,
+	vaultBusy: false,
 	lastError: null,
 	setConnection: (cfg) => {
 		if (!cfg) {
@@ -130,15 +136,15 @@ export const useAIStore = create<AIStoreState>((set, get) => ({
 	clearConnection: () => set({ connection: null }),
 	submitKey: async (args) => {
 		// Layer 2: reject a poisoned pair before the key ever leaves for the
-		// vault — otherwise a valid key is stored under one provider id while
+		// vault â€” otherwise a valid key is stored under one provider id while
 		// every later request fails as AI_BASE_URL_MISMATCH.
 		const snapshotError = validateProviderSnapshot(args.id, args.baseUrl);
 		if (snapshotError) {
-			set({ busy: false, lastError: snapshotError.message });
+			set({ vaultBusy: false, lastError: snapshotError.message });
 			return { ok: false, error: snapshotError.message };
 		}
 		const transport = args.transport ?? nativeTransport;
-		set({ busy: true, lastError: null });
+		set({ vaultBusy: true, lastError: null });
 		try {
 			const result = gatewayConfigure(
 				args.id,
@@ -150,7 +156,7 @@ export const useAIStore = create<AIStoreState>((set, get) => ({
 			if (!result) {
 				const error =
 					"Native AI gateway is unavailable (not running under Tauri).";
-				set({ busy: false, lastError: error });
+				set({ vaultBusy: false, lastError: error });
 				return { ok: false, error };
 			}
 			const status = await result;
@@ -162,13 +168,13 @@ export const useAIStore = create<AIStoreState>((set, get) => ({
 					model: status.model ?? args.model,
 				},
 				gateway: status,
-				busy: false,
+				vaultBusy: false,
 			});
 			return { ok: true };
 		} catch (err) {
 			safeError("ai-store", err);
 			const error = toErrorMessage(err);
-			set({ busy: false, lastError: error });
+			set({ vaultBusy: false, lastError: error });
 			return { ok: false, error };
 		}
 	},
@@ -190,17 +196,17 @@ export const useAIStore = create<AIStoreState>((set, get) => ({
 		// descriptor; the vault is authoritative and the gateway re-enforces.
 		const snapshotError = validateProviderSnapshot(args.id, args.baseUrl);
 		if (snapshotError) {
-			set({ busy: false, lastError: snapshotError.message });
+			set({ vaultBusy: false, lastError: snapshotError.message });
 			return { ok: false, error: snapshotError.message };
 		}
 		const t = transport ?? args.transport ?? nativeTransport;
-		set({ busy: true, lastError: null });
+		set({ vaultBusy: true, lastError: null });
 		try {
 			const result = gatewayActivateProvider(args.id, args.model, t);
 			if (!result) {
 				const error =
 					"Native AI gateway is unavailable (not running under Tauri).";
-				set({ busy: false, lastError: error });
+				set({ vaultBusy: false, lastError: error });
 				return { ok: false, error };
 			}
 			const status = await result;
@@ -212,13 +218,13 @@ export const useAIStore = create<AIStoreState>((set, get) => ({
 					model: status.model ?? args.model,
 				},
 				gateway: status,
-				busy: false,
+				vaultBusy: false,
 			});
 			return { ok: true };
 		} catch (err) {
 			safeError("ai-store", err);
 			const error = toErrorMessage(err);
-			set({ busy: false, lastError: error });
+			set({ vaultBusy: false, lastError: error });
 			return { ok: false, error };
 		}
 	},
@@ -248,7 +254,7 @@ export const useAIStore = create<AIStoreState>((set, get) => ({
 	},
 	forgetKey: async (wipeVault, transport) => {
 		const t = transport ?? nativeTransport;
-		set({ busy: true });
+		set({ vaultBusy: true });
 		try {
 			await gatewayClear(wipeVault, t)?.catch(() => undefined);
 		} catch (err) {
@@ -256,7 +262,7 @@ export const useAIStore = create<AIStoreState>((set, get) => ({
 		}
 		const current = get().connection;
 		set({
-			busy: false,
+			vaultBusy: false,
 			connection: current,
 			gateway: {
 				connected: false,

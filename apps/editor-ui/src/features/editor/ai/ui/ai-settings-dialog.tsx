@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -44,7 +44,7 @@ interface AISettingsDialogProps {
 /**
  * Phase 4: the API key field is WRITE-ONLY. The typed key is submitted
  * straight to the Rust vault (`gatewayConfigure`) and the field is cleared
- * immediately — the UI never reads the credential back, and the store never
+ * immediately â€” the UI never reads the credential back, and the store never
  * holds it. What the UI knows: provider, model, connected, persisted.
  */
 export function AISettingsDialog({
@@ -53,7 +53,7 @@ export function AISettingsDialog({
 }: AISettingsDialogProps) {
 	const connection = useAIStore((s) => s.connection);
 	const gateway = useAIStore((s) => s.gateway);
-	const busy = useAIStore((s) => s.busy);
+	const vaultBusy = useAIStore((s) => s.vaultBusy);
 
 	const [providerId, setProviderId] = useState<AIProviderId>("opencode");
 	const [baseUrl, setBaseUrl] = useState("");
@@ -80,7 +80,7 @@ export function AISettingsDialog({
 	const preset = PROVIDER_PRESETS[providerId];
 	const isCustom = providerId === "custom";
 	const vaultConnected = Boolean(gateway?.connected);
-	// Layer 1: preset providers own a FIXED endpoint — the UI never lets the
+	// Layer 1: preset providers own a FIXED endpoint â€” the UI never lets the
 	// user construct a (providerId, baseUrl) tuple. Only `custom` is editable.
 	// Deriving (not trusting) the state field makes a poisoned pair
 	// structurally impossible to transmit, even from stale state.
@@ -95,7 +95,7 @@ export function AISettingsDialog({
 	// Sync local form from the stored (keyless) connection when the dialog opens.
 	// Self-heal: a stale/mismatched stored endpoint (e.g. OpenCode id with an
 	// OpenRouter URL from an older build) is repaired to the preset canonical
-	// endpoint BEFORE any LLM request, with a visible warning — never a silent
+	// endpoint BEFORE any LLM request, with a visible warning â€” never a silent
 	// desync, never a hard block the user must decode.
 	useEffect(() => {
 		if (!open) return;
@@ -136,7 +136,7 @@ export function AISettingsDialog({
 				const status = useAIStore.getState().gateway;
 				setRemember(Boolean(status?.persisted));
 				// Auto-populate the model list when the vault already holds a
-				// credential — no key needed in JS for this anymore.
+				// credential â€” no key needed in JS for this anymore.
 				if (status?.connected && p.supportsModelDiscovery) {
 					void discoverModels({
 						baseOverride: discoverBase,
@@ -191,7 +191,7 @@ export function AISettingsDialog({
 	 *
 	 * Two things this deliberately does NOT do:
 	 * 1. It never runs from the key field's `onBlur`. Blur fires on
-	 *    mousedown of the "Remember" checkbox, i.e. BEFORE its onChange — so a
+	 *    mousedown of the "Remember" checkbox, i.e. BEFORE its onChange â€” so a
 	 *    blur-driven submit always used the pre-tick `remember` value, wrote
 	 *    the key session-only, cleared the field, and made the later Save a
 	 *    no-op. That was the "key vanishes on every restart" bug.
@@ -244,7 +244,7 @@ export function AISettingsDialog({
 				ordered = [...orderedAllow, ...notInAllow.sort()];
 				if (notInAllow.length) {
 					toast.info(
-						`Found ${notInAllow.length} new model(s) not yet in the curated list — they are shown after the allowlisted ones.`,
+						`Found ${notInAllow.length} new model(s) not yet in the curated list â€” they are shown after the allowlisted ones.`,
 					);
 				}
 			} else {
@@ -252,7 +252,7 @@ export function AISettingsDialog({
 			}
 
 			// Discovery informs the picker; it never overwrites a model the
-			// user already chose (audit Bug 3 — see model-selection.ts).
+			// user already chose (audit Bug 3 â€” see model-selection.ts).
 			const picked = reconcileModelSelection({
 				discovered: ordered,
 				current: model,
@@ -267,7 +267,7 @@ export function AISettingsDialog({
 					toast.success(`Found ${ordered.length} supported models.`);
 				if (picked.keptUnknown) toast.info(`${picked.reason}.`);
 			} else {
-				toast.info("No models listed — enter the model name manually.");
+				toast.info("No models listed â€” enter the model name manually.");
 			}
 		} catch (e) {
 			// A vault rejection (e.g. AI_NOT_CONFIGURED after the session
@@ -276,7 +276,7 @@ export function AISettingsDialog({
 			const msg = (e instanceof Error ? e.message : String(e)).slice(0, 200);
 			if (/AI_NOT_CONFIGURED|AI_PROVIDER_CREDENTIAL_REQUIRED/.test(msg)) {
 				toast.error(
-					`No key in the vault for ${preset.label} — paste it to continue.`,
+					`No key in the vault for ${preset.label} â€” paste it to continue.`,
 				);
 				void useAIStore.getState().refreshGateway();
 			} else {
@@ -305,7 +305,7 @@ export function AISettingsDialog({
 				return;
 			}
 			if (res.rateLimited) {
-				// Real gateway error_message with code/status/retry subtitle —
+				// Real gateway error_message with code/status/retry subtitle â€”
 				// never generic copy when the provider sent something real.
 				const msg =
 					res.error ?? "Connected, but this model is currently rate-limited.";
@@ -315,7 +315,7 @@ export function AISettingsDialog({
 				);
 			} else if (res.ok) {
 				toast.success(
-					"Transport parity OK — the provider answers without tools.",
+					"Transport parity OK â€” the provider answers without tools.",
 				);
 			} else {
 				toast.error(
@@ -344,7 +344,7 @@ export function AISettingsDialog({
 			setProbeResult(res);
 			if (res.ok) {
 				toast.success(
-					`Agent path ready — tool loop verified (${res.latencyMs ?? 0}ms).`,
+					`Agent path ready â€” tool loop verified (${res.latencyMs ?? 0}ms).`,
 				);
 			} else if (res.rateLimited) {
 				toast.warning(
@@ -416,7 +416,7 @@ export function AISettingsDialog({
 			// still have CHANGED, so activate the stored credential instead of
 			// recording a keyless descriptor (P0-C). If the vault has no key
 			// for this provider the connection is left untouched and the user
-			// is told to enter one — never a silent desync.
+			// is told to enter one â€” never a silent desync.
 			const res = await useAIStore.getState().activateProvider({
 				id: providerId,
 				label: preset.label,
@@ -452,7 +452,7 @@ export function AISettingsDialog({
 				className="max-h-[90dvh] overflow-y-auto border-white/[0.06] bg-[#101014] shadow-2xl sm:max-w-md"
 				// Modal contract, stated explicitly (Radix defaults): an
 				// outside press closes the panel and never reaches the
-				// timeline/canvas behind it — the overlay owns the pointer
+				// timeline/canvas behind it â€” the overlay owns the pointer
 				// event. Closing discards unsaved changes; Save is the only
 				// commit point.
 				onPointerDownOutside={() => onOpenChange(false)}
@@ -463,7 +463,7 @@ export function AISettingsDialog({
 						AI Provider
 					</DialogTitle>
 					<DialogDescription className="text-[11px] text-[#6F6F78]">
-						Your API key goes straight to the OS-protected vault — the app never
+						Your API key goes straight to the OS-protected vault â€” the app never
 						stores or displays it.
 					</DialogDescription>
 				</DialogHeader>
@@ -511,7 +511,7 @@ export function AISettingsDialog({
 						{vaultConnected && !changingKey ? (
 							<div className="flex items-center gap-2">
 								<div className="h-9 flex-1 rounded-md border border-white/[0.06] bg-[#18181F] px-3 text-[12px] leading-9 text-[#9A9AA3]">
-									••••••••••••••••{" "}
+									â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢{" "}
 									<span className="text-[#6F6F78]">
 										(in vault
 										{gateway?.persisted
@@ -547,7 +547,7 @@ export function AISettingsDialog({
 									}}
 									placeholder={
 										preset.requiresApiKey
-											? "Required — paste your key"
+											? "Required â€” paste your key"
 											: "Optional"
 									}
 									className="h-9 text-[12px]"
@@ -575,7 +575,7 @@ export function AISettingsDialog({
 						</label>
 						{vaultConnected && (
 							<p className="text-[11px] leading-relaxed text-[#6F6F78]">
-								● Connected{gateway?.model ? ` · ${gateway.model}` : ""} — the
+								â— Connected{gateway?.model ? ` Â· ${gateway.model}` : ""} â€” the
 								key itself is never shown.
 							</p>
 						)}
@@ -588,7 +588,7 @@ export function AISettingsDialog({
 						{modelOptions.length > 0 ? (
 							<div>
 								{/* Collapsed trigger: the confirmed selection. The list
-							    only expands on demand — Enter/click confirms and
+							    only expands on demand â€” Enter/click confirms and
 							    collapses again. Persist still requires Save. */}
 								{!modelListOpen ? (
 									<button
@@ -599,7 +599,7 @@ export function AISettingsDialog({
 										aria-expanded={false}
 									>
 										<span className="flex-1 truncate">
-											{model || "Select a model…"}
+											{model || "Select a modelâ€¦"}
 										</span>
 										<ChevronDown className="size-4 shrink-0 opacity-50" />
 									</button>
@@ -645,7 +645,7 @@ export function AISettingsDialog({
 													else setModelListOpen(false);
 												}
 											}}
-											placeholder={`Search ${modelOptions.length} models… (Enter to pick)`}
+											placeholder={`Search ${modelOptions.length} modelsâ€¦ (Enter to pick)`}
 											aria-label="Search models"
 											className="h-9 text-[12px]"
 										/>
@@ -685,14 +685,14 @@ export function AISettingsDialog({
 											})}
 											{filteredModelOptions.length === 0 && (
 												<div className="px-2.5 py-2 text-[11px] text-[#6F6F78]">
-													No models match —{" "}
+													No models match â€”{" "}
 													<button
 														type="button"
 														onClick={() => confirmModel(modelQuery.trim())}
 														disabled={!modelQuery.trim()}
 														className="text-[#B9A3FF] hover:underline disabled:opacity-50"
 													>
-														use “{modelQuery.trim()}” anyway
+														use â€œ{modelQuery.trim()}â€ anyway
 													</button>
 												</div>
 											)}
@@ -719,7 +719,7 @@ export function AISettingsDialog({
 							disabled={discovering}
 							className="text-[11px] text-[#B9A3FF] hover:underline disabled:opacity-50"
 						>
-							{discovering ? "Discovering…" : "Discover models"}
+							{discovering ? "Discoveringâ€¦" : "Discover models"}
 						</button>
 					</div>
 
@@ -731,7 +731,7 @@ export function AISettingsDialog({
 							<Input
 								value={baseUrl}
 								onChange={(e) => setBaseUrl(e.target.value)}
-								placeholder="https://…/v1"
+								placeholder="https://â€¦/v1"
 								className="h-9 text-[12px]"
 							/>
 						</div>
@@ -744,8 +744,8 @@ export function AISettingsDialog({
 								{preset.defaultBaseUrl}
 							</div>
 							<p className="text-[10.5px] leading-relaxed text-[#6F6F78]">
-								Fixed for {preset.label} — the provider, not the URL, selects
-								the endpoint. Use “Custom” for another endpoint.
+								Fixed for {preset.label} â€” the provider, not the URL, selects
+								the endpoint. Use â€œCustomâ€ for another endpoint.
 							</p>
 						</div>
 					)}
@@ -775,7 +775,7 @@ export function AISettingsDialog({
 									] as const
 								).map(([key, label]) => (
 									<li key={key}>
-										{probeResult.steps?.[key] ? "✓" : "✗"} {label}
+										{probeResult.steps?.[key] ? "âœ“" : "âœ—"} {label}
 									</li>
 								))}
 							</ul>
@@ -788,7 +788,7 @@ export function AISettingsDialog({
 						variant="ghost"
 						size="sm"
 						onClick={() => void onClear()}
-						disabled={busy}
+						disabled={vaultBusy}
 						className="text-[12px]"
 					>
 						Clear
@@ -797,24 +797,24 @@ export function AISettingsDialog({
 						variant="outline"
 						size="sm"
 						onClick={() => void onTest()}
-						disabled={testing || probing || busy}
+						disabled={testing || probing || vaultBusy}
 						className="text-[12px]"
 					>
-						{testing ? "Testing…" : "Test Connection"}
+						{testing ? "Testingâ€¦" : "Test Connection"}
 					</Button>
 					<Button
 						variant="outline"
 						size="sm"
 						onClick={() => void onProbe()}
-						disabled={testing || probing || busy}
+						disabled={testing || probing || vaultBusy}
 						className="text-[12px]"
 					>
-						{probing ? "Probing…" : "Test Agent Path"}
+						{probing ? "Probingâ€¦" : "Test Agent Path"}
 					</Button>
 					<Button
 						size="sm"
 						onClick={() => void onSave()}
-						disabled={busy}
+						disabled={vaultBusy}
 						className="bg-[#B9A3FF] text-[#14121F] text-[12px] hover:bg-[#C5AEFF]"
 					>
 						Save
