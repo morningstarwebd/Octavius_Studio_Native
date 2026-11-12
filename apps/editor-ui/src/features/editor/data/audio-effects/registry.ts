@@ -4,16 +4,16 @@
  */
 
 import type { AudioEffectCategory, AudioEffectDef } from "./types";
-import { hzRulesFromControls, type ParamRule } from "../../audio/graph/graph-validator";
+import { hzRulesFromControls, type ParamRule } from "./param-rules";
 import type { AutomationBinding } from "../../audio/automation/types";
 
-import { AMPLIFY_GAIN, PEAK_NORMALIZE, LOUDNESS_NORMALIZE } from "./categories/volume";
-import { BASS_TREBLE, PARAMETRIC_EQ, GRAPHIC_EQ, SCIENTIFIC_FILTER, STANDALONE_FILTER, FFT_FILTER } from "./categories/eq";
-import { COMPRESSOR, TUBE_COMPRESSOR, LIMITER, NOISE_GATE, EXPANDER, DE_ESSER, MULTIBAND_COMPRESSOR } from "./categories/dynamics";
-import { DE_HUM, SPECTRAL_NOISE_REDUCTION, SPEECH_FOCUS, DE_CLICK, DE_REVERB } from "./categories/cleanup";
-import { STEREO_TOOLS, CHANNEL_MIXER } from "./categories/spatial";
+import { AMPLIFY_GAIN, PEAK_NORMALIZE, LOUDNESS_NORMALIZE, CHANNEL_VOLUME } from "./categories/volume";
+import { BASS_TREBLE, PARAMETRIC_EQ, GRAPHIC_EQ, SCIENTIFIC_FILTER, STANDALONE_FILTER, FFT_FILTER, SIMPLE_EQ, NOTCH_FILTER } from "./categories/eq";
+import { COMPRESSOR, TUBE_COMPRESSOR, LIMITER, NOISE_GATE, EXPANDER, DE_ESSER, MULTIBAND_COMPRESSOR, DYNAMICS_RACK } from "./categories/dynamics";
+import { DE_HUM, SPECTRAL_NOISE_REDUCTION, SPEECH_FOCUS, DE_CLICK, DE_REVERB, VOCAL_ENHANCER } from "./categories/cleanup";
+import { STEREO_TOOLS, CHANNEL_MIXER, AMBISONICS_PANNER, BINAURALIZER } from "./categories/spatial";
 import { REVERB, DELAY_ECHO, MULTITAP_DELAY, ANALOG_DELAY, CHORUS, FLANGER, PHASER } from "./categories/delay-reverb";
-import { SATURATION, PITCH_SHIFT, TIME_STRETCH, LOUDNESS_METER, SPECTRUM_ANALYZER } from "./categories/creative";
+import { SATURATION, PITCH_SHIFT, TIME_STRETCH, LOUDNESS_METER, SPECTRUM_ANALYZER, FILMCRAFT_DISTORTION, GUITAR_SUITE, MASTERING, SURROUND_REVERB } from "./categories/creative";
 
 // REGISTRY
 // ═════════════════════════════════════════════════════════════════════════════
@@ -69,6 +69,17 @@ export const RUST_ADOPTED_AUDIO_KINDS: ReadonlySet<string> = new Set<string>([
   "scientific-filter",
   "standalone-filter",
   "fft-filter",
+  "channel-volume",
+  "notch-filter",
+  "simple-eq",
+  "distortion",
+  "dynamics-rack",
+  "vocal-enhancer",
+  "binauralizer",
+  "ambisonics-panner",
+  "guitar-suite",
+  "mastering",
+  "surround-reverb",
 ]);
 
 function withRustBadge<T extends { kind: string; name: string }>(def: T): T {
@@ -78,14 +89,15 @@ function withRustBadge<T extends { kind: string; name: string }>(def: T): T {
 }
 
 const AUDIO_EFFECTS_BASE: AudioEffectDef[] = [
-  AMPLIFY_GAIN, PEAK_NORMALIZE, LOUDNESS_NORMALIZE,
-  BASS_TREBLE, PARAMETRIC_EQ, GRAPHIC_EQ, SCIENTIFIC_FILTER, STANDALONE_FILTER, FFT_FILTER,
-  COMPRESSOR, TUBE_COMPRESSOR, LIMITER, NOISE_GATE, EXPANDER, DE_ESSER, MULTIBAND_COMPRESSOR,
-  DE_HUM, SPECTRAL_NOISE_REDUCTION, SPEECH_FOCUS, DE_CLICK, DE_REVERB,
-  STEREO_TOOLS, CHANNEL_MIXER,
+  AMPLIFY_GAIN, PEAK_NORMALIZE, LOUDNESS_NORMALIZE, CHANNEL_VOLUME,
+  BASS_TREBLE, PARAMETRIC_EQ, GRAPHIC_EQ, SCIENTIFIC_FILTER, STANDALONE_FILTER, FFT_FILTER, SIMPLE_EQ, NOTCH_FILTER,
+  COMPRESSOR, TUBE_COMPRESSOR, LIMITER, NOISE_GATE, EXPANDER, DE_ESSER, MULTIBAND_COMPRESSOR, DYNAMICS_RACK,
+  DE_HUM, SPECTRAL_NOISE_REDUCTION, SPEECH_FOCUS, DE_CLICK, DE_REVERB, VOCAL_ENHANCER,
+  STEREO_TOOLS, CHANNEL_MIXER, AMBISONICS_PANNER, BINAURALIZER,
   REVERB, DELAY_ECHO, MULTITAP_DELAY, ANALOG_DELAY, CHORUS, FLANGER, PHASER, SATURATION,
   PITCH_SHIFT, TIME_STRETCH,
   LOUDNESS_METER, SPECTRUM_ANALYZER,
+  FILMCRAFT_DISTORTION, GUITAR_SUITE, MASTERING, SURROUND_REVERB,
 ];
 
 export const AUDIO_EFFECTS: AudioEffectDef[] = AUDIO_EFFECTS_BASE.map(withRustBadge);
