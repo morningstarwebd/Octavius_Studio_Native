@@ -34,6 +34,14 @@ export default function CreateBranchDialog({
   const [selectedColor, setSelectedColor] = useState(PRESET_COLORS[0].value);
   const [creating, setCreating] = useState(false);
 
+  // Fresh form on every open; `fromCommitId` still wins via the effect below.
+  React.useEffect(() => {
+    if (!open) return;
+    setBranchName("");
+    setSelectedColor(PRESET_COLORS[0].value);
+    setCreating(false);
+  }, [open]);
+
   React.useEffect(() => {
     if (fromCommitId) {
       setSelectedCommitId(fromCommitId);

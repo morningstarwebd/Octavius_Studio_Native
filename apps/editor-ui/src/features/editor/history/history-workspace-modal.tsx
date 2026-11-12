@@ -94,6 +94,20 @@ export default function HistoryWorkspaceModal({
   const [milestonePromptOpen, setMilestonePromptOpen] = useState<boolean>(false);
   const [milestoneName, setMilestoneName] = useState<string>("");
 
+  // All overlay dialogs share z-[600]; opening one must close the others,
+  // otherwise two invisible-but-focusable modals stack and Escape hits
+  // below the visible one.
+  const openOverlay = useCallback(
+    (kind: "save" | "branch" | "combine" | "dropdown" | "milestone") => {
+      setSaveDialogOpen(kind === "save");
+      setCreateBranchOpen(kind === "branch");
+      setCombineDialogOpen(kind === "combine");
+      setBranchDropdownOpen(kind === "dropdown");
+      setMilestonePromptOpen(kind === "milestone");
+    },
+    []
+  );
+
   const refreshData = useCallback(async () => {
     setLoading(true);
     try {
@@ -405,7 +419,7 @@ export default function HistoryWorkspaceModal({
           <div className="flex items-center gap-2.5">
             <Button
               size="sm"
-              onClick={() => setSaveDialogOpen(true)}
+               onClick={() => openOverlay("save")}
               className="h-8 bg-[#8739F5] hover:bg-[#7830E0] text-white text-xs font-semibold px-3.5 rounded-lg flex items-center gap-1.5 shadow-sm shadow-[#8739F5]/30"
             >
               <Bookmark className="h-3.5 w-3.5" />
@@ -415,7 +429,7 @@ export default function HistoryWorkspaceModal({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setCreateBranchOpen(true)}
+              onClick={() => openOverlay("branch")}
               className="h-8 border-[#2D283E] bg-[#1E1B28] text-xs font-semibold text-gray-300 hover:bg-[#282436] hover:text-white rounded-lg flex items-center gap-1.5"
             >
               <GitBranch className="h-3.5 w-3.5" />
@@ -425,7 +439,11 @@ export default function HistoryWorkspaceModal({
             {/* Branch Selector Dropdown */}
             <div className="relative">
               <button
-                onClick={() => setBranchDropdownOpen(!branchDropdownOpen)}
+                onClick={() =>
+                  branchDropdownOpen
+                    ? setBranchDropdownOpen(false)
+                    : openOverlay("dropdown")
+                }
                 className="h-8 flex items-center gap-2 border border-[#2D283E] bg-[#1E1B28] px-3 rounded-lg text-xs font-semibold text-gray-200 hover:bg-[#282436] transition-colors"
               >
                 <GitBranch className="h-3.5 w-3.5 text-[#8739F5]" />
@@ -932,7 +950,7 @@ export default function HistoryWorkspaceModal({
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setCreateBranchOpen(true)}
+                  onClick={() => openOverlay("branch")}
                   className="h-8 border-[#2D283E] bg-[#1E1B28] text-xs font-semibold text-gray-300 hover:bg-[#282436] hover:text-white rounded-lg flex items-center gap-1.5"
                 >
                   <GitBranch className="h-3.5 w-3.5 text-[#8739F5]" />
@@ -943,7 +961,7 @@ export default function HistoryWorkspaceModal({
                   variant="outline"
                   size="sm"
                   disabled={!selectedVersion}
-                  onClick={() => setMilestonePromptOpen(true)}
+                  onClick={() => openOverlay("milestone")}
                   className="h-8 border-[#2D283E] bg-[#1E1B28] text-xs font-semibold text-gray-300 hover:bg-[#282436] hover:text-white rounded-lg flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <Bookmark className="h-3.5 w-3.5 text-amber-400" />
@@ -1000,7 +1018,7 @@ export default function HistoryWorkspaceModal({
               </div>
               <Button
                 size="sm"
-                onClick={() => setCreateBranchOpen(true)}
+                onClick={() => openOverlay("branch")}
                 className="bg-[#8739F5] text-white hover:bg-[#7830E0] text-xs font-semibold"
               >
                 <Plus className="h-3.5 w-3.5 mr-1.5" />
@@ -1049,7 +1067,7 @@ export default function HistoryWorkspaceModal({
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => setCombineDialogOpen(true)}
+                        onClick={() => openOverlay("combine")}
                         className="border-[#2D283E] bg-[#1E1B28] text-xs"
                       >
                         <GitMerge className="h-3.5 w-3.5 mr-1.5 text-cyan-400" />
@@ -1074,7 +1092,7 @@ export default function HistoryWorkspaceModal({
               </div>
               <Button
                 size="sm"
-                onClick={() => setMilestonePromptOpen(true)}
+                onClick={() => openOverlay("milestone")}
                 className="bg-[#8739F5] text-white hover:bg-[#7830E0] text-xs font-semibold"
               >
                 <Plus className="h-3.5 w-3.5 mr-1.5" />
