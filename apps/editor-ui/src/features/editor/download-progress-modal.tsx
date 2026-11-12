@@ -15,6 +15,7 @@ const STAGE_LABELS: Record<string, string> = {
   "rendering-audio": "Processing audio...",
   "muxing-mp4": "Finalizing video...",
   done: "Export complete",
+  cancelled: "Export cancelled",
   error: "Export failed",
 };
 
@@ -31,7 +32,12 @@ const DownloadProgressModal = () => {
     exportTotalFrames,
     exportCurrentFrame,
   } = useDownloadState();
-  const isCompleted = progress === 100 && !!output?.url;
+  // Completion is a PHASE, not a number: prefer the typed stage over
+  // inferring from `progress === 100` (progress can reach 100 with stage
+  // still "rendering-frames" mid-encode, and 10-frame exports land at
+  // progress 100 with no output ready).
+  const isCompleted =
+    exportStage === "done" || (progress === 100 && !!output?.url && exportStage !== "error");
 
   const handleDownload = async () => {
     if (!output) {

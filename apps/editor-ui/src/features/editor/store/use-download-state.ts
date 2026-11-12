@@ -49,7 +49,11 @@ function mapNativeState(state: string): string {
     case "encoding": return "rendering-frames";
     case "muxing": return "muxing-mp4";
     case "completed": return "done";
-    default: return "preparing";
+    default:
+      // Unknown native stage: warn loudly (parity bugs hide here) instead of
+      // silently presenting it as "preparing" forever.
+      console.warn(`[Export Native] Unknown native state "${state}"; progress UI may lag`);
+      return "preparing";
   }
 }
 
@@ -206,7 +210,8 @@ export function useDownloadState() {
               setExportStateCmd({
                 exporting: false,
                 displayProgressModal: false,
-                exportStage: "preparing",
+                exportProgress: 0,
+                exportStage: "cancelled",
                 exportDetail: "Export cancelled",
               }),
             );
@@ -215,6 +220,7 @@ export function useDownloadState() {
             void dispatchEditorCommand(
               setExportStateCmd({
                 exporting: false,
+                exportProgress: 0,
                 exportStage: "error",
                 exportDetail: String(error?.message || error || "Unknown error"),
               }),
@@ -255,7 +261,8 @@ export function useDownloadState() {
           setExportStateCmd({
             exporting: false,
             displayProgressModal: false,
-            exportStage: "preparing",
+            exportProgress: 0,
+            exportStage: "cancelled",
             exportDetail: "Export cancelled",
           }),
         );
