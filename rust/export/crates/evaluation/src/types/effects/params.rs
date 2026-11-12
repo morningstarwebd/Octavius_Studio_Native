@@ -49,7 +49,10 @@ pub struct EffectParams {
     pub lumetri_tint: f32,
     /// ASC-CDL: slopeRGB, offsetRGB, powerRGB, saturation.
     pub asc_cdl: [f32; 10],
-    /// Whether the effect is muted (browser `__muted: true`).
+    /// DEPRECATED / unpopulated. Mute lives on the protocol effect's
+    /// `params["__muted"]` + `enabled` pair and is enforced exclusively via
+    /// `Effect::is_enabled()` before evaluation. This field is never set by
+    /// `from_browser`; do not read it. Retained in layout for compatibility.
     pub muted: bool,
     /// Levels: input black level (0..255).
     pub levels_input_black: f32,
