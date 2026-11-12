@@ -2,11 +2,7 @@
  * audio-effects/categories/volume.ts
  */
 
-import type { AudioEffectDef, AudioEffectControl } from "../types";
-import type { AudioChainSpec } from "../../../audio/graph/types";
-import type { AutomationBinding } from "../../../audio/automation/types";
-import { pv, pvBool, series, dbToGain, totalCents } from "../types";
-import { identityChain } from "../../../audio/graph/types";
+import type { AudioEffectDef } from "../types";
 
 export const AMPLIFY_GAIN: AudioEffectDef = {
   id: "audio-amplify-gain",
@@ -26,40 +22,7 @@ export const AMPLIFY_GAIN: AudioEffectDef = {
     { key: "leftGainDb", label: "Left Gain", type: "range", default: 0, min: -60, max: 24, step: 0.1, unit: "dB", animatable: true, requires: { channelLink: false } },
     { key: "rightGainDb", label: "Right Gain", type: "range", default: 0, min: -60, max: 24, step: 0.1, unit: "dB", animatable: true, requires: { channelLink: false } },
   ],
-  buildChain: (params) => {
-    if (pvBool(params, "channelLink", true)) {
-      return series([{ id: "gain", type: "gain", params: { gain: dbToGain(pv<number>(params, "gainDb", 0)) } }]);
-    }
-    // Explicit channel-index routing: split.out[0]→left gain, split.out[1]→right.
-    // The "up" stage is a mono→stereo upmix (explicit 2ch, speakers): without
-    // it a MONO source presented silence on splitter output 1 — Right Gain
-    // was inaudible and the right output channel died entirely (Phase 2
-    // finding). Stereo sources pass the upmix through bit-identically.
-    return {
-      nodes: [
-        { id: "up", type: "gain", params: {
-            gain: 1,
-            channelCount: 2,
-            channelCountMode: "explicit",
-            channelInterpretation: "speakers",
-        } },
-        { id: "split", type: "channel-splitter" },
-        { id: "gl", type: "gain", params: { gain: dbToGain(pv<number>(params, "leftGainDb", 0)) } },
-        { id: "gr", type: "gain", params: { gain: dbToGain(pv<number>(params, "rightGainDb", 0)) } },
-        { id: "merge", type: "channel-merger" },
-      ],
-      edges: [
-        { from: "up", to: "split" },
-        { from: "split", to: "gl", fromChannel: 0 },
-        { from: "split", to: "gr", fromChannel: 1 },
-        { from: "gl", to: "merge", toChannel: 0 },
-        { from: "gr", to: "merge", toChannel: 1 },
-      ],
-      input: "up",
-      output: "merge",
-    };
-  },
-  automationTargets: {
+    automationTargets: {
     // Linked mode only — unlinked uses the per-channel bindings below.
     gainDb: { node: "gain", param: "gain", domain: "db", transform: "db", requires: { channelLink: true } },
     // Unlinked-mode nodes exist only in the splitter/merger topology — the
@@ -85,45 +48,7 @@ export const PEAK_NORMALIZE: AudioEffectDef = {
     { key: "maxCutDb", label: "Max Cut", type: "range", default: 36, min: 6, max: 60, step: 1, unit: "dB", advanced: true },
     { key: "normalizeChannelsTogether", label: "Normalize Channels Together", type: "toggle", default: true, advanced: true },
   ],
-  buildChain: (params) => {
-    // Gain mirrors computeNormalizeGain; the runtime recomputes from the live
-    // buffer measurement (peak L/R, or a single peak for linked mode) before
-    // compiling. Honors BOTH boost and cut limits and the channel-link policy.
-    const target = pv<number>(params, "targetPeakDb", -1);
-    const maxBoost = pv<number>(params, "maxBoostDb", 24);
-    const maxCut = pv<number>(params, "maxCutDb", 36);
-    const measured = pv<number>(params, "__measuredPeakDb", -6);
-    const linked = pv<boolean>(params, "normalizeChannelsTogether", true);
-
-    if (linked) {
-      const raw = target - measured;
-      const gainDb = Math.max(-maxCut, Math.min(maxBoost, raw));
-      return series([{ id: "gain", type: "gain", params: { gain: dbToGain(gainDb) } }]);
-    }
-
-    // Unlinked: independent per-channel gains from independent measurements.
-    const mL = pv<number>(params, "__measuredPeakL", measured);
-    const mR = pv<number>(params, "__measuredPeakR", measured);
-    const gL = Math.max(-maxCut, Math.min(maxBoost, target - mL));
-    const gR = Math.max(-maxCut, Math.min(maxBoost, target - mR));
-    return {
-      nodes: [
-        { id: "split", type: "channel-splitter" },
-        { id: "gl", type: "gain", params: { gain: dbToGain(gL) } },
-        { id: "gr", type: "gain", params: { gain: dbToGain(gR) } },
-        { id: "merge", type: "channel-merger" },
-      ],
-      edges: [
-        { from: "split", to: "gl", fromChannel: 0 },
-        { from: "split", to: "gr", fromChannel: 1 },
-        { from: "gl", to: "merge", toChannel: 0 },
-        { from: "gr", to: "merge", toChannel: 1 },
-      ],
-      input: "split",
-      output: "merge",
-    };
-  },
-};
+  };
 
 export const LOUDNESS_NORMALIZE: AudioEffectDef = {
   id: "audio-loudness-normalize",
@@ -139,24 +64,38 @@ export const LOUDNESS_NORMALIZE: AudioEffectDef = {
     { key: "targetLufs", label: "Target Loudness", type: "range", default: -14, min: -36, max: -8, step: 0.5, unit: "LUFS" },
     { key: "truePeakCeiling", label: "True Peak Ceiling", type: "range", default: -1, min: -9, max: 0, step: 0.1, unit: "dBTP" },
   ],
-  buildChain: (params) => {
-    const measured = pv<number>(params, "__measuredLufs", -18);
-    const diff = pv<number>(params, "targetLufs", -14) - measured;
-    return series([
-      { id: "gain", type: "gain", params: { gain: dbToGain(diff) } },
-      // Safety stage: only ever attenuates peaks above ceiling.
-      { id: "limiter", type: "worklet", params: {
-          processor: "limiter-processor",
-          thresholdDb: pv<number>(params, "truePeakCeiling", -1),
-          ceilingDb: pv<number>(params, "truePeakCeiling", -1),
-          lookaheadMs: 2.5,
-          releaseMs: 50,
-      } },
-    ]);
-  },
-  tailSeconds: () => 0.15,
+    tailSeconds: () => 0.15,
 };
 
 // ═════════════════════════════════════════════════════════════════════════════
 // EQ (Phase 2)
 // ═════════════════════════════════════════════════════════════════════════════
+
+
+/**
+ * Adopted from Filmcraft (filmcraft-main/crates/audio-dsp/src/effects/channel.rs)
+ * â€” per-channel volume (stereo: Left / Right), 2026-11-12.
+ * The native rack is the execution authority (`ner-audio`).
+ *
+ * Filmcraft's six params (L/R/C/LFE/Ls/Rs) round-trip through the Rust
+ * engine verbatim; the stereo UI only exposes the two audible channels.
+ */
+export const CHANNEL_VOLUME: AudioEffectDef = {
+  id: "audio-channel-volume",
+  kind: "channel-volume",
+  name: "Channel Volume",
+  category: "volume",
+  description: "Filmcraft-adopted per-channel volume. Independent Left/Right gain in dB.",
+  implementation: "native-rust",
+  status: "production",
+  phase: 8,
+  controls: [
+    { key: "left", label: "Left", type: "range", default: 0, min: -96, max: 24, step: 0.1, unit: "dB", animatable: true },
+    { key: "right", label: "Right", type: "range", default: 0, min: -96, max: 24, step: 0.1, unit: "dB", animatable: true },
+  ],
+  automationTargets: {
+    left: { node: "channel-volume", param: "left", domain: "db", transform: "none" },
+    right: { node: "channel-volume", param: "right", domain: "db", transform: "none" },
+  },
+};
+
