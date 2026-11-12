@@ -1,4 +1,4 @@
-﻿//! Effect subsystem three-way merges (Phase 3, Item 4).
+//! Effect subsystem three-way merges (Phase 3, Item 4).
 //!
 //! `applied_effects` is an identity-keyed, ORDERED stack; array order is the
 //! application order. `effect_ids` is a derived projection of `applied_effects`
@@ -58,8 +58,9 @@ fn merge_effect_fields(
     theirs: &AppliedEffect,
     conflicts: &mut Vec<MergeConflict>,
 ) -> AppliedEffect {
+    let kind_path = format!("clip.applied_effects.{}.kind", ours.id);
     let kind = merge_scalar(
-        "clip.applied_effects.kind",
+        &kind_path,
         "clip",
         clip_id,
         base.map(|b| &b.kind),
@@ -67,8 +68,9 @@ fn merge_effect_fields(
         &theirs.kind,
         conflicts,
     );
+    let enabled_path = format!("clip.applied_effects.{}.enabled", ours.id);
     let enabled = merge_scalar(
-        "clip.applied_effects.enabled",
+        &enabled_path,
         "clip",
         clip_id,
         base.map(|b| &b.enabled),
