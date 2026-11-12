@@ -11,10 +11,27 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { applyTimeStretchToClip } from "../src/features/editor/audio/time-stretch/apply";
-import { sineTone } from "../src/features/editor/audio/measure/fixtures";
 
 const SR = 48000;
 const FIXTURE_SEC = 1.0;
+
+// Minimal sine fixture (inline — the measure/ directory was removed in the
+// native-execution cleanup; apply-time-stretch only needs deterministic samples).
+function sineTone(opts: { freq: number; durationSec: number; sampleRate: number; amplitude?: number }) {
+  const amp = opts.amplitude ?? 0.8;
+  const n = Math.floor(opts.durationSec * opts.sampleRate);
+  const data = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    data[i] = amp * Math.sin((2 * Math.PI * opts.freq * i) / opts.sampleRate);
+  }
+  return {
+    numberOfChannels: 1,
+    length: n,
+    sampleRate: opts.sampleRate,
+    duration: opts.durationSec,
+    getChannelData: () => data,
+  };
+}
 
 // AudioBuffer shim for Node (the harness only runs in a real browser). The
 // shim mirrors the AudioBuffer interface used by the apply function.
