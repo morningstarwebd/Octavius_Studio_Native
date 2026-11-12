@@ -29,7 +29,6 @@
  *   - "high"    — best correlation, more CPU
  */
 
-import type { WsolaQuality } from "./wsola";
 import { defaultAudioParams, getAudioEffectDef } from "../../data/audio-effects";
 
 export interface TimeStretchParams {
@@ -52,7 +51,7 @@ export interface TimeStretchResult {
   prerendered: boolean;
 }
 
-export type TimeStretchQuality = WsolaQuality;
+export type TimeStretchQuality = "draft" | "balanced" | "high";
 
 /**
  * Apply the time-stretch effect to a clip's source buffer.
@@ -76,7 +75,7 @@ export function applyTimeStretchToClip(
   // "speed" (where 50% means half-speed, 2× as long), stretch = 100/speedPct.
   const stretch = 100 / speedPct;
   const preservePitch = !!merged.preservePitch;
-  const quality: WsolaQuality = (merged.quality as WsolaQuality) ?? "balanced";
+  const quality: TimeStretchQuality = (merged.quality as TimeStretchQuality) ?? "balanced";
 
   if (stretch === 1) {
     return { source, durationSec: source.duration, playbackRate: 1, prerendered: false };
