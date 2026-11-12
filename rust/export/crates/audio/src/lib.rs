@@ -984,6 +984,7 @@ mod tests {
                 muted: false,
                 hidden: false,
                 clip_ids: vec!["a1".into()],
+                format: None,
             }],
             clips: vec![ExportClip {
                 id: "a1".into(),
