@@ -1,7 +1,6 @@
 // Part 1 of the split module (mechanical; logic unchanged).
-import type { AudioEffectDef, AudioEffectControl } from "../../types";
-import type { AudioChainSpec } from "../../../../audio/graph/types";
-import { pv, pvBool, series, dbToGain, totalCents } from "../../types";
+import type { AudioEffectDef } from "../../types";
+import { pv } from "../../types";
 
 
 export const REVERB: AudioEffectDef = {
@@ -29,31 +28,7 @@ export const REVERB: AudioEffectDef = {
     { key: "wetPct", label: "Wet", type: "range", default: 25, min: 0, max: 100, step: 1, unit: "%", animatable: true },
     { key: "dryPct", label: "Dry", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
   ],
-  buildChain: (params) => ({
-    nodes: [
-      { id: "input", type: "gain", params: { gain: 1 } },
-      { id: "predelay", type: "delay", params: { delayTime: pv(params, "preDelayMs", 20) / 1000, maxDelayTime: 0.25 } },
-      { id: "convolver", type: "convolver", params: {
-          irRoomSize: pv<string>(params, "roomSize", "room"),
-          irDecaySec: pv(params, "decaySec", 1.8),
-          irDamping: pv(params, "damping", 40) / 100,
-      } },
-      { id: "wet", type: "gain", params: { gain: pv(params, "wetPct", 25) / 100 } },
-      { id: "dry", type: "gain", params: { gain: pv(params, "dryPct", 100) / 100 } },
-      { id: "sum", type: "gain", params: { gain: 1 } },
-    ],
-    edges: [
-      { from: "input", to: "predelay" },
-      { from: "predelay", to: "convolver" },
-      { from: "convolver", to: "wet" },
-      { from: "input", to: "dry" }, // explicit dry tap — no implicit runtime behavior
-      { from: "wet", to: "sum" },
-      { from: "dry", to: "sum" },
-    ],
-    input: "input",
-    output: "sum",
-  }),
-  tailSeconds: (params) =>
+    tailSeconds: (params) =>
     pv(params, "preDelayMs", 20) / 1000 + pv<number>(params, "decaySec", 1.8),
   // Convolver IR is topology-locked (contract: IR params are static); only
   // the gains and pre-delay automate.
@@ -83,65 +58,7 @@ export const DELAY_ECHO: AudioEffectDef = {
     { key: "wetPct", label: "Wet", type: "range", default: 20, min: 0, max: 100, step: 1, unit: "%", animatable: true },
     { key: "dryPct", label: "Dry", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
   ],
-  buildChain: (params) => {
-    const tSec = pv<number>(params, "timeMs", 250) / 1000;
-    const fb = pv<number>(params, "feedbackPct", 35) / 100;
-    const loHz = pv<number>(params, "lowCutHz", 200);
-    const hiHz = pv<number>(params, "highCutHz", 8000);
-
-    const nodes: AudioChainSpec["nodes"] = [
-      { id: "input", type: "gain", params: { gain: 1 } },
-      { id: "dl", type: "delay", params: { delayTime: tSec, maxDelayTime: 2 } },
-      { id: "lo", type: "biquad", params: { type: "highpass", frequency: loHz, Q: 0.7 } },
-      { id: "hi", type: "biquad", params: { type: "lowpass", frequency: hiHz, Q: 0.7 } },
-      { id: "fb", type: "gain", params: { gain: fb } },
-      { id: "wet", type: "gain", params: { gain: pv(params, "wetPct", 20) / 100 } },
-      { id: "dry", type: "gain", params: { gain: pv(params, "dryPct", 100) / 100 } },
-      { id: "sum", type: "gain", params: { gain: 1 } },
-      { id: "outMerge", type: "channel-merger" },
-    ];
-
-    const edges: AudioChainSpec["edges"] = [
-      { from: "input", to: "dl" },
-      { from: "dl", to: "lo" },
-      { from: "lo", to: "hi" },
-      { from: "hi", to: "fb" },
-      { from: "wet", to: "sum" },
-      { from: "input", to: "dry" },
-      { from: "dry", to: "sum" },
-    ];
-
-    if (pv<boolean>(params, "pingPong", false)) {
-      // Cross-feedback: filtered echo alternates L/R via merger channel hops.
-      nodes.push(
-        { id: "dr", type: "delay", params: { delayTime: tSec, maxDelayTime: 2 } },
-        { id: "lo2", type: "biquad", params: { type: "highpass", frequency: loHz, Q: 0.7 } },
-        { id: "hi2", type: "biquad", params: { type: "lowpass", frequency: hiHz, Q: 0.7 } },
-        { id: "fb2", type: "gain", params: { gain: fb } },
-      );
-      edges.push(
-        { from: "fb", to: "dr" },                     // L-line echo → right delay
-        { from: "dr", to: "lo2" },                    // mirror filter chain
-        { from: "lo2", to: "hi2" },
-        { from: "hi2", to: "fb2" },
-        { from: "fb2", to: "dl" },                    // R-line echo → left delay (the ping-pong)
-        { from: "hi", to: "outMerge", toChannel: 0 }, // current L echo
-        { from: "hi2", to: "outMerge", toChannel: 1 },// current R echo
-      );
-    } else {
-      // Normal mode: single line feeds both channels equally.
-      edges.push(
-        { from: "fb", to: "dl" },
-        { from: "hi", to: "outMerge", toChannel: 0 },
-        { from: "hi", to: "outMerge", toChannel: 1 },
-      );
-    }
-    // Merged echoes continue through the wet gain into the sum.
-    edges.push({ from: "outMerge", to: "wet" });
-
-    return { nodes, edges, input: "input", output: "sum" };
-  },
-  tailSeconds: (params) => {
+    tailSeconds: (params) => {
     const fb = pv<number>(params, "feedbackPct", 35) / 100;
     if (fb >= 0.999) return 4; // runaway guard
     const tSec = pv<number>(params, "timeMs", 250) / 1000;
@@ -189,47 +106,7 @@ export const CHORUS: AudioEffectDef = {
       { node: "dry", param: "gain", domain: "linear", transform: "invPct" },
     ],
   },
-  buildChain: (params) => {
-    const rate = pv<number>(params, "rateHz", 1.5);
-    const wave = pv<string>(params, "waveform", "sine");
-    const depthMod = (pv<number>(params, "depthPct", 30) / 100) * 0.005; // ±5 ms max swing
-    const baseL = 0.025;
-    const baseR = 0.025 + pv<number>(params, "spreadMs", 8) / 1000;
-    const mix = pv<number>(params, "mixPct", 40) / 100;
-
-    return {
-      nodes: [
-        { id: "input", type: "gain", params: { gain: 1 } },
-        { id: "dl", type: "delay", params: { delayTime: baseL, maxDelayTime: 0.1 } },
-        { id: "dr", type: "delay", params: { delayTime: baseR, maxDelayTime: 0.1 } },
-        { id: "lfoL", type: "oscillator", params: { type: wave, frequency: rate } },
-        { id: "lfoR", type: "oscillator", params: { type: wave, frequency: rate, phaseDeg: 90 } },
-        { id: "depthL", type: "gain", params: { gain: depthMod } },
-        { id: "depthR", type: "gain", params: { gain: depthMod } },
-        { id: "mergeWet", type: "channel-merger" },
-        { id: "wet", type: "gain", params: { gain: mix } },
-        { id: "dry", type: "gain", params: { gain: 1 } },
-        { id: "sum", type: "gain", params: { gain: 1 } },
-      ],
-      edges: [
-        { from: "input", to: "dl" },
-        { from: "input", to: "dr" },
-        { from: "lfoL", to: "depthL" },
-        { from: "lfoR", to: "depthR" },
-        { from: "depthL", to: "dl", toParam: "delayTime" },
-        { from: "depthR", to: "dr", toParam: "delayTime" },
-        { from: "dl", to: "mergeWet", toChannel: 0 },
-        { from: "dr", to: "mergeWet", toChannel: 1 },
-        { from: "mergeWet", to: "wet" },
-        { from: "wet", to: "sum" },
-        { from: "input", to: "dry" },
-        { from: "dry", to: "sum" },
-      ],
-      input: "input",
-      output: "sum",
-    };
-  },
-};
+  };
 
 export const FLANGER: AudioEffectDef = {
   id: "audio-flanger",
@@ -266,51 +143,7 @@ export const FLANGER: AudioEffectDef = {
       { node: "dry", param: "gain", domain: "linear", transform: "invPct" },
     ],
   },
-  buildChain: (params) => {
-    const rate = pv<number>(params, "rateHz", 0.5);
-    const wave = pv<string>(params, "waveform", "sine");
-    const depthMod = (pv<number>(params, "depthPct", 50) / 100) * 0.002; // ±2 ms swing
-    const mix = pv<number>(params, "mixPct", 50) / 100;
-
-    return {
-      nodes: [
-        { id: "input", type: "gain", params: { gain: 1 } },
-        { id: "dl", type: "delay", params: { delayTime: 0.005, maxDelayTime: 0.02 } },
-        { id: "dr", type: "delay", params: { delayTime: 0.005, maxDelayTime: 0.02 } },
-        { id: "lfoL", type: "oscillator", params: { type: wave, frequency: rate } },
-        { id: "lfoR", type: "oscillator", params: { type: wave, frequency: rate, phaseDeg: pv(params, "phaseDeg", 90) } },
-        { id: "depthL", type: "gain", params: { gain: depthMod } },
-        { id: "depthR", type: "gain", params: { gain: depthMod } },
-        { id: "fbL", type: "gain", params: { gain: pv<number>(params, "feedbackPct", 45) / 100 } },
-        { id: "fbR", type: "gain", params: { gain: pv<number>(params, "feedbackPct", 45) / 100 } },
-        { id: "mergeWet", type: "channel-merger" },
-        { id: "wet", type: "gain", params: { gain: mix } },
-        { id: "dry", type: "gain", params: { gain: 1 } },
-        { id: "sum", type: "gain", params: { gain: 1 } },
-      ],
-      edges: [
-        { from: "input", to: "dl" },
-        { from: "input", to: "dr" },
-        { from: "lfoL", to: "depthL" },
-        { from: "lfoR", to: "depthR" },
-        { from: "depthL", to: "dl", toParam: "delayTime" },
-        { from: "depthR", to: "dr", toParam: "delayTime" },
-        { from: "dl", to: "fbL" },
-        { from: "dr", to: "fbR" },
-        { from: "fbL", to: "dl" },   // cycles contain DelayNodes — legal
-        { from: "fbR", to: "dr" },
-        { from: "dl", to: "mergeWet", toChannel: 0 },
-        { from: "dr", to: "mergeWet", toChannel: 1 },
-        { from: "mergeWet", to: "wet" },
-        { from: "wet", to: "sum" },
-        { from: "input", to: "dry" },
-        { from: "dry", to: "sum" },
-      ],
-      input: "input",
-      output: "sum",
-    };
-  },
-};
+  };
 
 export const PHASER: AudioEffectDef = {
   id: "audio-phaser",
@@ -345,62 +178,7 @@ export const PHASER: AudioEffectDef = {
       { node: "dry", param: "gain", domain: "linear", transform: "invPct" },
     ],
   },
-  buildChain: (params) => {
-    const count = Number(pv<string>(params, "stages", "4"));
-    const center = pv<number>(params, "centerHz", 800);
-    const spreadFactor = pv<number>(params, "spread", 50) / 50; // octaves half-span
-    const mix = pv<number>(params, "mixPct", 50) / 100;
-
-    const nodes: AudioChainSpec["nodes"] = [
-      { id: "input", type: "gain", params: { gain: 1 } },
-      { id: "lfo", type: "oscillator", params: { type: "sine", frequency: pv<number>(params, "rateHz", 0.8) } },
-      // Raw ±1 LFO; per-stage edge gains scale to each band's center (Hz).
-      { id: "depth", type: "gain", params: { gain: pv<number>(params, "depthPct", 60) / 100 } },
-    ];
-    const edges: AudioChainSpec["edges"] = [
-      { from: "lfo", to: "depth" },
-    ];
-
-    const stageIds: string[] = [];
-    for (let i = 1; i <= count; i++) {
-      const id = `ap${i}`;
-      stageIds.push(id);
-      const pos = count > 1 ? (i - 1) / (count - 1) - 0.5 : 0;
-      const f = Math.max(40, center * Math.pow(2, pos * spreadFactor));
-      nodes.push({ id, type: "biquad", params: { type: "allpass", frequency: f, Q: 1 } });
-      // One LFO sweeps every stage around its own center (modulation edge).
-      // Cap the swing so the swept frequency stays >= 20 Hz (a full ±0.9×f
-      // swing at low centers would drive stages sub-audible / inverted).
-      const modGain = Math.min(f * 0.9, Math.max(0, f - 20));
-      edges.push({ from: "depth", to: id, toParam: "frequency", gain: modGain });
-    }
-
-    // Chain stages; feedback from last → first through a 1 ms cycle-breaker.
-    nodes.push({ id: "loopDelay", type: "delay", params: { delayTime: 0.001, maxDelayTime: 0.002 } });
-    edges.push({ from: "input", to: stageIds[0] });
-    for (let i = 1; i < stageIds.length; i++) edges.push({ from: stageIds[i - 1], to: stageIds[i] });
-    edges.push(
-      { from: stageIds[stageIds.length - 1], to: "loopDelay" },
-      { from: "loopDelay", to: "fb" },
-    );
-    nodes.push({ id: "fb", type: "gain", params: { gain: pv<number>(params, "feedbackPct", 30) / 100 } });
-    edges.push({ from: "fb", to: stageIds[0] });
-
-    nodes.push(
-      { id: "wet", type: "gain", params: { gain: mix } },
-      { id: "dry", type: "gain", params: { gain: 1 } },
-      { id: "sum", type: "gain", params: { gain: 1 } },
-    );
-    edges.push(
-      { from: stageIds[stageIds.length - 1], to: "wet" },
-      { from: "wet", to: "sum" },
-      { from: "input", to: "dry" },
-      { from: "dry", to: "sum" },
-    );
-
-    return { nodes, edges, input: "input", output: "sum" };
-  },
-};
+  };
 
 // Band table — donor filters.rs GEQ30_FREQS (third-octave).
 export const GEQ30_FREQS = [
