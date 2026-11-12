@@ -1,4 +1,4 @@
-﻿//! Domain module: vcs.rs
+//! Domain module: vcs.rs
 //!
 //! Native version-control and crash-recovery commands bridging React UI to
 //! `octavius-vcs` and `octavius-format`.
@@ -612,8 +612,9 @@ pub(crate) fn octavius_vcs_trigger_recovery_snapshot(
 // ─────────────────────────────────────────────────────────────────────────────
 
 use octavius_vcs::{
-    build_render_manifest, verify_render_manifest, DeltaResult, ManifestVerificationReport,
-    RenderManifest,
+    build_render_manifest, verify_render_manifest, BlockingTransactionSummary, DagIndexEntry,
+    DeltaResult, GcReport, IntegrityReport, ManifestVerificationReport, RenderManifest,
+    VcsMaintenance,
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -623,15 +624,39 @@ pub struct VcsCommandError {
 }
 
 fn map_vcs_err(e: std::io::Error) -> VcsCommandError {
+    let msg = e.to_string();
     let category = match e.kind() {
         std::io::ErrorKind::WouldBlock => "stale_head",
         std::io::ErrorKind::NotFound => "not_found",
         std::io::ErrorKind::InvalidInput | std::io::ErrorKind::InvalidData => {
-            let msg = e.to_string();
-            if msg.contains("Resolution failed") { "conflict_rejected" } else { "invalid_operation" }
+            if msg.contains("Resolution failed") {
+                "conflict_rejected"
+            } else if msg.contains("RefsManifestCasMismatch") {
+                "concurrent_cas"
+            } else if msg.contains("WorkingTreeDirty") {
+                "working_tree_dirty"
+            } else if msg.contains("BranchIdentityMismatch") {
+                "branch_mismatch"
+            } else {
+                "invalid_operation"
+            }
         }
         std::io::ErrorKind::PermissionDenied => "permission_denied",
-        _ => "internal",
+        _ => {
+            if msg.contains("RecoveryRequired") || msg.contains("AbandonRefused") {
+                "recovery_required"
+            } else if msg.contains("Conflict:") {
+                "conflict_blocking"
+            } else if msg.contains("WorkingTreeDirty") {
+                "working_tree_dirty"
+            } else if msg.contains("BranchIdentityMismatch") {
+                "branch_mismatch"
+            } else if msg.contains("RefsManifestCasMismatch") {
+                "concurrent_cas"
+            } else {
+                "internal"
+            }
+        }
     };
     VcsCommandError {
         category: category.to_string(),
@@ -813,6 +838,131 @@ pub(crate) async fn octavius_vcs_verify_render_dependencies(
     Ok(verify_render_manifest(&manifest, &resolver))
 }
 
+/// Returns paginated commit history entries sorted newest-first from `anchor`
+/// (or the active branch HEAD when omitted).
+#[tauri::command]
+pub(crate) async fn octavius_vcs_history_page(
+    state: State<'_, AppState>,
+    anchor: Option<String>,
+    offset: usize,
+    limit: usize,
+) -> Result<Vec<DagIndexEntry>, VcsCommandError> {
+    let engine = state.ensure_vcs_engine().map_err(map_vcs_err_string)?;
+    engine
+        .history_page(anchor.as_deref(), offset, limit)
+        .map_err(map_vcs_err)
+}
+
+/// Updates milestone metadata and protection status.
+#[tauri::command]
+pub(crate) async fn octavius_vcs_update_milestone(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    milestone_id: String,
+    name: Option<String>,
+    description: Option<String>,
+    protected: Option<bool>,
+) -> Result<MilestoneRef, VcsCommandError> {
+    let engine = state.ensure_vcs_engine().map_err(map_vcs_err_string)?;
+    let updated = engine
+        .update_milestone(&milestone_id, name.as_deref(), description.as_deref(), protected)
+        .map_err(map_vcs_err)?;
+    let _ = app.emit("octavius://vcs-changed", ());
+    Ok(updated)
+}
+
+/// Clears the protection flag on a milestone so it can subsequently be deleted if desired.
+#[tauri::command]
+pub(crate) async fn octavius_vcs_unprotect_milestone(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    milestone_id: String,
+) -> Result<MilestoneRef, VcsCommandError> {
+    let engine = state.ensure_vcs_engine().map_err(map_vcs_err_string)?;
+    let updated = engine.unprotect_milestone(&milestone_id).map_err(map_vcs_err)?;
+    let _ = app.emit("octavius://vcs-changed", ());
+    Ok(updated)
+}
+
+/// Verifies repository object, reference, and transaction journal integrity.
+#[tauri::command]
+pub(crate) async fn octavius_vcs_verify_integrity(
+    state: State<'_, AppState>,
+) -> Result<IntegrityReport, VcsCommandError> {
+    let engine = state.ensure_vcs_engine().map_err(map_vcs_err_string)?;
+    engine.verify_integrity().map_err(map_vcs_err)
+}
+
+/// Runs repository garbage collection (dry-run or sweep), respecting all branches,
+/// milestones, safety pins, detached HEAD, and active transaction roots.
+#[tauri::command]
+pub(crate) async fn octavius_vcs_garbage_collect(
+    state: State<'_, AppState>,
+    grace_period_secs: Option<u64>,
+    dry_run: bool,
+) -> Result<GcReport, VcsCommandError> {
+    let engine = state.ensure_vcs_engine().map_err(map_vcs_err_string)?;
+    let grace = Duration::from_secs(grace_period_secs.unwrap_or(7 * 24 * 3600));
+    VcsMaintenance::garbage_collect(&engine.repo, grace, dry_run).map_err(map_vcs_err)
+}
+
+/// Lists non-terminal transactions currently blocking mutations (`Conflict` / `RecoveryRequired`).
+#[tauri::command]
+pub(crate) async fn octavius_vcs_list_blocking_transactions(
+    state: State<'_, AppState>,
+) -> Result<Vec<BlockingTransactionSummary>, VcsCommandError> {
+    let engine = state.ensure_vcs_engine().map_err(map_vcs_err_string)?;
+    engine.list_blocking_transactions().map_err(map_vcs_err)
+}
+
+/// Abandons a blocking `Conflict` transaction without overwriting newer refs,
+/// then re-hydrates the active project state if available.
+#[tauri::command]
+pub(crate) async fn octavius_vcs_abandon_conflict(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    txn_id: String,
+) -> Result<bool, VcsCommandError> {
+    let engine = state.ensure_vcs_engine().map_err(map_vcs_err_string)?;
+    engine.abandon_conflict(&txn_id).map_err(map_vcs_err)?;
+    if let Ok(project) = engine.load_active_project() {
+        let _json = hydrate_and_broadcast(&app, &state, project).map_err(|m| VcsCommandError {
+            category: "internal".into(),
+            message: m,
+        })?;
+        let rev = state.store.lock().revision();
+        state.saved_revision.store(rev, Ordering::SeqCst);
+    }
+    let _ = app.emit("octavius://vcs-changed", ());
+    Ok(true)
+}
+
+/// Resolves a blocking `Conflict` transaction by persisting and broadcasting an
+/// explicit user-selected project state.
+#[tauri::command]
+pub(crate) async fn octavius_vcs_resolve_conflict(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    txn_id: String,
+    resolved_project: serde_json::Value,
+) -> Result<serde_json::Value, VcsCommandError> {
+    let project: octavius_core::model::Project = serde_json::from_value(resolved_project)
+        .map_err(|e| VcsCommandError {
+            category: "invalid_operation".to_string(),
+            message: format!("Invalid resolved project payload: {e:#}"),
+        })?;
+    let engine = state.ensure_vcs_engine().map_err(map_vcs_err_string)?;
+    engine.resolve_conflict(&txn_id, &project).map_err(map_vcs_err)?;
+    let json = hydrate_and_broadcast(&app, &state, project).map_err(|m| VcsCommandError {
+        category: "internal".into(),
+        message: m,
+    })?;
+    let rev = state.store.lock().revision();
+    state.saved_revision.store(rev, Ordering::SeqCst);
+    let _ = app.emit("octavius://vcs-changed", ());
+    Ok(json)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -827,6 +977,18 @@ mod tests {
         assert_eq!(e.category, "conflict_rejected");
         let e = map_vcs_err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "bad"));
         assert_eq!(e.category, "invalid_operation");
+        let e = map_vcs_err(std::io::Error::new(std::io::ErrorKind::Other, "RecoveryRequired: orphaned"));
+        assert_eq!(e.category, "recovery_required");
+        let e = map_vcs_err(std::io::Error::new(std::io::ErrorKind::Other, "AbandonRefused: sync lost"));
+        assert_eq!(e.category, "recovery_required");
+        let e = map_vcs_err(std::io::Error::new(std::io::ErrorKind::Other, "Conflict: generation moved"));
+        assert_eq!(e.category, "conflict_blocking");
+        let e = map_vcs_err(std::io::Error::new(std::io::ErrorKind::Other, "WorkingTreeDirty: save first"));
+        assert_eq!(e.category, "working_tree_dirty");
+        let e = map_vcs_err(std::io::Error::new(std::io::ErrorKind::Other, "BranchIdentityMismatch: wrong branch"));
+        assert_eq!(e.category, "branch_mismatch");
+        let e = map_vcs_err(std::io::Error::new(std::io::ErrorKind::InvalidData, "RefsManifestCasMismatch: race"));
+        assert_eq!(e.category, "concurrent_cas");
         let e = map_vcs_err(std::io::Error::new(std::io::ErrorKind::Other, "boom"));
         assert_eq!(e.category, "internal");
         assert!(e.message.contains("boom"));
