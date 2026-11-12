@@ -54,7 +54,11 @@ impl MergeConflict {
         let p = path.into();
         let et = entity_type.into();
         let ei = entity_id.into();
-        let id = format!("{}:{}:{:?}:{}", et, ei, kind, occurrence);
+        let id = if p.is_empty() {
+            format!("{}:{}:{:?}:{}", et, ei, kind, occurrence)
+        } else {
+            format!("{}:{}:{}:{:?}:{}", et, ei, p, kind, occurrence)
+        };
         Self {
             conflict_id: id.clone(),
             id,
