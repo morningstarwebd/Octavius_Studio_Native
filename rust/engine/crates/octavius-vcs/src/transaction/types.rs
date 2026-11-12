@@ -16,7 +16,9 @@ pub enum TransactionType {
     RollbackBranch,
     CreateBranch,
     CreateMilestone,
+    UpdateMilestone,
     DeleteMilestone,
+    MigrationRewrite,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -31,6 +33,20 @@ pub enum TransactionKind {
 pub enum RecoveryPolicy {
     CompleteTarget,
     Rollback,
+}
+
+/// Typed publication stage of a transaction, folded from explicit stage events.
+/// Stage events are diagnostic breadcrumbs; the journal remains the sole
+/// authority for terminal status. Recovery never depends on stages.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PublicationStage {
+    #[default]
+    NotStarted,
+    RefsPublished,
+    WorkingFileStaged,
+    WorkingFileSwapped,
+    Verified,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
