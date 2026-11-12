@@ -2,11 +2,8 @@
  * audio-effects/categories/dynamics.ts
  */
 
-import type { AudioEffectDef, AudioEffectControl } from "../types";
-import type { AudioChainSpec } from "../../../audio/graph/types";
-import type { AutomationBinding } from "../../../audio/automation/types";
-import { pv, pvBool, series, dbToGain, totalCents } from "../types";
-import { identityChain } from "../../../audio/graph/types";
+import type { AudioEffectDef } from "../types";
+import { pv } from "../types";
 
 export const COMPRESSOR: AudioEffectDef = {
   id: "audio-compressor",
@@ -28,33 +25,7 @@ export const COMPRESSOR: AudioEffectDef = {
     { key: "inputGainDb", label: "Input Gain", type: "range", default: 0, min: -12, max: 12, step: 0.1, unit: "dB", animatable: true, advanced: true },
     { key: "mix", label: "Dry/Wet Mix", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true, advanced: true },
   ],
-  buildChain: (params) => ({
-    nodes: [
-      { id: "inTrim", type: "gain", params: { gain: dbToGain(pv(params, "inputGainDb", 0)) } },
-      { id: "comp", type: "dynamics-compressor", params: {
-          threshold: pv(params, "thresholdDb", -18),
-          knee: pv(params, "kneeDb", 6),
-          ratio: pv(params, "ratio", 4),
-          attack: pv(params, "attackMs", 10) / 1000,
-          release: pv(params, "releaseMs", 100) / 1000,
-      } },
-      { id: "makeup", type: "gain", params: { gain: dbToGain(pv(params, "makeupGainDb", 0)) } },
-      { id: "wet", type: "gain", params: { gain: pv(params, "mix", 100) / 100 } },
-      { id: "dryTap", type: "gain", params: { gain: 1 - pv(params, "mix", 100) / 100 } },
-      { id: "sum", type: "gain", params: { gain: 1 } },
-    ],
-    edges: [
-      { from: "inTrim", to: "comp" },
-      { from: "comp", to: "makeup" },
-      { from: "inTrim", to: "dryTap" },
-      { from: "makeup", to: "wet" },
-      { from: "wet", to: "sum" },
-      { from: "dryTap", to: "sum" },
-    ],
-    input: "inTrim",
-    output: "sum",
-  }),
-  automationTargets: {
+    automationTargets: {
     thresholdDb: { node: "comp", param: "threshold", domain: "db", transform: "none" },
     ratio: { node: "comp", param: "ratio", domain: "linear", transform: "none" },
     attackMs: { node: "comp", param: "attack", domain: "time", transform: "msSec" },
@@ -86,23 +57,7 @@ export const LIMITER: AudioEffectDef = {
     { key: "lookaheadMs", label: "Lookahead", type: "range", default: 5, min: 0.5, max: 20, step: 0.5, unit: "ms" },
     { key: "outputGainDb", label: "Output Gain", type: "range", default: 0, min: -12, max: 6, step: 0.1, unit: "dB", animatable: true, advanced: true },
   ],
-  buildChain: (params) => {
-    // Output gain MUST sit BEFORE the brickwall limiter: otherwise the user
-    // could raise outputGain after the ceiling is enforced and exceed it.
-    const ceiling = pv<number>(params, "ceilingDb", -1);
-    const threshold = Math.min(pv<number>(params, "thresholdDb", -1.5), ceiling);
-    return series([
-      { id: "inGain", type: "gain", params: { gain: dbToGain(pv(params, "outputGainDb", 0)) } },
-      { id: "limiter", type: "worklet", params: {
-          processor: "limiter-processor",
-          thresholdDb: threshold,
-          ceilingDb: ceiling,
-          lookaheadMs: pv(params, "lookaheadMs", 5),
-          releaseMs: pv(params, "releaseMs", 100),
-      } },
-    ]);
-  },
-  latencySamples: (params, sampleRate) =>
+    latencySamples: (params, sampleRate) =>
     Math.ceil((pv<number>(params, "lookaheadMs", 5) / 1000) * sampleRate),
   tailSeconds: (params) => pv<number>(params, "releaseMs", 100) / 1000,
   // Worklet k-rate AudioParams (declared by LookaheadLimiterProcessor).
@@ -134,18 +89,7 @@ export const NOISE_GATE: AudioEffectDef = {
     { key: "rangeDb", label: "Range", type: "range", default: -60, min: -80, max: 0, step: 1, unit: "dB", animatable: true },
     { key: "hysteresisDb", label: "Hysteresis", type: "range", default: 3, min: 0, max: 12, step: 0.5, unit: "dB", advanced: true },
   ],
-  buildChain: (params) => series([
-    { id: "gate", type: "worklet", params: {
-        processor: "gate-processor",
-        thresholdDb: pv(params, "thresholdDb", -45),
-        attackMs: pv(params, "attackMs", 5),
-        holdMs: pv(params, "holdMs", 50),
-        releaseMs: pv(params, "releaseMs", 150),
-        rangeDb: pv(params, "rangeDb", -60),
-        hysteresisDb: pv(params, "hysteresisDb", 3),
-    } },
-  ]),
-  automationTargets: {
+    automationTargets: {
     thresholdDb: { node: "gate", param: "thresholdDb", domain: "db", transform: "none" },
     attackMs: { node: "gate", param: "attackMs", domain: "time", transform: "none" },
     releaseMs: { node: "gate", param: "releaseMs", domain: "time", transform: "none" },
@@ -176,23 +120,7 @@ export const EXPANDER: AudioEffectDef = {
     { key: "rangeDb", label: "Range", type: "range", default: -24, min: -60, max: 0, step: 1, unit: "dB" },
     { key: "kneeDb", label: "Knee", type: "range", default: 6, min: 0, max: 24, step: 0.5, unit: "dB", advanced: true },
   ],
-  buildChain: (params) => {
-    // Map "1:N" select value → numeric ratio for the processor (audit #11).
-    const ratioStr = String(pv<string>(params, "ratio", "1:2"));
-    const ratio = Number(ratioStr.split(":")[1]) || 2;
-    return series([
-      { id: "exp", type: "worklet", params: {
-          processor: "expander-processor",
-          thresholdDb: pv(params, "thresholdDb", -40),
-          ratio,
-          attackMs: pv(params, "attackMs", 5),
-          releaseMs: pv(params, "releaseMs", 100),
-          rangeDb: pv(params, "rangeDb", -24),
-          kneeDb: pv(params, "kneeDb", 6),
-      } },
-    ]);
-  },
-  automationTargets: {
+    automationTargets: {
     thresholdDb: { node: "exp", param: "thresholdDb", domain: "db", transform: "none" },
     attackMs: { node: "exp", param: "attackMs", domain: "time", transform: "none" },
     releaseMs: { node: "exp", param: "releaseMs", domain: "time", transform: "none" },
@@ -217,18 +145,7 @@ export const DE_ESSER: AudioEffectDef = {
     { key: "attackMs", label: "Attack", type: "range", default: 1, min: 0.1, max: 20, step: 0.1, unit: "ms" },
     { key: "releaseMs", label: "Release", type: "range", default: 60, min: 10, max: 500, step: 1, unit: "ms" },
   ],
-  buildChain: (params) => series([
-    { id: "ds", type: "worklet", params: {
-        processor: "deesser-processor",
-        freqHz: pv(params, "freqHz", 6500),
-        bandwidthOct: pv(params, "bandwidthOct", 1.0),
-        thresholdDb: pv(params, "thresholdDb", -30),
-        reductionDb: pv(params, "reductionDb", -8),
-        attackMs: pv(params, "attackMs", 1),
-        releaseMs: pv(params, "releaseMs", 60),
-    } },
-  ]),
-  automationTargets: {
+    automationTargets: {
     freqHz: { node: "ds", param: "freqHz", domain: "freq", transform: "none" },
     thresholdDb: { node: "ds", param: "thresholdDb", domain: "db", transform: "none" },
     reductionDb: { node: "ds", param: "reductionDb", domain: "db", transform: "none" },
@@ -258,22 +175,7 @@ export const TUBE_COMPRESSOR: AudioEffectDef = {
     { key: "releaseMs", label: "Release", type: "range", default: 100, min: 1, max: 5000, step: 1, unit: "ms", animatable: true },
     { key: "outputDb", label: "Output Gain", type: "range", default: 0, min: -30, max: 30, step: 0.1, unit: "dB", animatable: true },
   ],
-  buildChain: (params) => {
-    // Preview topology: the donor's RMS detector, soft knee, program-
-    // dependent release AND tanh tube saturation all live in the worklet
-    // (same algorithm as the Rust stage); output gain is a native gain node.
-    return series([
-      { id: "tube", type: "worklet", params: {
-          processor: "tube-compressor-processor",
-          thresholdDb: pv<number>(params, "thresholdDb", -20),
-          ratio: pv<number>(params, "ratio", 4),
-          attackMs: pv<number>(params, "attackMs", 10),
-          releaseMs: pv<number>(params, "releaseMs", 100),
-      } },
-      { id: "out", type: "gain", params: { gain: dbToGain(pv<number>(params, "outputDb", 0)) } },
-    ]);
-  },
-  automationTargets: {
+    automationTargets: {
     thresholdDb: { node: "tube", param: "thresholdDb", domain: "linear", transform: "none" },
     ratio: { node: "tube", param: "ratio", domain: "linear", transform: "none" },
     attackMs: { node: "tube", param: "attackMs", domain: "linear", transform: "none" },
@@ -330,31 +232,62 @@ export const MULTIBAND_COMPRESSOR: AudioEffectDef = {
     outputGainDb: { node: "out", param: "gain", domain: "db", transform: "db" },
     mix: { node: "mb", param: "mix", domain: "linear", transform: "pct" },
   },
-  buildChain: (params) => series([
-    {
-      id: "mb",
-      type: "worklet",
-      params: {
-        processor: "multiband-processor",
-        crossoverLowHz: pv(params, "crossoverLowHz", 120),
-        crossoverMidLowHz: pv(params, "crossoverMidLowHz", 1500),
-        crossoverMidHighHz: pv(params, "crossoverMidHighHz", 5000),
-        lowThresholdDb: pv(params, "lowThresholdDb", -18),
-        lowRatio: pv(params, "lowRatio", 3),
-        lowGainDb: pv(params, "lowGainDb", 0),
-        midLowThresholdDb: pv(params, "midLowThresholdDb", -18),
-        midLowRatio: pv(params, "midLowRatio", 3),
-        midLowGainDb: pv(params, "midLowGainDb", 0),
-        midHighThresholdDb: pv(params, "midHighThresholdDb", -18),
-        midHighRatio: pv(params, "midHighRatio", 3),
-        midHighGainDb: pv(params, "midHighGainDb", 0),
-        highThresholdDb: pv(params, "highThresholdDb", -18),
-        highRatio: pv(params, "highRatio", 3),
-        highGainDb: pv(params, "highGainDb", 0),
-        mix: pv(params, "mix", 100),
-      },
-    },
-    { id: "out", type: "gain", params: { gain: dbToGain(pv(params, "outputGainDb", 0)) } },
-  ]),
+  };
+
+
+
+/**
+ * Adopted from Filmcraft (filmcraft-main/crates/audio-dsp/src/effects/multiband.rs)
+ * â€” Premiere-style Dynamics: Auto Gate, Expander, Compressor, Limiter in
+ * series (stereo-linked) + soft clip + output gain. 2026-11-12.
+ * The native rack is the execution authority (`ner-audio`).
+ */
+export const DYNAMICS_RACK: AudioEffectDef = {
+  id: "audio-dynamics-rack",
+  kind: "dynamics-rack",
+  name: "Dynamics Rack",
+  category: "dynamics",
+  description: "Filmcraft-adopted dynamics suite: Auto Gate + Expander + Compressor + Limiter, stereo-linked, plus soft clip and output gain.",
+  implementation: "native-rust",
+  status: "production",
+  phase: 8,
+  controls: [
+    { key: "gate_on", label: "Auto Gate", type: "toggle", default: false },
+    { key: "gate_threshold", label: "Gate Threshold", type: "range", default: -50, min: -80, max: 0, step: 1, unit: "dB", animatable: true, requires: { gate_on: true } },
+    { key: "gate_attack", label: "Gate Attack", type: "range", default: 2, min: 0.1, max: 100, step: 0.1, unit: "ms", animatable: true, requires: { gate_on: true } },
+    { key: "gate_release", label: "Gate Release", type: "range", default: 100, min: 1, max: 3000, step: 1, unit: "ms", animatable: true, requires: { gate_on: true } },
+    { key: "gate_hold", label: "Gate Hold", type: "range", default: 50, min: 0, max: 1000, step: 1, unit: "ms", animatable: true, requires: { gate_on: true } },
+    { key: "exp_on", label: "Expander", type: "toggle", default: false },
+    { key: "exp_threshold", label: "Expander Threshold", type: "range", default: -60, min: -80, max: 0, step: 1, unit: "dB", animatable: true, requires: { exp_on: true } },
+    { key: "exp_ratio", label: "Expander Ratio", type: "range", default: 2, min: 1, max: 30, step: 0.1, animatable: true, requires: { exp_on: true } },
+    { key: "comp_on", label: "Compressor", type: "toggle", default: true },
+    { key: "comp_threshold", label: "Compressor Threshold", type: "range", default: -20, min: -60, max: 0, step: 1, unit: "dB", animatable: true, requires: { comp_on: true } },
+    { key: "comp_ratio", label: "Compressor Ratio", type: "range", default: 2, min: 1, max: 30, step: 0.1, animatable: true, requires: { comp_on: true } },
+    { key: "comp_attack", label: "Compressor Attack", type: "range", default: 10, min: 0.1, max: 300, step: 0.1, unit: "ms", animatable: true, requires: { comp_on: true } },
+    { key: "comp_release", label: "Compressor Release", type: "range", default: 100, min: 1, max: 3000, step: 1, unit: "ms", animatable: true, requires: { comp_on: true } },
+    { key: "comp_auto", label: "Auto Makeup", type: "toggle", default: false, requires: { comp_on: true } },
+    { key: "comp_makeup", label: "Compressor Makeup", type: "range", default: 0, min: 0, max: 30, step: 0.1, unit: "dB", animatable: true, requires: { comp_on: true } },
+    { key: "lim_on", label: "Limiter", type: "toggle", default: false },
+    { key: "lim_threshold", label: "Limiter Threshold", type: "range", default: -1, min: -30, max: 0, step: 0.5, unit: "dB", animatable: true, requires: { lim_on: true } },
+    { key: "lim_release", label: "Limiter Release", type: "range", default: 50, min: 1, max: 1000, step: 1, unit: "ms", animatable: true, requires: { lim_on: true } },
+    { key: "soft_clip", label: "Soft Clip", type: "toggle", default: false, requires: { lim_on: true } },
+    { key: "output", label: "Output Gain", type: "range", default: 0, min: -30, max: 30, step: 0.1, unit: "dB", animatable: true },
+  ],
+  automationTargets: {
+    gate_threshold: { node: "dynamics-rack", param: "gate_threshold", domain: "db", transform: "none", requires: { gate_on: true } },
+    gate_attack: { node: "dynamics-rack", param: "gate_attack", domain: "linear", transform: "none", requires: { gate_on: true } },
+    gate_release: { node: "dynamics-rack", param: "gate_release", domain: "linear", transform: "none", requires: { gate_on: true } },
+    gate_hold: { node: "dynamics-rack", param: "gate_hold", domain: "linear", transform: "none", requires: { gate_on: true } },
+    exp_threshold: { node: "dynamics-rack", param: "exp_threshold", domain: "db", transform: "none", requires: { exp_on: true } },
+    exp_ratio: { node: "dynamics-rack", param: "exp_ratio", domain: "linear", transform: "none", requires: { exp_on: true } },
+    comp_threshold: { node: "dynamics-rack", param: "comp_threshold", domain: "db", transform: "none", requires: { comp_on: true } },
+    comp_ratio: { node: "dynamics-rack", param: "comp_ratio", domain: "linear", transform: "none", requires: { comp_on: true } },
+    comp_attack: { node: "dynamics-rack", param: "comp_attack", domain: "linear", transform: "none", requires: { comp_on: true } },
+    comp_release: { node: "dynamics-rack", param: "comp_release", domain: "linear", transform: "none", requires: { comp_on: true } },
+    comp_makeup: { node: "dynamics-rack", param: "comp_makeup", domain: "db", transform: "none", requires: { comp_on: true } },
+    lim_threshold: { node: "dynamics-rack", param: "lim_threshold", domain: "db", transform: "none", requires: { lim_on: true } },
+    lim_release: { node: "dynamics-rack", param: "lim_release", domain: "linear", transform: "none", requires: { lim_on: true } },
+    output: { node: "dynamics-rack", param: "output", domain: "db", transform: "none" },
+  },
 };
 
