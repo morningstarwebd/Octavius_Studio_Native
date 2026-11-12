@@ -9,6 +9,55 @@ use octavius_vcs::transaction::{
 };
 use octavius_vcs::Repository;
 use tempfile::tempdir;
+use octavius_vcs::transaction::refs_publication::{refs_transition_id, RefsBeforeEvidence};
+
+/// Journals the full evidence chain of a crash publication for `tx_id`, exactly
+/// as the funnel emits it: before-image evidence, prepared target-image evidence
+/// (hash of the bumped manifest), then the manifest save itself. The intent must
+/// already exist and Pending must already be journaled.
+fn journal_crash_publication(repo_root: &std::path::Path, tx_id: &str) {
+    let manifest = RefsManifest::load(repo_root).unwrap();
+    let initial_gen = manifest.generation;
+    let target_gen = initial_gen + 1;
+    let before_evidence = RefsBeforeEvidence::from_manifest(&manifest).expect("evidence");
+    RefsBeforeEvidence::journal(repo_root, tx_id, &before_evidence).expect("evidence journal");
+
+    let mut bumped = manifest.clone();
+    bumped.generation = target_gen;
+    bumped.updated_by_txn = Some(tx_id.to_string());
+    let target_manifest_hash = bumped.canonical_hash().expect("target hash");
+
+    let seq = {
+        let events = TransactionEvent::read_journal(repo_root, tx_id).unwrap();
+        events.last().map(|e| e.seq + 1).unwrap_or(2)
+    };
+    TransactionEvent::append(
+        repo_root,
+        &TransactionEvent::new(
+            seq,
+            tx_id,
+            TransactionEventKind::RefsTransitionPrepared,
+            None,
+            None,
+            None,
+        )
+        .with_payload(serde_json::json!({
+            "target_manifest_hash": target_manifest_hash,
+            "target_generation": target_gen,
+            "target_updated_by_txn": tx_id,
+            "transitions": [{
+                "transition_id": refs_transition_id(),
+                "transition_index": 0,
+                "op": "save_version",
+                "ref": {"scope": "whole_manifest"},
+                "before": manifest.to_value(),
+                "after": bumped.to_value(),
+            }],
+        })),
+    )
+    .unwrap();
+    bumped.save(repo_root, Some(initial_gen)).unwrap();
+}
 
 #[test]
 fn test_post_publication_resolution_complete() {
@@ -70,15 +119,12 @@ fn test_post_publication_resolution_compensate() {
     let target_gen = initial_gen + 1;
     let manifest_snap = RefsManifestSnapshot::from_manifest(&manifest);
 
+    // Step 8 succeeded: refs published as a durable publication with full evidence;
+    // working file remains unswapped.
     let working_file = repo.project_dir.join("proj_postpub_compensate.octavius");
     let before_bytes = b"{\"name\":\"Before State\"}";
     let before_hash = sha256_hex(before_bytes);
     std::fs::write(&working_file, before_bytes).unwrap();
-
-    // Step 8 succeeded: Manifest generation is target_gen
-    let mut bumped_manifest = manifest.clone();
-    bumped_manifest.generation = target_gen;
-    bumped_manifest.save(&repo.root, Some(initial_gen)).unwrap();
 
     let intent = TransactionIntent {
         id: "tx_post_fail9".to_string(),
@@ -108,6 +154,7 @@ fn test_post_publication_resolution_compensate() {
 
     let ev1 = TransactionEvent::new(1, "tx_post_fail9", TransactionEventKind::Pending, None, None, None);
     TransactionEvent::append(&repo.root, &ev1).unwrap();
+    journal_crash_publication(&repo.root, "tx_post_fail9");
 
     let view = TransactionManager::load_view(&repo.root, "tx_post_fail9").unwrap();
 
@@ -156,7 +203,7 @@ fn test_recovery_required_blocks_state_mutations() {
     assert_eq!(view.status, TransactionStatus::RecoveryRequired);
 
     // Any attempt to begin a new transaction must be refused with RecoveryRequired error!
-    let res = TransactionManager::begin(&repo, TransactionType::SaveVersion, serde_json::json!({}));
+    let res = TransactionManager::begin(&repo, TransactionType::SaveVersion, serde_json::json!({}), None);
     assert!(res.is_err());
     let err_msg = res.unwrap_err().to_string();
     assert!(err_msg.contains("RecoveryRequired"), "Expected RecoveryRequired error message, got: {err_msg}");
