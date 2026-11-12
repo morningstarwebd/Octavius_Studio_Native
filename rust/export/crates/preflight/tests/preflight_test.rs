@@ -41,6 +41,8 @@ fn make_sample_snapshot() -> ExportSnapshot {
             muted: false,
             hidden: false,
             clip_ids: vec!["clip-1".into()],
+            // Field added by the in-flight export-format work on this tree.
+            format: None,
         }],
         clips: vec![ExportClip {
             id: "clip-1".into(),

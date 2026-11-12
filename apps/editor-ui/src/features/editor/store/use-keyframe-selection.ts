@@ -56,7 +56,7 @@ export function useKeyframeSelection() {
   /** Select exactly one keyframe (replaces selection). */
   const selectKeyframe = useCallback((ref: KeyframeRef | null) => {
     _selected = ref ? [ref] : [];
-    _selectedProperty = ref?.property ?? _selectedProperty;
+    _selectedProperty = ref?.property ?? null;
     emit();
   }, []);
 
@@ -77,6 +77,9 @@ export function useKeyframeSelection() {
 
   const clearSelection = useCallback(() => {
     _selected = [];
+    // Keep property identity only while something is selected; otherwise the
+    // keyframe panel highlights a lane with no selection.
+    _selectedProperty = null;
     emit();
   }, []);
 

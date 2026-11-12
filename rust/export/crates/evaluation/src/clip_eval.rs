@@ -240,7 +240,7 @@ pub fn evaluate_clip(
     let effects: Vec<EvaluatedEffect> = clip
         .effects
         .iter()
-        .filter(|e| e.enabled)
+        .filter(|e| e.is_enabled())
         .filter(|e| effect_domain(e.kind.as_str()) == EffectDomain::VideoPixel)
         .enumerate()
         .map(|(i, e)| {
@@ -280,7 +280,7 @@ pub fn evaluate_clip(
         let excluded: Vec<(&str, EffectDomain)> = clip
             .effects
             .iter()
-            .filter(|e| e.enabled)
+            .filter(|e| e.is_enabled())
             .map(|e| (e.kind.as_str(), effect_domain(e.kind.as_str())))
             .filter(|(_, d)| *d != EffectDomain::VideoPixel)
             .collect();

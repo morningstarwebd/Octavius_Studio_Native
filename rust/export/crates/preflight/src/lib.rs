@@ -108,7 +108,7 @@ impl PreflightChecker {
             let clip_id = &clip.id;
 
             for effect in &clip.applied_effects {
-                if !effect.enabled {
+                if !effect.is_enabled() {
                     continue;
                 }
                 if !self.registry.is_effect_supported(&effect.kind) {
@@ -276,12 +276,10 @@ impl PreflightChecker {
 
         for clip in &project.clips {
             for effect in &clip.effects {
-                let is_enabled = effect
-                    .params
-                    .get("__muted")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
-                if !is_enabled && !self.registry.is_effect_supported(&effect.kind) {
+                // Mirror check_snapshot: a muted effect is skipped by the
+                // renderer on BOTH audio and pixel paths; report only live
+                // effects as unsupported.
+                if effect.is_enabled() && !self.registry.is_effect_supported(&effect.kind) {
                     issues.push(PreflightIssue {
                         clip_id: clip.id.clone(),
                         operation: format!("effect:{}", effect.kind),

@@ -13,7 +13,7 @@
  *
  * Everything else is numeric readouts or controls only (Reverb/Delay/etc. get
  * NO graph). The PRIMARY curves (EQ response, dynamics transfer) are computed
- * through audio/dsp/math.ts — the SAME formulas the processors and the native
+ * through panels/components/audio-effect-graph-math.ts — the SAME formulas the processors and the native
  * rack implement. The UI never owns DSP math, so the graph cannot drift into
  * a pretty approximation that disagrees with the engine.
  *
@@ -38,7 +38,7 @@ import {
   waveshaperCurve,
   type RbjType,
   type EqBandSpec,
-} from "../../audio/dsp/math";
+} from "./audio-effect-graph-math";
 import { latestGateStates, onGateState } from "../../audio/diagnostics";
 import { nativeAudioTransport } from "../../bridge/native-audio-transport";
 import {
@@ -50,7 +50,7 @@ import { isEffectDragGestureActive } from "../../player/native-preview-revision"
 import { VectorscopeGraph, PhaseScopeGraph, RoomResponseRadar } from "./audio-graphs";
 
 // Phase 6 (Audacity model): the primary EQ curve and dynamics transfer are
-// computed through audio/dsp/math.ts — the SAME formulas the processors and
+// computed through panels/components/audio-effect-graph-math.ts — the SAME formulas the processors and
 // the native rack implement. The UI never owns DSP math; the measured signal
 // (spectrum overlay / telemetry GR / gate state) is layered on top, clearly
 // labeled.

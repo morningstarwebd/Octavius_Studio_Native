@@ -23,6 +23,7 @@ use std::sync::Arc;
 use tracing_subscriber::EnvFilter;
 
 use state::RuntimeState;
+use ner_protocol::messages::RuntimeStatus;
 
 #[derive(Parser, Debug)]
 #[command(name = "native-export-runtime")]
@@ -162,7 +163,28 @@ async fn main() -> Result<()> {
 
     // Create shared runtime state
     let instance_id = uuid::Uuid::new_v4().to_string();
-    let runtime = Arc::new(parking_lot::RwLock::new(RuntimeState::new(instance_id)));
+    let runtime_state = RuntimeState::new(instance_id);
+    // Probe the GPU honestly at startup and transition WarmingUp -> Ready.
+    // Before this, the runtime advertised WarmingUp with zero capabilities
+    // forever and every client gate on HelloOk could never pass.
+    let has_gpu = match ner_gpu::GpuDevice::new().await {
+        Ok(Some(device)) => {
+            tracing::info!("[GPU] adapter: {} (backend={:?})", device.adapter_info.name, device.adapter_info.backend);
+            true
+        }
+        Ok(None) => {
+            tracing::warn!("[GPU] no adapter available — CPU render path will be advertised");
+            false
+        }
+        Err(e) => {
+            tracing::warn!("[GPU] probe failed ({e}) — CPU render path will be advertised");
+            false
+        }
+    };
+    let mut state = runtime_state;
+    state.set_has_gpu(has_gpu);
+    state.set_status(RuntimeStatus::Ready);
+    let runtime = Arc::new(parking_lot::RwLock::new(state));
 
     // Start the WebSocket server
     let result = server::run(cli.port, cli.idle_timeout, runtime, allowed_origins).await;

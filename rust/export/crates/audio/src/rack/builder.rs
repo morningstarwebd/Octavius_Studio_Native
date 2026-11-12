@@ -182,6 +182,17 @@ pub fn is_supported_kind(kind: &str) -> bool {
             | "standalone-filter"
             | "dereverb"
             | "fft-filter"
+            | "channel-volume"
+            | "notch-filter"
+            | "simple-eq"
+            | "distortion"
+            | "dynamics-rack"
+            | "vocal-enhancer"
+            | "binauralizer"
+            | "ambisonics-panner"
+            | "guitar-suite"
+            | "mastering"
+            | "surround-reverb"
     )
 }
 
@@ -229,6 +240,14 @@ pub fn is_live_safe_kind(kind: &str) -> bool {
             // Stage D: newly migrated persistent streaming backends.
             | "tube-compressor"
             | "loudness-normalize"
+            | "channel-volume"
+            | "notch-filter"
+            | "simple-eq"
+            | "distortion"
+            | "dynamics-rack"
+            | "vocal-enhancer"
+            | "ambisonics-panner"
+            | "guitar-suite"
     )
 }
 
@@ -341,7 +360,14 @@ fn build_rack_impl(
                         default_gain: 0.0,
                         default_q: pj(params, "hpfQ", 0.7),
                         gain_is_db_param: false,
-                        filter: Biquad::new(
+                        filter_l: Biquad::new(
+                            BiquadType::HighPass,
+                            pj(params, "hpfFreq", 80.0),
+                            pj(params, "hpfQ", 0.7),
+                            0.0,
+                            48000.0,
+                        ),
+                        filter_r: Biquad::new(
                             BiquadType::HighPass,
                             pj(params, "hpfFreq", 80.0),
                             pj(params, "hpfQ", 0.7),
@@ -381,7 +407,8 @@ fn build_rack_impl(
                         default_gain: g0,
                         default_q: q0,
                         gain_is_db_param: true,
-                        filter: Biquad::new(ty, f0, q0, g0, 48000.0),
+                        filter_l: Biquad::new(ty, f0, q0, g0, 48000.0),
+                        filter_r: Biquad::new(ty, f0, q0, g0, 48000.0),
                     });
                 }
                 if bands.is_empty() {
@@ -506,6 +533,17 @@ fn build_rack_impl(
             "standalone-filter" => Box::new(StandaloneFilter::new(48000.0)),
             "dereverb" => Box::new(DeReverb::new()),
             "fft-filter" => Box::new(FftFilter::new()),
+            "channel-volume" => Box::new(crate::rack::adopted::ChannelVolume::new(48000.0, params)),
+            "notch-filter" => Box::new(crate::rack::adopted::NotchFilter::new(48000.0, params)),
+            "simple-eq" => Box::new(crate::rack::adopted::SimpleEq::new(48000.0, params)),
+            "distortion" => Box::new(crate::rack::adopted::Distortion::new(48000.0, params)),
+            "dynamics-rack" => Box::new(crate::rack::adopted::DynamicsRack::new(48000.0, params)),
+            "vocal-enhancer" => Box::new(crate::rack::adopted::VocalEnhancer::new(48000.0, params)),
+            "ambisonics-panner" => Box::new(crate::rack::adopted::AmbisonicsPanner::new(48000.0, params)),
+            "binauralizer" => Box::new(crate::rack::adopted::Binauralizer::new(48000.0, params)),
+            "guitar-suite" => Box::new(crate::rack::adopted::GuitarSuite::new(48000.0, params)),
+            "mastering" => Box::new(crate::rack::adopted::Mastering::new(48000.0, params)),
+            "surround-reverb" => Box::new(crate::rack::adopted::SurroundReverb::new(48000.0, params)),
             other => {
                 // Hard fail (contract): no native implementation → no export.
                 return Err(format!(
@@ -539,6 +577,7 @@ fn eq_band(
         default_gain,
         default_q,
         gain_is_db_param: false,
-        filter: Biquad::new(ty, default_freq, default_q, default_gain, 48000.0),
+        filter_l: Biquad::new(ty, default_freq, default_q, default_gain, 48000.0),
+        filter_r: Biquad::new(ty, default_freq, default_q, default_gain, 48000.0),
     }
 }

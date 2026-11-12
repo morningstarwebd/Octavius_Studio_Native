@@ -23,7 +23,7 @@ import {
   expanderTransferDb,
   gateTransferDb,
   dynamicsTransferDb,
-} from "../src/features/editor/audio/dsp/math";
+} from "../src/features/editor/panels/components/audio-effect-graph-math";
 import {
   effectVisualization,
   hasEffectVisualization,
@@ -48,7 +48,8 @@ test("V6 math: lowpass at cutoff is ≈ −3 dB (Q 0.707)", () => {
 });
 
 test("V6 math: lowshelf boosts lows by the shelf gain, leaves highs untouched", () => {
-  const low = biquadResponseDb(rbjCoeffs("lowshelf", 120, 0.707, 9, SR), 40, SR);
+  // Shelf fills toward full gain only at DC — measure at 10 Hz, not 40 Hz.
+  const low = biquadResponseDb(rbjCoeffs("lowshelf", 120, 0.707, 9, SR), 10, SR);
   const high = biquadResponseDb(rbjCoeffs("lowshelf", 120, 0.707, 9, SR), 8000, SR);
   assert.ok(Math.abs(low - 9) < 0.2, `shelf low = ${low.toFixed(2)} dB`);
   assert.ok(Math.abs(high) < 0.2, `shelf high = ${high.toFixed(2)} dB`);

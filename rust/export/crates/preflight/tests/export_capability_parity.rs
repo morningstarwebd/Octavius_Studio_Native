@@ -423,6 +423,8 @@ fn snapshot_with_cpu_only_effect_is_not_blocked_by_preflight() {
                 muted: false,
                 hidden: false,
                 clip_ids: vec!["clip-1".into()],
+                // Field added by the in-flight export-format work on this tree.
+                format: None,
             }],
             clips: vec![ExportClip {
                 id: "clip-1".into(),

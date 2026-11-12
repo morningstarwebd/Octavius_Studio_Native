@@ -2,11 +2,7 @@
  * audio-effects/categories/creative.ts
  */
 
-import type { AudioEffectDef, AudioEffectControl } from "../types";
-import type { AudioChainSpec } from "../../../audio/graph/types";
-import type { AutomationBinding } from "../../../audio/automation/types";
-import { pv, pvBool, series, dbToGain, totalCents } from "../types";
-import { identityChain } from "../../../audio/graph/types";
+import type { AudioEffectDef } from "../types";
 
 export const SATURATION: AudioEffectDef = {
   id: "audio-saturation",
@@ -40,34 +36,7 @@ export const SATURATION: AudioEffectDef = {
     { key: "mixPct", label: "Mix", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
     { key: "outputGainDb", label: "Output", type: "range", default: 0, min: -24, max: 6, step: 0.1, unit: "dB", animatable: true },
   ],
-  buildChain: (params) => {
-    const mix = pv<number>(params, "mixPct", 100) / 100;
-    return {
-      nodes: [
-        { id: "input", type: "gain", params: { gain: 1 } },
-        { id: "shaper", type: "waveshaper", params: {
-            curve: pv<string>(params, "mode", "soft-clip"),
-            drive: pv(params, "drive", 20) / 100,
-            bias: pv(params, "bias", 0) / 100,
-        } },
-        { id: "tone", type: "biquad", params: { type: "lowpass", frequency: pv(params, "toneHz", 12000), Q: 0.7 } },
-        { id: "wet", type: "gain", params: { gain: mix } },
-        { id: "dry", type: "gain", params: { gain: 1 - mix } },
-        { id: "out", type: "gain", params: { gain: dbToGain(pv(params, "outputGainDb", 0)) } },
-      ],
-      edges: [
-        { from: "input", to: "shaper" },
-        { from: "shaper", to: "tone" },
-        { from: "tone", to: "wet" },
-        { from: "input", to: "dry" },
-        { from: "wet", to: "out" },
-        { from: "dry", to: "out" },
-      ],
-      input: "input",
-      output: "out",
-    };
-  },
-  automationTargets: {
+    automationTargets: {
     // WaveShaper curve/drive are topology (rebuild) params — static.
     toneHz: { node: "tone", param: "frequency", domain: "freq", transform: "none" },
     mixPct: [
@@ -107,18 +76,7 @@ export const PITCH_SHIFT: AudioEffectDef = {
     cents: { node: "ps", param: "cents", domain: "linear", transform: "none" },
   },
   latencySamples: (_p, sr) => 768, // N(1024)-HOP(256) @ 48k ≈ 16 ms (hop-gated PV)
-  buildChain: (params) => series([
-    { id: "ps", type: "worklet", params: {
-        processor: "pitch-processor",
-        semitones: pv(params, "semitones", 0),
-        cents: pv(params, "cents", 0),
-        // preserveFormants and quality are accepted in the message envelope
-        // for forward compatibility, but the current worklet is fixed-config.
-        preserveFormants: pv<boolean>(params, "preserveFormants", true),
-        quality: pv<string>(params, "quality", "balanced"),
-    } },
-  ]),
-};
+  };
 
 export const TIME_STRETCH: AudioEffectDef = {
   id: "audio-time-stretch",
@@ -140,8 +98,7 @@ export const TIME_STRETCH: AudioEffectDef = {
       { label: "High (slow)", value: "high" },
     ] },
   ],
-  buildChain: () => identityChain(),
-};
+  };
 
 // ═════════════════════════════════════════════════════════════════════════════
 // ANALYSIS (Phase 7 — panel tools, never chained)
@@ -162,8 +119,7 @@ export const LOUDNESS_METER: AudioEffectDef = {
     { key: "showTruePeak", label: "Show True Peak", type: "toggle", default: true },
     { key: "showLra", label: "Show Loudness Range", type: "toggle", default: true },
   ],
-  buildChain: () => identityChain(),
-};
+  };
 
 export const SPECTRUM_ANALYZER: AudioEffectDef = {
   id: "audio-spectrum-analyzer",
@@ -193,5 +149,156 @@ export const SPECTRUM_ANALYZER: AudioEffectDef = {
     { key: "silenceThresholdDb", label: "Silence Threshold", type: "range", default: -45, min: -80, max: -20, step: 1, unit: "dB" },
     { key: "silenceMinMs", label: "Min Silence Duration", type: "range", default: 500, min: 100, max: 5000, step: 50, unit: "ms" },
   ],
-  buildChain: () => identityChain(),
+  };
+
+
+/**
+ * Adopted from Filmcraft (filmcraft-main/crates/audio-dsp/src/effects/special.rs)
+ * â€” waveshaping distortion with curve select, asymmetry bias (DC-blocked),
+ * tone low-pass, output and dry/wet mix. 2026-11-12.
+ * The native rack is the execution authority (`ner-audio`).
+ */
+export const FILMCRAFT_DISTORTION: AudioEffectDef = {
+  id: "audio-distortion",
+  kind: "distortion",
+  name: "Distortion",
+  category: "creative",
+  description: "Filmcraft-adopted waveshaper: Drive, curve select (Soft/Hard/Tube/Foldback), asymmetry bias, tone, output and dry/wet.",
+  implementation: "native-rust",
+  status: "production",
+  phase: 8,
+  controls: [
+    { key: "drive", label: "Drive", type: "range", default: 12, min: 0, max: 48, step: 0.1, unit: "dB", animatable: true },
+    { key: "curve", label: "Curve", type: "select", default: 0, options: [ { label: "Soft Clip", value: "0" }, { label: "Hard Clip", value: "1" }, { label: "Tube", value: "2" }, { label: "Foldback", value: "3" } ] },
+    { key: "symmetry", label: "Asymmetry", type: "range", default: 0, min: -100, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "tone", label: "Tone", type: "range", default: 20000, min: 500, max: 20000, step: 10, unit: "Hz", animatable: true },
+    { key: "output", label: "Output Gain", type: "range", default: 0, min: -48, max: 12, step: 0.1, unit: "dB", animatable: true },
+    { key: "mix", label: "Mix", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  automationTargets: {
+    drive: { node: "distortion", param: "drive", domain: "db", transform: "none" },
+    symmetry: { node: "distortion", param: "symmetry", domain: "linear", transform: "none" },
+    tone: { node: "distortion", param: "tone", domain: "freq", transform: "none" },
+    output: { node: "distortion", param: "output", domain: "db", transform: "none" },
+    mix: { node: "distortion", param: "mix", domain: "linear", transform: "none" },
+  },
 };
+
+/**
+ * Adopted from Filmcraft (filmcraft-main/crates/audio-dsp/src/effects/special.rs)
+ * â€” guitar chain: compressor â†’ distortion â†’ amplifier/cabinet voicing â†’
+ * filter â†’ mix â†’ output. 2026-11-12. The native rack is the execution authority.
+ */
+export const GUITAR_SUITE: AudioEffectDef = {
+  id: "audio-guitar-suite",
+  kind: "guitar-suite",
+  name: "GuitarSuite",
+  category: "creative",
+  description: "Filmcraft-adopted guitar chain: compressor, amp voicing with cabinet simulation, fuzz-type distortion and filter.",
+  implementation: "native-rust",
+  status: "production",
+  phase: 8,
+  controls: [
+    { key: "compressor", label: "Compressor", type: "range", default: 30, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "distortion", label: "Distortion", type: "range", default: 40, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "dist_type", label: "Distortion Type", type: "select", default: 0, options: [ { label: "Soft", value: "0" }, { label: "Hard", value: "1" }, { label: "Fuzz", value: "2" } ] },
+    { key: "amp", label: "Amplifier", type: "select", default: 1, options: [ { label: "None", value: "0" }, { label: "Clean Combo", value: "1" }, { label: "British Stack", value: "2" }, { label: "Tweed", value: "3" }, { label: "Modern High Gain", value: "4" } ] },
+    { key: "filter", label: "Filter", type: "select", default: 0, options: [ { label: "None", value: "0" }, { label: "Low Pass", value: "1" }, { label: "High Pass", value: "2" }, { label: "Band Pass", value: "3" } ] },
+    { key: "filter_freq", label: "Filter Frequency", type: "range", default: 2000, min: 100, max: 10000, step: 10, unit: "Hz", animatable: true, advanced: true },
+    { key: "filter_res", label: "Filter Resonance", type: "range", default: 20, min: 0, max: 100, step: 1, animatable: true, advanced: true },
+    { key: "mix", label: "Mix", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "output", label: "Output Gain", type: "range", default: 0, min: -24, max: 12, step: 0.1, unit: "dB", animatable: true },
+  ],
+  automationTargets: {
+    compressor: { node: "guitar-suite", param: "compressor", domain: "linear", transform: "none" },
+    distortion: { node: "guitar-suite", param: "distortion", domain: "linear", transform: "none" },
+    filter_freq: { node: "guitar-suite", param: "filter_freq", domain: "freq", transform: "none" },
+    filter_res: { node: "guitar-suite", param: "filter_res", domain: "linear", transform: "none" },
+    mix: { node: "guitar-suite", param: "mix", domain: "linear", transform: "none" },
+    output: { node: "guitar-suite", param: "output", domain: "db", transform: "none" },
+  },
+};
+
+/**
+ * Adopted from Filmcraft (filmcraft-main/crates/audio-dsp/src/effects/special.rs)
+ * â€” mastering chain: 3-band EQ â†’ reverb send â†’ exciter â†’ widener â†’ loudness
+ * maximiser â†’ output. Transparent at defaults. 2026-11-12.
+ * The native rack (and its IR convolver) is the execution authority.
+ */
+export const MASTERING: AudioEffectDef = {
+  id: "audio-mastering",
+  kind: "mastering",
+  name: "Mastering",
+  category: "creative",
+  description: "Filmcraft-adopted mastering chain: EQ, reverb send, exciter, widener and loudness maximizer with output gain.",
+  implementation: "native-rust",
+  status: "production",
+  phase: 8,
+  controls: [
+    { key: "eq_low", label: "Low Shelf Gain", type: "range", default: 0, min: -12, max: 12, step: 0.1, unit: "dB", animatable: true },
+    { key: "eq_mid_freq", label: "Peak Frequency", type: "range", default: 1000, min: 100, max: 10000, step: 1, unit: "Hz", animatable: true, advanced: true },
+    { key: "eq_mid", label: "Peak Gain", type: "range", default: 0, min: -12, max: 12, step: 0.1, unit: "dB", animatable: true },
+    { key: "eq_high", label: "High Shelf Gain", type: "range", default: 0, min: -12, max: 12, step: 0.1, unit: "dB", animatable: true },
+    { key: "reverb", label: "Reverb Amount", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "exciter", label: "Exciter Amount", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "exciter_mode", label: "Exciter Mode", type: "select", default: 1, options: [ { label: "Retro", value: "0" }, { label: "Tape", value: "1" }, { label: "Tube", value: "2" } ], advanced: true },
+    { key: "widener", label: "Widener", type: "range", default: 100, min: 0, max: 200, step: 1, unit: "%", animatable: true },
+    { key: "loudness", label: "Loudness Maximizer", type: "range", default: 0, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "output", label: "Output Gain", type: "range", default: 0, min: -24, max: 12, step: 0.1, unit: "dB", animatable: true },
+  ],
+  automationTargets: {
+    eq_low: { node: "mastering", param: "eq_low", domain: "db", transform: "none" },
+    eq_mid_freq: { node: "mastering", param: "eq_mid_freq", domain: "freq", transform: "none" },
+    eq_mid: { node: "mastering", param: "eq_mid", domain: "db", transform: "none" },
+    eq_high: { node: "mastering", param: "eq_high", domain: "db", transform: "none" },
+    reverb: { node: "mastering", param: "reverb", domain: "linear", transform: "none" },
+    exciter: { node: "mastering", param: "exciter", domain: "linear", transform: "none" },
+    widener: { node: "mastering", param: "widener", domain: "linear", transform: "none" },
+    loudness: { node: "mastering", param: "loudness", domain: "linear", transform: "none" },
+    output: { node: "mastering", param: "output", domain: "db", transform: "none" },
+  },
+};
+
+/**
+ * Adopted from Filmcraft (filmcraft-main/crates/audio-dsp/src/effects/reverbs.rs)
+ * â€” surround reverb: centre-weighted side input â†’ late field (IR convolver),
+ * discrete early reflections (8 taps), low/high cut, width, dry/wet.
+ * 2026-11-12. The native rack is the execution authority.
+ */
+export const SURROUND_REVERB: AudioEffectDef = {
+  id: "audio-surround-reverb",
+  kind: "surround-reverb",
+  name: "Surround Reverb",
+  category: "creative",
+  description: "Filmcraft-adopted surround reverb. Centre-weighted analysis, discrete early reflections, late field, width and LO/HI cut.",
+  implementation: "native-rust",
+  status: "production",
+  phase: 8,
+  controls: [
+    { key: "center_input", label: "Center Input", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true, advanced: true },
+    { key: "room_size", label: "Room Size", type: "range", default: 50, min: 0, max: 100, step: 1, animatable: true },
+    { key: "decay", label: "Decay", type: "range", default: 1.5, min: 0.1, max: 20, step: 0.1, unit: "s", animatable: true },
+    { key: "predelay", label: "Pre-Delay", type: "range", default: 20, min: 0, max: 200, step: 1, unit: "ms", animatable: true },
+    { key: "damping", label: "Damping", type: "range", default: 40, min: 0, max: 100, step: 1, animatable: true },
+    { key: "early", label: "Early Reflections", type: "range", default: 40, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "low_cut", label: "Low Freq Cut", type: "range", default: 20, min: 20, max: 1000, step: 1, unit: "Hz", animatable: true, advanced: true },
+    { key: "high_cut", label: "High Freq Cut", type: "range", default: 12000, min: 1000, max: 20000, step: 10, unit: "Hz", animatable: true, advanced: true },
+    { key: "width", label: "Width", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "dry", label: "Dry", type: "range", default: 80, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+    { key: "wet", label: "Wet", type: "range", default: 30, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  automationTargets: {
+    center_input: { node: "surround-reverb", param: "center_input", domain: "linear", transform: "none" },
+    room_size: { node: "surround-reverb", param: "room_size", domain: "linear", transform: "none" },
+    decay: { node: "surround-reverb", param: "decay", domain: "linear", transform: "none" },
+    predelay: { node: "surround-reverb", param: "predelay", domain: "linear", transform: "none" },
+    damping: { node: "surround-reverb", param: "damping", domain: "linear", transform: "none" },
+    early: { node: "surround-reverb", param: "early", domain: "linear", transform: "none" },
+    low_cut: { node: "surround-reverb", param: "low_cut", domain: "freq", transform: "none" },
+    high_cut: { node: "surround-reverb", param: "high_cut", domain: "freq", transform: "none" },
+    width: { node: "surround-reverb", param: "width", domain: "linear", transform: "none" },
+    dry: { node: "surround-reverb", param: "dry", domain: "linear", transform: "none" },
+    wet: { node: "surround-reverb", param: "wet", domain: "linear", transform: "none" },
+  },
+};
+

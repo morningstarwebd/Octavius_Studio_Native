@@ -9,6 +9,7 @@
 //! rack (see `Rack::latency_samples`). Automation time base: buffer sample i
 //! ↔ clip-local ms = i / sr × 1000 (the trimmed buffer starts at clip start).
 
+pub mod adopted;
 pub mod automation_helpers;
 pub mod builder;
 pub mod dereverb;
@@ -23,6 +24,10 @@ pub mod standalone_filter;
 pub mod time_effects;
 pub mod types;
 
+pub use adopted::{
+    AmbisonicsPanner, Binauralizer, ChannelVolume, Distortion, DynamicsRack, GuitarSuite,
+    Mastering, NotchFilter, SimpleEq, SurroundReverb, VocalEnhancer,
+};
 pub use builder::*;
 pub use dereverb::*;
 pub use dynamics::*;

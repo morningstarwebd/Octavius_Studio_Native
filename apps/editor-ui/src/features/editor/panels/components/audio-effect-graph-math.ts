@@ -1,5 +1,5 @@
 /**
- * audio/dsp/math.ts
+ * panels/components/audio-effect-graph-math.ts
  * ─────────────────────────────────────────────────────────────
  * Shared DSP math — the frozen formulas from specs/AUDIO_DSP_CONTRACT.md §3.
  * TS side of the contract; mirrored by native-export-runtime/crates/audio/src/dsp.
@@ -120,7 +120,7 @@ export function rbjCoeffs(
       a0 = 1 + alpha / A; a1 = -2 * cw; a2 = 1 - alpha / A;
       break;
     case "lowshelf": {
-      const sq = 2 * Math.sqrt(A) * alpha;
+      const sq = 2 * Math.sqrt(A) * sw;
       b0 = A * ((A + 1) - (A - 1) * cw + sq);
       b1 = 2 * A * ((A - 1) - (A + 1) * cw);
       b2 = A * ((A + 1) - (A - 1) * cw - sq);
@@ -130,7 +130,7 @@ export function rbjCoeffs(
       break;
     }
     case "highshelf": {
-      const sq = 2 * Math.sqrt(A) * alpha;
+      const sq = 2 * Math.sqrt(A) * sw;
       b0 = A * ((A + 1) + (A - 1) * cw + sq);
       b1 = -2 * A * ((A - 1) + (A + 1) * cw);
       b2 = A * ((A + 1) + (A - 1) * cw - sq);

@@ -2,11 +2,7 @@
  * audio-effects/categories/spatial.ts
  */
 
-import type { AudioEffectDef, AudioEffectControl } from "../types";
-import type { AudioChainSpec } from "../../../audio/graph/types";
-import type { AutomationBinding } from "../../../audio/automation/types";
-import { pv, pvBool, series, dbToGain, totalCents } from "../types";
-import { identityChain } from "../../../audio/graph/types";
+import type { AudioEffectDef } from "../types";
 
 export const STEREO_TOOLS: AudioEffectDef = {
   id: "audio-stereo-tools",
@@ -26,69 +22,7 @@ export const STEREO_TOOLS: AudioEffectDef = {
     { key: "invertPhaseL", label: "Invert Left Phase", type: "toggle", default: false },
     { key: "invertPhaseR", label: "Invert Right Phase", type: "toggle", default: false },
   ],
-  buildChain: (params) => {
-    const mono = pv<boolean>(params, "monoFold", false);
-    const swap = pv<boolean>(params, "swapChannels", false);
-    const width = pv<number>(params, "widthPct", 100) / 100;
-
-    const nodes: AudioChainSpec["nodes"] = [
-      { id: "split", type: "channel-splitter" },
-      { id: "invL", type: "gain", params: { gain: pv<boolean>(params, "invertPhaseL", false) ? -1 : 1 } },
-      { id: "invR", type: "gain", params: { gain: pv<boolean>(params, "invertPhaseR", false) ? -1 : 1 } },
-      { id: "m1", type: "gain", params: { gain: 0.5 } },   // L × ½
-      { id: "m2", type: "gain", params: { gain: 0.5 } },   // R × ½
-      { id: "mid", type: "gain", params: { gain: 1 } },    // sums m1+m2 → Mid
-    ];
-    const edges: AudioChainSpec["edges"] = [
-      { from: "split", to: "invL", fromChannel: 0 },
-      { from: "split", to: "invR", fromChannel: 1 },
-      { from: "invL", to: "m1" },
-      { from: "invR", to: "m2" },
-      { from: "m1", to: "mid" },
-      { from: "m2", to: "mid" },
-    ];
-
-    let lSources: { id: string; gain?: number }[] = [];
-    let rSources: { id: string; gain?: number }[] = [];
-
-    if (mono) {
-      // Mono fold-down: both channels receive Mid only.
-      lSources = [{ id: "mid" }];
-      rSources = [{ id: "mid" }];
-    } else {
-      // Side = (L−R)/2, scaled by width; negative copy for right recombine.
-      nodes.push(
-        { id: "s1", type: "gain", params: { gain: 0.5 } },   // L × ½
-        { id: "s2", type: "gain", params: { gain: -0.5 } },  // R × −½
-        { id: "side", type: "gain", params: { gain: 1 } },   // sums s1+s2 → Side
-        { id: "sideW", type: "gain", params: { gain: width } },
-        { id: "sideNeg", type: "gain", params: { gain: -1 } },
-      );
-      edges.push(
-        { from: "invL", to: "s1" },
-        { from: "invR", to: "s2" },
-        { from: "s1", to: "side" },
-        { from: "s2", to: "side" },
-        { from: "side", to: "sideW" },
-        { from: "sideW", to: "sideNeg" },
-      );
-      lSources = [{ id: "mid" }, { id: "sideW" }];
-      rSources = [{ id: "mid" }, { id: "sideNeg" }];
-    }
-
-    // Final pan (StereoPanner handles balance law on the recombined stereo).
-    nodes.push({ id: "panner", type: "stereo-panner", params: { pan: pv(params, "pan", 0) / 100 } });
-
-    // Swap = cross which sources feed which merger channel.
-    const mergeTargets: [typeof lSources, typeof rSources] = swap ? [rSources, lSources] : [lSources, rSources];
-    nodes.push({ id: "outMerge", type: "channel-merger" });
-    for (const s of mergeTargets[0]) edges.push({ from: s.id, to: "outMerge", toChannel: 0 });
-    for (const s of mergeTargets[1]) edges.push({ from: s.id, to: "outMerge", toChannel: 1 });
-    edges.push({ from: "outMerge", to: "panner" });
-
-    return { nodes, edges, input: "split", output: "panner" };
-  },
-  automationTargets: {
+    automationTargets: {
     pan: { node: "panner", param: "pan", domain: "linear", transform: "pct" },
     // Gain-compensated M/S (contract §3.7): width scales the side path only.
     widthPct: { node: "sideW", param: "gain", domain: "linear", transform: "pct" },
@@ -119,40 +53,66 @@ export const CHANNEL_MIXER: AudioEffectDef = {
     { key: "invertLeft", label: "Invert Left", type: "toggle", default: false },
     { key: "invertRight", label: "Invert Right", type: "toggle", default: false },
   ],
-  buildChain: (params) => {
-    const il = pv<boolean>(params, "invertLeft", false) ? -1 : 1;
-    const ir = pv<boolean>(params, "invertRight", false) ? -1 : 1;
-    return {
-      nodes: [
-        { id: "split", type: "channel-splitter" },
-        { id: "invL", type: "gain", params: { gain: il } },
-        { id: "invR", type: "gain", params: { gain: ir } },
-        { id: "ll", type: "gain", params: { gain: (il * pv<number>(params, "leftFromLeftPct", 100)) / 100 } },
-        { id: "lr", type: "gain", params: { gain: (il * pv<number>(params, "leftFromRightPct", 0)) / 100 } },
-        { id: "rl", type: "gain", params: { gain: (ir * pv<number>(params, "rightFromLeftPct", 0)) / 100 } },
-        { id: "rr", type: "gain", params: { gain: (ir * pv<number>(params, "rightFromRightPct", 100)) / 100 } },
-        { id: "merge", type: "channel-merger" },
-      ],
-      edges: [
-        { from: "split", to: "invL", fromChannel: 0 },
-        { from: "split", to: "invR", fromChannel: 1 },
-        { from: "invL", to: "ll" },
-        { from: "invR", to: "lr" },
-        { from: "invL", to: "rl" },
-        { from: "invR", to: "rr" },
-        { from: "ll", to: "merge", toChannel: 0 },
-        { from: "lr", to: "merge", toChannel: 0 },
-        { from: "rl", to: "merge", toChannel: 1 },
-        { from: "rr", to: "merge", toChannel: 1 },
-      ],
-      input: "split",
-      output: "merge",
-    };
-  },
-  automationTargets: {
+    automationTargets: {
     leftFromLeftPct: { node: "ll", param: "gain", domain: "linear", transform: "pct" },
     leftFromRightPct: { node: "lr", param: "gain", domain: "linear", transform: "pct" },
     rightFromLeftPct: { node: "rl", param: "gain", domain: "linear", transform: "pct" },
     rightFromRightPct: { node: "rr", param: "gain", domain: "linear", transform: "pct" },
   },
 };
+
+
+/**
+ * Adopted from Filmcraft (filmcraft-main/crates/audio-dsp/src/effects/special.rs)
+ * â€” ambisonics rotator/panner for a stereo pair placed at Â±30Â° (pan / tilt /
+ * roll rotation, re-rendered with constant-power panning and rear attenuation),
+ * 2026-11-12. The native rack is the execution authority (`ner-audio`).
+ */
+export const AMBISONICS_PANNER: AudioEffectDef = {
+  id: "audio-ambisonics-panner",
+  kind: "ambisonics-panner",
+  name: "Ambisonics Panner",
+  category: "spatial",
+  description: "Filmcraft-adopted ambisonics rotator. Rotates the stereo field by pan / tilt / roll degrees and re-renders it in space.",
+  implementation: "native-rust",
+  status: "production",
+  phase: 8,
+  controls: [
+    { key: "pan", label: "Pan", type: "range", default: 0, min: -180, max: 180, step: 1, unit: "Â°", animatable: true },
+    { key: "tilt", label: "Tilt", type: "range", default: 0, min: -90, max: 90, step: 1, unit: "Â°", animatable: true },
+    { key: "roll", label: "Roll", type: "range", default: 0, min: -180, max: 180, step: 1, unit: "Â°", animatable: true },
+  ],
+  automationTargets: {
+    pan: { node: "ambisonics-panner", param: "pan", domain: "linear", transform: "none" },
+    tilt: { node: "ambisonics-panner", param: "tilt", domain: "linear", transform: "none" },
+    roll: { node: "ambisonics-panner", param: "roll", domain: "linear", transform: "none" },
+  },
+};
+
+/**
+ * Adopted from Filmcraft (filmcraft-main/crates/audio-dsp/src/effects/special.rs)
+ * â€” binaural renderer: per-ear shadow low-pass (source-angle dependent) +
+ * interaural time difference, mixed over the source, 2026-11-12.
+ * The native rack is the execution authority (`ner-audio`).
+ */
+export const BINAURALIZER: AudioEffectDef = {
+  id: "audio-binauralizer",
+  kind: "binauralizer",
+  name: "Binauralizer",
+  category: "spatial",
+  description: "Filmcraft-adopted binaural renderer. Head model with ITD + per-ear shadow filters; best experienced on headphones.",
+  implementation: "native-rust",
+  status: "production",
+  phase: 8,
+  controls: [
+    { key: "angle", label: "Speaker Angle", type: "range", default: 30, min: 0, max: 90, step: 1, unit: "Â°", animatable: true },
+    { key: "head_size", label: "Head Size", type: "range", default: 17.5, min: 12, max: 24, step: 0.1, animatable: true, advanced: true },
+    { key: "mix", label: "Mix", type: "range", default: 100, min: 0, max: 100, step: 1, unit: "%", animatable: true },
+  ],
+  automationTargets: {
+    angle: { node: "binauralizer", param: "angle", domain: "linear", transform: "none" },
+    head_size: { node: "binauralizer", param: "head_size", domain: "linear", transform: "none" },
+    mix: { node: "binauralizer", param: "mix", domain: "linear", transform: "none" },
+  },
+};
+

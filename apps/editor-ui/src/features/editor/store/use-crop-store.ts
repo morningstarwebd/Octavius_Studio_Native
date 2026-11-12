@@ -75,10 +75,14 @@ export function useCropStore() {
       setStepState(1);
 
       void dispatchEditorCommand(setCropArea(newArea));
+      // Mirror the video path: `step: 1` must reach the ENGINE too, or the
+      // engine keeps cropStep=0 while the UI is on the crop step — the modal
+      // and persisted project state disagree for the image path.
       void dispatchEditorCommand(setCropState({
         scale: scaleFactor,
         size: { width: imageWidth, height: imageHeight },
         fileLoading: false,
+        step: 1,
       }));
     });
     image.src = src;

@@ -35,6 +35,14 @@ export default function SaveVersionDialog({
   const [description, setDescription] = useState<string>("");
   const [saving, setSaving] = useState<boolean>(false);
 
+  // Never resume a half-typed dialog from a previous session.
+  React.useEffect(() => {
+    if (!open) return;
+    setName("");
+    setDescription("");
+    setSaving(false);
+  }, [open]);
+
   React.useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {

@@ -55,10 +55,11 @@ impl RenderGraphExecutor {
         }
 
         for (i, effect) in effects.iter().enumerate() {
-            tracing::info!("[FX_STACK] node={} i={} kind={} muted={} params_grayscale={:?} params_brightness={:?}", node_id, i, effect.kind, effect.params.muted, effect.params.grayscale, effect.params.brightness);
-            if effect.params.muted {
-                continue;
-            }
+            // Mute state is NOT carried here: the evaluation layer filters
+            // unmuted effects out before this point (single source of truth =
+            // `ner_protocol::snapshot::Effect::is_enabled()`). `EffectParams`
+            // has no mute field on purpose.
+            tracing::info!("[FX_STACK] node={} i={} kind={} params_grayscale={:?} params_brightness={:?}", node_id, i, effect.kind, effect.params.grayscale, effect.params.brightness);
 
             let pair = self.effect_pipeline(effect)?;
             let (ref pipeline, ref layout) = *pair;

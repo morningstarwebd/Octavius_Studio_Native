@@ -1,4 +1,4 @@
-/**
+﻿/**
  * useKeyframeStore - Module-level shared state
  * Uses a module-level ref so ALL components share the same keyframe data.
  * Syncs to the engine store via dispatch on every mutation.
@@ -7,13 +7,13 @@
  *  - Built-in clip properties use legacy ids ("opacity", "positionX", ...).
  *  - Effect parameters use "effect.{effectInstanceId}.{paramPath}" paths and
  *    are resolved through the property registry derived from EffectControl
- *    schemas — the store never hard-codes individual effects.
+ *    schemas â€” the store never hard-codes individual effects.
  *
  * Store-of-truth policy (spec Phase 9):
  *  - This module remains the hot read path for playback (no React).
  *  - The engine store's Project.keyframesByClip stays the persistence layer.
  *  - A one-way subscription re-hydrates this singleton whenever the engine
- *    state changes EXTERNALLY (project load, undo/redo) — closing the
+ *    state changes EXTERNALLY (project load, undo/redo) â€” closing the
  *    historical dual-store desync.
  */
 
@@ -86,7 +86,7 @@ export type AnimatableProperty =
 /** Any canonical property path (built-in name or "effect.*" path). */
 export type PropertyId = string;
 
-// ─── Built-in property tables (derived from the registry — single source) ────
+// â”€â”€â”€ Built-in property tables (derived from the registry â€” single source) â”€â”€â”€â”€
 
 export const PROPERTY_DEFAULTS: Record<PropertyId, number> = Object.fromEntries(
   BUILTIN_PROPERTIES.map((d) => [d.id, d.defaultValue as number])
@@ -114,21 +114,30 @@ export function getDefaultValue(property: PropertyId): number {
 
 type ClipKeyframes = Record<PropertyId, KeyframeTrack>;
 
-/* ──────────────────────────────────────────────────────────────────────────────
- * Module-level shared state (singleton — all components see the same data)
- * ────────────────────────────────────────────────────────────────────────────── */
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+ * Module-level shared state (singleton â€” all components see the same data)
+ * â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 let _keyframesByClip: Record<string, ClipKeyframes> = {};
 let _listeners: Set<() => void> = new Set();
-/** Bumped on EVERY data mutation — lets non-React consumers (RAF driver)
+/** Bumped on EVERY data mutation â€” lets non-React consumers (RAF driver)
  *  detect edits cheaply without diffing tracks. */
 let _version = 0;
 
-/**
- * Tracks the engine-state keyframes reference produced by OUR OWN pushes so
+/** Tracks the engine-state keyframes reference produced by OUR OWN pushes so
  * the hydration subscriber can tell internal syncs from external changes.
- */
-let _lastPushedEngineKeyframes: unknown = null;
+ * A WeakSet beats the old single `_lastPushedEngineKeyframes` slot: any number
+ * of concurrent dispatch sites can mark their pushed reference without a
+ * last-writer-wins race between them and an interleaving external write. */
+const _ours = new WeakSet<object>();
+
+/** Mark a keyframes reference as "produced by this module (or by the hydrate
+ * path adopting engine truth verbatim); never re-hydrate from it". */
+function markOurs(ref: unknown): void {
+  if (ref && typeof ref === "object") {
+    _ours.add(ref as object);
+  }
+}
 
 function emitChange() {
   _version++;
@@ -151,16 +160,19 @@ function getSnapshot(): Record<string, ClipKeyframes> {
   return _keyframesByClip;
 }
 
-/* ──────────────────────────────────────────────────────────────────────────────
- * Hydration — Phase 9 Stage B/C/D
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+ * Hydration â€” Phase 9 Stage B/C/D
  * Re-adopts engine state after project load / undo / redo. Runs once per
  * module load; identity checks make it a no-op during normal editing.
- * ────────────────────────────────────────────────────────────────────────────── */
+ * â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 export function hydrateFromProject(keyframesByClip: Record<string, ClipKeyframes> | undefined): void {
   const next = keyframesByClip ?? {};
   _keyframesByClip = next;
-  _lastPushedEngineKeyframes = next;
+  markOurs(next);
+  // A project swap invalidates any half-finished paste; carrying a clipboard
+  // from a previous project would insert foreign keyframes by stale atTimeMs.
+  _clipboard = null;
   emitChange();
 }
 
@@ -170,11 +182,7 @@ engineStore.subscribe(
   (state) => {
     const engineKf = (state as { keyframesByClip?: Record<string, ClipKeyframes> }).keyframesByClip;
     if (!engineKf) return;
-    if (engineKf === (_lastPushedEngineKeyframes as unknown)) return;
-    if (engineKf === (_keyframesByClip as unknown)) {
-      _lastPushedEngineKeyframes = engineKf;
-      return;
-    }
+    if (_ours.has(engineKf as object)) return;
     hydrateFromProject(engineKf);
   },
   { skipPlayhead: true }
@@ -277,7 +285,7 @@ function syncToEngine(clipId: string, property: PropertyId) {
     // object; marking THAT as our last-pushed reference is what tells the
     // hydration subscriber "this external-looking change was ours".
     const s = engineStore.getState() as { keyframesByClip?: Record<string, ClipKeyframes> };
-    _lastPushedEngineKeyframes = s.keyframesByClip;
+    markOurs(s.keyframesByClip);
 
     if (property === "volume" || property.startsWith("effect.")) {
       syncAudioClipKeyframes(clipId, (s.keyframesByClip?.[clipId] ?? {}) as Record<string, unknown>);
@@ -285,11 +293,11 @@ function syncToEngine(clipId: string, property: PropertyId) {
   }
 }
 
-/* ──────────────────────────────────────────────────────────────────────────────
- * Undo batching — spec §27
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+ * Undo batching â€” spec Â§27
  * A drag should produce ONE history entry:
- *   beginKeyframeEdit() → transient updates → endKeyframeEdit("reason")
- * ────────────────────────────────────────────────────────────────────────────── */
+ *   beginKeyframeEdit() â†’ transient updates â†’ endKeyframeEdit("reason")
+ * â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 export function beginKeyframeEdit(): void {
   engineStore.beginBatch();
@@ -299,11 +307,11 @@ export function endKeyframeEdit(description?: string): void {
   engineStore.endBatch(description);
 }
 
-/* ──────────────────────────────────────────────────────────────────────────────
- * Keyframe clipboard (spec §28)
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+ * Keyframe clipboard (spec Â§28)
  * Copy sets are stored per source property; pasting is allowed across
- * compatible value domains only (number↔number, color↔color, discrete↔same).
- * ────────────────────────────────────────────────────────────────────────────── */
+ * compatible value domains only (numberâ†”number, colorâ†”color, discreteâ†”same).
+ * â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 let _clipboard: { property: PropertyId; keyframes: CopiedKeyframe[] } | null = null;
 
@@ -319,11 +327,11 @@ function domainsCompatible(a: PropertyId, b: PropertyId): boolean {
   return da === "number" || db === "number";
 }
 
-/* ──────────────────────────────────────────────────────────────────────────────
- * Animated Property Discovery (spec — Dynamic Keyframe Panel §2)
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+ * Animated Property Discovery (spec â€” Dynamic Keyframe Panel Â§2)
  * The panel is DATA-DRIVEN: groups are derived from the actual keyframe
  * tracks + the property registry. No per-effect conditionals, ever.
- * ────────────────────────────────────────────────────────────────────────────── */
+ * â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 export type PropertyGroup = "motion" | "crop" | "audio" | "adjustments" | "effects" | "masks" | "other";
 
@@ -351,7 +359,7 @@ function builtinGroup(id: string): PropertyGroup {
 }
 
 /**
- * All ANIMATED properties on a clip (≥1 keyframe), grouped for the panel.
+ * All ANIMATED properties on a clip (â‰¥1 keyframe), grouped for the panel.
  * Effect display names resolve through the clip's appliedEffects; unknown
  * params fall back to registry defaults so hand-authored data still shows.
  */
@@ -389,7 +397,7 @@ export function getAnimatedPropertiesForClip(clipId: string): DiscoveredProperty
         const def = resolveMaskParamDef(maskId, channel);
         out.push({
           path,
-          label: `${maskName} • ${def.label}`,
+          label: `${maskName} â€¢ ${def.label}`,
           group: "masks",
           track,
           def,
@@ -430,16 +438,16 @@ export function getAnimatedPropertiesForClip(clipId: string): DiscoveredProperty
       continue;
     }
 
-    // Unknown legacy/hand-authored track — still visible, never hidden.
+    // Unknown legacy/hand-authored track â€” still visible, never hidden.
     const def = resolvePropertyDefinition(path);
     out.push({ path, label: def.label, group: "other", track, def });
   }
   return out;
 }
 
-/* ──────────────────────────────────────────────────────────────────────────────
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
  * Public hook
- * ────────────────────────────────────────────────────────────────────────────── */
+ * â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 /**
  * Delete every keyframe track belonging to an applied effect (or ALL applied
@@ -460,7 +468,7 @@ export function removeEffectParamTracks(clipId: string, effectId?: string): void
     void dispatchEditorCommand(removeKeyframeTrack(clipId, p));
   }
   const s = engineStore.getState() as { keyframesByClip?: Record<string, ClipKeyframes> };
-  _lastPushedEngineKeyframes = s.keyframesByClip;
+  markOurs(s.keyframesByClip);
   syncAudioClipKeyframes(clipId, (s.keyframesByClip?.[clipId] ?? {}) as Record<string, unknown>);
 }
 
@@ -702,7 +710,7 @@ export function useKeyframeStore() {
    *
    * Lifecycle rule (spec requirement #3, documented policy):
    * disabling animation removes the tracks entirely; the clip's static
-   * property values are NOT modified — whatever static value the property
+   * property values are NOT modified â€” whatever static value the property
    * had before animation keeps applying. (Premiere-equivalent: removing all
    * keyframes stops animation; the parameter falls back to its static value.)
    */
@@ -719,7 +727,7 @@ export function useKeyframeStore() {
     // with the same command, so no separate native mirror is needed.
     void dispatchEditorCommand(removeKeyframeTrack(clipId, property));
     const s = engineStore.getState() as { keyframesByClip?: Record<string, ClipKeyframes> };
-    _lastPushedEngineKeyframes = s.keyframesByClip;
+    markOurs(s.keyframesByClip);
   }, []);
 
   /** Delete ALL keyframe data for a clip (used when clips are removed/split-cleanup). */
@@ -731,7 +739,7 @@ export function useKeyframeStore() {
     // the same command, so no separate native mirror is needed.
     void dispatchEditorCommand(clearKeyframesForClip(clipId));
     const s = engineStore.getState() as { keyframesByClip?: Record<string, ClipKeyframes> };
-    _lastPushedEngineKeyframes = s.keyframesByClip;
+    markOurs(s.keyframesByClip);
   }, []);
 
   /**
@@ -750,7 +758,7 @@ export function useKeyframeStore() {
 
   /**
    * Paste the clipboard into `property` at `atTimeMs` (clip-local).
-   * Rejects incompatible value domains (e.g. color → number). Returns the
+   * Rejects incompatible value domains (e.g. color â†’ number). Returns the
    * number of pasted keyframes (0 when rejected/empty clipboard).
    */
   const pasteKeyframes = useCallback((
@@ -774,7 +782,7 @@ export function useKeyframeStore() {
 
   /**
    * Snap a time against sibling keyframes (cross-property, same clip) and
-   * the frame grid. Pure lookup — UI drag handlers call this before moving.
+   * the frame grid. Pure lookup â€” UI drag handlers call this before moving.
    */
   const snapTime = useCallback((
     clipId: string,

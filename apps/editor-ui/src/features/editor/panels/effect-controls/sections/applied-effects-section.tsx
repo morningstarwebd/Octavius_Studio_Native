@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useEffect } from "react";
+﻿import React, { useCallback, useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { EffectSection } from "../../components/effect-section";
 import { AudioHealthBanner } from "../../components/audio-health-banner";
@@ -27,7 +27,14 @@ export const AppliedEffectsSection: React.FC<AppliedEffectsSectionProps> = ({
   appliedEffects,
   engineDispatch,
 }) => {
-  const [bypassAll, setBypassAll] = useState(false);
+  // Derived, not stored: the mute truth lives in each effect's params.__muted.
+  // The old local useState(false) lied after unmount/remount â€” the button read
+  // "bypass off" while audio stayed silent.
+  const allBypassed =
+    appliedEffects.length > 0 &&
+    appliedEffects.every(
+      (eff: any) => eff?.params?.__muted === true
+    );
 
   const {
     hasClipboard,
@@ -115,8 +122,7 @@ export const AppliedEffectsSection: React.FC<AppliedEffectsSectionProps> = ({
 
   const handleToggleBypassAll = useCallback(() => {
     if (selectedClipIds.length === 0) return;
-    const newBypassState = !bypassAll;
-    setBypassAll(newBypassState);
+    const newBypassState = !allBypassed;
 
     for (const id of selectedClipIds) {
       const state = engineStore.getState();
@@ -135,7 +141,7 @@ export const AppliedEffectsSection: React.FC<AppliedEffectsSectionProps> = ({
         },
       });
     }
-  }, [selectedClipIds, bypassAll, engineDispatch]);
+  }, [selectedClipIds, allBypassed, engineDispatch]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -166,13 +172,13 @@ export const AppliedEffectsSection: React.FC<AppliedEffectsSectionProps> = ({
               onKeyDown={(e) => e.key === "Enter" && handleToggleBypassAll()}
               className={cn(
                 "text-[9px] px-1.5 py-0.5 rounded transition-colors cursor-pointer",
-                bypassAll
+                allBypassed
                   ? "bg-orange-500/20 text-orange-400 hover:bg-orange-500/30"
                   : "bg-muted/30 text-muted-foreground hover:bg-muted/50"
               )}
-              title={bypassAll ? "Enable all effects" : "Bypass all effects"}
+              title={allBypassed ? "Enable all effects" : "Bypass all effects"}
             >
-              {bypassAll ? "⚡ BYPASSED" : "⚡ BYPASS"}
+              {allBypassed ? "âš¡ BYPASSED" : "âš¡ BYPASS"}
             </div>
           )}
         </div>
@@ -264,7 +270,7 @@ export const AppliedEffectsSection: React.FC<AppliedEffectsSectionProps> = ({
                   clipId={clipId ?? ""}
                   onRemove={() => removeEffect(index)}
                   onCopy={() => copyEffect(effect, clipId ?? "")}
-                  bypassAll={bypassAll}
+                  bypassAll={allBypassed}
                 />
               </EffectContextMenu>
             )}

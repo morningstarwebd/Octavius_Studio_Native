@@ -46,6 +46,18 @@ export default function CombineDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
+  // Fresh start every time the dialog opens. Enforces the phase machine:
+  // pick-branch -> (conflicts) -> resolving; a reopen must never resume
+  // a stale conflict list or half-applied resolutions.
+  useEffect(() => {
+    if (!open) return;
+    setBranches([]);
+    setSelectedBranchId("");
+    setLoading(false);
+    setConflicts(null);
+    setResolutions({});
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
 
@@ -98,6 +110,9 @@ export default function CombineDialog({
 
       if (outcome) {
         if (outcome.type === "Success") {
+          // Clear conflict-phase state so the dialog can pick again.
+          setConflicts(null);
+          setResolutions({});
           await hydrateFromNativeProject(outcome.project);
           showEditorNotice(
             `Successfully combined "${targetBranch.name}" into "${currentBranch?.name}".`

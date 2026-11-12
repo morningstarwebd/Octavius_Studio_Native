@@ -24,6 +24,7 @@ import {
 	noteNativeSeek,
 } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
+import { finishNativeSeekSession } from "../player/native-seek-session";
 import { refreshNativePreviewNow } from "../player/native-preview-scrub";
 
 interface PlayheadProps {
@@ -304,18 +305,29 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
     document.addEventListener("mouseup", handleUp);
     document.addEventListener("touchmove", handleTouchMove as any);
     document.addEventListener("touchend", handleUp);
+    document.addEventListener("touchcancel", handleUp);
 
     return () => {
       document.removeEventListener("mousemove", handleMouseMove as any);
       document.removeEventListener("mouseup", handleUp);
       document.removeEventListener("touchmove", handleTouchMove as any);
       document.removeEventListener("touchend", handleUp);
-      // Cleanup: restore body cursor if component unmounts mid-drag
+      document.removeEventListener("touchcancel", handleUp);
+      // An unmount mid-drag must release the module-global seek session,
+      // otherwise the transport stays suppressed app-wide forever (the
+      // monitor freezes with no recovery short of a reload).
       isMouseDownRef.current = false;
       if (hasMovedRef.current) {
         const tool = activeToolRef.current;
         document.body.style.cursor = getToolCursor(tool);
+        finishNativeSeekSession();
       }
+      // Also release when a session exists but the component never got a
+      // move event (e.g. pointercancel between begin and first move).
+      finishNativeSeekSession();
+      hasMovedRef.current = false;
+      reactOwnsLeftRef.current = false;
+      setIsDragging(false);
     };
   }, [pixelsPerMs, engineDispatch, throttledSeek]);
 

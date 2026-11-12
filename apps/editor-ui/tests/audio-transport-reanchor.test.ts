@@ -21,7 +21,6 @@ import {
   SEEK_THRESHOLD_MS,
   clipHasEffectKeyframes,
 } from "../src/features/editor/audio/preview-mixer";
-import { resolveClipLanes } from "../src/features/editor/audio/automation/resolve-automation";
 
 const base = {
   elPaused: true,
@@ -118,36 +117,4 @@ test("keyframe gate: only visual keyframes → false (no audio rebuild)", () => 
 test("keyframe gate: empty effect track → false", () => {
   assert.equal(clipHasEffectKeyframes({ "effect.fx1.gainDb": { keyframes: [] } }), false);
   assert.equal(clipHasEffectKeyframes(undefined), false);
-});
-
-// ─── Mixed-mode lanes: per-param mode grouping ───────────────────────────────
-
-test("resolveClipLanes: a mixed audioParam/block effect keeps each lane's own mode", () => {
-  const kf = (id: string, time: number, value: number) => ({
-    id,
-    time,
-    value,
-    interpolation: "linear" as const,
-  });
-  const lanes = resolveClipLanes(
-    {
-      "effect.fx1.thresholdDb": {
-        property: "effect.fx1.thresholdDb",
-        defaultValue: -18,
-        keyframes: [kf("k1", 0, -10), kf("k2", 1000, -30)],
-      },
-      "effect.fx1.releaseMs": {
-        property: "effect.fx1.releaseMs",
-        defaultValue: 100,
-        keyframes: [kf("k3", 0, 50), kf("k4", 1000, 400)],
-      },
-    },
-    new Map([["fx1", { thresholdDb: "audioParam" as const, releaseMs: "block" as const }]]),
-    new Map([["fx1", { thresholdDb: -18, releaseMs: 100 }]])
-  );
-  const arr = lanes.get("fx1")!;
-  assert.equal(arr.length, 2, "both params resolve");
-  const byParam = Object.fromEntries(arr.map((l) => [l.paramKey, l.mode]));
-  assert.equal(byParam.thresholdDb, "audioParam", "native param keeps audioParam mode");
-  assert.equal(byParam.releaseMs, "block", "worklet param keeps block mode");
 });

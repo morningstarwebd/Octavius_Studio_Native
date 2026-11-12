@@ -3,10 +3,7 @@
  */
 
 import type { AudioEffectDef, AudioEffectControl } from "../types";
-import type { AudioChainSpec } from "../../../audio/graph/types";
 import type { AutomationBinding } from "../../../audio/automation/types";
-import { pv, pvBool, series, dbToGain, totalCents } from "../types";
-import { identityChain } from "../../../audio/graph/types";
 
 export const BASS_TREBLE: AudioEffectDef = {
   id: "audio-bass-treble",
@@ -24,12 +21,7 @@ export const BASS_TREBLE: AudioEffectDef = {
     { key: "trebleGain", label: "Treble", type: "range", default: 0, min: -12, max: 12, step: 0.1, unit: "dB", animatable: true },
     { key: "trebleFreq", label: "Treble Freq", type: "range", default: 8000, min: 2000, max: 16000, step: 50, unit: "Hz", animatable: true },
   ],
-  buildChain: (params) =>
-    series([
-      { id: "lowshelf", type: "biquad", params: { type: "lowshelf", frequency: pv(params, "bassFreq", 120), gain: pv(params, "bassGain", 0) } },
-      { id: "highshelf", type: "biquad", params: { type: "highshelf", frequency: pv(params, "trebleFreq", 8000), gain: pv(params, "trebleGain", 0) } },
-    ]),
-  automationTargets: {
+    automationTargets: {
     bassGain: { node: "lowshelf", param: "gain", domain: "db", transform: "none" },
     bassFreq: { node: "lowshelf", param: "frequency", domain: "freq", transform: "none" },
     trebleGain: { node: "highshelf", param: "gain", domain: "db", transform: "none" },
@@ -82,22 +74,6 @@ function bandControls(spec: BandSpec): AudioEffectControl[] {
   return list;
 }
 
-function bandNode(prefix: string, params: Record<string, any>): AudioChainSpec["nodes"][number] {
-  const type = pv<BandType>(params, `${prefix}Type`, "peaking");
-  const node: AudioChainSpec["nodes"][number] = {
-    id: `bi-${prefix}`,
-    type: "biquad",
-    params: { type, frequency: pv(params, `${prefix}Freq`, 1000) },
-  };
-  if (["lowshelf", "highshelf", "peaking"].includes(type)) {
-    node.params!.gain = pv<number>(params, `${prefix}Gain`, 0);
-  }
-  if (["peaking", "notch", "bandpass", "highpass", "lowpass"].includes(type)) {
-    node.params!.Q = pv<number>(params, `${prefix}Q`, 1.0);
-  }
-  return node;
-}
-
 export const PARAMETRIC_EQ: AudioEffectDef = {
   id: "audio-parametric-eq",
   kind: "parametric-eq",
@@ -144,20 +120,7 @@ export const PARAMETRIC_EQ: AudioEffectDef = {
       gainRequires: { highShelfType: "highshelf" },
     }),
   ],
-  buildChain: (params) => {
-    // PURE: local reads only, no mutation of params (audit fix #7.1).
-    const nodes: AudioChainSpec["nodes"] = [];
-    if (pv<boolean>(params, "hpfEnable", true)) {
-      nodes.push({ id: "bi-hpf", type: "biquad", params: {
-        type: "highpass", frequency: pv(params, "hpfFreq", 80), Q: pv(params, "hpfQ", 0.7),
-      } });
-    }
-    for (const prefix of ["lowShelf", "band1", "band2", "band3", "band4", "highShelf"]) {
-      if (pv<boolean>(params, `${prefix}Enable`, false)) nodes.push(bandNode(prefix, params));
-    }
-    return series(nodes.length ? nodes : [{ id: "bypass", type: "gain", params: { gain: 1 } }]);
-  },
-  // Automation bindings are generated per band so the registry can never
+    // Automation bindings are generated per band so the registry can never
   // drift from the generated control set (audit rule: no lying sliders).
   // Bands are topology-conditional — each binding carries the `requires`
   // contract of its band-enable toggle (skipped when the band is off).
@@ -229,31 +192,7 @@ export const GRAPHIC_EQ: AudioEffectDef = {
     t.masterGainDb = { node: "master", param: "gain", domain: "db", transform: "db" };
     return t;
   })(),
-  buildChain: (params) => {
-    // Donor Q for the third-octave variant: q_for_octaves(1/3).
-    const p = Math.pow(2, 1.0 / 3.0);
-    const q = Math.sqrt(p) / (p - 1);
-
-    const nodes: AudioChainSpec["nodes"] = [
-      { id: "input", type: "gain", params: { gain: 1 } },
-    ];
-    const edges: AudioChainSpec["edges"] = [];
-    let prev = "input";
-    for (let i = 0; i < GEQ31_FREQS.length; i++) {
-      const id = `band${i}`;
-      nodes.push({
-        id,
-        type: "biquad",
-        params: { type: "peaking", frequency: GEQ31_FREQS[i], Q: q, gain: pv<number>(params, `b${i}`, 0) },
-      });
-      edges.push({ from: prev, to: id });
-      prev = id;
-    }
-    nodes.push({ id: "master", type: "gain", params: { gain: dbToGain(pv<number>(params, "masterGainDb", 0)) } });
-    edges.push({ from: prev, to: "master" });
-    return { nodes, edges, input: "input", output: "master" };
-  },
-};
+  };
 
 export const SCIENTIFIC_FILTER: AudioEffectDef = {
   id: "audio-scientific-filter",
@@ -287,22 +226,7 @@ export const SCIENTIFIC_FILTER: AudioEffectDef = {
     rippleDb: { node: "scifilt", param: "rippleDb", domain: "linear", transform: "none" },
     gainDb: { node: "out", param: "gain", domain: "db", transform: "db" },
   },
-  buildChain: (params) => series([
-    {
-      id: "scifilt",
-      type: "worklet",
-      params: {
-        processor: "scientific-filter-processor",
-        family: pv(params, "family", "butterworth"),
-        mode: pv(params, "mode", "lowpass"),
-        order: pv(params, "order", 4),
-        cutoffHz: pv(params, "cutoffHz", 1000),
-        rippleDb: pv(params, "rippleDb", 1.0),
-      },
-    },
-    { id: "out", type: "gain", params: { gain: dbToGain(pv(params, "gainDb", 0)) } },
-  ]),
-};
+  };
 
 export const STANDALONE_FILTER: AudioEffectDef = {
   id: "audio-standalone-filter",
@@ -336,21 +260,7 @@ export const STANDALONE_FILTER: AudioEffectDef = {
     gainDb: { node: "out", param: "gain", domain: "db", transform: "db" },
     mix: { node: "filt", param: "mix", domain: "linear", transform: "pct" },
   },
-  buildChain: (params) => series([
-    {
-      id: "filt",
-      type: "biquad",
-      params: {
-        type: pv<string>(params, "mode", "0") === "1" ? "highpass" : pv<string>(params, "mode", "0") === "2" ? "bandpass" : pv<string>(params, "mode", "0") === "3" ? "notch" : "lowpass",
-        frequency: pv(params, "cutoffHz", 1000),
-        Q: pv(params, "q", 0.7071),
-        slope: pv(params, "slopeDb", "12"),
-        mix: pv(params, "mix", 100),
-      },
-    },
-    { id: "out", type: "gain", params: { gain: dbToGain(pv(params, "gainDb", 0)) } },
-  ]),
-};
+  };
 
 export const FFT_FILTER: AudioEffectDef = {
   id: "audio-fft-filter",
@@ -374,18 +284,93 @@ export const FFT_FILTER: AudioEffectDef = {
     highGainDb: { node: "fftfilt", param: "highGainDb", domain: "db", transform: "none" },
     mix: { node: "fftfilt", param: "mix", domain: "linear", transform: "pct" },
   },
-  buildChain: (params) => series([
-    {
-      id: "fftfilt",
-      type: "worklet",
-      params: {
-        processor: "fft-filter-processor",
-        lowGainDb: pv(params, "lowGainDb", 0),
-        midGainDb: pv(params, "midGainDb", 0),
-        highGainDb: pv(params, "highGainDb", 0),
-        mix: pv(params, "mix", 100),
-      },
-    },
-  ]),
+  };
+
+
+
+/**
+ * Adopted from Filmcraft (filmcraft-main/crates/audio-dsp/src/effects/eq.rs)
+ * â€” Simple 3-band EQ (low shelf â†’ mid peak â†’ high shelf + output gain),
+ * 2026-11-12. The native rack is the execution authority (`ner-audio`).
+ */
+export const SIMPLE_EQ: AudioEffectDef = {
+  id: "audio-simple-eq",
+  kind: "simple-eq",
+  name: "Simple 3-Band EQ",
+  category: "eq",
+  description: "Filmcraft-adopted 3-band tone control. Low shelf / mid peak / high shelf + output gain.",
+  implementation: "native-rust",
+  status: "production",
+  phase: 8,
+  controls: [
+    { key: "low", label: "Low", type: "range", default: 0, min: -24, max: 24, step: 0.1, unit: "dB", animatable: true },
+    { key: "low_freq", label: "Low Freq", type: "range", default: 200, min: 20, max: 1000, step: 1, unit: "Hz", animatable: true },
+    { key: "mid", label: "Mid", type: "range", default: 0, min: -24, max: 24, step: 0.1, unit: "dB", animatable: true },
+    { key: "mid_freq", label: "Mid Freq", type: "range", default: 1000, min: 100, max: 10000, step: 1, unit: "Hz", animatable: true },
+    { key: "mid_q", label: "Mid Q", type: "range", default: 0.7, min: 0.1, max: 10, step: 0.01, animatable: true, advanced: true },
+    { key: "high", label: "High", type: "range", default: 0, min: -24, max: 24, step: 0.1, unit: "dB", animatable: true },
+    { key: "high_freq", label: "High Freq", type: "range", default: 5000, min: 1000, max: 20000, step: 1, unit: "Hz", animatable: true },
+    { key: "output", label: "Output Gain", type: "range", default: 0, min: -24, max: 24, step: 0.1, unit: "dB" },
+  ],
+  automationTargets: {
+    low: { node: "simple-eq", param: "low", domain: "db", transform: "none" },
+    low_freq: { node: "simple-eq", param: "low_freq", domain: "freq", transform: "none" },
+    mid: { node: "simple-eq", param: "mid", domain: "db", transform: "none" },
+    mid_freq: { node: "simple-eq", param: "mid_freq", domain: "freq", transform: "none" },
+    mid_q: { node: "simple-eq", param: "mid_q", domain: "linear", transform: "none" },
+    high: { node: "simple-eq", param: "high", domain: "db", transform: "none" },
+    high_freq: { node: "simple-eq", param: "high_freq", domain: "freq", transform: "none" },
+  },
+};
+
+/**
+ * Adopted from Filmcraft (filmcraft-main/crates/audio-dsp/src/effects/filters.rs)
+ * â€” up to six narrow cut biquads of selectable width, 2026-11-12.
+ * The native rack is the execution authority (`ner-audio`).
+ */
+export const NOTCH_FILTER: AudioEffectDef = {
+  id: "audio-notch-filter",
+  kind: "notch-filter",
+  name: "Notch Filter (6-Band)",
+  category: "eq",
+  description: "Filmcraft-adopted notch bank. Six independent narrow cuts with selectable width.",
+  implementation: "native-rust",
+  status: "production",
+  phase: 8,
+  controls: [
+    { key: "n1_on", label: "Notch 1 On", type: "toggle", default: false },
+    { key: "n1_freq", label: "Notch 1 Freq", type: "range", default: 60, min: 20, max: 20000, step: 1, unit: "Hz", animatable: true, requires: { n1_on: true } },
+    { key: "n1_gain", label: "Notch 1 Gain", type: "range", default: -30, min: -90, max: 0, step: 0.5, unit: "dB", animatable: true, requires: { n1_on: true } },
+    { key: "n2_on", label: "Notch 2 On", type: "toggle", default: false },
+    { key: "n2_freq", label: "Notch 2 Freq", type: "range", default: 120, min: 20, max: 20000, step: 1, unit: "Hz", animatable: true, requires: { n2_on: true } },
+    { key: "n2_gain", label: "Notch 2 Gain", type: "range", default: -30, min: -90, max: 0, step: 0.5, unit: "dB", animatable: true, requires: { n2_on: true } },
+    { key: "n3_on", label: "Notch 3 On", type: "toggle", default: false },
+    { key: "n3_freq", label: "Notch 3 Freq", type: "range", default: 180, min: 20, max: 20000, step: 1, unit: "Hz", animatable: true, requires: { n3_on: true } },
+    { key: "n3_gain", label: "Notch 3 Gain", type: "range", default: -30, min: -90, max: 0, step: 0.5, unit: "dB", animatable: true, requires: { n3_on: true } },
+    { key: "n4_on", label: "Notch 4 On", type: "toggle", default: false },
+    { key: "n4_freq", label: "Notch 4 Freq", type: "range", default: 240, min: 20, max: 20000, step: 1, unit: "Hz", animatable: true, requires: { n4_on: true } },
+    { key: "n4_gain", label: "Notch 4 Gain", type: "range", default: -30, min: -90, max: 0, step: 0.5, unit: "dB", animatable: true, requires: { n4_on: true } },
+    { key: "n5_on", label: "Notch 5 On", type: "toggle", default: false },
+    { key: "n5_freq", label: "Notch 5 Freq", type: "range", default: 300, min: 20, max: 20000, step: 1, unit: "Hz", animatable: true, requires: { n5_on: true } },
+    { key: "n5_gain", label: "Notch 5 Gain", type: "range", default: -30, min: -90, max: 0, step: 0.5, unit: "dB", animatable: true, requires: { n5_on: true }, advanced: true },
+    { key: "n6_on", label: "Notch 6 On", type: "toggle", default: false },
+    { key: "n6_freq", label: "Notch 6 Freq", type: "range", default: 360, min: 20, max: 20000, step: 1, unit: "Hz", animatable: true, requires: { n6_on: true } },
+    { key: "n6_gain", label: "Notch 6 Gain", type: "range", default: -30, min: -90, max: 0, step: 0.5, unit: "dB", animatable: true, requires: { n6_on: true } },
+    { key: "width", label: "Notch Width", type: "select", default: 0, options: [ { label: "Narrow", value: "0" }, { label: "Very Narrow", value: "1" }, { label: "Super Narrow", value: "2" } ] },
+  ],
+  automationTargets: {
+    n1_freq: { node: "notch-filter", param: "n1_freq", domain: "freq", transform: "none", requires: { n1_on: true } },
+    n1_gain: { node: "notch-filter", param: "n1_gain", domain: "db", transform: "none", requires: { n1_on: true } },
+    n2_freq: { node: "notch-filter", param: "n2_freq", domain: "freq", transform: "none", requires: { n2_on: true } },
+    n2_gain: { node: "notch-filter", param: "n2_gain", domain: "db", transform: "none", requires: { n2_on: true } },
+    n3_freq: { node: "notch-filter", param: "n3_freq", domain: "freq", transform: "none", requires: { n3_on: true } },
+    n3_gain: { node: "notch-filter", param: "n3_gain", domain: "db", transform: "none", requires: { n3_on: true } },
+    n4_freq: { node: "notch-filter", param: "n4_freq", domain: "freq", transform: "none", requires: { n4_on: true } },
+    n4_gain: { node: "notch-filter", param: "n4_gain", domain: "db", transform: "none", requires: { n4_on: true } },
+    n5_freq: { node: "notch-filter", param: "n5_freq", domain: "freq", transform: "none", requires: { n5_on: true } },
+    n5_gain: { node: "notch-filter", param: "n5_gain", domain: "db", transform: "none", requires: { n5_on: true } },
+    n6_freq: { node: "notch-filter", param: "n6_freq", domain: "freq", transform: "none", requires: { n6_on: true } },
+    n6_gain: { node: "notch-filter", param: "n6_gain", domain: "db", transform: "none", requires: { n6_on: true } },
+  },
 };
 

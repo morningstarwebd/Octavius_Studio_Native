@@ -1,7 +1,6 @@
 // Part 2 of the split module (mechanical; logic unchanged).
-import type { AudioEffectDef, AudioEffectControl } from "../../types";
-import type { AudioChainSpec } from "../../../../audio/graph/types";
-import { pv, pvBool, series, dbToGain, totalCents } from "../../types";
+import type { AudioEffectDef } from "../../types";
+import { pv } from "../../types";
 
 
 
@@ -43,41 +42,7 @@ export const MULTITAP_DELAY: AudioEffectDef = {
     }
     return Math.min(8, tail);
   },
-  buildChain: (params) => {
-    // Declarative donor topology: input → 4 parallel (delay → level) taps
-    // summed wet, crossfaded against dry by Mix. Each tap's feedback loop
-    // contains a DelayNode (cycle-legal).
-    const mix = pv<number>(params, "mixPct", 50) / 100;
-    const nodes: AudioChainSpec["nodes"] = [
-      { id: "input", type: "gain", params: { gain: 1 } },
-      { id: "wet", type: "gain", params: { gain: mix } },
-      { id: "dry", type: "gain", params: { gain: 1 - mix } },
-      { id: "sum", type: "gain", params: { gain: 1 } },
-    ];
-    const edges: AudioChainSpec["edges"] = [
-      { from: "wet", to: "sum" },
-      { from: "input", to: "dry" },
-      { from: "dry", to: "sum" },
-    ];
-    for (let k = 1; k <= 4; k++) {
-      const tSec = pv<number>(params, `delay${k}Ms`, 250 * k) / 1000;
-      const level = pv<number>(params, `level${k}Db`, -6 - 3 * (k - 1));
-      nodes.push(
-        { id: `dl${k}`, type: "delay", params: { delayTime: Math.max(0, tSec), maxDelayTime: 4.1 } },
-        { id: `fb${k}`, type: "gain", params: { gain: pv<number>(params, `feedback${k}`, 0) / 100 } },
-        { id: `lv${k}`, type: "gain", params: { gain: level <= -96 ? 0 : dbToGain(level) } },
-      );
-      edges.push(
-        { from: "input", to: `dl${k}` },
-        { from: `dl${k}`, to: `fb${k}` },
-        { from: `fb${k}`, to: `dl${k}` },          // cycle contains a DelayNode
-        { from: `dl${k}`, to: `lv${k}` },
-        { from: `lv${k}`, to: "wet" },
-      );
-    }
-    return { nodes, edges, input: "input", output: "sum" };
-  },
-  automationTargets: {
+    automationTargets: {
     delay1Ms: { node: "dl1", param: "delayTime", domain: "time", transform: "msSec" },
     feedback1: { node: "fb1", param: "gain", domain: "linear", transform: "pct" },
     delay2Ms: { node: "dl2", param: "delayTime", domain: "time", transform: "msSec" },
@@ -122,59 +87,7 @@ export const ANALOG_DELAY: AudioEffectDef = {
     if (fb >= 1.999) return 8;
     return Math.max(t, Math.min(8, (t * Math.log(0.001)) / Math.log(Math.max(fb, 1e-3))));
   },
-  buildChain: (params) => {
-    // Loop low-pass per mode (donor cutoffs), then cross-feedback L→R→L so
-    // the stereo image alternates like the donor's per-channel lines with
-    // spread-offset read times. Saturation: the tape-tube mode uses the
-    // node factory's asymmetric 'tube' curve, analog the neutral tanh.
-    const mode = pv<string>(params, "mode", "tape");
-    const cutoff = mode === "tape-tube" ? 5000 : mode === "analog" ? 3200 : 6500;
-    const curve = mode === "tape-tube" ? "tube" : "soft-clip";
-    const tSec = Math.min(8, pv<number>(params, "delayMs", 250) / 1000);
-    const fb = pv<number>(params, "feedbackPct", 40) / 100;
-    const drive = 1 + 4 * (pv<number>(params, "trashPct", 0) / 100);
-    const spread = pv<number>(params, "spreadPct", 0) / 100;
-    // Donor side offsets: L −25%, R +25% scaled by spread.
-    const dl = Math.max(0, tSec * (1 - 0.25 * spread));
-    const dr = Math.max(0, tSec * (1 + 0.25 * spread));
-
-    return {
-      nodes: [
-        { id: "input", type: "gain", params: { gain: 1 } },
-        { id: "dlL", type: "delay", params: { delayTime: dl, maxDelayTime: 12 } },
-        { id: "dlR", type: "delay", params: { delayTime: dr, maxDelayTime: 12 } },
-        { id: "lpL", type: "biquad", params: { type: "lowpass", frequency: cutoff, Q: 0.7 } },
-        { id: "lpR", type: "biquad", params: { type: "lowpass", frequency: cutoff, Q: 0.7 } },
-        { id: "satL", type: "waveshaper", params: { curve, drive: Math.min(1, (drive - 1) / 9) } },
-        { id: "satR", type: "waveshaper", params: { curve, drive: Math.min(1, (drive - 1) / 9) } },
-        { id: "fbL", type: "gain", params: { gain: fb } },
-        { id: "fbR", type: "gain", params: { gain: fb } },
-        { id: "wet", type: "gain", params: { gain: pv<number>(params, "wetPct", 40) / 100 } },
-        { id: "dry", type: "gain", params: { gain: pv<number>(params, "dryPct", 100) / 100 } },
-        { id: "sum", type: "gain", params: { gain: 1 } },
-      ],
-      edges: [
-        { from: "input", to: "dlL" },
-        { from: "input", to: "dlR" },
-        { from: "dlL", to: "lpL" },
-        { from: "dlR", to: "lpR" },
-        { from: "lpL", to: "satL" },
-        { from: "lpR", to: "satR" },
-        { from: "satL", to: "fbL" },
-        { from: "satR", to: "fbR" },
-        { from: "fbL", to: "dlR" },                // L echo feeds the R line (ping-pong)
-        { from: "fbR", to: "dlL" },                // R echo feeds the L line
-        { from: "dlL", to: "wet" },
-        { from: "dlR", to: "wet" },
-        { from: "input", to: "dry" },
-        { from: "wet", to: "sum" },
-        { from: "dry", to: "sum" },
-      ],
-      input: "input",
-      output: "sum",
-    };
-  },
-  automationTargets: {
+    automationTargets: {
     delayMs: [
       { node: "dlL", param: "delayTime", domain: "time", transform: "msSec" },
       { node: "dlR", param: "delayTime", domain: "time", transform: "msSec" },

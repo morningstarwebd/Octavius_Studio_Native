@@ -111,6 +111,7 @@ export const ColorWheel: React.FC<ColorWheelProps> = ({ value, onChange, size = 
     const handlePointerCancel = () => {
       dragStateRef.current.rect = null;
       dragStateRef.current.pointerId = null;
+      isDraggingRef.current = false;
       setIsDragging(false);
       endEffectDrag("color wheel interrupted");
     };

@@ -190,8 +190,14 @@ export function PanelVisibilityProvider({ children }: { children: ReactNode }) {
             try {
               await runGenie(animated, "show", { toRect, onArrive });
               onArrive();
+            } catch (error) {
+              // A throwing genie would otherwise leave `revealing[key]` true
+              // forever — the panel nominally visible, actually hidden.
+              console.error("[panel-visibility] genie show failed; revealing instantly", error);
+              onArrive();
             } finally {
               animatingRef.current.delete(key);
+              onArrive();
             }
           });
         });

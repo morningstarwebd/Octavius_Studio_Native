@@ -2,11 +2,7 @@
  * audio-effects/categories/cleanup.ts
  */
 
-import type { AudioEffectDef, AudioEffectControl } from "../types";
-import type { AudioChainSpec } from "../../../audio/graph/types";
-import type { AutomationBinding } from "../../../audio/automation/types";
-import { pv, pvBool, series, dbToGain, totalCents } from "../types";
-import { identityChain } from "../../../audio/graph/types";
+import type { AudioEffectDef } from "../types";
 
 export const DE_HUM: AudioEffectDef = {
   id: "audio-de-hum",
@@ -31,48 +27,7 @@ export const DE_HUM: AudioEffectDef = {
     // humGain.gain = 10^(−reductionDb/20): exponential ramps == linear-in-dB.
     reductionDb: { node: "humGain", param: "gain", domain: "db", transform: "negDb" },
   },
-  buildChain: (params) => {
-    const base = Number(pv<string>(params, "baseFreq", "60"));
-    const harmonics = Math.round(pv<number>(params, "harmonics", 4));
-    const q = pv<number>(params, "notchQ", 18);
-    const reductionDb = pv<number>(params, "reductionDb", 12);
-    const nodes: AudioChainSpec["nodes"] = [
-      { id: "in", type: "gain", params: { gain: 1 } },
-    ];
-    // Notch series at k·f0, capped below 18 kHz.
-    let lastNotch = "in";
-    let notchCount = 0;
-    for (let h = 1; h <= harmonics; h++) {
-      const f = base * h;
-      if (f > 18000) break; // stay inside audible band / below typical Nyquist margin
-      const id = `notch${h}`;
-      nodes.push({ id, type: "biquad", params: { type: "notch", frequency: f, Q: q } });
-      lastNotch = id;
-      notchCount++;
-    }
-    if (notchCount === 0) {
-      // No harmonics inside the band — pure bypass.
-      return series([{ id: "bypass", type: "gain", params: { gain: 1 } }]);
-    }
-    // Contract blend: h = x − notched; out = notched + 10^(−red/20)·h.
-    nodes.push(
-      { id: "hNeg", type: "gain", params: { gain: -1 } },
-      { id: "hSum", type: "gain", params: { gain: 1 } },
-      { id: "humGain", type: "gain", params: { gain: Math.pow(10, -reductionDb / 20) } },
-      { id: "out", type: "gain", params: { gain: 1 } },
-    );
-    const edges: AudioChainSpec["edges"] = [
-      { from: "in", to: lastNotch },
-      { from: "in", to: "hSum" },
-      { from: lastNotch, to: "hNeg" },
-      { from: "hNeg", to: "hSum" },
-      { from: "hSum", to: "humGain" },
-      { from: lastNotch, to: "out" },
-      { from: "humGain", to: "out" },
-    ];
-    return { nodes, edges, input: "in", output: "out" };
-  },
-};
+  };
 
 export const SPECTRAL_NOISE_REDUCTION: AudioEffectDef = {
   id: "audio-noise-reduction",
@@ -90,16 +45,7 @@ export const SPECTRAL_NOISE_REDUCTION: AudioEffectDef = {
     { key: "freqSmoothing", label: "Frequency Smoothing", type: "range", default: 30, min: 0, max: 100, step: 1, unit: "%", animatable: true },
     { key: "temporalSmoothing", label: "Temporal Smoothing", type: "range", default: 40, min: 0, max: 100, step: 1, unit: "%", animatable: true },
   ],
-  buildChain: (params) => series([
-    { id: "nr", type: "worklet", params: {
-        processor: "spectral-nr-processor",
-        amountDb: pv(params, "amountDb", -12),
-        sensitivity: pv(params, "sensitivity", 50),
-        freqSmoothing: pv(params, "freqSmoothing", 30),
-        temporalSmoothing: pv(params, "temporalSmoothing", 40),
-    } },
-  ]),
-  automationTargets: {
+    automationTargets: {
     amountDb: { node: "nr", param: "amountDb", domain: "db", transform: "none" },
     sensitivity: { node: "nr", param: "sensitivity", domain: "linear", transform: "none" },
     freqSmoothing: { node: "nr", param: "freqSmoothing", domain: "linear", transform: "none" },
@@ -123,43 +69,7 @@ export const SPEECH_FOCUS: AudioEffectDef = {
     { key: "clarity", label: "Voice Clarity", type: "range", default: 50, min: 0, max: 100, step: 1, unit: "%" },
     { key: "backgroundSuppression", label: "Background Suppression", type: "range", default: 60, min: 0, max: 100, step: 1, unit: "%" },
   ],
-  buildChain: (params) => {
-    const amount = pv<number>(params, "amount", 70) / 100;
-    const clarity = pv<number>(params, "clarity", 50) / 100;
-    const bg = pv<number>(params, "backgroundSuppression", 60) / 100;
-
-    // Amount controls the overall processing strength:
-    //   - HPF cutoff rises from 60 Hz (amount=0) to 140 Hz (amount=1)
-    //   - Low-mid cut deepens from 0 dB (amount=0) to -5 dB at 250 Hz (amount=1)
-    //   - Compressor threshold drops as amount rises (more leveling)
-    //   - Compressor ratio rises as amount rises (more compression)
-    // Clarity controls the 3 kHz presence boost: 0 dB (clarity=0) to +6 dB (clarity=1).
-    // Background Suppression controls the LPF cutoff (gentle high-frequency
-    // roll-off to reduce sibilance and bright noise): 18 kHz (bg=0) to 8 kHz (bg=1).
-    const hpfFreq = 60 + amount * 80;
-    const lowmidGainDb = -amount * 5;
-    const presenceGainDb = clarity * 6;
-    const lpfFreq = Math.max(3000, 18000 - bg * 10000);
-    const compThresholdDb = -30 - amount * 20; // -30 dB (off) → -50 dB (strong)
-    const compRatio = 1 + amount * 5;          // 1:1 (bypass) → 6:1 (heavy)
-    const compMakeupDb = amount * 4;             // 0 dB → +4 dB
-
-    return series([
-      { id: "hpf", type: "biquad", params: { type: "highpass", frequency: hpfFreq, Q: 0.7 } },
-      { id: "lowmid", type: "biquad", params: { type: "peaking", frequency: 250, gain: lowmidGainDb, Q: 0.8 } },
-      { id: "presence", type: "biquad", params: { type: "peaking", frequency: 3000, gain: presenceGainDb, Q: 0.9 } },
-      { id: "compressor", type: "dynamics-compressor", params: {
-          threshold: compThresholdDb,
-          knee: 6,
-          ratio: compRatio,
-          attack: 0.005,
-          release: 0.1,
-      } },
-      { id: "makeup", type: "gain", params: { gain: dbToGain(compMakeupDb) } },
-      { id: "lpf", type: "biquad", params: { type: "lowpass", frequency: lpfFreq, Q: 0.707 } },
-    ]);
-  },
-};
+  };
 
 export const DE_CLICK: AudioEffectDef = {
   id: "audio-de-click",
@@ -180,19 +90,7 @@ export const DE_CLICK: AudioEffectDef = {
     thresholdDb: { node: "declick", param: "thresholdDb", domain: "db", transform: "none" },
     mix: { node: "declick", param: "mix", domain: "linear", transform: "pct" },
   },
-  buildChain: (params) => series([
-    {
-      id: "declick",
-      type: "worklet",
-      params: {
-        processor: "declick-processor",
-        maxClickMs: pv(params, "maxClickMs", 5),
-        thresholdDb: pv(params, "thresholdDb", -12),
-        mix: pv(params, "mix", 100),
-      },
-    },
-  ]),
-};
+  };
 
 export const DE_REVERB: AudioEffectDef = {
   id: "audio-dereverb",
@@ -214,21 +112,32 @@ export const DE_REVERB: AudioEffectDef = {
     rt60: { node: "dereverb", param: "rt60", domain: "time", transform: "none" },
     mix: { node: "dereverb", param: "mix", domain: "linear", transform: "pct" },
   },
-  buildChain: (params) => series([
-    {
-      id: "dereverb",
-      type: "worklet",
-      params: {
-        processor: "dereverb-processor",
-        reductionDb: pv(params, "reductionDb", 6),
-        rt60: pv(params, "rt60", 1.2),
-        mix: pv(params, "mix", 100),
-      },
-    },
-  ]),
-};
+  };
 
 
 // ═════════════════════════════════════════════════════════════════════════════
 // SPATIAL (Phase 5)
 // ═════════════════════════════════════════════════════════════════════════════
+
+
+/**
+ * Adopted from Filmcraft (filmcraft-main/crates/audio-dsp/src/effects/special.rs)
+ * â€” fixed-voicing vocal chain (Male / Female rumble cut + de-mud + presence;
+ * gentle 2:1 compression) or Music mode (carves the presence range so vocals
+ * sit on top), 2026-11-12. The native rack is the execution authority.
+ */
+export const VOCAL_ENHANCER: AudioEffectDef = {
+  id: "audio-vocal-enhancer",
+  kind: "vocal-enhancer",
+  name: "Vocal Enhancer",
+  category: "cleanup",
+  description: "Filmcraft-adopted vocal voicing: Male / Female de-mud + presence lift with gentle 2:1 compression, or Music scoop.",
+  implementation: "native-rust",
+  status: "production",
+  phase: 8,
+  controls: [
+    { key: "mode", label: "Mode", type: "select", default: 0, options: [ { label: "Male", value: "0" }, { label: "Female", value: "1" }, { label: "Music", value: "2" } ] },
+  ],
+  automationTargets: {},
+};
+

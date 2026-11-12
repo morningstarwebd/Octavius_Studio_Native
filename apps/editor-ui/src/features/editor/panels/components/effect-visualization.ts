@@ -14,7 +14,7 @@
  * `null` (controls only — Reverb, Delay, etc.). `numeric` and `null` are
  * visualization STATES, not graph components.
  *
- * Graphs compute ONLY through audio/dsp/math.ts (the UI never owns DSP math).
+ * Graphs compute ONLY through panels/components/audio-effect-graph-math.ts (the UI never owns DSP math).
  */
 
 import type { AudioAnalysisFrame } from "../audio-analysis-engine";
