@@ -92,6 +92,9 @@ export default function AutoCutSilencePanel({
 		setError(null);
 		setProgress(0);
 		setStatusText("Measuring audio natively...");
+		setResult(null);
+		setPreviewRegions([]);
+		setPeaks(null);
 		setThresholdDb(-38);
 		setTrimStartMs(0);
 		setTrimEndMs(0);
@@ -142,8 +145,12 @@ export default function AutoCutSilencePanel({
 	]);
 
 	useEffect(() => {
+		// A re-show of the panel for the SAME clip should not re-measure; a
+		// DIFFERENT clip must never inherit this panel's analysis (the cut
+		// plan would be applied to the wrong audio).
 		runAnalysis();
-	}, []);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [clipId]);
 
 	// â”€â”€ Live re-threshold when slider changes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 	useEffect(() => {
