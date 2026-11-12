@@ -46,7 +46,11 @@ pub struct EqBand {
     pub default_gain: f64,
     pub default_q: f64,
     pub gain_is_db_param: bool,
-    pub filter: Biquad,
+    /// Per-channel state. A single shared Biquad would run the left channel's
+    /// samples through one recursive history and then the right channel's
+    /// through the same one — phase-garbage interleaving, not a stereo filter.
+    pub filter_l: Biquad,
+    pub filter_r: Biquad,
 }
 
 impl Stage for EqCascade {
@@ -71,14 +75,15 @@ impl Stage for EqCascade {
                     band.default_gain
                 };
                 let q = auto.value(&band.param_q, t_ms, band.default_q);
-                band.filter
-                    .set_coeffs(crate::dsp::rbj_coeffs(band.ty, f, q, g, sr));
+                let coeffs = crate::dsp::rbj_coeffs(band.ty, f, q, g, sr);
+                band.filter_l.set_coeffs(coeffs);
+                band.filter_r.set_coeffs(coeffs);
             }
             for i in start..end {
                 let (mut s, mut s2) = (buf.l[i], buf.r[i]);
                 for band in self.bands.iter_mut() {
-                    s = band.filter.tick(s);
-                    s2 = band.filter.tick(s2);
+                    s = band.filter_l.tick(s);
+                    s2 = band.filter_r.tick(s2);
                 }
                 buf.l[i] = s;
                 buf.r[i] = s2;
