@@ -529,7 +529,10 @@ fn build_rack_impl(
             "speech-focus" => Box::new(SpeechFocus::new()),
             "audio-saturation" => Box::new(Saturation::with_mode(ps(params, "mode", "soft-clip"))),
             "multiband-compressor" => Box::new(MultibandCompressor::new(48000.0)),
-            "scientific-filter" => Box::new(ScientificFilter::new()),
+            "scientific-filter" => Box::new(ScientificFilter::with_config(
+                &ps(params, "family", "butterworth"),
+                &ps(params, "mode", "lowpass"),
+            )),
             "standalone-filter" => Box::new(StandaloneFilter::new(48000.0)),
             "dereverb" => Box::new(DeReverb::new()),
             "fft-filter" => Box::new(FftFilter::new()),

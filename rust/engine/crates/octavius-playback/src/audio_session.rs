@@ -1236,6 +1236,9 @@ impl AudioSession {
             ner_audio::analysis::waveform::waveform_level(&[l.clone()], frames, columns);
         let right_level =
             ner_audio::analysis::waveform::waveform_level(&[r.clone()], frames, columns);
+        // Per-channel peaks for true stereo metering (borrows only).
+        let left_peak_db = peak_db_of(std::slice::from_ref(&l));
+        let right_peak_db = peak_db_of(std::slice::from_ref(&r));
         let spectrum = if fft_size >= 2 {
             ner_audio::analysis::spectrum::spectrum_at(
                 &[l.clone(), r.clone()],
@@ -1261,6 +1264,8 @@ impl AudioSession {
             rms_db: rms_db_of(&[l.clone(), r.clone()]),
             left_rms_db: rms_db_of(&[l.clone()]),
             right_rms_db: rms_db_of(&[r.clone()]),
+            left_peak_db,
+            right_peak_db,
             correlation: stereo.as_ref().map(|s| s.correlation),
             stereo_width: stereo.as_ref().map(|s| s.width),
             spectrum_db: spectrum.as_ref().map(|s| s.magnitude_db.clone()),
@@ -1815,6 +1820,8 @@ pub struct SessionTap {
     pub rms_db: f64,
     pub left_rms_db: f64,
     pub right_rms_db: f64,
+    pub left_peak_db: f64,
+    pub right_peak_db: f64,
     pub correlation: Option<f32>,
     pub stereo_width: Option<f32>,
     /// Magnitude spectrum (dBFS) of the window under the cursor.

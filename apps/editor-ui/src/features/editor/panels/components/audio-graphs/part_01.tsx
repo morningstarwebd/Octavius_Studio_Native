@@ -3,8 +3,6 @@
 import React from "react";
 import { audioAnalysisEngine } from "../../audio-analysis-engine";
 import type { AudioAnalysisFrame } from "../../audio-analysis-engine";
-import { getLatestAnchor } from "../../../player/native-playhead-anchor";
-export const isNativePlaying = (): boolean => !!getLatestAnchor()?.playing;
 
 // ─── Shared canvas subscription helper ───────────────────────────────────────
 
@@ -200,9 +198,9 @@ export const VectorscopeGraph: React.FC<{
         ctx.stroke();
       }
 
-      const tag = isNativePlaying() ? "LIVE" : "HOLD";
+      const tag = frame?.playing ? "LIVE" : "HOLD";
       cornerTag(ctx, w, "VECTORSCOPE", tag);
-      idleOrUnavailableNote(ctx, w, h, isNativePlaying() ? null : "HOLD");
+      idleOrUnavailableNote(ctx, w, h, frame?.playing ? null : "HOLD");
     },
     [],
   );
@@ -310,13 +308,13 @@ export const PhaseScopeGraph: React.FC<{
       ctx.arc(cx, cy, 2.2, 0, Math.PI * 2);
       ctx.fill();
 
-      const tag = isNativePlaying() ? "LIVE" : "HOLD";
+      const tag = frame?.playing ? "LIVE" : "HOLD";
       cornerTag(ctx, w, "PHASE", tag);
       ctx.font = "8px ui-monospace, monospace";
       ctx.textAlign = "right";
       ctx.fillStyle = "#e7d8ff";
       ctx.fillText(`${corr >= 0 ? "+" : ""}${corr.toFixed(2)}`, w - 5, h - 6);
-      if (!isNativePlaying()) idleOrUnavailableNote(ctx, w, h, "HOLD");
+      if (!frame?.playing) idleOrUnavailableNote(ctx, w, h, "HOLD");
     },
     [],
   );

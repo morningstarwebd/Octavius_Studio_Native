@@ -403,6 +403,21 @@ pub(crate) async fn octavius_audio_session_tap(
     )))
 }
 
+/// Pure curve probe for the effect-card graphs. Single authority for the
+/// curve math the cards draw — the web UI receives points only and never
+/// computes DSP itself. No session state is read or mutated; this is a pure
+/// function of (kind, params).
+#[tauri::command]
+pub(crate) async fn octavius_audio_effect_curve(
+    kind: String,
+    params: std::collections::HashMap<String, serde_json::Value>,
+    x_min: f64,
+    x_max: f64,
+    points: usize,
+) -> Result<Vec<[f64; 2]>, String> {
+    ner_audio::probe::effect_curve(&kind, &params, x_min, x_max, points)
+}
+
 /// Render one clip's rack (or one candidate effect on it) natively and return
 /// the measured peaks/levels — the native replacement for the browser graph's
 /// `OfflineAudioContext` preview and for `measureSource`.

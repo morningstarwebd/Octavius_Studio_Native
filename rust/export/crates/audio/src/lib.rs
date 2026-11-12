@@ -1,6 +1,9 @@
 pub mod analysis;
 pub mod automation;
 pub mod dsp;
+pub mod probe;
+#[cfg(test)]
+mod probe_tests;
 pub mod rack;
 
 use anyhow::{Context, Result};

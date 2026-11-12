@@ -226,6 +226,7 @@ pub fn run() {
         octavius_audio_session_set_volume,
         octavius_audio_session_set_clip_keyframes,
         octavius_audio_session_tap,
+        octavius_audio_effect_curve,
         octavius_audio_session_clip_preview,
         octavius_audio_session_dispose,
         octavius_audio_diagnose,
