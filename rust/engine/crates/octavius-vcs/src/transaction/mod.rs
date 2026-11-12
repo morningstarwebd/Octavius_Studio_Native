@@ -16,6 +16,7 @@ pub mod intent;
 pub mod lock;
 pub mod manager;
 pub mod recovery;
+pub mod refs_publication;
 pub mod staging;
 pub mod types;
 pub mod view;
@@ -26,10 +27,25 @@ pub use intent::TransactionIntent;
 pub use lock::RepoLock;
 pub use manager::{TransactionManager, TransactionRecord};
 pub use recovery::RecoveryEngine;
+pub(crate) use refs_publication::{
+    classify_refs_publication, refs_transition_id, read_before_evidence, read_prepared_payload, is_breadcrumb_lost,
+    RefsBeforeEvidence, RefsPublicationClassification, RefsTransition,
+};
+pub(crate) use crate::repository::refs_manifest::is_projection_sync_lost;
+/// Marker prefix of a marked error returned when refs were durably published but
+/// the `Committed` journal event could not be appended. This class must reach
+/// `compensation_error` unchanged (never rolled back) — the durable publication
+/// is the committed state.
+pub(crate) const REFS_PUBLISHED_COMMIT_LOST: &str = "RefsPublishedCommitLost";
+/// True when `error` reports the `RefsPublishedCommitLost` marker (durable
+/// publication landed; the `Committed` event did not).
+pub(crate) fn is_commit_lost(error: &std::io::Error) -> bool {
+    error.to_string().starts_with(REFS_PUBLISHED_COMMIT_LOST)
+}
 pub use staging::StagingManager;
 pub use types::{
-    PostPublicationResolution, RecoveryPolicy, RefsManifestSnapshot, TransactionKind,
-    TransactionStatus, TransactionType, WorkingSnapshot,
+    PostPublicationResolution, PublicationStage, RecoveryPolicy, RefsManifestSnapshot,
+    TransactionKind, TransactionStatus, TransactionType, WorkingSnapshot,
 };
 pub use view::TransactionView;
 
@@ -49,6 +65,7 @@ mod tests {
             &repo,
             TransactionType::SaveVersion,
             serde_json::json!({"test": true}),
+            Some("target_hash_placeholder".to_string()),
         )
         .unwrap();
         assert_eq!(tx.status, TransactionStatus::Pending);
