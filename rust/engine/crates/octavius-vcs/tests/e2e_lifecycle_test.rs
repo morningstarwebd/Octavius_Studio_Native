@@ -300,3 +300,140 @@ fn test_nine_step_lifecycle_validation() {
     assert_eq!(active.tracks.len(), 3);
     assert_eq!(active.sequences["seq-main"].timebase.as_ref().unwrap().den, 1001);
 }
+
+#[test]
+fn switch_branch_refuses_dirty_working_file_on_detached_head_and_fails_closed_on_corrupt_head_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = VcsEngine::open_or_init(dir.path(), "switch_obs1").unwrap();
+    let mut proj = build_lifecycle_project("switch_obs1");
+    let c1 = engine.save_version(&proj, Some("v1".into()), None, None).unwrap();
+    let alt = engine.create_branch("alt", Some(c1.commit_id.clone()), None).unwrap();
+
+    // Advance main to distinct c2 so alt's target commit c1 remains valid & separate.
+    proj.name = "Cut v2".to_string();
+    let c2 = engine.save_version(&proj, Some("v2".into()), None, None).unwrap();
+
+    // 1. Detached HEAD + dirty working file must refuse with WorkingTreeDirty
+    let mut manifest = RefsManifest::load(&engine.repo.root).unwrap();
+    manifest.head.branch = None;
+    manifest.head.detached_commit = Some(c2.commit_id.clone());
+    manifest.generation += 1;
+    manifest.save(&engine.repo.root, None).unwrap();
+
+    let wf = dir.path().join("switch_obs1.octavius");
+    std::fs::write(&wf, b"{dirty uncommitted edit}").unwrap();
+    let err = engine.switch_branch(&alt.id).unwrap_err();
+    assert!(
+        err.to_string().contains("WorkingTreeDirty"),
+        "expected WorkingTreeDirty on detached HEAD, got: {err}"
+    );
+
+    // 2. Restore clean working file and reattach main, then corrupt c2 commit file
+    // (alt still points to intact c1, isolating the current-HEAD read failure at branch.rs:73).
+    let clean_proj = engine.preview_version(&c2.commit_id).unwrap();
+    let (canonical, _) = octavius_vcs::canonicalize_project(&clean_proj).unwrap();
+    std::fs::write(&wf, canonical).unwrap();
+    let mut m2 = RefsManifest::load(&engine.repo.root).unwrap();
+    m2.head.branch = Some("main".to_string());
+    m2.head.detached_commit = None;
+    m2.generation += 1;
+    m2.save(&engine.repo.root, None).unwrap();
+
+    let (prefix, rest) = c2.commit_id.split_at(2);
+    let commit_path = engine.repo.root.join("objects/commits").join(prefix).join(format!("{rest}.json"));
+    std::fs::write(&commit_path, b"corrupt-commit-bytes").unwrap();
+
+    let err2 = engine.switch_branch(&alt.id).unwrap_err();
+    assert!(
+        !err2.to_string().contains("WorkingTreeDirty"),
+        "corrupt commit object must fail closed with read error rather than silently switching or reporting dirty tree: {err2}"
+    );
+}
+
+#[test]
+fn list_versions_fails_closed_on_corrupt_commit_object() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = VcsEngine::open_or_init(dir.path(), "list_versions_fail_closed").unwrap();
+    let mut proj = build_lifecycle_project("list_versions_fail_closed");
+    let c1 = engine.save_version(&proj, Some("v1".into()), None, None).unwrap();
+    proj.name = "Cut v2".to_string();
+    let _c2 = engine.save_version(&proj, Some("v2".into()), None, None).unwrap();
+
+    assert_eq!(engine.list_versions().unwrap().len(), 2);
+
+    // Corrupt parent v1 commit object -> list_versions must fail closed instead of silently returning [v2].
+    let (prefix, rest) = c1.commit_id.split_at(2);
+    let commit_path = engine.repo.root.join("objects/commits").join(prefix).join(format!("{rest}.json"));
+    std::fs::write(&commit_path, b"broken").unwrap();
+
+    let err = engine.list_versions().expect_err("list_versions must fail closed when parent commit is corrupt");
+    assert!(
+        err.kind() == std::io::ErrorKind::InvalidData || err.kind() == std::io::ErrorKind::Other,
+        "unexpected error kind: {err:?}"
+    );
+}
+
+#[test]
+fn engine_blocking_transaction_listing_and_conflict_resolution_e2e() {
+    use octavius_vcs::{TransactionManager, TransactionStatus, TransactionType};
+
+    let dir = tempfile::tempdir().unwrap();
+    let engine = VcsEngine::open_or_init(dir.path(), "blocking_txn_e2e").unwrap();
+    let mut proj = build_lifecycle_project("blocking_txn_e2e");
+    let _c1 = engine.save_version(&proj, Some("v1".into()), None, None).unwrap();
+
+    assert!(engine.list_blocking_transactions().unwrap().is_empty());
+
+    // Begin an intent, advance generation externally, and run recovery to enter Conflict state.
+    let mut tx = TransactionManager::begin(
+        &engine.repo,
+        TransactionType::SaveVersion,
+        json!({"test": "conflict"}),
+        None,
+    )
+    .unwrap();
+    let mut m = RefsManifest::load(&engine.repo.root).unwrap();
+    m.generation += 1;
+    m.save(&engine.repo.root, None).unwrap();
+    let _ = &mut tx;
+
+    let recovered = TransactionManager::recover_interrupted_transactions(&engine.repo).unwrap();
+    assert!(recovered >= 1 || !engine.list_blocking_transactions().unwrap().is_empty());
+
+    let blocking = engine.list_blocking_transactions().unwrap();
+    assert_eq!(blocking.len(), 1);
+    assert_eq!(blocking[0].status, TransactionStatus::Conflict);
+    let txn_id = blocking[0].txn_id.clone();
+
+    // Subsequent mutations must block until explicitly reconciled.
+    proj.name = "Blocked save".to_string();
+    assert!(engine.save_version(&proj, Some("blocked".into()), None, None).is_err());
+
+    // Explicit resolve_conflict clears the block and materializes the chosen state cleanly:
+    engine.resolve_conflict(&txn_id, &proj).unwrap();
+    assert!(engine.list_blocking_transactions().unwrap().is_empty());
+
+    // Unblocked: save succeeds.
+    let c2 = engine.save_version(&proj, Some("after resolve".into()), None, None).unwrap();
+    assert_eq!(engine.list_versions().unwrap()[0].commit_id, c2.commit_id);
+
+    // Sub-case B: When refs drift externally, abandon_conflict refuses rather than overwriting newer refs.
+    let _tx2 = TransactionManager::begin(
+        &engine.repo,
+        TransactionType::SaveVersion,
+        json!({"test": "conflict-abandon"}),
+        None,
+    )
+    .unwrap();
+    let mut m2 = RefsManifest::load(&engine.repo.root).unwrap();
+    m2.generation += 1;
+    m2.save(&engine.repo.root, None).unwrap();
+    TransactionManager::recover_interrupted_transactions(&engine.repo).unwrap();
+    let blocking2 = engine.list_blocking_transactions().unwrap();
+    assert_eq!(blocking2.len(), 1);
+    let abandon_err = engine.abandon_conflict(&blocking2[0].txn_id).unwrap_err();
+    assert!(
+        abandon_err.to_string().contains("RecoveryRequired"),
+        "expected fail-closed RecoveryRequired on drifted abandon_conflict, got: {abandon_err}"
+    );
+}
