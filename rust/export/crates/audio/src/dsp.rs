@@ -93,34 +93,34 @@ pub fn rbj_coeffs(
             )
         }
         BiquadType::LowShelf => {
-            let sq = 2.0 * a.sqrt();
-            let (al, two_sqa) = (sw / 2.0, sq * sw);
+            // RBJ S=1 shelf form: a0/a2 carry the 2*sqrt(A)*sin(w0) term
+            // (NOT alpha); b terms carry an outer A factor.
+            let two_sqa = 2.0 * a.sqrt() * sw;
             (
                 [
-                    a + (a - 1.0) * cw + two_sqa,
-                    -2.0 * (a - 1.0 - (a + 1.0) * cw),
-                    a + (a - 1.0) * cw - two_sqa,
+                    a * ((a + 1.0) - (a - 1.0) * cw + two_sqa),
+                    2.0 * a * ((a - 1.0) - (a + 1.0) * cw),
+                    a * ((a + 1.0) - (a - 1.0) * cw - two_sqa),
                 ],
                 [
-                    (a + 1.0) + (a - 1.0) * cw + al,
-                    -2.0 * ((a + 1.0) - (a - 1.0) * cw),
-                    (a + 1.0) + (a - 1.0) * cw - al,
+                    (a + 1.0) + (a - 1.0) * cw + two_sqa,
+                    -2.0 * ((a - 1.0) + (a + 1.0) * cw),
+                    (a + 1.0) + (a - 1.0) * cw - two_sqa,
                 ],
             )
         }
         BiquadType::HighShelf => {
-            let sq = 2.0 * a.sqrt();
-            let (al, two_sqa) = (sw / 2.0, sq * sw);
+            let two_sqa = 2.0 * a.sqrt() * sw;
             (
                 [
-                    a + (a + 1.0) * cw + two_sqa,
-                    -2.0 * (a + (a - 1.0) * cw),
-                    a + (a + 1.0) * cw - two_sqa,
+                    a * ((a + 1.0) + (a - 1.0) * cw + two_sqa),
+                    -2.0 * a * ((a - 1.0) + (a + 1.0) * cw),
+                    a * ((a + 1.0) + (a - 1.0) * cw - two_sqa),
                 ],
                 [
-                    (a + 1.0) - (a - 1.0) * cw + al,
-                    2.0 * ((a - 1.0) + (a + 1.0) * cw),
-                    (a + 1.0) - (a - 1.0) * cw - al,
+                    (a + 1.0) - (a - 1.0) * cw + two_sqa,
+                    2.0 * ((a - 1.0) - (a + 1.0) * cw),
+                    (a + 1.0) - (a - 1.0) * cw - two_sqa,
                 ],
             )
         }
