@@ -154,7 +154,7 @@ export default function CreateBranchDialog({
                   key={col.value}
                   type="button"
                   onClick={() => setSelectedColor(col.value)}
-                  className={`h-7 w-7 rounded-full flex items-center justify-center transition-all ${
+                  className={`h-7 w-7 rounded-full flex items-center justify-center transition-colors ${
                     selectedColor === col.value
                       ? "ring-2 ring-white ring-offset-2 ring-offset-[#14121B] scale-110"
                       : "opacity-80 hover:opacity-100"

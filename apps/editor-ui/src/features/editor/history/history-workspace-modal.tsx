@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
@@ -318,7 +318,7 @@ export default function HistoryWorkspaceModal({
   return (
     <div className="fixed inset-0 z-[500] pointer-events-auto flex items-center justify-center bg-black/85 backdrop-blur-md animate-in fade-in duration-200 p-4">
       <div
-        className={`relative pointer-events-auto flex flex-col rounded-2xl border border-[#8739F5]/40 bg-[#121118] text-[#E0E0E6] shadow-[0_0_50px_rgba(135,57,245,0.18)] overflow-hidden transition-all duration-300 ${
+        className={`relative pointer-events-auto flex flex-col rounded-2xl border border-[#8739F5]/40 bg-[#121118] text-[#E0E0E6] shadow-[0_0_50px_rgba(135,57,245,0.18)] overflow-hidden transition-colors duration-300 ${
           isMaximized
             ? "h-[96vh] w-[98vw] max-w-none"
             : "h-[680px] max-h-[92vh] w-[1140px] max-w-[94vw]"
@@ -368,7 +368,7 @@ export default function HistoryWorkspaceModal({
           <div className="flex items-center gap-2">
             <button
               onClick={() => setActiveTab("history")}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                 activeTab === "history"
                   ? "bg-[#8739F5] text-white shadow-sm shadow-[#8739F5]/30"
                   : "bg-[#1E1B28] text-gray-400 hover:text-white border border-[#2D283E]"
@@ -380,7 +380,7 @@ export default function HistoryWorkspaceModal({
 
             <button
               onClick={() => setActiveTab("branches")}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                 activeTab === "branches"
                   ? "bg-[#8739F5] text-white shadow-sm shadow-[#8739F5]/30"
                   : "bg-[#1E1B28] text-gray-400 hover:text-white border border-[#2D283E]"
@@ -392,7 +392,7 @@ export default function HistoryWorkspaceModal({
 
             <button
               onClick={() => setActiveTab("compare")}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                 activeTab === "compare"
                   ? "bg-[#8739F5] text-white shadow-sm shadow-[#8739F5]/30"
                   : "bg-[#1E1B28] text-gray-400 hover:text-white border border-[#2D283E]"
@@ -404,7 +404,7 @@ export default function HistoryWorkspaceModal({
 
             <button
               onClick={() => setActiveTab("milestones")}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                 activeTab === "milestones"
                   ? "bg-[#8739F5] text-white shadow-sm shadow-[#8739F5]/30"
                   : "bg-[#1E1B28] text-gray-400 hover:text-white border border-[#2D283E]"
@@ -660,7 +660,7 @@ export default function HistoryWorkspaceModal({
                                   fontWeight="bold"
                                   textAnchor="middle"
                                 >
-                                  ★ HEAD
+                                  â˜… HEAD
                                 </text>
                               </g>
                             )}
@@ -892,7 +892,7 @@ export default function HistoryWorkspaceModal({
                                 minute: "2-digit",
                               })}
                             </span>
-                            <span className="text-gray-500">•</span>
+                            <span className="text-gray-500">â€¢</span>
                             <span className="text-[11px] text-gray-300">
                               {ver.diff_summary?.descriptions?.[0] ||
                                 "Incremental project snapshot."}

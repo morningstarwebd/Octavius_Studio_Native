@@ -154,7 +154,7 @@ const CorrelationBar: React.FC<{ clipId: string | null; wide?: boolean }> = ({ c
           <span>+1</span>
         </div>
         <div
-          className={`absolute h-3 w-1.5 rounded-sm transition-all duration-75 ${
+          className={`absolute h-3 w-1.5 rounded-sm transition-[left,background-color,box-shadow] duration-75 ${
             corr !== null ? "bg-[#A855F7] shadow-[0_0_6px_rgba(168,85,247,0.8)]" : "bg-white/15"
           }`}
           style={{ left: `calc(${pct}% - 3px)` }}
@@ -195,7 +195,7 @@ const VerticalMeterWidget: React.FC<{ clipId: string | null }> = ({ clipId }) =>
   const bar = (db: number | null) => (
     <div className="w-2.5 h-full bg-[#0C0E14] rounded-sm border border-white/10 relative overflow-hidden flex flex-col justify-end">
       <div
-        className="w-full bg-gradient-to-t from-[#22C55E] via-[#EAB308] to-[#EF4444] rounded-b-sm transition-all duration-75"
+        className="w-full bg-gradient-to-t from-[#22C55E] via-[#EAB308] to-[#EF4444] rounded-b-sm transition-[height] duration-75"
         style={{ height: `${dbToHeight(db)}%` }}
       />
     </div>
