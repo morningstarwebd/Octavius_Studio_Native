@@ -7,7 +7,7 @@
 //!
 //! - `revert_commit(c)`: apply the INVERSE of commit `c`'s delta onto the
 //!   current branch. `base = c`, `theirs = parent(c)`. Divergence with later
-//!   edits to the same paths yields typed conflicts — the commit is not
+//!   edits to the same paths yields typed conflicts â€” the commit is not
 //!   silently applied over them, and nothing is published until the conflict
 //!   is resolved or refused.
 //! - `cherry_pick_commit(c)`: apply commit `c`'s delta onto the current
@@ -20,10 +20,10 @@
 //!   reverts/picks are representable only against an empty project, which the
 //!   engine cannot yet distinguish from a real first version; refusing
 //!   beats inventing an empty-tree merge.
-//! - Multi-parent (merge) commits revert/pick against their FIRST PARENT —
+//! - Multi-parent (merge) commits revert/pick against their FIRST PARENT â€”
 //!   `git revert -m 1` semantics, applied uniformly and documented here.
 //! - Both operations take the same optional `expected_head_commit_id` guard as
-//!   `combine_branches` — a stale HEAD rejects the operation rather than
+//!   `combine_branches` â€” a stale HEAD rejects the operation rather than
 //!   resolving against an unexpected base.
 
 use crate::canonical::canonicalize_project;
@@ -232,7 +232,7 @@ fn save_delta_commit(
 ) -> io::Result<String> {
     super::validate_publication_gate(project)?;
 
-    let active_branch = repo.get_head_branch()?;
+        let active_branch = repo.get_head_branch()?;
     let active_branch_id = active_branch.id;
     let (canonical_bytes, snapshot_hash) = canonicalize_project(project)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -244,77 +244,102 @@ fn save_delta_commit(
             "parent": parent_id,
             "snapshot_hash": snapshot_hash,
         }),
+        Some(snapshot_hash.clone()),
     )?;
 
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64;
+    let result = (|| -> io::Result<String> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
 
-    // Chunked first; legacy single-payload fallback is the invariant (Phase 5.1)
-    if let Err(e) = crate::objects_chunked::write_chunked_snapshot(
-        &repo.root,
-        &canonical_bytes,
-        &snapshot_hash,
-        now,
-        &repo.meta.application_version,
-    ) {
-        eprintln!("chunked snapshot write failed: {e}; falling back to legacy single-payload storage");
-        let snapshot_obj = SnapshotObject::new(
+        // Chunked first; legacy single-payload fallback is the invariant (Phase 5.1)
+        if let Err(e) = crate::objects_chunked::write_chunked_snapshot(
+            &repo.root,
             &canonical_bytes,
             &snapshot_hash,
-            1,
             now,
-            CompressionCodec::Gzip,
+            &repo.meta.application_version,
+        ) {
+            eprintln!("chunked snapshot write failed: {e}; falling back to legacy single-payload storage");
+            let snapshot_obj = SnapshotObject::new(
+                &canonical_bytes,
+                &snapshot_hash,
+                1,
+                now,
+                CompressionCodec::Gzip,
+            )?;
+            repo.write_snapshot(&snapshot_obj)?;
+        }
+
+        let parent_commit = repo.read_commit(parent_id)?;
+        let sequence_number = parent_commit.sequence_number + 1;
+        let diff = diff_projects(parent_proj, project);
+
+        let parents = vec![parent_id.to_string()];
+        let commit_obj = CommitObject::create(
+            parents.clone(),
+            snapshot_hash.clone(),
+            sequence_number,
+            now,
+            Some(message.to_string()),
+            None,
+            1,
+            repo.meta.application_version.clone(),
+            active_branch_id.clone(),
+        );
+        let commit_id = commit_obj.id.clone();
+        repo.write_commit(&commit_obj)?;
+
+        let summary = CommitSummary {
+            commit_id: commit_id.clone(),
+            created_at: now,
+            message: Some(message.to_string()),
+            sequence_number,
+            branch_id: active_branch_id.clone(),
+            parent_ids: parents,
+            diff_summary: diff.summary,
+        };
+        repo.write_summary(&summary)?;
+        super::stage_target(repo, &tx.tx_id, &canonical_bytes, &snapshot_hash)?;
+
+        let working_file = repo.project_dir.join(format!("{}.octavius", repo.meta.project_id));
+        let before_evidence = crate::transaction::read_before_evidence(
+            &repo.root,
+            &tx.tx_id,
+        )?
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Transaction intent carries no before-image publication evidence; refusing to publish refs.",
+            )
+        })?;
+        repo.publish_branch_head(
+            &active_branch_id,
+            &commit_id,
+            ref_action,
+            Some(message),
+            &tx.tx_id,
+            &before_evidence,
         )?;
-        repo.write_snapshot(&snapshot_obj)?;
+
+        super::materialize_target(repo, &tx.tx_id, &working_file, &snapshot_hash)?;
+
+        TransactionManager::commit(
+            repo,
+            tx.clone(),
+            Some(active_branch_id),
+            Some(commit_id.clone()),
+            Some(snapshot_hash),
+        )?;
+
+        Ok(commit_id)
+    })();
+
+    match result {
+        Ok(commit_id) => Ok(commit_id),
+        Err(e) => {
+            Err(super::compensation_error(repo, tx, e))
+        }
     }
-
-    let parent_commit = repo.read_commit(parent_id)?;
-    let sequence_number = parent_commit.sequence_number + 1;
-    let diff = diff_projects(parent_proj, project);
-
-    let parents = vec![parent_id.to_string()];
-    let commit_obj = CommitObject::create(
-        parents.clone(),
-        snapshot_hash.clone(),
-        sequence_number,
-        now,
-        Some(message.to_string()),
-        None,
-        1,
-        repo.meta.application_version.clone(),
-        active_branch_id.clone(),
-    );
-    let commit_id = commit_obj.id.clone();
-    repo.write_commit(&commit_obj)?;
-
-    let summary = CommitSummary {
-        commit_id: commit_id.clone(),
-        created_at: now,
-        message: Some(message.to_string()),
-        sequence_number,
-        branch_id: active_branch_id.clone(),
-        parent_ids: parents,
-        diff_summary: diff.summary,
-    };
-    repo.write_summary(&summary)?;
-    repo.update_branch_head(&active_branch_id, &commit_id, ref_action, Some(message))?;
-
-    let working_file = repo
-        .project_dir
-        .join(format!("{}.octavius", repo.meta.project_id));
-    if working_file.exists() {
-        let _ = octavius_format::atomic_write(&working_file, &canonical_bytes);
-    }
-
-    TransactionManager::commit(
-        repo,
-        tx,
-        Some(active_branch_id),
-        Some(commit_id.clone()),
-        Some(snapshot_hash),
-    )?;
-
-    Ok(commit_id)
 }
