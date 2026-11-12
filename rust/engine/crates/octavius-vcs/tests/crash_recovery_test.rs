@@ -8,12 +8,12 @@
 
 use octavius_core::fixtures::create_test_project;
 use octavius_vcs::{
-    TransactionManager, TransactionType, VcsEngine, VcsMaintenance,
+    TransactionManager, TransactionType, VcsEngine,
 };
 use tempfile::tempdir;
 
 #[test]
-fn test_crash_interruption_and_startup_rollback() {
+fn test_crash_interruption_and_startup_recovery_fails_closed() {
     let temp_dir = tempdir().expect("Failed to create tempdir");
     let proj_dir = temp_dir.path();
     let proj_id = "proj-crash-recovery";
@@ -33,6 +33,7 @@ fn test_crash_interruption_and_startup_rollback() {
         &engine.repo,
         TransactionType::CombineBranches,
         serde_json::json!({ "source_branch": "Feature-X" }),
+        None,
     )
     .expect("Failed to begin transaction");
 
@@ -60,36 +61,41 @@ fn test_crash_interruption_and_startup_rollback() {
     // Drop engine to simulate process termination / crash
     drop(engine);
 
-    // 3. Application restarts: open_or_init must detect interrupted tx and roll back!
+    // 3. Application restarts: open_or_init detects the interrupted tx. The
+    //    refs state is NOT the transaction's before-image (an unrelated
+    //    mid-flight mutation landed during the crash) and the journal carries
+    //    no publication evidence explaining it — the fail-closed protocol must
+    //    NOT silently restore or commit on a generation parity: it journals
+    //    RecoveryRequired/Conflict and blocks mutations until reconciled.
     let recovered_engine =
-        VcsEngine::open_or_init(proj_dir, proj_id).expect("Failed to reopen and recover repo");
+        VcsEngine::open_or_init(proj_dir, proj_id).expect("open must succeed with mutations blocked");
 
-    // Verify HEAD was automatically rolled back to initial_head (v1)
-    let head_after_recovery = recovered_engine
-        .repo
-        .get_head_branch()
-        .unwrap()
-        .head_commit_id
-        .unwrap();
-    assert_eq!(
-        head_after_recovery, initial_head,
-        "Branch pointer must be restored to pre-crash initial_head"
-    );
-
-    // Verify transaction view derived from journal is transitioned to RolledBack
     let view = TransactionManager::load_view(&recovered_engine.repo, &tx.tx_id)
         .expect("Transaction view should fold cleanly from intent and events");
     assert_eq!(
         view.status,
-        octavius_vcs::TransactionStatus::RolledBack,
-        "Interrupted transaction must be transitioned to RolledBack status"
+        octavius_vcs::TransactionStatus::Conflict,
+        "an explained-by-nobody refs state must be classified fail closed, never silently restored"
+    );
+    assert!(
+        view.status.blocks_mutations(),
+        "fail closed must block mutations until reconciled"
     );
 
-    // 4. Verify cryptographic repository integrity after recovery
-    let integrity = VcsMaintenance::verify_integrity(&recovered_engine.repo)
-        .expect("Integrity check failed");
-    assert!(
-        integrity.is_healthy,
-        "Repository must be 100% healthy after crash recovery"
+    // The refs manifest is NOT blindly overwritten by recovery.
+    let head_after_recovery = recovered_engine
+        .repo
+        .get_head_branch()
+        .unwrap()
+        .head_commit_id;
+    assert_eq!(
+        head_after_recovery.as_deref(),
+        Some("corrupt_in_flight_commit_pointer"),
+        "recovery must not destroy or relocate a refs state it cannot prove belongs to the interrupted transaction"
     );
+
+    // Mutations are refused at the begin seam.
+    let p = create_test_project("Blocked Save");
+    let blocked = recovered_engine.save_version(&p, Some("must not publish".into()), None, None);
+    assert!(blocked.is_err(), "mutations must be refused while the journal blocks them");
 }
