@@ -1,4 +1,4 @@
-﻿//! Phase 3 remediation (audit F-1 / F-3): path-aware conflict resolution —
+//! Phase 3 remediation (audit F-1 / F-3): path-aware conflict resolution —
 //! engine lifecycle coverage. In-memory arm-level and gate coverage lives in
 //! `resolution_inner_test.rs`.
 
@@ -363,5 +363,108 @@ fn grading_divergent_nested_params_keep_ours_applies_ours_and_reopen_matches() {
     let reopened = engine2.load_active_project().unwrap();
     assert_eq!(reopened.global_grading.params["basicCorrection"]["exposure"], json!(0.85));
     assert_eq!(reopened.global_grading.params["vignette"]["amount"], json!(0.55));
+}
+
+#[test]
+fn multi_scalar_conflicts_on_same_entity_resolve_independently_by_path() {
+    use octavius_core::model::{Sequence, TimeRange};
+
+    let dir = tempdir().unwrap();
+    let mut base = create_test_project("multi_scalar_fixture");
+    // Ensure a valid second sequence exists so root_sequence_id edits satisfy relationship invariants.
+    let seq_id_base = base.root_sequence_id.clone();
+    let mut seq_b = base.sequences[&seq_id_base].clone();
+    seq_b.id = "seq-alt-ours".to_string();
+    seq_b.name = "Alt Ours".to_string();
+    let mut seq_c = seq_b.clone();
+    seq_c.id = "seq-alt-theirs".to_string();
+    seq_c.name = "Alt Theirs".to_string();
+    base.sequences.insert(seq_b.id.clone(), seq_b);
+    base.sequences.insert(seq_c.id.clone(), seq_c);
+
+    let clip_id = "clip-video-interview-1".to_string();
+    assert!(base.clips.contains_key(&clip_id));
+
+    let engine = open_engine(dir.path());
+    let main = engine.repo.get_head_branch().unwrap().id;
+    let base_commit = engine.save_version(&base, Some("base".into()), None, None).unwrap();
+
+    let branch = engine.create_branch("theirs", Some(base_commit.commit_id.clone()), None).unwrap();
+    engine.switch_branch(&branch.id).unwrap();
+    let mut theirs = base.clone();
+    theirs.name = "Project Name Theirs".to_string();
+    theirs.root_sequence_id = "seq-alt-theirs".to_string();
+    theirs.sequences.get_mut(&seq_id_base).unwrap().name = "Seq Theirs".to_string();
+    theirs.sequences.get_mut(&seq_id_base).unwrap().fps = 60.0;
+    theirs.clips.get_mut(&clip_id).unwrap().name = "Clip Theirs".to_string();
+    theirs.clips.get_mut(&clip_id).unwrap().label = Some("green".to_string());
+    theirs.clips.get_mut(&clip_id).unwrap().transform.opacity = 0.25;
+    theirs.clips.get_mut(&clip_id).unwrap().display = TimeRange { from: 250.0, to: 4250.0 };
+    let theirs_commit = engine.save_version(&theirs, Some("theirs edits".into()), None, None).unwrap();
+
+    engine.switch_branch(&main).unwrap();
+    let mut ours = base.clone();
+    ours.name = "Project Name Ours".to_string();
+    ours.root_sequence_id = "seq-alt-ours".to_string();
+    ours.sequences.get_mut(&seq_id_base).unwrap().name = "Seq Ours".to_string();
+    ours.sequences.get_mut(&seq_id_base).unwrap().fps = 30.0;
+    ours.clips.get_mut(&clip_id).unwrap().name = "Clip Ours".to_string();
+    ours.clips.get_mut(&clip_id).unwrap().label = Some("blue".to_string());
+    ours.clips.get_mut(&clip_id).unwrap().transform.opacity = 0.90;
+    ours.clips.get_mut(&clip_id).unwrap().display = TimeRange { from: 100.0, to: 3100.0 };
+    engine.save_version(&ours, Some("ours edits".into()), None, None).unwrap();
+
+    let conflict_res = combine(&engine, &theirs_commit.commit_id, None);
+    let conflicts = match conflict_res {
+        octavius_vcs::CombineResult::Conflict { conflicts, .. } => conflicts,
+        octavius_vcs::CombineResult::Success { .. } => panic!("multi-scalar divergence must conflict"),
+    };
+
+    // Every emitted conflict must have a unique id/conflict_id (no multi-scalar collision on same entity).
+    let mut seen_ids = std::collections::HashSet::new();
+    for c in &conflicts {
+        assert_eq!(c.id, c.conflict_id);
+        assert!(seen_ids.insert(c.id.clone()), "duplicate conflict id detected: {}", c.id);
+    }
+
+    // Choose Ours for one field and Theirs for the sibling field on EACH of project, sequence, and clip
+    // (and even split clip.display.from vs clip.display.to and transform.opacity vs label/name).
+    let mut map = ConflictResolutionMap::default();
+    for c in &conflicts {
+        let choice = match c.path.as_str() {
+            "project.name" | "sequence.name" | "clip.name" | "clip.label" | "clip.display.to" => ResolutionChoice::Ours,
+            "project.root_sequence_id" | "sequence.fps" | "clip.display.from" | "clip.transform.opacity" => ResolutionChoice::Theirs,
+            other => panic!("unexpected conflict path: {other}"),
+        };
+        map.choices.insert(c.id.clone(), choice);
+    }
+
+    let resolved_res = combine(&engine, &theirs_commit.commit_id, Some(&map));
+    let merged = match resolved_res {
+        octavius_vcs::CombineResult::Success { merged_project, .. } => merged_project,
+        octavius_vcs::CombineResult::Conflict { .. } => panic!("all multi-scalar conflicts were resolved"),
+    };
+
+    assert_eq!(merged.name, "Project Name Ours");
+    assert_eq!(merged.root_sequence_id, "seq-alt-theirs");
+    assert_eq!(merged.sequences[&seq_id_base].name, "Seq Ours");
+    assert_eq!(merged.sequences[&seq_id_base].fps, 60.0);
+    assert_eq!(merged.clips[&clip_id].name, "Clip Ours");
+    assert_eq!(merged.clips[&clip_id].label.as_deref(), Some("blue"));
+    assert_eq!(merged.clips[&clip_id].transform.opacity, 0.25);
+    assert_eq!(merged.clips[&clip_id].display, TimeRange { from: 250.0, to: 3100.0 });
+    drop(engine);
+
+    let engine2 = open_engine(dir.path());
+    let reopened = engine2.load_active_project().unwrap();
+    assert_eq!(reopened.name, "Project Name Ours");
+    assert_eq!(reopened.root_sequence_id, "seq-alt-theirs");
+    assert_eq!(reopened.sequences[&seq_id_base].name, "Seq Ours");
+    assert_eq!(reopened.sequences[&seq_id_base].fps, 60.0);
+    assert_eq!(reopened.clips[&clip_id].name, "Clip Ours");
+    assert_eq!(reopened.clips[&clip_id].label.as_deref(), Some("blue"));
+    assert_eq!(reopened.clips[&clip_id].transform.opacity, 0.25);
+    assert_eq!(reopened.clips[&clip_id].display, TimeRange { from: 250.0, to: 3100.0 });
+    let _unused: Option<Sequence> = None;
 }
 
