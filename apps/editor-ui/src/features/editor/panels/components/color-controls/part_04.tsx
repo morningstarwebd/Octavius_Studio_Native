@@ -31,6 +31,19 @@ export const AmountSlider: React.FC<AmountSliderProps> = ({
     }
   }, [value]);
 
+  // Global safety net: pointer capture lost => end the gesture cleanly
+  // (batch + flag) and never leave the slider stuck in "dragging".
+  useEffect(() => {
+    if (!isDragging) return;
+    const handlePointerCancel = () => {
+      isDraggingRef.current = false;
+      setIsDragging(false);
+      endEffectDrag("amount slider interrupted");
+    };
+    window.addEventListener("pointercancel", handlePointerCancel);
+    return () => window.removeEventListener("pointercancel", handlePointerCancel);
+  }, [isDragging]);
+
   // Unmount mid-drag must not leak the gesture (batch + flag).
   useEffect(() => {
     return () => {

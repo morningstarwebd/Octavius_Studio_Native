@@ -253,6 +253,20 @@ export function usePointerDrag<T>(
       }
     };
 
+    const handleCancel = (e: PointerEvent) => {
+      // Touch interrupted (OS gesture, pointer leaves window, power button).
+      // Without this the shared primitive pins `isStarted=true` and the window
+      // keeps swallowing pointermove forever.
+      const data = infoRef.current.initialEvent ? getData(e) : undefined;
+      if (infoRef.current.dragging && data !== undefined) {
+        onEnd?.(data);
+      }
+      infoRef.current.dragging = false;
+      setDragState(undefined);
+      setIsDragging(false);
+      setIsStarted(false);
+    };
+
     const handleUp = (e: PointerEvent) => {
       const data = getData(e);
       if (infoRef.current.dragging) {
@@ -270,10 +284,12 @@ export function usePointerDrag<T>(
 
     document.addEventListener("pointermove", handleMove);
     document.addEventListener("pointerup", handleUp);
+    document.addEventListener("pointercancel", handleCancel);
 
     return () => {
       document.removeEventListener("pointermove", handleMove);
       document.removeEventListener("pointerup", handleUp);
+      document.removeEventListener("pointercancel", handleCancel);
     };
   }, [isStarted]);
 
@@ -282,7 +298,16 @@ export function usePointerDrag<T>(
       setDragState(state);
       setIsStarted(true);
       setIsDragging(true);
-      infoRef.current.dragging = true;
+      // Initialize a complete gesture record — the first `deltaX/deltaY` read
+      // after this call measured from a stale origin otherwise. Programmatic
+      // starts carry no pointer position; zero is the honest origin.
+      const now = Date.now();
+      infoRef.current = {
+        x: 0,
+        y: 0,
+        startedAt: now,
+        dragging: true,
+      };
     },
     [setDragState, setIsStarted, setIsDragging]
   );
