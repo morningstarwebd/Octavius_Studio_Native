@@ -135,8 +135,6 @@ struct DiagReached {
     evaluation_exit: bool,
     renderer_enter: bool,
     renderer_exit: bool,
-    gpu_enter: bool,
-    gpu_exit: bool,
     encoder_enter: bool,
     encoder_exit: bool,
     runtime_exit: bool,
@@ -164,11 +162,6 @@ impl DiagReached {
             check(self.renderer_exit)
         );
         tracing::info!(
-            "GPU        {} {}",
-            check(self.gpu_enter),
-            check(self.gpu_exit)
-        );
-        tracing::info!(
             "Encoder    {} {}",
             check(self.encoder_enter),
             check(self.encoder_exit)
@@ -187,12 +180,8 @@ impl DiagReached {
             Some("Evaluation â†’ Renderer")
         } else if !self.renderer_exit {
             Some("Renderer (internal)")
-        } else if !self.gpu_enter {
-            Some("Renderer â†’ GPU")
-        } else if !self.gpu_exit {
-            Some("GPU (internal)")
         } else if !self.encoder_enter {
-            Some("GPU/Renderer â†’ Encoder")
+            Some("Renderer â†’ Encoder")
         } else if !self.encoder_exit {
             Some("Encoder (internal)")
         } else if !self.runtime_exit {
@@ -226,11 +215,12 @@ pub(crate) async fn run_export_pipeline(
     diagnostic: bool,
     lifecycle: Arc<LifecycleManager>,
 ) -> anyhow::Result<()> {
-    // Set per-job diagnostic mode
+    // Unconditional set (not set-true-if-diag): a previous diagnostic job must
+    // not leak process-global diag mode into this job.
     if diagnostic {
-        export_diag::set_diagnostic_per_job(true);
         tracing::info!("[DIAG] Per-job diagnostic mode enabled for job {}", job_id);
     }
+    export_diag::set_diagnostic_per_job(diagnostic);
 
     // â”€â”€â”€ Phase 0 fixture capture (diagnostic, opt-in) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     // When NER_DUMP_SNAPSHOT is set, serialize the RAW incoming snapshot to
@@ -1141,6 +1131,9 @@ pub(crate) async fn run_export_pipeline(
 
     // Print DIAGNOSTIC SUMMARY
     diag_reached.print_summary(&job_id);
+    // Diag reachability is per-job; clear the process-global flag so a later
+    // non-diagnostic job never inherits diag logging.
+    export_diag::set_diagnostic_per_job(false);
 
     info!("Rendered {} frames", encoder.frame_count());
 

@@ -164,9 +164,9 @@ pub async fn run_export_job(
         matte_provider,
     } = input;
 
-    if diagnostic {
-        crate::export_diag::set_diagnostic_per_job(true);
-    }
+    // Unconditional set (not set-true-if-diag): a previous diagnostic job must
+    // not leak process-global diag mode into this job.
+    crate::export_diag::set_diagnostic_per_job(diagnostic);
 
     // Matte staging is verified before any output is created: a job whose
     // matte data is missing or incomplete fails loudly here instead of writing
