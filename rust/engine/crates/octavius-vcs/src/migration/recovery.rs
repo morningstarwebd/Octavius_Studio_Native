@@ -150,6 +150,57 @@ pub fn recover_interrupted_migration(project_dir: &Path) -> io::Result<Migration
         }
     }
 
+    // Boundaries 1-10: incomplete migration — restore is safe ONLY if no durable
+    // refs publication landed AND the evidence journal is readable. Any I/O failure
+    // or unreadable evidence is fail-closed: refuse to wipe, keep the state intact.
+    let migration_tx = "migration_v1_to_v2";
+    let before_ev = match crate::transaction::read_before_evidence(&root, migration_tx) {
+        Ok(ev) => ev,
+        Err(e) => {
+            let msg = format!(
+                "RecoveryRequired: migration recovery refused to wipe the repository: the refs evidence journal is unreadable: {e}. \
+                 The repository is blocked pending manual reconciliation."
+            );
+            return Err(refuse_migration_with_recovery_required(&root, migration_tx, msg));
+        }
+    };
+    let cur_manifest = RefsManifest::load(&root).ok();
+    let restore_is_safe = match (&before_ev, &cur_manifest) {
+        (None, _) => true,
+        (Some(ev), Some(cur)) => {
+            let prepared = match crate::transaction::read_prepared_payload(&root, migration_tx) {
+                Ok(p) => p,
+                Err(e) => {
+                    let msg = format!(
+                        "RecoveryRequired: migration recovery refused to wipe the repository: the prepared-evidence payload is unreadable: {e}. \
+                         The repository is blocked pending manual reconciliation."
+                    );
+                    return Err(refuse_migration_with_recovery_required(&root, migration_tx, msg));
+                }
+            };
+            matches!(
+                crate::transaction::classify_refs_publication(
+                    Some(ev),
+                    prepared.as_ref(),
+                    cur,
+                ),
+                Ok(crate::transaction::RefsPublicationClassification::NotPublished)
+            )
+        }
+        (Some(_), None) => false,
+    };
+    if !restore_is_safe {
+        let observed = cur_manifest
+            .as_ref()
+            .map(|m| format!("generation={}", m.generation))
+            .unwrap_or_else(|| "unreadable".to_string());
+        let msg = format!(
+            "RecoveryRequired: migration recovery refused to wipe the repository: a durable refs publication landed (current refs manifest: {observed}). \
+             The repository is blocked pending manual reconciliation; do not retry blindly."
+        );
+        return Err(refuse_migration_with_recovery_required(&root, migration_tx, msg));
+    }
+
     // Boundaries 1-10: Incomplete migration, restore from backup if valid
     if marker.backup_path.exists() && marker.backup_path.join(REPO_META_FILE).exists() {
         // Clean out partially written state in root while preserving lock
@@ -178,4 +229,45 @@ pub fn recover_interrupted_migration(project_dir: &Path) -> io::Result<Migration
         }
         Ok(MigrationRecoveryOutcome::RestoredSourceVersion(marker.source_version))
     }
+}
+
+/// Attempts to record a `RecoveryRequired` event for `migration_tx` without fabricating
+/// a sequence number on journal read failure, and preserves any journal read/append error
+/// in the returned `io::Error` rather than swallowing it to stderr only.
+pub(crate) fn refuse_migration_with_recovery_required(
+    root: &Path,
+    migration_tx: &str,
+    mut msg: String,
+) -> io::Error {
+    match crate::transaction::TransactionEvent::read_journal(root, migration_tx)
+        .map(|ev| ev.last().map(|e| e.seq + 1).unwrap_or(2))
+    {
+        Ok(seq) => {
+            if let Err(append_err) = crate::transaction::TransactionEvent::append(
+                root,
+                &crate::transaction::TransactionEvent::new(
+                    seq,
+                    migration_tx,
+                    crate::transaction::TransactionEventKind::RecoveryRequired,
+                    None,
+                    None,
+                    Some(msg.clone()),
+                ),
+            ) {
+                eprintln!("octavius-vcs: journal append for RecoveryRequired failed: {append_err}");
+                msg.push_str(&format!(
+                    "; additionally, journal append for RecoveryRequired failed: {append_err}"
+                ));
+            }
+        }
+        Err(seq_err) => {
+            eprintln!(
+                "octavius-vcs: migration recovery refusal journal read failed ({seq_err}); refusal stands, journal not modified."
+            );
+            msg.push_str(&format!(
+                "; additionally, migration recovery refusal journal read failed: {seq_err} (journal not modified)"
+            ));
+        }
+    }
+    io::Error::new(io::ErrorKind::Other, msg)
 }

@@ -69,9 +69,15 @@ fn test_keyframe_full_lifecycle_merge_restore_restart() {
     let dir = tempdir().unwrap();
     let proj_id = "test_keyframe_lifecycle";
     let engine = VcsEngine::open_or_init(dir.path(), proj_id).unwrap();
+    let working_file = dir.path().join(format!("{proj_id}.octavius"));
 
     let mut base_proj = create_test_project("kf_lifecycle");
     base_proj.id = proj_id.to_string();
+    std::fs::write(
+        &working_file,
+        octavius_format::encode_project_file(&base_proj).expect("encode"),
+    )
+    .expect("write working file");
 
     let clip_id = "clip-video-interview-1";
     let kf_custom = json!({

@@ -21,6 +21,13 @@ pub enum TransactionEventKind {
     Abandoned,
     CompensationStarted,
     CompensationCompleted,
+    RefsPublished,
+    RefsTransitionPrepared,
+    RefsTransitionApplied,
+    RefsBeforeEvidence,
+    WorkingFileStaged,
+    WorkingFileSwapped,
+    Verified,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -34,6 +41,12 @@ pub struct TransactionEvent {
     pub compensated_by_txn_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Explicit typed payload. `RefsTransitionPrepared`/`RefsTransitionApplied`
+    /// carry evidence here (target_manifest_hash, target_generation,
+    /// target_updated_by_txn, transitions list). Schema-additive and
+    /// backward compatible.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<serde_json::Value>,
     pub timestamp_ms: i64,
 }
 
@@ -57,8 +70,15 @@ impl TransactionEvent {
             compensates_txn_id,
             compensated_by_txn_id,
             note,
+            payload: None,
             timestamp_ms,
         }
+    }
+
+    /// Sets the typed event payload (builder for breadcrumbs).
+    pub fn with_payload(mut self, payload: serde_json::Value) -> Self {
+        self.payload = Some(payload);
+        self
     }
 
     /// Path to this transaction's event journal.
@@ -68,6 +88,18 @@ impl TransactionEvent {
 
     /// Appends an event to the journal, immediately flushing and syncing to disk.
     pub fn append(repo_root: &Path, event: &TransactionEvent) -> io::Result<()> {
+        #[cfg(test)]
+        if test_faults::take_append_failure(repo_root, event.kind) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!(
+                    "injected {:?} journal append failure at {:?}",
+                    event.kind,
+                    Self::journal_file_path(repo_root, &event.txn_id)
+                ),
+            ));
+        }
+
         let dir = repo_root.join("transactions");
         fs::create_dir_all(&dir)?;
 
@@ -93,6 +125,17 @@ impl TransactionEvent {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("Invalid txn_id '{txn_id}': path traversal characters rejected"),
+            ));
+        }
+
+        #[cfg(test)]
+        if test_faults::take_read_journal_failure(repo_root) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "injected journal read failure at {:?}",
+                    Self::journal_file_path(repo_root, txn_id)
+                ),
             ));
         }
 
@@ -142,5 +185,53 @@ impl TransactionEvent {
         }
 
         Ok(events)
+    }
+}
+
+/// Test-only fault seam for `TransactionEvent::append` and `TransactionEvent::read_journal`.
+/// Per-root, single-shot, parallel-test isolated. Compiled only under `#[cfg(test)]`.
+#[cfg(test)]
+pub(crate) mod test_faults {
+    use super::TransactionEventKind;
+    use std::path::Path;
+    use std::sync::Mutex;
+
+    static APPEND_FAILS: Mutex<Vec<(String, TransactionEventKind)>> = Mutex::new(Vec::new());
+    static READ_FAILS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    pub fn arm_append_failure(repo_root: &Path, kind: TransactionEventKind) {
+        APPEND_FAILS
+            .lock()
+            .unwrap()
+            .push((repo_root.to_string_lossy().into_owned(), kind));
+    }
+
+    pub fn take_append_failure(repo_root: &Path, kind: TransactionEventKind) -> bool {
+        let mut guard = APPEND_FAILS.lock().unwrap();
+        let target = repo_root.to_string_lossy().into_owned();
+        if let Some(pos) = guard.iter().position(|(r, k)| r == &target && *k == kind) {
+            guard.remove(pos);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn arm_read_journal_failure(repo_root: &Path) {
+        READ_FAILS
+            .lock()
+            .unwrap()
+            .push(repo_root.to_string_lossy().into_owned());
+    }
+
+    pub fn take_read_journal_failure(repo_root: &Path) -> bool {
+        let mut guard = READ_FAILS.lock().unwrap();
+        let target = repo_root.to_string_lossy().into_owned();
+        if let Some(pos) = guard.iter().position(|r| r == &target) {
+            guard.remove(pos);
+            true
+        } else {
+            false
+        }
     }
 }

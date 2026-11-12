@@ -275,62 +275,11 @@ pub fn resolve_merge_conflicts(
         };
         match apply_project_scope_resolution(&mut resolved, side, conflict) {
             ScopeOutcome::Applied => continue,
-            ScopeOutcome::NotProjectScope => {}
             ScopeOutcome::Unsupported => {
                 return Err(ResolutionError::UnsupportedResolutionScope(
                     conflict.id.clone(),
                     conflict.path.clone(),
                 ))
-            }
-        }
-        match choice {
-            ResolutionChoice::Theirs => {
-                match conflict.entity_type.as_str() {
-                    "track" => {
-                        if let Some(t) = theirs.tracks.get(&conflict.entity_id) {
-                            resolved.tracks.insert(conflict.entity_id.clone(), t.clone());
-                        } else {
-                            resolved.tracks.remove(&conflict.entity_id);
-                        }
-                    }
-                    "clip" => {
-                        if let Some(c) = theirs.clips.get(&conflict.entity_id) {
-                            resolved.clips.insert(conflict.entity_id.clone(), c.clone());
-                        } else {
-                            resolved.clips.remove(&conflict.entity_id);
-                        }
-                    }
-                    _ => {
-                        return Err(ResolutionError::UnsupportedResolutionScope(
-                            conflict.id.clone(),
-                            conflict.path.clone(),
-                        ))
-                    }
-                }
-            }
-            ResolutionChoice::Ours => {
-                match conflict.entity_type.as_str() {
-                    "track" => {
-                        if let Some(t) = ours.tracks.get(&conflict.entity_id) {
-                            resolved.tracks.insert(conflict.entity_id.clone(), t.clone());
-                        } else {
-                            resolved.tracks.remove(&conflict.entity_id);
-                        }
-                    }
-                    "clip" => {
-                        if let Some(c) = ours.clips.get(&conflict.entity_id) {
-                            resolved.clips.insert(conflict.entity_id.clone(), c.clone());
-                        } else {
-                            resolved.clips.remove(&conflict.entity_id);
-                        }
-                    }
-                    _ => {
-                        return Err(ResolutionError::UnsupportedResolutionScope(
-                            conflict.id.clone(),
-                            conflict.path.clone(),
-                        ))
-                    }
-                }
             }
         }
     }

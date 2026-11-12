@@ -107,6 +107,8 @@ fn preview_and_restore_read_chunked_storage() {
     let dir = tempdir().unwrap();
     let fixture = create_test_project("chunk_preview");
     let engine = VcsEngine::open_or_init(dir.path(), "chunk_preview").unwrap();
+    let working_file = dir.path().join("chunk_preview.octavius");
+    std::fs::write(&working_file, octavius_format::encode_project_file(&fixture).unwrap()).unwrap();
     let v1 = engine.save_version(&fixture, Some("v1".into()), None, None).unwrap();
     let mut v2 = fixture.clone();
     v2.timeline_markers[0].label = "ChunkedLabel".into();

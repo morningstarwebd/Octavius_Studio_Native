@@ -23,11 +23,6 @@ fn setup_conflict_repository(dir: &std::path::Path) -> (String, u64) {
     let before_hash = sha256_hex(before_bytes);
     std::fs::write(&working_file, before_bytes).unwrap();
 
-    // Step 8 was published to target_gen
-    let mut target_manifest = manifest.clone();
-    target_manifest.generation = target_gen;
-    target_manifest.save(&engine.repo.root, Some(initial_gen)).unwrap();
-
     let txn_id = "tx_missing_staging_isolated".to_string();
     let intent = TransactionIntent {
         id: txn_id.clone(),
@@ -64,9 +59,83 @@ fn setup_conflict_repository(dir: &std::path::Path) -> (String, u64) {
     let ev1 = TransactionEvent::new(1, &txn_id, TransactionEventKind::Pending, None, None, None);
     TransactionEvent::append(&engine.repo.root, &ev1).unwrap();
 
+    // Evidence chain for a crashed, fully-journaled publication: before-image
+    // evidence and prepared target evidence, journaled in the funnel order,
+    // then the publication save.
+    use octavius_vcs::transaction::refs_publication::{refs_transition_id, RefsBeforeEvidence};
+    let before_evidence = RefsBeforeEvidence::from_manifest(&manifest).expect("evidence");
+    RefsBeforeEvidence::journal(&engine.repo.root, &txn_id, &before_evidence).expect("evidence journal");
+
+    let mut target_manifest = manifest.clone();
+    target_manifest.generation = target_gen;
+    target_manifest.updated_by_txn = Some(txn_id.to_string());
+    let target_manifest_hash = target_manifest.canonical_hash().expect("target hash");
+
+    let seq = {
+        let events = TransactionEvent::read_journal(&engine.repo.root, &txn_id).unwrap();
+        events.last().map(|e| e.seq + 1).unwrap_or(2)
+    };
+    TransactionEvent::append(
+        &engine.repo.root,
+        &TransactionEvent::new(seq, &txn_id, TransactionEventKind::RefsTransitionPrepared, None, None, None)
+            .with_payload(serde_json::json!({
+                "target_manifest_hash": target_manifest_hash,
+                "target_generation": target_gen,
+                "target_updated_by_txn": txn_id,
+                "transitions": [{
+                    "transition_id": refs_transition_id(),
+                    "transition_index": 0,
+                    "op": "save_version",
+                    "ref": {"scope": "whole_manifest"},
+                    "before": manifest.to_value(),
+                    "after": target_manifest.to_value(),
+                }],
+            })),
+    )
+    .unwrap();
+
+    // Step 8 was published to target_gen — publication happened, no breadcrumbs after it.
+    target_manifest.save(&engine.repo.root, Some(initial_gen)).unwrap();
+
     (txn_id, target_gen)
 }
 
+#[test]
+fn test_abandon_conflict_refuses_to_overwrite_drifted_refs_state() {
+    let dir = tempdir().unwrap();
+    let (txn_id, target_gen) = setup_conflict_repository(dir.path());
+
+    let engine = VcsEngine::open_or_init(dir.path(), "proj_conflict_iso").unwrap();
+    assert_eq!(TransactionManager::load_view(&engine.repo.root, &txn_id).unwrap().status, TransactionStatus::Conflict);
+
+    // An independent publication lands after the conflict was journaled: the crash
+    // evidence can no longer classify this manifest as this transaction's before/target.
+    let manifest = RefsManifest::load(&engine.repo.root).unwrap();
+    let mut bumped = manifest.clone();
+    bumped.generation += 1; // manifest was at target_gen; now at target_gen + 1
+    bumped.updated_by_txn = Some("unrelated-prepublication".to_string());
+    bumped.save(&engine.repo.root, Some(target_gen)).unwrap();
+
+    let result = TransactionManager::abandon_conflict(&engine.repo, &txn_id);
+    assert!(
+        result.is_err(),
+        "abandon must refuse a refs state it cannot attribute to the conflicted transaction"
+    );
+
+    let view = TransactionManager::load_view(&engine.repo.root, &txn_id).unwrap();
+    assert_eq!(
+        view.status,
+        TransactionStatus::RecoveryRequired,
+        "abandon refusal must mark the transaction RecoveryRequired"
+    );
+    assert!(view.status.blocks_mutations());
+
+    let manifest_after = RefsManifest::load(&engine.repo.root).unwrap();
+    assert_eq!(
+        manifest_after.generation, target_gen + 1,
+        "the unrelated publication must remain in place; abandon must never rewind refs"
+    );
+}
 #[test]
 fn test_missing_staging_enters_persistent_conflict_and_blocks_mutations() {
     let dir = tempdir().unwrap();

@@ -70,11 +70,41 @@ fn run_crash_boundary_scenario(boundary: &str) {
     assert_eq!(open_res.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
 
     // 2. Recovery deterministically handles interrupted migration
-    let recovery = Repository::recover_interrupted_migration(&proj_dir).unwrap();
+    let recovery = Repository::recover_interrupted_migration(&proj_dir);
     if boundary == "b11_after_schema_pub" {
-        assert_eq!(recovery, MigrationRecoveryOutcome::CompletedTargetVersion(2));
+        assert_eq!(recovery.unwrap(), MigrationRecoveryOutcome::CompletedTargetVersion(2));
+    } else if boundary == "b8_during_reflog_rewrite"
+        || boundary == "b9_after_ledger"
+        || boundary == "b10_before_schema_pub"
+    {
+        // The refs rewrite landed durably (after b7). Recovery must NOT wipe it:
+        // the repository is blocked pending manual reconciliation. The refs image
+        // and the evidence journal are preserved for that reconciliation.
+        assert!(
+            recovery.is_err(),
+            "recovery over a durable refs-publication must refuse the backup-restore wipe"
+        );
+
+        let refs_path = proj_dir.join(".octavius-vcs").join("refs.json");
+        let refs_after = std::fs::read_to_string(&refs_path).expect("refs manifest must survive refusal");
+        assert!(!refs_after.is_empty(), "refs manifest must be preserved on refusal");
+
+        let j = std::fs::read_to_string(proj_dir.join(".octavius-vcs").join("transactions").join("migration_v1_to_v2.events.jsonl"))
+            .expect("migration journal must be preserved on refusal");
+        assert!(j.contains("recovery_required"), "journal must carry RecoveryRequired after refusal");
+
+        // Open still fails closed.
+        assert!(Repository::open(&proj_dir).is_err(), "open must remain refused after refusal");
+
+        // The migration.active marker must be preserved — recovery refused to
+        // wipe, and the boot-time gate must still hold.
+        assert!(
+            octavius_vcs::migration::has_active_migration(&proj_dir.join(".octavius-vcs")),
+            "migration.active marker must remain present after recovery refusal"
+        );
+        return;
     } else {
-        assert_eq!(recovery, MigrationRecoveryOutcome::RestoredSourceVersion(1));
+        assert_eq!(recovery.unwrap(), MigrationRecoveryOutcome::RestoredSourceVersion(1));
     }
 
     // 3. Fresh process reopen succeeds

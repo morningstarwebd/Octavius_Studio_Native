@@ -30,8 +30,6 @@ use octavius_core::model::{FontData, MediaAsset, Project, ProjectFolder, Timelin
 pub(super) enum ScopeOutcome {
     /// The chosen side was applied to the merged candidate.
     Applied,
-    /// Not project-scoped; caller falls back to the track/clip arms.
-    NotProjectScope,
     /// No correct application exists — caller must not publish.
     Unsupported,
 }
@@ -263,17 +261,86 @@ pub(super) fn apply_project_scope_resolution(
     // (e.g. merged transform / applied_effects stack on the same clip).
     // The safe contract is refusal — publication never happens — which the
     // resolution invariant (apply correctly or publish nothing) requires.
-    if ety == "track" || ety == "clip" {
-        if matches!(path,
+    if ety == "track" {
+        if matches!(
+            path,
+            "track.hidden" | "track.paired_track_id" | "track.track_type" | "track.group"
+        ) {
+            return ScopeOutcome::Unsupported;
+        }
+        if path == "track" {
+            match side.tracks.get(&conflict.entity_id).cloned() {
+                Some(t) => { resolved.tracks.insert(conflict.entity_id.clone(), t); }
+                None => { resolved.tracks.remove(&conflict.entity_id); }
+            }
+            return ScopeOutcome::Applied;
+        }
+        let Some(target) = resolved.tracks.get_mut(&conflict.entity_id) else {
+            return ScopeOutcome::Unsupported;
+        };
+        let Some(s) = side.tracks.get(&conflict.entity_id) else {
+            return ScopeOutcome::Unsupported;
+        };
+        match path {
+            "track.name" => { target.name = s.name.clone(); ScopeOutcome::Applied }
+            "track.order" => { target.order = s.order; ScopeOutcome::Applied }
+            "track.locked" => { target.locked = s.locked; ScopeOutcome::Applied }
+            "track.muted" => { target.muted = s.muted; ScopeOutcome::Applied }
+            _ => ScopeOutcome::Unsupported,
+        }
+    } else if ety == "clip" {
+        if matches!(
+            path,
             "clip.clip_type" | "clip.keyframe_ids" | "clip.metadata"
             | "clip.is_merged" | "clip.merged_clip_data"
             | "clip.source_fps" | "clip.source_duration"
             | "clip.insertion_in" | "clip.insertion_out"
-            | "track.hidden" | "track.paired_track_id" | "track.track_type" | "track.group"
         ) {
             return ScopeOutcome::Unsupported;
         }
-        return ScopeOutcome::NotProjectScope;
+        if path == "clip" {
+            match side.clips.get(&conflict.entity_id).cloned() {
+                Some(c) => { resolved.clips.insert(conflict.entity_id.clone(), c); }
+                None => { resolved.clips.remove(&conflict.entity_id); }
+            }
+            return ScopeOutcome::Applied;
+        }
+        let Some(target) = resolved.clips.get_mut(&conflict.entity_id) else {
+            return ScopeOutcome::Unsupported;
+        };
+        let Some(s) = side.clips.get(&conflict.entity_id) else {
+            return ScopeOutcome::Unsupported;
+        };
+        match path {
+            "clip.name" => { target.name = s.name.clone(); ScopeOutcome::Applied }
+            "clip.asset_id" => { target.asset_id = s.asset_id.clone(); ScopeOutcome::Applied }
+            "clip.label" => { target.label = s.label.clone(); ScopeOutcome::Applied }
+            "clip.link_group_id" => { target.link_group_id = s.link_group_id.clone(); ScopeOutcome::Applied }
+            "clip.track_id" => { target.track_id = s.track_id.clone(); ScopeOutcome::Applied }
+            "clip.display" => { target.display = s.display.clone(); ScopeOutcome::Applied }
+            "clip.display.from" => { target.display.from = s.display.from; ScopeOutcome::Applied }
+            "clip.display.to" => { target.display.to = s.display.to; ScopeOutcome::Applied }
+            "clip.trim" => { target.trim = s.trim.clone(); ScopeOutcome::Applied }
+            "clip.trim.from" => { target.trim.from = s.trim.from; ScopeOutcome::Applied }
+            "clip.trim.to" => { target.trim.to = s.trim.to; ScopeOutcome::Applied }
+            "clip.transform.position.x" => { target.transform.x = s.transform.x; ScopeOutcome::Applied }
+            "clip.transform.position.y" => { target.transform.y = s.transform.y; ScopeOutcome::Applied }
+            "clip.transform.scale.x" => { target.transform.scale_x = s.transform.scale_x; ScopeOutcome::Applied }
+            "clip.transform.scale.y" => { target.transform.scale_y = s.transform.scale_y; ScopeOutcome::Applied }
+            "clip.transform.rotation" => { target.transform.rotate = s.transform.rotate; ScopeOutcome::Applied }
+            "clip.transform.opacity" => { target.transform.opacity = s.transform.opacity; ScopeOutcome::Applied }
+            "clip.transform.flip_x" => { target.transform.flip_x = s.transform.flip_x; ScopeOutcome::Applied }
+            "clip.transform.flip_y" => { target.transform.flip_y = s.transform.flip_y; ScopeOutcome::Applied }
+            "clip.transform.anchor_x" => { target.transform.anchor_x = s.transform.anchor_x; ScopeOutcome::Applied }
+            "clip.transform.anchor_y" => { target.transform.anchor_y = s.transform.anchor_y; ScopeOutcome::Applied }
+            "clip.is_rotoscope_subject" => { target.is_rotoscope_subject = s.is_rotoscope_subject; ScopeOutcome::Applied }
+            "clip.rotoscope_source_track_id" => { target.rotoscope_source_track_id = s.rotoscope_source_track_id.clone(); ScopeOutcome::Applied }
+            "clip.rotoscope_matte_set_id" => { target.rotoscope_matte_set_id = s.rotoscope_matte_set_id.clone(); ScopeOutcome::Applied }
+            "clip.rotoscope_matte_version" => { target.rotoscope_matte_version = s.rotoscope_matte_version; ScopeOutcome::Applied }
+            "clip.rotoscope_matte_quality" => { target.rotoscope_matte_quality = s.rotoscope_matte_quality.clone(); ScopeOutcome::Applied }
+            _ => ScopeOutcome::Unsupported,
+        }
+    } else {
+        ScopeOutcome::Unsupported
     }
-    ScopeOutcome::Unsupported
 }

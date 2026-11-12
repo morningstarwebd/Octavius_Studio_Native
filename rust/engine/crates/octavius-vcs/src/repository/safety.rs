@@ -1,4 +1,4 @@
-//! Safety reference management conforming to §10.1, §10.6.
+//! Safety reference management conforming to Â§10.1, Â§10.6.
 
 use super::refs_manifest::{RefsManifest, SafetyRef};
 use super::Repository;
@@ -13,6 +13,8 @@ pub fn create_safety_ref(
     commit_id: &str,
     reason: &str,
     expires_at: Option<i64>,
+    tx_id: Option<&str>,
+    evidence: Option<&crate::transaction::RefsBeforeEvidence>,
 ) -> io::Result<SafetyRef> {
     if commit_id.len() != 64 {
         return Err(io::Error::new(
@@ -31,25 +33,41 @@ pub fn create_safety_ref(
         ));
     }
 
-    let mut manifest = RefsManifest::load(repo_root)?;
+    let manifest = RefsManifest::load(repo_root)?;
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i64;
 
-    let sref = SafetyRef {
-        commit: commit_id.to_string(),
-        reason: reason.to_string(),
-        created_at: now_ms,
-        expires_at,
-    };
+    let sref = SafetyRef::manual(commit_id.to_string(), reason.to_string(), now_ms, expires_at);
 
-    let old_gen = manifest.generation;
-    manifest.generation += 1;
-    manifest.safety.insert(name.to_string(), sref.clone());
-    manifest.save(repo_root, Some(old_gen))?;
+    let transitions = vec![crate::transaction::RefsTransition {
+        transition_id: crate::transaction::refs_transition_id(),
+        transition_index: 0,
+        op: "safety_pin_create".to_string(),
+        r#ref: serde_json::json!({ "kind": "safety_pin", "pin_id": name }),
+        before: serde_json::json!({ "absent": true }),
+        after: serde_json::json!({
+            "pin_id": name,
+            "commit_id": commit_id,
+            "reason": reason,
+            "created_at": now_ms,
+            "expires_at": expires_at,
+        }),
+    }];
+    let sref_clone = sref.clone();
+    crate::transaction::refs_publication::publish_refs_transitions_path(
+        repo_root,
+        tx_id.unwrap_or("untracked_safety_create"),
+        manifest,
+        transitions,
+        evidence,
+        |m| {
+            m.safety.insert(name.to_string(), sref_clone);
+        },
+    )?;
 
-    let _ = crate::repository::reflog::append_safety_reflog(
+    crate::repository::reflog::append_safety_reflog(
         repo_root,
         name,
         &ReflogEntry {
@@ -59,7 +77,7 @@ pub fn create_safety_ref(
             action: "safety_create".to_string(),
             message: Some(reason.to_string()),
         },
-    );
+    )?;
 
     Ok(sref)
 }
@@ -69,6 +87,8 @@ pub fn move_safety_ref(
     name: &str,
     new_commit_id: &str,
     reason: &str,
+    tx_id: Option<&str>,
+    evidence: Option<&crate::transaction::RefsBeforeEvidence>,
 ) -> io::Result<SafetyRef> {
     if new_commit_id.len() != 64 {
         return Err(io::Error::new(
@@ -87,31 +107,55 @@ pub fn move_safety_ref(
         ));
     }
 
-    let mut manifest = RefsManifest::load(repo_root)?;
-    let old_commit = {
-        let existing = manifest.safety.get_mut(name).ok_or_else(|| {
+    let manifest = RefsManifest::load(repo_root)?;
+    let old_commit = manifest
+        .safety
+        .get(name)
+        .map(|s| s.commit.clone())
+        .ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
                 format!("Safety reference '{name}' not found"),
             )
         })?;
-        let old = existing.commit.clone();
-        existing.commit = new_commit_id.to_string();
-        existing.reason = reason.to_string();
-        old
+    let before_pin = manifest.safety.get(name).cloned();
+    let updated = {
+        let mut e = before_pin.clone().expect("checked above");
+        e.commit = new_commit_id.to_string();
+        e.reason = reason.to_string();
+        e
     };
-
-    let updated = manifest.safety.get(name).unwrap().clone();
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i64;
 
-    let old_gen = manifest.generation;
-    manifest.generation += 1;
-    manifest.save(repo_root, Some(old_gen))?;
+    let transitions = vec![crate::transaction::RefsTransition {
+        transition_id: crate::transaction::refs_transition_id(),
+        transition_index: 0,
+        op: "safety_pin_move".to_string(),
+        r#ref: serde_json::json!({ "kind": "safety_pin", "pin_id": name }),
+        before: serde_json::json!({ "pin_id": name, "commit_id": old_commit }),
+        after: serde_json::json!({
+            "pin_id": name,
+            "commit_id": new_commit_id,
+            "reason": reason,
+            "created_at": now_ms,
+        }),
+    }];
+    let updated_clone = updated.clone();
+    crate::transaction::refs_publication::publish_refs_transitions_path(
+        repo_root,
+        tx_id.unwrap_or("untracked_safety_move"),
+        manifest,
+        transitions,
+        evidence,
+        |m| {
+            m.safety.insert(name.to_string(), updated_clone);
+        },
+    )?;
 
-    let _ = crate::repository::reflog::append_safety_reflog(
+    crate::repository::reflog::append_safety_reflog(
         repo_root,
         name,
         &ReflogEntry {
@@ -121,23 +165,49 @@ pub fn move_safety_ref(
             action: "safety_move".to_string(),
             message: Some(reason.to_string()),
         },
-    );
+    )?;
 
     Ok(updated)
 }
 
-pub fn delete_safety_ref(repo_root: &Path, name: &str) -> io::Result<()> {
-    let mut manifest = RefsManifest::load(repo_root)?;
-    if let Some(removed) = manifest.safety.remove(name) {
+pub fn delete_safety_ref(
+    repo_root: &Path,
+    name: &str,
+    tx_id: Option<&str>,
+    evidence: Option<&crate::transaction::RefsBeforeEvidence>,
+) -> io::Result<()> {
+    let manifest = RefsManifest::load(repo_root)?;
+    if let Some(removed) = manifest.safety.get(name).cloned() {
         let now_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as i64;
-        let old_gen = manifest.generation;
-        manifest.generation += 1;
-        manifest.save(repo_root, Some(old_gen))?;
 
-        let _ = crate::repository::reflog::append_safety_reflog(
+        let transitions = vec![crate::transaction::RefsTransition {
+            transition_id: crate::transaction::refs_transition_id(),
+            transition_index: 0,
+            op: "safety_pin_delete".to_string(),
+            r#ref: serde_json::json!({ "kind": "safety_pin", "pin_id": name }),
+            before: serde_json::json!({
+                "pin_id": name,
+                "commit_id": removed.commit,
+                "reason": removed.reason,
+                "created_at": removed.created_at,
+            }),
+            after: serde_json::json!({ "absent": true }),
+        }];
+        crate::transaction::refs_publication::publish_refs_transitions_path(
+            repo_root,
+            tx_id.unwrap_or("untracked_safety_delete"),
+            manifest,
+            transitions,
+            evidence,
+            |m| {
+                m.safety.remove(name);
+            },
+        )?;
+
+        crate::repository::reflog::append_safety_reflog(
             repo_root,
             name,
             &ReflogEntry {
@@ -147,7 +217,7 @@ pub fn delete_safety_ref(repo_root: &Path, name: &str) -> io::Result<()> {
                 action: "safety_delete".to_string(),
                 message: Some(format!("Deleted safety ref '{name}'")),
             },
-        );
+        )?;
     }
     Ok(())
 }
@@ -159,7 +229,13 @@ pub fn list_safety_refs(repo_root: &Path) -> io::Result<Vec<(String, SafetyRef)>
     Ok(list)
 }
 
+// Safety-reference lifecycle contract (explicit, documented):
+// `expires_at` is stored for diagnostics and intentionally NOT enforced by this layer.
+// Safety references are indefinite GC roots (rollback pins are meant to outlive any
+// expiry). Expiry enforcement is a GC-stage decision and GC is out of scope for Stage 1.
+// All ref mutations pass through lock + journal + existence validation.
 impl Repository {
+    // Stage 1: journal + lock for safety-reference mutations.
     pub fn create_safety_ref(
         &self,
         name: &str,
@@ -167,7 +243,38 @@ impl Repository {
         reason: &str,
         expires_at: Option<i64>,
     ) -> io::Result<SafetyRef> {
-        create_safety_ref(&self.root, name, commit_id, reason, expires_at)
+                use crate::transaction::{TransactionManager, TransactionType};
+
+        let _lock = crate::transaction::RepoLock::acquire(&self.root, "safety_refs")?;
+        TransactionManager::check_recovery_required(&self.root)?;
+
+                let tx = TransactionManager::begin(
+            self,
+            TransactionType::CreateMilestone,
+            serde_json::json!({ "safety_ref": name, "kind": "create" }),
+            None,
+        )?;
+
+        let tx_for_work = tx.clone();
+        let result = (|| -> io::Result<SafetyRef> {
+            let evidence = crate::transaction::read_before_evidence(
+                &self.root,
+                &tx_for_work.tx_id,
+            )?
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Transaction intent carries no before-image publication evidence; refusing to publish refs.",
+                )
+            })?;
+            let r = create_safety_ref(&self.root, name, commit_id, reason, expires_at, Some(&tx_for_work.tx_id), Some(&evidence))?;
+            TransactionManager::commit(self, tx_for_work, None, Some(commit_id.to_string()), None)?;
+            Ok(r)
+        })();
+        match result {
+            Ok(r) => Ok(r),
+            Err(e) => Err(crate::operations::compensation_error(self, tx, e)),
+        }
     }
 
     pub fn move_safety_ref(
@@ -176,11 +283,73 @@ impl Repository {
         new_commit_id: &str,
         reason: &str,
     ) -> io::Result<SafetyRef> {
-        move_safety_ref(&self.root, name, new_commit_id, reason)
+                use crate::transaction::{TransactionManager, TransactionType};
+
+        let _lock = crate::transaction::RepoLock::acquire(&self.root, "safety_refs")?;
+        TransactionManager::check_recovery_required(&self.root)?;
+
+                let tx = TransactionManager::begin(
+            self,
+            TransactionType::CreateMilestone,
+            serde_json::json!({ "safety_ref": name, "kind": "move" }),
+            None,
+        )?;
+
+        let tx_for_work = tx.clone();
+        let result = (|| -> io::Result<SafetyRef> {
+            let evidence = crate::transaction::read_before_evidence(
+                &self.root,
+                &tx_for_work.tx_id,
+            )?
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Transaction intent carries no before-image publication evidence; refusing to publish refs.",
+                )
+            })?;
+            let r = move_safety_ref(&self.root, name, new_commit_id, reason, Some(&tx_for_work.tx_id), Some(&evidence))?;
+            TransactionManager::commit(self, tx_for_work, None, Some(new_commit_id.to_string()), None)?;
+            Ok(r)
+        })();
+        match result {
+            Ok(r) => Ok(r),
+            Err(e) => Err(crate::operations::compensation_error(self, tx, e)),
+        }
     }
 
     pub fn delete_safety_ref(&self, name: &str) -> io::Result<()> {
-        delete_safety_ref(&self.root, name)
+                use crate::transaction::{TransactionManager, TransactionType};
+
+        let _lock = crate::transaction::RepoLock::acquire(&self.root, "safety_refs")?;
+        TransactionManager::check_recovery_required(&self.root)?;
+
+                let tx = TransactionManager::begin(
+            self,
+            TransactionType::DeleteMilestone,
+            serde_json::json!({ "safety_ref": name, "kind": "delete" }),
+            None,
+        )?;
+
+        let tx_for_work = tx.clone();
+        let result = (|| -> io::Result<()> {
+            let evidence = crate::transaction::read_before_evidence(
+                &self.root,
+                &tx_for_work.tx_id,
+            )?
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Transaction intent carries no before-image publication evidence; refusing to publish refs.",
+                )
+            })?;
+            delete_safety_ref(&self.root, name, Some(&tx_for_work.tx_id), Some(&evidence))?;
+            TransactionManager::commit(self, tx_for_work, None, None, None)?;
+            Ok(())
+        })();
+        match result {
+            Ok(()) => Ok(()),
+            Err(e) => Err(crate::operations::compensation_error(self, tx, e)),
+        }
     }
 
     pub fn list_safety_refs(&self) -> io::Result<Vec<(String, SafetyRef)>> {

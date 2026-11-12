@@ -153,7 +153,7 @@ fn active_transaction_pins_pre_transaction_commit() {
     p2.clips.get_mut("clip-video-interview-1").unwrap().name = "v2".into();
     let v2 = engine.save_version(&p2, Some("v2".into()), None, None).unwrap();
 
-    let tx = TransactionManager::begin(&engine.repo, TransactionType::SaveVersion, json!({})).unwrap();
+    let tx = TransactionManager::begin(&engine.repo, TransactionType::SaveVersion, json!({}), None).unwrap();
 
     engine.rollback_branch(&main, &_v1.commit_id).unwrap();
     clear_safety_refs(dir.path());

@@ -60,7 +60,22 @@ pub use operations::{
 pub use repository::{
     Repository, DEFAULT_BRANCH_COLOR, DEFAULT_BRANCH_NAME, HEAD_FILE, REPO_META_FILE, VCS_DIR,
 };
-pub use transaction::{TransactionManager, TransactionRecord, TransactionStatus, TransactionType};
+pub use transaction::{
+    PublicationStage, TransactionManager, TransactionRecord, TransactionStatus, TransactionType,
+};
+
+/// Summary of a non-terminal transaction blocking mutations until resolved/abandoned.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockingTransactionSummary {
+    pub txn_id: String,
+    pub operation: TransactionType,
+    pub status: TransactionStatus,
+    pub publication_stage: PublicationStage,
+    pub refs_generation_before: u64,
+    pub compensation_started: bool,
+    pub compensation_completed: bool,
+}
 
 use octavius_core::model::Project;
 use std::io;
@@ -74,10 +89,26 @@ pub struct VcsEngine {
 
 impl VcsEngine {
     /// Opens or initializes a VCS repository for the given project directory and ID.
+    ///
+    /// Any interrupted transaction must be fully reconciled before the repository
+    /// is exposed. A recovery failure is fatal at the open seam: the caller learns
+    /// exactly which transaction blocked the open (the diagnostic preserved from
+    /// the H-2 fail-closed scan identifies the file and reason). The repository
+    /// is never silently exposed in a partially reconciled state.
     pub fn open_or_init(project_dir: &Path, project_id: &str) -> io::Result<Self> {
         let repo = Repository::open_or_init(project_dir, project_id)?;
-        // Recover any interrupted transactions from previous session
-        let _ = TransactionManager::recover_interrupted_transactions(&repo);
+        // Recover any interrupted transactions from previous session. Fail-closed:
+        // if recovery cannot safely complete, the repository is NOT exposed.
+        TransactionManager::recover_interrupted_transactions(&repo).map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!(
+                    "Repository recovery failed during VcsEngine::open_or_init: {e}. \
+                     Refusing to open; inspect or repair the transactions directory first; \
+                     no repository state was modified by this call path."
+                ),
+            )
+        })?;
         Ok(Self { repo })
     }
 
@@ -143,17 +174,24 @@ impl VcsEngine {
         let head_id = active_branch.head_commit_id;
         let mut summaries = Vec::new();
 
-        if let Some(mut curr_id) = head_id {
-            while let Ok(commit) = self.repo.read_commit(&curr_id) {
-                if let Ok(summary) = self.repo.read_summary(&curr_id) {
-                    summaries.push(summary);
-                }
-                if let Some(first_parent) = commit.parents.first() {
-                    curr_id = first_parent.clone();
-                } else {
-                    break;
-                }
-            }
+        let mut curr_opt = head_id;
+        while let Some(curr_id) = curr_opt {
+            let commit = self.repo.read_commit(&curr_id)?;
+            let summary = match self.repo.read_summary(&curr_id) {
+                Ok(s) => s,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => CommitSummary {
+                    commit_id: commit.id.clone(),
+                    created_at: commit.created_at,
+                    message: commit.message.clone(),
+                    sequence_number: commit.sequence_number,
+                    branch_id: commit.branch_id.clone(),
+                    parent_ids: commit.parents.clone(),
+                    diff_summary: DiffSummary::default(),
+                },
+                Err(e) => return Err(e),
+            };
+            summaries.push(summary);
+            curr_opt = commit.parents.first().cloned();
         }
 
         Ok(summaries)
@@ -294,7 +332,7 @@ impl VcsEngine {
     ) -> io::Result<MilestoneRef> {
         let _ = color; // Stored in milestone metadata if needed
         self.repo
-            .create_milestone(commit_id, name, is_protected, description.as_deref())
+            .create_milestone_guarded(commit_id, name, description.as_deref(), is_protected)
     }
 
     /// Deletes a milestone tag (protected milestones must be unprotected first).
@@ -336,5 +374,35 @@ impl VcsEngine {
     /// Runs repository v1 -> v2 migration runner conforming to §10.1, §10.3, §15.14, and Runbook F.
     pub fn migrate_v1_to_v2(&mut self) -> io::Result<MigrationReport> {
         migrate_v1_to_v2(&mut self.repo)
+    }
+
+    /// Lists all active transactions whose state blocks repository mutations
+    /// (`Conflict` or `RecoveryRequired`).
+    pub fn list_blocking_transactions(&self) -> io::Result<Vec<BlockingTransactionSummary>> {
+        let views = TransactionManager::scan_active_views(&self.repo.root)?;
+        Ok(views
+            .into_iter()
+            .filter(|v| v.status.blocks_mutations())
+            .map(|v| BlockingTransactionSummary {
+                txn_id: v.intent.id,
+                operation: v.intent.operation,
+                status: v.status,
+                publication_stage: v.publication_stage,
+                refs_generation_before: v.intent.refs_generation_before,
+                compensation_started: v.compensation_started,
+                compensation_completed: v.compensation_completed,
+            })
+            .collect())
+    }
+
+    /// Abandons a blocking `Conflict` transaction without overwriting newer refs.
+    pub fn abandon_conflict(&self, txn_id: &str) -> io::Result<()> {
+        TransactionManager::abandon_conflict(&self.repo, txn_id)
+    }
+
+    /// Resolves a blocking `Conflict` transaction by explicitly re-materializing the
+    /// provided project state under a fresh resolving transaction.
+    pub fn resolve_conflict(&self, txn_id: &str, resolved_project: &Project) -> io::Result<()> {
+        TransactionManager::resolve_conflict(&self.repo, txn_id, resolved_project)
     }
 }

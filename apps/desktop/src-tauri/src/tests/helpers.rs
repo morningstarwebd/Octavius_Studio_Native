@@ -188,6 +188,7 @@ pub(crate) fn seeded_store() -> octavius_app::dispatch::Store {
             hidden: false,
             clip_ids: vec![],
             paired_track_id: None,
+            format: None,
         },
     });
     let clip = Clip {

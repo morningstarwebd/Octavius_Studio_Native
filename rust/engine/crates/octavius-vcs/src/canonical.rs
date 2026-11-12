@@ -85,6 +85,95 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(hasher.finalize())
 }
 
+/// Internal canonical JSON encoder (hash-only evidence; not a persistence format).
+///
+/// Rules:
+/// - Object keys sorted recursively (raw UTF-8 byte order of the key strings).
+/// - Array order preserved.
+/// - Exact typed values preserved: `null` is emitted as `null` and is distinct
+///   from an absent key; strings round-trip as UTF-8; booleans lowercase.
+/// - Integer numbers only (SHA-256 group-size evidence is integer-only in this
+///   subsystem); floats or out-of-range numbers produce `InvalidData`.
+/// - Output is UTF-8 bytes, no insignificant whitespace.
+pub fn canonical_json_encode(value: &Value) -> std::io::Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(256);
+    canonical_json_encode_into(value, &mut out)?;
+    Ok(out)
+}
+
+fn canonical_json_encode_into(value: &Value, out: &mut Vec<u8>) -> std::io::Result<()> {
+    match value {
+        Value::Null => out.extend_from_slice(b"null"),
+        Value::Bool(b) => out.extend_from_slice(if *b { b"true" } else { b"false" }),
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                out.extend_from_slice(i.to_string().as_bytes());
+            } else if let Some(u) = n.as_u64() {
+                out.extend_from_slice(u.to_string().as_bytes());
+            } else {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "canonical JSON: non-integer numbers are not supported in manifest evidence",
+                ));
+            }
+        }
+        Value::String(s) => canonical_json_write_string(s, out),
+        Value::Array(arr) => {
+            out.push(b'[');
+            for (i, item) in arr.iter().enumerate() {
+                if i > 0 {
+                    out.push(b',');
+                }
+                canonical_json_encode_into(item, out)?;
+            }
+            out.push(b']');
+        }
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+            out.push(b'{');
+            for (i, key) in keys.iter().enumerate() {
+                if i > 0 {
+                    out.push(b',');
+                }
+                canonical_json_write_string(key, out);
+                out.push(b':');
+                canonical_json_encode_into(&map[*key], out)?;
+            }
+            out.push(b'}');
+        }
+    }
+    Ok(())
+}
+
+fn canonical_json_write_string(s: &str, out: &mut Vec<u8>) {
+    out.push(b'"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.extend_from_slice(b"\\\""),
+            '\\' => out.extend_from_slice(b"\\\\"),
+            '\n' => out.extend_from_slice(b"\\n"),
+            '\r' => out.extend_from_slice(b"\\r"),
+            '\t' => out.extend_from_slice(b"\\t"),
+            '\u{08}' => out.extend_from_slice(b"\\b"),
+            '\u{0c}' => out.extend_from_slice(b"\\f"),
+            c if (c as u32) < 0x20 => {
+                out.extend_from_slice(format!("\\u{:04x}", c as u32).as_bytes());
+            }
+            c => {
+                let mut buf = [0u8; 4];
+                out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+            }
+        }
+    }
+    out.push(b'"');
+}
+
+/// SHA-256 over the canonical JSON encoding of a Value (evidence hashing).
+pub fn canonical_json_hash(value: &Value) -> std::io::Result<String> {
+    Ok(sha256_hex(&canonical_json_encode(value)?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
