@@ -171,8 +171,6 @@ impl ReverbLive {
         fft(&mut re_v, &mut im_v, false);
         for (q, h_spec) in specs.iter().enumerate() {
             let out_part = m + q;
-            let seg_idx = out_part % self.seg_count;
-            let base = seg_idx * PART;
             let mut pr = re_v.clone();
             let mut pi = im_v.clone();
             for k in 0..NFFT {
@@ -182,8 +180,20 @@ impl ReverbLive {
                 pi[k] = ii;
             }
             fft(&mut pr, &mut pi, true);
-            for (i, slot) in pr.iter().skip(PART).enumerate() {
-                acc[base + i] += *slot as f64;
+            // Linear convolution of two zero-padded PART-sample sequences
+            // spans two output blocks: the first PART samples belong to
+            // partition `out_part`, the remaining PART-1 to `out_part + 1`.
+            // Both halves must be accumulated — dropping the first half
+            // makes the whole output vanish (the old code kept only the
+            // second half and attributed it to the wrong partition).
+            let first_seg = out_part % self.seg_count;
+            let second_seg = (out_part + 1) % self.seg_count;
+            for (i, slot) in pr.iter().enumerate() {
+                if i < PART {
+                    acc[first_seg * PART + i] += *slot as f64;
+                } else if i - PART < PART - 1 {
+                    acc[second_seg * PART + (i - PART)] += *slot as f64;
+                }
             }
         }
     }
