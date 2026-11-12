@@ -54,23 +54,6 @@ import PointerMediaDragLayer from "./drag/pointer-media-drag-layer";
 
 export { usePanelSelection };
 
-async function maybeMountAudioTestApi(): Promise<void> {
-	if (typeof window === "undefined") return;
-	if ((window as any).__audioTest) return;
-	const dev = (() => {
-		try { return (import.meta as any)?.env?.DEV === true; } catch { return false; }
-	})();
-	const forced = (window as any).__AUDIO_TEST__ === true;
-	const qp = new URLSearchParams(window.location.search).get("audioTest") === "1";
-	if (!dev && !forced && !qp) return;
-	try {
-		const mod = await import("./audio/test-harness/mount");
-		mod.maybeMountAudioTestApi();
-	} catch (e) {
-		console.warn("[audioTest] mount skipped:", e);
-	}
-}
-
 function EditorShell() {
 	const dispatch = useEngineDispatch();
 	const { setFonts } = useDataState();
@@ -364,10 +347,6 @@ function EditorShell() {
 }
 
 export default function Editor() {
-	useEffect(() => {
-		maybeMountAudioTestApi();
-	}, []);
-
 	return (
 		<EngineProvider>
 			<PanelVisibilityProvider>
