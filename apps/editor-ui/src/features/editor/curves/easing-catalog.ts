@@ -152,23 +152,8 @@ export const EASING_PRESETS: readonly EasingPreset[] = [
 // ─── Lookups ─────────────────────────────────────────────────────────────────
 
 const BY_ID = new Map<string, EasingPreset>(EASING_PRESETS.map((p) => [p.id, p as EasingPreset]));
-const BY_NAME = new Map<string, EasingPreset>(
-  EASING_PRESETS.map((p) => [p.name.toLowerCase(), p as EasingPreset]),
-);
 
 export function getPreset(id: string): EasingPreset | undefined {
   return BY_ID.get(id);
 }
 
-export function getPresetByName(name: string): EasingPreset | undefined {
-  return BY_NAME.get(name.toLowerCase());
-}
-
-export function isKnownPresetId(id: string): boolean {
-  return BY_ID.has(id);
-}
-
-/** Display labels for the preset rail — same order as EASING_PRESETS. */
-export function presetLabels(): string[] {
-  return EASING_PRESETS.map((p) => p.name);
-}

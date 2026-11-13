@@ -103,10 +103,6 @@ node --import tsx --test apps/editor-ui/tests/easing-parity.test.ts apps/editor-
 cargo test --manifest-path rust/engine/Cargo.toml -p octavius-core   # golden fixture assert
 ```
 
-## 6. Verification (fill in as runs land — see bottom of file)
-
-See section 8 — the final gates run dates and counts.
-
 ## 6. Curve math — exactly what the panel computes (and why)
 
 **Storage semantics (unchanged):** a `Keyframe` is `(time_ms, value, interpolation, handles, outgoingInterpolation, incomingInterpolation, presetRef)`. Times are clip-local ms. The segment A→B is governed by A's OUTGOING interpolation (falling back to legacy `interpolation`). Colors lerp per channel; discrete domains (boolean/enum) hold.
@@ -133,21 +129,31 @@ See section 8 — the final gates run dates and counts.
 
 **All/overview mode:** the whole track is stitched by sampling every segment 40 points, y normalized against the track's value range for stable framing across easing families; the active segment is bright, others dim; every keyframe is a node.
 
-## 7. Explicit limitations / parked work
+## 7. Dead presets / data removed 2026-11-13 (88 files, 6,724 LOC)
+
+The Motion Graphics preset feature was not necessary product surface — it was an
+always-failing subsystem (Remotion compositions, no native render, export-blocked):
+
+- deleted `motion-presets/` (85 files), `data/motion-graphic-presets/*` (2 files), `ai/tools/motion-graphics-tools.ts`;
+- deleted the matching AI capability cluster (`grading-and-motion.ts` → `grading.ts`), the `motion` tool/profile and the `motion` NL family from the planner;
+- the `motion-graphic` clip TYPE stays in the model (backwards-compat; export validator still fails closed on it).
+
+Overall TypeScript went from 199,664 → 193,296 lines (1,072 → 985 files), Rust untouched at 339k.
+
+## 9. Explicit limitations / parked work
 
 - The curve panel's *editing reducer* logic (sorting, snapping, copy/paste, overlap) is duplicated between
   TS (`keyframe-engine` math + reducer mirror) and the native reducer/engine — by architecture (UI preview
   needs synchronous in-memory editing), not by neglect. A full removal requires the native editing store
   (see `keyframe_system_implementation.md` "store unification stages A–E").
-- The mask-tracking AI feed, the motion-presets (Remotion) subsystem, and the `transitions` easing test-only
-  shim are untouched.
+- The mask-tracking AI feed and the `transitions` easing test-only shim are untouched.
 - Audio automation: presets honored, freq-Hz exponential ramps unchanged (documented Web Audio contract).
 - VCS `keyframe_track` merge-conflict resolution UX not implemented (fail-closed, as before).
 - Export e2e matte PTS pipeline verified through existing suites; no new e2e for the wasm path in node
   (node runs the identical bytes, tests pass byte-exact).
 - Known flaky: `diff-based-undo.test.ts` 10 ms perf cap (unrelated).
 
-## 8. As-run verification results
+## 10. As-run verification results
 
 Commands executed 2026-11-13 (this report lists actual results only):
 
@@ -161,7 +167,7 @@ Commands executed 2026-11-13 (this report lists actual results only):
 - Rust `cargo test -p integration-tests --test e2e_keyframe_mask_export_test` — 1 passed (real MP4 export with keyframed easing verified byte-believable; the file previously failed to *compile* — a stale `ExportTrack` literal missing `format: None`, fixed 2026-11-13).
 - Rust `cargo test -p integration-tests --test parity_test` — 24 passed (transport parity, keyframes_by_clip transport consistency).
 
-## 8.1 Post-wasm-switch re-verification (2026-11-13)
+## 10.1 Post-wasm-switch re-verification (2026-11-13)
 
 After converting the UI's easing math to the compiled Rust-wasm facade (`curves-wasm` + `easing-wasm.ts`):
 
@@ -175,7 +181,7 @@ After converting the UI's easing math to the compiled Rust-wasm facade (`curves-
 - The integration-tests MP4 keyframe suite (`e2e_keyframe_mask_export_test.rs`) was a broken build; fixed (missing `format: None` in ExportTrack literal) and is green on real encode/decode — the keyframe easing path verified byte-plausibly through the real exporter.
 - Full TS suite re-run after the UI axis/label changes: **3567 tests, 3567 pass, 0 fail**.
 
-## 9. Milestone log for this session
+## 11. Milestone log for this session
 
 | Date & time | Milestone | Result |
 |---|---|---|
@@ -191,4 +197,5 @@ After converting the UI's easing math to the compiled Rust-wasm facade (`curves-
 | 2026-11-13 | UI easing converted to compiled wasm (no TS math in panel) | done |
 | 2026-11-13 | Graph modes signed off on units + domain robustness; param `%` label bug in param-strip fixed (spring/bounce show raw values) | done |
 | 2026-11-13 | Export e2e keyframe MP4 test fixed (pre-existing compile error) and green | done |
+| 2026-11-13 | Motion-presets subsystem REMOVED: deleted `motion-presets/` subtree + `data/motion-graphic-presets/*` + `ai/tools/motion-graphics-tools.ts`; unregistered the `motion` tool/profile/nl-family transcripts from the agent surfaces; capability-map renamed `grading-and-motion.ts` → `grading.ts`; `tool-catalog.test.ts`, `capability-planner.test.ts`, `ai-parity-regression.test.ts` updated; verify gate + readme note updated; §7 documents the removal | done — full suite 3566/3566 green |
 | 2026-11-13 | Full verification & docs | this pass |

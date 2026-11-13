@@ -1,10 +1,14 @@
-// Media-effects capability catalog — grading & motion-preset cluster.
-// Entries 27-45 of the 45-row catalog.
-// Split from the original catalog module (the re-export facade file keeps the import path stable).
+// Media-effects capability catalog — grading cluster.
+
+// Motion-presets were removed (2026-11-13): the feature is not necessary product surface; the
+// capabilities and the motion-graphics-tools chain died with it. See the implementation report.
+// Entries from the original catalog module. Motion-preset entries were removed
+// on 2026-11-13 together with the feature; this file now carries the remaining
+// grading/effect cluster.
 
 import type { Capability } from "../../types";
 
-export const ME_GRADING_MOTION: Capability[] = [
+export const ME_GRADING: Capability[] = [
 	{
 		id: "set_blend_mode",
 		category: "effect",
@@ -245,51 +249,6 @@ export const ME_GRADING_MOTION: Capability[] = [
 		resolver: "clip",
 		destructive: true,
 		approval: true,
-		slash: null,
-		nl: true,
-		verify: true,
-		undo: true,
-		status: "implemented",
-	},
-	{
-		id: "list_motion_presets",
-		category: "motion",
-		label: "List motion presets",
-		description: "List available motion graphics presets.",
-		engineApi: "motionGraphicPresets registry",
-		resolver: "none",
-		destructive: false,
-		approval: false,
-		slash: null,
-		nl: false,
-		verify: false,
-		undo: false,
-		status: "implemented",
-	},
-	{
-		id: "add_motion_preset",
-		category: "motion",
-		label: "Insert motion preset",
-		description: "Insert a motion graphics preset clip onto a video track.",
-		engineApi: "addClip(type:'motion-graphic')",
-		resolver: "none",
-		destructive: false,
-		approval: true,
-		slash: null,
-		nl: true,
-		verify: true,
-		undo: true,
-		status: "implemented",
-	},
-	{
-		id: "update_motion_preset_params",
-		category: "motion",
-		label: "Edit motion preset",
-		description: "Change a preset clip's custom parameters.",
-		engineApi: "updateDetails({customProps})",
-		resolver: "clip",
-		destructive: false,
-		approval: false,
 		slash: null,
 		nl: true,
 		verify: true,
