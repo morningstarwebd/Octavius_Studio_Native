@@ -91,12 +91,12 @@ export const FX = {
 export const FX_GRAPH = {
 	bg: FX.surface.graph,
 	grid: FX.border.secondary, // grid lines sit BELOW reference lines
-	gridMajor: "rgba(255,255,255,0.065)",
+	gridMajor: "rgba(255,255,255,0.085)",
 	label: "rgba(255,255,255,0.42)",
 	input: FX.signal.input,
 	output: FX.signal.output,
 	wave: FX.signal.waveform,
-	fill: "rgba(155,115,255,0.13)",
+	fill: "rgba(155,115,255,0.17)",
 	model: "rgba(170,139,255,0.90)", // #AA8BFF — primary response curves
 	mark: FX.signal.reference,
 	measured: FX.signal.measured,

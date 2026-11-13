@@ -19,9 +19,10 @@
  *   └──────────────────────────────┘
  *
  * VISUAL-ONLY contract: parameter names, ranges, defaults, presets, bypass,
- * keyframes, DSP and the graph math (panels/components/audio-effect-graph-math.ts through
- * AudioEffectGraph) are untouched. This component changes presentation only —
- * the same rows/values that existed before, rendered by the shared primitives.
+ * keyframes, DSP and the graph math (computed by the NATIVE engine through the
+ * `effect_curve` probe, drawn by AudioEffectGraph) are untouched. This
+ * component changes presentation only — the same rows/values that existed
+ * before, rendered by the shared primitives.
  */
 
 import { cn } from "@/lib/utils";

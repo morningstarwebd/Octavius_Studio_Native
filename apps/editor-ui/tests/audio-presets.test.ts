@@ -8,7 +8,7 @@
  *  2. every numeric value sits inside the control's declared [min, max],
  *  3. every string value is one of the control's declared options,
  *  4. the effects-tab hide-list only references real registry kinds,
- *  5. the de-hum card derives the actual comb response (baseFreq × harmonics).
+ *  5. the de-hum card routes to the native comb-response probe (math in Rust).
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -17,7 +17,6 @@ import { AUDIO_EFFECTS, getAudioEffectDef, defaultAudioParams } from "../src/fea
 import { AUDIO_PRESETS, getAudioPresets } from "../src/features/editor/data/audio-presets";
 import { AUDIO_EFFECT_HIDE_LIST } from "../src/features/editor/data/audio-effects";
 import { effectVisualization } from "../src/features/editor/panels/components/effect-visualization";
-import { deHumResponseDb } from "../src/features/editor/panels/components/audio-effect-graph-math";
 
 test("P-B presets: every param key is an existing control key (no new DSP pathway)", () => {
   for (const [kind, presets] of Object.entries(AUDIO_PRESETS)) {
@@ -95,18 +94,12 @@ test("P-B hide-list: members are real registry kinds (filtering can never orphan
 
 test("P-B de-hum card: comb response derives from the actual notch list (baseFreq × harmonics)", () => {
   // The user-directed visualization pass (7b80edc1) promoted the de-hum card
-  // from a bare numeric readout to a full comb-response canvas. The contract
-  // that remains: the card must render the ACTUAL notch filter (baseFreq ×
-  // 1..N) — the same formula the chain builds.
+  // from a bare numeric readout to a full comb-response canvas. The comb
+  // math itself (dips at baseFreq × 1..N) now lives in the NATIVE engine —
+  // see `dehum_notches_fundamental_and_harmonics` in
+  // rust/export/crates/audio/src/probe.rs, which pins exactly these facts:
+  // notches < −3 dB at 60/120/180/240 Hz and transparency away from them.
+  // The TS side pins the card's routing only.
   const viz = effectVisualization("de-hum")!;
   assert.equal(viz.type, "deHumCurve");
-  const base = (f: number) => deHumResponseDb(60, 4, 12, 18, f, 48000);
-  assert.ok(base(60) < -8, `fundamental notched: ${base(60)}`);
-  assert.ok(base(120) < -8, `2nd harmonic notched: ${base(120)}`);
-  assert.ok(base(180) < -8, `3rd harmonic notched: ${base(180)}`);
-  assert.ok(base(240) < -8, `4th harmonic notched: ${base(240)}`);
-  const outBand = base(1000);
-  assert.ok(Math.abs(outBand) < 3, `out-of-band transparent: ${outBand}`);
-  const outBand60 = base(30);
-  assert.ok(Math.abs(outBand60) < 3, `below fundamental transparent: ${outBand60}`);
 });

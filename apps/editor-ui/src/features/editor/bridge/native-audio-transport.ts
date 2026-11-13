@@ -25,6 +25,20 @@ export type NativeInvoke = <T>(
 	args?: Record<string, unknown>,
 ) => Promise<T> | null;
 
+/** Trimmed HUD snapshot of the live session (`session_stats`). Only the
+ *  fields the UI acts on; the native serializer may omit parts — treat any
+ *  missing field as "unknown" (never as a healthy value). */
+export interface NativeSessionStats {
+	/** Whether the transport was auto-paused after an underrun burst. */
+	underrunAutopaused?: boolean;
+	/** Underrun frames total since arm. */
+	underruns?: number;
+	/** Lane B re-renders currently queued/in-flight. */
+	rerendersInFlight?: number;
+	/** Active enabled effects across all clips. */
+	activeEffects?: number;
+}
+
 /** Summary returned by `octavius_audio_session_create`. */
 export interface NativeAudioSessionInfo {
 	/** Audible clips prepared (muted / unresolvable clips are skipped). */
@@ -49,6 +63,8 @@ export interface NativeSessionTap {
 	rmsDb: number | null;
 	leftRmsDb: number | null;
 	rightRmsDb: number | null;
+	leftPeakDb: number | null;
+	rightPeakDb: number | null;
 	correlation: number | null;
 	stereoWidth: number | null;
 	spectrumDb: number[] | null;
@@ -129,6 +145,23 @@ export interface NativeAudioTransport {
 		columns?: number;
 		fftSize?: number;
 	}): Promise<NativeSessionTap | null>;
+	/** HUD telemetry snapshot of the live session. `null` off-shell. */
+	sessionStats(): Promise<NativeSessionStats | null>;
+	/**
+	 * Pure curve probe for the effect-card graphs (`effect_curve`).
+	 * Single authority for curve math — the UI receives points only.
+	 * EQ/filter kinds: x = frequency Hz (log-spaced), y = response dB.
+	 * Dynamics kinds: x = input dB (linear), y = output dB.
+	 * `audio-saturation`: x = input [-1, 1], y = output [-1, 1].
+	 * Resolves `null` off-shell (native probe unavailable).
+	 */
+	effectCurve(
+		kind: string,
+		params: Record<string, unknown>,
+		xMin: number,
+		xMax: number,
+		points: number,
+	): Promise<[number, number][] | null>;
 	/**
 	 * Render one clip's rack natively and measure it. Pass `effect` to preview
 	 * a single candidate effect over the clip's dry PCM, omit it for the whole
@@ -234,6 +267,20 @@ export function createNativeAudioTransport(invoke: NativeInvoke): NativeAudioTra
 					frames: options?.frames,
 					columns: options?.columns,
 					fftSize: options?.fftSize,
+				}),
+			),
+
+		sessionStats: () =>
+			typed(invoke<NativeSessionStats>("octavius_audio_session_stats")),
+
+		effectCurve: (kind, params, xMin, xMax, points) =>
+			typed(
+				invoke<[number, number][]>("octavius_audio_effect_curve", {
+					kind,
+					params,
+					xMin,
+					xMax,
+					points,
 				}),
 			),
 
