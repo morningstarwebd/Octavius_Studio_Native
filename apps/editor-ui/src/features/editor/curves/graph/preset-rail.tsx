@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * preset-rail — 36-preset thumbnail grid — SPEC COMPLIANT (§19-§23)
+ * preset-rail — 39-preset thumbnail grid — SPEC COMPLIANT (§19-§23)
  *
  * Spec contract:
  * - Right side rail: Search 32px radius 7 + category filter 26-28px chips
@@ -18,14 +18,14 @@ import React, { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { EASING_PRESETS, type EasingPreset } from "../easing-catalog";
-import { evaluatePreset } from "../curve-evaluator";
+import { evaluatePreset } from "../easing-wasm";
 
 function thumbnailPath(preset: EasingPreset, w: number, h: number, pad: number): string {
   const samples = 28;
   const points: [number, number][] = [];
   for (let i = 0; i <= samples; i++) {
     const u = i / samples;
-    let y = evaluatePreset(preset as never, undefined, u);
+    let y = evaluatePreset(preset.id, undefined, u);
     if (!Number.isFinite(y)) y = u;
     const cy = Math.max(-0.2, Math.min(1.2, y));
     const x = pad + u * (w - pad * 2);
@@ -40,12 +40,13 @@ function thumbnailPath(preset: EasingPreset, w: number, h: number, pad: number):
 const CATEGORIES: { id: string; label: string; match: (p: EasingPreset) => boolean }[] = [
   { id: "all", label: "All", match: () => true },
   { id: "basic", label: "Basic", match: (p) => ["linear", "polynomial", "ease"].includes(p.family) },
-  { id: "power", label: "Power", match: (p) => p.family === "polynomial" || p.family === "ease" },
   { id: "sine", label: "Sine", match: (p) => p.family === "sine" },
   { id: "expo", label: "Expo", match: (p) => p.family === "expo" || p.family === "circ" },
   { id: "back", label: "Back", match: (p) => p.family === "back" || p.family === "overshoot" },
   { id: "elastic", label: "Elastic", match: (p) => p.family === "elastic" },
   { id: "bounce", label: "Bounce", match: (p) => p.family === "bounce" },
+  { id: "spring", label: "Spring", match: (p) => p.family === "spring" },
+  { id: "snappy", label: "Snappy", match: (p) => p.family === "snappy" },
 ];
 
 const PresetCard: React.FC<{
@@ -159,7 +160,7 @@ export const PresetRail: React.FC<PresetRailProps> = ({ activePresetId, onSelect
       {/* Header row */}
       <div className="shrink-0 flex items-center justify-between px-2.5 py-2">
         <span className="text-[10px] tracking-[0.08em] font-medium text-white/30 uppercase">Presets</span>
-        <span className="text-[9px] tabular-nums text-white/20">{filtered.length} / 36</span>
+        <span className="text-[9px] tabular-nums text-white/20">{filtered.length} / {EASING_PRESETS.length}</span>
       </div>
 
       {/* Grid — 3 columns × exactly 3 rows visible (9 cards) in BOTH modes;

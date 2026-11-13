@@ -160,15 +160,12 @@ pub struct Keyframe {
     pub value: f64,
     pub interpolation: String,
     /// Per-segment outgoing bezier handle [dx, dy] (only for bezier segments).
-    #[allow(dead_code)]
     pub out_handle: Option<[f64; 2]>,
     /// Per-segment incoming bezier handle [dx, dy] (only for bezier segments).
-    #[allow(dead_code)]
     pub in_handle: Option<[f64; 2]>,
     /// Preset id for "preset" interpolation segments.
-    #[allow(dead_code)]
     pub preset_id: Option<String>,
-    #[allow(dead_code)]
+    /// Preset params (`amount` / `amplitude` / `frequency` / `damping` / ...).
     pub preset_params: Option<std::collections::HashMap<String, f64>>,
 }
 

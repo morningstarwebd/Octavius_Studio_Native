@@ -205,6 +205,7 @@ fn build_keyframe_mask_snapshot() -> ExportSnapshot {
             muted: false,
             hidden: false,
             clip_ids: vec!["clip-green".into()],
+            format: None,
         }],
         clips: vec![ExportClip {
             id: "clip-green".into(),

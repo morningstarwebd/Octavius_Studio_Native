@@ -94,10 +94,12 @@ fn checksum(rgba: &[u8]) -> u64 {
 #[test]
 fn keyframed_opacity_changes_pixels_between_frames() {
     // Drive opacity through a `brightness` effect (which the runtime
-    // `evaluate_effect` consumes against `keyframe_tracks[clip.id]`) — clip-
-    // level opacity/transform keyframe interpolation is scheduled for N11+UI
-    // follow-up; the canonical bridge forwards them now and the effect path
-    // already changes pixels (see `canonical_effect_property_keyframe_writes_to_scene_track`).
+    // `evaluate_effect` consumes against `keyframe_tracks[clip.id]`). OBSOLETE
+    // as of 2026-11-13: clip-level opacity/transform keyframes are evaluated
+    // natively by the same `EvaluationEngine` path the export uses
+    // (`projection.rs` → `clip_eval`, including opacity, transform, crops,
+    // effect params and mask affines); this test keeps its brightness-effect
+    // wiring as a regression check.
     let mut p = create_empty_project("n11-kf");
     p.tracks.insert(
         "v1".into(),

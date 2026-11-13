@@ -36,25 +36,25 @@ export function parseBezier(s: string): BezierParams | null {
 }
 
 // ─── Velocity / acceleration — derived analysis views only ──────────────────
+// Central differences of the segment progress function. These are DISPLAY
+// values, not editor inputs and not evaluation paths. h = 1e-4 for the first
+// difference (error ~1e-8) and h = 1e-3 for the second (display smoothing).
 
-const H = 1 / 480;
-
-/**
- * Central-difference velocity at local time u for a sampler `f(u) -> progress`.
- * `f` should be the per-segment progress function (0..1 → progress).
- */
-export function velocityAt(f: (u: number) => number, u: number): number {
-  const a = f(Math.max(0, u - H));
-  const b = f(Math.min(1, u + H));
+/** Central-difference velocity at local time u for a sampler `f(u) -> progress`. */
+export function velocityAt(f: (u: number) => number, u: number, h = 1e-4): number {
+  const a = f(Math.max(0, u - h));
+  const b = f(Math.min(1, u + h));
   if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
-  return (b - a) / (2 * H);
+  return (b - a) / (2 * h);
 }
 
-export function accelerationAt(f: (u: number) => number, u: number): number {
-  const v1 = velocityAt(f, Math.max(0, u - H));
-  const v2 = velocityAt(f, Math.min(1, u + H));
-  if (!Number.isFinite(v1) || !Number.isFinite(v2)) return 0;
-  return (v2 - v1) / (2 * H);
+/** Second derivative at u (acceleration). Uses a wider stencil for stability. */
+export function accelerationAt(f: (u: number) => number, u: number, h = 1e-3): number {
+  const a = f(Math.max(0, u - h));
+  const b = f(Math.min(1, u + h));
+  const c = f(u);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(c)) return 0;
+  return (b - 2 * c + a) / (h * h);
 }
 
 // ─── Thumbnail path helpers ─────────────────────────────────────────────────
