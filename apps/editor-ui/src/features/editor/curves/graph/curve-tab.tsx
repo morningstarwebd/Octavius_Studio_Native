@@ -28,6 +28,7 @@ import { useKeyframeStore, getAnimatedPropertiesForClip, beginKeyframeEdit, endK
 import { useKeyframeSelection, requestKeyframePanelFocus } from "../../store/use-keyframe-selection";
 import { resolvePropertyDefinition } from "../../engine/property-registry";
 import type { KeyValue } from "../../engine/keyframe-engine";
+import { resolveOutgoingHandle, resolveIncomingHandle } from "../../engine/keyframe-engine";
 import { useCurveStaging } from "../use-curve-staging";
 import { formatBezier, parseBezier } from "../curve-math";
 import { getPreset } from "../easing-catalog";
@@ -124,8 +125,8 @@ export const CurveTab: React.FC = () => {
   const bezierReadout = useMemo(() => {
     if (!pairInfo) return null;
     const { k0, k1 } = pairInfo;
-    const outH = (k0 as unknown as { outHandle?: [number, number]; handles?: { out?: [number, number] } }).outHandle ?? (k0 as unknown as { handles?: { out?: [number, number] } }).handles?.out ?? [0.42, 0];
-    const inH = (k1 as unknown as { inHandle?: [number, number]; handles?: { in?: [number, number] } }).inHandle ?? (k0 as unknown as { handles?: { in?: [number, number] } }).handles?.in ?? [0.58, 1];
+    const outH = resolveOutgoingHandle(k0);
+    const inH = resolveIncomingHandle(k1);
     return formatBezier({ x1: outH[0], y1: outH[1], x2: inH[0], y2: inH[1] });
   }, [pairInfo]);
 
@@ -224,8 +225,8 @@ export const CurveTab: React.FC = () => {
   }
 
   const modeNote =
-    viewMode === "velocity" ? "Velocity (derived) — not editable"
-    : viewMode === "acceleration" ? "Acceleration (derived) — not editable"
+    viewMode === "velocity" ? "Velocity (per ms, derived) — read-only"
+    : viewMode === "acceleration" ? "Acceleration (per ms², derived) — read-only"
     : viewMode === "track" ? "All keyframes — click a node to select its pair"
     : null;
 
