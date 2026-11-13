@@ -25,7 +25,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Keyframe, KeyframeTrack } from "../../engine/keyframe-engine";
-import { segmentProgress } from "../../engine/keyframe-engine";
+import { segmentProgress, resolveOutgoingHandle, resolveIncomingHandle } from "../../engine/keyframe-engine";
 import { sampleStitchedTrack, nodePositions } from "./track-view";
 import { velocityAt, accelerationAt } from "../curve-math";
 
@@ -47,13 +47,22 @@ export interface CurveGraphProps {
 
 const SAMPLES = 96;
 
-// Plot padding (px) — §21: nodes/handles/labels never touch the boundary
-const PAD_L = 30;
-const PAD_R = 12;
-const PAD_T = 12;
-const PAD_B = 20;
+// Per-track segment sample caches, keyed on track object identity (tracks are
+// immutable value objects — any edit yields a new object, so entries go stale
+// and are collected by the WeakMap).
+const segmentSampleCache = new WeakMap<KeyframeTrack, Map<string, { u: number; y: number }[]>>();
 
-function sampleProgressForSegment(k0: Keyframe, k1: Keyframe, n: number): { u: number; y: number }[] {
+function cachedSegmentSamples(
+  track: KeyframeTrack,
+  pairIndex: number,
+  k0: Keyframe,
+  k1: Keyframe,
+  n: number,
+): { u: number; y: number }[] {
+  const key = `${pairIndex}|${n}|${k0.interpolation}|${k1.interpolation}`;
+  let byPair = segmentSampleCache.get(track);
+  const hit = byPair?.get(key);
+  if (hit) return hit;
   const out: { u: number; y: number }[] = [];
   for (let i = 0; i <= n; i++) {
     const u = i / n;
@@ -61,8 +70,21 @@ function sampleProgressForSegment(k0: Keyframe, k1: Keyframe, n: number): { u: n
     if (!Number.isFinite(y)) y = u;
     out.push({ u, y });
   }
+  if (!byPair) {
+    byPair = new Map();
+    segmentSampleCache.set(track, byPair);
+  }
+  byPair.set(key, out);
   return out;
 }
+
+// Plot padding (px) — §21: nodes/handles/labels never touch the boundary
+const PAD_L = 30;
+const PAD_R = 12;
+const PAD_T = 12;
+const PAD_B = 20;
+
+
 
 export const CurveGraph: React.FC<CurveGraphProps> = ({
   track,
@@ -112,16 +134,21 @@ export const CurveGraph: React.FC<CurveGraphProps> = ({
   }, [sorted, activePairIndex]);
 
   const samples = useMemo(() => {
-    if (!pair) return [];
-    return sampleProgressForSegment(pair.k0, pair.k1, SAMPLES);
-  }, [pair]);
+    if (!pair || !track) return [];
+    return cachedSegmentSamples(track, pair.index, pair.k0, pair.k1, SAMPLES);
+  }, [pair, track]);
 
   const viewSamples = useMemo(() => {
     if (!pair) return samples;
     if (viewMode === "value" || !viewMode) return samples;
-    const sampler = (u: number) => segmentProgress(pair.k0, pair.k1, u);
+    const { k0, k1 } = pair;
+    const segDuration = Math.max(1e-6, k1.time - k0.time);
+    const sampler = (u: number) => segmentProgress(k0, k1, u);
+    // Per-millisecond scaling: Velocity = d(progress)/dt [progress/ms],
+    // Acceleration = d²(progress)/dt² [progress/ms²].
+    const scale = viewMode === "velocity" ? segDuration : segDuration * segDuration;
     const fn = viewMode === "velocity" ? (u: number) => velocityAt(sampler, u) : (u: number) => accelerationAt(sampler, u);
-    return samples.map(({ u }) => ({ u, y: fn(u) }));
+    return samples.map(({ u }) => ({ u, y: fn(u) / scale }));
   }, [samples, pair, viewMode]);
 
   const effectiveSamples = viewMode === "value" || !viewMode ? samples : viewSamples;
@@ -148,14 +175,20 @@ export const CurveGraph: React.FC<CurveGraphProps> = ({
       return { min: min - 0.06, max: max + 0.06 };
     }
     if (effectiveSamples.length === 0) return { min: -1, max: 2 };
-    let min = Infinity,
-      max = -Infinity;
-    for (const s of effectiveSamples) {
-      if (s.y < min) min = s.y;
-      if (s.y > max) max = s.y;
-    }
-    const pad = (max - min) * 0.12 || 0.5;
-    return { min: min - pad, max: max + pad };
+    // Derived modes can contain one wild sample (vertical tangents on circ-
+    // family curves). A min/max domain would flatten the whole curve into
+    // noise. Use a 2nd–98th percentile domain; the extreme points clip at
+    // the plot boundary instead of dominating it.
+    const ys = effectiveSamples
+      .map((s) => s.y)
+      .filter((v) => Number.isFinite(v))
+      .sort((a, b) => a - b);
+    if (ys.length === 0) return { min: -1, max: 2 };
+    const lo = ys[Math.max(0, Math.floor(ys.length * 0.02) - 1)] ?? ys[0];
+    const hi = ys[Math.min(ys.length - 1, Math.ceil(ys.length * 0.98) - 1)] ?? ys[ys.length - 1];
+    const span = hi - lo || Math.abs(hi) || 1;
+    const pad = span * 0.18 || 0.5;
+    return { min: lo - pad, max: hi + pad };
   }, [yDomain, viewMode, pair, effectiveSamples]);
 
   const domain = derivedDomain;
@@ -285,8 +318,8 @@ export const CurveGraph: React.FC<CurveGraphProps> = ({
   }
 
   const { k0, k1 } = pair;
-  const outH = k0.outHandle ?? (k0 as unknown as { handles?: { out?: [number, number] } }).handles?.out ?? [0.42, 0];
-  const inH = k1.inHandle ?? (k0 as unknown as { handles?: { in?: [number, number] } }).handles?.in ?? [0.58, 1];
+  const outH = resolveOutgoingHandle(k0);
+  const inH = resolveIncomingHandle(k1);
 
   const outPos = toPx(outH[0], outH[1]);
   const inPos = toPx(inH[0], inH[1]);
@@ -300,9 +333,9 @@ export const CurveGraph: React.FC<CurveGraphProps> = ({
   const pathD = useMemo(() => {
     if (effectiveSamples.length === 0) return "";
     const clip = (y: number) => Math.max(-10, Math.min(10, y));
-    let d = `M ${toPx(effectiveSamples[0].u, clip(effectiveSamples[0].y)).map((v) => v.toFixed(2)).join(",")}`;
+    let d = `M ${toPx(effectiveSamples[0].u, effectiveSamples[0].y).map((v) => v.toFixed(2)).join(",")}`;
     for (let i = 1; i < effectiveSamples.length; i++) {
-      d += ` L ${toPx(effectiveSamples[i].u, clip(effectiveSamples[i].y)).map((v) => v.toFixed(2)).join(",")}`;
+      d += ` L ${toPx(effectiveSamples[i].u, effectiveSamples[i].y).map((v) => v.toFixed(2)).join(",")}`;
     }
     return d;
   }, [effectiveSamples, toPx]);
@@ -524,8 +557,9 @@ export const CurveGraph: React.FC<CurveGraphProps> = ({
         </svg>
       )}
 
-      {/* Y-axis labels — §17/§43: 10px, positioned in left margin */}
-      {[1, 0.5, 0].map((v) => (
+      {/* Y-axis labels — value/all modes only (position/percentage reads); derived
+          modes get unit captions instead ("progress / ms", "progress / ms²") */}
+      {(isValueMode || isTrack) && [1, 0.5, 0].map((v) => (
         <div
           key={`yl-${v}`}
           className="absolute text-[10px] tabular-nums tracking-wide text-white/30 pointer-events-none select-none"
@@ -534,9 +568,14 @@ export const CurveGraph: React.FC<CurveGraphProps> = ({
           {v.toFixed(1)}
         </div>
       ))}
-      {domain.min < -0.05 && (
+      {(isValueMode || isTrack) && domain.min < -0.05 && (
         <div className="absolute text-[10px] tabular-nums tracking-wide text-white/20 pointer-events-none select-none" style={{ left: 4, width: 22, top: yLabelFor(domain.min + 0.02), transform: "translateY(-50%)", textAlign: "right" }}>
           {domain.min.toFixed(1)}
+        </div>
+      )}
+      {!isValueMode && !isTrack && (
+        <div className="absolute text-[10px] tabular-nums tracking-wide text-white/25 pointer-events-none select-none" style={{ left: 4, top: PAD_T, transform: "translateY(-50%)" }}>
+          {viewMode === "velocity" ? "progress / ms" : "progress / ms²"}
         </div>
       )}
 
