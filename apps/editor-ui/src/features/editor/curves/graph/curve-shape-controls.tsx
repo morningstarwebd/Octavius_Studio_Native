@@ -16,6 +16,7 @@ import React, { useCallback } from "react";
 import { Slider } from "@/components/ui/slider";
 import { Input } from "@/components/ui/input";
 import type { Keyframe } from "../../engine/keyframe-engine";
+import { resolveOutgoingHandle, resolveIncomingHandle } from "../../engine/keyframe-engine";
 
 export interface CurveShapeControlsProps {
   k0: Keyframe;
@@ -73,8 +74,8 @@ const ShapeRow: React.FC<{
 };
 
 export const CurveShapeControls: React.FC<CurveShapeControlsProps> = ({ k0, k1, onHandleDrag, disabled }) => {
-  const outH = k0.outHandle ?? (k0 as unknown as { handles?: { out?: [number, number] } }).handles?.out ?? [0.42, 0];
-  const inH = k1.inHandle ?? (k0 as unknown as { handles?: { in?: [number, number] } }).handles?.in ?? [0.58, 1];
+  const outH = resolveOutgoingHandle(k0);
+  const inH = resolveIncomingHandle(k1);
 
   const set = useCallback(
     (key: HandleKey, v: number) => {
