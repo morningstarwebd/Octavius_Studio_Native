@@ -63,10 +63,6 @@ function pack(id: string, params: EasingParams): PackedSlots {
   };
 }
 
-export function isKnownPresetId(id: string): boolean {
-  return PRESET_INDEX.has(id);
-}
-
 export function evaluatePreset(id: string, params: EasingParams, u: number): number {
   const idx = PRESET_INDEX.get(id);
   if (idx === undefined) return u;
