@@ -6,7 +6,7 @@
  * transition handles, and external clip drop placement.
  */
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import PreviewRenderBar from "./preview-render-bar";
 import Ruler from "./ruler";
 import Playhead from "./playhead";
@@ -27,7 +27,7 @@ import { zoomToPixelsPerMs, msToPx, pxToMs } from "../engine/time-scale";
 import { driveNativeTransport } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
 import { getToolCursor } from "../utils/cursors";
-import { engineStore, nanoid, type Clip, type EditorCommand } from "../engine/engine-core";
+import { engineStore, nanoid, getTrackGroup, type Clip, type EditorCommand } from "../engine/engine-core";
 import { trackForwardSelection } from "../engine/track-forward-selection";
 import { getDragData, setDragData, clearDragData } from "@/components/shared/drag-data";
 import { parseJsonRecord, readMediaDragPayload } from "@/components/shared/media-drop-contract";
@@ -68,9 +68,17 @@ function getDragPayload(e: React.DragEvent): Record<string, any> | null {
   return shared;
 }
 
-const Timeline: React.FC = () => {
+export interface TimelineProps {
+  audioOnly?: boolean;
+}
+
+const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
   const dispatch = useEngineDispatch();
-  const tracks = useEngineSelector(selectOrderedTracks);
+  const rawTracks = useEngineSelector(selectOrderedTracks);
+  const tracks = useMemo(() => {
+    if (!audioOnly) return rawTracks;
+    return rawTracks.filter((t: any) => getTrackGroup(t) === "audio");
+  }, [rawTracks, audioOnly]);
   const clips = useEngineSelector(selectAllClips);
   const transitions = useEngineSelector(selectTransitions);
   const selection = useEngineSelector(selectSelection);
