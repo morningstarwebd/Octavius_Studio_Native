@@ -12,7 +12,6 @@ import assert from "node:assert/strict";
 import {
   velocityAt,
   accelerationAt,
-  sampleProgress,
 } from "../src/features/editor/curves/curve-math";
 import { evaluatePreset, evaluatePresetDerivative } from "../src/features/editor/curves/easing-wasm";
 import { segmentProgress, sampleKeyValue, type KeyframeTrack } from "../src/features/editor/engine/keyframe-engine";
@@ -104,10 +103,14 @@ describe("velocity: shape of easing curves (progress per ms)", () => {
     assert.notEqual(d1, d2);
   });
 
-  it("sampleProgress returns n+1 points with finite values", () => {
-    const pts = sampleProgress((u) => evaluatePreset("snappy", undefined, u), SUBDIV);
-    assert.equal(pts.length, SUBDIV + 1);
-    for (const p of pts) assert.ok(Number.isFinite(p.y));
+  it("sampled graph points stay finite across physics presets", () => {
+    for (const id of ["elastic", "bounceInOut", "spring", "snappy", "overshoot"]) {
+      for (let i = 0; i <= SUBDIV; i++) {
+        const u = i / SUBDIV;
+        const y = evaluatePreset(id, undefined, u);
+        assert.ok(Number.isFinite(y), `${id} produced non-finite at u=${u}`);
+      }
+    }
   });
 });
 
