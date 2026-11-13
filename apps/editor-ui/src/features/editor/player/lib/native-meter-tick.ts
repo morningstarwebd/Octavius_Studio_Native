@@ -19,6 +19,12 @@ export interface NativeMeterFrame {
 	rmsDb: number;
 	/** Post-rack stereo peak in dB. */
 	peakDb: number;
+	/** Post-rack per-channel peak in dB (fall back to the stereo peak when the tap omits them). */
+	leftPeakDb: number;
+	rightPeakDb: number;
+	/** Post-rack per-channel RMS in dB (fall back to the stereo RMS when the tap omits them). */
+	leftRmsDb: number;
+	rightRmsDb: number;
 	/** True when the tap saw signal in the window. */
 	hasSignal: boolean;
 }
@@ -41,6 +47,10 @@ export async function pollNativeMeter(): Promise<NativeMeterFrame | null> {
 		return {
 			rmsDb: finiteOr(tap.rmsDb, -Infinity),
 			peakDb: finiteOr(tap.peakDb, -Infinity),
+			leftPeakDb: finiteOr(tap.leftPeakDb, finiteOr(tap.peakDb, -Infinity)),
+			rightPeakDb: finiteOr(tap.rightPeakDb, finiteOr(tap.peakDb, -Infinity)),
+			leftRmsDb: finiteOr(tap.leftRmsDb, finiteOr(tap.rmsDb, -Infinity)),
+			rightRmsDb: finiteOr(tap.rightRmsDb, finiteOr(tap.rmsDb, -Infinity)),
 			hasSignal: tap.hasSignal,
 		};
 	} catch {
