@@ -49,6 +49,7 @@ import RecoveryDialog from "./history/recovery-dialog";
 import ControlItemHorizontal from "./control-item-horizontal";
 import DragOverlay from "./drag-overlay";
 import ColorWorkspace from "./panels/color-workspace";
+import AudioWorkspace from "./panels/audio-workspace";
 import { AIPanel } from "./ai/ui/ai-panel";
 import PointerMediaDragLayer from "./drag/pointer-media-drag-layer";
 
@@ -262,6 +263,22 @@ function EditorShell() {
 					<Navbar {...navbarProps} />
 					<div className="z-[1] flex-1">
 						<ColorWorkspace sceneRef={sceneRef} />
+					</div>
+					<FloatingControl />
+					<CropModal />
+					<RecoveryDialog />
+				</div>
+			</FullscreenProvider>
+		);
+	}
+
+	if (workspace === "audio" && isLargeScreen) {
+		return (
+			<FullscreenProvider>
+				<div className="studio-shell pc-app-bg flex h-screen flex-col overflow-hidden bg-background">
+					<Navbar {...navbarProps} />
+					<div className="z-[1] flex-1 min-h-0 flex flex-col">
+						<AudioWorkspace sceneRef={sceneRef} />
 					</div>
 					<FloatingControl />
 					<CropModal />

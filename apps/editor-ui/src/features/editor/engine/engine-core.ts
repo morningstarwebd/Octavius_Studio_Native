@@ -122,7 +122,7 @@ export type EditorCommand =
       typeControlItem?: string;
       labelControlItem?: string;
       showVideoScopes?: boolean;
-      workspace?: "edit" | "color";
+      workspace?: "edit" | "color" | "audio";
     }}
 
   // ── Global Grading Commands ─────────────────────────────────────────────

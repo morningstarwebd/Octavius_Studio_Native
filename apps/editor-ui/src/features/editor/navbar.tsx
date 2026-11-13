@@ -11,6 +11,8 @@ import {
   ChevronDown,
   Download,
   Pencil,
+  Palette,
+  AudioWaveform,
   ProportionsIcon,
   ShareIcon
 } from "lucide-react";
@@ -234,6 +236,10 @@ export default function Navbar({
     void dispatchEditorCommand(setWorkspace("edit"));
   };
 
+  const handleShowAudio = () => {
+    void dispatchEditorCommand(setWorkspace("audio"));
+  };
+
   const handleImport = useCallback(() => {
     importFileRef.current?.click();
   }, []);
@@ -369,6 +375,7 @@ export default function Navbar({
           onShowScopes={handleShowScopes}
           onShowColor={handleShowColor}
           onShowEdit={handleShowEdit}
+          onShowAudio={handleShowAudio}
           fileInputRef={importFileRef}
           panelVisibility={panelVisibility}
           togglePanel={togglePanelAnimated}
@@ -385,12 +392,42 @@ export default function Navbar({
         <div className="ml-2 flex items-center rounded-lg bg-card border border-border/60 p-0.5 gap-0.5">
           <button
             aria-label="Edit workspace"
+            onClick={handleShowEdit}
             className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-primary/10 text-primary shadow-[0_0_8px_rgba(197,174,255,0.08)]"
+              "flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors",
+              workspace === "edit"
+                ? "bg-primary/10 text-primary shadow-[0_0_8px_rgba(197,174,255,0.08)]"
+                : "text-muted-foreground hover:text-foreground"
             )}
           >
-            <Pencil className="w-3.5 h-3.5 text-primary" />
+            <Pencil className="w-3.5 h-3.5" />
             Edit
+          </button>
+          <button
+            aria-label="Color workspace"
+            onClick={handleShowColor}
+            className={cn(
+              "flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors",
+              workspace === "color"
+                ? "bg-primary/10 text-primary shadow-[0_0_8px_rgba(197,174,255,0.08)]"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Palette className="w-3.5 h-3.5" />
+            Color
+          </button>
+          <button
+            aria-label="Audio workspace"
+            onClick={handleShowAudio}
+            className={cn(
+              "flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors",
+              workspace === "audio"
+                ? "bg-primary/10 text-primary shadow-[0_0_8px_rgba(197,174,255,0.08)]"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <AudioWaveform className="w-3.5 h-3.5" />
+            Audio
           </button>
         </div>
       </div>

@@ -442,6 +442,34 @@ export class EngineStore {
   /** Snapshot of current state for batch abort (opaque to caller). */
   captureForBatch(): Project { return this.state; }
 
+  /**
+   * Read-only preview of the most recent history entries, newest first.
+   * Entries expose their command type and (when set) description — never the
+   * Project snapshot itself. Used by panels that surface recent edits without
+   * becoming a second undo engine.
+   */
+  getRecentHistory(limit = 5): { commandType: string; description?: string; detail?: string }[] {
+    const out: { commandType: string; description?: string; detail?: string }[] = [];
+    const past = this.past;
+    for (let i = past.length - 1; i >= 0 && out.length < limit; i--) {
+      const entry = past[i];
+      const cmd: any = (entry as any).command;
+      // Peel a human bit of detail out of common payloads when present.
+      let detail: string | undefined;
+      const p = cmd?.payload ?? {};
+      if (typeof p.effect?.kind === "string") detail = p.effect.kind;
+      else if (typeof p.kind === "string") detail = p.kind;
+      else if (typeof p.trackId === "string") detail = "track";
+      else if (typeof p.clipId === "string") detail = "clip";
+      out.push({
+        commandType: typeof cmd?.type === "string" ? cmd.type : "EDIT",
+        description: typeof entry.description === "string" ? entry.description : undefined,
+        detail,
+      });
+    }
+    return out;
+  }
+
   get canUndo(): boolean { return this.past.length > 0; }
   get canRedo(): boolean { return this.future.length > 0; }
 

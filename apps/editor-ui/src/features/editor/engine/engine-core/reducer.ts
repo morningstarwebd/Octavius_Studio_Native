@@ -10,6 +10,12 @@ import {
 } from "./factories";
 import { nanoid, newEffectId, isVisualTransitionTarget, transitionIntervalMs } from "./types";
 import {
+  isAudioEffectKind,
+  isAudioEffectChainable,
+  getAudioEffectDef,
+} from "../../data/audio-effects";
+import { getEffectDef as getVideoEffectDef } from "../../data/video-effects";
+import {
   computeAvailableOutgoingHandle, computeAvailableIncomingHandle,
   clampTransitionDuration, MIN_TRANSITION_DURATION_MS
 } from "../transition-overlap";
@@ -84,6 +90,46 @@ export function migrateAudioSaturationKinds(project: Project): Project {
   return changed ? { ...project, clips } : project;
 }
 
+// ── Effect-kind quarantine (data-integrity / export safety) ────────────────
+// Any applied-effect kind that can never legally run in the chain gets
+// DISABLED (never deleted) on project load, so existing projects stay
+// recoverable and export refuses to render a silently broken chain:
+//   - audio kinds that are not chain-insertable (analysis tools, the
+//     time-stretch clip transform, non-production stubs), or
+//   - kinds unknown to BOTH the audio and the video registry.
+// Quarantined instances keep their params and id — presets/undo/UI can
+// inspect them — but `enabled: false` makes the rack skip them and surfaces
+// them visibly in the UI as bypassed.
+function isQuarantineKind(kind: string): boolean {
+  if (isAudioEffectKind(kind)) return !isAudioEffectChainable(kind);
+  return !getVideoEffectDef(kind);
+}
+
+export function quarantineUnsupportedEffectKinds(project: Project): Project {
+  let changed = false;
+  const clips: Project["clips"] = {};
+  for (const [id, clip] of Object.entries(project.clips)) {
+    const effects = clip.appliedEffects;
+    if (!effects?.some((e) => isQuarantineKind(e.kind))) {
+      clips[id] = clip;
+      continue;
+    }
+    changed = true;
+    clips[id] = {
+      ...clip,
+      appliedEffects: effects.map((e) => {
+        if (e.enabled === false || !isQuarantineKind(e.kind)) return e;
+        return {
+          ...e,
+          enabled: false,
+          params: { ...(e.params ?? {}), __quarantine: "unsupported-kind" },
+        };
+      }),
+    };
+  }
+  return changed ? { ...project, clips } : project;
+}
+
 /**
  * Is the track a clip lives on locked?
  *
@@ -112,7 +158,8 @@ export function reducer(state: Project, command: EditorCommand): Project {
 
     // ── Bulk load ──────────────────────────────────────────────────────────
     case "LOAD_PROJECT": {
-      const project = migrateAudioSaturationKinds(command.payload.project);
+      const migrated = quarantineUnsupportedEffectKinds(migrateAudioSaturationKinds(command.payload.project));
+      const project = migrated;
       const rawPlayhead = project.ui?.playheadTime ?? 0;
       const clamped = clampPlayheadToContent(project, rawPlayhead);
       if (clamped === rawPlayhead) return project;
@@ -872,6 +919,24 @@ export function reducer(state: Project, command: EditorCommand): Project {
     // ── Effect commands ──────────────────────────────────────────────────────
     case "APPLY_EFFECT": {
       const { clipId, effect } = command.payload;
+      const kind = effect?.kind;
+      if (typeof kind !== "string" || kind.length === 0) {
+        console.error("[engine] APPLY_EFFECT rejected: missing or invalid kind");
+        return state;
+      }
+      // Export-safety backstop: an unsupported kind must never enter a chain —
+      // the native rack hard-fails the export on unknown kinds. Audio kinds
+      // must also be chain-insertable (analysis tools and the time-stretch
+      // clip transform are not). Video kinds must at least be registered.
+      if (isAudioEffectKind(kind)) {
+        if (!isAudioEffectChainable(kind)) {
+          console.error(`[engine] APPLY_EFFECT rejected non-chainable audio kind "${kind}"`);
+          return state;
+        }
+      } else if (!getVideoEffectDef(kind)) {
+        console.error(`[engine] APPLY_EFFECT rejected unsupported kind "${kind}"`);
+        return state;
+      }
       const clip = state.clips[clipId];
       if (!clip) return state;
       const already = clip.appliedEffects.some((e) => e.id === effect.id);

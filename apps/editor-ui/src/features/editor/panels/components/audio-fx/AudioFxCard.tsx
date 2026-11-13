@@ -40,14 +40,14 @@ import {
 	isControlAnimatable,
 	useEffectParamKeyframes,
 } from "../effect-keyframe-control";
-import {
-	AdvancedRow,
+import { AdvancedRow,
 	EffectHeader,
 	FxParamRow,
 	FxSliderValue,
 	FxToggle,
 	PresetField,
 } from "./primitives";
+import { ChevronDown } from "lucide-react";
 import { FX } from "./tokens";
 
 export interface AudioFxCardProps {
@@ -92,6 +92,7 @@ export const AudioFxCard: React.FC<AudioFxCardProps> = ({
 }) => {
 	const [collapsed, setCollapsed] = useState(false);
 	const [advancedOpen, setAdvancedOpen] = useState(false);
+	const [graphOpen, setGraphOpen] = useState(true);
 	const params = (effect.params ?? {}) as Record<string, unknown>;
 	const disabled = isMuted || bypassAll;
 
@@ -243,15 +244,40 @@ export const AudioFxCard: React.FC<AudioFxCardProps> = ({
 
 				{!collapsed && (
 					<>
-						{/* Graph — full width, 8px above and below (spec §21) */}
+						{/* Graph — full width, 8px above and below (spec §21). Sticky:
+						    the graph stays pinned while the parameter list scrolls, and
+						    can be collapsed outright by the user. */}
 						{hasAudioEffectGraph(def.kind) && (
-							<div style={{ marginBottom: FX.space.graphToParams }}>
-								<AudioEffectGraph
-									clipId={clipId}
-									effectId={effect.id}
-									kind={def.kind}
-									params={params as Record<string, any>}
-								/>
+							<div
+								className="sticky z-[5] -mx-1 px-1 py-0.5 border-b border-white/5"
+								style={{ top: 0, background: FX.surface.card, marginBottom: 4 }}
+							>
+								<div className="flex items-center justify-between px-0.5 pb-0.5">
+									<span className="text-[8px] uppercase tracking-wider" style={{ color: FX.text.meta }}>
+										{graphOpen ? "Graph" : "Graph (hidden)"}
+									</span>
+									<button
+										type="button"
+										onClick={() => setGraphOpen((v) => !v)}
+										title={graphOpen ? "Collapse graph" : "Expand graph"}
+										className="w-4 h-4 rounded flex items-center justify-center hover:bg-white/5"
+										style={{ color: FX.text.meta }}
+									>
+										<ChevronDown
+											className={cn("w-3 h-3 transition-transform", !graphOpen && "-rotate-90")}
+										/>
+									</button>
+								</div>
+								{graphOpen && (
+									<div style={{ marginBottom: FX.space.graphToParams - 6 }}>
+										<AudioEffectGraph
+											clipId={clipId}
+											effectId={effect.id}
+											kind={def.kind}
+											params={params as Record<string, any>}
+										/>
+									</div>
+								)}
 							</div>
 						)}
 
