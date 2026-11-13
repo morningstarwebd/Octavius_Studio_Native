@@ -70,7 +70,7 @@ const ParamRow: React.FC<{
       {def.unit ? (
         <span className="text-[10px] @[760px]:text-[11px] text-white/30 w-6 shrink-0 tabular-nums">{def.unit}</span>
       ) : (
-        <span className="text-[10px] @[760px]:text-[11px] text-white/45 w-10 shrink-0 tabular-nums text-right">{Math.round(value)}%</span>
+        <span className="text-[10px] @[760px]:text-[11px] text-white/45 w-10 shrink-0 tabular-nums text-right">{Number(value.toFixed(2))}</span>
       )}
     </div>
   );
