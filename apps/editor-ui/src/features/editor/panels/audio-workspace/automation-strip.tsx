@@ -136,7 +136,7 @@ export function AutomationStrip() {
       {/* Header */}
       <div className="h-6 px-3 flex items-center justify-between border-b border-border/30 bg-[#0E1015] shrink-0 gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-[9px] font-semibold text-[#B895FF] uppercase tracking-wider">Automation</span>
+          <span className="text-[9px] font-semibold text-[#A78BFA] uppercase tracking-wider">Automation</span>
           <span className="text-[8px] text-muted-foreground/60 font-mono truncate">
             {clip?.name || "clip"} · {lanes.length} lane{lanes.length === 1 ? "" : "s"}
           </span>
@@ -148,7 +148,7 @@ export function AutomationStrip() {
           {candidates.length > 0 && (
             <div className="relative group">
               <button
-                className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#9B73FF]/30 text-[8.5px] text-[#B895FF] hover:bg-[#9B73FF]/15 transition-colors"
+                className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#A78BFA]/30 text-[8.5px] text-[#A78BFA] hover:bg-[#A78BFA]/15 transition-colors"
                 title="Add automation lane"
               >
                 <Plus className="w-2.5 h-2.5" /> Lane
@@ -158,7 +158,7 @@ export function AutomationStrip() {
                   <button
                     key={cand.property}
                     onClick={() => addLane(cand.property)}
-                    className="block w-full text-left px-2 py-1 text-[9px] text-foreground/90 hover:bg-[#9B73FF]/20 truncate"
+                    className="block w-full text-left px-2 py-1 text-[9px] text-foreground/90 hover:bg-[#A78BFA]/20 truncate"
                   >
                     {cand.label}
                   </button>
@@ -186,7 +186,7 @@ export function AutomationStrip() {
                 className={cn(
                   "flex items-center gap-1.5 px-2 py-1 text-left border-b border-white/5 transition-colors",
                   effectiveSelected === lane.id
-                    ? "bg-[#9B73FF]/12 text-foreground border-l-2 border-l-[#9B73FF]"
+                    ? "bg-[#A78BFA]/12 text-foreground border-l-2 border-l-[#A78BFA]"
                     : "text-muted-foreground hover:bg-white/5",
                 )}
               >
