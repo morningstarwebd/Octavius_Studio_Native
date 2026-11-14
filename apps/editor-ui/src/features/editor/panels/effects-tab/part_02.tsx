@@ -8,6 +8,8 @@ import {
   Search,
   ChevronDown,
   ChevronRight,
+  Star,
+  Timer,
 } from "lucide-react";
 import {
   TAB_GLYPHS,
@@ -200,7 +202,7 @@ export const EffectsSubTab: React.FC<{ search: string }> = ({ search }) => {
                   onClick={() => handleApplyPreset(preset)}
                   className="flex-shrink-0 px-2 py-1 rounded bg-gray-500/10 text-[10px] text-gray-400 hover:bg-gray-500/20 transition-colors"
                 >
-                  ★ {preset.name}
+                  <Star className="mr-0.5 inline-block h-2.5 w-2.5 align-[-1px]" fill="currentColor" strokeWidth={1.5} aria-hidden />{preset.name}
                 </button>
               ))}
             </div>
@@ -215,7 +217,7 @@ export const EffectsSubTab: React.FC<{ search: string }> = ({ search }) => {
                   onClick={() => handleApplyPreset(preset)}
                   className="flex-shrink-0 px-2 py-1 rounded bg-muted/30 text-[10px] text-muted-foreground hover:bg-muted/50 transition-colors"
                 >
-                  ⏱ {preset.name}
+                  <Timer className="mr-0.5 inline-block h-2.5 w-2.5 align-[-1px]" strokeWidth={1.5} aria-hidden />{preset.name}
                 </button>
               ))}
             </div>
