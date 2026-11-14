@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -829,7 +829,7 @@ export function AISettingsDialog({
 						size="sm"
 						onClick={() => void onSave()}
 						disabled={vaultBusy}
-						className="bg-[#B9A3FF] text-[#14121F] text-[12px] hover:bg-[#C5AEFF]"
+						className="bg-[#B9A3FF] text-[#14121F] text-[12px] hover:bg-[#C4B5FD]"
 					>
 						Save
 					</Button>
