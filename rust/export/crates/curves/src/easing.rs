@@ -181,18 +181,27 @@ pub fn evaluate_preset(preset_id: &str, params: Option<&HashMap<String, f64>>, u
         }
 
         // Spring — damped harmonic oscillator step response.
-        // All three params are read: stiffness (k), damping (c), mass (m).
+        // Parameters: stiffness (k), mass (m), dampingRatio (ζ). ζ >= 1 is
+        // smooth like other editors' spring presets (no overshoot); ζ < 1 gives
+        // the classic springy bounce. Legacy `damping` (raw coefficient) is
+        // accepted and converted so old snapshots keep their intent.
         "spring" => {
             let k = resolve_param(params, "stiffness", 170.0);
-            let c = resolve_param(params, "damping", 12.0);
             let m = resolve_param(params, "mass", 1.0);
             // Degenerate authored params fall back to linear instead of
             // emitting NaN or a discontinuous curve.
-            if !(k > 0.0) || !(m > 0.0) || !(c >= 0.0) {
+            if !(k > 0.0) || !(m > 0.0) {
                 return u;
             }
+            // Prefer dampingRatio; accept legacy raw `damping` otherwise.
+            let zeta = match params.and_then(|p| p.get("dampingRatio")).copied() {
+                Some(v) if v.is_finite() && v >= 0.0 => v,
+                _ => match params.and_then(|p| p.get("damping")).copied() {
+                    Some(c) if c.is_finite() && c >= 0.0 => c / (2.0 * (k * m).sqrt()),
+                    _ => 1.0, // default: critically damped, like other editors
+                },
+            };
             let wn = (k / m).sqrt();
-            let zeta = c / (2.0 * (k * m).sqrt());
             if zeta < 1.0 {
                 let wd = wn * (1.0 - zeta * zeta).sqrt();
                 let decay = (-zeta * wn * u).exp();
@@ -385,18 +394,29 @@ mod tests {
     }
 
     #[test]
-    fn test_spring_is_mass_aware_and_oscillates() {
+    fn test_spring_is_mass_aware() {
         let light = evaluate_preset("spring", Some(&HashMap::from([("mass".to_string(), 0.2)])), 0.25);
         let heavy = evaluate_preset("spring", Some(&HashMap::from([("mass".to_string(), 4.0)])), 0.25);
         assert!(light > heavy, "lighter mass should progress faster early: {light} vs {heavy}");
 
-        // Underdamped default settles close to 1 by t=1
+        // Default (critically damped) spring settles by t=1
         let late = evaluate_preset("spring", None, 0.9);
         assert!((late - 1.0).abs() < 0.25, "late spring ~ {late}");
 
+        // Underdamped variant (dampingRatio < 1) can overshoot like a classic spring
+        let under = evaluate_preset("spring", Some(&HashMap::from([("dampingRatio".to_string(), 0.2)])), 0.34);
+        assert!(under > 1.0, "underdamped spring at u=0.34 should have overshot: {under}");
+
         // Mass/stiffness extremes stay finite and endpoint-exact
         for u in [0.0, 0.1, 0.5, 0.9, 1.0] {
-            let v = evaluate_preset("spring", Some(&HashMap::from([("stiffness".to_string(), 600.0), ("damping".to_string(), 0.5)])), u);
+            let v = evaluate_preset(
+                "spring",
+                Some(&HashMap::from([
+                    ("stiffness".to_string(), 600.0),
+                    ("dampingRatio".to_string(), 0.3),
+                ])),
+                u,
+            );
             assert!(v.is_finite(), "non-finite spring at {u}");
         }
     }
