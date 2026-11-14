@@ -139,6 +139,7 @@ export default function SourceControlPanel() {
 		inFrame !== null ? Math.min(inFrame, totalFrames) : null;
 	const outFrameClamped =
 		outFrame !== null ? Math.min(outFrame, totalFrames) : null;
+	const hasSource = !!sourceSrc && totalFrames > 0;
 
 	const handleLoadedMetadata = useCallback(() => {
 		if (videoRef.current) {
@@ -734,26 +735,25 @@ export default function SourceControlPanel() {
 					</div>
 				) : (
 					<div className="flex flex-col items-center gap-2 text-muted-foreground">
-						<Film className="w-10 h-10 opacity-20" />
-						<span className="text-[10px]">Drop media here</span>
+						<Film className="w-8 h-8 opacity-25" strokeWidth={1.5} />
+						<span className="text-[10px] text-muted-foreground">Select a media asset to open in Source</span>
 					</div>
 				)}
 			</div>
 
 			{/* Frame-based timeline */}
 			<div className="px-3 py-1.5 border-t border-[rgba(255,255,255,0.04)]">
-				{/* Timecode display — centered current stays anchored; sides hidden when no source */}
+				{/* Timecode display — centered current stays anchored; sides stay muted when no source */}
 				{(() => {
-					const hasSource = !!sourceSrc && totalFrames > 0;
-					return (
+						return (
 						<div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 mb-1">
-							<span className={`studio-timecode text-[10px] tabular-nums justify-self-start ${hasSource ? "text-primary" : "opacity-0 pointer-events-none"}`}>
+							<span className={`studio-timecode text-[10px] tabular-nums justify-self-start ${hasSource ? "text-primary" : "text-muted-foreground/40"}`}>
 								{hasSource ? formatTimecode(inFrameClamped ?? 0) : "--:--:--:--"}
 							</span>
-							<span className="studio-timecode text-[16px] text-foreground tabular-nums font-medium justify-self-center text-center">
-								{formatTimecode(currentFrame)}
+							<span className={`studio-timecode text-[16px] tabular-nums font-medium justify-self-center text-center ${hasSource ? "text-foreground" : "text-muted-foreground/40"}`}>
+								{hasSource ? formatTimecode(currentFrame) : "--:--:--:--"}
 							</span>
-							<span className={`studio-timecode text-[10px] tabular-nums justify-self-end ${hasSource ? "text-primary" : "opacity-0 pointer-events-none"}`}>
+							<span className={`studio-timecode text-[10px] tabular-nums justify-self-end ${hasSource ? "text-primary" : "text-muted-foreground/40"}`}>
 								{hasSource ? formatTimecode(outFrameClamped ?? totalFrames) : "--:--:--:--"}
 							</span>
 						</div>
@@ -763,13 +763,13 @@ export default function SourceControlPanel() {
 				{/* Frame ruler with tick marks */}
 				<div
 					ref={scrubberRef}
-					className="relative h-6 bg-[#18181D] rounded-full cursor-pointer select-none overflow-hidden border border-[rgba(255,255,255,0.04)]"
-					onClick={handleScrubberClick}
-					onMouseDown={(e) => {
+					className={`relative h-6 bg-[#18181D] rounded-full select-none overflow-hidden border border-[rgba(255,255,255,0.04)] ${hasSource ? "cursor-pointer" : "cursor-default opacity-60 pointer-events-none"}`}
+					onClick={hasSource ? handleScrubberClick : undefined}
+					onMouseDown={hasSource ? (e) => {
 						setIsScrubbing(true);
 						handleScrubberClick(e);
-					}}
-					onMouseMove={handleScrubberDrag}
+					} : undefined}
+					onMouseMove={hasSource ? handleScrubberDrag : undefined}
 					onMouseUp={() => setIsScrubbing(false)}
 					onMouseLeave={() => setIsScrubbing(false)}
 				>
@@ -834,10 +834,10 @@ export default function SourceControlPanel() {
 				<div className="flex items-center justify-between mt-0.5">
 					<span className="text-[9px] text-muted-foreground">0</span>
 					<span className="text-[9px] text-muted-foreground">
-						Frame {currentFrame} / {totalFrames}
+						{hasSource ? `Frame ${currentFrame} / ${totalFrames}` : "Frame -- / --"}
 					</span>
 					<span className="text-[9px] text-muted-foreground">
-						{totalFrames}
+						{hasSource ? totalFrames : "--"}
 					</span>
 				</div>
 			</div>
@@ -847,7 +847,8 @@ export default function SourceControlPanel() {
 				<Button
 					variant="ghost"
 					size="sm"
-					className="h-7 w-7 shrink-0 font-mono text-[10px] rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3]"
+					disabled={!hasSource}
+					className="h-7 w-7 shrink-0 font-mono text-[10px] rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3] disabled:opacity-35 disabled:pointer-events-none"
 					onClick={setIn}
 					title="Set In Point (I)"
 				>
@@ -856,7 +857,8 @@ export default function SourceControlPanel() {
 				<Button
 					variant="ghost"
 					size="icon"
-					className="h-7 w-7 shrink-0 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3]"
+					disabled={!hasSource}
+					className="h-7 w-7 shrink-0 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3] disabled:opacity-35 disabled:pointer-events-none"
 					onClick={() => stepFrame(-1)}
 					title="Previous Frame (Left)"
 				>
@@ -865,7 +867,8 @@ export default function SourceControlPanel() {
 				<Button
 					variant="ghost"
 					size="icon"
-					className="h-7 w-7 shrink-0 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3]"
+					disabled={!hasSource}
+					className="h-7 w-7 shrink-0 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3] disabled:opacity-35 disabled:pointer-events-none"
 					onClick={togglePlay}
 					title="Play/Pause (Space)"
 				>
@@ -878,7 +881,8 @@ export default function SourceControlPanel() {
 				<Button
 					variant="ghost"
 					size="icon"
-					className="h-7 w-7 shrink-0 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3]"
+					disabled={!hasSource}
+					className="h-7 w-7 shrink-0 rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3] disabled:opacity-35 disabled:pointer-events-none"
 					onClick={() => stepFrame(1)}
 					title="Next Frame (Right)"
 				>
@@ -887,7 +891,8 @@ export default function SourceControlPanel() {
 				<Button
 					variant="ghost"
 					size="sm"
-					className="h-7 w-7 shrink-0 font-mono text-[10px] rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3]"
+					disabled={!hasSource}
+					className="h-7 w-7 shrink-0 font-mono text-[10px] rounded-md hover:bg-[rgba(255,255,255,0.04)] hover:text-foreground text-[#9A9AA3] disabled:opacity-35 disabled:pointer-events-none"
 					onClick={setOut}
 					title="Set Out Point (O)"
 				>
