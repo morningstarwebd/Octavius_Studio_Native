@@ -13,6 +13,7 @@ import {
   Pencil,
   Palette,
   AudioWaveform,
+  Sparkles,
   ProportionsIcon,
   ShareIcon
 } from "lucide-react";
@@ -240,6 +241,10 @@ export default function Navbar({
     void dispatchEditorCommand(setWorkspace("audio"));
   };
 
+  const handleShowAgenting = () => {
+    void dispatchEditorCommand(setWorkspace("agenting"));
+  };
+
   const handleImport = useCallback(() => {
     importFileRef.current?.click();
   }, []);
@@ -376,6 +381,7 @@ export default function Navbar({
           onShowColor={handleShowColor}
           onShowEdit={handleShowEdit}
           onShowAudio={handleShowAudio}
+          onShowAgenting={handleShowAgenting}
           fileInputRef={importFileRef}
           panelVisibility={panelVisibility}
           togglePanel={togglePanelAnimated}
@@ -402,6 +408,19 @@ export default function Navbar({
           >
             <Pencil className="w-3.5 h-3.5" />
             Edit
+          </button>
+          <button
+            aria-label="Agenting workspace"
+            onClick={handleShowAgenting}
+            className={cn(
+              "flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors",
+              workspace === "agenting"
+                ? "bg-primary/10 text-primary shadow-[0_0_8px_rgba(197,174,255,0.08)]"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            Agenting
           </button>
           <button
             aria-label="Color workspace"

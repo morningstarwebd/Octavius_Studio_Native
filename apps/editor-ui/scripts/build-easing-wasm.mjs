@@ -57,8 +57,8 @@ const instance = new WebAssembly.Instance(module_, {});
 
 const exports_ = instance.exports as unknown as {
   oct_preset_count(): number;
-  oct_eval_preset(idx: number, u: number, amount: number, amplitude: number, frequency: number, damping: number, stiffness: number, mass: number): number;
-  oct_eval_preset_derivative(idx: number, u: number, amount: number, amplitude: number, frequency: number, damping: number, stiffness: number, mass: number): number;
+  oct_eval_preset(idx: number, u: number, amount: number, amplitude: number, frequency: number, damping: number, stiffness: number, mass: number, dampingRatio: number): number;
+  oct_eval_preset_derivative(idx: number, u: number, amount: number, amplitude: number, frequency: number, damping: number, stiffness: number, mass: number, dampingRatio: number): number;
   oct_solve_cubic_bezier(x1: number, y1: number, x2: number, y2: number, x: number): number;
   oct_solve_cubic_bezier_derivative(x1: number, y1: number, x2: number, y2: number, x: number): number;
   oct_magic(): number;

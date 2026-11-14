@@ -37,6 +37,19 @@ export function NavRail() {
         </button>
 
         <button
+          onClick={() => void dispatchEditorCommand(setWorkspace("agenting"))}
+          title="Agenting Workspace"
+          className={cn(
+            "w-9 h-9 rounded-lg flex items-center justify-center transition-colors",
+            workspace === "agenting"
+              ? "bg-[#9B73FF]/20 text-[#B895FF] border border-[#9B73FF]/40 shadow-[0_0_10px_rgba(155,115,255,0.25)]"
+              : "text-muted-foreground hover:text-foreground hover:bg-white/5"
+          )}
+        >
+          <Sparkles className="w-4 h-4" />
+        </button>
+
+        <button
           onClick={() => void dispatchEditorCommand(setWorkspace("color"))}
           title="Color Workspace"
           className={cn(

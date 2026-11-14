@@ -85,18 +85,21 @@ describe("velocity: shape of easing curves (progress per ms)", () => {
   });
 
   it("preset + params change the derivative where they should", () => {
-    // Underdamped spring is NOT monotonic — beyond some stiffness it overshoots
-    // and starts the decay before 0.15. Soft→medium stiffness must rise; beyond
-    // that the curve intentionally diverges from a monotone ramp.
-    const dSoft = evaluatePresetDerivative("spring", { stiffness: 30, damping: 12, mass: 1 }, 0.15);
-    const dMedium = evaluatePresetDerivative("spring", { stiffness: 170, damping: 12, mass: 1 }, 0.15);
-    const dStiffer = evaluatePresetDerivative("spring", { stiffness: 600, damping: 12, mass: 1 }, 0.15);
-    assert.ok(dMedium > dSoft, "stiffness 170 must ramp harder than stiffness 30 at u=0.15");
-    assert.notEqual(dStiffer, dMedium, "600 spring must differ from 170");
+    // Underdamped spring overshoots when ζ < 1 — stiffer underdamped springs
+    // reach peak slope EARLIER, so the ordering at u=0.15 depends on ζ.
+    const dSoft = evaluatePresetDerivative("spring", { stiffness: 30, dampingRatio: 0.7 }, 0.15);
+    const dMedium = evaluatePresetDerivative("spring", { stiffness: 170, dampingRatio: 0.7 }, 0.15);
+    const dStiffer = evaluatePresetDerivative("spring", { stiffness: 600, dampingRatio: 0.7 }, 0.3);
+    assert.notEqual(dMedium, dSoft, "stiffness changes the slope");
+    assert.notEqual(dStiffer, dMedium, "stiffness changes the slope at larger u too");
     // mass really engages: lighter mass accelerates faster at the same stiffness
-    const dLight = evaluatePresetDerivative("spring", { stiffness: 170, damping: 12, mass: 0.2 }, 0.1);
-    const dHeavy = evaluatePresetDerivative("spring", { stiffness: 170, damping: 12, mass: 4 }, 0.1);
+    const dLight = evaluatePresetDerivative("spring", { stiffness: 170, mass: 0.2 }, 0.1);
+    const dHeavy = evaluatePresetDerivative("spring", { stiffness: 170, mass: 4 }, 0.1);
     assert.ok(dLight > dHeavy, "lighter mass must accelerate faster early");
+    // dampingRatio really engages: ζ<1 increases the peak slope
+    const dDamped = evaluatePresetDerivative("spring", { stiffness: 170, dampingRatio: 1 }, 0.15);
+    const dBouncy = evaluatePresetDerivative("spring", { stiffness: 170, dampingRatio: 0.3 }, 0.15);
+    assert.ok(dBouncy > dDamped, "underdamped spring accelerates harder");
     // overshoot amount must flow too
     const d1 = evaluatePresetDerivative("backOut", { amount: 2 }, 0.6);
     const d2 = evaluatePresetDerivative("backOut", { amount: 0 }, 0.6);
@@ -137,7 +140,7 @@ describe("position curves (positionX/positionY) — same engine path as every pr
       property: "positionY",
       defaultValue: 0,
       keyframes: [
-        { id: "a", time: 0, value: 0, interpolation: "preset" as const, outgoingInterpolation: "preset" as const, presetRef: { id: "spring", params: { stiffness: 320, damping: 10, mass: 0.8 } } },
+        { id: "a", time: 0, value: 0, interpolation: "preset" as const, outgoingInterpolation: "preset" as const, presetRef: { id: "spring", params: { stiffness: 320, dampingRatio: 1, mass: 0.8 } } },
         { id: "b", time: 1000, value: 100, interpolation: "linear" as const },
       ],
     };

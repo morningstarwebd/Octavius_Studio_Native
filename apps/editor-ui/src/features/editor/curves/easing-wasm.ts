@@ -38,6 +38,7 @@ interface PackedSlots {
   damping: number;
   stiffness: number;
   mass: number;
+  dampingRatio: number;
 }
 
 function paramOrDefault(
@@ -60,6 +61,7 @@ function pack(id: string, params: EasingParams): PackedSlots {
     damping: paramOrDefault(def, params, "damping"),
     stiffness: paramOrDefault(def, params, "stiffness"),
     mass: paramOrDefault(def, params, "mass"),
+    dampingRatio: paramOrDefault(def, params, "dampingRatio"),
   };
 }
 
@@ -67,14 +69,14 @@ export function evaluatePreset(id: string, params: EasingParams, u: number): num
   const idx = PRESET_INDEX.get(id);
   if (idx === undefined) return u;
   const p = pack(id, params);
-  return oct_eval_preset(idx, u, p.amount, p.amplitude, p.frequency, p.damping, p.stiffness, p.mass);
+  return oct_eval_preset(idx, u, p.amount, p.amplitude, p.frequency, p.damping, p.stiffness, p.mass, p.dampingRatio);
 }
 
 export function evaluatePresetDerivative(id: string, params: EasingParams, u: number): number {
   const idx = PRESET_INDEX.get(id);
   if (idx === undefined) return 1;
   const p = pack(id, params);
-  return oct_eval_preset_derivative(idx, u, p.amount, p.amplitude, p.frequency, p.damping, p.stiffness, p.mass);
+  return oct_eval_preset_derivative(idx, u, p.amount, p.amplitude, p.frequency, p.damping, p.stiffness, p.mass, p.dampingRatio);
 }
 
 export const solveCubicBezier = oct_solve_cubic_bezier;

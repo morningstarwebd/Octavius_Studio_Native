@@ -96,8 +96,8 @@ const ELASTIC_PARAMS: EasingParamDef[] = [
 
 const SPRING_PARAMS: EasingParamDef[] = [
   { key: "stiffness", label: "Stiffness", min: 20, max: 600, step: 5, default: 170 },
-  { key: "damping", label: "Damping", min: 0.5, max: 40, step: 0.5, default: 12 },
   { key: "mass", label: "Mass", min: 0.1, max: 5, step: 0.1, default: 1 },
+  { key: "dampingRatio", label: "Damping ratio", min: 0.5, max: 4, step: 0.05, default: 1 },
 ];
 
 // ─── 39 presets — 36 + circIn / circInOut / elasticInOut (2026-11-13) ──────
