@@ -397,7 +397,7 @@ export interface UIState {
   // ── Scopes State ──────────────────────────────────────────────────────────
   showVideoScopes: boolean;
   // ── Workspace State ─────────────────────────────────────────────────────
-  workspace: "edit" | "color" | "audio";
+  workspace: "edit" | "color" | "audio" | "agenting";
   // Rotoscope integration
   rotoscopePanelOpen: boolean;
   sendTextBehindRotoscopeSubject: boolean;
