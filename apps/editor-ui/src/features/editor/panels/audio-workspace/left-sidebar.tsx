@@ -193,7 +193,7 @@ export function LeftSidebar() {
               className={cn(
                 "px-2.5 py-1 text-[10px] font-medium capitalize rounded transition-colors",
                 mediaTab === tab
-                  ? "bg-[#9B73FF]/20 text-[#B895FF] border border-[#9B73FF]/30"
+                  ? "bg-[#A78BFA]/20 text-[#A78BFA] border border-[#A78BFA]/30"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -212,7 +212,7 @@ export function LeftSidebar() {
               placeholder={
                 mediaTab === "media" ? "Search audio media..." : mediaTab === "effects" ? "Search effects..." : mediaTab === "presets" ? "Search presets..." : "Search tools..."
               }
-              className="w-full bg-[#171920] border border-white/5 rounded pl-7 pr-2 py-1 text-[10px] text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-[#9B73FF]/40"
+              className="w-full bg-[#171920] border border-white/5 rounded pl-7 pr-2 py-1 text-[10px] text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-[#A78BFA]/40"
             />
           </div>
         </div>
@@ -232,16 +232,16 @@ export function LeftSidebar() {
                     key={u.id}
                     onClick={() => void insertUpload(u)}
                     title="Add to timeline at the playhead"
-                    className="w-full p-1.5 rounded bg-[#171920]/60 hover:bg-[#171920] border border-white/5 hover:border-[#9B73FF]/30 flex items-center gap-2 cursor-pointer text-left transition-colors"
+                    className="w-full p-1.5 rounded bg-[#171920]/60 hover:bg-[#171920] border border-white/5 hover:border-[#A78BFA]/30 flex items-center gap-2 cursor-pointer text-left transition-colors"
                   >
-                    <div className="w-7 h-7 rounded bg-[#9B73FF]/15 flex items-center justify-center text-[#B895FF] shrink-0 border border-[#9B73FF]/25">
+                    <div className="w-7 h-7 rounded bg-[#A78BFA]/15 flex items-center justify-center text-[#A78BFA] shrink-0 border border-[#A78BFA]/25">
                       <FileAudio className="w-4 h-4" />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="text-[10px] font-medium text-foreground truncate">{u.fileName}</div>
                       <div className="text-[9px] text-muted-foreground flex items-center justify-between gap-2">
                         <span>{fmtDuration(u.duration)}</span>
-                        <span className="text-[#B895FF]/70">{u.status === "completed" ? "Ready" : u.status}</span>
+                        <span className="text-[#A78BFA]/70">{u.status === "completed" ? "Ready" : u.status}</span>
                       </div>
                     </div>
                   </button>
@@ -261,7 +261,7 @@ export function LeftSidebar() {
                         >
                           <span className="flex items-center gap-1.5 truncate">
                             {isExp ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
-                            <Folder className="w-3 h-3 text-[#B895FF]/80 shrink-0" />
+                            <Folder className="w-3 h-3 text-[#A78BFA]/80 shrink-0" />
                             <span className="truncate">{bin.name}</span>
                           </span>
                           <span className="text-[8.5px] text-muted-foreground/60">{bin.items.length}</span>
@@ -294,14 +294,14 @@ export function LeftSidebar() {
                 <p className="p-3 text-center text-[9.5px] text-muted-foreground/70">No effects match the search.</p>
               ) : (
                 filteredEffects.map((def) => (
-                  <div key={def.kind} className="flex items-center justify-between p-1.5 rounded bg-[#171920]/60 border border-white/5 hover:border-[#9B73FF]/30 gap-1.5">
+                  <div key={def.kind} className="flex items-center justify-between p-1.5 rounded bg-[#171920]/60 border border-white/5 hover:border-[#A78BFA]/30 gap-1.5">
                     <div className="min-w-0">
                       <div className="text-[9.5px] font-medium text-foreground truncate">{def.name}</div>
                       <div className="text-[8px] text-muted-foreground capitalize">{def.category}</div>
                     </div>
                     <button
                       onClick={() => applyToClip(def.kind)}
-                      className="px-2 py-0.5 rounded bg-[#9B73FF]/20 hover:bg-[#9B73FF]/30 text-[#B895FF] text-[9px] font-semibold shrink-0"
+                      className="px-2 py-0.5 rounded bg-[#A78BFA]/20 hover:bg-[#A78BFA]/30 text-[#A78BFA] text-[9px] font-semibold shrink-0"
                     >
                       Add
                     </button>
@@ -320,7 +320,7 @@ export function LeftSidebar() {
                   <button
                     key={`${kind}-${preset.id}`}
                     onClick={() => applyPreset(kind, preset.params, preset.name)}
-                    className="w-full text-left p-1.5 rounded bg-[#171920]/60 border border-white/5 hover:border-[#9B73FF]/30 transition-colors"
+                    className="w-full text-left p-1.5 rounded bg-[#171920]/60 border border-white/5 hover:border-[#A78BFA]/30 transition-colors"
                   >
                     <div className="text-[9.5px] font-medium text-foreground">{preset.name}</div>
                     <div className="text-[8px] text-muted-foreground capitalize">{kind.replace(/-/g, " ")}</div>
@@ -338,10 +338,10 @@ export function LeftSidebar() {
                   <button
                     key={tool.label}
                     onClick={() => handleToolAction(tool.label, tool.kind)}
-                    className="px-2 py-1.5 rounded bg-[#171920] hover:bg-[#9B73FF]/20 hover:border-[#9B73FF]/40 border border-white/5 text-[9.5px] font-medium text-foreground flex items-center justify-between transition-colors"
+                    className="px-2 py-1.5 rounded bg-[#171920] hover:bg-[#A78BFA]/20 hover:border-[#A78BFA]/40 border border-white/5 text-[9.5px] font-medium text-foreground flex items-center justify-between transition-colors"
                   >
                     <span>{tool.label}</span>
-                    <Icon className="w-3 h-3 text-[#B895FF]" />
+                    <Icon className="w-3 h-3 text-[#A78BFA]" />
                   </button>
                 );
               })}
@@ -354,7 +354,7 @@ export function LeftSidebar() {
       <div className="p-2 border-b border-border/30 bg-[#0F1116] shrink-0">
         <div className="text-[9px] font-semibold text-muted-foreground/70 uppercase tracking-wider mb-1.5 flex items-center justify-between">
           <span>Quick Rack</span>
-          <span className="text-[7.5px] text-[#9B73FF]/70 normal-case tracking-normal">applies to selected clip</span>
+          <span className="text-[7.5px] text-[#A78BFA]/70 normal-case tracking-normal">applies to selected clip</span>
         </div>
         <div className="grid grid-cols-2 gap-1.5">
           {tools.map((tool) => {
@@ -363,10 +363,10 @@ export function LeftSidebar() {
               <button
                 key={tool.label}
                 onClick={() => handleToolAction(tool.label, tool.kind)}
-                className="px-2 py-1.5 rounded bg-[#171920] hover:bg-[#9B73FF]/20 hover:border-[#9B73FF]/40 border border-white/5 text-[9.5px] font-medium text-foreground flex items-center justify-between transition-colors"
+                className="px-2 py-1.5 rounded bg-[#171920] hover:bg-[#A78BFA]/20 hover:border-[#A78BFA]/40 border border-white/5 text-[9.5px] font-medium text-foreground flex items-center justify-between transition-colors"
               >
                 <span>{tool.label}</span>
-                <Icon className="w-3 h-3 text-[#B895FF]" />
+                <Icon className="w-3 h-3 text-[#A78BFA]" />
               </button>
             );
           })}
@@ -377,9 +377,9 @@ export function LeftSidebar() {
       <div className="p-2 border-b border-border/30 bg-[#0C0E14] shrink-0 flex flex-col items-center">
         <div className="w-full flex items-center justify-between text-[9px] font-semibold text-muted-foreground/70 uppercase tracking-wider">
           <span>Meters</span>
-          <span className="text-[7.5px] text-[#B895FF] font-mono">LIVE TAP</span>
+          <span className="text-[7.5px] text-[#A78BFA] font-mono">LIVE TAP</span>
         </div>
-        <div className="w-[132px] h-[132px] relative my-1 rounded-full overflow-hidden border border-[#9B73FF]/30 bg-[#08090C] shadow-[0_0_15px_rgba(155,115,255,0.12)]">
+        <div className="w-[132px] h-[132px] relative my-1 rounded-full overflow-hidden border border-[#A78BFA]/30 bg-[#08090C] shadow-[0_0_15px_rgba(155,115,255,0.12)]">
           <VectorscopeGraph clipId={clipId} height={132} />
         </div>
         <div className="flex items-center gap-1.5 text-[8px] text-muted-foreground/50 font-mono mt-0.5">
