@@ -18,6 +18,7 @@ import {
 	Plus,
 	Search,
 	Star,
+	Check,
 } from "lucide-react";
 import React, { useMemo, useState } from "react";
 import { FONT_CATEGORIES, FONT_DEFINITIONS } from "../../data/font-definitions";
@@ -391,7 +392,7 @@ export const TextSection: React.FC<TextSectionProps> = ({
 											>
 													<span>{base}</span>
 													{String(fontWeight) === w && fontStyle === "normal" ? (
-														<span className="text-emerald-300">✓</span>
+														<Check className="h-2.5 w-2.5 text-emerald-300" strokeWidth={2.2} aria-hidden />
 													) : null}
 											</div>
 										);
@@ -413,7 +414,7 @@ export const TextSection: React.FC<TextSectionProps> = ({
 											>
 												<span>{base + " Italic"}</span>
 													{String(fontWeight) === w && fontStyle === "italic" ? (
-														<span className="text-emerald-300">✓</span>
+														<Check className="h-2.5 w-2.5 text-emerald-300" strokeWidth={2.2} aria-hidden />
 												) : null}
 											</div>
 										);
