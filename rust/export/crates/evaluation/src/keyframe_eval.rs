@@ -15,30 +15,56 @@
 
 /// Preset-aware sample of a structured `ner_snapshot::KeyframeTrack`.
 ///
-/// Identical in structure to `interpolate_keyframes` (clamp outside the range,
-/// binary search for the containing segment, eased interpolation inside it) and
-/// delegates to `ner_curves::sample_track`, which honors
-/// `preset_id`/`preset_params`, custom bezier handles, and per-segment
+/// Binary-searches the authored (already-sorted) keyframes and evaluates the
+/// active segment directly — no intermediate `Vec`/`String` copies, so this is
+/// cheap enough to call once per property per frame in the playback hot path.
+/// Handles `preset_id`/`preset_params`, custom bezier handles, and per-segment
 /// `outgoing_interpolation`.
-///
-/// This is the sampler effect parameters use. It exists so that the SAME
-/// keyframe — same endpoints, same preset — resolves to the same progress
-/// whether it animates a transform property or an effect parameter.
 pub fn sample_track(track: &ner_snapshot::KeyframeTrack, time_ms: f64) -> f64 {
-    let kfs: Vec<ner_curves::CurveKeyframe> = track
-        .keyframes
-        .iter()
-        .map(|k| ner_curves::CurveKeyframe {
-            time: k.time,
-            value: k.value,
-            interpolation: k.interpolation.clone(),
-            out_handle: k.out_handle,
-            in_handle: k.in_handle,
-            preset_id: k.preset_id.clone(),
-            preset_params: k.preset_params.clone(),
-        })
-        .collect();
-    ner_curves::sample_track(&kfs, track.default_value, time_ms)
+    let kfs = &track.keyframes;
+    if kfs.is_empty() {
+        return track.default_value;
+    }
+    if time_ms <= kfs[0].time {
+        return kfs[0].value;
+    }
+    if time_ms >= kfs[kfs.len() - 1].time {
+        return kfs[kfs.len() - 1].value;
+    }
+    let idx = kfs.partition_point(|k| k.time <= time_ms);
+    let a = &kfs[idx - 1];
+    let b = &kfs[idx];
+    let span = b.time - a.time;
+    if span <= 0.0 {
+        return b.value;
+    }
+    let u = (time_ms - a.time) / span;
+    let y = segment_progress_snapshot(a, b, u);
+    a.value + (b.value - a.value) * y
+}
+
+/// Evaluate the easing curve for segment `a`→`b` at `u ∈ [0,1]`, honoring the
+/// authored `preset_id`/`preset_params` and custom bezier handles.
+fn segment_progress_snapshot(a: &ner_snapshot::Keyframe, b: &ner_snapshot::Keyframe, u: f64) -> f64 {
+    let kf_a = ner_curves::CurveKeyframe {
+        time: a.time,
+        value: a.value,
+        interpolation: a.interpolation.clone(),
+        out_handle: a.out_handle,
+        in_handle: a.in_handle,
+        preset_id: a.preset_id.clone(),
+        preset_params: a.preset_params.clone(),
+    };
+    let kf_b = ner_curves::CurveKeyframe {
+        time: b.time,
+        value: b.value,
+        interpolation: b.interpolation.clone(),
+        out_handle: b.out_handle,
+        in_handle: b.in_handle,
+        preset_id: b.preset_id.clone(),
+        preset_params: b.preset_params.clone(),
+    };
+    ner_curves::segment_progress(&kf_a, &kf_b, u)
 }
 
 pub fn interpolate_keyframes(
