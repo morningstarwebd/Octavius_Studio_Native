@@ -296,7 +296,7 @@ export const ObjectSelectionOverlay: React.FC = () => {
       })}
 
       <rect x={0} y={0} width={w} height={32} fill="rgba(0,0,0,0.8)" />
-      <text x={12} y={20} fill="#818cf8" fontSize={11} fontFamily="system-ui" fontWeight="700">✦ Object Selection (AI)</text>
+      <text x={12} y={20} fill="#818cf8" fontSize={11} fontFamily="system-ui" fontWeight="700">Object Selection (AI)</text>
       <text x={w / 2} y={20} textAnchor="middle" fill="rgba(255,255,255,0.8)" fontSize={11} fontFamily="system-ui">{isInferring ? "Segmenting…" : statusMsg}</text>
 
       <rect x={0} y={h - 40} width={w} height={40} fill="rgba(0,0,0,0.85)" />
@@ -326,7 +326,7 @@ export const ObjectSelectionOverlay: React.FC = () => {
       {hasPos && (
         <g onClick={(e) => { e.stopPropagation(); handleConfirm(); }} style={{ cursor: "pointer" }}>
           <rect x={w - 86} y={h - 34} width={78} height={28} rx={5} fill="rgba(129,140,248,0.3)" stroke="#818cf8" strokeWidth={1.5} />
-          <text x={w - 47} y={h - 16} textAnchor="middle" fill="#818cf8" fontSize={11} fontWeight="700">✓ Confirm</text>
+          <text x={w - 47} y={h - 16} textAnchor="middle" fill="#818cf8" fontSize={11} fontWeight="700">Confirm</text>
         </g>
       )}
     </svg>
