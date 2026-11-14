@@ -11,7 +11,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
-import { ChevronRight, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronRight, ZoomIn, ZoomOut, Check } from "lucide-react";
 import { engineStore } from "./engine/engine-core";
 import { EditorNoticeHost, showEditorNotice, promptEditorText } from "./editor-notice";
 import { useShortcut } from "./hooks/use-shortcuts";
@@ -161,7 +161,7 @@ const MenuItemRow: React.FC<{ item: MenuItem; onClose?: () => void }> = ({ item,
         </div>
         <div className="flex items-center gap-3">
           {item.checked !== undefined && (
-            <span className="text-[11px] w-3 text-center">{item.checked ? "✓" : ""}</span>
+            <span className="flex w-3 items-center justify-center">{item.checked ? <Check className="h-3 w-3 text-primary" strokeWidth={2.2} aria-hidden /> : null}</span>
           )}
           {item.shortcut && <span className="text-[10px] font-mono">{item.shortcut}</span>}
         </div>
@@ -189,7 +189,7 @@ const MenuItemRow: React.FC<{ item: MenuItem; onClose?: () => void }> = ({ item,
       </div>
       <div className="flex items-center gap-3">
         {item.checked !== undefined && (
-          <span className="text-[11px] w-3 text-center">{item.checked ? "✓" : ""}</span>
+          <span className="flex w-3 items-center justify-center">{item.checked ? <Check className="h-3 w-3 text-primary" strokeWidth={2.2} aria-hidden /> : null}</span>
         )}
         {item.shortcut && <span className="text-[10px] font-mono opacity-60">{item.shortcut}</span>}
         {hasSub && (
