@@ -103,7 +103,7 @@ function ClipWaveformCanvas({
       ctx.fillRect(selX, 2, selW, h - 4);
       ctx.strokeStyle = "rgba(155,115,255,0.6)";
       ctx.strokeRect(selX, 2, selW, h - 4);
-      ctx.fillStyle = "#B895FF";
+      ctx.fillStyle = "#A78BFA";
       ctx.fillRect(selX - 2, 2, 4, h - 4);
       ctx.fillRect(selX + selW - 2, 2, 4, h - 4);
 
@@ -309,7 +309,7 @@ export function AudioAnalysisStrip() {
     <div className="flex-1 min-h-0 bg-[#090B0F] border border-white/10 rounded p-2 flex flex-col ui-monospace overflow-y-auto">
       <div className="flex items-center justify-between text-[8.5px] uppercase tracking-wider text-muted-foreground">
         <span>Integrated Loudness (BS.1770)</span>
-        {busy && <span className="text-[#B895FF] animate-pulse">measuring...</span>}
+        {busy && <span className="text-[#A78BFA] animate-pulse">measuring...</span>}
         {!busy && snapshot == null && (
           <button
             onClick={() => void measure()}
@@ -392,7 +392,7 @@ export function AudioAnalysisStrip() {
               className={cn(
                 "px-2 py-0.5 text-[8.5px] font-medium rounded transition-colors whitespace-nowrap flex-none",
                 activeTab === tab
-                  ? "bg-[#9B73FF]/20 text-[#B895FF] border border-[#9B73FF]/40 font-semibold"
+                  ? "bg-[#A78BFA]/20 text-[#A78BFA] border border-[#A78BFA]/40 font-semibold"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -415,7 +415,7 @@ export function AudioAnalysisStrip() {
           <>
             <div className="flex-[3.8] min-w-0 flex flex-col gap-1 h-full">
               <div className="flex-1 min-h-0 relative rounded border border-white/10 bg-[#090B0F] overflow-hidden">
-                <div className="absolute top-1 left-2 text-[7.5px] text-[#B895FF]/80 font-mono z-10 select-none pointer-events-none">
+                <div className="absolute top-1 left-2 text-[7.5px] text-[#A78BFA]/80 font-mono z-10 select-none pointer-events-none">
                   WAVEFORM {hasSignal ? "(LIVE)" : "(IDLE)"}
                 </div>
                 <ClipWaveformCanvas clipId={clipId} heightClass="h-full" onSeek={seek} />
@@ -428,7 +428,7 @@ export function AudioAnalysisStrip() {
             <div className="flex-[1.3] min-w-[105px] h-full flex gap-1">
               <div className="flex-1 bg-[#090B0F] border border-white/10 rounded p-1 flex flex-col items-center justify-center relative overflow-hidden min-w-0">
                 <div className="absolute top-1 left-2 text-[7px] text-muted-foreground/70 font-mono select-none">Vector</div>
-                <div className="w-full max-w-[100px] aspect-square rounded-full overflow-hidden border border-[#9B73FF]/20 bg-[#06070A] mt-1.5">
+                <div className="w-full max-w-[100px] aspect-square rounded-full overflow-hidden border border-[#A78BFA]/20 bg-[#06070A] mt-1.5">
                   <VectorscopeGraph clipId={clipId} height={96} />
                 </div>
               </div>
@@ -464,7 +464,7 @@ export function AudioAnalysisStrip() {
           <div className="flex-1 min-w-0 grid grid-cols-2 gap-1.5">
             <div className="bg-[#090B0F] border border-white/10 rounded flex flex-col items-center justify-center relative overflow-hidden">
               <div className="absolute top-1.5 left-2 text-[7.5px] text-muted-foreground/70 font-mono">Vectorscope</div>
-              <div className="w-full max-w-[180px] aspect-square rounded-full overflow-hidden border border-[#9B73FF]/20 bg-[#06070A]">
+              <div className="w-full max-w-[180px] aspect-square rounded-full overflow-hidden border border-[#A78BFA]/20 bg-[#06070A]">
                 <VectorscopeGraph clipId={clipId} height={160} />
               </div>
             </div>
