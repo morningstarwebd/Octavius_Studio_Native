@@ -29,7 +29,7 @@ export function NavRail() {
           className={cn(
             "w-9 h-9 rounded-lg flex items-center justify-center transition-colors",
             workspace === "edit"
-              ? "bg-[#9B73FF]/20 text-[#B895FF] border border-[#9B73FF]/40 shadow-[0_0_10px_rgba(155,115,255,0.25)]"
+              ? "bg-[#A78BFA]/20 text-[#A78BFA] border border-[#A78BFA]/40 shadow-[0_0_10px_rgba(155,115,255,0.25)]"
               : "text-muted-foreground hover:text-foreground hover:bg-white/5"
           )}
         >
@@ -42,7 +42,7 @@ export function NavRail() {
           className={cn(
             "w-9 h-9 rounded-lg flex items-center justify-center transition-colors",
             workspace === "agenting"
-              ? "bg-[#9B73FF]/20 text-[#B895FF] border border-[#9B73FF]/40 shadow-[0_0_10px_rgba(155,115,255,0.25)]"
+              ? "bg-[#A78BFA]/20 text-[#A78BFA] border border-[#A78BFA]/40 shadow-[0_0_10px_rgba(155,115,255,0.25)]"
               : "text-muted-foreground hover:text-foreground hover:bg-white/5"
           )}
         >
@@ -55,7 +55,7 @@ export function NavRail() {
           className={cn(
             "w-9 h-9 rounded-lg flex items-center justify-center transition-colors",
             workspace === "color"
-              ? "bg-[#9B73FF]/20 text-[#B895FF] border border-[#9B73FF]/40 shadow-[0_0_10px_rgba(155,115,255,0.25)]"
+              ? "bg-[#A78BFA]/20 text-[#A78BFA] border border-[#A78BFA]/40 shadow-[0_0_10px_rgba(155,115,255,0.25)]"
               : "text-muted-foreground hover:text-foreground hover:bg-white/5"
           )}
         >
@@ -68,7 +68,7 @@ export function NavRail() {
           className={cn(
             "w-9 h-9 rounded-lg flex items-center justify-center transition-colors",
             workspace === "audio"
-              ? "bg-[#9B73FF]/20 text-[#B895FF] border border-[#9B73FF]/40 shadow-[0_0_10px_rgba(155,115,255,0.25)]"
+              ? "bg-[#A78BFA]/20 text-[#A78BFA] border border-[#A78BFA]/40 shadow-[0_0_10px_rgba(155,115,255,0.25)]"
               : "text-muted-foreground hover:text-foreground hover:bg-white/5"
           )}
         >

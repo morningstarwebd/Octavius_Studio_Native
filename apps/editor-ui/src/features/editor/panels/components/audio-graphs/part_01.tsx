@@ -215,7 +215,7 @@ export const VectorscopeGraph: React.FC<{
         aria-label="Circular stereo vectorscope"
       />
       <div className="flex w-full items-center justify-between px-0.5 text-[9px] ui-monospace text-[#85849a]">
-        <span><span className="inline-block h-1.5 w-1.5 rounded-full bg-[#b66cff] shadow-[0_0_6px_rgba(173,100,255,0.7)] align-middle mr-1" />Mid / Side</span>
+        <span><span className="inline-block h-1.5 w-1.5 rounded-full bg-[#b66cff] shadow-[0_0_6px_rgba(167,139,250,0.7)] align-middle mr-1" />Mid / Side</span>
         {status === "unavailable" ? <span className="text-white/40">TAP UNAVAILABLE</span> : <span>Correlation <b className="text-[#e7d8ff] tabular-nums">live</b></span>}
       </div>
     </div>

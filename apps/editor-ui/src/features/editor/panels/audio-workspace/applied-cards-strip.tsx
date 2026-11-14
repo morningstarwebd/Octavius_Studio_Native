@@ -128,7 +128,7 @@ export function AppliedCardsStrip({ activeCategory }: AppliedCardsStripProps) {
     return (
       <div className="flex-1 flex items-center justify-center p-4 bg-[#101217] text-center border-b border-border/30">
         <div className="max-w-xs text-muted-foreground text-[11px] flex flex-col items-center gap-1.5">
-          <Sliders className="w-6 h-6 text-[#9B73FF]/50" />
+          <Sliders className="w-6 h-6 text-[#A78BFA]/50" />
           <p className="font-medium text-foreground">No Audio Clip Selected</p>
           <p className="text-[10px]">
             Select an audio clip in the timeline to edit its effect rack.
@@ -141,7 +141,7 @@ export function AppliedCardsStrip({ activeCategory }: AppliedCardsStripProps) {
   if (audioEffects.length === 0) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center gap-1.5 p-4 bg-[#0A0C10] border-b border-border/30 text-center">
-        <Sliders className="w-6 h-6 text-[#9B73FF]/40" />
+        <Sliders className="w-6 h-6 text-[#A78BFA]/40" />
         <p className="text-[11px] font-medium text-foreground">No Effects Applied</p>
         <p className="text-[10px] text-muted-foreground max-w-[280px]">
           Add effects from the Library tab on the right, or use the Audio Tools below. Each applied effect gets its own card here.

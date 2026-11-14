@@ -229,7 +229,7 @@ export default function CombineDialog({
                           onClick={() => setConflictChoice(c.conflict_id, "ours")}
                           className={`flex-1 py-1 px-2.5 rounded text-[11px] font-medium border transition-colors ${
                             choice === "ours"
-                              ? "bg-[#7C6AFE] text-white border-[#7C6AFE]"
+                              ? "bg-[#A78BFA] text-[#1B1430] border-[#A78BFA]"
                               : "bg-[#1A1A22] text-[#A0A0B0] border-[#2A2A32] hover:text-white"
                           }`}
                         >

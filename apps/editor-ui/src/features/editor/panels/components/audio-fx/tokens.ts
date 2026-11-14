@@ -29,12 +29,12 @@ export const FX = {
 	},
 	/** Primary accent family (violet). */
 	accent: {
-		primary: "#9B73FF",
-		bright: "#B895FF",
+		primary: "#A78BFA",
+		bright: "#A78BFA",
 		dark: "#7448D8",
-		soft: "rgba(155,115,255,0.16)",
-		softBorder: "rgba(155,115,255,0.28)",
-		softBgHover: "rgba(155,115,255,0.12)",
+		soft: "rgba(167,139,250,0.16)",
+		softBorder: "rgba(167,139,250,0.28)",
+		softBgHover: "rgba(167,139,250,0.12)",
 	},
 	/** Signal colors — graphs only, muted. Hierarchy: curve > target > grid. */
 	signal: {
@@ -96,7 +96,7 @@ export const FX_GRAPH = {
 	input: FX.signal.input,
 	output: FX.signal.output,
 	wave: FX.signal.waveform,
-	fill: "rgba(155,115,255,0.17)",
+	fill: "rgba(167,139,250,0.17)",
 	model: "rgba(170,139,255,0.90)", // #AA8BFF — primary response curves
 	mark: FX.signal.reference,
 	measured: FX.signal.measured,

@@ -13,7 +13,7 @@
  * - Plot region inset by padding — curve never touches SVG boundary (§21)
  * - Grid 8×8 rgba(255,255,255,.035), major .055 (§11)
  * - Diagonal 0,0→1,1 opacity 0.10 dashed (§12)
- * - Curve #A48BF0 1.5px compact / 2px expanded (§13)
+ * - Curve #A78BFA 1.5px compact / 2px expanded (§13)
  * - Endpoint diamonds 7-9px, interior hollow diamonds, handle circles (§14)
  * - Handles: visible ~6px, hit zone 16-20px, 1px handle lines (§14/§15)
  * - Playhead 1px rgba(239,68,68,.85) + top indicator (§16)
@@ -310,7 +310,7 @@ export const CurveGraph: React.FC<CurveGraphProps> = ({
           <circle cx={5.5} cy={12.5} r={1.3} fill="currentColor" opacity={0.9} />
           <circle cx={10} cy={8} r={1.3} fill="currentColor" opacity={0.9} />
           <circle cx={14.5} cy={11.5} r={1.3} fill="currentColor" opacity={0.9} />
-          <path d="M5.5 12.5 C7.5 10.5 8.5 9 10 8 C11.8 6.9 13 10.7 14.5 11.5" stroke="#A48BF0" strokeWidth={1.2} fill="none" strokeLinecap="round" opacity={0.9} />
+          <path d="M5.5 12.5 C7.5 10.5 8.5 9 10 8 C11.8 6.9 13 10.7 14.5 11.5" stroke="#A78BFA" strokeWidth={1.2} fill="none" strokeLinecap="round" opacity={0.9} />
         </svg>
         <p className="text-[11px] leading-[17px] tracking-[-0.01em] text-white/35 max-w-[220px] mt-3">Select a clip and property with at least two keyframes to edit its curve.</p>
       </div>
@@ -326,7 +326,7 @@ export const CurveGraph: React.FC<CurveGraphProps> = ({
   const startPos = toPx(0, 0);
   const endPos = toPx(1, 1);
 
-  const curveColor = viewMode === "velocity" ? "#54B989" : viewMode === "acceleration" ? "#EFB44A" : "#A48BF0";
+  const curveColor = viewMode === "velocity" ? "#54B989" : viewMode === "acceleration" ? "#EFB44A" : "#A78BFA";
   const isExpanded = dims.h >= 300;
   const curveStrokeW = viewMode !== "value" && viewMode ? 1.3 : isExpanded ? 2 : 1.5;
 
@@ -391,8 +391,8 @@ export const CurveGraph: React.FC<CurveGraphProps> = ({
           <path d={diagD} fill="none" stroke="rgba(255,255,255,0.10)" strokeWidth={1} strokeDasharray="3 3" />
 
           {/* y=0 / y=1 guides — faint purple */}
-          <line x1={PAD_L} y1={toPx(0, 0)[1]} x2={PAD_L + plotW} y2={toPx(0, 0)[1]} stroke="rgba(164,139,240,0.14)" strokeWidth={1} strokeDasharray="4 4" />
-          <line x1={PAD_L} y1={toPx(0, 1)[1]} x2={PAD_L + plotW} y2={toPx(0, 1)[1]} stroke="rgba(164,139,240,0.14)" strokeWidth={1} strokeDasharray="4 4" />
+          <line x1={PAD_L} y1={toPx(0, 0)[1]} x2={PAD_L + plotW} y2={toPx(0, 0)[1]} stroke="rgba(167,139,250,0.14)" strokeWidth={1} strokeDasharray="4 4" />
+          <line x1={PAD_L} y1={toPx(0, 1)[1]} x2={PAD_L + plotW} y2={toPx(0, 1)[1]} stroke="rgba(167,139,250,0.14)" strokeWidth={1} strokeDasharray="4 4" />
 
           {/* Multi-point stitched context — §51 (dimmer; active segment drawn brighter below) */}
           {isMultiPoint &&
@@ -428,8 +428,8 @@ export const CurveGraph: React.FC<CurveGraphProps> = ({
           {/* Handle lines 1px — §14, Value mode only */}
           {isValueMode && (
             <>
-              <line x1={startPos[0]} y1={startPos[1]} x2={outPos[0]} y2={outPos[1]} stroke="rgba(164,139,240,0.32)" strokeWidth={1} />
-              <line x1={endPos[0]} y1={endPos[1]} x2={inPos[0]} y2={inPos[1]} stroke="rgba(164,139,240,0.32)" strokeWidth={1} />
+              <line x1={startPos[0]} y1={startPos[1]} x2={outPos[0]} y2={outPos[1]} stroke="rgba(167,139,250,0.32)" strokeWidth={1} />
+              <line x1={endPos[0]} y1={endPos[1]} x2={inPos[0]} y2={inPos[1]} stroke="rgba(167,139,250,0.32)" strokeWidth={1} />
             </>
           )}
 
@@ -455,8 +455,8 @@ export const CurveGraph: React.FC<CurveGraphProps> = ({
               : endPos;
             return (
               <g className="pointer-events-none">
-                <rect x={ep0[0] - 2.9} y={ep0[1] - 2.9} width={5.8} height={5.8} fill="#A48BF0" stroke="#C4B2FF" strokeWidth={1} transform={`rotate(45 ${ep0[0]} ${ep0[1]})`} />
-                <rect x={ep1[0] - 2.9} y={ep1[1] - 2.9} width={5.8} height={5.8} fill="#A48BF0" stroke="#C4B2FF" strokeWidth={1} transform={`rotate(45 ${ep1[0]} ${ep1[1]})`} />
+                <rect x={ep0[0] - 2.9} y={ep0[1] - 2.9} width={5.8} height={5.8} fill="#A78BFA" stroke="#C4B2FF" strokeWidth={1} transform={`rotate(45 ${ep0[0]} ${ep0[1]})`} />
+                <rect x={ep1[0] - 2.9} y={ep1[1] - 2.9} width={5.8} height={5.8} fill="#A78BFA" stroke="#C4B2FF" strokeWidth={1} transform={`rotate(45 ${ep1[0]} ${ep1[1]})`} />
               </g>
             );
           })()}
@@ -483,12 +483,12 @@ export const CurveGraph: React.FC<CurveGraphProps> = ({
                     }
                   }}
                   tabIndex={0}
-                  className="cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#A48BF0]/60"
+                  className="cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#A78BFA]/60"
                   role="button"
                   aria-label={`Interior keyframe at ${kf.time}ms`}
                 >
                   <circle cx={x} cy={yy} r={8} fill="transparent" />
-                  <rect x={x - 2.2} y={yy - 2.2} width={4.4} height={4.4} fill={isActiveInterior ? "rgba(164,139,240,0.9)" : "rgba(255,255,255,0.14)"} stroke={isActiveInterior ? "#C4B2FF" : "rgba(255,255,255,0.28)"} strokeWidth={1} transform={`rotate(45 ${x} ${yy})`} className="pointer-events-none" />
+                  <rect x={x - 2.2} y={yy - 2.2} width={4.4} height={4.4} fill={isActiveInterior ? "rgba(167,139,250,0.9)" : "rgba(255,255,255,0.14)"} stroke={isActiveInterior ? "#C4B2FF" : "rgba(255,255,255,0.28)"} strokeWidth={1} transform={`rotate(45 ${x} ${yy})`} className="pointer-events-none" />
                 </g>
               );
             })}
@@ -518,10 +518,10 @@ export const CurveGraph: React.FC<CurveGraphProps> = ({
                 e.preventDefault();
                 onHandleDrag(k0.id, "out", Math.max(0, Math.min(1, ndx)), ndy);
               }}
-              className="cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-1 focus-visible:ring-[#A48BF0]/60 rounded-full"
+              className="cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-1 focus-visible:ring-[#A78BFA]/60 rounded-full"
             >
               <circle cx={outPos[0]} cy={outPos[1]} r={9} fill="transparent" />
-              <circle cx={outPos[0]} cy={outPos[1]} r={outSelected ? 3.5 : 3} fill={outSelected ? "#E9E0FF" : "#C4B2FF"} stroke="#A48BF0" strokeWidth={1} className="pointer-events-none" />
+              <circle cx={outPos[0]} cy={outPos[1]} r={outSelected ? 3.5 : 3} fill={outSelected ? "#E9E0FF" : "#C4B2FF"} stroke="#A78BFA" strokeWidth={1} className="pointer-events-none" />
             </g>
           )}
           {isValueMode && (
@@ -548,10 +548,10 @@ export const CurveGraph: React.FC<CurveGraphProps> = ({
                 e.preventDefault();
                 onHandleDrag(k1.id, "in", Math.max(0, Math.min(1, ndx)), ndy);
               }}
-              className="cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-1 focus-visible:ring-[#A48BF0]/60 rounded-full"
+              className="cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-1 focus-visible:ring-[#A78BFA]/60 rounded-full"
             >
               <circle cx={inPos[0]} cy={inPos[1]} r={9} fill="transparent" />
-              <circle cx={inPos[0]} cy={inPos[1]} r={inSelected ? 3.5 : 3} fill={inSelected ? "#E9E0FF" : "#C4B2FF"} stroke="#A48BF0" strokeWidth={1} className="pointer-events-none" />
+              <circle cx={inPos[0]} cy={inPos[1]} r={inSelected ? 3.5 : 3} fill={inSelected ? "#E9E0FF" : "#C4B2FF"} stroke="#A78BFA" strokeWidth={1} className="pointer-events-none" />
             </g>
           )}
         </svg>

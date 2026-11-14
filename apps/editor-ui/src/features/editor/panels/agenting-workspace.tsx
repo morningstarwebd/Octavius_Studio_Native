@@ -543,8 +543,8 @@ function AgentXLeftSection() {
       {/* ── A. Header ──────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between px-4 py-3.5 border-b border-border/40 shrink-0 bg-[#12131C]/60 backdrop-blur">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-primary/30 to-primary/10 border border-primary/40 flex items-center justify-center text-primary shadow-[0_0_12px_rgba(197,174,255,0.2)]">
-            <AgentXMarkIcon size={18} className="text-[#C5A7FF]" />
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-primary/30 to-primary/10 border border-primary/40 flex items-center justify-center text-primary">
+            <AgentXMarkIcon size={18} className="text-[#C4B5FD]" />
           </div>
           <div>
             <div className="flex items-center gap-1.5">
@@ -635,7 +635,7 @@ function AgentXLeftSection() {
             <div className="pt-1">
               <h2 className="text-[20px] font-bold text-foreground leading-[1.25] tracking-tight">
                 What would you like to do with{" "}
-                <span className="bg-gradient-to-r from-[#C5A7FF] via-[#B48EFF] to-[#E2D5FF] bg-clip-text text-transparent underline decoration-primary/40 decoration-wavy decoration-1 underline-offset-4">
+                <span className="text-[#C4B5FD] underline decoration-primary/40 decoration-wavy decoration-1 underline-offset-4">
                   your video?
                 </span>
               </h2>
@@ -653,7 +653,7 @@ function AgentXLeftSection() {
                     key={action.id}
                     type="button"
                     onClick={() => handleSendPrompt(action.prompt)}
-                    className="w-full flex items-center justify-between p-3 rounded-xl bg-[#13141E]/90 hover:bg-[#1A1C2A] border border-white/[0.06] hover:border-primary/45 transition-colors duration-150 group text-left cursor-pointer shadow-sm hover:shadow-[0_2px_12px_rgba(197,174,255,0.06)]"
+                    className="w-full flex items-center justify-between p-3 rounded-xl bg-[#13141E]/90 hover:bg-[#1A1C2A] border border-white/[0.06] hover:border-primary/45 transition-colors duration-150 group text-left cursor-pointer"
                   >
                     <div className="flex items-center gap-3 min-w-0 pr-2">
                       <div className="w-8 h-8 rounded-lg bg-white/[0.04] group-hover:bg-primary/15 border border-white/[0.06] group-hover:border-primary/30 flex items-center justify-center shrink-0 transition-colors">
@@ -828,7 +828,7 @@ function AgentXLeftSection() {
               className={cn(
                 "w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-colors duration-150 cursor-pointer",
                 inputText.trim()
-                  ? "bg-[#A77BFF] hover:bg-[#B691FF] text-black shadow-[0_0_12px_rgba(167,123,255,0.4)]"
+                  ? "bg-[#A78BFA] hover:bg-[#B4A0FB] text-[#1B1430]"
                   : "bg-white/[0.06] text-muted-foreground/40 cursor-not-allowed"
               )}
             >

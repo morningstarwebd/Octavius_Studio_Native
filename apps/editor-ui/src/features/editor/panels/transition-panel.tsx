@@ -551,14 +551,14 @@ const TransitionPanel: React.FC = () => {
     <div className="flex flex-col h-full min-h-0 overflow-hidden @container">
       <Tabs value={tab} onValueChange={setTab} className="flex flex-col h-full gap-0">
         {/* Tab bar — Transitions, Keyframes, and Curve */}
-        <TabsList className="studio-tabbar flex-none h-9 px-2 gap-1 border-b rounded-none shrink-0 w-full panel-expand-group" style={{ ["--peg-delay" as string]: "0ms" }}>
-          <TabsTrigger value="transitions" className="text-[11px] h-full px-4 rounded-none font-medium">
+        <TabsList className="studio-tabbar flex-none h-9 px-1.5 gap-0.5 border-b rounded-none shrink-0 w-full panel-expand-group overflow-x-auto no-scrollbar justify-start" style={{ ["--peg-delay" as string]: "0ms" }}>
+          <TabsTrigger value="transitions" className="text-[10px] h-full px-2 rounded-none font-medium shrink-0 whitespace-nowrap">
             Transitions
           </TabsTrigger>
-          <TabsTrigger value="keyframes" className="text-[11px] h-full px-4 rounded-none font-medium">
+          <TabsTrigger value="keyframes" className="text-[10px] h-full px-2 rounded-none font-medium shrink-0 whitespace-nowrap">
             Keyframes
           </TabsTrigger>
-          <TabsTrigger value="curve" className="text-[11px] h-full px-4 rounded-none font-medium">
+          <TabsTrigger value="curve" className="text-[10px] h-full px-2 rounded-none font-medium shrink-0 whitespace-nowrap">
             Curve
           </TabsTrigger>
         </TabsList>

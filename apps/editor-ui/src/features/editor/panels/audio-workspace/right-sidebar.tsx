@@ -166,7 +166,7 @@ export function RightSidebar() {
               className={cn(
                 "px-3 py-1 text-[10px] font-medium capitalize rounded transition-colors",
                 activeTab === tab
-                  ? "bg-[#9B73FF]/20 text-[#B895FF] border border-[#9B73FF]/40 font-semibold"
+                  ? "bg-[#A78BFA]/20 text-[#A78BFA] border border-[#A78BFA]/40 font-semibold"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -184,7 +184,7 @@ export function RightSidebar() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search audio effects... (Ctrl+/)"
-              className="w-full bg-[#171920] border border-white/5 rounded pl-7 pr-2 py-1 text-[10px] text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-[#9B73FF]/40"
+              className="w-full bg-[#171920] border border-white/5 rounded pl-7 pr-2 py-1 text-[10px] text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-[#A78BFA]/40"
             />
           </div>
         </div>
@@ -206,7 +206,7 @@ export function RightSidebar() {
                         "flex items-center justify-between px-2 py-1.5 rounded border transition-colors group",
                         isMuted
                           ? "bg-white/[0.02] border-white/5 opacity-50"
-                          : "bg-[#171920] border-white/5 hover:border-[#9B73FF]/30"
+                          : "bg-[#171920] border-white/5 hover:border-[#A78BFA]/30"
                       )}
                     >
                       <div className="flex items-center gap-1.5 truncate">
@@ -230,7 +230,7 @@ export function RightSidebar() {
                           </button>
                         </div>
 
-                        <span className="w-4 h-4 rounded bg-[#9B73FF]/20 text-[#B895FF] text-[8px] font-bold flex items-center justify-center shrink-0">
+                        <span className="w-4 h-4 rounded bg-[#A78BFA]/20 text-[#A78BFA] text-[8px] font-bold flex items-center justify-center shrink-0">
                           FX
                         </span>
                         <span className="font-medium text-foreground truncate max-w-[150px]">
@@ -247,7 +247,7 @@ export function RightSidebar() {
                           {isMuted ? (
                             <EyeOff className="w-3 h-3 text-muted-foreground/40" />
                           ) : (
-                            <Eye className="w-3 h-3 text-[#B895FF]" />
+                            <Eye className="w-3 h-3 text-[#A78BFA]" />
                           )}
                         </button>
                         <button
@@ -271,13 +271,13 @@ export function RightSidebar() {
                   <div className="flex flex-col gap-1 pt-1">
                     <button
                       onClick={() => handleAddEffect("parametric-eq")}
-                      className="px-2 py-1 rounded bg-white/5 hover:bg-[#9B73FF]/20 text-[#B895FF] text-[9.5px] font-medium"
+                      className="px-2 py-1 rounded bg-white/5 hover:bg-[#A78BFA]/20 text-[#A78BFA] text-[9.5px] font-medium"
                     >
                       + Add Parametric EQ
                     </button>
                     <button
                       onClick={() => handleAddEffect("compressor")}
-                      className="px-2 py-1 rounded bg-white/5 hover:bg-[#9B73FF]/20 text-[#B895FF] text-[9.5px] font-medium"
+                      className="px-2 py-1 rounded bg-white/5 hover:bg-[#A78BFA]/20 text-[#A78BFA] text-[9.5px] font-medium"
                     >
                       + Add Compressor
                     </button>
@@ -293,7 +293,7 @@ export function RightSidebar() {
                 <div
                   key={def.kind}
                   onClick={() => handleAddEffect(def.kind)}
-                  className="flex items-center justify-between p-1.5 rounded bg-[#171920] hover:bg-[#9B73FF]/15 border border-white/5 hover:border-[#9B73FF]/40 cursor-pointer transition-colors"
+                  className="flex items-center justify-between p-1.5 rounded bg-[#171920] hover:bg-[#A78BFA]/15 border border-white/5 hover:border-[#A78BFA]/40 cursor-pointer transition-colors"
                 >
                   <div className="min-w-0 pr-2">
                     <div className="text-[10px] font-medium text-foreground truncate">
@@ -303,7 +303,7 @@ export function RightSidebar() {
                       {def.category}
                     </div>
                   </div>
-                  <button className="px-2 py-0.5 rounded bg-[#9B73FF]/20 hover:bg-[#9B73FF]/30 text-[#B895FF] text-[9px] font-semibold flex items-center gap-0.5 shrink-0">
+                  <button className="px-2 py-0.5 rounded bg-[#A78BFA]/20 hover:bg-[#A78BFA]/30 text-[#A78BFA] text-[9px] font-semibold flex items-center gap-0.5 shrink-0">
                     <Plus className="w-2.5 h-2.5" />
                     <span>Add</span>
                   </button>
@@ -342,7 +342,7 @@ export function RightSidebar() {
       <div className="h-[118px] p-2 border-b border-border/30 bg-[#0C0E14] shrink-0 flex flex-col justify-between">
         <div className="flex items-center justify-between text-[10px] font-semibold text-muted-foreground/80 uppercase tracking-wider">
           <span>Output Meters</span>
-          <span className="text-[8px] text-[#B895FF] bg-white/5 px-1.5 py-0.5 rounded font-mono">Stereo Bus</span>
+          <span className="text-[8px] text-[#A78BFA] bg-white/5 px-1.5 py-0.5 rounded font-mono">Stereo Bus</span>
         </div>
 
         <div className="flex items-center justify-between gap-3 px-2 py-1 flex-1 min-h-0">
@@ -382,7 +382,7 @@ export function RightSidebar() {
       <div className="h-[104px] p-2 bg-[#0E1015] shrink-0 flex flex-col justify-between border-t border-border/20">
         <div className="flex items-center justify-between text-[10px] font-semibold text-muted-foreground/80 uppercase tracking-wider">
           <span>Routing</span>
-          <span className="text-[8px] text-[#B895FF] font-mono">Single Stereo Bus</span>
+          <span className="text-[8px] text-[#A78BFA] font-mono">Single Stereo Bus</span>
         </div>
 
         <div className="space-y-1 text-[9px] overflow-y-auto min-h-0">
@@ -395,7 +395,7 @@ export function RightSidebar() {
                   {track.name || track.id.slice(0, 6)}
                   {track.muted ? <span className="text-amber-400/80"> (muted)</span> : null}
                 </span>
-                <div className="flex items-center gap-1 text-[#B895FF] shrink-0">
+                <div className="flex items-center gap-1 text-[#A78BFA] shrink-0">
                   <ArrowRight className="w-2.5 h-2.5 opacity-60" />
                   <span>Stereo Bus</span>
                 </div>

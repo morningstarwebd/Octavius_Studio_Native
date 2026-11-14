@@ -200,7 +200,7 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, onSegmentRes
           <div key={group} className="relative">
             {/* Group separator - matches timeline.tsx */}
             {groupIndex > 0 && (
-              <div className="border-b-2 border-primary/40" style={{ height: 4 }} />
+              <div className="border-b border-border" style={{ height: 4 }} />
             )}
             {/* Resize handle spans exactly this group's height */}
             {!isCollapsed && (
@@ -274,12 +274,12 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, onSegmentRes
                 <div
                   key={track.id}
                   className={cn(
-                    "flex items-center justify-between px-2.5 border-b border-[rgba(255,255,255,0.04)] bg-[#0E0E12]",
+                    "flex items-center justify-between px-2.5 border-b border-[#2E2E37] bg-[#141419]",
                     track.locked && "opacity-50"
                   )}
                   style={{ height: getTrackHeight(group) }}
                 >
-                  <span className="text-[11px] font-medium text-[#9A9AA3]">{label}</span>
+                  <span className="text-[11px] font-semibold text-[#D4D4DC]">{label}</span>
     
                   <div className="flex items-center gap-0.5">
                     <button
@@ -290,9 +290,9 @@ export default function TrackHeaders({ tracks, segmentHeights = {}, onSegmentRes
                           ? "text-red-400 hover:bg-white/10"
                           : "text-muted-foreground/50 hover:text-muted-foreground hover:bg-white/5"
                       )}
-                      title={track.hidden ? "Show track" : "Hide track"}
+                      title={isAudio ? (track.hidden ? "Enable track audio" : "Disable track audio") : (track.hidden ? "Show track" : "Hide track")}
                     >
-                      {track.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                      {isAudio ? (track.hidden ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />) : (track.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />)}
                     </button>
                     <button
                       onClick={() => toggleLock(track.id, track.locked)}
