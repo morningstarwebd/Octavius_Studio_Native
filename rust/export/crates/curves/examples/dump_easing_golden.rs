@@ -37,8 +37,8 @@ fn alt_params(id: &str) -> Option<HashMap<String, f64>> {
         ])),
         "spring" => Some(HashMap::from([
             ("stiffness".to_string(), 320.0),
-            ("damping".to_string(), 8.0),
             ("mass".to_string(), 2.0),
+            ("dampingRatio".to_string(), 0.6),
         ])),
         _ => None,
     }
