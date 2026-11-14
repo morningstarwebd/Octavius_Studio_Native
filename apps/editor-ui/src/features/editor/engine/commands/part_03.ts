@@ -164,7 +164,7 @@ export function setShowVideoScopes(show: boolean): EditorCommand {
   return { type: "SET_LAYOUT", payload: { showVideoScopes: show } };
 }
 
-export function setWorkspace(ws: "edit" | "color" | "audio"): EditorCommand {
+export function setWorkspace(ws: "edit" | "color" | "audio" | "agenting"): EditorCommand {
   return { type: "SET_LAYOUT", payload: { workspace: ws } };
 }
 
