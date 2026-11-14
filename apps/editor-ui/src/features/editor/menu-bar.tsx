@@ -304,6 +304,7 @@ export function getMenuItems(
   },
   openShortcutsDialog?: () => void,
   onShowAudio?: () => void,
+  onShowAgenting?: () => void,
 ): Record<string, MenuItem[]> {
   return {
     File: [
@@ -630,6 +631,7 @@ export function getMenuItems(
     Window: [
       { label: "Workspace", submenu: [
         { label: "Editing", checked: activeWorkspace === "edit" || !activeWorkspace, onClick: () => onShowEdit?.() },
+        { label: "Agenting", checked: activeWorkspace === "agenting", onClick: () => onShowAgenting?.() },
         { label: "Color", checked: activeWorkspace === "color", onClick: () => onShowColor?.() },
         { label: "Effects", disabled: true, tooltip: na },
         { label: "Assembly", disabled: true, tooltip: na },
@@ -669,6 +671,7 @@ export default function MenuBar({
   onShowColor,
   onShowEdit,
   onShowAudio,
+  onShowAgenting,
   fileInputRef,
   panelVisibility,
   togglePanel,
@@ -688,6 +691,7 @@ export default function MenuBar({
   onShowColor?: () => void;
   onShowEdit?: () => void;
   onShowAudio?: () => void;
+  onShowAgenting?: () => void;
   onSave?: () => void;
   onSaveAs?: () => void;
   onOpen?: () => void;
@@ -1118,6 +1122,7 @@ export default function MenuBar({
       setShortcutsOpen(true);
     },
     onShowAudio,
+    onShowAgenting,
   );
   const menuNames = Object.keys(menuItems);
 
