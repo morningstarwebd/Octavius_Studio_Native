@@ -79,7 +79,7 @@ export function AudioTransportStrip() {
         <span className="text-[8.5px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
           Editing Clip
         </span>
-        <span className="px-2 py-0.5 rounded bg-[#9B73FF]/15 text-[#B895FF] border border-[#9B73FF]/35 font-medium text-[9px] truncate max-w-[200px]">
+        <span className="px-2 py-0.5 rounded bg-[#A78BFA]/15 text-[#A78BFA] border border-[#A78BFA]/35 font-medium text-[9px] truncate max-w-[200px]">
           {activeClip ? activeClip.name || `Clip #${String(activeClip.id).slice(0, 6)}` : "No clip selected"}
         </span>
       </div>
@@ -95,9 +95,9 @@ export function AudioTransportStrip() {
         <button
           onClick={togglePlay}
           title={isPlaying ? "Pause" : "Play"}
-          className="p-1.5 rounded-full bg-[#9B73FF] hover:bg-[#8B5CF6] text-white shadow-[0_0_8px_rgba(155,115,255,0.4)] transition-colors flex items-center justify-center"
+          className="p-1.5 rounded-full bg-[#A78BFA] hover:bg-[#B4A0FB] text-[#1B1430] transition-colors flex items-center justify-center"
         >
-          {isPlaying ? <Pause className="w-3 h-3 fill-white" /> : <Play className="w-3 h-3 fill-white ml-px" />}
+          {isPlaying ? <Pause className="w-3 h-3 fill-[#1B1430]" /> : <Play className="w-3 h-3 fill-[#1B1430] ml-px" />}
         </button>
         <button onClick={() => step(1000 / fps)} title="Forward 1 frame" className="p-1 rounded hover:bg-white/5 hover:text-foreground transition-colors">
           <SkipForward className="w-3 h-3" />
@@ -106,7 +106,7 @@ export function AudioTransportStrip() {
           <ChevronLast className="w-3 h-3" />
         </button>
 
-        <div className="ml-2 px-1.5 py-0.5 rounded bg-[#171920] border border-white/5 font-mono text-[9px] text-[#B895FF] tabular-nums">
+        <div className="ml-2 px-1.5 py-0.5 rounded bg-[#171920] border border-white/5 font-mono text-[9px] text-[#A78BFA] tabular-nums">
           {formatTimelineUnit(playhead, fps)}
           <span className="text-muted-foreground/40 mx-1">/</span>
           <span className="text-muted-foreground/70">{formatTimelineUnit(duration, fps)}</span>
@@ -117,7 +117,7 @@ export function AudioTransportStrip() {
       <div className="hidden sm:flex items-center gap-3 text-[8px] font-mono text-muted-foreground/60">
         <span>48.0 kHz</span>
         <span>128 f block</span>
-        <span className="text-[#B895FF]/80">Stereo</span>
+        <span className="text-[#A78BFA]/80">Stereo</span>
       </div>
     </div>
   );
