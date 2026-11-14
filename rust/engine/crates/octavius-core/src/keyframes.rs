@@ -964,7 +964,7 @@ mod tests {
                 .collect(),
                 "spring" => [
                     ("stiffness".to_string(), 320.0),
-                    ("damping".to_string(), 8.0),
+                    ("dampingRatio".to_string(), 0.6),
                     ("mass".to_string(), 2.0),
                 ]
                 .into_iter()
