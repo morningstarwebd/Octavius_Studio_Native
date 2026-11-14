@@ -5,7 +5,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { performUndo, performRedo } from "@/features/editor/bridge/native-history-actions";
 import { MediaSearchPanel } from "@/features/media-search/components/MediaSearchPanel";
 import { MediaSourcesDialog } from "@/features/media-search/components/MediaSourcesDialog";
-import { Loader2 } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { setFilePicker } from "../file-picker-bridge";
 import { AI_SLOW_EVENT, toAgentError } from "../gateway/gateway-model";
@@ -1105,7 +1105,7 @@ function ToolActivity({ invocation }: { invocation: any }) {
 		<div className="flex items-center gap-2 py-0.5 text-[11.5px]">
 			{cancelled ? (
 				<>
-					<span className="text-[#ff8a80]">✕</span>
+					<X className="h-3 w-3 flex-none text-[#ff8a80]" strokeWidth={2} aria-hidden />
 					<span className="text-[#A5A1B5] line-through">{name}</span>
 				</>
 			) : done ? (
