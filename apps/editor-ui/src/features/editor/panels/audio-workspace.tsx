@@ -59,7 +59,7 @@ export default function AudioWorkspace({
           <LeftSidebar />
         </ResizablePanel>
 
-        <ResizableHandle className="bg-border/40 w-px hover:bg-[#9B73FF]/50 transition-colors" />
+        <ResizableHandle className="bg-border/40 w-px hover:bg-[#A78BFA]/50 transition-colors" />
 
         {/* ── ZONE C: CENTRAL WORKSPACE ─────────────────────────────────── */}
         <ResizablePanel
@@ -95,7 +95,7 @@ export default function AudioWorkspace({
           </div>
         </ResizablePanel>
 
-        <ResizableHandle className="bg-border/40 w-px hover:bg-[#9B73FF]/50 transition-colors" />
+        <ResizableHandle className="bg-border/40 w-px hover:bg-[#A78BFA]/50 transition-colors" />
 
         {/* ── ZONE D: RIGHT SIDEBAR ─────────────────────────────────────── */}
         <ResizablePanel
