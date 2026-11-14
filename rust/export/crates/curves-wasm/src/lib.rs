@@ -5,8 +5,8 @@
 //! the exact same Rust, compiled for the browser, not a mirror.
 //!
 //! ABI: plain `f64`/`u32` arguments, no strings. Parameter slots are passed
-//! raw (`amount, amplitude, frequency, damping, stiffness, mass`); the Rust
-//! side selects what each preset family actually reads and ignores the rest.
+//! raw (`amount, amplitude, frequency, damping, stiffness, mass, dampingRatio`);
+//! the Rust side selects what each preset family actually reads and ignores the rest.
 //!
 //! The id → index mapping below is a static table in the exact order of
 //! TypeScript's EASING_PRESETS catalog. TypeScript hard-codes the same order
@@ -37,6 +37,7 @@ fn pack_params(
     damping: f64,
     stiffness: f64,
     mass: f64,
+    damping_ratio: f64,
 ) -> Option<HashMap<String, f64>> {
     match id {
         "backIn" | "backOut" | "backInOut" | "overshoot" => {
@@ -51,6 +52,7 @@ fn pack_params(
             ("stiffness".to_string(), stiffness),
             ("damping".to_string(), damping),
             ("mass".to_string(), mass),
+            ("dampingRatio".to_string(), damping_ratio),
         ])),
         _ => None,
     }
@@ -73,6 +75,7 @@ pub extern "C" fn oct_eval_preset(
     damping: f64,
     stiffness: f64,
     mass: f64,
+    damping_ratio: f64,
 ) -> f64 {
     let id = match IDS.get(idx as usize) {
         Some(id) => *id,
@@ -80,7 +83,7 @@ pub extern "C" fn oct_eval_preset(
     };
     evaluate_preset(
         id,
-        pack_params(id, amount, amplitude, frequency, damping, stiffness, mass).as_ref(),
+        pack_params(id, amount, amplitude, frequency, damping, stiffness, mass, damping_ratio).as_ref(),
         u,
     )
 }
@@ -96,6 +99,7 @@ pub extern "C" fn oct_eval_preset_derivative(
     damping: f64,
     stiffness: f64,
     mass: f64,
+    damping_ratio: f64,
 ) -> f64 {
     let id = match IDS.get(idx as usize) {
         Some(id) => *id,
@@ -103,7 +107,7 @@ pub extern "C" fn oct_eval_preset_derivative(
     };
     evaluate_preset_derivative(
         id,
-        pack_params(id, amount, amplitude, frequency, damping, stiffness, mass).as_ref(),
+        pack_params(id, amount, amplitude, frequency, damping, stiffness, mass, damping_ratio).as_ref(),
         u,
     )
 }
