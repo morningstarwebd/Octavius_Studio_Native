@@ -5290,7 +5290,7 @@
    "runtime_equivalence": "Divergent: identical command produces different surviving state.",
    "ui_wiring": "Store::dispatch(ClearAll) reachable from the menu layer (N14).",
    "visual_verification": "Markers disappear natively after Clear All; they persist in the web editor.",
-   "test_evidence": "crates/octavius-core/src/reducer.rs:3959 asserts timeline_markers.is_empty() - the test locks in the divergence rather than detecting it.",
+   "test_evidence": "rust/engine/crates/octavius-core/src/reducer.rs:3959 asserts timeline_markers.is_empty() - the test locks in the divergence rather than detecting it.",
    "status": "FUNCTIONAL_DISCREPANCY",
    "discrepancy": "The native reducer clears the opposite marker field from the frozen source, so Clear All deletes user markers that the web editor preserves.",
    "severity": "MEDIUM",
