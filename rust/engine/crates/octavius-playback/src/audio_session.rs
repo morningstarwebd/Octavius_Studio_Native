@@ -2674,7 +2674,7 @@ mod cpal_impl {
                         move |data: &mut [$ty], _info: &cpal::OutputCallbackInfo| {
                             write_samples(&shared_clone2, device_channels, data)
                         },
-                        err_fn,
+                        mk_err_fn(shared),
                         None,
                     )
                 })
