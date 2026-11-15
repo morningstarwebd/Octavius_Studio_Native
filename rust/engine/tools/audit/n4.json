@@ -153,7 +153,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/clip-time.ts:1",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:1",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1",
       "feature": "TIME: getTimelineTimeMs / getClipLocalTimeMs",
       "source_behavior": "getTimelineTimeMs() = (frame/fps)*1000; getClipLocalTimeMs(timelineMs, clipStartMs) = Math.max(0, timelineMs - clipStartMs).",
       "native_behavior": "No named port. Reducers compute clip-local time inline where required.",
@@ -169,7 +169,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/time-scale.ts:10",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:708",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:708",
       "feature": "TIME: DEFAULT_FPS / select_fps fallback",
       "source_behavior": "export const DEFAULT_FPS = 30; used 21x across the spec (selectFps default 30, timeline.tsx `|| 30`).",
       "native_behavior": "select_fps(&project) with the call sites further guarding `.max(1.0)` (timeline_ops.rs:708) — the .max(1.0) has no TS counterpart.",
