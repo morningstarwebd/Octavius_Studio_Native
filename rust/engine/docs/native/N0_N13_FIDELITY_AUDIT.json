@@ -4602,7 +4602,7 @@
   {
    "node": "N8",
    "source_file": "video-editor/src/features/editor/data/font-definitions.ts (FONT_DEFINITIONS, FONT_CATEGORIES)",
-   "native_file": "video-editor-native/crates/octavius-core/src/fonts_registry.rs (FONT_DEFINITIONS, FONT_CATEGORIES)",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/fonts_registry.rs (FONT_DEFINITIONS, FONT_CATEGORIES)",
    "feature": "UI font definitions (124) and categories (15)",
    "source_behavior": "FONT_DEFINITIONS: 124 UI taxonomy entries; FONT_CATEGORIES: 15 entries.",
    "native_behavior": "FONT_DEFINITIONS: 124 FontDefinitionEntry; FONT_CATEGORIES: 15 FontCategoryDef.",
