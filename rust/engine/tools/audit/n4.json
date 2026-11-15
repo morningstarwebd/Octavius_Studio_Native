@@ -777,7 +777,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/selectors.ts:323",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:1517",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1517",
       "feature": "DURATION AUTHORITY: stored selector vs recomputed field",
       "source_behavior": "selectDuration(p) returns the STORED seq.duration (default 10000 when there is no root sequence). The DELETE_CLIP reducer does not recompute it.",
       "native_behavior": "refresh_sequence_duration (reducer.rs:1517) recomputes seq.duration = max over every clip's display.to (0.0 when there are no clips), and it is called from remove_clip_everywhere.",
