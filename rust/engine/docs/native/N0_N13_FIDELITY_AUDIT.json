@@ -427,7 +427,7 @@
    "source": "n3.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-core/src/reducer.rs:1517-1527",
+   "file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1517-1527",
    "kind": "hardcoded",
    "text": "fn refresh_sequence_duration(project: &mut Project) { let max_end = ...; seq.duration = max_end; }",
    "impact": "Silently rewrites the sequence duration on every DELETE_CLIP. TS never does this. Also forces seq.duration to 0.0 when the last clip is deleted, which then feeds clamp_playhead_to_content and select_duration_ms.",
@@ -435,7 +435,7 @@
    "source": "n3.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-core/src/reducer.rs:155",
+   "file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:155",
    "kind": "other",
    "text": "project.timeline_markers.clear();",
    "impact": "CLEAR_ALL clears the live timeline marker list; TS clears the dead `markers` Record instead. Silent user data loss on Clear All.",
