@@ -525,7 +525,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2228",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:371",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:371",
       "feature": "SET_MARK_IN",
       "source_behavior": "`t == null ? null : Math.max(0, t)`.",
       "native_behavior": "`timeMs.map(|t| t.max(0.0))`.",
@@ -542,7 +542,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2234",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:375",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:375",
       "feature": "SET_MARK_OUT",
       "source_behavior": "`t == null ? null : Math.max(0, t)`.",
       "native_behavior": "`timeMs.map(|t| t.max(0.0))`.",
