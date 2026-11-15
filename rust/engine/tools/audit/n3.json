@@ -287,7 +287,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1866",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:2019",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:2019",
       "feature": "MOVE_CLIP",
       "source_behavior": "Validates target track group via getTrackGroup(target) + validateClipMoveToTrack; preserves duration; sets display {from:newStart, to:newStart+dur}; on track change moves the id from old.clipIds to new.clipIds; does NOT shift linked siblings.",
       "native_behavior": "move_clip() validates `validate_clip_move_to_track(&src.clip_type, &target.group)`; same duration preservation; same clipIds move; same no-linked-fan-out.",
@@ -304,7 +304,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1905",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:1416",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1416",
       "feature": "UPDATE_CLIP",
       "source_behavior": "Merges name/appliedEffects/display/trim/transform/details; `newDetails = details ? {...clip.details, ...details} : clip.details` then `if (newDetails && 'appliedEffects' in newDetails) delete newDetails.appliedEffects` — when `details` is absent this MUTATES the live clip.details in place.",
       "native_behavior": "update_clip() applies the same per-field merges; the `obj.remove(\"appliedEffects\")` runs only inside `if let Some(d) = details`.",
