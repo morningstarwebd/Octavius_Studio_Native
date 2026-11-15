@@ -1630,7 +1630,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/selectors.ts:54-760",
-      "native_file": "video-editor-native/crates/octavius-core/src/selectors.rs:1-127",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/selectors.rs:1-127",
       "feature": "selectors_absent",
       "source_behavior": "selectors.ts exports ~73 selectors (clips, tracks, sequence, UI, derived, transitions, equality helpers, layout/crop/download/folder, uploads/folders/mediaAssets/fonts, keyframes, refs, background, markers, lumetri, rotoscope, audio graph, monitored audio).",
       "native_behavior": "octavius-core/src/selectors.rs exports 10 functions: select_all_clips, select_ordered_tracks, select_selection, select_playhead_time, select_duration, select_selected_clips, select_active_clip, select_track_clips, select_clip_at_playhead, select_audible_volume_targets.",
