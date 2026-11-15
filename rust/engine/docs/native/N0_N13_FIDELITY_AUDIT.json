@@ -5367,7 +5367,7 @@
   {
    "node": "N11",
    "source_file": "video-editor/src/features/editor/engine/clip-time.ts:22-44 (getTimelineTimeMs / getClipLocalTimeMs) consumed by panels/components/effect-keyframe-control.tsx:178,213,241 and transform-section.tsx",
-   "native_file": "video-editor-native/ui/main.slint:651 -> apps/desktop/src/lib.rs:2916-2925 -> crates/octavius-app/src/keyframe_ops.rs:51-101",
+   "native_file": "video-editor-native/ui/main.slint:651 -> apps/desktop/src/lib.rs:2916-2925 -> rust/engine/crates/octavius-app/src/keyframe_ops.rs:51-101",
    "feature": "Keyframe timestamp domain (clip-local vs timeline)",
    "source_behavior": "Every keyframe creation site calls getClipLocalTimeMs(clipId) = max(0, getTimelineTimeMs() - clip.display.from). Keyframe times are therefore CLIP-LOCAL milliseconds.",
    "native_behavior": "main.slint:651 emits `root.keyframe-add(root.keyframe-clip-id, root.keyframe-property, root.playhead-ms)` - the raw TIMELINE playhead. add_builtin_keyframe stores that value verbatim into `Keyframe.time`. No clip-local conversion exists anywhere on the path (grep for display.from near the keyframe bindings returns nothing).",
