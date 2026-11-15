@@ -4075,10 +4075,10 @@
   {
    "node": "N5",
    "source_file": "video-editor/src/features/editor/hooks/use-cached-playhead-advance.ts:179-199",
-   "native_file": "video-editor-native/crates/octavius-playback/src/engine.rs:65-70",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/engine.rs:65-70",
    "feature": "Mark in/out playback loop",
    "source_behavior": "The cached playback path loops between the marks: when the engine time reaches markOut it seeks the video to markIn and keeps playing ('MARK OUT HIT - looping to markIn'), reading ui.markIn/markOut live each tick. The live Remotion path has loop={false} and no mark looping.",
-   "native_behavior": "TransportState carries loop_enabled/loop_in_ms/loop_out_ms (engine.rs:31-33) and advance() wraps at loop_out (engine.rs:65-70), but no production code ever sets those fields - grep over the workspace finds them only in engine.rs (defaults + the unit test loop_clamps_like_ts_mark_in_out at engine.rs:186). ui.mark_in/mark_out are never read by the playback path (grep of apps/desktop/src/lib.rs and crates/octavius-playback/src finds only the mark toggle commands).",
+   "native_behavior": "TransportState carries loop_enabled/loop_in_ms/loop_out_ms (engine.rs:31-33) and advance() wraps at loop_out (engine.rs:65-70), but no production code ever sets those fields - grep over the workspace finds them only in engine.rs (defaults + the unit test loop_clamps_like_ts_mark_in_out at engine.rs:186). ui.mark_in/mark_out are never read by the playback path (grep of apps/desktop/src/lib.rs and rust/engine/crates/octavius-playback/src finds only the mark toggle commands).",
    "mathematical_equivalence": "N/A",
    "runtime_equivalence": "Native never loops. TS loops only on the cached path (which native does not have), so the live-path behaviour coincides; the mark-loop feature is simply missing.",
    "ui_wiring": "Mark in/out buttons exist (lib.rs:1538-1556) but only set ui.mark_in/mark_out.",
