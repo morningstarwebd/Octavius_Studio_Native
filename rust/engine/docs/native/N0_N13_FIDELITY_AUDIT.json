@@ -563,7 +563,7 @@
    "source": "n4.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:820",
+   "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:820",
    "kind": "other",
    "text": "pub fn unmerge_selected(store, clip_id) -> bool",
    "impact": "Defined, never called. Unmerging is unreachable in the native UI.",
@@ -571,7 +571,7 @@
    "source": "n4.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:868",
+   "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:868",
    "kind": "other",
    "text": "pub fn remove_marker_by_id(store, id) -> bool \u2014 referenced only from its own unit tests (timeline_ops.rs:1764/1765).",
    "impact": "Deleting a marker has no UI path natively, so markers can be added and navigated but never removed.",
