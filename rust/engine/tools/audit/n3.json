@@ -967,7 +967,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2445",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:522",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:522",
       "feature": "CLEAR_CROP",
       "source_behavior": "target null, area [0,0,0,0], src '', element null, fileLoading false, step 0, scale 1, size {0,0}.",
       "native_behavior": "Identical literal reset: crop_target None, crop_area [0.0;4], crop_src \"\", crop_element None, crop_file_loading false, crop_step 0, crop_scale 1.0, crop_size {0,0}.",
@@ -984,7 +984,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2462",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:536",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:536",
       "feature": "SET_EXPORT_STATE",
       "source_behavior": "Per-field `??` merge; exportOutput uses `!== undefined` so an explicit null clears it; elapsed/estimated/total/current frames are plain JS numbers.",
       "native_behavior": "Per-field `if let Some(v)`; export_output maps null -> None; the four frame/ms fields are cast `v as u64` (truncating, saturating to 0 for negatives).",
