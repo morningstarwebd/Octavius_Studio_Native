@@ -185,7 +185,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1536",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:1818",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1818",
       "feature": "SPLIT_CLIP",
       "source_behavior": "Rejects split points outside (from,to); splits the whole link group; left/right halves get fresh group ids when the group is multi-member; trim is linear (trim.from + delta); names '(1)'/'(2)'; track clipIds = filter(c.id) then append first,second; keyframes partitioned at localSplit; selection = both halves in group order.",
       "native_behavior": "split_clip() performs the same guard, group expansion, left/right group ids, linear trim, (1)/(2) names, `retain(id != c.id)` then push(first), push(second), partition_keyframe_value at delta, and the same selection push order.",
@@ -202,7 +202,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1641",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:1814",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1814",
       "feature": "CLONE_CLIP",
       "source_behavior": "Creates a new lane BELOW the source (insertIndex = sourceIndex + 1, order = source.order + 1), names the lane prefix+(maxNum+1), clones the clip as name+' (copy)' with identical display, clones keyframes, selects the clone.",
       "native_behavior": "`clone_clip` delegates to `clone_clip_into_lane(project, clip_id, \"below\")` — identical formulas.",
