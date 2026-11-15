@@ -4788,8 +4788,8 @@
   },
   {
    "node": "N8",
-   "source_file": "video-editor-native/crates/octavius-playback/src/text_chain.rs:233-252 (text_registry_is_source_exact)",
-   "native_file": "video-editor-native/crates/octavius-playback/src/text_chain.rs:235-243",
+   "source_file": "video-editor-native/rust/engine/crates/octavius-playback/src/text_chain.rs:233-252 (text_registry_is_source_exact)",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/text_chain.rs:235-243",
    "feature": "Test judgement: what the N8 registry test actually proves",
    "source_behavior": "n/a",
    "native_behavior": "`assert_eq!(HashMap::from_iter(FONT_FAMILIES.iter().map(|f| (f.family, f.faces.len()))).len(), FONT_FAMILIES.len())` \u2014 a tautology unless two families share a name; it never mentions 187. `assert_eq!(CAPTION_TEMPLATE_IDS.len(), CAPTION_TEMPLATE_COUNT)` compares two constants emitted by the same generator. Only `FONT_ROWS.len()==991` and `TEXT_GALLERY_ANIMATION_KEYS.len()==12` are meaningful numeric checks.",
