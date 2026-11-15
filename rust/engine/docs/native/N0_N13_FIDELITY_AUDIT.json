@@ -4568,7 +4568,7 @@
   {
    "node": "N8",
    "source_file": "video-editor/src/features/editor/data/fonts.ts:17 (export const FONTS = [ ... ])",
-   "native_file": "video-editor-native/crates/octavius-core/src/fonts_registry.rs (FONT_ROWS)",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/fonts_registry.rs (FONT_ROWS)",
    "feature": "Font catalog rows (991)",
    "source_behavior": "FONTS array holds 991 face rows, each {id, family, fullName, postScriptName, preview, style, url, category, createdAt, updatedAt, userId}; DEFAULT_FONT is a separate object with id font_UwdNKSyVq2iiMiuHSRRsUIOu (Roboto Bold).",
    "native_behavior": "FONT_ROWS is a 991-entry generated array of FontDefEntry {id, family, full_name, post_script_name, preview, style, url, category}; DEFAULT_FONT is a separate const.",
