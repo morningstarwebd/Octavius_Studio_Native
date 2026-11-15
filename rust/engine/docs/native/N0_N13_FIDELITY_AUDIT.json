@@ -1814,7 +1814,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2374",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:442",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:442",
    "feature": "SET_ROTOSCOPE_PANEL_POSITION",
    "source_behavior": "ui.rotoscopePanelPosition = {x,y}.",
    "native_behavior": "ui.rotoscope_panel_position = Some(Position{x,y}).",
@@ -1831,7 +1831,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2377",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:446",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:446",
    "feature": "SET_TEXT_BEHIND_ROTOSCOPE",
    "source_behavior": "ui.sendTextBehindRotoscopeSubject = enabled.",
    "native_behavior": "ui.send_text_behind_rotoscope_subject = enabled.",
