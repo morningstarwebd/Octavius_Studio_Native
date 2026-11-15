@@ -89,7 +89,7 @@
     {
       "node": "N8",
       "source_file": "video-editor/src/features/editor/data/caption-templates.ts:14-411 (export const templates)",
-      "native_file": "video-editor-native/crates/octavius-core/src/caption_templates_registry.rs (CAPTION_TEMPLATE_IDS, CAPTION_TEMPLATES_JSON)",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/caption_templates_registry.rs (CAPTION_TEMPLATE_IDS, CAPTION_TEMPLATES_JSON)",
       "feature": "Caption templates (30)",
       "source_behavior": "30 CaptionTemplate objects with typography/colors/effects/wordBehavior/animation (and optional layout); DEFAULT_TEMPLATE_ID = 'clean-motion'; 8 ordered categories; 11 AnimationEntry values; 12 WordBehaviorMode values.",
       "native_behavior": "30 ids + 30 byte-serialized JSON payloads (r##\"...\"##), plus CAPTION_ANIMATION_ENTRIES (11), CAPTION_WORD_BEHAVIOR_MODES (12), CAPTION_TEMPLATE_CATEGORY_ORDER (8), DEFAULT_CAPTION_TEMPLATE_ID.",
@@ -106,7 +106,7 @@
     {
       "node": "N8",
       "source_file": "video-editor/src/features/editor/panels/animation-gallery-panel.tsx:21-34 (export const ANIMATIONS)",
-      "native_file": "video-editor-native/crates/octavius-core/src/text_animations_registry.rs (TEXT_GALLERY_ANIMATION_KEYS, TEXT_GALLERY_ANIMATIONS)",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/text_animations_registry.rs (TEXT_GALLERY_ANIMATION_KEYS, TEXT_GALLERY_ANIMATIONS)",
       "feature": "Text gallery animations (12)",
       "source_behavior": "12 AnimKind entries with key/label/category/keyframe/defaultDurationMs/defaultStaggerMs (+ optional direction/loop): slideUp, slideDown, slideLeft, slideRight, popUp, popDown, zoomIn, zoomOut, typewriter, spin, flip, rotation.",
       "native_behavior": "Same 12 keys in the same order, plus per-entry label/category/keyframe/duration/stagger/direction/loop as a 8-tuple.",
