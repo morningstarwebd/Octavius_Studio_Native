@@ -1406,7 +1406,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2031",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:282",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:282",
    "feature": "TOGGLE_EFFECT",
    "source_behavior": "Maps appliedEffects, setting enabled on the matching id; always returns a new state object.",
    "native_behavior": "Sets `e.enabled` on the matching id; returns false when no effect matches.",
@@ -1423,7 +1423,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2051",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:298",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:298",
    "feature": "APPLY_TRANSITION",
    "source_behavior": "Same-track guard, existing (outgoing,incoming,placement) dedupe, overlap rejection via transitionIntervalMs, handle computation, clampTransitionDuration, `effective <= 0` rejection, nanoid id, handles{warning: durationMs > effective}, defaults easing 'ease-in-out' / params {} / reverse false / placement inferred.",
    "native_behavior": "apply_transition() reproduces every step in the same order, with the extra `incoming_clip_id.filter(|s| !s.is_empty())` normalization.",
