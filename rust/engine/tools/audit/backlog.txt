@@ -422,7 +422,7 @@ N7 | HIGH | FUNCTIONAL_DISCREPANCY | Evaluation reality for transitions: which e
 ---
 N7 | MEDIUM | FUNCTIONAL_DISCREPANCY | Transition `reverse` parameter
   src: video-editor/src/features/editor/render/export/types.ts:187 (reverse: boolean), render/export/snapshot.ts:186 (reverse: t.reverse), render/native-export-adapter.ts:519 (reverse: t.reverse written into the native snapshot), render/render-graph.ts:256 (direction: transition.reverse ? 'reverse' : 'forward' fed to the renderer)
-  nat: crates/octavius-core/src/model.rs:293 (pub reverse: bool), crates/octavius-core/src/reducer.rs:1091 (stored from the command), crates/octavius-playback/src/scene.rs:414-436 (SnapshotTransition built WITHOUT reverse), native-export-runtime/crates/snapshot/src/project_state.rs:94-111 (ner_snapshot::Transition has no reverse field)
+  nat: rust/engine/crates/octavius-core/src/model.rs:293 (pub reverse: bool), rust/engine/crates/octavius-core/src/reducer.rs:1091 (stored from the command), rust/engine/crates/octavius-playback/src/scene.rs:414-436 (SnapshotTransition built WITHOUT reverse), native-export-runtime/crates/snapshot/src/project_state.rs:94-111 (ner_snapshot::Transition has no reverse field)
   fix: Add `reverse` to ner_snapshot::Transition, bridge it in scene.rs, and apply it in evaluate_transitions (swap A/B or invert progress), or remove the control and record the divergence.
 ---
 N7 | LOW | FUNCTIONAL_DISCREPANCY | spring easing option
