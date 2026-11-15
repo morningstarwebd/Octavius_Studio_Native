@@ -491,12 +491,12 @@
       "kind": "dereverb",
       "noise_all_finite": true,
       "noise_rms_db": -16.380207107693284,
-      "render_ms_mean": 61.90096666666667,
+      "render_ms_mean": 106.6602,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -6.01819595723884,
       "sine_out_rms_db": -10.378879558776346,
       "supported": true,
-      "times_rt": 32.30967313919169
+      "times_rt": 18.751136787667754
     },
     {
       "declared_latency_samples": 1024,
@@ -506,12 +506,12 @@
       "kind": "fft-filter",
       "noise_all_finite": true,
       "noise_rms_db": -15.282186564988905,
-      "render_ms_mean": 81.93196666666667,
+      "render_ms_mean": 89.14006666666667,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -6.020609232233218,
       "sine_out_rms_db": -9.07789366841164,
       "supported": true,
-      "times_rt": 24.41049667630746
+      "times_rt": 22.436599778176816
     },
     {
       "declared_latency_samples": 0,
