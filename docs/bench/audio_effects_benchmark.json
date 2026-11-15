@@ -431,12 +431,12 @@
       "kind": "audio-saturation",
       "noise_all_finite": true,
       "noise_rms_db": -8.40815359873703,
-      "render_ms_mean": 5.538366666666667,
+      "render_ms_mean": 7.777800000000001,
       "silence_max_abs": 1.6666666474339362e-21,
       "sine_out_peak_dbfs": -1.0580055273819058,
       "sine_out_rms_db": -3.1324070233638093,
       "supported": true,
-      "times_rt": 361.11729691666017
+      "times_rt": 257.1421224510787
     },
     {
       "declared_latency_samples": 0,
@@ -446,12 +446,12 @@
       "kind": "multiband-compressor",
       "noise_all_finite": true,
       "noise_rms_db": -17.317536578891346,
-      "render_ms_mean": 25.222866666666665,
+      "render_ms_mean": 46.81176666666667,
       "silence_max_abs": 1.2609449937018728e-16,
       "sine_out_peak_dbfs": -4.675932048601313,
       "sine_out_rms_db": -15.896301871002219,
       "supported": true,
-      "times_rt": 79.29312819320035
+      "times_rt": 42.72430079901563
     },
     {
       "declared_latency_samples": 0,
