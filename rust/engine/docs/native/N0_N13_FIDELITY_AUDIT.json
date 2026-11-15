@@ -5324,7 +5324,7 @@
    "runtime_equivalence": "lane_layout_ids (timeline_view.rs:102) derives lane y positions from the same vector, and pointer hit-testing (timeline_view.rs:201) reuses it, so the mirrored order also flips which lane a click lands in.",
    "ui_wiring": "project_timeline / project_ruler / hit-test all consume ordered_lanes.",
    "visual_verification": "Not observable in the single-track screenshots supplied; requires a two-video-track project.",
-   "test_evidence": "crates/octavius-app/src/timeline_view.rs:372 projection_orders_groups_and_offsets_lanes asserts video-before-audio group order only; no test covers intra-group order with 2+ tracks.",
+   "test_evidence": "rust/engine/crates/octavius-app/src/timeline_view.rs:372 projection_orders_groups_and_offsets_lanes asserts video-before-audio group order only; no test covers intra-group order with 2+ tracks.",
    "status": "FUNCTIONAL_DISCREPANCY",
    "discrepancy": "With two video (or text/subtitle) tracks the native lane stack is vertically mirrored relative to the web editor, and lane hit-testing is mirrored with it. NOTE: an earlier delegated finding claimed the whole group order was inverted versus TS GROUP_ORDER (selectors.ts:210). That claim is WRONG - GROUP_ORDER drives selectOrderedTracks, not the visible lane stack; the visible order comes from getTrackGroups, whose group order the native code matches. Only the intra-group reverse is missing.",
    "severity": "MEDIUM",
