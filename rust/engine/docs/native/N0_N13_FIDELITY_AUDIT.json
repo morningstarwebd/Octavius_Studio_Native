@@ -3038,7 +3038,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/engine/subsystems/snap-engine.ts:380",
-   "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:388",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:388",
    "feature": "SNAP: legacy snap() / snapRange() (grid fallback)",
    "source_behavior": "SnapEngine.snap(position, pixelsPerMs, exclude): threshold=SNAP_THRESHOLD_PX/pixelsPerMs; first snap point within threshold wins; else if snapToGrid, gridMs=frameMs*5 and Math.round(position/gridMs)*gridMs within threshold. `snapRange` variant for a from/to pair. These methods carry the comment 'Legacy snap (kept for backward compat)' and have ZERO callers in the spec.",
    "native_behavior": "Port exists (timeline_ops.rs:388-430) with the same threshold, same `grid = frame_ms * 5.0`, same Math.round-equivalent `(position/grid).round()*grid`, plus the same first-match-wins loop. It also has ZERO callers (`grep '\\.snap('` across crates/ and apps/ returns nothing).",
@@ -3055,7 +3055,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/engine/snap-engine.ts:1",
-   "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:1",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:1",
    "feature": "SNAP: is the second spec snap engine dead code?",
    "source_behavior": "engine/snap-engine.ts exports buildSnapPoints / findSnap / getSnapThresholdMs / getSnapIndicator with priority playhead>marker>origin>clip and getSnapThresholdMs=Math.max(50, pixelRadius*msPerPixel).",
    "native_behavior": "No port of any of these names (grep for get_snap_threshold|snap_indicator|build_snap_points|find_snap across crates/ and apps/ returns 0 matches).",
