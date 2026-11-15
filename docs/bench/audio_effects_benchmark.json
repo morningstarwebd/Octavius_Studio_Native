@@ -596,12 +596,12 @@
       "kind": "vocal-enhancer",
       "noise_all_finite": true,
       "noise_rms_db": -17.551856941740024,
-      "render_ms_mean": 7.8107,
+      "render_ms_mean": 12.800166666666668,
       "silence_max_abs": 1.0526476805712196e-16,
       "sine_out_peak_dbfs": -7.386185337519791,
       "sine_out_rms_db": -15.209158715360605,
       "supported": true,
-      "times_rt": 256.0589959926767
+      "times_rt": 156.24796552128225
     },
     {
       "declared_latency_samples": 0,
