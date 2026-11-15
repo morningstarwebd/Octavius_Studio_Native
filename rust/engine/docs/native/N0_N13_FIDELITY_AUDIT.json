@@ -3599,7 +3599,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/engine/selectors.ts:323",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:1517",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1517",
    "feature": "DURATION AUTHORITY: stored selector vs recomputed field",
    "source_behavior": "selectDuration(p) returns the STORED seq.duration (default 10000 when there is no root sequence). The DELETE_CLIP reducer does not recompute it.",
    "native_behavior": "refresh_sequence_duration (reducer.rs:1517) recomputes seq.duration = max over every clip's display.to (0.0 when there are no clips), and it is called from remove_clip_everywhere.",
@@ -3616,7 +3616,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:150",
-   "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:1011",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:1011",
    "feature": "LANE ORDER: vertical render order of the lane stack",
    "source_behavior": "getTrackGroups buckets tracks by group then emits groups in the fixed order [subtitle,text,video,audio]. For every group EXCEPT audio it REVERSES the bucket: `const tracks = group === 'audio' ? groupTracks : [...groupTracks].reverse();` (timeline.tsx:167), with the comment 'Visual tracks (video/text/subtitle) grow upward: reverse so V2 renders above V1' (timeline.tsx:166). Within the video group the last track of selectOrderedTracks is therefore drawn topmost.",
    "native_behavior": "ordered_lanes collects (id, group) and sorts by (group_rank, order) ASCENDING \u2014 `group_rank(&a.1).cmp(&group_rank(&b.1)).then_with(|| order_a.cmp(&order_b))` (timeline_ops.rs:1023-1032) \u2014 with NO reverse for the non-audio groups. project_timeline consumes the result to assign lane y (timeline_view.rs:252-268) and lane_at_y hit-tests the same list.",
