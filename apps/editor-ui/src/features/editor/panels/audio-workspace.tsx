@@ -132,8 +132,8 @@ export default function AudioWorkspace({
       <div
         className="grid gap-[5px] p-[5px] flex-1 min-h-0 min-w-[1260px] h-full"
         style={{
-          gridTemplateColumns: "200px minmax(0, 1fr) 248px",
-          gridTemplateRows: "minmax(180px, 0.27fr) minmax(300px, 0.365fr) minmax(220px, 1fr)",
+          gridTemplateColumns: "180px minmax(0, 1fr) clamp(268px, 20vw, 300px)",
+          gridTemplateRows: "minmax(205px, 0.28fr) minmax(285px, 0.365fr) minmax(215px, 1fr)",
         }}
       >
         {/* LEFT RESOURCE DRAWER — rows 1/3, never into the bottom band */}
@@ -166,13 +166,13 @@ export default function AudioWorkspace({
           <AudioInspector />
         </div>
 
-        {/* ROW 3 — BOTTOM WORKSPACE, FULL WIDTH (mixer 38% · analysis 62%) */}
+        {/* ROW 3 — BOTTOM WORKSPACE, FULL WIDTH (mixer sized to content · analysis fills the rest) */}
         <div
           className="grid gap-[6px] min-h-0 min-w-0"
           style={{
             gridRow: "3",
             gridColumn: "1 / 4",
-            gridTemplateColumns: "minmax(480px, 38fr) minmax(0, 62fr)",
+            gridTemplateColumns: `${mixerWidth}px minmax(0, 1fr)`,
           }}
         >
           <MixerStrips />
