@@ -1579,7 +1579,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/selectors.ts:73",
-      "native_file": "video-editor-native/crates/octavius-core/src/selectors.rs:74",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/selectors.rs:74",
       "feature": "select_clip_at_playhead",
       "source_behavior": "Iterates clips in object (insertion) order, SKIPS type === 'transition', returns the FIRST clip with from <= t < to.",
       "native_behavior": "Filters from <= t < to (transition clips included), sorts by display.from, returns the LAST hit.",
