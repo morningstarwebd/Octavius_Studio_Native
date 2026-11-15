@@ -371,12 +371,12 @@
       "kind": "channel-mixer",
       "noise_all_finite": true,
       "noise_rms_db": -15.235267499504442,
-      "render_ms_mean": 0.7347,
+      "render_ms_mean": 1.1901666666666666,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -6.020599913279624,
       "sine_out_rms_db": -9.030899887458505,
       "supported": true,
-      "times_rt": 2722.1995372260785
+      "times_rt": 1680.4369135975355
     },
     {
       "declared_latency_samples": 0,
@@ -386,12 +386,12 @@
       "kind": "reverb",
       "noise_all_finite": true,
       "noise_rms_db": -15.120417157479608,
-      "render_ms_mean": 774.2941999999999,
+      "render_ms_mean": 1331.6028,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -4.081458697367494,
       "sine_out_rms_db": -8.34521087027426,
       "supported": true,
-      "times_rt": 2.5829975221304773
+      "times_rt": 1.5019493801004324
     },
     {
       "declared_latency_samples": 0,
