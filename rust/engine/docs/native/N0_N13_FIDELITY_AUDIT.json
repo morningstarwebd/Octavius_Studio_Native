@@ -2834,7 +2834,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/engine/time-scale.ts:82",
-   "native_file": "video-editor-native/crates/octavius-core/src/time.rs:11",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/time.rs:11",
    "feature": "TIME: frameToMs",
    "source_behavior": "export const frameToMs = (frame, fps=DEFAULT_FPS) => (frame/fps)*1000;  \u2014 no fps<=0 guard (yields Infinity/NaN).",
    "native_behavior": "pub fn frames_to_ms(frames, fps) -> f64 { if fps <= 0.0 { return 0.0; } frames / fps * 1000.0 }",
@@ -2851,7 +2851,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/engine/time-scale.ts:100",
-   "native_file": "video-editor-native/crates/octavius-core/src/time.rs:1",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/time.rs:1",
    "feature": "TIME: pxToFrame / frameToPx / pxToMs-compose",
    "source_behavior": "pxToFrame(px,ppm,fps) = msToFrame(pxToMs(px,ppm), fps); frameToPx(frame,fps,ppm) = msToPx(frameToMs(frame,fps), ppm). Both inherit the Math.round in msToFrame.",
    "native_behavior": "No equivalent function exists in any crate (grep for px_to_frame / frame_to_px returns 0 matches).",
