@@ -395,7 +395,7 @@
    "source": "n3.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-core/src/ripple_delete.rs:1063",
+   "file": "video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:1063",
    "kind": "ignored_param",
    "text": "let _ = new_clips_map;",
    "impact": "plan_transitions accepts newClipsMap (split-created clips) and discards it. TS also does not read the parameter in its body, so behavior matches, but the dead parameter hides the fact that split-created clips never get transition handles computed.",
@@ -403,7 +403,7 @@
    "source": "n3.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-core/src/model.rs:571-629",
+   "file": "video-editor-native/rust/engine/crates/octavius-core/src/model.rs:571-629",
    "kind": "other",
    "text": "serde_json::from_value(serde_json::Value::Object(Default::default())).unwrap_or_else(|_| { UiState { ... zoom: 1.0, crop_area: [0.0,0.0,100.0,100.0], crop_size: CropSize{width:1920,height:1080}, ... } })",
    "impact": "The unwrap_or_else fallback closure is dead code (deserializing an empty object always succeeds via the per-field serde defaults). It is also misleading: the values a reader assumes are the defaults (zoom 1.0, crop_area [0,0,100,100]) come from the serde `default = \"...\"` functions, not this closure.",
