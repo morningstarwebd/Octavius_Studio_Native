@@ -3106,7 +3106,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:709",
-   "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:710",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:710",
    "feature": "TRIM: drag delta frame quantisation (Math.round vs f64::round)",
    "source_behavior": "const frameMs = 1000 / fps; const deltaMs = Math.round(rawDelta / frameMs) * frameMs;",
    "native_behavior": "let frame_ms = 1000.0 / fps; let delta = (raw_delta_ms / frame_ms).round() * frame_ms;",
@@ -3123,7 +3123,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/engine/trim-logic.ts:150",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:1170",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1170",
    "feature": "TRIM: linked fan-out, ripple shift, transition shrink",
    "source_behavior": "computeTrimEdge: anchorLeft = (edge==='right'); trim the named clip, then fan out over the link group, apply the ripple shift to downstream clips, and shrink any transition whose handle no longer fits.",
    "native_behavior": "compute_trim_edge reproduces the anchor rule, the link-group fan-out, the ripple shift and the transition shrink via available_outgoing_handle/available_incoming_handle (reducer.rs:1102-1111) and clamp_transition_duration (1113-1160).",
