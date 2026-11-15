@@ -4381,7 +4381,7 @@
   {
    "node": "N7",
    "source_file": "video-editor/src/features/editor/ai/tools/transition-tools.ts:27 (\"104 kinds, the real registry\") and :45 (\"kind must be one of the 104 from list_transitions\")",
-   "native_file": "video-editor-native/crates/octavius-core/src/transitions.rs:11-15 (records the stale 104 prose and asserts the code enumerates VIDEO_TRANSITIONS.filter(!disabled) = 52), docs/native/CHECKPOINTS/cycle-15-n7-transitions.md:20-22",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/transitions.rs:11-15 (records the stale 104 prose and asserts the code enumerates VIDEO_TRANSITIONS.filter(!disabled) = 52), docs/native/CHECKPOINTS/cycle-15-n7-transitions.md:20-22",
    "feature": "The '104 kinds' prose claim and its correct handling",
    "source_behavior": "transition-tools.ts:27 and :45 contain the literal string '104 kinds' in the tool descriptions. The list_transitions tool body enumerates VIDEO_TRANSITIONS filtered by isTransitionDisabled (data/video-transitions.ts), which is 67 - 15 = 52. There is no 104-entry registry anywhere: data/transitions.ts is a separate legacy 15-entry thumbnail list (kind + direction variants) and is not an evaluation registry.",
    "native_behavior": "Native deliberately ignores the prose and mirrors the code: enabled_transitions() returns 52. The claim 'correctly ignored' is accurate.",
