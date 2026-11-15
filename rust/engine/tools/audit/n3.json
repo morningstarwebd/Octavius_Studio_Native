@@ -1800,77 +1800,77 @@
   ],
   "silent_failures": [
     {
-      "file": "video-editor-native/crates/octavius-core/src/reducer.rs:1534-1550",
+      "file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1534-1550",
       "kind": "other",
       "text": "for (key, slot) in [(\"showMenuItem\", &mut ui.show_menu_item as *mut bool), ...] { if let Some(v) = patch.get(key).and_then(|v| v.as_bool()) { unsafe { *slot = v; } } }",
       "impact": "Raw-pointer writes through &mut borrows inside apply_layout_patch (SET_LAYOUT). Functionally correct today but bypasses the borrow checker; any future reordering of the array silently aliases two mutable pointers to the same field.",
       "severity": "LOW"
     },
     {
-      "file": "video-editor-native/crates/octavius-core/src/ripple_delete.rs:1063",
+      "file": "video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:1063",
       "kind": "ignored_param",
       "text": "let _ = new_clips_map;",
       "impact": "plan_transitions accepts newClipsMap (split-created clips) and discards it. TS also does not read the parameter in its body, so behavior matches, but the dead parameter hides the fact that split-created clips never get transition handles computed.",
       "severity": "LOW"
     },
     {
-      "file": "video-editor-native/crates/octavius-core/src/model.rs:571-629",
+      "file": "video-editor-native/rust/engine/crates/octavius-core/src/model.rs:571-629",
       "kind": "other",
       "text": "serde_json::from_value(serde_json::Value::Object(Default::default())).unwrap_or_else(|_| { UiState { ... zoom: 1.0, crop_area: [0.0,0.0,100.0,100.0], crop_size: CropSize{width:1920,height:1080}, ... } })",
       "impact": "The unwrap_or_else fallback closure is dead code (deserializing an empty object always succeeds via the per-field serde defaults). It is also misleading: the values a reader assumes are the defaults (zoom 1.0, crop_area [0,0,100,100]) come from the serde `default = \"...\"` functions, not this closure.",
       "severity": "LOW"
     },
     {
-      "file": "video-editor-native/crates/octavius-core/src/reducer.rs:140-142",
+      "file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:140-142",
       "kind": "other",
       "text": "if clip.applied_effects.is_empty() && clip.details.get(\"appliedEffects\").is_none() { clip.applied_effects = Vec::new(); }",
       "impact": "ADD_CLIP no-op branch: assigning an already-empty Vec. Dead code that reads as a meaningful defaulting step; TS's `clip.appliedEffects ?? []` default is already handled by `#[serde(default)]` on Clip.applied_effects.",
       "severity": "LOW"
     },
     {
-      "file": "video-editor-native/crates/octavius-core/src/reducer.rs:326-328",
+      "file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:326-328",
       "kind": "other",
       "text": "if !outgoing.details.is_object() { outgoing.details = Value::Object(Map::new()); }",
       "impact": "REMOVE_TRANSITION: unreachable guard — it runs only inside `if outgoing.details.get(\"transition\").is_some()`, which already implies an object.",
       "severity": "LOW"
     },
     {
-      "file": "video-editor-native/crates/octavius-core/src/reducer.rs:1517-1527",
+      "file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1517-1527",
       "kind": "hardcoded",
       "text": "fn refresh_sequence_duration(project: &mut Project) { let max_end = ...; seq.duration = max_end; }",
       "impact": "Silently rewrites the sequence duration on every DELETE_CLIP. TS never does this. Also forces seq.duration to 0.0 when the last clip is deleted, which then feeds clamp_playhead_to_content and select_duration_ms.",
       "severity": "MEDIUM"
     },
     {
-      "file": "video-editor-native/crates/octavius-core/src/reducer.rs:155",
+      "file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:155",
       "kind": "other",
       "text": "project.timeline_markers.clear();",
       "impact": "CLEAR_ALL clears the live timeline marker list; TS clears the dead `markers` Record instead. Silent user data loss on Clear All.",
       "severity": "HIGH"
     },
     {
-      "file": "video-editor-native/crates/octavius-core/src/reducer.rs:409-414",
+      "file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:409-414",
       "kind": "other",
       "text": "EditorCommand::SetFps { fps } => { if let Some(seq) = project.sequences.get_mut(...) { seq.fps = fps; } true }",
       "impact": "Reports a state change (and pushes an undo entry) when the root sequence is missing; TS returns the unchanged state.",
       "severity": "LOW"
     },
     {
-      "file": "video-editor-native/crates/octavius-core/src/ripple_delete.rs:460-466",
+      "file": "video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:460-466",
       "kind": "other",
       "text": "match apply_ripple_delete_plan(project, &plan) { Some(next) => { *project = next; true } None => false }",
       "impact": "apply_ripple_delete_plan returns Some(state.clone()) for a STALE plan (baseline mismatch) and for `!has_work && regions.is_empty()`. Both are assigned and reported as `true`, so a no-op ripple delete pushes an undo entry and wakes subscribers where TS returns the identical state reference.",
       "severity": "MEDIUM"
     },
     {
-      "file": "video-editor-native/crates/octavius-core/src/ripple_delete.rs:1006-1009",
+      "file": "video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:1006-1009",
       "kind": "other",
       "text": "tracks.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id)));",
       "impact": "resolve_scope iterates tracks in (order,id) order while TS uses JS object insertion order, changing the order of `deletes`/`creates`/`effectiveTrackIds` and therefore the resulting selection array order.",
       "severity": "LOW"
     },
     {
-      "file": "video-editor-native/crates/octavius-core/src/ripple_delete.rs:604-612",
+      "file": "video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:604-612",
       "kind": "other",
       "text": "new_ids.sort_by(|a, b| ...display.from... .then_with(|| a.cmp(b)));",
       "impact": "Adds an id tie-break to the rebuilt track clipIds sort. TS's Array.sort is stable, so clips with equal display.from keep insertion order; natively they are re-ordered by id.",
