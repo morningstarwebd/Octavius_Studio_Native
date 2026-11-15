@@ -1732,7 +1732,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1",
-      "native_file": "video-editor-native/crates/octavius-core/src/model.rs:1",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/model.rs:1",
       "feature": "model_optional_null_serialization",
       "source_behavior": "TS omits undefined-valued keys from JSON.stringify output (e.g. `linkGroupId: undefined`, `label: undefined`, `mergedClipData` absent).",
       "native_behavior": "model.rs contains ZERO `skip_serializing_if` attributes, so every Option<T> field serializes as an explicit `null`.",
