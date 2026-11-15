@@ -841,7 +841,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:1315",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:621",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:621",
       "feature": "SNAP: which lane's neighbours are used when a drag crosses lanes",
       "source_behavior": "The drag snapshot `clip` is captured at drag start, so magneticSnap is called with `clip.trackId` — the ORIGIN lane (timeline.tsx:1315-1317) — for the whole gesture; the lane change is applied separately via `dispatch(moveClip(dragClipId, clip.display.from, detectedTrackId))` (timeline.tsx:1292).",
       "native_behavior": "commit_move_full computes `let track_id = target_track_id.unwrap_or(clip.track_id.clone())` (timeline_ops.rs:612) and passes `&track_id` into magnetic_snap (timeline_ops.rs:621-629), so once the pointer enters another lane the neighbour search and the collision clamp run against the DESTINATION lane's clips.",
