@@ -185,7 +185,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/subsystems/snap-engine.ts:22",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:51",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:51",
       "feature": "SNAP: threshold constants",
       "source_behavior": "MAGNETIC_THRESHOLD_PX=20, LOCK_THRESHOLD_PX=2, UNLOCK_THRESHOLD_PX=6, SNAP_THRESHOLD_PX=8 (all px).",
       "native_behavior": "MAGNETIC_THRESHOLD_PX=20.0, LOCK_THRESHOLD_PX=2.0, UNLOCK_THRESHOLD_PX=6.0, SNAP_THRESHOLD_PX=8.0 (timeline_ops.rs:51-57).",
@@ -201,7 +201,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/subsystems/snap-engine.ts:114",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:136",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:136",
       "feature": "SNAP: getSnapPoints",
       "source_behavior": "Playhead (if snapToPlayhead) then, if snapToClips, every clip's display.from ('clip-start') and display.to ('clip-end') except the excluded clip. No marker or origin points.",
       "native_behavior": "Same: pushes Playhead when snap_to_playhead, then ClipStart/ClipEnd for every non-excluded clip (timeline_ops.rs:136-166). No marker/origin points.",
