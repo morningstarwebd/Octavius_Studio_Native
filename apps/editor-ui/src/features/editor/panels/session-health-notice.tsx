@@ -11,8 +11,11 @@
  * previous version of the editor never read that flag, so the user's only
  * symptom of an overloaded engine was permanent silence with zero feedback.
  *
- * This notice surfaces the two states that matter:
- *   • starved   — the transport auto-paused after an underrun burst; offers
+ * This notice surfaces the three states that matter:
+ *   - device    - the output device could not be opened, or cpal reported a
+ *                 stream error (disconnected or unplugged); audio is silent
+ *                 and the session cannot fix that on its own.
+ *   - starved   - the transport auto-paused after an underrun burst; offers
  *                 a one-click resume through the same play intent the
  *                 transport bar uses.
  *   • rerender  — Lane B is re-rendering a clip's rack right now; audio
@@ -29,7 +32,8 @@ import { driveNativeTransport } from "../player/native-transport-driver";
 const POLL_MS = 750;
 
 export const SessionHealthNotice: React.FC = () => {
-	const [reason, setReason] = React.useState<"starved" | "rerender" | null>(null);
+	const [reason, setReason] = React.useState<"starved" | "rerender" | "device" | null>(null);
+	const [deviceMessage, setDeviceMessage] = React.useState<string | null>(null);
 	const [underruns, setUnderruns] = React.useState(0);
 	const [resuming, setResuming] = React.useState(false);
 
