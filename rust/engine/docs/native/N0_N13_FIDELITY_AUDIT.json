@@ -5316,7 +5316,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:151-171 (getTrackGroups)",
-   "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:1011-1030 (ordered_lanes)",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:1011-1030 (ordered_lanes)",
    "feature": "Intra-group lane render order",
    "source_behavior": "getTrackGroups walks groups in the fixed order ['subtitle','text','video','audio'] and, for every group except audio, REVERSES the slice so that the higher-order track renders above (`const tracks = group === 'audio' ? groupTracks : [...groupTracks].reverse()`).",
    "native_behavior": "ordered_lanes ranks groups subtitle(0) text(1) video(2) audio(3) - the same visual group order - but sorts within a group by `order` ASCENDING with no reverse. Its doc comment claims 'video lanes run highest-order first', which the code does not do.",
