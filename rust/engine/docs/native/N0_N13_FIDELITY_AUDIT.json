@@ -1168,7 +1168,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1518",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:150",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:150",
    "feature": "CLEAR_ALL",
    "source_behavior": "`clips:{}, tracks:{}, sequences:{}, transitions:{}, markers:{}, ui:{...selection:[], playheadTime:0, isPlaying:false}`. Note it clears the legacy `markers` Record and leaves `timelineMarkers` (the live marker list) INTACT.",
    "native_behavior": "`clips.clear(); tracks.clear(); sequences.clear(); transitions.clear(); timeline_markers.clear(); ui.selection.clear(); ui.playhead_time=0.0; ui.is_playing=false;` \u2014 clears the LIVE marker list and leaves the legacy `markers` map intact.",
@@ -1185,7 +1185,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1536",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:1818",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1818",
    "feature": "SPLIT_CLIP",
    "source_behavior": "Rejects split points outside (from,to); splits the whole link group; left/right halves get fresh group ids when the group is multi-member; trim is linear (trim.from + delta); names '(1)'/'(2)'; track clipIds = filter(c.id) then append first,second; keyframes partitioned at localSplit; selection = both halves in group order.",
    "native_behavior": "split_clip() performs the same guard, group expansion, left/right group ids, linear trim, (1)/(2) names, `retain(id != c.id)` then push(first), push(second), partition_keyframe_value at delta, and the same selection push order.",
