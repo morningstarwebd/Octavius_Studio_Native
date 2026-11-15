@@ -2664,7 +2664,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:189",
-   "native_file": "video-editor-native/crates/octavius-core/src/model.rs:101",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/model.rs:101",
    "feature": "model_Clip",
    "source_behavior": "Clip has 26 fields (id, type, trackId, assetId?, name, display, trim, transform, details, appliedEffects, effectIds, keyframeIds, metadata?, isRotoscopeSubject?, rotoscopeSourceTrackId?, rotoscopeMatteSetId?, rotoscopeMatteVersion?, rotoscopeMatteQuality?, linkGroupId?, sourceFps?, sourceDuration?, insertionIn?, insertionOut?, label?, isMerged?, mergedClipData?).",
    "native_behavior": "Clip has the same 26 fields, `#[serde(rename = \"type\")] clip_type`, `#[serde(rename_all = \"camelCase\")]` on the struct.",
@@ -2681,7 +2681,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:339",
-   "native_file": "video-editor-native/crates/octavius-core/src/model.rs:430",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/model.rs:430",
    "feature": "model_UiState",
    "source_behavior": "UIState has ~48 fields (selection, activeTrackId?, playheadTime, isPlaying, playbackRate, markIn, markOut, zoom, scrollX, scrollY, timelineVisible, 10 layout fields, 8 crop fields, 12 export fields, 2 folder fields, activeTool, showVideoScopes, workspace, 4 rotoscope fields, 3 audio-graph fields, guides).",
    "native_behavior": "UiState has all 48 fields, same camelCase names, per-field serde defaults. `guides` is kept as raw serde_json::Value (model.rs:541).",
