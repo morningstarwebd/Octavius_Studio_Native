@@ -582,7 +582,7 @@
     {
       "node": "N9",
       "source_file": "video-editor/src/features/editor/panels/video-scopes/compute-scopes.ts:108-110 (offscreenCtx.drawImage -> browser smoothing)",
-      "native_file": "video-editor-native/crates/octavius-core/src/scopes.rs:54-67 (nearest-neighbour capture scaling)",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/scopes.rs:54-67 (nearest-neighbour capture scaling)",
       "feature": "Scope capture resampling filter",
       "source_behavior": "The frame is downscaled to 320px wide with canvas drawImage, which uses the browser's default imageSmoothingEnabled=true (bilinear/area-ish), producing interpolated source pixels before binning.",
       "native_behavior": "capture_scaled_rgba uses point sampling: sy = y*height/out_h, sx = x*width/320 with integer division (no interpolation). When the source is already 320 wide the function returns the buffer untouched.",
