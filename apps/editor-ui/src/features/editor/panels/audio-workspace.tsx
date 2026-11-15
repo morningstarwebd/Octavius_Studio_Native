@@ -6,15 +6,16 @@
  * Reconstruction to the supplied reference geometry (1672 × 941 reference,
  * proportional CSS Grid, no absolute positioning):
  *
- *   Rail │  [214px library]  [minmax(600px,1fr) timeline/console]  [286px inspector]
- *        │   rows: 255px timeline · 345px console · minmax(250px,1fr) bottom
+ *   Rail │  [180px library]  [minmax(600px,1fr) timeline/console]  [268–300px inspector]
+ *        │   rows: ~205px timeline · 285px console · minmax(215px,1fr) bottom
  *        │
  *        │   library   — rows 1/3 (NOT into the bottom band)
- *        │   timeline  — row 1 (transport + toolbar + ruler + tracks)
- *        │   console   — row 2 (console bar + EQ · Dynamics · Limiter · Stereo · Out)
- *        │   inspector — rows 1/3 (effect chain + detail, meter footer)
+ *        │   timeline  — row 1 (ROW 1 transport strip · ROW 2 editing toolbar ·
+ *        │               ROW 3 ruler · ROW 4 track lanes, min 64px)
+ *        │   console   — row 2 (console bar + EQ · Dynamics · Limiter · Stereo)
+ *        │   inspector — rows 1/3 (chain list + selected-effect card, footer meter)
  *        │   bottom    — cols 1/4, row 3, full width under drawer/console/inspector
- *        │               38% mixer · 62% analysis (5 fixed modules)
+ *        │               mixer width = content width (capped) · analysis fills rest
  *
  * One project state, one effect registry, one keyframe system, one native
  * DSP. Workspace UI state lives in audio-editor-store. Panel minimums win
@@ -38,8 +39,12 @@ import {
   useAudioEditor,
   audioEditorStore,
 } from "./audio-workspace/audio-editor-store";
-import { useEngineSelector } from "../engine/engine-provider";
-import { selectSelection } from "../engine/selectors";
+import { useOrderedAudioTracks } from "./audio-workspace/use-workspace-track";
+import { useEngineSelector, useEngineDispatch } from "../engine/engine-provider";
+import { selectSelection, selectDuration, selectNaturalEndMs } from "../engine/selectors";
+import { engineStore } from "../engine/engine-core";
+import { setZoom } from "../engine/commands";
+import { fitZoom } from "../engine/time-scale";
 import { installRangeEffectReconciler } from "../bridge/audio-range-effect-reconciler";
 import {
   getRangeContext,
