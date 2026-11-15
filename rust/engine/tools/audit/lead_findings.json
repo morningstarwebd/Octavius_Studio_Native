@@ -140,7 +140,7 @@
   {
    "node": "N11",
    "source_file": "video-editor/src/features/editor/engine/clip-time.ts:22-44 (getTimelineTimeMs / getClipLocalTimeMs) consumed by panels/components/effect-keyframe-control.tsx:178,213,241 and transform-section.tsx",
-   "native_file": "video-editor-native/ui/main.slint:651 -> apps/desktop/src/lib.rs:2916-2925 -> crates/octavius-app/src/keyframe_ops.rs:51-101",
+   "native_file": "video-editor-native/ui/main.slint:651 -> apps/desktop/src/lib.rs:2916-2925 -> rust/engine/crates/octavius-app/src/keyframe_ops.rs:51-101",
    "feature": "Keyframe timestamp domain (clip-local vs timeline)",
    "source_behavior": "Every keyframe creation site calls getClipLocalTimeMs(clipId) = max(0, getTimelineTimeMs() - clip.display.from). Keyframe times are therefore CLIP-LOCAL milliseconds.",
    "native_behavior": "main.slint:651 emits `root.keyframe-add(root.keyframe-clip-id, root.keyframe-property, root.playhead-ms)` - the raw TIMELINE playhead. add_builtin_keyframe stores that value verbatim into `Keyframe.time`. No clip-local conversion exists anywhere on the path (grep for display.from near the keyframe bindings returns nothing).",
@@ -164,7 +164,7 @@
    "mathematical_equivalence": "EQUIVALENT - re-derived term by term; only difference is that the native evaluator short-circuits t<=0 to 0 and t>=1 to 1, which is a no-op for all formulas present.",
    "runtime_equivalence": "Reached through clip_eval via segment_progress_snapshot.",
    "ui_wiring": "Curve editor UI is an N15 seam; the state contract is closed.",
-   "visual_verification": "crates/octavius-playback/src/keyframe_chain.rs pixel-contract tests.",
+   "visual_verification": "rust/engine/crates/octavius-playback/src/keyframe_chain.rs pixel-contract tests.",
    "test_evidence": "octavius-playback keyframe_chain (4 tests) + easing_catalog preset_endpoints test.",
    "status": "VERIFIED_EQUIVALENT",
    "discrepancy": "One narrow divergence: for interpolation='bezier' TS resolves the incoming handle as `k1.inHandle ?? k0.handles?.in ?? [0.58,1]` (keyframe-engine.ts:284) whereas the native uses `b.in_handle.unwrap_or([0.58,1])` with no `k0.handles.in` fallback. Divergent only when k1.inHandle is absent while k0.handles.in is present.",
