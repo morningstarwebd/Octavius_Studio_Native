@@ -1766,7 +1766,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/commands.ts:89-240",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:193",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:193",
       "feature": "FACTORY_NORMALIZERS",
       "source_behavior": "setOpacity(clipId, value) normalizes UI 0-100 to 0-1 with `Math.max(0, Math.min(1, value / 100))` before emitting UPDATE_CLIP transform.opacity.",
       "native_behavior": "No setOpacity factory exists in commands.rs; UPDATE_CLIP transform.opacity is applied verbatim.",
