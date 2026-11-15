@@ -4806,7 +4806,7 @@
   {
    "node": "N9",
    "source_file": "video-editor/src/features/editor/engine/lumetri-types.ts:14-29 (LumetriColorParams)",
-   "native_file": "video-editor-native/crates/octavius-core/src/lumetri_registry.rs:8-17 (LUMETRI_MODULES) + native-export-runtime/crates/renderer/src/lumetri.rs",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/lumetri_registry.rs:8-17 (LUMETRI_MODULES) + native-export-runtime/crates/renderer/src/lumetri.rs",
    "feature": "Lumetri module set (7)",
    "source_behavior": "7 modules: mask, basicCorrection, creative, curves, colorWheelsAndMatch, hslSecondary, vignette.",
    "native_behavior": "Same 7 module keys, same order. Each has a runtime arm in the single grading implementation apply_lumetri_full (renderer/src/lumetri.rs:276-689), reached from renderer/src/lib.rs:1514 (`\"lumetri-color\" => lumetri::apply_lumetri_full(...)`).",
