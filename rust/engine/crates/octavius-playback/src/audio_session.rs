@@ -2646,21 +2646,25 @@ mod cpal_impl {
         };
         let sample_format = supported.sample_format();
         let stream_config: cpal::StreamConfig = supported.into();
-        let err_fn = |e: cpal::StreamError| {
-            eprintln!("octavius audio session stream error: {e}");
-        };
 
         macro_rules! output_stream {
             ($ty:ty) => {{
                 let mut fixed_config = stream_config.clone();
                 fixed_config.buffer_size = cpal::BufferSize::Fixed(512);
                 let shared_clone = shared.clone();
+                let mk_err_fn = |s: &Arc<SharedIo>| {
+                    let s = s.clone();
+                    move |e: cpal::StreamError| {
+                        s.device_status.store(3, Ordering::Relaxed);
+                        eprintln!("octavius audio session stream error: {e}");
+                    }
+                };
                 device.build_output_stream(
                     &fixed_config,
                     move |data: &mut [$ty], _info: &cpal::OutputCallbackInfo| {
                         write_samples(&shared_clone, device_channels, data)
                     },
-                    err_fn,
+                    mk_err_fn(shared),
                     None,
                 )
                 .or_else(|_| {
