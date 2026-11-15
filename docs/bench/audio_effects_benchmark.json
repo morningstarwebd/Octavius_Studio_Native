@@ -281,12 +281,12 @@
       "kind": "chorus",
       "noise_all_finite": true,
       "noise_rms_db": -18.537068040734713,
-      "render_ms_mean": 80.7006,
+      "render_ms_mean": 178.7576,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -6.021318537486984,
       "sine_out_rms_db": -10.606359656080151,
       "supported": true,
-      "times_rt": 24.782963199777946
+      "times_rt": 11.188335488952639
     },
     {
       "declared_latency_samples": 0,
@@ -296,12 +296,12 @@
       "kind": "flanger",
       "noise_all_finite": true,
       "noise_rms_db": -18.70844256621709,
-      "render_ms_mean": 79.42696666666667,
+      "render_ms_mean": 269.10196666666667,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -3.0581461537016574,
       "sine_out_rms_db": -11.890449859215943,
       "supported": true,
-      "times_rt": 25.180364855093295
+      "times_rt": 7.432127028924228
     },
     {
       "declared_latency_samples": 0,
