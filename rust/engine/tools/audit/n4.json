@@ -980,14 +980,14 @@
       "severity": "HIGH"
     },
     {
-      "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:1009",
+      "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:1009",
       "kind": "misleading_comment",
       "text": "/// Render order + group of every track, mirroring `getTrackGroups` walk: subtitle → text → video → audio; video lanes run highest-order first.",
       "impact": "The comment claims the TS reversal ('highest-order first') that the body does not implement — the sort at timeline_ops.rs:1023 is plain ascending. A reader trusting the doc comment will conclude the lane stack is faithful when it is mirrored for every non-audio group.",
       "severity": "MEDIUM"
     },
     {
-      "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:1042",
+      "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:1042",
       "kind": "catch_all",
       "text": "fn group_of(track: &Track) -> TrackGroup { match track.track_type { Audio => Audio, Caption => Subtitle, Text => Text, _ => Video } }",
       "impact": "The `_ =>` arm silently classifies any unrecognised or future TrackType as Video, so a new track kind would appear as a video lane rather than failing loudly. The TS equivalent (timeline.tsx:156) has the same video fallback, so the behaviour matches today, but the Rust arm also absorbs enum variants the TS string comparison would never see.",
