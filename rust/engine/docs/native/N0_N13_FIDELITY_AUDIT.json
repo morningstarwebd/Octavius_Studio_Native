@@ -2324,7 +2324,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2602",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:699",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:699",
    "feature": "ADD_MARKER",
    "source_behavior": "`[...(state.timelineMarkers ?? []), marker]` \u2014 APPEND.",
    "native_behavior": "`project.timeline_markers.push(marker)` \u2014 APPEND.",
@@ -2341,7 +2341,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2605",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:703",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:703",
    "feature": "REMOVE_MARKER",
    "source_behavior": "`timelineMarkers.filter(m => m.id !== id)` \u2014 always returns a new state object.",
    "native_behavior": "`retain(...)` then `before != len` \u2014 returns false when the id was absent.",
