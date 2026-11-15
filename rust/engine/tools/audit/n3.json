@@ -831,7 +831,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2377",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:446",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:446",
       "feature": "SET_TEXT_BEHIND_ROTOSCOPE",
       "source_behavior": "ui.sendTextBehindRotoscopeSubject = enabled.",
       "native_behavior": "ui.send_text_behind_rotoscope_subject = enabled.",
@@ -848,7 +848,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2380",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:450",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:450",
       "feature": "SET_CLIP_ROTOSCOPE_FLAGS",
       "source_behavior": "Uses `\"key\" in patch` presence tests; each present key is assigned `patch.key ?? undefined`.",
       "native_behavior": "Uses Option<Value> per key; `isRotoscopeSubject` -> as_bool().unwrap_or(false); the three id fields -> as_str(); rotoscopeMatteVersion -> as_u64().",
