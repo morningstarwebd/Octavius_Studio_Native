@@ -1474,7 +1474,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2209",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:355",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:355",
    "feature": "SET_SELECTION",
    "source_behavior": "`selection: command.payload.clipIds` (same array reference stored).",
    "native_behavior": "`project.ui.selection = clipIds; true`.",
@@ -1491,7 +1491,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2212",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:359",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:359",
    "feature": "SET_PLAYHEAD",
    "source_behavior": "clampPlayheadToContent(state, timeMs): max(0, min(min(seq.duration ?? 10000, naturalEnd), t)); free movement when clips are empty or naturalEnd === 0.",
    "native_behavior": "clamp_playhead_to_content(project, time_ms): identical branch structure and formula.",
