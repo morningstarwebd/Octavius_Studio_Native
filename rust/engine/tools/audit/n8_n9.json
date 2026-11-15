@@ -123,7 +123,7 @@
     {
       "node": "N8",
       "source_file": "video-editor/src/features/editor/player/animated/presets.ts:5-70 (export type PresetName)",
-      "native_file": "video-editor-native/crates/octavius-core/src/text_animations_registry.rs (TEXT_PRESET_NAMES)",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/text_animations_registry.rs (TEXT_PRESET_NAMES)",
       "feature": "Legacy animation preset names (61)",
       "source_behavior": "PresetName union with 61 members (2 further members commented out: thursdayIn, risingStrongAnimationIn).",
       "native_behavior": "TEXT_PRESET_NAMES: 61 string literals.",
@@ -225,7 +225,7 @@
     {
       "node": "N8",
       "source_file": "video-editor/src/features/editor/data/caption-template-types.ts:25 (| \"travellingPill\")",
-      "native_file": "video-editor-native/crates/octavius-core/src/caption_templates_registry.rs (CAPTION_WORD_BEHAVIOR_MODES includes \"travellingPill\"); no runtime arm anywhere",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/caption_templates_registry.rs (CAPTION_WORD_BEHAVIOR_MODES includes \"travellingPill\"); no runtime arm anywhere",
       "feature": "travellingPill word behavior",
       "source_behavior": "Declared in the WordBehaviorMode union only. grep over the whole frozen TS src finds exactly ONE occurrence (the type union line); no template uses it and no renderer implements it.",
       "native_behavior": "Present in the generated taxonomy array; no renderer arm exists (grep over native-export-runtime crates returns zero hits).",
