@@ -380,6 +380,76 @@ pub(crate) async fn octavius_audio_session_set_clip_keyframes(
         .map_err(|e| e.to_string())
 }
 
+/// Live-update one clip's stereo balance in [-1, 1] (0 = center).
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_set_clip_pan(
+    state: State<'_, AppState>,
+    clip_id: String,
+    pan: f64,
+) -> Result<(), String> {
+    let mut guard = state.audio_session.lock();
+    let Some(session) = guard.as_mut() else {
+        return Err("unsupported:no-session: no native audio session is active".to_string());
+    };
+    session
+        .set_clip_pan(&clip_id, pan)
+        .map_err(|e| e.to_string())
+}
+
+/// Live-update ONE parameter of ONE effect on ONE track's insert chain
+/// (the Core Console / track rack). Continuous params slew through the
+/// session mailbox like clip params — no session rebuild.
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_set_track_effect_param(
+    state: State<'_, AppState>,
+    track_id: String,
+    effect_id: String,
+    param: String,
+    value: f64,
+) -> Result<(), String> {
+    let mut guard = state.audio_session.lock();
+    let Some(session) = guard.as_mut() else {
+        return Err("unsupported:no-session: no native audio session is active".to_string());
+    };
+    session
+        .set_track_effect_param(&track_id, &effect_id, &param, value)
+        .map_err(|e| e.to_string())
+}
+
+/// Replace ONE clip's time-windowed ("range") effect attachments and
+/// re-render only that clip, without rebuilding the project mix.
+///
+/// `range_effects` is the COMPLETE array (never merged); pass `[]` to clear
+/// all range processing. Validation is fail-closed: any enabled attachment
+/// whose `kind` has no native implementation is refused.
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_set_clip_range_effects(
+    state: State<'_, AppState>,
+    clip_id: String,
+    range_effects: serde_json::Value,
+) -> Result<(), String> {
+    let mut guard = state.audio_session.lock();
+    let Some(session) = guard.as_mut() else {
+        return Err("no native audio session is active".to_string());
+    };
+    session
+        .set_clip_range_effects(&clip_id, &range_effects)
+        .map_err(|e| e.to_string())
+}
+
+/// Live per-track measurement for meters / the Core Console.
+#[tauri::command]
+pub(crate) async fn octavius_audio_session_track_tap(
+    state: State<'_, AppState>,
+    track_id: String,
+) -> Result<Option<octavius_playback::audio_session::TrackTap>, String> {
+    let guard = state.audio_session.lock();
+    let Some(session) = guard.as_ref() else {
+        return Ok(None);
+    };
+    Ok(session.track_tap(&track_id))
+}
+
 /// Live measurement of the session mix at the current cursor.
 ///
 /// Read-only: sums already-rendered clip PCM. The frontend meters, scope and

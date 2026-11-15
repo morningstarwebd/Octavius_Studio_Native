@@ -1,123 +1,171 @@
 "use client";
 
-import React, { useCallback } from "react";
+/**
+ * audio-transport-strip.tsx — global transport + editing toolbar for the
+ * Audio Editing Workspace.
+ *
+ * Timecode, play/stop, loop, snap, zoom and go-to-start. Everything routes
+ * through the same engine commands the main transport uses — no parallel
+ * transport authority.
+ */
+
+import React from "react";
 import {
   Play,
   Pause,
+  Square,
   SkipBack,
-  SkipForward,
-  ChevronFirst,
-  ChevronLast,
+  Repeat,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
 } from "lucide-react";
-import {
-  useEnginePlayhead,
-  useEngineDuration,
-  useEngineDispatch,
-  useEngineSelector,
-} from "../../engine";
-import {
-  setPlayhead,
-  setPlaying,
-} from "../../engine/commands";
-import { selectFps, selectActiveClip, selectAllClips, selectSelection } from "../../engine/selectors";
-import { driveNativeTransport } from "../../player/native-transport-driver";
-import { driveNativeAudio } from "../../player/native-audio-driver";
-import { formatTimelineUnit } from "../../utils/format";
+import { cn } from "@/lib/utils";
+import { useEngineDispatch, useEngineSelector, useEnginePlayhead, useEngineDuration } from "../../engine";
+import { setPlaying, setPlayhead, setZoom } from "../../engine/commands";
+import { selectFps, selectZoom } from "../../engine/selectors";
+import { fitZoom, ZOOM_MIN, ZOOM_MAX, zoomToPixelsPerMs } from "../../engine/time-scale";
+import { useAudioEditor } from "./audio-editor-store";
 
-/**
- * Compact transport bar for the audio workspace. All transport operations go
- * through the same native drivers the main transport uses. Track-editing
- * (mute/lock/clips/waveforms) lives in the embedded <Timeline audioOnly />.
- */
+/** Frame-accurate timecode: HH:MM:SS:FF. */
+const fmtTimecode = (ms: number, fps: number): string => {
+  if (!Number.isFinite(ms) || ms < 0) ms = 0;
+  const safeFps = Math.max(1, Math.round(fps));
+  const totalFrames = Math.floor((ms / 1000) * safeFps);
+  const ff = totalFrames % safeFps;
+  const totalSeconds = Math.floor(totalFrames / safeFps);
+  const ss = totalSeconds % 60;
+  const mm = Math.floor(totalSeconds / 60) % 60;
+  const hh = Math.floor(totalSeconds / 3600);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(hh)}:${pad(mm)}:${pad(ss)}:${pad(ff)}`;
+};
+
+const SAMPLE_RATE = 48000;
+
 export function AudioTransportStrip() {
   const dispatch = useEngineDispatch();
   const playhead = useEnginePlayhead();
-  const rawDuration = useEngineDuration();
-  const duration = Math.max(rawDuration || 10000, 10000);
-  const fpsSelector = useEngineSelector(selectFps);
-  const fps = typeof fpsSelector === "number" && fpsSelector > 0 ? fpsSelector : 30;
-  const isPlaying = useEngineSelector((s) => s.ui?.isPlaying ?? false);
-  const selection = useEngineSelector(selectSelection);
-  const rawActiveClip = useEngineSelector(selectActiveClip);
-  const allClips = useEngineSelector(selectAllClips);
+  const duration = useEngineDuration();
+  const fps = useEngineSelector(selectFps) || 30;
+  const zoom = useEngineSelector(selectZoom);
+  const isPlaying = useEngineSelector((s: any) => s.ui?.isPlaying ?? false);
+  const { state: audioState, store: audioStore } = useAudioEditor();
+  const pixelsPerMs = zoomToPixelsPerMs(zoom);
 
-  const activeClip =
-    rawActiveClip ??
-    (selection.length > 0 ? allClips.find((c) => c.id === selection[0]) : undefined) ??
-    allClips.find((c) => c.type === "audio" || (c.details as any)?.hasAudio) ??
-    allClips[0] ??
-    null;
-
-  const togglePlay = useCallback(() => {
-    const next = !isPlaying;
-    dispatch(setPlaying(next), { skipHistory: true });
-    if (next) {
-      void driveNativeTransport({ type: "play" });
-      void driveNativeAudio({ type: "play" });
-    } else {
-      void driveNativeTransport({ type: "pause" });
-      void driveNativeAudio({ type: "pause" });
-    }
-  }, [dispatch, isPlaying]);
-
-  const seek = useCallback(
-    (timeMs: number) => {
-      const next = Math.max(0, Math.min(duration, timeMs));
-      dispatch(setPlayhead(next));
-      void driveNativeTransport({ type: "seek", timeMs: next });
-      void driveNativeAudio({ type: "seek", timeMs: next });
-    },
-    [dispatch, duration],
-  );
-
-  const step = useCallback((deltaMs: number) => seek(playhead + deltaMs), [seek, playhead]);
+  const zoomPct = Math.round((Math.log(zoom / ZOOM_MIN) / Math.log(ZOOM_MAX / ZOOM_MIN)) * 100);
+  const setZoomPct = (pct: number) => {
+    const clamped = Math.max(0, Math.min(100, pct));
+    dispatch(setZoom(ZOOM_MIN * Math.pow(ZOOM_MAX / ZOOM_MIN, clamped / 100)));
+  };
 
   return (
-    <div className="h-7 px-3 flex items-center justify-between border-b border-border/30 bg-[#0E1015] shrink-0 text-muted-foreground select-none">
-      {/* Active clip pill */}
-      <div className="flex items-center gap-2 min-w-0">
-        <span className="text-[8.5px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
-          Editing Clip
-        </span>
-        <span className="px-2 py-0.5 rounded bg-[#A78BFA]/15 text-[#A78BFA] border border-[#A78BFA]/35 font-medium text-[9px] truncate max-w-[200px]">
-          {activeClip ? activeClip.name || `Clip #${String(activeClip.id).slice(0, 6)}` : "No clip selected"}
-        </span>
-      </div>
-
-      {/* Center transport cluster */}
-      <div className="flex items-center gap-1">
-        <button onClick={() => seek(0)} title="Go to start" className="p-1 rounded hover:bg-white/5 hover:text-foreground transition-colors">
-          <ChevronFirst className="w-3 h-3" />
-        </button>
-        <button onClick={() => step(-1000 / fps)} title="Back 1 frame" className="p-1 rounded hover:bg-white/5 hover:text-foreground transition-colors">
-          <SkipBack className="w-3 h-3" />
+    <div className="h-11 flex-none flex items-center gap-2 px-2 border-b border-border/40 bg-[#101218] select-none">
+      {/* Transport cluster */}
+      <div className="flex items-center gap-0.5 flex-none">
+        <button
+          type="button"
+          title="Go to start"
+          onClick={() => dispatch(setPlayhead(0))}
+          className="w-7 h-7 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-white/5"
+        >
+          <SkipBack className="w-3.5 h-3.5" fill="currentColor" />
         </button>
         <button
-          onClick={togglePlay}
+          type="button"
           title={isPlaying ? "Pause" : "Play"}
-          className="p-1.5 rounded-full bg-[#A78BFA] hover:bg-[#B4A0FB] text-[#1B1430] transition-colors flex items-center justify-center"
+          onClick={() => dispatch(setPlaying(!isPlaying))}
+          className="w-8 h-8 rounded-full flex items-center justify-center bg-[#A78BFA] text-[#0B0B0E] hover:bg-[#C4B5FD] transition-colors"
         >
-          {isPlaying ? <Pause className="w-3 h-3 fill-[#1B1430]" /> : <Play className="w-3 h-3 fill-[#1B1430] ml-px" />}
+          {isPlaying ? <Pause className="w-4 h-4" fill="currentColor" /> : <Play className="w-4 h-4 ml-0.5" fill="currentColor" />}
         </button>
-        <button onClick={() => step(1000 / fps)} title="Forward 1 frame" className="p-1 rounded hover:bg-white/5 hover:text-foreground transition-colors">
-          <SkipForward className="w-3 h-3" />
+        <button
+          type="button"
+          title="Stop (pause + return to zero)"
+          onClick={() => {
+            dispatch(setPlaying(false));
+            dispatch(setPlayhead(0));
+          }}
+          className="w-7 h-7 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-white/5"
+        >
+          <Square className="w-3.5 h-3.5" fill="currentColor" />
         </button>
-        <button onClick={() => seek(duration)} title="Go to end" className="p-1 rounded hover:bg-white/5 hover:text-foreground transition-colors">
-          <ChevronLast className="w-3 h-3" />
-        </button>
-
-        <div className="ml-2 px-1.5 py-0.5 rounded bg-[#171920] border border-white/5 font-mono text-[9px] text-[#A78BFA] tabular-nums">
-          {formatTimelineUnit(playhead, fps)}
-          <span className="text-muted-foreground/40 mx-1">/</span>
-          <span className="text-muted-foreground/70">{formatTimelineUnit(duration, fps)}</span>
-        </div>
       </div>
 
-      {/* Right format readout (native session facts) */}
-      <div className="hidden sm:flex items-center gap-3 text-[8px] font-mono text-muted-foreground/60">
-        <span>48.0 kHz</span>
-        <span>128 f block</span>
-        <span className="text-[#A78BFA]/80">Stereo</span>
+      {/* Timecode */}
+      <button
+        type="button"
+        title="Playhead position"
+        className="flex-none flex flex-col items-center justify-center px-2 h-8 rounded bg-[#08090C] border border-white/8 min-w-[118px]"
+      >
+        <span className="text-[13px] font-mono font-semibold text-[#E9E9EE] leading-none" style={{ fontVariantNumeric: "tabular-nums" }}>
+          {fmtTimecode(playhead, fps)}
+        </span>
+        <span className="text-[7.5px] font-mono text-muted-foreground/70 leading-none mt-0.5" style={{ fontVariantNumeric: "tabular-nums" }}>
+          {String(Math.floor((playhead / 1000) * SAMPLE_RATE)).padStart(9, "0")} smp · {Math.floor((playhead / 1000) * fps)}f
+        </span>
+      </button>
+
+      <div className="hidden lg:flex flex-col items-center justify-center px-2 h-8 rounded bg-[#08090C]/60 border border-white/5 min-w-[86px]">
+        <span className="text-[7px] uppercase tracking-wider text-muted-foreground/60 leading-none">Duration</span>
+        <span className="text-[10px] font-mono text-foreground/80 leading-none mt-0.5" style={{ fontVariantNumeric: "tabular-nums" }}>
+          {fmtTimecode(duration || 0, fps)}
+        </span>
+      </div>
+
+      <div className="flex-1" />
+
+      {/* Loop */}
+      <button
+        type="button"
+        title="Loop the selected range"
+        aria-pressed={audioState.loopSelection}
+        onClick={() => audioStore.setLoopSelection(!audioState.loopSelection)}
+        className={cn(
+          "w-7 h-7 rounded flex items-center justify-center border transition-colors",
+          audioState.loopSelection
+            ? "bg-[#A78BFA]/20 text-[#A78BFA] border-[#A78BFA]/40"
+            : "text-muted-foreground hover:text-foreground border-transparent hover:bg-white/5",
+        )}
+      >
+        <Repeat className="w-3.5 h-3.5" />
+      </button>
+
+      {/* Zoom */}
+      <div className="flex items-center gap-1 flex-none">
+        <button
+          type="button"
+          title="Zoom out"
+          onClick={() => dispatch(setZoom(Math.max(ZOOM_MIN, zoom / 1.5)))}
+          className="w-7 h-7 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-white/5"
+        >
+          <ZoomOut className="w-3.5 h-3.5" />
+        </button>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          value={zoomPct}
+          onChange={(e) => setZoomPct(Number(e.target.value))}
+          title={`Zoom ${(pixelsPerMs * 1000).toFixed(1)} px/s`}
+          className="w-24 accent-[#A78BFA] h-1"
+        />
+        <button
+          type="button"
+          title="Zoom in"
+          onClick={() => dispatch(setZoom(Math.min(ZOOM_MAX, zoom * 1.5)))}
+          className="w-7 h-7 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-white/5"
+        >
+          <ZoomIn className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          title="Fit to content"
+          onClick={() => dispatch(setZoom(fitZoom(Math.max(duration || 1000, 10000))))}
+          className="w-7 h-7 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-white/5"
+        >
+          <Maximize2 className="w-3.5 h-3.5" />
+        </button>
       </div>
     </div>
   );

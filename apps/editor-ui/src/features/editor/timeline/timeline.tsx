@@ -67,6 +67,9 @@ import {
   deriveFileTypeGroup,
 } from "./new-track-drop-resolver";
 import { useTimelineDragSession } from "./timeline-drag-session";
+import { useAudioRangeGesture } from "./audio-range-gesture";
+import { AudioRangeOverlay } from "./audio-range-overlay";
+import { useAudioEditorTool, useAudioEditorViewMode } from "../panels/audio-workspace/audio-editor-store";
 
 function getDragPayload(e: React.DragEvent): Record<string, any> | null {
   const shared = getDragData();
@@ -83,6 +86,10 @@ export interface TimelineProps {
 
 const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
   const dispatch = useEngineDispatch();
+  const audioToolSel = useAudioEditorTool();
+  const audioViewModeSel = useAudioEditorViewMode();
+  const audioTool = audioOnly ? audioToolSel : null;
+  const audioViewMode = audioOnly ? audioViewModeSel : null;
   const rawTracks = useEngineSelector(selectOrderedTracks);
   const tracks = useMemo(() => {
     if (!audioOnly) return rawTracks;
@@ -250,13 +257,27 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
     dispatch({ type: "DELETE_CLIP", payload: { clipIds: ids } });
   }, [clipContextMenu, selection, dispatch]);
 
+  const { beginRangeDrag, selectEntireClip } = useAudioRangeGesture({ pixelsPerMs, dispatch });
+
   const {
     razorHover,
     handleClipClickFor, handleClipMouseDownFor, handleClipMouseMoveFor, handleClipMouseLeaveStable, handleTrimStartFor, handleEmptyContextMenu,
   } = useTimelineClipInteractions({
     activeTool, pixelsPerMs, fps, getTrackHeight, dispatch, setClipContextMenu,
     beginClipDrag: drag.beginClipDrag, clipByIdRef,
+    audioToolOverride: audioTool,
+    beginRangeDrag,
   });
+
+  const handleClipDoubleClickFor = useCallback(
+    (e: React.MouseEvent, clipId: string) => {
+      if (!audioTool) return;
+      e.preventDefault();
+      e.stopPropagation();
+      selectEntireClip(clipId);
+    },
+    [audioTool, selectEntireClip],
+  );
 
   const runPanFlush = useCallback(() => {
     panFlushRafRef.current = null;
@@ -623,7 +644,7 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
             onContextMenu={handleEmptyContextMenu}
           >
               <div ref={timelineContentRef} data-timeline-content className="relative" style={{ width: timelineWidth, minWidth: "100%", minHeight: timelineInnerHeight, position: "relative" }}>
-                <TimelineTracksLayer displayTracks={displayTracks} tracks={tracks} segmentHeights={segmentHeights} getTrackHeight={getTrackHeight} hoveredTrackId={hoveredTrackId} dropError={null} previewState={previewState} clips={clips} trackInfoById={trackInfoById} trackPositions={trackPositions} pixelsPerMs={pixelsPerMs} selectedIdSet={new Set(selection)} isDraggingClip={drag.isDraggingClip} dragClipId={drag.dragClipId} snapBoundaryClipId={drag.snapBoundaryClipId} activeTool={activeTool} handleClipClickFor={handleClipClickFor} handleClipMouseDownFor={handleClipMouseDownFor} handleClipMouseMoveFor={handleClipMouseMoveFor} handleClipMouseLeaveStable={handleClipMouseLeaveStable} handleTrimStartFor={handleTrimStartFor} />
+                <TimelineTracksLayer displayTracks={displayTracks} tracks={tracks} segmentHeights={segmentHeights} getTrackHeight={getTrackHeight} hoveredTrackId={hoveredTrackId} dropError={null} previewState={previewState} clips={clips} trackInfoById={trackInfoById} trackPositions={trackPositions} pixelsPerMs={pixelsPerMs} selectedIdSet={new Set(selection)} isDraggingClip={drag.isDraggingClip} dragClipId={drag.dragClipId} snapBoundaryClipId={drag.snapBoundaryClipId} activeTool={activeTool} audioTool={audioTool} audioViewMode={audioViewMode} handleClipDoubleClickFor={audioTool ? handleClipDoubleClickFor : undefined} handleClipClickFor={handleClipClickFor} handleClipMouseDownFor={handleClipMouseDownFor} handleClipMouseMoveFor={handleClipMouseMoveFor} handleClipMouseLeaveStable={handleClipMouseLeaveStable} handleTrimStartFor={handleTrimStartFor} />
                 {transitions.map((t: any) => {
                   const outClip = clipById.get(t.outgoingClipId);
                   if (!outClip) return null;
@@ -658,6 +679,9 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
                   );
                 })}
                 <TimelineOverlaysLayer markIn={markIn} markOut={markOut} pixelsPerMs={pixelsPerMs} dragGhost={{ x: 0, y: 0, width: 0, height: 36, visible: false }} razorHover={razorHover} ripplePreview={ripplePreview} />
+                {audioTool && (
+                  <AudioRangeOverlay pixelsPerMs={pixelsPerMs} trackPositions={trackPositions} trackInfoById={trackInfoById} />
+                )}
               </div>
               <TimelineContextMenuManager clipContextMenu={clipContextMenu} setClipContextMenu={setClipContextMenu} selection={selection as string[]} handleCut={handleCut} handleCopy={handleCopy} handlePaste={handlePaste} doRipple={doRipple} clipById={clipById} dispatch={dispatch} ripplePreview={ripplePreview} rippleProject={rippleProject} handleRippleCancel={handleRippleCancel} handleRippleConfirm={handleRippleConfirm} />
             </div>

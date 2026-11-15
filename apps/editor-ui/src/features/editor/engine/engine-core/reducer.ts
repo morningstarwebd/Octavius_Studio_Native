@@ -211,6 +211,13 @@ export function reducer(state: Project, command: EditorCommand): Project {
       return { ...state, tracks: { ...state.tracks, [trackId]: { ...track, ...patch } } };
     }
 
+    case "SET_TRACK_EFFECTS": {
+      const { trackId, effects } = command.payload;
+      const track = state.tracks[trackId];
+      if (!track) return state;
+      return { ...state, tracks: { ...state.tracks, [trackId]: { ...track, appliedEffects: effects } } };
+    }
+
     case "INSERT_TRACK_ABOVE": {
       const { sourceTrackId } = command.payload;
       const sourceTrack = state.tracks[sourceTrackId];
@@ -1449,6 +1456,11 @@ export function reducer(state: Project, command: EditorCommand): Project {
           params: params ? deepMerge((current.params ?? {}) as Record<string, unknown>, params) : current.params,
         },
       };
+    }
+
+    case "SET_PROJECT_MASTER_VOLUME": {
+      const volume = Math.max(0, Math.min(4, command.payload.volume));
+      return { ...state, masterVolume: volume };
     }
 
     // ── Crop State ─────────────────────────────────────────────────────────────

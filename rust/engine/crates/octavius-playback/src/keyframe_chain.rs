@@ -29,6 +29,8 @@ fn project_with_keyframed_opacity_clip() -> Project {
             hidden: false,
             clip_ids: vec!["c1".into()],
             paired_track_id: None, format: None,
+        solo: false,
+        applied_effects: vec![],
         },
     );
     p.clips.insert(
@@ -114,6 +116,8 @@ fn keyframed_opacity_changes_pixels_between_frames() {
             hidden: false,
             clip_ids: vec!["c1".into()],
             paired_track_id: None, format: None,
+        solo: false,
+        applied_effects: vec![],
         },
     );
     let fx_id = "ef_bright";
@@ -204,6 +208,8 @@ fn canonical_effect_property_keyframe_writes_to_scene_track() {
             hidden: false,
             clip_ids: vec!["c1".into()],
             paired_track_id: None, format: None,
+        solo: false,
+        applied_effects: vec![],
         },
     );
     let effect_id = "ef1";

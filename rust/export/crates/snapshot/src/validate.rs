@@ -538,6 +538,8 @@ mod tests {
                 hidden: false,
                 clip_ids: vec!["clip-1".to_string()],
                 format: None,
+                solo: false,
+                effects: vec![],
             }],
             clips: vec![ExportClip {
                 id: "clip-1".to_string(),
@@ -579,6 +581,7 @@ mod tests {
                 enabled: false,
                 params: std::collections::HashMap::new(),
             },
+            master_volume: 1.0,
         }
     }
 

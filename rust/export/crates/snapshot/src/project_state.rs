@@ -35,6 +35,10 @@ pub struct Track {
     pub muted: bool,
     pub hidden: bool,
     pub clip_ids: Vec<String>,
+    /// Track solo (audio tracks only). Mirrors ExportTrack.solo.
+    pub solo: bool,
+    /// Track-scoped insert chain. Mirrors ExportTrack.effects.
+    pub effects: Vec<Effect>,
 }
 
 #[derive(Debug, Clone)]
@@ -190,6 +194,8 @@ impl ProjectState {
                 muted: t.muted,
                 hidden: t.hidden,
                 clip_ids: t.clip_ids,
+                solo: t.solo,
+                effects: t.effects,
             })
             .collect();
 
@@ -416,6 +422,8 @@ mod tests {
                 hidden: false,
                 clip_ids: vec!["clip-1".to_string()],
                 format: None,
+                solo: false,
+                effects: vec![],
             }],
             clips: vec![ExportClip {
                 id: "clip-1".to_string(),
@@ -457,6 +465,7 @@ mod tests {
                 enabled: false,
                 params: std::collections::HashMap::new(),
             },
+            master_volume: 1.0,
         }
     }
 

@@ -19,6 +19,7 @@
 
 import React, { memo } from "react";
 import AudioWaveform from "./audio-waveform";
+import ClipSpectrogram from "./clip-spectrogram";
 import { ZoomRegionOverlay } from "./zoom-region-overlay";
 
 export interface TimelineClipProps {
@@ -51,6 +52,13 @@ export interface TimelineClipProps {
 	enabled: boolean;
 	/** Quantized waveform width so the SVG path doesn't rebuild per px of drag. */
 	waveformWidth: number;
+	/**
+	 * Audio Workspace view mode. When set (audioOnly timeline), the clip body
+	 * renders a spectrogram instead of (or behind) the SVG waveform.
+	 */
+	audioViewMode?: "waveform" | "spectrogram" | "combined" | null;
+	/** Audio Workspace: double-click selects the entire visible clip range. */
+	onDoubleClick?: (e: React.MouseEvent, clipId: string) => void;
 	/**
 	 * Handlers are module-stable singletons on the parent; the child passes its
 	 * own clipId so the parent never needs per-clip closures (which would
@@ -85,12 +93,14 @@ const TimelineClipComponent: React.FC<TimelineClipProps> = ({
 	cursorClass,
 	label,
 	enabled,
+	audioViewMode,
 	waveformWidth,
 	onClick,
 	onMouseDown,
 	onMouseMove,
 	onMouseLeave,
 	onTrimStart,
+	onDoubleClick,
 }) => {
 	const isVerySmall = width < 8;
 
@@ -132,6 +142,7 @@ const TimelineClipComponent: React.FC<TimelineClipProps> = ({
 				transition: "opacity 0.15s ease, box-shadow 0.15s ease",
 			}}
 			onClick={(e) => onClick(e, clipId)}
+			onDoubleClick={onDoubleClick ? (e) => onDoubleClick(e, clipId) : undefined}
 			onContextMenu={(e) => {
 				e.preventDefault();
 				onClick(e, clipId);
@@ -154,7 +165,18 @@ const TimelineClipComponent: React.FC<TimelineClipProps> = ({
 					/>
 				</>
 			)}
-			{isAudio && waveformWidth > 0 && (
+			{isAudio && audioViewMode === "spectrogram" && (
+				<ClipSpectrogram clipId={clipId} width={width} height={height} />
+			)}
+			{isAudio && audioViewMode === "combined" && (
+				<>
+					<ClipSpectrogram clipId={clipId} width={width} height={height} />
+					<div className="absolute inset-0 opacity-70 pointer-events-none">
+						<AudioWaveform clipId={clipId} width={waveformWidth} height={height} />
+					</div>
+				</>
+			)}
+			{isAudio && (!audioViewMode || audioViewMode === "waveform") && waveformWidth > 0 && (
 				<AudioWaveform clipId={clipId} width={waveformWidth} height={height} />
 			)}
 			{hasRecordly && !isAudio && (

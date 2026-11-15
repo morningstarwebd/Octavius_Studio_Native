@@ -181,6 +181,15 @@ export function setGlobalGrading(payload: {
   return { type: "SET_GLOBAL_GRADING", payload };
 }
 
+/**
+ * Master session gain — persisted project property (1 = unity). The native
+ * session also applies it live (`octavius_audio_session_set_volume`); this
+ * command is the persisted half so save/reopen and export match playback.
+ */
+export function setProjectMasterVolume(volume: number): EditorCommand {
+  return { type: "SET_PROJECT_MASTER_VOLUME", payload: { volume } };
+}
+
 // ─── Crop State Commands ────────────────────────────────────────────────────
 
 export function setCropTarget(target: string | null): EditorCommand {

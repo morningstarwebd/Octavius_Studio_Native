@@ -206,6 +206,8 @@ fn build_keyframe_mask_snapshot() -> ExportSnapshot {
             hidden: false,
             clip_ids: vec!["clip-green".into()],
             format: None,
+            solo: false,
+            effects: vec![],
         }],
         clips: vec![ExportClip {
             id: "clip-green".into(),
@@ -230,6 +232,7 @@ fn build_keyframe_mask_snapshot() -> ExportSnapshot {
         keyframes_by_clip,
         fonts: vec![],
         global_grading: Default::default(),
+        master_volume: 1.0,
     }
 }
 
