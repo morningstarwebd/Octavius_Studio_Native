@@ -1542,7 +1542,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2234",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:375",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:375",
    "feature": "SET_MARK_OUT",
    "source_behavior": "`t == null ? null : Math.max(0, t)`.",
    "native_behavior": "`timeMs.map(|t| t.max(0.0))`.",
@@ -1559,7 +1559,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2240",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:379",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:379",
    "feature": "CLEAR_MARKS",
    "source_behavior": "markIn = null, markOut = null.",
    "native_behavior": "mark_in = None, mark_out = None.",
