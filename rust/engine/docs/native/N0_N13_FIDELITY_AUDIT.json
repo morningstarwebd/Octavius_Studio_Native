@@ -515,7 +515,7 @@
    "source": "n4.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-core/src/time.rs:18",
+   "file": "video-editor-native/rust/engine/crates/octavius-core/src/time.rs:18",
    "kind": "stub",
    "text": "pub fn ms_to_frames(ms: f64, fps: f64) -> f64 { ms / 1000.0 * fps }",
    "impact": "Misnamed as a port of TS msToFrame but omits the Math.round, and has no non-test caller. Any future code that adopts it will silently produce fractional frames where the spec produces integers.",
@@ -523,7 +523,7 @@
    "source": "n4.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-core/src/time.rs:1",
+   "file": "video-editor-native/rust/engine/crates/octavius-core/src/time.rs:1",
    "kind": "stub",
    "text": "time.rs contains only frames_to_ms / ms_to_frames / clamp_time, with the header claiming it is the 'port of clip-time.ts + time-scale.ts'.",
    "impact": "The header asserts a port that does not exist: pxToMs, msToPx, msToFrame (rounded), frameToMs, pxToFrame, frameToPx, zoomToPixelsPerMs, msToDisplayTime, secondsToDisplayTime, getTimelineTimeMs and getClipLocalTimeMs are all absent. A reader trusting the header would assume coverage that is not there.",
