@@ -37,7 +37,7 @@ export function SpectrumModule({ clip }: { clip: Clip | null }) {
                 : "NO CLIP SELECTED"
               : offline.busy
                 ? "MEASURING…"
-                : offline.error ?? "NO OFFLINE SPECTRUM"
+                : offline.error ?? (nativePath ? "NO SPECTRUM DATA" : "NO NATIVE ASSET")
           }
         />
       </div>
