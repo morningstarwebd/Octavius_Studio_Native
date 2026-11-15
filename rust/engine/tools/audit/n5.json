@@ -63,7 +63,7 @@
     {
       "node": "N5",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:654-668",
-      "native_file": "video-editor-native/crates/octavius-playback/src/engine.rs:95-98",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/engine.rs:95-98",
       "feature": "Seek clamping range",
       "source_behavior": "clampPlayheadToContent: empty timeline -> `Math.max(0, timeMs)` (free); otherwise `Math.max(0, Math.min(Math.min(seqDuration, naturalEnd), timeMs))`. preview-transport.tsx:91 pre-clamps to `Math.max(0, Math.min(totalMs, ms))` and dispatches setPlayhead(t) + seekPlayer(floor(t/1000*fps)).",
       "native_behavior": "engine.rs:95-98 `self.transport.playhead_ms = time_ms.max(0.0).min(upper_ms.max(0.0));` and the store write goes through octavius_core::reducer (SetPlayhead -> clamp_playhead_to_content, reducer.rs:50-66).",
@@ -97,7 +97,7 @@
     {
       "node": "N5",
       "source_file": "video-editor/src/features/editor/scene/preview-transport.tsx:129-137",
-      "native_file": "video-editor-native/crates/octavius-playback/src/engine.rs:102-108",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/engine.rs:102-108",
       "feature": "Frame step formula",
       "source_behavior": "preview-transport.tsx:131-134: `const frame = Math.round((playheadMs / 1000) * safeFps); const next = Math.max(0, frame + dir); dispatch(setPlayhead((next / safeFps) * 1000)); seekPlayer(next);` - the step snaps to the nearest frame index first, then adds one frame, then converts back with frame/fps*1000. There is no explicit upper clamp (Remotion clamps the seek target to durationInFrames-1). Header/other step callers use the same snap-then-step shape (header.tsx:508-509, 521-522).",
       "native_behavior": "engine.rs:102-108 `let step = 1000.0 / fps.max(1e-6); self.seek(self.transport.playhead_ms + direction as f64 * step, upper_ms)` - an additive offset on the continuous clock, then a clamp to upper_ms.",
