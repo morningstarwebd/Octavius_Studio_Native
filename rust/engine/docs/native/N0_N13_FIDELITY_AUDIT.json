@@ -3854,7 +3854,7 @@
   {
    "node": "N5",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2244-2247",
-   "native_file": "video-editor-native/crates/octavius-playback/src/engine.rs:18-23",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/engine.rs:18-23",
    "feature": "Timeline playback rate",
    "source_behavior": "SET_PLAYBACK_RATE clamps `Math.max(0.1, Math.min(4, rate))` into ui.playbackRate. The only producer is the AI tool set_timeline_playback_rate (ai/tools/sequence-tools.ts:66-77, zod min 0.1 max 4) via commands.ts:910-912; the value is consumed by the live player through `ref.setPlaybackRate(playbackRate)` (player.tsx:786-788) and by the cached <video> (player.tsx:1888). Note the clip-level rate is a different parameter (commands.ts:222-224 setPlaybackRate(clipId, rate) -> details.playbackRate).",
    "native_behavior": "engine.rs:18-23 clamp_playback_rate mirrors the reducer clamp (NaN -> 1.0), octavius_core::reducer.rs:367-368 `project.ui.playback_rate = rate.max(0.1).min(4.0)` is the same rule, and the clock consumes it (engine.rs:64 dt_ms * playback_rate; lib.rs:894-895/945-948 re-clamp before use).",
