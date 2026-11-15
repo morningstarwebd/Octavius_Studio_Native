@@ -2902,7 +2902,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/engine/time-scale.ts:14",
-   "native_file": "video-editor-native/crates/octavius-core/src/time.rs:1",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/time.rs:1",
    "feature": "TIME: secondsToPx / pxToSeconds",
    "source_behavior": "secondsToPx(s,ppm) = s*1000*ppm; pxToSeconds(px,ppm) = ppm>0 ? px/ppm/1000 : 0.",
    "native_behavior": "No named equivalent; callers multiply by 1000 inline before using TimelineMetrics.",
@@ -2919,7 +2919,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/engine/time-scale.ts:52",
-   "native_file": "video-editor-native/crates/octavius-core/src/time.rs:1",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/time.rs:1",
    "feature": "TIME: sourceFrameToMs / msToSourceFrame / conformFrame (mixed-FPS conform)",
    "source_behavior": "sourceFrameToMs / msToSourceFrame convert between source-media frames and ms; conformFrame remaps a frame across differing source vs sequence fps.",
    "native_behavior": "No equivalent in octavius-core or octavius-app (grep: 0 matches for conform_frame, source_frame_to_ms, ms_to_source_frame).",
