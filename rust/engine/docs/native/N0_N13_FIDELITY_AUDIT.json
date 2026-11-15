@@ -1440,7 +1440,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2166",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:320",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:320",
    "feature": "REMOVE_TRANSITION",
    "source_behavior": "Deletes the transition and, when the outgoing clip has details.transition, sets it to undefined (JSON-omitted).",
    "native_behavior": "Removes the transition and `obj.remove(\"transition\")` from the outgoing clip's details.",
@@ -1457,7 +1457,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2192",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:336",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:336",
    "feature": "UPDATE_TRANSITION",
    "source_behavior": "`{...existing, ...changes}` shallow merge; unknown extra keys survive; a partial `handles` object REPLACES the handles object wholesale and is kept as-is.",
    "native_behavior": "shallow_merge_value then `serde_json::from_value(merged)` into Transition \u2014 the update is applied only if the result deserializes; a partial `handles` patch fails deserialization and the whole update is dropped (returns false).",
