@@ -253,7 +253,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1747",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:1901",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1901",
       "feature": "MERGE_CLIPS",
       "source_behavior": "Requires exactly 2 clips, same track, same type, exact adjacency, no effects on video/audio; flattens existing merges; builds mergedClip with ONLY {id,type,trackId,name,display,trim,transform,details,appliedEffects:[],effectIds:[],keyframeIds:[],isMerged:true,mergedClipData,label:'merged'}. assetId / metadata / linkGroupId / rotoscope* / sourceFps / sourceDuration / insertionIn / insertionOut are left UNDEFINED.",
       "native_behavior": "merge_clips() applies the same guards and flattening, but copies `asset_id`, `metadata`, `link_group_id`, `is_rotoscope_subject`, `rotoscope_source_track_id`, `rotoscope_matte_set_id`, `rotoscope_matte_version`, `rotoscope_matte_quality`, `source_fps`, `source_duration`, `insertion_in`, `insertion_out` from `first`.",
@@ -270,7 +270,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1823",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:899",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:899",
       "feature": "UNMERGE_CLIP",
       "source_behavior": "Requires isMerged && mergedClipData && no appliedEffects; restores children shallow-copied, splices childIds at the index of the first child, selection = childIds.",
       "native_behavior": "Same guards plus an extra `Some(children) if !children.is_empty()` guard; inserts each child at insert_idx+offset; selection = child ids.",
