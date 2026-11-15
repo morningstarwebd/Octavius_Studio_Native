@@ -2528,7 +2528,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/selectors.ts:218",
-   "native_file": "video-editor-native/crates/octavius-core/src/selectors.rs:18",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/selectors.rs:18",
    "feature": "select_ordered_tracks",
    "source_behavior": "Maps seq.trackIds through tracks, then sorts by GROUP_ORDER {video:0, audio:1, text:2, subtitle:3} and then by `order` \u2014 i.e. VIDEO first, then AUDIO, then TEXT, then SUBTITLE.",
    "native_behavior": "Collects project.tracks.values() and `sort_by_key(|t| t.order)` \u2014 no group ordering, and it does not consult the root sequence's trackIds at all.",
@@ -2545,7 +2545,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/selectors.ts:206",
-   "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:1011",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:1011",
    "feature": "select_ordered_tracks (app lane order)",
    "source_behavior": "GROUP_ORDER = { video: 0, audio: 1, text: 2, subtitle: 3 } (engine-core/selectors.ts:206-211) -> sorted ascending => VIDEO, AUDIO, TEXT, SUBTITLE.",
    "native_behavior": "ordered_lanes group_rank = { Subtitle: 0, Text: 1, Video: 2, Audio: 3 } (timeline_ops.rs:1017-1022) -> SUBTITLE, TEXT, VIDEO, AUDIO.",
