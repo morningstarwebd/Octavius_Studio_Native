@@ -566,12 +566,12 @@
       "kind": "distortion",
       "noise_all_finite": true,
       "noise_rms_db": -5.176239544086868,
-      "render_ms_mean": 6.109466666666667,
+      "render_ms_mean": 8.967133333333333,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": 0.11072209512758821,
       "sine_out_rms_db": -1.9234141249655192,
       "supported": true,
-      "times_rt": 327.36081709259946
+      "times_rt": 223.03671927855055
     },
     {
       "declared_latency_samples": 0,
