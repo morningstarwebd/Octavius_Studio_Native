@@ -3820,7 +3820,7 @@
   {
    "node": "N5",
    "source_file": "video-editor/node_modules/@remotion/player/dist/cjs/calculate-next-frame.js:10-26",
-   "native_file": "video-editor-native/crates/octavius-playback/src/engine.rs:76-81",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/engine.rs:76-81",
    "feature": "Play pressed at the content end",
    "source_behavior": "With loop={false} and moveToBeginningWhenEnded defaulting false, pressing Play while parked on the last frame makes Remotion's next callback compute nextFrame = last+1 -> isNextFrameOutside -> hasEnded, and use-playback.js:78-86 skips the frame update and pauses. The frame therefore stays at the last frame; nothing replays. (ui.isPlaying in the store stays true because nothing dispatches setPlaying(false) - a TS quirk, not a restart.)",
    "native_behavior": "engine.rs:76-81 `if self.transport.playhead_ms >= upper_ms { self.transport.playhead_ms = 0.0; } self.transport.playing = true;` - play-after-end restarts from 0.",
