@@ -889,70 +889,70 @@
   ],
   "silent_failures": [
     {
-      "file": "video-editor-native/crates/octavius-core/src/ripple_delete.rs:1063",
+      "file": "video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:1063",
       "kind": "ignored_param",
       "text": "fn plan_transitions(..., new_clips_map: &HashMap<String, Clip>, ...) { let _ = new_clips_map; ... }",
       "impact": "The post-split clip map is accepted then discarded. Any transition decision in the spec that depends on the post-split clip set (e.g. re-anchoring a transition to a split half) is silently not implemented. Delete-only ripple cases still work; split+transition cases are unproven.",
       "severity": "MEDIUM"
     },
     {
-      "file": "video-editor-native/crates/octavius-core/src/time.rs:18",
+      "file": "video-editor-native/rust/engine/crates/octavius-core/src/time.rs:18",
       "kind": "stub",
       "text": "pub fn ms_to_frames(ms: f64, fps: f64) -> f64 { ms / 1000.0 * fps }",
       "impact": "Misnamed as a port of TS msToFrame but omits the Math.round, and has no non-test caller. Any future code that adopts it will silently produce fractional frames where the spec produces integers.",
       "severity": "MEDIUM"
     },
     {
-      "file": "video-editor-native/crates/octavius-core/src/time.rs:1",
+      "file": "video-editor-native/rust/engine/crates/octavius-core/src/time.rs:1",
       "kind": "stub",
       "text": "time.rs contains only frames_to_ms / ms_to_frames / clamp_time, with the header claiming it is the 'port of clip-time.ts + time-scale.ts'.",
       "impact": "The header asserts a port that does not exist: pxToMs, msToPx, msToFrame (rounded), frameToMs, pxToFrame, frameToPx, zoomToPixelsPerMs, msToDisplayTime, secondsToDisplayTime, getTimelineTimeMs and getClipLocalTimeMs are all absent. A reader trusting the header would assume coverage that is not there.",
       "severity": "MEDIUM"
     },
     {
-      "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:388",
+      "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:388",
       "kind": "stub",
       "text": "pub fn snap(...) — ~45 lines ported from SnapEngine.snap/snapRange (the spec's own dead 'Legacy snap (kept for backward compat)' methods).",
       "impact": "Unreachable on both sides (`grep '\\.snap('` across crates/ and apps/ returns nothing). Dead code that a future reader may mistake for the live snap path, and it is the only consumer of get_snap_points, which makes get_snap_points look alive.",
       "severity": "LOW"
     },
     {
-      "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:797",
+      "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:797",
       "kind": "other",
       "text": "pub fn clone_selected(store, clip_id) -> bool",
       "impact": "Defined, never called (the only reference is the definition itself). The spec wires clone via header.tsx. Cloning a clip is unreachable in the native UI.",
       "severity": "HIGH"
     },
     {
-      "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:804",
+      "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:804",
       "kind": "other",
       "text": "pub fn link_selection(store) -> bool",
       "impact": "Defined, never called. The spec exposes link via timeline group/ungroup and Ctrl+L. Linking A/V in the native UI is unreachable.",
       "severity": "HIGH"
     },
     {
-      "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:812",
+      "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:812",
       "kind": "other",
       "text": "pub fn unlink_selection(store) -> bool",
       "impact": "Defined, never called. Unlinking is unreachable in the native UI.",
       "severity": "HIGH"
     },
     {
-      "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:820",
+      "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:820",
       "kind": "other",
       "text": "pub fn unmerge_selected(store, clip_id) -> bool",
       "impact": "Defined, never called. Unmerging is unreachable in the native UI.",
       "severity": "MEDIUM"
     },
     {
-      "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:868",
+      "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:868",
       "kind": "other",
       "text": "pub fn remove_marker_by_id(store, id) -> bool — referenced only from its own unit tests (timeline_ops.rs:1764/1765).",
       "impact": "Deleting a marker has no UI path natively, so markers can be added and navigated but never removed.",
       "severity": "MEDIUM"
     },
     {
-      "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:971",
+      "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:971",
       "kind": "other",
       "text": "pub fn ripple_from_marks_or_selection(store) -> bool — referenced only from its own unit tests (timeline_ops.rs:1781/1784).",
       "impact": "The Shift+Delete ripple-delete entry point (the spec's timeline.tsx:244 handler) is not wired to any Slint callback or key. The ripple ENGINE is complete and tested, but a user cannot invoke it. This is the sharpest gap in the N4 area, because the closure doc describes ripple delete as complete.",
