@@ -4653,7 +4653,7 @@
   {
    "node": "N8",
    "source_file": "video-editor/src/features/editor/player/animated/presets.ts:5-70 (export type PresetName)",
-   "native_file": "video-editor-native/crates/octavius-core/src/text_animations_registry.rs (TEXT_PRESET_NAMES)",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/text_animations_registry.rs (TEXT_PRESET_NAMES)",
    "feature": "Legacy animation preset names (61)",
    "source_behavior": "PresetName union with 61 members (2 further members commented out: thursdayIn, risingStrongAnimationIn).",
    "native_behavior": "TEXT_PRESET_NAMES: 61 string literals.",
