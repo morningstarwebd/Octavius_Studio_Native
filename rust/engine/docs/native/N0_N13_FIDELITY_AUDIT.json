@@ -1780,7 +1780,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2368",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:478",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:478",
    "feature": "SET_AUDIO_GRAPH_PANEL_OPEN",
    "source_behavior": "ui.audioGraphPanelOpen = open.",
    "native_behavior": "ui.audio_graph_panel_open = open.",
@@ -1797,7 +1797,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2371",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:482",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:482",
    "feature": "SET_AUDIO_GRAPH_PANEL_POSITION",
    "source_behavior": "ui.audioGraphPanelPosition = {x,y}.",
    "native_behavior": "ui.audio_graph_panel_position = Some(Position{x,y}).",
