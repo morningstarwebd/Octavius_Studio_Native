@@ -497,7 +497,7 @@
       "severity": "LOW"
     },
     {
-      "file": "video-editor-native/crates/octavius-playback/src/scene.rs:18-19",
+      "file": "video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:18-19",
       "kind": "doc/impl mismatch",
       "text": "//! ... duration `seq ?? 0`, track order sorted by `order`, transitions + keyframesByClip + fonts pass-through.",
       "impact": "The bridge docstring states duration `seq ?? 0` while scene.rs:338 uses computed_duration_ms (natural end first); the claim in the file's own header contradicts the implementation, masking the total_frames/duration divergence.",
