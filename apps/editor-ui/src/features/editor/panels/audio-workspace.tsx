@@ -60,12 +60,28 @@ export default function AudioWorkspace({
   sceneRef?: React.RefObject<SceneRef | null>;
 }) {
   const { store } = useAudioEditor();
+  const dispatch = useEngineDispatch();
+  const audioTracks = useOrderedAudioTracks();
+  // Mixer region sized to content: 84px per channel + clear divider + 96px
+  // Master (capped at 880px, then it scrolls). Small track counts let the
+  // Analysis region grow; many tracks cap the mixer. Never stretched.
+  const mixerWidth = Math.min(880, Math.max(240, audioTracks.length * 88 + 112));
   const selection = useEngineSelector(selectSelection);
   const selectionKey = selection.join(",");
 
   // Undo/redo coherence for range effects (hydration replays included).
   useEffect(() => {
     installRangeEffectReconciler();
+  }, []);
+
+  // Initial workspace entry: fit the project to the timeline viewport.
+  // Editing afterwards preserves the user's zoom (nothing re-fits).
+  useEffect(() => {
+    const s = engineStore.getState();
+    const end = selectNaturalEndMs(s);
+    const dur = selectDuration(s);
+    dispatch(setZoom(fitZoom(Math.max(end, dur, 10000))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Single selection context: any timeline selection change supersedes the
