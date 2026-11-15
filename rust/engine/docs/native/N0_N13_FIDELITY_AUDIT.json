@@ -459,7 +459,7 @@
    "source": "n3.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-core/src/ripple_delete.rs:1006-1009",
+   "file": "video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:1006-1009",
    "kind": "other",
    "text": "tracks.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id)));",
    "impact": "resolve_scope iterates tracks in (order,id) order while TS uses JS object insertion order, changing the order of `deletes`/`creates`/`effectiveTrackIds` and therefore the resulting selection array order.",
@@ -467,7 +467,7 @@
    "source": "n3.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-core/src/ripple_delete.rs:604-612",
+   "file": "video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:604-612",
    "kind": "other",
    "text": "new_ids.sort_by(|a, b| ...display.from... .then_with(|| a.cmp(b)));",
    "impact": "Adds an id tie-break to the rebuilt track clipIds sort. TS's Array.sort is stable, so clips with equal display.from keep insertion order; natively they are re-ordered by id.",
