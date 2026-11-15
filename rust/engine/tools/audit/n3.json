@@ -661,7 +661,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2281",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:409",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:409",
       "feature": "SET_FPS",
       "source_behavior": "`const seq = state.sequences[state.rootSequenceId]; if (!seq) return state;` then sets fps.",
       "native_behavior": "`if let Some(seq) = project.sequences.get_mut(...) { seq.fps = fps; } true` — returns TRUE even when the root sequence is absent.",
@@ -678,7 +678,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2297",
-      "native_file": "video-editor-native/crates/octavius-core/src/history.rs:1",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/history.rs:1",
       "feature": "UNDO",
       "source_behavior": "Reducer case returns `state` unchanged; the store owns undo. EngineStore.undo() pops the last entry and restores the FULL pre-dispatch snapshot (`this.state = entry.before`); MAX_HISTORY = 10 (engine-core.ts:923, 1070).",
       "native_behavior": "Reducer arm `EditorCommand::Undo | EditorCommand::Redo => false`; octavius_core::History::undo pops a serialized snapshot and restores it; MAX_DEPTH = 120.",
