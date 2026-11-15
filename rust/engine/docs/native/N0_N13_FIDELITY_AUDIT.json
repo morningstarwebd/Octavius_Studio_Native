@@ -3667,7 +3667,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:1315",
-   "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:621",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:621",
    "feature": "SNAP: which lane's neighbours are used when a drag crosses lanes",
    "source_behavior": "The drag snapshot `clip` is captured at drag start, so magneticSnap is called with `clip.trackId` \u2014 the ORIGIN lane (timeline.tsx:1315-1317) \u2014 for the whole gesture; the lane change is applied separately via `dispatch(moveClip(dragClipId, clip.display.from, detectedTrackId))` (timeline.tsx:1292).",
    "native_behavior": "commit_move_full computes `let track_id = target_track_id.unwrap_or(clip.track_id.clone())` (timeline_ops.rs:612) and passes `&track_id` into magnetic_snap (timeline_ops.rs:621-629), so once the pointer enters another lane the neighbour search and the collision clamp run against the DESTINATION lane's clips.",
@@ -3684,7 +3684,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:682",
-   "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:696",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:696",
    "feature": "TRIM: origin-anchored recomputation and Shift = full recovery",
    "source_behavior": "startClipTrimDrag captures `const origTrim = { from: clip.trim.from, to: clip.trim.to }` (timeline.tsx:682) and every flush recomputes the absolute target from that origin \u2014 right edge `{from: origTrim.from, to: origTrim.to + deltaMs}`, left edge `{from: origTrim.from + deltaMs, to: origTrim.to}` (timeline.tsx:712-713) \u2014 so repeated move events are idempotent. The Shift modifier selects a full (hard-bounds) recovery (timeline.slint:405 comment 'shift = full recovery').",
    "native_behavior": "commit_trim takes `origin_trim: TimeRange` and builds new_trim the same way per edge (timeline_ops.rs:711-720), then maps `full_recovery` to TrimRecovery::Full / Soft (timeline_ops.rs:721-725), which selects hard_bounds_ms vs soft_bounds_ms in the reducer (reducer.rs:1186).",
