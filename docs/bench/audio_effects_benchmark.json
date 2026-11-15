@@ -251,12 +251,12 @@
       "kind": "de-click",
       "noise_all_finite": true,
       "noise_rms_db": -15.235267499504442,
-      "render_ms_mean": 10.342100000000002,
+      "render_ms_mean": 29.261933333333335,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -6.020599913279624,
       "sine_out_rms_db": -9.030899887458505,
       "supported": true,
-      "times_rt": 193.38432233298843
+      "times_rt": 68.3481838748408
     },
     {
       "declared_latency_samples": 0,
@@ -266,12 +266,12 @@
       "kind": "delay",
       "noise_all_finite": true,
       "noise_rms_db": -15.177750577810798,
-      "render_ms_mean": 8.9988,
+      "render_ms_mean": 24.369533333333333,
       "silence_max_abs": 3.176838220912728e-18,
       "sine_out_peak_dbfs": -4.360878910072231,
       "sine_out_rms_db": -7.6280295908121385,
       "supported": true,
-      "times_rt": 222.25185580299598
+      "times_rt": 82.06968810782863
     },
     {
       "declared_latency_samples": 0,
