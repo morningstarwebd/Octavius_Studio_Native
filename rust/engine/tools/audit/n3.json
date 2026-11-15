@@ -729,7 +729,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2316",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:422",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:422",
       "feature": "SET_LAYOUT",
       "source_behavior": "Merges 12 layout fields with `payload.X ?? state.ui.X` (explicit null keeps the old value).",
       "native_behavior": "apply_layout_patch reads 12 fields with `.as_str()` / `.as_bool()` and only writes when the JSON type matches; a null/absent field keeps the old value.",
@@ -746,7 +746,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2339",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:759",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:759",
       "feature": "SET_GUIDES",
       "source_behavior": "Deep-merges guides: visible, composition{}, aspectRatio{}, safeZone{ + visibleKinds{}}, customOverlay{}.",
       "native_behavior": "Operates on project.ui.guides as serde_json::Value with merge_partial_object for composition/aspectRatio/customOverlay and a dedicated visibleKinds sub-merge for safeZone.",
