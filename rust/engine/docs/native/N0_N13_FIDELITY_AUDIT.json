@@ -4024,7 +4024,7 @@
   {
    "node": "N5",
    "source_file": "video-editor/src/features/editor/player/composition.tsx:1-120",
-   "native_file": "video-editor-native/crates/octavius-playback/src/scene.rs:655-663",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:655-663",
    "feature": "Media frames in the program monitor",
    "source_behavior": "The TS monitor shows decoded video/image pixels through the composition's media elements and the preview-cache <video> overlay.",
    "native_behavior": "render_monitor (scene.rs:655-663) passes an EMPTY provider map (`HashMap::new()`), so every media-backed clip is skipped by the runtime and rasterises as transparent (documented at scene.rs:44-46 and checkpoint lines 70-73). push_monitor always calls this provider-less entry point (lib.rs:969).",
