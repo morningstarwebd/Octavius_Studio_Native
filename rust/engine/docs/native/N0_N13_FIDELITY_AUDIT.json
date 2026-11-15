@@ -4109,7 +4109,7 @@
   {
    "node": "N5",
    "source_file": "video-editor/src/features/editor/engine/texture-state-machine.ts:1-40",
-   "native_file": "video-editor-native/crates/octavius-playback/src/scene.rs:29-46",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:29-46",
    "feature": "Texture readiness state machine / render-graph IR / live compositor ref",
    "source_behavior": "TS models decode readiness for offscreen video textures (texture-state-machine.ts: idle->loaded->seeking->ready with an fps-dependent seek threshold of (1000/fps)/2 and drift tracking) and derives render order/cycles for transitions (engine/render-graph-ir.ts: 3-state DFS topological sort over clip/transition/output nodes). The compositor reads livePlayheadRef every frame (live-playhead.ts:22-46).",
    "native_behavior": "None of these have a native counterpart: decode readiness belongs to the reused runtime's decoder/provider layer (N12), render ordering is derived inside ner-evaluation (cycle-13 checkpoint lines 54-60 explicitly declines to port filter-active-clips/graph math), and there is no separate per-frame live ref (the engine clock is the single value, lib.rs:940-957).",
