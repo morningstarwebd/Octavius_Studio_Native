@@ -1,114 +1,163 @@
 "use client";
 
 /**
- * audio-workspace.tsx — Octavius Studio Audio Workstation
+ * audio-workspace.tsx — Octavius Studio Audio Editing Workspace
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Reconstruction to the supplied reference geometry (1672 × 941 reference,
+ * proportional CSS Grid, no absolute positioning):
  *
- * Dedicated audio analysis, multitrack audio timeline, effects rack and mixing presentation.
- * Operates on the EXACT SAME underlying project state, clip instances, native effect commands,
- * and keyframe automation as the Edit Workspace.
+ *   Rail │  [214px library]  [minmax(600px,1fr) timeline/console]  [286px inspector]
+ *        │   rows: 255px timeline · 345px console · minmax(250px,1fr) bottom
+ *        │
+ *        │   library   — rows 1/3 (NOT into the bottom band)
+ *        │   timeline  — row 1 (transport + toolbar + ruler + tracks)
+ *        │   console   — row 2 (console bar + EQ · Dynamics · Limiter · Stereo · Out)
+ *        │   inspector — rows 1/3 (effect chain + detail, meter footer)
+ *        │   bottom    — cols 1/4, row 3, full width under drawer/console/inspector
+ *        │               38% mixer · 62% analysis (5 fixed modules)
  *
- * 4-zone layout (matching reference image):
- *   A. Far-left navigation rail (workspace switcher, global actions)
- *   B. Left sidebar (Media browser with bins, Audio Tools, Meters & Monitoring, History)
- *   C. Central workspace (Audio Analysis, Audio-only Timeline & Transport, Effect Category Bar,
- *                          Applied Effect Cards, Automation & Envelopes)
- *   D. Right sidebar (Effects Stack, Library, Settings, Master Bus, Bus Routing)
+ * One project state, one effect registry, one keyframe system, one native
+ * DSP. Workspace UI state lives in audio-editor-store. Panel minimums win
+ * over compression; below ~1280px / ~850px the workspace scrolls instead of
+ * overlapping (spec §12.4).
  */
 
-import React, { useState } from "react";
-import {
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from "@/components/ui/resizable";
+import React, { useEffect } from "react";
 import type { SceneRef } from "../scene/scene.types";
 
 import { NavRail } from "./audio-workspace/nav-rail";
-import { LeftSidebar } from "./audio-workspace/left-sidebar";
-import { AudioAnalysisStrip } from "./audio-workspace/audio-analysis-strip";
+import { AudioBrowser } from "./audio-workspace/audio-browser";
 import { AudioTransportStrip } from "./audio-workspace/audio-transport-strip";
+import { AudioEditorToolbar } from "./audio-workspace/audio-editor-toolbar";
 import Timeline from "../timeline/timeline";
-import { CategoryNav, type EffectCategoryFilter } from "./audio-workspace/category-nav";
-import { AppliedCardsStrip } from "./audio-workspace/applied-cards-strip";
-import { AutomationStrip } from "./audio-workspace/automation-strip";
-import { RightSidebar } from "./audio-workspace/right-sidebar";
+import { CoreConsole } from "./audio-workspace/core-console";
+import { AudioInspector } from "./audio-workspace/audio-inspector";
+import { MixerStrips } from "./audio-workspace/mixer-strips";
+import { AnalysisWorkspace } from "./audio-workspace/analysis-workspace";
+import {
+  useAudioEditor,
+  audioEditorStore,
+} from "./audio-workspace/audio-editor-store";
+import { useEngineSelector } from "../engine/engine-provider";
+import { selectSelection } from "../engine/selectors";
+import { installRangeEffectReconciler } from "../bridge/audio-range-effect-reconciler";
+import {
+  getRangeContext,
+  deleteRange,
+} from "../engine/audio-range-ops";
+
+const PANEL =
+  "bg-[#10111C] border border-[#292A3B] rounded-[10px] overflow-hidden min-h-0 min-w-0";
 
 export default function AudioWorkspace({
   sceneRef,
 }: {
   sceneRef?: React.RefObject<SceneRef | null>;
 }) {
-  const [activeCategory, setActiveCategory] = useState<EffectCategoryFilter>("All");
+  const { store } = useAudioEditor();
+  const selection = useEngineSelector(selectSelection);
+  const selectionKey = selection.join(",");
+
+  // Undo/redo coherence for range effects (hydration replays included).
+  useEffect(() => {
+    installRangeEffectReconciler();
+  }, []);
+
+  // Single selection context: any timeline selection change supersedes the
+  // pinned track pick (mixer strips / console's channel selector re-pin it).
+  useEffect(() => {
+    if (selectionKey !== "") audioEditorStore.setSelectedTrackId(null);
+  }, [selectionKey]);
+
+  // Workspace-scoped shortcuts (never steal focus from text inputs).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === "Escape") {
+        const state = audioEditorStore.getState();
+        if (state.rangeSelection != null || state.spectralSelection != null) {
+          e.preventDefault();
+          e.stopPropagation();
+          store.clearSelection();
+        }
+        return;
+      }
+      if ((e.key === "Delete" || e.key === "Backspace") && getRangeContext()) {
+        e.preventDefault();
+        e.stopPropagation();
+        deleteRange();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store]);
 
   return (
-    <div className="flex-1 min-h-0 flex bg-[#0A0C10] text-foreground overflow-hidden font-sans select-none">
-      {/* ── ZONE A: FAR-LEFT NAVIGATION RAIL ─────────────────────────────── */}
+    <div className="flex-1 min-h-0 flex w-full bg-[#090A12] text-foreground overflow-auto">
+      {/* ── FAR-LEFT NAV RAIL (application-wide) ──────────────────────── */}
       <NavRail />
 
-      {/* ── MAIN WORKSPACE RESIZABLE PANELS ─────────────────────────────── */}
-      <ResizablePanelGroup direction="horizontal" className="flex-1 min-h-0">
-        {/* ── ZONE B: LEFT SIDEBAR ──────────────────────────────────────── */}
-        <ResizablePanel
-          id="audio-left-sidebar"
-          order={1}
-          defaultSize={17}
-          minSize={14}
-          maxSize={25}
-          className="min-w-[260px] max-w-[340px]"
+      {/* ── WORKSPACE GRID (reference geometry) ───────────────────────── */}
+      <div
+        className="grid gap-[5px] p-[5px] flex-1 min-h-0 min-w-[1260px] h-full"
+        style={{
+          gridTemplateColumns: "200px minmax(0, 1fr) 248px",
+          gridTemplateRows: "minmax(180px, 0.27fr) minmax(300px, 0.365fr) minmax(220px, 1fr)",
+        }}
+      >
+        {/* LEFT RESOURCE DRAWER — rows 1/3, never into the bottom band */}
+        <div className={PANEL} style={{ gridRow: "1 / 3", gridColumn: "1" }}>
+          <AudioBrowser />
+        </div>
+
+        {/* ROW 1 — TIMELINE (transport · toolbar · ruler · tracks) */}
+        <div
+          className={`${PANEL} flex flex-col`}
+          style={{ gridRow: "1", gridColumn: "2" }}
         >
-          <LeftSidebar />
-        </ResizablePanel>
-
-        <ResizableHandle className="bg-border/40 w-px hover:bg-[#A78BFA]/50 transition-colors" />
-
-        {/* ── ZONE C: CENTRAL WORKSPACE ─────────────────────────────────── */}
-        <ResizablePanel
-          id="audio-center-area"
-          order={2}
-          defaultSize={63}
-          minSize={45}
-          className="min-w-[650px] flex flex-col min-h-0 overflow-hidden bg-[#0C0E14]"
-        >
-          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-            {/* 1. Audio Analysis Top Strip */}
-            <AudioAnalysisStrip />
-
-            {/* 2. Compact Transport Strip */}
-            <AudioTransportStrip />
-
-            {/* 3. Audio-only Timeline (real tracks, clips, waveforms, editing) */}
-            <div className="flex-[2.2] min-h-[140px] max-h-[38%] border-b border-border/40 flex flex-col overflow-hidden">
-              <Timeline audioOnly />
-            </div>
-
-            {/* 4. Effect Category Navigation Strip */}
-            <CategoryNav
-              activeCategory={activeCategory}
-              onSelectCategory={setActiveCategory}
-            />
-
-            {/* 5. Applied Audio Effect Cards */}
-            <AppliedCardsStrip activeCategory={activeCategory} />
-
-            {/* 6. Automation & Envelopes Bottom Strip */}
-            <AutomationStrip />
+          <AudioTransportStrip />
+          <AudioEditorToolbar />
+          <div className="flex-1 min-h-0">
+            <Timeline audioOnly />
           </div>
-        </ResizablePanel>
+        </div>
 
-        <ResizableHandle className="bg-border/40 w-px hover:bg-[#A78BFA]/50 transition-colors" />
+        {/* ROW 2 — CHANNEL PROCESSING CONSOLE */}
+        <div style={{ gridRow: "2", gridColumn: "2" }} className="min-h-0 min-w-0">
+          <CoreConsole />
+        </div>
 
-        {/* ── ZONE D: RIGHT SIDEBAR ─────────────────────────────────────── */}
-        <ResizablePanel
-          id="audio-right-sidebar"
-          order={3}
-          defaultSize={20}
-          minSize={16}
-          maxSize={30}
-          className="min-w-[280px] max-w-[380px]"
+        {/* RIGHT EFFECT INSPECTOR — rows 1/3 (chain + detail, footer meter) */}
+        <div
+          className={`${PANEL} flex flex-col`}
+          style={{ gridRow: "1 / 3", gridColumn: "3" }}
         >
-          <RightSidebar />
-        </ResizablePanel>
-      </ResizablePanelGroup>
+          <AudioInspector />
+        </div>
+
+        {/* ROW 3 — BOTTOM WORKSPACE, FULL WIDTH (mixer 38% · analysis 62%) */}
+        <div
+          className="grid gap-[6px] min-h-0 min-w-0"
+          style={{
+            gridRow: "3",
+            gridColumn: "1 / 4",
+            gridTemplateColumns: "minmax(480px, 38fr) minmax(0, 62fr)",
+          }}
+        >
+          <MixerStrips />
+          <AnalysisWorkspace />
+        </div>
+      </div>
     </div>
   );
 }
