@@ -4449,7 +4449,7 @@
   {
    "node": "N7",
    "source_file": "video-editor/src/features/editor/render/export/types.ts:187 (reverse: boolean), render/export/snapshot.ts:186 (reverse: t.reverse), render/native-export-adapter.ts:519 (reverse: t.reverse written into the native snapshot), render/render-graph.ts:256 (direction: transition.reverse ? 'reverse' : 'forward' fed to the renderer)",
-   "native_file": "crates/octavius-core/src/model.rs:293 (pub reverse: bool), crates/octavius-core/src/reducer.rs:1091 (stored from the command), crates/octavius-playback/src/scene.rs:414-436 (SnapshotTransition built WITHOUT reverse), native-export-runtime/crates/snapshot/src/project_state.rs:94-111 (ner_snapshot::Transition has no reverse field)",
+   "native_file": "rust/engine/crates/octavius-core/src/model.rs:293 (pub reverse: bool), rust/engine/crates/octavius-core/src/reducer.rs:1091 (stored from the command), rust/engine/crates/octavius-playback/src/scene.rs:414-436 (SnapshotTransition built WITHOUT reverse), native-export-runtime/crates/snapshot/src/project_state.rs:94-111 (ner_snapshot::Transition has no reverse field)",
    "feature": "Transition `reverse` parameter",
    "source_behavior": "reverse is part of the frozen export contract and is consumed by the renderer as a direction flag (render-graph.ts:256).",
    "native_behavior": "reverse is parsed, stored in the model, and undo-tracked, but the bridge never copies it into SnapshotTransition and the runtime struct has no field for it - so the value written by the TS adapter is discarded on deserialization and can never influence pixels.",
