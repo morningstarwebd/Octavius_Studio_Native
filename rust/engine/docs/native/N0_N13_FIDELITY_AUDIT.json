@@ -4364,7 +4364,7 @@
   {
    "node": "N7",
    "source_file": "video-editor/src/features/editor/data/video-transitions.ts:617-635 (VIDEO_TRANSITIONS, 67 entries), :600-611 (DISABLED_TRANSITION_CATEGORIES + DISABLED_TRANSITION_KINDS)",
-   "native_file": "video-editor-native/crates/octavius-core/src/transitions_registry.rs:3186-3254 (VIDEO_TRANSITIONS array), 67 CTL_ arrays + 67 T_ statics",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/transitions_registry.rs:3186-3254 (VIDEO_TRANSITIONS array), 67 CTL_ arrays + 67 T_ statics",
    "feature": "Transition registry transcription (id, kind, name, category, defaultDuration, hasDirection, disabled, controls, order)",
    "source_behavior": "67 entries (6 dissolve + 8 FI animation + 5 distortions + 6 essentials + 3 smart-tools + 12 transformers + 6 wave/wipe-transformers + 5 VR + 4 iris + 2 page-peel + 5 slide + 10 wipe + 1 zoom). Disabled categories = {film-impact-smart-tools, film-impact-transformers} => 15 disabled kinds, 52 applicable.",
    "native_behavior": "67 entries in the same order; 52 disabled:false + 15 disabled:true. Canonical aliases preserved (t-cross-dissolve -> kind 'fade', t-iris-round -> kind 'circle').",
