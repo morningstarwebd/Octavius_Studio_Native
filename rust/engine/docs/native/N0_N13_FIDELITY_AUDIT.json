@@ -443,7 +443,7 @@
    "source": "n3.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-core/src/reducer.rs:409-414",
+   "file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:409-414",
    "kind": "other",
    "text": "EditorCommand::SetFps { fps } => { if let Some(seq) = project.sequences.get_mut(...) { seq.fps = fps; } true }",
    "impact": "Reports a state change (and pushes an undo entry) when the root sequence is missing; TS returns the unchanged state.",
@@ -451,7 +451,7 @@
    "source": "n3.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-core/src/ripple_delete.rs:460-466",
+   "file": "video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:460-466",
    "kind": "other",
    "text": "match apply_ripple_delete_plan(project, &plan) { Some(next) => { *project = next; true } None => false }",
    "impact": "apply_ripple_delete_plan returns Some(state.clone()) for a STALE plan (baseline mismatch) and for `!has_work && regions.is_empty()`. Both are assigned and reported as `true`, so a no-op ripple delete pushes an undo entry and wakes subscribers where TS returns the identical state reference.",
