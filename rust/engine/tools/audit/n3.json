@@ -627,7 +627,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2262",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:397",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:397",
       "feature": "SET_TOOL",
       "source_behavior": "`activeTool: payload.tool`.",
       "native_behavior": "`project.ui.active_tool = tool`.",
@@ -644,7 +644,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2266",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:401",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:401",
       "feature": "SET_CANVAS",
       "source_behavior": "`canvas: { width: payload.width, height: payload.height }` — arbitrary JS numbers (fractional, negative, huge) are stored verbatim; returns state if the root sequence is missing.",
       "native_behavior": "`SetCanvas { width: u32, height: u32 }` — fractional or negative widths fail serde deserialization of the whole command; returns false if the root sequence is missing.",
