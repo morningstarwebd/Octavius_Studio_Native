@@ -15,12 +15,12 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1222",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:71",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:71",
       "feature": "LOAD_PROJECT",
       "source_behavior": "migrateAudioSaturationKinds(project) then clampPlayheadToContent(project, rawPlayhead); returns project (same ref) when clamp is a no-op.",
       "native_behavior": "`EditorCommand::LoadProject(_) => false, // full replace handled by loader` — the reducer never touches the payload.",
       "mathematical_equivalence": "NOT_EQUIVALENT",
-      "runtime_equivalence": "The native load path (crates/octavius-app/src/persistence_ops.rs:59 load_project_from_file) deserializes ProjectFile and returns it. No call to clamp_playhead_to_content exists anywhere outside reducer.rs:360 and ripple_delete.rs:697, and no migrate_audio_saturation_kinds equivalent exists in any crate.",
+      "runtime_equivalence": "The native load path (rust/engine/crates/octavius-app/src/persistence_ops.rs:59 load_project_from_file) deserializes ProjectFile and returns it. No call to clamp_playhead_to_content exists anywhere outside reducer.rs:360 and ripple_delete.rs:697, and no migrate_audio_saturation_kinds equivalent exists in any crate.",
       "ui_wiring": "Loader is wired in the desktop shell (persistence_ops.rs), but the two TS load-time transforms are absent.",
       "visual_verification": "Opening a legacy project with kind==\"saturation\" + audio-shaped params leaves the colliding video/audio effect kind in place; playhead is not clamped to content on open.",
       "test_evidence": "No native test asserts load-time migration or load-time playhead clamp.",
@@ -32,7 +32,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1234",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:72",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:72",
       "feature": "ADD_TRACK",
       "source_behavior": "`const seq = state.sequences[state.rootSequenceId]; if (!seq) return state;` then inserts track and appends track.id to seq.trackIds (duplicates the id if re-added).",
       "native_behavior": "`let Some(seq) = project.sequences.get_mut(...) else { return false };` then `seq.track_ids.push(track.id.clone()); project.tracks.insert(...); true`.",
