@@ -389,7 +389,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1998",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:266",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:266",
       "feature": "UPDATE_EFFECT",
       "source_behavior": "deepMerge(e.params || {}, params) with array-replacement at the top and nested-object recursion; always returns a new state object even when no effect matches the id.",
       "native_behavior": "`e.params = deep_merge_value(&e.params, &params)` with the same array-replacement + recursion rules; returns FALSE when no effect matches the id.",
@@ -406,7 +406,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2031",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:282",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:282",
       "feature": "TOGGLE_EFFECT",
       "source_behavior": "Maps appliedEffects, setting enabled on the matching id; always returns a new state object.",
       "native_behavior": "Sets `e.enabled` on the matching id; returns false when no effect matches.",
