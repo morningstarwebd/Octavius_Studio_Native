@@ -491,7 +491,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2212",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:359",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:359",
       "feature": "SET_PLAYHEAD",
       "source_behavior": "clampPlayheadToContent(state, timeMs): max(0, min(min(seq.duration ?? 10000, naturalEnd), t)); free movement when clips are empty or naturalEnd === 0.",
       "native_behavior": "clamp_playhead_to_content(project, time_ms): identical branch structure and formula.",
@@ -508,7 +508,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2222",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:363",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:363",
       "feature": "SET_PLAYING",
       "source_behavior": "`isPlaying: command.payload.playing`.",
       "native_behavior": "`project.ui.is_playing = playing`.",
