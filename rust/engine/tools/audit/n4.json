@@ -281,7 +281,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/subsystems/snap-engine.ts:126",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:620",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:620",
       "feature": "SNAP/COLLISION: neighbour iteration order (HashMap vs insertion order)",
       "source_behavior": "`for (const clip of Object.values(state.clips))` and `Object.values(state.clips).filter(...)` — JS object property order is insertion order (integer-like keys aside), so the neighbour sequence is deterministic and reproducible across runs.",
       "native_behavior": "`let clips: Vec<Clip> = store.project.clips.values().cloned().collect();` where `pub clips: HashMap<String, Clip>` (model.rs:789) uses std::collections::HashMap with the default RandomState hasher (model.rs:23). Iteration order is randomised per process and can differ between two runs of the same binary.",
@@ -297,7 +297,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/trim-logic.ts:8",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:950",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:950",
       "feature": "TRIM: hard/soft bounds and MIN_CLIP_MS",
       "source_behavior": "MIN_CLIP_MS=100; hardBoundsMs(clip) clamps the trim window to the media handle range; softBoundsMs adds the ripple/collision limits; clampTrim applies them.",
       "native_behavior": "hard_bounds_ms / soft_bounds_ms / clamp_trim_value (reducer.rs:950-979) with the same MIN_CLIP_MS=100 floor and the same handle clamping; compute_trim_edge (reducer.rs:1170-1399) mirrors the TS structure.",
