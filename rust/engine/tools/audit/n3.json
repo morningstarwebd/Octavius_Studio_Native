@@ -1511,7 +1511,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/selectors.ts:67",
-      "native_file": "video-editor-native/crates/octavius-core/src/selectors.rs:54",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/selectors.rs:54",
       "feature": "select_active_clip",
       "source_behavior": "Returns null unless EXACTLY ONE clip is selected (`if (selection.length !== 1) return null`).",
       "native_behavior": "Returns the FIRST selected clip whenever the selection is non-empty.",
