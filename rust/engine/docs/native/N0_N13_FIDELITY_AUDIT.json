@@ -3888,7 +3888,7 @@
   {
    "node": "N5",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2589-2590",
-   "native_file": "video-editor-native/crates/octavius-playback/src/scene.rs:335-533",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:335-533",
    "feature": "SET_PLAYER_REF - remaining consumers",
    "source_behavior": "SET_PLAYER_REF stores the Remotion PlayerRef (engine-core.ts:2589-2590); commands.ts:845-851 setPlayerRef, registered from player.tsx:484-499. Live consumers of the ref/frame: timeline/header.tsx:71-72 + 484-497 (timecode / event listeners), timeline/playhead.tsx:77 (seekTo), timeline/decibel-meter.tsx:64 (N10 meter), editor.tsx:1346 (VerticalTimelineMeter), hooks/use-player-engine-sync.ts (dead: mounted with enabled=false at editor.tsx:1411), hooks/use-timeline-events.ts:63-86 (frameupdate -> livePlayheadRef), hooks/use-keyframe-playback.ts:113-116, panels/effect-controls-panel.tsx:894-928, panels/color-workspace/transport.tsx:49-72 + mini-timeline.tsx:116-121, menu-item/captions.tsx:258-259, ai/runtime/frame-capture.ts:52 (inspect_frame), scene/interactions.tsx:131-137 (player 'seeked' event), render/preview-cache/* and render/export-v2/* (their own local refs).",
    "native_behavior": "No SET_PLAYER_REF command exists (cycle-13 checkpoint lines 64-69: 'superseded by native controller ownership'). The controller clock replaces it: push_monitor reads engine.transport.playhead_ms (lib.rs:968-986), the UI reads store playhead (lib.rs:89), the meter/keyframe/color paths read the store or the engine clock, and the frame-capture AI tool has no native counterpart.",
