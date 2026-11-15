@@ -1783,7 +1783,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1",
-      "native_file": "video-editor-native/crates/octavius-core/src/commands.rs:82",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/commands.rs:82",
       "feature": "INVENTORY_COUNT_CLAIM",
       "source_behavior": "Session notes and docs/native/COMMAND_PARITY_MATRIX.md:9-19 assert: ts_type_commands 85, ts_reducer_cases 85, ts_edit_mutation_commands 27, ts_factories 98, ts_factory_command_emissions 98, rust_command_variants 83, rust_reducer_cases 83.",
       "native_behavior": "Measured from source: `grep -c '^\\s*case \"' engine-core.ts` = 85 (85 unique names, no duplicate cases); `grep -c '): EditorCommand {' commands.ts` = 113 exported factories (115 exported functions minus registerPlayerSeek/seekPlayer); commands.rs has 83 `#[serde(rename)]`-tagged enum variants; reducer.rs has 82 match-arm lines inside `reduce` covering all 83 variants (the `Undo | EditorCommand::Redo` arm covers two variants).",
