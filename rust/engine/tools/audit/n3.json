@@ -49,7 +49,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1248",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:80",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:80",
       "feature": "REMOVE_TRACK",
       "source_behavior": "Deletes track, deletes clips named in track.clipIds, filters trackId out of seq.trackIds. Throws if root sequence is missing (unguarded `seq.trackIds`).",
       "native_behavior": "`let Some(track) = project.tracks.remove(&trackId) else { return false }`, removes each clip, retains trackIds without the id. Guards the missing-sequence case.",
@@ -66,7 +66,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1268",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:92",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:92",
       "feature": "UPDATE_TRACK",
       "source_behavior": "`const { trackId, ...patch } = command.payload; ... { ...track, ...patch }` — every key present in the payload object is applied, including explicit nulls.",
       "native_behavior": "Per-field `if let Some(v) = ...` assignment for locked/muted/hidden/name/order/pairedTrackId.",
