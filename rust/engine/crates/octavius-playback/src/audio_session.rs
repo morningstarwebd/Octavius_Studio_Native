@@ -65,7 +65,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use serde::Serialize;
 
@@ -171,6 +171,11 @@ struct SharedIo {
     /// Per-block live-path latency in frames (sum over live clips of their
     /// live rack latency Ã¢â‚¬â€ Reverb PART, Limiter lookahead, FFT stages, Ã¢â‚¬Â¦).
     live_latency_frames: AtomicU64,
+    /// Device lifecycle as reported by the audio thread / cpal error callback:
+    /// 0 = no device open yet, 1 = stream open, 2 = open failed,
+    /// 3 = stream error reported by cpal. Read by the control thread for
+    /// observability; nothing blocks on it.
+    device_status: AtomicU8,
     /// Stage E: prepared structural rack replacements adopted by the worker
     /// (reset never; monotonic per session).
     swaps_adopted: AtomicU64,
