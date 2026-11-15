@@ -1307,7 +1307,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2598",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:695",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:695",
       "feature": "SET_VIEW_TIMELINE",
       "source_behavior": "viewTimeline = visible.",
       "native_behavior": "view_timeline = visible.",
@@ -1324,7 +1324,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2602",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:699",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:699",
       "feature": "ADD_MARKER",
       "source_behavior": "`[...(state.timelineMarkers ?? []), marker]` — APPEND.",
       "native_behavior": "`project.timeline_markers.push(marker)` — APPEND.",
