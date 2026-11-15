@@ -101,12 +101,12 @@
       "kind": "graphic-eq",
       "noise_all_finite": true,
       "noise_rms_db": -15.235266696959693,
-      "render_ms_mean": 31.270399999999995,
+      "render_ms_mean": 86.90503333333332,
       "silence_max_abs": 7.128489523655895e-16,
       "sine_out_peak_dbfs": -6.018995131500404,
       "sine_out_rms_db": -9.03091498843076,
       "supported": true,
-      "times_rt": 63.958248055669266
+      "times_rt": 23.013626751960285
     },
     {
       "declared_latency_samples": 0,
@@ -116,12 +116,12 @@
       "kind": "compressor",
       "noise_all_finite": true,
       "noise_rms_db": -19.001289093835386,
-      "render_ms_mean": 5.658333333333334,
+      "render_ms_mean": 11.06,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -6.02107622815653,
       "sine_out_rms_db": -17.00669633340372,
       "supported": true,
-      "times_rt": 353.46097201767304
+      "times_rt": 180.83182640144665
     },
     {
       "declared_latency_samples": 240,
