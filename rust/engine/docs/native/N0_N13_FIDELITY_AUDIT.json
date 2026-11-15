@@ -5095,7 +5095,7 @@
   {
    "node": "N9",
    "source_file": "video-editor/src/features/editor/panels/video-scopes/compute-scopes.ts:9-10,123-199",
-   "native_file": "video-editor-native/crates/octavius-core/src/scopes.rs:8-120",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/scopes.rs:8-120",
    "feature": "Scopes: buffer sizes, Rec.709 luma, Rec.709 YUV, bin mapping",
    "source_behavior": "CAPTURE_WIDTH=320. waveform/rgbParade: 320*256 Uint16 (320 columns x 256 brightness bins). histogram: 4 x 256 Uint32 (R,G,B,Luma). vectorscopeU/V: 8192 Float32 each. Y = 0.2126Rn+0.7152Gn+0.0722Bn (Rec.709, NOT 601). lumaBin = min(255, round((Y*100)*2.55)). col = min(round(px*colScale), 319) with colScale = 320/width. Parade columns: colR = min(round(px*colScale/3),319), colG = +320/3, colB = +2*320/3. Histogram luma bin = min(255, round(Y*255)). vsStep = max(1, floor(pixelCount/8192)); U = 0.492*(Bn-Y), V = 0.877*(Rn-Y).",
    "native_behavior": "scopes.rs declares CAPTURE_WIDTH=320 and ScopeData with waveform 320*256 u16, rgb_parade [3 x 320*256 u16], histogram [4 x 256 u32], vectorscope_u/v 8192 f32. compute_scopes_from_captured (:71-120) computes Y with 0.2126/0.7152/0.0722 (:90), luma_bin = (y*100*2.55).round().max(0).min(255) (:91), col = (px*col_scale).round().min(319) (:92), the same parade column thirds (:95-99), histogram r/g/b raw and luma (y*255).round().min(255) (:106-111), vs_step = (pixel_count/8192).max(1) with U = 0.492*(bn-y) and V = 0.877*(rn-y) (:112-116).",
