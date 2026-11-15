@@ -341,12 +341,12 @@
       "kind": "analog-delay",
       "noise_all_finite": true,
       "noise_rms_db": -14.628393250505596,
-      "render_ms_mean": 6.139866666666667,
+      "render_ms_mean": 18.75146666666667,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -1.9308677902979658,
       "sine_out_rms_db": -5.445707855010522,
       "supported": true,
-      "times_rt": 325.7399726378423
+      "times_rt": 106.65832361557496
     },
     {
       "declared_latency_samples": 0,
@@ -356,12 +356,12 @@
       "kind": "tube-compressor",
       "noise_all_finite": true,
       "noise_rms_db": -18.89351894945043,
-      "render_ms_mean": 11.476066666666666,
+      "render_ms_mean": 25.456966666666663,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -6.217894193460037,
       "sine_out_rms_db": -17.245963206267017,
       "supported": true,
-      "times_rt": 174.27573907436346
+      "times_rt": 78.56395564279066
     },
     {
       "declared_latency_samples": 0,
