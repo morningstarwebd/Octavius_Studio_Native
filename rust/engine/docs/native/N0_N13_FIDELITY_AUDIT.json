@@ -1372,7 +1372,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1981",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:259",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:259",
    "feature": "REMOVE_EFFECT",
    "source_behavior": "`appliedEffects.filter(e => e.id !== effectId)` \u2014 always returns a new state object, even when nothing matched.",
    "native_behavior": "`c.applied_effects.retain(|e| e.id != effectId); true`.",
@@ -1389,7 +1389,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1998",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:266",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:266",
    "feature": "UPDATE_EFFECT",
    "source_behavior": "deepMerge(e.params || {}, params) with array-replacement at the top and nested-object recursion; always returns a new state object even when no effect matches the id.",
    "native_behavior": "`e.params = deep_merge_value(&e.params, &params)` with the same array-replacement + recursion rules; returns FALSE when no effect matches the id.",
