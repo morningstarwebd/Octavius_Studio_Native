@@ -2120,7 +2120,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2527",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:638",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:638",
    "feature": "RENAME_FOLDER",
    "source_behavior": "Maps folders, renaming the matching id.",
    "native_behavior": "Finds and renames the matching folder.",
@@ -2137,7 +2137,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2535",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:644",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:644",
    "feature": "MOVE_FILE_TO_FOLDER",
    "source_behavior": "Maps uploads, setting folderId on the matching file id (folderId may be null).",
    "native_behavior": "Finds the upload and sets `u.folder_id = folderId` (Option).",
