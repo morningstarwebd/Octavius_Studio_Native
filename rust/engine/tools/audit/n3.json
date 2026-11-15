@@ -695,7 +695,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2298",
-      "native_file": "video-editor-native/crates/octavius-core/src/history.rs:72",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/history.rs:72",
       "feature": "REDO",
       "source_behavior": "Reducer case returns state; EngineStore.redo() shifts the future stack, re-runs the reducer for the recorded command, and pushes a new past entry (capped at 10).",
       "native_behavior": "History::redo pops the future snapshot, pushes the current snapshot onto past, restores. Undo/redo both clear via History::push (future.clear()).",
@@ -712,7 +712,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2302",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:415",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:415",
       "feature": "SET_CLIP_LABEL",
       "source_behavior": "`label: label || undefined` — empty string becomes undefined (key dropped in JSON).",
       "native_behavior": "`c.label = label.filter(|s| !s.is_empty())` — empty string becomes None.",
