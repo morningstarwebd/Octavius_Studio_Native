@@ -531,7 +531,7 @@
    "source": "n4.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:388",
+   "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:388",
    "kind": "stub",
    "text": "pub fn snap(...) \u2014 ~45 lines ported from SnapEngine.snap/snapRange (the spec's own dead 'Legacy snap (kept for backward compat)' methods).",
    "impact": "Unreachable on both sides (`grep '\\.snap('` across crates/ and apps/ returns nothing). Dead code that a future reader may mistake for the live snap path, and it is the only consumer of get_snap_points, which makes get_snap_points look alive.",
@@ -539,7 +539,7 @@
    "source": "n4.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:797",
+   "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:797",
    "kind": "other",
    "text": "pub fn clone_selected(store, clip_id) -> bool",
    "impact": "Defined, never called (the only reference is the definition itself). The spec wires clone via header.tsx. Cloning a clip is unreachable in the native UI.",
