@@ -15,6 +15,7 @@ import {
   Pause,
   Square,
   SkipBack,
+  SkipForward,
   Repeat,
   ZoomIn,
   ZoomOut,
@@ -23,7 +24,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useEngineDispatch, useEngineSelector, useEnginePlayhead, useEngineDuration } from "../../engine";
 import { setPlaying, setPlayhead, setZoom } from "../../engine/commands";
-import { selectFps, selectZoom } from "../../engine/selectors";
+import { selectFps, selectZoom, selectNaturalEndMs } from "../../engine/selectors";
 import { fitZoom, ZOOM_MIN, ZOOM_MAX, zoomToPixelsPerMs } from "../../engine/time-scale";
 import { useAudioEditor } from "./audio-editor-store";
 
