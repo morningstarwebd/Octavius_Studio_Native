@@ -626,12 +626,12 @@
       "kind": "ambisonics-panner",
       "noise_all_finite": true,
       "noise_rms_db": -15.235267499504442,
-      "render_ms_mean": 0.24733333333333335,
+      "render_ms_mean": 0.5234333333333333,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -6.020599913279624,
       "sine_out_rms_db": -9.030899887458505,
       "supported": true,
-      "times_rt": 8086.253369272236
+      "times_rt": 3820.925937718908
     },
     {
       "declared_latency_samples": 0,
