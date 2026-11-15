@@ -337,22 +337,22 @@ N5 | MEDIUM | FUNCTIONAL_DISCREPANCY | Scrub/step pauses playback
 ---
 N5 | MEDIUM | FUNCTIONAL_DISCREPANCY | Frame step formula
   src: video-editor/src/features/editor/scene/preview-transport.tsx:129-137
-  nat: video-editor-native/crates/octavius-playback/src/engine.rs:102-108
+  nat: video-editor-native/rust/engine/crates/octavius-playback/src/engine.rs:102-108
   fix: Implement step as scene.rs frame_index_at + 1 mapped back through time_at_frame: `let next = (frame_index_at(t, fps) as i64 + dir as i64).max(0); time_at_frame(next as u64, fps)`.
 ---
 N5 | MEDIUM | FUNCTIONAL_DISCREPANCY | Play pressed at the content end
   src: video-editor/node_modules/@remotion/player/dist/cjs/calculate-next-frame.js:10-26
-  nat: video-editor-native/crates/octavius-playback/src/engine.rs:76-81
+  nat: video-editor-native/rust/engine/crates/octavius-playback/src/engine.rs:76-81
   fix: Either drop the restart branch in PlaybackEngine::play, or record it as an intentional UX improvement over the TS quirk (TS leaves ui.isPlaying true with a frozen frame).
 ---
 N5 | MEDIUM | FUNCTIONAL_DISCREPANCY | project_to_state: duration_ms / total_frames
   src: video-editor/src/features/editor/render/export/snapshot.ts:62-66
-  nat: video-editor-native/crates/octavius-playback/src/scene.rs:338
+  nat: video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:338
   fix: Split the concepts: keep computed_duration_ms for the clock bound (finding 3) and set ProjectState.duration_ms from seq.duration; derive total_frames from marks + natural end with floor/ceil like snapshot.ts:62-66.
 ---
 N5 | MEDIUM | FUNCTIONAL_DISCREPANCY | Frame cache / preview cache
   src: video-editor/src/features/editor/engine/preview-cache-middleware.ts:28-84
-  nat: video-editor-native/crates/octavius-playback/src/frame_cache.rs:1-41
+  nat: video-editor-native/rust/engine/crates/octavius-playback/src/frame_cache.rs:1-41
   fix: Either wire FrameCache to the store dispatch stream (an invalidation hook) and the monitor path, or delete frame_cache.rs and record the cached-playback path as an explicit out-of-scope divergence.
 ---
 N5 | MEDIUM | VISUAL_DISCREPANCY | Transport strip content
@@ -362,12 +362,12 @@ N5 | MEDIUM | VISUAL_DISCREPANCY | Transport strip content
 ---
 N5 | LOW | VISUAL_DISCREPANCY | Monitor raster resolution
   src: video-editor/src/features/editor/player/player.tsx:1787-1791
-  nat: video-editor-native/crates/octavius-playback/src/scene.rs:80-81
+  nat: video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:80-81
   fix: Render the monitor at the preview panel's logical size (or the canvas size) and let Slint scale, or at least use a bilinear downscale instead of nearest-neighbour.
 ---
 N5 | LOW | FUNCTIONAL_DISCREPANCY | Mark in/out playback loop
   src: video-editor/src/features/editor/hooks/use-cached-playhead-advance.ts:179-199
-  nat: video-editor-native/crates/octavius-playback/src/engine.rs:65-70
+  nat: video-editor-native/rust/engine/crates/octavius-playback/src/engine.rs:65-70
   fix: Wire ui.mark_in/mark_out into TransportState (loop_enabled/loop_in_ms/loop_out_ms) in reconcile/sync_from_store, or remove the unused loop fields.
 ---
 N5 | LOW | FUNCTIONAL_DISCREPANCY | Two sources of truth (engine clock vs store mirror) on scrub
