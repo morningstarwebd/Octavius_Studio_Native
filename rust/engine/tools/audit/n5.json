@@ -267,7 +267,7 @@
     {
       "node": "N5",
       "source_file": "video-editor/src/features/editor/engine/preview-cache-middleware.ts:28-84",
-      "native_file": "video-editor-native/crates/octavius-playback/src/frame_cache.rs:1-41",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/frame_cache.rs:1-41",
       "feature": "Frame cache / preview cache",
       "source_behavior": "installPreviewCacheMiddleware (editor.tsx bootstrap) subscribes to the engine store, short-circuits a NO_OP_ACTIONS set (preview-cache-middleware.ts:28-55, including SET_PLAYHEAD/SET_PLAYING/SET_PLAYBACK_RATE/SET_PLAYER_REF), and forwards every other (prev, next, action) to previewCache.invalidateOnEngineChange, which drives the real green/yellow/red segment cache used by the cached playback path (player.tsx showCachedLayer, use-cached-playhead-advance, the mark-in/out loop, the cached <video>/<audio> elements).",
       "native_behavior": "frame_cache.rs defines CacheTier/FrameCache with tier_at/invalidate_from, but the module is only declared (lib.rs:20) and never instantiated or consulted anywhere in the workspace (grep for FrameCache/CacheTier/tier_at/invalidate_from over all .rs files returns only lib.rs:20). There is no cache tier projection, no invalidation middleware, and no cached playback path.",
@@ -301,7 +301,7 @@
     {
       "node": "N5",
       "source_file": "video-editor/src/features/editor/player/player.tsx:1787-1791",
-      "native_file": "video-editor-native/crates/octavius-playback/src/scene.rs:80-81",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:80-81",
       "feature": "Monitor raster resolution",
       "source_behavior": "The program monitor renders the composition at the sequence canvas size (compositionWidth/Height = safeWidth/safeHeight, player.tsx:1788-1789) and CSS-scales it to the panel.",
       "native_behavior": "render_monitor renders at the canvas size internally then box-downsamples to MONITOR_W=480 x MONITOR_H=270 (scene.rs:80-81, 695-698 scale_rgba nearest-neighbour) for every push_monitor call (lib.rs:969-974).",
