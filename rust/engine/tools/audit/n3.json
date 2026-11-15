@@ -1494,7 +1494,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/selectors.ts:54",
-      "native_file": "video-editor-native/crates/octavius-core/src/selectors.rs:13",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/selectors.rs:13",
       "feature": "select_all_clips",
       "source_behavior": "`Object.values(clips).filter(c => !!c && c.display?.from != null && c.type !== 'transition').sort((a,b) => a.display.from - b.display.from)` — EXCLUDES transition clips and SORTS by display.from.",
       "native_behavior": "`project.clips.values().collect()` — no filter, no sort (HashMap iteration order).",
