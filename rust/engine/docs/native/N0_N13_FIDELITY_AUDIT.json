@@ -987,7 +987,7 @@
    "source": "lead"
   },
   {
-   "file": "crates/octavius-app/src/persistence_ops.rs:6-12",
+   "file": "rust/engine/crates/octavius-app/src/persistence_ops.rs:6-12",
    "kind": "fabricated_citation",
    "text": "docstring cites engine/persistence/* and loader.ts as the TS authority; neither exists in the frozen repo",
    "impact": "the persistence envelope was invented rather than ported, breaking JSON interchange",
@@ -995,7 +995,7 @@
    "source": "lead"
   },
   {
-   "file": "crates/octavius-playback/src/frame_cache.rs",
+   "file": "rust/engine/crates/octavius-playback/src/frame_cache.rs",
    "kind": "dead_code",
    "text": "frame_cache is referenced only by its own pub mod in lib.rs:20 and is never instantiated",
    "impact": "no frame caching; the monitor re-evaluates and rebuilds the font store every frame",
