@@ -3922,7 +3922,7 @@
   {
    "node": "N5",
    "source_file": "video-editor/src/features/editor/render/export/snapshot.ts:62-66",
-   "native_file": "video-editor-native/crates/octavius-playback/src/scene.rs:338",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:338",
    "feature": "project_to_state: duration_ms / total_frames",
    "source_behavior": "Two TS authorities disagree with each other: the live input returns `seq?.duration ?? 0` (render/shared/evaluation-input.ts:116-119) while the export snapshot writes `durationMs: rootSeq.duration` (snapshot.ts:433) and computes the frame range from marks/natural end: `endMs = markOut ?? (naturalEndMs > 0 ? naturalEndMs : rootSeq.duration)`, `startFrame = floor(startMs/1000*fps)`, `endFrame = ceil(endMs/1000*fps)`, `totalFrames = max(0, endFrame - startFrame)` (snapshot.ts:62-66). totalFrames drives the native export frame loop (native-export-runtime/crates/runtime/src/job.rs:283, bake_job.rs:161-211).",
    "native_behavior": "scene.rs:338 `let duration_ms = computed_duration_ms(project);` (natural end first) and scene.rs:531 `total_frames: ((duration_ms.max(0.0) / 1000.0) * fps).round().max(1.0) as u64`. markIn/markOut are never read anywhere in project_to_state. The module docstring at scene.rs:18-19 claims duration `seq ?? 0`, which the code does not do.",
