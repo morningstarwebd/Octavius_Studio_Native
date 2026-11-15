@@ -349,16 +349,12 @@ export function EffectRack({ fill = false }: { fill?: boolean }) {
                 selected={audioState.selectedRackEffectId === effect.id}
                 bypassed={!effect.enabled}
                 {...cardDnd("TRACK", effect.id)}
-                onSelect={() =>
-                  store.setSelectedRackEffectId(
-                    audioState.selectedRackEffectId === effect.id ? null : effect.id,
-                  )
-                }
+                onSelect={() => store.setSelectedRackEffectId(effect.id)}
                 onToggleBypass={() => trackId && toggleTrackEffect(trackId, effect.id, !(effect.enabled !== false))}
                 onRemove={() => {
                   if (!trackId) return;
                   removeTrackEffect(trackId, effect.id);
-                  if (audioState.selectedRackEffectId === effect.id) store.setSelectedRackEffectId(null);
+                  selectAfterRemoval(effect.id);
                 }}
               />
             </div>
