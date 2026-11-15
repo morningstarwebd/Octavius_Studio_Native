@@ -1596,7 +1596,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/selectors.ts:194",
-      "native_file": "video-editor-native/crates/octavius-core/src/selectors.rs:63",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/selectors.rs:63",
       "feature": "select_track_clips",
       "source_behavior": "Reads track.clipIds (the authoritative lane array), maps to clips, filters nulls, sorts by display.from.",
       "native_behavior": "Scans project.clips.values() filtering by `c.track_id == track_id`, then sorts by display.from.",
