@@ -22,7 +22,7 @@
     {
       "node": "N6",
       "source_file": "video-editor/src/features/editor/data/video-effects.ts:1687-1697 (VIDEO_EFFECTS array), :1678-1685 (DISABLED_EFFECT_CATEGORIES)",
-      "native_file": "video-editor-native/crates/octavius-core/src/effects_registry.rs:3242-3289 (VIDEO_EFFECTS array), :12-3239 (CTL_/DEF_ blocks)",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/effects_registry.rs:3242-3289 (VIDEO_EFFECTS array), :12-3239 (CTL_/DEF_ blocks)",
       "feature": "Effect registry transcription (id, kind, name, category, description, disabled-category flag, controls, order)",
       "source_behavior": "46 definitions in VIDEO_EFFECTS; disabled categories = {film-impact-essential, film-impact-lights, film-impact-motion, film-impact-tools, distort, stylize}; DISABLED_EFFECT_KINDS derived from VIDEO_EFFECTS.filter(category in DISABLED_EFFECT_CATEGORIES) => 28 disabled kinds, 18 applicable.",
       "native_behavior": "46 definitions; per-def `disabled_category: bool` mirrors the category gate; same array order; VIDEO_EFFECTS: &[&VideoEffectDef] with 46 entries.",
@@ -243,7 +243,7 @@
     {
       "node": "N6",
       "source_file": "video-editor/src/features/editor/panels/effects-tab.tsx:254 (`if (isEffectDisabled(effect.kind)) return;`), data/video-effects.ts:1701-1707 (DISABLED_EFFECT_KINDS derived from categories)",
-      "native_file": "crates/octavius-core/src/effects.rs is_effect_disabled + effects_registry.rs disabled_category; apps/desktop/src/lib.rs effects panel apply gate",
+      "native_file": "rust/engine/crates/octavius-core/src/effects.rs is_effect_disabled + effects_registry.rs disabled_category; apps/desktop/src/lib.rs effects panel apply gate",
       "feature": "Disabled-category gate location (panel vs reducer/engine)",
       "source_behavior": "Gate lives in the panel only: the reducer still applies disabled kinds so old projects keep rendering ('the gate lives in the panel, never the reducer').",
       "native_behavior": "Identical: the panel refuses to apply, the engine evaluates and renders the kind normally. effect_chain.rs:188-212 asserts the panel gate (fi-blur-fx, lens-distortion, posterize disabled; gaussian-blur not).",
