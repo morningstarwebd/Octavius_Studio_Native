@@ -619,7 +619,7 @@
    "source": "n4.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:1042",
+   "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:1042",
    "kind": "catch_all",
    "text": "fn group_of(track: &Track) -> TrackGroup { match track.track_type { Audio => Audio, Caption => Subtitle, Text => Text, _ => Video } }",
    "impact": "The `_ =>` arm silently classifies any unrecognised or future TrackType as Video, so a new track kind would appear as a video lane rather than failing loudly. The TS equivalent (timeline.tsx:156) has the same video fallback, so the behaviour matches today, but the Rust arm also absorbs enum variants the TS string comparison would never see.",
@@ -635,7 +635,7 @@
    "source": "n4.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-playback/src/scene.rs:398",
+   "file": "video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:398",
    "kind": "hardcoded default",
    "text": "merged_clip_data: Vec::new(),",
    "impact": "Merged clips lose all child layers; the monitor and export render only the base clip. is_merged is still true, so the runtime takes the merged branch with an empty child list (clip_eval.rs:362).",
