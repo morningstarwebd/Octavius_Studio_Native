@@ -3344,7 +3344,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:1",
-   "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:539",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:539",
    "feature": "SPLIT/RAZOR: split-at-playhead target selection",
    "source_behavior": "If there is a selection, split selection[0] at the playhead; else find the clip under the playhead (selectClipAtPlayhead) and split that.",
    "native_behavior": "split_at_playhead (timeline_ops.rs:539) resolves the target the same way \u2014 selection first, else the clip at the playhead \u2014 then dispatches SplitClip.",
@@ -3361,7 +3361,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:1",
-   "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:440",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:440",
    "feature": "SPLIT/RAZOR: 'C' key double-duty (split when razor active, else select razor)",
    "source_behavior": "editing-toolbar.tsx:191-197 \u2014 pressing 'c' calls doSplitAtPlayhead() when the active tool is already razor, otherwise sets the tool to razor.",
    "native_behavior": "parse_tool_id (timeline_ops.rs:440) maps a tool id to ActiveTool; there is no native branch that makes a second 'c' press split at the playhead.",
