@@ -345,7 +345,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/ripple-delete/plan.ts:245",
-      "native_file": "video-editor-native/crates/octavius-core/src/ripple_delete.rs:308",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:308",
       "feature": "RIPPLE DELETE: emptyRange flag",
       "source_behavior": "const hasContentChange = deletes.length>0 || updates.size>0 || creates.length>0; if (hasContentChange) emptyRange=false; else if (moves.size>0) emptyRange=true; else emptyRange=true;  — both else-branches set true, so the expression reduces to emptyRange = !hasContentChange.",
       "native_behavior": "empty_range = deletes.is_empty() && updates.is_empty() && creates.is_empty();",
@@ -361,7 +361,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/ripple-delete/plan.ts:1",
-      "native_file": "video-editor-native/crates/octavius-core/src/ripple_delete.rs:823",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:823",
       "feature": "RIPPLE DELETE: frame rounding helper js_round",
       "source_behavior": "The planner snaps times to the frame grid with JS Math.round (half-up toward +Infinity).",
       "native_behavior": "fn js_round(value: f64) -> f64 { if value.is_nan() || value.is_infinite() { return value; } (value + 0.5).floor() }",
