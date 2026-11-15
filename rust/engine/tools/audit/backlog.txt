@@ -467,5 +467,5 @@ N9 | MEDIUM | FUNCTIONAL_DISCREPANCY | HSL secondary mask preview (Show Mask / C
 ---
 N9 | LOW | VISUAL_DISCREPANCY | Scope capture resampling filter
   src: video-editor/src/features/editor/panels/video-scopes/compute-scopes.ts:108-110 (offscreenCtx.drawImage -> browser smoothing)
-  nat: video-editor-native/crates/octavius-core/src/scopes.rs:54-67 (nearest-neighbour capture scaling)
+  nat: video-editor-native/rust/engine/crates/octavius-core/src/scopes.rs:54-67 (nearest-neighbour capture scaling)
   fix: If bit-parity of scope clouds is required, implement a box/bilinear downscale in capture_scaled_rgba.
