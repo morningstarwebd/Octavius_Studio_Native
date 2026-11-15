@@ -2596,7 +2596,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/selectors.ts:194",
-   "native_file": "video-editor-native/crates/octavius-core/src/selectors.rs:63",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/selectors.rs:63",
    "feature": "select_track_clips",
    "source_behavior": "Reads track.clipIds (the authoritative lane array), maps to clips, filters nulls, sorts by display.from.",
    "native_behavior": "Scans project.clips.values() filtering by `c.track_id == track_id`, then sorts by display.from.",
@@ -2613,7 +2613,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/selectors.ts:114",
-   "native_file": "video-editor-native/crates/octavius-core/src/selectors.rs:88",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/selectors.rs:88",
    "feature": "select_audible_volume_targets",
    "source_behavior": "Only redirects `clip.type === 'video'`; requires a companion with the SAME linkGroupId, `type === 'audio'`, AND `details.audioSourceType === 'extracted'`; returns ALL such companions; dedupes via a `seen` Set.",
    "native_behavior": "Redirects `matches!(clip_type, Video | Audio)`; finds ONE companion with the same link_group_id and ClipType::Audio; no audioSourceType check; dedupes only via `continue`.",
