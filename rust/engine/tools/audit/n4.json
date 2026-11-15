@@ -729,7 +729,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:1",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:1293",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:1293",
       "feature": "TRACK: lock / mute / hide toggles",
       "source_behavior": "UPDATE_TRACK sets locked / muted / hidden (and name/order/pairedTrackId); locked tracks are excluded from ripple scope.",
       "native_behavior": "toggle_track_lock / toggle_track_mute / toggle_track_hide (timeline_ops.rs:1293/1301/1309) dispatch UpdateTrack patches; resolve_scope excludes locked tracks.",
