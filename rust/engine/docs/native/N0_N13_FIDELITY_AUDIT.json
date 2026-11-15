@@ -2494,7 +2494,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/selectors.ts:54",
-   "native_file": "video-editor-native/crates/octavius-core/src/selectors.rs:13",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/selectors.rs:13",
    "feature": "select_all_clips",
    "source_behavior": "`Object.values(clips).filter(c => !!c && c.display?.from != null && c.type !== 'transition').sort((a,b) => a.display.from - b.display.from)` \u2014 EXCLUDES transition clips and SORTS by display.from.",
    "native_behavior": "`project.clips.values().collect()` \u2014 no filter, no sort (HashMap iteration order).",
@@ -2511,7 +2511,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/selectors.ts:67",
-   "native_file": "video-editor-native/crates/octavius-core/src/selectors.rs:54",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/selectors.rs:54",
    "feature": "select_active_clip",
    "source_behavior": "Returns null unless EXACTLY ONE clip is selected (`if (selection.length !== 1) return null`).",
    "native_behavior": "Returns the FIRST selected clip whenever the selection is non-empty.",
