@@ -12,7 +12,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectActiveClip, selectSelection, selectAllClips } from "../../engine/selectors";
-import { decodeClipWindow, computeLogStft, fitCanvasToWrapper, type StftMatrix } from "./analysis-stft";
+import { decodeClipWindow, computeLogStft, fitCanvasToWrapper, stftColsForWidth, type StftMatrix } from "./analysis-stft";
 import { isAudioClip } from "./use-workspace-track";
 
 const STOPS: Array<[number, [number, number, number]]> = [
@@ -75,7 +75,9 @@ export function SpectrogramModule({ clipId }: { clipId: string | null }) {
         setDecodeState("error");
         return;
       }
-      matrixRef.current = computeLogStft(decoded.mono, decoded.sampleRate, 64, 160);
+      // One column per ~0.5 CSS px — the time axis scales with the viewport.
+      const cols = stftColsForWidth(wrapRef.current?.clientWidth ?? 320);
+      matrixRef.current = computeLogStft(decoded.mono, decoded.sampleRate, 64, cols);
       setDecodeState("ready");
     });
     return () => {
