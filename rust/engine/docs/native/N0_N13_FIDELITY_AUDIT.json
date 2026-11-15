@@ -411,7 +411,7 @@
    "source": "n3.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-core/src/reducer.rs:140-142",
+   "file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:140-142",
    "kind": "other",
    "text": "if clip.applied_effects.is_empty() && clip.details.get(\"appliedEffects\").is_none() { clip.applied_effects = Vec::new(); }",
    "impact": "ADD_CLIP no-op branch: assigning an already-empty Vec. Dead code that reads as a meaningful defaulting step; TS's `clip.appliedEffects ?? []` default is already handled by `#[serde(default)]` on Clip.applied_effects.",
@@ -419,7 +419,7 @@
    "source": "n3.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-core/src/reducer.rs:326-328",
+   "file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:326-328",
    "kind": "other",
    "text": "if !outgoing.details.is_object() { outgoing.details = Value::Object(Map::new()); }",
    "impact": "REMOVE_TRANSITION: unreachable guard \u2014 it runs only inside `if outgoing.details.get(\"transition\").is_some()`, which already implies an object.",
