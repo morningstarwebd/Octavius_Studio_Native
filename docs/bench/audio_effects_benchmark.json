@@ -401,12 +401,12 @@
       "kind": "stereo-tools",
       "noise_all_finite": true,
       "noise_rms_db": -18.24556760553909,
-      "render_ms_mean": 0.4512,
+      "render_ms_mean": 0.5949000000000001,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -9.030900018572106,
       "sine_out_rms_db": -12.041200003091879,
       "supported": true,
-      "times_rt": 4432.624113475178
+      "times_rt": 3361.909564632711
     },
     {
       "declared_latency_samples": 0,
@@ -416,12 +416,12 @@
       "kind": "speech-focus",
       "noise_all_finite": true,
       "noise_rms_db": -20.68327625438606,
-      "render_ms_mean": 10.613999999999999,
+      "render_ms_mean": 18.7459,
       "silence_max_abs": 5.0105112337917515e-17,
       "sine_out_peak_dbfs": -1.5791389023106628,
       "sine_out_rms_db": -17.445504984442586,
       "supported": true,
-      "times_rt": 188.43037497644622
+      "times_rt": 106.68999621250514
     },
     {
       "declared_latency_samples": 0,
