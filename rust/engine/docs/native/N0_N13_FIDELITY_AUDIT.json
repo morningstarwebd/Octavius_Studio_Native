@@ -1508,7 +1508,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2222",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:363",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:363",
    "feature": "SET_PLAYING",
    "source_behavior": "`isPlaying: command.payload.playing`.",
    "native_behavior": "`project.ui.is_playing = playing`.",
@@ -1525,7 +1525,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2228",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:371",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:371",
    "feature": "SET_MARK_IN",
    "source_behavior": "`t == null ? null : Math.max(0, t)`.",
    "native_behavior": "`timeMs.map(|t| t.max(0.0))`.",
