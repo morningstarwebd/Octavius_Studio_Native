@@ -2392,7 +2392,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2628",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:733",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:733",
    "feature": "CLEAR_MARKERS",
    "source_behavior": "timelineMarkers = [].",
    "native_behavior": "timeline_markers.clear().",
@@ -2409,7 +2409,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2632",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:737",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:737",
    "feature": "APPLY_SEGMENT_CACHE",
    "source_behavior": "For each existing clip id: details = {...details, previewCacheId: cacheId, segmentHash: compositionHash}.",
    "native_behavior": "set_clip_detail(c, \"previewCacheId\", String) and set_clip_detail(c, \"segmentHash\", String) for each existing clip.",
