@@ -547,7 +547,7 @@
    "source": "n4.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:804",
+   "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:804",
    "kind": "other",
    "text": "pub fn link_selection(store) -> bool",
    "impact": "Defined, never called. The spec exposes link via timeline group/ungroup and Ctrl+L. Linking A/V in the native UI is unreachable.",
@@ -555,7 +555,7 @@
    "source": "n4.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:812",
+   "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:812",
    "kind": "other",
    "text": "pub fn unlink_selection(store) -> bool",
    "impact": "Defined, never called. Unlinking is unreachable in the native UI.",
