@@ -259,7 +259,7 @@
   {
    "node": "N13",
    "source_file": "video-editor/src/features/editor/render/export/snapshot.ts + native-export-adapter.ts (preview and export share the same evaluation)",
-   "native_file": "video-editor-native/crates/octavius-playback/src/export_chain.rs:92-144 (export uses render_monitor_with_providers)",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/export_chain.rs:92-144 (export uses render_monitor_with_providers)",
    "feature": "Preview/export parity by construction",
    "source_behavior": "The web editor's preview and export both consume the same evaluated scene.",
    "native_behavior": "export_project_to_mp4 renders every frame through render_monitor_with_providers, the same entry the on-screen monitor uses, then mixes audio via the N10 snapshot and muxes. Frame time is t = i*1000/fps with RGBA normalised to the encoder contract; ExportSummary reports frame_count/audio_sample_count/width/height/fps.",
