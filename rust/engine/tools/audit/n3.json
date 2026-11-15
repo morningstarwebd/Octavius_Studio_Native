@@ -1528,7 +1528,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/selectors.ts:218",
-      "native_file": "video-editor-native/crates/octavius-core/src/selectors.rs:18",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/selectors.rs:18",
       "feature": "select_ordered_tracks",
       "source_behavior": "Maps seq.trackIds through tracks, then sorts by GROUP_ORDER {video:0, audio:1, text:2, subtitle:3} and then by `order` — i.e. VIDEO first, then AUDIO, then TEXT, then SUBTITLE.",
       "native_behavior": "Collects project.tracks.values() and `sort_by_key(|t| t.order)` — no group ordering, and it does not consult the root sequence's trackIds at all.",
