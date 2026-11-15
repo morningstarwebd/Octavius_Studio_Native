@@ -825,7 +825,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:773",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:957",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:957",
       "feature": "ZOOM: what stays fixed while zooming (viewport anchor)",
       "source_behavior": "A useEffect on [zoom] (timeline.tsx:773-789) computes the time at the CENTRE of the viewport under the previous scale — `const anchorMs = (tlRef.scrollLeft + tlRef.clientWidth/2)/prevPpm` — then rewrites scrollLeft so that time stays centred: `const newScrollLeft = Math.max(0, anchorMs*newPpm - tlRef.clientWidth/2)`, pushing it through timelineScrollSync.set().",
       "native_behavior": "zoom_step (timeline_ops.rs:957-960) computes `let next = if zoom_in { z*1.5 } else { z*0.75 }.clamp(0.1,32.0)` and dispatches set_zoom(next) only. store.project.ui.scroll_x is untouched and TimelineMetrics::new (timeline.rs:25) merely clamps it. No anchor recomputation exists anywhere in the zoom path.",
