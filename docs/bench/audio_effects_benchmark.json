@@ -71,12 +71,12 @@
       "kind": "bass-treble",
       "noise_all_finite": true,
       "noise_rms_db": -15.235267620373074,
-      "render_ms_mean": 2.5267,
+      "render_ms_mean": 5.5881333333333325,
       "silence_max_abs": 4.115600080066147e-17,
       "sine_out_peak_dbfs": -6.020478767792714,
       "sine_out_rms_db": -9.03088970542557,
       "supported": true,
-      "times_rt": 791.5462856690546
+      "times_rt": 357.9012669704851
     },
     {
       "declared_latency_samples": 0,
@@ -86,12 +86,12 @@
       "kind": "parametric-eq",
       "noise_all_finite": true,
       "noise_rms_db": -15.251649521533047,
-      "render_ms_mean": 1.7943666666666667,
+      "render_ms_mean": 4.3818,
       "silence_max_abs": 9.562599633851105e-17,
       "sine_out_peak_dbfs": -5.055624667612863,
       "sine_out_rms_db": -9.042182441024263,
       "supported": true,
-      "times_rt": 1114.5993944009956
+      "times_rt": 456.4334291843535
     },
     {
       "declared_latency_samples": 0,
