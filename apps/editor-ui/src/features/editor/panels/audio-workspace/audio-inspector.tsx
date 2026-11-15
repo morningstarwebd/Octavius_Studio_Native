@@ -34,7 +34,7 @@ import { ChannelStrip } from "./channel-strip";
 import { ProjectInspector } from "./inspector-project-tab";
 import { useAudioEditor } from "./audio-editor-store";
 import { useWorkspaceTrack, useOrderedAudioTracks } from "./use-workspace-track";
-import { resolveRackTarget } from "./rack-target";
+import { resolveRackTarget, orderedRackRows, nextSelectionAfterRemoval } from "./rack-target";
 import { EffectChainList } from "./effect-chain-list";
 import { MeterFooter } from "./inspector-meter-footer";
 import { EffectInspector, type InspectorEffectTarget } from "./inspector-effect-tab";
@@ -74,8 +74,31 @@ export function AudioInspector() {
     return { kind: "clip", effect: resolved.effect };
   }, [selectedRackId, track, contextClip]);
 
+  // Ordered rows of everything the chain shows (CLIP → RANGE → TRACK, DSP
+  // order) — the single source for selection fallbacks.
+  const rackRows = useMemo(() => orderedRackRows(track, contextClip), [track, contextClip]);
+  const rackRowsKey = rackRows.join("|");
+
+  // Selection lifecycle: with at least one effect in the chain there is
+  // always a valid selection (rule 1). A stale id (deleted effect) resolves
+  // to the first row as a backstop — removal sites select the NEXT row.
+  // Switching context re-resolves the same id against the new scope.
+  useEffect(() => {
+    if (rackRows.length === 0) {
+      if (selectedRackId) store.setSelectedRackEffectId(null);
+      return;
+    }
+    if (!selectedRackId || !rackRows.includes(selectedRackId)) {
+      store.setSelectedRackEffectId(rackRows[0]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rackRowsKey, selectedRackId]);
+
   const handleRemove = () => {
     if (!target) return;
+    const removedId =
+      target.kind === "range" ? `range:${target.effect.id}` : target.effect.id;
+    const next = nextSelectionAfterRemoval(rackRows, removedId);
     if (target.kind === "clip" && contextClip) {
       dispatch(removeEffect(contextClip.id, target.effect.id));
     } else if (target.kind === "range" && contextClip) {
@@ -83,7 +106,7 @@ export function AudioInspector() {
     } else if (target.kind === "track") {
       removeTrackEffect(target.trackId, target.effect.id);
     }
-    store.setSelectedRackEffectId(null);
+    store.setSelectedRackEffectId(next);
   };
 
   const chainTitle = track
