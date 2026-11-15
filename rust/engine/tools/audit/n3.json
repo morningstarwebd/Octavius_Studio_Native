@@ -219,7 +219,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1719",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:166",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:166",
       "feature": "LINK_CLIPS",
       "source_behavior": "`if (clipIds.length < 2) return state;` then a single nanoid() groupId applied to every existing clip in clipIds.",
       "native_behavior": "`if clipIds.len() < 2 { return false; }` then `format!(\"link-{}\", uuid::Uuid::new_v4())` applied to every existing clip.",
@@ -236,7 +236,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1734",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:178",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:178",
       "feature": "UNLINK_CLIPS",
       "source_behavior": "Sets `linkGroupId: undefined` on every named clip that has a group.",
       "native_behavior": "Sets `c.link_group_id = None` for every named clip (unconditionally, which is equivalent).",
