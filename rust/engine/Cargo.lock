@@ -3894,6 +3894,346 @@ dependencies = [
 ]
 
 [[package]]
+name = "transit-au-host"
+version = "0.7.2"
+dependencies = [
+ "log",
+ "serde",
+ "thiserror 2.0.20",
+ "transit-dsp",
+]
+
+[[package]]
+name = "transit-audio-asio"
+version = "0.7.2"
+dependencies = [
+ "log",
+ "transit-audio-backend",
+ "transit-rt",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
+name = "transit-audio-backend"
+version = "0.7.2"
+
+[[package]]
+name = "transit-audio-io"
+version = "0.7.2"
+dependencies = [
+ "log",
+ "proptest",
+ "serde",
+ "serde_json",
+ "symphonia",
+ "thiserror 2.0.20",
+ "transit-opus",
+]
+
+[[package]]
+name = "transit-audio-jack"
+version = "0.7.2"
+dependencies = [
+ "libloading 0.7.4",
+ "log",
+ "transit-audio-backend",
+ "transit-rt",
+ "transit-test-support",
+]
+
+[[package]]
+name = "transit-audio-wasapi"
+version = "0.7.2"
+dependencies = [
+ "log",
+ "transit-audio-backend",
+ "transit-rt",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
+name = "transit-clap-host"
+version = "0.7.2"
+dependencies = [
+ "clap-sys",
+ "libloading 0.8.9",
+ "log",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "transit-clap-host",
+ "transit-dsp",
+ "transit-rt",
+ "transit-test-support",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "transit-dsp"
+version = "0.7.2"
+dependencies = [
+ "log",
+ "proptest",
+ "rtrb",
+ "rustfft",
+ "serde",
+ "transit-granular",
+ "transit-instrument-core",
+ "transit-macro-osc",
+ "transit-modal-voice",
+ "transit-modulator",
+ "transit-parametric-eq",
+ "transit-random-sequencer",
+ "transit-resonator",
+ "transit-rt",
+ "transit-sampler-core",
+ "transit-texture",
+]
+
+[[package]]
+name = "transit-engine"
+version = "0.7.2"
+dependencies = [
+ "craft-docpath",
+ "flate2",
+ "log",
+ "proptest",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "transit-au-host",
+ "transit-audio-io",
+ "transit-clap-host",
+ "transit-dsp",
+ "transit-midi",
+ "transit-mix",
+ "transit-model",
+ "transit-plugin-host",
+ "transit-rt",
+ "transit-test-support",
+ "transit-time",
+ "transit-vst3-host",
+ "zip",
+]
+
+[[package]]
+name = "transit-granular"
+version = "0.7.2"
+
+[[package]]
+name = "transit-instrument-core"
+version = "0.7.2"
+dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "transit-macro-osc"
+version = "0.7.2"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
+name = "transit-math"
+version = "0.7.2"
+dependencies = [
+ "libm",
+ "rustfft",
+ "transit-rt",
+]
+
+[[package]]
+name = "transit-midi"
+version = "0.7.2"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "transit-midi-io"
+version = "0.7.2"
+dependencies = [
+ "log",
+ "midir",
+ "rtrb",
+ "thiserror 2.0.20",
+ "transit-rt",
+]
+
+[[package]]
+name = "transit-mix"
+version = "0.7.2"
+dependencies = [
+ "log",
+ "rayon",
+ "serde_json",
+ "transit-au-host",
+ "transit-audio-io",
+ "transit-clap-host",
+ "transit-dsp",
+ "transit-midi",
+ "transit-mix",
+ "transit-model",
+ "transit-rt",
+ "transit-test-support",
+ "transit-time",
+ "transit-vst3-host",
+]
+
+[[package]]
+name = "transit-modal-voice"
+version = "0.7.2"
+dependencies = [
+ "transit-resonator",
+]
+
+[[package]]
+name = "transit-model"
+version = "0.7.2"
+dependencies = [
+ "log",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "transit-audio-io",
+ "transit-math",
+ "transit-midi",
+ "transit-test-support",
+ "transit-time",
+]
+
+[[package]]
+name = "transit-modulator"
+version = "0.7.2"
+
+[[package]]
+name = "transit-opus"
+version = "0.7.2"
+dependencies = [
+ "cc",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "transit-parametric-eq"
+version = "0.7.2"
+dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "transit-playback"
+version = "0.7.2"
+dependencies = [
+ "cpal",
+ "log",
+ "rtrb",
+ "serde",
+ "serde_json",
+ "transit-audio-asio",
+ "transit-audio-backend",
+ "transit-audio-io",
+ "transit-audio-jack",
+ "transit-audio-wasapi",
+ "transit-clap-host",
+ "transit-dsp",
+ "transit-math",
+ "transit-midi",
+ "transit-midi-io",
+ "transit-mix",
+ "transit-model",
+ "transit-plugin-host",
+ "transit-rt",
+ "transit-test-support",
+ "transit-time",
+ "transit-vst3-host",
+ "triple_buffer",
+]
+
+[[package]]
+name = "transit-plugin-host"
+version = "0.7.2"
+dependencies = [
+ "log",
+ "transit-clap-host",
+ "transit-dsp",
+ "transit-plugin-host",
+ "transit-rt",
+ "transit-vst3-host",
+]
+
+[[package]]
+name = "transit-random-sequencer"
+version = "0.7.2"
+
+[[package]]
+name = "transit-resonator"
+version = "0.7.2"
+
+[[package]]
+name = "transit-rt"
+version = "0.7.2"
+dependencies = [
+ "libc",
+ "log",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "windows-sys 0.61.2",
+ "x11rb",
+]
+
+[[package]]
+name = "transit-sampler-core"
+version = "0.7.2"
+dependencies = [
+ "libm",
+ "transit-instrument-core",
+ "transit-rt",
+]
+
+[[package]]
+name = "transit-test-support"
+version = "0.7.2"
+
+[[package]]
+name = "transit-texture"
+version = "0.7.2"
+
+[[package]]
+name = "transit-time"
+version = "0.7.2"
+dependencies = [
+ "serde",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "transit-vst3-host"
+version = "0.7.2"
+dependencies = [
+ "libloading 0.8.9",
+ "log",
+ "objc2",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "transit-dsp",
+ "transit-rt",
+ "transit-test-support",
+ "transit-vst3-host",
+ "vst3",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "transpose"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3901,6 +4241,15 @@ checksum = "1ad61aed86bc3faea4300c7aee358b4c6d0c8d6ccc36524c96e4c92ccf26e77e"
 dependencies = [
  "num-integer",
  "strength_reduce",
+]
+
+[[package]]
+name = "triple_buffer"
+version = "9.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e875ab7068a75b74f419da453927e05527c36f0001b3c7aad3ce443640683487"
+dependencies = [
+ "crossbeam-utils",
 ]
 
 [[package]]
