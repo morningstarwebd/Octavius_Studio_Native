@@ -69,7 +69,7 @@ import {
 import { useTimelineDragSession } from "./timeline-drag-session";
 import { useAudioRangeGesture } from "./audio-range-gesture";
 import { AudioRangeOverlay } from "./audio-range-overlay";
-import { useAudioEditorTool, useAudioEditorViewMode } from "../panels/audio-workspace/audio-editor-store";
+import { useAudioEditorTool, useAudioEditorViewMode, useAudioEditorSnapEnabled, audioEditorStore } from "../panels/audio-workspace/audio-editor-store";
 
 function getDragPayload(e: React.DragEvent): Record<string, any> | null {
   const shared = getDragData();
@@ -106,7 +106,16 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
   const markOut = useEngineSelector((s: any) => s.ui?.markOut ?? null);
   const naturalEndMs = useEngineSelector(selectNaturalEndMs);
 
-  const [snapEnabled, setSnapEnabled] = useState(true);
+  // ONE snap authority in the Audio Workspace: the toolbar's magnet writes
+  // audio-editor-store.snapEnabled, which both the range-select gesture and
+  // clip dragging read. Video mode keeps its own local snap flag.
+  const audioSnapEnabled = useAudioEditorSnapEnabled();
+  const [localSnapEnabled, setLocalSnapEnabled] = useState(true);
+  const snapEnabled = audioOnly ? audioSnapEnabled : localSnapEnabled;
+  const setSnapEnabled = audioOnly
+    ? (v: boolean | ((prev: boolean) => boolean)) =>
+        audioEditorStore.setSnapEnabled(typeof v === "function" ? v(audioEditorStore.getState().snapEnabled) : v)
+    : setLocalSnapEnabled;
   const [showRulers, setShowRulers] = useState(true);
   const [segmentHeights, setSegmentHeights] = useState<Record<string, number>>({});
   const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
