@@ -37,6 +37,8 @@ export interface AudioAnalysisFrame {
   /** Frequency magnitude in dB (getFloatFrequencyData). Persistent buffer. */
   drySpec: Float32Array | null;
   wetSpec: Float32Array | null;
+  /** Hz per bin for wetSpec (bin 1 frequency). Feeds the shared log-frequency axis. */
+  spectrumBinHz: number | null;
 
   dryPeakDb: number | null;
   wetPeakDb: number | null;
@@ -91,6 +93,7 @@ function emptyFrame(): AudioAnalysisFrame {
     wetWave: null,
     drySpec: null,
     wetSpec: null,
+    spectrumBinHz: null,
     dryPeakDb: null,
     wetPeakDb: null,
     dryRmsDb: null,
@@ -148,6 +151,10 @@ function frameFromTap(tap: NativeSessionTap): AudioAnalysisFrame {
   const wetSpec = tap.spectrumDb
     ? Float32Array.from(tap.spectrumDb, (db) => (Number.isFinite(db) ? db : -100))
     : null;
+  const spectrumBinHz =
+    typeof tap.spectrumBinHz === "number" && Number.isFinite(tap.spectrumBinHz) && tap.spectrumBinHz > 0
+      ? tap.spectrumBinHz
+      : null;
   return {
     // The native tap is the MIX (post-rack). There is no dry branch.
     dryWave: null,
@@ -155,6 +162,7 @@ function frameFromTap(tap: NativeSessionTap): AudioAnalysisFrame {
     wetWave: wetL ?? wetR,
     drySpec: null,
     wetSpec,
+    spectrumBinHz,
     dryPeakDb: null,
     wetPeakDb: finiteOrNull(tap.peakDb),
     dryRmsDb: null,
