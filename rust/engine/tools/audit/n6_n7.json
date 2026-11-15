@@ -396,7 +396,7 @@
     {
       "node": "N7",
       "source_file": "video-editor/src/features/editor/player/transitions/transition-series.tsx + timeline.tsx:2267-2366 (bridge geometry, click-select, edge-handle resize with left +dx / right -dx and a 100ms floor)",
-      "native_file": "crates/octavius-app/src/timeline_view.rs project_bridges; apps/desktop/src/lib.rs bridge_resize / bridge_resize_move / bridge_resize_end; apps/desktop/tests/transitions_panel.rs:246-287",
+      "native_file": "rust/engine/crates/octavius-app/src/timeline_view.rs project_bridges; apps/desktop/src/lib.rs bridge_resize / bridge_resize_move / bridge_resize_end; apps/desktop/tests/transitions_panel.rs:246-287",
       "feature": "Transition UI wiring: bridge geometry, selection, handle drag",
       "source_behavior": "Bridge drawn at the alignment-derived anchor from the OUTGOING clip's display.to; left handle drag adds +dx, right handle drag subtracts dx; duration floored at 100ms; clicking a bridge selects the TRANSITION id.",
       "native_behavior": "Same: 8px visual floor, 20%..80% lane band, kind-first-two-words + X.Xs label, click -> set_selection([t.id]), per-move dispatch of the new duration.",
@@ -541,7 +541,7 @@
       "severity": "low"
     },
     {
-      "file": "video-editor-native/crates/octavius-playback/src/scene.rs:414-436",
+      "file": "video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:414-436",
       "kind": "state-only-parameter",
       "text": "SnapshotTransition { id, kind, outgoing_clip_id, incoming_clip_id, duration_ms, easing, params, resolved_controls, alignment, placement }  // no `reverse`",
       "impact": "Transition.reverse is stored and undo-tracked but never bridged; ner_snapshot::Transition (snapshot/src/project_state.rs:94-111) has no field for it, so the value TS writes (native-export-adapter.ts:519) is dropped on deserialization.",
