@@ -1477,7 +1477,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1091",
-      "native_file": "video-editor-native/crates/octavius-app/src/dispatch.rs:85",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/dispatch.rs:85",
       "feature": "HISTORY_BATCH",
       "source_behavior": "beginBatch snapshots state at depth 0; endBatch at depth 0 pushes ONE entry (command = synthetic LOAD_PROJECT with the post state) and clears future; cancelBatch(depth->0, optional restore) rolls state back and notifies.",
       "native_behavior": "begin_batch clones the project at depth 0; end_batch pushes one History entry when before != project; cancel_batch(restore: bool) resets depth and restores the cloned snapshot (no listener notify step).",
