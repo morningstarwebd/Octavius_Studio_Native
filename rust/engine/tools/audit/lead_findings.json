@@ -208,7 +208,7 @@
   {
    "node": "N12",
    "source_file": "video-editor/src/features/editor/editor.tsx:217-228 (PROJECT_STORAGE_KEY = 'acs_project_v1'; localStorage.setItem(key, JSON.stringify(project)))",
-   "native_file": "video-editor-native/crates/octavius-app/src/persistence_ops.rs:20-70",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/persistence_ops.rs:20-70",
    "feature": "Project persistence format",
    "source_behavior": "The frozen editor persists the BARE project object under key 'acs_project_v1' - no wrapper, no schemaVersion. On load it validates the presence of `clips`, `tracks` and `sequences`, resolves rootSequenceId, and repairs/migrates. No TS code rejects a schema version.",
    "native_behavior": "save_project_to_file writes `{ schemaVersion: 1, octave_version, project }`; load_project_from_file hard-fails when schemaVersion != 1. The module docstring justifies this by citing 'engine/persistence/*' and a 'loader.ts' as the TS authority, and claims 'TS does the same in loader.ts'.",
@@ -228,7 +228,7 @@
    "native_file": "video-editor-native/apps/desktop/src/main.rs:50",
    "feature": "Media registry reachability in the shipped binary",
    "source_behavior": "The web editor's project panel drives import -> probe -> thumbnail -> asset registration.",
-   "native_behavior": "main.rs:50 reads `let _registry = AssetRegistry::new();` - the registry is constructed, bound to an underscore name and never used again. No other line in apps/desktop or crates/octavius-app references AssetRegistry, probe or thumbnail.",
+   "native_behavior": "main.rs:50 reads `let _registry = AssetRegistry::new();` - the registry is constructed, bound to an underscore name and never used again. No other line in apps/desktop or rust/engine/crates/octavius-app references AssetRegistry, probe or thumbnail.",
    "mathematical_equivalence": "N/A",
    "runtime_equivalence": "The whole octavius-media pipeline (hash, probe, thumbnail, registry) is dead code in the running application and is only exercised by unit tests.",
    "ui_wiring": "No callback, no binding, no panel content.",
