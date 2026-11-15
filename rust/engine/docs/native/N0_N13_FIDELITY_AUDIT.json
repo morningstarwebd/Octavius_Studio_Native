@@ -1950,7 +1950,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2431",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:502",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:502",
    "feature": "SET_CROP_STATE",
    "source_behavior": "Per-field `payload.fileLoading ?? state.ui.cropFileLoading`, step, scale, size.",
    "native_behavior": "Per-field `if let Some(v) = fileLoading { ... }` for the same four fields.",
@@ -1967,7 +1967,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2445",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:522",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:522",
    "feature": "CLEAR_CROP",
    "source_behavior": "target null, area [0,0,0,0], src '', element null, fileLoading false, step 0, scale 1, size {0,0}.",
    "native_behavior": "Identical literal reset: crop_target None, crop_area [0.0;4], crop_src \"\", crop_element None, crop_file_loading false, crop_step 0, crop_scale 1.0, crop_size {0,0}.",
