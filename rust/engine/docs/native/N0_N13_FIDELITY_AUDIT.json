@@ -1032,7 +1032,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1234",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:72",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:72",
    "feature": "ADD_TRACK",
    "source_behavior": "`const seq = state.sequences[state.rootSequenceId]; if (!seq) return state;` then inserts track and appends track.id to seq.trackIds (duplicates the id if re-added).",
    "native_behavior": "`let Some(seq) = project.sequences.get_mut(...) else { return false };` then `seq.track_ids.push(track.id.clone()); project.tracks.insert(...); true`.",
@@ -1049,7 +1049,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1248",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:80",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:80",
    "feature": "REMOVE_TRACK",
    "source_behavior": "Deletes track, deletes clips named in track.clipIds, filters trackId out of seq.trackIds. Throws if root sequence is missing (unguarded `seq.trackIds`).",
    "native_behavior": "`let Some(track) = project.tracks.remove(&trackId) else { return false }`, removes each clip, retains trackIds without the id. Guards the missing-sequence case.",
