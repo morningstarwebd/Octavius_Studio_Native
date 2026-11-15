@@ -633,7 +633,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/timeline/header.tsx:879",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:959",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:959",
       "feature": "ZOOM: in/out step ratio",
       "source_behavior": "Zoom out: Math.max(ZOOM_MIN, zoom*0.75). Zoom in: Math.min(ZOOM_MAX, zoom*1.5).",
       "native_behavior": "let next = if zoom_in { z * 1.5 } else { z * 0.75 }.clamp(0.1, 32.0);",
@@ -649,7 +649,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:1",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:848",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:848",
       "feature": "MARKERS: next/previous seek with +/-0.5ms guards",
       "source_behavior": "Seek to the next marker strictly greater than playhead+0.5ms, or the previous marker strictly less than playhead-0.5ms.",
       "native_behavior": "marker_seek (timeline_ops.rs:848): sorts marker times, then find(|m| *m > t + 0.5) for next, and rev().find(|m| *m < t - 0.5) for previous.",
