@@ -3718,7 +3718,7 @@
   {
    "node": "N5",
    "source_file": "video-editor/src/features/editor/player/player.tsx:832-860",
-   "native_file": "video-editor-native/crates/octavius-playback/src/engine.rs:60-72",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/engine.rs:60-72",
    "feature": "Playback clock (per-frame advance)",
    "source_behavior": "The live clock is Remotion's own rAF frame clock: player.tsx:840 `const frame = (ref as any).getCurrentFrame?.();` then player.tsx:846 `const ms = (frame / safeFps) * 1000;` pushed via pushPlayheadStore. Remotion advances by wall clock (node_modules/@remotion/player/dist/cjs/use-playback.js:63 `const time = performance.now() - startedTime;` and calculate-next-frame.js:6 `const framesToAdvance = op((time * playbackSpeed) / (1000 / fps)) - framesAdvanced;`), so the store playhead is always frame-quantised (an exact multiple of 1000/fps). media-playhead.ts:29-127 can additionally substitute a media-authoritative (continuous, non-quantised) value when an active <video> is decoded and not mid-seek.",
    "native_behavior": "engine.rs:64 `let mut t = self.transport.playhead_ms + dt_ms * self.transport.playback_rate;` with dt_ms measured from Instant::elapsed in main.rs:129. The clock is continuous (never frame-quantised) and is mirrored to the store every 33ms tick (lib.rs:926-934).",
@@ -3735,7 +3735,7 @@
   {
    "node": "N5",
    "source_file": "video-editor/src/features/editor/player/player.tsx:1783-1797",
-   "native_file": "video-editor-native/crates/octavius-playback/src/engine.rs:113-126",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/engine.rs:113-126",
    "feature": "End-of-content pause value / last frame",
    "source_behavior": "player.tsx:1787 `durationInFrames={safeDurationInFrames}` (= max(1, round(safeDuration/1000*fps)), player.tsx:321) and player.tsx:1795 `loop={false}`. Remotion's ended frame is `actualLastFrame = durationInFrames - 1` (use-playback.js:64); when the next frame would fall outside and loop is false, calculate-next-frame.js:10 sets hasEnded and use-playback.js:78-86 refuses to apply the out-of-range frame (`(!hasEnded || moveToBeginningWhenEnded)`), stops and pauses. So playback pauses with getCurrentFrame() === durationInFrames-1, i.e. playhead ms = (durationInFrames-1)/fps*1000. For a 2000 ms project at 30 fps: durationInFrames=60, final frame=59, final playhead = 1966.666... ms (player.tsx:828 finalizePlayhead pushes exactly that).",
    "native_behavior": "engine.rs:118-124 clamps to the content bound: `self.transport.playhead_ms = upper_ms.max(0.0); self.transport.playing = false;` so for the same project the playhead is set to exactly 2000.0 ms. lib.rs:926-934 mirrors that into the store.",
