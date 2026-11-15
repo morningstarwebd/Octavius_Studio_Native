@@ -15,6 +15,11 @@ pub struct Rack {
     /// Stages paired with their automation (index-aligned by construction)
     /// plus a diagnostic label (`"kind (effect id)"`) for hard-fail messages.
     pub stages: Vec<(Box<dyn Stage>, EffectAutomation, String)>,
+    /// Telemetry: last block's per-stage gain reduction (dB, negative),
+    /// index-aligned with `stages`. `None` for stages that don't reduce gain.
+    /// Refreshed by `process_from` after every stage; consumers read it —
+    /// it is never written back into params.
+    pub gr_log: Vec<Option<f32>>,
 }
 
 /// Per-stage entry of a [`RackLatency`] report.
@@ -128,6 +133,7 @@ impl Rack {
     ) -> Result<(), String> {
         for (idx, (stage, auto, label)) in self.stages.iter_mut().enumerate() {
             stage.process(buf, sr, auto, origin_frames);
+            self.gr_log[idx] = stage.gr_db();
             if buf.l.iter().any(|v| !v.is_finite()) || buf.r.iter().any(|v| !v.is_finite()) {
                 return Err(format!(
                     "audio rack stage #{} ({label}) produced non-finite samples; \
@@ -559,7 +565,8 @@ fn build_rack_impl(
         stages.push((stage, auto, label));
     }
 
-    Ok(Rack { stages })
+    let gr_log = vec![None; stages.len()];
+    Ok(Rack { stages, gr_log })
 }
 
 #[allow(clippy::too_many_arguments)]
