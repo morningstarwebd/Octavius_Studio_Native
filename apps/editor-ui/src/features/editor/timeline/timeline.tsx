@@ -136,7 +136,7 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
   // the whole timeline; only the strip lane and in-lane ghost self-subscribe.
   const previewState = useTrackPreviewNonPayload();
   const pixelsPerMs = zoomToPixelsPerMs(zoom);
-  const getTrackHeight = useCallback((group: string) => segmentHeights[group] ?? 36, [segmentHeights]);
+  const getTrackHeight = useCallback((group: string) => segmentHeights[group] ?? (audioOnly ? 64 : 36), [segmentHeights, audioOnly]);
 
   const geometry = useTimelineGeometry({ tracks, clips, segmentHeights, getTrackHeight, previewState, naturalEndMs, sequenceDuration, pixelsPerMs });
   const { displayTracks, timelineInnerHeight, trackPositions, trackInfoById, clipById, timelineWidth } = geometry;
@@ -622,9 +622,11 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
 
   return (
     <div className="flex flex-col h-full w-full bg-[#0b0c0c]" style={{ minWidth: 0, maxWidth: "100%", cursor: getToolCursor(activeTool) }} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp}>
-      <TimelineHeaderToolbar snapEnabled={snapEnabled} setSnapEnabled={setSnapEnabled} onAddMarker={() => dispatch({ type: "ADD_MARKER", payload: { marker: { id: nanoid(), timeMs: engineStore.getState().ui?.playheadTime ?? 0, label: `Marker ${Date.now()}`, color: "color4", type: "sequence" } } })} />
+      {!audioOnly && (
+        <TimelineHeaderToolbar snapEnabled={snapEnabled} setSnapEnabled={setSnapEnabled} onAddMarker={() => dispatch({ type: "ADD_MARKER", payload: { marker: { id: nanoid(), timeMs: engineStore.getState().ui?.playheadTime ?? 0, label: `Marker ${Date.now()}`, color: "color4", type: "sequence" } } })} />
+      )}
       <div className="flex flex-1 min-h-0 overflow-hidden">
-        <TimelineTrackHeadersColumn showRulers={showRulers} trackHeadersRef={trackHeadersRef} displayTracks={displayTracks} segmentHeights={segmentHeights} setSegmentHeights={setSegmentHeights} timelineInnerHeight={timelineInnerHeight} previewState={previewState} />
+        <TimelineTrackHeadersColumn showRulers={showRulers} hideTimecode={audioOnly} minSegmentHeight={audioOnly ? 64 : 24} trackHeadersRef={trackHeadersRef} displayTracks={displayTracks} segmentHeights={segmentHeights} setSegmentHeights={setSegmentHeights} timelineInnerHeight={timelineInnerHeight} previewState={previewState} />
         <div className="flex-1 min-w-0 flex flex-col relative">
           <div className="absolute inset-0 pointer-events-none z-30" aria-hidden="true" style={{ overflow: "hidden" }}>
             <ScrollAwareOverlay child={(sl) => <Playhead scrollLeft={sl} pixelsPerMs={pixelsPerMs} overlayMode />} />
