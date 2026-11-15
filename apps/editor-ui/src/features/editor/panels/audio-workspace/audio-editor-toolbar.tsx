@@ -23,10 +23,13 @@ import {
   Layers,
   X,
   Magnet,
+  Bookmark,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useEngineSelector } from "../../engine";
-import { selectActiveClip, selectSelection, selectAllClips } from "../../engine/selectors";
+import { useEngineDispatch, useEnginePlayhead, useEngineSelector } from "../../engine";
+import { selectActiveClip, selectSelection, selectAllClips, selectFps } from "../../engine/selectors";
+import { setFps, setMarkIn, setMarkOut } from "../../engine/commands";
+import { engineStore, nanoid } from "../../engine/engine-core";
 import { useAudioEditor } from "./audio-editor-store";
 import {
   getRangeContext,
@@ -109,6 +112,11 @@ function OpButton({
 
 export function AudioEditorToolbar() {
   const { state, store } = useAudioEditor();
+  const dispatch = useEngineDispatch();
+  const playhead = useEnginePlayhead();
+  const fps = useEngineSelector(selectFps) || 30;
+  const markIn = useEngineSelector((s: any) => s.ui?.markIn ?? null);
+  const markOut = useEngineSelector((s: any) => s.ui?.markOut ?? null);
   const activeClip = useEngineSelector(selectActiveClip);
   const selection = useEngineSelector(selectSelection);
   const allClips = useEngineSelector(selectAllClips);
