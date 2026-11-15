@@ -859,7 +859,7 @@
    "source": "n8_n9.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-core/src/lumetri.rs:133-146",
+   "file": "video-editor-native/rust/engine/crates/octavius-core/src/lumetri.rs:133-146",
    "kind": "incomplete_clamp_table",
    "text": "let clamps = parse_array(LUMETRI_CLAMPS_JSON); for c in clamps { ... }",
    "impact": "clamp_params only enforces the 38 scalar clamps; the 18 per-channel clamps in TS clampLumetriParams (shadowTint/highlightTint/wheels/correction.color x r,g,b) are never applied, and collect_controls' fallback at :323 gives those 18 UI sliders a (0,200) range instead of (-100,100). color_ops.rs:62 calls clamp_params on every control write. See F-N9-11.",
@@ -867,7 +867,7 @@
    "source": "n8_n9.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-core/src/lumetri.rs:323",
+   "file": "video-editor-native/rust/engine/crates/octavius-core/src/lumetri.rs:323",
    "kind": "hardcoded_fallback_range",
    "text": ".unwrap_or_else(|| (default_min.min(0.0), default_min.max(200.0)))",
    "impact": "Any numeric Lumetri path without a clamp entry silently inherits the range (min(default,0), max(default,200)) instead of failing loudly; for all 18 unlisted paths (default 0) this yields (0,200) and is bound straight to the Slint slider at ui/main.slint:1037-1038. See F-N9-11.",
