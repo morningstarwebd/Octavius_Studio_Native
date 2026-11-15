@@ -1202,7 +1202,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1641",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:1814",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1814",
    "feature": "CLONE_CLIP",
    "source_behavior": "Creates a new lane BELOW the source (insertIndex = sourceIndex + 1, order = source.order + 1), names the lane prefix+(maxNum+1), clones the clip as name+' (copy)' with identical display, clones keyframes, selects the clone.",
    "native_behavior": "`clone_clip` delegates to `clone_clip_into_lane(project, clip_id, \"below\")` \u2014 identical formulas.",
@@ -1219,7 +1219,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1719",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:166",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:166",
    "feature": "LINK_CLIPS",
    "source_behavior": "`if (clipIds.length < 2) return state;` then a single nanoid() groupId applied to every existing clip in clipIds.",
    "native_behavior": "`if clipIds.len() < 2 { return false; }` then `format!(\"link-{}\", uuid::Uuid::new_v4())` applied to every existing clip.",
