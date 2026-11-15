@@ -1644,7 +1644,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2266",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:401",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:401",
    "feature": "SET_CANVAS",
    "source_behavior": "`canvas: { width: payload.width, height: payload.height }` \u2014 arbitrary JS numbers (fractional, negative, huge) are stored verbatim; returns state if the root sequence is missing.",
    "native_behavior": "`SetCanvas { width: u32, height: u32 }` \u2014 fractional or negative widths fail serde deserialization of the whole command; returns false if the root sequence is missing.",
@@ -1661,7 +1661,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2281",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:409",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:409",
    "feature": "SET_FPS",
    "source_behavior": "`const seq = state.sequences[state.rootSequenceId]; if (!seq) return state;` then sets fps.",
    "native_behavior": "`if let Some(seq) = project.sequences.get_mut(...) { seq.fps = fps; } true` \u2014 returns TRUE even when the root sequence is absent.",
