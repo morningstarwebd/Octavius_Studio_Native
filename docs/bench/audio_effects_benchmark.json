@@ -656,12 +656,12 @@
       "kind": "mastering",
       "noise_all_finite": true,
       "noise_rms_db": -15.235267356600213,
-      "render_ms_mean": 3.1889666666666665,
+      "render_ms_mean": 4.164433333333332,
       "silence_max_abs": 5.974234550058907e-17,
       "sine_out_peak_dbfs": -6.020127766050147,
       "sine_out_rms_db": -9.030885702675779,
       "supported": true,
-      "times_rt": 627.1624037044393
+      "times_rt": 480.25741797603524
     },
     {
       "declared_latency_samples": 1024,
