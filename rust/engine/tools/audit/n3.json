@@ -899,7 +899,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2422",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:490",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:490",
       "feature": "SET_CROP_AREA",
       "source_behavior": "ui.cropArea = area (number[] of any length).",
       "native_behavior": "ui.crop_area = area ([f64; 4]) — an array of length != 4 fails deserialization.",
@@ -916,7 +916,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2425",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:494",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:494",
       "feature": "SET_CROP_SRC",
       "source_behavior": "ui.cropSrc = src.",
       "native_behavior": "ui.crop_src = src.",
