@@ -1576,7 +1576,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2244",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:367",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:367",
    "feature": "SET_PLAYBACK_RATE",
    "source_behavior": "`Math.max(0.1, Math.min(4, rate))` \u2014 NaN propagates to NaN.",
    "native_behavior": "`rate.max(0.1).min(4.0)` \u2014 Rust f64::max returns the non-NaN operand, so NaN becomes 0.1.",
@@ -1593,7 +1593,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2249",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:384",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:384",
    "feature": "SET_ZOOM",
    "source_behavior": "`Math.max(0.00005, zoom)` \u2014 no upper bound; NaN propagates.",
    "native_behavior": "`zoom.max(0.00005)` \u2014 no upper bound; NaN becomes 0.00005.",
