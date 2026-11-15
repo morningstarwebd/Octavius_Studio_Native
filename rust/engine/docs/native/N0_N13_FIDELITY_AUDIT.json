@@ -4636,7 +4636,7 @@
   {
    "node": "N8",
    "source_file": "video-editor/src/features/editor/panels/animation-gallery-panel.tsx:21-34 (export const ANIMATIONS)",
-   "native_file": "video-editor-native/crates/octavius-core/src/text_animations_registry.rs (TEXT_GALLERY_ANIMATION_KEYS, TEXT_GALLERY_ANIMATIONS)",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/text_animations_registry.rs (TEXT_GALLERY_ANIMATION_KEYS, TEXT_GALLERY_ANIMATIONS)",
    "feature": "Text gallery animations (12)",
    "source_behavior": "12 AnimKind entries with key/label/category/keyframe/defaultDurationMs/defaultStaggerMs (+ optional direction/loop): slideUp, slideDown, slideLeft, slideRight, popUp, popDown, zoomIn, zoomOut, typewriter, spin, flip, rotation.",
    "native_behavior": "Same 12 keys in the same order, plus per-entry label/category/keyframe/duration/stagger/direction/loop as a 8-tuple.",
