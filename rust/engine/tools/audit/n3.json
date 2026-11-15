@@ -1375,7 +1375,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2618",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:727",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:727",
       "feature": "MOVE_MARKER",
       "source_behavior": "Maps markers, setting timeMs on the matching id.",
       "native_behavior": "Finds the marker and sets time_ms.",
@@ -1392,7 +1392,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2628",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:733",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:733",
       "feature": "CLEAR_MARKERS",
       "source_behavior": "timelineMarkers = [].",
       "native_behavior": "timeline_markers.clear().",
