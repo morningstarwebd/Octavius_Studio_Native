@@ -857,7 +857,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:682",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:696",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:696",
       "feature": "TRIM: origin-anchored recomputation and Shift = full recovery",
       "source_behavior": "startClipTrimDrag captures `const origTrim = { from: clip.trim.from, to: clip.trim.to }` (timeline.tsx:682) and every flush recomputes the absolute target from that origin — right edge `{from: origTrim.from, to: origTrim.to + deltaMs}`, left edge `{from: origTrim.from + deltaMs, to: origTrim.to}` (timeline.tsx:712-713) — so repeated move events are idempotent. The Shift modifier selects a full (hard-bounds) recovery (timeline.slint:405 comment 'shift = full recovery').",
       "native_behavior": "commit_trim takes `origin_trim: TimeRange` and builds new_trim the same way per edge (timeline_ops.rs:711-720), then maps `full_recovery` to TrimRecovery::Full / Soft (timeline_ops.rs:721-725), which selects hard_bounds_ms vs soft_bounds_ms in the reducer (reducer.rs:1186).",
