@@ -83,7 +83,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1275",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:125",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:125",
       "feature": "INSERT_TRACK_ABOVE",
       "source_behavior": "newOrder = source.order - 1; name = prefix+newOrder; insert at indexOf(source) (slice(0,-1) fallback when not found).",
       "native_behavior": "`insert_track_at(project, &sourceTrackId, -1)` -> new_order = src.order + (-1), name = prefix+new_order, insert_index = position or len-1.",
@@ -100,7 +100,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1324",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:128",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:128",
       "feature": "INSERT_TRACK_BELOW",
       "source_behavior": "newOrder = source.order + 1; insertIndex = sourceIndex + 1 (0 when source absent).",
       "native_behavior": "`insert_track_at(project, &sourceTrackId, 1)` -> new_order = src.order + 1, insert_index = position+1 or 0.",
