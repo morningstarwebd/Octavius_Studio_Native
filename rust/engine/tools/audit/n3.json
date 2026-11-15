@@ -865,7 +865,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2394",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:426",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:426",
       "feature": "SET_GLOBAL_GRADING",
       "source_behavior": "`current = state.globalGrading ?? {enabled:true, params:{}}`; `enabled: enabled !== undefined ? enabled : current.enabled`; `params: params ? deepMerge(current.params ?? {}, params) : current.params`.",
       "native_behavior": "`if let Some(v) = enabled { ...enabled = v }`; `if let Some(p) = params { if !p.is_null() { params = deep_merge_value(...) } }`.",
@@ -882,7 +882,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2419",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:486",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:486",
       "feature": "SET_CROP_TARGET",
       "source_behavior": "ui.cropTarget = target (string | null).",
       "native_behavior": "ui.crop_target = target (Option<String>).",
