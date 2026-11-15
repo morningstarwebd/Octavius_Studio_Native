@@ -146,21 +146,29 @@ export function EffectChainList({
     }
   };
 
+  const orderedRowIds = (): string[] =>
+    sections.flatMap((s) => s.rows.map((r) => r.id));
+
+  const selectAfterRemoval = (row: Row) => {
+    const rows = orderedRowIds();
+    const idx = rows.indexOf(row.id);
+    const next = idx >= 0 ? rows[idx + 1] ?? rows[idx - 1] ?? null : rows[0] ?? null;
+    store.setSelectedRackEffectId(next);
+  };
+
   const removeRow = (row: Row) => {
+    selectAfterRemoval(row);
     if (row.scope === "CLIP" && contextClip) {
       dispatch(removeEffect(contextClip.id, row.id));
-      if (audioState.selectedRackEffectId === row.id) store.setSelectedRackEffectId(null);
       return;
     }
     if (row.scope === "RANGE" && contextClip) {
       const attId = row.id.replace(/^range:/, "");
       removeRangeEffect((cmd) => dispatch(cmd), contextClip, attId);
-      if (audioState.selectedRackEffectId === row.id) store.setSelectedRackEffectId(null);
       return;
     }
     if (row.scope === "TRACK" && trackId) {
       removeTrackEffect(trackId, row.id);
-      if (audioState.selectedRackEffectId === row.id) store.setSelectedRackEffectId(null);
     }
   };
 
@@ -269,11 +277,11 @@ export function EffectChainList({
                   if (targetIndex < 0) return;
                   moveRowTo(scope, payload.id, targetIndex);
                 }}
-                onClick={() => store.setSelectedRackEffectId(selected ? null : row.id)}
+                onClick={() => store.setSelectedRackEffectId(row.id)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    store.setSelectedRackEffectId(selected ? null : row.id);
+                    store.setSelectedRackEffectId(row.id);
                   }
                 }}
                 title={row.description ? `${row.description}\nDrag to reorder` : "Drag to reorder"}

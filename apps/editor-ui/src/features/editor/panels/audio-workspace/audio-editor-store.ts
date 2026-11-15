@@ -202,6 +202,16 @@ export function useAudioEditorViewMode(): AudioViewMode {
   );
 }
 
+/** Selective subscription: the unified snap flag (range-select gesture +
+ *  clip/track dragging). The Audio Workspace has ONE snap authority. */
+export function useAudioEditorSnapEnabled(): boolean {
+  return useSyncExternalStore(
+    audioEditorStore.subscribe,
+    () => audioEditorStore.getState().snapEnabled,
+    () => audioEditorStore.getState().snapEnabled,
+  );
+}
+
 /** Selective subscription: the track whose console the workspace shows. */
 export function useAudioEditorSelectedTrackId(): string | null {
   return useSyncExternalStore(

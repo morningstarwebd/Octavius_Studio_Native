@@ -16,6 +16,7 @@ pub mod recording;
 pub mod snap;
 pub mod system;
 pub mod track_forward;
+pub mod transit;
 pub mod vcs;
 
 pub(crate) use ai_cmd::*;
@@ -39,4 +40,5 @@ pub(crate) use recording::{
 pub(crate) use snap::*;
 pub(crate) use system::*;
 pub(crate) use track_forward::*;
+pub(crate) use transit::*;
 pub(crate) use vcs::*;

@@ -23,10 +23,13 @@ import {
   Layers,
   X,
   Magnet,
+  Bookmark,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useEngineSelector } from "../../engine";
-import { selectActiveClip, selectSelection, selectAllClips } from "../../engine/selectors";
+import { useEngineDispatch, useEnginePlayhead, useEngineSelector } from "../../engine";
+import { selectActiveClip, selectSelection, selectAllClips, selectFps } from "../../engine/selectors";
+import { setFps, setMarkIn, setMarkOut } from "../../engine/commands";
+import { engineStore, nanoid } from "../../engine/engine-core";
 import { useAudioEditor } from "./audio-editor-store";
 import {
   getRangeContext,
@@ -109,6 +112,11 @@ function OpButton({
 
 export function AudioEditorToolbar() {
   const { state, store } = useAudioEditor();
+  const dispatch = useEngineDispatch();
+  const playhead = useEnginePlayhead();
+  const fps = useEngineSelector(selectFps) || 30;
+  const markIn = useEngineSelector((s: any) => s.ui?.markIn ?? null);
+  const markOut = useEngineSelector((s: any) => s.ui?.markOut ?? null);
   const activeClip = useEngineSelector(selectActiveClip);
   const selection = useEngineSelector(selectSelection);
   const allClips = useEngineSelector(selectAllClips);
@@ -148,10 +156,29 @@ export function AudioEditorToolbar() {
     applyEffectToRange("normalize", params);
   }, []);
 
-  const spectralHint =
-    state.spectralSelection != null
-      ? ` · ${Math.round(state.spectralSelection.lowHz)}–${Math.round(state.spectralSelection.highHz)} Hz`
-      : "";
+  const addMarker = useCallback(() => {
+    dispatch({
+      type: "ADD_MARKER",
+      payload: {
+        marker: {
+          id: nanoid(),
+          timeMs: engineStore.getState().ui?.playheadTime ?? 0,
+          label: `Marker ${Date.now()}`,
+          color: "color4",
+          type: "sequence",
+        },
+      },
+    });
+  }, [dispatch]);
+
+  // Toggle semantics identical to the main timeline header: set is a
+  // toggle-off (restore "unset"), unset is a set at the playhead.
+  const toggleMarkIn = useCallback(() => {
+    dispatch(setMarkIn(markIn != null ? null : playhead));
+  }, [dispatch, markIn, playhead]);
+  const toggleMarkOut = useCallback(() => {
+    dispatch(setMarkOut(markOut != null ? null : playhead));
+  }, [dispatch, markOut, playhead]);
 
   return (
     <div className="h-9 flex-none flex items-center gap-1.5 px-2 border-b border-border/40 bg-[#0E1015] select-none overflow-x-auto scrollbar-none">
@@ -211,6 +238,57 @@ export function AudioEditorToolbar() {
         <OpButton onClick={() => loopRange()} disabled={!rangeActive} title="Loop the selected range for audition">Loop</OpButton>
       </div>
 
+      <div className="w-px h-5 bg-white/8 flex-none" />
+
+      {/* Markers + frame grid (preserved from the main timeline header) */}
+      <div className="flex items-center gap-0.5 flex-none">
+        <button
+          type="button"
+          onClick={addMarker}
+          title="Add marker at the playhead"
+          className="h-7 w-7 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-white/5"
+        >
+          <Bookmark className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={toggleMarkIn}
+          title={markIn != null ? "Clear mark-in" : "Mark in at the playhead"}
+          className={cn(
+            "h-7 w-6 rounded flex items-center justify-center font-mono text-[13px] border transition-colors",
+            markIn != null
+              ? "text-[#A78BFA] border-[#A78BFA]/40 bg-[#A78BFA]/15"
+              : "text-muted-foreground hover:text-foreground border-transparent hover:bg-white/5",
+          )}
+        >
+          [
+        </button>
+        <button
+          type="button"
+          onClick={toggleMarkOut}
+          title={markOut != null ? "Clear mark-out" : "Mark out at the playhead"}
+          className={cn(
+            "h-7 w-6 rounded flex items-center justify-center font-mono text-[13px] border transition-colors",
+            markOut != null
+              ? "text-[#A78BFA] border-[#A78BFA]/40 bg-[#A78BFA]/15"
+              : "text-muted-foreground hover:text-foreground border-transparent hover:bg-white/5",
+          )}
+        >
+          ]
+        </button>
+        <select
+          value={fps}
+          onChange={(e) => dispatch(setFps(Number(e.target.value)))}
+          title="Frame grid — timecode resolution and frame snapping"
+          aria-label="Frame grid"
+          className="ml-0.5 h-6 bg-[#171920] border border-white/10 rounded px-1 font-mono text-[10px] text-foreground/85 focus:outline-none tabular-nums"
+        >
+          {[24, 25, 30, 50, 60].map((f) => (
+            <option key={f} value={f}>{f} fps</option>
+          ))}
+        </select>
+      </div>
+
       <div className="flex-1 min-w-3" />
 
       {/* Selection readout */}
@@ -260,11 +338,7 @@ export function AudioEditorToolbar() {
             <X className="w-3 h-3" />
           </button>
         </div>
-      ) : (
-        <span className="text-[9px] text-muted-foreground/60 whitespace-nowrap hidden md:block">
-          Drag on a clip to select a range{spectralHint} · double-click a clip to select it all
-        </span>
-      )}
+      ) : null}
     </div>
   );
 }

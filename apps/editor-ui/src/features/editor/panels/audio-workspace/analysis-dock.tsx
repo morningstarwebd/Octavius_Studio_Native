@@ -265,7 +265,7 @@ export function AnalysisDock({ defaultTab = "monitoring" }: { defaultTab?: Analy
               {spectrumMode === "live" ? (
                 <SpectrumBars values={live.spectrum} binHz={live.spectrumBinHz} placeholder={clipId ? "LIVE TAP · WAITING FOR PLAYBACK" : "NO CLIP SELECTED"} />
               ) : (
-                <SpectrumBars values={offline.report?.spectrum?.magnitudeDb ?? null} binHz={offline.report?.spectrum?.binHz ?? null} placeholder={offline.busy ? "MEASURING…" : offline.error ?? "NO OFFLINE SPECTRUM"} />
+                <SpectrumBars values={offline.report?.spectrum?.magnitudeDb ?? null} binHz={offline.report?.spectrum?.binHz ?? null} placeholder={offline.busy ? "MEASURING…" : offline.error ?? (nativePath ? "NO SPECTRUM DATA" : "NO NATIVE ASSET")} />
               )}
             </div>
             <p className="text-[7px] text-muted-foreground/55 flex-none">

@@ -64,6 +64,9 @@ export interface AudioFxCardProps {
 	presentation?: FxCardPresentation;
 	/** Knob size for the rotary presentation. */
 	rotarySize?: RotarySize;
+	/** Hide the stopwatch entirely (range-FX scope — the engine does not
+	 *  honor range-effect automation lanes). Default true. */
+	automation?: boolean;
 }
 
 export const AudioFxCard: React.FC<AudioFxCardProps> = ({
@@ -84,6 +87,7 @@ export const AudioFxCard: React.FC<AudioFxCardProps> = ({
 	onCopy,
 	presentation = "sliders",
 	rotarySize = "compact",
+	automation = true,
 }) => {
 	const [collapsed, setCollapsed] = useState(false);
 	const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -111,6 +115,7 @@ export const AudioFxCard: React.FC<AudioFxCardProps> = ({
 			presentation={presentation}
 			rotarySize={rotarySize}
 			kf={kf}
+			automation={automation}
 			onParamChange={onParamChange}
 			onGestureBegin={onGestureBegin}
 			onGestureEnd={onGestureEnd}

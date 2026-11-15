@@ -89,10 +89,10 @@ export function ConsoleLimiter({ trackId }: { trackId: string | null }) {
         >
           ◉
         </button>
-        <span className="text-[10px] font-bold text-foreground/90 truncate">Limiter</span>
+        <span className="text-[9px] font-bold text-foreground/90 whitespace-nowrap">Limiter</span>
         <div className="ml-auto flex-none flex items-center gap-1" title={`Gain reduction ${grMag.toFixed(1)} dB`}>
-          <span className="text-[6.5px] uppercase tracking-wider text-muted-foreground/60">GR</span>
-          <div className="w-12 h-2 rounded-sm bg-white/5 overflow-hidden">
+          <span className="text-[6px] uppercase tracking-wider text-muted-foreground/60">GR</span>
+          <div className="w-8 h-2 rounded-sm bg-white/5 overflow-hidden">
             <div
               className={cn(
                 "h-full transition-[width] duration-75",
@@ -101,7 +101,7 @@ export function ConsoleLimiter({ trackId }: { trackId: string | null }) {
               style={{ width: `${grPct}%` }}
             />
           </div>
-          <span className="text-[7px] font-mono text-foreground/75 w-7 text-right tabular-nums">
+          <span className="text-[7px] font-mono text-foreground/75 w-6 text-right tabular-nums">
             {grMag.toFixed(1)}
           </span>
         </div>

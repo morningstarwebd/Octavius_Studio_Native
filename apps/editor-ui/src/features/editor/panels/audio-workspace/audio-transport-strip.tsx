@@ -15,6 +15,7 @@ import {
   Pause,
   Square,
   SkipBack,
+  SkipForward,
   Repeat,
   ZoomIn,
   ZoomOut,
@@ -23,7 +24,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useEngineDispatch, useEngineSelector, useEnginePlayhead, useEngineDuration } from "../../engine";
 import { setPlaying, setPlayhead, setZoom } from "../../engine/commands";
-import { selectFps, selectZoom } from "../../engine/selectors";
+import { selectFps, selectZoom, selectNaturalEndMs } from "../../engine/selectors";
 import { fitZoom, ZOOM_MIN, ZOOM_MAX, zoomToPixelsPerMs } from "../../engine/time-scale";
 import { useAudioEditor } from "./audio-editor-store";
 
@@ -50,6 +51,7 @@ export function AudioTransportStrip() {
   const fps = useEngineSelector(selectFps) || 30;
   const zoom = useEngineSelector(selectZoom);
   const isPlaying = useEngineSelector((s: any) => s.ui?.isPlaying ?? false);
+  const naturalEnd = useEngineSelector(selectNaturalEndMs);
   const { state: audioState, store: audioStore } = useAudioEditor();
   const pixelsPerMs = zoomToPixelsPerMs(zoom);
 
@@ -78,6 +80,14 @@ export function AudioTransportStrip() {
           className="w-8 h-8 rounded-full flex items-center justify-center bg-[#A78BFA] text-[#0B0B0E] hover:bg-[#C4B5FD] transition-colors"
         >
           {isPlaying ? <Pause className="w-4 h-4" fill="currentColor" /> : <Play className="w-4 h-4 ml-0.5" fill="currentColor" />}
+        </button>
+        <button
+          type="button"
+          title="Go to end"
+          onClick={() => dispatch(setPlayhead(naturalEnd || duration || 0))}
+          className="w-7 h-7 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-white/5"
+        >
+          <SkipForward className="w-3.5 h-3.5" fill="currentColor" />
         </button>
         <button
           type="button"
