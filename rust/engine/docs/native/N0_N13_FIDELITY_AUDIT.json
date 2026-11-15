@@ -5401,7 +5401,7 @@
   {
    "node": "N11",
    "source_file": "video-editor/src/features/editor/render/mask-geometry.ts:22 (SEGMENTS_PER_CURVE = 32)",
-   "native_file": "video-editor-native/crates/octavius-core/src/masks.rs:25",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/masks.rs:25",
    "feature": "Mask curve flattening",
    "source_behavior": "SEGMENTS_PER_CURVE = 32; custom polygons are normalised then flattened with that many segments per curve.",
    "native_behavior": "SEGMENTS_PER_CURVE: usize = 32, used at masks.rs:78 in the same flatten call.",
