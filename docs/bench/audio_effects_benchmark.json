@@ -611,12 +611,12 @@
       "kind": "binauralizer",
       "noise_all_finite": true,
       "noise_rms_db": -20.942026317127844,
-      "render_ms_mean": 2.284366666666666,
+      "render_ms_mean": 6.972700000000001,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -6.6329606783560315,
       "sine_out_rms_db": -9.64324373107866,
       "supported": true,
-      "times_rt": 875.5161897535423
+      "times_rt": 286.83293415749995
     },
     {
       "declared_latency_samples": 0,
