@@ -7058,6 +7058,260 @@ dependencies = [
 ]
 
 [[package]]
+name = "transit-au-host"
+version = "0.7.2"
+dependencies = [
+ "log",
+ "serde",
+ "thiserror 2.0.20",
+ "transit-dsp",
+]
+
+[[package]]
+name = "transit-audio-backend"
+version = "0.7.2"
+
+[[package]]
+name = "transit-audio-io"
+version = "0.7.2"
+dependencies = [
+ "log",
+ "serde",
+ "symphonia",
+ "thiserror 2.0.20",
+ "transit-opus",
+]
+
+[[package]]
+name = "transit-audio-wasapi"
+version = "0.7.2"
+dependencies = [
+ "log",
+ "transit-audio-backend",
+ "transit-rt",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
+name = "transit-clap-host"
+version = "0.7.2"
+dependencies = [
+ "clap-sys",
+ "libloading 0.8.9",
+ "log",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "transit-dsp",
+ "transit-rt",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "transit-dsp"
+version = "0.7.2"
+dependencies = [
+ "log",
+ "rtrb",
+ "rustfft",
+ "serde",
+ "transit-granular",
+ "transit-instrument-core",
+ "transit-macro-osc",
+ "transit-modal-voice",
+ "transit-modulator",
+ "transit-parametric-eq",
+ "transit-random-sequencer",
+ "transit-resonator",
+ "transit-sampler-core",
+ "transit-texture",
+]
+
+[[package]]
+name = "transit-engine"
+version = "0.7.2"
+dependencies = [
+ "craft-docpath",
+ "flate2",
+ "log",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "transit-au-host",
+ "transit-audio-io",
+ "transit-clap-host",
+ "transit-dsp",
+ "transit-midi",
+ "transit-mix",
+ "transit-model",
+ "transit-plugin-host",
+ "transit-rt",
+ "transit-time",
+ "transit-vst3-host",
+ "zip 9.6.0",
+]
+
+[[package]]
+name = "transit-granular"
+version = "0.7.2"
+
+[[package]]
+name = "transit-instrument-core"
+version = "0.7.2"
+dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "transit-macro-osc"
+version = "0.7.2"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
+name = "transit-math"
+version = "0.7.2"
+dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "transit-midi"
+version = "0.7.2"
+dependencies = [
+ "serde",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "transit-mix"
+version = "0.7.2"
+dependencies = [
+ "log",
+ "rayon",
+ "transit-au-host",
+ "transit-audio-io",
+ "transit-clap-host",
+ "transit-dsp",
+ "transit-midi",
+ "transit-model",
+ "transit-rt",
+ "transit-time",
+ "transit-vst3-host",
+]
+
+[[package]]
+name = "transit-modal-voice"
+version = "0.7.2"
+dependencies = [
+ "transit-resonator",
+]
+
+[[package]]
+name = "transit-model"
+version = "0.7.2"
+dependencies = [
+ "log",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "transit-audio-io",
+ "transit-math",
+ "transit-midi",
+ "transit-time",
+]
+
+[[package]]
+name = "transit-modulator"
+version = "0.7.2"
+
+[[package]]
+name = "transit-opus"
+version = "0.7.2"
+dependencies = [
+ "cc",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "transit-parametric-eq"
+version = "0.7.2"
+dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "transit-plugin-host"
+version = "0.7.2"
+dependencies = [
+ "log",
+ "transit-clap-host",
+ "transit-dsp",
+ "transit-rt",
+ "transit-vst3-host",
+]
+
+[[package]]
+name = "transit-random-sequencer"
+version = "0.7.2"
+
+[[package]]
+name = "transit-resonator"
+version = "0.7.2"
+
+[[package]]
+name = "transit-rt"
+version = "0.7.2"
+dependencies = [
+ "libc",
+ "log",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "windows-sys 0.61.2",
+ "x11rb",
+]
+
+[[package]]
+name = "transit-sampler-core"
+version = "0.7.2"
+dependencies = [
+ "libm",
+ "transit-instrument-core",
+]
+
+[[package]]
+name = "transit-texture"
+version = "0.7.2"
+
+[[package]]
+name = "transit-time"
+version = "0.7.2"
+dependencies = [
+ "serde",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "transit-vst3-host"
+version = "0.7.2"
+dependencies = [
+ "libloading 0.8.9",
+ "log",
+ "objc2",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "transit-dsp",
+ "transit-rt",
+ "vst3",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "transpose"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7118,6 +7372,12 @@ dependencies = [
  "thiserror 1.0.69",
  "utf-8",
 ]
+
+[[package]]
+name = "typed-path"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
 
 [[package]]
 name = "typeid"
