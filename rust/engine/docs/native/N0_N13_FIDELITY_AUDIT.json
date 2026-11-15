@@ -4347,7 +4347,7 @@
   {
    "node": "N6",
    "source_file": "video-editor/src/features/editor/panels/effects-tab.tsx:254 (`if (isEffectDisabled(effect.kind)) return;`), data/video-effects.ts:1701-1707 (DISABLED_EFFECT_KINDS derived from categories)",
-   "native_file": "crates/octavius-core/src/effects.rs is_effect_disabled + effects_registry.rs disabled_category; apps/desktop/src/lib.rs effects panel apply gate",
+   "native_file": "rust/engine/crates/octavius-core/src/effects.rs is_effect_disabled + effects_registry.rs disabled_category; apps/desktop/src/lib.rs effects panel apply gate",
    "feature": "Disabled-category gate location (panel vs reducer/engine)",
    "source_behavior": "Gate lives in the panel only: the reducer still applies disabled kinds so old projects keep rendering ('the gate lives in the panel, never the reducer').",
    "native_behavior": "Identical: the panel refuses to apply, the engine evaluates and renders the kind normally. effect_chain.rs:188-212 asserts the panel gate (fi-blur-fx, lens-distortion, posterize disabled; gaussian-blur not).",
