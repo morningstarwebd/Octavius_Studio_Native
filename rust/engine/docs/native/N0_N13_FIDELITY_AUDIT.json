@@ -1100,7 +1100,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1324",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:128",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:128",
    "feature": "INSERT_TRACK_BELOW",
    "source_behavior": "newOrder = source.order + 1; insertIndex = sourceIndex + 1 (0 when source absent).",
    "native_behavior": "`insert_track_at(project, &sourceTrackId, 1)` -> new_order = src.order + 1, insert_index = position+1 or 0.",
@@ -1117,7 +1117,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1374",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:1810",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1810",
    "feature": "CLONE_CLIP_TO_NEW_LANE",
    "source_behavior": "maxNum = highest numeric suffix among tracks whose name startsWith(prefix); new lane name = prefix+(maxNum+1); order = source.order -/+ 1; insert above/below; clone carries a new id, name+' (copy)', same display; keyframes cloned; selection = [cloneId].",
    "native_behavior": "clone_clip_into_lane() computes the same prefix/max-number/order/insert-index, clones the clip, clones keyframes via clone_keyframe_value, sets selection = vec![clone_id].",
