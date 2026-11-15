@@ -795,7 +795,7 @@
    "source": "n6_n7.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-playback/src/scene.rs:414-436",
+   "file": "video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:414-436",
    "kind": "state-only-parameter",
    "text": "SnapshotTransition { id, kind, outgoing_clip_id, incoming_clip_id, duration_ms, easing, params, resolved_controls, alignment, placement }  // no `reverse`",
    "impact": "Transition.reverse is stored and undo-tracked but never bridged; ner_snapshot::Transition (snapshot/src/project_state.rs:94-111) has no field for it, so the value TS writes (native-export-adapter.ts:519) is dropped on deserialization.",
@@ -811,7 +811,7 @@
    "source": "n6_n7.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-playback/src/transition_chain.rs:181-184",
+   "file": "video-editor-native/rust/engine/crates/octavius-playback/src/transition_chain.rs:181-184",
    "kind": "tolerance-masks-defect",
    "text": "assert!((ep - 0.156).abs() < 0.03, \"ease-in-out(0.25) lags linear: {ep}\")",
    "impact": "Native ease-in-out(0.25) is ~0.1291 (cubic-bezier) while the assertion target 0.156 is the TS smoothstep value; the 0.03 tolerance (vs a 0.027 gap) makes the test pass and hides the divergence.",
