@@ -2,33 +2,46 @@
 
 /**
  * inspector-effect-tab.tsx — Effect tab of the inspector.
- * Full rotary parameter surface for the selected chain effect (clip FX,
- * range FX or track FX), reusing the expanded editor + registry + keyframe
- * system. The detail binds the SAME instance the rack and console bind —
- * one canonical parameter identity, no shadow state.
  *
- * Keyframe owner: clip/range effects are clip-local under the clip id;
- * track effects are absolute timeline ms under `track:{trackId}`.
+ * The selected chain effect is rendered through the SAME `AudioFxCard` the
+ * Edit workspace uses (name + Fx badge, expand/collapse, bypass, per-row
+ * reset, preset field, parameter rows, one undo entry per gesture) for all
+ * three scopes — clip FX, range FX (attachment) and track FX (chain slot).
+ * The detail binds the SAME instance the rack and console bind — one
+ * canonical parameter identity, no shadow state.
+ *
+ * Keyframe owner: clip FX → the clip (clip-local ms, exactly like the Edit
+ * workspace); track FX → `track:{trackId}` (absolute timeline ms, the same
+ * lanes the native track chain plays); range FX → automation is hidden
+ * because the engine applies range attachments statically (showing a
+ * stopwatch there would fake a record path that does not exist).
+ *
+ * Context menu: clip scope reuses the Edit workspace's EffectContextMenu
+ * (cut/copy/paste via the shared effect clipboard). Track/range scope
+ * offer only operations the engine actually implements for that scope
+ * (Reset to defaults, Remove) — no cross-scope cut/paste that would leak
+ * or mutate another scope.
  */
 
-import React from "react";
-import { Trash2 } from "lucide-react";
+import React, { useCallback } from "react";
+import { Trash2, RotateCcw } from "lucide-react";
 import type { AppliedEffect } from "../../data/video-effects";
 import {
   getAudioEffectDef,
   getAvailableChainableAudioEffects,
 } from "../../data/audio-effects";
 import { getAudioPresets } from "../../data/audio-presets";
-import { toggleEffect } from "../../engine/commands";
+import { toggleEffect, removeEffect } from "../../engine/commands";
 import {
   removeRangeEffect,
   toggleRangeEffect,
   updateRangeEffectParams,
   getClipRangeEffects,
 } from "../../engine/range-effects";
-import { syncAudioEffectParam } from "../../bridge/audio-param-sync";
+import { syncAudioEffectParam, syncTrackEffectParam } from "../../bridge/audio-param-sync";
 import {
   setTrackEffectParam,
+  setTrackEffectParams,
   toggleTrackEffect,
 } from "../../engine/audio-track-ops";
 import {
@@ -36,8 +49,11 @@ import {
   clearPreset,
   type PresetApplyScope,
 } from "../../engine/apply-audio-preset";
-import { AudioEffectExpandedEditor } from "../components/audio-fx/audio-effect-expanded-editor";
-import { PresetField } from "../components/audio-fx/primitives";
+import { useEffectParamKeyframes } from "../components/effect-keyframe-control";
+import AudioFxCard from "../components/audio-fx/AudioFxCard";
+import { useEffectParamCoalescedGesture } from "../effect-controls-panel";
+import { EffectContextMenu } from "../components/effect-context-menu";
+import { useEffectClipboard } from "../../hooks/use-effect-clipboard";
 import type { Clip, EditorCommand } from "../../engine/engine-core";
 
 export type InspectorEffectTarget =
