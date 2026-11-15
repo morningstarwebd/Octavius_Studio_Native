@@ -4126,7 +4126,7 @@
   {
    "node": "N6",
    "source_file": "video-editor/src/features/editor/data/video-effects.ts:1687-1697 (VIDEO_EFFECTS array), :1678-1685 (DISABLED_EFFECT_CATEGORIES)",
-   "native_file": "video-editor-native/crates/octavius-core/src/effects_registry.rs:3242-3289 (VIDEO_EFFECTS array), :12-3239 (CTL_/DEF_ blocks)",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/effects_registry.rs:3242-3289 (VIDEO_EFFECTS array), :12-3239 (CTL_/DEF_ blocks)",
    "feature": "Effect registry transcription (id, kind, name, category, description, disabled-category flag, controls, order)",
    "source_behavior": "46 definitions in VIDEO_EFFECTS; disabled categories = {film-impact-essential, film-impact-lights, film-impact-motion, film-impact-tools, distort, stylize}; DISABLED_EFFECT_KINDS derived from VIDEO_EFFECTS.filter(category in DISABLED_EFFECT_CATEGORIES) => 28 disabled kinds, 18 applicable.",
    "native_behavior": "46 definitions; per-def `disabled_category: bool` mirrors the category gate; same array order; VIDEO_EFFECTS: &[&VideoEffectDef] with 46 entries.",
