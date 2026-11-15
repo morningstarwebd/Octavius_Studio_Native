@@ -295,9 +295,9 @@ export function EffectInspector({
     if (clipEffect && clip) {
       dispatch(toggleEffect(clip.id, clipEffect.id, clipEffect.enabled === false));
     }
-  };
+  }, [isTrack, trackId, isRange, rangeEffect, clipEffect, clip, dispatch, enabled, target.effect.id]);
 
-  // Shared preset path (engine/apply-audio-preset) — one binding for all scopes.
+  // Shared preset path — one binding for all scopes.
   const presetScope: PresetApplyScope | null = isTrack && trackId
     ? { scope: "track", trackId, effect: pseudoEffect }
     : isRange && rangeEffect && clip
@@ -305,9 +305,9 @@ export function EffectInspector({
       : clipEffect && clip
         ? { scope: "clip", clip, effect: pseudoEffect }
         : null;
-  const presets = getAudioPresets(def.kind);
+  const presets = def ? getAudioPresets(def.kind) : [];
   const appliedPresetId =
-    typeof params.__preset === "string" ? (params.__preset as string) : "";
+    typeof pseudoEffect.params?.__preset === "string" ? (pseudoEffect.params.__preset as string) : "";
   const appliedPreset = presets.find((p) => p.id === appliedPresetId);
 
   const scopeLine = isTrack
