@@ -217,7 +217,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/subsystems/snap-engine.ts:151",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:170",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:170",
       "feature": "SNAP: clampToCollision",
       "source_behavior": "For each same-track neighbor that would overlap: pushRight=c.display.to, pushLeft=c.display.from-clipDurationMs; if Math.abs(pos-pushRight) <= Math.abs(pos-pushLeft) then pos=Math.max(pos,pushRight) else pos=Math.min(pos,pushLeft). Return Math.max(0, pos).",
       "native_behavior": "Identical, including the `<=` tie-break toward push-right and the final pos.max(0.0) (timeline_ops.rs:170-193).",
@@ -233,7 +233,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/subsystems/snap-engine.ts:215",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:197",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:197",
       "feature": "SNAP: magneticSnap steps 1-5 (nearest boundary, hysteresis, hard lock, quadratic pull, final clamp)",
       "source_behavior": "Nearest boundary over (2 moving edges x 2 boundaries per neighbour) with strict `<` tie-break, then playhead if snapToPlayhead; magneticThreshold=20/ppm, lock=2/ppm, unlock=6/ppm; if nearestDist>magnetic -> hysteresis-maintain or clear-lock + collision clamp; if locked and dist>unlock -> clear; if nearestDist<=lock -> hard lock; else quadratic pull force=(1-t)^2, t=nearestDist/magnetic; final clampToCollision.",
       "native_behavior": "Same five steps, same thresholds, same strict `<` in the nearest search, same `<=` for lock and `<=` for unlock, same quadratic (1-t)^2 pull, same final clamp (timeline_ops.rs:197-390).",
