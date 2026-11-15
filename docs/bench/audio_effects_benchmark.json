@@ -311,12 +311,12 @@
       "kind": "phaser",
       "noise_all_finite": true,
       "noise_rms_db": -15.995391212159314,
-      "render_ms_mean": 32.421166666666664,
+      "render_ms_mean": 109.31096666666666,
       "silence_max_abs": 1.4292509697168943e-17,
       "sine_out_peak_dbfs": -5.947485541863565,
       "sine_out_rms_db": -12.902351910674417,
       "supported": true,
-      "times_rt": 61.68809471178808
+      "times_rt": 18.296425884685558
     },
     {
       "declared_latency_samples": 0,
@@ -326,12 +326,12 @@
       "kind": "multitap-delay",
       "noise_all_finite": true,
       "noise_rms_db": -19.884958058712726,
-      "render_ms_mean": 10.923666666666666,
+      "render_ms_mean": 62.98373333333333,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -4.866960804398534,
       "sine_out_rms_db": -9.031097794560637,
       "supported": true,
-      "times_rt": 183.08870647828874
+      "times_rt": 31.75423072200653
     },
     {
       "declared_latency_samples": 0,
