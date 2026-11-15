@@ -643,7 +643,7 @@
    "source": "n5.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-playback/src/scene.rs:431",
+   "file": "video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:431",
    "kind": "silent default",
    "text": "resolved_controls: t.params.clone(),",
    "impact": "Transition shader defaults (TS resolveParameters) are never merged; the runtime silently falls back to raw params when resolved_controls is empty.",
@@ -651,7 +651,7 @@
    "source": "n5.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-playback/src/frame_cache.rs:1-41",
+   "file": "video-editor-native/rust/engine/crates/octavius-playback/src/frame_cache.rs:1-41",
    "kind": "dead code",
    "text": "pub mod frame_cache; (lib.rs:20) is the only reference in the workspace",
    "impact": "CacheTier/FrameCache/tier_at/invalidate_from are unreachable; the preview-cache subsystem they port has no native behaviour, so the TS cached-playback path (and its mark loop) is silently absent.",
