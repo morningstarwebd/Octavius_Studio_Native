@@ -131,12 +131,12 @@
       "kind": "limiter",
       "noise_all_finite": true,
       "noise_rms_db": -15.235267499504442,
-      "render_ms_mean": 1.2819666666666665,
+      "render_ms_mean": 6.477899999999999,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -6.020599913279624,
       "sine_out_rms_db": -9.030899887458505,
       "supported": true,
-      "times_rt": 1560.1029667958087
+      "times_rt": 308.74203059633527
     },
     {
       "declared_latency_samples": 0,
@@ -146,12 +146,12 @@
       "kind": "noise-gate",
       "noise_all_finite": true,
       "noise_rms_db": -15.251390198053432,
-      "render_ms_mean": 1.5837666666666665,
+      "render_ms_mean": 4.572833333333334,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -6.020662039825778,
       "sine_out_rms_db": -9.047276701260188,
       "supported": true,
-      "times_rt": 1262.812282954139
+      "times_rt": 437.3656011954659
     },
     {
       "declared_latency_samples": 0,
