@@ -2290,7 +2290,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2595",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:691",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:691",
    "feature": "SET_BACKGROUND",
    "source_behavior": "background = payload.background.",
    "native_behavior": "project.background = background.",
@@ -2307,7 +2307,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2598",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:695",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:695",
    "feature": "SET_VIEW_TIMELINE",
    "source_behavior": "viewTimeline = visible.",
    "native_behavior": "view_timeline = visible.",
