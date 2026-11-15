@@ -505,7 +505,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:1818",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1818",
       "feature": "LINKED A/V: SPLIT_CLIP link-group split + keyframe partition",
       "source_behavior": "Splitting a clip also splits its linked siblings at the same time, and partitions keyframe tracks so each half keeps the keyframes on its side (interpolating at the cut).",
       "native_behavior": "split_clip (reducer.rs:1818-1899) splits the link group and partitions keyframe tracks via partition_keyframe_value (reducer.rs:1612+).",
@@ -521,7 +521,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:1099",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:525",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:525",
       "feature": "SPLIT/RAZOR: frame-snapped cut point",
       "source_behavior": "const frame = Math.round((cursorMs/1000)*fps); const frameMs = (frame/fps)*1000; reject if frameMs < clip.display.from || frameMs >= clip.display.to; then splitClip(clipId, frameMs).",
       "native_behavior": "razor_split_at (timeline_ops.rs:525) frame-snaps the cursor, applies the same half-open [from, to) containment test, then dispatches SplitClip.",
