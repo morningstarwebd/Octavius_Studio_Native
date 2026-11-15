@@ -2086,7 +2086,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2515",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:625",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:625",
    "feature": "ADD_FOLDER",
    "source_behavior": "`[...(state.folders ?? []), folder]` \u2014 APPEND.",
    "native_behavior": "`project.folders.push(folder)` \u2014 APPEND.",
@@ -2103,7 +2103,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2518",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:629",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:629",
    "feature": "REMOVE_FOLDER",
    "source_behavior": "Filters the folder out and maps uploads with folderId === id to folderId undefined.",
    "native_behavior": "`retain(f.id != id)` and sets `u.folder_id = None` for uploads whose folder_id == id.",
