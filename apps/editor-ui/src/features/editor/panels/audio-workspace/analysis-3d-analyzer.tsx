@@ -221,6 +221,12 @@ export function Analyzer3DModule({ clipId }: { clipId: string | null }) {
         ctx.lineTo(sx[cell.i01], sy[cell.i01]);
         ctx.closePath();
         ctx.fill();
+        // Stroke the same path in the fill color — kills the hairline seams
+        // between quads on high-DPR displays without changing the shading.
+        ctx.strokeStyle = fill;
+        ctx.lineWidth = 0.75;
+        ctx.stroke();
+        ctx.lineWidth = 1;
       }
       // Wireframe crest lines (sparse, for legibility)
       ctx.strokeStyle = "rgba(255,255,255,0.10)";
