@@ -1270,7 +1270,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1823",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:899",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:899",
    "feature": "UNMERGE_CLIP",
    "source_behavior": "Requires isMerged && mergedClipData && no appliedEffects; restores children shallow-copied, splices childIds at the index of the first child, selection = childIds.",
    "native_behavior": "Same guards plus an extra `Some(children) if !children.is_empty()` guard; inserts each child at insert_idx+offset; selection = child ids.",
@@ -1287,7 +1287,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1866",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:2019",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:2019",
    "feature": "MOVE_CLIP",
    "source_behavior": "Validates target track group via getTrackGroup(target) + validateClipMoveToTrack; preserves duration; sets display {from:newStart, to:newStart+dur}; on track change moves the id from old.clipIds to new.clipIds; does NOT shift linked siblings.",
    "native_behavior": "move_clip() validates `validate_clip_move_to_track(&src.clip_type, &target.group)`; same duration preservation; same clipIds move; same no-linked-fan-out.",
