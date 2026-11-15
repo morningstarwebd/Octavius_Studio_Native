@@ -409,7 +409,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/ripple-delete/scope.ts:1",
-      "native_file": "video-editor-native/crates/octavius-core/src/ripple_delete.rs:1",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:1",
       "feature": "RIPPLE DELETE: scope resolution + linked-sync implicit tracks + retained segments",
       "source_behavior": "resolveScope picks all-unlocked or selected-tracks; linked relationships add implicit tracks to the affected set; getRetainedSegments rebuilds each affected track's clip list from the normalized intervals.",
       "native_behavior": "resolve_scope / get_retained_segments / normalize_intervals reproduce these, and re_link_split_groups + partition_keyframe_tracks handle the split-group and keyframe cases.",
@@ -425,7 +425,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/ripple-delete/ui-state.ts:1",
-      "native_file": "video-editor-native/crates/octavius-core/src/ripple_delete.rs:1",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:1",
       "feature": "RIPPLE DELETE: playhead/marker deltas and selection remap",
       "source_behavior": "After a ripple, the playhead and every marker to the right of the deleted region shift left by the removed duration; the selection is remapped onto the surviving/new clip ids.",
       "native_behavior": "apply_ripple_delete_plan applies the same playhead/marker deltas and rebuilds the selection from the plan.",
