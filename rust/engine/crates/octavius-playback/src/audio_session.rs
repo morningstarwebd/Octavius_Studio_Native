@@ -297,6 +297,7 @@ impl SharedIo {
             plan: Mutex::new(None),
             plan_ready: AtomicBool::new(false),
             live_latency_frames: AtomicU64::new(0),
+            device_status: AtomicU8::new(0),
             alc_max_latency_frames: AtomicU64::new(0),
             swaps_adopted: AtomicU64::new(0),
             last_swap_frame: AtomicU64::new(u64::MAX),
@@ -730,6 +731,11 @@ pub struct StreamStats {
     pub active_effects: usize,
     /// HUD: whether the transport was auto-paused due to an underrun burst.
     pub underrun_autopaused: bool,
+    /// Device lifecycle reported by the audio thread / cpal error callback:
+    /// 0 = no device open yet, 1 = stream open, 2 = open failed,
+    /// 3 = stream error. Lets the UI distinguish silent-ambient playback from
+    /// an actually failed device instead of hanging on silence.
+    pub device_status: u8,
 }
 
 /// Transport commands to the dedicated audio thread that owns the `!Send` cpal
