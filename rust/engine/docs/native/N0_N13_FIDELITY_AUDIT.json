@@ -3956,7 +3956,7 @@
   {
    "node": "N5",
    "source_file": "video-editor/src/features/editor/render/shared/evaluation-input.ts:121-124",
-   "native_file": "video-editor-native/crates/octavius-playback/src/scene.rs:346",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:346",
    "feature": "project_to_state: track order",
    "source_behavior": "LiveEvaluationInput.getTrackOrder returns the index in the order-sorted array (`new Map(tracks.map((t, i) => [t.id, i]))`), whereas the export snapshot writer emits the raw value `order: t.order` (snapshot.ts:79).",
    "native_behavior": "scene.rs:346 `order: t.order.max(0) as u32` with tracks sorted by order (scene.rs:352), matching the export snapshot contract that the runtime consumes (native-export-runtime/crates/evaluation/src/clip_eval.rs:126 reads `t.order` directly).",
