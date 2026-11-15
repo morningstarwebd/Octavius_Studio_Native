@@ -1443,7 +1443,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2668",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:799",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:799",
       "feature": "RIPPLE_DELETE",
       "source_behavior": "planRippleDelete -> invalid plan returns state; hasChange list = deletes/updates/creates/moves/transitionRemovedIds/transitionUpdated/markerDeltas/playheadTo/selectionTo; no change returns state; otherwise applyRippleDeletePlan (which itself re-checks staleness and returns the SAME state reference when stale).",
       "native_behavior": "apply_ripple_delete -> `if !plan.valid || !ripple_plan_has_change(&plan, project) { return false }` then apply_ripple_delete_plan; a stale plan (baseline mismatch) returns Some(state.clone()) which the caller assigns and reports as TRUE.",
@@ -1460,7 +1460,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1060",
-      "native_file": "video-editor-native/crates/octavius-app/src/dispatch.rs:57",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/dispatch.rs:57",
       "feature": "HISTORY_STORE",
       "source_behavior": "EngineStore.dispatch: reducer -> `if (next === this.state) return;` -> push {before, command} when not batching and not SET_EXPORT_STATE/SET_SELECTION/SET_PLAYHEAD -> cap past at MAX_HISTORY=10 by shift() -> future=[] -> assign state -> notify listeners -> perf telemetry.",
       "native_behavior": "Store::dispatch: is_undoable -> clone project as `before` -> reduce -> return false if unchanged -> push when batch_depth == 0 -> History::push caps at 120 and clears future. dispatch_transient skips history entirely.",
