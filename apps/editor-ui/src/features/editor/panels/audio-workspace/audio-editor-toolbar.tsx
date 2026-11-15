@@ -338,11 +338,7 @@ export function AudioEditorToolbar() {
             <X className="w-3 h-3" />
           </button>
         </div>
-      ) : (
-        <span className="text-[9px] text-muted-foreground/60 whitespace-nowrap hidden md:block">
-          Drag on a clip to select a range{spectralHint} · double-click a clip to select it all
-        </span>
-      )}
+      ) : null}
     </div>
   );
 }
