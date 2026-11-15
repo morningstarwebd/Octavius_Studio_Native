@@ -5418,7 +5418,7 @@
   {
    "node": "N12",
    "source_file": "video-editor/src/features/editor/media/detect/extension.ts:19-72 (45 extension hints) + media/kinds.ts:9 (MediaKind = video|audio|image) + media/detect/magic-bytes.ts (225 lines)",
-   "native_file": "video-editor-native/crates/octavius-media/src/registry.rs:8-33",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-media/src/registry.rs:8-33",
    "feature": "Media kind detection surface",
    "source_behavior": "45 extension hints mapping to MediaContainerId + MediaKind ('video'|'audio'|'image'), plus a 225-line magic-byte container detector that is documented as authoritative over the extension hint.",
    "native_behavior": "AssetKind::from_extension covers 16 extensions (4 video, 5 audio, 7 image) and invents two variants TS does not have (Caption for srt/vtt/ass, and Other as the fallback). There is no container identification and no magic-byte detection anywhere in octavius-media.",
