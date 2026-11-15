@@ -521,12 +521,12 @@
       "kind": "channel-volume",
       "noise_all_finite": true,
       "noise_rms_db": -15.235267499504442,
-      "render_ms_mean": 0.32586666666666664,
+      "render_ms_mean": 0.2372666666666667,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -6.020599913279624,
       "sine_out_rms_db": -9.030899887458505,
       "supported": true,
-      "times_rt": 6137.479541734861
+      "times_rt": 8429.334082607473
     },
     {
       "declared_latency_samples": 0,
@@ -536,12 +536,12 @@
       "kind": "notch-filter",
       "noise_all_finite": true,
       "noise_rms_db": -15.235267499504442,
-      "render_ms_mean": 0.6589999999999999,
+      "render_ms_mean": 0.9890333333333332,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -6.020599913279624,
       "sine_out_rms_db": -9.030899887458505,
       "supported": true,
-      "times_rt": 3034.901365705615
+      "times_rt": 2022.176536011594
     },
     {
       "declared_latency_samples": 0,
