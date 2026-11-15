@@ -194,6 +194,18 @@ export function EffectRack({ fill = false }: { fill?: boolean }) {
     range: rangeCards.length,
     track: trackCards.length,
   };
+  // Flattened DSP-order ids across scopes — the fallback list after removal.
+  const orderedRowIds = (): string[] => [
+    ...clipCards.map(({ effect }) => effect.id),
+    ...rangeCards.map(({ attachment }) => `range:${attachment.id}`),
+    ...trackCards.map(({ effect }) => effect.id),
+  ];
+  const selectAfterRemoval = (removedId: string) => {
+    const rows = orderedRowIds();
+    const idx = rows.indexOf(removedId);
+    const next = idx >= 0 ? rows[idx + 1] ?? rows[idx - 1] ?? null : rows[0] ?? null;
+    store.setSelectedRackEffectId(next);
+  };
   const targetLabel = contextClip?.name || track?.name || "no target";
   const insertTotal = counts.clip + counts.range + counts.track;
 
@@ -282,11 +294,7 @@ export function EffectRack({ fill = false }: { fill?: boolean }) {
                 selected={audioState.selectedRackEffectId === effect.id}
                 bypassed={effect.enabled === false}
                 {...cardDnd("CLIP", effect.id)}
-                onSelect={() =>
-                  store.setSelectedRackEffectId(
-                    audioState.selectedRackEffectId === effect.id ? null : effect.id,
-                  )
-                }
+                onSelect={() => store.setSelectedRackEffectId(effect.id)}
                 onToggleBypass={() =>
                   contextClip &&
                   dispatch(toggleEffect(contextClip.id, effect.id, effect.enabled === false))
