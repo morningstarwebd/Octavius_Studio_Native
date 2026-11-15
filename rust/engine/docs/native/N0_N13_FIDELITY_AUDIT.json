@@ -2732,7 +2732,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1",
-   "native_file": "video-editor-native/crates/octavius-core/src/model.rs:1",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/model.rs:1",
    "feature": "model_optional_null_serialization",
    "source_behavior": "TS omits undefined-valued keys from JSON.stringify output (e.g. `linkGroupId: undefined`, `label: undefined`, `mergedClipData` absent).",
    "native_behavior": "model.rs contains ZERO `skip_serializing_if` attributes, so every Option<T> field serializes as an explicit `null`.",
@@ -2749,7 +2749,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/commands.ts:31-922",
-   "native_file": "video-editor-native/crates/octavius-core/src/commands.rs:82-421",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/commands.rs:82-421",
    "feature": "FACTORY_COUNT",
    "source_behavior": "commands.ts exports 115 top-level functions; 113 of them are declared `): EditorCommand {` (the 2 exceptions are registerPlayerSeek and seekPlayer, which return void). All 113 are command factories.",
    "native_behavior": "commands.rs defines 83 EditorCommand variants and 83 factory functions.",
