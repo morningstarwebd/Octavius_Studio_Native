@@ -473,7 +473,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1719",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:166",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:166",
       "feature": "LINKED A/V: LINK_CLIPS / UNLINK_CLIPS",
       "source_behavior": "LINK_CLIPS: if clipIds.length < 2 return state unchanged; else groupId = nanoid() assigned to every named clip. UNLINK_CLIPS: set linkGroupId = undefined on each named clip.",
       "native_behavior": "LinkClips: if clip_ids.len() < 2 return false (no change); else group = format!(\"link-{}\", Uuid::new_v4()) assigned to each. UnlinkClips: link_group_id = None on each.",
@@ -489,7 +489,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:2019",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:2019",
       "feature": "LINKED A/V: MOVE_CLIP does NOT fan out (by design)",
       "source_behavior": "The MOVE_CLIP reducer moves only the named clip; link fan-out happens in the drag layer (timeline.tsx:1343-1354 shifts each linked sibling by the dragged clip's applied delta).",
       "native_behavior": "move_clip (reducer.rs:2019-2064) moves only the named clip, with a comment stating the spec's MOVE_CLIP moves only the named clip; the fan-out lives in commit_move_full (timeline_ops.rs:601-660) which shifts every id from linked_clip_ids by the applied delta.",
