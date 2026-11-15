@@ -2154,7 +2154,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2543",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:650",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:650",
    "feature": "ADD_MEDIA_ASSET",
    "source_behavior": "`[asset, ...(state.mediaAssets ?? [])]` \u2014 PREPEND.",
    "native_behavior": "`project.media_assets.insert(0, asset)` \u2014 PREPEND.",
@@ -2171,7 +2171,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2546",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:654",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:654",
    "feature": "SET_UPLOAD_MODAL",
    "source_behavior": "showUploadModal = show.",
    "native_behavior": "show_upload_modal = show.",
