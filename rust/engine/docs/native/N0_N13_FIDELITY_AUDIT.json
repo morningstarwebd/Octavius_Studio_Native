@@ -3242,7 +3242,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:698",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:1401",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1401",
    "feature": "LINKED A/V: getLinkedClipIds",
    "source_behavior": "If the clip is missing OR has no linkGroupId, return [clipId] (the clip itself); otherwise return every clip sharing the groupId.",
    "native_behavior": "get_linked_clip_ids: missing clip -> vec![clip_id]; no group -> vec![clip.id]; else every clip whose link_group_id == group.",
@@ -3259,7 +3259,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1469",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:149",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:149",
    "feature": "LINKED A/V: DELETE_CLIP fan-out + orphan cleanup",
    "source_behavior": "DELETE_CLIP expands the requested ids through getLinkedClipIds, deletes the union, removes the ids from each track's clipIds, deletes transitions touching any doomed clip, drops keyframesByClip entries for the doomed clips, and filters the selection.",
    "native_behavior": "EditorCommand::DeleteClip -> delete_clips_linked (reducer.rs:884) builds the doomed set via get_linked_clip_ids, then for each id removes keyframes_by_clip and calls remove_clip_everywhere, which removes the clip, retains track clip_ids, retains the selection, and deletes transitions whose outgoing/incoming id matches (reducer.rs:1492-1515).",
