@@ -293,7 +293,7 @@
   {
    "node": "CROSS",
    "source_file": "video-editor/src/features/editor/render/transition-shaders.ts:2258 (TRANSITION_SHADERS)",
-   "native_file": "video-editor-native/crates/octavius-playback/src/scene.rs + native-export-runtime/crates/evaluation/src/types.rs:2153 (CPU_IMPLEMENTED_TRANSITION_KINDS) + renderer/src/lib.rs:2907 (fallback) + apps/desktop/src/lib.rs:969",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs + native-export-runtime/crates/evaluation/src/types.rs:2153 (CPU_IMPLEMENTED_TRANSITION_KINDS) + renderer/src/lib.rs:2907 (fallback) + apps/desktop/src/lib.rs:969",
    "feature": "GPU renderer reachability",
    "source_behavior": "The web editor renders transitions through WGSL/GLSL shaders; TRANSITION_SHADERS covers the full catalogue including every fi-* and vr-* kind.",
    "native_behavior": "ner-gpu is NOT a dependency of any native crate (grep for ner-gpu / ner_gpu across crates/*/Cargo.toml and all .rs returns nothing), so the desktop monitor and exporter use only the CPU ner-renderer path. That path has dedicated implementations for 32 kinds; anything else falls through to `_ =>` cross-dissolve in apply_transition_pixel (renderer/src/lib.rs:2907) with only a rate-limited log line.",
