@@ -321,7 +321,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1933",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:212",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:212",
       "feature": "TRIM_CLIP",
       "source_behavior": "`{...clip, display, trim: trim ?? clip.trim}` — display is replaced absolutely (not merged).",
       "native_behavior": "`c.display = display; if let Some(t) = trim { c.trim = t }`.",
@@ -338,7 +338,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1947",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:226",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:226",
       "feature": "TRIM_CLIP_EDGE",
       "source_behavior": "Calls computeTrimEdge(state.clips, state.transitions, payload); returns state when `Object.keys(nextClips).length === 0 && removedTransitionIds.length === 0`; otherwise merges nextClips and nextTransitions and deletes removedTransitionIds.",
       "native_behavior": "Calls compute_trim_edge(...); returns false on the same empty condition; otherwise inserts next_clips, next_transitions and removes removed ids.",
