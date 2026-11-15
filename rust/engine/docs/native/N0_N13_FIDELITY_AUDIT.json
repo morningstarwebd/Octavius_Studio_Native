@@ -5341,7 +5341,7 @@
    "runtime_equivalence": "Divergent for those inputs only; percent >=2 and <=100 behave correctly on the static path.",
    "ui_wiring": "Volume slider is bound in the audio panel; the keyframe lane can add volume keyframes.",
    "visual_verification": "Meter/waveform will show near-silence for a >100% keyframed clip.",
-   "test_evidence": "crates/octavius-playback/src/audio_chain.rs:380 render_project_honors_volume_percent_at_unity exercises the OTHER mix path (render_project_audio) which does its own conversion, so it does not cover the snapshot/AudioMixer export path. No test covers keyframed volume.",
+   "test_evidence": "rust/engine/crates/octavius-playback/src/audio_chain.rs:380 render_project_honors_volume_percent_at_unity exercises the OTHER mix path (render_project_audio) which does its own conversion, so it does not cover the snapshot/AudioMixer export path. No test covers keyframed volume.",
    "status": "FUNCTIONAL_DISCREPANCY",
    "discrepancy": "Two incompatible unit conventions for the same parameter in one snapshot, resolved by a runtime heuristic that misreads the linear keyframe default whenever it exceeds 1.0.",
    "severity": "MEDIUM",
