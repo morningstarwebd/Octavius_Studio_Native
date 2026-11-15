@@ -202,7 +202,7 @@ N4 | HIGH | FUNCTIONAL_DISCREPANCY | KEYBOARD: bare-key timeline shortcuts
 ---
 N4 | HIGH | VISUAL_DISCREPANCY | LANE ORDER: vertical render order of the lane stack
   src: video-editor/src/features/editor/timeline/timeline.tsx:150
-  nat: video-editor-native/crates/octavius-app/src/timeline_ops.rs:1011
+  nat: video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:1011
   fix: Reverse the per-group slice for Subtitle/Text/Video (leave Audio ascending) inside ordered_lanes, or reverse at the projection site; add a test asserting V2 sits above V1.
 ---
 N4 | HIGH | FUNCTIONAL_DISCREPANCY | WIRING: callbacks declared and forwarded but never emitted
@@ -212,87 +212,87 @@ N4 | HIGH | FUNCTIONAL_DISCREPANCY | WIRING: callbacks declared and forwarded bu
 ---
 N4 | MEDIUM | FUNCTIONAL_DISCREPANCY | TIME: msToFrame
   src: video-editor/src/features/editor/engine/time-scale.ts:73
-  nat: video-editor-native/crates/octavius-core/src/time.rs:18
+  nat: video-editor-native/rust/engine/crates/octavius-core/src/time.rs:18
   fix: Either delete time.rs::ms_to_frames or make it `((ms/1000.0*fps) + 0.5).floor()` (JS-semantics) and route the razor/trim paths through it.
 ---
 N4 | MEDIUM | FUNCTIONAL_DISCREPANCY | TIME: msToDisplayTime vs format_timecode
   src: video-editor/src/features/editor/engine/time-scale.ts:155
-  nat: video-editor-native/crates/octavius-app/src/timeline.rs:43
+  nat: video-editor-native/rust/engine/crates/octavius-app/src/timeline.rs:43
   fix: Match 'MM:SS.FF' with Math.round for the frame field (and decide explicitly whether to reproduce the spec's frame==fps overflow).
 ---
 N4 | MEDIUM | FUNCTIONAL_DISCREPANCY | TIME: sourceFrameToMs / msToSourceFrame / conformFrame (mixed-FPS conform)
   src: video-editor/src/features/editor/engine/time-scale.ts:52
-  nat: video-editor-native/crates/octavius-core/src/time.rs:1
+  nat: video-editor-native/rust/engine/crates/octavius-core/src/time.rs:1
   fix: Port or explicitly reassign to another node with a written boundary note.
 ---
 N4 | MEDIUM | FUNCTIONAL_DISCREPANCY | TRIM: drag delta frame quantisation (Math.round vs f64::round)
   src: video-editor/src/features/editor/timeline/timeline.tsx:709
-  nat: video-editor-native/crates/octavius-app/src/timeline_ops.rs:710
+  nat: video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:710
   fix: Replace `.round()` with the existing js_round() (or `(x + 0.5).floor()`) in commit_trim and in the razor frame computation.
 ---
 N4 | MEDIUM | FUNCTIONAL_DISCREPANCY | RIPPLE DELETE: transition playback-rate floor (the `|| 1` clause)
   src: video-editor/src/features/editor/engine/transition-overlap.ts:1
-  nat: video-editor-native/crates/octavius-core/src/ripple_delete.rs:1178
+  nat: video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:1178
   fix: Reproduce the guard explicitly: `let rate = if !rate.is_finite() || rate == 0.0 { 1.0 } else { rate }; rate.max(0.0625)`.
 ---
 N4 | MEDIUM | FUNCTIONAL_DISCREPANCY | RIPPLE DELETE: plan_transitions ignores its new_clips_map parameter
   src: video-editor/src/features/editor/engine/ripple-delete/plan.ts:1
-  nat: video-editor-native/crates/octavius-core/src/ripple_delete.rs:1063
+  nat: video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:1063
   fix: Either use new_clips_map as the spec does, or remove the parameter and document that split+transition interaction is unsupported.
 ---
 N4 | MEDIUM | FUNCTIONAL_DISCREPANCY | DRAG: per-step history granularity
   src: video-editor/src/features/editor/timeline/timeline.tsx:1
-  nat: video-editor-native/crates/octavius-app/src/timeline_ops.rs:601
+  nat: video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:601
   fix: Add a store batch API (begin/end/cancel) and wrap drag and paste, matching engineStore.beginBatch/endBatch.
 ---
 N4 | MEDIUM | FUNCTIONAL_DISCREPANCY | ZOOM: clamp range (metrics authority vs SET_ZOOM)
   src: video-editor/src/features/editor/engine/engine-core.ts:2250
-  nat: video-editor-native/crates/octavius-app/src/timeline.rs:25
+  nat: video-editor-native/rust/engine/crates/octavius-app/src/timeline.rs:25
   fix: Align to the spec's effective range (0.01..1.0) or record an explicit, approved intentional divergence with a rationale in the N4 closure doc.
 ---
 N4 | MEDIUM | FUNCTIONAL_DISCREPANCY | CLIPBOARD: paste offset, id refresh, link strip, selection
   src: video-editor/src/features/editor/timeline/timeline.tsx:531
-  nat: video-editor-native/crates/octavius-app/src/timeline_ops.rs:755
+  nat: video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:755
   fix: Wrap paste in the store batch API (same fix as the drag-history finding).
 ---
 N4 | MEDIUM | FUNCTIONAL_DISCREPANCY | SELECTION: click, shift-toggle over the link group, clear
   src: video-editor/src/features/editor/timeline/timeline.tsx:906
-  nat: video-editor-native/crates/octavius-app/src/timeline_ops.rs:489
+  nat: video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:489
   fix: Emit the modifier from Slint (e.g. `clip-clicked(id, shift)`) and change the additive branch to remove only the clicked clip_id, matching timeline.tsx:954-955.
 ---
 N4 | MEDIUM | FUNCTIONAL_DISCREPANCY | DURATION AUTHORITY: stored selector vs recomputed field
   src: video-editor/src/features/editor/engine/selectors.ts:323
-  nat: video-editor-native/crates/octavius-core/src/reducer.rs:1517
+  nat: video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1517
   fix: Confirm the spec's duration writers, then either replicate the stored-field model natively or align the recompute rule (including the empty-project value) and document it.
 ---
 N4 | MEDIUM | VISUAL_DISCREPANCY | RULER: tick cadence and label text
   src: video-editor/src/features/editor/timeline/ruler.tsx:16
-  nat: video-editor-native/crates/octavius-app/src/timeline_view.rs:227
+  nat: video-editor-native/rust/engine/crates/octavius-app/src/timeline_view.rs:227
   fix: Port the LADDER selection and formatRulerLabel, or record an approved intentional divergence for the ruler presentation.
 ---
 N4 | MEDIUM | FUNCTIONAL_DISCREPANCY | ZOOM: what stays fixed while zooming (viewport anchor)
   src: video-editor/src/features/editor/timeline/timeline.tsx:773
-  nat: video-editor-native/crates/octavius-app/src/timeline_ops.rs:957
+  nat: video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:957
   fix: After set_zoom, recompute scroll_x from the pre-zoom centre anchor using the client width reported by the Slint layer.
 ---
 N4 | MEDIUM | FUNCTIONAL_DISCREPANCY | SNAP: which lane's neighbours are used when a drag crosses lanes
   src: video-editor/src/features/editor/timeline/timeline.tsx:1315
-  nat: video-editor-native/crates/octavius-app/src/timeline_ops.rs:621
+  nat: video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:621
   fix: Pass the drag-ORIGIN track id to magnetic_snap and apply the lane change as a separate step, matching the TS split.
 ---
 N4 | LOW | FUNCTIONAL_DISCREPANCY | TIME: pxToFrame / frameToPx / pxToMs-compose
   src: video-editor/src/features/editor/engine/time-scale.ts:100
-  nat: video-editor-native/crates/octavius-core/src/time.rs:1
+  nat: video-editor-native/rust/engine/crates/octavius-core/src/time.rs:1
   fix: Add px_to_frame/frame_to_px built on a JS-semantics round, or document them as intentionally dropped.
 ---
 N4 | LOW | FUNCTIONAL_DISCREPANCY | TIME: getTimelineTimeMs / getClipLocalTimeMs
   src: video-editor/src/features/editor/engine/clip-time.ts:1
-  nat: video-editor-native/crates/octavius-core/src/reducer.rs:1
+  nat: video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1
   fix: Add clip_local_time_ms(timeline_ms, clip_start_ms) to time.rs and route inline sites through it.
 ---
 N4 | LOW | FUNCTIONAL_DISCREPANCY | SPLIT/RAZOR: 'C' key double-duty (split when razor active, else select razor)
   src: video-editor/src/features/editor/timeline/timeline.tsx:1
-  nat: video-editor-native/crates/octavius-app/src/timeline_ops.rs:440
+  nat: video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:440
   fix: Add bare-key handling in Slint (see silent_failures) including the razor double-press rule.
 ---
 N5 | BLOCKER | FUNCTIONAL_DISCREPANCY | SET_PLAYER_REF consumers / keyframe timestamp domain
