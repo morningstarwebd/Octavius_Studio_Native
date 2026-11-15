@@ -161,12 +161,12 @@
       "kind": "expander",
       "noise_all_finite": true,
       "noise_rms_db": -15.235267499504442,
-      "render_ms_mean": 1.6074000000000002,
+      "render_ms_mean": 4.7978000000000005,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -6.020662039825778,
       "sine_out_rms_db": -9.030964432770181,
       "supported": true,
-      "times_rt": 1244.2453651860146
+      "times_rt": 416.85772645795987
     },
     {
       "declared_latency_samples": 0,
@@ -176,12 +176,12 @@
       "kind": "gate-expander",
       "noise_all_finite": true,
       "noise_rms_db": -15.235267499504442,
-      "render_ms_mean": 1.3428666666666664,
+      "render_ms_mean": 2.9307666666666665,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -6.020662039825778,
       "sine_out_rms_db": -9.030964432770181,
       "supported": true,
-      "times_rt": 1489.3511393536219
+      "times_rt": 682.4152952014832
     },
     {
       "declared_latency_samples": 0,
