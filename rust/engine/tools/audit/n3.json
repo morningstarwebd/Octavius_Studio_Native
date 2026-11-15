@@ -1715,7 +1715,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:614",
-      "native_file": "video-editor-native/crates/octavius-core/src/model.rs:251",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/model.rs:251",
       "feature": "model_Background_default",
       "source_behavior": "Project.background is created as { type: 'color', value: 'transparent' }; Sequence.background as { type: 'color', value: '#000000' }.",
       "native_behavior": "Both are created as { type: 'color', value: '#000000' }. Background derives Default (empty strings) which is only reachable through serde defaults on a missing key.",
