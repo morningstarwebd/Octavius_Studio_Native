@@ -641,12 +641,12 @@
       "kind": "guitar-suite",
       "noise_all_finite": true,
       "noise_rms_db": -16.348143695069147,
-      "render_ms_mean": 14.480066666666666,
+      "render_ms_mean": 26.5067,
       "silence_max_abs": 1.2854568037064322e-16,
       "sine_out_peak_dbfs": -5.787873821177445,
       "sine_out_rms_db": -12.170436120644208,
       "supported": true,
-      "times_rt": 138.12091104552925
+      "times_rt": 75.45262141269944
     },
     {
       "declared_latency_samples": 1024,
