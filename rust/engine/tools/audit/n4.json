@@ -697,7 +697,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:559",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:786",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:786",
       "feature": "CLIPBOARD: cut = copy + transition-aware delete",
       "source_behavior": "handleCut copies the selection (or the context-menu clip) to the clipboard, then dispatches DELETE_CLIP with those ids (which the reducer fans out over link groups).",
       "native_behavior": "cut_selection (timeline_ops.rs:786) calls copy_selection and, if anything was copied, delete_selection — which splits the selection into clip ids and transition ids, dispatching delete_clips (link-aware) and remove_transition per transition.",
@@ -713,7 +713,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:906",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:489",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:489",
       "feature": "SELECTION: click, shift-toggle over the link group, clear",
       "source_behavior": "handleClipClick (timeline.tsx:952-964): with shift/ctrl/meta held it toggles ONE clip — `if (currentSelection.includes(clipId)) dispatch(setSelection(currentSelection.filter(id => id !== clipId)))` (timeline.tsx:954-955) — otherwise it adds the clip's whole link group to the selection; with no modifier it REPLACES the selection with the link group (`dispatch(setSelection(linkedIds))`, timeline.tsx:962-963).",
       "native_behavior": "select_clip(store, clip_id, additive) (timeline_ops.rs:489-508): non-additive -> set_selection(whole link group) (matches TS plain click). Additive -> if ALL group members are already selected it removes the WHOLE GROUP (`sel.retain(|id| !group.contains(id))`, timeline_ops.rs:498-499), else it pushes every missing group member. The only caller, on_clip_clicked (lib.rs:288-290), always passes additive=false; ui/timeline.slint:396 emits `root.clip-clicked(b.id)` with no modifier, and the callback is declared `clip-clicked(string)` (timeline.slint:88, main.slint:329).",
