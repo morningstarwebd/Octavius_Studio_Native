@@ -1916,7 +1916,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2425",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:494",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:494",
    "feature": "SET_CROP_SRC",
    "source_behavior": "ui.cropSrc = src.",
    "native_behavior": "ui.crop_src = src.",
@@ -1933,7 +1933,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2428",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:498",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:498",
    "feature": "SET_CROP_ELEMENT",
    "source_behavior": "ui.cropElement = element (string | null).",
    "native_behavior": "ui.crop_element = element (Option<String>).",
