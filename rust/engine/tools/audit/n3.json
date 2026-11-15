@@ -1069,7 +1069,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2512",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:619",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:619",
       "feature": "CLEAR_UPLOADS",
       "source_behavior": "uploads [], folders [], mediaAssets [].",
       "native_behavior": "uploads.clear(), folders.clear(), media_assets.clear().",
@@ -1086,7 +1086,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2515",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:625",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:625",
       "feature": "ADD_FOLDER",
       "source_behavior": "`[...(state.folders ?? []), folder]` — APPEND.",
       "native_behavior": "`project.folders.push(folder)` — APPEND.",
