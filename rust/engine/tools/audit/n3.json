@@ -1898,7 +1898,7 @@
       "severity": "INFO"
     },
     {
-      "file": "video-editor-native/crates/octavius-app/src/persistence_ops.rs:59-71",
+      "file": "video-editor-native/rust/engine/crates/octavius-app/src/persistence_ops.rs:59-71",
       "kind": "other",
       "text": "pub fn load_project_from_file(path: &Path) -> Result<(Project, ProjectFile)> { ... if parsed.schema_version != SCHEMA_VERSION { bail!(...) } Ok((parsed.project.clone(), parsed)) }",
       "impact": "The native load path performs no migrateAudioSaturationKinds and no clamp_playhead_to_content, so LOAD_PROJECT's reducer contract (`=> false`) is not compensated anywhere.",
