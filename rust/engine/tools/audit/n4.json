@@ -601,7 +601,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2250",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline.rs:25",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline.rs:25",
       "feature": "ZOOM: clamp range (metrics authority vs SET_ZOOM)",
       "source_behavior": "SET_ZOOM clamps only the floor: Math.max(0.00005, zoom) — no upper bound. The zoom UI control clamps the STEP to ZOOM_MIN=0.01 / ZOOM_MAX=1 (header.tsx:867-884).",
       "native_behavior": "SetZoom clamps the floor identically (`zoom.max(0.00005)`, reducer.rs:385) — good. BUT TimelineMetrics::new re-clamps to zoom.clamp(0.1, 32.0) (timeline.rs:25), and zoom_step clamps the step to .clamp(0.1, 32.0) (timeline_ops.rs:959).",
@@ -617,7 +617,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:525",
-      "native_file": "video-editor-native/crates/octavius-core/src/model.rs:580",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/model.rs:580",
       "feature": "ZOOM: default zoom value",
       "source_behavior": "Initial engine state sets zoom: 0.1 (engine-core.ts:525); the ruler also falls back to 0.1 (`state.ui?.zoom ?? 0.1`, ruler.tsx:48/57; timeline.tsx:804).",
       "native_behavior": "UiState::default() sets zoom: 1.0 (model.rs:580), and default_zoom() (the serde default for legacy files) also returns 1.0 (model.rs:547).",
