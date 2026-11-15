@@ -5078,7 +5078,7 @@
   {
    "node": "N9",
    "source_file": "video-editor/src/features/editor/engine/lumetri-types.ts:415-499 (clampLumetriParams \u2014 56 clamped values)",
-   "native_file": "video-editor-native/crates/octavius-core/src/lumetri.rs:133-146,323 + lumetri_registry.rs:22 (LUMETRI_CLAMPS_JSON, 38 entries) + crates/octavius-app/src/color_ops.rs:62",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/lumetri.rs:133-146,323 + lumetri_registry.rs:22 (LUMETRI_CLAMPS_JSON, 38 entries) + rust/engine/crates/octavius-app/src/color_ops.rs:62",
    "feature": "Clamp surface: 18 paths are unclamped natively and get wrong UI slider ranges",
    "source_behavior": "clampLumetriParams clamps 56 numeric values: 38 scalar assignments PLUS six object-literal assignments that each clamp three channels \u2014 creative.shadowTint.{r,g,b}, creative.highlightTint.{r,g,b}, colorWheelsAndMatch.shadows.{r,g,b}, colorWheelsAndMatch.midtones.{r,g,b}, colorWheelsAndMatch.highlights.{r,g,b}, hslSecondary.correction.color.{r,g,b} \u2014 all to (-100,100).",
    "native_behavior": "LUMETRI_CLAMPS_JSON has only the 38 scalar paths. clamp_params (lumetri.rs:133-146) iterates that list only, so the 18 per-channel paths are never clamped on write (color_ops.rs:62 calls it on every control write). Worse, collect_controls falls back to `(default_min.min(0.0), default_min.max(200.0))` when a path has no clamp entry (lumetri.rs:323); with a default of 0 that yields (0.0, 200.0) instead of (-100.0, 100.0), and ui/main.slint:1037-1038 binds the slider `minimum: n.minimum; maximum: n.maximum;` directly from that list.",
