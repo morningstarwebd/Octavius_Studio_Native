@@ -4228,6 +4228,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "octavius-audio-transit"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "serde",
+ "serde_json",
+ "transit-audio-io",
+ "transit-dsp",
+ "transit-engine",
+ "transit-model",
+ "transit-time",
+]
+
+[[package]]
 name = "octavius-core"
 version = "0.1.0"
 dependencies = [
@@ -4324,6 +4338,7 @@ dependencies = [
  "ner-renderer",
  "ner-runtime",
  "octavius-app",
+ "octavius-audio-transit",
  "octavius-core",
  "octavius-format",
  "octavius-media",
