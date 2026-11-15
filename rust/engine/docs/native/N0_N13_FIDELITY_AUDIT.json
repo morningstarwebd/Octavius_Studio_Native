@@ -5455,7 +5455,7 @@
    "native_file": "video-editor-native/apps/desktop/src/main.rs:50",
    "feature": "Media registry reachability in the shipped binary",
    "source_behavior": "The web editor's project panel drives import -> probe -> thumbnail -> asset registration.",
-   "native_behavior": "main.rs:50 reads `let _registry = AssetRegistry::new();` - the registry is constructed, bound to an underscore name and never used again. No other line in apps/desktop or crates/octavius-app references AssetRegistry, probe or thumbnail.",
+   "native_behavior": "main.rs:50 reads `let _registry = AssetRegistry::new();` - the registry is constructed, bound to an underscore name and never used again. No other line in apps/desktop or rust/engine/crates/octavius-app references AssetRegistry, probe or thumbnail.",
    "mathematical_equivalence": "N/A",
    "runtime_equivalence": "The whole octavius-media pipeline (hash, probe, thumbnail, registry) is dead code in the running application and is only exercised by unit tests.",
    "ui_wiring": "No callback, no binding, no panel content.",
