@@ -25,7 +25,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/time-scale.ts:24",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline.rs:35",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline.rs:35",
       "feature": "TIME: msToPx / pxToMs",
       "source_behavior": "msToPx(ms,ppm)=ms*ppm; pxToMs(px,ppm)= ppm>0 ? px/ppm : 0 (explicit zero guard).",
       "native_behavior": "TimelineMetrics::ms_to_screen_x(t) = t*px_per_ms - scroll_x; screen_x_to_ms(x) = (x+scroll_x)/px_per_ms. No zero guard on the divisor.",
@@ -41,7 +41,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/time-scale.ts:73",
-      "native_file": "video-editor-native/crates/octavius-core/src/time.rs:18",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/time.rs:18",
       "feature": "TIME: msToFrame",
       "source_behavior": "export const msToFrame = (ms, fps=DEFAULT_FPS) => Math.round((ms/1000)*fps);  — ROUNDS to nearest frame.",
       "native_behavior": "pub fn ms_to_frames(ms, fps) -> f64 { ms / 1000.0 * fps }  — does NOT round; returns a fractional frame. Also: no callers outside time.rs's own #[cfg(test)] module.",
