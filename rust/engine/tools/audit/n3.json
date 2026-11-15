@@ -1205,7 +1205,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2554",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:662",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:662",
       "feature": "SET_KEYFRAME_TRACK",
       "source_behavior": "Creates/extends keyframesByClip[clipId][property] = track.",
       "native_behavior": "entry(clipId).or_insert(Object) then obj.insert(property, track).",
@@ -1222,7 +1222,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2568",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:679",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:679",
       "feature": "REMOVE_KEYFRAME_TRACK",
       "source_behavior": "`if (!clipKeyframes) return state;` then removes the property key (returns a new state object even if the property was absent).",
       "native_behavior": "Returns false when the clip entry is missing OR is not an object; otherwise removes the key and returns true.",
