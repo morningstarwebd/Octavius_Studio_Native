@@ -97,7 +97,7 @@
    "runtime_equivalence": "lane_layout_ids (timeline_view.rs:102) derives lane y positions from the same vector, and pointer hit-testing (timeline_view.rs:201) reuses it, so the mirrored order also flips which lane a click lands in.",
    "ui_wiring": "project_timeline / project_ruler / hit-test all consume ordered_lanes.",
    "visual_verification": "Not observable in the single-track screenshots supplied; requires a two-video-track project.",
-   "test_evidence": "crates/octavius-app/src/timeline_view.rs:372 projection_orders_groups_and_offsets_lanes asserts video-before-audio group order only; no test covers intra-group order with 2+ tracks.",
+   "test_evidence": "rust/engine/crates/octavius-app/src/timeline_view.rs:372 projection_orders_groups_and_offsets_lanes asserts video-before-audio group order only; no test covers intra-group order with 2+ tracks.",
    "status": "FUNCTIONAL_DISCREPANCY",
    "discrepancy": "With two video (or text/subtitle) tracks the native lane stack is vertically mirrored relative to the web editor, and lane hit-testing is mirrored with it. NOTE: an earlier delegated finding claimed the whole group order was inverted versus TS GROUP_ORDER (selectors.ts:210). That claim is WRONG - GROUP_ORDER drives selectOrderedTracks, not the visible lane stack; the visible order comes from getTrackGroups, whose group order the native code matches. Only the intra-group reverse is missing.",
    "severity": "MEDIUM",
@@ -106,7 +106,7 @@
   {
    "node": "N10",
    "source_file": "video-editor/src/features/editor/render/shared/features/audio-feature.ts:15-20 (details.volume is percent 0-200, gain = rawVolume/100)",
-   "native_file": "video-editor-native/crates/octavius-playback/src/audio_export.rs:341 (track_default writes volume_percent_to_linear) vs native-export-runtime/crates/audio/src/rack.rs:1362-1368 (apply_volume heuristic: >1.0 means percent)",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/audio_export.rs:341 (track_default writes volume_percent_to_linear) vs native-export-runtime/crates/audio/src/rack.rs:1362-1368 (apply_volume heuristic: >1.0 means percent)",
    "feature": "Audio volume unit contract on the keyframed/automation path",
    "source_behavior": "TS stores `details.volume` as percent 0-200 (100 = unity) and divides by 100 at the single shared conversion site. There is one unit, one conversion.",
    "native_behavior": "Two different units are written into the same snapshot: `details.volume` keeps the raw percent (audio_export.rs:61-62 defaults it to 100), while the keyframe-track `default_value` for 'volume' is written LINEAR as percent/100 (audio_export.rs:341 -> octavius-core/src/audio.rs volume_percent_to_linear). The runtime then applies the '>1.0 means percent' heuristic to BOTH paths.",
