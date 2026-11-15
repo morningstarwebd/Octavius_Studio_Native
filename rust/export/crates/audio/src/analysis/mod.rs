@@ -87,8 +87,12 @@ impl Pcm {
 
 /// Which measurements to produce. Sections are opt-in; the defaults are the
 /// cheap ones (levels + waveform) so a first paint stays fast.
+///
+/// Wire format is camelCase (matches every TS consumer of
+/// `octavius_audio_analyze` — the Tauri shell maps the command's own
+/// arguments, but NOT nested structs, which go through plain serde).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct AnalysisOptions {
     /// Waveform columns in the finest level (0 = skip waveforms).
     pub waveform_buckets: usize,
@@ -139,6 +143,7 @@ impl AnalysisOptions {
 
 /// Sample-peak and RMS levels, per channel and combined.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Levels {
     /// Loudest sample across all channels, dBFS (`-inf` for silence).
     pub peak_db: f64,
