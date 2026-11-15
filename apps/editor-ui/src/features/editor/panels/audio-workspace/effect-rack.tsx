@@ -302,7 +302,7 @@ export function EffectRack({ fill = false }: { fill?: boolean }) {
                 onRemove={() => {
                   if (!contextClip) return;
                   dispatch(removeEffect(contextClip.id, effect.id));
-                  if (audioState.selectedRackEffectId === effect.id) store.setSelectedRackEffectId(null);
+                  selectAfterRemoval(effect.id);
                 }}
               />
             </div>
@@ -326,20 +326,12 @@ export function EffectRack({ fill = false }: { fill?: boolean }) {
                 selected={audioState.selectedRackEffectId === `range:${attachment.id}`}
                 bypassed={!attachment.enabled}
                 {...cardDnd("RANGE", attachment.id)}
-                onSelect={() =>
-                  store.setSelectedRackEffectId(
-                    audioState.selectedRackEffectId === `range:${attachment.id}`
-                      ? null
-                      : `range:${attachment.id}`,
-                  )
-                }
+                onSelect={() => store.setSelectedRackEffectId(`range:${attachment.id}`)}
                 onToggleBypass={() => contextClip && toggleRangeEffect((cmd) => dispatch(cmd), contextClip, attachment.id)}
                 onRemove={() => {
                   if (!contextClip) return;
                   removeRangeEffect((cmd) => dispatch(cmd), contextClip, attachment.id);
-                  if (audioState.selectedRackEffectId === `range:${attachment.id}`) {
-                    store.setSelectedRackEffectId(null);
-                  }
+                  selectAfterRemoval(`range:${attachment.id}`);
                 }}
               />
             </div>
