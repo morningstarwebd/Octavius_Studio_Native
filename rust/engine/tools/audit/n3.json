@@ -1001,7 +1001,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2485",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:588",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:588",
       "feature": "SET_FOLDER_STATE",
       "source_behavior": "Per-field `??` merge of valueFolder and folderVideos.",
       "native_behavior": "Per-field `if let Some(v)` for valueFolder and folderVideos.",
@@ -1018,7 +1018,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2498",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:600",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:600",
       "feature": "ADD_UPLOAD",
       "source_behavior": "`[upload, ...(state.uploads ?? [])]` — PREPEND.",
       "native_behavior": "`project.uploads.insert(0, upload)` — PREPEND.",
