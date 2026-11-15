@@ -2188,7 +2188,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2550",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:658",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:658",
    "feature": "SET_FONTS",
    "source_behavior": "fonts = payload.fonts (replace).",
    "native_behavior": "project.fonts = fonts (replace).",
@@ -2205,7 +2205,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2554",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:662",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:662",
    "feature": "SET_KEYFRAME_TRACK",
    "source_behavior": "Creates/extends keyframesByClip[clipId][property] = track.",
    "native_behavior": "entry(clipId).or_insert(Object) then obj.insert(property, track).",
