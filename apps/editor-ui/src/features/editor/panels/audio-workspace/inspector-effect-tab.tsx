@@ -63,6 +63,87 @@ export type InspectorEffectTarget =
 
 const fmtSecs = (ms: number) => `${(ms / 1000).toFixed(3)}s`;
 
+/** Minimal scope-honest context menu for scopes the effect clipboard does
+ *  not target (track chain, range attachments): Reset to defaults, Remove. */
+function ScopeContextMenu({
+  onReset,
+  onRemove,
+  children,
+}: {
+  onReset: () => void;
+  onRemove: () => void;
+  children: React.ReactNode;
+}) {
+  const [pos, setPos] = React.useState<{ x: number; y: number } | null>(null);
+  const [clamped, setClamped] = React.useState<{ x: number; y: number } | null>(null);
+  const menuRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useLayoutEffect(() => {
+    if (!pos || !menuRef.current) return;
+    const rect = menuRef.current.getBoundingClientRect();
+    const gutter = 8;
+    setClamped({
+      x: Math.max(gutter, Math.min(pos.x, window.innerWidth - rect.width - gutter)),
+      y: Math.max(gutter, Math.min(pos.y, window.innerHeight - rect.height - gutter)),
+    });
+  }, [pos]);
+
+  React.useEffect(() => {
+    if (!pos) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPos(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pos]);
+
+  return (
+    <div
+      className="relative"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setPos({ x: e.clientX, y: e.clientY });
+        setClamped(null);
+      }}
+    >
+      {children}
+      {pos && (
+        <>
+          <div className="fixed inset-0 z-[10001]" onClick={() => setPos(null)} />
+          <div
+            ref={menuRef}
+            role="menu"
+            className="fixed z-[10002] min-w-[140px] rounded-md border bg-popover p-1 shadow-md"
+            style={{ left: clamped ? clamped.x : pos.x, top: clamped ? clamped.y : pos.y }}
+          >
+            <button
+              className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent"
+              onClick={() => {
+                onReset();
+                setPos(null);
+              }}
+            >
+              <RotateCcw className="h-4 w-4" />
+              Reset to defaults
+            </button>
+            <button
+              className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm text-red-400 hover:bg-red-500/20"
+              onClick={() => {
+                onRemove();
+                setPos(null);
+              }}
+            >
+              <Trash2 className="h-4 w-4" />
+              Remove from chain
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function EffectInspector({
   clip,
   target,
@@ -77,60 +158,132 @@ export function EffectInspector({
 }) {
   const available = getAvailableChainableAudioEffects();
   const def = getAudioEffectDef(target.effect.kind);
-  if (!def) {
-    return <p className="p-3 text-[10px] text-muted-foreground">Effect definition unavailable.</p>;
-  }
+  const { hasClipboard, clipboardCount, cutEffect, copyEffect, copyAllEffects, pasteEffects } =
+    useEffectClipboard();
 
+  // Keyframe owner: clip effects live on the clip; track effects live under
+  // `track:{trackId}` in absolute timeline ms. Range effects do NOT run
+  // through the keyframe engine at all (static windowed params), so the
+  // card hides its stopwatches rather than fake a binding.
   const isRange = target.kind === "range";
   const isTrack = target.kind === "track";
   const trackTarget = isTrack ? target : null;
   const trackId = trackTarget?.trackId ?? null;
   const rangeEffect = isRange ? target.effect : null;
   const clipEffect = !isRange && !isTrack ? target.effect : null;
-  const params = (target.effect.params ?? {}) as Record<string, number | string | boolean>;
-
-  // Keyframe owner: clip/range effects are clip-local; track effects are
-  // absolute timeline ms under the track owner.
-  const ownerId = trackId ? `track:${trackId}` : clip?.id ?? "";
-
-  const onParamChange = (key: string, value: number | string | boolean) => {
-    if (isTrack && trackId) {
-      setTrackEffectParam(trackId, target.effect.id, key, value);
-      return;
-    }
-    if (isRange && rangeEffect && clip) {
-      updateRangeEffectParams((cmd) => dispatch(cmd), clip, rangeEffect.id, {
-        ...rangeEffect.params,
-        [key]: value,
-      });
-      return;
-    }
-    if (clipEffect && clip) {
-      const next = { ...(clipEffect.params ?? {}), [key]: value };
-      dispatch({ type: "UPDATE_EFFECT", payload: { clipId: clip.id, effectId: clipEffect.id, params: next } });
-      if (typeof value === "number") syncAudioEffectParam(clip.id, clipEffect.id, key, value);
-    }
-  };
-
-  const onReset = (key: string) => {
-    const ctrl = def.controls.find((c) => c.key === key);
-    if (!ctrl) return;
-    onParamChange(key, ctrl.default as number | string | boolean);
-  };
-
-  const enabled =
-    isRange || isTrack
-      ? target.effect.enabled !== false
-      : clipEffect!.enabled !== false;
+  const ownerId: string | null = trackId ? `track:${trackId}` : clip?.id ?? null;
 
   const pseudoEffect: AppliedEffect = {
     id: target.effect.id,
     kind: target.effect.kind,
-    params,
-    enabled,
+    params: (target.effect.params ?? {}) as AppliedEffect["params"],
+    enabled: target.effect.enabled !== false,
   };
+  const automationScope = !isRange;
+  const kf = useEffectParamKeyframes(automationScope ? ownerId : null, pseudoEffect);
 
-  const toggleEnabled = () => {
+  // One dispatch path for every control, scope-aware, coalesced for drags.
+  const applyParamChanges = useCallback(
+    (entries: Array<{ key: string; value: unknown }>) => {
+      if (entries.length === 0) return;
+      if (isTrack && trackId) {
+        for (const entry of entries) {
+          setTrackEffectParam(
+            trackId,
+            pseudoEffect.id,
+            entry.key,
+            entry.value as string | number | boolean,
+          );
+        }
+        return;
+      }
+      // Merge entries onto the current params from ONE source of truth.
+      const base = { ...((target.effect.params ?? {}) as Record<string, unknown>) };
+      const { __preset: _stalePreset, ...restParams } = base;
+      void _stalePreset;
+      let next = restParams;
+      for (const entry of entries) {
+        next = { ...next, [entry.key]: entry.value };
+      }
+      if (isRange && rangeEffect && clip) {
+        updateRangeEffectParams(
+          (cmd) => dispatch(cmd),
+          clip,
+          rangeEffect.id,
+          next as Record<string, string | number | boolean>,
+        );
+        return;
+      }
+      if (clipEffect && clip) {
+        dispatch({
+          type: "UPDATE_EFFECT",
+          payload: { clipId: clip.id, effectId: clipEffect.id, params: next },
+        });
+        for (const entry of entries) {
+          if (typeof entry.value === "number") {
+            syncAudioEffectParam(clip.id, clipEffect.id, entry.key, entry.value);
+          }
+          if (
+            typeof entry.value === "number" ||
+            typeof entry.value === "string" ||
+            typeof entry.value === "boolean"
+          ) {
+            kf.autoKeyframeIfAnimated(entry.key, entry.value);
+          }
+        }
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isTrack, trackId, isRange, rangeEffect, clipEffect, clip, dispatch, target.effect.params, kf],
+  );
+
+  const { gesture, handleChange: handleGestureChange, handleCommit: handleGestureCommit } =
+    useEffectParamCoalescedGesture(ownerId ?? "", pseudoEffect.id, applyParamChanges);
+
+  const handleParamChange = useCallback(
+    (key: string, value: number | string | boolean) => {
+      if (typeof value === "number") {
+        handleGestureChange(key, value);
+      } else {
+        applyParamChanges([{ key, value }]);
+      }
+    },
+    [applyParamChanges, handleGestureChange],
+  );
+
+  // Reset = registry defaults for every control + drop the preset stamp,
+  // applied as ONE batched write per scope (one undo entry).
+  const handleResetAll = useCallback(() => {
+    if (!def) return;
+    const defaults: Record<string, string | number | boolean> = { __preset: "" };
+    for (const ctrl of def.controls) {
+      if (typeof ctrl.default === "number" || typeof ctrl.default === "string" || typeof ctrl.default === "boolean") {
+        defaults[ctrl.key] = ctrl.default;
+      }
+    }
+    if (isTrack && trackId) {
+      setTrackEffectParams(trackId, pseudoEffect.id, defaults);
+      return;
+    }
+    if (isRange && rangeEffect && clip) {
+      updateRangeEffectParams((cmd) => dispatch(cmd), clip, rangeEffect.id, defaults);
+      return;
+    }
+    if (clipEffect && clip) {
+      dispatch({
+        type: "UPDATE_EFFECT",
+        payload: { clipId: clip.id, effectId: clipEffect.id, params: defaults },
+      });
+      for (const [key, value] of Object.entries(defaults)) {
+        if (typeof value === "number") syncAudioEffectParam(clip.id, clipEffect.id, key, value);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [def, isTrack, trackId, isRange, rangeEffect, clipEffect, clip, dispatch, pseudoEffect.id]);
+
+  const enabled = target.effect.enabled !== false;
+
+  const toggleEnabled = useCallback(() => {
     if (isTrack && trackId) {
       toggleTrackEffect(trackId, target.effect.id, !enabled);
       return;
