@@ -671,12 +671,12 @@
       "kind": "surround-reverb",
       "noise_all_finite": true,
       "noise_rms_db": -16.777897741873037,
-      "render_ms_mean": 1214.7083,
+      "render_ms_mean": 1586.8766,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -2.9332739613388794,
       "sine_out_rms_db": -7.86673753256562,
       "supported": true,
-      "times_rt": 1.6464858270911624
+      "times_rt": 1.260337445268271
     }
   ],
   "sample_rate": 48000,
