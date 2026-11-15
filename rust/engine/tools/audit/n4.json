@@ -377,7 +377,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/transition-overlap.ts:1",
-      "native_file": "video-editor-native/crates/octavius-core/src/ripple_delete.rs:1178",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:1178",
       "feature": "RIPPLE DELETE: transition playback-rate floor (the `|| 1` clause)",
       "source_behavior": "The transition-overlap math uses Math.max(0.0625, rate || 1) — a falsy rate (0 or NaN) becomes 1 BEFORE the floor is applied, so a zero rate yields 1.0.",
       "native_behavior": "transition_playback_rate uses `.max(0.0625)` only (ripple_delete.rs:1178) — a zero rate yields 0.0625, not 1.0.",
@@ -393,7 +393,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/engine/ripple-delete/plan.ts:1",
-      "native_file": "video-editor-native/crates/octavius-core/src/ripple_delete.rs:1063",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/ripple_delete.rs:1063",
       "feature": "RIPPLE DELETE: plan_transitions ignores its new_clips_map parameter",
       "source_behavior": "The spec's transition planner is handed the post-split clip map and uses it to decide which transitions survive / get re-anchored.",
       "native_behavior": "fn plan_transitions(..., new_clips_map: &HashMap<String, Clip>, ...) opens with `let _ = new_clips_map;` — the parameter is accepted and immediately discarded.",
