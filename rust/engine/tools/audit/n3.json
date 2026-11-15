@@ -1647,7 +1647,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:35",
-      "native_file": "video-editor-native/crates/octavius-core/src/model.rs:778",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/model.rs:778",
       "feature": "model_Project",
       "source_behavior": "Project has 22 fields including ui, uploads, folders, mediaAssets, showUploadModal, fonts, keyframesByClip, playerRef, sceneMoveableRef, background, viewTimeline, timelineMarkers, globalGrading.",
       "native_behavior": "Project has the same 20 serializable fields with #[serde(rename_all = \"camelCase\")]; playerRef/sceneMoveableRef are deliberately absent (model.rs:774-776).",
