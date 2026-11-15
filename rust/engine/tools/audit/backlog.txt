@@ -457,7 +457,7 @@ N9 | HIGH | FUNCTIONAL_DISCREPANCY | Input LUT is pixel-affecting in TS but stat
 ---
 N9 | HIGH | FUNCTIONAL_DISCREPANCY | Clamp surface: 18 paths are unclamped natively and get wrong UI slider ranges
   src: video-editor/src/features/editor/engine/lumetri-types.ts:415-499 (clampLumetriParams — 56 clamped values)
-  nat: video-editor-native/crates/octavius-core/src/lumetri.rs:133-146,323 + lumetri_registry.rs:22 (LUMETRI_CLAMPS_JSON, 38 entries) + crates/octavius-app/src/color_ops.rs:62
+  nat: video-editor-native/rust/engine/crates/octavius-core/src/lumetri.rs:133-146,323 + lumetri_registry.rs:22 (LUMETRI_CLAMPS_JSON, 38 entries) + rust/engine/crates/octavius-app/src/color_ops.rs:62
   fix: Extend extract-lumetri-inventory.cjs to emit the six object-literal clamp groups as 18 additional paths (creative.shadowTint.r/g/b, creative.highlightTint.r/g/b, colorWheelsAndMatch.{shadows,midtones,highlights}.{r,g,b}, hslSecondary.correction.color.{r,g,b}, all -100..100), regenerate lumetri_registry.rs, and add a range assertion for at least one of them.
 ---
 N9 | MEDIUM | FUNCTIONAL_DISCREPANCY | HSL secondary mask preview (Show Mask / Color / Gray / Colored)
