@@ -1610,7 +1610,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2252",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:388",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:388",
    "feature": "SET_SCROLL",
    "source_behavior": "`scrollX: payload.scrollX ?? state.ui.scrollX` (undefined keeps the old value; negative values preserved).",
    "native_behavior": "`if let Some(x) = scrollX { project.ui.scroll_x = x }` (None keeps the old value).",
@@ -1627,7 +1627,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2262",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:397",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:397",
    "feature": "SET_TOOL",
    "source_behavior": "`activeTool: payload.tool`.",
    "native_behavior": "`project.ui.active_tool = tool`.",
