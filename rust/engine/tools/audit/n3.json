@@ -457,7 +457,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2192",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:336",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:336",
       "feature": "UPDATE_TRANSITION",
       "source_behavior": "`{...existing, ...changes}` shallow merge; unknown extra keys survive; a partial `handles` object REPLACES the handles object wholesale and is kept as-is.",
       "native_behavior": "shallow_merge_value then `serde_json::from_value(merged)` into Transition — the update is applied only if the result deserializes; a partial `handles` patch fails deserialization and the whole update is dropped (returns false).",
@@ -474,7 +474,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2209",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:355",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:355",
       "feature": "SET_SELECTION",
       "source_behavior": "`selection: command.payload.clipIds` (same array reference stored).",
       "native_behavior": "`project.ui.selection = clipIds; true`.",
