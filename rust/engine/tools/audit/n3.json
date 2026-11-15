@@ -423,7 +423,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2051",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:298",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:298",
       "feature": "APPLY_TRANSITION",
       "source_behavior": "Same-track guard, existing (outgoing,incoming,placement) dedupe, overlap rejection via transitionIntervalMs, handle computation, clampTransitionDuration, `effective <= 0` rejection, nanoid id, handles{warning: durationMs > effective}, defaults easing 'ease-in-out' / params {} / reverse false / placement inferred.",
       "native_behavior": "apply_transition() reproduces every step in the same order, with the extra `incoming_clip_id.filter(|s| !s.is_empty())` normalization.",
@@ -440,7 +440,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2166",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:320",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:320",
       "feature": "REMOVE_TRANSITION",
       "source_behavior": "Deletes the transition and, when the outgoing clip has details.transition, sets it to undefined (JSON-omitted).",
       "native_behavior": "Removes the transition and `obj.remove(\"transition\")` from the outgoing clip's details.",
