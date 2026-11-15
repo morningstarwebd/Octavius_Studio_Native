@@ -3633,7 +3633,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/timeline/ruler.tsx:16",
-   "native_file": "video-editor-native/crates/octavius-app/src/timeline_view.rs:227",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_view.rs:227",
    "feature": "RULER: tick cadence and label text",
    "source_behavior": "Tick spacing is chosen from a fixed nice-number LADDER in SECONDS \u2014 `[0.01,0.02,0.05,0.1,0.25,0.5,1,2,5,10,15,30,60]` (ruler.tsx:25) \u2014 by scanning the ladder until the interval is wide enough (ruler.tsx:28-31,116), and each label is formatRulerLabel(seconds) which renders MM:SS (ruler.tsx:16,155).",
    "native_behavior": "project_ruler derives the spacing from FRAMES: `let mut step = (1000.0/fps)*5.0; while step*px_per_ms < 70.0 && step < 60000.0 { step *= 2.0 }` (timeline_view.rs:231-234), and every tick is labelled with format_timecode(t,fps) = 'MM:SS:mmm|F:N' (timeline_view.rs:242).",
@@ -3650,7 +3650,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:773",
-   "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:957",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:957",
    "feature": "ZOOM: what stays fixed while zooming (viewport anchor)",
    "source_behavior": "A useEffect on [zoom] (timeline.tsx:773-789) computes the time at the CENTRE of the viewport under the previous scale \u2014 `const anchorMs = (tlRef.scrollLeft + tlRef.clientWidth/2)/prevPpm` \u2014 then rewrites scrollLeft so that time stays centred: `const newScrollLeft = Math.max(0, anchorMs*newPpm - tlRef.clientWidth/2)`, pushing it through timelineScrollSync.set().",
    "native_behavior": "zoom_step (timeline_ops.rs:957-960) computes `let next = if zoom_in { z*1.5 } else { z*0.75 }.clamp(0.1,32.0)` and dispatches set_zoom(next) only. store.project.ui.scroll_x is untouched and TimelineMetrics::new (timeline.rs:25) merely clamps it. No anchor recomputation exists anywhere in the zoom path.",
