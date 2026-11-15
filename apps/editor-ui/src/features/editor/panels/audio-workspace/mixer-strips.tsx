@@ -9,11 +9,12 @@
  *   (the track chain's stereo-tools pan) · stereo peak/RMS meters (per-track
  *   post-chain tap) · a large vertical fader (the track chain's
  *   amplify-gain slot) · dB footer.
- *   MASTER — pinned to the right edge, full height: persisted
- *   project.masterVolume fader + post-master mix meters.
+ *   MASTER — directly after the last channel strip, separated by a clear
+ *   divider: persisted project.masterVolume fader + post-master mix meters.
  *
- * Dock chrome: title bar with track count, drag-to-resize top edge
- * (120–340 px, persisted), collapse to title bar. Expanded by default.
+ * Channel strips are a fixed 84px; Master is 96px; neither stretches. The
+ * mixer region in the bottom band is sized to content (capped, scrolling)
+ * by the workspace — never a stretched channel across dead space.
  * Selecting any strip (or its Mute/Solo) pins it as the workspace's track
  * context — console, rack, inspector and strips all highlight the same A#.
  *
@@ -330,7 +331,7 @@ function MasterStrip() {
 
   return (
     <div
-      className="flex-none w-[128px] h-full flex flex-col items-stretch border-l border-[#A78BFA]/30 bg-[#131019] px-2 py-1.5 gap-1"
+      className="flex-none w-[96px] h-full flex flex-col items-stretch bg-[#131019] px-2 py-1.5 gap-1"
       role="region"
       aria-label="Master output"
     >
@@ -403,14 +404,18 @@ export function MixerStrips() {
           <p className="text-[8px] text-muted-foreground/45">Add an audio track to the timeline to mix.</p>
         </div>
       ) : (
-        <>
-          <div className="flex-1 min-w-0 flex items-stretch overflow-x-auto overflow-y-hidden custom-scrollbar">
-            {audioTracks.map((t, i) => (
-              <TrackStrip key={t.id} track={t} index={i} selected={resolvedId === t.id} />
-            ))}
-          </div>
+        <div className="flex-1 min-w-0 flex items-stretch overflow-x-auto overflow-y-hidden custom-scrollbar">
+          {audioTracks.map((t, i) => (
+            <TrackStrip key={t.id} track={t} index={i} selected={resolvedId === t.id} />
+          ))}
+          {/* Clear separator before Master */}
+          <div
+            className="flex-none w-[3px] self-stretch my-2 mx-1 rounded-full bg-gradient-to-b from-[#A78BFA]/45 via-[#A78BFA]/15 to-[#A78BFA]/45"
+            aria-hidden
+          />
           <MasterStrip />
-        </>
+          <div className="flex-none w-1 h-full" aria-hidden />
+        </div>
       )}
     </section>
   );
