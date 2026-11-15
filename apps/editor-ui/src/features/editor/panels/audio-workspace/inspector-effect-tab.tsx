@@ -316,56 +316,110 @@ export function EffectInspector({
       ? `RANGE FX · ${fmtSecs(rangeEffect.startMs)}–${fmtSecs(rangeEffect.endMs)}`
       : "CLIP FX · whole clip";
 
+  if (!def) {
+    return <p className="p-3 text-[10px] text-muted-foreground">Effect definition unavailable.</p>;
+  }
+
+  const handleCopy = () => {
+    if (clipEffect && clip) copyEffect(pseudoEffect, clip.id);
+  };
+
+  const card = (
+    <AudioFxCard
+      effect={pseudoEffect}
+      def={def}
+      // clip FX → clip (all live wiring identical to Edit workspace);
+      // range FX → clip (params are windowed; same mix overlay as Edit);
+      // track FX → "" (falsy → live overlays off; the curve drawn from the
+      // effect_curve probe remains the honest full-strength curve).
+      clipId={isTrack ? "" : ownerId ?? ""}
+      isMuted={!enabled}
+      bypassAll={false}
+      kf={kf}
+      automation={automationScope}
+      onToggleMute={toggleEnabled}
+      onReset={handleResetAll}
+      onParamChange={handleParamChange}
+      onGestureBegin={() => gesture.begin()}
+      onGestureEnd={() => handleGestureCommit(`${def.name} parameter edit`)}
+      onApplyPreset={(presetId) => presetScope && applyPreset(dispatch, presetScope, presetId)}
+      onClearPreset={() => presetScope && clearPreset(dispatch, presetScope)}
+      onRemove={onRemove}
+      onCopy={clipEffect && clip ? handleCopy : undefined}
+      presentation="sliders"
+    />
+  );
+
+  const contextMenu =
+    clipEffect && clip ? (
+      <EffectContextMenu
+        effect={pseudoEffect}
+        clipId={clip.id}
+        hasClipboard={hasClipboard}
+        clipboardCount={clipboardCount}
+        onCutEffect={() => {
+          cutEffect(pseudoEffect, clip.id);
+          dispatch(removeEffect(clip.id, clipEffect.id));
+        }}
+        onCopyEffect={() => copyEffect(pseudoEffect, clip.id)}
+        onCopyAllEffects={() => {
+          const effects =
+            (clip.appliedEffects ??
+              (clip.details as { appliedEffects?: AppliedEffect[] } | undefined)?.appliedEffects ??
+              []) as AppliedEffect[];
+          if (effects.length > 0) copyAllEffects(effects, clip.id);
+        }}
+        onPasteEffects={() => {
+          const newEffects = pasteEffects(clip.id);
+          if (!newEffects) return;
+          const current =
+            (clip.appliedEffects ??
+              (clip.details as { appliedEffects?: AppliedEffect[] } | undefined)?.appliedEffects ??
+              []) as AppliedEffect[];
+          const merged = [
+            ...current,
+            ...newEffects.map((e) => ({ ...e, enabled: e.enabled !== false })),
+          ];
+          dispatch({
+            type: "UPDATE_CLIP",
+            payload: {
+              clipId: clip.id,
+              appliedEffects: merged.map((e) => ({
+                id: e.id,
+                kind: e.kind,
+                params: e.params ?? {},
+                enabled: e.enabled !== false,
+              })),
+            },
+          });
+        }}
+        onRemoveEffect={onRemove}
+      >
+        {card}
+      </EffectContextMenu>
+    ) : (
+      <ScopeContextMenu onReset={handleResetAll} onRemove={onRemove}>
+        {card}
+      </ScopeContextMenu>
+    );
+
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2 pb-1 border-b border-white/5">
         <div className="min-w-0">
-          <button
-            type="button"
-            onClick={toggleEnabled}
-            title="Bypass / enable"
-            className="text-[12px] font-semibold text-foreground hover:text-[#C4B5FD] truncate text-left"
-          >
-            {def.name}
-          </button>
-          <div className="text-[8px] text-[#A78BFA]/80 font-mono uppercase tracking-wider">
+          <div className="text-[11px] font-semibold text-foreground truncate">{def.name}</div>
+          <div className="text-[7px] text-[#A78BFA]/80 font-mono uppercase tracking-wider">
             {scopeLine}
           </div>
         </div>
-        <div className="flex items-center gap-1 flex-none">
-          <label className="flex items-center gap-1 text-[8px] text-muted-foreground cursor-pointer select-none">
-            <input type="checkbox" className="accent-[#A78BFA]" checked={enabled} onChange={toggleEnabled} />
-            On
-          </label>
-          <button
-            onClick={onRemove}
-            title="Remove effect"
-            className="p-1 rounded text-muted-foreground/50 hover:text-red-400 hover:bg-white/5"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        <label className="flex flex-none items-center gap-1 text-[8px] text-muted-foreground cursor-pointer select-none">
+          <input type="checkbox" className="accent-[#A78BFA]" checked={enabled} onChange={toggleEnabled} />
+          On
+        </label>
       </div>
 
-      {presets.length > 0 && presetScope && (
-        <PresetField
-          presets={presets}
-          appliedId={appliedPresetId}
-          appliedName={appliedPreset?.name}
-          disabled={!enabled}
-          onApply={(presetId) => applyPreset(dispatch, presetScope, presetId)}
-          onClear={() => clearPreset(dispatch, presetScope)}
-        />
-      )}
+      {contextMenu}
 
-      <AudioEffectExpandedEditor
-        effect={pseudoEffect}
-        def={def}
-        clipId={ownerId}
-        disabled={!enabled}
-        onParamChange={onParamChange}
-        onReset={onReset}
-      />
       {!available.some((d) => d.kind === def.kind) && (
         <p className="text-[7.5px] text-muted-foreground/50 px-1">
           This effect is retained for existing projects but is hidden from the new-effects library.
