@@ -5282,7 +5282,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1518-1533 (CLEAR_ALL)",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:150-160",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:150-160",
    "feature": "CLEAR_ALL marker field selection",
    "source_behavior": "CLEAR_ALL sets `markers: {}` (engine-core.ts:1525). `markers` is a legacy `Record<string, unknown>` that no marker command ever reads or writes; the live store is `timelineMarkers` (engine-core.ts:65, written at :2603/:2606/:2612/:2622, cleared at :2629). Consequence: in the frozen editor, Clear All leaves timeline markers on the timeline.",
    "native_behavior": "reducer.rs:155 clears `project.timeline_markers` - i.e. the live field - and leaves the legacy `markers` map untouched. The reducer test at reducer.rs:3959-3967 enshrines this.",
