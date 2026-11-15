@@ -1562,7 +1562,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/selectors.ts:323",
-      "native_file": "video-editor-native/crates/octavius-core/src/selectors.rs:35",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/selectors.rs:35",
       "feature": "select_duration / selectNaturalEndMs",
       "source_behavior": "TS has TWO distinct selectors: selectDuration returns `seq?.duration ?? 10000`; selectNaturalEndMs returns `Math.round(max(display.to))` or 0 when there are no clips.",
       "native_behavior": "octavius_core::selectors::select_duration returns `max(display.to)` WITHOUT Math.round — i.e. it implements the selectNaturalEndMs math under the selectDuration name. The real selectDuration exists as octavius_playback::scene::select_duration_ms (scene.rs:107) and natural_end_ms (scene.rs:114) does apply .round().",
