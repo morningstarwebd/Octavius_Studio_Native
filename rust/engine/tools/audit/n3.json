@@ -1698,7 +1698,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:484",
-      "native_file": "video-editor-native/crates/octavius-core/src/model.rs:826",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/model.rs:826",
       "feature": "model_create_empty_project_defaults",
       "source_behavior": "createEmptyProject seeds: name 'Untitled Project'; one sequence named 'Main' with canvas 1080x1920 (PORTRAIT), duration 10000, fps 30, trackIds [V1,A1]; TWO tracks V1 (video, order 0) and A1 (audio, order 1) mutually paired via pairedTrackId; ui.zoom 0.1; ui.cropArea [0,0,0,0]; ui.cropSize {0,0}; ui.guides a full object with visible:true; project.background {type:'color', value:'transparent'}; globalGrading {enabled:false, params:{}}.",
       "native_behavior": "create_empty_project seeds: name = caller argument; sequence named 'Sequence 1' with canvas 1920x1080 (LANDSCAPE), track_ids EMPTY; ZERO tracks; ui = UiState::default() where zoom resolves to default_zoom()=1.0, crop_area to [0,0,100,100], crop_size to {1920,1080}, guides to Value::Null; background {type:'color', value:'#000000'}; global_grading Default {enabled:false, params:Null}.",
