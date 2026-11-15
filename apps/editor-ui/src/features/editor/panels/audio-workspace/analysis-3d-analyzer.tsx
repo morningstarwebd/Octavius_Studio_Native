@@ -94,7 +94,7 @@ export function Analyzer3DModule({ clipId }: { clipId: string | null }) {
         setDecodeState("error");
         return;
       }
-      matrixRef.current = computeLogStft(decoded.mono, decoded.sampleRate, 44, 88);
+      matrixRef.current = computeLogStft(decoded.mono, decoded.sampleRate, 48, 120);
       setDecodeState("ready");
     });
     return () => {
@@ -212,7 +212,8 @@ export function Analyzer3DModule({ clipId }: { clipId: string | null }) {
       const dSpan = Math.max(1e-6, dMax - dMin);
       for (const cell of cells) {
         const fog = (cell.d - dMin) / dSpan;
-        ctx.fillStyle = colorForDb(cell.avgDb, cell.avgY, fog);
+        const fill = colorForDb(cell.avgDb, cell.avgY, fog);
+        ctx.fillStyle = fill;
         ctx.beginPath();
         ctx.moveTo(sx[cell.i00], sy[cell.i00]);
         ctx.lineTo(sx[cell.i10], sy[cell.i10]);
