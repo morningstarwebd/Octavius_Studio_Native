@@ -2358,7 +2358,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2608",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:708",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:708",
    "feature": "UPDATE_MARKER",
    "source_behavior": "`timelineMarkers.map(m => m.id === id ? {...m, ...updates} : m)` \u2014 shallow merge, always a new state object.",
    "native_behavior": "Serializes the marker, overlays the patch keys, re-deserializes into TimelineMarker (unknown keys dropped), always returns true.",
@@ -2375,7 +2375,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2618",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:727",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:727",
    "feature": "MOVE_MARKER",
    "source_behavior": "Maps markers, setting timeMs on the matching id.",
    "native_behavior": "Finds the marker and sets time_ms.",
