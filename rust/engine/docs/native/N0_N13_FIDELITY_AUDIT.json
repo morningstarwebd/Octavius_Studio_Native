@@ -2868,7 +2868,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/engine/time-scale.ts:155",
-   "native_file": "video-editor-native/crates/octavius-app/src/timeline.rs:43",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline.rs:43",
    "feature": "TIME: msToDisplayTime vs format_timecode",
    "source_behavior": "MM:SS.FF \u2014 minutes=floor(s/60), seconds=floor(s%60), frame=Math.round((s%1)*fps) padded to 2; separator '.', frame-only tail.",
    "native_behavior": "MM:SS:mmm|F:N \u2014 minutes/seconds floor, millis=floor(ms%1000), frame=floor((ms%1000)/1000*fps); separators ':' and '|F:', frame NOT padded.",
@@ -2885,7 +2885,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/engine/time-scale.ts:139",
-   "native_file": "video-editor-native/crates/octavius-app/src/timeline.rs:13",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline.rs:13",
    "feature": "TIME: zoomToPixelsPerMs",
    "source_behavior": "export const zoomToPixelsPerMs = (zoom) => zoom / 10;",
    "native_behavior": "pub const BASE_PX_PER_MS: f64 = 0.1;  px_per_ms() = BASE_PX_PER_MS * self.zoom;",
