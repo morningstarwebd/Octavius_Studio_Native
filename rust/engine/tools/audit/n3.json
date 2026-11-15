@@ -1239,7 +1239,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2582",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:688",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:688",
       "feature": "CLEAR_KEYFRAMES_FOR_CLIP",
       "source_behavior": "`const {[clipId]: _, ...rest} = state.keyframesByClip` — always returns a new state object.",
       "native_behavior": "`project.keyframes_by_clip.remove(&clipId).is_some()` — returns false when the clip had no keyframes.",
@@ -1290,7 +1290,7 @@
     {
       "node": "N3",
       "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2595",
-      "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:691",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:691",
       "feature": "SET_BACKGROUND",
       "source_behavior": "background = payload.background.",
       "native_behavior": "project.background = background.",
