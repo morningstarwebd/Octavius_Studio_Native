@@ -318,7 +318,7 @@
     {
       "node": "N5",
       "source_file": "video-editor/src/features/editor/player/composition.tsx:1-120",
-      "native_file": "video-editor-native/crates/octavius-playback/src/scene.rs:655-663",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:655-663",
       "feature": "Media frames in the program monitor",
       "source_behavior": "The TS monitor shows decoded video/image pixels through the composition's media elements and the preview-cache <video> overlay.",
       "native_behavior": "render_monitor (scene.rs:655-663) passes an EMPTY provider map (`HashMap::new()`), so every media-backed clip is skipped by the runtime and rasterises as transparent (documented at scene.rs:44-46 and checkpoint lines 70-73). push_monitor always calls this provider-less entry point (lib.rs:969).",
@@ -341,7 +341,7 @@
       "native_behavior": "The native source monitor is a stub: `if (source-monitor || project-panel) && source-monitor: Rectangle { ... Text { text: \"Source\"; ... } }` (ui/main.slint:512-520) - a titled empty panel with no player, scrubber, marks, stepping, mute or extraction. lib.rs:69 only forwards the visibility boolean.",
       "mathematical_equivalence": "N/A",
       "runtime_equivalence": "The entire source-monitor feature is absent. The checkpoint (lines 77-79) classifies this as 'panel chrome polish is N14', which understates a missing functional player.",
-      "ui_wiring": "Only PanelVisibility::source_monitor (crates/octavius-app/src/app_state.rs:22,36) is wired.",
+      "ui_wiring": "Only PanelVisibility::source_monitor (rust/engine/crates/octavius-app/src/app_state.rs:22,36) is wired.",
       "visual_verification": "The native panel shows the word 'Source' and nothing else; TS shows a video preview with transport and mark controls.",
       "test_evidence": "No native test references the source monitor beyond the panel-visibility matrix.",
       "status": "FUNCTIONAL_DISCREPANCY",
