@@ -348,7 +348,7 @@
      "clamps": 38
     },
     "count_notes": {
-     "font_rows": "991 TS (video-editor/src/features/editor/data/fonts.ts FONTS) == 991 native (crates/octavius-core/src/fonts_registry.rs FONT_ROWS); ids compared element-by-element, order identical.",
+     "font_rows": "991 TS (video-editor/src/features/editor/data/fonts.ts FONTS) == 991 native (rust/engine/crates/octavius-core/src/fonts_registry.rs FONT_ROWS); ids compared element-by-element, order identical.",
      "font_families": "187 unique family strings in fonts.ts == 187 FontFamilyDef entries in fonts_registry.rs; family sets identical, no TS-only or RS-only family.",
      "font_defs": "124 FONT_DEFINITIONS in font-definitions.ts == 124 FontDefinitionEntry in fonts_registry.rs; ids identical in order.",
      "caption_templates": "30 templates in caption-templates.ts == 30 CAPTION_TEMPLATE_IDS/CAPTION_TEMPLATES_JSON; ids, names, categories identical in order; per-template field key-sets identical (0 mismatches).",
@@ -387,7 +387,7 @@
  ],
  "silent_failures": [
   {
-   "file": "video-editor-native/crates/octavius-core/src/reducer.rs:1534-1550",
+   "file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:1534-1550",
    "kind": "other",
    "text": "for (key, slot) in [(\"showMenuItem\", &mut ui.show_menu_item as *mut bool), ...] { if let Some(v) = patch.get(key).and_then(|v| v.as_bool()) { unsafe { *slot = v; } } }",
    "impact": "Raw-pointer writes through &mut borrows inside apply_layout_patch (SET_LAYOUT). Functionally correct today but bypasses the borrow checker; any future reordering of the array silently aliases two mutable pointers to the same field.",
