@@ -1,5 +1,5 @@
 {
-  "date_unix": 1794524797,
+  "date_unix": 1794761235,
   "defender": "active (exclusion not permitted)",
   "hardware": {
     "arch": "x86_64",
@@ -26,12 +26,12 @@
       "kind": "amplify-gain",
       "noise_all_finite": true,
       "noise_rms_db": -15.235267499504442,
-      "render_ms_mean": 0.2760666666666667,
+      "render_ms_mean": 0.6121666666666667,
       "silence_max_abs": 0.0,
       "sine_out_peak_dbfs": -6.020599913279624,
       "sine_out_rms_db": -9.030899887458505,
       "supported": true,
-      "times_rt": 7244.626901714561
+      "times_rt": 3267.0841274162804
     },
     {
       "declared_latency_samples": 0,
