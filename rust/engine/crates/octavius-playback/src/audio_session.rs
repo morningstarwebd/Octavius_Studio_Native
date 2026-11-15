@@ -1578,8 +1578,12 @@ impl AudioSession {
             let shared = self.shared.clone();
             std::thread::spawn(move || {
                 let stream = match cpal_impl::build_output_stream(&shared) {
-                    Ok(s) => s,
+                    Ok(s) => {
+                        shared.device_status.store(1, Ordering::Release);
+                        s
+                    }
                     Err(e) => {
+                        shared.device_status.store(2, Ordering::Release);
                         eprintln!("octavius audio session: device unavailable ({e})");
                         return;
                     }
@@ -2087,6 +2091,7 @@ impl AudioSession {
             active_clips: active_c,
             active_effects: active_fx,
             underrun_autopaused: self.shared.underrun_autopause.load(Ordering::Relaxed),
+            device_status: self.shared.device_status.load(Ordering::Relaxed),
         }
     }
 
