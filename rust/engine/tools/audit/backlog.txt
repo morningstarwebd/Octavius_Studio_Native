@@ -302,12 +302,12 @@ N5 | BLOCKER | FUNCTIONAL_DISCREPANCY | SET_PLAYER_REF consumers / keyframe time
 ---
 N5 | BLOCKER | FUNCTIONAL_DISCREPANCY | SET_PLAYER_REF - remaining consumers
   src: video-editor/src/features/editor/engine/engine-core.ts:2589-2590
-  nat: video-editor-native/crates/octavius-playback/src/scene.rs:335-533
+  nat: video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:335-533
   fix: Port getTimelineTimeMs/getClipLocalTimeMs semantics (frame-quantised timeline ms + clip-local subtraction) to the native controller/store and route every keyframe timestamp through it.
 ---
 N5 | HIGH | FUNCTIONAL_DISCREPANCY | End-of-content pause value / last frame
   src: video-editor/src/features/editor/player/player.tsx:1783-1797
-  nat: video-editor-native/crates/octavius-playback/src/engine.rs:113-126
+  nat: video-editor-native/rust/engine/crates/octavius-playback/src/engine.rs:113-126
   fix: Clamp the clock/evaluation time to the last valid frame: upper_ms = max(0, duration_ms - 1000/fps) (Remotion actualLastFrame parity), and clamp FrameContext.time_ms to the same value in evaluate_scene/render_monitor.
 ---
 N5 | HIGH | FUNCTIONAL_DISCREPANCY | Playback upper bound (clock clamp source)
@@ -317,12 +317,12 @@ N5 | HIGH | FUNCTIONAL_DISCREPANCY | Playback upper bound (clock clamp source)
 ---
 N5 | HIGH | FUNCTIONAL_DISCREPANCY | project_to_state: merged_clip_data
   src: video-editor/src/features/editor/render/export/snapshot.ts:126
-  nat: video-editor-native/crates/octavius-playback/src/scene.rs:398
+  nat: video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:398
   fix: Map c.merged_clip_data into SnapshotClip::merged_clip_data recursively (mirroring snapshot.ts:126-165 three-level nesting).
 ---
 N5 | HIGH | FUNCTIONAL_DISCREPANCY | Media frames in the program monitor
   src: video-editor/src/features/editor/player/composition.tsx:1-120
-  nat: video-editor-native/crates/octavius-playback/src/scene.rs:655-663
+  nat: video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:655-663
   fix: Wire N12 media providers into push_monitor via render_monitor_with_providers (scene.rs:668) so the monitor shows decoded frames.
 ---
 N5 | HIGH | FUNCTIONAL_DISCREPANCY | Source monitor panel
