@@ -579,7 +579,7 @@
    "source": "n4.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:971",
+   "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:971",
    "kind": "other",
    "text": "pub fn ripple_from_marks_or_selection(store) -> bool \u2014 referenced only from its own unit tests (timeline_ops.rs:1781/1784).",
    "impact": "The Shift+Delete ripple-delete entry point (the spec's timeline.tsx:244 handler) is not wired to any Slint callback or key. The ripple ENGINE is complete and tested, but a user cannot invoke it. This is the sharpest gap in the N4 area, because the closure doc describes ripple delete as complete.",
@@ -611,7 +611,7 @@
    "source": "n4.json"
   },
   {
-   "file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:1009",
+   "file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:1009",
    "kind": "misleading_comment",
    "text": "/// Render order + group of every track, mirroring `getTrackGroups` walk: subtitle \u2192 text \u2192 video \u2192 audio; video lanes run highest-order first.",
    "impact": "The comment claims the TS reversal ('highest-order first') that the body does not implement \u2014 the sort at timeline_ops.rs:1023 is plain ascending. A reader trusting the doc comment will conclude the lane stack is faithful when it is mirrored for every non-audio group.",
