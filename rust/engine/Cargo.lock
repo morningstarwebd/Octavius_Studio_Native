@@ -2355,6 +2355,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "octavius-audio-session"
+version = "0.1.0"
+dependencies = [
+ "octavius-app",
+ "octavius-core",
+ "octavius-format",
+ "octavius-plugins",
+ "serde",
+ "serde_json",
+ "transit-dsp",
+]
+
+[[package]]
+name = "octavius-audio-transit"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "serde",
+ "serde_json",
+ "transit-audio-io",
+ "transit-dsp",
+ "transit-engine",
+ "transit-model",
+ "transit-time",
+]
+
+[[package]]
 name = "octavius-compat"
 version = "0.1.0"
 dependencies = [
@@ -2423,6 +2450,20 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "octavius-plugins"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "ner-audio",
+ "ner-protocol",
+ "serde",
+ "serde_json",
+ "transit-dsp",
+ "transit-time",
 ]
 
 [[package]]
