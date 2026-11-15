@@ -1848,7 +1848,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2380",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:450",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:450",
    "feature": "SET_CLIP_ROTOSCOPE_FLAGS",
    "source_behavior": "Uses `\"key\" in patch` presence tests; each present key is assigned `patch.key ?? undefined`.",
    "native_behavior": "Uses Option<Value> per key; `isRotoscopeSubject` -> as_bool().unwrap_or(false); the three id fields -> as_str(); rotoscopeMatteVersion -> as_u64().",
@@ -1865,7 +1865,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2394",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:426",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:426",
    "feature": "SET_GLOBAL_GRADING",
    "source_behavior": "`current = state.globalGrading ?? {enabled:true, params:{}}`; `enabled: enabled !== undefined ? enabled : current.enabled`; `params: params ? deepMerge(current.params ?? {}, params) : current.params`.",
    "native_behavior": "`if let Some(v) = enabled { ...enabled = v }`; `if let Some(p) = params { if !p.is_null() { params = deep_merge_value(...) } }`.",
