@@ -599,7 +599,7 @@
     {
       "node": "N9",
       "source_file": "video-editor/src/features/editor/panels/video-scopes/compute-scopes.ts:168,176-178 (Uint16Array ++ wraps mod 65536)",
-      "native_file": "video-editor-native/crates/octavius-core/src/scopes.rs:93-105,122-124 (saturating_add_u16)",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/scopes.rs:93-105,122-124 (saturating_add_u16)",
       "feature": "Waveform/parade accumulation overflow semantics",
       "source_behavior": "`scope.waveform[col*256+lumaBin]++` on a Uint16Array wraps modulo 65536.",
       "native_behavior": "saturating_add_u16 pins at 65535.",
