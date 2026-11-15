@@ -569,7 +569,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:1315",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:621",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:621",
       "feature": "DRAG: runDragFlush commit (absolute-from-origin, snap, linked fan-out)",
       "source_behavior": "newStart = Math.max(0, dragStartTime + deltaTime) computed from the press origin each flush (so repeated move events are idempotent), then magneticSnap, then fan out over the link group.",
       "native_behavior": "commit_move_full: raw = (origin_from_ms + delta_ms).max(0.0), then magnetic_snap (timeline_ops.rs:621), then delta = new_start - clip.display.from and a fan-out over linked_clip_ids sorted (timeline_ops.rs:634-660).",
@@ -585,7 +585,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:1",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:601",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:601",
       "feature": "DRAG: per-step history granularity",
       "source_behavior": "The spec wraps a whole drag in a single undo batch (begin/end batch around the flush), so one Ctrl+Z reverts the entire drag.",
       "native_behavior": "commit_move_full dispatches a MOVE_CLIP per clip per flush step; the Rust comment at the drag-commit header notes that the committed end state is history-clean 'in one entry per clip' and the store has no batch API.",
