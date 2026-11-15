@@ -3480,7 +3480,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:1",
-   "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:832",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:832",
    "feature": "MARKERS: add at playhead / move / pin hit-test",
    "source_behavior": "Add a marker at the playhead; marker pin drag commits max(0, startTime + dx/pxPerMs) with a 3px drag threshold at the emitter; a pin within 5px captures the pointer so the ruler does not seek.",
    "native_behavior": "add_marker_at_playhead (832), move_marker_to (877) commits time_ms.max(0.0), marker_pin_at (889) picks the nearest pin within 5.0 px. The 3px threshold is enforced at the Slint emitter (on_marker_* in lib.rs).",
@@ -3497,7 +3497,7 @@
   {
    "node": "N4",
    "source_file": "video-editor/src/features/editor/timeline/timeline.tsx:531",
-   "native_file": "video-editor-native/crates/octavius-app/src/timeline_ops.rs:755",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_ops.rs:755",
    "feature": "CLIPBOARD: paste offset, id refresh, link strip, selection",
    "source_behavior": "minFrom = Math.min(...buffered.map(c=>c.display.from)); for each: newFrom = Math.max(0, src.display.from + offset) with offset = playhead - minFrom; deep-clone, new id, linkGroupId = undefined; dispatch addClip on the SAME source track; then setSelection(newIds). All inside beginBatch/endBatch.",
    "native_behavior": "paste_at_playhead (timeline_ops.rs:755): min_from via fold(INFINITY, f64::min); offset = playhead - min_from; from = (src.display.from + offset).max(0.0); to = from + src.duration_ms(); src.clone(); clip.id = uuid; clip.link_group_id = None; dispatch add_clip(clip, Some(src.track_id)); then set_selection(new_ids).",
