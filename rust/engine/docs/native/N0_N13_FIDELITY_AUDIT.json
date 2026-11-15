@@ -1712,7 +1712,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2302",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:415",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:415",
    "feature": "SET_CLIP_LABEL",
    "source_behavior": "`label: label || undefined` \u2014 empty string becomes undefined (key dropped in JSON).",
    "native_behavior": "`c.label = label.filter(|s| !s.is_empty())` \u2014 empty string becomes None.",
@@ -1729,7 +1729,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:2316",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:422",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:422",
    "feature": "SET_LAYOUT",
    "source_behavior": "Merges 12 layout fields with `payload.X ?? state.ui.X` (explicit null keeps the old value).",
    "native_behavior": "apply_layout_patch reads 12 fields with `.as_str()` / `.as_bool()` and only writes when the JSON type matches; a null/absent field keeps the old value.",
