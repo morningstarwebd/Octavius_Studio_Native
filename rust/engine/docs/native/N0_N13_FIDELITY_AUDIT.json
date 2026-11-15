@@ -4007,7 +4007,7 @@
   {
    "node": "N5",
    "source_file": "video-editor/src/features/editor/player/player.tsx:1787-1791",
-   "native_file": "video-editor-native/crates/octavius-playback/src/scene.rs:80-81",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:80-81",
    "feature": "Monitor raster resolution",
    "source_behavior": "The program monitor renders the composition at the sequence canvas size (compositionWidth/Height = safeWidth/safeHeight, player.tsx:1788-1789) and CSS-scales it to the panel.",
    "native_behavior": "render_monitor renders at the canvas size internally then box-downsamples to MONITOR_W=480 x MONITOR_H=270 (scene.rs:80-81, 695-698 scale_rgba nearest-neighbour) for every push_monitor call (lib.rs:969-974).",
