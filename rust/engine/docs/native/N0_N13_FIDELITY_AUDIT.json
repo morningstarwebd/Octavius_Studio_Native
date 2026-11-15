@@ -1134,7 +1134,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1452",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:134",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:134",
    "feature": "ADD_CLIP",
    "source_behavior": "`const tid = trackId ?? clip.trackId; const track = state.tracks[tid]; if (!tid || !track) return state;` then `{...clip, appliedEffects: clip.appliedEffects ?? [], trackId: tid}` and `track.clipIds: [...track.clipIds, newClip.id]`.",
    "native_behavior": "`let tid = trackId.unwrap_or_else(|| clip.track_id.clone()); let Some(t) = project.tracks.get_mut(&tid) else { return false };` then sets track_id and `t.clip_ids.push(id)`.",
@@ -1151,7 +1151,7 @@
   {
    "node": "N3",
    "source_file": "video-editor/src/features/editor/engine/engine-core.ts:1469",
-   "native_file": "video-editor-native/crates/octavius-core/src/reducer.rs:149",
+   "native_file": "video-editor-native/rust/engine/crates/octavius-core/src/reducer.rs:149",
    "feature": "DELETE_CLIP",
    "source_behavior": "Expands clipIds to linked groups, removes clips, prunes track.clipIds, deletes transitions touching the ids, drops keyframesByClip entries, filters ui.selection. Does NOT touch seq.duration.",
    "native_behavior": "delete_clips_linked -> get_linked_clip_ids, removes keyframes, remove_clip_everywhere (removes clip, prunes every track's clip_ids, prunes selection, removes touching transitions) and then calls refresh_sequence_duration(project).",
