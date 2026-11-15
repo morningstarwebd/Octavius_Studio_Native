@@ -233,10 +233,10 @@
     {
       "node": "N5",
       "source_file": "video-editor/src/features/editor/render/export/snapshot.ts:185",
-      "native_file": "video-editor-native/crates/octavius-playback/src/scene.rs:431",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:431",
       "feature": "project_to_state: transition resolved_controls",
       "source_behavior": "snapshot.ts:185 `resolvedControls: resolveParameters(t.kind, t.params)` where transitions/pipeline.ts:87-100 merges the transition shader's `defaultUniforms` with the caller params. The reducer stores raw params only (engine-core.ts:2148 `params: params ?? {}`).",
-      "native_behavior": "scene.rs:431 `resolved_controls: t.params.clone()` - a straight copy. The runtime uses resolved_controls whenever it is non-empty (native-export-runtime/crates/evaluation/src/transition_eval.rs:433-436, 482-485), otherwise falls back to params. The native apply path pre-seeds params with the registry control defaults (crates/octavius-app/src/transition_ops.rs:138-153 default_transition_params, called from lib.rs:1879), so params is usually already default-complete - but the defaults come from `octavius_core::transitions` control definitions, not from the shader `defaultUniforms` set that TS merges.",
+      "native_behavior": "scene.rs:431 `resolved_controls: t.params.clone()` - a straight copy. The runtime uses resolved_controls whenever it is non-empty (native-export-runtime/crates/evaluation/src/transition_eval.rs:433-436, 482-485), otherwise falls back to params. The native apply path pre-seeds params with the registry control defaults (rust/engine/crates/octavius-app/src/transition_ops.rs:138-153 default_transition_params, called from lib.rs:1879), so params is usually already default-complete - but the defaults come from `octavius_core::transitions` control definitions, not from the shader `defaultUniforms` set that TS merges.",
       "mathematical_equivalence": "NOT_EQUIVALENT",
       "runtime_equivalence": "Structurally different sources of defaults. I did not diff the native transition registry control defaults against the TS shader defaultUniforms sets, so exact key/value parity is not established; for transitions applied through the native panel the values are likely identical.",
       "ui_wiring": "bind_transitions (lib.rs:1848-1895) -> apply_transition(default_transition_params(kind)) -> project_to_state.",
@@ -250,7 +250,7 @@
     {
       "node": "N5",
       "source_file": "video-editor/src/features/editor/render/shared/evaluation-input.ts:121-124",
-      "native_file": "video-editor-native/crates/octavius-playback/src/scene.rs:346",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-playback/src/scene.rs:346",
       "feature": "project_to_state: track order",
       "source_behavior": "LiveEvaluationInput.getTrackOrder returns the index in the order-sorted array (`new Map(tracks.map((t, i) => [t.id, i]))`), whereas the export snapshot writer emits the raw value `order: t.order` (snapshot.ts:79).",
       "native_behavior": "scene.rs:346 `order: t.order.max(0) as u32` with tracks sorted by order (scene.rs:352), matching the export snapshot contract that the runtime consumes (native-export-runtime/crates/evaluation/src/clip_eval.rs:126 reads `t.order` directly).",
