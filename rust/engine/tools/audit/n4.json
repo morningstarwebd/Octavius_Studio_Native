@@ -745,7 +745,7 @@
     {
       "node": "N4",
       "source_file": "video-editor/src/features/editor/timeline/scroll-sync.ts:1",
-      "native_file": "video-editor-native/crates/octavius-app/src/timeline_view.rs:1",
+      "native_file": "video-editor-native/rust/engine/crates/octavius-app/src/timeline_view.rs:1",
       "feature": "SCROLL: ruler/lanes/headers share scrollLeft",
       "source_behavior": "scroll-sync.ts keeps the ruler, lanes, track headers and playhead on one shared scrollLeft; scroll_x is part of ui state and is NOT undoable.",
       "native_behavior": "TimelineMetrics::new clamps scroll_x to >= 0 and subtracts it in ms_to_screen_x; scroll_x is applied uniformly by timeline_view.rs. The N4 header notes the TTR extractor failed on scroll-sync.ts with `Unsupported ExportNamedDeclaration`, so this file was NOT machine-translated.",
