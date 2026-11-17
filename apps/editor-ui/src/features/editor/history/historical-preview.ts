@@ -9,6 +9,7 @@
 import { nativeVcsClient, type HistoricalPreviewBinding } from "../bridge/native-vcs-client";
 import { showEditorNotice } from "../editor-notice";
 import { livePlayheadRef } from "../player/live-playhead";
+import { setPreviewModeActive } from "../preview-mode";
 import {
   exitHistoricalPreviewContext,
   setHistoricalPreviewContext,
@@ -53,6 +54,7 @@ const listeners = new Set<() => void>();
 function publish(next: HistoricalPreviewSessionView | null): void {
   session = next;
   snapshot = next;
+  setPreviewModeActive(next !== null);
   for (const listener of [...listeners]) {
     try { listener(); } catch { /* a broken subscriber must not wedge preview */ }
   }

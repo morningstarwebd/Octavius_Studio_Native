@@ -46,6 +46,8 @@ import {
 import { hydrateFromNativeProject } from "../bridge/native-authority-hydrate";
 import {
 	HISTORICAL_PREVIEW_AVAILABLE,
+	exitHistoricalPreview,
+	isHistoricalPreviewActive,
 	requestHistoricalPreview,
 } from "./historical-preview";
 import { showEditorNotice } from "../editor-notice";
@@ -207,6 +209,7 @@ export default function HistoryWorkspaceModal({
   // Restore action
   const handleRestore = async (commitId: string) => {
     if (!commitId) return;
+    if (isHistoricalPreviewActive()) await exitHistoricalPreview();
     try {
       const restored = await nativeVcsClient.restoreVersion(commitId, true);
       if (restored) {
@@ -224,6 +227,7 @@ export default function HistoryWorkspaceModal({
   // Rollback action
   const handleRollback = async () => {
     if (!selectedCommitId || !vcsState) return;
+    if (isHistoricalPreviewActive()) await exitHistoricalPreview();
     const ok = window.confirm(
       `Rollback branch "${vcsState.current_branch.name}" to commit ${selectedCommitId.slice(0, 8)}? All subsequent commits on this branch will be moved behind HEAD.`
     );
@@ -286,6 +290,7 @@ export default function HistoryWorkspaceModal({
 
   // Switch branch action
   const handleSwitchBranch = async (branchId: string) => {
+    if (isHistoricalPreviewActive()) await exitHistoricalPreview();
     try {
       setBranchDropdownOpen(false);
       const switched = await nativeVcsClient.switchBranch(branchId);

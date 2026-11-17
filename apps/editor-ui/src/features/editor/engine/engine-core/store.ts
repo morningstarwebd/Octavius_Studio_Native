@@ -10,6 +10,7 @@ import { createEmptyProject } from "./factories";
 import { dbg, dbgOnce } from "../../utils/debug-logger";
 import { setStoreListeners } from "../../player/playback-resource-counters";
 import { markSpan, perfProbeEnabled, publishPerfSection } from "../../render/perf-probe";
+import { isBlockedDuringPreview } from "../../preview-mode";
 
 // ─── History ──────────────────────────────────────────────────────────────────
 
@@ -246,6 +247,9 @@ export class EngineStore {
    * second half of a linked drag then silently never moves.
    */
   dispatch = (command: EditorCommand, opts?: { skipHistory?: boolean }): void => {
+    // Historical preview is read-only for EVERY caller, including direct
+    // engineStore.dispatch users that bypass the facade.
+    if (isBlockedDuringPreview(command.type)) return;
     // Disarmed path is a single boolean read and nothing else: no marks, no
     // per-listener timing, no timer bookkeeping.
     if (perfProbeEnabled()) {

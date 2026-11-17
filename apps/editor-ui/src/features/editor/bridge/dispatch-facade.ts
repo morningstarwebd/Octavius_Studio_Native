@@ -51,7 +51,7 @@ import {
 } from "./native-content-driver";
 import type { EditorCommand } from "../engine/engine-core";
 import { engineStore } from "../engine/engine-core";
-import { isHistoricalPreviewActive } from "../history/historical-preview";
+import { isBlockedDuringPreview } from "../preview-mode";
 
 /** Synchronous local dispatch (the TS EngineStore path). */
 export type LocalDispatch = (
@@ -150,7 +150,7 @@ export function createEditorDispatcher(
 		// never mutate the live project (or try to mutate the historical one).
 		// Harmless view/transport commands stay available so the monitor can be
 		// inspected without leaving preview.
-		if (isHistoricalPreviewActive() && isRenderAffectingCommand(command)) {
+		if (isBlockedDuringPreview(command.type)) {
 			const blocked = new Error(
 				`editing is disabled during historical preview: ${command.type}`,
 			);

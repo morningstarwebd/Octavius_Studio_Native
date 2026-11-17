@@ -110,6 +110,19 @@ pub(crate) fn octavius_dispatch(
     command: serde_json::Value,
 ) -> Result<bool, String> {
     let wire_type = wire_command_type(&command);
+    // An active historical preview is strictly read-only. Fail closed at the
+    // authoritative boundary even if a UI path bypasses the TypeScript gate.
+    // View/transport mirrors remain available for inspecting the preview.
+    const PREVIEW_ALLOWED: [&str; 8] = [
+        "SET_PLAYHEAD", "SET_PLAYING", "SET_PLAYBACK_RATE", "SET_SELECTION",
+        "SET_ZOOM", "SET_SCROLL", "SET_PANEL", "SET_MARKERS",
+    ];
+    if state.historical_preview.lock().is_some()
+        && !PREVIEW_ALLOWED.contains(&wire_type.as_str())
+    {
+        tracing::info!(target: "native_preview", "[HISTORICAL-PREVIEW] declined {wire_type}: read-only preview active");
+        return Ok(false);
+    }
     let cmd: EditorCommand =
         serde_json::from_value(command).map_err(|e| format!("invalid command: {e:#}"))?;
     // Phase 11: transport mirrors don't change content, so they must NOT

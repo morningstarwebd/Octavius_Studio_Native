@@ -38,6 +38,9 @@ pub struct HistoricalPreviewSession {
     pub revision: u64,
     pub timebase_num: u32,
     pub timebase_den: u32,
+    /// Serializes the final "still valid?" check with the actual send, so
+    /// `end()` cannot return while a frame is still about to be published.
+    pub publish: Mutex<()>,
     ended: AtomicBool,
 }
 
@@ -76,9 +79,16 @@ pub(crate) fn begin(state: &AppState, project_value: serde_json::Value, commit_i
         context: Mutex::new(context),
         cancel: Arc::new(AtomicBool::new(false)),
         generation: 1, revision: 1, timebase_num, timebase_den,
+        publish: Mutex::new(()),
         ended: AtomicBool::new(false),
     });
-    *state.historical_preview.lock() = Some(session);
+    // A replaced session must cancel its in-flight render rather than leave
+    // an orphaned worker publishing into the new context's stream.
+    if let Some(previous) = state.historical_preview.lock().replace(session) {
+        let _publish = previous.publish.lock();
+        previous.ended.store(true, Ordering::Release);
+        previous.cancel.store(true, Ordering::Release);
+    }
     Ok(binding)
 }
 
@@ -100,7 +110,8 @@ pub(crate) fn render_frame(state: &AppState, time_ms: f64, width: u32, height: u
     let cancel = session.cancel.clone();
     let rendered = {
         let mut ctx = session.context.lock();
-        ctx.set_matte_provider(state.preview_matte_provider());
+        // Matte is pinned at begin: a live matte update must not change the
+        // pixels of a read-only historical preview mid-session.
         let result = render_frame_cancellable(
             &mut *ctx, &session.snapshot, time_ms, width, height,
             rate.as_f64().clamp(1.0, 120.0), &cancel, 1.0,
@@ -114,6 +125,10 @@ pub(crate) fn render_frame(state: &AppState, time_ms: f64, width: u32, height: u
         }
         rendered
     };
+    // Hold the publish lock across the final validity check AND the send.
+    // `end()` takes the same lock before setting `ended`, so once it returns
+    // no in-flight render can still publish a historical frame.
+    let _publish = session.publish.lock();
     if session.ended.load(Ordering::Acquire) || cancel.load(Ordering::Acquire) {
         return Err("historical render superseded".to_string());
     }
@@ -136,6 +151,7 @@ pub(crate) fn render_frame(state: &AppState, time_ms: f64, width: u32, height: u
 pub(crate) fn end(state: &AppState) -> Result<(), String> {
     let session = state.historical_preview.lock().take();
     if let Some(session) = session {
+        let _publish = session.publish.lock();
         session.ended.store(true, Ordering::Release);
         session.cancel.store(true, Ordering::Release);
     }
@@ -223,6 +239,27 @@ mod tests {
 
         end(&state).unwrap();
         assert!(state.historical_preview.lock().is_none());
+        assert!(render_frame(&state, 100.0, 320, 180).is_err());
+    }
+
+    #[test]
+    fn end_waits_for_in_flight_publish_and_no_late_frame_escapes() {
+        let state = Arc::new(AppState::new());
+        let (channel, captured) = capturing();
+        state.frame_stream.attach_channel(channel);
+        let project = serde_json::to_value(create_empty_project("historical")).unwrap();
+        begin(&state, project, "commit".into()).unwrap();
+        let worker = {
+            let state = state.clone();
+            std::thread::spawn(move || render_frame(&state, 100.0, 320, 180))
+        };
+        // end() takes the publish lock, so it cannot return while the render
+        // is between its final validity check and send_rgba.
+        end(&state).unwrap();
+        let _ = worker.join();
+        let count = captured.lock().unwrap().len();
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        assert_eq!(captured.lock().unwrap().len(), count);
         assert!(render_frame(&state, 100.0, 320, 180).is_err());
     }
 

@@ -62,10 +62,15 @@ import {
 	isKnownContextKind,
 	noteFramePresented,
 	setActiveBinding,
+	setHistoricalPreviewContext,
 	type FrameIdentity,
 	type PreviewStreamBinding,
 } from "./preview-context";
 import { isNativeShell } from "@/features/editor/bridge/native-event-bridge";
+import {
+	getHistoricalPreviewSnapshot,
+	isHistoricalPreviewActive,
+} from "../history/historical-preview";
 
 const FRAME_MAGIC = 0x5650_524f; // "ORPV" little-endian
 const HEADER_LEN = ORPV_HEADER_LEN;
@@ -271,6 +276,13 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 					}
 					// The attach result is the ONLY active-context authority.
 					setActiveBinding(binding);
+					// A canvas remount during historical preview must not hand
+					// authority back to the live attachment while the banner is
+					// still active.
+					if (isHistoricalPreviewActive()) {
+						const view = getHistoricalPreviewSnapshot();
+						if (view) setHistoricalPreviewContext(view.contextId);
+					}
 					setWebGPUPreviewStatus("waiting");
 				} catch (error) {
 					console.error("[webgpu-preview] attach stream failed:", error);

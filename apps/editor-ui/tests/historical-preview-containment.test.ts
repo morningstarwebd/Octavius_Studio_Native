@@ -18,6 +18,8 @@ import {
   type FrameIdentity,
 } from "../src/features/editor/player/preview-context";
 import type { HistoricalPreviewBinding } from "../src/features/editor/bridge/native-vcs-client";
+import { isBlockedDuringPreview } from "../src/features/editor/preview-mode";
+import { engineStore } from "../src/features/editor/engine/engine-core";
 
 const ROOT = join(process.cwd(), "src", "features", "editor");
 
@@ -84,6 +86,20 @@ test("edits are blocked while historical preview is active", async () => {
   await exitHistoricalPreview({ end: async () => true, notify: () => {} });
 });
 
+test("all mutation families are blocked during preview", async () => {
+  setActiveBinding({ version: 2, context_kind: 1, context_id: 1, generation: 5, revision: 9, timebase_num: 30, timebase_den: 1 });
+  await enter();
+  for (const type of ["ADD_TRACK", "UNDO", "REDO", "LOAD_PROJECT", "UPDATE_EFFECT"]) {
+    assert.equal(isBlockedDuringPreview(type), true, `${type} must be blocked`);
+  }
+  assert.equal(isBlockedDuringPreview("SET_PLAYHEAD"), false);
+  const tracksBefore = Object.keys(engineStore.getState().tracks).length;
+  engineStore.dispatch({ type: "ADD_TRACK", payload: {} } as never);
+  assert.equal(Object.keys(engineStore.getState().tracks).length, tracksBefore);
+  await exitHistoricalPreview({ end: async () => true, notify: () => {} });
+  assert.equal(isBlockedDuringPreview("ADD_TRACK"), false);
+});
+
 test("repeated enter/exit leaves no active preview state", async () => {
   for (let i = 0; i < 3; i++) {
     await enter();
@@ -101,6 +117,15 @@ test("handlePreview no longer hydrates the live store", () => {
   assert.match(block, /requestHistoricalPreview/);
   assert.doesNotMatch(block, /hydrateFromNativeProject/);
   assert.doesNotMatch(block, /LOAD_PROJECT|resetHistory|syncStoreTruthToNativeClock|markNativeAudioStale/);
+});
+
+test("undo/redo and native router are guarded at their own boundaries", () => {
+  const history = readFileSync(join(ROOT, "bridge", "native-history-actions.ts"), "utf8");
+  assert.match(history, /isPreviewModeActive\(\)/);
+  const driver = readFileSync(join(ROOT, "bridge", "native-content-driver.ts"), "utf8");
+  assert.match(driver, /isBlockedDuringPreview/);
+  const store = readFileSync(join(ROOT, "engine", "engine-core", "store.ts"), "utf8");
+  assert.match(store, /isBlockedDuringPreview/);
 });
 
 test("restores, rollback and switch branch keep their authoritative workflow", () => {
