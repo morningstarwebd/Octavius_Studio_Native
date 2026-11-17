@@ -440,6 +440,7 @@ impl VideoProvider {
                 return Err(preview_cancel_error());
             }
             let mut cmd = StdCommand::new(&ffmpeg);
+            crate::ffmpeg::no_window::no_window(&mut cmd);
             cmd.arg("-hide_banner")
                 .arg("-loglevel")
                 .arg("error");
@@ -639,6 +640,7 @@ impl VideoProvider {
                 );
                 let time_sec = retry_ms / 1000.0;
                 let mut cmd = StdCommand::new(&ffmpeg);
+                crate::ffmpeg::no_window::no_window(&mut cmd);
                 cmd.arg("-hide_banner")
                     .arg("-loglevel")
                     .arg("error")
@@ -720,6 +722,7 @@ impl VideoProvider {
                 return Err(preview_cancel_error());
             }
             let mut cmd = StdCommand::new(&ffmpeg);
+            crate::ffmpeg::no_window::no_window(&mut cmd);
             cmd.arg("-hide_banner")
                 .arg("-loglevel")
                 .arg("error")

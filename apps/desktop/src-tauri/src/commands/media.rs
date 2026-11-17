@@ -698,6 +698,11 @@ pub(crate) async fn octavius_extract_audio(
     let tmp_wav = tmp_dir.join(format!("{}.wav", uuid::Uuid::new_v4()));
 
     let mut cmd = std::process::Command::new(&ffmpeg);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
     cmd.arg("-hide_banner")
         .arg("-loglevel")
         .arg("error")
