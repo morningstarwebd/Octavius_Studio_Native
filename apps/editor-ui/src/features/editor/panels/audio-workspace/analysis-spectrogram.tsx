@@ -165,7 +165,7 @@ export function SpectrogramModule({ clipId }: { clipId: string | null }) {
       <div ref={wrapRef} className="flex-1 min-h-0 relative">
         <canvas ref={canvasRef} className="block w-full h-full" />
       </div>
-      <div className="flex-none h-5 flex items-center justify-between gap-2 px-2 border-t border-white/5 text-[6.5px] text-muted-foreground/55">
+      <div className="flex-none h-5 flex items-center justify-between gap-2 px-2 border-t border-[#20222D] text-[8px] text-[#858A99]">
         <span className="truncate" title={clip?.name}>{clip?.name ?? "no clip"}</span>
         <span className="flex-none font-mono">20 Hz – 16 kHz · log</span>
       </div>
