@@ -73,6 +73,11 @@ export function isHistoricalPreviewActive(): boolean {
   return session !== null;
 }
 
+/** Diagnostics/test hook: live subscribers must return to zero after exit. */
+export function getHistoricalPreviewListenerCount(): number {
+  return listeners.size;
+}
+
 export async function requestHistoricalPreview(
   commitId: string,
   overrides: Partial<HistoricalPreviewDeps> = {},

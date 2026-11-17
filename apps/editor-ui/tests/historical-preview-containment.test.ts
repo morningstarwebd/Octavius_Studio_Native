@@ -7,8 +7,10 @@ import { createEditorDispatcher } from "../src/features/editor/bridge/dispatch-f
 import {
   HISTORICAL_PREVIEW_AVAILABLE,
   exitHistoricalPreview,
+  getHistoricalPreviewListenerCount,
   getHistoricalPreviewSnapshot,
   isHistoricalPreviewActive,
+  subscribeHistoricalPreview,
   requestHistoricalPreview,
 } from "../src/features/editor/history/historical-preview";
 import {
@@ -100,13 +102,18 @@ test("all mutation families are blocked during preview", async () => {
   assert.equal(isBlockedDuringPreview("ADD_TRACK"), false);
 });
 
-test("repeated enter/exit leaves no active preview state", async () => {
+test("repeated enter/exit leaves no active state or leaked listeners", async () => {
+  const unsubscribe = subscribeHistoricalPreview(() => {});
+  const baseline = getHistoricalPreviewListenerCount();
   for (let i = 0; i < 3; i++) {
     await enter();
     assert.equal(isHistoricalPreviewActive(), true);
     await exitHistoricalPreview({ end: async () => true, notify: () => {} });
     assert.equal(getHistoricalPreviewSnapshot(), null);
+    assert.equal(getHistoricalPreviewListenerCount(), baseline);
   }
+  unsubscribe();
+  assert.equal(getHistoricalPreviewListenerCount(), baseline - 1);
 });
 
 test("handlePreview no longer hydrates the live store", () => {
@@ -126,6 +133,14 @@ test("undo/redo and native router are guarded at their own boundaries", () => {
   assert.match(driver, /isBlockedDuringPreview/);
   const store = readFileSync(join(ROOT, "engine", "engine-core", "store.ts"), "utf8");
   assert.match(store, /isBlockedDuringPreview/);
+});
+
+test("every VCS mutation exits preview before hydrating live state", () => {
+  for (const file of ["history-workspace-modal.tsx", "combine-dialog.tsx", "history-graph-tab.tsx"]) {
+    const src = readFileSync(join(ROOT, "history", file), "utf8");
+    assert.match(src, /isHistoricalPreviewActive\(\)/, `${file} must check preview`);
+    assert.match(src, /exitHistoricalPreview\(\)/, `${file} must exit preview`);
+  }
 });
 
 test("restores, rollback and switch branch keep their authoritative workflow", () => {

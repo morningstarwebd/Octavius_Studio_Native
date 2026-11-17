@@ -264,6 +264,31 @@ mod tests {
     }
 
     #[test]
+    fn end_blocks_until_an_in_flight_publish_finishes() {
+        let state = Arc::new(AppState::new());
+        let (channel, _captured) = capturing();
+        state.frame_stream.attach_channel(channel);
+        let project = serde_json::to_value(create_empty_project("historical")).unwrap();
+        begin(&state, project, "commit".into()).unwrap();
+        let session = state.historical_preview.lock().clone().unwrap();
+        // Simulate a render holding the publish lock between its validity
+        // check and send_rgba.
+        let publish = session.publish.lock();
+        let done = Arc::new(AtomicBool::new(false));
+        let seen = done.clone();
+        let ender_state = state.clone();
+        let ender = std::thread::spawn(move || {
+            end(&ender_state).unwrap();
+            seen.store(true, Ordering::Release);
+        });
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        assert!(!done.load(Ordering::Acquire), "end must wait for publish lock");
+        drop(publish);
+        ender.join().unwrap();
+        assert!(done.load(Ordering::Acquire));
+    }
+
+    #[test]
     fn repeated_sessions_get_unique_context_ids() {
         let state = AppState::new();
         let (channel, _captured) = capturing();
