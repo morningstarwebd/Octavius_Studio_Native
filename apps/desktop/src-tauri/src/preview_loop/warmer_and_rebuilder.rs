@@ -142,6 +142,13 @@ pub(crate) fn snapshot_rebuilder_main(app: tauri::AppHandle) {
 /// stops being a preview: an illegible blur costs the same smoothness as a
 /// dropped frame while hiding what it is trying to show.
 
+/// RAII release for the snapshot-build claim: frees it on every exit path
+/// (supersede, error, success), so a failed build never parks future ones.
+struct SnapshotBuildGuard<'a>(&'a preview_pipeline::SnapshotCache);
+impl Drop for SnapshotBuildGuard<'_> {
+    fn drop(&mut self) { self.0.end_build(); }
+}
+
 /// Stale-while-revalidate: the rebuild runs under
 /// [`preview_pipeline::SNAPSHOT_BUDGET`] with the last valid snapshot as
 /// font fallback. A timed-out rebuild keeps serving the previous snapshot
@@ -163,6 +170,36 @@ pub(crate) fn ensure_snapshot(state: &AppState) -> Option<Arc<preview_pipeline::
             return Some(current);
         }
     }
+    // PHASE 1 (startup readiness): exactly one full build at a time. The
+    // rebuilder thread and a render request (attach / revision / scrub) can
+    // observe the same stale revision at startup; the 2026-11-17 capture has
+    // three concurrent ~1.8–2.0 s media-probe + font rebuilds for one media
+    // set. The loser serves the last valid snapshot (the established
+    // stale-while-revalidate contract) and the winner publishes once.
+    if !state.preview_snapshot.try_begin_build() {
+        trace_counter(state, "render.snapshot.build-in-progress");
+        if let Some(current) = state.preview_snapshot.current() {
+            return Some(current);
+        }
+        // Nothing has ever been published yet (coldest start): briefly join
+        // the in-flight build rather than failing the first render. Bounded
+        // and polled so a wedged builder can never hang this caller.
+        const JOIN_SLICE: std::time::Duration = std::time::Duration::from_millis(10);
+        const JOIN_BUDGET: std::time::Duration = std::time::Duration::from_secs(3);
+        let joined_t0 = std::time::Instant::now();
+        loop {
+            if let Some(current) = state.preview_snapshot.current() {
+                return Some(current);
+            }
+            if joined_t0.elapsed() >= JOIN_BUDGET {
+                return None;
+            }
+            std::thread::sleep(JOIN_SLICE);
+        }
+    }
+    // Released on every exit path, including supersede and build error.
+    let _build_guard = SnapshotBuildGuard(&state.preview_snapshot);
+
     trace_counter(state, "render.snapshot.miss");
     state.preview_snapshot.mark_rebuild_attempt();
     // Build a fresh snapshot. The store lock is held only long enough to
