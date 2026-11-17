@@ -307,7 +307,7 @@ export function Analyzer3DModule({ clipId }: { clipId: string | null }) {
           onPointerCancel={onPointerUp}
         />
       </div>
-      <div className="flex-none h-5 flex items-center justify-between gap-2 px-2 border-t border-white/5 text-[6.5px] text-muted-foreground/55">
+      <div className="flex-none h-5 flex items-center justify-between gap-2 px-2 border-t border-[#20222D] text-[8px] text-[#858A99]">
         <span className="truncate" title={clip?.name}>
           {clip?.name ?? "no clip"} · offline STFT surface
         </span>
