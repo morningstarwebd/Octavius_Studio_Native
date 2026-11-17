@@ -25,7 +25,13 @@ pub fn extract_thumbnail(src: &Path, time_ms: f64, out_png: &Path) -> Result<()>
         }
     }
     let secs = time_ms.max(0.0) / 1000.0;
-    let mut child = Command::new(&ffmpeg)
+    let mut thumb_cmd = Command::new(&ffmpeg);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        thumb_cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = thumb_cmd
         .arg("-hide_banner")
         .arg("-loglevel")
         .arg("error")
