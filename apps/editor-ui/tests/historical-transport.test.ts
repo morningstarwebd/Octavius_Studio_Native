@@ -8,7 +8,11 @@ import {
   getHistoricalTransportSnapshot,
   subscribeHistoricalTransport,
 } from "../src/features/editor/player/historical-transport";
-import { livePlayheadRef } from "../src/features/editor/player/live-playhead";
+import { livePlayheadRef, pushLivePlayhead, flushLivePlayhead } from "../src/features/editor/player/live-playhead";
+import { driveNativeAudio } from "../src/features/editor/player/native-audio-driver";
+import { setActiveBinding } from "../src/features/editor/player/preview-context";
+import { exitHistoricalPreview, requestHistoricalPreview } from "../src/features/editor/history/historical-preview";
+import type { HistoricalPreviewBinding } from "../src/features/editor/bridge/native-vcs-client";
 
 test("historical transport is independent of the live playhead", () => {
   const frames: number[] = [];
@@ -34,6 +38,26 @@ test("historical transport is independent of the live playhead", () => {
     endHistoricalTransport();
   }
   assert.equal(getHistoricalTransportSnapshot(), null);
+});
+
+test("preview freezes live audio and live playhead writers", async () => {
+  setActiveBinding({ version: 2, context_kind: 1, context_id: 1, generation: 5, revision: 9, timebase_num: 30, timebase_den: 1 });
+  const binding: HistoricalPreviewBinding = { version: 2, context_kind: 4, context_id: 77, generation: 1, revision: 1, timebase_num: 30, timebase_den: 1 };
+  await requestHistoricalPreview("v04", {
+    previewVersion: async () => ({}),
+    begin: async () => binding,
+    frame: async () => ({}),
+    end: async () => true,
+    notify: () => {},
+    currentPlayheadMs: () => 10,
+    workingCommitId: () => "v12",
+  });
+  const before = livePlayheadRef.current;
+  assert.equal(await driveNativeAudio({ type: "play" }), false);
+  pushLivePlayhead(9999, { force: true });
+  flushLivePlayhead();
+  assert.equal(livePlayheadRef.current, before);
+  await exitHistoricalPreview({ end: async () => true, notify: () => {} });
 });
 
 test("historical transport subscribers are notified and cleaned up", () => {

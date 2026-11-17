@@ -113,9 +113,8 @@ pub(crate) fn octavius_dispatch(
     // An active historical preview is strictly read-only. Fail closed at the
     // authoritative boundary even if a UI path bypasses the TypeScript gate.
     // View/transport mirrors remain available for inspecting the preview.
-    const PREVIEW_ALLOWED: [&str; 8] = [
-        "SET_PLAYHEAD", "SET_PLAYING", "SET_PLAYBACK_RATE", "SET_SELECTION",
-        "SET_ZOOM", "SET_SCROLL", "SET_PANEL", "SET_MARKERS",
+    const PREVIEW_ALLOWED: [&str; 5] = [
+        "SET_SELECTION", "SET_ZOOM", "SET_SCROLL", "SET_PANEL", "SET_MARKERS",
     ];
     if state.historical_preview.lock().is_some()
         && !PREVIEW_ALLOWED.contains(&wire_type.as_str())

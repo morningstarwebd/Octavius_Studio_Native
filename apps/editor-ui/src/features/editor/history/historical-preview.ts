@@ -9,6 +9,8 @@
 import { nativeVcsClient, type HistoricalPreviewBinding } from "../bridge/native-vcs-client";
 import { showEditorNotice } from "../editor-notice";
 import { livePlayheadRef } from "../player/live-playhead";
+import { nativeAudioTransport } from "../bridge/native-audio-transport";
+import { engineStore } from "../engine/engine-core";
 import { setPreviewModeActive } from "../preview-mode";
 import { selectDuration } from "../engine/selectors";
 import {
@@ -54,6 +56,8 @@ const defaultDeps: HistoricalPreviewDeps = {
 
 let session: HistoricalPreviewSessionView | null = null;
 let snapshot: HistoricalPreviewSessionView | null = null;
+/** Live audio may have been playing at entry; restore only that exact state. */
+let resumeLiveAudio = false;
 const listeners = new Set<() => void>();
 
 function publish(next: HistoricalPreviewSessionView | null): void {
@@ -104,6 +108,10 @@ export async function requestHistoricalPreview(
     deps.notify("Historical preview context could not be created.");
     return { kind: "unavailable" };
   }
+  // Freeze live audio before preview owns transport. The live clock is frozen
+  // natively by the active historical session.
+  resumeLiveAudio = engineStore.getState().ui?.isPlaying === true;
+  await nativeAudioTransport.sessionPause();
   // The isolated context becomes the only authorized frame producer.
   setHistoricalPreviewContext(binding.context_id);
   publish({
@@ -132,5 +140,11 @@ export async function exitHistoricalPreview(
   // Restore the live attachment as the authorized presentation context.
   exitHistoricalPreviewContext();
   publish(null);
+  // Restore live audio only if it was playing when preview began; the guard is
+  // cleared now, so the normal audio driver path applies.
+  if (resumeLiveAudio) {
+    resumeLiveAudio = false;
+    await nativeAudioTransport.sessionPlay();
+  }
   deps.notify("Historical preview closed. Your working project is unchanged.");
 }

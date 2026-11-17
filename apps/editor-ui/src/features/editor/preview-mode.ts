@@ -10,9 +10,6 @@ let active = false;
 
 /** View/transport commands that stay available while inspecting a preview. */
 const ALLOWED: ReadonlySet<string> = new Set([
-  "SET_PLAYHEAD",
-  "SET_PLAYING",
-  "SET_PLAYBACK_RATE",
   "SET_SELECTION",
   "SET_ZOOM",
   "SET_SCROLL",

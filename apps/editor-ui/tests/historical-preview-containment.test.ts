@@ -94,7 +94,7 @@ test("all mutation families are blocked during preview", async () => {
   for (const type of ["ADD_TRACK", "UNDO", "REDO", "LOAD_PROJECT", "UPDATE_EFFECT"]) {
     assert.equal(isBlockedDuringPreview(type), true, `${type} must be blocked`);
   }
-  assert.equal(isBlockedDuringPreview("SET_PLAYHEAD"), false);
+  assert.equal(isBlockedDuringPreview("SET_PLAYHEAD"), true);
   const tracksBefore = Object.keys(engineStore.getState().tracks).length;
   engineStore.dispatch({ type: "ADD_TRACK", payload: {} } as never);
   assert.equal(Object.keys(engineStore.getState().tracks).length, tracksBefore);
