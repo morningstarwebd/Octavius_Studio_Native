@@ -44,6 +44,10 @@ import {
   BranchRef,
 } from "../bridge/native-vcs-client";
 import { hydrateFromNativeProject } from "../bridge/native-authority-hydrate";
+import {
+	HISTORICAL_PREVIEW_AVAILABLE,
+	requestHistoricalPreview,
+} from "./historical-preview";
 import { showEditorNotice } from "../editor-notice";
 import HistoryCompareTab from "./history-compare-tab";
 import CombineDialog from "./combine-dialog";
@@ -242,15 +246,16 @@ export default function HistoryWorkspaceModal({
     }
   };
 
-  // Preview action
+  // Preview action — containment: historical preview is read-only and must
+  // never hydrate the live editor. Restore/Switch/Rollback below are the
+  // authoritative transitions and still use hydrateFromNativeProject.
   const handlePreview = async (commitId: string) => {
     if (!commitId) return;
     try {
-      const previewProject = await nativeVcsClient.previewVersion(commitId);
-      if (previewProject) {
-        await hydrateFromNativeProject(previewProject);
-        showEditorNotice(`Loaded preview for version ${commitId.slice(0, 8)}.`);
-      }
+      await requestHistoricalPreview(commitId, {
+        previewVersion: (id) => nativeVcsClient.previewVersion(id),
+        notify: showEditorNotice,
+      });
     } catch (err) {
       console.error("[History] Preview failed:", err);
       showEditorNotice(`Preview failed: ${err instanceof Error ? err.message : err}`);
@@ -829,7 +834,12 @@ export default function HistoryWorkspaceModal({
                 <div className="flex items-center gap-2 pt-3 border-t border-[#262235]">
                   <Button
                     size="sm"
-                    disabled={!selectedVersion}
+                    disabled={!selectedVersion || !HISTORICAL_PREVIEW_AVAILABLE}
+                    title={
+                      HISTORICAL_PREVIEW_AVAILABLE
+                        ? "Preview this version read-only"
+                        : "Historical preview is not available yet"
+                    }
                     onClick={() => handlePreview(selectedVersion?.commit_id || "")}
                     className="flex-1 h-9 bg-[#A78BFA] hover:bg-[#B4A0FB] text-[#1B1430] text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 shadow-sm shadow-[#A78BFA]/30 disabled:opacity-50"
                   >
