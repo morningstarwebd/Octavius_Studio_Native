@@ -63,6 +63,7 @@ impl StreamingVideoProvider {
         let (stream_w, stream_h) = crate::preview_stream_dimensions(self.width, self.height);
         let seek_sec = (seek_ms / 1000.0).max(0.0);
         let mut cmd = StdCommand::new(&ffmpeg);
+        crate::ffmpeg::no_window::no_window(&mut cmd);
         cmd.arg("-hide_banner")
             .arg("-loglevel")
             .arg("error");
