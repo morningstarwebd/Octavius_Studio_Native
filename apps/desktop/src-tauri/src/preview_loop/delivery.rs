@@ -98,7 +98,15 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
         // pixels; without this number the gap between "Rust rendered in X ms"
         // and "the WebGPU canvas received it" is invisible.
         let _sink_t0 = std::time::Instant::now();
-        let outcome = state.frame_stream.send_frame(&frame);
+        let identity = crate::preview_identity::FramePublishIdentity {
+            kind: crate::preview_identity::PreviewContextKind::Live,
+            context_id: state.frame_stream.context_id(),
+            generation: descriptor.generation(),
+            revision: descriptor.revision(),
+            frame_index: frame.key.frame_index,
+            timestamp_us: descriptor.timestamp_us(),
+        };
+        let outcome = state.frame_stream.send_frame(&frame, &identity);
         trace_perf(state.inner(), "delivery.sink", _sink_t0);
         // Delivery latency EMA — the sink half of the latency lead. Only a
         // frame that actually reached the frontend (Sent) may move it: it is

@@ -60,6 +60,7 @@ import {
 import { pvLog } from "../bridge/preview-diag";
 import {
 	getWebGPUPreviewSnapshot,
+	PREVIEW_LIVENESS_MS,
 } from "./webgpu-preview-state";
 
 import type { NativePlaybackTransport } from "./native-transport";
@@ -411,10 +412,13 @@ export function getPreviewSurfaceState(): PreviewSurfaceState {
 	if (!gateOpen) return "off";
 	const stream = getWebGPUPreviewSnapshot();
 	if (stream.status === "failed") return "failed";
-	if (stream.status === "live") return "live";
 	if (stream.status === "idle") return "waiting";
-	if (stream.framesPresented > 0) return "live";
-	if (latest !== null) return "live";
+	if (stream.status === "live") {
+		// Presence of a past frame record is NOT proof of a working monitor.
+		// Freshness comes from the last successful presentation only.
+		const age = stream.lastFrameAt > 0 ? Date.now() - stream.lastFrameAt : Infinity;
+		return age <= PREVIEW_LIVENESS_MS ? "live" : "waiting";
+	}
 	return "waiting";
 }
 

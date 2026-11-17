@@ -35,6 +35,26 @@ impl AppState {
         }
     }
 
+    /// Identity stamped on every paused/on-demand still frame. Stills are a
+    /// distinct context from live playback so the canvas can reject one from
+    /// the other; generation/revision are this render's own epochs.
+    fn still_publish_identity(
+        &self,
+        generation: u64,
+        revision: u64,
+        frame_index: u64,
+        time_ms: f64,
+    ) -> preview_identity::FramePublishIdentity {
+        preview_identity::FramePublishIdentity {
+            kind: preview_identity::PreviewContextKind::PausedStill,
+            context_id: self.frame_stream.context_id(),
+            generation,
+            revision,
+            frame_index,
+            timestamp_us: (time_ms * 1000.0).round() as i64,
+        }
+    }
+
     /// Snapshot every reporting provider's cumulative stall counters.
     /// The still path captures this before a render and diffs it after
     /// ([`Self::stall_delta_detail`]), so one `done` line attributes its
@@ -237,7 +257,12 @@ impl AppState {
             if !force_png && self.frame_stream.is_attached() {
                 match self
                     .frame_stream
-                    .send_rgba(cached.width, cached.height, &cached.rgba)
+                    .send_rgba(
+                        cached.width,
+                        cached.height,
+                        &cached.rgba,
+                        &self.still_publish_identity(generation, revision, frame_index, time_ms),
+                    )
                 {
                     crate::frame_stream::StreamSend::Sent
                     | crate::frame_stream::StreamSend::NotAttached => {
@@ -394,7 +419,12 @@ impl AppState {
         if !force_png && self.frame_stream.is_attached() {
             match self
                 .frame_stream
-                .send_rgba(rendered.width, rendered.height, &rendered.rgba)
+                .send_rgba(
+                    rendered.width,
+                    rendered.height,
+                    &rendered.rgba,
+                    &self.still_publish_identity(generation, revision, frame_index, time_ms),
+                )
             {
                 crate::frame_stream::StreamSend::Sent
                 | crate::frame_stream::StreamSend::NotAttached => {
