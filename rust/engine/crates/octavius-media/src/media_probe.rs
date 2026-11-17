@@ -75,7 +75,13 @@ pub fn probe_file(path: &Path) -> Result<MediaProbe> {
 /// iterations instead of waiting out the whole budget.
 pub fn probe_file_with_cancel(path: &Path, cancel: ProbeCancel<'_>) -> Result<MediaProbe> {
     let ffprobe = find_ffprobe()?;
-    let mut child = Command::new(&ffprobe)
+    let mut probe_cmd = Command::new(&ffprobe);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        probe_cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = probe_cmd
         .arg("-v")
         .arg("error")
         .arg("-print_format")
