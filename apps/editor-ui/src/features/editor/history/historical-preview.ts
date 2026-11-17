@@ -10,6 +10,11 @@ import { nativeVcsClient, type HistoricalPreviewBinding } from "../bridge/native
 import { showEditorNotice } from "../editor-notice";
 import { livePlayheadRef } from "../player/live-playhead";
 import { setPreviewModeActive } from "../preview-mode";
+import { selectDuration } from "../engine/selectors";
+import {
+  beginHistoricalTransport,
+  endHistoricalTransport,
+} from "../player/historical-transport";
 import {
   exitHistoricalPreviewContext,
   setHistoricalPreviewContext,
@@ -106,6 +111,11 @@ export async function requestHistoricalPreview(
     workingCommitId: deps.workingCommitId(),
     contextId: binding.context_id,
   });
+  const duration = selectDuration(project as never);
+  const fps = binding.timebase_num / Math.max(1, binding.timebase_den);
+  beginHistoricalTransport(deps.currentPlayheadMs(), duration, fps, (timeMs) => {
+    void deps.frame(timeMs, 0, 0);
+  });
   await deps.frame(deps.currentPlayheadMs(), 0, 0);
   deps.notify(`Previewing version ${commitId.slice(0, 8)} — read-only.`);
   return { kind: "previewing", project };
@@ -118,6 +128,7 @@ export async function exitHistoricalPreview(
   const deps: HistoricalPreviewDeps = { ...defaultDeps, ...overrides };
   // End the native session first so an in-flight render cannot publish.
   await deps.end();
+  endHistoricalTransport();
   // Restore the live attachment as the authorized presentation context.
   exitHistoricalPreviewContext();
   publish(null);

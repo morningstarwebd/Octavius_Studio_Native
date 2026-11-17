@@ -289,6 +289,20 @@ mod tests {
     }
 
     #[test]
+    fn native_transport_is_frozen_during_historical_preview() {
+        let state = AppState::new();
+        let (channel, _captured) = capturing();
+        state.frame_stream.attach_channel(channel);
+        let before = crate::commands::playback::live_transport_during_preview(&state);
+        assert!(before.is_none());
+        let project = serde_json::to_value(create_empty_project("historical")).unwrap();
+        begin(&state, project, "commit".into()).unwrap();
+        assert!(crate::commands::playback::live_transport_during_preview(&state).is_some());
+        end(&state).unwrap();
+        assert!(crate::commands::playback::live_transport_during_preview(&state).is_none());
+    }
+
+    #[test]
     fn repeated_sessions_get_unique_context_ids() {
         let state = AppState::new();
         let (channel, _captured) = capturing();
