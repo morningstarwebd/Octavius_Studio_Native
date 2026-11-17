@@ -41,6 +41,9 @@ pub struct HistoricalPreviewSession {
     /// Serializes the final "still valid?" check with the actual send, so
     /// `end()` cannot return while a frame is still about to be published.
     pub publish: Mutex<()>,
+    /// Live transport is frozen at entry and restored byte-for-byte on exit.
+    was_live_playing: bool,
+    frozen_live_playhead_ms: f64,
     ended: AtomicBool,
 }
 
@@ -72,6 +75,25 @@ pub(crate) fn begin(state: &AppState, project_value: serde_json::Value, commit_i
     let mut context = PreviewRenderContext::new_paused_preview(state.shared_gpu_device.clone());
     context.set_readback_enabled(true);
     context.set_matte_provider(state.preview_matte_provider());
+    // Freeze the live transport at the exact wall-clock position of entry.
+    // The clock loop is suspended for the whole preview; restoring the anchor
+    // on exit prevents a playhead jump equal to the preview duration.
+    let (was_live_playing, frozen_live_playhead_ms) = {
+        let mut engine = state.playback.lock();
+        let was_playing = engine.transport.playing;
+        let frozen = if was_playing {
+            engine.current_playhead_ms(f64::MAX)
+        } else {
+            engine.transport.playhead_ms
+        };
+        if was_playing {
+            engine.transport.playing = false;
+            engine.transport.playhead_ms = frozen;
+            engine.transport.anchor_playhead_ms = frozen;
+            engine.transport.anchor_instant = None;
+        }
+        (was_playing, frozen)
+    };
     let context_id = next_context_id();
     let binding = PreviewStreamBinding { version: FRAME_VERSION, context_kind: PreviewContextKind::HistoricalVcs.as_u32(), context_id, generation: 1, revision: 1, timebase_num, timebase_den };
     let session = Arc::new(HistoricalPreviewSession {
@@ -80,6 +102,8 @@ pub(crate) fn begin(state: &AppState, project_value: serde_json::Value, commit_i
         cancel: Arc::new(AtomicBool::new(false)),
         generation: 1, revision: 1, timebase_num, timebase_den,
         publish: Mutex::new(()),
+        was_live_playing,
+        frozen_live_playhead_ms,
         ended: AtomicBool::new(false),
     });
     // A replaced session must cancel its in-flight render rather than leave
@@ -154,6 +178,14 @@ pub(crate) fn end(state: &AppState) -> Result<(), String> {
         let _publish = session.publish.lock();
         session.ended.store(true, Ordering::Release);
         session.cancel.store(true, Ordering::Release);
+        if session.was_live_playing {
+            let mut engine = state.playback.lock();
+            engine.transport.playing = true;
+            engine.transport.playhead_ms = session.frozen_live_playhead_ms;
+            engine.transport.anchor_playhead_ms = session.frozen_live_playhead_ms;
+            engine.transport.anchor_instant = Some(std::time::Instant::now());
+            state.preview_waker.notify();
+        }
     }
     Ok(())
 }
@@ -300,6 +332,30 @@ mod tests {
         assert!(crate::commands::playback::live_transport_during_preview(&state).is_some());
         end(&state).unwrap();
         assert!(crate::commands::playback::live_transport_during_preview(&state).is_none());
+    }
+
+    #[test]
+    fn live_transport_resumes_without_a_playhead_jump() {
+        let state = AppState::new();
+        let (channel, _captured) = capturing();
+        state.frame_stream.attach_channel(channel);
+        {
+            let mut engine = state.playback.lock();
+            engine.transport.playing = true;
+            engine.transport.playhead_ms = 1000.0;
+            engine.transport.anchor_playhead_ms = 1000.0;
+            engine.transport.anchor_instant = Some(std::time::Instant::now());
+        }
+        let project = serde_json::to_value(create_empty_project("historical")).unwrap();
+        begin(&state, project, "commit".into()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        end(&state).unwrap();
+        let engine = state.playback.lock();
+        assert!(engine.transport.playing);
+        // Entry build time (~10-20 ms) may advance the frozen value slightly;
+        // the 30 ms preview wait must NOT be added on top of it.
+        assert!(engine.transport.playhead_ms >= 1000.0 && engine.transport.playhead_ms < 1040.0, "playhead={}", engine.transport.playhead_ms);
+        assert!(engine.transport.anchor_instant.is_some());
     }
 
     #[test]

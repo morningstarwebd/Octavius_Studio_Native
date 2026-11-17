@@ -176,7 +176,8 @@ fn playback_clock_main(app: tauri::AppHandle) {
             // A historical VCS preview owns transport. Freeze the live clock
             // entirely: no advance, no store mirror, no tick events. The next
             // tick budget is reset so exit resumes without a burst.
-            if state.historical_preview.lock().is_some() {
+            let preview_active = state.historical_preview.lock().is_some();
+            if preview_active {
                 next_tick = std::time::Instant::now() + tick_interval;
                 std::thread::sleep(tick_interval);
                 continue;
