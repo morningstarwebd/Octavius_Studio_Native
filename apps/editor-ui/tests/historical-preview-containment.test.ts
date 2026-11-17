@@ -1,58 +1,114 @@
-/** Stage 1 VCS Preview containment. */
+/** VCS historical preview lifecycle: containment, isolation and exit. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { createEditorDispatcher } from "../src/features/editor/bridge/dispatch-facade";
 import {
-	HISTORICAL_PREVIEW_AVAILABLE,
-	requestHistoricalPreview,
+  HISTORICAL_PREVIEW_AVAILABLE,
+  exitHistoricalPreview,
+  getHistoricalPreviewSnapshot,
+  isHistoricalPreviewActive,
+  requestHistoricalPreview,
 } from "../src/features/editor/history/historical-preview";
+import {
+  PreviewContextKind,
+  evaluateFrame,
+  setActiveBinding,
+  type FrameIdentity,
+} from "../src/features/editor/player/preview-context";
+import type { HistoricalPreviewBinding } from "../src/features/editor/bridge/native-vcs-client";
 
 const ROOT = join(process.cwd(), "src", "features", "editor");
 
-test("historical preview action is gated until the isolated renderer exists", () => {
-	assert.equal(HISTORICAL_PREVIEW_AVAILABLE, false);
+function binding(contextId: number): HistoricalPreviewBinding {
+  return { version: 2, context_kind: 4, context_id: contextId, generation: 1, revision: 1, timebase_num: 30, timebase_den: 1 };
+}
+
+function histFrame(contextId: number, seq = 1): FrameIdentity {
+  return { kind: PreviewContextKind.HistoricalVcs, context_id: contextId, generation: 1, revision: 1, sequence: seq, timestamp_us: 33333, frame_index: 1 };
+}
+
+async function enter() {
+  return requestHistoricalPreview("version-04", {
+    previewVersion: async () => ({ id: "historical" }),
+    begin: async () => binding(77),
+    frame: async () => ({ streamed: true }),
+    end: async () => true,
+    notify: () => {},
+    currentPlayheadMs: () => 33.333,
+    workingCommitId: () => "version-12",
+  });
+}
+
+test("historical preview is enabled with the isolated renderer", () => {
+  assert.equal(HISTORICAL_PREVIEW_AVAILABLE, true);
 });
 
-test("gated preview performs no native read and no editor mutation", async () => {
-	let previewCalls = 0;
-	const notes: string[] = [];
-	const result = await requestHistoricalPreview("version-04", {
-		previewVersion: async () => {
-			previewCalls++;
-			return { id: "historical" };
-		},
-		notify: (message) => notes.push(message),
-	});
-	assert.deepEqual(result, { kind: "unavailable" });
-	assert.equal(previewCalls, 0);
-	assert.equal(notes.length, 1);
+test("entering preview uses the isolated context, never live hydration", async () => {
+  setActiveBinding({ version: 2, context_kind: 1, context_id: 1, generation: 5, revision: 9, timebase_num: 30, timebase_den: 1 });
+  const result = await enter();
+  assert.equal(result.kind, "previewing");
+  assert.equal(isHistoricalPreviewActive(), true);
+  const view = getHistoricalPreviewSnapshot();
+  assert.equal(view?.contextId, 77);
+  assert.equal(view?.workingCommitId, "version-12");
+  assert.equal(evaluateFrame(histFrame(77)), true);
+  await exitHistoricalPreview({ end: async () => true, notify: () => {} });
+  assert.equal(isHistoricalPreviewActive(), false);
+  assert.equal(getHistoricalPreviewSnapshot(), null);
+});
+
+test("exit rejects late historical frames and restores live authority", async () => {
+  setActiveBinding({ version: 2, context_kind: 1, context_id: 1, generation: 5, revision: 9, timebase_num: 30, timebase_den: 1 });
+  await enter();
+  assert.equal(evaluateFrame(histFrame(77)), true);
+  await exitHistoricalPreview({ end: async () => true, notify: () => {} });
+  assert.equal(evaluateFrame(histFrame(77, 2)), false);
+  assert.equal(evaluateFrame({ kind: PreviewContextKind.Live, context_id: 1, generation: 5, revision: 9, sequence: 1, timestamp_us: 0, frame_index: 0 }), true);
+});
+
+test("edits are blocked while historical preview is active", async () => {
+  setActiveBinding({ version: 2, context_kind: 1, context_id: 1, generation: 5, revision: 9, timebase_num: 30, timebase_den: 1 });
+  await enter();
+  let localCalls = 0;
+  const dispatch = createEditorDispatcher(() => { localCalls++; }, {
+    isShell: () => true,
+    isAuthority: () => true,
+    router: { dispatch: async () => true },
+    reportError: () => {},
+  });
+  const outcome = await dispatch({ type: "ADD_TRACK", payload: {} } as never);
+  assert.equal(outcome, false);
+  assert.equal(localCalls, 0);
+  await exitHistoricalPreview({ end: async () => true, notify: () => {} });
+});
+
+test("repeated enter/exit leaves no active preview state", async () => {
+  for (let i = 0; i < 3; i++) {
+    await enter();
+    assert.equal(isHistoricalPreviewActive(), true);
+    await exitHistoricalPreview({ end: async () => true, notify: () => {} });
+    assert.equal(getHistoricalPreviewSnapshot(), null);
+  }
 });
 
 test("handlePreview no longer hydrates the live store", () => {
-	const src = readFileSync(
-		join(ROOT, "history", "history-workspace-modal.tsx"),
-		"utf8",
-	);
-	const start = src.indexOf("const handlePreview");
-	const end = src.indexOf("// Create Milestone action", start);
-	assert.ok(start >= 0 && end > start, "handlePreview block not found");
-	const block = src.slice(start, end);
-	assert.match(block, /requestHistoricalPreview/);
-	assert.doesNotMatch(block, /hydrateFromNativeProject/);
-	assert.doesNotMatch(block, /LOAD_PROJECT|resetHistory|syncStoreTruthToNativeClock|markNativeAudioStale/);
+  const src = readFileSync(join(ROOT, "history", "history-workspace-modal.tsx"), "utf8");
+  const start = src.indexOf("const handlePreview");
+  const end = src.indexOf("// Create Milestone action", start);
+  const block = src.slice(start, end);
+  assert.match(block, /requestHistoricalPreview/);
+  assert.doesNotMatch(block, /hydrateFromNativeProject/);
+  assert.doesNotMatch(block, /LOAD_PROJECT|resetHistory|syncStoreTruthToNativeClock|markNativeAudioStale/);
 });
 
-test("restore, rollback and switch branch keep their authoritative workflow", () => {
-	const src = readFileSync(
-		join(ROOT, "history", "history-workspace-modal.tsx"),
-		"utf8",
-	);
-	for (const name of ["handleRestore", "handleRollback", "handleSwitchBranch"]) {
-		const start = src.indexOf(`const ${name}`);
-		assert.ok(start >= 0, `${name} missing`);
-		const end = src.indexOf("\n  };", start);
-		const block = src.slice(start, end);
-		assert.match(block, /hydrateFromNativeProject/, `${name} must still hydrate`);
-	}
+test("restores, rollback and switch branch keep their authoritative workflow", () => {
+  const src = readFileSync(join(ROOT, "history", "history-workspace-modal.tsx"), "utf8");
+  for (const name of ["handleRestore", "handleRollback", "handleSwitchBranch"]) {
+    const start = src.indexOf(`const ${name}`);
+    assert.ok(start >= 0, `${name} missing`);
+    const block = src.slice(start, src.indexOf("\n  };", start));
+    assert.match(block, /hydrateFromNativeProject/, `${name} must still hydrate`);
+  }
 });

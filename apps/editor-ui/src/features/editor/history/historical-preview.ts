@@ -1,42 +1,118 @@
 /**
  * history/historical-preview.ts
  *
- * The VCS Preview boundary. Stage 1 containment: historical preview must
- * never hydrate the live editor, reset undo history, or touch the live
- * playback clock / audio session. The isolated renderer is built in stage 2;
- * until then the action is gated off.
- *
- * Restore / Switch Branch / Rollback are deliberately NOT routed through
- * this module — they remain explicit, authoritative project transitions.
+ * The VCS Preview boundary. The VCS supplies a read-only historical snapshot;
+ * the isolated native context renders it. The live editor, undo history,
+ * playback clock and audio session are never touched.
  */
 
-/** Flipped only when the isolated historical renderer is wired in stage 3. */
-export const HISTORICAL_PREVIEW_AVAILABLE = false;
+import { nativeVcsClient, type HistoricalPreviewBinding } from "../bridge/native-vcs-client";
+import { showEditorNotice } from "../editor-notice";
+import { livePlayheadRef } from "../player/live-playhead";
+import {
+  exitHistoricalPreviewContext,
+  setHistoricalPreviewContext,
+} from "../player/preview-context";
+
+export const HISTORICAL_PREVIEW_AVAILABLE = true;
 
 export interface HistoricalPreviewDeps {
-  /** Native VCS read — pure, must not mutate the active project. */
   previewVersion: (commitId: string) => Promise<Record<string, unknown> | null>;
+  begin: (project: Record<string, unknown>, commitId: string) => Promise<HistoricalPreviewBinding | null>;
+  frame: (timeMs: number, width: number, height: number) => Promise<unknown>;
+  end: () => Promise<boolean>;
   notify: (message: string) => void;
+  currentPlayheadMs: () => number;
+  workingCommitId: () => string;
+}
+
+export interface HistoricalPreviewSessionView {
+  commitId: string;
+  workingCommitId: string;
+  contextId: number;
 }
 
 export type HistoricalPreviewResult =
   | { kind: "unavailable" }
   | { kind: "previewing"; project: Record<string, unknown> };
 
+const defaultDeps: HistoricalPreviewDeps = {
+  previewVersion: (id) => nativeVcsClient.previewVersion(id),
+  begin: (project, id) => nativeVcsClient.beginHistoricalPreview(project, id),
+  frame: (timeMs, width, height) => nativeVcsClient.historicalPreviewFrame(timeMs, width, height),
+  end: () => nativeVcsClient.endHistoricalPreview(),
+  notify: showEditorNotice,
+  currentPlayheadMs: () => livePlayheadRef.current,
+  workingCommitId: () => "current",
+};
+
+let session: HistoricalPreviewSessionView | null = null;
+let snapshot: HistoricalPreviewSessionView | null = null;
+const listeners = new Set<() => void>();
+
+function publish(next: HistoricalPreviewSessionView | null): void {
+  session = next;
+  snapshot = next;
+  for (const listener of [...listeners]) {
+    try { listener(); } catch { /* a broken subscriber must not wedge preview */ }
+  }
+}
+
+export function subscribeHistoricalPreview(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export function getHistoricalPreviewSnapshot(): HistoricalPreviewSessionView | null {
+  return snapshot;
+}
+
+export function isHistoricalPreviewActive(): boolean {
+  return session !== null;
+}
+
 export async function requestHistoricalPreview(
   commitId: string,
-  deps: HistoricalPreviewDeps,
+  overrides: Partial<HistoricalPreviewDeps> = {},
 ): Promise<HistoricalPreviewResult> {
+  const deps: HistoricalPreviewDeps = { ...defaultDeps, ...overrides };
   if (!HISTORICAL_PREVIEW_AVAILABLE || !commitId) {
-    deps.notify("Historical preview is not available yet.");
+    deps.notify("Historical preview is not available.");
     return { kind: "unavailable" };
   }
-  // Stage 3 replaces this with beginHistoricalPreview(). Even then the native
-  // read stays authoritative and the live editor is never a render target.
+  // VCS supplies the historical project as a pure read. It never hydrates
+  // the live editor store, undo stack, clock or audio session.
   const project = await deps.previewVersion(commitId);
   if (!project) {
     deps.notify("Historical version could not be loaded.");
     return { kind: "unavailable" };
   }
+  const binding = await deps.begin(project, commitId);
+  if (!binding) {
+    deps.notify("Historical preview context could not be created.");
+    return { kind: "unavailable" };
+  }
+  // The isolated context becomes the only authorized frame producer.
+  setHistoricalPreviewContext(binding.context_id);
+  publish({
+    commitId,
+    workingCommitId: deps.workingCommitId(),
+    contextId: binding.context_id,
+  });
+  await deps.frame(deps.currentPlayheadMs(), 0, 0);
+  deps.notify(`Previewing version ${commitId.slice(0, 8)} — read-only.`);
   return { kind: "previewing", project };
+}
+
+export async function exitHistoricalPreview(
+  overrides: Partial<HistoricalPreviewDeps> = {},
+): Promise<void> {
+  if (!isHistoricalPreviewActive()) return;
+  const deps: HistoricalPreviewDeps = { ...defaultDeps, ...overrides };
+  // End the native session first so an in-flight render cannot publish.
+  await deps.end();
+  // Restore the live attachment as the authorized presentation context.
+  exitHistoricalPreviewContext();
+  publish(null);
+  deps.notify("Historical preview closed. Your working project is unchanged.");
 }

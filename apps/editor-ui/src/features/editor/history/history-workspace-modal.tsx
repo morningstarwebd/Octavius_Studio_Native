@@ -255,7 +255,9 @@ export default function HistoryWorkspaceModal({
       await requestHistoricalPreview(commitId, {
         previewVersion: (id) => nativeVcsClient.previewVersion(id),
         notify: showEditorNotice,
+        workingCommitId: () => vcsState?.current_branch?.head_commit_id || "current",
       });
+      onClose();
     } catch (err) {
       console.error("[History] Preview failed:", err);
       showEditorNotice(`Preview failed: ${err instanceof Error ? err.message : err}`);
