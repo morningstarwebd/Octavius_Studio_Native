@@ -45,6 +45,7 @@ mod preview_perf;
 pub mod preview_pipeline;
 pub mod preview_render;
 pub mod frame_stream;
+pub mod historical_preview;
 pub mod preview_identity;
 mod preview_diag;
 mod preview_scheduler;

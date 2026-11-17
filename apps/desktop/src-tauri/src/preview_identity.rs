@@ -30,6 +30,8 @@
 //! wall time from it. No floating-point frame-time math exists in the
 //! presentation path.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use serde::Serialize;
 
 /// Frame message magic: "ORPV" little-endian.
@@ -42,6 +44,15 @@ pub const HEADER_LEN: usize = 72;
 /// Bit 0 of flags: the frame was produced by the GPU pipeline (still read
 /// back to RGBA for the stream — informational only).
 pub const FLAG_GPU_READBACK: u32 = 1;
+
+/// Process-wide source of context ids. Frame attachments and historical VCS
+/// sessions draw from the SAME sequence, so a historical context can never
+/// collide numerically with a live attachment.
+static CONTEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+pub fn next_context_id() -> u64 {
+    CONTEXT_ID.fetch_add(1, Ordering::Relaxed) + 1
+}
 
 /// Which preview context produced a frame. Values are part of the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

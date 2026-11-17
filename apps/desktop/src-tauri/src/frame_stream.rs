@@ -32,7 +32,7 @@ use tauri::ipc::{InvokeResponseBody, JavaScriptChannelId};
 use tauri::Webview;
 
 use crate::preview_identity::{
-    write_header, FLAG_GPU_READBACK, FramePublishIdentity, HEADER_LEN,
+    next_context_id, write_header, FLAG_GPU_READBACK, FramePublishIdentity, HEADER_LEN,
 };
 use crate::preview_pipeline::RenderedFrame;
 
@@ -59,8 +59,6 @@ pub struct FrameStream {
     /// Monotonic publication sequence for this attachment. Reset on attach,
     /// NEVER on generation change: sequence ordering survives supersession.
     sequence: AtomicU64,
-    /// Source of fresh context ids across attachments.
-    next_context_id: AtomicU64,
 }
 
 impl Default for FrameStream {
@@ -71,7 +69,6 @@ impl Default for FrameStream {
             lifetime_sent: AtomicU64::new(0),
             context_id: AtomicU64::new(0),
             sequence: AtomicU64::new(0),
-            next_context_id: AtomicU64::new(0),
         }
     }
 }
@@ -87,7 +84,7 @@ impl FrameStream {
     /// pipeline is ever live.
     pub fn attach(&self, webview: Webview, channel_id: JavaScriptChannelId) -> u64 {
         let channel = channel_id.channel_on(webview);
-        let context_id = self.next_context_id.fetch_add(1, Ordering::Relaxed) + 1;
+        let context_id = next_context_id();
         *self.inner.lock() = Some(channel);
         self.sent.store(0, Ordering::Relaxed);
         self.sequence.store(0, Ordering::Release);
@@ -104,7 +101,7 @@ impl FrameStream {
     /// drives over IPC — no webview required.
     #[cfg(test)]
     pub fn attach_channel(&self, channel: tauri::ipc::Channel<InvokeResponseBody>) -> u64 {
-        let context_id = self.next_context_id.fetch_add(1, Ordering::Relaxed) + 1;
+        let context_id = next_context_id();
         *self.inner.lock() = Some(channel);
         self.sent.store(0, Ordering::Relaxed);
         self.sequence.store(0, Ordering::Release);

@@ -1,6 +1,9 @@
 //! Tauri application entrypoint and startup watchdog.
 
 use super::*;
+use crate::historical_preview::{
+    octavius_vcs_preview_begin, octavius_vcs_preview_end, octavius_vcs_preview_frame,
+};
 
 /// Tauri entry point shared with `main.rs`.
 pub fn run() {
@@ -132,6 +135,9 @@ pub fn run() {
         octavius_vcs_create_branch,
         octavius_vcs_restore_version,
         octavius_vcs_preview_version,
+        octavius_vcs_preview_begin,
+        octavius_vcs_preview_frame,
+        octavius_vcs_preview_end,
         octavius_vcs_historical_export,
         octavius_vcs_combine_branches,
         octavius_vcs_revert_commit,

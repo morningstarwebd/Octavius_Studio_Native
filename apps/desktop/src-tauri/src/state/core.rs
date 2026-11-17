@@ -244,6 +244,12 @@ pub browser: Mutex<browser::runtime::BrowserRuntimeManager>,
     /// resolves through [`preview_render::PreviewRenderHolder::service`],
     /// which fails loudly when binding never happened (e.g. no ffmpeg).
     pub preview_render: preview_render::PreviewRenderHolder,
+    /// Isolated, read-only historical VCS preview. Completely separate from
+    /// the authoritative store, live snapshot, live generation and live
+    /// render contexts: a historical session produces frames stamped with its
+    /// own context id and never writes back to the live editor.
+    pub historical_preview:
+        Mutex<Option<Arc<crate::historical_preview::HistoricalPreviewSession>>>,
     /// Armed play-preroll request (PR2). `Some` from the instant a play arms
     /// until the playback clock promotes it to a real play (frame ready) or
     /// the bounded forced-start fallback fires — or it is abandoned by a later
@@ -373,6 +379,7 @@ impl AppState {
             ai: ai::credentials::AiGatewayState::default(),
             warm_requests: std::sync::Arc::new(octavius_playback::scene::WarmRequestQueue::new()),
             preview_render: preview_render::PreviewRenderHolder::new(),
+            historical_preview: Mutex::new(None),
             current_project_path: Mutex::new(None),
             vcs_engine: Mutex::new(None),
             saved_revision: AtomicU64::new(0),
