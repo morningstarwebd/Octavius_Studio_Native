@@ -40,6 +40,7 @@ import {
   audioEditorStore,
 } from "./audio-workspace/audio-editor-store";
 import { useOrderedAudioTracks } from "./audio-workspace/use-workspace-track";
+import { WS_PANEL } from "./audio-workspace/ws-theme";
 import { useEngineSelector, useEngineDispatch } from "../engine/engine-provider";
 import { selectSelection, selectDuration, selectNaturalEndMs } from "../engine/selectors";
 import { engineStore } from "../engine/engine-core";
@@ -51,8 +52,7 @@ import {
   deleteRange,
 } from "../engine/audio-range-ops";
 
-const PANEL =
-  "bg-[#10111C] border border-[#292A3B] rounded-[10px] overflow-hidden min-h-0 min-w-0";
+const PANEL = `${WS_PANEL} flex flex-col`;
 
 export default function AudioWorkspace({
   sceneRef,
@@ -62,10 +62,10 @@ export default function AudioWorkspace({
   const { store } = useAudioEditor();
   const dispatch = useEngineDispatch();
   const audioTracks = useOrderedAudioTracks();
-  // Mixer region sized to content: 84px per channel + clear divider + 96px
-  // Master (capped at 880px, then it scrolls). Small track counts let the
+  // Mixer region sized to content: 94px per channel strip + clear divider +
+  // 104px Master (capped, then it scrolls). Small track counts let the
   // Analysis region grow; many tracks cap the mixer. Never stretched.
-  const mixerWidth = Math.min(880, Math.max(240, audioTracks.length * 88 + 112));
+  const mixerWidth = Math.min(940, Math.max(240, audioTracks.length * 96 + 140));
   const selection = useEngineSelector(selectSelection);
   const selectionKey = selection.join(",");
 
@@ -124,16 +124,16 @@ export default function AudioWorkspace({
   }, [store]);
 
   return (
-    <div className="flex-1 min-h-0 flex w-full bg-[#090A12] text-foreground overflow-auto">
+    <div className="flex-1 min-h-0 flex w-full bg-[#101116] text-[#E7E8EF] overflow-auto antialiased">
       {/* ── FAR-LEFT NAV RAIL (application-wide) ──────────────────────── */}
       <NavRail />
 
-      {/* ── WORKSPACE GRID (reference geometry) ───────────────────────── */}
+      {/* ── WORKSPACE GRID ─────────────────────────────────────────────── */}
       <div
-        className="grid gap-[5px] p-[5px] flex-1 min-h-0 min-w-[1260px] h-full"
+        className="grid gap-2 p-2 flex-1 min-h-0 min-w-[1260px] h-full"
         style={{
-          gridTemplateColumns: "180px minmax(0, 1fr) clamp(268px, 20vw, 300px)",
-          gridTemplateRows: "minmax(205px, 0.28fr) minmax(285px, 0.365fr) minmax(215px, 1fr)",
+          gridTemplateColumns: "188px minmax(0, 1fr) clamp(268px, 19vw, 296px)",
+          gridTemplateRows: "minmax(205px, 0.28fr) minmax(280px, 0.365fr) minmax(215px, 1fr)",
         }}
       >
         {/* LEFT RESOURCE DRAWER — rows 1/3, never into the bottom band */}
@@ -143,7 +143,7 @@ export default function AudioWorkspace({
 
         {/* ROW 1 — TIMELINE (transport · toolbar · ruler · tracks) */}
         <div
-          className={`${PANEL} flex flex-col`}
+          className={PANEL}
           style={{ gridRow: "1", gridColumn: "2" }}
         >
           <AudioTransportStrip />
@@ -168,7 +168,7 @@ export default function AudioWorkspace({
 
         {/* ROW 3 — BOTTOM WORKSPACE, FULL WIDTH (mixer sized to content · analysis fills the rest) */}
         <div
-          className="grid gap-[6px] min-h-0 min-w-0"
+          className="grid gap-2 min-h-0 min-w-0"
           style={{
             gridRow: "3",
             gridColumn: "1 / 4",
