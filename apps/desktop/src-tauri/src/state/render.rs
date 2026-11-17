@@ -178,6 +178,15 @@ impl AppState {
         // else Full. Logged here so even superseded renders show which path
         // they were on.
         let interactive = matches!(reason, Some("drag"));
+        // PHASE 1 (startup readiness): the hydration emits a `reason=revision`
+        // still immediately after attach. At Full quality that first still
+        // rasterized the whole 3840x2160 source (measured 75 ms / 33 MB).
+        // Serve just that first revision at the preview-resolution "attach"
+        // raster; later revisions and every seek/manual/transport still keep
+        // the Full base, so full-quality paused inspection is preserved.
+        let provisional_initial =
+            reason == Some("revision") && self.initial_still_pending.swap(false, Ordering::AcqRel);
+        let raster_reason = if provisional_initial { Some("attach") } else { reason };
         // Whether this still needs CPU pixels rather than the zero-readback
         // GPU texture. A GPU-only frame can be presented natively, but it
         // can never feed the PNG/base64 leg — so any request that will end
@@ -280,7 +289,16 @@ impl AppState {
         // seek, manual, transport) keeps the Full base, i.e. byte-identical
         // behavior to before. Export is untouched (separate 1.0 call site).
         let (canvas_w, canvas_h) = select_canvas(&snapshot.project);
-        let raster_scale = still_raster_scale(reason, width, height, canvas_w, canvas_h);
+        let raster_scale = still_raster_scale(raster_reason, width, height, canvas_w, canvas_h);
+        // Publish the decode ceiling for this still: the streaming decoder
+        // clamps to OCTAVIUS_PREVIEW_MAX_EDGE (read at stream open), so a
+        // Half-flux scrub/seek decode stays cheap; Full stills re-open at the
+        // full edge because the clamp is rewritten on the next spawn.
+        {
+            let (sw, sh) = octavius_playback::scene::raster_size(canvas_w, canvas_h, raster_scale);
+            let decode_edge = (sw.max(sh)).max(16);
+            std::env::set_var("OCTAVIUS_PREVIEW_MAX_EDGE", decode_edge.to_string());
+        }
         let output = {
             let mut paused_ctx = self.paused_preview_context.lock();
             // Same matte resolution as live playback and export: a scrub or
