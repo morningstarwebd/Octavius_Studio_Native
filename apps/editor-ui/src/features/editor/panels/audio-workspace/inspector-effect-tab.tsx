@@ -128,7 +128,7 @@ function ScopeContextMenu({
               Reset to defaults
             </button>
             <button
-              className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm text-red-400 hover:bg-red-500/20"
+              className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm text-[#F06C72] hover:bg-[#F06C72]/20"
               onClick={() => {
                 onRemove();
                 setPos(null);
@@ -317,7 +317,7 @@ export function EffectInspector({
       : "CLIP FX · whole clip";
 
   if (!def) {
-    return <p className="p-3 text-[10px] text-muted-foreground">Effect definition unavailable.</p>;
+    return <p className="p-3 text-[10px] text-[#858A99]">Effect definition unavailable.</p>;
   }
 
   const handleCopy = () => {
@@ -405,14 +405,14 @@ export function EffectInspector({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between gap-2 pb-1 border-b border-white/5">
+      <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#20222D]">
         <div className="min-w-0">
           <div className="text-[11px] font-semibold text-foreground truncate">{def.name}</div>
-          <div className="text-[7px] text-[#A78BFA]/80 font-mono uppercase tracking-wider">
+          <div className="text-[8px] text-[#A78BFA]/80 font-mono">
             {scopeLine}
           </div>
         </div>
-        <label className="flex flex-none items-center gap-1 text-[8px] text-muted-foreground cursor-pointer select-none">
+        <label className="flex flex-none items-center gap-1 text-[8px] text-[#858A99] cursor-pointer select-none">
           <input type="checkbox" className="accent-[#A78BFA]" checked={enabled} onChange={toggleEnabled} />
           On
         </label>
@@ -421,7 +421,7 @@ export function EffectInspector({
       {contextMenu}
 
       {!available.some((d) => d.kind === def.kind) && (
-        <p className="text-[7.5px] text-muted-foreground/50 px-1">
+        <p className="text-[7.5px] text-[#5C606E] px-1">
           This effect is retained for existing projects but is hidden from the new-effects library.
         </p>
       )}
