@@ -143,7 +143,9 @@ pub fn optimal_hwaccel() -> Option<&'static str> {
         {
             // Genuinely test hardware acceleration device initialization.
             // `-init_hw_device cuda` initializes the NVDEC/CUDA driver and adapter.
-            let cuda_test = std::process::Command::new(&ffmpeg)
+            let mut cuda_cmd = std::process::Command::new(&ffmpeg);
+            crate::ffmpeg::no_window::no_window(&mut cuda_cmd);
+            let cuda_test = cuda_cmd
                 .arg("-hide_banner")
                 .arg("-loglevel")
                 .arg("error")
@@ -167,7 +169,9 @@ pub fn optimal_hwaccel() -> Option<&'static str> {
             }
 
             // Genuinely test D3D11VA hardware device initialization.
-            let d3d_test = std::process::Command::new(&ffmpeg)
+            let mut d3d_cmd = std::process::Command::new(&ffmpeg);
+            crate::ffmpeg::no_window::no_window(&mut d3d_cmd);
+            let d3d_test = d3d_cmd
                 .arg("-hide_banner")
                 .arg("-loglevel")
                 .arg("error")
@@ -202,7 +206,9 @@ pub fn optimal_hwaccel() -> Option<&'static str> {
 
         #[cfg(target_os = "linux")]
         {
-            let cuda_test = std::process::Command::new(&ffmpeg)
+            let mut cuda_cmd = std::process::Command::new(&ffmpeg);
+            crate::ffmpeg::no_window::no_window(&mut cuda_cmd);
+            let cuda_test = cuda_cmd
                 .args(["-hide_banner", "-loglevel", "error", "-hwaccel", "cuda", "-f", "lavfi", "-i", "nullsrc=s=128x128:d=0.04", "-vframes", "1", "-f", "null", "-"])
                 .status();
             if let Ok(status) = cuda_test {
