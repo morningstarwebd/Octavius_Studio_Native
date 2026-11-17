@@ -36,7 +36,10 @@ pub struct TappedFrame {
 /// never as a fabricated frame.
 #[derive(Debug, Default)]
 pub struct LastFrameTap {
-    inner: Mutex<Option<TappedFrame>>,
+    /// Shared snapshot: `tap()` copies the delivered frame once, and every
+    /// analysis consumer takes an O(1) `Arc` clone instead of re-copying the
+    /// whole RGBA payload on each readback (scopes poll this at frame rate).
+    inner: Mutex<Option<Arc<TappedFrame>>>,
 }
 
 impl LastFrameTap {
@@ -65,7 +68,7 @@ impl LastFrameTap {
                 .flat_map(|row| row.iter().take(tight_stride as usize).copied())
                 .collect()
         };
-        *self.inner.lock() = Some(TappedFrame {
+        *self.inner.lock() = Some(Arc::new(TappedFrame {
             sequence: descriptor.sequence(),
             timestamp_us: descriptor.timestamp_us(),
             generation: descriptor.generation(),
@@ -74,11 +77,11 @@ impl LastFrameTap {
             height,
             stride: tight_stride,
             rgba,
-        });
+        }));
     }
 
-    /// Cheapest consistent snapshot: one clone under one lock hold.
-    pub fn snapshot(&self) -> Option<TappedFrame> {
+    /// Cheapest consistent snapshot: one `Arc` clone under one lock hold.
+    pub fn snapshot(&self) -> Option<Arc<TappedFrame>> {
         self.inner.lock().clone()
     }
 }

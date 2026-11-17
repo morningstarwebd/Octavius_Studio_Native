@@ -228,7 +228,15 @@ impl StreamingVideoProvider {
         drop(buf);
         match hit {
             Some(frame) => {
-                self.memoize(frame_idx, frame.clone());
+                // PHASE 2: no memoization on a normal live hit. Playback is
+                // monotonic, so this frame index is never requested again; the
+                // old `memoize(frame_idx, frame.clone())` copied the entire
+                // RGBA payload (~2-4 MB at the governed preview edge) on every
+                // delivered frame for no reuse. Dead-tail / EOF frames ARE still
+                // memoized (see `windows.rs:128`, `tail.rs`) where re-requests
+                // are real. A repeated same-index request now falls through to
+                // the stream buffer or the random-access fallback — correct,
+                // just one decode instead of a permanent in-memory clone.
                 self.try_hits.fetch_add(1, Ordering::Relaxed);
                 Some(frame)
             }

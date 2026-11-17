@@ -148,6 +148,14 @@ pub struct AppState {
     /// paused one-shot can never overwrite newer live frames and an edit can
     /// never be painted over by an in-flight pre-edit render.
     pub preview_generation: AtomicU64,
+    /// PHASE 1 (startup readiness): true until the first `reason=revision`
+    /// still has been served at preview resolution. Startup hydration emits
+    /// that still immediately after attach; at Full it produced the measured
+    /// 3840x2160 / 75 ms first frame. Only that first revision is downgraded
+    /// to the display-need "attach" raster — every later revision and all
+    /// seek/manual/transport stills stay Full, so paused inspection and effect
+    /// parity are unchanged.
+    pub initial_still_pending: AtomicBool,
     /// Effective INTERNAL raster scale in milli-units (1000 = 1.0) for the
     /// frame the render worker is rasterizing right now. Written on every
     /// worker iteration (including cache hits); read by presentation-side
@@ -338,6 +346,7 @@ impl AppState {
             preview_tap: LastFrameTap::new(),
             preview_snapshot: SnapshotCache::new(),
             preview_generation: AtomicU64::new(0),
+            initial_still_pending: AtomicBool::new(true),
             preview_raster_scale_milli: AtomicU32::new(1000),
             preview_sink_us_ema: AtomicU64::new(0),
             preview_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
@@ -776,7 +785,13 @@ pub(crate) fn still_raster_scale(
         .max(f64::from(out_h.max(1)) / f64::from(canvas_h.max(1)))
         .min(1.0);
     match reason {
-        Some("drag") => need.clamp(DRAG_MIN_RASTER_SCALE, PreviewQuality::Half.scale()),
+        // `attach` is the post-attach provisional still: it exists to put
+        // pixels on the monitor as soon as the webview attaches. Full quality
+        // here holds the first frame hostage to the 4K media decode (seconds),
+        // so it rasters at Half — the trailing revision refresh renders Full.
+        Some("drag") | Some("attach") => {
+            need.clamp(DRAG_MIN_RASTER_SCALE, PreviewQuality::Half.scale())
+        }
         _ => {
             let quality = PreviewQuality::Full;
             quality.scale().max(need).clamp(MIN_RASTER_SCALE, 1.0)

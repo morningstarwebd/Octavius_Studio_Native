@@ -41,6 +41,10 @@ pub fn run() {
     probe.stage(Stage::StateNewEnter);
     let state = AppState::new();
     probe.stage(Stage::StateNewExit);
+    // PHASE 1: start the ~2.09 s cold wGPU init here so it overlaps the ~2.9 s
+    // Tauri/webview startup instead of beginning at project hydrate (~3 s in).
+    // Fire-and-forget, single-flight and failure-safe; later kicks are no-ops.
+    state.kick_gpu_warm();
     let builder = builder.manage(state);
     let probe_setup = probe.clone();
     let builder = builder.setup(move |app| {

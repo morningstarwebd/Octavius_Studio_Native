@@ -956,6 +956,28 @@
         assert!(cache.is_fresh());
     }
 
+    /// PHASE 1: only one caller may own a full snapshot build. The rebuilder
+    /// thread and a render request see the same stale revision at startup;
+    /// without the claim each launches a full-budget media/font rebuild
+    /// (~1.8–2.0 s each in the 2026-11-17 capture). Releasing the claim must
+    /// always work, including on a supersede or build error, or every later
+    /// rebuild is parked forever.
+    #[test]
+    fn snapshot_build_is_single_flight_and_guard_releases() {
+        let cache = SnapshotCache::new();
+        assert!(cache.try_begin_build(), "first caller claims the build");
+        assert!(
+            !cache.try_begin_build(),
+            "a concurrent caller must not start a second full build"
+        );
+        cache.end_build();
+        assert!(
+            cache.try_begin_build(),
+            "the claim must be available again after release"
+        );
+        cache.end_build();
+    }
+
     /// A build that overlaps an invalidation must not be stamped as the newer
     /// generation. The stale result is discarded while the previous snapshot
     /// remains servable.

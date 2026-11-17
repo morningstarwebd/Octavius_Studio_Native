@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+﻿use std::collections::VecDeque;
 use std::io::Read;
 use std::process::{ChildStdout, Command as StdCommand, Stdio};
 use std::sync::atomic::Ordering;
@@ -30,7 +30,7 @@ impl StreamingVideoProvider {
     /// Park the live child (if any): take it out under a short lock, tear it
     /// down with no lock held. Used when a wait is superseded or falls back
     /// so the next request reopens lazily instead of inheriting a dead child
-    /// — without ever parking a lock-holder on thread joins.
+    /// â€” without ever parking a lock-holder on thread joins.
     pub(crate) fn park_stream(&self) {
         let _ensure = self.ensure_lock.lock().unwrap_or_else(|p| p.into_inner());
         let old = {
@@ -49,9 +49,9 @@ impl StreamingVideoProvider {
 
     /// Spawn the ffmpeg child positioned at `seek_ms` and start its reader.
     /// Frame 0 of the pipe is the frame at `seek_ms` (input `-ss`, same
-    /// mechanism as the proven single-frame path — verified by oracle tests).
+    /// mechanism as the proven single-frame path â€” verified by oracle tests).
     ///
-    /// No `-hwaccel auto`: hardware decoders (d3d11va/qsv/…) produce slightly
+    /// No `-hwaccel auto`: hardware decoders (d3d11va/qsv/â€¦) produce slightly
     /// different pixel bytes than the software decoder, which would break the
     /// pixel-exact match with the single-frame path (oracle tests). Software
     /// decode on both paths keeps every frame identical, frame for frame.
@@ -68,16 +68,37 @@ impl StreamingVideoProvider {
             .arg("-loglevel")
             .arg("error");
 
-        // Software decode, always. An NVDEC session costs 300 ms–1.5 s to
-        // build per spawned child (measured prime_us up to 1,524,785 µs and
-        // the 500 ms–2 s PAUSED-still fetches in the 2026-11-17 capture),
-        // which makes every seek/reposition pay it again. Software decode
-        // produces the SAME pixel bytes as the single-frame fallback path
-        // (the oracle contract the optional hardware path comments in this
-        // file already worry about), and costs ~10–15 ms per 720x1280 frame
-        // across the worker threads — far below the NVDEC session cost on a
-        // seek-heavy interactive path.
-        cmd.arg("-threads").arg("0");
+        // Decode strategy (measured on the 4K verification machine,
+        // 2026-11-17): software by default â€” `-hwaccel cuda|d3d11va` decodes
+        // faster than software there (3.4â€“4.9x vs 2.7x null sink) but the
+        // HWâ†’CPU download the preview requires dragged the full pipeline to
+        // 0.21x, so hardware decode is strictly an opt-in. Set
+        // OCTAVIUS_PREVIEW_HWACCEL=cuda|d3d11va|qsv|videotoolbox to try it on
+        // other hardware; `none`/unset keeps software. Preview frames are NOT
+        // oracle-locked to software (the oracle locks single-frame vs streaming
+        // SW paths), so the opt-in is safe there.
+        match std::env::var("OCTAVIUS_PREVIEW_HWACCEL")
+            .map(|v| v.trim().to_ascii_lowercase())
+            .ok()
+            .as_deref()
+        {
+            Some("cuda") | Some("nvdec") => {
+                cmd.arg("-hwaccel").arg("cuda");
+            }
+            Some("d3d11va") => {
+                cmd.arg("-hwaccel").arg("d3d11va");
+            }
+            Some("qsv") => {
+                cmd.arg("-hwaccel").arg("qsv");
+            }
+            Some("videotoolbox") => {
+                cmd.arg("-hwaccel").arg("videotoolbox");
+            }
+            _ => {
+                // Software decode default: `-threads 0` lets FFmpeg choose.
+                cmd.arg("-threads").arg("0");
+            }
+        }
 
         cmd.arg("-ss")
             .arg(format!("{seek_sec:.6}"))
@@ -183,7 +204,7 @@ impl StreamingVideoProvider {
     }
 
     /// Random-access fallback through the proven single-frame path (same
-    /// module tree, so `VideoProvider`'s private decode is directly reusable —
+    /// module tree, so `VideoProvider`'s private decode is directly reusable â€”
     /// no logic duplicated). Failure surfaces as `Err`: the renderer then
     /// reports the clip skipped instead of painting a fabricated frame.
     ///
@@ -195,7 +216,7 @@ impl StreamingVideoProvider {
     pub(crate) fn single_frame_fallback(&self, target_ms: f64) -> Result<VideoFrame> {
         // Known-dead tail: skip the 3-attempt ladder (every rung is a
         // guaranteed zero-byte spawn at a timestamp with no frame) and decode
-        // one frame earlier directly. The served PTS names the older frame —
+        // one frame earlier directly. The served PTS names the older frame â€”
         // the same approximation hold-last-frame already returns, and the
         // caller memoizes it under the requested index exactly as before.
         let eff_target = match self.dead_tail_from() {
