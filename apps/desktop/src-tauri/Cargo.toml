@@ -39,6 +39,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 parking_lot = "0.12"
 rfd = "0.14"
+bytemuck = { version = "1.14", features = ["derive"] }
 
 # AI Gateway (Phase 1): authenticated provider transport + secret memory.
 # reqwest 0.12 is already in Cargo.lock (transitive via Tauri) — pinning the
@@ -69,6 +70,9 @@ octavius-media = { path = "../../../rust/engine/crates/octavius-media" }
 octavius-preview-cache = { path = "../../../rust/engine/crates/octavius-preview-cache" }
 octavius-playback = { path = "../../../rust/engine/crates/octavius-playback", features = ["audio-device"] }
 ner-protocol = { path = "../../../rust/export/crates/protocol" }
+ner-gpu = { path = "../../../rust/export/crates/gpu" }
+wgpu = "0.19"
+raw-window-handle = "0.6"
 # The export format rulebook. Depended on so the shell can REFUSE an illegal
 # container/codec pairing at the command boundary, before a long render starts,
 # instead of letting ffmpeg fail at the end of it.

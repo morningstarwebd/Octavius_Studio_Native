@@ -211,50 +211,50 @@ export function EffectRack({ fill = false }: { fill?: boolean }) {
 
   const sectionLabel = (text: string, count: number, tone: string) => (
     <div
-      className="flex-none w-7 flex flex-col items-center justify-center gap-0.5 border-r border-white/5 select-none"
+      className="flex-none w-7 flex flex-col items-center justify-center gap-0.5 border-r border-[#20222D] select-none"
       aria-hidden
     >
       <span
-        className={`text-[7px] font-black uppercase tracking-[0.22em] ${tone}`}
+        className={`text-[8px] font-semibold ${tone}`}
         style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
       >
         {text}
       </span>
-      <span className="text-[7px] font-mono text-muted-foreground/50 tabular-nums">{count}</span>
+      <span className="text-[8px] font-mono text-[#5C606E] tabular-nums">{count}</span>
     </div>
   );
 
-  const divider = <div className="flex-none w-px self-stretch my-1.5 bg-white/8" aria-hidden />;
+  const divider = <div className="flex-none w-px self-stretch my-1.5 bg-[#23252F]" aria-hidden />;
 
   return (
     <div
       className={cn(
-        "flex flex-col border-t border-border/40 bg-[#0E1015] select-none",
+        "flex flex-col border-t border-[#1F212C] bg-[#14151D] select-none",
         fill ? "h-full min-h-0 border-t-0" : "flex-none h-[84px]",
       )}
       role="region"
       aria-label="Insert chain"
     >
       {/* Header — scope counts + add */}
-      <div className="h-[22px] flex-none flex items-center gap-2 px-2 border-b border-white/5">
-        <span className="text-[8px] font-bold uppercase tracking-[0.22em] text-[#A78BFA]">
+      <div className="h-[26px] flex-none flex items-center gap-2 px-2 border-b border-[#20222D]">
+        <span className="text-[10px] font-medium text-[#E7E8EF]">
           Insert Chain
         </span>
-        <span className="text-[8px] text-muted-foreground/60 truncate max-w-[180px]" title={targetLabel}>
+        <span className="text-[8px] text-[9px] text-[#858A99] truncate max-w-[180px]" title={targetLabel}>
           {targetLabel}
         </span>
-        <span className="hidden sm:inline text-[7px] font-mono text-muted-foreground/45 tabular-nums">
+        <span className="hidden sm:inline text-[8px] font-mono text-[#5C606E]">
           {counts.clip} clip · {counts.range} range · {counts.track} track
         </span>
         <div className="flex-1" />
-        <span className="hidden lg:inline text-[7px] text-muted-foreground/45">
+        <span className="hidden lg:inline text-[8px] text-[#5C606E]">
           signal order left → right · drag to reorder
         </span>
         <button
           type="button"
           onClick={() => store.setBrowserTab("effects")}
           title="Add an effect from the browser's Effects tab"
-          className="flex items-center gap-1 h-4 px-1.5 rounded-sm border border-[#A78BFA]/35 bg-[#A78BFA]/10 text-[7px] font-bold uppercase tracking-wider text-[#C4B5FD] hover:bg-[#A78BFA]/20"
+          className="flex items-center gap-1 h-4 px-1.5 rounded-sm border border-[rgba(167,139,250,0.35)] bg-[rgba(167,139,250,0.1)] text-[8px] font-medium text-[#C4B5FD] hover:bg-[rgba(167,139,250,0.22)]"
         >
           <Plus className="w-2.5 h-2.5" />
           Add
@@ -264,13 +264,13 @@ export function EffectRack({ fill = false }: { fill?: boolean }) {
       {/* Chain row */}
       {insertTotal === 0 ? (
         <div className="flex-1 flex items-center gap-2.5 px-3 min-w-0">
-          <ListMusic className="w-4 h-4 text-[#A78BFA]/35 flex-none" aria-hidden />
-          <p className="text-[9px] text-muted-foreground/75 truncate">
+          <ListMusic className="w-4 h-4 text-[#383C4A] flex-none" aria-hidden />
+          <p className="text-[10px] text-[#A9ACB9] truncate">
             No effects inserted.{" "}
             {videoOnly ? (
-              <span className="text-amber-400/80">Selected clip has no audio component — pick an audio clip or edit the track chain.</span>
+              <span className="text-[#E9B45B]">Selected clip has no audio component — pick an audio clip or edit the track chain.</span>
             ) : (
-              <>Add one from the browser — <span className="text-[#A78BFA]">Clip</span> (whole clip) · <span className="text-[#A78BFA]">Range</span> (selection) · <span className="text-violet-300">Track</span> (post-mix chain).</>
+              <>Add one from the browser — <span className="text-[#A78BFA]">Clip</span> (whole clip) · <span className="text-[#A78BFA]">Range</span> (selection) · <span className="text-[#C4B5FD]">Track</span> (post-mix chain).</>
             )}
           </p>
           <button
@@ -283,7 +283,7 @@ export function EffectRack({ fill = false }: { fill?: boolean }) {
         </div>
       ) : (
         <div className="flex-1 min-h-0 flex items-stretch overflow-x-auto overflow-y-hidden custom-scrollbar">
-          {clipCards.length > 0 && sectionLabel("Clip", clipCards.length, "text-muted-foreground/70")}
+          {clipCards.length > 0 && sectionLabel("Clip", clipCards.length, "text-[#858A99]")}
           {clipCards.map(({ effect, def }, idx) => (
             <div key={effect.id} className="flex-none flex items-center pl-1">
               <RackCardShell
@@ -338,7 +338,7 @@ export function EffectRack({ fill = false }: { fill?: boolean }) {
           ))}
 
           {(clipCards.length > 0 || rangeCards.length > 0) && trackCards.length > 0 && divider}
-          {trackCards.length > 0 && sectionLabel("Track", trackCards.length, "text-violet-300/85")}
+          {trackCards.length > 0 && sectionLabel("Track", trackCards.length, "text-[#C4B5FD]/85")}
           {trackCards.map(({ effect, def }, idx) => (
             <div key={effect.id} className="flex-none flex items-center pl-1">
               <RackCardShell

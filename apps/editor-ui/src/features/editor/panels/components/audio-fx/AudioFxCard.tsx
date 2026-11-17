@@ -154,11 +154,11 @@ export const AudioFxCard: React.FC<AudioFxCardProps> = ({
 						{/* Graph — full width, 8px above and below (spec §21). */}
 						{hasAudioEffectGraph(def.kind) && (
 							<div
-								className="sticky z-[5] -mx-1 px-1 py-0.5 border-b border-white/5"
+								className="sticky z-[5] -mx-1 px-1 py-0.5 border-b border-[#20222D]"
 								style={{ top: 0, background: FX.surface.card, marginBottom: 4 }}
 							>
 								<div className="flex items-center justify-between px-0.5 pb-0.5">
-									<span className="text-[8px] uppercase tracking-wider" style={{ color: FX.text.meta }}>
+									<span className="text-[8px]" style={{ color: FX.text.meta }}>
 										{graphOpen ? "Graph" : "Graph (hidden)"}
 									</span>
 									<button

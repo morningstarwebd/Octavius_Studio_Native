@@ -11,6 +11,7 @@ pub mod mattes;
 pub mod media;
 pub mod playback;
 pub mod preview;
+pub mod preview_stream;
 pub mod project;
 pub mod recording;
 pub mod snap;
@@ -30,6 +31,7 @@ pub(crate) use mattes::*;
 pub(crate) use media::*;
 pub(crate) use playback::*;
 pub(crate) use preview::*;
+pub(crate) use preview_stream::*;
 pub(crate) use project::*;
 pub(crate) use recording::{
     octavius_recording_audio_devices, octavius_recording_cancel, octavius_recording_capabilities,

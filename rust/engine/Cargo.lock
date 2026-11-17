@@ -2097,6 +2097,7 @@ dependencies = [
  "serde_json",
  "thiserror 1.0.69",
  "tracing",
+ "wgpu",
 ]
 
 [[package]]
@@ -2423,6 +2424,7 @@ dependencies = [
  "ner-decoder",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 1.0.69",
  "uuid",
 ]

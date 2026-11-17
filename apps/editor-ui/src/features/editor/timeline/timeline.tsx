@@ -406,6 +406,8 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
       } catch {
         /* noop */
       }
+      // wasPlaying state captured by beginNativeSeek() for release resume
+      const wasPlaying = isNativeTransportDriving();
       beginNativeSeek(); // holds playback state; release resumes it if it was playing
       performLaneSeek(e.clientX);
     },

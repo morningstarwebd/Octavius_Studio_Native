@@ -3730,6 +3730,7 @@ dependencies = [
  "serde_json",
  "thiserror 1.0.69",
  "tracing",
+ "wgpu",
 ]
 
 [[package]]
@@ -4276,6 +4277,7 @@ dependencies = [
  "ner-decoder",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 1.0.69",
  "uuid",
 ]
@@ -4325,6 +4327,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.21.7",
+ "bytemuck",
  "futures-util",
  "hex",
  "keyring",
@@ -4332,6 +4335,7 @@ dependencies = [
  "ner-capabilities",
  "ner-decoder",
  "ner-evaluation",
+ "ner-gpu",
  "ner-mask-intel",
  "ner-muxer",
  "ner-protocol",
@@ -4347,6 +4351,7 @@ dependencies = [
  "octavius-vcs",
  "parking_lot",
  "png 0.17.16",
+ "raw-window-handle",
  "reqwest 0.12.28",
  "rfd 0.14.1",
  "serde",
@@ -4366,6 +4371,7 @@ dependencies = [
  "tungstenite",
  "uuid",
  "webview2-com",
+ "wgpu",
  "windows 0.61.3",
  "zeroize",
 ]
