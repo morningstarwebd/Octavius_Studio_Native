@@ -21,3 +21,21 @@ Append-only. Measurements from different profiles, hardware, workloads and quali
 **Known debug-only evidence (for hypotheses only, never release truth):** 1.6–4.2 s paused still fetch; `held-underrun` with `silent_ms≈750`; restarts 2→9; 4K raster 3840×2160 / 33,177,600 bytes for a small monitor. See `PERFORMANCE_BASELINE_MEASURED_REPORT.md`.
 
 No performance claim can be made until the released GUI matrix runs and produces cold/warm sample counts with p50/p95/max.
+
+## 2026-11-19 — Release-profile 4K baseline (NEW: replaces the "no numbers" status)
+
+**Source:** `docs/evidence/AB4K_COLD_2026-11-19.out/.err` (`ab_4k_live_path`, 5 runs x 20 frames, exit 0, media `303976.mp4` 3840x2160@25/43.8s/224.8MB, edge=960) and `docs/evidence/RELEASE_CDP_4K_2026-11-19.log` (packaged PID 7256, `profile=release`, 43 s playback). All numbers below are release profile; debug-only figures above remain hypotheses only.
+
+| Metric | n | p50 | p95 | max | Condition |
+|---|---:|---:|---:|---:|---|
+| Cold 4K decode (fresh window) | 8 | ~1,970,000 us | ~2,300,000 us | 2,297,961 us | 5 fresh-process samples + 3 harness cold frames |
+| Warm 4K decode | 100 (80 warm) | 737 us | ~1,500 us (warm-only est.) | 1,504 us | harness runs 1-4 |
+| Composite (GPU node) | 100 | 4,194 us | 5,969 us | 37,751 us | harness |
+| ORPV message copy | 100 | 124 us | 363 us | 508 us | harness (49.4 MiB) |
+| Delivery total | 100 | 309 us | 829 us | 1,416 us | harness (100/100 delivered, 0 drops) |
+| GPU Media upload | 12 | 58,000 us | 89,000 us | 186,000 us | packaged `NODE_TIMING` |
+| GPU execute (full pipeline) | 16 | 71,000 us | 138,000 us | 266,000 us | packaged `PIPELINE_TIMING` |
+| Decoder prime (reposition) | 12 | ~330,000 us | ~1,000,000 us | 2,504,141 us | packaged `prime_us` |
+| Live tick interval | 35 | 302 ms | 1,414 ms | 3,525 ms | packaged `[TICK]` (target 40 ms) |
+
+**Interpretation:** cold 4K acquisition/seek is 0.74-2.5 s (1000x warm); live playback had `hits=0` over 202 ticks and 13 restarts; compositor/transport/readback are NOT bottlenecks. Unmeasured: interactive request-to-presentation age, per-operation GUI p50/p95, resource-telemetry export for this workload, NVDEC-vs-software 4K A/B. See `PREVIEW_DIAGNOSIS_FINAL_REPORT.md`.
