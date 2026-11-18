@@ -80,3 +80,15 @@ Verification (2026-11-18, verbatim result lines):
 - Frontend `npm run typecheck`: clean (exit 0). Frontend `npm test`: 3602 passed; 0 failed.
 
 Audit: publish-gate ordering, decode-config stamping, 1920 still cap and regression test all match stated purposes; no BLOCKER / HIGH / MEDIUM findings.
+
+## Performance instrumentation phase (2026-11-18)
+
+Status: Implemented · Unit-tested · Independently audited · Measured (headless release) · Packaged-GUI matrix BLOCKED.
+
+Committed stages (behaviour unchanged): Stage A `b82bea86e`; Stage B `f0d43375b`; Stage C `8bbf1b8b5`; Stage D `62a5ed75a`. All extend the shared `ner_protocol::perf` registry / `preview_diag` / ORPV identity; no parallel diagnostics system.
+
+Verification: full shell suite 1101 passed / 0 failed; frontend 3607 passed / 0 failed; typecheck clean. Known pre-existing failures reproduced and classified: decoder `bounded_runner_*` child-kill tests; playback DSP/GPU environment tests (219 others passed); one flaky timing test (`the_clock_reports_each_paused_span`) passes in isolation.
+
+Measured (release, Defender-active, headless): import (720×1280) cold 1,218 ms of which ffprobe 1,195 ms (98%), hash+copy 22 ms (1.8%); native frame path p50 render 22.1 ms with composite diagnosis ON vs 4.2 ms truth (pre-existing diagnosis inflates ~18 ms/frame); 10 real decoder spawn samples with typed config. Overhead A/B (5 runs each): render p50 +0.12%, render p95 +2.21%, total +1.32% (all <5%); fetch delta classified as noise (no hook on that path, overlapping distributions).
+
+Blocked: packaged release GUI matrix — no distributable binary (frontendDist/Tauri CLI), no 4K media, GUI automation forbidden. Full evidence and decision classification in `docs/PERFORMANCE_BASELINE_MEASURED_REPORT.md`. No performance optimization performed.
