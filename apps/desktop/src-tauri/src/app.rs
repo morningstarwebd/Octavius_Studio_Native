@@ -74,6 +74,12 @@ pub fn run() {
             std::process::id()
         );
 
+        // Phase 0 resource telemetry is opt-in and instrumentation-only.
+        if std::env::var_os(resource_telemetry::RESOURCE_ENV).is_some() {
+            resource_telemetry::start_sampler();
+            tracing::info!(target: "octavius_shell", "[TELEMETRY] resource sampler started ({} ms cadence)", resource_telemetry::SAMPLE_INTERVAL_MS);
+        }
+
         // The preview-render pipeline binds here: it needs the AppHandle.
         // Failure is LOUD (tracing) and the commands then report
         // `preview_render_not_ready` — never a silent no-cache mode.
@@ -260,6 +266,10 @@ pub fn run() {
         octavius_preview_perf_export,
         octavius_preview_perf_reset,
         octavius_system_telemetry,
+        octavius_resource_telemetry_start,
+        octavius_resource_telemetry_stop,
+        octavius_resource_telemetry_summary,
+        octavius_resource_telemetry_export,
         octavius_cache_stats,
         octavius_cache_clear,
         octavius_cache_set_capacity,

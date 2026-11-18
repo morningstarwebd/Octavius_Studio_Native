@@ -42,6 +42,7 @@ pub mod media_fetch;
 pub mod media_providers;
 pub mod media_search;
 mod preview_perf;
+mod resource_telemetry;
 pub mod preview_pipeline;
 pub mod preview_render;
 pub mod frame_stream;
