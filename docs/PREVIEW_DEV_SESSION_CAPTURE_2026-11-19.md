@@ -70,5 +70,7 @@ A separate live capture from the new telemetry code while the dev shell was runn
 
 ## 6. Raw evidence preserved
 
-- `docs/evidence/DEV_2026-11-19_next-development.log` (verbatim frontend/dev-server log)
-- `docs/evidence/DEV_2026-11-19_startup-21376.log` (verbatim startup probe)
+- `docs/evidence/DEV_2026-11-19_next-development.log` (verbatim frontend/dev-server log) — local copy; `*.log` is gitignored, so it is **not committed**. Canonical source: `apps/editor-ui/.next/dev/logs/next-development.log` (mtime 2026-11-19 01:36:35).
+- `docs/evidence/DEV_2026-11-19_startup-21376.log` (verbatim startup probe) — local copy, also gitignored. Canonical source: `%TEMP%\octavius-startup-21376.log`.
+
+All aggregate numbers and verbatim excerpts needed for the record are embedded in this committed report, so the analysis is reproducible without the ignored raw files.
