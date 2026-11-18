@@ -357,6 +357,7 @@ impl AppState {
                 width,
                 height,
                 select_fps(&snapshot.project).clamp(1.0, 120.0),
+                octavius_core::selectors::select_frame_rate(&snapshot.project),
                 &cancel,
                 raster_scale,
             );

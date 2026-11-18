@@ -144,7 +144,7 @@ pub(crate) fn render_frame(state: &AppState, time_ms: f64, width: u32, height: u
         // pixels of a read-only historical preview mid-session.
         let result = render_frame_cancellable(
             &mut *ctx, &session.snapshot, time_ms, width, height,
-            rate.as_f64().clamp(1.0, 120.0), &cancel, 1.0,
+            rate.as_f64().clamp(1.0, 120.0), rate, &cancel, 1.0,
         );
         AppState::install_provider_cancel_flag(&session.snapshot.providers, None);
         let failures = ctx.take_fetch_failures();

@@ -19,7 +19,16 @@ Verification: targeted `worker_clock_tests` 30/30; full shell library 1083 passe
 
 ## Step 4 — Rational FPS and time consistency
 
-Status: pending.
+Status: Implemented · Tested · Independently audited · Accepted (no BLOCKER/HIGH/MEDIUM findings).
+
+Commit: `fix(preview): unify rational frame time quantization`.
+
+Main changes:
+- `PreviewFrameKey::at_time` delegates to the exact rational `at_time_rate`; all active preview identity sites (live, prime, still, historical, cached-segment reader, PNG cache key) now quantize through the project timebase.
+- `render_frame_cancellable` takes an explicit `FrameRate`; speculative priming uses exact `compute_time_for_frame_rate`.
+- Historical transport ticker and frame stepping use the exact rational frame grid instead of a hardcoded 33 ms.
+
+Verification: preview-pipeline targeted tests 61/61; historical transport 4/4; full shell library 1084 passed, 0 failed, 1 ignored. Audit found only LOW/INFORMATIONAL items (dead-code f64 helpers, NTSC wall-pacing drift).
 
 ## Step 5 — Stream lifecycle and decoder configuration
 

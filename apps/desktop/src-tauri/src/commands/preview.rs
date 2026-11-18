@@ -829,7 +829,15 @@ pub(crate) fn current_preview_key(state: &AppState, cfg: PreviewConfig) -> Frame
     let scale_milli = state.preview_raster_scale_milli.load(Ordering::Relaxed);
     let (raster_w, raster_h) =
         octavius_playback::scene::raster_size(canvas.0, canvas.1, f64::from(scale_milli) / 1000.0);
-    FrameKey::at_time(playhead, fps, cfg.width, cfg.height).with_raster(raster_w, raster_h)
+    // Exact rational quantisation: the raster cache key must agree with the
+    // preview frame identity at 23.976/29.97 boundaries, not with an f64 round.
+    let rate = octavius_core::time::FrameRate::from_f64(fps);
+    FrameKey::new(
+        rate.frame_at_ms(playhead) as i64,
+        cfg.width,
+        cfg.height,
+    )
+    .with_raster(raster_w, raster_h)
 }
 
 /// Encode once per cache key and serve stored bytes afterwards. Pure with

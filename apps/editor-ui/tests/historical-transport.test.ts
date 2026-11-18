@@ -60,6 +60,19 @@ test("preview freezes live audio and live playhead writers", async () => {
   await exitHistoricalPreview({ end: async () => true, notify: () => {} });
 });
 
+test("historical transport steps on the exact rational frame grid", () => {
+  beginHistoricalTransport(0, 10000, 30000 / 1001, () => {});
+  try {
+    const step = applyHistoricalTransportIntent({ type: "stepFrames", frames: 1 });
+    const expected = 1000 * 1001 / 30000;
+    assert.ok(Math.abs((step?.playhead_ms ?? 0) - expected) < 0.0001);
+    const back = applyHistoricalTransportIntent({ type: "stepFrames", frames: -1 });
+    assert.ok(Math.abs(back?.playhead_ms ?? -1) < 0.0001);
+  } finally {
+    endHistoricalTransport();
+  }
+});
+
 test("historical transport subscribers are notified and cleaned up", () => {
   let calls = 0;
   const unsubscribe = subscribeHistoricalTransport(() => { calls++; });

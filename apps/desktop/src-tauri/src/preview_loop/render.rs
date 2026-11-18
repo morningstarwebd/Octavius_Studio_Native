@@ -800,6 +800,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                     desired.width,
                     desired.height,
                     fps,
+                    rate,
                     &cancel,
                     raster_scale,
                 );
@@ -1465,7 +1466,10 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
             });
             if let Some(prime_index) = plan.primed_frame() {
                 let prime_t0 = std::time::Instant::now();
-                let prime_time_ms = compute_time_for_frame(prime_index, fps);
+                // Exact rational time for the primed frame. The legacy f64
+                // helper could land on the neighbouring frame at 29.97/23.976
+                // and cache those pixels under the authoritative index.
+                let prime_time_ms = compute_time_for_frame_rate(prime_index, rate);
                 let prime_key = preview_pipeline::PreviewFrameKey {
                     frame_index: prime_index,
                     width: cfg.width,
@@ -1482,6 +1486,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                     desired.width,
                     desired.height,
                     fps,
+                    rate,
                     &cancel,
                     raster_scale,
                 );

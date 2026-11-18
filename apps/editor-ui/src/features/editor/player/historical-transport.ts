@@ -50,11 +50,11 @@ function startTicker(): void {
   stopTicker();
   ticker = setInterval(() => {
     if (!state || !state.playing) return;
-    const next = state.playhead_ms + 33 * state.playback_rate;
+    const next = state.playhead_ms + frameMs * state.playback_rate;
     state = { ...state, playhead_ms: next > durationMs ? 0 : next, sequence: state.sequence + 1 };
     emit();
     frameCallback?.(state.playhead_ms);
-  }, 33);
+  }, Math.max(1, Math.round(frameMs)));
 }
 
 export function beginHistoricalTransport(
