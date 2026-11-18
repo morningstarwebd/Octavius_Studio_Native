@@ -24,6 +24,13 @@ Append-only. Every autonomous technical decision records the problem, evidence, 
 - **Problem:** GPU Engine PDH counters may be absent or driver-specific.
 - **Outcome:** per-engine values are `Option<f64>`; GPU section carries `unavailable_reason`; no VRAM occupancy is substituted for busy time; engine percentages are never summed.
 
+## 2026-11-19 — Dev-server session capture
+
+- **Decision:** preserve the user's dev-server session as debug-only evidence in `PREVIEW_DEV_SESSION_CAPTURE_2026-11-19.md` with verbatim raw logs under `docs/evidence/`, and keep Phase 0 blocked.
+- **Evidence:** 709-line frontend log, 4K import of `303976.mp4`, 0.8–1.2 s still ages, 55 s total long-task blocked time in 34 windows, ORPV `arrived` frozen at 8 for ~41 s, 233 render requests / 23 completions, 0 ERROR lines. Native metrics were not captured to a file by `tauri dev`.
+- **Rejected:** treating this debug session as the release baseline; deriving numeric targets from it; starting Phase 1.
+- **Outcome:** evidence recorded; no behaviour change; packaged GUI matrix still required.
+
 ## Sequence decision (standing)
 
 Phase 0 release baseline precedes all implementation phases. Phase 1 is behavior-neutral instrumentation but does not start early. Conditional phases may close as `NOT JUSTIFIED — INVESTIGATED, EVIDENCE RECORDED, IMPLEMENTATION SKIPPED`. No GUI result is recorded unless a human actually performed the step.
