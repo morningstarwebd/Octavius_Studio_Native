@@ -182,15 +182,10 @@ impl AppState {
             PreviewConfig::clamp_dimensions(width, height)
         };
         // New render, new generation: supersede EVERY earlier render
-        // (streaming or a previous scrub request) before this one starts ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â
-        // they drop at their next `render_output_is_current` boundary
-        // instead of publishing over this request. Generation-ONLY, unlike
-        // `bump_preview_generation`: replacing the cancel flag here would
-        // pre-cancel THIS request's own flag (the flag belongs to the render
-        // that holds it). The fast abort for a deep in-flight render (an
-        // ffmpeg decode inside a stage) is the out-of-band configure bump
-        // the UI scrubber fires, which cancels the previous flag properly.
-        self.preview_generation.fetch_add(1, Ordering::Release);
+        // Supersede older work without touching the LIVE cancellation token.
+        // The coordinated bump also invalidates armed preroll and wakes the
+        // workers, so a still can never leave preroll tied to a stale identity.
+        self.bump_still_generation();
         let generation = self.preview_generation.load(Ordering::Acquire);
         let revision = self.preview_snapshot.revision();
         // Reason-derived quality base (the full display-need ladder runs after
@@ -224,6 +219,10 @@ impl AppState {
             req.tag(),
             if interactive { "half" } else { "full" },
         );
+        // A new still supersedes any still already in flight. Cancel ONLY the
+        // still token, then obtain a fresh unset token for THIS render; the
+        // live and historical tokens are untouched.
+        self.cancel_still_render();
         let cancel = self.cancel_flag_for_still();
         let snapshot_t0 = std::time::Instant::now();
         let snapshot = ensure_snapshot(self).ok_or_else(|| {
@@ -340,14 +339,10 @@ impl AppState {
             if wants_cpu_pixels {
                 paused_ctx.set_readback_enabled(true);
             }
-            // Install this render's flag (fresh when an older transition left
-            // the shared one set — see `cancel_flag_for_still`): a later
-            // seek/transport aborts this still's waits and one-shot ladder
-            // promptly instead of burning full decode timeouts under the
-            // paused-context lock while the newest request queues behind it.
-            // Drag ticks never bump, so in-flight drag renders keep their
-            // unset flag and still run to completion (soft-supersede).
-            Self::install_provider_cancel_flag(&snapshot.providers, Some(cancel.clone()));
+            // The still's own token is passed to the cancellable renderer. It
+            // is deliberately NOT injected into the snapshot's shared
+            // providers: those same providers serve live playback, and a still
+            // cancellation must never abort a live decode wait.
             // Render first, restore the zero-readback flag, THEN decide on
             // the result — an error here must not strand the context with
             // readback permanently enabled.

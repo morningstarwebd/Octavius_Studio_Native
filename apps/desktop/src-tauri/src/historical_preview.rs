@@ -134,12 +134,19 @@ pub(crate) fn render_frame(state: &AppState, time_ms: f64, width: u32, height: u
     let cancel = session.cancel.clone();
     let rendered = {
         let mut ctx = session.context.lock();
+        // Historical providers are private to this session, so installing the
+        // session's own token cannot cancel any other context's decode wait.
+        AppState::install_provider_cancel_flag(
+            &session.snapshot.providers,
+            Some(cancel.clone()),
+        );
         // Matte is pinned at begin: a live matte update must not change the
         // pixels of a read-only historical preview mid-session.
         let result = render_frame_cancellable(
             &mut *ctx, &session.snapshot, time_ms, width, height,
             rate.as_f64().clamp(1.0, 120.0), &cancel, 1.0,
         );
+        AppState::install_provider_cancel_flag(&session.snapshot.providers, None);
         let failures = ctx.take_fetch_failures();
         let rendered = result
             .map_err(|e| format!("historical render failed: {e}"))?

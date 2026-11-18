@@ -29,6 +29,17 @@ pub(crate) fn spawn_delivery_worker(app: tauri::AppHandle) {
         .expect("delivery worker thread spawn must succeed");
 }
 
+/// Publish-time identity predicate. A frame may only reach FrameStream while
+/// the generation AND content revision it was rendered from are still current.
+pub(crate) fn publish_identity_is_current(
+    frame_generation: u64,
+    frame_revision: u64,
+    current_generation: u64,
+    current_revision: u64,
+) -> bool {
+    frame_generation == current_generation && frame_revision == current_revision
+}
+
 pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
     // The throttle stamp for the PRESENTATION line (one per second).
     let last_present_line_ms = std::sync::Mutex::new(0u64);
@@ -84,11 +95,6 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
             "delivery.take",
         );
 
-        // Phase 1: tap a copy for analysis consumers BEFORE the stream
-        // consumes the frame. The tap is non-destructive (one memcpy) and
-        // carries the same identity the monitor presents, so scopes/AI/vision
-        // provably analyse the delivered frame — never a re-render.
-        state.preview_tap.tap(&frame, &descriptor);
         // The sink consumes the frame; the slot is released only after it
         // accepts or copies the pixels, so the renderer can never overwrite
         // a frame presentation is still reading.
@@ -98,6 +104,34 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
         // pixels; without this number the gap between "Rust rendered in X ms"
         // and "the WebGPU canvas received it" is invisible.
         let _sink_t0 = std::time::Instant::now();
+        // Publish-time revalidation. The gate is shared with every
+        // generation/revision transition, so the identity check and the actual
+        // send are atomic with respect to a newer era beginning.
+        let _publish_gate = state.publish_gate.lock();
+        let current_generation = state.preview_generation.load(std::sync::atomic::Ordering::Acquire);
+        let current_revision = state.preview_snapshot.revision();
+        if !publish_identity_is_current(
+            descriptor.generation(),
+            descriptor.revision(),
+            current_generation,
+            current_revision,
+        ) {
+            state.perf.increment("render-loop.stale-at-delivery");
+            tracing::debug!(
+                target: "native_preview",
+                frame = frame.key.frame_index,
+                frame_generation = descriptor.generation(),
+                current_generation,
+                frame_revision = descriptor.revision(),
+                current_revision,
+                "[NATIVE-PREVIEW][CONSUMER] stale frame dropped at publish"
+            );
+            state.preview_delivery.release(descriptor.slot());
+            continue;
+        }
+        // Only a frame that is actually about to be presented may reach the
+        // analysis tap; scopes must never analyse a frame the monitor dropped.
+        state.preview_tap.tap(&frame, &descriptor);
         let identity = crate::preview_identity::FramePublishIdentity {
             kind: crate::preview_identity::PreviewContextKind::Live,
             context_id: state.frame_stream.context_id(),
