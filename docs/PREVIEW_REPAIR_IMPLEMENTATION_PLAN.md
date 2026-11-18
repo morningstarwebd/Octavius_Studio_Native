@@ -1,12 +1,26 @@
 # Octavius Studio — Preview Repair Implementation Plan
 
-**Status:** Architecture approved; implementation **not yet authorised**. Revised in place (v2) after the second review — five mandatory corrections applied, plus the additional corrections on serialization, identity, counters, and the smooth-playback acceptance contract.
-**Baseline HEAD at revision:** `2c0572980` (working tree clean, branch `fix/preview-and-performance-issues`).
-**Scope:** planning artifact only. No source code has been changed by this document.
+**Status:** Architecture approved; implementation **not yet authorised**. Revised in place (v3) after the third review — four remaining technical issues resolved, two smaller improvements added, and unresolved uncertainties recorded explicitly.
+**Baseline HEAD at revision:** `64cf2a2f3` (working tree clean, branch `fix/preview-and-performance-issues`).
+**Scope:** planning artifact only. **No source code, audio, timeline, export or VCS behaviour has been changed by this document.**
 **Supersedes:** proxy media, decoder-lifecycle rebuild, frontend transport rewrite, GPU zero-copy proposals.
 **Companion evidence:** `PERFORMANCE_BASELINE_MEASURED_REPORT.md`, `RUNTIME_720P_PANEL_RESIZE_OBSERVATION.md`, `PACKAGING_BUILD_HANDOFF.md`.
 
-### Revision log (v2)
+### Revision log (v3 — current)
+
+| Correction | Section where resolved |
+|---|---|
+| 1. Phase 3: `PREFETCH_CAP=8` vs 800 ms coverage contradiction | Phase 3 → "Hard ceiling vs coverage target (explicit resolution)" |
+| 1b. Throughput must participate; detect sustained deficit | Phase 3 → "Sustained throughput gate" |
+| 1c. Unique allocation accounting; no double-counting of shared `Arc` | Phase 3 → "Actual memory accounting" |
+| 2. Phase 4: obsolete **in-flight** blocking operation monopolises worker | Phase 4 → "Cancellation layers", "Selected design", "Rapid-seek scenario" |
+| 3. Phase 1: project/clip/source/PTS time domains explicit; raw PTS preserved | Phase 1 → "Four time domains", "Raw PTS availability" |
+| 4. Phase 5: retained pixels vs current media identity | Phase 5 → "Identity ownership", state-aware decision table |
+| 5a. Phase 0 precise repetition rules (per operation, not per group) | Phase 0 → "Test matrix" |
+| 5b. Phase 3 frame latency vs sustained throughput recorded separately | Phase 3 → "Two distinct decoder measurements" |
+| Unresolved uncertainties recorded rather than guessed | §10 |
+
+### Earlier revision (v2, retained for traceability)
 
 | Correction | Section where resolved |
 |---|---|
@@ -192,8 +206,27 @@ $env:PATH = "C:\Users\jishu\.cargo\bin;" + $env:PATH; pnpm --dir apps/desktop ta
 
 ### Test matrix
 
-**A. 720p (≥5 runs):** play 10 s → pause → resume → repeated play/pause; resize while paused; resize while playing (double-click expand); repeated ruler scrubbing.
-**B. 4K (≥5 runs):** import → add to timeline → initial preview; play → pause → seek to several in-range positions; ruler scrubbing; resize Program Monitor.
+"≥5 runs" means **≥5 runs per individual operation**, not five runs for the whole 720p or 4K group. Each operation has its own sample count, recorded in the report; cold and warm are separated.
+
+**A. 720p — per-operation sample counts (≥5 each):**
+- [ ] A1 Play 10 s.
+- [ ] A2 Pause.
+- [ ] A3 Resume.
+- [ ] A4 Repeated play/pause (each cycle counted separately).
+- [ ] A5 Resize panel while paused.
+- [ ] A6 Resize panel while playing (double-click expand).
+- [ ] A7 Repeated ruler scrubbing (each scrub gesture counted separately).
+
+**B. 4K — per-operation sample counts (≥5 each):**
+- [ ] B1 Import.
+- [ ] B2 Add to timeline / initial preview.
+- [ ] B3 Play.
+- [ ] B4 Pause.
+- [ ] B5 Seek to each in-range position (each target its own count).
+- [ ] B6 Ruler scrubbing (each gesture its own count).
+- [ ] B7 Resize Program Monitor.
+
+If an operation cannot reach five runs, record the exact count and blocker; do not substitute a group-level run for a missing per-operation sample.
 
 ### Correlation checklist per black-screen event
 
@@ -231,27 +264,49 @@ $env:PATH = "C:\Users\jishu\.cargo\bin;" + $env:PATH; pnpm --dir apps/desktop ta
 
 Cause must be attached at the decision point and carried into `spawn_stream`; recording after the child runs loses it.
 
-### Source-time domain (no fps-derived rounding)
+### Four time domains (must not be interchangeable)
 
-The old `SourceTick = round(ms × fps / 1000)` is rejected: it assumes CFR. Use the media timebase and integer microseconds:
+| Domain | Meaning | Existing fields / sites |
+|---|---|---|
+| **Project timeline time** | Playhead position of the project/sequence | `FrameContext.time_ms` (`evaluation/src/types/frame.rs:15-17`), `EvaluatedFrame.time_ms` (`:52-53`), `MaskTimes.timeline_ms` (`clip_eval.rs:200`), ORPV `timestamp_us` (`preview_identity.rs:22`; written from playhead `time_ms` at `preview_loop/render.rs:532` and `state/render.rs:48-55`) |
+| **Clip-local time** | Time relative to the clip's display start | `clip_time_ms = ctx.time_ms - clip.display.from` (`clip_eval.rs:168`), `MaskTimes.clip_ms` (`clip_eval.rs:195`), `clip_local_time_ms` (`octavius-core/src/time.rs:334-336`) |
+| **Source-media time** | Position inside the media file after trim/speed/reverse | `SourceTime.local_ms` (`clip_eval/source_time.rs:15-21`), `MediaRef.local_time_ms` (`frame.rs:169`), `DecodeSample.source_ms`, `MaskTimes.source_ms` — a clip at project 10 s referencing source 40 s has `display.from=10000` and `trim.from=40000`; the decoder is sought with **40000** (`fast_path.rs:374-379,394`) |
+| **Decoder PTS + timebase** | Timestamp attached to a decoded frame | `VideoFrame.pts_ms` (`decoder/src/types.rs:7-12`), `Shared.first_pts_ms` (`streaming/types.rs:150-171`), `last_pts_ms` from ffprobe (`ffmpeg.rs:57-59,303-346`) |
+
+- [ ] Rename the ambiguous `timeline_us` field to `project_timeline_us`; never let it carry source-media time.
+- [ ] Name source positions `source_media_us`, never `timeline_us` or `pts_us`.
+- [ ] Keep `frame_index` opaque; `-1` means unknown. Never derive a source position from `fps`.
+- [ ] Rename misleading perf fields additively: `requested_pts_ms` actually holds **source-media time** (set from `source_ms` at `fast_path.rs:83` and `requested_ms` at `windows.rs:30`); `first_pts_ms` actually holds the **stream seek position** in source time (`process.rs:159`). Add `requested_source_ms` and `stream_seek_source_ms` with serde defaults; retain old names as deprecated aliases. `returned_pts_ms` is a decoder PTS and stays named as such, with its synthetic nature documented.
 
 ```rust
-/// Source-time identity in the media timebase. No fps-derived rounding.
+/// Identity of the frame a paused still request wants. No fps-derived rounding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SourceTime {
-    /// Exact timeline position in integer microseconds (existing `timestamp_us` domain).
-    pub timeline_us: i64,
-    /// Decoder PTS in its own timebase; opaque to the presenter.
-    pub pts_ticks: i64,
-    pub timebase_num: u32,
-    pub timebase_den: u32,
-    /// Opaque frame index when the source supplies one.
-    pub frame_index: i64, // -1 = unknown (VFR sources)
+pub struct StillSourceRef {
+    /// Project timeline position, in integer microseconds.
+    pub project_timeline_us: i64,
+    /// Source-media position handed to the provider, in integer microseconds.
+    pub source_media_us: i64,
+    /// Raw decoder PTS only when genuinely available (see below); None otherwise.
+    pub decoder_pts: Option<DecoderPts>,
+    /// Opaque source frame index; -1 when unknown.
+    pub frame_index: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecoderPts {
+    pub ticks: i64,
+    pub time_base_num: i32,
+    pub time_base_den: i32,
 }
 ```
 
-- [ ] Preserve VFR: never derive position from `fps`; use `timeline_us` and decoder PTS timebase.
-- [ ] Reuse existing `timestamp_us` (`preview_identity.rs:22`, media-timeline microseconds) and `VideoFrame.pts_ms` converted to integer microseconds at the boundary.
+### Raw PTS availability (source-inspected — do not invent precision)
+
+- [ ] `VideoFrame.pts_ms` is **not** a raw decoder PTS. One-shot decode sets it to the requested/clamped source time (`video_provider.rs:553-559,591-597,694-700,760-766`); the streaming reader synthesises `seek_ms + n × (1000/fps)` from a frame counter (`process.rs:307-326`) — a CFR assumption with no per-frame PTS.
+- [ ] The only raw-PTS read is `ffprobe packet=pts_time` as `f64` seconds → `f64` ms for the **last packet** (`ffmpeg.rs:303-346`); no integer PTS/timebase reaches the decoder. Searches for `pts: i64`, `time_base`, `pts_us`, `pts_ticks` in `decoder/src` found none.
+- [ ] Therefore `decoder_pts` is `None` with an explicit `precision = RoundedMsOrSynthetic` marker until a decoder protocol change carries real PTS. **Never convert an already rounded `pts_ms` to microseconds and imply precision was recovered.**
+- [ ] An existing precedent for raw PTS + rational timebase is `MediaTime { pts, time_base_num, time_base_den }` (`mask-intel/src/time.rs:3-14`); reuse that shape rather than inventing a new one.
+- [ ] Adding fields to `DecodeSample` is additive (it derives `Default`); adding a field to `VideoFrame` is source-breaking at every struct literal (`video_provider.rs:553,591,694,760`, `process.rs:320`, `image_provider.rs:51`, `prefetch.rs:217` and tests) — record as an unresolved design choice in §10 rather than assuming it is free.
 
 ### Event model — initial creation is not a restart
 
@@ -266,9 +321,9 @@ pub enum DecoderOpenKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RespawnCause {
-    RequestedSeek { from: SourceTime, to: SourceTime, generation: u64 },
+    RequestedSeek { from: StillSourceRef, to: StillSourceRef, generation: u64 },
     BufferStarved { silent_us: i64, underruns: u32, coverage_us: i64 },
-    StaleWindow { coverage_us: i64, to: SourceTime, discarded_frames: u32 },
+    StaleWindow { coverage_us: i64, to: StillSourceRef, discarded_frames: u32 },
     DeadProcess { exit_code: Option<i32> },
 }
 ```
@@ -282,12 +337,15 @@ pub enum RespawnCause {
 #[serde(default, skip_serializing_if = "Option::is_none")]
 pub respawn_cause: Option<DecoderOpenKind>,
 #[serde(default)]
-pub target_timeline_us: i64,
+pub target_project_timeline_us: i64,
+#[serde(default)]
+pub target_source_media_us: i64,
 ```
 
+- [ ] Add `decoder_pts: Option<DecoderPts>` and `pts_precision: PtsPrecision` with serde defaults; `DecodeSample` derives `Default`, so this is additive.
 - [ ] Bump `schema_version` in `PerfReport`.
 - [ ] Older samples deserialize with `None` / `0`; no silent defaulting to a cause.
-- [ ] Document: older readers ignore new fields; new readers treat missing cause as "unknown", never as a failure.
+- [ ] Document: older readers ignore new fields; new readers treat missing cause as "unknown", never as a failure; old `requested_pts_ms`/`first_pts_ms` names remain as deprecated aliases (§ "Four time domains").
 
 ### Behavior-neutrality
 
@@ -298,8 +356,10 @@ pub target_timeline_us: i64,
 ### Test cases
 
 - [ ] Each cause forced and read back from ring; `Initial` never counted as restart.
-- [ ] Integer fields round-trip through serde; no non-finite values; VFR source with gaps works.
-- [ ] Older serialized sample without new fields deserializes.
+- [ ] Integer fields round-trip through serde; no non-finite values.
+- [ ] Older serialized sample without new fields deserializes; deprecated aliases resolve.
+- [ ] Field-domain test: clip at project 10 s with `trim.from=40 s` → `project_timeline_us=10_000_000`, `source_media_us=40_000_000`; provider is sought to source time, never project time.
+- [ ] **VFR test** (source PTS, seek mapping and gaps): use a VFR fixture (detection exists at `media_probe.rs:349-377`, flag `vfr: bool` at `:56-59`). Assert seek-to-source-time maps correctly across a PTS gap; assert frames either side of the gap are not assigned a synthetic constant-step PTS as if it were real; assert `decoder_pts = None` with the precision marker while raw PTS capture is absent. If true VFR PTS is required to pass, the test is **deferred with the decoder protocol change** recorded in §10 — it must not be made to pass by relabelling synthetic `pts_ms` as raw PTS.
 - [ ] Cancellation produces no cause and no failure counter.
 - [ ] Cause survives decision → `ensure_live_shared` → `spawn_stream` → counter.
 - [ ] Targeted decoder binary → full decoder suite → independent source audit.
@@ -382,60 +442,89 @@ pub(crate) fn still_raster_scale(
 
 ## Phase 3 — Coverage-driven bounded prefetch (conditional)
 
-**Corrections applied:** four distinct capacity concepts; memory from actual allocation; throughput vs latency; constants provisional.
+**Corrections applied (v3):** hard ceiling vs coverage contradiction resolved explicitly; throughput participates and a sustained deficit is reported; unique allocation accounting; frame latency and sustained throughput recorded separately.
 
 ### Gate
 
 Proceed only if Phase 1 release evidence shows `BufferStarved` respawns dominate and coverage is below the frame deadline.
 
-### Four distinct capacity concepts (do not conflate)
+### Hard ceiling vs coverage target (explicit resolution)
 
-| Concept | Meaning | Current value |
+**The hard maximum frame count remains `PREFETCH_CAP = 8` (`decoder/src/streaming/types.rs:13`) in this change.** Raising it is a **separate, evidence-gated decision**; it is not smuggled in with the adaptive policy.
+
+- [ ] At 25 FPS, 8 frames = 320 ms. Therefore **800 ms of coverage is NOT achievable under the current ceiling** (800 ms needs 20 frames at 25 FPS). The plan makes no such claim.
+- [ ] `DECODER_MAX_COVERAGE_US` remains a provisional *aspiration* clamped by the ceiling: `effective_max_coverage_us = min(DECODER_MAX_COVERAGE_US, hard_max_frames × frame_duration_us)`.
+- [ ] Report both the requested coverage target and the achievable coverage after clamping; never report an unachievable target as a result.
+- [ ] Only release evidence showing sustained underrun at 320 ms can justify a later change to the hard maximum; that change gets its own commit and its own memory-bound analysis.
+
+### Four capacity concepts (kept separate)
+
+| Concept | Meaning | Value in this change |
 |---|---|---|
-| Hard maximum frame count | Safety ceiling; never exceeded under any policy | `PREFETCH_CAP = 8` (`streaming/types.rs:13`) |
-| Dynamic target frame count | Computed from coverage target; may be below hard max | not implemented |
-| Memory-derived maximum | From **actual retained allocation sizes** | not implemented |
-| Time-coverage target | Microseconds of source time to keep ahead | sampled only (`windows.rs:49-56`) |
+| Hard maximum frame count | Safety ceiling; never exceeded | **8** (`PREFETCH_CAP`, unchanged) |
+| Dynamic target frame count | Computed from coverage, throughput and jitter | computed; ≤ hard max |
+| Memory-derived maximum | From unique actual retained allocations | computed; ≤ hard max |
+| Desired coverage duration | Microseconds of source time to keep ahead | clamped by hard max and memory |
 
-- [ ] Raising the hard ceiling is a **separate** decision from computing the dynamic target; never write `min(PREFETCH_CAP, …)` and then also claim the cap is raised in the same policy without stating the new hard value.
-- [ ] `effective_cap = min(hard_max_frames, memory_max_frames, target_frames)`.
+`effective_cap = min(hard_max_frames, memory_max_frames, target_frames)`.
 
-### Actual memory accounting
+### Actual memory accounting (unique allocations only)
 
-`source_w * source_h * 4` is wrong: frames are retained at **scaled decode dimensions** (`preview_stream_dimensions_with`, max edge 1920; `process.rs:65,165,295-327`), so a 4K source yields ~1920×1080 = 8.3 MB/frame, not 33 MB. Use actual allocation hooks:
+`source_w * source_h * 4` is wrong: frames are retained at **scaled decode dimensions** (`preview_stream_dimensions_with`, max edge 1920; `process.rs:65,165,295-327`), so a 4K source yields ~1920×1080 ≈ 8.3 MB/frame, not 33 MB.
 
-- [ ] `VideoFrame.data.len()` = `returned_bytes` (`perf_decoder.rs:54-58`; set at `windows.rs:46`, `fast_path.rs:97`).
-- [ ] Sum all retained owners: `Shared.buf` (`streaming/types.rs:132`), `StreamingVideoProvider.cache` (`types.rs:221`), `PrefetchBuffer` deque (`decoder/src/prefetch.rs:14,33`), and in-flight `vec![0u8; frame_bytes]` per reader (`process.rs:306`).
-- [ ] Decoder's own process/NVDEC surfaces are a separate resource pool — explicitly out of this budget and labelled as such.
+- [ ] Size frames from `VideoFrame.data.len()` (`returned_bytes`, `perf_decoder.rs:54-58`; set at `windows.rs:46`, `fast_path.rs:97`).
+- [ ] Count **unique** allocations: deduplicate by allocation identity (frame buffer address / `Arc::as_ptr`) so a `VideoFrame` visible through more than one owner is counted once. The shared `Arc<Shared>` control block itself is one allocation, not one per owner.
+- [ ] Include all owners: `Shared.buf` (`streaming/types.rs:132`), `StreamingVideoProvider.cache` (`types.rs:221`), `PrefetchBuffer` deque (`prefetch.rs:14,33`), and in-flight `vec![0u8; frame_bytes]` per reader (`process.rs:306`).
+- [ ] Decoder process memory and NVDEC surfaces are a **separate pool**, reported separately, not folded into the frame budget.
 - [ ] The 256 MB GPU cache budget (`gpu/src/resource_budget.rs:26,32`) is **not** the decoder budget.
 
-### Throughput-derived target (not single-frame latency)
+### Two distinct decoder measurements (do not substitute one for the other)
+
+- [ ] **Frame latency:** time to produce one individual frame (`decode_us`, p50/p95/p95−p50 jitter).
+- [ ] **Sustained throughput:** frames produced over a measured window, from `DecodeSample` event timestamps (`frames / window_s`), with window length and sample count recorded.
+- [ ] Both are recorded in the perf ring; jitter does not stand in for throughput.
+
+### Sustained throughput gate
 
 ```rust
 // Provisional — MUST be replaced by Phase 0 + Phase 1 measurements.
 pub const DECODER_FRAME_BUDGET_BYTES: usize = 64 * 1024 * 1024;
-pub const DECODER_MIN_COVERAGE_US: i64 = 120_000;
-pub const DECODER_MAX_COVERAGE_US: i64 = 800_000;
+pub const DECODER_MIN_COVERAGE_US: i64 = 120_000;   // provisional
+pub const DECODER_MAX_COVERAGE_US: i64 = 800_000;   // aspirational; clamped by ceiling
 
-throughput_fps  = produced_frames / measured_window_s;      // from DecodeSample timestamps
-decode_jitter_us = p95(decode_us) - p50(decode_us);          // from perf ring
-coverage_target_us = clamp(frame_duration_us + decode_jitter_us
-                            + sink_slack_us,
-                            DECODER_MIN_COVERAGE_US, DECODER_MAX_COVERAGE_US);
-target_frames = ceil(coverage_target_us / frame_duration_us);
+frame_duration_us  = 1_000_000 / timeline_fps;
+throughput_fps     = produced_frames / measured_window_s;
+jitter_us          = p95(decode_us) - p50(decode_us);
+desired_us         = clamp(frame_duration_us + jitter_us + sink_slack_us,
+                           DECODER_MIN_COVERAGE_US, DECODER_MAX_COVERAGE_US);
+coverage_us        = min(desired_us, hard_max_frames * frame_duration_us,
+                         memory_max_frames * frame_duration_us);
+target_frames      = ceil(coverage_us / frame_duration_us);
+effective_cap      = min(hard_max_frames, memory_max_frames, target_frames);
+
+if throughput_fps < timeline_fps * (1.0 - DEFICIT_TOLERANCE) {
+    report(InsufficientDecodeThroughput {
+        throughput_fps, timeline_fps,
+        deficit_ratio: timeline_fps / throughput_fps,
+    });
+    // Do NOT grow the buffer. Buffering cannot fix a permanent throughput deficit.
+}
 ```
 
-Inputs: sustained throughput (not one-frame latency), timeline FPS, buffer coverage µs, decode jitter, actual memory, playback position and seek direction (forward vs backward changes discard behaviour), and timeline-tail lead (`lead_frames_for`, `MAX_LEAD_FRAMES=4`, `PRESENT_SLACK_US=16_000`).
+Inputs: sustained throughput, timeline FPS, measured buffer coverage µs, decode jitter, unique retained bytes, playback position and seek direction (forward vs backward changes discard behaviour), and timeline-tail lead (`lead_frames_for`, `MAX_LEAD_FRAMES=4`, `PRESENT_SLACK_US=16_000`).
 
-- [ ] Constants remain provisional until release measurements establish feasible values on supported hardware.
+- [ ] All numerical limits (`64 MB`, `120–800 ms`, tolerance) remain **provisional until release evidence** supports them.
 - [ ] Backpressure condvar preserved (`process.rs:297-305`); no busy loop.
 - [ ] Kill/respawn policy unchanged; only retained depth changes.
 
 ### Test cases
 
-- [ ] Effective cap never exceeds any of the four concepts.
-- [ ] Peak retained bytes ≤ decoder budget at 1920×1080 and 3840×2160, counting all four owners.
-- [ ] Coverage stays within min/max under steady playback.
+- [ ] Effective cap never exceeds any of the four concepts; at 25 FPS with cap 8, reported coverage ≤ 320 ms.
+- [ ] A request for 800 ms is reported as clamped, never as achieved.
+- [ ] Peak unique retained bytes ≤ decoder budget at 1920×1080 and 3840×2160; no double-counting of shared buffers.
+- [ ] Frame latency and sustained throughput recorded as separate measurements.
+- [ ] Synthetic test with throughput 18 FPS vs timeline 25 FPS → `InsufficientDecodeThroughput`, deficit ratio reported, cap does not grow.
+- [ ] Coverage stays within clamped bounds under steady playback.
 - [ ] VFR source and backward seek handled.
 - [ ] Seek still drops obsolete frames; no stale frame served.
 - [ ] Restart count does not increase versus baseline.
@@ -447,29 +536,51 @@ Inputs: sustained throughput (not one-frame latency), timeline FPS, buffer cover
 
 ## Phase 4 — Asynchronous, generation-safe still acquisition (conditional, highest risk)
 
-**Corrections applied:** bounded executor design prerequisite; precise sequence domain; provider/source-time admission; inspect guarantee defined in Phase 2.
+**Corrections applied (v3):** obsolete **in-flight** blocking operations resolved; four cancellation layers distinguished; selected design compatible with the existing provider architecture; rapid-seek and adversarial-ordering tests added.
 
 ### Gate — design before code
 
-A small concurrency design specification must be written and reviewed before implementation. Do **not** solve this by spawning one blocking task per seek.
+A concurrency design specification must be written and reviewed before implementation. Do **not** solve this by spawning one blocking task per seek.
 
 ### Available concurrency primitives (source-inspected)
 
 - Desktop `Cargo.toml:54`: `tokio = { features = ["time","fs","io-util"] }` — no `rt`, `sync`, `macros`; Tauri owns the runtime. `tokio-util = "0.7"` (`:110`).
 - Blocking IPC work uses `tauri::async_runtime::spawn_blocking` (e.g. `commands/preview.rs:546`).
 - No `rayon`, no `Semaphore`, no `ThreadPool`, no `tokio::spawn` in desktop/decoder source.
-- Existing pattern: dedicated `std::thread::Builder` workers (render, delivery, warmer, snapshot rebuilder) plus bounded ring; warmer drains a request queue and parks 25 ms (`preview_loop/warmer_and_rebuilder.rs:24-85`).
+- Existing pattern: dedicated `std::thread::Builder` workers plus bounded ring; warmer drains a request queue and parks 25 ms (`preview_loop/warmer_and_rebuilder.rs:24-85`). Reusable `PreviewWaker` provides generation + condvar + deadline waits (`preview_pipeline/waker.rs:20-98`).
 
-### Bounded still-acquisition executor — design prerequisite
+### Cancellation layers (a flag alone is NOT sufficient)
 
-- [ ] Dedicated bounded queue, single consumer (existing-worker pattern), **not** per-seek task spawn.
-- [ ] Maximum concurrent blocking still decodes: **1** initially; raise only with measured evidence.
-- [ ] Newest-request-wins coalescing on enqueue; superseded pending requests replaced.
-- [ ] Queue-full policy: drop the oldest superseded pending request; if all pending are newer than the incoming request, drop the incoming one and increment `cancelled_requests` — never block the render thread.
-- [ ] Request-scoped cancellation via `Arc<AtomicBool>` only; **never** call `kill_stream` / `kill_child_tree` (`process.rs:205-222`) from a still cancel.
-- [ ] Explicit ownership: request holds provider identity (`provider_key_for`, `evaluation/src/types/frame.rs:140-161`) and an `Arc` to the cached provider; frame buffers move into the result slot; executor does not invent new cache access.
-- [ ] Priority separation: live playback always served first; still executor parks while live underrun is active (counter recorded).
+| Layer | What it cancels | Existing mechanism | Limitation |
+|---|---|---|---|
+| 1. Pending request | Queued, not yet started | Remove from bounded queue; `cancelled_requests` counter | Does nothing for a running call |
+| 2. In-flight request | Logical render request | Existing still token `cancel_flag_for_still()` / `cancel_still_render()` (`state/render.rs:222-226`) checked at stage boundaries before/after `get_frame` (`renderer/src/timeline/clips.rs:69-71,120-139`) | **Does not abort the synchronous `get_frame()` itself** |
+| 3. Decoder operation | The blocking child/wait | One-shot: `set_cancel_flag(Some(Arc<AtomicBool>))` (`decoder/src/types.rs:570`, `video_provider.rs:848-854`) → polled every 10 ms in `run_ffmpeg_bounded` → `kill_child_tree` (`ffmpeg.rs:111-157,68-72`). Streaming wait: flag checked at entry and each 250 ms cvar slice (`provider.rs:249-255,466-473,503-509`) | Streaming cancel path calls `park_stream()` which **kills the shared playback child** (`provider.rs:529-542`, `process.rs:30-48,205-217`). The still path therefore deliberately does **not** install its token into shared providers (`state/render.rs:346-349`, `state/core.rs:721-726`). |
+| 4. Publication | A completed result | Newest-wins gate by `request_id`/generation/revision/provider/source-time | Must also prevent an obsolete result from being shown while a newer one is pending |
+
+- [ ] **Never** install a still's cancel token into the shared snapshot providers. Cancelling a still must not kill the playback decoder.
+- [ ] No command channel exists to reposition or interrupt a live ffmpeg child (`decoder/src/streaming.rs:32-38`); stdin is null (`process.rs:135`). The only interrupts are flag→kill (private child) or flag→break wait (shared child, without killing it).
+- [ ] An `Arc<AtomicBool>` does not itself interrupt anything: it works only because `run_ffmpeg_bounded` **polls** it. Do not claim cancellation where no polling/wakeup exists.
+
+### Selected design (compatible with the existing provider)
+
+- [ ] Dedicated bounded queue, single consumer (existing-worker pattern), **not** per-seek task spawn. Maximum concurrent blocking operations: **1**.
+- [ ] **Shared-provider fast path:** try the non-blocking `try_get_frame_for` on the already-warm shared provider with a short bounded deadline. If the target is covered, publish without a blocking fetch.
+- [ ] **Private fallback path:** if not covered, use a **private, cancellable** one-shot provider (precedent: `single_frame_fallback` uses its own persistent `VideoProvider` and forwards the flag, `process.rs:262-289`). Install the request's own flag; supersession kills **that private child only** via the existing 10 ms poll. Never kill the shared child.
+- [ ] Never block on the shared streaming provider's `get_frame` for a still. If a shared wait has begun, abort it at the next 250 ms cvar slice by flag **without** `park_stream()`; leave playback's child alive.
+- [ ] Maximum blocking duration: bounded by the existing `FFMPEG_DECODE_TIMEOUT = 15 s` (`ffmpeg.rs:66`) per attempt; the still request's own deadline is **provisional and must be set from Phase 0/1 evidence**, always shorter than that bound. On deadline, kill the private child, reject the result, release the worker.
+- [ ] Newest request never waits several seconds behind obsolete work: superseding request C immediately marks in-flight A obsolete, sets A's private flag (if private path) or aborts A's shared wait at the next slice, and A's result is rejected at publication. C is processed as soon as the worker is released; A and B can never publish.
+- [ ] Queue-full policy: newest wins — drop oldest superseded pending; if all pending are newer than the incoming request, drop the incoming one and increment `cancelled_requests`; never block the render thread.
+- [ ] Explicit ownership: request holds provider identity (`provider_key_for`, `evaluation/src/types/frame.rs:140-161`) and an `Arc` to the cached provider; private fallback owns its own provider/child; frame buffers move into the result slot.
+- [ ] Priority separation: live playback served first; still executor parks while live underrun is active (counter recorded).
 - [ ] Result lifetime: owned by the publication gate, dropped on rejection.
+
+### Rapid-seek scenario (required behaviour)
+
+1. Request A (5 s) starts a private, cancellable decode.
+2. Request B (15 s) supersedes A → A's flag set, pending B queued.
+3. Request C (25 s) supersedes B → only C remains pending; A's child is killed at the next 10 ms poll (or its shared wait aborted at the next 250 ms slice, without killing playback).
+4. A and B produce no publication; C is processed next. No unbounded task creation; playback decoder survives.
 
 ### Request identity — which sequence, precisely
 
@@ -477,8 +588,8 @@ A small concurrency design specification must be written and reviewed before imp
 
 - [ ] **Do not** use `sequence` to decide whether a paused still is obsolete — a valid still would be invalidated by an unrelated transport event.
 - [ ] `sequence` is used **only** for publication ordering after admission (matching `evaluateFrame`, `preview-context.ts:166-174`).
-- [ ] Obsolescence uses: `request_id` (newest-wins), `generation` + `revision` (stable epochs, `state/core.rs:142-150`), `provider_key` (media identity), and `SourceTime` (source-time identity).
-- [ ] Admission verifies provider identity **and** source-time identity before publication; `generation` is bumped on transitions, never on 8 ms clock ticks.
+- [ ] Obsolescence uses: `request_id` (newest-wins), `generation` + `revision` (stable epochs, `state/core.rs:142-150`), `provider_key` (media identity), and `StillSourceRef` (project/source-time identity).
+- [ ] Admission verifies provider identity **and** source-media identity before publication; `generation` is bumped on transitions, never on 8 ms clock ticks.
 
 ```rust
 pub struct StillRequest {
@@ -486,9 +597,9 @@ pub struct StillRequest {
     pub generation: u64,
     pub revision: u64,
     pub provider_key: String,
-    pub source_time: SourceTime,
+    pub source_ref: StillSourceRef,
     pub quality: StillQuality,       // Delivered | InspectRaster
-    pub cancel: Arc<AtomicBool>,     // request-scoped only
+    pub cancel: Arc<AtomicBool>,     // private fallback child only; never the shared provider
     pub correlation: Correlation,    // preview_diag.rs:116
 }
 ```
@@ -505,11 +616,15 @@ pub struct StillRequest {
 ### Test cases
 
 - [ ] Overlapping requests: older completes last → rejected.
-- [ ] Cancel during live playback → stream unaffected.
+- [ ] **Rapid successive seeks (5 s → 15 s → 25 s) under adversarial completion ordering:** A's private child is flagged/killed, B never publishes, C publishes; worker released once; no per-seek task spawn.
+- [ ] **In-flight supersession:** flag set while a private decode is blocked; child dies within the 10 ms polling bound; no orphan child; result rejected.
+- [ ] **Shared-wait supersession:** abort at the next 250 ms cvar slice **without** `park_stream()`; playback decoder remains alive and continues producing frames.
+- [ ] Cancel during live playback → stream unaffected; no `kill_stream`/`kill_child_tree` on the shared child.
 - [ ] Failed/cancelled seek → last valid frame displayed, no black screen.
 - [ ] New media asset mid-flight → old result rejected by identity.
-- [ ] `InspectRaster` returns canvas-sized raster without blocking worker; decode remains 1920-capped.
 - [ ] Queue-full policy never blocks render thread; counters accurate.
+- [ ] Maximum blocking duration: request deadline enforced; worker released; result rejected.
+- [ ] `InspectRaster` returns canvas-sized raster without blocking worker; decode remains 1920-capped.
 - [ ] Fresh-process recovery after cancellation.
 - [ ] Adversarial concurrency audit: "what silent frame loss is still possible?"
 
@@ -519,57 +634,92 @@ pub struct StillRequest {
 
 ## Phase 5 — Monitor presentation reliability + frame-deadline policy
 
-**Corrections applied:** four monitor states including empty/pending; deadline relative to intended presentation time; audio master not blanket permission; H1 regression preserved; thresholds from measurement.
+**Corrections applied (v3):** retained pixels are explicitly distinguishable from a valid current presentation; decision function is state-aware; deadline relative to intended presentation time; audio master not blanket permission; H1 regression preserved.
 
-### 5a. Four monitor states (make existing retention observable)
+### 5a. Identity ownership — retained pixels are not current validity
 
-Existing signals: `WebGPUPreviewStatus = "idle"|"waiting"|"live"|"failed"` (`webgpu-preview-state.ts:13-21`); `PreviewSurfaceState` uses `lastFrameAt` with 0 → `"waiting"` (`native-preview.ts:404-424`, comment at `:417-422`: "Presence of a past frame record is NOT proof of a working monitor"); `texWidth === 0` early return (`preview-blit-renderers.ts:443-450`); `evaluateFrame` returns false when `!observed` (`preview-context.ts:166-174`); `noteFramePresented` called only after upload (`:195-200`).
+Four distinct things must be represented separately. A physically visible old image is **not** a valid preview of the new media.
+
+| Concept | Field | Meaning |
+|---|---|---|
+| Last successfully displayed image | `last_displayed: DisplayedImage` | The pixels actually uploaded (`noteFramePresented`, `webgpu-preview-canvas.tsx:300-303`) |
+| Current requested frame | `current_request: Option<StillRequest>` | Phase 4 identity (`request_id`, `provider_key`, `source_ref`) |
+| Current valid media asset | `current_provider_key: Option<String>` | Canonical provider identity (`provider_key_for`, `evaluation/src/types/frame.rs:140-161`) |
+| Obsolete retained image | `last_displayed.valid_for_current_asset: bool` | Visible pixels whose `provider_key` no longer matches the current asset |
 
 ```rust
+struct DisplayedImage {
+    identity: FrameIdentity,
+    provider_key: String,
+    source_ref: StillSourceRef,
+    /// False when the image belongs to an earlier asset. Pixels stay,
+    /// but it must never be reported as this asset's valid preview.
+    valid_for_current_asset: bool,
+}
+
 enum MonitorPresentation {
-    NeverReceived,                      // no frame ever uploaded
+    NeverReceived,
     FirstFramePending { request_id: u64 },
-    Displaying { identity: FrameIdentity },
-    Obsolete    { identity: FrameIdentity }, // previous asset
-    Failed      { reason: String },
+    Displaying { image: DisplayedImage },
+    Obsolete    { image: DisplayedImage }, // visible but not current
+    Failed      { reason: String, image: Option<DisplayedImage> },
 }
 ```
 
-- [ ] Add state + `last_valid_identity` to `webgpu-preview-state.ts` and to `PresentationSample` (`presentation-trace.ts:24-45`).
+Existing signals: `WebGPUPreviewStatus = "idle"|"waiting"|"live"|"failed"` (`webgpu-preview-state.ts:13-21`); `PreviewSurfaceState` uses `lastFrameAt` with 0 → `"waiting"` (`native-preview.ts:404-424`, comment at `:417-422`: "Presence of a past frame record is NOT proof of a working monitor"); `texWidth === 0` early return (`preview-blit-renderers.ts:443-450`); `evaluateFrame` returns false when `!observed` (`preview-context.ts:166-174`).
+
+- [ ] Add state, `last_displayed` and the validity flag to `webgpu-preview-state.ts` and to `PresentationSample` (`presentation-trace.ts:24-45`), so DevTools can see that visible pixels are obsolete.
 - [ ] Retain pixels on seek/resize/reconfigure — there is no `clearRect` today; preserve that.
-- [ ] `NeverReceived` / `FirstFramePending`: a **usable late frame must be presented** rather than remaining blank.
-- [ ] `Displaying`: late frame with no newer frame → hold previous.
-- [ ] `Obsolete`: do not present as current; keep pixels, request replacement, reset only on explicit new-asset command (`native-preview.ts:431-434`).
+- [ ] An obsolete image may remain physically visible, but diagnostics/UI must label it "previous asset" and it must not satisfy "current asset has a valid preview".
+- [ ] Reset validity only on an explicit new-asset command (`native-preview.ts:431-434`).
 - [ ] Distinguish "intentionally empty" from "frame lost"; never clear the canvas to signal a state change.
 
 ### 5b. Deadline semantics
 
-- [ ] Deadline is measured against the **intended presentation time**, not wall clock minus source PTS. `timestamp_us` is media-timeline time; `ring.rs:85-92` explicitly warns against subtracting it from a wall clock.
+- [ ] Deadline is measured against the **intended presentation time**, not wall clock minus a source timestamp. Never subtract media/source time from a wall clock (`preview_pipeline/ring.rs:85-92` warns against mixing clock domains).
+- [ ] Documentation discrepancy to resolve, not guess (§10): `ring.rs:85-92` calls ORPV `timestamp_us` "the frame's position in the MEDIA timeline", but assignments use the **project playhead** (`time_ms`) at `preview_loop/render.rs:532` and `state/render.rs:48-55`. Treat it as project timeline time until verified; the deadline itself uses monotonic scheduled time regardless.
 - [ ] Use monotonic intended time from the clock's scheduled tick + lead: `next_tick = loop_t0 + budget` (`render.rs:381-383`), `frame_deadline_rate` / `deadline_exceeded_rate` (`settings.rs:189-209`), `lead_frames_for` / `leaded_target_index` with `PRESENT_SLACK_US = 16_000`, `MAX_LEAD_FRAMES = 4` (`settings.rs:229-269`, `types.rs:78-84`).
 - [ ] `age_us = now_monotonic_us - intended_present_monotonic_us`.
 - [ ] `audio_master` influences decisions only within the grace window; beyond grace, frame age and availability of a newer frame are decisive.
 - [ ] Thresholds (`grace_us`, coverage floor) are **provisional until Phase 0 measurements define them**; do not hard-code arbitrary values.
 
-```rust
-enum PresentationDecision { Present, PresentLate, Drop, HoldPrevious }
+### 5c. State-aware decision table (retained pixels vs current validity)
 
-fn decide(state: MonitorPresentation, age_us: i64, deadline_us: i64,
-          grace_us: i64, audio_master: bool, drift_us: i64,
-          newer_available: bool, coverage_us: i64) -> PresentationDecision;
+| Monitor condition | Correct behaviour |
+|---|---|
+| No frame ever received (`NeverReceived`) | Present the first usable frame **even if late**; never stay blank |
+| First frame pending (`FirstFramePending`) | Retain waiting state; accept a usable frame when it arrives |
+| Current asset has a valid frame (`Displaying`, `valid_for_current_asset=true`) | Retain it until a replacement is ready; hold previous on a late frame with no newer frame |
+| Previous asset is obsolete (`Obsolete`) | Keep pixels visible, but **do not represent them as the current asset's valid preview**; request replacement |
+| Current acquisition failed (`Failed`) | Retain valid pixels where safe and report the failure; do not clear |
+
+```rust
+enum PresentationDecision { Present, PresentLate, Drop, HoldPrevious, ReportFailure }
+
+fn decide(
+    state: &MonitorPresentation,
+    current_request: Option<&StillRequest>,
+    current_provider_key: Option<&str>,
+    age_us: i64, deadline_us: i64, grace_us: i64,
+    audio_master: bool, drift_us: i64,
+    newer_available: bool, coverage_us: i64,
+) -> PresentationDecision;
 ```
 
 Rules:
 
+- [ ] The function receives the **full state**; `age_us` alone is never sufficient.
 - [ ] `NeverReceived`/`FirstFramePending` + usable frame → `Present` or `PresentLate` (never blank).
-- [ ] `age <= deadline` → `Present`.
-- [ ] `deadline < age <= grace` and (`audio_master` or low coverage) → `PresentLate`.
-- [ ] `age > grace` and `newer_available` → `Drop`.
-- [ ] No newer frame → `HoldPrevious` (preserves measured H1 finding).
+- [ ] `Displaying` with `valid_for_current_asset=true` → retain until a checked replacement is ready.
+- [ ] `Obsolete` → pixels remain, but the image is not admitted as current; require a frame matching `current_provider_key` before claiming validity.
+- [ ] `Failed` → `ReportFailure` while retaining pixels where safe.
+- [ ] `age <= deadline` → `Present`; `deadline < age <= grace` and (`audio_master` or low coverage) → `PresentLate`.
+- [ ] `age > grace` and `newer_available` → `Drop`; no newer frame → `HoldPrevious` (preserves measured H1 finding).
 - [ ] Late frames never enqueue behind newer frames; newest-wins ring (`preview_pipeline/ring.rs:7-15`) remains the only queue; queue cannot grow.
 - [ ] Audio continuity preserved; audio never re-seeked for drift (`playback_clock.rs:389-405`).
-- [ ] New counters: `deadline_present_late`, `deadline_dropped`, `held_previous`, `first_frame_late_presented` (§4a).
+- [ ] New counters: `deadline_present_late`, `deadline_dropped`, `held_previous`, `first_frame_late_presented`, `obsolete_image_visible` (§4a).
 
-### 5c. Mandatory H1 regression
+### 5d. Mandatory H1 regression
 
 - [ ] Historical failure: **22 renders, 21 drops, zero publications** while the clock advanced (audio over a frozen frame). The new policy must never recreate it; keep the exact scenario as a named regression test.
 
@@ -581,7 +731,9 @@ Rules:
 - [ ] Slightly late with audio → presented late, audio continuous.
 - [ ] Far late with newer buffered frame → dropped, newer presented.
 - [ ] Far late with empty buffer → hold previous, no black screen.
-- [ ] Obsolete asset frame → not presented as current; replacement requested.
+- [ ] **Asset replacement:** old frame stays visible but `valid_for_current_asset=false`; diagnostics report `obsolete_image_visible`; the image is not counted as a valid preview of the new asset.
+- [ ] **New asset with no replacement yet:** monitor is `Obsolete`, not `Displaying`; a still of the new asset is requested.
+- [ ] Failed acquisition → `ReportFailure`, valid pixels retained where safe, no indefinite blank.
 - [ ] Ring depth bounded; H1 scenario produces publications.
 - [ ] Resize keeps last valid identity visible.
 - [ ] Targeted shell + protocol tests → affected suites → independent audit.
@@ -658,11 +810,16 @@ Rules:
 | Decoder memory growth at 4K | Decoder-owned ceiling from actual allocations; min of four concepts; peak test |
 | Debug measurements read as release truth | Phase 0 gate; quote profile with every number |
 | Restart cause lost before spawn | Attach at decision point; carry through `ensure_live_shared` → `spawn_stream` |
-| Non-finite/fps-derived time fields | Integer `SourceTime`, VFR support, serde defaults |
+| Non-finite/fps-derived time fields | Integer `StillSourceRef` with named domains, VFR support, serde defaults |
 | Raster floor silently upscales delivered size | Remove 0.4 floor; assert `raster <= delivered` |
 | "Full" raster mistaken for full source fidelity | Three explicit levels; `InspectSource` deferred and labelled |
 | Supersession/starvation/drops conflated | §4a separate counters |
 | Scope creep into rejected features | Explicit non-goals (§3); per-commit check |
+| Claimed coverage exceeds hard ceiling | Coverage clamped by `PREFETCH_CAP=8`; report requested and achievable separately |
+| Still cancel kills playback decoder | Private cancellable child only; shared-provider wait aborted without `park_stream()` |
+| Flag treated as an interrupt | Cancellation only where polling/wakeup exists (10 ms poll / 250 ms cvar slice) |
+| Rounded `pts_ms` presented as raw PTS | `decoder_pts=None` with precision marker; raw PTS deferred to §10 |
+| Retained image mistaken for current preview | `valid_for_current_asset` flag; `Obsolete` state; diagnostics label |
 
 ---
 
@@ -674,6 +831,36 @@ Rules:
 - **Correction 3:** bounded single-consumer executor, explicit ownership, queue-full policy, priority separation; `sequence` excluded from still obsolescence (generation/revision/provider/source-time used); no per-seek task spawn.
 - **Correction 4:** three quality levels; 1920 decode cap retained for normal playback; `InspectRaster` is upscaled and labelled; `InspectSource` deferred.
 - **Correction 5:** four monitor states including empty/pending; usable late frame presented when empty; audio master influences only within grace; deadline from intended presentation time; H1 regression preserved.
-- **Additional:** VFR-safe `SourceTime`; `Initial` separated from `Respawn`; serde defaults + schema version; export output equivalence; unique-identity FPS; nine metrics plus §4b contract; separate counters (§4a).
+- **Additional (v2 retained):** `Initial` separated from `Respawn`; serde defaults + schema version; export output equivalence; unique-identity FPS; nine metrics plus §4b contract; separate counters (§4a).
+- **v3 correction 1:** hard frame ceiling stays at 8; 800 ms is explicitly **not achievable** at 25 FPS under that ceiling; coverage is clamped and reported; sustained throughput deficit is detected and reported instead of growing the buffer; allocations counted once by identity.
+- **v3 correction 2:** four cancellation layers distinguished; a flag is not an interrupt without polling/wakeup; obsolete in-flight work is killed only for a **private** child, or aborted at the next 250 ms cvar slice **without** killing playback's shared decoder; rapid-seek A→B→C with adversarial completion is a required test.
+- **v3 correction 3:** project/clip/source/PTS domains named explicitly; `timeline_us` renamed `project_timeline_us`; raw PTS is **not available today**, so it is never synthesised from rounded `pts_ms`; VFR test included with deferred raw-PTS dependency recorded in §10.
+- **v3 correction 4:** retained pixels carry a `valid_for_current_asset` flag; `Obsolete` is a distinct presentation state; decision function is state-aware; H1 regression preserved.
+- **v3 small improvements:** Phase 0 ≥5 runs **per operation** with per-operation sample counts; frame latency and sustained throughput recorded as two different measurements.
 - **Rejected:** proxy media, frontend rewrite, decoder lifecycle redesign, GPU zero-copy, compositor pooling, governor hysteresis.
-- **Implementation status:** **Not authorized.** This document is the revised plan awaiting controlled execution after Phase 0.
+- **Implementation status:** **Not authorized.** This document is the v3 revised plan awaiting review. No application code was changed in producing it.
+
+---
+
+## 10. Unresolved technical uncertainties (recorded, not invented)
+
+1. **Raw decoder PTS / VFR:** ffmpeg currently emits rawvideo RGBA with no PTS; `pts_ms` is requested source time or a synthetic CFR counter. True raw PTS + timebase requires a decoder protocol change (e.g. sidecar frame metadata channel). Not part of this repair; deferred. Until then, `decoder_pts = None` with an explicit precision marker.
+2. **`VideoFrame` field addition:** adding a raw PTS field is source-breaking at every struct literal (~7 production sites plus tests). Must be designed as a constructor/`Default` change if ever authorised.
+3. **ORPV `timestamp_us` domain:** `ring.rs:85-92` documents it as media time, but all assignment sites use the project playhead. Treated as project timeline time in this plan; to be confirmed during Phase 0 before any deadline logic is finalised.
+4. **Decoder request deadline value:** the per-request still deadline must be shorter than the existing 15 s `FFMPEG_DECODE_TIMEOUT`; the exact value is not known without release measurement. Provisional only.
+5. **Hard frame ceiling of 8:** whether Release evidence will justify raising it (to reach 800 ms coverage) is unknown. Not assumed anywhere in this plan.
+6. **Throughput deficit tolerance:** the `DEFICIT_TOLERANCE` threshold for `InsufficientDecodeThroughput` must come from measured jitter and sustained throughput; no value is asserted here.
+7. **Injected `docs/AGENTS.md`:** a repo instruction file describing an unrelated audio-engine autonomous execution mission (pre-authorized commits, no approval) was present during this revision. It conflicts with this task's explicit "no source changes; implementation unauthorised" instruction and with repository scope-control rules; it was **not** acted upon. No audio, engine, VCS or application code was modified.
+
+---
+
+## 11. v3 review summary
+
+The v3 revision keeps the approved architecture, evidence register, six-phase structure, and all earlier accepted decisions. It resolves the four remaining technical issues with source-backed specifics:
+
+1. **Phase 3** no longer claims coverage the hard ceiling cannot deliver; hard max stays 8, coverage is clamped and reported, sustained throughput deficit is a first-class result, and memory is counted once per unique allocation.
+2. **Phase 4** no longer assumes a cancel flag interrupts a synchronous decoder: it separates pending, in-flight, decoder-operation and publication cancellation, uses a private cancellable child for blocking work, and never kills playback's shared decoder. Rapid seeks under adversarial completion are tested.
+3. **Phase 1** names all four time domains, renames ambiguous fields, preserves raw PTS only when genuinely available, and adds a VFR test whose full form is explicitly deferred to the raw-PTS capture change.
+4. **Phase 5** separates visible retained pixels from valid current presentation, with a state-aware decision table and the H1 regression preserved.
+
+**Implementation remains unauthorised.** This v3 plan is a documentation artifact only and must be reviewed before any controlled implementation begins.
