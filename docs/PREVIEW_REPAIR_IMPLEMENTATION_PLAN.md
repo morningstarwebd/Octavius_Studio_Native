@@ -1,16 +1,19 @@
 # Octavius Studio — Preview Repair Implementation Plan
 
-**Status:** Architecture accepted; **plan frozen at v10** (final). Implementation is **not yet authorised** and remains a planning artifact until you explicitly authorise it. No application code was changed.
-**Baseline HEAD when this plan was written:** `26a65451f` (working tree clean, branch `fix/preview-and-performance-issues`). **This HEAD and the working-tree state must be reverified immediately before the first implementation commit.**
+**Status:** Architecture accepted; **plan frozen at v11** (final). Implementation is **not yet authorised** and remains a planning artifact until you explicitly authorise it. No application code was changed.
+**Baseline HEAD when this plan was written:** `c32e22776` (working tree clean, branch `fix/preview-and-performance-issues`). **This HEAD and the working-tree state must be reverified immediately before the first implementation commit.**
 **Scope:** planning artifact only. **No source code, audio, timeline, export or VCS behaviour has been changed by this document.**
 **Supersedes:** proxy media, decoder-lifecycle rebuild, frontend transport rewrite, GPU zero-copy proposals.
 **Companion evidence:** `PERFORMANCE_BASELINE_MEASURED_REPORT.md`, `RUNTIME_720P_PANEL_RESIZE_OBSERVATION.md`, `PACKAGING_BUILD_HANDOFF.md`.
 
-### Revision log (v10 — final, frozen)
+### Revision log (v11 — final, frozen)
 
 | Correction | Section where resolved |
 |---|---|
-| 1. Phase 3: unavailable jitter stops coverage calculation | Phase 3 → "Sustained throughput gate" (pseudocode + tests) |
+| 1. Phase 5: composition-level presentation state and decision | Phase 5 → "Identity ownership", decision table, `decide()` |
+| 2. Phase 5: per-dependency source-position Layer 2 | Phase 5 → `EvaluatedFramePosition`, two-layer matching |
+| 3. Phase 5: frontend→native sidecar acknowledgement | Phase 5 → "Bounded sidecar lifecycle" |
+| 1 (v10). Phase 3: unavailable jitter stops coverage calculation | Phase 3 → "Sustained throughput gate" (pseudocode + tests) |
 | 2. Phase 5: composition-level expected identity for Still and Live | Phase 5 → "Frame request identity contract" |
 | 3. Phase 5: exact structure vs tolerant frame position | Phase 5 → two-layer matching rule |
 | 4. Phase 5: bounded sidecar lifecycle contract | Phase 5 → "Bounded sidecar lifecycle" |
@@ -900,18 +903,19 @@ Four distinct things must be represented separately. A physically visible old im
 |---|---|---|
 | Last successfully displayed image | `last_displayed: DisplayedImage` | The pixels actually uploaded (`noteFramePresented`, `webgpu-preview-canvas.tsx:300-303`) |
 | Current expected presentation | `expected: Option<PreviewFrameRequestIdentity>` | Covers **both** discrete still requests and continuously advancing live playback frames |
-| Current valid media asset | `current_provider_key: Option<String>` | Canonical provider identity (`provider_key_for`, `evaluation/src/types/frame.rs:140-161`) |
-| **Asset validity** | `last_displayed.valid_for_current_asset: bool` | Image belongs to the currently selected provider |
+| Current expected composition | `expected_composition: Option<CompositionRequestIdentity>` | Authoritative composition identity for the current presentation |
+| **Asset validity** | `last_displayed.valid_for_current_asset: bool` | Displayed composition **structure** belongs to the currently expected composition structure |
 | **Frame validity** | `last_displayed.valid_for_current_request: bool` | Image matches the currently requested source position/frame — can be **false while asset validity remains true** |
-| Obsolete retained image | `!valid_for_current_asset` | Visible pixels whose `provider_key` no longer matches the current asset |
+| Obsolete retained image | `!valid_for_current_asset` | Visible pixels whose composition **structure** no longer matches the current expected structure |
 
 ```rust
 struct DisplayedImage {
-    identity: FrameIdentity,
-    provider_key: String,
-    source_ref: StillSourceRef,
-    /// False when the image belongs to an earlier asset. Pixels stay,
-    /// but it must never be reported as this asset's valid preview.
+    /// Authoritative: full accepted composition identity of these pixels.
+    composition: CompositionIdentity,
+    /// Optional diagnostic metadata for genuinely single-provider frames only.
+    provider_key_diagnostic: Option<String>,
+    /// False when the displayed composition structure belongs to an earlier
+    /// composition. Pixels stay, but it is not the current asset's preview.
     valid_for_current_asset: bool,
     /// False when the image is not the frame currently requested —
     /// e.g. after a seek within the SAME clip, or as playback advances.
@@ -933,9 +937,9 @@ Existing signals: `WebGPUPreviewStatus = "idle"|"waiting"|"live"|"failed"` (`web
 - [ ] Add state, `last_displayed` and the validity flag to `webgpu-preview-state.ts` and to `PresentationSample` (`presentation-trace.ts:24-45`), so DevTools can see that visible pixels are obsolete.
 - [ ] Retain pixels on seek/resize/reconfigure — there is no `clearRect` today; preserve that.
 - [ ] An obsolete image may remain physically visible, but diagnostics/UI must label it "previous asset" and it must not satisfy "current asset has a valid preview".
-- [ ] **Invalidate presentation identity on every provider transition, not only an explicit asset-replacement command.** Whenever the current expected provider identity changes (clip change, asset replacement, timeline navigation/seek into another clip, media relink, or a relevant project revision), compare it with `last_displayed.provider_key`; if they differ, transition to `Obsolete`.
-- [ ] Retain the pixels, but never count an obsolete image as a valid preview of the new provider.
-- [ ] Restore `Displaying` **only** when a frame whose `provider_key` **and** source-time identity match the current request is successfully accepted and uploaded (`noteFramePresented`, `webgpu-preview-canvas.tsx:300-303`).
+- [ ] **Invalidate presentation identity on every composition transition, not only an explicit asset-replacement command.** Whenever the current expected composition **structure** changes (clip change, asset replacement, timeline navigation/seek into another clip, media relink, or a relevant project revision), compare it with `last_displayed.composition.structure`; if they differ, transition to `Obsolete`. A single `provider_key` is never the comparison key for a composed frame.
+- [ ] Retain the pixels, but never count an obsolete image as a valid preview of the new composition.
+- [ ] Restore `Displaying` **only** when a frame whose full `CompositionIdentity` matches the current expected composition (exact structure plus per-dependency source positions) is successfully accepted and uploaded (`noteFramePresented`, `webgpu-preview-canvas.tsx:300-303`).
 - [ ] **Asset validity and frame validity are independent.** On a seek within the same clip (provider unchanged), `valid_for_current_asset` may remain true while `valid_for_current_request` becomes false because the displayed frame no longer matches the requested source position.
 - [ ] Keep those pixels visible, but do not classify them as a current-frame match; report both flags in diagnostics.
 - [ ] The same rule applies during playback, where the requested source position advances continuously: a held frame is asset-valid but not request-valid until the matching frame is accepted.
@@ -998,6 +1002,21 @@ struct CompositionIdentity {
     /// frame_index when known; otherwise bounded source/timeline position.
     frame_position: EvaluatedFramePosition,
 }
+
+/// Layer 2 is a SET keyed by exact structure entry, never one project timestamp.
+struct EvaluatedFramePosition {
+    /// One entry per composition structure entry.
+    per_dependency: Vec<DependencyPosition>,
+}
+
+struct DependencyPosition {
+    /// Exact structure entry this position belongs to.
+    structure_index: usize,
+    /// Evaluated source-media position from clip_eval/source_time.rs.
+    source_media_us: i64,
+    /// Opaque frame index when the source supplies one; -1 when unknown.
+    frame_index: i64, // -1 = unknown (VFR / synthetic PTS)
+}
 ```
 
 - [ ] Build `structure` (Layer 1) from the evaluated frame's `MediaRef`s (`evaluation/src/types/frame.rs:163-184`, built at `clip_eval.rs:369-414`), not from decoder `pts_ms`. Structure holds clip instance, provider, trim boundaries and mapping id — **no per-frame source position**.
@@ -1009,7 +1028,10 @@ struct CompositionIdentity {
 
 - [ ] A sidecar entry is registered **before** its frame can be published. The association `(context_id, sequence) → CompositionIdentity` is made **atomically with publication identity assignment**, not by a later async step.
 - [ ] Capacity is derived from actual bounded transport/in-flight behaviour: preview ring `DEFAULT_PREVIEW_RING_CAPACITY = 4`, `MAX_PREVIEW_RING_CAPACITY = 8` (`preview_pipeline/ring.rs:12,15`) plus the number of frames that can be in delivery/upload at once. No arbitrary large cache.
-- [ ] Entries are removed on a defined condition: after successful frontend acceptance (`evaluateFrame`/`noteFramePresented`) **or** after a bounded sequence-age/monotonic expiry derived from the in-flight capacity, whichever comes first.
+- [ ] **Acknowledgement contract (frontend → native):** (1) native registers the sidecar entry before publication; (2) frontend validates with `evaluateFrame` and **successfully uploads** the frame; (3) frontend sends an acknowledgement carrying the exact `(context_id, sequence)` identity — after upload, not merely after receive/parse; (4) native removes the matching entry on acknowledgement; (5) bounded expiry derived from in-flight capacity removes entries that were never acknowledged.
+- [ ] The smallest supported mechanism must be documented before coding: reuse the existing `octavius_preview_attach_stream` channel or an existing typed Tauri command; no new transport framework. If the current channel cannot carry the acknowledgement, record that as a blocker before implementation rather than assuming it.
+- [ ] Acknowledgements for unknown, duplicate or already-expired entries are **harmless** and must never remove another frame's entry (match on the full `(context_id, sequence)` pair).
+- [ ] Separate outcomes/counters for: acknowledged removal, expiry removal, eviction, missing entry, duplicate ack, unknown ack, rejected frame, and current depth. Never merge these counters.
 - [ ] Report separate counters: `sidecar_evicted`, `sidecar_missing_entry`, `sidecar_registered`, `sidecar_removed`, plus current depth. Eviction and missing-entry counts must not be merged.
 - [ ] A missing entry **fails closed**: the candidate is not a current-frame match. Never fall back to a single `provider_key` or to timing alone.
 
@@ -1024,7 +1046,8 @@ Matching rules:
 
 - [ ] A candidate from a newer revision is **not** automatically valid; update the expected identity explicitly first. Never accept via `>=`.
 - [ ] Tolerance applies **only** to Layer 2 and **only after** Layer 1 matched exactly. It must never permit a different clip instance, provider, trim, or source mapping to match — even if the timeline timestamp is close.
-- [ ] If both `frame_index` values are known, require equality. If either is unknown (`-1`, VFR), use `abs(candidate.timestamp_us - expected.requested_timeline_us) <= tolerance_us`, with tolerance derived from frame duration and measured delivery jitter — **never** claim exact PTS matching.
+- [ ] **Layer 2 is per dependency.** For every structure entry, compare the matching `DependencyPosition`: use frame-index equality when both indices are known; otherwise compare `source_media_us` from the evaluated mapping with an explicitly bounded `source_position_tolerance_us` derived from frame duration and measured jitter. All dependencies must match for a full composition match; if any dependency's source mapping cannot be established, the candidate is **not** a full match.
+- [ ] Project-timeline `timestamp_us` remains for scheduling and presentation deadlines. It must **not** substitute for source-position matching: a close project timestamp cannot prove that every dependency in a transition is correctly mapped. Raw decoder PTS is unavailable, so no exact-PTS claim is made.
 - [ ] `sequence` is ordering only, never a match condition.
 - [ ] **Source-media identity comes from the evaluated frame/request mapping** (`MediaRef.local_time_ms`, `trim_from_ms`, `trim_to_ms`, `clip_id`, from `clip_eval/source_time.rs`), **never** inferred from project-timeline time or the rounded/synthetic decoder `pts_ms`. Different trims or timeline placements of the same media file must produce different composition identities.
 - [ ] Raw decoder PTS is unavailable today (`pts_ms` is requested source time or a synthetic CFR counter); `timestamp_us` is project-timeline time, not source PTS. The match is therefore a bounded timeline-position match, not a frame-exact PTS match. Never represent it as one.
@@ -1050,7 +1073,7 @@ Matching rules:
 | First frame pending (`FirstFramePending`) | Retain waiting state; accept a usable frame when it arrives |
 | Current asset has a frame matching the current request (`Displaying`, both flags true) | Retain it until a replacement is ready; hold previous on a late frame with no newer frame |
 | Same provider, different requested position (seek 5 s → 20 s; playback advancing) — `valid_for_current_asset=true`, `valid_for_current_request=false` | Keep pixels visible; **do not report them as a current-frame match**; restore request validity only after the matching frame is accepted and uploaded |
-| Previous asset is obsolete (`Obsolete`) — including a timeline/seek transition into a different clip with no explicit asset command | Compare expected `provider_key` with displayed `provider_key`; keep pixels visible, but **do not represent them as the current provider's valid preview**; request a matching frame |
+| Previous composition is obsolete (`Obsolete`) — including a timeline/seek transition into a different clip with no explicit asset command | Compare expected composition **structure** with displayed `composition.structure`; keep pixels visible, but **do not represent them as the current composition's valid preview**; request a matching frame |
 | Current acquisition failed (`Failed`) | Retain valid pixels where safe and report the failure; do not clear |
 
 ```rust
@@ -1065,7 +1088,7 @@ fn decide(
     state: &MonitorPresentation,
     expected: Option<&PreviewFrameRequestIdentity>,
     candidate: &CompositionIdentity,
-    current_provider_key: Option<&str>,
+    expected_composition: Option<&CompositionRequestIdentity>,
     age_us: i64, deadline_us: i64, grace_us: i64,
     audio_master: bool, drift_us: i64,
     newer_available: bool, coverage_us: i64,
@@ -1109,7 +1132,9 @@ Rules:
 - [ ] A candidate with **newer revision** than the expected request is rejected, not treated as a match; the expected identity must be updated explicitly first.
 - [ ] **Multi-provider composition:** a published frame with two visible media nodes and a transition has a composition `structure` covering both; a candidate matching only one `provider_key` is rejected; sidecar absence fails closed.
 - [ ] **Two-layer matching:** identical structure with a slightly different per-frame source position within tolerance is accepted; any structure difference (clip instance, provider, trim, mapping id) is rejected even when timeline timestamps are close; `revision > expected` is rejected.
-- [ ] **Sidecar lifecycle:** entry registered before publication and atomically with identity assignment; capacity derived from the bounded ring + in-flight count; removal on acceptance or bounded expiry; `sidecar_evicted` and `sidecar_missing_entry` counted separately; eviction produces a non-match with no single-provider fallback.
+- [ ] **Sidecar lifecycle:** entry registered before publication and atomically with identity assignment; capacity derived from the bounded ring + in-flight count; eviction produces a non-match with no single-provider fallback.
+- [ ] **Acknowledgement:** ack sent only after successful upload; native removes only the exact `(context_id, sequence)` entry; unknown/duplicate/expired acks are harmless; rejected frames, expiry, eviction, missing entries and ack outcomes have separate counters.
+- [ ] **Per-dependency Layer 2:** a composition with two clips at different source positions matches only when each `DependencyPosition` matches (frame index or bounded source-media tolerance); a close project timestamp with one wrong dependency position is rejected; an unestablished dependency mapping is not a full match.
 - [ ] **Same media, different trims/timeline positions:** dependency entries differ by `clip_id`/`provider_key`/`local_time_ms`/trim; timeline tolerance cannot make the wrong mapping a valid match.
 - [ ] `decide()` is called with a candidate identity and rejects a frame that state alone would have accepted.
 - [ ] Failed acquisition → `ReportFailure`, valid pixels retained where safe, no indefinite blank.
@@ -1257,7 +1282,8 @@ Rules:
 - **v8 corrections:** timeline FPS validated before any division or conversion; generic `PreviewFrameRequestIdentity` covering still and continuously advancing playback with candidate identity passed into `decide()` and no exact-PTS claim; worker released only after confirmed termination/reaping, otherwise `Quarantined` with recorded timeout and `StillAcquisitionUnavailable` recovery; decoder keeps sole `wait()` ownership of ffmpeg children, telemetry uses duplicated handle/callback; fixed 4K seek set; portable `$env:USERPROFILE` Cargo PATH.
 - **v9 corrections:** still raster uses contain-style `min()` because the monitor defaults to fit/letterbox; assert both axes ≤ delivered across five aspect cases. Measurement window validated before throughput division; insufficient samples make jitter unavailable, never zero. Exact revision/generation/context/composition matching; a newer revision is rejected. Published frames are compositions: identity is the evaluated dependency set (clip_id/provider/source time/trims) carried in a bounded sidecar, with source-media identity taken from the evaluated mapping, not timeline time or synthetic PTS.
 - **v10 corrections:** insufficient jitter samples stop the calculation before `jitter_sink_term`, coverage, target frames or cap; fallback only via an explicit independent policy reported as `JitterFallbackUsed`. Expected presentation identity is composition-level for both Still and Live (`CompositionRequestIdentity`); two-layer matching makes structure exact and only per-frame source position tolerant; bounded sidecar has atomic registration, capacity from the bounded ring, defined removal and separate eviction/missing counters. Phase 1 field renamed `decoder_open_kind`.
-- **Implementation status:** **Not authorized.** This document is the **v10 final frozen plan** awaiting explicit authorisation. No application code was changed in producing it. Reverify HEAD and working-tree state immediately before the first implementation commit.
+- **v11 corrections:** `DisplayedImage` and presentation state are composition-level; obsolete comparison uses composition structure, not a single provider key; Layer 2 is a per-dependency source-position set with frame-index or bounded source-position matching and project timestamps used only for scheduling; sidecar cleanup uses a frontend acknowledgement after successful upload with harmless duplicate/unknown acks and separate outcome counters. Asset validity and request validity remain distinct.
+- **Implementation status:** **Not authorized.** This document is the **v11 final frozen plan** awaiting explicit authorisation. No application code was changed in producing it. Reverify HEAD and working-tree state immediately before the first implementation commit.
 
 ---
 
@@ -1278,7 +1304,7 @@ Rules:
 
 ---
 
-## 11. v10 review summary (final, frozen)
+## 11. v11 review summary (final, frozen)
 
 The v9 revision keeps the accepted architecture, evidence register, six-phase structure, and all earlier decisions. It adds the final source-verified corrections, then **freezes the document**:
 
@@ -1305,6 +1331,8 @@ The freeze means no further architectural changes are planned in this document. 
 
 11. **v10 final contract corrections:** jitter-unavailable stops all coverage arithmetic (fallback only as an explicitly reported independent policy); expected identity is composition-level for both Still and Live; exact structure matching is separated from tolerant per-frame source-position matching; the bounded sidecar has atomic registration, transport-derived capacity, defined retention/removal and separate eviction/missing counters; Phase 1 field renamed `decoder_open_kind`.
 
-This is the final revision. No further architecture changes are planned.
+12. **v11 final corrections:** presentation state and obsolescence are composition-level; Layer 2 matching is per dependency using evaluated source media positions (frame index where reliable, bounded tolerance otherwise) and never substitutes project-timeline timestamps; sidecar entries are removed by an explicit frontend acknowledgement after successful upload with harmless duplicate/unknown acks and separate outcome counters.
 
-**Implementation remains unauthorised.** This v10 plan is a frozen planning artifact; **authorise Phase 0 alone** after rechecking HEAD and working-tree state. Do not start Phase 1 or any optimisation until the release baseline and numeric targets are approved. Keep phases independently testable in separate commits, and remember that a completed plan is not a completed repair — the packaged 720p/4K acceptance matrix must still demonstrate the improvements.
+This is the final revision. No further architecture changes are planned unless Phase 0 reveals a concrete contradiction.
+
+**Implementation remains unauthorised.** This v11 plan is a frozen planning artifact; **authorise Phase 0 alone** after rechecking HEAD and working-tree state. Do not start Phase 1 or any optimisation until the release baseline and numeric targets are approved. Keep phases independently testable in separate commits, and remember that a completed plan is not a completed repair — the packaged 720p/4K acceptance matrix must still demonstrate the improvements.
