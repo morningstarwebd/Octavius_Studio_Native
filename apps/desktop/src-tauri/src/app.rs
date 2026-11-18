@@ -32,6 +32,8 @@ pub fn run() {
             "release"
         },
     );
+    // Stage B edit-chain tracing: disableable via OCTAVIUS_EDIT_TRACE=0.
+    crate::preview_edit_trace::init_from_env();
     let probe = startup_probe::StartupProbe::install();
     startup_probe::set_global(probe.clone());
     probe.stage(Stage::RunEnter);

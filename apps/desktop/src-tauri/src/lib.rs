@@ -48,6 +48,7 @@ pub mod frame_stream;
 pub mod historical_preview;
 pub mod preview_identity;
 mod preview_diag;
+mod preview_edit_trace;
 mod preview_scheduler;
 pub mod recording;
 pub mod research;

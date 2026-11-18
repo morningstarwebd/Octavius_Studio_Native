@@ -442,6 +442,7 @@ impl AppState {
     /// describes, or vice versa.
     pub fn invalidate_render_caches(&self) {
         let _publish_gate = self.publish_gate.lock();
+        let cold = self.preview_snapshot.current().is_none();
         // The snapshot revision IS the cache era: an entry is only valid
         // under the snapshot revision it was rendered for. `clear()` alone
         // leaves a stale era number, which would make the live worker's
@@ -452,6 +453,13 @@ impl AppState {
             .lock()
             .set_revision(self.preview_snapshot.revision());
         self.bump_preview_generation_locked();
+        // Stage B: hard invalidation edge (import / transport / project swap).
+        crate::preview_edit_trace::trace_invalidation(
+            crate::preview_diag::diag(),
+            self.preview_snapshot.revision(),
+            self.preview_generation.load(std::sync::atomic::Ordering::Acquire),
+            cold,
+        );
     }
 
     /// Kick off asynchronous GPU warm-up into the shared device slot.
@@ -611,10 +619,18 @@ impl AppState {
     /// moved, so a repeated edit at one revision costs one cheap compare.
     pub fn note_preview_content_edit(&self) {
         let _publish_gate = self.publish_gate.lock();
+        let cold = self.preview_snapshot.current().is_none();
         self.preview_snapshot.invalidate();
         let revision = self.preview_snapshot.revision();
         self.frame_cache.lock().set_revision(revision);
         self.preview_waker.notify();
+        // Stage B: soft invalidation edge (content edit, no generation bump).
+        crate::preview_edit_trace::trace_invalidation(
+            crate::preview_diag::diag(),
+            revision,
+            self.preview_generation.load(std::sync::atomic::Ordering::Acquire),
+            cold,
+        );
     }
 
     /// Cancellation flag for the current preview generation. A render started

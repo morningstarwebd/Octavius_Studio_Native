@@ -3,6 +3,7 @@ pub(crate) mod helpers;
 mod ab_4k_preview;
 mod benchmark_timing_tests;
 mod browser_perception_tests;
+mod edit_instrumentation_tests;
 mod import_instrumentation_tests;
 mod ipc_clipboard_tests;
 mod matte_staging_tests;
