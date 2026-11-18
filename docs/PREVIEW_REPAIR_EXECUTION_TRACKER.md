@@ -43,7 +43,7 @@ The recorded v13 baseline commit was `dc3a7de7c`; this was rechecked and is an a
 
 ## 3. Commit ledger
 
-- _Pending commit:_ Phase 0 resource telemetry (instrumentation only) — files: `apps/desktop/src-tauri/src/resource_telemetry.rs`, `resource_telemetry_platform.rs`, `resource_telemetry_pdh.rs`, `lib.rs`, `app.rs`, `commands/system.rs`; docs: Phase 0 baseline, test ledger, decision log, benchmark history, this tracker. Verification: 6 targeted tests, 1107 shell lib tests, release build, release smoke. SHA recorded after commit.
+- `592b89ccb5c76a13288b7a0b4abfb45f98ccf757` — Phase 0 resource telemetry (instrumentation only). Files: `apps/desktop/src-tauri/src/resource_telemetry.rs`, `resource_telemetry_platform.rs`, `resource_telemetry_pdh.rs`, `lib.rs`, `app.rs`, `commands/system.rs`; docs: Phase 0 baseline, test ledger, decision log, benchmark history, this tracker. Verification: 6 targeted tests, 1107 shell lib tests (0 failed, 1 ignored), release build, release smoke. No preview behaviour change.
 
 ## 4. Known constraints carried into execution
 

@@ -4,7 +4,7 @@ Append-only. Every verification run records the exact command, profile, result a
 
 ## 2026-11-19 — Phase 0 telemetry implementation
 
-Baseline HEAD: `f2ad82252672dddb592867194a57064d213466f5` (working tree modified by this task before commit).
+Baseline HEAD: `f2ad82252672dddb592867194a57064d213466f5`. Implementation commit: `592b89ccb5c76a13288b7a0b4abfb45f98ccf757`.
 
 | # | Command | Working dir | Profile | Result | Notes |
 |---|---|---|---|---|---|
