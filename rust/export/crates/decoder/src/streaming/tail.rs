@@ -130,7 +130,18 @@ impl StreamingVideoProvider {
             return;
         }
         let prime_t0 = std::time::Instant::now();
-        match self.ensure_live_shared(target_ms, frame_duration_ms, true, true, consumer) {
+        match self.ensure_live_shared(
+            target_ms,
+            frame_duration_ms,
+            true,
+            true,
+            consumer,
+            ner_protocol::perf::RespawnCause::StaleWindow {
+                coverage_us: 0,
+                to: ner_protocol::perf::StillSourceRef::from_source_ms(target_ms),
+                discarded_frames: 0,
+            },
+        ) {
             Ok(_) => {
                 info!(
                     target: "native_preview",

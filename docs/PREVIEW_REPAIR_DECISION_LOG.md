@@ -49,3 +49,29 @@ Append-only. Every autonomous technical decision records the problem, evidence, 
 ## Sequence decision (standing)
 
 Phase 0 release baseline precedes all implementation phases. Phase 1 is behavior-neutral instrumentation but does not start early. Conditional phases may close as `NOT JUSTIFIED — INVESTIGATED, EVIDENCE RECORDED, IMPLEMENTATION SKIPPED`. No GUI result is recorded unless a human actually performed the step.
+
+## 2026-11-19 — Supersession by the execution directive; Phase 0 gate closed
+
+- **Problem:** the earlier completion directive froze the programme at diagnosis with Phase 1 blocked on a packaged interactive GUI matrix that is not autonomously executable (CDP unavailable, no native GUI tooling, native file picker undrivable).
+- **Evidence:** the user supplied a newer directive explicitly authorising implementation of Phases 0-5 and stating in §3.2 that packaged production/GUI acceptance is intentionally excluded (`SKIPPED_BY_USER_AUTHORIZATION`), and that older "implementation not authorised" statements are superseded.
+- **Decision:** treat the newer directive as authoritative; record packaged GUI acceptance as `SKIPPED_BY_USER_AUTHORIZATION` (not passed, not a defect); close Phase 0 as `COMPLETED_WITH_LIMITATIONS` using release-native evidence; record §4b thresholds before implementation; proceed to Phase 1.
+- **Rejected:** continuing to treat the GUI matrix as a hard blocker; fabricating GUI results; widening scope into export/audio/timeline/VCS.
+- **Risk:** presentation-level (physical display) metrics remain unmeasured; every later claim is limited to native release measurements and is labelled accordingly.
+- **Verification:** baseline HEAD `e4f114d5a` reverified; plan baseline `041f4ff8a` differs only by instrumentation/docs.
+
+## 2026-11-19 — Phase 1 implemented: restart-cause attribution (behaviour-neutral)
+
+- **Problem:** 13 decoder restarts in the packaged 4K run had no recorded cause; `hits=0`, `misses` 1->202. v13 Phase 1 requires cause attribution without changing decoder behaviour.
+- **Evidence:** `windows.rs:241-320` miss reasons, `:483-497` kill/respawn path; `process.rs:177-187` restart counter; `perf_decoder.rs` `DecodeSample`; schema version `perf.rs:516`.
+- **Decision / implementation:** added `StillSourceRef`, `DecoderPts`, `PtsPrecision`, `RespawnCause`, `DecoderOpenKind` in new `perf_decoder_attribution.rs` (keeps `perf_decoder.rs` at 315 <= 320 lines). `DecodeSample` gains additive serde-default fields (`decoder_open_kind`, `target_project_timeline_us`, `target_source_media_us`, `decoder_pts`, `pts_precision`, honest aliases `requested_source_ms` / `stream_seek_source_ms`). `PerfReport.schema_version` 1 -> 2. Cause is attached at the decision point and carried `ensure_live_shared` -> `spawn_stream` -> spawn sample; `note_decoder_open_kind` bumps one cause counter.
+- **Compatibility choice (recorded discrepancy):** the plan says "Initial increments decoder_opened() only; Respawn increments decoder_restarted() only". The existing code counts EVERY spawn as an open and additionally counts later spawns as restarts. To honour the stronger behaviour-neutrality gate ("restart counts identical before/after"), I kept those existing counters byte-for-byte and added separate cause counters. This is additive and cannot change spawn/kill decisions.
+- **VFR raw-PTS test: DEFERRED.** No integer PTS/timebase reaches `decoder/src`; `pts_ms` is rounded source time or synthetic CFR. `decoder_pts` is always `None` with `PtsPrecision::RoundedMsOrSynthetic`; no test claims recovered precision. The VFR raw-PTS test is parked with the decoder protocol change (plan §10) rather than faked.
+- **Rejected:** changing `PREFETCH_CAP`, timeouts, spawn/kill decisions, stream count, or any export/timeline/VCS code; treating cancellation/supersession as a respawn cause.
+- **Verification:** targeted `phase1` tests 3 passed / 0 failed; full `ner-protocol` + `ner-decoder` 51 passed / 0 new failures / 2 pre-existing (see ledger); desktop `--all-targets` check EXIT=0. File line counts: `perf_decoder.rs` 315, `perf_decoder_attribution.rs` 115.
+
+## 2026-11-19 — Pre-existing Windows process-control test failures (Phase 1)
+
+- **Symptom:** `tests::bounded_runner_kills_a_hung_child_and_names_the_source` and `tests::bounded_runner_aborts_a_slow_child_when_superseded` fail after ~29.5 s (the full child lifetime) under the debug lib suite.
+- **Evidence:** unchanged baseline HEAD `e4f114d5a` in a detached worktree with its own target dir: `--lib` = **50 passed / 2 failed / 29.36 s**, the same two tests; isolated `bounded_runner_` run = 2 passed / 1 failed. Working tree = **51 passed / 2 failed / 29.44 s** (the +1 is the new Phase 1 test). `git diff` confirms no change to `ffmpeg.rs` / `decoder/src/tests.rs`.
+- **Root cause:** on Windows the fixture spawns `cmd /C ping -n 30`, and `kill_child_tree` (`ffmpeg.rs:69-72`) calls `child.kill()` + `child.wait()`; killing the shell leaves the grandchild `ping` holding stdout/stderr pipes, so `read_to_end` blocks until it exits. This is a pre-existing test-fixture/process-tree gap, not a regression.
+- **Decision:** classify as pre-existing / environment-specific; do not rewrite unrelated tests. Recorded; continue.

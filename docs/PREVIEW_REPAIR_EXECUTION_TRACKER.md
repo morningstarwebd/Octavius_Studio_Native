@@ -70,3 +70,28 @@ The recorded v13 baseline commit was `dc3a7de7c`; this was rechecked and is an a
 - Two earlier runs were **void** and are not counted: V1 stalled in that flaky test under load; V2 produced 8 timing-test failures caused by the agent's own concurrent 4K playback + GPU-counter polling. Both are recorded in `PREVIEW_REPAIR_TEST_LEDGER.md`.
 - Release harness `ab_4k_live_path`: PASS (1 passed / 0 failed / 1107 filtered, exit 0).
 - Final report: `docs/PREVIEW_DIAGNOSIS_FINAL_REPORT.md`. No source changed; no optimisation; Phase 1 blocked pending the packaged interactive GUI matrix.
+
+## 6. Phase 0 gate closure under the execution directive (2026-11-19)
+
+The newer "AUTONOMOUS PREVIEW REPAIR, VERIFICATION & PERFORMANCE EXECUTION DIRECTIVE" explicitly authorises implementation of the remaining phases and removes the packaged-GUI blocker. Per that directive §3.2:
+
+- **Packaged production / GUI acceptance matrix:** `SKIPPED_BY_USER_AUTHORIZATION — PACKAGED PRODUCTION / GUI ACCEPTANCE`. This is an authorised scope exclusion, not a passed test and not a defect. No GUI result is claimed.
+- **Phase 0 status:** `COMPLETED_WITH_LIMITATIONS` — release-native baseline and system-resource sampler captured and verified; packaged GUI matrix excluded by authorisation. Gate satisfied for implementation to proceed.
+- **Baseline HEAD reverified immediately before first implementation commit:** `e4f114d5a89ae03935ff2bdfd815857365b49276`, branch `fix/preview-and-performance-issues`, clean tree. Plan baseline `041f4ff8a` differs only by the Phase 0 telemetry commit (`592b89ccb`) plus documentation commits; no preview-behaviour change.
+
+### §4b success thresholds derived from the measured release baseline (recorded BEFORE implementation)
+
+Provisional numeric targets derived from the recorded 4K release baseline (`PREVIEW_DIAGNOSIS_FINAL_REPORT.md`, `PREVIEW_REPAIR_BENCHMARK_HISTORY.md`). All are release-profile, cold/warm separated, and must be re-stated with sample counts at acceptance. Per-mode and per-workload; hardware ceiling respected, not silently relaxed.
+
+| Metric | Measured baseline (4K release) | Approved provisional target | Applies to |
+|---|---|---|---|
+| Inter-presentation interval p95 | 302 ms p50 / 1,414 ms p95 (target T = 40 ms @25 fps) | p95 <= 40 ms where hardware sustains it; otherwise report measured ceiling explicitly vs 40 ms | Phase 5 |
+| Time to first valid preview frame | cold decode p50 ~1.97 s, max 2.30 s (n=8); warm p50 737 us | cold <= measured warm-bound + bounded spawn; target set from achievable 0.74-2.30 s distribution, not invented | Phase 4 |
+| Playback recovery after seek / longest presentation gap | packaged re-prime 15 ms-2.504 s (median ~330 ms, n=12) | bounded, no unexplained starvation; every restart has a recorded cause | Phases 1, 3, 5 |
+| Decoder restarts + causes | 13 restarts in 43 s, cause previously unrecorded | every restart attributed; Initial never counted as restart; no unbounded growth | Phase 1 |
+| Late/dropped/starvation counts | hits=0, misses 1->202, 34 held-underrun, deferrals=0 | no unexplained starvation; counters distinct (§4a) | Phases 3, 5 |
+| Audio/video drift | existing 20 ms audio-master threshold | <= 20 ms; audio never re-seeked | Phase 5 |
+| 4K GPU Media upload (contributing factor) | p50 58 ms, max 186 ms | unchanged or improved; no raster-quality regression | Phase 2 |
+| Still raster bytes | 3840x2160 still ~33.18 MB at ~725x408 delivered | raster <= delivered geometry (contain), ~1.18 MB at 725x408; export unchanged | Phase 2 |
+
+These thresholds are provisional until the packaged GUI matrix (excluded) can confirm presentation-level numbers; native release measurements are the authority in its absence.

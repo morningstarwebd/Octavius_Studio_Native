@@ -49,7 +49,8 @@ pub use crate::perf_import::{
     DedupeResult, ImportCounterSnapshot, ImportCounters, ImportRing, ImportSample,
 };
 pub use crate::perf_decoder::{
-    DecodeCounterSnapshot, DecodeCounters, DecodeRing, DecodeSample,
+    DecodeCounterSnapshot, DecodeCounters, DecodeRing, DecodeSample, DecoderOpenKind, DecoderPts,
+    PtsPrecision, RespawnCause, StillSourceRef,
 };
 use crate::perf_import::IMPORT_RING_CAPACITY;
 use crate::perf_decoder::DECODE_RING_CAPACITY;
@@ -513,7 +514,7 @@ impl PerfReport {
         let verdict = classify(samples, &stages, budget_us);
 
         Self {
-            schema_version: 1,
+            schema_version: 2,
             session_id: session_id.to_string(),
             generated_at_ms,
             budget_us,
@@ -943,6 +944,11 @@ impl Perf {
             miss_buffer_empty: g(&c.miss_buffer_empty),
             prime_total_us: g(&c.prime_total_us),
             fetch_total_us: g(&c.fetch_total_us),
+            open_initial: g(&c.open_initial),
+            respawn_requested_seek: g(&c.respawn_requested_seek),
+            respawn_buffer_starved: g(&c.respawn_buffer_starved),
+            respawn_stale_window: g(&c.respawn_stale_window),
+            respawn_dead_process: g(&c.respawn_dead_process),
         }
     }
 
@@ -1022,6 +1028,26 @@ impl Perf {
         self.counters
             .decoder_restarts
             .fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Attribute one stream open (v13 Phase 1). Exactly one cause counter is
+    /// bumped; `Initial` is never counted as a restart. This is additive: the
+    /// existing `decoder_opens` / `decoder_restarts` counters are unchanged, so
+    /// behaviour-neutral instrumentation keeps their counts identical.
+    pub fn note_decoder_open_kind(&self, kind: DecoderOpenKind) {
+        let c = &self.decode_counters;
+        let counter = match kind {
+            DecoderOpenKind::Initial => &c.open_initial,
+            DecoderOpenKind::Respawn(RespawnCause::RequestedSeek { .. }) => {
+                &c.respawn_requested_seek
+            }
+            DecoderOpenKind::Respawn(RespawnCause::BufferStarved { .. }) => {
+                &c.respawn_buffer_starved
+            }
+            DecoderOpenKind::Respawn(RespawnCause::StaleWindow { .. }) => &c.respawn_stale_window,
+            DecoderOpenKind::Respawn(RespawnCause::DeadProcess { .. }) => &c.respawn_dead_process,
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
     }
 
     /// A decoder delivered a frame.
@@ -1447,5 +1473,43 @@ mod tests {
         assert_eq!(report.verdict, "no frames");
         assert_eq!(report.dominant_stage, "");
         assert_eq!(report.frame_count, 0);
+    }
+
+    #[test]
+    fn phase1_open_kind_counters_are_distinct_and_initial_is_not_a_restart() {
+        let perf = Perf::default();
+        perf.note_decoder_open_kind(DecoderOpenKind::Initial);
+        perf.note_decoder_open_kind(DecoderOpenKind::Respawn(
+            RespawnCause::RequestedSeek {
+                from: StillSourceRef::default(),
+                to: StillSourceRef::from_source_ms(8_000.0),
+                generation: 7,
+            },
+        ));
+        perf.note_decoder_open_kind(DecoderOpenKind::Respawn(
+            RespawnCause::BufferStarved {
+                silent_us: 752_000,
+                underruns: 34,
+                coverage_us: 320_000,
+            },
+        ));
+        perf.note_decoder_open_kind(DecoderOpenKind::Respawn(
+            RespawnCause::StaleWindow {
+                coverage_us: 0,
+                to: StillSourceRef::default(),
+                discarded_frames: 2,
+            },
+        ));
+        perf.note_decoder_open_kind(DecoderOpenKind::Respawn(
+            RespawnCause::DeadProcess { exit_code: None },
+        ));
+        let snap = perf.decode_counters();
+        assert_eq!(snap.open_initial, 1);
+        assert_eq!(snap.respawn_requested_seek, 1);
+        assert_eq!(snap.respawn_buffer_starved, 1);
+        assert_eq!(snap.respawn_stale_window, 1);
+        assert_eq!(snap.respawn_dead_process, 1);
+        // Existing counters are untouched: initial did NOT become a restart.
+        assert_eq!(snap.spawns, 0);
     }
 }

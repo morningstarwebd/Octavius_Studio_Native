@@ -28,6 +28,10 @@ fn note_decode_peek(
         event_kind: "peek".to_string(),
         provider_key: consumer.to_string(),
         requested_pts_ms: requested_ms,
+        // v13 Phase 1: honest domain names. `requested_pts_ms` is retained as
+        // a deprecated alias for old readers; it actually holds source time.
+        requested_source_ms: requested_ms,
+        target_source_media_us: (requested_ms * 1000.0) as i64,
         hit,
         miss_reason: if hit {
             String::new()
@@ -61,6 +65,7 @@ fn note_decode_peek(
             sample.served = *served;
         }
         sample.first_pts_ms = sh.first_pts_ms;
+        sample.stream_seek_source_ms = sh.first_pts_ms;
     }
     p.record_decode(sample);
 }
@@ -118,8 +123,19 @@ impl StreamingVideoProvider {
     /// capacity contract can be asserted directly rather than inferred from a
     /// log line.
     pub fn ensure_source_window(&self, time_ms: f64) -> Result<()> {
-        self.ensure_live_shared(time_ms, self.frame_duration_ms(), true, true, "")
-            .map(|_| ())
+        self.ensure_live_shared(
+            time_ms,
+            self.frame_duration_ms(),
+            true,
+            true,
+            "",
+            ner_protocol::perf::RespawnCause::RequestedSeek {
+                from: ner_protocol::perf::StillSourceRef::default(),
+                to: ner_protocol::perf::StillSourceRef::from_source_ms(time_ms),
+                generation: 0,
+            },
+        )
+        .map(|_| ())
     }
 
     /// Open (or reuse) the live source window for `time_ms` on behalf of a
@@ -130,8 +146,19 @@ impl StreamingVideoProvider {
     /// two clips of the same file that are live at the same instant each
     /// hold a source position, and neither may steal the other's cursor.
     pub fn ensure_source_window_for(&self, consumer: &str, time_ms: f64) -> Result<()> {
-        self.ensure_live_shared(time_ms, self.frame_duration_ms(), true, true, consumer)
-            .map(|_| ())
+        self.ensure_live_shared(
+            time_ms,
+            self.frame_duration_ms(),
+            true,
+            true,
+            consumer,
+            ner_protocol::perf::RespawnCause::RequestedSeek {
+                from: ner_protocol::perf::StillSourceRef::default(),
+                to: ner_protocol::perf::StillSourceRef::from_source_ms(time_ms),
+                generation: 0,
+            },
+        )
+        .map(|_| ())
     }
 
     /// Exactly one round of the `get_frame` wait loop — discard stale fronts,
@@ -340,6 +367,7 @@ impl StreamingVideoProvider {
         replace_dead: bool,
         allow_concurrent_windows: bool,
         consumer: &str,
+        cause: ner_protocol::perf::RespawnCause,
     ) -> Result<(Arc<Shared>, bool, u64, u64)> {
         let _ensure = self.ensure_lock.lock().unwrap_or_else(|p| p.into_inner());
         // Fast path: clone the handle and go. A covering child qualifies,
@@ -520,7 +548,7 @@ impl StreamingVideoProvider {
             }
         }
         let spawn_t0 = std::time::Instant::now();
-        let stream = self.spawn_stream(target_ms, consumer)?;
+        let stream = self.spawn_stream(target_ms, consumer, cause)?;
         let spawn_us = spawn_t0.elapsed().as_micros() as u64;
         let shared = Arc::clone(&stream.shared);
         {

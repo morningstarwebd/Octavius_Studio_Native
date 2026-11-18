@@ -17,6 +17,11 @@ use serde::{Deserialize, Serialize};
 /// Fixed capacity of the decoder-sample ring (oldest overwritten).
 pub const DECODE_RING_CAPACITY: usize = 1024;
 
+// v13 Phase 1 vocabulary lives in its own module so this file stays <=320 lines.
+pub use crate::perf_decoder_attribution::{
+    DecoderOpenKind, DecoderPts, PtsPrecision, RespawnCause, StillSourceRef,
+};
+
 /// One decoder observation. `event_kind` is `"spawn"`, `"request"` or
 /// `"peek"`. Fields that do not apply to an event are `0`/`false`/empty —
 /// never a sentinel — so a report can be read without special cases.
@@ -66,6 +71,28 @@ pub struct DecodeSample {
     pub fallback_count: u64,
     pub requested_fps: f64,
     pub seek_ms: f64,
+    // ---- v13 Phase 1: additive restart-attribution fields ----
+    /// Whether this spawn was the first window or a replacement, with cause.
+    /// `None` for older samples and for non-spawn events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decoder_open_kind: Option<DecoderOpenKind>,
+    #[serde(default)]
+    pub target_project_timeline_us: i64,
+    #[serde(default)]
+    pub target_source_media_us: i64,
+    /// Always `None` today: no raw decoder PTS reaches the sample (v13 §Phase 1).
+    #[serde(default)]
+    pub decoder_pts: Option<DecoderPts>,
+    #[serde(default)]
+    pub pts_precision: PtsPrecision,
+    /// Honest name for the value historically stored in `requested_pts_ms`
+    /// (source-media time). Deprecated alias retained for old readers.
+    #[serde(default)]
+    pub requested_source_ms: f64,
+    /// Honest name for the value historically stored in `first_pts_ms`
+    /// (stream seek position in source-media time).
+    #[serde(default)]
+    pub stream_seek_source_ms: f64,
 }
 
 impl Default for DecodeSample {
@@ -104,6 +131,13 @@ impl Default for DecodeSample {
             fallback_count: 0,
             requested_fps: 0.0,
             seek_ms: 0.0,
+            decoder_open_kind: None,
+            target_project_timeline_us: 0,
+            target_source_media_us: 0,
+            decoder_pts: None,
+            pts_precision: PtsPrecision::RoundedMsOrSynthetic,
+            requested_source_ms: 0.0,
+            stream_seek_source_ms: 0.0,
         }
     }
 }
@@ -176,6 +210,12 @@ pub struct DecodeCounters {
     pub miss_buffer_empty: AtomicU64,
     pub prime_total_us: AtomicU64,
     pub fetch_total_us: AtomicU64,
+    // ---- v13 Phase 1: additive restart-cause counters ----
+    pub open_initial: AtomicU64,
+    pub respawn_requested_seek: AtomicU64,
+    pub respawn_buffer_starved: AtomicU64,
+    pub respawn_stale_window: AtomicU64,
+    pub respawn_dead_process: AtomicU64,
 }
 
 /// Plain-values snapshot of the decode counters.
@@ -191,6 +231,12 @@ pub struct DecodeCounterSnapshot {
     pub miss_buffer_empty: u64,
     pub prime_total_us: u64,
     pub fetch_total_us: u64,
+    // ---- v13 Phase 1: additive restart-cause counters ----
+    pub open_initial: u64,
+    pub respawn_requested_seek: u64,
+    pub respawn_buffer_starved: u64,
+    pub respawn_stale_window: u64,
+    pub respawn_dead_process: u64,
 }
 
 #[cfg(test)]
@@ -210,5 +256,60 @@ mod tests {
         assert_eq!(snap.len(), DECODE_RING_CAPACITY);
         assert_eq!(snap[0].provider_key, "9");
         assert_eq!(ring.written(), DECODE_RING_CAPACITY as u64 + 9);
+    }
+
+    #[test]
+    fn phase1_attribution_fields_round_trip_without_inventing_precision() {
+        let mut sample = DecodeSample {
+            event_kind: "spawn".into(),
+            decoder_open_kind: Some(DecoderOpenKind::Respawn(
+                RespawnCause::BufferStarved {
+                    silent_us: 752_000,
+                    underruns: 34,
+                    coverage_us: 320_000,
+                },
+            )),
+            target_project_timeline_us: 10_000_000,
+            target_source_media_us: 40_000_000,
+            requested_source_ms: 40_000.0,
+            stream_seek_source_ms: 40_000.0,
+            ..Default::default()
+        };
+        // No raw PTS is available today: never claim precision that was not measured.
+        assert_eq!(sample.decoder_pts, None);
+        assert_eq!(sample.pts_precision, PtsPrecision::RoundedMsOrSynthetic);
+        let json = serde_json::to_string(&sample).expect("serialize sample");
+        let back: DecodeSample = serde_json::from_str(&json).expect("deserialize sample");
+        assert_eq!(back, sample);
+        assert_eq!(StillSourceRef::default().frame_index, -1);
+    }
+
+    #[test]
+    fn older_serialized_sample_without_attribution_fields_deserializes() {
+        let mut value = serde_json::to_value(DecodeSample::default()).expect("to value");
+        let obj = value.as_object_mut().expect("object");
+        for key in [
+            "decoder_open_kind",
+            "target_project_timeline_us",
+            "target_source_media_us",
+            "decoder_pts",
+            "pts_precision",
+            "requested_source_ms",
+            "stream_seek_source_ms",
+        ] {
+            obj.remove(key);
+        }
+        let old: DecodeSample = serde_json::from_value(value).expect("old sample deserializes");
+        assert_eq!(old.decoder_open_kind, None);
+        assert_eq!(old.pts_precision, PtsPrecision::RoundedMsOrSynthetic);
+        assert_eq!(old.target_source_media_us, 0);
+    }
+
+    #[test]
+    fn source_ref_keeps_project_and_source_domains_separate() {
+        let r = StillSourceRef::from_source_ms(40_000.0);
+        assert_eq!(r.source_media_us, 40_000_000);
+        assert_eq!(r.project_timeline_us, 0, "decoder must not invent project time");
+        assert_eq!(r.frame_index, -1, "no source frame id from fps");
     }
 }

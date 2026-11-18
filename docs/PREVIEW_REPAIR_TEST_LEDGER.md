@@ -54,3 +54,15 @@ test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1102 filtered out; f
 The 1 filtered test is the known flake `preview_pipeline::tests::waker_wakes_parked_waiter`; it passed 3/3 in isolation. Targeted telemetry tests: 6 passed / 0 failed. Release harness: 1 passed / 0 failed / 1107 filtered, EXIT=0.
 
 External resource capture (second packaged run, PID 10476, ~12 s, `profile=release`): shell working set 133→175 MB, cumulative shell CPU 2.6→22.6 s, 2 ffmpeg children (3.2 s cumulative CPU, WS 1 MB, one transient 105 MB 4K decoder), available physical RAM ~950–1,600 MB. The external `GPU Engine(*)` counter returned **no instance** for the shell PID and the query itself blocked ~23 s, so external GPU utilisation is **not established**; the app-internal PDH telemetry remains the authoritative source but could not be exported without GUI. Artifacts: `docs/evidence/RELEASE_RESOURCE_EXTERNAL_2026-11-19.csv`, `RELEASE_RES_4K_2026-11-19.log`.
+
+## 2026-11-19 — Phase 1 verification (restart-cause attribution)
+
+| Check | Command | Result |
+|---|---|---|
+| Targeted Phase 1 tests | `cargo test --manifest-path rust/export/Cargo.toml -p ner-protocol -p ner-decoder phase1 -- --nocapture` | 3 passed / 0 failed (decoder propagation 1, protocol serde 1, counter mapping 1) |
+| Full affected suites | `cargo test --manifest-path rust/export/Cargo.toml -p ner-protocol -p ner-decoder` | **51 passed / 0 new failures / 2 pre-existing**, EXIT=101 due only to the two pre-existing failures |
+| Pre-existing confirmation | detached worktree at `e4f114d5a`, separate target dir, `-p ner-decoder --lib` | **50 passed / 2 failed / 29.36 s**, same two `bounded_runner_*` tests |
+| Desktop compile | `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets` | EXIT=0 |
+| Line-limit gate | file line counts | `perf_decoder.rs` 315 (<=320); new `perf_decoder_attribution.rs` 115 |
+
+The two `bounded_runner_*` failures are pre-existing Windows `cmd /C ping` grandchild pipe issues (see decision log); the working tree adds exactly one passing test versus baseline (51 vs 50).
