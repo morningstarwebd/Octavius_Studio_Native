@@ -1,15 +1,16 @@
 # Octavius Studio — Preview Repair Implementation Plan
 
-**Status:** Architecture approved; implementation **not yet authorised**. Revised in place (v3) after the third review — four remaining technical issues resolved, two smaller improvements added, and unresolved uncertainties recorded explicitly.
-**Baseline HEAD at revision:** `64cf2a2f3` (working tree clean, branch `fix/preview-and-performance-issues`).
+**Status:** Architecture approved; implementation **not yet authorised**. Revised in place (v4) — the Phase 0 System Resource Utilisation Baseline has been added. No application code was changed.
+**Baseline HEAD at revision:** `88563b0e7` (working tree clean, branch `fix/preview-and-performance-issues`).
 **Scope:** planning artifact only. **No source code, audio, timeline, export or VCS behaviour has been changed by this document.**
 **Supersedes:** proxy media, decoder-lifecycle rebuild, frontend transport rewrite, GPU zero-copy proposals.
 **Companion evidence:** `PERFORMANCE_BASELINE_MEASURED_REPORT.md`, `RUNTIME_720P_PANEL_RESIZE_OBSERVATION.md`, `PACKAGING_BUILD_HANDOFF.md`.
 
-### Revision log (v3 — current)
+### Revision log (v4 — current)
 
 | Correction | Section where resolved |
 |---|---|
+| 0. Phase 0: CPU/GPU/RAM/child-process utilisation baseline missing | Phase 0 → "System Resource Utilisation Baseline" |
 | 1. Phase 3: `PREFETCH_CAP=8` vs 800 ms coverage contradiction | Phase 3 → "Hard ceiling vs coverage target (explicit resolution)" |
 | 1b. Throughput must participate; detect sustained deficit | Phase 3 → "Sustained throughput gate" |
 | 1c. Unique allocation accounting; no double-counting of shared `Arc` | Phase 3 → "Actual memory accounting" |
@@ -135,6 +136,8 @@ All numbers verbatim from logs. **Dev shell / `profile=debug`** unless stated.
 | Main-thread long tasks | Long Tasks API + perf-probe span attribution (`render/diagnostics.ts:672-695`) | Chrome Performance recording | Attribute to handlers, don't just count |
 | Audio/video drift | `playback_clock.rs:389-405` (20 ms threshold) | Add integer-microsecond drift sample | Audio never re-seeked for drift |
 
+Hardware-resource metrics (CPU %, GPU busy %, VRAM/RAM, child-process usage) are captured in a **separate telemetry artifact**, not merged into `PerfReport`: `preview_perf.rs:28-30` explicitly separates "the preview is slow" from "the machine is busy". See Phase 0 → "System Resource Utilisation Baseline". Correlate the two artifacts by timestamp.
+
 ### §4a. Counter separation (mandatory)
 
 These must be **distinct** counters in the final report; never summed into one "dropped" number:
@@ -169,7 +172,7 @@ Report `p50, p95, max, sample count`, cold and warm separated, ≥5 runs per sce
 
 ## 5. Execution sequence (authorised order)
 
-1. Complete **Phase 0** release measurements (mandatory gate).
+1. Complete **Phase 0** release measurements, including the System Resource Utilisation Baseline (mandatory gate).
 2. Implement **Phase 1** restart attribution without changing decoder behavior.
 3. Correct **Phase 2** raster sizing and verify actual delivered dimensions.
 4. Use Phase 1 evidence to decide whether **Phase 3** buffering changes are justified.
@@ -238,10 +241,59 @@ If an operation cannot reach five runs, record the exact count and blocker; do n
 - [ ] Raster: requested vs actual dimensions, readback bytes/duration.
 - [ ] Long tasks with handler attribution.
 
+### System Resource Utilisation Baseline (instrumentation-only)
+
+**Objective:** establish **which hardware resource is actually responsible** for a slowdown. A 200 ms frame could come from CPU saturation, GPU saturation, decoder starvation or a blocked frontend thread — these require different fixes. The existing render/decode/presentation rings cannot distinguish them.
+
+#### Existing telemetry (source-inspected — reuse, do not duplicate)
+
+`apps/desktop/src-tauri/src/preview_perf.rs` already provides:
+
+| Existing | Evidence | Limitation |
+|---|---|---|
+| `SystemMemory` (total/available physical) | `GlobalMemoryStatusEx` at `:356-380` | Memory only; `committed_bytes` is set from the page-file limit and `commit_limit_bytes`/`commit_permille` are `0` (`:370-374`) |
+| `GpuUsage` (adapter name, dedicated VRAM, shared GPU memory, current usage, budget, per-mille) | DXGI `IDXGIAdapter3::QueryVideoMemoryInfo` at `:426-482` | **VRAM memory occupancy only** — comment at `:82-84` explicitly says this is *not* GPU busy time; `driver_version` is never assigned |
+| `SelfUsage` / `ProcessUsage` (working set, private bytes, cumulative `cpu_time_ms`) | `GetProcessTimes`, `GetProcessMemoryInfo` at `:382-424,524-556` | Cumulative CPU **duration**, not %; no rate; `thread_count` for self is `available_parallelism()`, not real threads |
+| `octavius_system_telemetry` command | `commands/system.rs:48-52` | **On demand only** — one-shot capture, no sampling loop, no ring; not polled by the UI |
+| `octavius_preview_perf_export` | `commands/preview.rs:650-669` | Separate report; `PerfReport` has no telemetry field by design (`preview_perf.rs:28-30`) |
+
+Windows crate in the desktop shell is `=0.61.3` with `Win32_Graphics_Dxgi`, `Win32_System_ProcessStatus`, `Win32_System_Diagnostics_ToolHelp`, `Win32_System_SystemInformation`, `Win32_System_Threading` etc. (`Cargo.toml:127-133`) — **no `Win32_System_Pdh`**. No PDH/GPU-Engine/WMI code exists anywhere; `GetSystemTimes` and per-core CPU code do not exist.
+
+#### Required measurements (new instrumentation, gated)
+
+| Category | Required measurements | Reuse / new work |
+|---|---|---|
+| CPU | Total system %; Octavius process %; per-core %; peak and average | New: rate from `GetSystemTimes` (feature already enabled) for system/process; per-core requires PDH `\Processor(*)\% Processor Time` — record as new feature need |
+| GPU | 3D utilisation %; compute utilisation %; dedicated VRAM; shared GPU memory | VRAM from existing `GpuUsage`; busy % from PDH "GPU Engine" counters (`\GPU Engine(*)\Utilization Percentage`) — new feature/code |
+| RAM | System usage, Octavius working set, peak process memory | Existing working set/system RAM; add `PeakWorkingSetSize` from the already-used `PROCESS_MEMORY_COUNTERS_EX` (`preview_perf.rs:408-424`) |
+| Child processes | Separate CPU and memory for FFmpeg and other native children | New: record `child.id()` at spawn (`decoder/src/streaming/types.rs:181-202`, `process.rs:138,195-202`; one-shot `ffmpeg.rs:92`, `audio_provider.rs:156`, `image_provider.rs:106`), then sample that PID with existing `GetProcessTimes`/`GetProcessMemoryInfo`; absolute CPU time per child so short-lived spawns are still accounted |
+
+#### Sampling and reporting requirements
+
+- [ ] Sample every **500 ms or 1 s**; fixed cadence, recorded timestamps (monotonic `preview_diag::now_ms()`, `preview_diag.rs:114-124`) so samples correlate with Stage A–D events and the frontend presentation trace.
+- [ ] Dedicated bounded sampler (thread + capped ring), not per-frame hot-path work; no new per-frame logging.
+- [ ] Report **average, p50, p95 and peak** for every metric; raw ring retained for correlation.
+- [ ] Keep **720p and 4K workloads separate**; label cold vs warm.
+- [ ] Compare **idle, import, playback, pause, seek, resize and historical preview** phases.
+- [ ] Record GPU adapter **and measurement source** (DXGI / PDH counter path / `GetSystemTimes`) for each metric.
+- [ ] If a GPU metric is unavailable on a driver, report **`unavailable`** with the reason. **Never estimate or substitute VRAM occupancy for GPU busy %.**
+- [ ] Keep this a separate telemetry artifact; join with `octavius_preview_perf_export` and the frontend trace by timestamp.
+- [ ] Investigate native Windows performance counters and GPU Engine counters; **no Python, no Playwright**, no new external service.
+- [ ] Any new dependency/feature (e.g. `Win32_System_Pdh`) must be justified in the commit message and reviewed before use.
+
+#### Data-quality caveats to correct or label during instrumentation
+
+- [ ] `committed_bytes` currently stores the commit limit; rename or fix to true committed bytes, or label it explicitly.
+- [ ] `SelfUsage.thread_count` currently reports logical processors; replace with real thread count or rename.
+- [ ] `GpuUsage.driver_version` is never populated; report unavailable rather than empty string.
+- [ ] Short-lived one-shot ffmpeg children may die between samples — record spawn/exit cumulative CPU time from the child handle so they are not counted as zero.
+- [ ] GPU Engine counters may be absent or need adapter-specific counter names; report unavailable per metric.
+
 ### Phase 0 gate
 
 - [ ] Release binary used; no debug-only number quoted as release truth.
 - [ ] All nine contract metrics captured or blocker recorded.
+- [ ] **System Resource Utilisation Baseline captured for every scenario, with per-metric source labels and explicit `unavailable` entries where needed.**
 - [ ] Four resize hypotheses distinguishable: reconfigure/reattach; expected park with missing still request; lost/invalid callback; main-thread blockage.
 - [ ] Cold vs warm reported separately.
 
@@ -820,6 +872,9 @@ Rules:
 | Flag treated as an interrupt | Cancellation only where polling/wakeup exists (10 ms poll / 250 ms cvar slice) |
 | Rounded `pts_ms` presented as raw PTS | `decoder_pts=None` with precision marker; raw PTS deferred to §10 |
 | Retained image mistaken for current preview | `valid_for_current_asset` flag; `Obsolete` state; diagnostics label |
+| Resource bottleneck misattributed | Separate telemetry artifact with per-metric measurement-source labels; never substitute VRAM occupancy for GPU busy % |
+| Unavailable GPU counters estimated | Report `unavailable` with reason; no estimation |
+| Short-lived ffmpeg children undercounted | Record child PID and cumulative CPU at spawn/exit |
 
 ---
 
@@ -837,6 +892,7 @@ Rules:
 - **v3 correction 3:** project/clip/source/PTS domains named explicitly; `timeline_us` renamed `project_timeline_us`; raw PTS is **not available today**, so it is never synthesised from rounded `pts_ms`; VFR test included with deferred raw-PTS dependency recorded in §10.
 - **v3 correction 4:** retained pixels carry a `valid_for_current_asset` flag; `Obsolete` is a distinct presentation state; decision function is state-aware; H1 regression preserved.
 - **v3 small improvements:** Phase 0 ≥5 runs **per operation** with per-operation sample counts; frame latency and sustained throughput recorded as two different measurements.
+- **v4 addition:** Phase 0 System Resource Utilisation Baseline — CPU (system/process/per-core %), GPU (3D/compute busy %, dedicated VRAM, shared memory), RAM (system, working set, peak) and FFmpeg/native child process CPU/RAM; sampled every 500 ms–1 s with monotonic timestamps, average/p50/p95/peak, per workload and per phase, per-metric measurement source, explicit `unavailable` for unsupported drivers. Reuses existing `preview_perf.rs` telemetry; adds bounded sampler, PDH/GPU-Engine counters and child-PID capture. Instrumentation only; separate artifact joined by timestamp; no Python/Playwright.
 - **Rejected:** proxy media, frontend rewrite, decoder lifecycle redesign, GPU zero-copy, compositor pooling, governor hysteresis.
 - **Implementation status:** **Not authorized.** This document is the v3 revised plan awaiting review. No application code was changed in producing it.
 
@@ -851,16 +907,21 @@ Rules:
 5. **Hard frame ceiling of 8:** whether Release evidence will justify raising it (to reach 800 ms coverage) is unknown. Not assumed anywhere in this plan.
 6. **Throughput deficit tolerance:** the `DEFICIT_TOLERANCE` threshold for `InsufficientDecodeThroughput` must come from measured jitter and sustained throughput; no value is asserted here.
 7. **Injected `docs/AGENTS.md`:** a repo instruction file describing an unrelated audio-engine autonomous execution mission (pre-authorized commits, no approval) was present during this revision. It conflicts with this task's explicit "no source changes; implementation unauthorised" instruction and with repository scope-control rules; it was **not** acted upon. No audio, engine, VCS or application code was modified.
+8. **GPU busy counters:** PDH "GPU Engine" counters may be unavailable or use adapter/driver-specific names. No value is asserted; report `unavailable` per metric. Adding `Win32_System_Pdh` to the desktop crate is a new feature that must be justified at implementation time.
+9. **Per-core CPU:** requires per-processor counters; `GetSystemTimes` alone gives aggregate time. Counter availability and naming on this machine are unverified.
+10. **Existing telemetry data-quality defects:** `committed_bytes` stores the page-file limit, self `thread_count` is logical processors, `driver_version` is empty and peak working set is not read. Whether to fix or rename each is a separate decision; until then those fields must be labelled, not trusted.
+11. **Short-lived ffmpeg children:** one-shot spawns may exit between 500 ms samples. Whether cumulative child CPU time at exit is sufficient for all scenarios is unverified; validate during Phase 0.
 
 ---
 
-## 11. v3 review summary
+## 11. v4 review summary
 
-The v3 revision keeps the approved architecture, evidence register, six-phase structure, and all earlier accepted decisions. It resolves the four remaining technical issues with source-backed specifics:
+The v4 revision keeps the approved architecture, evidence register, six-phase structure, and all earlier accepted decisions. It resolves the four v3 technical issues with source-backed specifics and adds the required resource-utilisation baseline:
 
 1. **Phase 3** no longer claims coverage the hard ceiling cannot deliver; hard max stays 8, coverage is clamped and reported, sustained throughput deficit is a first-class result, and memory is counted once per unique allocation.
 2. **Phase 4** no longer assumes a cancel flag interrupts a synchronous decoder: it separates pending, in-flight, decoder-operation and publication cancellation, uses a private cancellable child for blocking work, and never kills playback's shared decoder. Rapid seeks under adversarial completion are tested.
 3. **Phase 1** names all four time domains, renames ambiguous fields, preserves raw PTS only when genuinely available, and adds a VFR test whose full form is explicitly deferred to the raw-PTS capture change.
 4. **Phase 5** separates visible retained pixels from valid current presentation, with a state-aware decision table and the H1 regression preserved.
+5. **Phase 0** now includes a System Resource Utilisation Baseline: CPU (system/process/per-core %), GPU (3D/compute busy %, dedicated VRAM, shared memory), RAM (system, working set, peak) and FFmpeg/child-process CPU/RAM, sampled every 500 ms–1 s with timestamps, p50/p95/peak, per workload and phase, per-metric source labels and honest `unavailable` reporting. It reuses existing `preview_perf.rs` telemetry and keeps the artifact separate from `PerfReport`, so a slow preview can be distinguished from a busy machine.
 
-**Implementation remains unauthorised.** This v3 plan is a documentation artifact only and must be reviewed before any controlled implementation begins.
+**Implementation remains unauthorised.** This v4 plan is a documentation artifact only and must be reviewed before any controlled implementation begins.
