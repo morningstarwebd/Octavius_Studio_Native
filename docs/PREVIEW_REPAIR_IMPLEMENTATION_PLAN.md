@@ -1,16 +1,17 @@
 # Octavius Studio — Preview Repair Implementation Plan
 
-**Status:** Architecture accepted; **plan frozen at v12** (final). Implementation is **not yet authorised** and remains a planning artifact until you explicitly authorise it. No application code was changed.
-**Baseline HEAD when this plan was written:** `dc3a7de7c` (working tree clean, branch `fix/preview-and-performance-issues`). **This HEAD and the working-tree state must be reverified immediately before the first implementation commit.**
+**Status:** Architecture accepted; **plan frozen at v13** (final). Implementation is **not yet authorised** and remains a planning artifact until you explicitly authorise it. No application code was changed.
+**Baseline HEAD when this plan was written:** `041f4ff8a` (working tree clean, branch `fix/preview-and-performance-issues`). **This HEAD and the working-tree state must be reverified immediately before the first implementation commit.**
 **Scope:** planning artifact only. **No source code, audio, timeline, export or VCS behaviour has been changed by this document.**
 **Supersedes:** proxy media, decoder-lifecycle rebuild, frontend transport rewrite, GPU zero-copy proposals.
 **Companion evidence:** `PERFORMANCE_BASELINE_MEASURED_REPORT.md`, `RUNTIME_720P_PANEL_RESIZE_OBSERVATION.md`, `PACKAGING_BUILD_HANDOFF.md`.
 
-### Revision log (v12 — final, frozen)
+### Revision log (v13 — final, frozen)
 
 | Correction | Section where resolved |
 |---|---|
-| 1. Phase 5: expected per-dependency position set | Phase 5 → `CompositionRequestIdentity.requested_positions`, matching rule |
+| 1. Phase 5: separate composition frame index from per-dependency source frame index | Phase 5 → identity definitions, domain-separation rule, matching table, tests |
+| 1 (v12). Phase 5: expected per-dependency position set | Phase 5 → `CompositionRequestIdentity.requested_positions`, matching rule |
 | 2. Phase 5: remove timeline-position matching terminology | Phase 5 matching rules, tests, identity definition |
 | 3. Sidecar acknowledgement outcome counters named | Phase 5 → "Bounded sidecar lifecycle" reporting requirements |
 | 1 (v11). Phase 5: composition-level presentation state and decision | Phase 5 → "Identity ownership", decision table, `decide()` |
@@ -971,8 +972,10 @@ struct CompositionRequestIdentity {
     requested_positions: EvaluatedFramePosition,
     /// Project timeline time is retained for SCHEDULING AND DEADLINES ONLY.
     /// It is never a substitute for per-dependency source positions.
-    requested_project_timeline_us: i64,
-    requested_frame_index: i64,         // opaque timebase grid; -1 when unknown
+    requested_project_timeline_us: i64, // scheduling/deadlines only
+    // No singular requested_frame_index here: composition-level order is
+    // carried by the ORPV FramePublishIdentity/sequence, and source-frame
+    // matching lives in the per-dependency requested_positions below.
     sequence_at_decision: u64,          // ordering only, NOT a match condition
 }
 
@@ -1019,15 +1022,18 @@ struct EvaluatedFramePosition {
 struct DependencyPosition {
     /// Exact structure entry this position belongs to.
     structure_index: usize,
+    /// SOURCE-frame identity of this individual dependency, NOT the ORPV
+    /// composition frame_index. -1 when no genuine source frame id exists.
+    /// See the domain-separation rule below.
     /// Evaluated source-media position from clip_eval/source_time.rs.
     source_media_us: i64,
-    /// Opaque frame index when the source supplies one; -1 when unknown.
-    frame_index: i64, // -1 = unknown (VFR / synthetic PTS)
+    frame_index: i64, // source frame id only; -1 when unknown/unavailable
 }
 ```
 
 - [ ] Build `structure` (Layer 1) from the evaluated frame's `MediaRef`s (`evaluation/src/types/frame.rs:163-184`, built at `clip_eval.rs:369-414`), not from decoder `pts_ms`. Structure holds clip instance, provider, trim boundaries and mapping id — **no per-frame source position**.
-- [ ] Build `frame_position` (Layer 2) from the evaluated source-time mapping (`clip_eval/source_time.rs:24-31,49-126`) for each media dependency, plus the published frame's `frame_index`/`timestamp_us`. This is the only field allowed tolerance.
+- [ ] Build `frame_position` (Layer 2) **only** from the evaluated source-time mapping (`clip_eval/source_time.rs:24-31,49-126`) for each media dependency. Do **not** copy the published ORPV `frame_index` or project `timestamp_us` into a dependency position.
+- [ ] **Domain separation (mandatory):** ORPV `frame_index` in `FramePublishIdentity` identifies the **published composition frame** for composition-level ordering/identity. `DependencyPosition.frame_index` identifies an individual dependency's **source frame** only when a genuine source-frame identity is available; otherwise it is `-1` and that dependency is matched by `source_media_us` with the bounded source-position tolerance. A composition frame index can never prove that underlying media frames match.
 - [ ] `clip_id` distinguishes different clip instances; `provider_key` is `(source, clip)` (`provider_key_for`, `evaluation/src/types/frame.rs:140-161`); trims and mapping id come from evaluation. The same media file at two timeline positions with different trims yields different **structure** entries.
 - [ ] The offline segment cache's `dependency_hash` (`octavius-preview-cache/src/key.rs:28-40,74-89`) is an existing precedent for a composition digest; reusing its shape is preferred over inventing a new one, but it currently exists only for cached segments and must be carried onto the monitor publication path if used.
 
@@ -1049,7 +1055,7 @@ Matching rules:
 | Layer | Fields | Rule |
 |---|---|---|
 | Composition structure | `context_kind`, `context_id`, `generation`, `revision`, full `structure` set (clip instances, providers, trims, mapping id) | **Exact equality** — `revision == expected.revision`, never `>=` |
-| Per-frame source position | `requested_positions` vs candidate `frame_position`, per dependency | `frame_index` equality when both indices are reliable; otherwise bounded **source-media-position** tolerance |
+| Per-frame source position | `requested_positions` vs candidate `frame_position`, per dependency | **Per-dependency source** `frame_index` equality when both are genuine; otherwise bounded **source-media-position** tolerance. Never the ORPV composition `frame_index` |
 
 - [ ] Matching order is explicit: (1) exact composition structure equality; (2) for **every** dependency, compare the candidate `DependencyPosition` with the corresponding `requested_positions` entry — frame-index equality when both indices are reliable, otherwise bounded source-media-position tolerance; (3) any unmapped or unmatched dependency means the candidate is **not** a full composition match.
 - [ ] A candidate from a newer revision is **not** automatically valid; update the expected identity explicitly first. Never accept via `>=`.
@@ -1142,7 +1148,8 @@ Rules:
 - [ ] **Two-layer matching:** identical structure with a slightly different per-frame source position within tolerance is accepted; any structure difference (clip instance, provider, trim, mapping id) is rejected even when timeline timestamps are close; `revision > expected` is rejected.
 - [ ] **Sidecar lifecycle:** entry registered before publication and atomically with identity assignment; capacity derived from the bounded ring + in-flight count; eviction produces a non-match with no single-provider fallback.
 - [ ] **Acknowledgement:** ack sent only after successful upload; native removes only the exact `(context_id, sequence)` entry; unknown/duplicate/expired acks are harmless; rejected frames, expiry, eviction, missing entries and ack outcomes have separate counters.
-- [ ] **Per-dependency Layer 2:** a composition with two clips at different source positions matches only when each `DependencyPosition` matches (frame index or bounded source-media tolerance); a close project timestamp with one wrong dependency position is rejected; an unestablished dependency mapping is not a full match.
+- [ ] **Per-dependency Layer 2:** a composition with two clips at different source positions matches only when each `DependencyPosition` matches (per-dependency source frame index or bounded source-media tolerance); a close project timestamp with one wrong dependency position is rejected; an unestablished dependency mapping is not a full match.
+- [ ] **Domain separation:** copying the ORPV composition `frame_index` into dependency positions is rejected by test; dependencies with no genuine source frame id use `-1` and compare `source_media_us`; ORPV `frame_index` remains composition-level ordering only.
 - [ ] **Same media, different trims/timeline positions:** dependency entries differ by `clip_id`/`provider_key`/`local_time_ms`/trim; source-position tolerance cannot make the wrong mapping a valid match.
 - [ ] `decide()` is called with a candidate identity and rejects a frame that state alone would have accepted.
 - [ ] Failed acquisition → `ReportFailure`, valid pixels retained where safe, no indefinite blank.
@@ -1292,7 +1299,8 @@ Rules:
 - **v10 corrections:** insufficient jitter samples stop the calculation before `jitter_sink_term`, coverage, target frames or cap; fallback only via an explicit independent policy reported as `JitterFallbackUsed`. Expected presentation identity is composition-level for both Still and Live (`CompositionRequestIdentity`); two-layer matching makes structure exact and only per-frame source position tolerant; bounded sidecar has atomic registration, capacity from the bounded ring, defined removal and separate eviction/missing counters. Phase 1 field renamed `decoder_open_kind`.
 - **v11 corrections:** `DisplayedImage` and presentation state are composition-level; obsolete comparison uses composition structure, not a single provider key; Layer 2 is a per-dependency source-position set with frame-index or bounded source-position matching and project timestamps used only for scheduling; sidecar cleanup uses a frontend acknowledgement after successful upload with harmless duplicate/unknown acks and separate outcome counters. Asset validity and request validity remain distinct.
 - **v12 corrections:** `CompositionRequestIdentity` now carries `requested_positions: EvaluatedFramePosition` for every dependency plus a project-timeline field used only for scheduling; matching requires exact structure then per-dependency frame-index or bounded source-media-position comparison; all timeline-position matching language removed; acknowledgement outcome counters explicitly named.
-- **Implementation status:** **Not authorized.** This document is the **v12 final frozen plan** awaiting explicit authorisation. No application code was changed in producing it. Reverify HEAD and working-tree state immediately before the first implementation commit.
+- **v13 correction:** ORPV `frame_index` is strictly composition-level; `DependencyPosition.frame_index` is a per-dependency source-frame identity populated only when genuinely available, otherwise `-1` with `source_media_us` tolerance; singular `requested_frame_index` removed from `CompositionRequestIdentity`; domain separation enforced in matching table and tests.
+- **Implementation status:** **Not authorized.** This document is the **v13 final frozen plan** awaiting explicit authorisation. No application code was changed in producing it. Reverify HEAD and working-tree state immediately before the first implementation commit.
 
 ---
 
@@ -1313,7 +1321,7 @@ Rules:
 
 ---
 
-## 11. v12 review summary (final, frozen)
+## 11. v13 review summary (final, frozen)
 
 The v12 revision keeps the accepted architecture, evidence register, six-phase structure, and all earlier decisions. It adds the final source-verified corrections, then **freezes the document**:
 
@@ -1346,4 +1354,6 @@ This is the final revision. No further architecture changes are planned unless P
 
 13. **v12 final data-contract correction:** the expected composition identity carries per-dependency source positions, enabling the candidate-vs-expected Layer 2 comparison for multi-provider compositions; project timeline time is scheduling-only, and acknowledgement outcome counters are explicitly named.
 
-**Implementation remains unauthorised.** This v12 plan is a frozen planning artifact; **authorise Phase 0 alone** after rechecking HEAD and working-tree state. Do not start Phase 1 or any optimisation until the release baseline and numeric targets are approved. Keep phases independently testable in separate commits, and remember that a completed plan is not a completed repair — the packaged 720p/4K acceptance matrix must still demonstrate the improvements.
+14. **v13 final data-contract clarification:** composition-level ORPV `frame_index` is separated from per-dependency source-frame identity; unavailable source frame ids are `-1` and matched by evaluated `source_media_us` tolerance; no composition index is copied into dependency positions.
+
+**Implementation remains unauthorised.** This v13 plan is a frozen planning artifact; **authorise Phase 0 alone** after rechecking HEAD and working-tree state. Do not start Phase 1 or any optimisation until the release baseline and numeric targets are approved. Keep phases independently testable in separate commits, and remember that a completed plan is not a completed repair — the packaged 720p/4K acceptance matrix must still demonstrate the improvements.
