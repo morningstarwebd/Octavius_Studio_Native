@@ -106,3 +106,22 @@ These thresholds are provisional until the packaged GUI matrix (excluded) can co
 | Phase 3 — coverage-driven prefetch | pending decision | — |
 | Phase 4 — async still acquisition | pending design/decision | — |
 | Phase 5 — presentation reliability | pending | — |
+
+## 8. Phase 3 outcome
+
+| Phase | Status | Commit |
+|---|---|---|
+| Phase 3 — coverage-driven prefetch | `NOT JUSTIFIED — INVESTIGATED, EVIDENCE RECORDED, IMPLEMENTATION SKIPPED` (gate unmet: 1 BufferStarved event vs 13 seek-driven restarts; deferrals=0; cold decode is the deficit) | n/a (docs in next commit) |
+
+## 9. Final programme status (2026-11-19)
+
+| Phase | Terminal status | Commit / document |
+|---|---|---|
+| Phase 0 | `COMPLETED_WITH_LIMITATIONS` | e4f114d5a + gate docs in 493e394f1 |
+| Phase 1 | `IMPLEMENTED` | 493e394f1 |
+| Phase 2 | `IMPLEMENTED` | 48e38b527 |
+| Phase 3 | `NOT JUSTIFIED — INVESTIGATED, EVIDENCE RECORDED, IMPLEMENTATION SKIPPED` | decision log |
+| Phase 4 | `BLOCKED — DESIGN COMPLETE, IMPLEMENTATION DEFERRED` | docs/PREVIEW_PHASE4_CONCURRENCY_DESIGN.md |
+| Phase 5 | `NOT STARTED` | v13 design only |
+
+**Programme-level status:** `PARTIALLY_COMPLETED`. Final report: `docs/PREVIEW_REPAIR_FINAL_EXECUTION_REPORT.md`. Authoritative suite at final code HEAD `48e38b527`: 1108 passed / 0 failed / 1 ignored / 1 filtered, 42.51 s, EXIT=0. Packaged GUI acceptance `SKIPPED_BY_USER_AUTHORIZATION`. No push/PR/merge.
