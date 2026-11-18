@@ -176,8 +176,11 @@ impl FrameStream {
         );
         message.extend_from_slice(pixels);
 
+        // Stage D: the real ORPV wire byte count, measured at the send site.
+        let wire_bytes = message.len() as u64;
         match channel.send(InvokeResponseBody::Raw(message)) {
             Ok(()) => {
+                ner_protocol::perf::perf().orpv_payload(wire_bytes);
                 self.sent.fetch_add(1, Ordering::Relaxed);
                 self.lifetime_sent.fetch_add(1, Ordering::Relaxed);
                 StreamSend::Sent

@@ -321,6 +321,9 @@ pub struct PerfCounters {
     pub shared_post_ok: AtomicU64,
     pub shared_post_err: AtomicU64,
     pub png_fallbacks: AtomicU64,
+    /// ORPV wire bytes actually handed to the channel (header + RGBA).
+    pub orpv_bytes_total: AtomicU64,
+    pub orpv_frames: AtomicU64,
 
     pub audio_mix_us: AtomicU64,
     pub audio_mixes: AtomicU64,
@@ -361,6 +364,8 @@ pub struct ResourceSnapshot {
     pub shared_post_ok: u64,
     pub shared_post_err: u64,
     pub png_fallbacks: u64,
+    pub orpv_bytes_total: u64,
+    pub orpv_frames: u64,
     pub audio_mixes: u64,
     pub audio_mix_us: u64,
     pub audio_buffer_samples: u64,
@@ -742,6 +747,8 @@ impl Perf {
             shared_post_ok: g(&c.shared_post_ok),
             shared_post_err: g(&c.shared_post_err),
             png_fallbacks: g(&c.png_fallbacks),
+            orpv_bytes_total: g(&c.orpv_bytes_total),
+            orpv_frames: g(&c.orpv_frames),
             audio_mixes: g(&c.audio_mixes),
             audio_mix_us: g(&c.audio_mix_us),
             audio_buffer_samples: g(&c.audio_buffer_samples),
@@ -1169,6 +1176,14 @@ impl Perf {
     /// The PNG fallback was used.
     pub fn png_fallback(&self) {
         self.counters.png_fallbacks.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// An ORPV frame payload was actually handed to the channel. `bytes` is
+    /// the real wire length (72-byte header + RGBA), measured at the send site.
+    pub fn orpv_payload(&self, bytes: u64) {
+        let c = &self.counters;
+        c.orpv_bytes_total.fetch_add(bytes, Ordering::Relaxed);
+        c.orpv_frames.fetch_add(1, Ordering::Relaxed);
     }
 
     /// The audio mix was rendered.
