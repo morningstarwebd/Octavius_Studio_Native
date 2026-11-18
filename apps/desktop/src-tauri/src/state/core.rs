@@ -834,46 +834,39 @@ impl AppState {
     }
 }
 
-/// Interactive still-render raster scale: the live worker's display-need
-/// ladder with the quality base derived from the request reason instead of
-/// the transport state. Gesture intermediates (`"drag"`) render Half-based;
-/// everything else (final `"revision"`, seek, manual, transport) renders
-/// Full-based. Pure so the policy is unit-testable without a render state.
+/// Still-render raster scale (v13 Phase 2).
 ///
-/// Display-aware drag cap: a drag raster larger than the monitor output is
-/// pure waste (effect + composite cost scale with raster pixels, then the
-/// result is downscaled for display — observed: 360×640 raster for a
-/// 224×399 monitor). So a drag render uses the display need when it is
-/// SMALLER than Half, and Half when the monitor needs more; Full stills
-/// always render at need-or-1.0 exactly as before.
+/// The Program Monitor's default display mode is `fit` (contain/letterbox),
+/// so a still only needs to rasterise at the CONTAINED delivered geometry:
+/// BOTH axes fit inside the delivered size. The old `max()` was a cover-style
+/// policy and the stale `MIN_RASTER_SCALE=0.4` floor forced a 3840×2160 canvas
+/// delivered at ~725×408 to rasterise all 3840×2160 (~33 MB) — the confirmed
+/// E8 defect. Neither applies now.
 ///
-/// Drag floor is lower than the streaming governor floor: a 224×399 monitor
-/// needs ~0.31 of a 720×1280 canvas, and forcing 0.4 renders 288×512 (65%
-/// more pixels than the monitor paints) on every slider tick. The trailing
-/// revision refresh restores Full, so the gesture intermediate may be soft —
-/// it must be fast.
+/// `InspectRaster` is the explicit, typed opt-in for a full-canvas compositor
+/// raster (over the unchanged 1920 decode cap, so it is upscaled — not full
+/// source fidelity). Gesture intermediates (`drag`/`attach`) still follow the
+/// delivered geometry, capped at Half for speed, and never exceed it.
 pub(crate) fn still_raster_scale(
+    quality: StillQuality,
     reason: Option<&str>,
     out_w: u32,
     out_h: u32,
     canvas_w: u32,
     canvas_h: u32,
 ) -> f64 {
+    if quality == StillQuality::InspectRaster {
+        return 1.0;
+    }
     let need = (f64::from(out_w.max(1)) / f64::from(canvas_w.max(1)))
-        .max(f64::from(out_h.max(1)) / f64::from(canvas_h.max(1)))
+        .min(f64::from(out_h.max(1)) / f64::from(canvas_h.max(1)))
         .min(1.0);
     match reason {
-        // `attach` is the post-attach provisional still: it exists to put
-        // pixels on the monitor as soon as the webview attaches. Full quality
-        // here holds the first frame hostage to the 4K media decode (seconds),
-        // so it rasters at Half — the trailing revision refresh renders Full.
-        Some("drag") | Some("attach") => {
-            need.clamp(DRAG_MIN_RASTER_SCALE, PreviewQuality::Half.scale())
-        }
-        _ => {
-            let quality = PreviewQuality::Full;
-            quality.scale().max(need).clamp(MIN_RASTER_SCALE, 1.0)
-        }
+        // `attach` is the post-attach provisional still: put pixels on the
+        // monitor as soon as it attaches rather than waiting on a cold 4K
+        // decode. Half cap bounds the gesture cost; it never exceeds need.
+        Some("drag") | Some("attach") => need.min(PreviewQuality::Half.scale()),
+        _ => need,
     }
 }
 

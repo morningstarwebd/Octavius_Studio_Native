@@ -39,3 +39,14 @@ No performance claim can be made until the released GUI matrix runs and produces
 | Live tick interval | 35 | 302 ms | 1,414 ms | 3,525 ms | packaged `[TICK]` (target 40 ms) |
 
 **Interpretation:** cold 4K acquisition/seek is 0.74-2.5 s (1000x warm); live playback had `hits=0` over 202 ticks and 13 restarts; compositor/transport/readback are NOT bottlenecks. Unmeasured: interactive request-to-presentation age, per-operation GUI p50/p95, resource-telemetry export for this workload, NVDEC-vs-software 4K A/B. See `PREVIEW_DIAGNOSIS_FINAL_REPORT.md`.
+
+## 2026-11-19 — Phase 2 still-raster before/after (deterministic, release-relevant)
+
+Measured by the pure raster policy plus `raster_size` under the new test `still_raster_scale_uses_contained_delivered_geometry` (no GUI required; geometry is deterministic). 4K canvas 3840x2160, delivered 725x408, RGBA.
+
+| Policy | Raster | RGBA bytes | Source |
+|---|---|---:|---|
+| Before (cover `max()` + MIN_RASTER_SCALE=0.4 floor) | 3840x2160 | 33,177,600 | E8 baseline measurement; old `state/core.rs:873-876` |
+| After (contain `min()`, Delivered) | 725x408 | 1,183,200 | new test assertion |
+
+Reduction: 28x fewer raster bytes for the same delivered geometry. This is a deterministic geometry result, not a presentation-timing claim. Physical import/presentation timing and GPU upload before/after remain **NOT MEASURED** (packaged GUI acceptance excluded by directive); the contributing GPU Media upload (58 ms p50) was measured on the old raster path and is expected to fall with the smaller upload but is not claimed as measured here.

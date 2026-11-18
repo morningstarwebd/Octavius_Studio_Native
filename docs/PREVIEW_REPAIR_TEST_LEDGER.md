@@ -66,3 +66,15 @@ External resource capture (second packaged run, PID 10476, ~12 s, `profile=relea
 | Line-limit gate | file line counts | `perf_decoder.rs` 315 (<=320); new `perf_decoder_attribution.rs` 115 |
 
 The two `bounded_runner_*` failures are pre-existing Windows `cmd /C ping` grandchild pipe issues (see decision log); the working tree adds exactly one passing test versus baseline (51 vs 50).
+
+## 2026-11-19 — Phase 2 verification (still raster)
+
+| Check | Command | Result |
+|---|---|---|
+| Focused raster tests | `cargo test --lib --manifest-path apps/desktop/src-tauri/Cargo.toml --no-default-features still_raster -- --nocapture` | 2 passed / 0 failed |
+| Desktop compile | `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets` | EXIT=0 |
+| Frontend typecheck | `pnpm --dir apps/editor-ui typecheck` | EXIT=0 |
+| Driver contract | `node --import tsx --test tests/native-preview-driver-contract.test.ts` | 23 passed / 0 failed |
+| **Authoritative full desktop lib suite** | `cargo test --lib --manifest-path apps/desktop/src-tauri/Cargo.toml --no-default-features -- --skip preview_pipeline::tests::waker_wakes_parked_waiter` | **1108 passed / 0 failed / 1 ignored / 1 filtered, 42.51 s, EXIT=0** |
+
+An intermediate run failed only on (a) two schema-version assertions still expecting 1 after the Phase 1 bump to 2 — corrected in `preview_perf.rs`; and (b) `recording::tests::the_clock_reports_each_paused_span`, a load-sensitive timing test that passed 3/3 in isolation. Neither was a raster regression. The filtered test is the known pre-existing `waker_wakes_parked_waiter` flake.

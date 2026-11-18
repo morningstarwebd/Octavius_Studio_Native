@@ -159,7 +159,7 @@ impl AppState {
         req_id: Option<u64>,
         reason: Option<&str>,
     ) -> Result<RenderedFrameView, String> {
-        self.render_frame_with_app(None, time_ms, width, height, req_id, reason)
+        self.render_frame_with_app(None, time_ms, width, height, req_id, reason, None)
     }
 
     pub(crate) fn render_frame_with_app(
@@ -173,6 +173,7 @@ impl AppState {
         height: u32,
         req_id: Option<u64>,
         reason: Option<&str>,
+        still_quality: Option<&str>,
     ) -> Result<RenderedFrameView, String> {
         let req = ReqLog::new(req_id, reason);
         let (width, height) = if width == 0 || height == 0 {
@@ -316,14 +317,21 @@ impl AppState {
         let stall_before = Self::stall_snapshot(&snapshot.providers);
         // Interactive quality: throttled gesture intermediates (reason "drag")
         // render through the same display-need ladder as the live worker with
-        // a Half base — a ~220 ms full-canvas still can never track a slider,
-        // while a half-raster one completes inside the throttle window. The
-        // trailing revision refresh (reason "revision") re-renders Full, so
-        // the released value is always sharp. Every other reason (revision,
-        // seek, manual, transport) keeps the Full base, i.e. byte-identical
-        // behavior to before. Export is untouched (separate 1.0 call site).
+        // a Half-based cap — a full-canvas still can never track a slider,
+        // while a contained-raster one completes inside the throttle window.
+        // v13 Phase 2: the base is the contained DELIVERED geometry, not Full;
+        // the stale MIN_RASTER_SCALE floor is gone from the still path. The
+        // explicit `InspectRaster` quality opts back into a full-canvas raster.
+        // Export is untouched (separate 1.0 call site).
         let (canvas_w, canvas_h) = select_canvas(&snapshot.project);
-        let raster_scale = still_raster_scale(raster_reason, width, height, canvas_w, canvas_h);
+        let raster_scale = still_raster_scale(
+            StillQuality::from_ipc(still_quality),
+            raster_reason,
+            width,
+            height,
+            canvas_w,
+            canvas_h,
+        );
         // Decode resolution is carried by the typed PreviewDecodeConfig
         // applied to this snapshot's providers below (Full edge for stills).
         // No process-global environment state is written here.

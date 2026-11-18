@@ -95,3 +95,14 @@ Provisional numeric targets derived from the recorded 4K release baseline (`PREV
 | Still raster bytes | 3840x2160 still ~33.18 MB at ~725x408 delivered | raster <= delivered geometry (contain), ~1.18 MB at 725x408; export unchanged | Phase 2 |
 
 These thresholds are provisional until the packaged GUI matrix (excluded) can confirm presentation-level numbers; native release measurements are the authority in its absence.
+
+## 7. Phase outcomes so far
+
+| Phase | Status | Commit |
+|---|---|---|
+| Phase 0 — baseline | `COMPLETED_WITH_LIMITATIONS` (packaged GUI `SKIPPED_BY_USER_AUTHORIZATION`) | e4f114d5a (+ gate docs in 493e394f1) |
+| Phase 1 — restart attribution | `IMPLEMENTED` | 493e394f1 |
+| Phase 2 — still raster correction | `IMPLEMENTED` | (pending commit) |
+| Phase 3 — coverage-driven prefetch | pending decision | — |
+| Phase 4 — async still acquisition | pending design/decision | — |
+| Phase 5 — presentation reliability | pending | — |
