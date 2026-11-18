@@ -1,16 +1,23 @@
 # Octavius Studio — Preview Repair Implementation Plan
 
-**Status:** Architecture accepted; **plan frozen at v7**. Implementation is **not yet authorised** and remains a planning artifact until you explicitly authorise it. No application code was changed.
-**Baseline HEAD when this plan was written:** `3f3e4907c` (working tree clean, branch `fix/preview-and-performance-issues`). **This HEAD and the working-tree state must be reverified immediately before the first implementation commit.**
+**Status:** Architecture accepted; **plan frozen at v8** (final). Implementation is **not yet authorised** and remains a planning artifact until you explicitly authorise it. No application code was changed.
+**Baseline HEAD when this plan was written:** `212097574` (working tree clean, branch `fix/preview-and-performance-issues`). **This HEAD and the working-tree state must be reverified immediately before the first implementation commit.**
 **Scope:** planning artifact only. **No source code, audio, timeline, export or VCS behaviour has been changed by this document.**
 **Supersedes:** proxy media, decoder-lifecycle rebuild, frontend transport rewrite, GPU zero-copy proposals.
 **Companion evidence:** `PERFORMANCE_BASELINE_MEASURED_REPORT.md`, `RUNTIME_720P_PANEL_RESIZE_OBSERVATION.md`, `PACKAGING_BUILD_HANDOFF.md`.
 
-### Revision log (v7 — final, frozen)
+### Revision log (v8 — final, frozen)
 
 | Correction | Section where resolved |
 |---|---|
-| 1. Phase completed vs implemented (`NOT JUSTIFIED` status) | §5 and §6 "Phase-specific gates" |
+| 1. Phase 3: validate FPS before frame-duration division | Phase 3 → "Sustained throughput gate" (pseudocode + tests) |
+| 2. Phase 5: generic playback/still frame-request identity | Phase 5 → "Frame request identity contract" |
+| 3. Phase 4: worker release only after reap; quarantine on cleanup timeout | Phase 4 → "Cancellation completion bound" |
+| 4. Phase 0: child-process handle ownership | Phase 0 → "Child-process handle ownership" |
+| 5a. Phase 4 test wording (render thread, not worker) | Phase 4 test cases |
+| 5b. Fixed 4K seek positions with per-position cold/warm counts | Phase 0 test matrix |
+| 5c. Portable Cargo PATH in PowerShell commands | Phase 0 build commands |
+| 1 (v7). Phase completed vs implemented (`NOT JUSTIFIED` status) | §5 and §6 "Phase-specific gates" |
 | 2. Phase 5 asset validity vs frame/request validity | Phase 5 → "Identity ownership", decision table, tests |
 | 3. Phase 4 bounded cancellation-to-worker-release | Phase 4 → "Cancellation completion bound" |
 | 4. Phase 3 zero-throughput and deficit definition | Phase 3 → "Sustained throughput gate" |
@@ -268,7 +275,7 @@ Verified build commands (`docs/PACKAGING_BUILD_HANDOFF.md`):
 
 ```powershell
 pnpm --dir apps/editor-ui build:tauri
-$env:PATH = "C:\Users\jishu\.cargo\bin;" + $env:PATH; pnpm --dir apps/desktop tauri build
+$env:PATH = "$env:USERPROFILE\.cargo\bin;" + $env:PATH; pnpm --dir apps/desktop tauri build
 ```
 
 ### Test matrix
@@ -289,7 +296,7 @@ $env:PATH = "C:\Users\jishu\.cargo\bin;" + $env:PATH; pnpm --dir apps/desktop ta
 - [ ] B2 Add to timeline / initial preview.
 - [ ] B3 Play.
 - [ ] B4 Pause.
-- [ ] B5 Seek to each in-range position (each target its own count).
+- [ ] B5 Seek to a **fixed set** of in-range positions on the 43.8 s source: **1,000 / 8,000 / 16,000 / 24,000 / 36,000 ms**. Each position has its own cold and warm sample counts (≥5 each, recorded separately). End-of-timeline 43,800 ms is a separate documented probe, not part of the fixed in-range set.
 - [ ] B6 Ruler scrubbing (each gesture its own count).
 - [ ] B7 Resize Program Monitor.
 
@@ -382,6 +389,16 @@ Cumulative times from `GetProcessTimes` (`preview_perf.rs:395,537`) and `GetSyst
 - [ ] `GpuUsage.driver_version` is never populated; report unavailable rather than empty string.
 - [ ] Short-lived one-shot ffmpeg children may die between samples — record spawn/exit cumulative CPU time from the child handle so they are not counted as zero.
 - [ ] GPU Engine counters may be absent or need adapter-specific counter names; report unavailable per metric.
+
+#### Child-process handle ownership
+
+A PID alone cannot guarantee exit-time accounting. The decoder spawns and owns ffmpeg; the telemetry sampler only observes it.
+
+- [ ] The **decoder's existing process owner keeps sole responsibility** for `wait()`/reaping the child (`kill_child_tree` = `kill()` + `wait()`, `decoder/src/ffmpeg.rs:68-72`; streaming child stored as `Stream.child`, `streaming/types.rs:181-202`). Telemetry must **never** call `wait()` on that child — no second competing wait owner.
+- [ ] Telemetry samples a **duplicated handle** (Windows `DuplicateHandle` with the minimum query rights) or uses a decoder-provided read-only sampling callback. Any duplicated handle is closed by telemetry after the final sample; the decoder's original handle remains untouched.
+- [ ] The decoder records spawn/exit cumulative CPU time and peak memory from its own child handle and publishes them to the sampler, so short-lived one-shot children that die between samples are still accounted for.
+- [ ] Long-lived streaming ffmpeg children are sampled by PID/handle at the 500 ms–1 s cadence; one-shot children are accounted for at exit regardless of sampling cadence.
+- [ ] Test both long-lived streaming FFmpeg and short-lived one-shot FFmpeg: verify no double-wait, no handle leak, exit-time CPU and peak memory present, and reaping still performed by the decoder.
 
 ### Phase 0 gate
 
@@ -640,6 +657,13 @@ pub const DECODER_FRAME_BUDGET_BYTES: usize = 64 * 1024 * 1024;
 pub const DECODER_MIN_COVERAGE_US: i64 = 120_000;   // provisional
 pub const DECODER_MAX_COVERAGE_US: i64 = 800_000;   // aspirational; clamped by ceiling
 
+// 1. VALIDATE FIRST — nothing below may divide by or convert an invalid rate.
+if !timeline_fps.is_finite() || timeline_fps <= 0.0 {
+    report(InvalidTimelineFps { timeline_fps });
+    return; // no frame_duration, coverage, target_frames or cap computation
+}
+
+// 2. Only now is it safe to derive a frame duration.
 frame_duration_us  = 1_000_000 / timeline_fps;
 throughput_fps     = produced_frames / measured_window_s;
 jitter_us          = p95(decode_us) - p50(decode_us);
@@ -650,9 +674,8 @@ coverage_us        = min(desired_us, hard_max_frames * frame_duration_us,
 target_frames      = ceil(coverage_us / frame_duration_us);
 effective_cap      = min(hard_max_frames, memory_max_frames, target_frames);
 
-if !timeline_fps.is_finite() || timeline_fps <= 0.0 {
-    report(InvalidTimelineFps { timeline_fps });          // no deficit computation
-} else if throughput_fps <= 0.0 {
+// 3. Zero throughput is handled separately; timeline_fps is already valid.
+if throughput_fps <= 0.0 {
     report(InsufficientDecodeThroughput {
         state: ZeroThroughput,
         throughput_fps: 0.0, timeline_fps,
@@ -691,7 +714,7 @@ Inputs: sustained throughput, timeline FPS, measured buffer coverage µs, decode
 - [ ] Frame latency and sustained throughput recorded as separate measurements.
 - [ ] Synthetic test with throughput 18 FPS vs timeline 25 FPS → `InsufficientDecodeThroughput(SustainedBelowDemand)`, `deficit_ratio = 1.39` labelled as a required multiplier, cap does not grow.
 - [ ] Zero-throughput window (no decoded frames) → `ZeroThroughput`, no `deficit_ratio`, no infinity/NaN, window and sample count present, cap does not grow.
-- [ ] Invalid timeline FPS (0, negative, non-finite) → `InvalidTimelineFps`; no division attempted.
+- [ ] Invalid timeline FPS (0, negative, +/−infinity, NaN) → `InvalidTimelineFps` **before any computation**; assert no frame-duration division, coverage, target-frame or cap calculation is entered (instrumented counter stays zero), and no NaN/infinity reaches the ring.
 - [ ] Coverage stays within clamped bounds under steady playback.
 - [ ] VFR source and backward seek handled.
 - [ ] Seek still drops obsolete frames; no stale frame served.
@@ -760,12 +783,16 @@ Setting a flag is not completion. The 10 ms poll interval is only the *detection
 | `cancel_observed_us` | Flag detected by the decoder poll or cvar wakeup |
 | `child_terminated_us` | `kill_child_tree` issued / child exited |
 | `child_reaped_us` | `child.wait()` completed; no zombie |
-| `worker_released_us` | Single-consumer worker ready for the next request |
+| `worker_released_us` | Blocking operation ended **and** the private child is confirmed terminated and reaped — the worker is safe to reuse |
+| `worker_quarantined_us` | Cleanup exceeded its bound; worker marked `Quarantined`/`Unavailable` and NOT reused |
 | `next_request_start_us` | C begins processing |
 
 - [ ] Report `cancel_to_worker_release_us = worker_released_us − cancel_requested_us` and the full interval table in the perf artifact.
 - [ ] Require a **bounded** cancellation-to-release duration; the limit is **provisional until Phase 0/1 evidence**, and must be far shorter than the 15 s `FFMPEG_DECODE_TIMEOUT`, which is only an outer safety limit, **not** an acceptable rapid-seek recovery target.
-- [ ] No unbounded `join()` or pipe wait: use the existing bounded join pattern (`JOIN_SLICE = 10 ms`, `JOIN_BUDGET = 3 s`, `warmer_and_rebuilder.rs:190-201`) or equivalent; if a join exceeds the bound, record a timeout and release the worker without hanging.
+- [ ] No unbounded `join()` or pipe wait: use the existing bounded join pattern (`JOIN_SLICE = 10 ms`, `JOIN_BUDGET = 3 s`, `warmer_and_rebuilder.rs:190-201`) or equivalent.
+- [ ] **A worker is released only after its blocking operation has ended and its private child is confirmed terminated and reaped.** A cancellation flag set, or a join that merely timed out, does NOT constitute release.
+- [ ] If cleanup exceeds the bound, mark the worker **`Quarantined` / `Unavailable` and do not reuse it** while the old child may still be active. Record the timeout and cleanup failure explicitly (`worker_quarantined_us`), never silently reuse the worker.
+- [ ] Recovery path: confirm termination/reaping of the old child, then restore the worker to service. If that cannot be established, report a **`StillAcquisitionUnavailable`** failure for the service rather than starting another blocking operation on a possibly occupied worker.
 - [ ] Reaping is mandatory: a superseded private child must not be left as a zombie.
 - [ ] Test repeated rapid A → B → C seeks and assert every interval is present and within the bound; assert the shared playback decoder is untouched.
 
@@ -805,14 +832,15 @@ pub struct StillRequest {
 - [ ] Overlapping requests: older completes last → rejected.
 - [ ] **Rapid successive seeks (5 s → 15 s → 25 s) under adversarial completion ordering:** A's private child is flagged/killed, B never publishes, C publishes; worker released once; no per-seek task spawn.
 - [ ] **In-flight supersession:** flag set while a private decode is blocked; child dies within the polling bound; no orphan or zombie child; result rejected.
-- [ ] **Cancellation completion:** all six timestamps recorded; `cancel_to_worker_release_us` within the provisional bound; no unbounded join/pipe wait; repeated A→B→C seeks all pass; shared decoder untouched.
+- [ ] **Cancellation completion:** all timestamps recorded; `cancel_to_worker_release_us` within the provisional bound; no unbounded join/pipe wait; repeated A→B→C seeks all pass; shared decoder untouched.
+- [ ] **Delayed-termination child:** a child that ignores termination long enough to exceed the cleanup bound causes `Quarantined`, not reuse; concurrency limit of one blocking operation is never violated; timeout is recorded; recovery requires confirmed reaping or `StillAcquisitionUnavailable`.
 - [ ] **Shared-wait supersession:** abort at the next 250 ms cvar slice **without** `park_stream()`; playback decoder remains alive and continues producing frames.
 - [ ] Cancel during live playback → stream unaffected; no `kill_stream`/`kill_child_tree` on the shared child.
 - [ ] Failed/cancelled seek → last valid frame displayed, no black screen.
 - [ ] New media asset mid-flight → old result rejected by identity.
 - [ ] Queue-full policy never blocks render thread; counters accurate.
 - [ ] Maximum blocking duration: request deadline enforced; worker released; result rejected.
-- [ ] `InspectRaster` returns canvas-sized raster without blocking worker; decode remains 1920-capped.
+- [ ] `InspectRaster` returns canvas-sized raster without blocking the **render thread**; the bounded still worker may legitimately be occupied by its private decode.
 - [ ] Fresh-process recovery after cancellation.
 - [ ] Adversarial concurrency audit: "what silent frame loss is still possible?"
 
@@ -831,7 +859,7 @@ Four distinct things must be represented separately. A physically visible old im
 | Concept | Field | Meaning |
 |---|---|---|
 | Last successfully displayed image | `last_displayed: DisplayedImage` | The pixels actually uploaded (`noteFramePresented`, `webgpu-preview-canvas.tsx:300-303`) |
-| Current requested frame | `current_request: Option<StillRequest>` | Phase 4 identity (`request_id`, `provider_key`, `source_ref`) |
+| Current expected presentation | `expected: Option<PreviewFrameRequestIdentity>` | Covers **both** discrete still requests and continuously advancing live playback frames |
 | Current valid media asset | `current_provider_key: Option<String>` | Canonical provider identity (`provider_key_for`, `evaluation/src/types/frame.rs:140-161`) |
 | **Asset validity** | `last_displayed.valid_for_current_asset: bool` | Image belongs to the currently selected provider |
 | **Frame validity** | `last_displayed.valid_for_current_request: bool` | Image matches the currently requested source position/frame — can be **false while asset validity remains true** |
@@ -875,6 +903,41 @@ Existing signals: `WebGPUPreviewStatus = "idle"|"waiting"|"live"|"failed"` (`web
 - [ ] An explicit new-asset command remains a valid reset trigger (`native-preview.ts:431-434`) but is not the only one.
 - [ ] Distinguish "intentionally empty" from "frame lost"; never clear the canvas to signal a state change.
 
+#### Frame request identity contract
+
+`StillRequest` is the Phase 4 **acquisition** request; it is not a universal playback identity. Define one expected-presentation identity covering both cases:
+
+```rust
+enum PreviewFrameRequestIdentity {
+    /// Discrete paused-still acquisition (Phase 4).
+    Still(StillRequest),
+    /// Continuously advancing live-playback target.
+    Live(LiveFrameRequest),
+}
+
+struct LiveFrameRequest {
+    generation: u64,
+    revision: u64,
+    context_id: u64,        // canonical live context (id 1)
+    provider_key: String,   // from the clip's provider mapping, NOT the wire header
+    requested_timeline_us: i64, // project-timeline position expected at this decision
+    requested_frame_index: i64, // opaque timebase grid; -1 when unknown
+    sequence_at_decision: u64,  // ordering only, NOT a match condition
+}
+```
+
+Available candidate identity fields are the ORPV v2 contract: `context_kind` (Live=1, PausedStill=2, CachedPreview=3, HistoricalVcs=4), `context_id`, `generation`, `revision`, `sequence`, `timestamp_us` (project-timeline time) and `frame_index` (`preview_identity.rs:17-24,57-93`). `provider_key` is **not** in the wire header and must be supplied by the native request side.
+
+Matching rules:
+
+- [ ] Candidate and expected must agree on `context_kind`/`context_id`, `generation`, and `provider_key`; candidate `revision >= expected.revision`. Mismatch ⇒ not a current-frame match (but pixels may remain visible).
+- [ ] If both `frame_index` values are known, require equality. If either is unknown (`-1`, VFR), fall back to `abs(candidate.timestamp_us - expected.requested_timeline_us) <= tolerance_us`, where tolerance is derived from frame duration and measured delivery jitter — **never** claim exact PTS matching.
+- [ ] Raw decoder PTS is unavailable today (`pts_ms` is requested source time or a synthetic CFR counter); `timestamp_us` is project-timeline time, not source PTS. The match is therefore a bounded timeline-position match, not a frame-exact PTS match. Never represent it as one.
+- [ ] `sequence` is used only for ordering/supersession, never as the match condition — it changes on transport ticks and would invalidate a valid frame.
+- [ ] Live expected identity advances when the transport clock publishes a new desired frame index (`playback_clock.rs:33-53,150-158,274`, 8 ms cadence). A frame accepted after the playhead advanced but still within tolerance remains `valid_for_current_request=true`; outside tolerance it becomes request-invalid while asset-valid.
+- [ ] Still expected identity advances only when a newer still request wins (Phase 4 newest-request-wins). 
+- [ ] `decide()` receives both the expected identity and the **candidate frame's identity** so it can establish the match independently, rather than relying on state alone.
+
 ### 5b. Deadline semantics
 
 - [ ] Deadline is measured against the **intended presentation time**, not wall clock minus a source timestamp. Never subtract media/source time from a wall clock (`preview_pipeline/ring.rs:85-92` warns against mixing clock domains).
@@ -898,9 +961,18 @@ Existing signals: `WebGPUPreviewStatus = "idle"|"waiting"|"live"|"failed"` (`web
 ```rust
 enum PresentationDecision { Present, PresentLate, Drop, HoldPrevious, ReportFailure }
 
+/// The incoming frame's identity, built from the ORPV header plus the
+/// provider mapping for that context (provider_key is not on the wire).
+struct CandidateFrameIdentity {
+    publish: FramePublishIdentity, // kind, context_id, generation, revision, frame_index, timestamp_us
+    sequence: u64,
+    provider_key: String,
+}
+
 fn decide(
     state: &MonitorPresentation,
-    current_request: Option<&StillRequest>,
+    expected: Option<&PreviewFrameRequestIdentity>,
+    candidate: &CandidateFrameIdentity,
     current_provider_key: Option<&str>,
     age_us: i64, deadline_us: i64, grace_us: i64,
     audio_master: bool, drift_us: i64,
@@ -910,8 +982,9 @@ fn decide(
 
 Rules:
 
-- [ ] The function receives the **full state**; `age_us` alone is never sufficient.
-- [ ] `NeverReceived`/`FirstFramePending` + usable frame → `Present` or `PresentLate` (never blank).
+- [ ] The function receives the **full state and the candidate identity**; `age_us` alone is never sufficient.
+- [ ] Compute `matches_expected` from the identity contract above before any presentation decision; a candidate that does not match cannot set `valid_for_current_request=true`.
+- [ ] `NeverReceived`/`FirstFramePending` + usable frame → `Present` or `PresentLate` (never blank); an unmatched candidate still cannot be labelled a match.
 - [ ] `Displaying` with `valid_for_current_asset=true` **and** `valid_for_current_request=true` → retain until a checked replacement is ready.
 - [ ] Asset-valid but request-invalid (same-provider seek or advancing playback) → retain pixels, but the image is not a current-frame match; set `valid_for_current_request=false` until the matching frame is accepted.
 - [ ] `Obsolete` → pixels remain, but the image is not admitted as current; require a frame matching `current_provider_key` **and** the requested source identity before claiming validity.
@@ -939,6 +1012,8 @@ Rules:
 - [ ] **Timeline transition into another clip without any asset command:** displayed pixels from clip A remain visible but are `Obsolete`; the monitor does **not** report a valid preview of clip B until a frame with clip B's provider and source identity is accepted.
 - [ ] **Seek within the same clip (5 s → 20 s):** pixels remain visible; `valid_for_current_asset=true`, `valid_for_current_request=false`; no "current frame" claim until the 20 s frame is accepted.
 - [ ] **Playback advancing:** held frames are asset-valid but not request-valid; request validity is restored only on acceptance of the frame matching the advanced source position.
+- [ ] **Identity contract:** candidate matching is tested for both `Still` and `Live` expected identities; generation/revision/provider/context mismatches are rejected; matching within timeline tolerance is accepted; unknown `frame_index` (VFR) uses tolerance, never an exact-PTS claim.
+- [ ] `decide()` is called with a candidate identity and rejects a frame that state alone would have accepted.
 - [ ] Failed acquisition → `ReportFailure`, valid pixels retained where safe, no indefinite blank.
 - [ ] Ring depth bounded; H1 scenario produces publications.
 - [ ] Resize keeps last valid identity visible.
@@ -1074,7 +1149,8 @@ Rules:
 - **v7 acceptance A:** numeric success thresholds derived from Phase 0 and approved before each repair; release acceptance on 720p and 4K; "better than before" is not success.
 - **v7 acceptance B:** `GetSystemTimes` system CPU accounts for idle time; per-core PDH values reported as per-core without machine-wide normalisation; child process handles preserved to exit for exit-time CPU and peak memory.
 - **Rejected:** proxy media, frontend rewrite, decoder lifecycle redesign, GPU zero-copy, compositor pooling, governor hysteresis.
-- **Implementation status:** **Not authorized.** This document is the **v7 frozen plan** awaiting explicit authorisation. No application code was changed in producing it. Reverify HEAD and working-tree state immediately before the first implementation commit.
+- **v8 corrections:** timeline FPS validated before any division or conversion; generic `PreviewFrameRequestIdentity` covering still and continuously advancing playback with candidate identity passed into `decide()` and no exact-PTS claim; worker released only after confirmed termination/reaping, otherwise `Quarantined` with recorded timeout and `StillAcquisitionUnavailable` recovery; decoder keeps sole `wait()` ownership of ffmpeg children, telemetry uses duplicated handle/callback; fixed 4K seek set; portable `$env:USERPROFILE` Cargo PATH.
+- **Implementation status:** **Not authorized.** This document is the **v8 final frozen plan** awaiting explicit authorisation. No application code was changed in producing it. Reverify HEAD and working-tree state immediately before the first implementation commit.
 
 ---
 
@@ -1095,7 +1171,7 @@ Rules:
 
 ---
 
-## 11. v7 review summary (frozen)
+## 11. v8 review summary (final, frozen)
 
 The v7 revision keeps the accepted architecture, evidence register, six-phase structure, and all earlier decisions. It adds four engineering corrections and two acceptance improvements, then **freezes the document**:
 
@@ -1116,4 +1192,8 @@ The freeze means no further architectural changes are planned in this document. 
 
 **A completed plan is not a completed repair.** The packaged release acceptance matrix must still demonstrate the improvements on both 720p and 4K.
 
-**Implementation remains unauthorised.** This v7 plan is a frozen planning artifact; implementation begins only on your explicit authorisation. Reverify the baseline HEAD and working-tree state immediately before the first implementation commit, and keep Phases 1, 2, 3, 4 and 5 independently testable in separate commits.
+9. **v8 final corrections:** FPS validation moved ahead of all frame-duration arithmetic; a single `PreviewFrameRequestIdentity` covers discrete stills and advancing playback, with the candidate identity supplied to `decide()` and honest handling of unavailable raw PTS; cancellation releases the worker only after confirmed child termination and reaping, with quarantine/recovery on timeout; child-process `wait()` ownership stays with the decoder and telemetry observes via duplicated handle or callback; fixed 4K seek set and portable Cargo PATH.
+
+This is the final revision. No further architecture changes are planned.
+
+**Implementation remains unauthorised.** This v8 plan is a frozen planning artifact; **authorise Phase 0 alone** after rechecking HEAD and working-tree state. Do not start Phase 1 or any optimisation until the release baseline and numeric targets are approved. Keep phases independently testable in separate commits, and remember that a completed plan is not a completed repair — the packaged 720p/4K acceptance matrix must still demonstrate the improvements.
