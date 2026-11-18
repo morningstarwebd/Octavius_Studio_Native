@@ -1,15 +1,19 @@
 # Octavius Studio — Preview Repair Implementation Plan
 
-**Status:** Architecture approved; implementation **not yet authorised**. Revised in place (v4) — the Phase 0 System Resource Utilisation Baseline has been added. No application code was changed.
-**Baseline HEAD at revision:** `88563b0e7` (working tree clean, branch `fix/preview-and-performance-issues`).
+**Status:** Architecture approved; implementation **not yet authorised**. Revised in place (v5) — GPU-engine aggregation, CPU percentage convention and a single definitive sequencing rule added; stale revision wording corrected. No application code was changed.
+**Baseline HEAD at revision:** `23b5f4c04` (working tree clean, branch `fix/preview-and-performance-issues`).
 **Scope:** planning artifact only. **No source code, audio, timeline, export or VCS behaviour has been changed by this document.**
 **Supersedes:** proxy media, decoder-lifecycle rebuild, frontend transport rewrite, GPU zero-copy proposals.
 **Companion evidence:** `PERFORMANCE_BASELINE_MEASURED_REPORT.md`, `RUNTIME_720P_PANEL_RESIZE_OBSERVATION.md`, `PACKAGING_BUILD_HANDOFF.md`.
 
-### Revision log (v4 — current)
+### Revision log (v5 — current)
 
 | Correction | Section where resolved |
 |---|---|
+| A. GPU utilisation aggregation across multiple engines/adapters | Phase 0 → "GPU engine aggregation policy" |
+| B. CPU percentage normalisation convention | Phase 0 → "CPU percentage convention" |
+| C. Sequencing inconsistency (one definitive rule) | §0 and §5 |
+| D. Stale "v3 revised plan" wording | §9 Decision log |
 | 0. Phase 0: CPU/GPU/RAM/child-process utilisation baseline missing | Phase 0 → "System Resource Utilisation Baseline" |
 | 1. Phase 3: `PREFETCH_CAP=8` vs 800 ms coverage contradiction | Phase 3 → "Hard ceiling vs coverage target (explicit resolution)" |
 | 1b. Throughput must participate; detect sustained deficit | Phase 3 → "Sustained throughput gate" |
@@ -51,7 +55,7 @@ At the time of writing:
 
 Sequencing rule (resolves the earlier inconsistency):
 
-> **Phase 1 is instrumentation-only and may be implemented immediately because it changes no playback behavior. No performance optimization (Phases 2–5) may begin before the Phase 0 release baseline exists and passes its gate. Phase 4 additionally requires an approved concurrency design specification before coding.**
+> **Definitive sequencing rule: complete the Phase 0 release baseline first; only then implement Phase 1 restart attribution; only then use the combined evidence to decide which optimization phases (2–5) are justified. Phase 1 does not start early even though it is behavior-neutral, because an early change would break comparability with the baseline. Phase 4 additionally requires an approved concurrency design specification before coding.**
 
 ---
 
@@ -180,6 +184,8 @@ Report `p50, p95, max, sample count`, cold and warm separated, ≥5 runs per sce
 6. Complete **Phase 5** presentation state and deadline policy, including empty-monitor case.
 7. Run the complete packaged GUI acceptance matrix and independently audit the final implementation.
 
+Phase 1 does **not** begin before the Phase 0 gate passes; this is the single authoritative ordering, matching §0. Behaviour-neutral instrumentation still waits, so the baseline remains comparable.
+
 **Phase 2, 3 and 4 must be separate commits with independent regression boundaries.**
 
 ---
@@ -268,6 +274,28 @@ Windows crate in the desktop shell is `=0.61.3` with `Win32_Graphics_Dxgi`, `Win
 | RAM | System usage, Octavius working set, peak process memory | Existing working set/system RAM; add `PeakWorkingSetSize` from the already-used `PROCESS_MEMORY_COUNTERS_EX` (`preview_perf.rs:408-424`) |
 | Child processes | Separate CPU and memory for FFmpeg and other native children | New: record `child.id()` at spawn (`decoder/src/streaming/types.rs:181-202`, `process.rs:138,195-202`; one-shot `ffmpeg.rs:92`, `audio_provider.rs:156`, `image_provider.rs:106`), then sample that PID with existing `GetProcessTimes`/`GetProcessMemoryInfo`; absolute CPU time per child so short-lived spawns are still accounted |
 
+#### GPU engine aggregation policy
+
+A GPU can be busy on several engines at once (3D, video decode, video processing, compute). **Do not sum their percentages** — a summed value above 100 % would be meaningless and would misattribute a decode-bound frame to GPU saturation.
+
+- [ ] Measure and report **separate engine classes**: adapter-level 3D; Video Decode; Video Processing (if exposed); Compute (if exposed); and per-process GPU-engine utilisation where Windows exposes it.
+- [ ] Identify the **adapter** for every GPU-engine metric (adapter name/LUID, matching existing `GpuUsage.adapter_name` from `preview_perf.rs:448`) and record the PDH engine instance name.
+- [ ] Report engine-specific average/p50/p95/peak; never collapse engines into one "GPU utilisation" number by addition.
+- [ ] A single aggregate is allowed **only** if a reliable, documented method is defined for it (e.g. "peak engine utilisation" = max across engines, explicitly labelled as such). Otherwise report the aggregate as **`unavailable`**, not estimated.
+- [ ] Keep VRAM metrics (`dedicated_vram_bytes`, `shared_gpu_memory_bytes`, `vram_used_permille`) separate and named as **memory occupancy**, never as busy time (`preview_perf.rs:82-84`).
+
+#### CPU percentage convention
+
+Cumulative times from `GetProcessTimes` (`preview_perf.rs:395,537`) and `GetSystemTimes` must be converted to a rate between successive samples; the convention must be explicit.
+
+- [ ] Expose both conventions, or expose one with an unambiguous label — never a bare "CPU %":
+  - `cpu_percent_per_core = delta_cpu_time / delta_wall_time × 100` — a multithreaded process may exceed 100 % (up to `100 × logical_processors`).
+  - `cpu_percent_normalized = delta_cpu_time / (delta_wall_time × logical_processors) × 100` — 0–100 % of total machine capacity.
+- [ ] Record `logical_processor_count` with every CPU sample (existing `SystemMemory.logical_processors` at `preview_perf.rs:376-378`) so a reported 180 % can be read correctly.
+- [ ] Report the sample window duration and the raw delta times so percentages are reproducible.
+- [ ] Apply the same convention to Octavius process, per-core (PDH `\Processor(*)\% Processor Time`) and each FFmpeg child; label which domain each value belongs to.
+- [ ] System-wide total uses `GetSystemTimes`; per-core uses PDH; neither is inferred from the other.
+
 #### Sampling and reporting requirements
 
 - [ ] Sample every **500 ms or 1 s**; fixed cadence, recorded timestamps (monotonic `preview_diag::now_ms()`, `preview_diag.rs:114-124`) so samples correlate with Stage A–D events and the frontend presentation trace.
@@ -275,8 +303,10 @@ Windows crate in the desktop shell is `=0.61.3` with `Win32_Graphics_Dxgi`, `Win
 - [ ] Report **average, p50, p95 and peak** for every metric; raw ring retained for correlation.
 - [ ] Keep **720p and 4K workloads separate**; label cold vs warm.
 - [ ] Compare **idle, import, playback, pause, seek, resize and historical preview** phases.
-- [ ] Record GPU adapter **and measurement source** (DXGI / PDH counter path / `GetSystemTimes`) for each metric.
+- [ ] Record GPU adapter **and measurement source** (DXGI / PDH counter path / `GetSystemTimes`) for each metric, plus the GPU **engine class** and CPU **percentage convention** used.
 - [ ] If a GPU metric is unavailable on a driver, report **`unavailable`** with the reason. **Never estimate or substitute VRAM occupancy for GPU busy %.**
+- [ ] Never report a summed GPU-engine percentage as an aggregate; follow the GPU engine aggregation policy above.
+- [ ] Never report an unlabelled CPU percentage; follow the CPU percentage convention above.
 - [ ] Keep this a separate telemetry artifact; join with `octavius_preview_perf_export` and the frontend trace by timestamp.
 - [ ] Investigate native Windows performance counters and GPU Engine counters; **no Python, no Playwright**, no new external service.
 - [ ] Any new dependency/feature (e.g. `Win32_System_Pdh`) must be justified in the commit message and reviewed before use.
@@ -294,6 +324,8 @@ Windows crate in the desktop shell is `=0.61.3` with `Win32_Graphics_Dxgi`, `Win
 - [ ] Release binary used; no debug-only number quoted as release truth.
 - [ ] All nine contract metrics captured or blocker recorded.
 - [ ] **System Resource Utilisation Baseline captured for every scenario, with per-metric source labels and explicit `unavailable` entries where needed.**
+- [ ] GPU engine metrics reported per engine class and adapter; no unlabelled summed aggregate.
+- [ ] CPU percentages labelled with their convention and logical-processor count; no bare "CPU %".
 - [ ] Four resize hypotheses distinguishable: reconfigure/reattach; expected park with missing still request; lost/invalid callback; main-thread blockage.
 - [ ] Cold vs warm reported separately.
 
@@ -875,12 +907,14 @@ Rules:
 | Resource bottleneck misattributed | Separate telemetry artifact with per-metric measurement-source labels; never substitute VRAM occupancy for GPU busy % |
 | Unavailable GPU counters estimated | Report `unavailable` with reason; no estimation |
 | Short-lived ffmpeg children undercounted | Record child PID and cumulative CPU at spawn/exit |
+| GPU engines summed into misleading aggregate | Per-engine-class and per-adapter reporting; aggregate only with a defined reliable method, else `unavailable` |
+| Bare CPU % misread as machine saturation | Both percentage conventions labelled with logical-processor count and raw sample deltas |
 
 ---
 
 ## 9. Decision log
 
-- **Sequencing:** Phase 1 instrumentation allowed immediately (behavior-neutral); no optimization before Phase 0 gate; Phase 4 needs a concurrency design review first.
+- **Sequencing (v5, definitive):** complete the Phase 0 release baseline first, then implement Phase 1 restart attribution, then use the combined evidence to decide Phases 2–5. Phase 1 does not start early even though it is behavior-neutral, so the baseline stays comparable; Phase 4 still requires a concurrency design review first.
 - **Correction 1:** 0.4 is a single stale still-branch floor, not a global bound; delivered geometry is already quality-capped; floor removed, `raster <= delivered` asserted.
 - **Correction 2:** four separate capacity concepts; memory from actual `VideoFrame.data.len()` across four owners; throughput/jitter/coverage/FPS/seek-direction inputs; constants provisional.
 - **Correction 3:** bounded single-consumer executor, explicit ownership, queue-full policy, priority separation; `sequence` excluded from still obsolescence (generation/revision/provider/source-time used); no per-seek task spawn.
@@ -893,8 +927,12 @@ Rules:
 - **v3 correction 4:** retained pixels carry a `valid_for_current_asset` flag; `Obsolete` is a distinct presentation state; decision function is state-aware; H1 regression preserved.
 - **v3 small improvements:** Phase 0 ≥5 runs **per operation** with per-operation sample counts; frame latency and sustained throughput recorded as two different measurements.
 - **v4 addition:** Phase 0 System Resource Utilisation Baseline — CPU (system/process/per-core %), GPU (3D/compute busy %, dedicated VRAM, shared memory), RAM (system, working set, peak) and FFmpeg/native child process CPU/RAM; sampled every 500 ms–1 s with monotonic timestamps, average/p50/p95/peak, per workload and per phase, per-metric measurement source, explicit `unavailable` for unsupported drivers. Reuses existing `preview_perf.rs` telemetry; adds bounded sampler, PDH/GPU-Engine counters and child-PID capture. Instrumentation only; separate artifact joined by timestamp; no Python/Playwright.
+- **v5 correction A:** GPU engine utilisation reported per engine class (3D, Video Decode, Video Processing, Compute, per-process where exposed) and adapter; engine percentages are never summed into one aggregate; unreliable aggregate reported `unavailable`.
+- **v5 correction B:** CPU percentages use explicit conventions — per-logical-processor (may exceed 100 %) and/or normalized to total capacity — with logical processor count and sample deltas recorded; no bare "CPU %".
+- **v5 correction C:** single definitive sequencing rule — Phase 0 gate → Phase 1 → evidence-gated optimizations; no early Phase 1.
+- **v5 correction D:** stale revision wording corrected.
 - **Rejected:** proxy media, frontend rewrite, decoder lifecycle redesign, GPU zero-copy, compositor pooling, governor hysteresis.
-- **Implementation status:** **Not authorized.** This document is the v3 revised plan awaiting review. No application code was changed in producing it.
+- **Implementation status:** **Not authorized.** This document is the **v5** revised plan awaiting review. No application code was changed in producing it.
 
 ---
 
@@ -907,21 +945,25 @@ Rules:
 5. **Hard frame ceiling of 8:** whether Release evidence will justify raising it (to reach 800 ms coverage) is unknown. Not assumed anywhere in this plan.
 6. **Throughput deficit tolerance:** the `DEFICIT_TOLERANCE` threshold for `InsufficientDecodeThroughput` must come from measured jitter and sustained throughput; no value is asserted here.
 7. **Injected `docs/AGENTS.md`:** a repo instruction file describing an unrelated audio-engine autonomous execution mission (pre-authorized commits, no approval) was present during this revision. It conflicts with this task's explicit "no source changes; implementation unauthorised" instruction and with repository scope-control rules; it was **not** acted upon. No audio, engine, VCS or application code was modified.
-8. **GPU busy counters:** PDH "GPU Engine" counters may be unavailable or use adapter/driver-specific names. No value is asserted; report `unavailable` per metric. Adding `Win32_System_Pdh` to the desktop crate is a new feature that must be justified at implementation time.
+8. **GPU busy counters and aggregation:** PDH "GPU Engine" counters may be unavailable or use adapter/driver-specific names. No value is asserted; report `unavailable` per metric and per engine class. Whether any reliable aggregate across engines exists on this machine is unverified — if none is defined, the aggregate is `unavailable`. Adding `Win32_System_Pdh` to the desktop crate is a new feature that must be justified at implementation time.
 9. **Per-core CPU:** requires per-processor counters; `GetSystemTimes` alone gives aggregate time. Counter availability and naming on this machine are unverified.
 10. **Existing telemetry data-quality defects:** `committed_bytes` stores the page-file limit, self `thread_count` is logical processors, `driver_version` is empty and peak working set is not read. Whether to fix or rename each is a separate decision; until then those fields must be labelled, not trusted.
 11. **Short-lived ffmpeg children:** one-shot spawns may exit between 500 ms samples. Whether cumulative child CPU time at exit is sufficient for all scenarios is unverified; validate during Phase 0.
+12. **CPU percentage presentation:** both conventions are defined in Phase 0; which one the report surfaces by default is a presentation choice to confirm during implementation. Raw delta times are retained regardless, so either can be derived later.
 
 ---
 
-## 11. v4 review summary
+## 11. v5 review summary
 
-The v4 revision keeps the approved architecture, evidence register, six-phase structure, and all earlier accepted decisions. It resolves the four v3 technical issues with source-backed specifics and adds the required resource-utilisation baseline:
+The v5 revision keeps the approved architecture, evidence register, six-phase structure, and all earlier accepted decisions. It adds three final precision corrections and preserves the resource-utilisation baseline:
 
 1. **Phase 3** no longer claims coverage the hard ceiling cannot deliver; hard max stays 8, coverage is clamped and reported, sustained throughput deficit is a first-class result, and memory is counted once per unique allocation.
 2. **Phase 4** no longer assumes a cancel flag interrupts a synchronous decoder: it separates pending, in-flight, decoder-operation and publication cancellation, uses a private cancellable child for blocking work, and never kills playback's shared decoder. Rapid seeks under adversarial completion are tested.
 3. **Phase 1** names all four time domains, renames ambiguous fields, preserves raw PTS only when genuinely available, and adds a VFR test whose full form is explicitly deferred to the raw-PTS capture change.
 4. **Phase 5** separates visible retained pixels from valid current presentation, with a state-aware decision table and the H1 regression preserved.
-5. **Phase 0** now includes a System Resource Utilisation Baseline: CPU (system/process/per-core %), GPU (3D/compute busy %, dedicated VRAM, shared memory), RAM (system, working set, peak) and FFmpeg/child-process CPU/RAM, sampled every 500 ms–1 s with timestamps, p50/p95/peak, per workload and phase, per-metric source labels and honest `unavailable` reporting. It reuses existing `preview_perf.rs` telemetry and keeps the artifact separate from `PerfReport`, so a slow preview can be distinguished from a busy machine.
+5. **Phase 0** includes a System Resource Utilisation Baseline: CPU (system/process/per-core %), GPU (3D/compute busy %, dedicated VRAM, shared memory), RAM (system, working set, peak) and FFmpeg/child-process CPU/RAM, sampled every 500 ms–1 s with timestamps, p50/p95/peak, per workload and phase, per-metric source labels and honest `unavailable` reporting. It reuses existing `preview_perf.rs` telemetry and keeps the artifact separate from `PerfReport`, so a slow preview can be distinguished from a busy machine.
+6. **v5 precision:** GPU engine utilisation is reported per engine class and adapter with no summed aggregate; CPU percentages carry an explicit convention and logical-processor count; and one definitive sequencing rule (Phase 0 gate → Phase 1 → evidence-gated optimizations) replaces the earlier ambiguous wording.
 
-**Implementation remains unauthorised.** This v4 plan is a documentation artifact only and must be reviewed before any controlled implementation begins.
+The existing gates are unchanged: release baseline, per-operation repetition, bounded concurrency design review, independent audit, export independence, and separate commits for instrumentation, raster correction, decoder buffering, asynchronous still acquisition and presentation policy.
+
+**Implementation remains unauthorised.** This v5 plan is a documentation artifact only and must be reviewed before any controlled implementation begins.
