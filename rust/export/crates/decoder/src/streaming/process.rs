@@ -60,7 +60,11 @@ impl StreamingVideoProvider {
     /// the legacy, consumer-less window.
     pub(crate) fn spawn_stream(&self, seek_ms: f64, consumer: &str) -> Result<Stream> {
         let ffmpeg = find_ffmpeg()?;
-        let (stream_w, stream_h) = crate::preview_stream_dimensions(self.width, self.height);
+        let (stream_w, stream_h) = crate::preview_stream_dimensions_with(
+            self.width,
+            self.height,
+            *self.decode_config.lock().unwrap(),
+        );
         let seek_sec = (seek_ms / 1000.0).max(0.0);
         let mut cmd = StdCommand::new(&ffmpeg);
         crate::ffmpeg::no_window::no_window(&mut cmd);

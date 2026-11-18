@@ -722,6 +722,23 @@ impl AppState {
         }
     }
 
+    /// Apply a typed decode configuration to every provider in a snapshot.
+    /// Live passes its governed raster edge; stills pass Full. No process
+    /// environment is mutated, so concurrent operations cannot overwrite each
+    /// other's decode resolution. Once a stream is open its dimensions are
+    /// fixed; only future streams observe the new value.
+    pub(crate) fn apply_decode_config(
+        providers: &std::collections::HashMap<
+            String,
+            std::sync::Arc<dyn ner_decoder::FrameProvider>,
+        >,
+        config: ner_decoder::PreviewDecodeConfig,
+    ) {
+        for provider in providers.values() {
+            provider.set_decode_config(config);
+        }
+    }
+
     /// True when no explicit transition (transport, seek-cancel, project
     /// replacement) has superseded `generation`.
     /// Content-edit revision moves do NOT obsolete the render: the still

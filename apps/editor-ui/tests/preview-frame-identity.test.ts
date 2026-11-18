@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+	clearPreviewAuthority,
 	PreviewContextKind,
 	evaluateFrame,
 	exitHistoricalPreviewContext,
@@ -144,6 +145,17 @@ test("exiting historical preview rejects queued pre-history live frames (audit D
 	exitHistoricalPreviewContext();
 	assert.equal(evaluateFrame(frame({ sequence: 1 })), false);
 	assert.equal(evaluateFrame(frame({ sequence: 2 })), true);
+});
+
+test("detach invalidates authority and a fresh attach starts a new context", () => {
+	setActiveBinding(liveBinding({ context_id: 10 }));
+	assert.equal(evaluateFrame(frame({ context_id: 10 })), true);
+	clearPreviewAuthority();
+	assert.equal(evaluateFrame(frame({ context_id: 10, sequence: 2 })), false);
+	// Reattachment receives a fresh context id from Rust; the old one stays dead.
+	setActiveBinding(liveBinding({ context_id: 11 }));
+	assert.equal(evaluateFrame(frame({ context_id: 10, sequence: 3 })), false);
+	assert.equal(evaluateFrame(frame({ context_id: 11 })), true);
 });
 
 test("liveness expires after a window with no successful presentation", async () => {

@@ -32,7 +32,16 @@ Verification: preview-pipeline targeted tests 61/61; historical transport 4/4; f
 
 ## Step 5 — Stream lifecycle and decoder configuration
 
-Status: pending.
+Status: Implemented · Tested · Independently audited · Remediated · Accepted.
+
+Commit: `fix(preview): harden stream lifecycle and decoder ownership`.
+
+Main changes:
+- Canvas teardown detaches the native channel and clears frontend authority; shutdown detaches the stream and ends historical sessions.
+- `FrameStream` keeps one channel lock across send, so an old attachment cannot replace a newer one; fresh context ids per attach and stale-frame rejection retained.
+- Process-global `OCTAVIUS_PREVIEW_MAX_EDGE` writes removed. `PreviewDecodeConfig` is a typed value captured once from the environment for the default, and each provider carries an immutable snapshot. `FrameProvider::set_decode_config` lets live apply its governed raster edge and stills apply Full (`u32::MAX`) per operation; only future streams observe changes.
+
+Verification: decoder typed-config test 1/1; detach authority test deterministic; full shell library 1084 passed, 0 failed, 1 ignored; editor UI 3595 passed. Two pre-existing `ner-decoder` child-kill test failures (`bounded_runner_*`, ~29 s timeouts) reproduced independently and unrelated. Audit: no BLOCKER/HIGH/MEDIUM findings after remediation.
 
 ## Step 6 — Playback diagnostics and analysis synchronisation
 

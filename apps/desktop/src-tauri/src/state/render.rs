@@ -229,6 +229,12 @@ impl AppState {
             "preview snapshot unavailable: no render state has been built yet".to_string()
         })?;
         let snapshot_us = snapshot_t0.elapsed().as_micros() as u64;
+        // Paused inspection renders at Full quality: the typed config removes
+        // the decode clamp for future streams without mutating global state.
+        AppState::apply_decode_config(
+            &snapshot.providers,
+            ner_decoder::PreviewDecodeConfig::with_edge(u32::MAX),
+        );
         if !self.render_generation_is_current(generation) {
             tracing::info!(
                 target: "native_preview",
@@ -314,15 +320,9 @@ impl AppState {
         // behavior to before. Export is untouched (separate 1.0 call site).
         let (canvas_w, canvas_h) = select_canvas(&snapshot.project);
         let raster_scale = still_raster_scale(raster_reason, width, height, canvas_w, canvas_h);
-        // Publish the decode ceiling for this still: the streaming decoder
-        // clamps to OCTAVIUS_PREVIEW_MAX_EDGE (read at stream open), so a
-        // Half-flux scrub/seek decode stays cheap; Full stills re-open at the
-        // full edge because the clamp is rewritten on the next spawn.
-        {
-            let (sw, sh) = octavius_playback::scene::raster_size(canvas_w, canvas_h, raster_scale);
-            let decode_edge = (sw.max(sh)).max(16);
-            std::env::set_var("OCTAVIUS_PREVIEW_MAX_EDGE", decode_edge.to_string());
-        }
+        // Decode resolution is carried by the typed PreviewDecodeConfig
+        // applied to this snapshot's providers below (Full edge for stills).
+        // No process-global environment state is written here.
         let output = {
             let mut paused_ctx = self.paused_preview_context.lock();
             // Same matte resolution as live playback and export: a scrub or

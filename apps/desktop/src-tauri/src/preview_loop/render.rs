@@ -374,17 +374,10 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
             .preview_raster_scale_milli
             .store((raster_scale * 1000.0).round() as u32, Ordering::Release);
         // Publish the DECODE ceiling for this tick: the streaming decoder
-        // clamps its output to `OCTAVIUS_PREVIEW_MAX_EDGE` (read at every
-        // stream open), so clamping it to the live raster keeps decode cost
-        // tied to what the monitor can show — a 4K canvas at Half+governor
-        // decodes at <= governor raster instead of 1920-wide. Costs nothing
-        // when the raster is already the clamp (<= 1920 default).
-        let decode_edge = (raster_w.max(raster_h)).max(16);
-        // SAFETY-free, benign cross-thread race: env is process-global and
-        // the decoder reads it after this point; worst case one stream
-        // opens at the previous edge, which is valid (same pixels, other
-        // size). Setting it per tick makes the mapping exact.
-        std::env::set_var("OCTAVIUS_PREVIEW_MAX_EDGE", decode_edge.to_string());
+        // Decode edge is a typed, immutable property of each decoder opened by
+        // the media provider cache. The live raster still informs the render
+        // graph; it is no longer expressed by mutating a process-global
+        // environment variable that still renders could overwrite.
         let budget = preview_pipeline::frame_deadline_rate(rate);
         let cancel = state.live_cancel_flag();
         next_tick = loop_t0 + budget;
@@ -787,6 +780,14 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         let (rendered, timing) = match fast_presented {
             Some(done) => done,
             None => {
+                // Typed per-operation decode configuration: the live raster
+                // edge is carried as a value, never written to process-global
+                // environment state that still renders could overwrite.
+                let decode_edge = (raster_w.max(raster_h)).max(16);
+                AppState::apply_decode_config(
+                    &snapshot_arc.providers,
+                    ner_decoder::PreviewDecodeConfig::with_edge(decode_edge),
+                );
                 // Cancellation is owned by THIS operation's token and passed
                 // to the cancellable renderer. It is deliberately NOT injected
                 // into the snapshot's shared providers: those Arcs are also

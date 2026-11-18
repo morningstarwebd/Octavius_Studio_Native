@@ -127,6 +127,14 @@ export function setHistoricalPreviewContext(contextId: number): void {
 }
 
 /** Restore the live context after a historical preview exits. */
+/** Detach invalidates all frame authority until a new attach binding arrives. */
+export function clearPreviewAuthority(): void {
+  active = null;
+  observed = null;
+  liveBinding = null;
+  liveObserved = null;
+}
+
 export function exitHistoricalPreviewContext(): void {
   if (liveBinding) {
     // `setActiveBinding` resets liveObserved, so capture it first.

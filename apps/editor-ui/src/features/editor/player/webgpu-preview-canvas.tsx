@@ -63,6 +63,7 @@ import {
 	noteFramePresented,
 	setActiveBinding,
 	setHistoricalPreviewContext,
+	clearPreviewAuthority,
 	type FrameIdentity,
 	type PreviewStreamBinding,
 } from "./preview-context";
@@ -167,6 +168,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 	};
 	const rendererRef = useRef<BlitRenderer | null>(null);
 	const frameHandler = useRef<(() => void) | null>(null);
+	const detachHandler = useRef<(() => void) | null>(null);
 	/** Guards against a stale retry installing a dead context after a newer init. */
 	const initEpoch = useRef(0);
 
@@ -241,6 +243,9 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 					setWebGPUPreviewStatus("failed", "Tauri bridge unavailable");
 					return;
 				}
+				detachHandler.current = () => {
+					void internals.invoke("octavius_preview_detach_stream", {});
+				};
 
 				const onFrame = (data: unknown) => {
 					const envelope = data as { message?: unknown } | null;
@@ -324,6 +329,11 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 			resizeObserver?.disconnect();
 			frameHandler.current?.();
 			frameHandler.current = null;
+			// Detach the native channel and drop authority so late frames from
+			// this attachment cannot be admitted by a remounted canvas.
+			detachHandler.current?.();
+			detachHandler.current = null;
+			clearPreviewAuthority();
 			rendererRef.current?.destroy();
 			rendererRef.current = null;
 			void initPromise;
