@@ -1,40 +1,54 @@
 # Octavius Studio — Preview Repair Implementation Plan
 
-**Status:** Approved with corrections. Planning artifact only — no source code has been changed by this document.
-**Baseline HEAD at writing:** `4045c02b9` (working tree clean, branch `fix/preview-and-performance-issues`).
-**Supersedes:** the feature-oriented proposals for proxy media, decoder-lifecycle rebuild, frontend transport rewrite, and GPU zero-copy. Those are explicitly **rejected as part of this repair** (§3).
+**Status:** Architecture approved; implementation **not yet authorised**. Revised in place (v2) after the second review — five mandatory corrections applied, plus the additional corrections on serialization, identity, counters, and the smooth-playback acceptance contract.
+**Baseline HEAD at revision:** `2c0572980` (working tree clean, branch `fix/preview-and-performance-issues`).
+**Scope:** planning artifact only. No source code has been changed by this document.
+**Supersedes:** proxy media, decoder-lifecycle rebuild, frontend transport rewrite, GPU zero-copy proposals.
 **Companion evidence:** `PERFORMANCE_BASELINE_MEASURED_REPORT.md`, `RUNTIME_720P_PANEL_RESIZE_OBSERVATION.md`, `PACKAGING_BUILD_HANDOFF.md`.
+
+### Revision log (v2)
+
+| Correction | Section where resolved |
+|---|---|
+| 1. Phase 2 raster-scale contradiction (`MIN_RASTER_SCALE=0.4`) | Phase 2 → "Resolution of the 0.4 contradiction" |
+| 2. Phase 3 capacity/memory model inconsistency | Phase 3 → "Four distinct capacity concepts" |
+| 3. Phase 4 bounded executor + concurrency ownership undefined | Phase 4 → "Bounded still-acquisition executor — design prerequisite" |
+| 4. Inspect quality not actually defined (1920 decode cap) | Phase 2 → "Three explicit quality levels" |
+| 5. Phase 5 empty-monitor + deadline semantics | Phase 5 → "Four monitor states", "Deadline semantics" |
+| SourceTick VFR/timebase, InitialCreation separation, serde defaults | Phase 1 |
+| Export equivalence vs byte-identical, unique-identity FPS, separate counters, smooth-playback contract | §4, §4a, §4b |
+| Don't merge Phases 2/3/4 into one commit | §5 |
 
 ---
 
 ## 0. How to read this document / evidence states
 
-Every statement in this plan is labelled with one of the repository's eight evidence states:
+Every statement is labelled with one of the repository's eight evidence states:
 
 `Implemented · Unit-tested · Contract-tested · Integration-tested · E2E-tested · Independently audited · Deferred · Not implemented`
 
 At the time of writing:
 
-- All **runtime symptom numbers** below are **measured** but from `profile=debug` with the Stage A–D sampling rings **disabled**.
+- All **runtime symptom numbers** are **measured** but from `profile=debug` with Stage A–D rings **disabled**.
 - All **source conclusions** are **source-inspected** only.
 - **No fix in Phases 1–5 is implemented, unit-tested, integration-tested, or audited.**
-- The release artifact is **built** and smoke-launched, but the packaged acceptance matrix has **not** been run with sampling enabled.
+- The release artifact is **built** and smoke-launched; the packaged acceptance matrix has **not** been run with sampling enabled.
 
-Rule that resolves the sequencing inconsistency raised in review:
+Sequencing rule (resolves the earlier inconsistency):
 
-> **Phase 1 is instrumentation-only and may be implemented immediately because it changes no playback behavior. No performance optimization (Phases 2–5) may begin before the Phase 0 release baseline exists and passes its gate.**
+> **Phase 1 is instrumentation-only and may be implemented immediately because it changes no playback behavior. No performance optimization (Phases 2–5) may begin before the Phase 0 release baseline exists and passes its gate. Phase 4 additionally requires an approved concurrency design specification before coding.**
 
 ---
 
 ## 1. Correctness guardrails (non-negotiable)
 
 1. Preserve the current working implementation. No speculative rewrites.
-2. Preserve export independence. Export builds its own `AssetStore`/provider map from original media (`rust/export/crates/runtime/src/job.rs:428-452`, `provider_map.rs:1-26`); it has zero references to preview caches/scheduler/sink. No change in this plan may alter that.
+2. Preserve export independence. Export builds its own `AssetStore`/provider map from original media (`rust/export/crates/runtime/src/job.rs:428-452`, `provider_map.rs:1-26`); zero references to preview caches/scheduler/sink. No change in this plan may alter that.
 3. Preserve architecture: one HTML canvas, ORPV v2 `FrameStream`, WebGPU primary/WebGL2 fallback, existing Rust compositor/effects/masks/transitions/export.
-4. No per-frame synchronous hot-path logging. Reuse bounded rings/counters only (`perf.rs`, `perf_import.rs`, `perf_decoder.rs`, `preview_diag.rs`, `preview_edit_trace.rs`, `presentation-trace.ts`). Do not add a parallel diagnostics architecture.
+4. No per-frame synchronous hot-path logging. Reuse bounded rings/counters (`perf.rs`, `perf_import.rs`, `perf_decoder.rs`, `preview_diag.rs`, `preview_edit_trace.rs`, `presentation-trace.ts`). No parallel diagnostics architecture.
 5. No behavior change from instrumentation. Phase 1 must leave restart counts, timing and delivery identical.
 6. One logical change per commit. Tiered verification: `cargo check` → targeted test binary → affected crate suite → workspace at acceptance → independent audit.
-7. Files stay ≤320 lines (hard limit >400). One module = one responsibility.
+7. Files ≤320 lines; one responsibility per module.
 8. No push, PR, or merge without explicit approval. All commits stay local.
 9. Never trade correctness for speed. Never clear the last valid frame to make a state transition "clean".
 
@@ -42,59 +56,52 @@ Rule that resolves the sequencing inconsistency raised in review:
 
 ## 2. Confirmed evidence register — the errors we are having
 
-All numbers are verbatim from logs. Build is **dev shell / `profile=debug`** unless stated.
+All numbers verbatim from logs. **Dev shell / `profile=debug`** unless stated.
 
 | ID | Symptom | Measured evidence | Source mechanism | Status |
 |---|---|---|---|---|
-| E1 | No preview 1–2 s after import | `fetch_us=2,833,497 / 4,206,679 / 2,239,168 µs`, tagged `PAUSED still (a blocking decode is expected here)` | `get_frame` is synchronous (`decoder/src/types.rs:428-441`); one-shot ffmpeg spawn per miss (`video_provider.rs:450-469,501-506`); synchronous poll loop (`ffmpeg.rs:75-92`) | Unresolved → Phases 1, 4 |
-| E2 | First play stalls 4–7 s then runs at lower FPS | `play armed 16:42:03.84` → `fetch_us=4,206,679`; tick intervals 91–301 ms vs 40 ms budget | Cold still fetch on generation change; live path then underruns | Unresolved → Phases 1, 3, 4 |
+| E1 | No preview 1–2 s after import | `fetch_us=2,833,497 / 4,206,679 / 2,239,168 µs`, tagged `PAUSED still (a blocking decode is expected here)` | `get_frame` is synchronous (`decoder/src/types.rs:428-441`); one-shot ffmpeg spawn per miss (`video_provider.rs:450-469,501-506`); synchronous poll (`ffmpeg.rs:75-92`) | Unresolved → Phases 1, 4 |
+| E2 | First play stalls 4–7 s then low FPS | `play armed 16:42:03.84` → `fetch_us=4,206,679`; tick intervals 91–301 ms vs 40 ms budget | Cold still fetch on generation change; live path then underruns | Unresolved → Phases 1, 3, 4 |
 | E3 | Play/pause repeat → 4–5 s nothing, black screen | Repeated `held-underrun`, `video.stream-stall-no-arrival silent_ms≈750` | `provider.rs:474-491`, `preview_loop/render.rs:880-913` | Unresolved → Phases 1, 3, 5 |
-| E4 | Seek / ruler click → black screen | `fetch_us=1,899,483 / 1,760,500 µs`, supersession `req=17 … superseded post-render` | Cold blocking still; supersession discards in-flight work (`render.rs:1063-1088`) | Unresolved → Phases 1, 2, 4, 5 |
+| E4 | Seek / ruler click → black screen | `fetch_us=1,899,483 / 1,760,500 µs`; `req=17 … superseded post-render` | Cold blocking still; supersession (`render.rs:1063-1088`) | Unresolved → Phases 1, 2, 4, 5 |
 | E5 | Second 720×1280 clip jittery/laggy | Frames published `720x1280 age=509ms / 996ms`; `arrived=21 delivered=21`, no errors | Timing, not transport failure | Unresolved → Phases 0, 3, 5 |
-| E6 | Panel expand + play/pause → lag increases, then no preview | Long tasks `count=18–25`, `totalMs=2916/4223/3322/2524`; `preview_config resize 252x449`; `workerState=waiting`, `workerMsSinceProgress=5518`, `ringDepth=1`, `streamSent=0` | **Frontend main thread** + possible worker park; code already throttles playhead (`live-playhead.ts:36-47,57-71`) | Unresolved → Phase 0 attribution + Phase 5 |
-| E7 | 21× `Couldn't find callback id` warnings at play/pause and resize | Clustered at 00:21:30 and 00:21:49 | Documented Tauri `core.js` reload artifact; 60 s invoke bound + generation fencing already exist (`native-invoke.ts:14-21,67-90`) | Symptom to correlate, not proven defect |
+| E6 | Panel expand + play/pause → lag increases, then no preview | Long tasks `count=18–25`, `totalMs=2916/4223/3322/2524`; `preview_config resize 252x449`; `workerState=waiting`, `workerMsSinceProgress=5518`, `ringDepth=1`, `streamSent=0` | **Frontend main thread** + possible worker park; throttling already exists (`live-playhead.ts:36-47,57-71`) | Unresolved → Phase 0 attribution + Phase 5 |
+| E7 | 21× `Couldn't find callback id` warnings at play/pause and resize | Clustered at 00:21:30 and 00:21:49 | Documented Tauri `core.js` reload artifact; 60 s invoke bound + generation fencing exist (`native-invoke.ts:14-21,67-90`) | Symptom to correlate, not proven defect |
 | E8 | 1920 cap does not reduce still cost | Decode `1920x1080 bytes=8,294,400`; raster `3840x2160 rgba_bytes=33,177,600` | Cap on decode edge only (`state/render.rs:236-241`); still raster hardwired Full (`state/core.rs:873-876`) | **Confirmed defect** → Phase 2 |
 | E9 | Repeated decoder restarts | `restarts=2,3,4,6,7,9` in ~10 s | Single `AtomicU64` with no cause (`streaming/types.rs:231`, `process.rs:177-187`) | Unattributed → Phase 1 |
 | E10 | Live frames published at render rate, not 40 ms cadence | `outcome="published"` at 170–300 ms intervals | No deadline drop by deliberate choice (`preview_loop/render.rs:1090-1102`) | Investigate → Phase 5 |
-| — | `present_interval_ms` ~1000–1600 ms (one 66115 ms) | Log throttle, **not** a frame-presentation gap | Once-per-second presentation log | Already understood; must never be used as latency |
+| — | `present_interval_ms` ~1000–1600 ms (one 66115 ms) | Log throttle, **not** a frame-presentation gap | Once-per-second presentation log | Already understood; never use as latency |
 
 ### Retracted / resolved false leads (do not reopen)
 
 | Item | Resolution |
 |---|---|
-| "240 ms time-mapping mismatch" | Retracted; time mapping is correct. |
-| "Copy/hash algorithm is the import bottleneck" | `DEFER`: hash+copy 22,076 µs ≈1.8 % of 1.22 s cold import; ffprobe ≈98 %. |
-| "Debug compositor `comp=118–167 ms` is release truth" | Retracted: release truth composite ≈4.2 ms; diag-on inflates to ≈21 ms. |
+| "240 ms time-mapping mismatch" | Retracted; time mapping correct. |
+| "Copy/hash is the import bottleneck" | `DEFER`: 22,076 µs ≈1.8 % of 1.22 s cold import; ffprobe ≈98 %. |
+| "Debug compositor `comp=118–167 ms` is release truth" | Retracted: release truth ≈4.2 ms; diag-on inflates to ≈21 ms. |
 | "4K source absent" | Resolved: 3840×2160@25 fps, 43.8 s located and imported. |
-| "Persistent decoder must be built" | Existing streaming provider already keeps ffmpeg alive (`streaming/process.rs:61-64,121-139,167-169`). |
-| "Frame cache must be built" | Already exists (frame cache, snapshot cache, segment cache, FastPathCache — §3). |
-| "Playback-quality UI must be built" | Exists as Perf/Balanced/Quality/Full caps (`preview-quality.ts:37-45`); effect on **still raster** is the gap. |
+| "Persistent decoder must be built" | Already exists (`streaming/process.rs:61-64,121-139,167-169`). |
+| "Frame cache must be built" | Already exists (§3). |
+| "Playback-quality UI must be built" | Exists as Perf/Balanced/Quality/Full caps (`preview-quality.ts:37-45`); still-raster effect is the gap. |
 | "Frontend transport/React rewrite needed" | Refuted by source: ref-based playhead, 100 ms throttle, gated logging (§3). |
 
 ---
 
 ## 3. Verified existing infrastructure (do not duplicate)
 
-| Capability | Evidence | Consequence for this repair |
+| Capability | Evidence | Consequence |
 |---|---|---|
 | Persistent streaming decoder | `decoder/src/streaming/process.rs:61-64,121-139,167-169`; max 2 windows (`types.rs:321-324`) | Do not rebuild decoder lifecycle. |
-| Bounded prefetch, 8 frames | `decoder/src/streaming/types.rs:11-13`; backpressure condvar `process.rs:297-305` | Tune by coverage/memory, not a blind frame-count increase (Phase 3). |
-| Frame-index caches | one-shot `DEFAULT_CACHE_SIZE=32` (`video_provider.rs:22-23,67`); GPU last-good LRU 8 / 256 MB (`gpu/src/resource_budget.rs:26,32`) | Reuse; do not add a new cache system. |
-| Render caches (4 layers) | RGBA frame cache (`octavius-playback/src/frame_cache.rs:60-84,135,331-336`); snapshot cache stale-while-revalidate (`preview_pipeline/snapshot.rs:171-180,199-205,307-309`); segment cache with `dependency_hash` (`preview_render/worker.rs:236-266`); `FastPathCache` (`preview_loop/render.rs:224-234`) | Invalidation stays as-is; no DAG rewrite. |
-| Quality controls | `PreviewQuality` Full/Half/Quarter (`preview_pipeline/settings.rs:14-42`); UI caps 960/1280/1920/null (`player/preview-quality.ts:37-45`, `scene/preview-quality-control.tsx:3-10`); governor ladder `[1.0,0.75,0.55,0.4]` (`preview_loop/governor.rs:3-9`) | Phase 2 makes these affect still raster. |
-| Clock + pacing | 8 ms desired-frame publish (`playback_clock.rs:33-53,150-158,274`); audio-master 20 ms drift (`playback_clock.rs:389-405`); newest-wins ring cap 4/max 8 (`preview_pipeline/ring.rs:7-15`) | Phase 5 completes policy, does not rebuild scheduler. |
-| Frontend throttling/retention | 100 ms store throttle + `skipPlayhead` (`live-playhead.ts:36-47,57-71`, `store.ts:209-241,333-345`); gated logs (`preview-diag.ts:74-84,98-111`); last frame retained, resize redraws (`webgpu-preview-canvas.tsx:239-244`; `preview-blit-renderers.ts:446-454`) | No React rewrite; Phase 5 only makes retention observable. |
-| Instrumentation | `perf.rs` (4096-frame ring, 12 stages, verdict classifier), `perf_import.rs` (512), `perf_decoder.rs` (1024), `preview_diag.rs` (256 events), `preview_edit_trace.rs`, `presentation-trace.ts` (512, 5 events) | All new metrics must be added here. |
-| Export independence | `runtime/src/job.rs:428-452`, `provider_map.rs:1-26`, `validate.rs:197-219` | Verify unchanged at every acceptance gate. |
+| Bounded prefetch, 8 frames | `decoder/src/streaming/types.rs:11-13`; backpressure condvar `process.rs:297-305` | Tune by coverage/memory (Phase 3), not blind frame count. |
+| Frame-index caches | one-shot `DEFAULT_CACHE_SIZE=32` (`video_provider.rs:22-23,67`); GPU last-good LRU 8 / 256 MB (`gpu/src/resource_budget.rs:26,32`) | Reuse; no new cache system. |
+| Render caches (4 layers) | RGBA frame cache (`octavius-playback/src/frame_cache.rs:60-84,135,331-336`); snapshot cache stale-while-revalidate (`preview_pipeline/snapshot.rs:171-180,199-205,307-309`); segment cache with `dependency_hash` (`preview_render/worker.rs:236-266`); `FastPathCache` (`preview_loop/render.rs:224-234`) | Invalidation unchanged; no DAG rewrite. |
+| Quality controls | `PreviewQuality` Full/Half/Quarter (`preview_pipeline/settings.rs:14-42`); UI caps 960/1280/1920/null (`preview-quality.ts:37-45`); governor ladder `[1.0,0.75,0.55,0.4]` (`governor.rs:9`) | Phase 2 makes these affect still raster. |
+| Clock + pacing | 8 ms desired-frame publish (`playback_clock.rs:33-53,150-158,274`); audio-master 20 ms drift (`playback_clock.rs:389-405`); newest-wins ring cap 4/max 8 (`preview_pipeline/ring.rs:7-15`) | Phase 5 completes policy, not scheduler. |
+| Frontend throttling/retention | 100 ms store throttle + `skipPlayhead` (`live-playhead.ts:36-47,57-71`, `store.ts:209-241,333-345`); gated logs (`preview-diag.ts:74-84,98-111`); last frame retained, resize redraws (`webgpu-preview-canvas.tsx:239-244`; `preview-blit-renderers.ts:446-454`) | No React rewrite; Phase 5 makes retention observable. |
+| Instrumentation | `perf.rs` (4096-frame ring, 12 stages, verdict classifier), `perf_import.rs` (512), `perf_decoder.rs` (1024), `preview_diag.rs` (256 events), `preview_edit_trace.rs`, `presentation-trace.ts` (512, 5 events) | All new metrics added here. |
+| Export independence | `runtime/src/job.rs:428-452`, `provider_map.rs:1-26`, `validate.rs:197-219` | Verify at every acceptance gate. |
 
-### Explicit non-goals for this repair
-
-- Proxy media engine (TS generator deleted as dead code: `DEAD_CODE_REMOVAL_REPORT.md:49`; no model fields: `PHASE_3_ITEM_12_IMPLEMENTATION_REPORT.md:16-17`).
-- GPU-resident / zero-copy (documented infeasible on wgpu 0.19 safe API + WebView2: `PREVIEW_PHASE3_GPU_RESIDENT_REPORT.md:3-4,22-38,46-57,94`).
-- Frontend transport/React state rewrite.
-- Decoder lifecycle redesign.
-- Compositor pooling/single-submit, governor hysteresis.
-- Any change to export, timeline FPS, project data, or VCS state.
+**Non-goals:** proxy media engine (TS generator deleted as dead code: `DEAD_CODE_REMOVAL_REPORT.md:49`; no model fields: `PHASE_3_ITEM_12_IMPLEMENTATION_REPORT.md:16-17`); GPU-resident/zero-copy (documented infeasible on wgpu 0.19 safe API + WebView2: `PREVIEW_PHASE3_GPU_RESIDENT_REPORT.md:3-4,22-38,46-57,94`); frontend rewrite; decoder lifecycle redesign; compositor pooling/single-submit; governor hysteresis; any export/timeline/project/VCS change.
 
 ---
 
@@ -102,409 +109,480 @@ All numbers are verbatim from logs. Build is **dev shell / `profile=debug`** unl
 
 **Principle: measure actual presentation, not how many frames the native renderer produced.** A renderer can report 30 FPS internally while the Program Monitor visibly updates irregularly.
 
-| Metric | Existing source (reuse) | New work if needed | Caveat |
+| Metric | Existing source (reuse) | New work | Caveat |
 |---|---|---|---|
-| Presented FPS | `PresentationSample` commits / wall time; `PerfCounters.frames_presented`, `orpv_frames` (`perf.rs:273-331`) | Derive counter in `preview_perf.rs::export_report` | `gpu_complete_us` stays 0; rAF observation is a **proxy**, not physical display proof (`presentation-trace.ts:10-13`) |
-| Dropped FPS | `frame_dropped()`, `diag.sink_throttled`, `PreviewSinkOutcome::DroppedCongested` | Phase 5 deadline-drop counter | Must not include supersession drops in the same bucket |
-| Decoder buffer coverage | `DecodeSample.buffer_coverage_ms`, `buffer_earliest_ms`, `buffer_latest_ms`, `buffer_depth` (`perf_decoder.rs:24-69`) | None | Already sampled, not yet used as a control |
-| Decoder restarts + causes | `perf().decoder_restarted()`, `DecodeSample.restart_count` | **Phase 1** `respawn_cause` | Cancellation is not a failure |
-| Render duration p50/p95 | `PerfReport.stages`, `StageStats.p50_us`/`p95_us` (`perf.rs:210-236,441-479`), `classify()` | None | Separate cold vs warm runs |
-| Frame presentation interval p50/p95 | `PresentationSample.canvas_raf_observed_us` deltas | Compute in report | **`present_interval_ms` in logs is a 1 s throttle, not a frame gap — never use it** |
-| Stale-frame count | `diag.render_reject_stale_generation/revision`, `noteFrameRejectedStale` (`preview-context.ts:166-174`), `frames_superseded` | None | Distinguish stale from cancelled |
-| Main-thread long tasks | Long Tasks API + perf-probe span attribution (`render/diagnostics.ts:672-695`) | Chrome Performance recording | Bursts must be attributed to handlers, not counted only |
-| Audio/video drift | `playback_clock.rs:389-405` (20 ms threshold) | Add integer-microsecond drift sample to perf registry | Audio is never re-seeked for drift |
+| Unique presented FPS | `noteFramePresented` accepted identities; `PresentationSample` accepted samples; `PerfCounters.frames_presented`, `orpv_frames` (`perf.rs:273-331`) | Count **unique accepted frame identities** per second | rAF is a proxy only; `gpu_complete_us` stays 0 (`presentation-trace.ts:10-13`). Report rAF-derived FPS separately and label it. |
+| Dropped FPS | `frame_dropped()`, `diag.sink_throttled`, `PreviewSinkOutcome::DroppedCongested` | Phase 5 `deadline_dropped` | Must not include supersession/cancellation/starvation (§4a) |
+| Decoder buffer coverage | `DecodeSample.buffer_coverage_ms`, `buffer_earliest_ms`, `buffer_latest_ms`, `buffer_depth` (`perf_decoder.rs:24-69`) | None | Sampled, not yet a control |
+| Decoder restarts + causes | `perf().decoder_restarted()`, `DecodeSample.restart_count` | Phase 1 `respawn_cause` | Initial creation is separate (Phase 1) |
+| Render duration p50/p95 | `PerfReport.stages`, `StageStats.p95_us` (`perf.rs:210-236,441-479`), `classify()` | None | Cold vs warm separate |
+| Presentation interval p50/p95 | `PresentationSample.canvas_raf_observed_us` deltas | Compute in report | **`present_interval_ms` in logs is a 1 s throttle, never a frame gap** |
+| Stale-frame count | `diag.render_reject_stale_generation/revision`, `noteFrameRejectedStale` (`preview-context.ts:166-174`), `frames_superseded` | None | Keep separate from other drop classes |
+| Main-thread long tasks | Long Tasks API + perf-probe span attribution (`render/diagnostics.ts:672-695`) | Chrome Performance recording | Attribute to handlers, don't just count |
+| Audio/video drift | `playback_clock.rs:389-405` (20 ms threshold) | Add integer-microsecond drift sample | Audio never re-seeked for drift |
 
-Report format: p50, p95, max, sample count; cold and warm runs separated; ≥5 runs per scenario where practical. If a scenario cannot complete, record the exact blocker — never substitute a headless benchmark.
+### §4a. Counter separation (mandatory)
+
+These must be **distinct** counters in the final report; never summed into one "dropped" number:
+
+- [ ] `frames_superseded` — generation/revision/supersession (ordinary newest-wins).
+- [ ] `cancelled_requests` — request-scoped still cancellation (not a decoder failure).
+- [ ] `decoder_starvation` — `held-underrun`, `silent stall`, `BufferStarved` respawns.
+- [ ] `deadline_dropped` — late frame dropped because a newer frame was available.
+- [ ] `deadline_present_late` — late frame presented deliberately.
+- [ ] `held_previous` — no new frame; previous valid frame retained.
+- [ ] `reject_invalid`, `ring_dropped_overflow` — admission/ring failures.
+
+### §4b. Measurable definition of smooth playback (acceptance contract)
+
+For a 25 FPS timeline: `T = 1000/25 = 40 ms`. For 30 FPS: `T ≈ 33.33 ms`. The selected playback-quality mode must meet its frame-pacing target, or the report must explicitly state that the hardware cannot sustain it. Do **not** require every 4K effect-heavy project to hold full resolution on every machine.
+
+The acceptance report must measure:
+
+- [ ] Unique presented frames per second (accepted identities, not native renders).
+- [ ] Inter-presentation interval distribution (p50/p95/max).
+- [ ] Frames presented late.
+- [ ] Frames dropped because a newer frame was available.
+- [ ] Repeated frames caused by decoder starvation.
+- [ ] Longest continuous presentation gap.
+- [ ] Audio/video drift.
+- [ ] Playback recovery time after a seek.
+- [ ] Time to first valid preview frame.
+
+Report `p50, p95, max, sample count`, cold and warm separated, ≥5 runs per scenario. If a scenario cannot complete, record the exact blocker — never substitute a headless benchmark.
 
 ---
 
-## 5. Execution sequence (approved, with corrections applied)
+## 5. Execution sequence (authorised order)
 
-1. **Phase 0 — Release baseline** (mandatory gate).
-   - Phase 1 instrumentation may be written during Phase 0 because it is behavior-neutral, but **no optimization starts before the gate passes**.
-2. **Phase 1 — Restart-cause attribution** (instrumentation only).
-3. **Phase 2 — Still raster correction** (highest-confidence fix).
-4. **Phase 3 — Coverage-driven bounded prefetch** (conditional on Phase 1 evidence).
-5. **Phase 4 — Asynchronous, generation-safe still acquisition** (conditional; highest risk).
-6. **Phase 5 — Monitor presentation reliability + frame-deadline policy**.
+1. Complete **Phase 0** release measurements (mandatory gate).
+2. Implement **Phase 1** restart attribution without changing decoder behavior.
+3. Correct **Phase 2** raster sizing and verify actual delivered dimensions.
+4. Use Phase 1 evidence to decide whether **Phase 3** buffering changes are justified.
+5. Design and review **Phase 4's** bounded asynchronous request executor before implementation.
+6. Complete **Phase 5** presentation state and deadline policy, including empty-monitor case.
+7. Run the complete packaged GUI acceptance matrix and independently audit the final implementation.
+
+**Phase 2, 3 and 4 must be separate commits with independent regression boundaries.**
 
 ---
 
 ## Phase 0 — Release baseline
 
-**Goal:** replace debug evidence with release-profile measurements and answer the central question:
+**Goal:** replace debug evidence with release-profile measurements and answer:
 
 > When the Program Monitor goes black, is the correct frame **not produced**, **not delivered**, or **delivered but not displayed**?
 
 ### Steps
 
-- [ ] Record git HEAD, working tree status, release profile + compiler config, GPU backend/adapter, active diagnostic settings, HMR state, media properties, preview-panel dimensions.
+- [ ] Record git HEAD, working tree status, release profile + compiler config, GPU backend/adapter, diagnostic settings, HMR state, media properties, preview-panel dimensions.
 - [ ] Use the same release binary and workload for every comparison.
 - [ ] Launch with `OCTAVIUS_PREVIEW_PERF=1`.
-- [ ] In the webview console enable `localStorage.setItem("octavius.presentationTrace", "1")`.
-- [ ] Use `window.__octaviusPresentationTrace.dump()` after each scenario.
-- [ ] Export the unified report with `octavius_preview_perf_export`.
-- [ ] Take a Chrome/Edge Performance recording for the 720p play/pause + resize sequence and identify the **longest tasks and their call stacks**.
+- [ ] Enable in webview console: `localStorage.setItem("octavius.presentationTrace", "1")`.
+- [ ] Dump after each scenario: `window.__octaviusPresentationTrace.dump()`.
+- [ ] Export unified report with `octavius_preview_perf_export`.
+- [ ] Chrome/Edge Performance recording for 720p play/pause + resize; identify longest tasks and call stacks.
 
-Build commands already verified (from `docs/PACKAGING_BUILD_HANDOFF.md`):
+Verified build commands (`docs/PACKAGING_BUILD_HANDOFF.md`):
 
 ```powershell
 pnpm --dir apps/editor-ui build:tauri
 $env:PATH = "C:\Users\jishu\.cargo\bin;" + $env:PATH; pnpm --dir apps/desktop tauri build
 ```
 
-Known artifacts: `D:\octavius-tauri-target\release\octavius-tauri-shell.exe`, plus MSI and NSIS bundles under `D:\octavius-tauri-target\release\bundle\`.
-
 ### Test matrix
 
-**A. 720p (≥5 runs):**
-- [ ] Play 10 s → pause → resume → repeated play/pause.
-- [ ] Resize panel while paused.
-- [ ] Resize panel while playing (double-click expand).
-- [ ] Repeated ruler scrubbing.
-
-**B. 4K (≥5 runs):**
-- [ ] Import → add to timeline → wait for initial preview.
-- [ ] Play → pause → seek to several in-range positions.
-- [ ] Ruler scrubbing.
-- [ ] Resize Program Monitor.
+**A. 720p (≥5 runs):** play 10 s → pause → resume → repeated play/pause; resize while paused; resize while playing (double-click expand); repeated ruler scrubbing.
+**B. 4K (≥5 runs):** import → add to timeline → initial preview; play → pause → seek to several in-range positions; ruler scrubbing; resize Program Monitor.
 
 ### Correlation checklist per black-screen event
 
-- [ ] Native produced: `requested_pts_ms`, `returned_pts_ms`, `returned_bytes`, ORPV frame identity, `[PRESENT]` log.
+- [ ] Native produced: `requested_pts_ms`, `returned_pts_ms`, `returned_bytes`, ORPV identity, `[PRESENT]` log.
 - [ ] Native worker: running/parked state, ring depth, frames sent.
 - [ ] Tauri delivery: callback id, send/receive counts, `diag.sink_shared_ok/err`.
-- [ ] Frontend: `PresentationSample.receive_us/parse_us/enqueue_us/canvas_raf_observed_us`, `evaluateFrame()` accept/reject, status (`webgpu-preview-state.ts:13-21`).
-- [ ] Canvas: last valid frame identity before and after; whether it stays displayed.
-- [ ] Raster: requested dimensions, actual raster dimensions, readback bytes/duration.
+- [ ] Frontend: `receive_us/parse_us/enqueue_us/canvas_raf_observed_us`, `evaluateFrame()` accept/reject, `webgpu-preview-state` status.
+- [ ] Canvas: last valid identity before/after; whether it stays displayed.
+- [ ] Raster: requested vs actual dimensions, readback bytes/duration.
 - [ ] Long tasks with handler attribution.
 
-### Phase 0 gate (all must hold)
+### Phase 0 gate
 
-- [ ] Release binary used; no debug-only numbers quoted as release truth.
-- [ ] All nine contract metrics captured or explicitly marked as a blocker.
+- [ ] Release binary used; no debug-only number quoted as release truth.
+- [ ] All nine contract metrics captured or blocker recorded.
 - [ ] Four resize hypotheses distinguishable: reconfigure/reattach; expected park with missing still request; lost/invalid callback; main-thread blockage.
-- [ ] Reported cold vs warm separately.
+- [ ] Cold vs warm reported separately.
 
-**Commit boundary:** none (measurement only), or one evidence-doc commit.
+**Commit boundary:** none (measurement), or one evidence-doc commit.
 
 ---
 
 ## Phase 1 — Restart-cause attribution (instrumentation only)
 
-**Corrections applied:** A (explicit spawn/decision file scope), B (integer positions, five distinct causes, cancellation is not failure).
+**Corrections applied:** explicit decision/spawn file scope; integer source-time; initial creation separated from restart; serde compatibility.
 
-### File scope (explicit — includes the actual decision and spawn sites)
+### File scope (explicit)
 
-- [ ] `rust/export/crates/protocol/src/perf_decoder.rs` — schema fields.
+- [ ] `rust/export/crates/protocol/src/perf_decoder.rs` — schema fields + serde defaults.
 - [ ] `rust/export/crates/decoder/src/streaming/types.rs` — cause type, counters, `FORWARD_DISCARD_MAX_FRAMES` (`types.rs:17`), live-window data.
-- [ ] `rust/export/crates/decoder/src/streaming/windows.rs` — `ensure_live_shared` decision logic (`:336-546`), spawn call (`:523`), `shared_covers` (`:645-656`).
-- [ ] **`rust/export/crates/decoder/src/streaming/process.rs`** — `spawn_stream` (`:61-64`), seek args (`:121-139`), child spawn (`:167-169`), **restart counter increment (`:177-187`)**, `kill_stream` (`:205-222`).
+- [ ] `rust/export/crates/decoder/src/streaming/windows.rs` — `ensure_live_shared` (`:336-546`), spawn (`:523`), `shared_covers` (`:645-656`).
+- [ ] **`rust/export/crates/decoder/src/streaming/process.rs`** — `spawn_stream` (`:61-64`), seek args (`:121-139`), child spawn (`:167-169`), **restart counter (`:177-187`)**, `kill_stream` (`:205-222`).
 - [ ] `rust/export/crates/decoder/src/streaming/tail.rs` — `prime_for_consumer` (`:133-156`).
 - [ ] `rust/export/crates/decoder/src/streaming/provider.rs` — stall/fallback decision (`:474-491,541-576`).
 
-The cause must be attached **at the decision point** and carried through to `spawn_stream`; recording it after the child is already running loses the reason.
+Cause must be attached at the decision point and carried into `spawn_stream`; recording after the child runs loses it.
 
-### Data model (deterministic, no floating-point serialization)
+### Source-time domain (no fps-derived rounding)
+
+The old `SourceTick = round(ms × fps / 1000)` is rejected: it assumes CFR. Use the media timebase and integer microseconds:
 
 ```rust
-/// Deterministic source-time identity. tick = round(ms * fps / 1000).
-pub type SourceTick = i64;
-/// Integer microseconds. Never f64 in a serialized sample.
-pub type Micros = i64;
+/// Source-time identity in the media timebase. No fps-derived rounding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceTime {
+    /// Exact timeline position in integer microseconds (existing `timestamp_us` domain).
+    pub timeline_us: i64,
+    /// Decoder PTS in its own timebase; opaque to the presenter.
+    pub pts_ticks: i64,
+    pub timebase_num: u32,
+    pub timebase_den: u32,
+    /// Opaque frame index when the source supplies one.
+    pub frame_index: i64, // -1 = unknown (VFR sources)
+}
+```
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+- [ ] Preserve VFR: never derive position from `fps`; use `timeline_us` and decoder PTS timebase.
+- [ ] Reuse existing `timestamp_us` (`preview_identity.rs:22`, media-timeline microseconds) and `VideoFrame.pts_ms` converted to integer microseconds at the boundary.
+
+### Event model — initial creation is not a restart
+
+```rust
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DecoderOpenKind {
+    /// First live window for this provider. Not a restart, not a failure.
+    Initial,
+    /// Replacement of a previous stream, with its reason.
+    Respawn(RespawnCause),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RespawnCause {
-    /// First live window for this provider. Not a failure.
-    InitialCreation,
-    /// Explicit seek / playhead jump.
-    RequestedSeek {
-        from_tick: SourceTick,
-        to_tick: SourceTick,
-        generation: u64,
-    },
-    /// Buffer ran dry: no arrival for silent_us while underrunning.
-    BufferStarved {
-        silent_us: Micros,
-        underruns: u32,
-        coverage_us: Micros,
-    },
-    /// Current window can no longer cover the target; forward discard too large.
-    StaleWindow {
-        coverage_us: Micros,
-        to_tick: SourceTick,
-        discarded_frames: u32,
-    },
-    /// Child exited unexpectedly.
+    RequestedSeek { from: SourceTime, to: SourceTime, generation: u64 },
+    BufferStarved { silent_us: i64, underruns: u32, coverage_us: i64 },
+    StaleWindow { coverage_us: i64, to: SourceTime, discarded_frames: u32 },
     DeadProcess { exit_code: Option<i32> },
 }
 ```
 
-Add to `DecodeSample` (backward-compatible additive fields):
+- [ ] Cancellation/supersession is **not** a `RespawnCause`; recorded in `frames_superseded` / `cancelled_requests` (§4a).
+- [ ] `Initial` increments `decoder_opened()` only; `Respawn(_)` increments `decoder_restarted()` only.
+
+### Additive schema fields and compatibility
 
 ```rust
-pub respawn_cause: Option<RespawnCause>,
-pub target_tick: SourceTick,
-pub target_us: Micros,
+#[serde(default, skip_serializing_if = "Option::is_none")]
+pub respawn_cause: Option<DecoderOpenKind>,
+#[serde(default)]
+pub target_timeline_us: i64,
 ```
 
-Cancellation/supersession policy:
+- [ ] Bump `schema_version` in `PerfReport`.
+- [ ] Older samples deserialize with `None` / `0`; no silent defaulting to a cause.
+- [ ] Document: older readers ignore new fields; new readers treat missing cause as "unknown", never as a failure.
 
-- [ ] Ordinary cancellation/supersession is recorded in the existing `diag.render_superseded` / `frames_superseded` counters.
-- [ ] It is **not** a `RespawnCause` and **not** a decoder failure.
-- [ ] `InitialCreation`, `RequestedSeek`, `StaleWindow`, `BufferStarved`, `DeadProcess` are mutually distinguishable.
+### Behavior-neutrality
 
-### Behavior-neutrality requirements
-
-- [ ] No change to when `ensure_live_shared` spawns or kills.
-- [ ] No change to `PREFETCH_CAP`, timeout values, or stream count.
-- [ ] Restart counts before/after instrumentation are identical in the same workload.
-- [ ] No new per-frame logging; only the existing bounded 1024-ring and existing counters.
+- [ ] No change to spawn/kill decisions, `PREFETCH_CAP`, timeouts, or stream count.
+- [ ] Restart counts identical before/after in the same workload.
+- [ ] No new per-frame logging; only the existing 1024-ring and counters.
 
 ### Test cases
 
-- [ ] Each of the five causes produced by a forced scenario and read back from the ring.
-- [ ] Integer tick/us round-trip through serde with no non-finite values.
-- [ ] Cancellation produces no `RespawnCause` and does not increment failure counters.
-- [ ] Cause survives from decision point → `spawn_stream` → counter increment.
-- [ ] Ring overflow behaviour unchanged.
-- [ ] Targeted `decoder` test binary → full `decoder` crate suite.
-- [ ] Independent source inspection: "can a restart be mislabelled or lost before spawn?"
+- [ ] Each cause forced and read back from ring; `Initial` never counted as restart.
+- [ ] Integer fields round-trip through serde; no non-finite values; VFR source with gaps works.
+- [ ] Older serialized sample without new fields deserializes.
+- [ ] Cancellation produces no cause and no failure counter.
+- [ ] Cause survives decision → `ensure_live_shared` → `spawn_stream` → counter.
+- [ ] Targeted decoder binary → full decoder suite → independent source audit.
 
-**Commit boundary:** one instrumentation commit. **Gate:** Phase 0 release baseline exists before any analysis of restart causes is used to authorize Phase 3.
+**Commit boundary:** one instrumentation commit. **Gate:** Phase 0 baseline before analysis is used to authorize Phase 3.
 
 ---
 
 ## Phase 2 — Still raster correction (highest-confidence fix)
 
-**Correction applied:** obey actual preview geometry **and existing quality settings**; preserve an explicit high-quality inspection path.
+**Corrections applied:** resolve the `MIN_RASTER_SCALE=0.4` contradiction; prove the quality cap is included; define Inspect honestly; use output equivalence for export verification.
 
-### Current defect
+### Resolution of the 0.4 contradiction (source-inspected)
 
-`apps/desktop/src-tauri/src/state/core.rs:873-876`:
+| Fact | Evidence |
+|---|---|
+| `MIN_RASTER_SCALE = 0.4` | `preview_loop/types.rs:71` |
+| It has **exactly one executable use** — the Full still branch | `state/core.rs:873-876`; only other references are a doc comment (`governor.rs:80`) and docs |
+| Live and drag/attach use `DRAG_MIN_RASTER_SCALE = 0.25`, not 0.4 | `state/core.rs:870-872`; `preview_loop/render.rs:362-367`; constant at `types.rs:77` |
+| The governor ladder is its own literal `[1.0,0.75,0.55,0.4]` | `governor.rs:9` |
+| `out_w/out_h` **are** already quality-capped | UI caps via `applyPreviewQualityCap` (`native-preview-surface.tsx:297`) → `resizeNativePreview` (`native-preview-driver.ts:402-410`) → `octavius_preview_config` → `config.width/height`; Rust substitutes them when callers pass `0,0` (`state/render.rs:178-180`); scrub passes `0,0` (`native-preview-scrub.ts:521`) |
+
+**Conclusion:** 0.4 is **not** a global quality floor; it is a stale floor on one still branch. With `need ≈ 0.189` for a 3840×2160 canvas delivered at 725×408, `need.clamp(0.4, 1.0)` yields 1536×864 — exactly the contradiction. The floor must be removed from the still path.
+
+### Three explicit quality levels
+
+| Level | Raster | Decode edge | Meaning (must be reported honestly) |
+|---|---|---|---|
+| `Delivered` (default) | capped delivered geometry | existing 1920 cap | Normal paused preview |
+| `InspectRaster` | full canvas (3840×2160) | existing 1920 cap | "Full compositor raster over capped decode" — **upscaled, not full source fidelity** |
+| `InspectSource` | full canvas | source-native (requires raising the clamp) | True full-fidelity inspection; new stream required because decoded stream dimensions are fixed once open (`decoder/src/types.rs:431-434`); slower |
+
+- [ ] Keep the 1920 cap for normal playback and `Delivered`.
+- [ ] Define `InspectRaster` now; defer `InspectSource` to a separate, measured requirement (no silent implication that Full raster = full source fidelity).
+- [ ] No `"inspect"` reason exists today; reasons are `"drag"|"attach"` and a default branch covering `"transport"|"seek"|"revision"|"manual"|"snapshot"|"export"` (`native-preview-scrub.ts:81-82`, `state/render.rs:196-204`). Add an explicit typed quality parameter rather than overloading reason strings.
+
+### Corrected policy
 
 ```rust
-_ => {
-    let quality = PreviewQuality::Full;
-    quality.scale().max(need).clamp(MIN_RASTER_SCALE, 1.0)
-}
-```
-
-`need` is already `max(out/canvas).min(1.0)` (`:862-864`), so `Full.scale()=1.0` makes every final still rasterize at the full canvas — 3840×2160 / 33,177,600 bytes for a 725×408 monitor (725×408×4 ≈ 1,183,200 bytes, a ~28× reduction). The code comment at `:866-869` already acknowledges that Full raster holds the first frame hostage to 4K decode.
-
-### Proposed change
-
-```rust
-_ => {
-    // NEW: final stills rasterize at the delivered geometry. The delivered
-    // size already reflects the preview-quality cap and the monitor rect;
-    // rasterizing larger is invisible work. Explicit "inspect" keeps Full
-    // for fidelity checks.
-    if reason == Some("inspect") {
-        PreviewQuality::Full.scale()
-    } else {
-        need.clamp(MIN_RASTER_SCALE, 1.0)
+pub(crate) fn still_raster_scale(
+    quality: StillQuality,          // Delivered | InspectRaster
+    out_w: u32, out_h: u32,
+    canvas_w: u32, canvas_h: u32,
+) -> f64 {
+    if quality == StillQuality::InspectRaster {
+        return 1.0;                 // canvas-sized compositor raster
     }
+    // `need` is already the quality-capped delivered geometry / canvas.
+    let need = (out_w.max(1) as f64 / canvas_w.max(1) as f64)
+        .max(out_h.max(1) as f64 / canvas_h.max(1) as f64)
+        .min(1.0);
+    need                            // NO MIN_RASTER_SCALE floor
 }
+
+// Provisional gestures also follow delivered geometry (capped at Half for speed):
+// Some("drag") | Some("attach") => need.min(PreviewQuality::Half.scale()),
 ```
 
-- [ ] Do **not** change the `drag`/`attach` branch (`:870-872`).
-- [ ] Do **not** change the decode edge (`state/render.rs:236-241`) or `still_raster_scale` signature.
-- [ ] Do **not** change `MIN_RASTER_SCALE` / `DRAG_MIN_RASTER_SCALE`.
-- [ ] Ensure the "inspect" reason is wired from the UI/command that requests paused high-quality inspection; if no such reason exists, add it as an explicit parameter rather than overloading `reason` strings.
-- [ ] Aspect ratio preserved by `raster_size` (`octavius-playback/src/scene/rendering.rs:167-174`).
-- [ ] Effects, masks, transforms, colour processing, transitions unchanged — only raster dimensions differ.
+- [ ] Remove `MIN_RASTER_SCALE` from all executable use; leave the constant only if the governor doc needs it.
+- [ ] Do **not** change decode edge (`state/render.rs:236-241`) or the signature of `raster_size`.
+- [ ] `raster_size` preserves aspect ratio (`octavius-playback/src/scene/rendering.rs:167-174`); it clamps to ≥1 px.
+- [ ] Verify the cap assumption: still requests must pass `0,0` so the capped config is authoritative. Add a `debug_assert` and a test for nonzero callers; if any caller passes explicit dimensions, apply the same cap in Rust before computing `need`.
+- [ ] Effects, masks, transforms, colour, transitions unchanged — only raster dimensions differ.
+- [ ] Export verification: compare decoded frames / rendered output equivalence, **not byte-identical files** (encoder metadata and nondeterminism make byte equality unreliable).
 
 ### Test cases
 
-- [ ] 4K canvas (3840×2160), delivered 725×408 → raster ≈725×408; `rgba_bytes` drops from 33,177,600 to ≈1,183,200.
+- [ ] 3840×2160 canvas, delivered 725×408 → raster ≈725×408 (≈1,183,200 bytes, not 33,177,600). Assert `raster_w <= out_w` and `raster_h <= out_h` within rounding.
 - [ ] 720×1280 canvas, delivered 252×449 → raster ≈252×449.
-- [ ] `reason="inspect"` → raster 3840×2160 (Full preserved).
-- [ ] `reason="drag"|"attach"` → unchanged from current behaviour.
-- [ ] Aspect ratio correct for portrait and landscape sources.
-- [ ] Visual parity (effects/masks/transforms/colour) against current Full raster at same delivered size.
-- [ ] Export output byte-identical for the same project (export independence check).
-- [ ] Targeted state/render tests → affected crate suite → independent audit of raster call sites.
+- [ ] Gesture/drag and attach also never exceed delivered geometry.
+- [ ] `InspectRaster` → 3840×2160 raster with 1920 decode; report explicitly as upscaled.
+- [ ] Aspect ratio correct for portrait and landscape.
+- [ ] Visual/frame equivalence against current Full raster at same delivered size.
+- [ ] Export output equivalence check.
+- [ ] Targeted tests → affected crate suite → independent audit of all raster call sites.
 
-**Commit boundary:** one policy commit. **Gate:** Phase 0 release baseline exists.
+**Commit boundary:** one policy commit. **Gate:** Phase 0 baseline.
 
 ---
 
 ## Phase 3 — Coverage-driven bounded prefetch (conditional)
 
-**Correction applied:** decoder gets its **own** memory ceiling; coverage driven by measured throughput, source dimensions and playback FPS. The 256 MB GPU budget is not reused.
+**Corrections applied:** four distinct capacity concepts; memory from actual allocation; throughput vs latency; constants provisional.
 
 ### Gate
 
-Only proceed if Phase 1 release evidence shows `BufferStarved` respawns dominate and buffer coverage is below the frame deadline.
+Proceed only if Phase 1 release evidence shows `BufferStarved` respawns dominate and coverage is below the frame deadline.
 
-### Current state
+### Four distinct capacity concepts (do not conflate)
 
-`decoder/src/streaming/types.rs:11-13`:
+| Concept | Meaning | Current value |
+|---|---|---|
+| Hard maximum frame count | Safety ceiling; never exceeded under any policy | `PREFETCH_CAP = 8` (`streaming/types.rs:13`) |
+| Dynamic target frame count | Computed from coverage target; may be below hard max | not implemented |
+| Memory-derived maximum | From **actual retained allocation sizes** | not implemented |
+| Time-coverage target | Microseconds of source time to keep ahead | sampled only (`windows.rs:49-56`) |
+
+- [ ] Raising the hard ceiling is a **separate** decision from computing the dynamic target; never write `min(PREFETCH_CAP, …)` and then also claim the cap is raised in the same policy without stating the new hard value.
+- [ ] `effective_cap = min(hard_max_frames, memory_max_frames, target_frames)`.
+
+### Actual memory accounting
+
+`source_w * source_h * 4` is wrong: frames are retained at **scaled decode dimensions** (`preview_stream_dimensions_with`, max edge 1920; `process.rs:65,165,295-327`), so a 4K source yields ~1920×1080 = 8.3 MB/frame, not 33 MB. Use actual allocation hooks:
+
+- [ ] `VideoFrame.data.len()` = `returned_bytes` (`perf_decoder.rs:54-58`; set at `windows.rs:46`, `fast_path.rs:97`).
+- [ ] Sum all retained owners: `Shared.buf` (`streaming/types.rs:132`), `StreamingVideoProvider.cache` (`types.rs:221`), `PrefetchBuffer` deque (`decoder/src/prefetch.rs:14,33`), and in-flight `vec![0u8; frame_bytes]` per reader (`process.rs:306`).
+- [ ] Decoder's own process/NVDEC surfaces are a separate resource pool — explicitly out of this budget and labelled as such.
+- [ ] The 256 MB GPU cache budget (`gpu/src/resource_budget.rs:26,32`) is **not** the decoder budget.
+
+### Throughput-derived target (not single-frame latency)
 
 ```rust
-/// Prefetched frames held ahead of consumption. Shallow on purpose (see
-/// module docs): 8 frames ≈ 8× `w*h*4` bytes (2.4 MB at 320×240).
-pub(crate) const PREFETCH_CAP: usize = 8;
-```
-
-Backpressure is the condvar at `streaming/process.rs:297-305`. Coverage is sampled only (`windows.rs:49-56`, `perf_decoder.rs:39-42`).
-
-### Proposed bounds (provisional values — set from release evidence)
-
-```rust
-// NEW: decoder-owned pool. Deliberately NOT the 256 MB GPU cache budget.
+// Provisional — MUST be replaced by Phase 0 + Phase 1 measurements.
 pub const DECODER_FRAME_BUDGET_BYTES: usize = 64 * 1024 * 1024;
-pub const DECODER_MIN_COVERAGE_US: i64 = 120_000; // 3 frames @25 fps
-pub const DECODER_MAX_COVERAGE_US: i64 = 800_000; // 20 frames @25 fps
+pub const DECODER_MIN_COVERAGE_US: i64 = 120_000;
+pub const DECODER_MAX_COVERAGE_US: i64 = 800_000;
+
+throughput_fps  = produced_frames / measured_window_s;      // from DecodeSample timestamps
+decode_jitter_us = p95(decode_us) - p50(decode_us);          // from perf ring
+coverage_target_us = clamp(frame_duration_us + decode_jitter_us
+                            + sink_slack_us,
+                            DECODER_MIN_COVERAGE_US, DECODER_MAX_COVERAGE_US);
+target_frames = ceil(coverage_target_us / frame_duration_us);
 ```
 
-Cap computation:
+Inputs: sustained throughput (not one-frame latency), timeline FPS, buffer coverage µs, decode jitter, actual memory, playback position and seek direction (forward vs backward changes discard behaviour), and timeline-tail lead (`lead_frames_for`, `MAX_LEAD_FRAMES=4`, `PRESENT_SLACK_US=16_000`).
 
-```
-bytes_per_frame = source_w * source_h * 4
-max_frames_by_memory = DECODER_FRAME_BUDGET_BYTES / bytes_per_frame
-target_coverage_us  = clamp(measured_decode_us_per_frame * frames_to_cover,
-                            DECODER_MIN_COVERAGE_US, DECODER_MAX_COVERAGE_US)
-max_frames_by_time  = ceil(target_coverage_us / frame_duration_us)
-effective_cap = min(PREFETCH_CAP, max_frames_by_memory, max_frames_by_time)
-```
-
-- [ ] `PREFETCH_CAP` may be raised only as high as these three bounds allow — never unbounded.
-- [ ] Decoder memory ceiling is independent of `gpu/src/resource_budget.rs` (256 MB).
-- [ ] At 4K, memory bound dominates; at 720p, coverage bound dominates.
-- [ ] Existing kill/respawn policy unchanged (this phase changes only how many frames are kept).
-- [ ] New counters in existing perf ring: cap used, bytes held, coverage achieved, throughput estimate. No new logging.
+- [ ] Constants remain provisional until release measurements establish feasible values on supported hardware.
+- [ ] Backpressure condvar preserved (`process.rs:297-305`); no busy loop.
+- [ ] Kill/respawn policy unchanged; only retained depth changes.
 
 ### Test cases
 
-- [ ] Effective cap never exceeds any of the three bounds.
-- [ ] Decoder allocation peak ≤ `DECODER_FRAME_BUDGET_BYTES` at 1920×1080 and 3840×2160.
-- [ ] Coverage_us stays within min/max under steady playback.
-- [ ] Backpressure still parks the reader; no busy loop.
+- [ ] Effective cap never exceeds any of the four concepts.
+- [ ] Peak retained bytes ≤ decoder budget at 1920×1080 and 3840×2160, counting all four owners.
+- [ ] Coverage stays within min/max under steady playback.
+- [ ] VFR source and backward seek handled.
 - [ ] Seek still drops obsolete frames; no stale frame served.
-- [ ] Restart count does not increase versus baseline in the same workload.
-- [ ] Targeted decoder tests → full decoder suite → audit of memory ownership.
+- [ ] Restart count does not increase versus baseline.
+- [ ] Targeted decoder tests → full decoder suite → memory-ownership audit.
 
-**Commit boundary:** one buffering commit. **Gate:** Phase 1 cause evidence + Phase 0 release baseline.
+**Commit boundary:** one buffering commit. **Gate:** Phase 1 evidence + Phase 0 baseline.
 
 ---
 
 ## Phase 4 — Asynchronous, generation-safe still acquisition (conditional, highest risk)
 
-**Correction applied (D):** all six invariants enforced and integrated with existing generation/revision/sequence mechanisms.
+**Corrections applied:** bounded executor design prerequisite; precise sequence domain; provider/source-time admission; inspect guarantee defined in Phase 2.
 
-### Current defect
+### Gate — design before code
 
-`FrameProvider::get_frame` is synchronous (`decoder/src/types.rs:428-441`); stills call it on the render thread (`renderer/src/timeline/clips.rs:119-121`, `gpu/executor/media.rs:217-219`). A cold still blocks 1.6–4.2 s (E1/E4).
+A small concurrency design specification must be written and reviewed before implementation. Do **not** solve this by spawning one blocking task per seek.
 
-### Design
+### Available concurrency primitives (source-inspected)
 
-Add a still-request object with explicit identity; keep the persistent provider (do **not** rebuild decoder lifecycle):
+- Desktop `Cargo.toml:54`: `tokio = { features = ["time","fs","io-util"] }` — no `rt`, `sync`, `macros`; Tauri owns the runtime. `tokio-util = "0.7"` (`:110`).
+- Blocking IPC work uses `tauri::async_runtime::spawn_blocking` (e.g. `commands/preview.rs:546`).
+- No `rayon`, no `Semaphore`, no `ThreadPool`, no `tokio::spawn` in desktop/decoder source.
+- Existing pattern: dedicated `std::thread::Builder` workers (render, delivery, warmer, snapshot rebuilder) plus bounded ring; warmer drains a request queue and parks 25 ms (`preview_loop/warmer_and_rebuilder.rs:24-85`).
+
+### Bounded still-acquisition executor — design prerequisite
+
+- [ ] Dedicated bounded queue, single consumer (existing-worker pattern), **not** per-seek task spawn.
+- [ ] Maximum concurrent blocking still decodes: **1** initially; raise only with measured evidence.
+- [ ] Newest-request-wins coalescing on enqueue; superseded pending requests replaced.
+- [ ] Queue-full policy: drop the oldest superseded pending request; if all pending are newer than the incoming request, drop the incoming one and increment `cancelled_requests` — never block the render thread.
+- [ ] Request-scoped cancellation via `Arc<AtomicBool>` only; **never** call `kill_stream` / `kill_child_tree` (`process.rs:205-222`) from a still cancel.
+- [ ] Explicit ownership: request holds provider identity (`provider_key_for`, `evaluation/src/types/frame.rs:140-161`) and an `Arc` to the cached provider; frame buffers move into the result slot; executor does not invent new cache access.
+- [ ] Priority separation: live playback always served first; still executor parks while live underrun is active (counter recorded).
+- [ ] Result lifetime: owned by the publication gate, dropped on rejection.
+
+### Request identity — which sequence, precisely
+
+`sequence` in `FrameIdentity` is **monotonic per published frame for the whole attachment** (`preview-context.ts:44-54`, field comment at `:50-51`) and changes on transport ticks. Therefore:
+
+- [ ] **Do not** use `sequence` to decide whether a paused still is obsolete — a valid still would be invalidated by an unrelated transport event.
+- [ ] `sequence` is used **only** for publication ordering after admission (matching `evaluateFrame`, `preview-context.ts:166-174`).
+- [ ] Obsolescence uses: `request_id` (newest-wins), `generation` + `revision` (stable epochs, `state/core.rs:142-150`), `provider_key` (media identity), and `SourceTime` (source-time identity).
+- [ ] Admission verifies provider identity **and** source-time identity before publication; `generation` is bumped on transitions, never on 8 ms clock ticks.
 
 ```rust
 pub struct StillRequest {
-    pub request_id: u64,       // monotonically increasing; newest wins
-    pub generation: u64,       // existing preview generation
-    pub revision: u64,         // existing content revision
-    pub sequence: u64,         // existing transport sequence when applicable
-    pub target_tick: SourceTick,
-    pub quality: StillQuality, // Delivered | Inspect
-    pub cancel: Arc<AtomicBool>, // request-scoped only
+    pub request_id: u64,
+    pub generation: u64,
+    pub revision: u64,
+    pub provider_key: String,
+    pub source_time: SourceTime,
+    pub quality: StillQuality,       // Delivered | InspectRaster
+    pub cancel: Arc<AtomicBool>,     // request-scoped only
+    pub correlation: Correlation,    // preview_diag.rs:116
 }
 ```
 
-### Invariants (all must be tested)
+### Six invariants (all must be tested)
 
-- [ ] **Only the newest request can publish** — compare `request_id`, `generation`, `revision`, `sequence` before publication.
-- [ ] **An obsolete request cannot overwrite a newer frame** — admission gate mirrors `preview-context.ts:166-174` (`evaluateFrame`) on the native side.
-- [ ] **Cancellation must not terminate a shared decoder needed by playback** — cancel is request-scoped only; never call `kill_stream`/`kill_child_tree` (`process.rs:205-222`) from a still-request cancel.
-- [ ] **A failed seek retains the last valid frame** — no clear; mirror `native-preview-scrub.ts:529-536`.
-- [ ] **Replacing the media asset invalidates the old asset's presentation identity** — new provider key/generation; old in-flight results rejected.
-- [ ] **Paused inspection can still request a high-quality frame** — `StillQuality::Inspect` uses the same async path with Full raster; it may take longer but must not block the render thread or clear the last frame.
-
-### Integration points
-
-- [ ] Existing generation: `preview_generation` / `state.preview_generation`.
-- [ ] Existing revision: `preview_edit_trace.rs` content revision + `FIRST_FRAME_REV` deduplication (`:26`).
-- [ ] Existing sequence: transport sequence in `playback_clock.rs` / `FrameIdentity`.
-- [ ] Existing admission semantics: `preview-context.ts:166-174,195-200`.
-- [ ] Existing cache limits: frame cache 32, GPU LRU 8 / 256 MB.
-- [ ] No change to cache invalidation semantics (`set_revision` era bump stays).
+- [ ] Only the newest request can publish (by `request_id`, `generation`, `revision`).
+- [ ] An obsolete request cannot overwrite a newer frame.
+- [ ] Cancellation cannot terminate a shared decoder needed by playback.
+- [ ] A failed seek retains the last valid frame (`native-preview-scrub.ts:529-536`).
+- [ ] Replacing the media asset invalidates the old asset's presentation identity.
+- [ ] Paused inspection can still request a high-quality frame (`InspectRaster`, no render-thread block).
 
 ### Test cases
 
-- [ ] Two overlapping requests: older completes last → rejected, newer retained.
-- [ ] Cancel of one still request while playback stream is live → stream unaffected.
-- [ ] Failed/cancelled seek → last valid frame still displayed, no black screen.
-- [ ] New media asset while a still request is in flight → old result rejected by identity.
-- [ ] `Inspect` request returns Full raster without blocking the worker loop.
-- [ ] Generation/revision/sequence comparisons use integers only.
-- [ ] Fresh-process recovery after a cancelled request.
-- [ ] Targeted concurrency tests → decoder + shell crate suites → **independent audit focused on "what silent frame loss is still possible?"**
+- [ ] Overlapping requests: older completes last → rejected.
+- [ ] Cancel during live playback → stream unaffected.
+- [ ] Failed/cancelled seek → last valid frame displayed, no black screen.
+- [ ] New media asset mid-flight → old result rejected by identity.
+- [ ] `InspectRaster` returns canvas-sized raster without blocking worker; decode remains 1920-capped.
+- [ ] Queue-full policy never blocks render thread; counters accurate.
+- [ ] Fresh-process recovery after cancellation.
+- [ ] Adversarial concurrency audit: "what silent frame loss is still possible?"
 
-**Commit boundary:** contract change commit, then caller migration commit (separate). **Gate:** Phases 0–3 complete; concurrency design reviewed before implementation.
+**Commit boundary:** contract commit, then caller-migration commit (separate). **Gate:** approved concurrency design spec + Phases 0–3.
 
 ---
 
 ## Phase 5 — Monitor presentation reliability + frame-deadline policy
 
-**Corrections applied (E + metric contract):** deadline policy is conditional, not unconditional dropping; audio/clock/age/buffer all considered; queue cannot grow.
+**Corrections applied:** four monitor states including empty/pending; deadline relative to intended presentation time; audio master not blanket permission; H1 regression preserved; thresholds from measurement.
 
-### 5a. Presentation state (make existing retention observable)
+### 5a. Four monitor states (make existing retention observable)
 
-- [ ] Add `MonitorPresentationState { Empty, Waiting, Displaying { identity }, Failed }` and `last_valid_identity` to `webgpu-preview-state.ts`.
-- [ ] Record state + identity in `PresentationSample` (`presentation-trace.ts:24-45`).
-- [ ] Retain pixels on seek, resize, reconfigure — there is no `clearRect` today; preserve that.
-- [ ] Distinguish "intentionally empty" (`texWidth === 0` early return in `preview-blit-renderers.ts:450`) from "frame lost".
-- [ ] Explicit reset only on a new media asset (mirror `native-preview.ts:431-434`).
-
-### 5b. Deadline policy (do not drop blindly)
-
-Current deliberate behaviour (`preview_loop/render.rs:1090-1102`): late renders are still delivered, because "dropping a stale render into a vacuum starved delivery entirely (measured H1: 22 renders, 21 drops, zero publications … audio over a frozen frame)". That finding must not be reintroduced.
-
-Proposed decision function (policy skeleton, not yet implemented):
+Existing signals: `WebGPUPreviewStatus = "idle"|"waiting"|"live"|"failed"` (`webgpu-preview-state.ts:13-21`); `PreviewSurfaceState` uses `lastFrameAt` with 0 → `"waiting"` (`native-preview.ts:404-424`, comment at `:417-422`: "Presence of a past frame record is NOT proof of a working monitor"); `texWidth === 0` early return (`preview-blit-renderers.ts:443-450`); `evaluateFrame` returns false when `!observed` (`preview-context.ts:166-174`); `noteFramePresented` called only after upload (`:195-200`).
 
 ```rust
-enum PresentationDecision {
-    Present,       // within deadline
-    PresentLate,   // late but useful (audio master / low buffer)
-    Drop,          // late and a newer frame is available
-    HoldPrevious,  // no new frame: never present into a vacuum
+enum MonitorPresentation {
+    NeverReceived,                      // no frame ever uploaded
+    FirstFramePending { request_id: u64 },
+    Displaying { identity: FrameIdentity },
+    Obsolete    { identity: FrameIdentity }, // previous asset
+    Failed      { reason: String },
 }
+```
 
-fn decide(
-    now_us: i64,
-    frame_pts_us: i64,
-    playback_clock_us: i64,
-    audio_master: bool,
-    drift_us: i64,
-    buffer_frames: u32,
-    buffer_coverage_us: i64,
-    deadline_us: i64,
-    grace_us: i64,
-) -> PresentationDecision { /* policy */ }
+- [ ] Add state + `last_valid_identity` to `webgpu-preview-state.ts` and to `PresentationSample` (`presentation-trace.ts:24-45`).
+- [ ] Retain pixels on seek/resize/reconfigure — there is no `clearRect` today; preserve that.
+- [ ] `NeverReceived` / `FirstFramePending`: a **usable late frame must be presented** rather than remaining blank.
+- [ ] `Displaying`: late frame with no newer frame → hold previous.
+- [ ] `Obsolete`: do not present as current; keep pixels, request replacement, reset only on explicit new-asset command (`native-preview.ts:431-434`).
+- [ ] Distinguish "intentionally empty" from "frame lost"; never clear the canvas to signal a state change.
+
+### 5b. Deadline semantics
+
+- [ ] Deadline is measured against the **intended presentation time**, not wall clock minus source PTS. `timestamp_us` is media-timeline time; `ring.rs:85-92` explicitly warns against subtracting it from a wall clock.
+- [ ] Use monotonic intended time from the clock's scheduled tick + lead: `next_tick = loop_t0 + budget` (`render.rs:381-383`), `frame_deadline_rate` / `deadline_exceeded_rate` (`settings.rs:189-209`), `lead_frames_for` / `leaded_target_index` with `PRESENT_SLACK_US = 16_000`, `MAX_LEAD_FRAMES = 4` (`settings.rs:229-269`, `types.rs:78-84`).
+- [ ] `age_us = now_monotonic_us - intended_present_monotonic_us`.
+- [ ] `audio_master` influences decisions only within the grace window; beyond grace, frame age and availability of a newer frame are decisive.
+- [ ] Thresholds (`grace_us`, coverage floor) are **provisional until Phase 0 measurements define them**; do not hard-code arbitrary values.
+
+```rust
+enum PresentationDecision { Present, PresentLate, Drop, HoldPrevious }
+
+fn decide(state: MonitorPresentation, age_us: i64, deadline_us: i64,
+          grace_us: i64, audio_master: bool, drift_us: i64,
+          newer_available: bool, coverage_us: i64) -> PresentationDecision;
 ```
 
 Rules:
 
+- [ ] `NeverReceived`/`FirstFramePending` + usable frame → `Present` or `PresentLate` (never blank).
 - [ ] `age <= deadline` → `Present`.
-- [ ] `deadline < age <= grace` and (`audio_master` or low buffer coverage) → `PresentLate` (late presentation is better than a freeze).
-- [ ] `age > grace` and a newer frame exists in buffer → `Drop`.
-- [ ] No newer frame → `HoldPrevious`; never clear or enqueue into a vacuum.
-- [ ] A late frame is never enqueued behind newer frames; newest-wins ring (`preview_pipeline/ring.rs:7-15`) remains the only queue.
-- [ ] Late frames can never grow an unbounded playback queue.
-- [ ] Audio continuity preserved; audio is never re-seeked for drift (`playback_clock.rs:389-405`).
-- [ ] New counters: `deadline_present_late`, `deadline_dropped`, `held_previous`; no new logging.
+- [ ] `deadline < age <= grace` and (`audio_master` or low coverage) → `PresentLate`.
+- [ ] `age > grace` and `newer_available` → `Drop`.
+- [ ] No newer frame → `HoldPrevious` (preserves measured H1 finding).
+- [ ] Late frames never enqueue behind newer frames; newest-wins ring (`preview_pipeline/ring.rs:7-15`) remains the only queue; queue cannot grow.
+- [ ] Audio continuity preserved; audio never re-seeked for drift (`playback_clock.rs:389-405`).
+- [ ] New counters: `deadline_present_late`, `deadline_dropped`, `held_previous`, `first_frame_late_presented` (§4a).
+
+### 5c. Mandatory H1 regression
+
+- [ ] Historical failure: **22 renders, 21 drops, zero publications** while the clock advanced (audio over a frozen frame). The new policy must never recreate it; keep the exact scenario as a named regression test.
 
 ### Test cases
 
+- [ ] Empty monitor with usable late frame → presented, not blank.
+- [ ] Pending first frame + late frame → presented.
 - [ ] Within deadline → presented.
-- [ ] Slightly late with audio playing → presented late, audio continuous.
-- [ ] Far late with newer buffered frame → dropped, newer frame presented.
+- [ ] Slightly late with audio → presented late, audio continuous.
+- [ ] Far late with newer buffered frame → dropped, newer presented.
 - [ ] Far late with empty buffer → hold previous, no black screen.
-- [ ] Ring depth never grows without bound.
-- [ ] Black-screen event: identity trace shows produced/delivered/displayed stage.
+- [ ] Obsolete asset frame → not presented as current; replacement requested.
+- [ ] Ring depth bounded; H1 scenario produces publications.
 - [ ] Resize keeps last valid identity visible.
 - [ ] Targeted shell + protocol tests → affected suites → independent audit.
 
@@ -514,37 +592,43 @@ Rules:
 
 ## 6. Master verification checklist
 
-### Per-commit checklist
+### Per-commit
 
-- [ ] One logical change.
-- [ ] No unrelated refactor, rename, reformat, or cleanup.
+- [ ] One logical change; no unrelated refactor/rename/reformat.
 - [ ] No export, timeline, project-state, or VCS change.
-- [ ] No new dependency.
-- [ ] No per-frame logging.
+- [ ] No new dependency; no per-frame logging.
 - [ ] Files ≤320 lines; one responsibility per module.
 - [ ] `cargo check` → targeted test binary → affected crate suite.
 - [ ] Line-count check for touched Rust files.
 - [ ] Commit message states what changed, why, and which evidence justifies it.
 
-### Acceptance gate checklist (end of all phases)
+### Phase-specific gates
 
-- [ ] Full shell suite, frontend suite, frontend typecheck, protocol/decoder/playback suites at the recorded baseline counts.
-- [ ] Full workspace suite only at acceptance boundary.
-- [ ] Independent audit (different session) asks: "what silent frame loss is still possible?" and verifies production call paths, not just functions.
-- [ ] All nine contract metrics reported with p50/p95/max/sample count.
-- [ ] Export output verified unchanged.
-- [ ] Documentation updated in the same commit as code.
+- [ ] Phase 0: release evidence complete before any optimization.
+- [ ] Phase 1: behavior-neutral; restart counts identical.
+- [ ] Phase 2: raster ≤ delivered geometry (except explicit Inspect); cap assumption proven.
+- [ ] Phase 3: separate decision from Phase 2; actual allocation accounting; constants provisional.
+- [ ] Phase 4: concurrency design spec reviewed **before** code; separate commits from Phases 2/3.
+- [ ] Phase 5: empty-monitor case and H1 regression covered.
+
+### Acceptance gate (end of all phases)
+
+- [ ] Full shell suite, frontend suite, frontend typecheck, protocol/decoder/playback suites at recorded baseline counts.
+- [ ] Workspace suite only at acceptance boundary.
+- [ ] Independent audit (different session) asks "what silent frame loss is still possible?" and verifies production call paths.
+- [ ] All contract metrics + §4b acceptance set reported with p50/p95/max/sample count.
+- [ ] Export output equivalence verified.
+- [ ] Documentation updated in same commit as code.
 - [ ] No push/PR/merge.
 
 ### Regression checklist
 
-- [ ] No blocking still fetch on the render thread for ordinary pause/seek.
-- [ ] No black screen on resize, seek, or failed request.
-- [ ] No increase in decoder restarts without a recorded cause.
-- [ ] No decoder memory pool overlap with GPU 256 MB budget.
-- [ ] No audio re-seek for drift.
-- [ ] No stale frame publication.
-- [ ] No disposal of a shared decoder by a cancelled still request.
+- [ ] No blocking still fetch on render thread for ordinary pause/seek.
+- [ ] No black screen on resize, seek, failed request, or empty monitor.
+- [ ] No restart without a recorded cause; `Initial` never counted as restart.
+- [ ] No overlap between decoder and GPU memory budgets.
+- [ ] No audio re-seek for drift; no queue growth from late frames.
+- [ ] No stale frame publication; no cancellation of a shared decoder.
 
 ---
 
@@ -552,16 +636,16 @@ Rules:
 
 | ID | Resolution phase | Expected measurable result | Verified? |
 |---|---|---|---|
-| E1 | Phase 4 | Paused/still fetch no longer blocks render thread; first preview ≤ one decode latency | ☐ |
-| E2 | Phases 1,3,4 | First play publication within buffer-coverage window | ☐ |
-| E3 | Phases 1,3,5 | `held-underrun` count reduced; no multi-second black gaps | ☐ |
-| E4 | Phases 2,4,5 | Seek keeps last frame; replacement arrives without clear | ☐ |
-| E5 | Phases 0,3,5 | Presented FPS p50/p95 stable; dropped FPS reported | ☐ |
-| E6 | Phase 0 attribution + Phase 5 | Long tasks attributed; resize keeps last valid identity | ☐ |
-| E7 | Phase 5 diagnosis | Callback warnings correlated with delivery counts, not assumed causal | ☐ |
-| E8 | Phase 2 | 4K still raster ≈ delivered size; `rgba_bytes` ~1.18 MB not 33 MB | ☐ |
-| E9 | Phase 1 | Every restart has a deterministic cause; cancellation excluded | ☐ |
-| E10 | Phase 5 | Deadline policy reports present/present-late/drop/hold counts | ☐ |
+| E1 | Phase 4 | Still fetch no longer blocks render thread | ☐ |
+| E2 | Phases 1,3,4 | First play publication within buffer window | ☐ |
+| E3 | Phases 1,3,5 | `held-underrun` reduced; no multi-second black gaps | ☐ |
+| E4 | Phases 2,4,5 | Seek keeps last frame; replacement without clear | ☐ |
+| E5 | Phases 0,3,5 | Unique presented FPS stable; dropped FPS reported | ☐ |
+| E6 | Phase 0 attribution + Phase 5 | Long tasks attributed; resize keeps identity | ☐ |
+| E7 | Phase 5 diagnosis | Callback warnings correlated, not assumed causal | ☐ |
+| E8 | Phase 2 | 4K still raster ≈ delivered; ~1.18 MB not 33 MB | ☐ |
+| E9 | Phase 1 | Every restart has deterministic cause; cancel excluded | ☐ |
+| E10 | Phase 5 | present/present-late/drop/hold counts reported | ☐ |
 
 ---
 
@@ -569,23 +653,27 @@ Rules:
 
 | Risk | Mitigation |
 |---|---|
-| Phase 4 concurrency/lifecycle defects | Six invariants + adversarial tests + independent audit before merge |
-| Deadline policy reintroduces measured H1 starvation | Keep `HoldPrevious`; never drop into a vacuum; verify against recorded H1 scenario |
-| Decoder memory growth at 4K | Decoder-owned byte ceiling; min of three bounds; peak allocation test |
-| Debug measurements misread as release truth | Phase 0 gate; quote profile on every number |
+| Phase 4 concurrency/lifecycle defects | Bounded executor spec, six invariants, adversarial tests, independent audit |
+| Deadline policy recreates H1 starvation | `HoldPrevious`; never drop into vacuum; named H1 regression test |
+| Decoder memory growth at 4K | Decoder-owned ceiling from actual allocations; min of four concepts; peak test |
+| Debug measurements read as release truth | Phase 0 gate; quote profile with every number |
 | Restart cause lost before spawn | Attach at decision point; carry through `ensure_live_shared` → `spawn_stream` |
-| Floating-point/non-finite serialization | Integer ticks and microseconds only in new fields |
-| Scope creep into rejected features | Explicit non-goals (§3); each commit checked against them |
+| Non-finite/fps-derived time fields | Integer `SourceTime`, VFR support, serde defaults |
+| Raster floor silently upscales delivered size | Remove 0.4 floor; assert `raster <= delivered` |
+| "Full" raster mistaken for full source fidelity | Three explicit levels; `InspectSource` deferred and labelled |
+| Supersession/starvation/drops conflated | §4a separate counters |
+| Scope creep into rejected features | Explicit non-goals (§3); per-commit check |
 
 ---
 
 ## 9. Decision log
 
-- **Sequencing inconsistency resolved:** Phase 1 may be implemented immediately (instrumentation only, no behavior change). No optimization (Phases 2–5) before the Phase 0 release baseline gate.
-- **Correction A:** Phase 1 file scope now explicitly includes `streaming/process.rs`, `windows.rs`, `types.rs`, `tail.rs`, `provider.rs`.
-- **Correction B:** integer ticks/microseconds; five distinct causes; cancellation not a failure.
-- **Correction C:** decoder-owned memory ceiling; coverage from throughput/dimensions/FPS; GPU budget not reused.
-- **Correction D:** six generation-safety invariants for async stills.
-- **Correction E:** conditional deadline policy using clock, audio, age, buffer; queue cannot grow.
-- **Metric contract:** nine required metrics; actual presentation measured, not native production count.
+- **Sequencing:** Phase 1 instrumentation allowed immediately (behavior-neutral); no optimization before Phase 0 gate; Phase 4 needs a concurrency design review first.
+- **Correction 1:** 0.4 is a single stale still-branch floor, not a global bound; delivered geometry is already quality-capped; floor removed, `raster <= delivered` asserted.
+- **Correction 2:** four separate capacity concepts; memory from actual `VideoFrame.data.len()` across four owners; throughput/jitter/coverage/FPS/seek-direction inputs; constants provisional.
+- **Correction 3:** bounded single-consumer executor, explicit ownership, queue-full policy, priority separation; `sequence` excluded from still obsolescence (generation/revision/provider/source-time used); no per-seek task spawn.
+- **Correction 4:** three quality levels; 1920 decode cap retained for normal playback; `InspectRaster` is upscaled and labelled; `InspectSource` deferred.
+- **Correction 5:** four monitor states including empty/pending; usable late frame presented when empty; audio master influences only within grace; deadline from intended presentation time; H1 regression preserved.
+- **Additional:** VFR-safe `SourceTime`; `Initial` separated from `Respawn`; serde defaults + schema version; export output equivalence; unique-identity FPS; nine metrics plus §4b contract; separate counters (§4a).
 - **Rejected:** proxy media, frontend rewrite, decoder lifecycle redesign, GPU zero-copy, compositor pooling, governor hysteresis.
+- **Implementation status:** **Not authorized.** This document is the revised plan awaiting controlled execution after Phase 0.
