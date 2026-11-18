@@ -229,12 +229,16 @@ impl AppState {
             "preview snapshot unavailable: no render state has been built yet".to_string()
         })?;
         let snapshot_us = snapshot_t0.elapsed().as_micros() as u64;
-        // Paused inspection renders at Full quality: the typed config removes
-        // the decode clamp for future streams without mutating global state.
-        AppState::apply_decode_config(
-            &snapshot.providers,
-            ner_decoder::PreviewDecodeConfig::with_edge(u32::MAX),
-        );
+        // Paused inspection renders at Full quality: decode at the project's
+        // display edge, not an unbounded u32::MAX (an 8K source would otherwise
+        // spawn a full 8K stream). Typed value, no process-global mutation.
+        let (full_w, full_h) = octavius_core::selectors::select_canvas(&snapshot.project);
+        // Cap paused-still decode at 1920: a 4K canvas would otherwise spawn a
+        // full 4K ffmpeg decode (multi-second fetch) for a small preview panel.
+        let full_edge = full_w.max(full_h).clamp(16, 1920);
+        let decode_config = ner_decoder::PreviewDecodeConfig::with_edge(full_edge);
+        self.media.set_decode_config(decode_config);
+        AppState::apply_decode_config(&snapshot.providers, decode_config);
         if !self.render_generation_is_current(generation) {
             tracing::info!(
                 target: "native_preview",

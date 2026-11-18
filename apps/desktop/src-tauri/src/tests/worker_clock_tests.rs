@@ -730,6 +730,37 @@ fn still_generation_bump_invalidates_armed_preroll() {
 }
 
 #[test]
+fn typed_decode_config_is_applied_before_decode() {
+    use ner_decoder::{FrameProvider, PreviewDecodeConfig};
+    struct StubProvider(std::sync::Mutex<PreviewDecodeConfig>);
+    impl FrameProvider for StubProvider {
+        fn dimensions(&self) -> (u32, u32) { (3840, 2160) }
+        fn get_frame(&self, _time_ms: f64) -> anyhow::Result<ner_decoder::VideoFrame> {
+            anyhow::bail!("stub provider")
+        }
+        fn set_decode_config(&self, config: PreviewDecodeConfig) {
+            *self.0.lock().unwrap() = config;
+        }
+        fn decode_config(&self) -> PreviewDecodeConfig { *self.0.lock().unwrap() }
+    }
+    let shared: std::sync::Arc<dyn FrameProvider> = std::sync::Arc::new(StubProvider(
+        std::sync::Mutex::new(ner_decoder::preview_decode_config()),
+    ));
+    let providers: HashMap<String, std::sync::Arc<dyn FrameProvider>> =
+        HashMap::from([("clip".to_string(), shared.clone())]);
+    AppState::apply_decode_config(&providers, PreviewDecodeConfig::with_edge(640));
+    assert_eq!(shared.decode_config().max_edge, 640);
+
+    let cache = crate::media_providers::MediaProviderCache::new(std::path::PathBuf::from("."));
+    cache.set_decode_config(PreviewDecodeConfig::with_edge(960));
+    assert_eq!(cache.decode_config().max_edge, 960);
+
+    // The provider-open path must stamp the typed config before first decode.
+    let slots = include_str!("../media_providers/slots.rs");
+    assert!(slots.contains("provider.set_decode_config(decode_config)"));
+}
+
+#[test]
 fn publish_time_rejects_stale_generation_and_revision() {
     use crate::preview_loop::delivery::publish_identity_is_current;
     assert!(publish_identity_is_current(4, 9, 4, 9));

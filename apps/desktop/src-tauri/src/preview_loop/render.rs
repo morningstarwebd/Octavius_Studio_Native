@@ -784,10 +784,12 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                 // edge is carried as a value, never written to process-global
                 // environment state that still renders could overwrite.
                 let decode_edge = (raster_w.max(raster_h)).max(16);
-                AppState::apply_decode_config(
-                    &snapshot_arc.providers,
-                    ner_decoder::PreviewDecodeConfig::with_edge(decode_edge),
-                );
+                let decode_config = ner_decoder::PreviewDecodeConfig::with_edge(decode_edge);
+                // Future providers opened by the snapshot rebuilder inherit this
+                // edge, so a newly spawned ffmpeg stream decodes at the
+                // governed raster instead of the 1920 default.
+                state.media.set_decode_config(decode_config);
+                AppState::apply_decode_config(&snapshot_arc.providers, decode_config);
                 // Cancellation is owned by THIS operation's token and passed
                 // to the cancellable renderer. It is deliberately NOT injected
                 // into the snapshot's shared providers: those Arcs are also

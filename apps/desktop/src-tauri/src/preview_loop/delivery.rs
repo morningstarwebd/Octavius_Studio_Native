@@ -104,12 +104,20 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
         // pixels; without this number the gap between "Rust rendered in X ms"
         // and "the WebGPU canvas received it" is invisible.
         let _sink_t0 = std::time::Instant::now();
-        // Publish-time revalidation. The gate is shared with every
-        // generation/revision transition, so the identity check and the actual
-        // send are atomic with respect to a newer era beginning.
-        let _publish_gate = state.publish_gate.lock();
-        let current_generation = state.preview_generation.load(std::sync::atomic::Ordering::Acquire);
-        let current_revision = state.preview_snapshot.revision();
+        // Publish-time revalidation. Hold the gate ONLY for the identity
+        // snapshot/decision, then release it BEFORE `send_frame`. Holding it
+        // across the IPC send stalled every edit/recovery command behind a
+        // slow WebView2 channel (60 s timeouts with 4K media). A second lock
+        // free check immediately below narrows the window, and the frontend
+        // ORPV v2 admission gate is the final defence against a frame from a
+        // superseded era.
+        let (current_generation, current_revision) = {
+            let _publish_gate = state.publish_gate.lock();
+            (
+                state.preview_generation.load(std::sync::atomic::Ordering::Acquire),
+                state.preview_snapshot.revision(),
+            )
+        };
         if !publish_identity_is_current(
             descriptor.generation(),
             descriptor.revision(),
@@ -126,6 +134,17 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
                 current_revision,
                 "[NATIVE-PREVIEW][CONSUMER] stale frame dropped at publish"
             );
+            state.preview_delivery.release(descriptor.slot());
+            continue;
+        }
+        // Re-check without the gate, immediately before the send.
+        if !publish_identity_is_current(
+            descriptor.generation(),
+            descriptor.revision(),
+            state.preview_generation.load(std::sync::atomic::Ordering::Acquire),
+            state.preview_snapshot.revision(),
+        ) {
+            state.perf.increment("render-loop.stale-at-delivery");
             state.preview_delivery.release(descriptor.slot());
             continue;
         }
