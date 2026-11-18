@@ -174,6 +174,24 @@ export function evaluateFrame(identity: FrameIdentity): boolean {
 }
 
 /** Called only after a successful canvas upload. */
+/** Current admitted identity for identity-aware diagnostics and analysis. */
+export function getObservedPreviewIdentity(): {
+  contextId: number;
+  kind: number;
+  generation: number;
+  revision: number;
+  sequence: number;
+} | null {
+  if (!active || !observed) return null;
+  return {
+    contextId: active.id,
+    kind: active.kind,
+    generation: observed.generation,
+    revision: observed.revision,
+    sequence: observed.last_sequence,
+  };
+}
+
 export function noteFramePresented(identity: FrameIdentity): void {
   if (!observed) return;
   observed.generation = Math.max(observed.generation, identity.generation);

@@ -62,6 +62,7 @@ import {
 	getWebGPUPreviewSnapshot,
 	PREVIEW_LIVENESS_MS,
 } from "./webgpu-preview-state";
+import { notePublished } from "./playback-diagnostics";
 
 import type { NativePlaybackTransport } from "./native-transport";
 
@@ -600,6 +601,7 @@ export function reportNativePreviewDecodeError(): void {
  */
 export function publishNativePreviewImage(image: NativePreviewImage): void {
 	if (!installed) return;
+	notePublished();
 	// D1 diagnostic, throttled to a 1/sec heartbeat in the shell (proof or
 	// not), so one console paste still shows what the renderer delivered —
 	// dimensions plus how many sources it had to skip — without a per-frame

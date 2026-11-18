@@ -12,6 +12,7 @@ import { livePlayheadRef } from "../player/live-playhead";
 import { nativeAudioTransport } from "../bridge/native-audio-transport";
 import { engineStore } from "../engine/engine-core";
 import { setPreviewModeActive } from "../preview-mode";
+import { noteHistoricalMode } from "../player/playback-diagnostics";
 import { selectDuration } from "../engine/selectors";
 import {
   beginHistoricalTransport,
@@ -64,6 +65,7 @@ function publish(next: HistoricalPreviewSessionView | null): void {
   session = next;
   snapshot = next;
   setPreviewModeActive(next !== null);
+  noteHistoricalMode(next !== null);
   for (const listener of [...listeners]) {
     try { listener(); } catch { /* a broken subscriber must not wedge preview */ }
   }

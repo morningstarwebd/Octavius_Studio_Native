@@ -31,6 +31,8 @@ export interface WebGPUPreviewSnapshot {
 }
 
 /** A monitor that has not presented for this long is not "live". */
+import { noteFrozen } from "./playback-diagnostics";
+
 export const PREVIEW_LIVENESS_MS = 1500;
 
 let snapshot: WebGPUPreviewSnapshot = {
@@ -49,6 +51,7 @@ function scheduleLivenessExpiry(): void {
 		if (snapshot.status === "live") {
 			snapshot = { ...snapshot, status: "waiting" };
 			emit();
+			noteFrozen();
 		}
 	}, PREVIEW_LIVENESS_MS);
 }

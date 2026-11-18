@@ -45,4 +45,16 @@ Verification: decoder typed-config test 1/1; detach authority test deterministic
 
 ## Step 6 — Playback diagnostics and analysis synchronisation
 
-Status: pending.
+Status: Implemented · Tested · Independently audited · Remediated · Accepted.
+
+Commit: `fix(preview): synchronize playback diagnostics and analysis`.
+
+Main changes:
+- `playback-diagnostics.ts` tracks requested/completed render, published, received, admitted, rejected-stale, uploaded, presented, dropped, detached and frozen states. Hooks wired at real production lifecycle points (scrub drain, native mirror publish, canvas receipt/admission/upload/presentation, liveness expiry, detach, historical mode, native failure).
+- Analysis readback now carries ORPV v2 context identity end-to-end (native tap → DTO → `DecodedPreviewFrame`) and rejects stale generation/revision and cross-context frames while preserving memoised throttle behavior and exposing readback lag.
+
+Verification: diagnostics/analysis tests 17/17; editor UI 3602 passed; shell library 1084 passed, 0 failed, 1 ignored; typecheck clean. Audit: no BLOCKER/HIGH/MEDIUM findings after remediation.
+
+## Workstream conclusion
+
+Steps 3–6 satisfy their acceptance criteria. Packaged-application GUI and 4K performance acceptance have NOT been executed and remain outside this workstream.

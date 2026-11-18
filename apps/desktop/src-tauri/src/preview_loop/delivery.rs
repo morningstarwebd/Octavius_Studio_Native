@@ -131,7 +131,12 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
         }
         // Only a frame that is actually about to be presented may reach the
         // analysis tap; scopes must never analyse a frame the monitor dropped.
-        state.preview_tap.tap(&frame, &descriptor);
+        state.preview_tap.tap_with_context(
+            &frame,
+            &descriptor,
+            state.frame_stream.context_id(),
+            crate::preview_identity::PreviewContextKind::Live.as_u32(),
+        );
         let identity = crate::preview_identity::FramePublishIdentity {
             kind: crate::preview_identity::PreviewContextKind::Live,
             context_id: state.frame_stream.context_id(),

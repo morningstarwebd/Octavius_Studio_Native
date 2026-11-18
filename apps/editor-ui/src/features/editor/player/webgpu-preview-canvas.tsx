@@ -72,6 +72,14 @@ import {
 	getHistoricalPreviewSnapshot,
 	isHistoricalPreviewActive,
 } from "../history/historical-preview";
+import {
+	noteFrameAdmitted,
+	noteDetached,
+	noteFrameRejectedStale,
+	notePresented as noteDiagnosticsPresented,
+	noteReceived,
+	noteUploaded,
+} from "./playback-diagnostics";
 
 const FRAME_MAGIC = 0x5650_524f; // "ORPV" little-endian
 const HEADER_LEN = ORPV_HEADER_LEN;
@@ -251,15 +259,22 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 					const envelope = data as { message?: unknown } | null;
 					const frame = parseFrame(envelope?.message);
 					const r = rendererRef.current;
+					noteReceived();
 					if (!r || !frame) return;
 					// Strict v2 mode: a v1 frame is diagnostic-only, never painted.
 					if (frame.legacy || !frame.identity) return;
-					if (!evaluateFrame(frame.identity)) return;
+					if (!evaluateFrame(frame.identity)) {
+						noteFrameRejectedStale();
+						return;
+					}
+					noteFrameAdmitted();
 					try {
 						r.upload(frame.w, frame.h, frame.pixels, computeBlitUniforms(canvas, refs.current));
+						noteUploaded();
 						// Liveness advances only after a successful presentation.
 						noteFramePresented(frame.identity);
 						noteFramePresentedToState();
+						noteDiagnosticsPresented();
 					} catch (error) {
 						setWebGPUPreviewStatus("failed", `upload: ${String(error)}`);
 					}
@@ -333,6 +348,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 			// this attachment cannot be admitted by a remounted canvas.
 			detachHandler.current?.();
 			detachHandler.current = null;
+			noteDetached();
 			clearPreviewAuthority();
 			rendererRef.current?.destroy();
 			rendererRef.current = null;
