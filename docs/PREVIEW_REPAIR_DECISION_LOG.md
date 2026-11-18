@@ -31,6 +31,13 @@ Append-only. Every autonomous technical decision records the problem, evidence, 
 - **Rejected:** treating this debug session as the release baseline; deriving numeric targets from it; starting Phase 1.
 - **Outcome:** evidence recorded; no behaviour change; packaged GUI matrix still required.
 
+## 2026-11-19 — 720p dev-server session capture
+
+- **Decision:** record the user's 720p normal/expanded-panel session as debug-only evidence in `PREVIEW_DEV_SESSION_720P_2026-11-19.md`; keep Phase 0 blocked.
+- **Evidence:** 720×1280@29.97 source, panel 252×449 (zoom 0.280) and 421×749 (zoom 0.468), 720p frame ages 119–649 ms, 40 long-task windows totalling 27,943 ms with worst 4,068 ms, ORPV arrivals frozen at 18 during the heaviest cluster, two ffmpeg children scaled to 252×448, callback-id warnings clustered at resize, 0 ERROR-level lines and no decode error path.
+- **Rejected:** treating this debug session as the release baseline or deriving numeric targets from it; starting Phase 1.
+- **Outcome:** evidence recorded; no behaviour change; packaged GUI matrix still required.
+
 ## Sequence decision (standing)
 
 Phase 0 release baseline precedes all implementation phases. Phase 1 is behavior-neutral instrumentation but does not start early. Conditional phases may close as `NOT JUSTIFIED — INVESTIGATED, EVIDENCE RECORDED, IMPLEMENTATION SKIPPED`. No GUI result is recorded unless a human actually performed the step.

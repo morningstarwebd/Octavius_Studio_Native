@@ -33,7 +33,7 @@ The recorded v13 baseline commit was `dc3a7de7c`; this was rechecked and is an a
 
 | Phase | Status | Gate | Notes |
 |---|---|---|---|
-| Phase 0 — Release baseline | **IN PROGRESS / GUI BLOCKED** | Must complete before Phase 1 | Environment verified; telemetry implemented, build + smoke pass; dev-server session captured as debug-only evidence; packaged GUI matrix awaiting authorized human execution |
+| Phase 0 — Release baseline | **IN PROGRESS / GUI BLOCKED** | Must complete before Phase 1 | Environment verified; telemetry implemented, build + smoke pass; 4K and 720p dev-server sessions captured as debug-only evidence; packaged GUI matrix awaiting authorized human execution |
 | Phase 1 — Restart attribution | NOT STARTED | Phase 0 gate | Instrumentation only |
 | Phase 2 — Still raster correction | NOT STARTED | Phase 0 gate + Phase 1 | Highest-confidence fix |
 | Phase 3 — Buffered prefetch | NOT STARTED | Evidence-gated | May close as `NOT JUSTIFIED` |
