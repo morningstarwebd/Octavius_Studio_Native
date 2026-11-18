@@ -44,12 +44,46 @@ export interface PresentationSample {
 	payload_bytes: number;
 }
 
-let enabled = false;
+const TRACE_FLAG = "octavius.presentationTrace";
+
+/** Diagnostics-only opt-in read once at module load. Off by default. */
+function initialEnabled(): boolean {
+	try {
+		return (
+			typeof localStorage !== "undefined" &&
+			localStorage.getItem(TRACE_FLAG) === "1"
+		);
+	} catch {
+		return false;
+	}
+}
+
+let enabled = initialEnabled();
 let ring: PresentationSample[] = [];
 let dropped = 0;
 
 export function setPresentationTraceEnabled(on: boolean): void {
 	enabled = on;
+}
+
+/**
+ * Diagnostics-only DevTools handle, installed for the acceptance build so an
+ * authorised tester can enable sampling and export the retained trace without
+ * any UI or pipeline change. Example (WebView2 DevTools console):
+ *   localStorage.setItem("octavius.presentationTrace", "1"); location.reload();
+ *   JSON.stringify(window.__octaviusPresentationTrace.dump());
+ */
+if (typeof window !== "undefined") {
+	(window as unknown as Record<string, unknown>).__octaviusPresentationTrace = {
+		enable: (on: boolean) => setPresentationTraceEnabled(on),
+		dump: () => ({
+			enabled,
+			retained: getPresentationTrace(),
+			count: committed,
+			dropped,
+		}),
+		reset: () => resetPresentationTrace(),
+	};
 }
 
 export function isPresentationTraceEnabled(): boolean {
