@@ -1,16 +1,21 @@
 # Octavius Studio — Preview Repair Implementation Plan
 
-**Status:** Architecture approved; implementation **not yet authorised**. Revised in place (v5) — GPU-engine aggregation, CPU percentage convention and a single definitive sequencing rule added; stale revision wording corrected. No application code was changed.
-**Baseline HEAD at revision:** `23b5f4c04` (working tree clean, branch `fix/preview-and-performance-issues`).
+**Status:** Architecture approved; implementation **not yet authorised**. Revised in place (v6) — GPU engine-instance precision, a single Phase 4 shared-provider rule, generalised Phase 5 identity invalidation, and a "what we are doing and why" problem statement added. No application code was changed.
+**Baseline HEAD when this plan was written:** `3dc5c8681` (working tree clean, branch `fix/preview-and-performance-issues`). **This HEAD must be reverified immediately before the first implementation commit.**
 **Scope:** planning artifact only. **No source code, audio, timeline, export or VCS behaviour has been changed by this document.**
 **Supersedes:** proxy media, decoder-lifecycle rebuild, frontend transport rewrite, GPU zero-copy proposals.
 **Companion evidence:** `PERFORMANCE_BASELINE_MEASURED_REPORT.md`, `RUNTIME_720P_PANEL_RESIZE_OBSERVATION.md`, `PACKAGING_BUILD_HANDOFF.md`.
 
-### Revision log (v5 — current)
+### Revision log (v6 — current)
 
 | Correction | Section where resolved |
 |---|---|
-| A. GPU utilisation aggregation across multiple engines/adapters | Phase 0 → "GPU engine aggregation policy" |
+| A. GPU engine-instance precision (multiple instances per class) | Phase 0 → "GPU engine aggregation policy" |
+| B. Phase 4 shared-provider cancellation ambiguity | Phase 4 → "Selected design" (single definitive rule) |
+| C. Phase 5 identity invalidation on every provider transition | Phase 5 → "Identity ownership" and state-aware rules |
+| D. "What we are doing and why" problem statement | §0a |
+| E. Reverify baseline HEAD before first implementation commit | Header and §0a |
+| A (v5). GPU utilisation aggregation across multiple engines/adapters | Phase 0 → "GPU engine aggregation policy" |
 | B. CPU percentage normalisation convention | Phase 0 → "CPU percentage convention" |
 | C. Sequencing inconsistency (one definitive rule) | §0 and §5 |
 | D. Stale "v3 revised plan" wording | §9 Decision log |
@@ -56,6 +61,28 @@ At the time of writing:
 Sequencing rule (resolves the earlier inconsistency):
 
 > **Definitive sequencing rule: complete the Phase 0 release baseline first; only then implement Phase 1 restart attribution; only then use the combined evidence to decide which optimization phases (2–5) are justified. Phase 1 does not start early even though it is behavior-neutral, because an early change would break comparability with the baseline. Phase 4 additionally requires an approved concurrency design specification before coding.**
+
+---
+
+## 0a. What we are doing and why — the main issues we are tackling
+
+**What we are doing:** establishing a measured release-profile baseline of the preview pipeline (render, decoder, delivery, canvas) **and** of the hardware resources it consumes, then fixing only the defects that evidence confirms. This is a staged repair of the existing engine — not a rewrite.
+
+**Why:** the current preview shows stalls and black screens, but a slow frame can be caused by CPU saturation, GPU saturation, decoder starvation, unnecessary raster work or a blocked frontend thread. Those need different fixes. Today we cannot tell them apart because the existing evidence is debug-profile, the sampling rings were off, and no hardware-utilisation history exists. Without that, any optimisation is a guess that may trade slow preview for frame loss or new concurrency bugs.
+
+| Main issue | Measured evidence (debug profile, rings off) | Mechanism / source | Addressed by | Success criterion |
+|---|---|---|---|---|
+| No preview for 1–2 s after import; black screen on pause/seek/ruler | `fetch_us=1.6–4.2 s`, tagged `PAUSED still (a blocking decode is expected here)` | `get_frame` is synchronous; cold ffmpeg spawn + seek (`decoder/src/types.rs:428-441`, `video_provider.rs:450-469`); still raster at full canvas (`state/core.rs:873-876`) | Phase 1 → 2 → 4 | Last valid frame retained; acquisition off the render thread; no multi-second blank |
+| First play stalls 4–7 s, then runs at lower FPS | `play armed 16:42:03.84` → `fetch_us=4,206,679`; tick intervals 91–301 ms | Cold still fetch plus live underruns | Phases 1, 3, 4 | First publication within the buffered window; paced delivery measured |
+| Live playback starves and restarts repeatedly | `held-underrun`, `silent_ms≈750`, `restarts=2→9` in ~10 s | Underrun/stall detection exists but restart cause is unrecorded (`streaming/types.rs:231`) | Phase 1 (attribute), Phase 3 only if justified | Every restart has a deterministic cause; starvation distinguished from seek-driven restarts |
+| 4K still rasterises far larger than the monitor | decode `1920×1080` (8.3 MB) but raster `3840×2160` (33 MB readback) for a ~725×408 monitor | Decode cap is on the decode edge; `still_raster_scale` hardwired Full (`state/render.rs:236-241`, `state/core.rs:873-876`) | Phase 2 | Raster ≈ delivered geometry; `rgba_bytes` ~1.18 MB; export unchanged |
+| Play/pause + panel resize increases lag, then no preview | long tasks 18–25/s up to 4.2 s blocked; `preview_config resize 252x449`; worker waiting, `streamSent=0` | Frontend main-thread saturation and/or worker park; cause not separated | Phase 0 attribution, Phase 5 | Long tasks attributed; last valid identity visible; obsolete images labelled |
+| Black screen cause is unproven | four competing hypotheses (reconfigure/reattach, expected park, lost callback, blocked frontend) | No correlated produced→delivered→displayed frame identity | Phase 0 | The central question is answered with frame identities and timestamps |
+| Which hardware resource is responsible is unknown | only render/decode durations and GPU adapter recorded | No CPU %, GPU busy %, RAM, child-process sampling | Phase 0 resource baseline | Per-metric, timestamped utilisation; slow preview distinguishable from busy machine |
+
+**What we are deliberately NOT doing:** no proxy-media engine, GPU zero-copy, decoder lifecycle rebuild, React transport rewrite, compositor pooling, governor change, or any export/audio/timeline/VCS modification. These are not the demonstrated problems.
+
+**Gates and status:** this document remains a **planning artifact until implementation is explicitly authorised**. The baseline HEAD above must be reverified immediately before the first implementation commit. Phases 2, 3 and 4 must land as separate commits with independent regression evidence.
 
 ---
 
@@ -280,8 +307,12 @@ A GPU can be busy on several engines at once (3D, video decode, video processing
 
 - [ ] Measure and report **separate engine classes**: adapter-level 3D; Video Decode; Video Processing (if exposed); Compute (if exposed); and per-process GPU-engine utilisation where Windows exposes it.
 - [ ] Identify the **adapter** for every GPU-engine metric (adapter name/LUID, matching existing `GpuUsage.adapter_name` from `preview_perf.rs:448`) and record the PDH engine instance name.
-- [ ] Report engine-specific average/p50/p95/peak; never collapse engines into one "GPU utilisation" number by addition.
-- [ ] A single aggregate is allowed **only** if a reliable, documented method is defined for it (e.g. "peak engine utilisation" = max across engines, explicitly labelled as such). Otherwise report the aggregate as **`unavailable`**, not estimated.
+- [ ] Preserve **individual engine-instance measurements**. One adapter can expose several instances of the same class (e.g. multiple 3D engines); one instance's value is **not** the adapter's total.
+- [ ] Group instances by **(adapter, engine class)**; keep each instance's PDH path/name and its average/p50/p95/peak.
+- [ ] **Do not sum percentages across instances** within a class or across classes.
+- [ ] If a maximum across instances is reported, label it exactly **`peak_engine_instance_utilization`** and include the adapter and class; it is a peak over instances, not adapter-wide utilisation.
+- [ ] Report **adapter-wide utilisation as `unavailable`** unless a reliable aggregation method is established; never infer it, estimate it, or substitute VRAM occupancy.
+- [ ] Keep VRAM metrics separate and named as memory occupancy; report engine-specific average/p50/p95/peak for every engine class.
 - [ ] Keep VRAM metrics (`dedicated_vram_bytes`, `shared_gpu_memory_bytes`, `vram_used_permille`) separate and named as **memory occupancy**, never as busy time (`preview_perf.rs:82-84`).
 
 #### CPU percentage convention
@@ -649,11 +680,11 @@ A concurrency design specification must be written and reviewed before implement
 ### Selected design (compatible with the existing provider)
 
 - [ ] Dedicated bounded queue, single consumer (existing-worker pattern), **not** per-seek task spawn. Maximum concurrent blocking operations: **1**.
-- [ ] **Shared-provider fast path:** try the non-blocking `try_get_frame_for` on the already-warm shared provider with a short bounded deadline. If the target is covered, publish without a blocking fetch.
-- [ ] **Private fallback path:** if not covered, use a **private, cancellable** one-shot provider (precedent: `single_frame_fallback` uses its own persistent `VideoProvider` and forwards the flag, `process.rs:262-289`). Install the request's own flag; supersession kills **that private child only** via the existing 10 ms poll. Never kill the shared child.
-- [ ] Never block on the shared streaming provider's `get_frame` for a still. If a shared wait has begun, abort it at the next 250 ms cvar slice by flag **without** `park_stream()`; leave playback's child alive.
+- [ ] **Definitive primary rule — shared lookup is strictly non-blocking.** Try `try_get_frame_for` on the already-warm shared provider. If the target is covered, publish. If not covered, go **immediately** to the private fallback below. A still never blocks on the shared provider's `get_frame`.
+- [ ] **Private fallback path (the only blocking path):** use a **private, cancellable** one-shot provider (precedent: `single_frame_fallback`, `process.rs:262-289`). Install the request's own flag; supersession kills **that private child only** via the existing 10 ms poll. Never kill the shared child.
+- [ ] **Secondary shared-wait path is not permitted by default.** It may be added only if separately justified in the concurrency design spec, demonstrably bounded, and cancellable **without** calling `park_stream()` or terminating the shared playback decoder (e.g. flag break at the next 250 ms cvar slice, `provider.rs:466-473,503-509`, leaving playback's child alive). Until that justification exists, there is exactly one blocking path: the private fallback.
 - [ ] Maximum blocking duration: bounded by the existing `FFMPEG_DECODE_TIMEOUT = 15 s` (`ffmpeg.rs:66`) per attempt; the still request's own deadline is **provisional and must be set from Phase 0/1 evidence**, always shorter than that bound. On deadline, kill the private child, reject the result, release the worker.
-- [ ] Newest request never waits several seconds behind obsolete work: superseding request C immediately marks in-flight A obsolete, sets A's private flag (if private path) or aborts A's shared wait at the next slice, and A's result is rejected at publication. C is processed as soon as the worker is released; A and B can never publish.
+- [ ] Newest request never waits several seconds behind obsolete work: superseding request C immediately marks in-flight A obsolete and sets A's **private** flag; A's result is rejected at publication. C is processed as soon as the worker is released; A and B can never publish.
 - [ ] Queue-full policy: newest wins — drop oldest superseded pending; if all pending are newer than the incoming request, drop the incoming one and increment `cancelled_requests`; never block the render thread.
 - [ ] Explicit ownership: request holds provider identity (`provider_key_for`, `evaluation/src/types/frame.rs:140-161`) and an `Arc` to the cached provider; private fallback owns its own provider/child; frame buffers move into the result slot.
 - [ ] Priority separation: live playback served first; still executor parks while live underrun is active (counter recorded).
@@ -663,7 +694,7 @@ A concurrency design specification must be written and reviewed before implement
 
 1. Request A (5 s) starts a private, cancellable decode.
 2. Request B (15 s) supersedes A → A's flag set, pending B queued.
-3. Request C (25 s) supersedes B → only C remains pending; A's child is killed at the next 10 ms poll (or its shared wait aborted at the next 250 ms slice, without killing playback).
+3. Request C (25 s) supersedes B → only C remains pending; A's **private** child is killed at the next 10 ms poll. The shared playback decoder is never touched. (If the separately justified secondary shared-wait path is ever added, its wait is aborted at the next 250 ms cvar slice without `park_stream()`.)
 4. A and B produce no publication; C is processed next. No unbounded task creation; playback decoder survives.
 
 ### Request identity — which sequence, precisely
@@ -755,7 +786,10 @@ Existing signals: `WebGPUPreviewStatus = "idle"|"waiting"|"live"|"failed"` (`web
 - [ ] Add state, `last_displayed` and the validity flag to `webgpu-preview-state.ts` and to `PresentationSample` (`presentation-trace.ts:24-45`), so DevTools can see that visible pixels are obsolete.
 - [ ] Retain pixels on seek/resize/reconfigure — there is no `clearRect` today; preserve that.
 - [ ] An obsolete image may remain physically visible, but diagnostics/UI must label it "previous asset" and it must not satisfy "current asset has a valid preview".
-- [ ] Reset validity only on an explicit new-asset command (`native-preview.ts:431-434`).
+- [ ] **Invalidate presentation identity on every provider transition, not only an explicit asset-replacement command.** Whenever the current expected provider identity changes (clip change, asset replacement, timeline navigation/seek into another clip, media relink, or a relevant project revision), compare it with `last_displayed.provider_key`; if they differ, transition to `Obsolete`.
+- [ ] Retain the pixels, but never count an obsolete image as a valid preview of the new provider.
+- [ ] Restore `Displaying` **only** when a frame whose `provider_key` **and** source-time identity match the current request is successfully accepted and uploaded (`noteFramePresented`, `webgpu-preview-canvas.tsx:300-303`).
+- [ ] An explicit new-asset command remains a valid reset trigger (`native-preview.ts:431-434`) but is not the only one.
 - [ ] Distinguish "intentionally empty" from "frame lost"; never clear the canvas to signal a state change.
 
 ### 5b. Deadline semantics
@@ -774,7 +808,7 @@ Existing signals: `WebGPUPreviewStatus = "idle"|"waiting"|"live"|"failed"` (`web
 | No frame ever received (`NeverReceived`) | Present the first usable frame **even if late**; never stay blank |
 | First frame pending (`FirstFramePending`) | Retain waiting state; accept a usable frame when it arrives |
 | Current asset has a valid frame (`Displaying`, `valid_for_current_asset=true`) | Retain it until a replacement is ready; hold previous on a late frame with no newer frame |
-| Previous asset is obsolete (`Obsolete`) | Keep pixels visible, but **do not represent them as the current asset's valid preview**; request replacement |
+| Previous asset is obsolete (`Obsolete`) — including a timeline/seek transition into a different clip with no explicit asset command | Compare expected `provider_key` with displayed `provider_key`; keep pixels visible, but **do not represent them as the current provider's valid preview**; request a matching frame |
 | Current acquisition failed (`Failed`) | Retain valid pixels where safe and report the failure; do not clear |
 
 ```rust
@@ -817,6 +851,7 @@ Rules:
 - [ ] Far late with empty buffer → hold previous, no black screen.
 - [ ] **Asset replacement:** old frame stays visible but `valid_for_current_asset=false`; diagnostics report `obsolete_image_visible`; the image is not counted as a valid preview of the new asset.
 - [ ] **New asset with no replacement yet:** monitor is `Obsolete`, not `Displaying`; a still of the new asset is requested.
+- [ ] **Timeline transition into another clip without any asset command:** displayed pixels from clip A remain visible but are `Obsolete`; the monitor does **not** report a valid preview of clip B until a frame with clip B's provider and source identity is accepted.
 - [ ] Failed acquisition → `ReportFailure`, valid pixels retained where safe, no indefinite blank.
 - [ ] Ring depth bounded; H1 scenario produces publications.
 - [ ] Resize keeps last valid identity visible.
@@ -908,7 +943,10 @@ Rules:
 | Unavailable GPU counters estimated | Report `unavailable` with reason; no estimation |
 | Short-lived ffmpeg children undercounted | Record child PID and cumulative CPU at spawn/exit |
 | GPU engines summed into misleading aggregate | Per-engine-class and per-adapter reporting; aggregate only with a defined reliable method, else `unavailable` |
+| One engine instance mistaken for adapter total | Preserve per-instance values; group by (adapter, class); label max as `peak_engine_instance_utilization`; adapter-wide `unavailable` by default |
 | Bare CPU % misread as machine saturation | Both percentage conventions labelled with logical-processor count and raw sample deltas |
+| Competing Phase 4 shared-wait interpretations | Strictly non-blocking shared lookup; one blocking path (private child); secondary wait only with separate justification |
+| Timeline transition leaves old image looking valid | Invalidate on any provider-identity change; restore `Displaying` only on matching provider + source identity |
 
 ---
 
@@ -931,8 +969,12 @@ Rules:
 - **v5 correction B:** CPU percentages use explicit conventions — per-logical-processor (may exceed 100 %) and/or normalized to total capacity — with logical processor count and sample deltas recorded; no bare "CPU %".
 - **v5 correction C:** single definitive sequencing rule — Phase 0 gate → Phase 1 → evidence-gated optimizations; no early Phase 1.
 - **v5 correction D:** stale revision wording corrected.
+- **v6 correction A:** preserve individual GPU engine-instance values, group by (adapter, class), no summing across instances; label max `peak_engine_instance_utilization`; adapter-wide utilisation `unavailable` unless reliably aggregated.
+- **v6 correction B:** definitive Phase 4 rule — shared lookup strictly non-blocking, private cancellable child is the only blocking path; a retained shared wait requires separate justification, bounded duration and cancellation without `park_stream()`.
+- **v6 correction C:** presentation identity invalidated whenever expected provider identity changes (clip change, seek/timeline navigation, asset replacement, relink, relevant revision); pixels retained but `Obsolete`; `Displaying` only on a matching provider + source identity.
+- **v6 additions:** §0a problem statement (what/why/main issues); baseline HEAD reverification requirement before the first implementation commit.
 - **Rejected:** proxy media, frontend rewrite, decoder lifecycle redesign, GPU zero-copy, compositor pooling, governor hysteresis.
-- **Implementation status:** **Not authorized.** This document is the **v5** revised plan awaiting review. No application code was changed in producing it.
+- **Implementation status:** **Not authorized.** This document is the **v6** revised plan awaiting review. No application code was changed in producing it. Reverify HEAD immediately before the first implementation commit.
 
 ---
 
@@ -953,9 +995,9 @@ Rules:
 
 ---
 
-## 11. v5 review summary
+## 11. v6 review summary
 
-The v5 revision keeps the approved architecture, evidence register, six-phase structure, and all earlier accepted decisions. It adds three final precision corrections and preserves the resource-utilisation baseline:
+The v6 revision keeps the approved architecture, evidence register, six-phase structure, and all earlier accepted decisions. It adds three final precision corrections, a problem statement, and a HEAD-reverification requirement:
 
 1. **Phase 3** no longer claims coverage the hard ceiling cannot deliver; hard max stays 8, coverage is clamped and reported, sustained throughput deficit is a first-class result, and memory is counted once per unique allocation.
 2. **Phase 4** no longer assumes a cancel flag interrupts a synchronous decoder: it separates pending, in-flight, decoder-operation and publication cancellation, uses a private cancellable child for blocking work, and never kills playback's shared decoder. Rapid seeks under adversarial completion are tested.
@@ -966,4 +1008,6 @@ The v5 revision keeps the approved architecture, evidence register, six-phase st
 
 The existing gates are unchanged: release baseline, per-operation repetition, bounded concurrency design review, independent audit, export independence, and separate commits for instrumentation, raster correction, decoder buffering, asynchronous still acquisition and presentation policy.
 
-**Implementation remains unauthorised.** This v5 plan is a documentation artifact only and must be reviewed before any controlled implementation begins.
+7. **v6 precision:** individual GPU engine instances are preserved and grouped by (adapter, class) without summation; Phase 4 has one blocking path (private cancellable child) with strictly non-blocking shared lookup; Phase 5 invalidates presentation identity on every provider transition, not just explicit asset replacement. §0a states what we are doing and why, listing the main issues, their evidence and success criteria.
+
+**Implementation remains unauthorised.** This v6 plan is a documentation artifact only and must be reviewed before any controlled implementation begins. Reverify the baseline HEAD immediately before the first implementation commit, and keep Phases 1, 2, 3, 4 and 5 independently testable in separate commits.
