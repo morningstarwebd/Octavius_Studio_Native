@@ -43,6 +43,13 @@ use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
+// Import (Stage A) extends this same schema and the same `perf()` registry;
+// re-exported here so consumers use one namespace (`ner_protocol::perf::*`).
+pub use crate::perf_import::{
+    DedupeResult, ImportCounterSnapshot, ImportCounters, ImportRing, ImportSample,
+};
+use crate::perf_import::IMPORT_RING_CAPACITY;
+
 /// Fixed capacity of the frame-sample ring. Oldest samples are overwritten;
 /// the buffer never grows and never allocates after first fill.
 pub const PERF_RING_CAPACITY: usize = 4096;
@@ -452,6 +459,10 @@ pub struct PerfReport {
     pub resources: ResourceSnapshot,
     /// The retained per-frame samples, oldest first.
     pub frames: Vec<FrameSample>,
+    /// Stage A: retained import samples, oldest first.
+    pub import_samples: Vec<ImportSample>,
+    /// Stage A: lifetime import counters.
+    pub import_counters: ImportCounterSnapshot,
 }
 
 impl PerfReport {
@@ -463,6 +474,8 @@ impl PerfReport {
         samples: &[FrameSample],
         resources: ResourceSnapshot,
         frames_observed: u64,
+        import_samples: Vec<ImportSample>,
+        import_counters: ImportCounterSnapshot,
     ) -> Self {
         let mut stages = std::collections::BTreeMap::new();
         for stage in STAGES {
@@ -503,6 +516,8 @@ impl PerfReport {
             stages,
             resources,
             frames: samples.to_vec(),
+            import_samples,
+            import_counters,
         }
     }
 }
@@ -566,6 +581,11 @@ pub fn classify(
 pub struct Perf {
     ring: Mutex<PerfRing>,
     counters: PerfCounters,
+    /// Stage A: bounded import-sample ring and lifetime counters.
+    import_ring: Mutex<ImportRing>,
+    import_counters: ImportCounters,
+    /// Monotonic source of import request ids, for cross-stage correlation.
+    import_request_seq: AtomicU64,
     /// Whether frame SAMPLES are retained.
     ///
     /// The per-frame ring is opt-in: the hot path reads ONE relaxed atomic and
@@ -720,7 +740,96 @@ impl Perf {
             &samples,
             self.resources(),
             self.observed(),
+            self.import_samples(),
+            self.import_counters(),
         )
+    }
+
+    // ── Stage A: import measurement ────────────────────────────────────
+
+    /// Allocate the next import request id. Monotonic, cheap, and unique for
+    /// the process lifetime so import stages can be correlated across crates.
+    pub fn next_import_request_id(&self) -> u64 {
+        self.import_request_seq.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// Record one completed import job into the bounded ring and update the
+    /// lifetime counters. Imports are low-frequency, so one ring push is fine.
+    pub fn record_import(&self, sample: ImportSample) {
+        let c = &self.import_counters;
+        c.imports.fetch_add(1, Ordering::Relaxed);
+        match sample.dedupe_result {
+            DedupeResult::Miss => {
+                c.dedupe_misses.fetch_add(1, Ordering::Relaxed);
+            }
+            DedupeResult::Hit => {
+                c.dedupe_hits.fetch_add(1, Ordering::Relaxed);
+            }
+            DedupeResult::Restaged => {
+                c.dedupe_restages.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        if sample.under_contention {
+            c.under_contention.fetch_add(1, Ordering::Relaxed);
+        }
+        c.bytes_ingested
+            .fetch_add(sample.bytes, Ordering::Relaxed);
+        c.slot_wait_total_us
+            .fetch_add(sample.slot_wait_us, Ordering::Relaxed);
+        c.hash_total_us.fetch_add(sample.hash_us, Ordering::Relaxed);
+        c.copy_total_us.fetch_add(sample.copy_us, Ordering::Relaxed);
+        c.probe_total_us.fetch_add(sample.probe_us, Ordering::Relaxed);
+        c.commit_total_us
+            .fetch_add(sample.commit_us, Ordering::Relaxed);
+        if self.is_enabled() {
+            let mut ring = self
+                .import_ring
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            ring.push(sample);
+        }
+    }
+
+    /// Retained import samples, oldest first.
+    pub fn import_samples(&self) -> Vec<ImportSample> {
+        let ring = self
+            .import_ring
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        ring.snapshot()
+    }
+
+    /// Lifetime import counters.
+    pub fn import_counters(&self) -> ImportCounterSnapshot {
+        let c = &self.import_counters;
+        let g = |a: &AtomicU64| a.load(Ordering::Relaxed);
+        ImportCounterSnapshot {
+            imports: g(&c.imports),
+            dedupe_hits: g(&c.dedupe_hits),
+            dedupe_misses: g(&c.dedupe_misses),
+            dedupe_restages: g(&c.dedupe_restages),
+            under_contention: g(&c.under_contention),
+            bytes_ingested: g(&c.bytes_ingested),
+            slot_wait_total_us: g(&c.slot_wait_total_us),
+            hash_total_us: g(&c.hash_total_us),
+            copy_total_us: g(&c.copy_total_us),
+            probe_total_us: g(&c.probe_total_us),
+            commit_total_us: g(&c.commit_total_us),
+        }
+    }
+
+    /// Drop retained import samples. Counters are NOT reset.
+    pub fn clear_import_samples(&self) {
+        let mut ring = self
+            .import_ring
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        ring.clear();
+    }
+
+    /// Capacity of the import ring, for bounded-memory assertions.
+    pub fn import_ring_capacity(&self) -> usize {
+        IMPORT_RING_CAPACITY
     }
 
     // ── counter bumps ───────────────────────────────────────────────────
@@ -1146,7 +1255,16 @@ mod tests {
     fn the_report_percentiles_are_computed_from_the_samples() {
         let samples: Vec<FrameSample> = (1..=100).map(|i| sample(i * 100, i * 10)).collect();
         // A 5 ms budget: the frames above 50 x 100 us miss it.
-        let report = PerfReport::build("s", 0, 5_000, &samples, ResourceSnapshot::default(), 100);
+        let report = PerfReport::build(
+            "s",
+            0,
+            5_000,
+            &samples,
+            ResourceSnapshot::default(),
+            100,
+            vec![],
+            ImportCounterSnapshot::default(),
+        );
         let decode = report.stages.get("decode").unwrap();
         assert_eq!(decode.median_us, 500);
         assert_eq!(decode.p90_us, 900);
@@ -1168,6 +1286,8 @@ mod tests {
             &samples,
             ResourceSnapshot::default(),
             10,
+            vec![],
+            ImportCounterSnapshot::default(),
         );
         assert_eq!(report.dominant_stage, "decode");
         assert_eq!(report.verdict, "decode-bound");
@@ -1182,6 +1302,8 @@ mod tests {
             &[],
             ResourceSnapshot::default(),
             0,
+            vec![],
+            ImportCounterSnapshot::default(),
         );
         assert_eq!(report.verdict, "no frames");
         assert_eq!(report.dominant_stage, "");

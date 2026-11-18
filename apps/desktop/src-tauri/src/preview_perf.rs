@@ -223,10 +223,25 @@ pub fn snapshot(session_id: &str, budget_us: u64) -> PerfReport {
 /// them would make a before/after comparison meaningless.
 pub fn reset_samples(enable: Option<bool>) {
     perf().clear_samples();
+    perf().clear_import_samples();
     if let Some(enabled) = enable {
         perf().set_enabled(enabled);
     }
 }
+
+/// Record one Stage A import measurement into the shared `perf()` registry.
+/// Lazy: the import request id is allocated here so correlated stages need no
+/// extra plumbing.
+pub fn record_import(mut sample: crate::preview_perf::ImportSample) {
+    if sample.request_id == 0 {
+        sample.request_id = perf().next_import_request_id();
+    }
+    sample.at_ms = ner_protocol::perf::now_ms();
+    perf().record_import(sample);
+}
+
+/// Re-export the import sample type through the shell's perf facade.
+pub use ner_protocol::perf::ImportSample;
 
 /// Write the report as JSON. The file name is sanitised and given a `.json`
 /// suffix; the directory is created if it does not exist.
