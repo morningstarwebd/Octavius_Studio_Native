@@ -120,8 +120,8 @@ and off by default.
 |---|---|---|
 | One-pass hash + copy | **DEFER** | Measured hash+copy = 22,076 µs (1.8% of 1.22 s cold import); ffprobe is 98%. Little to win. |
 | Dependency-aware cache invalidation | **BENCHMARK FURTHER** | Headless snapshot build 2.4–3.4 ms; no measured edit→presentation latency (GUI blocked). Need the Stage B chain in a running app. |
-| Still/parked raster at delivered size | **BENCHMARK FURTHER** | Baseline includes the 1920 decode cap; full raster/readback remains, but no GUI A/B was possible. Need 4K still measurement. |
-| Decoder throughput / respawn | **BENCHMARK FURTHER** | ~500 ms cold-spawn spikes measured, but no runtime hit/miss/coverage samples in this harness. Need playback-stage Stage C ring. |
+| Still/parked raster at delivered size | **BENCHMARK FURTHER** — promoted evidence | 4K GUI (§8b) shows 1.6–4.2 s paused/still fetch at 1920×1080 decode but **3840×2160 raster + 33 MB readback**; the cap does not touch the remaining cost. Needs an A/B at delivered raster size, in release. |
+| Decoder throughput / respawn | **BENCHMARK FURTHER** — promoted evidence | 4K GUI (§8b) shows repeated `held-underrun`, `silent_ms≈750`, and restarts climbing 2→9 within ~10 s — the first runtime proof of starvation. Needs Stage C ring samples in release to separate buffer coverage from compositor backpressure. |
 | Composite pooling / single submit | **BENCHMARK FURTHER** | Truth composite ~4.2 ms p50; diag-on 21 ms. Real GPU submission cost unmeasured; no compositor change authorised. |
 | Governor hysteresis | **DEFER** | No measured governor-related regression; no evidence to justify a change. |
 
@@ -137,7 +137,7 @@ independently sufficient:
    `tauri.conf.json` points `frontendDist` at a non-existent `../../editor-ui/out` (the UI is a Next
    server app, not a static export) and the Tauri CLI fails `cargo metadata`. Resolving this is an
    architecture decision (local Next server / static-export port / defer), explicitly out of scope.
-2. **No 4K source** — the plan's 3840×2160@25 fps file is absent; only 720×1280 and 1920×1080 files exist.
+2. **4K source — RESOLVED** — the specified 3840×2160@25 fps file was located and imported during the manual dev-shell acceptance (§8b). It is available for the packaged-release matrix.
 3. **GUI automation forbidden** — the engineering standard forbids Playwright/browser automation; the
    10 scenarios require driving the packaged GUI.
 
@@ -151,10 +151,50 @@ stage diffs) · Not E2E/GUI-tested · Partially measured (headless release) · B
 
 All commits are local on `fix/preview-and-performance-issues`; no push/PR/merge was made.
 
+## 8b. Runtime evidence — manual dev-shell acceptance with the 4K source (2026-11-18)
+
+**Correction to §2/§7:** the specified source **is available** — `3840×2160 @25 fps, 43.8 s`
+(provider log `Video (streaming): 3840x2160 @ 25.00fps, 43.8s`). The user imported it and manually ran
+import → timeline → play → pause → seek in the **dev shell** (`profile=debug`, NOT the release binary).
+This is real runtime evidence, but **debug-profile** and without the new sampling rings exported.
+
+Stage-by-stage correlation (all numbers verbatim from the attached log):
+
+| Observation | Measured evidence | Correlates to |
+|---|---|---|
+| 4K import | provider open 16:40:55 → ffprobe 16:41:38 → `ADD_MEDIA_ASSET` 16:41:39 | Stage A ffprobe dominance (§4.1) confirmed on the real source. |
+| **Paused/still fetch** | `fetch_us=2,833,497 / 1,627,822 / 4,206,679 / 2,239,168 / 2,492,416 / 1,899,483 / 1,760,500` µs (1.6–4.2 s), all tagged `PAUSED still (a blocking decode is expected here)` | **The "no preview for 1–2 s" and "black screen on seek" the user saw.** Decode is `1920x1080 bytes=8,294,400` (cap working); raster is still `3840x2160` with `rgba_bytes=33,177,600` (33 MB) readback. |
+| First play delay | `play armed preroll 16:42:03.84` → `slow media fetch fetch_us=4,206,679` at 16:42:07 → frames published | The user's "first play took 4–7 s then started at lower FPS". Direct correlation. |
+| **Playback starvation** | Repeated `held-underrun` outcomes at playhead 920/1800/9280/11320/15760… ms; `video.stream-stall-no-arrival silent_ms≈750` | The user's "lagging more; 4–5 s nothing; black screen". Decoder cannot keep up. |
+| **Restart churn** | `video.prime-stream-ready … restarts=2,3,4,6,7,9` within ~10 s of playback | Each restart re-spawns ffmpeg; a real, measured cause of underruns. |
+| Live overruns (debug) | `total=270.6/276.2/299.7 ms`, `comp=118.2/145.3/167.9 ms` vs 40 ms budget | **Not** transferable to release: §4.2 measured release truth composite ≈4.2 ms. Debug profile inflates this. |
+| `present_interval_ms` | values ~1000–1600 ms (one 66115 ms at startup) | This is the **once-per-second log throttle**, not a frame-presentation gap — do not read it as latency. |
+
+Frontend evidence from `apps/editor-ui/.next/dev/logs/next-development.log` (verified: 0 ERROR-level
+lines — all "error" matches are field names such as `decodeErrors`/`lastError`):
+- `req=18 reason=transport done age=2509ms … 3840x2160 skipped=0 PUBLISHED` — a **2.5 s** frontend
+  request-to-publish age on the 22,400 ms seek, matching the native 1.9–4.2 s still-fetch class.
+- `native-preview-stage {"stage":"worker-wait","stageMs":2840}` and
+  `native-preview-perf {"workerState":"waiting","workerMsSinceProgress":24710,"workerLoops":192,
+  "renderRequest":180,"renderCompleted":58}` — worker observed waiting with heavy supersession
+  (180 requests / 58 completed), consistent with the native underrun/restart picture.
+- `native-preview-delivery {"arrived":9,"delivered":9,"decoded":0,"sharedBridge":false}` — no error
+  path; the shortfall is timing, not a broken transport. Long tasks are minor (53–99 ms, count 1 each).
+
+**What this establishes:** paused/still fetch (1.6–4.2 s) and live decoder underruns/restarts are real
+runtime bottlenecks in the dev shell, and the 1920 cap changes decode dimensions but not the 4K raster
+or 33 MB readback — confirming the §1 technical correction. The compositor numbers here are debug-only
+and must not be used to authorise compositor changes.
+
+**What it does not establish:** release-profile timings, buffer-coverage samples from the new Stage C
+ring, or frontend `canvas_raf_observed_us` (the new rings were not enabled in this run). Therefore no
+optimisation is authorised from this evidence alone.
+
 ## 9. Remaining work (outside this phase)
 
-1. Resolve the release-binary architecture blocker, then run the packaged GUI matrix with the exact
-   media and ≥5 repeated runs per scenario.
+1. Release binary is now built (Approach A — see `PACKAGING_BUILD_HANDOFF.md`); run the packaged GUI
+   matrix with the exact 4K media and ≥5 repeated runs per scenario. The dev-shell run (§8b) is
+   **debug-profile** evidence and does not substitute for release acceptance.
 2. Enable `OCTAVIUS_PREVIEW_PERF=1` and the frontend presentation trace during those runs; export the
    unified `PerfReport` (now containing `import_samples`, `decode_samples`, ORPV byte counters and the
    frontend trace) as the measurement artefact.
