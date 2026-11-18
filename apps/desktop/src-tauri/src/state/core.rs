@@ -166,6 +166,12 @@ pub struct AppState {
     /// re-encoded every frame).
     pub preview_raster_scale_milli: AtomicU32,
     pub(crate) preview_cancel: Mutex<Arc<AtomicBool>>,
+    /// Live playback owns its cancellation flag. Superseding live work must
+    /// never cancel an independent still render (or a historical session).
+    pub(crate) live_cancel: Mutex<Arc<AtomicBool>>,
+    /// Serializes generation/revision transitions with the final publish
+    /// decision so a frame cannot pass the check while a newer era begins.
+    pub(crate) publish_gate: Mutex<()>,
     /// Heavy media-import cancellation. Set by `octavius_cancel_import`;
     /// checked between the ingest stages (hash → copy → probe → dispatch).
     /// Cleared at the start of every heavy import command. A cancelled
@@ -244,6 +250,12 @@ pub browser: Mutex<browser::runtime::BrowserRuntimeManager>,
     /// resolves through [`preview_render::PreviewRenderHolder::service`],
     /// which fails loudly when binding never happened (e.g. no ffmpeg).
     pub preview_render: preview_render::PreviewRenderHolder,
+    /// Isolated, read-only historical VCS preview. Completely separate from
+    /// the authoritative store, live snapshot, live generation and live
+    /// render contexts: a historical session produces frames stamped with its
+    /// own context id and never writes back to the live editor.
+    pub historical_preview:
+        Mutex<Option<Arc<crate::historical_preview::HistoricalPreviewSession>>>,
     /// Armed play-preroll request (PR2). `Some` from the instant a play arms
     /// until the playback clock promotes it to a real play (frame ready) or
     /// the bounded forced-start fallback fires — or it is abandoned by a later
@@ -350,6 +362,8 @@ impl AppState {
             preview_raster_scale_milli: AtomicU32::new(1000),
             preview_sink_us_ema: AtomicU64::new(0),
             preview_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
+            live_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
+            publish_gate: Mutex::new(()),
             import_cancel: AtomicBool::new(false),
             mask_track_cancels: Mutex::new(std::collections::HashMap::new()),
             preview_matte: Mutex::new(crate::state::preview_matte::PreviewMatteSlot::default()),
@@ -373,6 +387,7 @@ impl AppState {
             ai: ai::credentials::AiGatewayState::default(),
             warm_requests: std::sync::Arc::new(octavius_playback::scene::WarmRequestQueue::new()),
             preview_render: preview_render::PreviewRenderHolder::new(),
+            historical_preview: Mutex::new(None),
             current_project_path: Mutex::new(None),
             vcs_engine: Mutex::new(None),
             saved_revision: AtomicU64::new(0),
@@ -426,6 +441,7 @@ impl AppState {
     /// frame cache can serve pixels from a project the snapshot no longer
     /// describes, or vice versa.
     pub fn invalidate_render_caches(&self) {
+        let _publish_gate = self.publish_gate.lock();
         // The snapshot revision IS the cache era: an entry is only valid
         // under the snapshot revision it was rendered for. `clear()` alone
         // leaves a stale era number, which would make the live worker's
@@ -435,7 +451,7 @@ impl AppState {
         self.frame_cache
             .lock()
             .set_revision(self.preview_snapshot.revision());
-        self.bump_preview_generation();
+        self.bump_preview_generation_locked();
     }
 
     /// Kick off asynchronous GPU warm-up into the shared device slot.
@@ -479,8 +495,18 @@ impl AppState {
     /// in-flight render from an older state is cancelled at its next stage
     /// boundary and dropped rather than delivered.
     pub fn bump_preview_generation(&self) {
+        let _publish_gate = self.publish_gate.lock();
+        self.bump_preview_generation_locked();
+    }
+
+    /// Caller holds `publish_gate`. Used by transitions that must move the
+    /// snapshot revision and the generation inside ONE publish boundary.
+    fn bump_preview_generation_locked(&self) {
+        // Only the LIVE operation is superseded. Stills own `preview_cancel`
+        // and remain valid until their own token is cancelled; a transport
+        // transition must not abort an independent still render.
         let next = Arc::new(AtomicBool::new(false));
-        let previous = std::mem::replace(&mut *self.preview_cancel.lock(), next);
+        let previous = std::mem::replace(&mut *self.live_cancel.lock(), next);
         previous.store(true, Ordering::Release);
         self.preview_generation.fetch_add(1, Ordering::Release);
         // PR2: a bump is a transport-level transition (pause, stop, seek, a
@@ -534,6 +560,7 @@ impl AppState {
     /// invalidate here would leave the old generation live ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the "edit does
     /// not appear in native preview" failure.
     pub fn supersede_preview_for_edit(&self) {
+        let _publish_gate = self.publish_gate.lock();
         self.preview_snapshot.invalidate();
         // Keep the cache era locked to the snapshot revision (same rule as
         // `note_preview_content_edit`, on the explicit-transition boundary);
@@ -543,7 +570,7 @@ impl AppState {
         self.frame_cache
             .lock()
             .set_revision(self.preview_snapshot.revision());
-        self.bump_preview_generation();
+        self.bump_preview_generation_locked();
         // Wake the snapshot rebuilder thread so it starts rebuilding the
         // snapshot and opening new media providers without waiting the 6s retry timeout.
         self.preview_waker.notify();
@@ -583,6 +610,7 @@ impl AppState {
     /// signature. `set_revision` is a no-op unless the revision actually
     /// moved, so a repeated edit at one revision costs one cheap compare.
     pub fn note_preview_content_edit(&self) {
+        let _publish_gate = self.publish_gate.lock();
         self.preview_snapshot.invalidate();
         let revision = self.preview_snapshot.revision();
         self.frame_cache.lock().set_revision(revision);
@@ -593,6 +621,27 @@ impl AppState {
     /// before the most recent explicit transition observes cancellation.
     pub(crate) fn preview_cancel_flag(&self) -> Arc<AtomicBool> {
         self.preview_cancel.lock().clone()
+    }
+
+    /// Cancellation token owned by the live render worker only.
+    pub(crate) fn live_cancel_flag(&self) -> Arc<AtomicBool> {
+        self.live_cancel.lock().clone()
+    }
+
+    /// Cancel only the still operation's token. Live playback is unaffected.
+    pub(crate) fn cancel_still_render(&self) {
+        self.preview_cancel.lock().store(true, Ordering::Release);
+    }
+
+    /// Still renders advance the generation without cancelling live work.
+    /// Preroll is invalidated in the same operation so a still can never leave
+    /// an armed preroll whose identity belongs to an older generation.
+    pub(crate) fn bump_still_generation(&self) {
+        let _publish_gate = self.publish_gate.lock();
+        self.preview_generation.fetch_add(1, Ordering::Release);
+        *self.playback_preroll.lock() = None;
+        preview_diag::diag().wake_notify();
+        self.preview_waker.notify();
     }
 
     /// Cancellation flag for a starting still render: the current flag,
@@ -653,16 +702,12 @@ impl AppState {
             && self.preview_snapshot.revision() == revision
     }
 
-    /// Install (`Some`) or clear (`None`) the render-generation cancellation
-    /// flag on every provider in `providers`. The live worker installs its
-    /// per-iteration flag around each generic render so a stalled streaming
-    /// wait aborts on supersede instead of freezing the render thread for
-    /// the whole stream timeout plus a fallback decode; it clears right after
-    /// so later unrelated requests never observe a stale set flag. Still
-    /// renders install their [`AppState::cancel_flag_for_still`] flag (fresh
-    /// when the previous transition left the shared one set) so a later
-    /// seek/transport aborts their waits and one-shot ladder promptly,
-    /// releasing the paused-context lock for the newest request.
+    /// Install (`Some`) or clear (`None`) a cancellation flag on every
+    /// provider in `providers`. This is ONLY for providers private to one
+    /// operation (historical preview owns its own media cache). Live and still
+    /// paths must never call it with the shared snapshot's providers: one
+    /// operation's cancellation must not abort another's decode wait. Both
+    /// pass their own token directly to `render_frame_cancellable` instead.
     /// Dispatches through the `FrameProvider` trait — no downcast, and
     /// providers that never block ignore it via the default no-op.
     pub fn install_provider_cancel_flag(
@@ -674,6 +719,23 @@ impl AppState {
     ) {
         for provider in providers.values() {
             provider.set_cancel_flag(cancel.clone());
+        }
+    }
+
+    /// Apply a typed decode configuration to every provider in a snapshot.
+    /// Live passes its governed raster edge; stills pass Full. No process
+    /// environment is mutated, so concurrent operations cannot overwrite each
+    /// other's decode resolution. Once a stream is open its dimensions are
+    /// fixed; only future streams observe the new value.
+    pub(crate) fn apply_decode_config(
+        providers: &std::collections::HashMap<
+            String,
+            std::sync::Arc<dyn ner_decoder::FrameProvider>,
+        >,
+        config: ner_decoder::PreviewDecodeConfig,
+    ) {
+        for provider in providers.values() {
+            provider.set_decode_config(config);
         }
     }
 

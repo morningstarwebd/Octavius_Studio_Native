@@ -312,6 +312,8 @@ pub struct PreviewReadbackView {
     pub timestamp_us: i64,
     pub generation: u64,
     pub revision: u64,
+    pub context_id: u64,
+    pub context_kind: u32,
     pub width: u32,
     pub height: u32,
     pub stride: u32,
@@ -571,6 +573,8 @@ pub(crate) fn preview_readback_view(state: &AppState) -> Result<PreviewReadbackV
         timestamp_us: tapped.timestamp_us,
         generation: tapped.generation,
         revision: tapped.revision,
+        context_id: tapped.context_id,
+        context_kind: tapped.context_kind,
         width: tapped.width,
         height: tapped.height,
         stride: tapped.stride,
@@ -829,7 +833,15 @@ pub(crate) fn current_preview_key(state: &AppState, cfg: PreviewConfig) -> Frame
     let scale_milli = state.preview_raster_scale_milli.load(Ordering::Relaxed);
     let (raster_w, raster_h) =
         octavius_playback::scene::raster_size(canvas.0, canvas.1, f64::from(scale_milli) / 1000.0);
-    FrameKey::at_time(playhead, fps, cfg.width, cfg.height).with_raster(raster_w, raster_h)
+    // Exact rational quantisation: the raster cache key must agree with the
+    // preview frame identity at 23.976/29.97 boundaries, not with an f64 round.
+    let rate = octavius_core::time::FrameRate::from_f64(fps);
+    FrameKey::new(
+        rate.frame_at_ms(playhead) as i64,
+        cfg.width,
+        cfg.height,
+    )
+    .with_raster(raster_w, raster_h)
 }
 
 /// Encode once per cache key and serve stored bytes afterwards. Pure with

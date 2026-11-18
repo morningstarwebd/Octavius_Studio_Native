@@ -1,0 +1,60 @@
+# Preview Reliability Workstream — Completion Ledger
+
+Branch: `fix/preview-and-performance-issues`.
+Baseline HEAD before this workstream: `8a82ab9f7`.
+
+## Step 3 — Generation and cancellation ownership
+
+Status: Implemented · Tested · Independently audited · Remediated · Accepted.
+
+Commit: `fix(preview): isolate generation and cancellation ownership`.
+
+Main changes:
+- Live and still cancellation tokens are separate; a new still supersedes only the previous still token.
+- Still generation moves use a coordinated bump that invalidates armed preroll and wakes workers.
+- Publish-time identity revalidation is serialized with generation/revision transitions by a shared publish gate; analysis tap occurs only after the publish decision.
+- Provider cancellation injection is restricted to private-provider contexts (historical preview).
+
+Verification: targeted `worker_clock_tests` 30/30; full shell library 1083 passed, 0 failed, 1 ignored. Independent audit: no BLOCKER/HIGH/MEDIUM findings after remediation.
+
+## Step 4 — Rational FPS and time consistency
+
+Status: Implemented · Tested · Independently audited · Accepted (no BLOCKER/HIGH/MEDIUM findings).
+
+Commit: `fix(preview): unify rational frame time quantization`.
+
+Main changes:
+- `PreviewFrameKey::at_time` delegates to the exact rational `at_time_rate`; all active preview identity sites (live, prime, still, historical, cached-segment reader, PNG cache key) now quantize through the project timebase.
+- `render_frame_cancellable` takes an explicit `FrameRate`; speculative priming uses exact `compute_time_for_frame_rate`.
+- Historical transport ticker and frame stepping use the exact rational frame grid instead of a hardcoded 33 ms.
+
+Verification: preview-pipeline targeted tests 61/61; historical transport 4/4; full shell library 1084 passed, 0 failed, 1 ignored. Audit found only LOW/INFORMATIONAL items (dead-code f64 helpers, NTSC wall-pacing drift).
+
+## Step 5 — Stream lifecycle and decoder configuration
+
+Status: Implemented · Tested · Independently audited · Remediated · Accepted.
+
+Commit: `fix(preview): harden stream lifecycle and decoder ownership`.
+
+Main changes:
+- Canvas teardown detaches the native channel and clears frontend authority; shutdown detaches the stream and ends historical sessions.
+- `FrameStream` keeps one channel lock across send, so an old attachment cannot replace a newer one; fresh context ids per attach and stale-frame rejection retained.
+- Process-global `OCTAVIUS_PREVIEW_MAX_EDGE` writes removed. `PreviewDecodeConfig` is a typed value captured once from the environment for the default, and each provider carries an immutable snapshot. `FrameProvider::set_decode_config` lets live apply its governed raster edge and stills apply Full (`u32::MAX`) per operation; only future streams observe changes.
+
+Verification: decoder typed-config test 1/1; detach authority test deterministic; full shell library 1084 passed, 0 failed, 1 ignored; editor UI 3595 passed. Two pre-existing `ner-decoder` child-kill test failures (`bounded_runner_*`, ~29 s timeouts) reproduced independently and unrelated. Audit: no BLOCKER/HIGH/MEDIUM findings after remediation.
+
+## Step 6 — Playback diagnostics and analysis synchronisation
+
+Status: Implemented · Tested · Independently audited · Remediated · Accepted.
+
+Commit: `fix(preview): synchronize playback diagnostics and analysis`.
+
+Main changes:
+- `playback-diagnostics.ts` tracks requested/completed render, published, received, admitted, rejected-stale, uploaded, presented, dropped, detached and frozen states. Hooks wired at real production lifecycle points (scrub drain, native mirror publish, canvas receipt/admission/upload/presentation, liveness expiry, detach, historical mode, native failure).
+- Analysis readback now carries ORPV v2 context identity end-to-end (native tap → DTO → `DecodedPreviewFrame`) and rejects stale generation/revision and cross-context frames while preserving memoised throttle behavior and exposing readback lag.
+
+Verification: diagnostics/analysis tests 17/17; editor UI 3602 passed; shell library 1084 passed, 0 failed, 1 ignored; typecheck clean. Audit: no BLOCKER/HIGH/MEDIUM findings after remediation.
+
+## Workstream conclusion
+
+Steps 3–6 satisfy their acceptance criteria. Packaged-application GUI and 4K performance acceptance have NOT been executed and remain outside this workstream.

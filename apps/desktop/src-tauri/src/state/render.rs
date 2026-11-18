@@ -35,6 +35,26 @@ impl AppState {
         }
     }
 
+    /// Identity stamped on every paused/on-demand still frame. Stills are a
+    /// distinct context from live playback so the canvas can reject one from
+    /// the other; generation/revision are this render's own epochs.
+    fn still_publish_identity(
+        &self,
+        generation: u64,
+        revision: u64,
+        frame_index: u64,
+        time_ms: f64,
+    ) -> preview_identity::FramePublishIdentity {
+        preview_identity::FramePublishIdentity {
+            kind: preview_identity::PreviewContextKind::PausedStill,
+            context_id: self.frame_stream.context_id(),
+            generation,
+            revision,
+            frame_index,
+            timestamp_us: (time_ms * 1000.0).round() as i64,
+        }
+    }
+
     /// Snapshot every reporting provider's cumulative stall counters.
     /// The still path captures this before a render and diffs it after
     /// ([`Self::stall_delta_detail`]), so one `done` line attributes its
@@ -162,15 +182,10 @@ impl AppState {
             PreviewConfig::clamp_dimensions(width, height)
         };
         // New render, new generation: supersede EVERY earlier render
-        // (streaming or a previous scrub request) before this one starts ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â
-        // they drop at their next `render_output_is_current` boundary
-        // instead of publishing over this request. Generation-ONLY, unlike
-        // `bump_preview_generation`: replacing the cancel flag here would
-        // pre-cancel THIS request's own flag (the flag belongs to the render
-        // that holds it). The fast abort for a deep in-flight render (an
-        // ffmpeg decode inside a stage) is the out-of-band configure bump
-        // the UI scrubber fires, which cancels the previous flag properly.
-        self.preview_generation.fetch_add(1, Ordering::Release);
+        // Supersede older work without touching the LIVE cancellation token.
+        // The coordinated bump also invalidates armed preroll and wakes the
+        // workers, so a still can never leave preroll tied to a stale identity.
+        self.bump_still_generation();
         let generation = self.preview_generation.load(Ordering::Acquire);
         let revision = self.preview_snapshot.revision();
         // Reason-derived quality base (the full display-need ladder runs after
@@ -204,12 +219,26 @@ impl AppState {
             req.tag(),
             if interactive { "half" } else { "full" },
         );
+        // A new still supersedes any still already in flight. Cancel ONLY the
+        // still token, then obtain a fresh unset token for THIS render; the
+        // live and historical tokens are untouched.
+        self.cancel_still_render();
         let cancel = self.cancel_flag_for_still();
         let snapshot_t0 = std::time::Instant::now();
         let snapshot = ensure_snapshot(self).ok_or_else(|| {
             "preview snapshot unavailable: no render state has been built yet".to_string()
         })?;
         let snapshot_us = snapshot_t0.elapsed().as_micros() as u64;
+        // Paused inspection renders at Full quality: decode at the project's
+        // display edge, not an unbounded u32::MAX (an 8K source would otherwise
+        // spawn a full 8K stream). Typed value, no process-global mutation.
+        let (full_w, full_h) = octavius_core::selectors::select_canvas(&snapshot.project);
+        // Cap paused-still decode at 1920: a 4K canvas would otherwise spawn a
+        // full 4K ffmpeg decode (multi-second fetch) for a small preview panel.
+        let full_edge = full_w.max(full_h).clamp(16, 1920);
+        let decode_config = ner_decoder::PreviewDecodeConfig::with_edge(full_edge);
+        self.media.set_decode_config(decode_config);
+        AppState::apply_decode_config(&snapshot.providers, decode_config);
         if !self.render_generation_is_current(generation) {
             tracing::info!(
                 target: "native_preview",
@@ -237,7 +266,12 @@ impl AppState {
             if !force_png && self.frame_stream.is_attached() {
                 match self
                     .frame_stream
-                    .send_rgba(cached.width, cached.height, &cached.rgba)
+                    .send_rgba(
+                        cached.width,
+                        cached.height,
+                        &cached.rgba,
+                        &self.still_publish_identity(generation, revision, frame_index, time_ms),
+                    )
                 {
                     crate::frame_stream::StreamSend::Sent
                     | crate::frame_stream::StreamSend::NotAttached => {
@@ -290,15 +324,9 @@ impl AppState {
         // behavior to before. Export is untouched (separate 1.0 call site).
         let (canvas_w, canvas_h) = select_canvas(&snapshot.project);
         let raster_scale = still_raster_scale(raster_reason, width, height, canvas_w, canvas_h);
-        // Publish the decode ceiling for this still: the streaming decoder
-        // clamps to OCTAVIUS_PREVIEW_MAX_EDGE (read at stream open), so a
-        // Half-flux scrub/seek decode stays cheap; Full stills re-open at the
-        // full edge because the clamp is rewritten on the next spawn.
-        {
-            let (sw, sh) = octavius_playback::scene::raster_size(canvas_w, canvas_h, raster_scale);
-            let decode_edge = (sw.max(sh)).max(16);
-            std::env::set_var("OCTAVIUS_PREVIEW_MAX_EDGE", decode_edge.to_string());
-        }
+        // Decode resolution is carried by the typed PreviewDecodeConfig
+        // applied to this snapshot's providers below (Full edge for stills).
+        // No process-global environment state is written here.
         let output = {
             let mut paused_ctx = self.paused_preview_context.lock();
             // Same matte resolution as live playback and export: a scrub or
@@ -315,14 +343,10 @@ impl AppState {
             if wants_cpu_pixels {
                 paused_ctx.set_readback_enabled(true);
             }
-            // Install this render's flag (fresh when an older transition left
-            // the shared one set — see `cancel_flag_for_still`): a later
-            // seek/transport aborts this still's waits and one-shot ladder
-            // promptly instead of burning full decode timeouts under the
-            // paused-context lock while the newest request queues behind it.
-            // Drag ticks never bump, so in-flight drag renders keep their
-            // unset flag and still run to completion (soft-supersede).
-            Self::install_provider_cancel_flag(&snapshot.providers, Some(cancel.clone()));
+            // The still's own token is passed to the cancellable renderer. It
+            // is deliberately NOT injected into the snapshot's shared
+            // providers: those same providers serve live playback, and a still
+            // cancellation must never abort a live decode wait.
             // Render first, restore the zero-readback flag, THEN decide on
             // the result — an error here must not strand the context with
             // readback permanently enabled.
@@ -337,6 +361,7 @@ impl AppState {
                 width,
                 height,
                 select_fps(&snapshot.project).clamp(1.0, 120.0),
+                octavius_core::selectors::select_frame_rate(&snapshot.project),
                 &cancel,
                 raster_scale,
             );
@@ -394,7 +419,12 @@ impl AppState {
         if !force_png && self.frame_stream.is_attached() {
             match self
                 .frame_stream
-                .send_rgba(rendered.width, rendered.height, &rendered.rgba)
+                .send_rgba(
+                    rendered.width,
+                    rendered.height,
+                    &rendered.rgba,
+                    &self.still_publish_identity(generation, revision, frame_index, time_ms),
+                )
             {
                 crate::frame_stream::StreamSend::Sent
                 | crate::frame_stream::StreamSend::NotAttached => {

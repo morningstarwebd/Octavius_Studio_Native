@@ -161,6 +161,7 @@ fn ab_4k_live_path() {
                 out_w,
                 out_h,
                 fps,
+                octavius_core::time::FrameRate::from_f64(fps),
                 &cancel,
                 raster_scale,
             );

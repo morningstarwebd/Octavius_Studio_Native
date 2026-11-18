@@ -374,19 +374,12 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
             .preview_raster_scale_milli
             .store((raster_scale * 1000.0).round() as u32, Ordering::Release);
         // Publish the DECODE ceiling for this tick: the streaming decoder
-        // clamps its output to `OCTAVIUS_PREVIEW_MAX_EDGE` (read at every
-        // stream open), so clamping it to the live raster keeps decode cost
-        // tied to what the monitor can show — a 4K canvas at Half+governor
-        // decodes at <= governor raster instead of 1920-wide. Costs nothing
-        // when the raster is already the clamp (<= 1920 default).
-        let decode_edge = (raster_w.max(raster_h)).max(16);
-        // SAFETY-free, benign cross-thread race: env is process-global and
-        // the decoder reads it after this point; worst case one stream
-        // opens at the previous edge, which is valid (same pixels, other
-        // size). Setting it per tick makes the mapping exact.
-        std::env::set_var("OCTAVIUS_PREVIEW_MAX_EDGE", decode_edge.to_string());
+        // Decode edge is a typed, immutable property of each decoder opened by
+        // the media provider cache. The live raster still informs the render
+        // graph; it is no longer expressed by mutating a process-global
+        // environment variable that still renders could overwrite.
         let budget = preview_pipeline::frame_deadline_rate(rate);
-        let cancel = state.preview_cancel_flag();
+        let cancel = state.live_cancel_flag();
         next_tick = loop_t0 + budget;
         // ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ Latency lead (A/V sync) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬
         // Pixels paint AFTER they render, post and marshal, so a frame
@@ -787,14 +780,21 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         let (rendered, timing) = match fast_presented {
             Some(done) => done,
             None => {
-                // Scope the generation flag into the providers: a stalled
-                // streaming wait aborts on supersede instead of freezing this
-                // thread for the whole timeout plus a fallback decode (the
-                // mid-playback freeze). Cleared right after — see the helper.
-                AppState::install_provider_cancel_flag(
-                    &snapshot_arc.providers,
-                    Some(cancel.clone()),
-                );
+                // Typed per-operation decode configuration: the live raster
+                // edge is carried as a value, never written to process-global
+                // environment state that still renders could overwrite.
+                let decode_edge = (raster_w.max(raster_h)).max(16);
+                let decode_config = ner_decoder::PreviewDecodeConfig::with_edge(decode_edge);
+                // Future providers opened by the snapshot rebuilder inherit this
+                // edge, so a newly spawned ffmpeg stream decodes at the
+                // governed raster instead of the 1920 default.
+                state.media.set_decode_config(decode_config);
+                AppState::apply_decode_config(&snapshot_arc.providers, decode_config);
+                // Cancellation is owned by THIS operation's token and passed
+                // to the cancellable renderer. It is deliberately NOT injected
+                // into the snapshot's shared providers: those Arcs are also
+                // used by still renders, and one owner's flag must never abort
+                // another owner's decode wait.
                 preview_diag::diag().active_stage("render-call", diag_corr);
                 let outcome = preview_pipeline::render_frame_cancellable(
                     &mut render_ctx,
@@ -803,11 +803,11 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                     desired.width,
                     desired.height,
                     fps,
+                    rate,
                     &cancel,
                     raster_scale,
                 );
                 preview_diag::diag().active_stage("render-returned", diag_corr);
-                AppState::install_provider_cancel_flag(&snapshot_arc.providers, None);
                 trace_perf(state.inner(), "render-loop.render", _render_t0);
 
                 match outcome {
@@ -1469,7 +1469,10 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
             });
             if let Some(prime_index) = plan.primed_frame() {
                 let prime_t0 = std::time::Instant::now();
-                let prime_time_ms = compute_time_for_frame(prime_index, fps);
+                // Exact rational time for the primed frame. The legacy f64
+                // helper could land on the neighbouring frame at 29.97/23.976
+                // and cache those pixels under the authoritative index.
+                let prime_time_ms = compute_time_for_frame_rate(prime_index, rate);
                 let prime_key = preview_pipeline::PreviewFrameKey {
                     frame_index: prime_index,
                     width: cfg.width,
@@ -1477,10 +1480,8 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                 }
                 .to_cache_key(fps, raster_w, raster_h);
                 trace_counter(state.inner(), "render-loop.prime-attempt");
-                AppState::install_provider_cancel_flag(
-                    &snapshot_arc.providers,
-                    Some(cancel.clone()),
-                );
+                // Own token only — see the live path above; shared providers
+                // must never inherit this operation's cancellation.
                 let primed = preview_pipeline::render_frame_cancellable(
                     &mut render_ctx,
                     &snapshot_arc,
@@ -1488,10 +1489,10 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                     desired.width,
                     desired.height,
                     fps,
+                    rate,
                     &cancel,
                     raster_scale,
                 );
-                AppState::install_provider_cancel_flag(&snapshot_arc.providers, None);
                 // Drain the prime's own failure/underrun records so they can
                 // never be charged to the NEXT live frame's guards (this is the
                 // same rule the live path follows after its render). The prime
