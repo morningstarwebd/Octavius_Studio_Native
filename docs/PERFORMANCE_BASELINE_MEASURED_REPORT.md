@@ -120,8 +120,8 @@ and off by default.
 |---|---|---|
 | One-pass hash + copy | **DEFER** | Measured hash+copy = 22,076 µs (1.8% of 1.22 s cold import); ffprobe is 98%. Little to win. |
 | Dependency-aware cache invalidation | **BENCHMARK FURTHER** | Headless snapshot build 2.4–3.4 ms; no measured edit→presentation latency (GUI blocked). Need the Stage B chain in a running app. |
-| Still/parked raster at delivered size | **BENCHMARK FURTHER** — promoted evidence | 4K GUI (§8b) shows 1.6–4.2 s paused/still fetch at 1920×1080 decode but **3840×2160 raster + 33 MB readback**; the cap does not touch the remaining cost. Needs an A/B at delivered raster size, in release. |
-| Decoder throughput / respawn | **BENCHMARK FURTHER** — promoted evidence | 4K GUI (§8b) shows repeated `held-underrun`, `silent_ms≈750`, and restarts climbing 2→9 within ~10 s — the first runtime proof of starvation. Needs Stage C ring samples in release to separate buffer coverage from compositor backpressure. |
+| Still/parked raster at delivered size | **BENCHMARK FURTHER** — promoted evidence | 4K GUI (§8b) shows a **separate** downstream cost: paused frames rasterize at `3840×2160` with `rgba_bytes=33,177,600` readback and `comp=118 ms` (debug) even though decode is capped at 1920×1080. The cap does not touch raster/readback. Needs an A/B at delivered raster size, in release. |
+| Decoder throughput / respawn | **BENCHMARK FURTHER** — promoted evidence | 4K GUI (§8b) shows the **1.6–4.2 s paused/still fetch** (cold ffmpeg seek+decode) plus repeated `held-underrun`, `silent_ms≈750`, and restarts 2→9 within ~10 s — the first runtime proof of starvation. Needs Stage C ring samples in release to separate buffer coverage from compositor backpressure. |
 | Composite pooling / single submit | **BENCHMARK FURTHER** | Truth composite ~4.2 ms p50; diag-on 21 ms. Real GPU submission cost unmeasured; no compositor change authorised. |
 | Governor hysteresis | **DEFER** | No measured governor-related regression; no evidence to justify a change. |
 
