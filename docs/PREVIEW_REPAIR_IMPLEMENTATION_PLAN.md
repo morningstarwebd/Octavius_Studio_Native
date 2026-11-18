@@ -1,16 +1,21 @@
 # Octavius Studio — Preview Repair Implementation Plan
 
-**Status:** Architecture accepted; **plan frozen at v9** (final). Implementation is **not yet authorised** and remains a planning artifact until you explicitly authorise it. No application code was changed.
-**Baseline HEAD when this plan was written:** `9e1c69366` (working tree clean, branch `fix/preview-and-performance-issues`). **This HEAD and the working-tree state must be reverified immediately before the first implementation commit.**
+**Status:** Architecture accepted; **plan frozen at v10** (final). Implementation is **not yet authorised** and remains a planning artifact until you explicitly authorise it. No application code was changed.
+**Baseline HEAD when this plan was written:** `26a65451f` (working tree clean, branch `fix/preview-and-performance-issues`). **This HEAD and the working-tree state must be reverified immediately before the first implementation commit.**
 **Scope:** planning artifact only. **No source code, audio, timeline, export or VCS behaviour has been changed by this document.**
 **Supersedes:** proxy media, decoder-lifecycle rebuild, frontend transport rewrite, GPU zero-copy proposals.
 **Companion evidence:** `PERFORMANCE_BASELINE_MEASURED_REPORT.md`, `RUNTIME_720P_PANEL_RESIZE_OBSERVATION.md`, `PACKAGING_BUILD_HANDOFF.md`.
 
-### Revision log (v9 — final, frozen)
+### Revision log (v10 — final, frozen)
 
 | Correction | Section where resolved |
 |---|---|
-| 1. Phase 2: `max()` → `min()` contain-style raster bound | Phase 2 → "Corrected policy" and test cases |
+| 1. Phase 3: unavailable jitter stops coverage calculation | Phase 3 → "Sustained throughput gate" (pseudocode + tests) |
+| 2. Phase 5: composition-level expected identity for Still and Live | Phase 5 → "Frame request identity contract" |
+| 3. Phase 5: exact structure vs tolerant frame position | Phase 5 → two-layer matching rule |
+| 4. Phase 5: bounded sidecar lifecycle contract | Phase 5 → "Bounded sidecar lifecycle" |
+| 5. Phase 1: `respawn_cause` → `decoder_open_kind` | Phase 1 additive schema fields |
+| 1 (v9). Phase 2: `max()` → `min()` contain-style raster bound | Phase 2 → "Corrected policy" and test cases |
 | 2. Phase 3: validate measurement window and sample count | Phase 3 → "Sustained throughput gate" (pseudocode + tests) |
 | 3. Phase 5: exact revision/generation/context matching | Phase 5 → "Frame request identity contract" |
 | 4. Phase 5: composed-frame identity (multiple providers) | Phase 5 → "Composition identity" |
@@ -178,7 +183,7 @@ All numbers verbatim from logs. **Dev shell / `profile=debug`** unless stated.
 | Unique presented FPS | `noteFramePresented` accepted identities; `PresentationSample` accepted samples; `PerfCounters.frames_presented`, `orpv_frames` (`perf.rs:273-331`) | Count **unique accepted frame identities** per second | rAF is a proxy only; `gpu_complete_us` stays 0 (`presentation-trace.ts:10-13`). Report rAF-derived FPS separately and label it. |
 | Dropped FPS | `frame_dropped()`, `diag.sink_throttled`, `PreviewSinkOutcome::DroppedCongested` | Phase 5 `deadline_dropped` | Must not include supersession/cancellation/starvation (§4a) |
 | Decoder buffer coverage | `DecodeSample.buffer_coverage_ms`, `buffer_earliest_ms`, `buffer_latest_ms`, `buffer_depth` (`perf_decoder.rs:24-69`) | None | Sampled, not yet a control |
-| Decoder restarts + causes | `perf().decoder_restarted()`, `DecodeSample.restart_count` | Phase 1 `respawn_cause` | Initial creation is separate (Phase 1) |
+| Decoder restarts + causes | `perf().decoder_restarted()`, `DecodeSample.restart_count` | Phase 1 `decoder_open_kind` | Initial creation is separate (Phase 1) |
 | Render duration p50/p95 | `PerfReport.stages`, `StageStats.p95_us` (`perf.rs:210-236,441-479`), `classify()` | None | Cold vs warm separate |
 | Presentation interval p50/p95 | `PresentationSample.canvas_raf_observed_us` deltas | Compute in report | **`present_interval_ms` in logs is a 1 s throttle, never a frame gap** |
 | Stale-frame count | `diag.render_reject_stale_generation/revision`, `noteFrameRejectedStale` (`preview-context.ts:166-174`), `frames_superseded` | None | Keep separate from other drop classes |
@@ -505,7 +510,7 @@ pub enum RespawnCause {
 
 ```rust
 #[serde(default, skip_serializing_if = "Option::is_none")]
-pub respawn_cause: Option<DecoderOpenKind>,
+pub decoder_open_kind: Option<DecoderOpenKind>,
 #[serde(default)]
 pub target_project_timeline_us: i64,
 #[serde(default)]
@@ -685,30 +690,17 @@ if !measured_window_s.is_finite() || measured_window_s <= 0.0 {
 frame_duration_us  = 1_000_000 / timeline_fps;
 throughput_fps     = produced_frames / measured_window_s;
 
-// 4. Jitter requires enough real samples; an empty set is NOT zero jitter.
-if sample_count < MIN_JITTER_SAMPLES {   // provisional; set from Phase 0
-    report(InsufficientJitterSamples { sample_count, required: MIN_JITTER_SAMPLES });
-    jitter_us = UNAVAILABLE;             // do not fabricate 0
-} else {
-    jitter_us = p95(decode_us) - p50(decode_us);
-}
-desired_us         = clamp(frame_duration_us + jitter_sink_term(jitter_us) + sink_slack_us,
-                           DECODER_MIN_COVERAGE_US, DECODER_MAX_COVERAGE_US);
-coverage_us        = min(desired_us, hard_max_frames * frame_duration_us,
-                         memory_max_frames * frame_duration_us);
-target_frames      = ceil(coverage_us / frame_duration_us);
-effective_cap      = min(hard_max_frames, memory_max_frames, target_frames);
-
-// 5. Zero throughput is handled separately; both inputs are now valid.
+// 4. Throughput deficits FIRST: neither needs jitter; never grow the buffer.
 if throughput_fps <= 0.0 {
     report(InsufficientDecodeThroughput {
         state: ZeroThroughput,
         throughput_fps: 0.0, timeline_fps,
         measured_window_s, sample_count,
-        // deficit_ratio is OMITTED: division by zero is undefined
+        // deficit_ratio OMITTED: division by zero is undefined
     });
-    // Do NOT grow the buffer. No frames are being produced.
-} else if throughput_fps < timeline_fps * (1.0 - DEFICIT_TOLERANCE) {
+    return; // no jitter or coverage computation for a stalled decoder
+}
+if throughput_fps < timeline_fps * (1.0 - DEFICIT_TOLERANCE) {
     // multiplier REQUIRED to meet the target, NOT the percentage shortfall.
     let deficit_ratio = timeline_fps / throughput_fps;
     report(InsufficientDecodeThroughput {
@@ -716,13 +708,31 @@ if throughput_fps <= 0.0 {
         throughput_fps, timeline_fps, deficit_ratio,
         measured_window_s, sample_count,
     });
-    // Do NOT grow the buffer. Buffering cannot fix a permanent throughput deficit.
+    return; // buffering cannot fix a permanent throughput deficit
 }
+
+// 5. Jitter requires enough real samples. UNAVAILABLE NEVER enters coverage math.
+if sample_count < MIN_JITTER_SAMPLES {   // provisional; set from Phase 0
+    report(InsufficientJitterSamples { sample_count, required: MIN_JITTER_SAMPLES });
+    // Default policy: stop. No jitter-derived coverage, target_frames or cap.
+    return;
+    // Optional fallback ONLY if separately enabled and explicitly reported:
+    // desired_us = FALLBACK_COVERAGE_US;  // independent of jitter
+    // report(JitterFallbackUsed { policy, desired_us });
+}
+jitter_us          = p95(decode_us) - p50(decode_us);
+desired_us         = clamp(frame_duration_us + jitter_sink_term(jitter_us) + sink_slack_us,
+                           DECODER_MIN_COVERAGE_US, DECODER_MAX_COVERAGE_US);
+coverage_us        = min(desired_us, hard_max_frames * frame_duration_us,
+                         memory_max_frames * frame_duration_us);
+target_frames      = ceil(coverage_us / frame_duration_us);
+effective_cap      = min(hard_max_frames, memory_max_frames, target_frames);
 ```
 
 - [ ] `deficit_ratio = timeline_fps / throughput_fps` is the **throughput multiplier required** to meet the target (e.g. 25/18 = 1.39×), **not** the percentage shortfall; label it explicitly in the report.
 - [ ] Validate `measured_window_s` **before** computing throughput: require finite and strictly positive; otherwise report `InvalidMeasurementWindow` and return without throughput, jitter-derived coverage or target-frame calculation.
-- [ ] Require at least `MIN_JITTER_SAMPLES` (provisional, set from Phase 0) before reporting p50/p95 jitter. Empty or insufficient samples produce `InsufficientJitterSamples` with jitter marked unavailable — **never silently treated as zero**.
+- [ ] Require at least `MIN_JITTER_SAMPLES` (provisional, set from Phase 0) before reporting p50/p95 jitter. Empty or insufficient samples produce `InsufficientJitterSamples`; the calculation **returns** — no `jitter_sink_term`, no `desired_us`, no `target_frames`, no `effective_cap`. Never assign `UNAVAILABLE` to a numeric jitter variable and pass it onward.
+- [ ] A fallback coverage policy is allowed only if it is **independent of jitter**, enabled explicitly, and reported as `JitterFallbackUsed` with the policy name and resulting `desired_us`. It is not the default.
 - [ ] If throughput is zero (startup, stalled process, or a window with no decoded frames), report `ZeroThroughput`: never divide by zero, never emit infinity/NaN, omit `deficit_ratio`, and keep `measured_window_s` and `sample_count` in the report.
 - [ ] Reject invalid or non-positive timeline FPS before any calculation; record `InvalidTimelineFps`.
 - [ ] Never increase buffering in either deficit state.
@@ -743,7 +753,8 @@ Inputs: sustained throughput, timeline FPS, measured buffer coverage µs, decode
 - [ ] Zero-throughput window (no decoded frames) → `ZeroThroughput`, no `deficit_ratio`, no infinity/NaN, window and sample count present, cap does not grow.
 - [ ] Invalid timeline FPS (0, negative, +/−infinity, NaN) → `InvalidTimelineFps` **before any computation**; assert no frame-duration division, coverage, target-frame or cap calculation is entered (instrumented counter stays zero), and no NaN/infinity reaches the ring.
 - [ ] Invalid measurement window (0, negative, infinity, NaN) with otherwise valid FPS → `InvalidMeasurementWindow`; assert no throughput division, no jitter coverage and no target-frame computation is entered.
-- [ ] Empty and below-threshold jitter sample sets → `InsufficientJitterSamples`; jitter is unavailable, not zero; no fabricated coverage target.
+- [ ] Empty and below-threshold jitter sample sets → `InsufficientJitterSamples`; assert `jitter_sink_term()` is never called, no `desired_us`/`target_frames`/`effective_cap` is computed, and no fabricated coverage target reaches the ring.
+- [ ] Zero-throughput and sustained-below-demand states are reported **before** jitter evaluation; no coverage calculation runs in either state.
 - [ ] Coverage stays within clamped bounds under steady playback.
 - [ ] VFR source and backward seek handled.
 - [ ] Seek still drops obsolete frames; no stale frame served.
@@ -937,23 +948,36 @@ Existing signals: `WebGPUPreviewStatus = "idle"|"waiting"|"live"|"failed"` (`web
 `StillRequest` is the Phase 4 **acquisition** request; it is not a universal playback identity. Define one expected-presentation identity covering both cases:
 
 ```rust
-enum PreviewFrameRequestIdentity {
-    /// Discrete paused-still acquisition (Phase 4).
-    Still(StillRequest),
-    /// Continuously advancing live-playback target.
-    Live(LiveFrameRequest),
-}
-
-struct LiveFrameRequest {
+/// Authoritative expected-presentation identity. BOTH still and live requests
+/// use this same composition-level definition; a single provider_key is only
+/// a convenience for single-provider operations, never the monitor identity.
+struct CompositionRequestIdentity {
+    kind: PreviewContextKind,           // Live | PausedStill | ...
+    context_id: u64,
     generation: u64,
     revision: u64,
-    context_id: u64,        // canonical live context (id 1)
-    provider_key: String,   // from the clip's provider mapping, NOT the wire header
-    requested_timeline_us: i64, // project-timeline position expected at this decision
-    requested_frame_index: i64, // opaque timebase grid; -1 when unknown
-    sequence_at_decision: u64,  // ordering only, NOT a match condition
+    /// Exact composition STRUCTURE: clip instances, providers, trims and
+    /// mapping identity. Per-frame position is NOT part of this set.
+    structure: Vec<CompositionStructureEntry>,
+    /// Per-frame source position, matched with the two-layer rule below.
+    requested_timeline_us: i64,
+    requested_frame_index: i64,         // opaque timebase grid; -1 when unknown
+    sequence_at_decision: u64,          // ordering only, NOT a match condition
+}
+
+/// (clip_id, provider_key, trim_from_ms, trim_to_ms, source_mapping_id)
+struct CompositionStructureEntry { /* exact-match fields from evaluated MediaRefs */ }
+
+enum PreviewFrameRequestIdentity {
+    /// Discrete paused-still acquisition; wraps the composition identity and
+    /// keeps StillRequest's acquisition fields (request_id, cancel, etc.).
+    Still { acquisition: StillRequest, expected: CompositionRequestIdentity },
+    /// Continuously advancing live-playback target.
+    Live(CompositionRequestIdentity),
 }
 ```
+
+- [ ] `StillRequest.provider_key` and any single-provider fields remain **convenience/acquisition metadata**; authoritative matching always uses `CompositionRequestIdentity`.
 
 Available candidate identity fields are the ORPV v2 contract: `context_kind` (Live=1, PausedStill=2, CachedPreview=3, HistoricalVcs=4), `context_id`, `generation`, `revision`, `sequence`, `timestamp_us` (project-timeline time) and `frame_index` (`preview_identity.rs:17-24,57-93`). `provider_key` is **not** in the wire header.
 
@@ -967,21 +991,41 @@ Define a composition-level identity used identically by expected and candidate:
 struct CompositionIdentity {
     publish: FramePublishIdentity, // kind, context_id, generation, revision, frame_index, timestamp_us
     sequence: u64,
-    /// Exact dependency set from the EVALUATED frame that produced the pixels.
-    /// Each entry: (clip_id, provider_key, local_time_ms, trim_from_ms, trim_to_ms).
-    dependencies: Vec<MediaDependency>,
+    /// Layer 1 — exact composition STRUCTURE (no per-frame source position):
+    /// (clip_id, provider_key, trim_from_ms, trim_to_ms, source_mapping_id).
+    structure: Vec<CompositionStructureEntry>,
+    /// Layer 2 — per-frame source position from the EVALUATED mapping:
+    /// frame_index when known; otherwise bounded source/timeline position.
+    frame_position: EvaluatedFramePosition,
 }
 ```
 
-- [ ] Build `dependencies` from the evaluated frame's `MediaRef`s (`evaluation/src/types/frame.rs:163-184`, built at `clip_eval.rs:369-414`), not from decoder `pts_ms`. Keep a bounded sidecar keyed by `(context_id, sequence)` so a candidate arriving on the frame stream can recover its exact dependency set; a missing sidecar entry is **not a match** (fail closed).
-- [ ] `clip_id` distinguishes different clip instances; `provider_key` is `(source, clip)` (`provider_key_for`, `evaluation/src/types/frame.rs:140-161`); `local_time_ms` and the trim interval come from the evaluated source-time mapping (`clip_eval/source_time.rs:24-31,49-126`). The same media file at two timeline positions with different trims yields different dependency entries.
+- [ ] Build `structure` (Layer 1) from the evaluated frame's `MediaRef`s (`evaluation/src/types/frame.rs:163-184`, built at `clip_eval.rs:369-414`), not from decoder `pts_ms`. Structure holds clip instance, provider, trim boundaries and mapping id — **no per-frame source position**.
+- [ ] Build `frame_position` (Layer 2) from the evaluated source-time mapping (`clip_eval/source_time.rs:24-31,49-126`) for each media dependency, plus the published frame's `frame_index`/`timestamp_us`. This is the only field allowed tolerance.
+- [ ] `clip_id` distinguishes different clip instances; `provider_key` is `(source, clip)` (`provider_key_for`, `evaluation/src/types/frame.rs:140-161`); trims and mapping id come from evaluation. The same media file at two timeline positions with different trims yields different **structure** entries.
 - [ ] The offline segment cache's `dependency_hash` (`octavius-preview-cache/src/key.rs:28-40,74-89`) is an existing precedent for a composition digest; reusing its shape is preferred over inventing a new one, but it currently exists only for cached segments and must be carried onto the monitor publication path if used.
+
+#### Bounded sidecar lifecycle
+
+- [ ] A sidecar entry is registered **before** its frame can be published. The association `(context_id, sequence) → CompositionIdentity` is made **atomically with publication identity assignment**, not by a later async step.
+- [ ] Capacity is derived from actual bounded transport/in-flight behaviour: preview ring `DEFAULT_PREVIEW_RING_CAPACITY = 4`, `MAX_PREVIEW_RING_CAPACITY = 8` (`preview_pipeline/ring.rs:12,15`) plus the number of frames that can be in delivery/upload at once. No arbitrary large cache.
+- [ ] Entries are removed on a defined condition: after successful frontend acceptance (`evaluateFrame`/`noteFramePresented`) **or** after a bounded sequence-age/monotonic expiry derived from the in-flight capacity, whichever comes first.
+- [ ] Report separate counters: `sidecar_evicted`, `sidecar_missing_entry`, `sidecar_registered`, `sidecar_removed`, plus current depth. Eviction and missing-entry counts must not be merged.
+- [ ] A missing entry **fails closed**: the candidate is not a current-frame match. Never fall back to a single `provider_key` or to timing alone.
 
 Matching rules:
 
-- [ ] Candidate and expected must agree **exactly** on `context_kind`, `context_id`, `generation`, **`revision == expected.revision`**, and the full `dependencies` set. A candidate from a newer revision is **not** automatically valid; if the architecture intentionally lets a newer revision supersede the expected one, update the expected identity first. Never accept it via `>=`.
+**Two-layer matching rule:**
+
+| Layer | Fields | Rule |
+|---|---|---|
+| Composition structure | `context_kind`, `context_id`, `generation`, `revision`, full `structure` set (clip instances, providers, trims, mapping id) | **Exact equality** — `revision == expected.revision`, never `>=` |
+| Per-frame source position | `frame_index` if known; otherwise evaluated source/timeline position | Frame-index equality when available; otherwise a bounded, explicitly defined tolerance |
+
+- [ ] A candidate from a newer revision is **not** automatically valid; update the expected identity explicitly first. Never accept via `>=`.
+- [ ] Tolerance applies **only** to Layer 2 and **only after** Layer 1 matched exactly. It must never permit a different clip instance, provider, trim, or source mapping to match — even if the timeline timestamp is close.
+- [ ] If both `frame_index` values are known, require equality. If either is unknown (`-1`, VFR), use `abs(candidate.timestamp_us - expected.requested_timeline_us) <= tolerance_us`, with tolerance derived from frame duration and measured delivery jitter — **never** claim exact PTS matching.
 - [ ] `sequence` is ordering only, never a match condition.
-- [ ] If both `frame_index` values are known, require equality. If either is unknown (`-1`, VFR), fall back to `abs(candidate.timestamp_us - expected.requested_timeline_us) <= tolerance_us`, where tolerance is derived from frame duration and measured delivery jitter — **never** claim exact PTS matching. This tolerance applies **only after** the exact composition/dependency match above; it must never turn a frame from a wrong source mapping (different clip instance, trim, or source position) into a valid current presentation.
 - [ ] **Source-media identity comes from the evaluated frame/request mapping** (`MediaRef.local_time_ms`, `trim_from_ms`, `trim_to_ms`, `clip_id`, from `clip_eval/source_time.rs`), **never** inferred from project-timeline time or the rounded/synthetic decoder `pts_ms`. Different trims or timeline placements of the same media file must produce different composition identities.
 - [ ] Raw decoder PTS is unavailable today (`pts_ms` is requested source time or a synthetic CFR counter); `timestamp_us` is project-timeline time, not source PTS. The match is therefore a bounded timeline-position match, not a frame-exact PTS match. Never represent it as one.
 - [ ] `sequence` is used only for ordering/supersession, never as the match condition — it changes on transport ticks and would invalidate a valid frame.
@@ -1063,7 +1107,9 @@ Rules:
 - [ ] **Playback advancing:** held frames are asset-valid but not request-valid; request validity is restored only on acceptance of the frame matching the advanced source position.
 - [ ] **Identity contract:** candidate matching is tested for both `Still` and `Live` expected identities; generation/revision/provider/context mismatches are rejected; matching within timeline tolerance is accepted; unknown `frame_index` (VFR) uses tolerance, never an exact-PTS claim.
 - [ ] A candidate with **newer revision** than the expected request is rejected, not treated as a match; the expected identity must be updated explicitly first.
-- [ ] **Multi-provider composition:** a published frame with two visible media nodes and a transition has a dependency set covering both; a candidate matching only one `provider_key` is rejected; sidecar absence fails closed.
+- [ ] **Multi-provider composition:** a published frame with two visible media nodes and a transition has a composition `structure` covering both; a candidate matching only one `provider_key` is rejected; sidecar absence fails closed.
+- [ ] **Two-layer matching:** identical structure with a slightly different per-frame source position within tolerance is accepted; any structure difference (clip instance, provider, trim, mapping id) is rejected even when timeline timestamps are close; `revision > expected` is rejected.
+- [ ] **Sidecar lifecycle:** entry registered before publication and atomically with identity assignment; capacity derived from the bounded ring + in-flight count; removal on acceptance or bounded expiry; `sidecar_evicted` and `sidecar_missing_entry` counted separately; eviction produces a non-match with no single-provider fallback.
 - [ ] **Same media, different trims/timeline positions:** dependency entries differ by `clip_id`/`provider_key`/`local_time_ms`/trim; timeline tolerance cannot make the wrong mapping a valid match.
 - [ ] `decide()` is called with a candidate identity and rejects a frame that state alone would have accepted.
 - [ ] Failed acquisition → `ReportFailure`, valid pixels retained where safe, no indefinite blank.
@@ -1171,7 +1217,10 @@ Rules:
 | Cover-style `max()` raster violates contain bound | `min()` contain policy for stills; assert both axes ≤ delivered on five aspect-ratio cases |
 | Invalid measurement window creates NaN/infinity throughput | Validate window before division; `InvalidMeasurementWindow`; insufficient samples → unavailable jitter, never zero |
 | Newer revision accepted as current frame | Exact equality on revision/generation/context/dependencies; explicit expected-identity update required |
-| One provider key mistaken for composed-frame identity | Composition dependency set from evaluated `MediaRef`s with bounded sidecar; fail closed on missing data |
+| One provider key mistaken for composed-frame identity | Composition `structure` from evaluated `MediaRef`s with bounded sidecar; fail closed on missing data |
+| Unavailable jitter enters coverage math | Deficit states return first; insufficient jitter returns before `jitter_sink_term`; fallback only as reported independent policy |
+| Tolerance admits a different clip/trim mapping | Exact structure layer before tolerant per-frame position layer |
+| Sidecar evicts a still-in-flight frame | Atomic registration with publication; capacity from bounded ring plus in-flight count; separate eviction/missing counters; fail closed |
 
 ---
 
@@ -1207,7 +1256,8 @@ Rules:
 - **Rejected:** proxy media, frontend rewrite, decoder lifecycle redesign, GPU zero-copy, compositor pooling, governor hysteresis.
 - **v8 corrections:** timeline FPS validated before any division or conversion; generic `PreviewFrameRequestIdentity` covering still and continuously advancing playback with candidate identity passed into `decide()` and no exact-PTS claim; worker released only after confirmed termination/reaping, otherwise `Quarantined` with recorded timeout and `StillAcquisitionUnavailable` recovery; decoder keeps sole `wait()` ownership of ffmpeg children, telemetry uses duplicated handle/callback; fixed 4K seek set; portable `$env:USERPROFILE` Cargo PATH.
 - **v9 corrections:** still raster uses contain-style `min()` because the monitor defaults to fit/letterbox; assert both axes ≤ delivered across five aspect cases. Measurement window validated before throughput division; insufficient samples make jitter unavailable, never zero. Exact revision/generation/context/composition matching; a newer revision is rejected. Published frames are compositions: identity is the evaluated dependency set (clip_id/provider/source time/trims) carried in a bounded sidecar, with source-media identity taken from the evaluated mapping, not timeline time or synthetic PTS.
-- **Implementation status:** **Not authorized.** This document is the **v9 final frozen plan** awaiting explicit authorisation. No application code was changed in producing it. Reverify HEAD and working-tree state immediately before the first implementation commit.
+- **v10 corrections:** insufficient jitter samples stop the calculation before `jitter_sink_term`, coverage, target frames or cap; fallback only via an explicit independent policy reported as `JitterFallbackUsed`. Expected presentation identity is composition-level for both Still and Live (`CompositionRequestIdentity`); two-layer matching makes structure exact and only per-frame source position tolerant; bounded sidecar has atomic registration, capacity from the bounded ring, defined removal and separate eviction/missing counters. Phase 1 field renamed `decoder_open_kind`.
+- **Implementation status:** **Not authorized.** This document is the **v10 final frozen plan** awaiting explicit authorisation. No application code was changed in producing it. Reverify HEAD and working-tree state immediately before the first implementation commit.
 
 ---
 
@@ -1228,7 +1278,7 @@ Rules:
 
 ---
 
-## 11. v9 review summary (final, frozen)
+## 11. v10 review summary (final, frozen)
 
 The v9 revision keeps the accepted architecture, evidence register, six-phase structure, and all earlier decisions. It adds the final source-verified corrections, then **freezes the document**:
 
@@ -1253,6 +1303,8 @@ The freeze means no further architectural changes are planned in this document. 
 
 10. **v9 final corrections (source-verified):** still raster uses contain-style `min()` because the monitor defaults to fit/letterbox (`preview-geometry.ts:101-145`); five aspect-ratio tests assert both axes ≤ delivered. Measurement-window validation precedes throughput division, and insufficient jitter samples are unavailable rather than zero. Matching is exact on revision/generation/context and composition dependencies; a newer revision is not a match. Published frames are compositions (multiple `RenderNode::Media` per `FramePublishIdentity`), so identity is the evaluated `MediaRef` dependency set carried in a bounded sidecar; source-media identity comes from the evaluated mapping, never timeline time or synthetic PTS.
 
+11. **v10 final contract corrections:** jitter-unavailable stops all coverage arithmetic (fallback only as an explicitly reported independent policy); expected identity is composition-level for both Still and Live; exact structure matching is separated from tolerant per-frame source-position matching; the bounded sidecar has atomic registration, transport-derived capacity, defined retention/removal and separate eviction/missing counters; Phase 1 field renamed `decoder_open_kind`.
+
 This is the final revision. No further architecture changes are planned.
 
-**Implementation remains unauthorised.** This v9 plan is a frozen planning artifact; **authorise Phase 0 alone** after rechecking HEAD and working-tree state. Do not start Phase 1 or any optimisation until the release baseline and numeric targets are approved. Keep phases independently testable in separate commits, and remember that a completed plan is not a completed repair — the packaged 720p/4K acceptance matrix must still demonstrate the improvements.
+**Implementation remains unauthorised.** This v10 plan is a frozen planning artifact; **authorise Phase 0 alone** after rechecking HEAD and working-tree state. Do not start Phase 1 or any optimisation until the release baseline and numeric targets are approved. Keep phases independently testable in separate commits, and remember that a completed plan is not a completed repair — the packaged 720p/4K acceptance matrix must still demonstrate the improvements.
