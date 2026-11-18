@@ -3,6 +3,7 @@ pub mod error;
 pub mod handshake;
 pub mod messages;
 pub mod perf;
+pub mod perf_decoder;
 pub mod perf_import;
 pub mod snapshot;
 

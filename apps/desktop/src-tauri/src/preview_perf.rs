@@ -224,6 +224,7 @@ pub fn snapshot(session_id: &str, budget_us: u64) -> PerfReport {
 pub fn reset_samples(enable: Option<bool>) {
     perf().clear_samples();
     perf().clear_import_samples();
+    perf().clear_decode_samples();
     if let Some(enabled) = enable {
         perf().set_enabled(enabled);
     }

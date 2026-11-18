@@ -60,11 +60,25 @@ impl StreamingVideoProvider {
     /// the legacy, consumer-less window.
     pub(crate) fn spawn_stream(&self, seek_ms: f64, consumer: &str) -> Result<Stream> {
         let ffmpeg = find_ffmpeg()?;
-        let (stream_w, stream_h) = crate::preview_stream_dimensions_with(
-            self.width,
-            self.height,
-            *self.decode_config.lock().unwrap(),
-        );
+        let decode_config = *self.decode_config.lock().unwrap();
+        let (stream_w, stream_h) =
+            crate::preview_stream_dimensions_with(self.width, self.height, decode_config);
+        // Stage C: record the typed config and FFmpeg output dimensions at the
+        // ACTUAL spawn site, before any inference from source metadata.
+        if ner_protocol::perf::perf().is_enabled() {
+            ner_protocol::perf::perf().record_decode(ner_protocol::perf::DecodeSample {
+                event_kind: "spawn".to_string(),
+                provider_key: consumer.to_string(),
+                source_w: self.width,
+                source_h: self.height,
+                spawn_w: stream_w,
+                spawn_h: stream_h,
+                max_edge: decode_config.max_edge,
+                seek_ms,
+                at_ms: ner_protocol::perf::now_ms(),
+                ..Default::default()
+            });
+        }
         let seek_sec = (seek_ms / 1000.0).max(0.0);
         let mut cmd = StdCommand::new(&ffmpeg);
         crate::ffmpeg::no_window::no_window(&mut cmd);

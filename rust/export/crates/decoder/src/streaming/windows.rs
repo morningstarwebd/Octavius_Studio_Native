@@ -8,6 +8,63 @@ use crate::VideoFrame;
 
 use super::types::*;
 
+/// Stage C: record one non-blocking peek outcome into the shared `perf()`
+/// registry. When sampling is off this is ONE relaxed atomic read — no sample
+/// is built and no buffer mutex is taken. When on, the buffer state is read
+/// under the same short lock the peek already uses.
+fn note_decode_peek(
+    shared: Option<&Arc<Shared>>,
+    consumer: &str,
+    requested_ms: f64,
+    hit: bool,
+    frame: Option<&VideoFrame>,
+    reason: &str,
+) {
+    let p = ner_protocol::perf::perf();
+    if !p.is_enabled() {
+        return;
+    }
+    let mut sample = ner_protocol::perf::DecodeSample {
+        event_kind: "peek".to_string(),
+        provider_key: consumer.to_string(),
+        requested_pts_ms: requested_ms,
+        hit,
+        miss_reason: if hit {
+            String::new()
+        } else {
+            reason.to_string()
+        },
+        at_ms: ner_protocol::perf::now_ms(),
+        ..Default::default()
+    };
+    if let Some(f) = frame {
+        // Returned-frame dimensions recorded independently from the delivered
+        // VideoFrame — never inferred from source metadata or config.
+        sample.returned_pts_ms = f.pts_ms;
+        sample.returned_w = f.width;
+        sample.returned_h = f.height;
+        sample.returned_bytes = f.data.len() as u64;
+    }
+    if let Some(sh) = shared {
+        if let Ok(buf) = sh.buf.lock() {
+            if let (Some(front), Some(back)) = (buf.front(), buf.back()) {
+                sample.buffer_earliest_ms = front.pts_ms;
+                sample.buffer_latest_ms = back.pts_ms;
+                sample.buffer_coverage_ms = back.pts_ms - front.pts_ms;
+            }
+            sample.buffer_depth = buf.len() as u32;
+        }
+        if let Ok(pushed) = sh.pushed.lock() {
+            sample.pushed = *pushed;
+        }
+        if let Ok(served) = sh.served_count.lock() {
+            sample.served = *served;
+        }
+        sample.first_pts_ms = sh.first_pts_ms;
+    }
+    p.record_decode(sample);
+}
+
 impl StreamingVideoProvider {
     /// Non-blocking peek outcomes since construction: `(hits, misses)`.
     /// A healthy playing stream shows hits climbing and misses only around
@@ -102,6 +159,7 @@ impl StreamingVideoProvider {
         let frame_idx = self.frame_index(time_ms);
         if let Some(hit) = self.cache.lock().unwrap().get(&frame_idx).cloned() {
             self.try_hits.fetch_add(1, Ordering::Relaxed);
+            note_decode_peek(None, consumer, time_ms, true, Some(&hit), "");
             return Some(hit);
         }
         let frame_duration_ms = self.frame_duration_ms();
@@ -127,11 +185,13 @@ impl StreamingVideoProvider {
                 Some(frame) => {
                     self.memoize(frame_idx, frame.clone());
                     self.try_hits.fetch_add(1, Ordering::Relaxed);
+                    note_decode_peek(None, consumer, time_ms, true, Some(&frame), "");
                     Some(frame)
                 }
                 None => {
                     self.try_misses.fetch_add(1, Ordering::Relaxed);
                     self.note_miss_reason("dead-tail-unmemoized");
+                    note_decode_peek(None, consumer, time_ms, false, None, "dead-tail-unmemoized");
                     debug!(
                         target: "native_preview",
                         live_tick = tick,
@@ -181,6 +241,7 @@ impl StreamingVideoProvider {
         let Some(shared) = shared else {
             self.try_misses.fetch_add(1, Ordering::Relaxed);
             self.note_miss_reason("stream-not-covering");
+            note_decode_peek(None, consumer, time_ms, false, None, "stream-not-covering");
             debug!(
                 target: "native_preview",
                 live_tick = tick,
@@ -228,6 +289,7 @@ impl StreamingVideoProvider {
         drop(buf);
         match hit {
             Some(frame) => {
+                note_decode_peek(Some(&shared), consumer, time_ms, true, Some(&frame), "");
                 // PHASE 2: no memoization on a normal live hit. Playback is
                 // monotonic, so this frame index is never requested again; the
                 // old `memoize(frame_idx, frame.clone())` copied the entire
@@ -243,6 +305,7 @@ impl StreamingVideoProvider {
             None => {
                 self.try_misses.fetch_add(1, Ordering::Relaxed);
                 self.note_miss_reason("buffer-empty");
+                note_decode_peek(Some(&shared), consumer, time_ms, false, None, "buffer-empty");
                 debug!(
                     target: "native_preview",
                     live_tick = tick,

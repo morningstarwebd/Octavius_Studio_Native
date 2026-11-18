@@ -48,7 +48,11 @@ use serde::{Deserialize, Serialize};
 pub use crate::perf_import::{
     DedupeResult, ImportCounterSnapshot, ImportCounters, ImportRing, ImportSample,
 };
+pub use crate::perf_decoder::{
+    DecodeCounterSnapshot, DecodeCounters, DecodeRing, DecodeSample,
+};
 use crate::perf_import::IMPORT_RING_CAPACITY;
+use crate::perf_decoder::DECODE_RING_CAPACITY;
 
 /// Fixed capacity of the frame-sample ring. Oldest samples are overwritten;
 /// the buffer never grows and never allocates after first fill.
@@ -463,6 +467,10 @@ pub struct PerfReport {
     pub import_samples: Vec<ImportSample>,
     /// Stage A: lifetime import counters.
     pub import_counters: ImportCounterSnapshot,
+    /// Stage C: retained decoder samples, oldest first.
+    pub decode_samples: Vec<DecodeSample>,
+    /// Stage C: lifetime decoder counters.
+    pub decode_counters: DecodeCounterSnapshot,
 }
 
 impl PerfReport {
@@ -476,6 +484,8 @@ impl PerfReport {
         frames_observed: u64,
         import_samples: Vec<ImportSample>,
         import_counters: ImportCounterSnapshot,
+        decode_samples: Vec<DecodeSample>,
+        decode_counters: DecodeCounterSnapshot,
     ) -> Self {
         let mut stages = std::collections::BTreeMap::new();
         for stage in STAGES {
@@ -518,6 +528,8 @@ impl PerfReport {
             frames: samples.to_vec(),
             import_samples,
             import_counters,
+            decode_samples,
+            decode_counters,
         }
     }
 }
@@ -584,8 +596,14 @@ pub struct Perf {
     /// Stage A: bounded import-sample ring and lifetime counters.
     import_ring: Mutex<ImportRing>,
     import_counters: ImportCounters,
+    /// Stage C: bounded decoder-sample ring and lifetime counters.
+    decode_ring: Mutex<DecodeRing>,
+    decode_counters: DecodeCounters,
     /// Monotonic source of import request ids, for cross-stage correlation.
     import_request_seq: AtomicU64,
+    /// Requested playback FPS in milli (per-mille not needed; 1/1000 fps),
+    /// set by the shell render loop so every decode sample can carry it.
+    requested_fps_milli: AtomicU64,
     /// Whether frame SAMPLES are retained.
     ///
     /// The per-frame ring is opt-in: the hot path reads ONE relaxed atomic and
@@ -742,6 +760,8 @@ impl Perf {
             self.observed(),
             self.import_samples(),
             self.import_counters(),
+            self.decode_samples(),
+            self.decode_counters(),
         )
     }
 
@@ -830,6 +850,104 @@ impl Perf {
     /// Capacity of the import ring, for bounded-memory assertions.
     pub fn import_ring_capacity(&self) -> usize {
         IMPORT_RING_CAPACITY
+    }
+
+    // ── Stage C: decoder measurement ───────────────────────────────────
+
+    /// Set the currently requested playback FPS (milli-fps). The shell render
+    /// loop stamps this each tick so decode samples can carry the request's FPS.
+    pub fn set_requested_fps(&self, fps: f64) {
+        self.requested_fps_milli
+            .store((fps.max(0.0) * 1000.0).round() as u64, Ordering::Relaxed);
+    }
+
+    /// Record one decoder observation (spawn / request / peek) and update the
+    /// lifetime counters. The ring push is gated by the sampling switch.
+    pub fn record_decode(&self, mut sample: DecodeSample) {
+        if sample.requested_fps == 0.0 {
+            sample.requested_fps =
+                self.requested_fps_milli.load(Ordering::Relaxed) as f64 / 1000.0;
+        }
+        let c = &self.decode_counters;
+        match sample.event_kind.as_str() {
+            "spawn" => {
+                c.spawns.fetch_add(1, Ordering::Relaxed);
+            }
+            "peek" => {
+                if sample.hit {
+                    c.hits.fetch_add(1, Ordering::Relaxed);
+                } else {
+                    c.misses.fetch_add(1, Ordering::Relaxed);
+                    match sample.miss_reason.as_str() {
+                        "dead-tail-unmemoized" => {
+                            c.miss_dead_tail.fetch_add(1, Ordering::Relaxed);
+                        }
+                        "stream-not-covering" => {
+                            c.miss_not_covering.fetch_add(1, Ordering::Relaxed);
+                        }
+                        "buffer-empty" => {
+                            c.miss_buffer_empty.fetch_add(1, Ordering::Relaxed);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+        if sample.stall_count > 0 {
+            c.stall_count
+                .fetch_add(sample.stall_count, Ordering::Relaxed);
+        }
+        if sample.fallback_count > 0 {
+            c.fallback_count
+                .fetch_add(sample.fallback_count, Ordering::Relaxed);
+        }
+        c.prime_total_us
+            .fetch_add(sample.prime_us, Ordering::Relaxed);
+        c.fetch_total_us
+            .fetch_add(sample.fetch_us, Ordering::Relaxed);
+        if self.is_enabled() {
+            let mut ring = self
+                .decode_ring
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            ring.push(sample);
+        }
+    }
+
+    /// Retained decode samples, oldest first.
+    pub fn decode_samples(&self) -> Vec<DecodeSample> {
+        let ring = self.decode_ring.lock().unwrap_or_else(|e| e.into_inner());
+        ring.snapshot()
+    }
+
+    /// Lifetime decode counters.
+    pub fn decode_counters(&self) -> DecodeCounterSnapshot {
+        let c = &self.decode_counters;
+        let g = |a: &AtomicU64| a.load(Ordering::Relaxed);
+        DecodeCounterSnapshot {
+            spawns: g(&c.spawns),
+            hits: g(&c.hits),
+            misses: g(&c.misses),
+            stall_count: g(&c.stall_count),
+            fallback_count: g(&c.fallback_count),
+            miss_dead_tail: g(&c.miss_dead_tail),
+            miss_not_covering: g(&c.miss_not_covering),
+            miss_buffer_empty: g(&c.miss_buffer_empty),
+            prime_total_us: g(&c.prime_total_us),
+            fetch_total_us: g(&c.fetch_total_us),
+        }
+    }
+
+    /// Drop retained decode samples. Counters are NOT reset.
+    pub fn clear_decode_samples(&self) {
+        let mut ring = self.decode_ring.lock().unwrap_or_else(|e| e.into_inner());
+        ring.clear();
+    }
+
+    /// Capacity of the decode ring, for bounded-memory assertions.
+    pub fn decode_ring_capacity(&self) -> usize {
+        DECODE_RING_CAPACITY
     }
 
     // ── counter bumps ───────────────────────────────────────────────────
@@ -1264,6 +1382,8 @@ mod tests {
             100,
             vec![],
             ImportCounterSnapshot::default(),
+            vec![],
+            DecodeCounterSnapshot::default(),
         );
         let decode = report.stages.get("decode").unwrap();
         assert_eq!(decode.median_us, 500);
@@ -1288,6 +1408,8 @@ mod tests {
             10,
             vec![],
             ImportCounterSnapshot::default(),
+            vec![],
+            DecodeCounterSnapshot::default(),
         );
         assert_eq!(report.dominant_stage, "decode");
         assert_eq!(report.verdict, "decode-bound");
@@ -1304,6 +1426,8 @@ mod tests {
             0,
             vec![],
             ImportCounterSnapshot::default(),
+            vec![],
+            DecodeCounterSnapshot::default(),
         );
         assert_eq!(report.verdict, "no frames");
         assert_eq!(report.dominant_stage, "");
