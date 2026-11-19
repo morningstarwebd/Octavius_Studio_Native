@@ -100,3 +100,15 @@ An intermediate run failed only on (a) two schema-version assertions still expec
 | Desktop authoritative | `cargo test --lib --manifest-path apps/desktop/src-tauri/Cargo.toml --no-default-features -- --skip preview_pipeline::tests::waker_wakes_parked_waiter` | 1108 passed / 0 failed / 42.65 s, EXIT=0 |
 
 **Void run recorded honestly:** the first sustained attempt hung after ~62 s because the harness itself double-locked a `Mutex` inside a single `println!` expression (first guard held to end of statement). The process was verified hung (no output progress, flat CPU), terminated (`EXIT=-1`) and classified VOID — no partial result counted. The harness was fixed (single lock acquisition, dead assignments removed), rebuilt cleanly, and the rerun above is authoritative. The repair under test (`a2c8780b6`) was not modified.
+
+## 2026-11-19 — Reconciliation of the sustained-run summary (no rerun)
+
+| Item | Reported | Reconciled | Basis |
+|---|---|---|---|
+| Total misses | 294 | 294 lifetime (confirmed) | harness `Stats.misses` = provider `try_misses` |
+| Missing from reason map | 47 | ring-evicted peek samples | two sources: lifetime counter vs bounded 1024-entry decode ring also written by warmer prime samples |
+| Reason split | 235 + 12 = 247 | 247 ring-observed only | `miss_buffer_empty`/`miss_not_covering` lifetime counters not printed -> exact split of the 47 NOT MEASURED |
+| restarts=9 | "9 restarts" | 9 total stream OPENS (incl. initial) | `stream_restarts()` counts every spawn incl. first |
+| spawn events=8 | "8 spawn events" | 8 spawn samples retained in ring | first open's sample evicted; 9 opens = 1 initial + 8 respawns |
+
+No test was rerun for this reconciliation; the verdict is unchanged (`1 passed / 0 failed`, EXIT=0). Classification: ring-truncation mechanism CONFIRMED from source; cold-start identity of the 47 INFERRED; exact reason split of the 47 NOT MEASURED and explicitly left unresolved. Repair untouched.

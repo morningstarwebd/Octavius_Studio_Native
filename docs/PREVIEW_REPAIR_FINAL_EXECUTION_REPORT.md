@@ -196,3 +196,11 @@ n=5 cold-start, identical 4K workload, 1920px edge, cuda opt-in:
 ## G. Sustained stability verification (final directive)
 
 Verified at HEAD `9553630ea` (repair `a2c8780b6` unchanged, clean tree): the new opt-in release harness `live_coverage_4k_sustain.rs` ran 62.01 s covering the full 43.8 s source, loop/EOF wrap, a genuine 40 s→5 s backward seek, four forward seeks crossing the 480-frame boundary, pause/resume and recovery. Result: **1451 ticks / 1157 hits / 294 misses (79.7%)**, monotonic phase 1040/1095 (95.0%, 46 of 55 misses are cold-start), 9 restarts with 1 live window and 0 deferrals/recycled, 0 PTS errors, max PTS 43,480 ms < 43,800 ms source, warm peek p50 12 µs, coverage p50 240 ms, external ffmpeg process count constant at 1 and working set stable ~69 MB. All acceptance assertions passed; first sustained attempt was void due to a harness-only self-deadlock (documented in the test ledger) and was rerun cleanly. Regressions: desktop 1108 passed; decoder 52 passed / 2 pre-existing. No GUI presentation claim.
+
+## H. Final benchmark reconciliation (b2ac49210, no rerun)
+
+The 62 s sustained run summary mixes two accounting sources. Corrected reading:
+- **Misses:** 294 lifetime misses (harness Stats = provider `try_misses`). The printed reason map (235 buffer-empty + 12 stream-not-covering = 247) is a snapshot of the bounded 1024-entry decode-sample ring, which is also overwritten by warmer `prime` samples. The 47 unaccounted misses are ring-evicted peek samples — CONFIRMED mechanism, not a category. Their exact reason split is NOT MEASURED (lifetime per-reason counters not captured) and is left unresolved; they are INFERRED to be cold-start misses (46 recorded before first frame).
+- **Restarts:** `restarts=9` is `stream_restarts()` = total stream OPENs including the initial open. Correct arithmetic: 9 opens = 1 initial + 8 respawns. `spawn events=8` is the number of spawn samples retained in the bounded ring (first open's sample evicted). Earlier "9 restarts vs 8 spawn events" terminology is superseded by this entry; no historical numbers were altered.
+
+Verification remains `1 passed / 0 failed`, EXIT=0, at HEAD `b2ac49210`; decoder repair `a2c8780b6` unchanged. No GUI presentation claim.

@@ -96,3 +96,24 @@ Harness: `rust/export/crates/decoder/tests/live_coverage_4k_sustain.rs`, `OCTAVI
 | External process/memory samples | ffmpeg=1 throughout (0 only after exit); test WS 68.9–69.0 MB stable |
 
 Cold acquisition is measured separately from steady state: after the 1.85 s cold window, monotonic playback was 1040/1049 (99.1%). The 9 restarts are attributable to the explicit seeks/loop wrap, not a monotonic feedback loop (live_windows stayed 1, deferrals/recycled 0).
+
+## 2026-11-19 — Final benchmark reconciliation (61 s run at b2ac49210)
+
+No benchmark was rerun. Reconciliation is derived from the saved output (`sustain2.out`) and the source counters; the repair (`a2c8780b6`) is unchanged.
+
+### Miss accounting: 294 total = 247 ring-observed + 47 ring-evicted (NOT a new category)
+
+Two DIFFERENT accounting sources were compared in the earlier entry:
+- `TOTAL misses=294` is the harness's own lifetime `Stats.misses`, incremented on every `try_get_frame_for` returning `None`. It equals the provider's lifetime `StreamDiagnostics.try_misses=294` — authoritative.
+- `miss reasons {buffer-empty:235, stream-not-covering:12} = 247` is derived from `perf().decode_samples()`, a BOUNDED overwrite-oldest ring of `DECODE_RING_CAPACITY=1024`. It also receives `prime` samples from the warmer (4 per 25 ms tick) and `spawn` samples. It is a rolling last-1024-sample view, NOT a lifetime ledger.
+- The 47 difference (294-247) = peek-miss samples evicted from that ring before the snapshot. CONFIRMED mechanism: ring truncation, not an unclassified miss reason. No new category is invented.
+- INFERRED (not directly measured): the evicted 47 are almost certainly the cold-start misses, since the harness recorded `cold_misses=46` before the first usable frame and the earliest samples are evicted first (46 vs 47).
+- NOT MEASURED: exact per-reason split of those 47. The lifetime per-reason counters `DecodeCounters.miss_buffer_empty / miss_not_covering / miss_dead_tail` were not printed by the harness. Recorded as unresolved rather than assumed.
+
+### Restart/spawn terminology: 9 total stream OPENs = 1 initial + 8 respawns
+
+- `StreamDiagnostics.restarts` (the printed `restarts=9`) is `StreamingVideoProvider.stream_restarts()`, i.e. the provider's `restarts` AtomicU64. Source comment (process.rs): "counts every spawn, including the first." So 9 = TOTAL STREAM OPENS, not 9 respawns.
+- Per v13 Phase 1, `perf().decoder_opened()` is called on every open; `perf().decoder_restarted()` only when `prior_restarts>0`. Therefore the 9 opens = 1 `Initial` + 8 `Respawn`. The global `decoder_restarts` counter would read 8; `open_initial=1` and the respawn-cause counters sum to 8.
+- `spawn events=8` is the count of `event_kind=="spawn"` samples in the same bounded ring. The FIRST spawn's sample (at t≈0) was evicted, so 8 retained samples are the 8 respawns. The two numbers (9 opens, 8 spawn samples) are NOT expected to match: one is a lifetime counter, the other a truncated ring view.
+
+Corrected statement: "9 total stream opens (1 initial + 8 respawns over 62 s including explicit seeks); 8 spawn samples retained in the bounded ring." The earlier wording "9 restarts vs 8 spawn events" used imprecise terminology; this entry supersedes it without altering historical numbers.
