@@ -237,7 +237,7 @@ pub(crate) async fn octavius_audio_session_play(
 ) -> Result<(), String> {
     let _transition = state.transport_gate.lock();
     let target = if follow_transport.unwrap_or(false) {
-        let upper = crate::playback_clock::content_upper_ms(&state);
+        let upper = crate::content_upper_ms(&state);
         let playback = state.playback.lock();
         if !playback.transport.playing {
             return Ok(());
