@@ -2,7 +2,7 @@
  * tests/native-preview-render-contract.test.ts
  *
  * Contract tests for the unified preview-render pipeline UI surface
- * (stage 7 of the pipeline plan, docs/PREVIEW_RENDER_PIPELINE_PLAN.md).
+ * (stage 7 of the pipeline plan, docs/preview-performance/PREVIEW_RENDER_PIPELINE_PLAN.md).
  *
  * WHAT THESE PROVE
  * ----------------
