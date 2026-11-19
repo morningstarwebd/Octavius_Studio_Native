@@ -1,12 +1,12 @@
 "use client";
 
 /**
- * Screen capture dialog.
+ * Screen recorder. A deliberately small surface: choose a source, pick the
+ * quality and the camera treatment, then record. Zoom/pan keyframes are
+ * generated natively at stop — there is nothing to configure here.
  *
- * Presentational only: the session state and the command intents live in
- * `useRecordingDialog`. Every button is gated by the same action table the hook
- * mirrors from the Rust transition table, so an illegal click cannot be
- * attempted and a rejected command is still shown as a typed message.
+ * Presentational only: session state and command intents live in
+ * `useRecordingDialog`, which mirrors the Rust transition table.
  */
 
 import {
@@ -31,7 +31,7 @@ import type {
 import type { RecordingIngestOutcome } from "../adapters/recording-ingest";
 import type { RecordingSessionState } from "../model/recording-session";
 import { formatElapsed } from "../model/recording-session";
-import { OptionRow, ToggleRow } from "./controls";
+import { OptionRow } from "./controls";
 import { NO_MIC, useRecordingDialog } from "./use-recording-dialog";
 
 const PHASE_LABEL: Record<RecordingSessionState["phase"], string> = {
@@ -45,14 +45,17 @@ const PHASE_LABEL: Record<RecordingSessionState["phase"], string> = {
 	failed: "Failed",
 };
 
+const FALLBACK_MOTION = [
+	{ id: "subtle", label: "Subtle", description: "A gentle push on each click." },
+	{ id: "balanced", label: "Balanced", description: "Natural zoom with smooth panning." },
+	{ id: "bold", label: "Bold", description: "A strong zoom for dense screens." },
+];
+
 export interface RecordScreenDialogProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	/** Injectable for tests; defaults to the real IPC client. */
 	client?: NativeRecordingClient;
-	/** Injectable ingest; defaults to the real adapter. */
 	ingest?: (result: NativeRecordingResult) => Promise<RecordingIngestOutcome>;
-	/** Notified once a finished take has been ingested. */
 	onIngested?: (outcome: RecordingIngestOutcome) => void;
 }
 
@@ -63,13 +66,7 @@ export const RecordScreenDialog: React.FC<RecordScreenDialogProps> = ({
 	ingest,
 	onIngested,
 }) => {
-	const model = useRecordingDialog({
-		open,
-		onOpenChange,
-		client,
-		ingest,
-		onIngested,
-	});
+	const model = useRecordingDialog({ open, onOpenChange, client, ingest, onIngested });
 	const {
 		capabilities,
 		sourceOptions,
@@ -80,12 +77,12 @@ export const RecordScreenDialog: React.FC<RecordScreenDialogProps> = ({
 		setMicrophone,
 		fps,
 		setFps,
-		systemAudio,
-		setSystemAudio,
 		countdown,
 		setCountdown,
-		autoApplyZooms,
-		setAutoApplyZooms,
+		motionPreset,
+		setMotionPreset,
+		aspectRatio,
+		setAspectRatio,
 		countdownRemaining,
 		cancelCountdown,
 		session,
@@ -100,43 +97,38 @@ export const RecordScreenDialog: React.FC<RecordScreenDialogProps> = ({
 		resume,
 		cancel,
 		stop,
-		saveDiagnostics,
-		importRecording,
 		handleOpenChange,
 	} = model;
 
 	const configureLocked = !canConfigure || busy || countdownRemaining !== null;
-	const importInputRef = React.useRef<HTMLInputElement>(null);
+	const motionOptions = capabilities?.motionPresets?.length
+		? capabilities.motionPresets.map((preset) => ({
+				value: preset.id,
+				label: preset.label,
+		  }))
+		: FALLBACK_MOTION.map((preset) => ({ value: preset.id, label: preset.label }));
+	const motionDescription = [...(capabilities?.motionPresets ?? FALLBACK_MOTION)].find(
+		(preset) => preset.id === motionPreset,
+	)?.description;
 
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
-			<DialogContent className="max-w-md">
-				<DialogHeader>
-					<DialogTitle className="text-sm">Record your screen</DialogTitle>
-					<DialogDescription className="text-[11px]">
-						Captures a display or window and adds it to your media library and
-						timeline, with the pointer replayed from telemetry.
+			<DialogContent className="max-w-md overflow-hidden p-0">
+				<DialogHeader className="border-b border-border/40 px-6 pb-4 pt-5">
+					<DialogTitle className="text-base font-semibold tracking-tight">
+						Record your screen
+					</DialogTitle>
+					<DialogDescription className="text-[11px] leading-relaxed text-muted-foreground">
+						Capture a display or window. Clicks become smooth zoom and pan
+						keyframes automatically when you stop.
 					</DialogDescription>
 				</DialogHeader>
 
-				<input
-					ref={importInputRef}
-					type="file"
-					multiple
-					accept="video/*,.mp4,.mov,.mkv,.webm,.json"
-					className="hidden"
-					onChange={(event) => {
-						const files = Array.from(event.target.files ?? []);
-						event.target.value = "";
-						if (files.length) void importRecording(files);
-					}}
-				/>
-
-				<div className="space-y-3">
+				<div className="space-y-5 px-6 pb-5 pt-4">
 					{capabilities?.nativeCapture ? (
-						<>
-							<div className="space-y-1">
-								<span className="text-[11px] text-muted-foreground">
+						<div className="space-y-3">
+							<div className="space-y-1.5">
+								<span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
 									Source
 								</span>
 								<Select
@@ -144,22 +136,14 @@ export const RecordScreenDialog: React.FC<RecordScreenDialogProps> = ({
 									onValueChange={setSourceId}
 									disabled={configureLocked || loading}
 								>
-									<SelectTrigger className="h-7 w-full text-[11px]">
+									<SelectTrigger className="h-9 w-full text-xs">
 										<SelectValue
-											placeholder={
-												loading
-													? "Looking for displays and windows…"
-													: "Choose a source"
-											}
+											placeholder={loading ? "Finding displays and windows…" : "Choose a source"}
 										/>
 									</SelectTrigger>
 									<SelectContent className="max-h-72">
 										{sourceOptions.map(({ source, label }) => (
-											<SelectItem
-												key={source.id}
-												value={source.id}
-												className="text-[11px]"
-											>
+											<SelectItem key={source.id} value={source.id} className="text-xs">
 												{label}
 											</SelectItem>
 										))}
@@ -167,8 +151,8 @@ export const RecordScreenDialog: React.FC<RecordScreenDialogProps> = ({
 								</Select>
 							</div>
 
-							<div className="space-y-1">
-								<span className="text-[11px] text-muted-foreground">
+							<div className="space-y-1.5">
+								<span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
 									Microphone
 								</span>
 								<Select
@@ -176,19 +160,13 @@ export const RecordScreenDialog: React.FC<RecordScreenDialogProps> = ({
 									onValueChange={setMicrophone}
 									disabled={configureLocked}
 								>
-									<SelectTrigger className="h-7 w-full text-[11px]">
+									<SelectTrigger className="h-9 w-full text-xs">
 										<SelectValue />
 									</SelectTrigger>
-									<SelectContent className="max-h-72">
-										<SelectItem value={NO_MIC} className="text-[11px]">
-											No microphone
-										</SelectItem>
+									<SelectContent className="max-h-64">
+										<SelectItem value={NO_MIC} className="text-xs">None</SelectItem>
 										{devices.map((device) => (
-											<SelectItem
-												key={device}
-												value={device}
-												className="text-[11px]"
-											>
+											<SelectItem key={device} value={device} className="text-xs">
 												{device}
 											</SelectItem>
 										))}
@@ -196,188 +174,130 @@ export const RecordScreenDialog: React.FC<RecordScreenDialogProps> = ({
 								</Select>
 							</div>
 
-							<OptionRow
-								label="Frame rate"
-								value={fps}
-								options={[
-									{ value: "30", label: "30 fps" },
-									{ value: "60", label: "60 fps" },
-								]}
-								disabled={configureLocked}
-								onChange={setFps}
-							/>
-							<OptionRow
-								label="Countdown"
-								value={String(countdown)}
-								options={[
-									{ value: "0", label: "Off" },
-									{ value: "3", label: "3 s" },
-									{ value: "5", label: "5 s" },
-									{ value: "10", label: "10 s" },
-								]}
-								disabled={configureLocked}
-								onChange={setCountdown}
-							/>
-							<ToggleRow
-								label="System audio"
-								value={systemAudio}
-								disabled={!capabilities.systemAudio || configureLocked}
-								onChange={setSystemAudio}
-							/>
-							<ToggleRow
-								label="Auto-zoom on new recordings"
-								value={autoApplyZooms}
-								disabled={configureLocked}
-								onChange={setAutoApplyZooms}
-							/>
-							{capabilities.systemAudio ? null : (
-								<p className="text-[10px] text-muted-foreground">
-									System audio capture is not available on this platform.
-								</p>
-							)}
-						</>
+							<div className="rounded-lg border border-border/40 bg-muted/20 px-3 py-2.5">
+								<OptionRow
+									label="Quality"
+									value={fps}
+									options={[
+										{ value: "60", label: "High · 60 fps" },
+										{ value: "30", label: "Standard · 30 fps" },
+									]}
+									disabled={configureLocked}
+									onChange={setFps}
+								/>
+								<OptionRow
+									label="Format"
+									value={aspectRatio}
+									options={[
+										{ value: "native", label: "Native" },
+										{ value: "16:9", label: "Landscape · 16:9" },
+										{ value: "9:16", label: "Vertical · 9:16" },
+										{ value: "1:1", label: "Square · 1:1" },
+									]}
+									disabled={configureLocked}
+									onChange={setAspectRatio}
+								/>
+								<OptionRow
+									label="Countdown"
+									value={String(countdown)}
+									options={[
+										{ value: "0", label: "Off" },
+										{ value: "3", label: "3 seconds" },
+										{ value: "5", label: "5 seconds" },
+									]}
+									disabled={configureLocked}
+									onChange={setCountdown}
+								/>
+								<OptionRow
+									label="Motion"
+									value={motionPreset}
+									options={motionOptions}
+									disabled={configureLocked}
+									onChange={setMotionPreset}
+								/>
+								{motionDescription ? (
+									<p className="pt-1 text-[10px] text-muted-foreground">{motionDescription}</p>
+								) : null}
+							</div>
+						</div>
 					) : null}
 
 					{countdownRemaining !== null ? (
 						<div
-							className="flex flex-col items-center justify-center gap-1 rounded-md border border-primary/40 bg-primary/10 py-5"
+							className="flex flex-col items-center justify-center gap-1 rounded-lg border border-primary/40 bg-primary/10 py-6"
 							role="status"
 							aria-live="assertive"
 						>
-							<span className="font-mono text-3xl font-semibold tabular-nums">
+							<span className="font-mono text-4xl font-semibold tabular-nums">
 								{countdownRemaining}
 							</span>
 							<span className="text-[10px] text-muted-foreground">
-								Recording starts when the count reaches zero.
+								Recording starts at zero.
 							</span>
 						</div>
 					) : null}
 
-					<div className="flex items-center justify-between rounded-md border border-border/50 bg-muted/30 px-3 py-2">
-						<span className="text-[11px] text-muted-foreground">
-							{PHASE_LABEL[session.phase]}
-						</span>
-						<span className="font-mono text-sm tabular-nums">
-							{formatElapsed(session.elapsedMs)}
-						</span>
+					<div className="flex items-center justify-between rounded-lg border border-border/40 px-3 py-2">
+						<span className="text-xs text-muted-foreground">{PHASE_LABEL[session.phase]}</span>
+						<span className="font-mono text-sm tabular-nums">{formatElapsed(session.elapsedMs)}</span>
 					</div>
 
 					{message ? (
-						<p
-							className="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive"
-							role="alert"
-						>
+						<p className="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive" role="alert">
 							{message}
 						</p>
 					) : null}
-
 					{outcome?.ok ? (
-						<p className="text-[11px] text-muted-foreground">
-							Added to your media library and timeline.
-						</p>
+						<p className="text-[11px] text-muted-foreground">Added to your timeline with motion keyframes.</p>
 					) : null}
 					{outcome?.warnings.length ? (
 						<ul className="list-disc space-y-0.5 pl-4 text-[10px] text-muted-foreground">
-							{outcome.warnings.map((warning) => (
-								<li key={warning}>{warning}</li>
-							))}
+							{outcome.warnings.map((warning) => <li key={warning}>{warning}</li>)}
 						</ul>
 					) : null}
+				</div>
 
-					<div className="flex items-center justify-end gap-2 pt-1">
-						{canConfigure ? (
-							<>
+				<div className="flex items-center justify-end gap-2 border-t border-border/40 bg-muted/10 px-6 py-3">
+					{canConfigure ? (
+						<>
+							<button type="button" onClick={() => onOpenChange(false)} className="h-8 rounded-md px-3 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground">
+								Close
+							</button>
+							{countdownRemaining !== null ? (
+								<button type="button" onClick={cancelCountdown} className="h-8 rounded-md border border-border/60 px-3 text-[11px] hover:bg-muted">
+									Cancel
+								</button>
+							) : (
 								<button
 									type="button"
-									disabled={busy || loading || countdownRemaining !== null}
-									onClick={() => void saveDiagnostics()}
-									className="h-8 rounded-md px-3 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+									disabled={!actions.start || busy || loading || !sourceId}
+									onClick={() => void start()}
+									className="h-8 rounded-md bg-primary px-4 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-40"
 								>
-									Save diagnostics…
+									Start recording
 								</button>
-								<button
-									type="button"
-									disabled={busy || countdownRemaining !== null}
-									onClick={() => importInputRef.current?.click()}
-									className="h-8 rounded-md px-3 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-								>
-									Import recording…
+							)}
+						</>
+					) : (
+						<>
+							<button type="button" disabled={!actions.cancel || busy} onClick={() => void cancel()} className="h-8 rounded-md px-3 text-[11px] text-muted-foreground hover:bg-muted disabled:opacity-40">
+								Discard
+							</button>
+							{actions.pause ? (
+								<button type="button" disabled={busy} onClick={() => void pause()} className="h-8 rounded-md border border-border/60 px-3 text-[11px] hover:bg-muted disabled:opacity-40">
+									Pause
 								</button>
-								<button
-									type="button"
-									onClick={() => onOpenChange(false)}
-									className="h-8 rounded-md px-3 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
-								>
-									Close
+							) : null}
+							{actions.resume ? (
+								<button type="button" disabled={busy} onClick={() => void resume()} className="h-8 rounded-md border border-border/60 px-3 text-[11px] hover:bg-muted disabled:opacity-40">
+									Resume
 								</button>
-								{countdownRemaining !== null ? (
-									<button
-										type="button"
-										onClick={cancelCountdown}
-										className="h-8 rounded-md border border-border/60 px-3 text-[11px] hover:bg-muted"
-									>
-										Cancel countdown
-									</button>
-								) : (
-									<button
-										type="button"
-										disabled={!actions.start || busy || loading || !sourceId}
-										onClick={() => void start()}
-										className="h-8 rounded-md bg-primary px-3 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-40"
-									>
-										Start recording
-									</button>
-								)}
-							</>
-						) : (
-							<>
-								<button
-									type="button"
-									disabled={busy}
-									onClick={() => void saveDiagnostics()}
-									className="h-8 rounded-md px-3 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-								>
-									Save diagnostics…
-								</button>
-								<button
-									type="button"
-									disabled={!actions.cancel || busy}
-									onClick={() => void cancel()}
-									className="h-8 rounded-md px-3 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-								>
-									Discard
-								</button>
-								{actions.pause ? (
-									<button
-										type="button"
-										disabled={busy}
-										onClick={() => void pause()}
-										className="h-8 rounded-md border border-border/60 px-3 text-[11px] hover:bg-muted disabled:pointer-events-none disabled:opacity-40"
-									>
-										Pause
-									</button>
-								) : null}
-								{actions.resume ? (
-									<button
-										type="button"
-										disabled={busy}
-										onClick={() => void resume()}
-										className="h-8 rounded-md border border-border/60 px-3 text-[11px] hover:bg-muted disabled:pointer-events-none disabled:opacity-40"
-									>
-										Resume
-									</button>
-								) : null}
-								<button
-									type="button"
-									disabled={!actions.stop || busy}
-									onClick={() => void stop()}
-									className="h-8 rounded-md bg-primary px-3 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-40"
-								>
-									Stop &amp; add
-								</button>
-							</>
-						)}
-					</div>
+							) : null}
+							<button type="button" disabled={!actions.stop || busy} onClick={() => void stop()} className="h-8 rounded-md bg-primary px-4 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-40">
+								Stop &amp; add
+							</button>
+						</>
+					)}
 				</div>
 			</DialogContent>
 		</Dialog>
