@@ -12,7 +12,7 @@
 //!   processors and missing media. No panics, no substitutions, no silent skips.
 //!
 //! It performs no DSP, no playback, no audio-thread work, and no serialization beyond JSON
-//! decoding for tests. See `docs/audio-session-architecture/*.md` for the binding contracts.
+//! decoding for tests. See `docs/audio/session-architecture/*.md` for the binding contracts.
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
