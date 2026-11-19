@@ -303,6 +303,9 @@ export function evaluateCameraAt(
 	timeMs: number,
 	geometry: CameraGeometry = DEFAULT_CAMERA_GEOMETRY,
 ): RecordlyCameraFrame {
+	// A recording that generated transform keyframes owns camera motion; the
+	// track must stay idle or the same zoom is applied twice in TS previews.
+	if (camera.keyframesDriven) return IDLE_CAMERA;
 	return sampleCameraTrack(
 		buildCameraTrack(camera, cursor, durationMs, geometry),
 		timeMs,
