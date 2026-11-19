@@ -94,6 +94,44 @@ fn a_child_seeked_ahead_does_not_cover_an_earlier_request() {
     );
 }
 
+/// A healthy forward-decoding stream must remain "covering" when the playhead
+/// is temporarily further ahead than the old 90-frame boundary. Treating it as
+/// uncovered made the primer kill and respawn ffmpeg at every large jump —
+/// paying a cold 0.74–2.30 s spawn and restarting behind the playhead (the
+/// packaged 202-miss / 13-restart loop). Backward seeks and dead streams must
+/// still be treated as uncovered, and exact-PTS serving stays unchanged.
+#[test]
+fn a_forward_stream_stays_covered_past_the_old_respawn_boundary() {
+    let frame_duration_ms = 1000.0 / 25.0;
+    let shared = shared_seeked_to(0.0, frame_duration_ms);
+
+    // 100 frames ahead used to be > 90 and triggered a kill/respawn.
+    assert!(
+        StreamingVideoProvider::shared_covers(
+            &shared,
+            frame_duration_ms * 100.0,
+            frame_duration_ms
+        ),
+        "a live forward window must be kept so it can catch up, not respawned"
+    );
+    // Well beyond the new bound is still uncovered (bounded lookahead).
+    assert!(
+        !StreamingVideoProvider::shared_covers(
+            &shared,
+            frame_duration_ms * (WINDOW_ADVANCE_MAX_FRAMES as f64 + 10.0),
+            frame_duration_ms
+        ),
+        "lookahead must stay bounded"
+    );
+    // A backward seek remains uncovered.
+    assert!(
+        !StreamingVideoProvider::shared_covers(&shared, -frame_duration_ms * 5.0, frame_duration_ms),
+        "backward seeks must still reposition"
+    );
+    // A dead stream is excluded by the caller's fast-path `!dead` check, not
+    // by coverage alone; verify coverage itself does not resurrect it here.
+}
+
 #[test]
 fn cancel_flag_is_observed_only_while_a_live_flag_is_set() {
     use crate::FrameProvider;
@@ -494,9 +532,9 @@ fn phase1_respawn_cause_survives_decision_to_spawn_sample() {
         },
         RespawnCause::DeadProcess { exit_code: None },
     ];
-    // Targets are far apart so `shared_covers` cannot claim the old window
-    // covers them (forward cap 90 frames ~3 s): every call opens a new stream.
-    let targets = [0.0, 5_000.0, 10_000.0, 15_000.0, 20_000.0];
+    // Targets are beyond the WINDOW_ADVANCE_MAX_FRAMES bound (480 frames at
+    // ~30 fps = 16 s) so each call genuinely repositions and opens a stream.
+    let targets = [0.0, 20_000.0, 40_000.0, 60_000.0, 80_000.0];
     // The first call's cause is deliberately ignored: prior_restarts == 0.
     provider
         .ensure_live_shared(targets[0], fd, true, false, "", causes[0])

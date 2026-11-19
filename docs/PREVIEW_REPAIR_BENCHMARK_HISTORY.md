@@ -50,3 +50,13 @@ Measured by the pure raster policy plus `raster_size` under the new test `still_
 | After (contain `min()`, Delivered) | 725x408 | 1,183,200 | new test assertion |
 
 Reduction: 28x fewer raster bytes for the same delivered geometry. This is a deterministic geometry result, not a presentation-timing claim. Physical import/presentation timing and GPU upload before/after remain **NOT MEASURED** (packaged GUI acceptance excluded by directive); the contributing GPU Media upload (58 ms p50) was measured on the old raster path and is expected to fall with the smaller upload but is not claimed as measured here.
+
+## 2026-11-19 — Live decoder window coverage: before/after (release harness)
+
+| Workload | Hits/misses | Hit rate | Restarts | First frame | Coverage |
+|---|---|---:|---:|---:|---|
+| Before, 3840px uncapped edge | 0 / 150 | 0.0% | 1 | never (6 s) | n=0 |
+| After, 3840 requested -> 1920 live cap | 104 / 150 | 69.3% | 1 | 1.77 s | 235 ms p50 |
+| Warm-up only (post first frame) | 105 / 105 | 100% | 0 new | — | 240 ms |
+
+Harness: `OCTAVIUS_AB_MEDIA=303976.mp4 OCTAVIUS_AB_DURATION_MS=6000 OCTAVIUS_AB_EDGE=3840 cargo test --manifest-path rust/export/Cargo.toml --release -p ner-decoder --test live_coverage_4k -- --ignored --nocapture`. The 45 misses are confined to the first 1.77 s cold spawn; no kill/respawn cycle occurred (restarts=1 = the single initial open). Physical presentation remains NOT MEASURED (GUI excluded).

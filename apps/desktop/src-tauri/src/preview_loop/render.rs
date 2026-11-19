@@ -786,7 +786,16 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                 // Typed per-operation decode configuration: the live raster
                 // edge is carried as a value, never written to process-global
                 // environment state that still renders could overwrite.
-                let decode_edge = (raster_w.max(raster_h)).max(16);
+                // Live playback MUST keep the 1920 decode cap (v13 Phase 2).
+                // An uncapped 3840px software stream produces ZERO usable
+                // frames at 25 fps (release harness: 0/150 hits, every tick
+                // buffer-empty), because one RGBA frame is ~33 MB through the
+                // pipe. Capping here prevents that catastrophic regression
+                // while keeping still/InspectSource policies separate.
+                const LIVE_MAX_DECODE_EDGE: u32 = 1920;
+                let decode_edge = (raster_w.max(raster_h))
+                    .max(16)
+                    .min(LIVE_MAX_DECODE_EDGE);
                 let decode_config = ner_decoder::PreviewDecodeConfig::with_edge(decode_edge);
                 // Future providers opened by the snapshot rebuilder inherit this
                 // edge, so a newly spawned ffmpeg stream decodes at the
