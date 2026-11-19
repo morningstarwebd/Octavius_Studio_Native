@@ -59,16 +59,6 @@ export function computeBlitUniforms(
 	]);
 }
 
-/**
- * Stage D diagnostic hook: reports the row-padding copy duration inside the
- * WebGPU upload. Null by default (one check on the hot path);Stage D wiring
- * sets it only while sampling is enabled. This never changes upload behavior.
- */
-let paddingTimingSink: ((us: number) => void) | null = null;
-export function setPaddingTimingSink(sink: ((us: number) => void) | null): void {
-	paddingTimingSink = sink;
-}
-
 export interface BlitRenderer {
 	readonly kind: "webgpu" | "webgl2";
 	/** Size the canvas backing store to its CSS box × DPR (idempotent). */
@@ -122,7 +112,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
 `;
 
 /** Row-aligned upload: WebGPU requires bytesPerRow % 256 == 0. */
-function uploadPadded(
+function uploadRgba(
 	device: GPUDevice,
 	texture: GPUTexture,
 	w: number,
@@ -130,31 +120,13 @@ function uploadPadded(
 	pixels: Uint8Array,
 ): void {
 	const bytesPerRow = w * 4;
-	const aligned = (bytesPerRow + 255) & ~255;
-	if (aligned !== bytesPerRow) {
-		const paddingT0 = performance.now();
-		const padded = new Uint8Array(aligned * h);
-		for (let row = 0; row < h; row++) {
-			padded.set(
-				pixels.subarray(row * bytesPerRow, (row + 1) * bytesPerRow),
-				row * aligned,
-			);
-		}
-		if (paddingTimingSink) paddingTimingSink((performance.now() - paddingT0) * 1000);
-		device.queue.writeTexture(
-			{ texture },
-			padded,
-			{ offset: 0, bytesPerRow: aligned, rowsPerImage: h },
-			{ width: w, height: h },
-		);
-	} else {
-		device.queue.writeTexture(
-			{ texture },
-			pixels,
-			{ offset: 0, bytesPerRow, rowsPerImage: h },
-			{ width: w, height: h },
-		);
-	}
+	// GPUQueue.writeTexture accepts tightly packed rows.
+	device.queue.writeTexture(
+		{ texture },
+		pixels,
+		{ offset: 0, bytesPerRow, rowsPerImage: h },
+		{ width: w, height: h },
+	);
 }
 
 /**
@@ -332,7 +304,7 @@ export async function createWebGPURenderer(
 				});
 				textureView = texture.createView();
 			}
-			uploadPadded(device, texture, w, h, pixels);
+			uploadRgba(device, texture, w, h, pixels);
 			drawWith(uv);
 		},
 		redraw(uv) {

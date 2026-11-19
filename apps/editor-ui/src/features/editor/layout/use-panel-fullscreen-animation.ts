@@ -23,6 +23,7 @@ export function usePanelFullscreenAnimation(id: string) {
 	const isAnyFullscreen = fullscreenPanel !== null;
 	const isSelected = selectedPanel === id;
 	const isFloating = FLOATING_PANEL_IDS.has(id);
+	const isMonitor = id === "scene" || id === "source";
 
 	const wrapperRef = useRef<HTMLDivElement>(null);
 	const placeholderRef = useRef<HTMLDivElement>(null);
@@ -99,7 +100,7 @@ export function usePanelFullscreenAnimation(id: string) {
 			if (target.closest("[data-no-panel-toggle]")) return;
 		}
 		if (Date.now() - lastCollapseAtRef.current < COLLAPSE_GRACE_MS) return;
-		if (!isFloating) {
+		if (!isFloating || isMonitor) {
 			setFullscreenPanel(isFullscreen ? null : id);
 			return;
 		}
@@ -138,7 +139,7 @@ export function usePanelFullscreenAnimation(id: string) {
 		} else if (curPhase === "expanded") {
 			setFullscreenPanel(null);
 		}
-	}, [id, isFloating, isFullscreen, setFullscreenPanel, setPhaseSync]);
+	}, [id, isFloating, isFullscreen, isMonitor, setFullscreenPanel, setPhaseSync]);
 
 	useEffect(() => {
 		phaseRef.current = phase;
@@ -146,12 +147,12 @@ export function usePanelFullscreenAnimation(id: string) {
 	}, [phase]);
 
 	useEffect(() => {
-		if (!isFloating) return;
+		if (!isFloating || isMonitor) return;
 		if (prefersReducedMotionExpand()) {
 			if (isFullscreen && phase === "idle") { setPhaseSync("expanded"); setContentHidden(false); setScrimVisible(true); }
 			if (!isFullscreen && phase === "expanded") { setPhaseSync("idle"); setContentHidden(false); setScrimVisible(false); }
 		}
-	}, [isFloating, isFullscreen, phase, setPhaseSync]);
+	}, [isFloating, isFullscreen, isMonitor, phase, setPhaseSync]);
 
 	useLayoutEffect(() => {
 		if (!isFloating || phase !== "expanding") return;
@@ -266,6 +267,7 @@ export function usePanelFullscreenAnimation(id: string) {
 		isAnyFullscreen,
 		isSelected,
 		isFloating,
+		isMonitor,
 		phase,
 		contentHidden,
 		scrimVisible,

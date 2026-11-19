@@ -100,12 +100,13 @@ const PreviewTransport: React.FC<{
 	const seekToMs = useCallback(
 		(ms: number) => {
 		const t = Math.max(0, Math.min(totalMs, ms));
-		dispatch(setPlayhead(t));
+			const nativeDriving = isNativeTransportDriving();
+			if (nativeDriving) engineStore.dispatch(setPlayhead(t), { skipHistory: true });
+			else dispatch(setPlayhead(t));
 		// Actually drive the native preview transport so the readout reflects a
 		// real native seek (not merely an observation of the web latch).
 		// Phase 9: the native audio sink seeks alongside (disjoint coverage —
 		// no arbitration; see native-audio-driver.ts).
-		const nativeDriving = isNativeTransportDriving();
 		const nativeSeek = driveNativeTransport({ type: "seek", timeMs: t, origin: "seekBarDrag" });
 		driveNativeAudio({ type: "seek", timeMs: t });
 		noteNativeSeek();
@@ -268,12 +269,7 @@ const PreviewTransport: React.FC<{
 						<button
 							type="button"
 							onClick={() => {
-								dispatch(setPlaying(!isPlaying));
-								// Both native legs. This button drove only the sink, so
-								// pressing Play here started native AUDIO while the native
-								// CLOCK never engaged — the mirror image of the header bug
-								// (which drove the clock and no sink). `toggle` carries the
-								// pre-click state, which is what the driver expects.
+								if (!isNativeTransportDriving()) dispatch(setPlaying(!isPlaying));
 								driveNativeTransport({ type: "toggle", currentlyPlaying: isPlaying });
 								driveNativeAudio(isPlaying ? { type: "pause" } : { type: "play" });
 							}}

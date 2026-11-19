@@ -550,10 +550,13 @@ impl AudioMixer {
         CACHE_MISSES.fetch_add(1, Ordering::Relaxed);
 
         let decoded = self.decode_audio_file_uncached(path)?;
+        let byte_size = decoded.samples.len() * std::mem::size_of::<f32>();
+        if byte_size > MAX_CACHE_BYTES {
+            return Ok(decoded);
+        }
 
         if let Some(fp) = fingerprint {
             if let Ok(mut guard) = DECODED_AUDIO_CACHE.lock() {
-                let byte_size = decoded.samples.len() * 4;
                 let mut current_bytes: usize = guard.values().map(|e| e.byte_size).sum();
                 while current_bytes + byte_size > MAX_CACHE_BYTES && !guard.is_empty() {
                     if let Some(oldest_key) = guard

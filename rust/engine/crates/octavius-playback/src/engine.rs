@@ -265,6 +265,15 @@ impl PlaybackEngine {
             .min(upper_ms.max(0.0))
     }
 
+    /// Trim the running clock without starting a new transport transition.
+    /// Audio callbacks advance in blocks and need a deadband. Limit the
+    /// correction to a fraction of the 8 ms video clock sample period.
+    pub fn trim_audio_drift(&mut self, drift_ms: f64) {
+        if drift_ms.abs() > 15.0 {
+            self.transport.anchor_playhead_ms += drift_ms.clamp(-0.5, 0.5);
+        }
+    }
+
     fn current_raw_playhead_ms(&self) -> f64 {
         match (self.transport.playing, self.transport.anchor_instant) {
             (true, Some(instant)) => {
@@ -279,6 +288,23 @@ impl PlaybackEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_clock_trim_is_bounded_and_keeps_the_running_transition() {
+        let mut engine = PlaybackEngine::new();
+        engine.seek(4_000.0, 10_000.0);
+        engine.play(10_000.0);
+        let original = engine.transport;
+
+        engine.trim_audio_drift(12.0);
+        assert_eq!(engine.transport.anchor_playhead_ms, 4_000.0);
+        engine.trim_audio_drift(-100.0);
+
+        assert_eq!(engine.transport.anchor_playhead_ms, 3_999.5);
+        assert_eq!(engine.transport.sequence, original.sequence);
+        assert_eq!(engine.transport.anchor_instant, original.anchor_instant);
+        assert!(engine.transport.playing);
+    }
     #[test]
     fn transport_stop_seek_step_and_pause_at_end() {
         let mut e = PlaybackEngine::new();

@@ -174,23 +174,52 @@ pub struct AudioSessionInfo {
 pub(crate) async fn octavius_audio_session_create(
     state: State<'_, AppState>,
     assets_dir: String,
+    follow_transport: Option<bool>,
 ) -> Result<AudioSessionInfo, String> {
+    let epoch = state.audio_session_epoch.fetch_add(1, Ordering::AcqRel);
     let (project, dir, report) = resolve_project_media(&state, &assets_dir)?;
-    *state.audio_sources.lock() = report;
-    let session = octavius_playback::audio_session::AudioSession::create(&project, &dir)
-        .map_err(|e| format!("audio session create failed: {e:#}"))?;
-    // The fresh session starts at frame 0; seek to the store playhead before
-    // installing it so a re-creation triggered by a content edit (or a first
-    // play after an external hydrate) never restarts audio from 0 while the
-    // video clock is parked mid-timeline.
-    let playhead_ms = state.store.lock().project.ui.playhead_time;
-    let mut session = session;
-    session.seek_ms(playhead_ms);
+    let project_id = project.id.clone();
+    let mut session = tauri::async_runtime::spawn_blocking(move || {
+        octavius_playback::audio_session::AudioSession::create(&project, &dir)
+    })
+    .await
+    .map_err(|e| format!("audio session worker failed: {e}"))?
+    .map_err(|e| format!("audio session create failed: {e:#}"))?;
     let info = AudioSessionInfo {
         clip_count: session.clip_count(),
         duration_ms: session.duration_ms(),
     };
-    *state.audio_session.lock() = Some(session);
+    let previous = {
+        let _transition = state.transport_gate.lock();
+        if state.audio_session_epoch.load(Ordering::Acquire) != epoch.wrapping_add(1) {
+            return Err("audio session creation superseded".into());
+        }
+        let (upper, parked_ms) = {
+            let store = state.store.lock();
+            if store.project.id != project_id {
+                return Err("audio session superseded by a project change".into());
+            }
+            (select_duration(&store.project), store.project.ui.playhead_time)
+        };
+        let mut slot = state.audio_session.lock();
+        if let Some(previous) = slot.as_mut() {
+            previous.pause();
+        }
+        if follow_transport.unwrap_or(false) {
+            let playback = state.playback.lock();
+            let time_ms = playback.current_playhead_ms(upper);
+            if playback.transport.playing && time_ms < upper {
+                session.play_at(time_ms);
+            } else {
+                session.seek_ms(time_ms);
+            }
+        } else {
+            session.seek_ms(parked_ms);
+        }
+        *state.audio_sources.lock() = report;
+        slot.replace(session)
+    };
+    drop(previous);
     tracing::info!(
         target: "native_preview",
         clip_count = info.clip_count,
@@ -202,9 +231,27 @@ pub(crate) async fn octavius_audio_session_create(
 
 /// Start (or resume) the native audio session.
 #[tauri::command]
-pub(crate) async fn octavius_audio_session_play(state: State<'_, AppState>) -> Result<(), String> {
+pub(crate) async fn octavius_audio_session_play(
+    state: State<'_, AppState>,
+    follow_transport: Option<bool>,
+) -> Result<(), String> {
+    let _transition = state.transport_gate.lock();
+    let target = if follow_transport.unwrap_or(false) {
+        let upper = crate::playback_clock::content_upper_ms(&state);
+        let playback = state.playback.lock();
+        if !playback.transport.playing {
+            return Ok(());
+        }
+        Some(playback.current_playhead_ms(upper))
+    } else {
+        None
+    };
     if let Some(session) = state.audio_session.lock().as_mut() {
-        session.play();
+        if let Some(time_ms) = target {
+            session.play_at(time_ms);
+        } else {
+            session.play();
+        }
     }
     Ok(())
 }
@@ -519,7 +566,12 @@ pub(crate) async fn octavius_audio_session_clip_preview(
 pub(crate) async fn octavius_audio_session_dispose(
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    if let Some(session) = state.audio_session.lock().take() {
+    let previous = {
+        let _transition = state.transport_gate.lock();
+        state.audio_session_epoch.fetch_add(1, Ordering::AcqRel);
+        state.audio_session.lock().take()
+    };
+    if let Some(session) = previous {
         session.dispose();
     }
     Ok(())

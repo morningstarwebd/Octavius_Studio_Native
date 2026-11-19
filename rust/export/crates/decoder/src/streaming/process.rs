@@ -271,14 +271,7 @@ impl StreamingVideoProvider {
             }
             _ => target_ms,
         };
-        let provider = VideoProvider::from_parts_with_last_pts(
-            self.width,
-            self.height,
-            self.duration_ms,
-            self.fps,
-            self.path.clone(),
-            self.last_pts_ms,
-        );
+        let config = self.decode_config();
         // The fallback ladder is part of the same supersede-able wait:
         // forward the installed flag so a mid-fallback supersede aborts
         // between rungs instead of after the whole rescue decode.
@@ -293,7 +286,21 @@ impl StreamingVideoProvider {
                 .fallback
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let persistent: &Arc<VideoProvider> = slot.get_or_insert_with(|| Arc::new(provider));
+            if slot.as_ref().is_some_and(|provider| provider.decode_config() != config) {
+                *slot = None;
+            }
+            let persistent = slot.get_or_insert_with(|| {
+                let provider = VideoProvider::from_parts_with_last_pts(
+                    self.width,
+                    self.height,
+                    self.duration_ms,
+                    self.fps,
+                    self.path.clone(),
+                    self.last_pts_ms,
+                );
+                provider.set_decode_config(config);
+                Arc::new(provider)
+            });
             // The slot lock is held across this decode: concurrent fallback
             // decodes for the SAME asset serialize instead of each spawning
             // ffmpeg (thundering herd on one dead tail), while different

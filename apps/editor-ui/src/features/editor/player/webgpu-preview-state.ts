@@ -44,16 +44,16 @@ let snapshot: WebGPUPreviewSnapshot = {
 
 let livenessTimer: ReturnType<typeof setTimeout> | null = null;
 
-function scheduleLivenessExpiry(): void {
-	if (livenessTimer !== null) clearTimeout(livenessTimer);
-	livenessTimer = setTimeout(() => {
-		livenessTimer = null;
-		if (snapshot.status === "live") {
-			snapshot = { ...snapshot, status: "waiting" };
-			emit();
-			noteFrozen();
-		}
-	}, PREVIEW_LIVENESS_MS);
+function expireLiveness(): void {
+	livenessTimer = null;
+	if (snapshot.status !== "live") return;
+	const remaining = PREVIEW_LIVENESS_MS - (Date.now() - snapshot.lastFrameAt);
+	if (remaining > 0) {
+		livenessTimer = setTimeout(expireLiveness, remaining);
+		return;
+	}
+	setWebGPUPreviewStatus("waiting");
+	noteFrozen();
 }
 
 const listeners = new Set<() => void>();
@@ -78,14 +78,15 @@ export function setWebGPUPreviewStatus(
 }
 
 export function noteFramePresented(): void {
+	const becameLive = snapshot.status !== "live";
 	snapshot = {
-		...snapshot,
 		status: "live",
 		framesPresented: snapshot.framesPresented + 1,
 		lastFrameAt: Date.now(),
+		detail: null,
 	};
-	emit();
-	scheduleLivenessExpiry();
+	if (becameLive) emit();
+	livenessTimer ??= setTimeout(expireLiveness, PREVIEW_LIVENESS_MS);
 }
 
 export function getWebGPUPreviewSnapshot(): WebGPUPreviewSnapshot {

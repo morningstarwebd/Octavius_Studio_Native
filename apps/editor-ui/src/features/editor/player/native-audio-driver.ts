@@ -34,9 +34,10 @@ import { nativeAudioTransport } from "../bridge/native-audio-transport";
 import { getLastSeenNativeRevision } from "../bridge/native-revision-mirror";
 import { engineStore } from "../engine/engine-core";
 import { recordExecution, reviseExecution } from "./native-execution-proof";
+import { isNativeTransportDriving } from "./native-transport-driver";
 
 export type NativeAudioIntent =
-	| { type: "play" }
+	| { type: "play"; recover?: boolean }
 	| { type: "pause" }
 	| { type: "seek"; timeMs: number }
 	| { type: "stop" };
@@ -44,8 +45,8 @@ export type NativeAudioIntent =
 let installed = false;
 let loadedRevision = -1;
 
-/** Stale-play guard: a `play` intent is deferred behind `ensureFreshBuffer` */
-let pendingPlayStale = false;
+// An asynchronous standalone Play must belong to the latest audio intent.
+let audioIntent = 0;
 
 function reportAudioError(error: unknown): void {
 	console.error(
@@ -93,15 +94,11 @@ export function hasDoubleCoveredClips(): boolean {
 let pendingAudioLoad: Promise<boolean> | null = null;
 let audioLoadCooldownUntilMs = 0;
 
-async function ensureFreshBuffer(): Promise<boolean> {
+async function ensureFreshBuffer(followTransport: boolean): Promise<boolean> {
 	const currentRevision = getLastSeenNativeRevision();
-	// `sessionIsActive` resolves null off-shell; if there's no session we
-	// fall back to a buffer re-render.
-	const sessionActive = await nativeAudioTransport.sessionIsActive().catch(() => null);
 	if (
 		loadedRevision === currentRevision &&
-		loadedRevision !== -1 &&
-		sessionActive
+		loadedRevision !== -1
 	) {
 		return true;
 	}
@@ -115,8 +112,8 @@ async function ensureFreshBuffer(): Promise<boolean> {
 		try {
 			// Empty string is the documented contract: the session create
 			// resolves "" to the active project's assets dir.
-			await nativeAudioTransport.sessionCreate("");
-			loadedRevision = getLastSeenNativeRevision();
+			await nativeAudioTransport.sessionCreate("", followTransport);
+			loadedRevision = currentRevision;
 			audioLoadCooldownUntilMs = 0;
 			return true;
 		} catch (error: unknown) {
@@ -149,6 +146,8 @@ export function driveNativeAudio(intent: NativeAudioIntent): Promise<boolean> {
 		return Promise.resolve(false);
 	}
 	recordExecution("timeline.audio", "native", `intent:${intent.type}`);
+	const request = ++audioIntent;
+	const followTransport = isNativeTransportDriving();
 
 	// The verdict is REVISED rather than re-recorded: one gesture is one
 	// invocation, and re-recording would double-count it.
@@ -169,7 +168,6 @@ export function driveNativeAudio(intent: NativeAudioIntent): Promise<boolean> {
 
 	switch (intent.type) {
 		case "play": {
-			pendingPlayStale = false;
 			const playIssuedAt = Date.now();
 			if (hasDoubleCoveredClips()) {
 				console.error(
@@ -178,34 +176,37 @@ export function driveNativeAudio(intent: NativeAudioIntent): Promise<boolean> {
 				reviseExecution("timeline.audio", "degraded", "double-covered-clip");
 				return Promise.resolve(false);
 			}
-			return ensureFreshBuffer().then((fresh) => {
+			return ensureFreshBuffer(followTransport).then((fresh) => {
 				if (!fresh) return standDown("native-buffer-unavailable");
-				if (pendingPlayStale) {
+				if (request !== audioIntent) {
 					if (isNativeShell()) {
 						pvLog("audio play dropped (stale: pause/stop landed during buffer load)");
 					}
 					reviseExecution("timeline.audio", "degraded", "stale-play-superseded");
 					return false;
 				}
+				// The Rust timeline starts the installed session. A new
+				// session also adopts the live cursor atomically on install.
+				if (followTransport && !intent.recover) return true;
 				if (isNativeShell()) {
 					pvLog(`audio play issued ${Date.now() - playIssuedAt}ms after intent (buffer load)`);
 				}
 				// Use the native session play — no Web Audio graph.
-				return dispatch(nativeAudioTransport.sessionPlay());
+				return dispatch(nativeAudioTransport.sessionPlay(followTransport));
 			});
 		}
 		case "pause": {
-			pendingPlayStale = true;
+			if (followTransport) return Promise.resolve(true);
 			if (isNativeShell()) {
 				pvLog("audio pause issued (cancels any play waiting on a buffer load)");
 			}
 			return dispatch(nativeAudioTransport.sessionPause());
 		}
 		case "seek": {
+			if (followTransport) return Promise.resolve(true);
 			return dispatch(nativeAudioTransport.sessionSeek(intent.timeMs));
 		}
 		case "stop": {
-			pendingPlayStale = true;
 			return dispatch(
 				Promise.all([
 					nativeAudioTransport.sessionPause(),
@@ -234,7 +235,7 @@ export function uninstallNativeAudioDriver(): void {
 	loadedRevision = -1;
 	// A play deferred on a buffer load must not survive teardown: the sink it
 	// would arm no longer belongs to this lifetime.
-	pendingPlayStale = true;
+	audioIntent += 1;
 	// Best effort: the session may already be gone.
 	void nativeAudioTransport.sessionDispose().catch(() => {
 		// Best effort: the webview may already be gone.

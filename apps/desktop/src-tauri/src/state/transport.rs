@@ -35,6 +35,7 @@ impl AppState {
     /// never sees, because the symptom is a monitor stuck on "waiting" with no
     /// frames and no sound ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â indistinguishable from a hang.
     pub(crate) fn transport_play(&self) -> TransportState {
+        let _transition = self.transport_gate.lock();
         let upper = content_upper_ms(self);
         if upper <= 0.0 {
             tracing::warn!(
@@ -61,6 +62,10 @@ impl AppState {
                 }
             }
         }
+        if self.playback_preroll.lock().is_some() {
+            return self.playback.lock().transport;
+        }
+        self.cancel_still_render();
         // PR2 preroll: when the native preview is enabled, play starts from a
         // RENDERED frame instead of racing the pipeline. The arm below does
         // everything play previously did EXCEPT anchor the engine, dispatch
@@ -158,8 +163,7 @@ impl AppState {
         // Phase 2 / Phase 10: start native audio from the new playhead.
         {
             if let Some(session) = self.audio_session.lock().as_mut() {
-                session.seek_ms(t.playhead_ms);
-                session.play();
+                session.play_at(t.playhead_ms);
             }
             let mut a = self.audio.lock();
             a.seek(t.playhead_ms);
@@ -193,6 +197,7 @@ impl AppState {
 
     /// Pause (transport truth).
     pub(crate) fn transport_pause(&self) -> TransportState {
+        let _transition = self.transport_gate.lock();
         let t = {
             let mut pb = self.playback.lock();
             pb.pause();
@@ -236,6 +241,7 @@ impl AppState {
 
     /// Stop: pause + return playhead to 0.
     pub(crate) fn transport_stop(&self) -> TransportState {
+        let _transition = self.transport_gate.lock();
         let t = {
             let mut pb = self.playback.lock();
             pb.stop();
@@ -280,6 +286,7 @@ impl AppState {
     /// "click stopped playback" report can prove which gesture the pause
     /// belongs to instead of every seek looking identical in the logs.
     pub(crate) fn transport_seek_with_origin(&self, time_ms: f64, origin: Option<&str>) -> TransportState {
+        let _transition = self.transport_gate.lock();
         let upper = content_upper_ms(self);
         // Capture BEFORE `pb.seek` clears the flag: this is the only read of
         // the pre-seek playing state, so video and audio agree on it.
@@ -372,6 +379,7 @@ impl AppState {
     /// the sink was not even re-cursorred here, so stepping while playing
     /// left stale audio running behind the frozen frame).
     pub(crate) fn transport_step_frame(&self, direction: i32) -> TransportState {
+        let _transition = self.transport_gate.lock();
         let upper = content_upper_ms(self);
         let fps = crate::commands::content_frame_rate(self);
         let was_playing = self.playback.lock().transport.playing;
@@ -475,6 +483,7 @@ impl AppState {
         playing: bool,
         rate: f64,
     ) -> TransportState {
+        let _transition = self.transport_gate.lock();
         let clamped = clamp_playback_rate(rate);
         let t = {
             let mut pb = self.playback.lock();
@@ -508,6 +517,7 @@ impl AppState {
     /// per pointer move; an unconditional bump would cancel every in-flight
     /// render even when the values are identical.
     pub(crate) fn transport_mirror_engine(&self, playhead_ms: f64, playing: bool, rate: f64) {
+        let _transition = self.transport_gate.lock();
         let changed = {
             let mut pb = self.playback.lock();
             let before = pb.transport;

@@ -39,7 +39,8 @@ pub struct ImportedAsset {
     pub size_bytes: u64,
     /// Absolute filesystem path — the canonical native source identity.
     pub path: String,
-    pub hash: String,
+    /// Content hash for managed imports. Linked files have a path identity.
+    pub hash: Option<String>,
     /// Real frame rate from the probe, so the UI never falls back to a
     /// fabricated 30fps and mis-times the clip it is about to create.
     pub fps: Option<f64>,
@@ -194,7 +195,7 @@ pub struct PreparedMediaImport {
     pub fps: Option<f64>,
     pub rotation_deg: Option<f64>,
     pub vfr: bool,
-    pub hash: String,
+    pub hash: Option<String>,
     pub size_bytes: u64,
     pub path: PathBuf,
     pub provenance: Option<AssetProvenance>,
@@ -238,6 +239,28 @@ pub fn prepare_import_with_provenance_timed(
     precomputed_hash: Option<String>,
     cancel: Option<&dyn Fn() -> bool>,
 ) -> Result<(PreparedMediaImport, ProbeTiming)> {
+    prepare_media_import(path, provenance, ImportSource::Managed(precomputed_hash), cancel)
+}
+
+enum ImportSource {
+    Managed(Option<String>),
+    LinkedVideo,
+}
+
+/// Probe an external video for playback directly from the selected file.
+pub fn prepare_linked_video_import(
+    path: &Path,
+    cancel: Option<&dyn Fn() -> bool>,
+) -> Result<(PreparedMediaImport, ProbeTiming)> {
+    prepare_media_import(path, None, ImportSource::LinkedVideo, cancel)
+}
+
+fn prepare_media_import(
+    path: &Path,
+    provenance: Option<AssetProvenance>,
+    source: ImportSource,
+    cancel: Option<&dyn Fn() -> bool>,
+) -> Result<(PreparedMediaImport, ProbeTiming)> {
     let mut timing = ProbeTiming::default();
     if !path.is_file() {
         anyhow::bail!("import failed: '{}' is not a file", path.display());
@@ -256,10 +279,13 @@ pub fn prepare_import_with_provenance_timed(
     }
 
     let hash_t0 = Instant::now();
-    let hash = match precomputed_hash {
-        Some(hash) if !hash.trim().is_empty() => hash,
-        _ => octavius_media::media_hash::sha256_of_file(path)
-            .with_context(|| format!("hash '{}'", path.display()))?,
+    let hash = match source {
+        ImportSource::LinkedVideo => None,
+        ImportSource::Managed(Some(hash)) if !hash.trim().is_empty() => Some(hash),
+        ImportSource::Managed(_) => Some(
+            octavius_media::media_hash::sha256_of_file(path)
+                .with_context(|| format!("hash '{}'", path.display()))?,
+        ),
     };
     timing.hash_us = hash_t0.elapsed().as_micros() as u64;
     if cancel.is_some_and(|c| c()) {
@@ -270,8 +296,16 @@ pub fn prepare_import_with_provenance_timed(
     // A still image takes the header-parser path; video/audio shell out to
     // ffprobe with a hard wall-clock budget.
     let probe_t0 = Instant::now();
-    let record = octavius_media::media_probe::probe_to_record_with_cancel(path, &id, &hash, cancel)
-        .with_context(|| format!("probe '{}'", path.display()))?;
+    let record = octavius_media::media_probe::probe_to_record_with_cancel(
+        path,
+        &id,
+        hash.as_deref().unwrap_or_default(),
+        cancel,
+    )
+    .with_context(|| format!("probe '{}'", path.display()))?;
+    if hash.is_none() && (kind != "video" || record.width.is_none() || record.height.is_none()) {
+        anyhow::bail!("linked media has no video stream: '{}'", path.display());
+    }
     timing.probe_us = probe_t0.elapsed().as_micros() as u64;
 
     Ok((

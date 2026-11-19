@@ -124,9 +124,9 @@ export interface NativeEffectPayload {
  */
 export interface NativeAudioTransport {
 	/** Create (or replace) the native session for the active project. */
-	sessionCreate(assetsDir: string): Promise<NativeAudioSessionInfo | null>;
+	sessionCreate(assetsDir: string, followTransport?: boolean): Promise<NativeAudioSessionInfo | null>;
 	/** Start (or resume) the session. */
-	sessionPlay(): Promise<null>;
+	sessionPlay(followTransport?: boolean): Promise<null>;
 	/** Park the session (device keeps running, emits silence). */
 	sessionPause(): Promise<null>;
 	/** Seek the session (ms). Cursor move only — no re-render. */
@@ -244,14 +244,16 @@ export function createNativeAudioTransport(invoke: NativeInvoke): NativeAudioTra
 
 	return {
 		// `assets_dir` on Rust; camelCase from JS.
-		sessionCreate: (assetsDir: string) =>
+		sessionCreate: (assetsDir: string, followTransport?: boolean) =>
 			typed(
 				invoke<NativeAudioSessionInfo>("octavius_audio_session_create", {
 					assetsDir,
+					followTransport,
 				}),
 			),
 
-		sessionPlay: () => settle(invoke<null>("octavius_audio_session_play")),
+		sessionPlay: (followTransport?: boolean) =>
+			settle(invoke<null>("octavius_audio_session_play", { followTransport })),
 
 		sessionPause: () => settle(invoke<null>("octavius_audio_session_pause")),
 

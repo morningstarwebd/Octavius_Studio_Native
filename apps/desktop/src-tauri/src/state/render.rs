@@ -183,13 +183,28 @@ impl AppState {
         } else {
             PreviewConfig::clamp_dimensions(width, height)
         };
-        // New render, new generation: supersede EVERY earlier render
-        // Supersede older work without touching the LIVE cancellation token.
-        // The coordinated bump also invalidates armed preroll and wakes the
-        // workers, so a still can never leave preroll tied to a stale identity.
-        self.bump_still_generation();
-        let generation = self.preview_generation.load(Ordering::Acquire);
-        let revision = self.preview_snapshot.revision();
+        let transport_still = reason == Some("transport");
+        let (generation, revision, cancel) = {
+            // A delayed Pause IPC must not invalidate the preroll of the Play
+            // gesture that followed it, or replace a newer paused position.
+            let _transition = self.transport_gate.lock();
+            if transport_still {
+                let transport = self.playback.lock().transport;
+                if transport.playing
+                    || self.playback_preroll.lock().is_some()
+                    || (transport.playhead_ms - time_ms).abs() > 0.5
+                {
+                    return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
+                }
+            }
+            self.bump_still_generation();
+            self.cancel_still_render();
+            (
+                self.preview_generation.load(Ordering::Acquire),
+                self.preview_snapshot.revision(),
+                self.cancel_flag_for_still(),
+            )
+        };
         // Reason-derived quality base (the full display-need ladder runs after
         // the snapshot build): gesture intermediates render Half, everything
         // else Full. Logged here so even superseded renders show which path
@@ -221,24 +236,20 @@ impl AppState {
             req.tag(),
             if interactive { "half" } else { "full" },
         );
-        // A new still supersedes any still already in flight. Cancel ONLY the
-        // still token, then obtain a fresh unset token for THIS render; the
-        // live and historical tokens are untouched.
-        self.cancel_still_render();
-        let cancel = self.cancel_flag_for_still();
         let snapshot_t0 = std::time::Instant::now();
         let snapshot = ensure_snapshot(self).ok_or_else(|| {
             "preview snapshot unavailable: no render state has been built yet".to_string()
         })?;
         let snapshot_us = snapshot_t0.elapsed().as_micros() as u64;
-        // Paused inspection renders at Full quality: decode at the project's
-        // display edge, not an unbounded u32::MAX (an 8K source would otherwise
-        // spawn a full 8K stream). Typed value, no process-global mutation.
-        let (full_w, full_h) = octavius_core::selectors::select_canvas(&snapshot.project);
-        // Cap paused-still decode at 1920: a 4K canvas would otherwise spawn a
-        // full 4K ffmpeg decode (multi-second fetch) for a small preview panel.
-        let full_edge = full_w.max(full_h).clamp(16, 1920);
-        let decode_config = ner_decoder::PreviewDecodeConfig::with_edge(full_edge);
+        // Interactive stills warm the decoder at the monitor resolution so
+        // starting playback can reuse that stream with a small RGBA pipe.
+        let (decode_width, decode_height) = if force_png {
+            octavius_core::selectors::select_canvas(&snapshot.project)
+        } else {
+            (width, height)
+        };
+        let decode_edge = decode_width.max(decode_height).clamp(16, 1920);
+        let decode_config = ner_decoder::PreviewDecodeConfig::with_edge(decode_edge);
         self.media.set_decode_config(decode_config);
         AppState::apply_decode_config(&snapshot.providers, decode_config);
         if !self.render_generation_is_current(generation) {
@@ -259,6 +270,33 @@ impl AppState {
             octavius_core::selectors::select_frame_rate(&snapshot.project)
                 .frame_at_ms(time_ms.max(0.0))
         };
+        if transport_still && StillQuality::from_ipc(still_quality) == StillQuality::Delivered {
+            let identity = self.still_publish_identity(generation, revision, frame_index, time_ms);
+            if let Some(frame) = self.preview_tap.frame_for_pause(&identity, width, height) {
+                if !self.render_output_is_current(generation, revision) {
+                    return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
+                }
+                let sent = self.frame_stream.send_rgba(width, height, &frame.rgba, &identity);
+                let png_base64 = if matches!(sent, crate::frame_stream::StreamSend::Sent) {
+                    String::new()
+                } else {
+                    let png = encode_rgba_to_png(&frame.rgba, width, height)
+                        .map_err(|error| format!("{error:#}"))?;
+                    base64::engine::general_purpose::STANDARD.encode(png)
+                };
+                if !self.render_output_is_current(generation, revision) {
+                    return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
+                }
+                tracing::debug!(target: "native_preview", frame_index, "reused live frame on pause");
+                return Ok(RenderedFrameView {
+                    width,
+                    height,
+                    png_base64,
+                    skipped_sources: Vec::new(),
+                    revision,
+                });
+            }
+        }
         if let Some(cached) = preview_render::still::cached_still_for(self, frame_index, width, height) {
             tracing::info!(
                 target: "preview_render",

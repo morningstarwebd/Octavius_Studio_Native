@@ -12,7 +12,7 @@ import { selectDuration, selectFps, selectNaturalEndMs, selectActiveClip } from 
 import { deleteClips, cloneClip, setZoom, clearAll, setPlayhead, setPlaying as setEnginePlaying, setMarkIn, setMarkOut } from "../engine/commands";
 import { firstSelectedClipId, guardedSplitClip } from "../engine/split-guard";
 import { engineStore } from "../engine/engine-core";
-import { driveNativeTransport } from "../player/native-transport-driver";
+import { driveNativeTransport, isNativeTransportDriving } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
 import { loadFonts } from "../utils/fonts";
 import { createTrack, nanoid, type Clip, type EditorCommand } from "../engine/engine-core";
@@ -486,7 +486,9 @@ const handlePlay = () => {
       void driveNativeTransport({ type: "seek", timeMs: restartMs });
       void driveNativeAudio({ type: "seek", timeMs: restartMs });
     }
-    engineDispatch(setEnginePlaying(true), { skipHistory: true });
+    if (!isNativeTransportDriving()) {
+      engineDispatch(setEnginePlaying(true), { skipHistory: true });
+    }
     // W7.1 � make the Rust engine the transport authority when in the native
     // shell. Additive: the web play path above still drives the player element
     // for pixels; this additionally puts the native clock in charge so the
@@ -502,7 +504,9 @@ const handlePlay = () => {
   };
 
   const handlePause = () => {
-    engineDispatch(setEnginePlaying(false), { skipHistory: true });
+    if (!isNativeTransportDriving()) {
+      engineDispatch(setEnginePlaying(false), { skipHistory: true });
+    }
     driveNativeTransport({ type: "pause" });
     driveNativeAudio({ type: "pause" });
   };

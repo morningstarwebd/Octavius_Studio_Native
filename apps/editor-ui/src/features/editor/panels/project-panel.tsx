@@ -41,6 +41,7 @@ import { parseMediaDragPayload } from "@/components/shared/media-drop-contract";
 import { beginPointerMediaDrag, pointerMediaDragSession } from "../drag/pointer-media-drag";
 import EffectsTab from "./effects-tab";
 import { preferredMediaSrc } from "../bridge/native-asset-url";
+import { MAX_NATIVE_BLOB_BYTES } from "../bridge/native-ingest";
 import { isNativeShell } from "../bridge/native-event-bridge";
 import { RecordScreenDialog } from "../recordly/ui/record-screen-dialog";
 
@@ -534,7 +535,9 @@ const AssetGridItem: React.FC<{
       >
         <div className="aspect-video flex items-center justify-center relative overflow-hidden">
           {file.type === "video" && (
-            <video src={file.objectUrl} className="w-full h-full object-cover" muted preload="metadata" />
+            file.fileSize >= MAX_NATIVE_BLOB_BYTES
+              ? <Film className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+              : <video src={file.objectUrl} className="w-full h-full object-cover" muted preload="metadata" />
           )}
           {file.type === "image" && (
             <img src={file.objectUrl} alt={file.fileName} className="w-full h-full object-cover" />

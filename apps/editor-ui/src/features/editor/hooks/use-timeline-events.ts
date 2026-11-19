@@ -16,7 +16,7 @@ import { engineStore } from "../engine/engine-core";
 import { onPlayerEvent } from "./player-bus";
 import { setPlaying } from "../engine/commands";
 import { pushLivePlayhead, flushLivePlayhead } from "../player/live-playhead";
-import { driveNativeTransport } from "../player/native-transport-driver";
+import { driveNativeTransport, isNativeTransportDriving } from "../player/native-transport-driver";
 import { driveNativeAudio } from "../player/native-audio-driver";
 import { createEditorDispatcher } from "../bridge/dispatch-facade";
 
@@ -92,6 +92,7 @@ const useTimelineEvents = (): void => {
           break;
         }
       }
+      if (isNativeTransportDriving()) return;
       switch (event.type) {
         case "SEEK": {
           pushLivePlayhead(event.timeMs, { force: true });

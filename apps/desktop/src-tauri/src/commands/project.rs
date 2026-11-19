@@ -92,6 +92,7 @@ pub(crate) fn octavius_project_load(
 ) -> Result<serde_json::Value, String> {
     let (project, _meta) =
         persistence_ops::load_project_from_file(Path::new(&path)).map_err(|e| format!("{e:#}"))?;
+    super::media::allow_linked_video_sources(&app, &project);
     let (revision, changed) = {
         let mut store = state.store.lock();
         store.replace_project(project);
@@ -143,6 +144,7 @@ pub(crate) fn octavius_project_hydrate(
 ) -> Result<serde_json::Value, String> {
     let (project, _meta) =
         persistence_ops::load_project_from_value(&project).map_err(|e| format!("{e:#}"))?;
+    super::media::allow_linked_video_sources(&app, &project);
     let (revision, changed) = {
         let mut store = state.store.lock();
         store.replace_project(project);

@@ -390,6 +390,7 @@ impl FrameProvider for StreamingVideoProvider {
         let mut stalled = false;
         let mut dead_seen = false;
         let mut cancelled = false;
+        let mut target_passed = false;
         let served = {
             // Dead-zone short timeout (source-boundary fix): within ~7
             // frames of the container end the video stream itself may
@@ -481,6 +482,20 @@ impl FrameProvider for StreamingVideoProvider {
                     cancelled = true;
                     break None;
                 }
+                // Live playback may have already consumed the paused target or
+                // decoded ahead of it. The output pipe is monotonic: if its
+                // next frame is already past the target's tolerance, no amount
+                // of waiting can satisfy this request. Keep the healthy
+                // forward window hot for the next Play and retrieve the
+                // earlier frame through the random-access fallback.
+                let next_pts_ms = buf.front().map_or_else(
+                    || *shared.last_served_ms.lock().unwrap() + frame_duration_ms,
+                    |front| front.pts_ms,
+                );
+                if next_pts_ms > target_ms + tol {
+                    target_passed = true;
+                    break None;
+                }
                 // Stalled child (not slow stream): nothing pushed since the
                 // cutoff window opened. Kill + fall back now — the outer
                 // deadline stays the bound for streams that ARE moving.
@@ -551,10 +566,11 @@ impl FrameProvider for StreamingVideoProvider {
                     ok = false;
                     Err(crate::preview_cancel_error())
                 } else {
-                    // Dead or stalled stream: park it (reopens lazily on the next
-                    // request) and serve this frame through single-frame decode.
-                    // A fallback failure returns Err — never a fabricated frame.
-                    self.park_stream();
+                    // A dead or stalled stream reopens lazily on the next
+                    // request. A healthy stream past the target keeps decoding.
+                    if !target_passed {
+                        self.park_stream();
+                    }
                     fallback = true;
                     let fallback_t0 = std::time::Instant::now();
                     let outcome = self.single_frame_fallback(target_ms);

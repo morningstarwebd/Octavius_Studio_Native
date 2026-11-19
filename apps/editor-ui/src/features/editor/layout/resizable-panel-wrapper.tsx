@@ -1,4 +1,4 @@
-import React, { type ReactNode } from "react";
+import React, { type ReactNode, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { useFullscreen, FLOATING_PANEL_IDS, getPanelExpansionLayer } from "./editor-context";
@@ -24,6 +24,7 @@ export function ResizablePanelWrapper({
 		isAnyFullscreen,
 		isSelected,
 		isFloating,
+		isMonitor,
 		phase,
 		contentHidden,
 		scrimVisible,
@@ -34,6 +35,17 @@ export function ResizablePanelWrapper({
 		handleClick,
 		toggle,
 	} = usePanelFullscreenAnimation(id);
+
+	const monitorLayerRef = useRef<HTMLDivElement>(null);
+	const isMonitorExpanded = isMonitor && isFullscreen;
+	useLayoutEffect(() => {
+		const layer = monitorLayerRef.current;
+		if (!isMonitorExpanded || !layer?.showPopover) return;
+		layer.showPopover();
+		return () => {
+			if (layer.matches(":popover-open")) layer.hidePopover();
+		};
+	}, [isMonitorExpanded]);
 
 	if (isAnyFullscreen && !isFullscreen && !FLOATING_PANEL_IDS.has(fullscreenPanel!)) return null;
 
@@ -55,10 +67,12 @@ export function ResizablePanelWrapper({
 	const radiusCls = rounded && phase === "idle" && !isFullscreen ? "rounded-lg" : isFloatingActive ? "rounded-lg" : "";
 	const fullscreenCls = isFloatingActive
 		? "fixed z-[9999] bg-[#18181D] border border-white/10 shadow-[0_0_0_1px_rgba(255,255,255,0.03),0_24px_64px_rgba(0,0,0,0.55),0_12px_28px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.04)] overflow-hidden"
-		: isFullscreen
+		: isMonitorExpanded
+			? "z-[9999] w-full max-w-[800px] max-h-[700px] rounded-lg border border-white/10 shadow-2xl"
+			: isFullscreen
 			? "fixed inset-0 z-[9999] bg-card"
 			: "";
-	const showChrome = isFloating ? (phase === "expanded" || phase === "expanding") : isFullscreen;
+	const showChrome = isFloating && !isMonitor ? (phase === "expanded" || phase === "expanding") : isFullscreen;
 	const scrimMounted = isFloatingActive;
 
 	const shell = (
@@ -89,7 +103,7 @@ export function ResizablePanelWrapper({
 				onDoubleClick={toggle}
 				onClick={handleClick}
 			>
-				{isFloating && id !== "sidepanel" ? (
+				{isFloating && !isMonitor && id !== "sidepanel" ? (
 					<div className="panel-expand-group h-full w-full min-h-0 flex flex-col" style={{ ["--peg-delay" as string]: "0ms" }}>
 						{children}
 					</div>
@@ -125,6 +139,25 @@ export function ResizablePanelWrapper({
 			</div>
 		</>
 	);
+
+	if (isMonitor) {
+		// Top-layer placement keeps the same canvas/video mounted. The monitor
+		// also resizes once, without running backdrop filters over moving video.
+		return (
+			<div
+				ref={monitorLayerRef}
+				popover={isMonitorExpanded ? "manual" : undefined}
+				className={isMonitorExpanded
+					? "fixed inset-0 z-[9998] m-0 grid h-full max-h-none w-full max-w-none place-items-center overflow-hidden border-0 bg-transparent px-7 pb-12 pt-[60px]"
+					: "h-full min-h-0"}
+			>
+				{isMonitorExpanded && (
+					<div aria-hidden="true" className="absolute inset-0 bg-black/40" onClick={() => setFullscreenPanel(null)} />
+				)}
+				{shell}
+			</div>
+		);
+	}
 
 	return (
 		<>

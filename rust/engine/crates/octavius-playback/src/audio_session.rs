@@ -99,6 +99,10 @@ pub const SEEK_PREROLL_MAX_FRAMES: u64 = 96_000;
 /// benchmark in `deterministic_batch_8_streaming_acceptance` validates both
 /// 8 and 16).
 const DEFAULT_RING_BLOCKS: usize = 32;
+// One normal device callback (~11 ms at 48 kHz). Video and audio can park
+// on either side of this boundary without requiring a decoder seek.
+const RESUME_TOLERANCE_FRAMES: u64 = 512;
+const MAX_DEVICE_CLOCK_AGE_MS: u64 = 100;
 
 /// Summary returned to the IPC layer after a successful `create`.
 #[derive(Debug, Clone, PartialEq)]
@@ -176,6 +180,10 @@ struct SharedIo {
     /// 3 = stream error reported by cpal. Read by the control thread for
     /// observability; nothing blocks on it.
     device_status: AtomicU8,
+    /// Zero until the device has consumed PCM. Reset at every discontinuity
+    /// and on starvation so the video clock never follows a stalled cursor.
+    last_device_pcm_ms: AtomicU64,
+    clock_origin: std::time::Instant,
     /// Stage E: prepared structural rack replacements adopted by the worker
     /// (reset never; monotonic per session).
     swaps_adopted: AtomicU64,
@@ -298,6 +306,8 @@ impl SharedIo {
             plan_ready: AtomicBool::new(false),
             live_latency_frames: AtomicU64::new(0),
             device_status: AtomicU8::new(0),
+            last_device_pcm_ms: AtomicU64::new(0),
+            clock_origin: std::time::Instant::now(),
             alc_max_latency_frames: AtomicU64::new(0),
             swaps_adopted: AtomicU64::new(0),
             last_swap_frame: AtomicU64::new(u64::MAX),
@@ -337,6 +347,15 @@ impl SharedIo {
 
     fn release_consumer(&self) {
         self.consumer_busy.store(false, Ordering::Release);
+    }
+
+    fn clock_ms(&self) -> u64 {
+        self.clock_origin.elapsed().as_millis() as u64 + 1
+    }
+
+    fn device_clock_recent(&self) -> bool {
+        let last = self.last_device_pcm_ms.load(Ordering::Acquire);
+        last != 0 && self.clock_ms().saturating_sub(last) <= MAX_DEVICE_CLOCK_AGE_MS
     }
 
     fn record_block_duration(&self, ns: u64) {
@@ -738,13 +757,6 @@ pub struct StreamStats {
     pub device_status: u8,
 }
 
-/// Transport commands to the dedicated audio thread that owns the `!Send` cpal
-/// stream. Mirrors `audio_sink`'s `AudioCmd`.
-enum SessionAudioCmd {
-    Play,
-    Pause,
-}
-
 /// A long-lived, seekable audio session over one project.
 pub struct AudioSession {
     state: Arc<Mutex<SessionState>>,
@@ -754,7 +766,7 @@ pub struct AudioSession {
     /// Channel to the dedicated audio thread; the thread keeps the stream alive
     /// for as long as this `Sender` exists. `None` until `play`, and in builds
     /// without the `audio-device` feature.
-    cmd_tx: Mutex<Option<std::sync::mpsc::Sender<SessionAudioCmd>>>,
+    cmd_tx: Mutex<Option<std::sync::mpsc::Sender<()>>>,
     /// Ring + atomics shared with the render worker and the callback.
     shared: Arc<SharedIo>,
     /// Set to stop the render worker; joined on drop/dispose.
@@ -945,32 +957,50 @@ impl AudioSession {
             || ended
             || !self.shared.plan_ready.load(Ordering::Acquire);
         if fresh {
-            if pos >= total || ended {
-                self.shared.position_frames.store(0, Ordering::Relaxed);
-            }
-            self.shared.ended.store(false, Ordering::Relaxed);
-            self.publish_plan(false);
+            let rewind = (pos >= total || ended).then_some(0);
+            self.publish_plan(false, rewind);
         }
+        if self.shared.playing.load(Ordering::Acquire) {
+            return;
+        }
+        self.shared.underrun_window_count.store(0, Ordering::Relaxed);
+        self.shared.underrun_autopause.store(false, Ordering::Release);
         self.shared.playing.store(true, Ordering::Release);
         let need_thread = self.cmd_tx.lock().map(|g| g.is_none()).unwrap_or(true);
         if need_thread {
             let _ = self.spawn_audio_thread();
         }
-        if let Ok(tx) = self.cmd_tx.lock() {
-            if let Some(tx) = tx.as_ref() {
-                let _ = tx.send(SessionAudioCmd::Play);
-            }
+    }
+
+    /// Start from the coordinated video transport. A normal resume keeps the
+    /// already-rendered audio and its rack state. An actual seek rebuilds them.
+    pub fn play_at(&mut self, time_ms: f64) {
+        let total = self.shared.total_frames.load(Ordering::Relaxed);
+        let target = (time_ms.max(0.0) / 1000.0 * SESSION_RATE as f64).round() as u64;
+        if target >= total {
+            // The timeline can have a silent tail after the last audio clip.
+            self.pause();
+            return;
         }
+        let cursor = self.shared.position_frames.load(Ordering::Acquire);
+        if self.shared.ended.load(Ordering::Acquire)
+            || cursor.abs_diff(target) > RESUME_TOLERANCE_FRAMES
+        {
+            self.seek_ms(time_ms);
+        }
+        self.play();
     }
 
     /// Park the transport (the device keeps running and emits silence).
     pub fn pause(&mut self) {
         self.shared.playing.store(false, Ordering::Release);
-        if let Ok(tx) = self.cmd_tx.lock() {
-            if let Some(tx) = tx.as_ref() {
-                let _ = tx.send(SessionAudioCmd::Pause);
-            }
+        // A callback already draining can finish its current audio block.
+        // Once parked, its final cursor and queued audio are stable for resume.
+        while !self.shared.claim_consumer() {
+            std::thread::yield_now();
         }
+        self.shared.last_device_pcm_ms.store(0, Ordering::Release);
+        self.shared.release_consumer();
     }
 
     /// Reposition the session cursor (ms). Queued audio is invalidated
@@ -980,15 +1010,22 @@ impl AudioSession {
     pub fn seek_ms(&mut self, time_ms: f64) {
         let total = self.shared.total_frames.load(Ordering::Relaxed);
         let frame = (time_ms.max(0.0) / 1000.0 * SESSION_RATE as f64).round() as u64;
-        self.shared.position_frames.store(frame.min(total), Ordering::Relaxed);
-        self.shared.ended.store(false, Ordering::Relaxed);
-        self.publish_plan(false);
+        self.publish_plan(false, Some(frame.min(total)));
     }
 
     /// Current playhead (ms) derived from consumed session frames.
     pub fn playhead_ms(&self) -> f64 {
         let pos = self.shared.position_frames.load(Ordering::Relaxed);
         pos as f64 / SESSION_RATE as f64 * 1000.0
+    }
+
+    /// The current audio cursor is useful as a video clock only while the
+    /// device is actually receiving current-generation audio.
+    pub fn clock_playhead_ms(&self) -> Option<f64> {
+        (self.shared.device_status.load(Ordering::Acquire) == 1
+            && self.shared.playing.load(Ordering::Acquire)
+            && self.shared.device_clock_recent())
+        .then(|| self.playhead_ms())
     }
 
     pub fn is_playing(&self) -> bool {
@@ -1574,31 +1611,31 @@ impl AudioSession {
         #[cfg(feature = "audio-device")]
         {
             use cpal::traits::StreamTrait;
-            let (tx, rx) = std::sync::mpsc::channel::<SessionAudioCmd>();
+            let (tx, rx) = std::sync::mpsc::channel();
             let shared = self.shared.clone();
             std::thread::spawn(move || {
                 let stream = match cpal_impl::build_output_stream(&shared) {
-                    Ok(s) => {
-                        shared.device_status.store(1, Ordering::Release);
-                        s
-                    }
+                    Ok(stream) => stream,
                     Err(e) => {
                         shared.device_status.store(2, Ordering::Release);
                         eprintln!("octavius audio session: device unavailable ({e})");
                         return;
                     }
                 };
-                let _ = stream.pause();
-                while let Ok(cmd) = rx.recv() {
-                    match cmd {
-                        SessionAudioCmd::Play => {
-                            let _ = stream.play();
-                        }
-                        SessionAudioCmd::Pause => {
-                            let _ = stream.pause();
-                        }
-                    }
+                if let Err(error) = stream.play() {
+                    shared.device_status.store(2, Ordering::Release);
+                    eprintln!("octavius audio session: device could not start ({error})");
+                    return;
                 }
+                // The callback emits silence while parked. Keep the hardware
+                // stream running so a normal resume lands at its next callback.
+                let _ = shared.device_status.compare_exchange(
+                    0,
+                    1,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                );
+                let _ = rx.recv();
             });
             let mut guard = self
                 .cmd_tx
@@ -1667,7 +1704,7 @@ impl AudioSession {
                 self.shared.position_frames.store(0, Ordering::Relaxed);
             }
             if !self.shared.plan_ready.load(Ordering::Acquire) || pos >= total {
-                self.publish_plan(false);
+                self.publish_plan(false, None);
             }
         }
     }
@@ -1713,8 +1750,25 @@ impl AudioSession {
     /// pre-rendered whole-clip PCM for the rest of this run â€” seek and 2A
     /// parameter updates always do this. A fresh play publishes `false` so
     /// live-eligible clips stream through persistent racks.
-    fn publish_plan(&self, force_fallback: bool) {
-        let gen = self.shared.generation.fetch_add(1, Ordering::AcqRel) + 1;
+    fn publish_plan(&self, force_fallback: bool, position: Option<u64>) {
+        let gen = {
+            // The worker holds the plan lock around its final ring write. The
+            // device only tries the consumer slot and emits silence if busy.
+            let mut slot = self.shared.plan.lock().unwrap();
+            while !self.shared.claim_consumer() {
+                std::thread::yield_now();
+            }
+            let gen = self.shared.generation.fetch_add(1, Ordering::AcqRel) + 1;
+            if let Some(position) = position {
+                self.shared.position_frames.store(position, Ordering::Relaxed);
+            }
+            self.shared.ended.store(false, Ordering::Relaxed);
+            self.shared.last_device_pcm_ms.store(0, Ordering::Release);
+            self.shared.ring.flush();
+            self.shared.release_consumer();
+            *slot = None;
+            gen
+        };
         let seed = self.build_plan_seed(gen, force_fallback);
         let marks: HashMap<String, bool> = seed
             .clips
@@ -1727,14 +1781,6 @@ impl AudioSession {
             .map(|s| (s.track_id.clone(), s.rack.is_some()))
             .collect();
         let mut slot = self.shared.plan.lock().unwrap();
-        // Drop everything rendered against the old plan; the incoming consumer
-        // fills then see an empty ring (zero-fill/underrun accounted) rather
-        // than stale PCM from before a seek/switch. Resync the consumer
-        // firewall so normal fills proceed (the flush is the invalidation;
-        // the firewall at fill start guards any future gen bump that forgets
-        // to resync Ã¢â‚¬â€ it is not on the normal path).
-        self.shared.ring.flush();
-        self.shared.consumer_gen.store(gen, Ordering::Release);
         *slot = Some(seed);
         // Publish per-clip live status for the control thread's mailbox
         // routing decisions (same atomic swap boundary as the plan itself).
@@ -1744,6 +1790,7 @@ impl AudioSession {
         if let Ok(mut m) = self.shared.plan_track_live.lock() {
             *m = track_marks;
         }
+        self.shared.consumer_gen.store(gen, Ordering::Release);
         self.shared.plan_ready.store(true, Ordering::Release);
     }
 
@@ -2486,15 +2533,22 @@ fn render_clip(
 // Real-time mixing (no allocation, no I/O, no DSP, no locks).
 // ---------------------------------------------------------------------------
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AudioOutput {
+    Device,
+    Headless,
+}
+
 /// Shared drain core for `fill_f32` and `write_samples`: claim the single
 /// consumer slot (never blocks), apply the generation firewall, pop frames
 /// from the ring applying `emit(frame_index, l, r)` per frame (master volume
 /// is applied by the caller inside `emit`), zero-fill any underrun tail and
-/// count it, advance `position_frames`, and park the transport at the
+/// count it, advance `position_frames` by actual media frames, and park at the
 /// timeline end. No allocation, no locks, no DSP.
 fn drain_ring(
     shared: &Arc<SharedIo>,
     frames: usize,
+    output: AudioOutput,
     mut emit: impl FnMut(usize, f32, f32),
 ) {
     if !shared.claim_consumer() {
@@ -2506,11 +2560,22 @@ fn drain_ring(
     }
     let t0 = std::time::Instant::now();
     let gen = shared.generation.load(Ordering::Acquire);
-    if shared.consumer_gen.load(Ordering::Acquire) != gen {
-        // Stale generation (seek/stop/param-fallback): drop the whole fill
-        // rather than emit pre-change PCM; one silent buffer instead of
-        // stale audio.
-        shared.consumer_gen.store(gen, Ordering::Release);
+    let position = shared.position_frames.load(Ordering::Relaxed);
+    let total = shared.total_frames.load(Ordering::Relaxed);
+    let expected = (total.saturating_sub(position)).min(frames as u64) as usize;
+    let is_device = output == AudioOutput::Device;
+    let prebuffer = frames
+        .saturating_mul(2)
+        .min(shared.ring.capacity_frames()) as u64;
+    let priming = is_device
+        && !shared.device_clock_recent()
+        && shared.ring.occupancy_frames() < prebuffer.min(total.saturating_sub(position));
+    if !shared.playing.load(Ordering::Acquire)
+        || shared.consumer_gen.load(Ordering::Acquire) != gen
+        || priming
+    {
+        // A planned buffer warm-up emits silence without moving the cursor or
+        // registering playback underruns.
         for f in 0..frames {
             emit(f, 0.0, 0.0);
         }
@@ -2519,7 +2584,7 @@ fn drain_ring(
         return;
     }
     let mut f = 0usize;
-    while f < frames {
+    while f < expected {
         match shared.ring.read_frame() {
             Some([l, r]) => {
                 emit(f, l, r);
@@ -2528,18 +2593,17 @@ fn drain_ring(
             None => break,
         }
     }
-    if f < frames {
-        for rest in f..frames {
-            emit(rest, 0.0, 0.0);
-        }
-        let underrun_f = (frames - f) as u64;
+    for rest in f..frames {
+        emit(rest, 0.0, 0.0);
+    }
+    if f < expected {
+        let underrun_f = (expected - f) as u64;
         shared.ring.add_underrun(underrun_f);
-        let cur_pos = shared.position_frames.load(Ordering::Relaxed);
         let win_start = shared.underrun_window_start_frame.load(Ordering::Relaxed);
-        let count = if cur_pos >= win_start && cur_pos - win_start < SESSION_RATE as u64 {
+        let count = if position >= win_start && position - win_start < SESSION_RATE as u64 {
             shared.underrun_window_count.fetch_add(1, Ordering::Relaxed) + 1
         } else {
-            shared.underrun_window_start_frame.store(cur_pos, Ordering::Relaxed);
+            shared.underrun_window_start_frame.store(position, Ordering::Relaxed);
             shared.underrun_window_count.store(1, Ordering::Relaxed);
             1
         };
@@ -2548,10 +2612,16 @@ fn drain_ring(
             shared.underrun_autopause.store(true, Ordering::Release);
         }
     }
-    let mut pos = shared.position_frames.load(Ordering::Relaxed);
-    pos += frames as u64;
+    let pos = position + f as u64;
     shared.position_frames.store(pos, Ordering::Relaxed);
-    let total = shared.total_frames.load(Ordering::Relaxed);
+    if is_device {
+        let last_pcm = if f == expected && f > 0 {
+            shared.clock_ms()
+        } else {
+            0
+        };
+        shared.last_device_pcm_ms.store(last_pcm, Ordering::Release);
+    }
     if total > 0 && pos >= total {
         shared.playing.store(false, Ordering::Release);
         shared.ended.store(true, Ordering::Release);
@@ -2588,7 +2658,7 @@ fn fill_f32(shared: &Arc<SharedIo>, device_channels: u16, out: &mut [f32]) {
         return;
     }
     let vol = shared.volume_f32();
-    drain_ring(shared, frames, |f, l, r| {
+    drain_ring(shared, frames, AudioOutput::Headless, |f, l, r| {
         let base = f * dv_ch;
         for c in 0..dv_ch {
             let v = match c {
@@ -2721,7 +2791,7 @@ mod cpal_impl {
             return;
         }
         let vol = shared.volume_f32();
-        drain_ring(shared, frames, |f, l, r| {
+        drain_ring(shared, frames, AudioOutput::Device, |f, l, r| {
             let base = f * dv_ch;
             for c in 0..dv_ch {
                 let v = match c {
@@ -3107,11 +3177,7 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
                 }
             }
         }
-        if !shared.playing.load(Ordering::Acquire) || total_frames == 0 {
-            std::thread::sleep(std::time::Duration::from_millis(1));
-            continue;
-        }
-        if cursor >= total_frames {
+        if total_frames == 0 || cursor >= total_frames {
             // Timeline fully rendered; idle until a transport change.
             std::thread::sleep(std::time::Duration::from_millis(2));
             continue;
@@ -3243,7 +3309,8 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
         apply_mailbox_deliveries(&mut clips, &mut tracks, &shared);
         let n = ((total_frames - cursor).min(BLOCK_FRAMES as u64)) as usize;
         if shared.ring.available_write_frames() < n as u64 {
-            // Ring full: backpressure. The consumer never waits on us.
+            // A parked transport may fill the queue, then naturally parks the
+            // worker here as well. The callback never waits on the worker.
             std::thread::sleep(std::time::Duration::from_millis(1));
             continue;
         }
@@ -3370,7 +3437,13 @@ fn render_worker_main(shared: Arc<SharedIo>, stop: Arc<AtomicBool>) {
             inter[2 * i] = mix_l[i];
             inter[2 * i + 1] = mix_r[i];
         }
-        let written = shared.ring.write_block(&inter[..n * 2]);
+        let written = {
+            let _guard = shared.plan.lock().unwrap();
+            if shared.generation.load(Ordering::Acquire) != local_gen {
+                continue;
+            }
+            shared.ring.write_block(&inter[..n * 2])
+        };
         debug_assert_eq!(written, n, "ring capacity always holds one block");
         shared.record_block_duration(t0.elapsed().as_nanos() as u64);
         cursor += n as u64;

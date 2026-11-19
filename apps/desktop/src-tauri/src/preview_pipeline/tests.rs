@@ -367,7 +367,8 @@
         };
         let descriptor = ring.publish(frame, control).expect("valid RGBA publishes");
         let (taken, taken_descriptor, _) = ring.take_latest().expect("frame");
-        tap.tap(&taken, &taken_descriptor);
+        use crate::preview_identity::{FramePublishIdentity, PreviewContextKind};
+        tap.tap_with_context(&taken, &taken_descriptor, 13, PreviewContextKind::Live.as_u32());
         assert!(ring.release(taken_descriptor.slot()));
         assert_eq!(taken_descriptor.slot(), descriptor.slot());
 
@@ -378,6 +379,20 @@
         assert_eq!(tapped.revision, 9);
         assert_eq!((tapped.width, tapped.height, tapped.stride), (2, 1, 8));
         assert_eq!(tapped.rgba, vec![10, 20, 30, 255, 40, 50, 60, 255]);
+
+        let pause = FramePublishIdentity {
+            kind: PreviewContextKind::PausedStill,
+            context_id: 13,
+            generation: 6,
+            revision: 9,
+            frame_index: 3,
+            timestamp_us: 1_003_000,
+        };
+        assert!(tap.frame_for_pause(&pause, 2, 1).is_some());
+        assert!(tap.frame_for_pause(&pause, 4, 1).is_none());
+        assert!(tap.frame_for_pause(&FramePublishIdentity { revision: 10, ..pause }, 2, 1).is_none());
+        assert!(tap.frame_for_pause(&FramePublishIdentity { frame_index: 4, ..pause }, 2, 1).is_none());
+        assert!(tap.frame_for_pause(&FramePublishIdentity { generation: 8, ..pause }, 2, 1).is_none());
     }
 
     /// Newer deliveries overwrite the tap: readback always serves the latest

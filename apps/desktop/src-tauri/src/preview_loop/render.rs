@@ -373,11 +373,11 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         state
             .preview_raster_scale_milli
             .store((raster_scale * 1000.0).round() as u32, Ordering::Release);
-        // Publish the DECODE ceiling for this tick: the streaming decoder
-        // Decode edge is a typed, immutable property of each decoder opened by
-        // the media provider cache. The live raster still informs the render
-        // graph; it is no longer expressed by mutating a process-global
-        // environment variable that still renders could overwrite.
+        // Use the same cap for generic rendering and the simple-video path.
+        const LIVE_MAX_DECODE_EDGE: u32 = 1920;
+        let decode_edge = raster_w.max(raster_h).clamp(16, LIVE_MAX_DECODE_EDGE);
+        let decode_config = ner_decoder::PreviewDecodeConfig::with_edge(decode_edge);
+        state.media.set_decode_config(decode_config);
         let budget = preview_pipeline::frame_deadline_rate(rate);
         let cancel = state.live_cancel_flag();
         next_tick = loop_t0 + budget;
@@ -692,6 +692,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         for provider in snapshot_arc.providers.values() {
             provider.note_live_tick(live_tick);
         }
+        AppState::apply_decode_config(&snapshot_arc.providers, decode_config);
         // Fast path first: simple single-video scenes skip evaluation +
         // compositing AND never block on decode (peek-or-hold). A hold
         // publishes nothing ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the monitor keeps its last texture, which is
@@ -783,25 +784,6 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         let (rendered, timing) = match fast_presented {
             Some(done) => done,
             None => {
-                // Typed per-operation decode configuration: the live raster
-                // edge is carried as a value, never written to process-global
-                // environment state that still renders could overwrite.
-                // Live playback MUST keep the 1920 decode cap (v13 Phase 2).
-                // An uncapped 3840px software stream produces ZERO usable
-                // frames at 25 fps (release harness: 0/150 hits, every tick
-                // buffer-empty), because one RGBA frame is ~33 MB through the
-                // pipe. Capping here prevents that catastrophic regression
-                // while keeping still/InspectSource policies separate.
-                const LIVE_MAX_DECODE_EDGE: u32 = 1920;
-                let decode_edge = (raster_w.max(raster_h))
-                    .max(16)
-                    .min(LIVE_MAX_DECODE_EDGE);
-                let decode_config = ner_decoder::PreviewDecodeConfig::with_edge(decode_edge);
-                // Future providers opened by the snapshot rebuilder inherit this
-                // edge, so a newly spawned ffmpeg stream decodes at the
-                // governed raster instead of the 1920 default.
-                state.media.set_decode_config(decode_config);
-                AppState::apply_decode_config(&snapshot_arc.providers, decode_config);
                 // Cancellation is owned by THIS operation's token and passed
                 // to the cancellable renderer. It is deliberately NOT injected
                 // into the snapshot's shared providers: those Arcs are also
@@ -1033,10 +1015,12 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
             continue;
         }
         live_underrun_streak = 0;
-        // Black-frame signal (same condition the still path warns on): the
-        // evaluator marked clips visible but none reached a compositing
-        // branch. Warn only — publish policy is unchanged.
         let (evaluated, visible, rendered_clips) = timing.clip_coverage();
+        if visible > 0 && rendered_clips == 0 && !rendered.skipped_sources.is_empty() {
+            state.perf.increment("render-loop.empty-composite-held");
+            preview_diag::diag().render_outcome("empty-composite-held", 0, diag_corr);
+            continue;
+        }
         if visible > 0 && rendered_clips == 0 {
             consecutive_issues += 1;
             if warn_on_issue_streak(consecutive_issues) {

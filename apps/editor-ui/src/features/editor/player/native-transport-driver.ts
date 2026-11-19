@@ -69,7 +69,6 @@ import {
 	noteNativeSeekTarget,
 	__resetNativeSeekSessionForTests,
 } from "./native-seek-session";
-import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 import { isPreviewModeActive } from "../preview-mode";
 import {
   applyHistoricalTransportIntent,
@@ -338,7 +337,7 @@ export function applyNativeTransport(
 	// ~30x/sec wakes every store subscriber for no state change. Transitions
 	// (and the first application) still dispatch.
 	if (t.playing !== wasPlaying) {
-		void dispatchEditorCommand(setPlaying(t.playing), { skipHistory: true });
+		engineStore.dispatch(setPlaying(t.playing), { skipHistory: true });
 	}
 	// The frame stream is silent while paused, so the monitor would otherwise sit
 	// on the last frame of the last playing moment. `noteNativePreviewTransport`
@@ -474,6 +473,11 @@ export function driveNativeTransport(
 			isNativeShell() ? "driver-not-installed" : "not-in-shell",
 		);
 		return Promise.resolve(null);
+	}
+	// A second toggle during preroll behaves as Pause even before the
+	// authoritative Playing event reaches the play button.
+	if (intent.type === "toggle" && nativePlayPending) {
+		intent = { ...intent, currentlyPlaying: true };
 	}
 	const startsPlayback =
 		intent.type === "play" ||
