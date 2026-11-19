@@ -53,7 +53,7 @@ export function GalleryPanel({ onApplyGrade }: GalleryPanelProps) {
       {/* Main content body */}
       <div className="flex-1 flex flex-col overflow-y-auto no-scrollbar">
         <GalleryStills onSelectStill={handleSelectStill} />
-        <GalleryAccordions />
+        <GalleryAccordions onApplyGrade={onApplyGrade} />
       </div>
     </div>
   );
