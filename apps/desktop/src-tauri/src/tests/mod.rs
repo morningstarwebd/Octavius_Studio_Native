@@ -8,6 +8,7 @@ mod edit_instrumentation_tests;
 mod import_instrumentation_tests;
 mod ipc_clipboard_tests;
 mod matte_staging_tests;
+mod monitor_presentation_integration_tests;
 mod presentation_instrumentation_tests;
 mod preview_matte_tests;
 mod project_drift_tests;

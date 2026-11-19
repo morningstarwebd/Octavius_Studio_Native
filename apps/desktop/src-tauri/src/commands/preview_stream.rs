@@ -91,3 +91,73 @@ pub fn octavius_preview_detach_stream(app: AppHandle) -> Result<(), String> {
 pub fn octavius_preview_stream_status(app: AppHandle) -> Result<bool, String> {
     Ok(app.state::<AppState>().frame_stream.is_attached())
 }
+
+/// Phase 5: acknowledge that a frame was VALIDATED and SUCCESSFULLY UPLOADED
+/// by the frontend. Matches the full (context_id, sequence) pair; unknown,
+/// duplicate and expired acknowledgements are harmless and separately counted.
+#[command]
+pub fn octavius_preview_ack(
+    app: AppHandle,
+    context_id: u64,
+    sequence: u64,
+) -> Result<serde_json::Value, String> {
+    use crate::monitor_presentation::AckOutcome;
+    let state = app.state::<AppState>();
+    let outcome = state.presentation_sidecar.acknowledge(context_id, sequence);
+    // Return the NATIVE verdict with the ack so the frontend never hardcodes
+    // a validity claim of its own.
+    let (valid_asset, valid_request, monitor) = match state.monitor_state.snapshot() {
+        crate::monitor_presentation::MonitorPresentation::Displaying { image } => {
+            (image.valid_for_current_asset, image.valid_for_current_request, "displaying")
+        }
+        crate::monitor_presentation::MonitorPresentation::Obsolete { .. } => (false, false, "obsolete"),
+        crate::monitor_presentation::MonitorPresentation::FirstFramePending { .. } => (false, false, "waiting"),
+        crate::monitor_presentation::MonitorPresentation::NeverReceived => (false, false, "never-received"),
+        crate::monitor_presentation::MonitorPresentation::Failed { .. } => (false, false, "failed"),
+    };
+    serde_json::to_value(serde_json::json!({
+        "outcome": match outcome {
+            AckOutcome::Removed => "removed", AckOutcome::Duplicate => "duplicate",
+            AckOutcome::Unknown => "unknown", AckOutcome::Expired => "expired",
+        },
+        "valid_for_current_asset": valid_asset,
+        "valid_for_current_request": valid_request,
+        "monitor_presentation": monitor,
+    })).map_err(|e| e.to_string())
+}
+
+/// Phase 5: presentation diagnostics for DevTools (state, validity, sidecar
+/// and deadline counters) from the single native authority.
+#[command]
+pub fn octavius_preview_presentation_status(app: AppHandle) -> Result<serde_json::Value, String> {
+    let state = app.state::<AppState>();
+    let sidecar = state.presentation_sidecar.counters();
+    let deadlines = *state.deadline_counters.lock();
+    let monitor = state.monitor_state.counters();
+    serde_json::to_value(serde_json::json!({
+        "sidecar": {
+            "registered": sidecar.registered,
+            "removed_acknowledged": sidecar.removed_acknowledged,
+            "removed_expired": sidecar.removed_expired,
+            "evicted": sidecar.evicted,
+            "missing_entry": sidecar.missing_entry,
+            "ack_duplicate": sidecar.ack_duplicate,
+            "ack_unknown": sidecar.ack_unknown,
+            "frame_rejected": sidecar.frame_rejected,
+            "depth": state.presentation_sidecar.depth(),
+        },
+        "deadline": {
+            "present_on_time": deadlines.present_on_time,
+            "present_late": deadlines.deadline_present_late,
+            "dropped": deadlines.deadline_dropped,
+            "held_previous": deadlines.held_previous,
+            "first_frame_late_presented": deadlines.first_frame_late_presented,
+            "report_failure": deadlines.report_failure,
+        },
+        "monitor": {
+            "obsolete_image_visible": monitor.obsolete_image_visible,
+            "request_invalidated": monitor.request_invalidated,
+            "asset_invalidated": monitor.asset_invalidated,
+        },
+    })).map_err(|e| e.to_string())
+}
