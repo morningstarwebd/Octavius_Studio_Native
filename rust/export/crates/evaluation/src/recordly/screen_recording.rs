@@ -120,7 +120,9 @@ fn camera_for(
     if !data.enabled {
         return idle_camera();
     }
-    if data.camera.regions.is_empty() {
+    // A recording that generated transform keyframes owns the camera motion.
+    // The track must stay idle or the same zoom is applied twice.
+    if data.camera.keyframes_driven || data.camera.regions.is_empty() {
         return idle_camera();
     }
     let lock_result = track_cache().lock();
