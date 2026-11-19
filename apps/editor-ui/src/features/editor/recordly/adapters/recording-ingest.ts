@@ -33,37 +33,37 @@
  */
 
 import { addFileToTimeline } from "@/store/upload-store";
-import { nanoid } from "../../engine/engine-core";
-import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
-import { nativeFileUrl } from "../../bridge/native-asset-url";
+import {
+	dispatchEditorCommand,
+	dispatchEditorCommands,
+} from "../../bridge/dispatch-facade";
 import {
 	type NativeImportResult,
 	nativeMediaClient,
 } from "../../bridge/native-media-client";
 import {
+	type NativeGeneratedKeyframes,
 	type NativeRecordingResult,
 	nativeRecordingClient,
 } from "../../bridge/native-recording-client";
-import { addMediaAsset, addUpload } from "../../engine/commands";
+import { addMediaAsset, addUpload, setCanvas, setKeyframeTracks } from "../../engine/commands";
+import { freshRecordingZoomRegions } from "./recording-fallback-zoom";
+import { toKeyframeTracks } from "./recording-keyframes";
+import { buildRows } from "./recording-rows";
 import type {
 	EditorCommand,
 	MediaAsset,
 	UploadedFile,
 } from "../../engine/engine-core";
-import { buildInteractionZoomSuggestions } from "../auto-zoom";
-import {
-	SUGGESTED_REGION_LENGTH_MS,
-	suggestedZoomRegions,
-} from "../auto-zoom-apply";
-import { shouldAutoApplyFreshRecordingZoomsForSource } from "../auto-zoom-detection";
 import {
 	createDefaultRecordlyData,
 	initializeRecordlyCommand,
 	setZoomRegionsCommand,
 } from "../commands";
-import { DEFAULT_CURSOR } from "../defaults";
-import { readRecordingPreferences } from "../model/recording-preferences";
+import { DEFAULT_APPEARANCE, DEFAULT_CAMERA, DEFAULT_CURSOR } from "../defaults";
+import { resolveCanvasSize } from "../layout";
 import type {
+	AspectRatio,
 	CaptureMetadata,
 	CursorTelemetryPoint,
 	ZoomRegion,
@@ -89,6 +89,8 @@ export interface RecordingAdoptDeps {
 	/** Adds the library row / places the clip; resolves the created clip id. */
 	placeClip: (upload: UploadedFile) => Promise<ClipPlacement>;
 	dispatch: (command: EditorCommand) => Promise<boolean | null>;
+	/** Optional atomic batch for the one ingest intent (native rollback on failure). */
+	dispatchBatch?: (commands: readonly EditorCommand[]) => Promise<boolean | null>;
 }
 
 /** Injected seams, so ingest is testable without Tauri or the engine store. */
@@ -124,6 +126,7 @@ export const defaultAdoptDeps: RecordingAdoptDeps = {
 		return addFileToTimeline(upload);
 	},
 	dispatch: (command) => dispatchEditorCommand(command),
+	dispatchBatch: (commands) => dispatchEditorCommands(commands),
 };
 
 /** Default seams: the real IPC clients, the real facade and the real store. */
@@ -152,6 +155,8 @@ export async function adoptRecording(
 	deps: RecordingAdoptDeps,
 	warnings: string[],
 	zoomRegions: readonly ZoomRegion[] = [],
+	keyframes?: NativeGeneratedKeyframes,
+	aspectRatio?: string | null,
 ): Promise<RecordingIngestOutcome> {
 	const placement = await deps.placeClip(upload);
 	const clipId = placement.success ? (placement.clipId ?? null) : null;
@@ -168,115 +173,44 @@ export async function adoptRecording(
 	}
 
 	const cursor = { ...DEFAULT_CURSOR, telemetry: [...telemetry] };
-	const committed = await deps.dispatch(
+	const nativeMotion = !!keyframes?.tracks.length;
+	const camera = nativeMotion
+		? { ...DEFAULT_CAMERA, keyframesDriven: true }
+		: DEFAULT_CAMERA;
+	const format = aspectRatio && aspectRatio !== "native" ? (aspectRatio as AspectRatio) : null;
+	const appearance = format
+		? { ...DEFAULT_APPEARANCE, aspectRatio: format }
+		: DEFAULT_APPEARANCE;
+	const data = createDefaultRecordlyData({ capture, cursor, camera, appearance });
+	const commands: EditorCommand[] = [
 		zoomRegions.length > 0
-			? setZoomRegionsCommand(
-					clipId,
-					createDefaultRecordlyData({ capture, cursor }),
-					[...zoomRegions],
-				)
-			: initializeRecordlyCommand(clipId, { capture, cursor }),
-	);
-	if (committed === false) {
-		warnings.push(
-			"The recording is on the timeline, but its cursor and capture data were not saved.",
+			? setZoomRegionsCommand(clipId, data, [...zoomRegions])
+			: initializeRecordlyCommand(clipId, { capture, cursor, camera, appearance }),
+	];
+	if (format) {
+		const { width, height } = resolveCanvasSize(
+			format,
+			capture.captureWidth,
+			capture.captureHeight,
 		);
+		commands.push(setCanvas(width, height));
+	}
+	if (keyframes?.tracks.length) {
+		commands.push(setKeyframeTracks(clipId, toKeyframeTracks(keyframes)));
+	}
+	const warning = "The recording is on the timeline, but some of its motion data was not saved.";
+	if (deps.dispatchBatch) {
+		if ((await deps.dispatchBatch(commands)) === false) warnings.push(warning);
+	} else {
+		for (const command of commands) {
+			if ((await deps.dispatch(command)) === false) {
+				warnings.push(warning);
+				break;
+			}
+		}
 	}
 
 	return { ok: true, clipId, assetId: upload.id, error: null, warnings };
-}
-
-function buildRows(
-	imported: NativeImportResult,
-	result: NativeRecordingResult,
-	createdAt: number,
-): { upload: UploadedFile; asset: MediaAsset } {
-	const storedPath = imported.path ?? "";
-	const name = imported.source_name || imported.name || "Screen Recording.mp4";
-	const durationSec =
-		typeof imported.duration_ms === "number"
-			? imported.duration_ms / 1000
-			: result.durationMs / 1000;
-	const width = imported.width ?? result.width;
-	const height = imported.height ?? result.height;
-	const fps = imported.fps ?? result.fps;
-
-	const upload: UploadedFile = {
-		id: imported.id,
-		fileName: name,
-		filePath: storedPath,
-		fileSize: imported.size_bytes ?? 0,
-		contentType: imported.mime || "video/mp4",
-		type: "video",
-		objectUrl: nativeFileUrl(storedPath),
-		nativePath: storedPath,
-		status: "completed",
-		progress: 100,
-		createdAt,
-		duration: durationSec,
-		width,
-		height,
-		fps,
-	};
-	const asset: MediaAsset = {
-		id: imported.id,
-		name,
-		kind: "video",
-		duration: durationSec,
-		width,
-		height,
-		fps,
-		nativePath: storedPath,
-	};
-	return { upload, asset };
-}
-
-function hostPlatform(): string | undefined {
-	return typeof navigator === "undefined" ? undefined : navigator.platform;
-}
-
-/** The stored preference decides unless the caller injects a different answer. */
-function autoZoomEnabled(deps: RecordingIngestDeps): boolean {
-	return deps.autoApplyZooms
-		? deps.autoApplyZooms()
-		: readRecordingPreferences().autoApplyZooms;
-}
-
-/**
- * Zooms a fresh take deserves from its own clicks.
- *
- * Empty on every non-answer (preference off, portrait source on a
- * non-Windows host, no clicks, every click already covered) rather than a
- * warning: auto-zoom is an assist, and a quiet miss is not an ingest failure.
- */
-function freshRecordingZoomRegions(
-	result: NativeRecordingResult,
-	capture: CaptureMetadata,
-	telemetry: readonly CursorTelemetryPoint[],
-	deps: RecordingIngestDeps,
-): ZoomRegion[] {
-	if (!autoZoomEnabled(deps)) return [];
-	const platform = deps.platform ? deps.platform() : hostPlatform();
-	if (
-		!shouldAutoApplyFreshRecordingZoomsForSource(
-			capture.captureWidth,
-			capture.captureHeight,
-			platform,
-		)
-	) {
-		return [];
-	}
-	const suggestion = buildInteractionZoomSuggestions({
-		cursorTelemetry: [...telemetry],
-		totalMs: result.durationMs,
-		defaultDurationMs: SUGGESTED_REGION_LENGTH_MS,
-	});
-	if (suggestion.status !== "ok") return [];
-	return suggestedZoomRegions(
-		suggestion.suggestions,
-		result.durationMs,
-		() => `zoom-${nanoid()}`,
-	);
 }
 
 /**
@@ -330,13 +264,21 @@ export async function ingestRecording(
 
 	const capture = captureMetadataFrom(result, imported);
 	const telemetry = toCursorTelemetry(result.cursor);
+	const keyframes = result.keyframes;
+	// Native keyframes are the authority for a fresh take. The TS suggestion
+	// path stays as a compatibility fallback for captures that carry none.
+	const regions = keyframes?.tracks.length
+		? []
+		: freshRecordingZoomRegions(result, capture, telemetry, deps);
 	const outcome = await adoptRecording(
 		upload,
 		capture,
 		telemetry,
 		deps,
 		warnings,
-		freshRecordingZoomRegions(result, capture, telemetry, deps),
+		regions,
+		keyframes,
+		result.aspectRatio,
 	);
 
 	// The bytes now live in project storage, so the temp copy has served its
