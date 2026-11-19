@@ -128,6 +128,7 @@ export const cameraSchema = z.object({
 		.default(DEFAULT_CAMERA.zoomMotionBlurTuning),
 	classicMode: z.boolean().catch(false),
 	cursorFollow: z.boolean().catch(true),
+	keyframesDriven: z.boolean().catch(false),
 	spring: springSchema.default(DEFAULT_CAMERA.spring),
 	regions: z.array(zoomRegionSchema).catch([]),
 });
