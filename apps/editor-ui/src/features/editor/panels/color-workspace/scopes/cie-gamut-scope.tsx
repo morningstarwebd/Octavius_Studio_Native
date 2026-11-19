@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useEffect } from "react";
+import { ChevronDown } from "lucide-react";
 
 export function CIEGamutScope() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -15,94 +16,133 @@ export function CIEGamutScope() {
     const h = canvas.height;
     if (w < 1 || h < 1) return;
 
-    ctx.fillStyle = "#0c0d12";
+    // Pitch black background
+    ctx.fillStyle = "#07080c";
     ctx.fillRect(0, 0, w, h);
 
-    const pad = 10;
-    const cw = w - pad * 2;
-    const ch = h - pad * 2;
+    const padLeft = 18;
+    const padBottom = 14;
+    const padTop = 6;
+    const padRight = 8;
+    const plotW = w - padLeft - padRight;
+    const plotH = h - padTop - padBottom;
 
-    // Grid lines
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.06)";
+    // Grid lines and Axis tick numbers matching reference
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
     ctx.lineWidth = 0.5;
-    for (let i = 0; i <= 4; i++) {
-      const y = pad + (i / 4) * ch;
-      ctx.beginPath();
-      ctx.moveTo(pad, y);
-      ctx.lineTo(w - pad, y);
-      ctx.stroke();
+    ctx.font = "6.5px monospace";
+    ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
 
-      const x = pad + (i / 4) * cw;
+    const yTicks = ["0.8", "0.6", "0.4", "0.2", "0.0"];
+    yTicks.forEach((t, i) => {
+      const y = padTop + (i / (yTicks.length - 1)) * plotH;
       ctx.beginPath();
-      ctx.moveTo(x, pad);
-      ctx.lineTo(x, h - pad);
+      ctx.moveTo(padLeft, y);
+      ctx.lineTo(padLeft + plotW, y);
       ctx.stroke();
-    }
+      ctx.fillText(t, 2, y + 2);
+    });
 
-    // Horseshoe outline (Spectral locus approximation)
-    ctx.save();
-    ctx.beginPath();
+    const xTicks = ["0.0", "0.2", "0.4", "0.6", "0.8"];
+    xTicks.forEach((t, i) => {
+      const x = padLeft + (i / (xTicks.length - 1)) * plotW;
+      ctx.beginPath();
+      ctx.moveTo(x, padTop);
+      ctx.lineTo(x, padTop + plotH);
+      ctx.stroke();
+      ctx.fillText(t, x - 4, h - 3);
+    });
+
+    // Spectral Locus horseshoe curve
     const locus = [
       [0.174, 0.005], [0.150, 0.020], [0.100, 0.100], [0.050, 0.300],
-      [0.020, 0.500], [0.080, 0.700], [0.180, 0.780], [0.300, 0.750],
-      [0.450, 0.520], [0.550, 0.420], [0.650, 0.330], [0.700, 0.280],
-      [0.550, 0.200], [0.350, 0.100], [0.200, 0.020]
+      [0.020, 0.500], [0.060, 0.680], [0.120, 0.750], [0.180, 0.780],
+      [0.280, 0.750], [0.400, 0.600], [0.550, 0.420], [0.650, 0.330],
+      [0.700, 0.280], [0.550, 0.200], [0.350, 0.100], [0.200, 0.020],
     ];
+
+    ctx.save();
+    ctx.beginPath();
     locus.forEach(([lx, ly], idx) => {
-      const px = pad + lx * cw * 1.1;
-      const py = h - pad - ly * ch * 1.1;
+      const px = padLeft + (lx / 0.8) * plotW;
+      const py = padTop + plotH - (ly / 0.9) * plotH;
       if (idx === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     });
     ctx.closePath();
 
-    const grad = ctx.createLinearGradient(pad, h - pad, w - pad, pad);
-    grad.addColorStop(0, "#2563eb");
-    grad.addColorStop(0.25, "#06b6d4");
-    grad.addColorStop(0.5, "#22c55e");
-    grad.addColorStop(0.75, "#eab308");
-    grad.addColorStop(1, "#ef4444");
-
-    ctx.fillStyle = grad;
-    ctx.globalAlpha = 0.85;
-    ctx.fill();
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.restore();
-
-    // Rec.709 Triangle
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+    // Outer boundary stroke with spectral colors
+    ctx.strokeStyle = "#4ade80";
     ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Rec.709 Gamut Triangle with smooth gradient fill
+    const r709_R = [padLeft + (0.64 / 0.8) * plotW, padTop + plotH - (0.33 / 0.9) * plotH];
+    const r709_G = [padLeft + (0.30 / 0.8) * plotW, padTop + plotH - (0.60 / 0.9) * plotH];
+    const r709_B = [padLeft + (0.15 / 0.8) * plotW, padTop + plotH - (0.06 / 0.9) * plotH];
+
     ctx.beginPath();
-    const r709_R = [pad + 0.64 * cw * 1.1, h - pad - 0.33 * ch * 1.1];
-    const r709_G = [pad + 0.30 * cw * 1.1, h - pad - 0.60 * ch * 1.1];
-    const r709_B = [pad + 0.15 * cw * 1.1, h - pad - 0.06 * ch * 1.1];
     ctx.moveTo(r709_R[0], r709_R[1]);
     ctx.lineTo(r709_G[0], r709_G[1]);
     ctx.lineTo(r709_B[0], r709_B[1]);
     ctx.closePath();
+
+    // Rainbow gradient fill
+    const triGrad = ctx.createLinearGradient(r709_B[0], r709_B[1], r709_R[0], r709_G[1]);
+    triGrad.addColorStop(0, "rgba(37, 99, 235, 0.85)");
+    triGrad.addColorStop(0.3, "rgba(6, 182, 212, 0.85)");
+    triGrad.addColorStop(0.6, "rgba(34, 197, 94, 0.85)");
+    triGrad.addColorStop(0.85, "rgba(234, 179, 8, 0.85)");
+    triGrad.addColorStop(1, "rgba(239, 68, 68, 0.85)");
+
+    ctx.fillStyle = triGrad;
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // D65 White point
-    const wp = [pad + 0.3127 * cw * 1.1, h - pad - 0.3290 * ch * 1.1];
+    // Red coordinate point on red corner matching reference image
+    ctx.fillStyle = "#ef4444";
+    ctx.beginPath();
+    ctx.arc(r709_R[0], r709_R[1], 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // White point D65
+    const wpX = padLeft + (0.3127 / 0.8) * plotW;
+    const wpY = padTop + plotH - (0.3290 / 0.9) * plotH;
     ctx.fillStyle = "#ffffff";
     ctx.beginPath();
-    ctx.arc(wp[0], wp[1], 2, 0, Math.PI * 2);
+    ctx.arc(wpX, wpY, 2.5, 0, Math.PI * 2);
     ctx.fill();
+
+    ctx.restore();
   }, []);
 
   return (
-    <div className="relative w-full h-full bg-[#0c0d12] overflow-hidden">
-      <span className="absolute top-1 left-1.5 z-10 text-[8.5px] font-mono text-zinc-400 bg-black/60 px-1 py-0.5 rounded pointer-events-none">
-        CIE 1931 (Gamut)
-      </span>
-      <canvas
-        ref={canvasRef}
-        width={220}
-        height={130}
-        className="w-full h-full block"
-      />
+    <div className="flex flex-col w-full h-full bg-[#0a0b10] border border-[#1b1c24] rounded-[2px] overflow-hidden select-none">
+      {/* Header bar matching reference image */}
+      <div className="h-4.5 px-1.5 bg-[#12131a] border-b border-[#1b1c24] flex items-center justify-between text-zinc-300 flex-shrink-0">
+        <span className="text-[8px] font-semibold tracking-wide text-zinc-200">
+          CIE 1931 (Gamut)
+        </span>
+        <button className="text-zinc-500 hover:text-zinc-200 p-0.5 transition-colors" title="Gamut Options">
+          <ChevronDown className="w-2.5 h-2.5" />
+        </button>
+      </div>
+
+      {/* Canvas */}
+      <div className="flex-1 w-full h-full relative overflow-hidden bg-[#07080c]">
+        <canvas
+          ref={canvasRef}
+          width={240}
+          height={130}
+          className="w-full h-full block"
+        />
+      </div>
     </div>
   );
 }
