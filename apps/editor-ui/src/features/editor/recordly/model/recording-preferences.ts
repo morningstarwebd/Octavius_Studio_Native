@@ -12,6 +12,8 @@ export const NO_MIC = "none";
 
 export type RecordingFps = "30" | "60";
 export type CountdownSeconds = 0 | 3 | 5 | 10;
+export type MotionPresetId = "subtle" | "balanced" | "bold";
+export type RecordingAspect = "native" | "16:9" | "9:16" | "1:1";
 
 export interface RecordingPreferences {
 	fps: RecordingFps;
@@ -21,14 +23,20 @@ export interface RecordingPreferences {
 	countdown: CountdownSeconds;
 	/** Place zooms over the take's clicks as soon as it is ingested. */
 	autoApplyZooms: boolean;
+	/** Native camera treatment; Rust owns the motion for each id. */
+	motionPreset: MotionPresetId;
+	/** Output format applied to the project canvas. */
+	aspectRatio: RecordingAspect;
 }
 
 export const DEFAULT_RECORDING_PREFERENCES: RecordingPreferences = {
-	fps: "30",
+	fps: "60",
 	microphone: NO_MIC,
 	systemAudio: false,
-	countdown: 0,
+	countdown: 3,
 	autoApplyZooms: true,
+	motionPreset: "balanced",
+	aspectRatio: "native",
 };
 
 export const COUNTDOWN_CHOICES: readonly CountdownSeconds[] = [0, 3, 5, 10];
@@ -59,6 +67,16 @@ export function asCountdown(value: unknown): CountdownSeconds {
 		: 0;
 }
 
+export function asMotionPreset(value: unknown): MotionPresetId {
+	return value === "subtle" || value === "bold" ? value : "balanced";
+}
+
+export function asRecordingAspect(value: unknown): RecordingAspect {
+	return value === "16:9" || value === "9:16" || value === "1:1"
+		? value
+		: "native";
+}
+
 /** Repair an untrusted value (stored JSON, a patch) into usable preferences. */
 export function parseRecordingPreferences(value: unknown): RecordingPreferences {
 	if (typeof value !== "object" || value === null) {
@@ -75,6 +93,8 @@ export function parseRecordingPreferences(value: unknown): RecordingPreferences 
 		countdown: asCountdown(record.countdown),
 		// Default on: an older entry without the key keeps the current default.
 		autoApplyZooms: record.autoApplyZooms !== false,
+		motionPreset: asMotionPreset(record.motionPreset),
+		aspectRatio: asRecordingAspect(record.aspectRatio),
 	};
 }
 
