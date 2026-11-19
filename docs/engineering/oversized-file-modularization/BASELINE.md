@@ -10,7 +10,7 @@ Recorded **before** the three-file pilot (2026-11-09). All commands run on Windo
 - Parent vs `main`: this branch contains all `audio-effect-cleanup` work (VCS phase reports, split helper tool). `main` is untouched at `3ab38715fa5df5b9828336f0fd4585814cebe516`.
 - Working tree at branch creation (preserved, not discarded):
   - `M tools/split_oversized_files.py` (uncommitted splitter work from the current effort)
-  - `?? docs/splitFiles.md` (user's working inventory, untouched)
+  - `?? docs/engineering/splitFiles.md` (user's working inventory, untouched)
   - `?? tools/ts_split_helper.mjs` (uncommitted split helper from the current effort)
 
 ## Eligibility and scope (measured from the live repo)
