@@ -33,6 +33,18 @@ fn the_lifecycle_only_moves_along_the_declared_edges() {
 }
 
 #[test]
+fn a_finished_take_must_be_reset_to_idle_before_begin() {
+    use Phase::*;
+    use SessionEvent::*;
+    // `start()` clears the previous take and resets the runtime to Idle first;
+    // the table intentionally refuses Begin straight from a finished phase.
+    assert_eq!(valid(Completed, Begin), None);
+    assert_eq!(valid(Cancelled, Begin), None);
+    assert_eq!(valid(Failed, Begin), None);
+    assert_eq!(valid(Idle, Begin), Some(Requesting));
+}
+
+#[test]
 fn illegal_moves_are_rejected_instead_of_guessed() {
     use Phase::*;
     use SessionEvent::*;
