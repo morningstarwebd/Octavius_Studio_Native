@@ -635,6 +635,7 @@ impl AppState {
 
     /// Cancellation flag for the current preview generation. A render started
     /// before the most recent explicit transition observes cancellation.
+    #[allow(dead_code)]
     pub(crate) fn preview_cancel_flag(&self) -> Arc<AtomicBool> {
         self.preview_cancel.lock().clone()
     }

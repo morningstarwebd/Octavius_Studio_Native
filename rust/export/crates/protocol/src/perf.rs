@@ -1018,7 +1018,7 @@ impl Perf {
         // huge number, which would read as "a leak" in the report.
         let _ = c
             .decoders_live
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
                 Some(v.saturating_sub(1))
             });
     }
@@ -1074,7 +1074,7 @@ impl Perf {
         c.cache_evictions.fetch_add(1, Ordering::Relaxed);
         let _ = c
             .cache_bytes
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
                 Some(v.saturating_sub(bytes))
             });
     }
@@ -1092,12 +1092,12 @@ impl Perf {
         let c = &self.counters;
         let _ = c
             .render_target_live
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
                 Some(v.saturating_sub(1))
             });
         let _ = c
             .render_target_bytes
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
                 Some(v.saturating_sub(bytes))
             });
     }
@@ -1114,7 +1114,7 @@ impl Perf {
         let _ =
             self.counters
                 .texture_live
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
                     Some(v.saturating_sub(1))
                 });
     }

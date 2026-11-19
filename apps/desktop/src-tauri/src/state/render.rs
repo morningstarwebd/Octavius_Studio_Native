@@ -151,6 +151,7 @@ impl AppState {
     /// `req_id`/`reason` come from the UI scrubber (`[PV] req=`) and are echoed
     /// in every log line so one frame can be followed across the IPC boundary.
     /// `None` = an older caller or test that predates correlation.
+    #[allow(dead_code)]
     pub(crate) fn render_frame_png(
         &self,
         time_ms: f64,

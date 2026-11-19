@@ -114,6 +114,7 @@ pub(crate) const MAX_LEAD_FRAMES: u64 = 4;
 /// Compute the playhead time that corresponds to a given quantized frame
 /// index at `fps`. Retained for test compatibility; see
 /// [`compute_time_for_frame_rate`] for the authoritative path.
+#[allow(dead_code)]
 pub(crate) fn compute_time_for_frame(frame_index: u64, fps: f64) -> f64 {
     (frame_index as f64) * 1000.0 / fps
 }
@@ -132,6 +133,7 @@ pub(crate) fn compute_time_for_frame_rate(
 ///
 /// Diagnostic only: lets the `native_preview` trace distinguish successive
 /// deliveries without logging image bytes. Never crosses the IPC boundary.
+#[allow(dead_code)]
 pub(crate) fn png_identity_hash(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf29ce484222325u64, |hash, b| {
         (hash ^ u64::from(*b)).wrapping_mul(0x100000001b3)
@@ -144,6 +146,7 @@ pub(crate) fn png_identity_hash(bytes: &[u8]) -> u64 {
 /// `FrameKey` for the cache lookup; an approximate value (the project's
 /// root fps) is fine because the cache key is derived from the same
 /// quantized `PreviewFrameKey`.
+#[allow(dead_code)]
 pub(crate) fn select_fps_for_frame(state: &AppState, _frame_index: u64) -> f64 {
     let s = state.store.lock();
     select_fps(&s.project).clamp(1.0, 120.0)

@@ -1,5 +1,5 @@
 ﻿// Minimal PDH FFI: no new crate dependency.
-use super::{state, GpuEngine};
+use super::GpuEngine;
 
     // â”€â”€ Minimal PDH bindings: no new crate dependency â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     #[repr(C)]

@@ -235,6 +235,7 @@ pub(crate) fn project_ingest_source_timed(
 /// Probe + register an already-stored file through the normal import path
 /// and project the IPC result. Shared by file import and blob finish: both
 /// end with the identical transactional `ADD_MEDIA_ASSET`.
+#[allow(dead_code)]
 pub(crate) fn import_stored_media(
     state: &AppState,
     stored: &octavius_app::asset_store::StoredAsset,
