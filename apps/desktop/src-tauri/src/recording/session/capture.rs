@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ner_evaluation::recordly::MotionPresetId;
 use parking_lot::Mutex;
 
 use super::{capture_root, is_owned_dir};
@@ -113,6 +114,8 @@ pub(super) struct Session {
     dir: PathBuf,
     pub(super) source: ResolvedSource,
     pub(super) fps: f64,
+    pub(super) motion_preset: MotionPresetId,
+    pub(super) aspect_ratio: Option<String>,
     pub(super) audio_device: Option<String>,
     ffmpeg: PathBuf,
     child: Option<Child>,
@@ -132,7 +135,11 @@ pub(super) fn build_session(request: &StartRequest) -> Result<Session, Recording
              microphones, so the request is refused instead of recording silence",
         ));
     }
-    let source = platform::resolve_source(&request.source_id, request.area)?;
+    let source = platform::resolve_source(
+        &request.source_id,
+        request.area,
+        request.aspect_ratio.as_deref(),
+    )?;
     let ffmpeg = ffmpeg::find_ffmpeg()?;
     let id = uuid::Uuid::new_v4().to_string();
     let dir = capture_root().join(&id);
@@ -149,6 +156,8 @@ pub(super) fn build_session(request: &StartRequest) -> Result<Session, Recording
         dir,
         source,
         fps: clamp_fps(request.fps),
+        motion_preset: request.motion_preset(),
+        aspect_ratio: request.aspect_ratio.clone(),
         audio_device: request
             .microphone
             .clone()
@@ -184,7 +193,7 @@ impl Session {
         // the new segment follows the window. A window that closed keeps the
         // last rectangle and records a warning rather than failing the take.
         if self.source.kind == "window" {
-            match platform::resolve_source(&self.source.id, None) {
+            match platform::resolve_source(&self.source.id, None, self.aspect_ratio.as_deref()) {
                 Ok(resolved) => self.source.rect = resolved.rect,
                 Err(_) => self.warnings.lock().push(format!(
                     "window {} could not be re-resolved; capturing the last known rectangle",
