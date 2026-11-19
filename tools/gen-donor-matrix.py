@@ -18,7 +18,7 @@ Sources (actual checkout, no guesses):
   host vend  rust/export/crates/renderer/src/vendor/              vendored copies
 
 Usage: python tools/gen-donor-matrix.py  (run from repo root)
-Writes docs/DONOR_MATRIX.json + docs/DONOR_MATRIX.md
+Writes docs/integration/DONOR_MATRIX.json + docs/integration/DONOR_MATRIX.md
 """
 import json
 import re

@@ -26,7 +26,7 @@ Plan Complete — All Phases (0, 1, 2, 3, 4, 5, 6) Executed, Verified, and Close
 
 All 5 original symptoms eliminated and verified (see §Final Status above).
 
-## Sequence position — cleanup phase (docs/CLEANUP_2026-11-10.md)
+## Sequence position — cleanup phase (docs/engineering/CLEANUP_2026-11-10.md)
 - Cleanup 2026-11-10 (uncommitted): TS dead-code purge (37 files), timeline two-brain parity wiring (RESOLVE_OVERWRITE port; native snap session IPC; track_forward IPC; web PCM meter removed), 2 baseline type defects fixed.
 - Key results: targeted TS contract tests 103/103 green; full TS suite 3618 pass / 7 pre-existing fail; `npm run typecheck` exit 0; `npm run build` exit 0 (14/14 static prerender); Rust workspace 463 pass / 0 fail (exit 0); shell cargo check exit 0; snap-session IPC contract test 1/1 green.
 - Pending: interactive drag verification in the desktop binary (not possible in this environment); TS→web-toolchain retirement NOT done (separate task).
@@ -102,7 +102,7 @@ All 5 original symptoms eliminated and verified:
 - Native curve authority: effect-card graphs probe the native engine via `effect_curve` (effect_curve -> octavius_audio_effect_curve -> nativeAudioTransport.effectCurve); graph math TS deleted; its assertions live in Rust (probe_tests.rs).
 - 4 engine defects found by the new effect benchmark and fixed: binauralizer silence (NaN sentinel), FFT filter + dereverb -54 dB (STFT OLA scale), reverb clip (IR never energy-normalized), scientific-filter stuck Butterworth/lowpass (word selects dropped).
 - Graphs: per-canvas drag throttle replaces shared 15 fps window; model graphs off the 20Hz heartbeat; tap watchdog (1s); Meters per-channel peaks; LIVE/HOLD reads native `frame.playing`; Spectrogram perceptual 256-entry LUT + glow contours everywhere measured.
-- Session health HUD: `session-health-notice.tsx` shows "Audio stopped" (Resume button, both legs) or "Re-rendering effects�"; wired to sessionStats() (typed, off-shell null); mounted permanently in AudioGraphMount.
+- Session health HUD: `session-health-notice.tsx` shows "Audio stopped" (Resume button, both legs) or "Re-rendering effects�"; wired to sessionStats() (typed, off-shell null); mounted permanently in AudioGraphMount.
 - Verification: editor-ui npm test 3499/0 (typecheck clean); cargo test -p ner-audio all green; playback + desktop shell cargo check clean (dev + release); release archive re-written (bench JSON is release).
 - 20 Hz tap ACCEPTED by owner; capture loop stopped; owner is set to rebuild + listen this session. REL desktop shell rebuilt 2026-11-13 05:26; running process must restart to load it (none of the Rust fixes are live in the process from Nov 10).
-- Release desktop binary is NOT buildable as configured (frontendDist missing; tauri CLI can't find cargo from pnpm) � recorded in BENCHMARK_NOTES.md; verification runtime = dev shell.
+- Release desktop binary is NOT buildable as configured (frontendDist missing; tauri CLI can't find cargo from pnpm) � recorded in BENCHMARK_NOTES.md; verification runtime = dev shell.

@@ -62,7 +62,7 @@
 //! 1. Run the GATE 2 proof and record PASS in `verify/parity/PARITY_REPORT.md`.
 //! 2. Set [`PROOF_RECORDED`] to `true` **and** [`PREVIEW_DEFAULT`] to
 //!    [`PreviewDefault::NativeAuthoritative`] in the same change.
-//! 3. Update the policy section of `docs/NATIVE_PARITY_MEMORY.md`.
+//! 3. Update the policy section of `docs/native-core/NATIVE_PARITY_MEMORY.md`.
 //!
 //! No UI change is needed when this happens: the toggle already adopts the
 //! shell's answer on mount (`adoptNativePreviewDefault` in

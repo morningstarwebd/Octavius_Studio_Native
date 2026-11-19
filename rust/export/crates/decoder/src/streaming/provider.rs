@@ -51,6 +51,7 @@ impl StreamingVideoProvider {
             path: path.to_path_buf(),
             cache: Mutex::new(HashMap::new()),
             cache_size: VideoProvider::DEFAULT_CACHE_SIZE,
+            decode_config: Mutex::new(crate::preview_decode_config()),
             state: Mutex::new(StreamState::Idle),
             ensure_lock: Mutex::new(()),
             restarts: AtomicU64::new(0),
@@ -150,6 +151,14 @@ impl StreamingVideoProvider {
 impl FrameProvider for StreamingVideoProvider {
     fn dimensions(&self) -> (u32, u32) {
         (self.width, self.height)
+    }
+
+    fn set_decode_config(&self, config: crate::PreviewDecodeConfig) {
+        *self.decode_config.lock().unwrap() = config;
+    }
+
+    fn decode_config(&self) -> crate::PreviewDecodeConfig {
+        *self.decode_config.lock().unwrap()
     }
 
     fn duration_ms(&self) -> f64 {
@@ -361,8 +370,18 @@ impl FrameProvider for StreamingVideoProvider {
         {
             return self.resolve_tail_frame(time_ms, target_ms, frame_idx, tick);
         }
-        let (shared, covered, kill_us, spawn_us) =
-            self.ensure_live_shared(target_ms, frame_duration_ms, false, false, "")?;
+        let (shared, covered, kill_us, spawn_us) = self.ensure_live_shared(
+            target_ms,
+            frame_duration_ms,
+            false,
+            false,
+            "",
+            ner_protocol::perf::RespawnCause::RequestedSeek {
+                from: ner_protocol::perf::StillSourceRef::default(),
+                to: ner_protocol::perf::StillSourceRef::from_source_ms(target_ms),
+                generation: 0,
+            },
+        )?;
         let buf_len_at_entry;
         let mut discarded = 0u64;
         let wait_us;
@@ -595,6 +614,31 @@ impl FrameProvider for StreamingVideoProvider {
             });
         }
         result
+    }
+
+    fn decode_still_for(
+        &self,
+        _consumer: &str,
+        source_ms: f64,
+        cancel: Arc<AtomicBool>,
+        timeline: Arc<crate::DecodeTimeline>,
+        timeout: std::time::Duration,
+    ) -> Result<VideoFrame> {
+        // Private one-shot decode from THIS provider's metadata. Never calls
+        // get_frame/park_stream — the shared playback child is untouched.
+        crate::decode_still_once(crate::PrivateStillSpec {
+            path: self.path.clone(),
+            width: self.width,
+            height: self.height,
+            duration_ms: self.duration_ms,
+            fps: self.fps,
+            last_pts_ms: self.last_pts_ms,
+            source_ms,
+            decode_config: Some(self.decode_config()),
+            cancel,
+            timeline,
+            timeout,
+        })
     }
 }
 

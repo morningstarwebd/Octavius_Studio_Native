@@ -19,6 +19,7 @@ fn unopened_provider() -> StreamingVideoProvider {
         path: PathBuf::new(),
         cache: Mutex::new(HashMap::new()),
         cache_size: 0,
+        decode_config: Mutex::new(crate::PreviewDecodeConfig::default()),
         state: Mutex::new(StreamState::Idle),
         ensure_lock: Mutex::new(()),
         restarts: AtomicU64::new(0),
@@ -91,6 +92,44 @@ fn a_child_seeked_ahead_does_not_cover_an_earlier_request() {
         ),
         "half a frame of slack must be enough for the child's own first frame"
     );
+}
+
+/// A healthy forward-decoding stream must remain "covering" when the playhead
+/// is temporarily further ahead than the old 90-frame boundary. Treating it as
+/// uncovered made the primer kill and respawn ffmpeg at every large jump —
+/// paying a cold 0.74–2.30 s spawn and restarting behind the playhead (the
+/// packaged 202-miss / 13-restart loop). Backward seeks and dead streams must
+/// still be treated as uncovered, and exact-PTS serving stays unchanged.
+#[test]
+fn a_forward_stream_stays_covered_past_the_old_respawn_boundary() {
+    let frame_duration_ms = 1000.0 / 25.0;
+    let shared = shared_seeked_to(0.0, frame_duration_ms);
+
+    // 100 frames ahead used to be > 90 and triggered a kill/respawn.
+    assert!(
+        StreamingVideoProvider::shared_covers(
+            &shared,
+            frame_duration_ms * 100.0,
+            frame_duration_ms
+        ),
+        "a live forward window must be kept so it can catch up, not respawned"
+    );
+    // Well beyond the new bound is still uncovered (bounded lookahead).
+    assert!(
+        !StreamingVideoProvider::shared_covers(
+            &shared,
+            frame_duration_ms * (WINDOW_ADVANCE_MAX_FRAMES as f64 + 10.0),
+            frame_duration_ms
+        ),
+        "lookahead must stay bounded"
+    );
+    // A backward seek remains uncovered.
+    assert!(
+        !StreamingVideoProvider::shared_covers(&shared, -frame_duration_ms * 5.0, frame_duration_ms),
+        "backward seeks must still reposition"
+    );
+    // A dead stream is excluded by the caller's fast-path `!dead` check, not
+    // by coverage alone; verify coverage itself does not resurrect it here.
 }
 
 #[test]
@@ -226,6 +265,7 @@ fn stream_tail_provider() -> StreamingVideoProvider {
         path: PathBuf::from("clip.mp4"),
         cache: Mutex::new(HashMap::new()),
         cache_size: 8,
+        decode_config: Mutex::new(crate::PreviewDecodeConfig::default()),
         state: Mutex::new(StreamState::Idle),
         ensure_lock: Mutex::new(()),
         restarts: AtomicU64::new(0),
@@ -422,4 +462,109 @@ fn priming_an_already_memoized_frame_never_touches_the_shared_child() {
         "priming a cached frame must not open the stream"
     );
     assert_eq!(provider.stream_restarts(), 0);
+}
+
+/// Small deterministic fixture for the Phase 1 attribution test. Generated
+/// once per process to avoid the parallel TOCTOU rewrite race.
+fn phase1_fixture_path() -> PathBuf {
+    static PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let dir = std::env::temp_dir().join("ner_stream_phase1_test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("phase1.mp4");
+        if path.is_file() {
+            return path.clone();
+        }
+        let ffmpeg = crate::find_ffmpeg().expect("ffmpeg needed for Phase 1 fixture");
+        let status = std::process::Command::new(&ffmpeg)
+            .arg("-y")
+            .arg("-f")
+            .arg("lavfi")
+            .arg("-i")
+            .arg("testsrc=s=64x64:d=2:r=30")
+            .arg("-c:v")
+            .arg("libx264")
+            .arg("-pix_fmt")
+            .arg("yuv420p")
+            .arg(path.to_str().unwrap())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("ffmpeg fixture generation failed");
+        assert!(status.success(), "ffmpeg could not generate the fixture");
+        path.clone()
+    })
+    .clone()
+}
+
+/// Phase 1 attribution is behaviour-neutral: the cause is attached at the
+/// decision point, carried through `ensure_live_shared` into `spawn_stream`,
+/// and survives into the sampled spawn record. The FIRST open is `Initial`,
+/// never a restart; every later open carries its exact `RespawnCause`.
+#[test]
+fn phase1_respawn_cause_survives_decision_to_spawn_sample() {
+    use ner_protocol::perf::{DecoderOpenKind, RespawnCause, StillSourceRef};
+
+    let path = phase1_fixture_path();
+    let provider =
+        StreamingVideoProvider::open_blocking_with_timeout(&path, Duration::from_secs(10))
+            .expect("open Phase 1 provider");
+    let perf = ner_protocol::perf::perf();
+    perf.set_enabled(true);
+    perf.clear_decode_samples();
+
+    let fd = provider.frame_duration_ms();
+    let causes = [
+        RespawnCause::RequestedSeek {
+            from: StillSourceRef::from_source_ms(0.0),
+            to: StillSourceRef::from_source_ms(5_000.0),
+            generation: 11,
+        },
+        RespawnCause::BufferStarved {
+            silent_us: 752_000,
+            underruns: 34,
+            coverage_us: 320_000,
+        },
+        RespawnCause::StaleWindow {
+            coverage_us: 0,
+            to: StillSourceRef::from_source_ms(10_000.0),
+            discarded_frames: 2,
+        },
+        RespawnCause::DeadProcess { exit_code: None },
+    ];
+    // Targets are beyond the WINDOW_ADVANCE_MAX_FRAMES bound (480 frames at
+    // ~30 fps = 16 s) so each call genuinely repositions and opens a stream.
+    let targets = [0.0, 20_000.0, 40_000.0, 60_000.0, 80_000.0];
+    // The first call's cause is deliberately ignored: prior_restarts == 0.
+    provider
+        .ensure_live_shared(targets[0], fd, true, false, "", causes[0])
+        .expect("initial open");
+    for (i, cause) in causes.iter().enumerate() {
+        provider
+            .ensure_live_shared(targets[i + 1], fd, true, false, "", *cause)
+            .unwrap_or_else(|e| panic!("respawn {} failed: {e}", i + 1));
+    }
+
+    let samples = perf.decode_samples();
+    let mut found: Vec<(i64, DecoderOpenKind)> = Vec::new();
+    for s in samples
+        .iter()
+        .filter(|s| s.event_kind == "spawn" && s.provider_key.is_empty())
+    {
+        if let Some(target) = targets
+            .iter()
+            .map(|t| (*t * 1000.0) as i64)
+            .find(|us| *us == s.target_source_media_us)
+        {
+            if let Some(kind) = s.decoder_open_kind {
+                found.push((target, kind));
+            }
+        }
+    }
+    assert_eq!(found.len(), 5, "every spawn must carry an open kind");
+    assert_eq!(found[0].1, DecoderOpenKind::Initial);
+    for (i, cause) in causes.iter().enumerate() {
+        assert_eq!(found[i + 1].1, DecoderOpenKind::Respawn(*cause));
+    }
+    perf.set_enabled(false);
 }

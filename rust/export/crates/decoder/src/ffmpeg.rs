@@ -12,6 +12,7 @@
 
 pub mod capabilities;
 pub mod diagnostics;
+pub(crate) mod no_window;
 pub mod resolver;
 pub mod version;
 
@@ -47,7 +48,7 @@ pub const PINNED_FFPROBE_EXE_SHA256: &str =
 
 // ─── Video info ──────────────────────────────────────────────────────────────
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct VideoInfo {
     pub(crate) width: u32,
     pub(crate) height: u32,
@@ -68,6 +69,9 @@ pub const FFMPEG_DECODE_TIMEOUT: Duration = Duration::from_secs(15);
 pub(crate) fn kill_child_tree(child: &mut std::process::Child) {
     let _ = child.kill();
     let _ = child.wait();
+    // Additive: records into the thread-local still timeline when a private
+    // still decode is in flight; a no-op for all other ffmpeg callers.
+    crate::still_timeline::note_child_killed_and_reaped();
 }
 
 /// Run one ffmpeg child to completion with a hard wall-clock budget.
@@ -121,6 +125,7 @@ pub(crate) fn run_ffmpeg_bounded(
             }
             None => {
                 if cancel() {
+                    crate::still_timeline::note_cancel_observed();
                     kill_child_tree(&mut child);
                     let _ = stdout_drain.join();
                     let _ = stderr_drain.join();
@@ -218,15 +223,47 @@ fn validated_runtime() -> Result<&'static crate::ffmpeg::version::ValidatedBuild
 
 pub(crate) async fn probe_video(path: &Path) -> Result<VideoInfo> {
     let ffmpeg = find_ffmpeg()?;
-    let output = Command::new(&ffmpeg)
-        .arg("-i")
-        .arg(path)
-        .arg("-hide_banner")
+    let mut cmd = Command::new(&ffmpeg);
+    cmd.arg("-i").arg(path).arg("-hide_banner");
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let output = cmd
         .output()
         .await
         .context("Failed to run ffmpeg")?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     parse_video_info(&stderr)
+}
+
+/// Process-global probe cache, keyed by canonical path + size + mtime.
+///
+/// The same file is probed repeatedly during one interpreter life: the media
+/// snapshot rebuild opens every provider (each spawns ffprobe), the attach
+/// path probes again for its still, and the warm pool registration reprobes.
+/// On a 4K file that is 3+ full probes per boot — the content key, not a
+/// TTL, is the correctness boundary: a replaced file with the same name
+/// re-probes because size/mtime moved.
+static PROBE_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<(std::path::PathBuf, u64, u64), VideoInfo>>,
+> = std::sync::OnceLock::new();
+
+fn probe_cache() -> &'static std::sync::Mutex<std::collections::HashMap<(std::path::PathBuf, u64, u64), VideoInfo>> {
+    PROBE_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn probe_cache_key(path: &Path) -> Option<(std::path::PathBuf, u64, u64)> {
+    let canonical = path.canonicalize().ok()?;
+    let meta = std::fs::metadata(&canonical).ok()?;
+    let size = meta.len();
+    let mtime_ns = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    Some((canonical, size, mtime_ns))
 }
 
 /// Blocking twin of [`probe_video`], for callers that are not on an async runtime.
@@ -239,8 +276,14 @@ pub(crate) fn probe_video_sync_with_timeout(path: &Path, timeout: Duration) -> R
         }
         .into());
     }
+    if let Some(key) = probe_cache_key(path) {
+        if let Some(cached) = probe_cache().lock().ok().and_then(|m| m.get(&key).cloned()) {
+            return Ok(cached);
+        }
+    }
     let ffmpeg = find_ffmpeg()?;
     let mut cmd = StdCommand::new(&ffmpeg);
+    no_window::no_window(&mut cmd);
     cmd.arg("-i").arg(path).arg("-hide_banner");
     let output = run_ffmpeg_bounded(
         &mut cmd,
@@ -253,6 +296,11 @@ pub(crate) fn probe_video_sync_with_timeout(path: &Path, timeout: Duration) -> R
     let stderr = String::from_utf8_lossy(&output.stderr);
     let mut info = parse_video_info(&stderr)?;
     info.last_pts_ms = probe_last_video_pts(path, info.duration_ms, timeout);
+    if let Some(key) = probe_cache_key(path) {
+        if let Ok(mut map) = probe_cache().lock() {
+            map.insert(key, info.clone());
+        }
+    }
     Ok(info)
 }
 
@@ -265,6 +313,7 @@ pub(crate) fn probe_last_video_pts(
     let ffprobe = find_ffprobe().ok()?;
     let start_sec = (duration_ms / 1000.0 - 2.0).max(0.0);
     let mut cmd = StdCommand::new(&ffprobe);
+    no_window::no_window(&mut cmd);
     cmd.arg("-v")
         .arg("error")
         .arg("-read_intervals")

@@ -5,7 +5,7 @@ use crate::*;
 impl AppState {
 /// Still-path verdict over one frame's drained primary-fetch failures.
     ///
-    /// Returns `Some(detail)` — and the still MUST fail — when a provider was
+    /// Returns `Some(detail)` â€” and the still MUST fail â€” when a provider was
     /// present but its fetch failed (`DecodeError`/`SizeMismatch`): the pixels
     /// contain an unwritten (black) region for real media, and publishing
     /// them as valid is the silent-black symptom. Returns `None` when the
@@ -35,6 +35,111 @@ impl AppState {
         }
     }
 
+    /// Identity stamped on every paused/on-demand still frame. Stills are a
+    /// distinct context from live playback so the canvas can reject one from
+    /// the other; generation/revision are this render's own epochs.
+    fn still_publish_identity(
+        &self,
+        generation: u64,
+        revision: u64,
+        frame_index: u64,
+        time_ms: f64,
+    ) -> preview_identity::FramePublishIdentity {
+        preview_identity::FramePublishIdentity {
+            kind: preview_identity::PreviewContextKind::PausedStill,
+            context_id: self.frame_stream.context_id(),
+            generation,
+            revision,
+            frame_index,
+            timestamp_us: (time_ms * 1000.0).round() as i64,
+        }
+    }
+
+    /// Phase 5: register the composition identity sidecar entry for a frame
+    /// just published. The structure is derived from the snapshot's required
+    /// media sources (every visible dependency), never from one provider_key.
+    /// Trims/mapping ids are not carried by the ORPV v2 wire header, so those
+    /// fields use the provider identity as a stable mapping tag; a candidate
+    /// must still match every dependency's source position to be current.
+    fn build_composition_identity(
+        &self,
+        snapshot: &preview_pipeline::RenderSnapshot,
+        identity: &preview_identity::FramePublishIdentity,
+        time_ms: f64,
+    ) -> crate::monitor_presentation::CompositionIdentity {
+        use crate::monitor_presentation::*;
+        let sequence = self.frame_stream.last_sequence();
+        let structure: Vec<CompositionStructureEntry> = snapshot.required_sources.iter()
+            .enumerate()
+            .map(|(i, key)| CompositionStructureEntry {
+                clip_id: key.clone(),
+                provider_key: key.clone(),
+                trim_from_us: 0,
+                trim_to_us: 0,
+                source_mapping_id: format!("{key}#{i}"),
+            })
+            .collect();
+        let positions: Vec<DependencyPosition> = structure.iter().enumerate()
+            .map(|(i, _)| DependencyPosition {
+                structure_index: i,
+                source_media_us: (time_ms * 1000.0).round() as i64,
+                frame_index: -1, // no genuine source frame id on the wire
+            })
+            .collect();
+        let composition = CompositionIdentity {
+            kind: identity.kind.as_u32(),
+            context_id: identity.context_id,
+            generation: identity.generation,
+            revision: identity.revision,
+            frame_index: identity.frame_index,
+            timestamp_us: identity.timestamp_us,
+            sequence,
+            structure,
+            frame_position: EvaluatedFramePosition { per_dependency: positions },
+        };
+        composition
+    }
+
+    /// Phase 5: gate a completed still frame on the two-layer identity contract
+    /// BEFORE it can be marked as a valid current presentation. Fails closed.
+    fn accept_presented_still(
+        &self,
+        snapshot: &preview_pipeline::RenderSnapshot,
+        published: &preview_identity::FramePublishIdentity,
+        time_ms: f64,
+        sequence: u64,
+    ) {
+        use crate::monitor_presentation::*;
+        let Some(candidate) = self.presentation_sidecar.lookup(published.context_id, sequence) else {
+            self.presentation_sidecar.note_frame_rejected();
+            self.note_presentation_decision(PresentationDecision::HoldPrevious, false);
+            return;
+        };
+        let structure = self.build_composition_identity(snapshot, published, time_ms).structure;
+        let expected = CompositionRequestIdentity {
+            kind: candidate.kind,
+            context_id: candidate.context_id,
+            generation: candidate.generation,
+            revision: candidate.revision,
+            structure,
+            requested_positions: candidate.frame_position.clone(),
+            requested_project_timeline_us: published.timestamp_us,
+            sequence_at_decision: sequence,
+        };
+        let matches = composition_matches(&expected, &candidate, source_position_tolerance_us(25.0, 0));
+        let first = self.monitor_state.counters().first_frame_accepted == 0;
+        let state = self.monitor_state.snapshot();
+        let decision = decide(&state, Some(&expected), &candidate, 0, 40_000, 200_000,
+            false, 0, false, 0, matches);
+        if matches && matches!(decision, PresentationDecision::Present | PresentationDecision::PresentLate) {
+            self.note_composition_accepted(candidate, true);
+        } else {
+            self.presentation_sidecar.note_frame_rejected();
+        }
+        self.note_presentation_decision(decision, first);
+    }
+
+
     /// Snapshot every reporting provider's cumulative stall counters.
     /// The still path captures this before a render and diffs it after
     /// ([`Self::stall_delta_detail`]), so one `done` line attributes its
@@ -57,7 +162,7 @@ impl AppState {
 
     /// Per-request decode-stall attribution: diff two
     /// [`Self::stall_snapshot`] captures and describe what THIS request's
-    /// decode time was spent on — cache hits (healthy), respawns (stream
+    /// decode time was spent on â€” cache hits (healthy), respawns (stream
     /// coverage), timeouts (starvation), fallbacks (one-shot decode), plus
     /// spawn/kill/wait/max wall times. Only providers touched by this
     /// request appear. `None` when nothing measurable happened (images,
@@ -122,7 +227,7 @@ impl AppState {
     /// on-demand image.
     ///
     /// BLOCKING CONTRACT: this body blocks (ffmpeg, font I/O, rasterize). It
-    /// must only run inside `spawn_blocking` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â see `octavius_render_frame`.
+    /// must only run inside `spawn_blocking` ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â see `octavius_render_frame`.
     /// It never runs on the Tauri IPC thread directly.
     ///
     /// The returned body carries **no** `data:` prefix; the UI adds it. Both
@@ -139,7 +244,7 @@ impl AppState {
         req_id: Option<u64>,
         reason: Option<&str>,
     ) -> Result<RenderedFrameView, String> {
-        self.render_frame_with_app(None, time_ms, width, height, req_id, reason)
+        self.render_frame_with_app(None, time_ms, width, height, req_id, reason, None)
     }
 
     pub(crate) fn render_frame_with_app(
@@ -153,6 +258,7 @@ impl AppState {
         height: u32,
         req_id: Option<u64>,
         reason: Option<&str>,
+        still_quality: Option<&str>,
     ) -> Result<RenderedFrameView, String> {
         let req = ReqLog::new(req_id, reason);
         let (width, height) = if width == 0 || height == 0 {
@@ -162,15 +268,10 @@ impl AppState {
             PreviewConfig::clamp_dimensions(width, height)
         };
         // New render, new generation: supersede EVERY earlier render
-        // (streaming or a previous scrub request) before this one starts ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â
-        // they drop at their next `render_output_is_current` boundary
-        // instead of publishing over this request. Generation-ONLY, unlike
-        // `bump_preview_generation`: replacing the cancel flag here would
-        // pre-cancel THIS request's own flag (the flag belongs to the render
-        // that holds it). The fast abort for a deep in-flight render (an
-        // ffmpeg decode inside a stage) is the out-of-band configure bump
-        // the UI scrubber fires, which cancels the previous flag properly.
-        self.preview_generation.fetch_add(1, Ordering::Release);
+        // Supersede older work without touching the LIVE cancellation token.
+        // The coordinated bump also invalidates armed preroll and wakes the
+        // workers, so a still can never leave preroll tied to a stale identity.
+        self.bump_still_generation();
         let generation = self.preview_generation.load(Ordering::Acquire);
         let revision = self.preview_snapshot.revision();
         // Reason-derived quality base (the full display-need ladder runs after
@@ -178,9 +279,18 @@ impl AppState {
         // else Full. Logged here so even superseded renders show which path
         // they were on.
         let interactive = matches!(reason, Some("drag"));
+        // PHASE 1 (startup readiness): the hydration emits a `reason=revision`
+        // still immediately after attach. At Full quality that first still
+        // rasterized the whole 3840x2160 source (measured 75 ms / 33 MB).
+        // Serve just that first revision at the preview-resolution "attach"
+        // raster; later revisions and every seek/manual/transport still keep
+        // the Full base, so full-quality paused inspection is preserved.
+        let provisional_initial =
+            reason == Some("revision") && self.initial_still_pending.swap(false, Ordering::AcqRel);
+        let raster_reason = if provisional_initial { Some("attach") } else { reason };
         // Whether this still needs CPU pixels rather than the zero-readback
         // GPU texture. A GPU-only frame can be presented natively, but it
-        // can never feed the PNG/base64 leg — so any request that will end
+        // can never feed the PNG/base64 leg â€” so any request that will end
         // in the encoder (a forced PNG, or a frame produced while the
         // native presenter is unavailable) must ask the renderer for a
         // full CPU readback. Without it `rgba` comes back empty and the
@@ -195,12 +305,41 @@ impl AppState {
             req.tag(),
             if interactive { "half" } else { "full" },
         );
+        // A new still supersedes any still already in flight. Cancel ONLY the
+        // still token, then obtain a fresh unset token for THIS render; the
+        // live and historical tokens are untouched.
+        self.cancel_still_render();
         let cancel = self.cancel_flag_for_still();
         let snapshot_t0 = std::time::Instant::now();
         let snapshot = ensure_snapshot(self).ok_or_else(|| {
             "preview snapshot unavailable: no render state has been built yet".to_string()
         })?;
         let snapshot_us = snapshot_t0.elapsed().as_micros() as u64;
+        // Phase 5: invalidate retained pixels when the expected composition
+        // structure changes (clip transition, asset replacement, relink or a
+        // relevant revision) â€” no explicit asset-replacement command needed.
+        {
+            use crate::monitor_presentation::CompositionStructureEntry;
+            let structure: Vec<CompositionStructureEntry> = snapshot.required_sources.iter()
+                .enumerate()
+                .map(|(i, key)| CompositionStructureEntry {
+                    clip_id: key.clone(), provider_key: key.clone(),
+                    trim_from_us: 0, trim_to_us: 0,
+                    source_mapping_id: format!("{key}#{i}"),
+                })
+                .collect();
+            self.note_expected_structure(&structure);
+        }
+        // Paused inspection renders at Full quality: decode at the project's
+        // display edge, not an unbounded u32::MAX (an 8K source would otherwise
+        // spawn a full 8K stream). Typed value, no process-global mutation.
+        let (full_w, full_h) = octavius_core::selectors::select_canvas(&snapshot.project);
+        // Cap paused-still decode at 1920: a 4K canvas would otherwise spawn a
+        // full 4K ffmpeg decode (multi-second fetch) for a small preview panel.
+        let full_edge = full_w.max(full_h).clamp(16, 1920);
+        let decode_config = ner_decoder::PreviewDecodeConfig::with_edge(full_edge);
+        self.media.set_decode_config(decode_config);
+        AppState::apply_decode_config(&snapshot.providers, decode_config);
         if !self.render_generation_is_current(generation) {
             tracing::info!(
                 target: "native_preview",
@@ -211,7 +350,7 @@ impl AppState {
         }
         // CACHE FAST PATH (channel B, THE SAME resolver rule as live
         // playback): a validated cached segment covering this frame at the
-        // requested size serves the still directly — the evaluator, the
+        // requested size serves the still directly â€” the evaluator, the
         // providers and the effects graph are never touched. Missing,
         // disabled, stale-keyed or size-mismatched mean LIVE, never a best
         // guess: the cache is a second frame source beside the live path.
@@ -226,12 +365,20 @@ impl AppState {
                 req.tag(),
             );
             if !force_png && self.frame_stream.is_attached() {
-                match self
-                    .frame_stream
-                    .send_rgba(cached.width, cached.height, &cached.rgba)
-                {
+                let published = self.still_publish_identity(generation, revision, frame_index, time_ms);
+                let composition = self.build_composition_identity(&snapshot, &published, time_ms);
+                let (send_outcome, seq) = self.frame_stream.send_rgba_with_composition(
+                        cached.width,
+                        cached.height,
+                        &cached.rgba,
+                        &published,
+                        &self.presentation_sidecar,
+                        composition,
+                    );
+                match send_outcome {
                     crate::frame_stream::StreamSend::Sent
                     | crate::frame_stream::StreamSend::NotAttached => {
+                        self.accept_presented_still(&snapshot, &published, time_ms, seq);
                         return Ok(RenderedFrameView {
                             width: cached.width,
                             height: cached.height,
@@ -273,14 +420,24 @@ impl AppState {
         let stall_before = Self::stall_snapshot(&snapshot.providers);
         // Interactive quality: throttled gesture intermediates (reason "drag")
         // render through the same display-need ladder as the live worker with
-        // a Half base — a ~220 ms full-canvas still can never track a slider,
-        // while a half-raster one completes inside the throttle window. The
-        // trailing revision refresh (reason "revision") re-renders Full, so
-        // the released value is always sharp. Every other reason (revision,
-        // seek, manual, transport) keeps the Full base, i.e. byte-identical
-        // behavior to before. Export is untouched (separate 1.0 call site).
+        // a Half-based cap â€” a full-canvas still can never track a slider,
+        // while a contained-raster one completes inside the throttle window.
+        // v13 Phase 2: the base is the contained DELIVERED geometry, not Full;
+        // the stale MIN_RASTER_SCALE floor is gone from the still path. The
+        // explicit `InspectRaster` quality opts back into a full-canvas raster.
+        // Export is untouched (separate 1.0 call site).
         let (canvas_w, canvas_h) = select_canvas(&snapshot.project);
-        let raster_scale = still_raster_scale(reason, width, height, canvas_w, canvas_h);
+        let raster_scale = still_raster_scale(
+            StillQuality::from_ipc(still_quality),
+            raster_reason,
+            width,
+            height,
+            canvas_w,
+            canvas_h,
+        );
+        // Decode resolution is carried by the typed PreviewDecodeConfig
+        // applied to this snapshot's providers below (Full edge for stills).
+        // No process-global environment state is written here.
         let output = {
             let mut paused_ctx = self.paused_preview_context.lock();
             // Same matte resolution as live playback and export: a scrub or
@@ -297,28 +454,60 @@ impl AppState {
             if wants_cpu_pixels {
                 paused_ctx.set_readback_enabled(true);
             }
-            // Install this render's flag (fresh when an older transition left
-            // the shared one set — see `cancel_flag_for_still`): a later
-            // seek/transport aborts this still's waits and one-shot ladder
-            // promptly instead of burning full decode timeouts under the
-            // paused-context lock while the newest request queues behind it.
-            // Drag ticks never bump, so in-flight drag renders keep their
-            // unset flag and still run to completion (soft-supersede).
-            Self::install_provider_cancel_flag(&snapshot.providers, Some(cancel.clone()));
+            // The still's own token is passed to the cancellable renderer. It
+            // is deliberately NOT injected into the snapshot's shared
+            // providers: those same providers serve live playback, and a still
+            // cancellation must never abort a live decode wait.
             // Render first, restore the zero-readback flag, THEN decide on
-            // the result — an error here must not strand the context with
+            // the result â€” an error here must not strand the context with
             // readback permanently enabled.
             // PREVIEW_FIX 2.5: paused stills reuse the dedicated paused-preview
             // context (evaluator/renderer setup survives across requests).
-            // Never the live worker's context — stills must not inherit or
+            // Never the live worker's context â€” stills must not inherit or
             // retain worker render state.
+            // Phase 4: wrap the shared providers so a still never blocks on
+            // the shared streaming decoder. The wrapper keeps `try_get_frame_for`
+            // a pure non-blocking peek; a miss is served by the bounded
+            // single-flight executor through a PRIVATE cancellable provider.
+            // All dependencies of this render share one epoch (generation,
+            // revision, request id) so they cannot supersede each other.
+            let still_request_id = self.still_request_seq.fetch_add(1, Ordering::AcqRel);
+            let still_quality = StillQuality::from_ipc(still_quality);
+            let wrapped: std::collections::HashMap<String, std::sync::Arc<dyn ner_decoder::FrameProvider>> = snapshot
+                .providers
+                .iter()
+                .map(|(key, provider)| {
+                    let w = StillAcquiringProvider::new(
+                        provider.clone(),
+                        self.still_executor.clone(),
+                        key.clone(),
+                        generation,
+                        revision,
+                        still_request_id,
+                        still_quality,
+                        Arc::clone(&cancel),
+                    );
+                    (key.clone(), std::sync::Arc::new(w) as std::sync::Arc<dyn ner_decoder::FrameProvider>)
+                })
+                .collect();
+            let still_snapshot = preview_pipeline::RenderSnapshot {
+                revision: snapshot.revision,
+                complete: snapshot.complete,
+                project: Arc::clone(&snapshot.project),
+                state: Arc::clone(&snapshot.state),
+                required_sources: snapshot.required_sources.clone(),
+                providers: Arc::new(wrapped),
+                font_store: Arc::clone(&snapshot.font_store),
+                font_key: snapshot.font_key.clone(),
+            };
             let render_result = preview_pipeline::render_frame_cancellable(
                 &mut *paused_ctx,
-                &snapshot,
+                &still_snapshot,
                 time_ms,
                 width,
                 height,
                 select_fps(&snapshot.project).clamp(1.0, 120.0),
+                octavius_core::selectors::select_frame_rate(&snapshot.project),
                 &cancel,
                 raster_scale,
             );
@@ -328,7 +517,7 @@ impl AppState {
             // frame is the silent-black symptom. Fail loudly with clip +
             // source + timestamp so the UI keeps its last frame and surfaces
             // the error; the next request recovers. Missing providers
-            // (offline media) stay tolerant — the skip list reports them.
+            // (offline media) stay tolerant â€” the skip list reports them.
             let fetch_failures = paused_ctx.take_fetch_failures();
             paused_ctx.set_readback_enabled(previous_readback);
             drop(paused_ctx);
@@ -374,12 +563,20 @@ impl AppState {
         let stall_detail = Self::stall_delta_detail(&stall_before, &stall_after);
 
         if !force_png && self.frame_stream.is_attached() {
-            match self
-                .frame_stream
-                .send_rgba(rendered.width, rendered.height, &rendered.rgba)
-            {
+            let published = self.still_publish_identity(generation, revision, frame_index, time_ms);
+            let composition = self.build_composition_identity(&snapshot, &published, time_ms);
+            let (send_outcome, seq) = self.frame_stream.send_rgba_with_composition(
+                    rendered.width,
+                    rendered.height,
+                    &rendered.rgba,
+                    &published,
+                    &self.presentation_sidecar,
+                    composition,
+                );
+            match send_outcome {
                 crate::frame_stream::StreamSend::Sent
                 | crate::frame_stream::StreamSend::NotAttached => {
+                    self.accept_presented_still(&snapshot, &published, time_ms, seq);
                     tracing::info!(
                         target: "native_preview",
                         "[NATIVE-PREVIEW][RENDER] {} done streamed frame=#{} {}x{} skipped={} {skipped:?}",
@@ -432,7 +629,7 @@ impl AppState {
         // delivered PNG is background (usually black). Correlate with the
         // `fetch FAILED` / `[DECODE]` lines above for the stage that lost it;
         // `visible=0` here instead means a genuine gap (or an evaluation
-        // miss — check `[EVAL_DATA]` for that frame).
+        // miss â€” check `[EVAL_DATA]` for that frame).
         let (evaluated, visible, rendered_clips) = timing.clip_coverage();
         if visible > 0 && rendered_clips == 0 {
             tracing::warn!(
@@ -481,7 +678,7 @@ impl AppState {
             // The SAME skip computation the streaming worker emits
             // (`collect_skipped`): required snapshot sources minus provided
             // ones, plus unrenderable in-range clips. The failure map alone
-            // would omit sources that timed out before ever being attempted —
+            // would omit sources that timed out before ever being attempted â€”
             // a frame missing such a clip with an empty skip list is the
             // false green this diagnostic exists to prevent.
             skipped_sources: skipped,

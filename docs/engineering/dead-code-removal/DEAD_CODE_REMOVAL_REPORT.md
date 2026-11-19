@@ -113,7 +113,7 @@ These are **used at export time** (the Rust exporter consumes them):
 **The 6 failing tests are the pre-existing baseline failures, untouched by this work:**
 `tests/audio-presets.test.ts` (1), `tests/audio-visualization-contract.test.ts` (4), `tests/frontend-conventions.test.ts` (1 — Tailwind `transition-all` in history dialogs). Baseline before this branch: **3844 pass / 6 fail**. The delta (-135 passing tests) is fully accounted for by the 31 deleted test files + slimmed mixed tests.
 
-**Not run:** `tauri build` (heavy). **Nothing has been committed** — the branch contains this work plus pre-existing uncommitted files (`.gitignore`, `tools/*.py`, `docs/splitFiles.md`, and `docs/*.md` + `apps/desktop/MANUAL_TEST_CHECKLIST.md` which are being edited by **another concurrent agent — not this one**). Do not commit blindly; split the tree first.
+**Not run:** `tauri build` (heavy). **Nothing has been committed** — the branch contains this work plus pre-existing uncommitted files (`.gitignore`, `tools/*.py`, `docs/engineering/splitFiles.md`, and `docs/*.md` + `apps/desktop/MANUAL_TEST_CHECKLIST.md` which are being edited by **another concurrent agent — not this one**). Do not commit blindly; split the tree first.
 
 ---
 
