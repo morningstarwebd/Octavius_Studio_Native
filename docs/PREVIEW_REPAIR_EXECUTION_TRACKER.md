@@ -145,3 +145,17 @@ These thresholds are provisional until the packaged GUI matrix (excluded) can co
 **Stale statements identified (to be updated as work proceeds):** the final execution report (§20) lists Phase 4 as deferred and Phase 5 as not started; this directive reopens that work. The "Phase 1 blocked" line in tracker §5 is superseded by the execution directive and this reconciliation.
 
 **Exact baseline commit:** `627a05fef84e6e09b775f741e1a3c29fb4f5f88b`.
+
+## 11. New-directive progress (2026-11-19)
+
+| Item | Status | Commit / doc |
+|---|---|---|
+| State reconciliation | DONE (baseline `627a05fef`; Phase 1/2 present & preserved) | tracker §10 |
+| Reproduce 4K live failure | DONE (0/150 hits at uncapped 3840px) | `live_coverage_4k` harness |
+| Live decoder window repair | IMPLEMENTED + VERIFIED | a2c8780b6 |
+| SW vs HW A/B | MEASURED (n=5), no policy change | benchmark history |
+| Phase 4 | DESIGN COMPLETE, implementation deferred | PREVIEW_PHASE4_CONCURRENCY_DESIGN.md |
+| Phase 5 | NOT STARTED (v13 design only) | — |
+| GPU Media upload | Secondary, post-fix NOT MEASURED | decision log |
+
+Final code commit: `a2c8780b6`. No push/PR/merge. Packaged GUI `SKIPPED_BY_USER_AUTHORIZATION`.

@@ -60,3 +60,18 @@ Reduction: 28x fewer raster bytes for the same delivered geometry. This is a det
 | Warm-up only (post first frame) | 105 / 105 | 100% | 0 new | — | 240 ms |
 
 Harness: `OCTAVIUS_AB_MEDIA=303976.mp4 OCTAVIUS_AB_DURATION_MS=6000 OCTAVIUS_AB_EDGE=3840 cargo test --manifest-path rust/export/Cargo.toml --release -p ner-decoder --test live_coverage_4k -- --ignored --nocapture`. The 45 misses are confined to the first 1.77 s cold spawn; no kill/respawn cycle occurred (restarts=1 = the single initial open). Physical presentation remains NOT MEASURED (GUI excluded).
+
+## 2026-11-19 — 4K software vs NVDEC A/B (release, n=5 cold-start)
+
+Identical 4K source (303976.mp4), 1920px edge, same seek positions/frame count/cold-warm conditions. Hardware opt-in via `OCTAVIUS_PREVIEW_HWACCEL=cuda`. `ab_4k_live_path` (40 frames) and `live_coverage_4k` (n=5 first-frame) run sequentially.
+
+| Metric | Software | CUDA | Verdict |
+|---|---:|---:|---|
+| Cold first-frame p50 (n=5) | 1,161,532 us | 1,044,405 us | CUDA ~10% faster |
+| Cold first-frame p95 (n=5) | 1,333,036 us | 1,121,839 us | CUDA ~16% faster |
+| Warm decode p50 (n=40) | 2,241 us | 2,441 us | CUDA slightly slower |
+| Cold decode p95 (n=40) | 1,677,279 us | 1,690,732 us | no reliable difference |
+| Composite p50 (n=40) | 46,413 us | 47,221 us | neutral |
+| Frames delivered | 40/40 | 40/40 | neutral |
+
+**Decision:** no default policy change. The cold-start benefit is modest (~10–16%), warm decode is neutral-to-slightly-worse, and the live path requires an HW→CPU download that the source documents can dominate the pipeline. Root-cause repair (1920 cap + forward coverage) already removed the 0-hit failure, so NVDEC is not needed to Fix the confirmed defect. Software stays default; `OCTAVIUS_PREVIEW_HWACCEL=cuda` remains an opt-in. CPU/GPU video-decode utilisation and process count were NOT MEASURED (external counter unavailable, GUI excluded); fallback frequency under stress NOT MEASURED.
