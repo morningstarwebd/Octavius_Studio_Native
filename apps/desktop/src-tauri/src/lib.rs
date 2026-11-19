@@ -71,7 +71,7 @@ use octavius_app::changed_slices;
 use octavius_app::dispatch::Store;
 use octavius_app::export_manager::{ExportJob, ExportManager};
 use octavius_app::media_ops::{
-    file_size_bytes, import_media_file, import_media_file_as,
+    file_size_bytes,
     import_media_file_with_provenance, kind_for_extension, media_rows, mime_for_extension,
 };
 use octavius_app::persistence_ops;

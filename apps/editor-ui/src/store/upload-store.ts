@@ -1134,23 +1134,17 @@ export async function handleFileUpload(files: File[]): Promise<UploadReport> {
         // FAST PATH: In Tauri desktop mode, if the file has an on-disk path,
         // import directly via the native backend. Bypasses 1MB chunking and Base64 IPC entirely!
         if (isNativeShell() && typeof directPath === "string" && directPath.length > 0) {
-          try {
-            const { nativeMediaClient } = await import(
-              "@/features/editor/bridge/native-media-client"
-            );
-            imported = await nativeMediaClient.importMedia(directPath);
-          } catch (e) {
-            console.warn("[handleFileUpload] Direct native import failed, trying fallback stream", e);
-          }
-        }
-
-        // FALLBACK: Off-shell or where direct filesystem path is unavailable, stream chunks.
-        if (!imported) {
+          const { nativeMediaClient } = await import(
+            "@/features/editor/bridge/native-media-client"
+          );
+          imported = await nativeMediaClient.importMedia(directPath);
+        } else {
           const { streamFileToNativeStorage } = await import(
             "@/features/editor/bridge/native-ingest"
           );
           imported = await streamFileToNativeStorage(file, file.name);
         }
+        if (!imported) throw new Error("The desktop media importer is unavailable");
 
         // The native import is what registers the media row in the
         // authoritative store, so its id is the one identity both stores agree

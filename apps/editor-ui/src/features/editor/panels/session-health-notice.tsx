@@ -91,8 +91,8 @@ export const SessionHealthNotice: React.FC = () => {
 				</span>
 			) : reason === "starved" ? (
 				<span>
-					<b className="font-semibold">Audio stopped.</b> The mix couldn&rsquo;t keep up ({underruns}{" "}
-					underrun{underruns === 1 ? "" : "s"} — effects too heavy to re-render).
+					<b className="font-semibold">Audio stopped.</b> The audio buffer ran out ({underruns}{" "}
+					missing audio frame{underruns === 1 ? "" : "s"}).
 					<button
 						type="button"
 						disabled={resuming}
@@ -102,7 +102,7 @@ export const SessionHealthNotice: React.FC = () => {
 								// Resume both legs — playback means video + audio, like the
 								// transport bar and every other entry path.
 								void driveNativeTransport({ type: "play" });
-								await driveNativeAudio({ type: "play" });
+								await driveNativeAudio({ type: "play", recover: true });
 							} finally {
 								setResuming(false);
 							}

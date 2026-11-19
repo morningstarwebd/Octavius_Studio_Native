@@ -25,6 +25,7 @@ import {
 
 /** IPC-friendly chunk size: ~1.3 MB of base64 per call. */
 export const NATIVE_INGEST_CHUNK_BYTES = 1024 * 1024;
+export const MAX_NATIVE_BLOB_BYTES = 2 * 1024 * 1024 * 1024;
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
 	const bytes = new Uint8Array(buffer);
@@ -47,6 +48,9 @@ export async function streamFileToNativeStorage(
 	onProgress?: (fraction: number) => void,
 	client: NativeMediaClient = nativeMediaClient,
 ): Promise<NativeImportResult> {
+	if (source.size > MAX_NATIVE_BLOB_BYTES) {
+		throw new Error("Use Import media in the desktop app for files larger than 2 GiB");
+	}
 	// [media-debug] import diagnosis: trace the bytes shell-side and back.
 	console.debug("[media-debug] ingest start", {
 		fileName,

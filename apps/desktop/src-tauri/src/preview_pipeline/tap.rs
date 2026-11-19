@@ -15,6 +15,7 @@ use super::*;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TappedFrame {
     pub sequence: u64,
+    pub frame_index: u64,
     pub timestamp_us: i64,
     pub generation: u64,
     pub revision: u64,
@@ -25,6 +26,7 @@ pub struct TappedFrame {
     pub height: u32,
     pub stride: u32,
     pub rgba: Vec<u8>,
+    pub complete: bool,
 }
 
 /// Non-destructive tap on the newest DELIVERED preview frame.
@@ -84,6 +86,7 @@ impl LastFrameTap {
         };
         *self.inner.lock() = Some(Arc::new(TappedFrame {
             sequence: descriptor.sequence(),
+            frame_index: descriptor.frame_index(),
             timestamp_us: descriptor.timestamp_us(),
             generation: descriptor.generation(),
             revision: descriptor.revision(),
@@ -93,12 +96,34 @@ impl LastFrameTap {
             height,
             stride: tight_stride,
             rgba,
+            complete: frame.skipped_sources.is_empty(),
         }));
     }
 
     /// Cheapest consistent snapshot: one `Arc` clone under one lock hold.
     pub fn snapshot(&self) -> Option<Arc<TappedFrame>> {
         self.inner.lock().clone()
+    }
+
+    /// Reuse the already-delivered image when Pause lands on its frame.
+    /// The transport and the still request each advance the generation once.
+    pub fn frame_for_pause(
+        &self,
+        still: &crate::preview_identity::FramePublishIdentity,
+        width: u32,
+        height: u32,
+    ) -> Option<Arc<TappedFrame>> {
+        self.snapshot().filter(|frame| {
+            frame.context_kind == crate::preview_identity::PreviewContextKind::Live.as_u32()
+                && frame.context_id == still.context_id
+                && frame.generation.checked_add(2) == Some(still.generation)
+                && frame.revision == still.revision
+                && frame.frame_index == still.frame_index
+                && frame.width == width
+                && frame.height == height
+                && frame.complete
+                && frame.rgba.len() == (width as usize) * (height as usize) * 4
+        })
     }
 }
 

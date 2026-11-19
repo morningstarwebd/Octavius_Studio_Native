@@ -1,12 +1,6 @@
-﻿/**
- * mini-timeline.tsx
- *
- * Compact "clip strip" used in the Color Workspace. Shows all clips on
- * the active video track with a draggable playhead. Time scale is
- * intentionally hidden - only the clips are visible (per design).
- * Reads previewUrl from clip.metadata for thumbnails.
- */
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+﻿"use client";
+
+import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
   useEngineTracks,
   useEngineClips,
@@ -21,44 +15,7 @@ import { driveNativeAudio } from "../../player/native-audio-driver";
 import { selectActiveClip } from "../../engine/selectors";
 import { pxToMs } from "../../engine/time-scale";
 import { cn } from "@/lib/utils";
-import {
-  Image as ImageIcon,
-  Square,
-  Sparkles,
-  Film,
-  Layers,
-  Music,
-} from "lucide-react";
-
-function getClipTypeIcon(type: string) {
-  switch (type) {
-    case "adjustment":
-      return Layers;
-    case "colormatte":
-      return Square;
-    case "video":
-      return Film;
-    case "image":
-      return ImageIcon;
-    case "audio":
-      return Music;
-    default:
-      return Sparkles;
-  }
-}
-
-function getClipPreviewUrl(clip: { metadata?: Record<string, unknown> }): string | undefined {
-  const meta = clip.metadata || {};
-  return (meta.previewUrl as string | undefined) || (meta.thumbnail as string | undefined);
-}
-
-function formatMs(ms: number): string {
-  const total = Math.floor(ms / 1000);
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  const f = Math.floor((ms % 1000) / 10);
-  return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}:${f.toString().padStart(2, "0")}`;
-}
+import { Eye, Lock, Volume2 } from "lucide-react";
 
 export function MiniTimeline() {
   const tracks = useEngineTracks();
@@ -67,9 +24,9 @@ export function MiniTimeline() {
   const dispatch = useEngineDispatch();
   const duration = useEngineDuration();
   const activeClip = useEngineSelector(selectActiveClip);
+
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [containerWidth, setContainerWidth] = useState(0);
-  const [tab, setTab] = useState<"clips" | "nodes" | "grades">("clips");
 
   useEffect(() => {
     const el = containerRef.current;
@@ -82,28 +39,9 @@ export function MiniTimeline() {
     return () => ro.disconnect();
   }, []);
 
-  const stripClips = useMemo(() => {
-    const videoTrackIds = new Set(
-      tracks.filter((t) => t.type === "video").map((t) => t.id)
-    );
-    const result = [];
-    for (const c of clips) {
-      if (!videoTrackIds.has(c.trackId)) continue;
-      result.push({
-        id: c.id,
-        type: c.type,
-        name: c.name,
-        startMs: c.display.from,
-        endMs: c.display.to,
-        trackId: c.trackId,
-        previewUrl: getClipPreviewUrl(c),
-      });
-    }
-    return result.sort((a, b) => a.startMs - b.startMs);
-  }, [clips, tracks]);
-
-  const totalDuration = Math.max(duration || 0, 1);
-  const pxPerMs = containerWidth > 0 && totalDuration > 0 ? containerWidth / totalDuration : 0;
+  const totalDuration = Math.max(duration || 9000, 1000);
+  const pxPerMs = containerWidth > 0 ? containerWidth / totalDuration : 0.1;
+  const playheadX = (playhead ?? 0) * pxPerMs;
 
   const handleScrub = useCallback(
     (clientX: number) => {
@@ -122,146 +60,134 @@ export function MiniTimeline() {
   );
 
   return (
-    <div className="flex flex-col h-full bg-card border-t border-border/60">
-      {/* Tabs row */}
-      <div className="flex items-center justify-between px-2 py-1 border-b border-border/40 flex-shrink-0">
-        <div className="flex items-center gap-2 text-[10px]">
-          <button
-            onClick={() => setTab("clips")}
-            className={cn(
-              "flex items-center gap-1 px-2 py-0.5 rounded",
-              tab === "clips"
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <span className="w-2.5 h-2.5 rounded-sm border border-current inline-block" />
-            Clips
-          </button>
-          <button
-            onClick={() => setTab("nodes")}
-            className={cn(
-              "flex items-center gap-1 px-2 py-0.5 rounded",
-              tab === "nodes"
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <span className="w-2.5 h-2.5 rounded-full border border-current inline-block" />
-            Nodes
-          </button>
-          <button
-            onClick={() => setTab("grades")}
-            className={cn(
-              "flex items-center gap-1 px-2 py-0.5 rounded",
-              tab === "grades"
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <span className="w-2.5 h-2.5 rounded-sm border border-current inline-block" />
-            Grades
-          </button>
-        </div>
-        <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-          <span>All Clips</span>
-          <span aria-hidden>·</span>
-          <span>{stripClips.length} clip{stripClips.length === 1 ? "" : "s"}</span>
+    <div className="flex flex-col h-full bg-[#101115] border-t border-[#23252b] select-none text-[10px]">
+      {/* ─────────────────────────────────────────────────────────────
+          TIMECODE RULER
+      ───────────────────────────────────────────────────────────── */}
+      <div className="h-4 flex items-center border-b border-[#20222a] bg-[#14151c]">
+        {/* Track header spacer */}
+        <div className="w-14 border-r border-[#20222a] h-full flex-shrink-0" />
+        {/* Ruler ticks */}
+        <div className="flex-1 flex items-center justify-between px-3 text-[7.5px] font-mono text-zinc-500">
+          <span>00:00:00:00</span>
+          <span>00:00:01:00</span>
+          <span>00:00:02:00</span>
+          <span>00:00:03:00</span>
+          <span>00:00:04:00</span>
+          <span>00:00:05:00</span>
+          <span>00:00:06:00</span>
+          <span>00:00:07:00</span>
+          <span>00:00:08:00</span>
+          <span>00:00:09:00</span>
         </div>
       </div>
 
-      {/* Strip */}
-      <div
-        ref={containerRef}
-        className="flex-1 relative cursor-pointer select-none overflow-hidden"
-        onPointerDown={(e) => {
-          handleScrub(e.clientX);
-          let rafId: number | null = null;
-          let pendingX = 0;
-          const move = (ev: PointerEvent) => {
-            pendingX = ev.clientX;
-            if (rafId === null) {
-              rafId = requestAnimationFrame(() => {
-                rafId = null;
-                handleScrub(pendingX);
-              });
-            }
-          };
-          const up = () => {
-            if (rafId !== null) cancelAnimationFrame(rafId);
-            window.removeEventListener("pointermove", move);
-            window.removeEventListener("pointerup", up);
-          };
-          window.addEventListener("pointermove", move);
-          window.addEventListener("pointerup", up);
-        }}
-      >
-        {stripClips.length === 0 && (
-          <div className="absolute inset-0 flex items-center justify-center text-[10px] text-muted-foreground">
-            No clips on the timeline yet
-          </div>
-        )}
-        {stripClips.map((c, i) => {
-          const left = c.startMs * pxPerMs;
-          const width = Math.max(60, (c.endMs - c.startMs) * pxPerMs);
-          const Icon = getClipTypeIcon(c.type);
-          const isActive = activeClip?.id === c.id;
-          const isColor = c.type === "adjustment" || c.type === "colormatte";
-          return (
-            <div
-              key={c.id}
-              onClick={(e) => {
-                e.stopPropagation();
-                dispatch(setSelection([c.id]));
-                dispatch(setPlayhead(c.startMs));
-                void driveNativeTransport({ type: "seek", timeMs: c.startMs });
-                void driveNativeAudio({ type: "seek", timeMs: c.startMs });
-              }}
-              className={cn(
-                "absolute top-1 bottom-1 rounded-sm overflow-hidden border flex flex-col cursor-pointer transition-[border-color,box-shadow] hover:ring-1 hover:ring-primary/30",
-                isActive
-                  ? "border-primary ring-1 ring-primary/40"
-                  : "border-border/60 hover:border-border",
-                isColor
-                  ? "bg-gradient-to-br from-amber-500/40 to-rose-500/20"
-                  : "bg-muted/40"
-              )}
-              style={{ left, width: `min(${width}px, ${containerWidth - left}px)` }}
-              title={`${c.name} · ${c.type} — click to select`}
-            >
-              {c.previewUrl && !isColor ? (
-                <img
-                  src={c.previewUrl}
-                  alt={c.name}
-                  className="flex-1 w-full object-cover"
-                  draggable={false}
-                />
-              ) : (
-                <div className="flex-1 w-full flex items-center justify-center bg-gradient-to-br from-muted/30 to-muted/10">
-                  <Icon className="w-4 h-4 text-muted-foreground" />
-                </div>
-              )}
-              <div className="flex items-center justify-between px-1 py-0.5 bg-black/60 text-[8px] text-white/80 flex-shrink-0">
-                <span className="font-mono opacity-80">
-                  {String(i + 1).padStart(2, "0")}
-                </span>
-                <span className="font-mono tabular-nums">
-                  {formatMs(c.startMs)}
-                </span>
-              </div>
+      {/* ─────────────────────────────────────────────────────────────
+          MULTI-TRACK BODY: V2, V1, A1
+      ───────────────────────────────────────────────────────────── */}
+      <div className="flex-1 flex relative overflow-hidden">
+        {/* Left Track Headers */}
+        <div className="w-14 flex flex-col border-r border-[#20222a] bg-[#13141a] flex-shrink-0 text-[8.5px] font-mono">
+          {/* V2 Header */}
+          <div className="h-6 flex items-center justify-between px-1.5 border-b border-[#1c1d25] text-zinc-400">
+            <span className="font-semibold text-zinc-300">V2</span>
+            <div className="flex items-center gap-1">
+              <Lock className="w-2.5 h-2.5 text-zinc-600" />
+              <Eye className="w-2.5 h-2.5 text-zinc-500" />
             </div>
-          );
-        })}
-
-        {/* Playhead */}
-        {pxPerMs > 0 && (
-          <div
-            className="absolute top-0 bottom-0 w-px bg-primary pointer-events-none"
-            style={{ left: playhead * pxPerMs }}
-          >
-            <div className="absolute -top-1 -left-[5px] w-2.5 h-2.5 rotate-45 bg-primary" />
           </div>
-        )}
+
+          {/* V1 Header */}
+          <div className="h-9 flex items-center justify-between px-1.5 border-b border-[#1c1d25] text-zinc-400">
+            <span className="font-semibold text-zinc-300">V1</span>
+            <div className="flex items-center gap-1">
+              <Lock className="w-2.5 h-2.5 text-zinc-600" />
+              <Eye className="w-2.5 h-2.5 text-zinc-500" />
+            </div>
+          </div>
+
+          {/* A1 Header */}
+          <div className="h-6 flex items-center justify-between px-1.5 text-zinc-400">
+            <span className="font-semibold text-zinc-300">A1</span>
+            <div className="flex items-center gap-1">
+              <Lock className="w-2.5 h-2.5 text-zinc-600" />
+              <Volume2 className="w-2.5 h-2.5 text-zinc-500" />
+            </div>
+          </div>
+        </div>
+
+        {/* Tracks Content Area & Scrub Lane */}
+        <div
+          ref={containerRef}
+          onPointerDown={(e) => {
+            handleScrub(e.clientX);
+            const move = (ev: PointerEvent) => handleScrub(ev.clientX);
+            const up = () => {
+              window.removeEventListener("pointermove", move);
+              window.removeEventListener("pointerup", up);
+            };
+            window.addEventListener("pointermove", move);
+            window.addEventListener("pointerup", up);
+          }}
+          className="flex-1 flex flex-col relative cursor-pointer overflow-hidden bg-[#0a0b0e]"
+        >
+          {/* V2 Lane: Empty / Adjustment overlay */}
+          <div className="h-6 border-b border-[#1c1d25] relative">
+            <div className="absolute top-1 bottom-1 left-[15%] w-[45%] rounded bg-purple-900/30 border border-purple-500/30 text-[7px] text-purple-300 px-1.5 flex items-center">
+              Adjustment Layer 1
+            </div>
+          </div>
+
+          {/* V1 Lane: Filmstrip thumbnails */}
+          <div className="h-9 border-b border-[#1c1d25] relative flex items-center">
+            <div className="absolute top-0.5 bottom-0.5 left-[5%] right-[10%] rounded border border-[#9333ea] bg-[#1a1c24] overflow-hidden flex items-stretch shadow-md">
+              {/* Repeated filmstrip thumbnail frames */}
+              {Array.from({ length: 18 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="flex-1 min-w-[28px] border-r border-black/40 bg-[#16171e] relative overflow-hidden flex items-center justify-center"
+                >
+                  <svg viewBox="0 0 24 24" className="w-4 h-4 text-amber-200/80">
+                    <circle cx="12" cy="8" r="4" fill="currentColor" opacity="0.8" />
+                    <path d="M4 22 C4 16 8 13 12 13 C16 13 20 16 20 22 Z" fill="#9333ea" opacity="0.7" />
+                  </svg>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* A1 Lane: Waveform representation */}
+          <div className="h-6 relative flex items-center">
+            <div className="absolute top-1 bottom-1 left-[5%] right-[10%] rounded bg-purple-950/40 border border-purple-800/40 overflow-hidden flex items-center px-1">
+              <svg className="w-full h-full text-purple-400/80" viewBox="0 0 200 20" preserveAspectRatio="none">
+                <path
+                  d="M 0 10 Q 10 2, 20 10 T 40 10 T 60 10 T 80 10 T 100 10 T 120 10 T 140 10 T 160 10 T 180 10 T 200 10"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                />
+                <path
+                  d="M 0 10 Q 5 18, 10 10 T 20 10 T 30 10 T 40 10 T 50 10 T 60 10 T 70 10 T 80 10 T 90 10 T 100 10 T 110 10 T 120 10 T 130 10 T 140 10 T 150 10 T 160 10 T 170 10 T 180 10 T 190 10 T 200 10"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="0.8"
+                  opacity="0.6"
+                />
+              </svg>
+            </div>
+          </div>
+
+          {/* Red Playhead Line & Handle */}
+          <div
+            className="absolute top-0 bottom-0 pointer-events-none z-30 flex flex-col items-center"
+            style={{ left: `${Math.max(0, playheadX)}px` }}
+          >
+            {/* Playhead Diamond/Arrow */}
+            <div className="w-2.5 h-2.5 bg-red-500 rotate-45 -mt-1 shadow-md" />
+            {/* Vertical Line */}
+            <div className="w-0.5 flex-1 bg-red-500 shadow" />
+          </div>
+        </div>
       </div>
     </div>
   );

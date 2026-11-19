@@ -77,7 +77,7 @@ function bannerFor(state: Exclude<PreviewSurfaceState, "live">): string {
 		case "waiting":
 			return nativePreviewStreamState() === "failed"
 				? "Native preview stream failed — see the execution readout"
-				: "Waiting for the first frame…";
+				: "Buffering preview…";
 	}
 }
 

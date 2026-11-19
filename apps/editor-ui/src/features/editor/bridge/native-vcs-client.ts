@@ -446,8 +446,16 @@ export class NativeVcsClient {
   }
 
   async triggerRecoverySnapshot(): Promise<boolean> {
-    const res = invokeNative<boolean>("octavius_vcs_trigger_recovery_snapshot");
-    return res ? (await res) ?? false : false;
+    try {
+      const res = invokeNative<boolean>(
+        "octavius_vcs_trigger_recovery_snapshot",
+        undefined,
+        { timeoutMs: 15_000 }
+      );
+      return res ? (await res) ?? false : false;
+    } catch {
+      return false;
+    }
   }
 }
 

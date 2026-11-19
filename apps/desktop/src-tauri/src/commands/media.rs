@@ -235,6 +235,7 @@ pub(crate) fn project_ingest_source_timed(
 /// Probe + register an already-stored file through the normal import path
 /// and project the IPC result. Shared by file import and blob finish: both
 /// end with the identical transactional `ADD_MEDIA_ASSET`.
+#[allow(dead_code)]
 pub(crate) fn import_stored_media(
     state: &AppState,
     stored: &octavius_app::asset_store::StoredAsset,
@@ -278,40 +279,37 @@ fn import_stored_media_as_timed(
     original_name: Option<&str>,
     perf_ctx: Option<ImportPerfCtx>,
 ) -> Result<ImportResult, String> {
-    let ext = stored
-        .path
+    let cancel = || state.import_cancel.load(Ordering::Acquire);
+    let (prepared, timing) = octavius_app::media_ops::prepare_import_with_provenance_timed(
+        &stored.path,
+        None,
+        Some(stored.hash.clone()),
+        Some(&cancel),
+    )
+    .map_err(|e| format!("{e:#}"))?;
+    register_prepared_media(state, prepared, original_name, perf_ctx, timing.probe_us, None)
+}
+
+fn register_prepared_media(
+    state: &AppState,
+    prepared: octavius_app::media_ops::PreparedMediaImport,
+    original_name: Option<&str>,
+    perf_ctx: Option<ImportPerfCtx>,
+    probe_us: u64,
+    expected_project: Option<&str>,
+) -> Result<ImportResult, String> {
+    let ext = prepared.path
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    // Heavy, store-free: probe with the ingest hash (a failed probe
-    // registers NOTHING — transactional).
-    let (prepared, probe_us) = {
-        let cancel = || state.import_cancel.load(Ordering::Acquire);
-        if perf_ctx.is_some() {
-            let (p, t) = octavius_app::media_ops::prepare_import_with_provenance_timed(
-                &stored.path,
-                None,
-                Some(stored.hash.clone()),
-                Some(&cancel),
-            )
-            .map_err(|e| format!("{e:#}"))?;
-            (p, t.probe_us)
-        } else {
-            let p = octavius_app::media_ops::prepare_import_with_provenance(
-                &stored.path,
-                None,
-                Some(stored.hash.clone()),
-                Some(&cancel),
-            )
-            .map_err(|e| format!("{e:#}"))?;
-            (p, 0)
-        }
-    };
     // Cheap: reducer dispatch (+ display-name rename) under the lock.
     let (imported, commit_us) = {
         let commit_t0 = std::time::Instant::now();
         let mut store = state.store.lock();
+        if expected_project.is_some_and(|id| id != store.project.id.as_str()) {
+            return Err("The active project changed during video import".into());
+        }
         let imported = octavius_app::media_ops::commit_import_as(&mut store, prepared, original_name)
             .map_err(|e| format!("{e:#}"))?;
         (imported, commit_t0.elapsed().as_micros() as u64)
@@ -363,6 +361,30 @@ fn import_stored_media_as_timed(
     })
 }
 
+fn is_large_video(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| octavius_media::class_for_extension(ext) == octavius_media::MediaClass::Video)
+        && path.metadata().is_ok_and(|meta| meta.is_file() && meta.len() >= MAX_BLOB_UPLOAD_BYTES)
+}
+
+/// Grant the Source Monitor access to the exact file previously registered in
+/// the project. The editor can decode linked media natively without this scope.
+pub(crate) fn allow_linked_video_sources(app: &tauri::AppHandle, project: &octavius_core::model::Project) {
+    let scope = app.asset_protocol_scope();
+    for path in project.media_assets.iter().filter_map(|asset| {
+        (asset.kind == "video")
+            .then_some(asset.native_path.as_deref())
+            .flatten()
+            .map(Path::new)
+            .filter(|path| path.is_absolute() && is_large_video(path))
+    }) {
+        if let Err(error) = scope.allow_file(path) {
+            tracing::warn!(%error, "could not allow a linked video for source preview");
+        }
+    }
+}
+
 /// Import a media file into the project's media library.
 ///
 /// Phase 0: the picked file is FIRST copied into project-owned storage
@@ -385,6 +407,8 @@ pub(crate) async fn octavius_import_media(
         .map(str::to_string);
     tauri::async_runtime::spawn_blocking(move || -> Result<ImportResult, String> {
         let state = app.state::<AppState>();
+        let source = Path::new(&path);
+        let project_id = state.store.lock().project.id.clone();
         let total_t0 = std::time::Instant::now();
         // Contention probe: a failed try_lock means a thumbnail/blob/audio job
         // (or another import) already holds the global media slot.
@@ -393,7 +417,24 @@ pub(crate) async fn octavius_import_media(
         let _slot = state.import_slot.lock();
         let slot_wait_us = slot_t0.elapsed().as_micros() as u64;
         state.import_cancel.store(false, Ordering::Release);
-        let (stored, ingest) = project_ingest_source_timed(&state, Path::new(&path))?;
+        if is_large_video(source) {
+            let source = std::path::absolute(source).map_err(|e| e.to_string())?;
+            let cancel = || state.import_cancel.load(Ordering::Acquire);
+            let (prepared, timing) = octavius_app::media_ops::prepare_linked_video_import(&source, Some(&cancel))
+                .map_err(|e| format!("{e:#}"))?;
+            app.asset_protocol_scope().allow_file(&source).map_err(|e| e.to_string())?;
+            let ctx = ImportPerfCtx {
+                ingest: octavius_app::asset_store::IngestTiming {
+                    bytes: prepared.size_bytes,
+                    ..Default::default()
+                },
+                slot_wait_us,
+                under_contention,
+                total_t0,
+            };
+            return register_prepared_media(&state, prepared, original_name.as_deref(), Some(ctx), timing.probe_us, Some(&project_id));
+        }
+        let (stored, ingest) = project_ingest_source_timed(&state, source)?;
         let ctx = ImportPerfCtx {
             ingest,
             slot_wait_us,

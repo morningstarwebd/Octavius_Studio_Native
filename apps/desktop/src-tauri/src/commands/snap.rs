@@ -35,7 +35,6 @@
 //! hot path (programmatic gestures, future shell-native drag), validated
 //! by `src/tests/snap_session_tests.rs`.
 
-use crate::*;
 use octavius_app::timeline_ops::snapping::SnapEngine;
 use octavius_core::commands::TrimEdge;
 use octavius_core::model::Clip;

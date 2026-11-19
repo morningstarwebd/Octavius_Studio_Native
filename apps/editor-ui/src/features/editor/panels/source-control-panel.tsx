@@ -32,7 +32,7 @@ import {
 	VolumeX,
 } from "lucide-react";
 import { nanoid } from "nanoid";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePanelSelection } from "../editor";
 
 const DEFAULT_FPS = 30;
@@ -51,6 +51,17 @@ function sourceTextField(value: unknown): string | null {
 
 function sourceNumberField(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function formatTimecode(frame: number, fps: number) {
+	const timecodeFps = Math.max(1, Math.round(fps));
+	const seconds = Math.floor(frame / timecodeFps);
+	return [
+		Math.floor(seconds / 3600),
+		Math.floor((seconds % 3600) / 60),
+		seconds % 60,
+		frame % timecodeFps,
+	].map((field) => String(field).padStart(2, "0")).join(":");
 }
 
 // [media-debug] source-panel diagnosis: one log shape for every media-element
@@ -88,34 +99,18 @@ function logMediaElementState(tag: string, event: string, el: HTMLMediaElement |
 
 export default function SourceControlPanel() {
 	const { selectedPanel } = usePanelSelection();
-	const videoRef = useRef<HTMLVideoElement>(null);
-	const scrubberRef = useRef<HTMLDivElement>(null);
-	const [playing, setPlaying] = useState(false);
-	// The <video> element is the single authority for playback state; React
-	// only mirrors it for rendering. (The old mirror was hand-maintained across
-	// togglePlay/handleEnded/… and drifted — a dead click where the UI showed
-	// "Pause" while the element was already paused.)
-	// Deps intentionally empty: the <video> element identity is stable and the
-	// subscription covers every src change. eslint suppressed for the same reason.
-	// eslint-disable-next-line react-hooks/exhaustive-deps
-	useEffect(() => {
-		const v = videoRef.current;
-		if (!v) return;
-		const onPlay = () => setPlaying(true);
-		const onPause = () => setPlaying(false);
-		const onEnded = () => setPlaying(false);
-		v.addEventListener("play", onPlay);
-		v.addEventListener("pause", onPause);
-		v.addEventListener("ended", onEnded);
-		return () => {
-			v.removeEventListener("play", onPlay);
-			v.removeEventListener("pause", onPause);
-			v.removeEventListener("ended", onEnded);
-		};
-		// eslint-disable-next-line react-hooks/exhaustive-deps
+	const mediaRef = useRef<HTMLMediaElement | null>(null);
+	const setMediaElement = useCallback((element: HTMLMediaElement | null) => {
+		mediaRef.current = element;
 	}, []);
+	const scrubberRef = useRef<HTMLDivElement>(null);
+	const playheadRef = useRef<HTMLDivElement>(null);
+	const timecodeRef = useRef<HTMLSpanElement>(null);
+	const frameCounterRef = useRef<HTMLSpanElement>(null);
+	const displayedFrameRef = useRef(-1);
+	const [playing, setPlaying] = useState(false);
 	const [duration, setDuration] = useState(0);
-	const [currentFrame, setCurrentFrame] = useState(0);
+	const [sourceFps, setSourceFps] = useState(DEFAULT_FPS);
 	const [inFrame, setInFrame] = useState<number | null>(null);
 	const [outFrame, setOutFrame] = useState<number | null>(null);
 	const [sourceSrc, setSourceSrc] = useState<string | null>(null);
@@ -132,77 +127,66 @@ export default function SourceControlPanel() {
 		height: number;
 	} | null>(null);
 	const [muted, setMuted] = useState(false);
-	const animFrameRef = useRef<number | null>(null);
 
-	const totalFrames = Math.floor(duration * DEFAULT_FPS);
+	const totalFrames = Math.floor(duration * sourceFps);
 	const inFrameClamped =
 		inFrame !== null ? Math.min(inFrame, totalFrames) : null;
 	const outFrameClamped =
 		outFrame !== null ? Math.min(outFrame, totalFrames) : null;
 	const hasSource = !!sourceSrc && totalFrames > 0;
 
-	const handleLoadedMetadata = useCallback(() => {
-		if (videoRef.current) {
-			setDuration(videoRef.current.duration);
-			// Store video dimensions for clip
-			if (videoRef.current.videoWidth) {
-				setVideoDimensions({
-					width: videoRef.current.videoWidth,
-					height: videoRef.current.videoHeight,
-				});
-			}
+	const handleLoadedMetadata = useCallback((element: HTMLMediaElement) => {
+		if (Number.isFinite(element.duration)) setDuration(element.duration);
+		if (element instanceof HTMLVideoElement && element.videoWidth > 0) {
+			setVideoDimensions({ width: element.videoWidth, height: element.videoHeight });
 		}
 	}, []);
 
-	const syncFrameFromVideo = useCallback(() => {
-		if (!videoRef.current) return;
-		const t = videoRef.current.currentTime;
-		const frame = Math.floor(t * DEFAULT_FPS);
-		setCurrentFrame(frame);
+	const showFrameAt = useCallback((time: number) => {
+		if (!hasSource) return;
+		const frame = Math.min(totalFrames, Math.floor(time * sourceFps + 1e-7));
+		if (displayedFrameRef.current === frame) return;
+		displayedFrameRef.current = frame;
+		// Position changes affect only the two labels and the scrubber layer.
+		if (playheadRef.current) playheadRef.current.style.transform = `translateX(${frame / totalFrames * 100}%)`;
+		if (timecodeRef.current) timecodeRef.current.textContent = formatTimecode(frame, sourceFps);
+		if (frameCounterRef.current) frameCounterRef.current.textContent = `Frame ${frame} / ${totalFrames}`;
+	}, [hasSource, sourceFps, totalFrames]);
 
-		if (
-			inFrameClamped !== null &&
-			outFrameClamped !== null &&
-			frame >= outFrameClamped
-		) {
-			videoRef.current.currentTime = inFrameClamped / DEFAULT_FPS;
-			setCurrentFrame(inFrameClamped);
-		}
-	}, [inFrameClamped, outFrameClamped]);
+	useLayoutEffect(() => {
+		displayedFrameRef.current = -1;
+		showFrameAt(mediaRef.current?.currentTime ?? 0);
+	}, [sourceSrc, showFrameAt]);
 
-	const startPlaybackLoop = useCallback(() => {
-		if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-		const loop = () => {
-			syncFrameFromVideo();
-			if (videoRef.current && !videoRef.current.paused) {
-				animFrameRef.current = requestAnimationFrame(loop);
-			}
-		};
-		animFrameRef.current = requestAnimationFrame(loop);
-	}, [syncFrameFromVideo]);
-
-	const stopPlaybackLoop = useCallback(() => {
-		if (animFrameRef.current) {
-			cancelAnimationFrame(animFrameRef.current);
-			animFrameRef.current = null;
-		}
-	}, []);
+	const syncMediaPosition = useCallback((element: HTMLMediaElement) => {
+		showFrameAt(element.currentTime);
+	}, [showFrameAt]);
 
 	useEffect(() => {
-		return () => stopPlaybackLoop();
-	}, [stopPlaybackLoop]);
+		if (!playing) return;
+		const element = mediaRef.current;
+		if (!element) return;
+		let frameRequest: number;
+		const tick = () => {
+			if (element !== mediaRef.current || element.paused || element.ended) return;
+			if (inFrameClamped !== null && outFrameClamped !== null &&
+				inFrameClamped < outFrameClamped && element.currentTime >= outFrameClamped / sourceFps) {
+				element.currentTime = inFrameClamped / sourceFps;
+			}
+			syncMediaPosition(element);
+			frameRequest = requestAnimationFrame(tick);
+		};
+		frameRequest = requestAnimationFrame(tick);
+		return () => cancelAnimationFrame(frameRequest);
+	}, [playing, inFrameClamped, outFrameClamped, sourceFps, syncMediaPosition]);
 
 	const toggleMute = useCallback(() => {
-		const el = videoRef.current;
+		const el = mediaRef.current;
 		if (!el) return;
 		const next = !el.muted;
 		el.muted = next;
 		setMuted(next);
 	}, []);
-
-	useEffect(() => {
-		if (videoRef.current) videoRef.current.muted = muted;
-	}, [sourceSrc, muted]);
 
 	// [media-debug] source-panel diagnosis: every source change, with identity.
 	useEffect(() => {
@@ -218,72 +202,65 @@ export default function SourceControlPanel() {
 		});
 	}, [sourceSrc, sourceName, sourceAssetId, sourceNativePath, sourceMediaType, sourceType, duration]);
 
-	const handleEnded = useCallback(() => {
-		if (inFrameClamped !== null && outFrameClamped !== null) {
-			if (videoRef.current) {
-				videoRef.current.currentTime = inFrameClamped / DEFAULT_FPS;
-				setCurrentFrame(inFrameClamped);
-				videoRef.current.play();
-				startPlaybackLoop();
+	const playMedia = useCallback((element: HTMLMediaElement) => {
+		void element.play().catch((error) => {
+			// Rapid Pause/source changes legitimately cancel a pending Play.
+			if (!(error instanceof DOMException && error.name === "AbortError")) {
+				console.error("Source playback failed", error);
 			}
-		} else {
-			stopPlaybackLoop();
-		}
-	}, [inFrameClamped, outFrameClamped, startPlaybackLoop, stopPlaybackLoop]);
+		});
+	}, []);
 
-	const togglePlay = useCallback(async () => {
-		const video = videoRef.current;
-		if (!video) {
-			console.error("No video ref");
+	const handlePause = useCallback((element: HTMLMediaElement) => {
+		setPlaying(false);
+		syncMediaPosition(element);
+	}, [syncMediaPosition]);
+
+	const handleEnded = useCallback((element: HTMLMediaElement) => {
+		handlePause(element);
+		if (inFrameClamped !== null && outFrameClamped !== null && inFrameClamped < outFrameClamped) {
+			element.currentTime = inFrameClamped / sourceFps;
+			syncMediaPosition(element);
+			playMedia(element);
+		}
+	}, [handlePause, inFrameClamped, outFrameClamped, playMedia, sourceFps, syncMediaPosition]);
+
+	const togglePlay = useCallback(() => {
+		const element = mediaRef.current;
+		if (!element) return;
+		if (!element.paused) {
+			element.pause();
 			return;
 		}
-
-		try {
-			if (playing) {
-				video.pause();
-				stopPlaybackLoop();
-			} else {
-				if (inFrameClamped !== null && outFrameClamped !== null) {
-					const startTime = inFrameClamped / DEFAULT_FPS;
-					video.currentTime = startTime;
-					setCurrentFrame(inFrameClamped);
-				}
-				await video.play();
-				startPlaybackLoop();
+		if (inFrameClamped !== null && outFrameClamped !== null && inFrameClamped < outFrameClamped) {
+			const startTime = inFrameClamped / sourceFps;
+			if (element.currentTime < startTime || element.currentTime >= outFrameClamped / sourceFps) {
+				element.currentTime = startTime;
+				syncMediaPosition(element);
 			}
-		} catch (err) {
-			console.error("Play/Pause error:", err);
-			stopPlaybackLoop();
 		}
-	}, [
-		playing,
-		inFrameClamped,
-		outFrameClamped,
-		startPlaybackLoop,
-		stopPlaybackLoop,
-	]);
+		playMedia(element);
+	}, [inFrameClamped, outFrameClamped, playMedia, sourceFps, syncMediaPosition]);
 
 	const stepFrame = useCallback(
 		(direction: number) => {
-			if (!videoRef.current) return;
-			videoRef.current.pause();
-			stopPlaybackLoop();
-			const newTime = videoRef.current.currentTime + direction / DEFAULT_FPS;
-			videoRef.current.currentTime = Math.max(0, Math.min(newTime, duration));
-			setCurrentFrame(Math.floor(videoRef.current.currentTime * DEFAULT_FPS));
+			const element = mediaRef.current;
+			if (!element) return;
+			element.pause();
+			const frame = Math.floor(element.currentTime * sourceFps + 1e-7);
+			element.currentTime = Math.max(0, Math.min((frame + direction) / sourceFps, duration));
+			syncMediaPosition(element);
 		},
-		[duration, stopPlaybackLoop],
+		[duration, sourceFps, syncMediaPosition],
 	);
 
 	const setIn = useCallback(() => {
-		if (!videoRef.current) return;
-		setInFrame(Math.floor(videoRef.current.currentTime * DEFAULT_FPS));
-	}, []);
+		if (mediaRef.current) setInFrame(Math.floor(mediaRef.current.currentTime * sourceFps + 1e-7));
+	}, [sourceFps]);
 
 	const setOut = useCallback(() => {
-		if (!videoRef.current) return;
-		setOutFrame(Math.floor(videoRef.current.currentTime * DEFAULT_FPS));
-	}, []);
+		if (mediaRef.current) setOutFrame(Math.floor(mediaRef.current.currentTime * sourceFps + 1e-7));
+	}, [sourceFps]);
 
 	const clearInOut = useCallback(() => {
 		setInFrame(null);
@@ -292,17 +269,19 @@ export default function SourceControlPanel() {
 
 	const goToFrame = useCallback(
 		(frame: number) => {
-			if (!videoRef.current) return;
+			const element = mediaRef.current;
+			if (!element) return;
 			const clamped = Math.max(0, Math.min(frame, totalFrames));
-			videoRef.current.currentTime = clamped / DEFAULT_FPS;
-			setCurrentFrame(clamped);
+			const time = clamped / sourceFps;
+			if (element.currentTime !== time) element.currentTime = time;
+			syncMediaPosition(element);
 		},
-		[totalFrames],
+		[totalFrames, sourceFps, syncMediaPosition],
 	);
 
 	const handleScrubberClick = useCallback(
 		(e: React.MouseEvent<HTMLDivElement>) => {
-			if (!scrubberRef.current || !videoRef.current) return;
+			if (!scrubberRef.current || !mediaRef.current) return;
 			const rect = scrubberRef.current.getBoundingClientRect();
 			const x = e.clientX - rect.left;
 			const pct = Math.max(0, Math.min(1, x / rect.width));
@@ -315,7 +294,7 @@ export default function SourceControlPanel() {
 	const handleScrubberDrag = useCallback(
 		(e: React.MouseEvent<HTMLDivElement>) => {
 			if (!isScrubbing) return;
-			if (!scrubberRef.current || !videoRef.current) return;
+			if (!scrubberRef.current || !mediaRef.current) return;
 			const rect = scrubberRef.current.getBoundingClientRect();
 			const x = e.clientX - rect.left;
 			const pct = Math.max(0, Math.min(1, x / rect.width));
@@ -329,9 +308,9 @@ export default function SourceControlPanel() {
 		async (fileType?: "audio" | "video") => {
 			if (!sourceSrc || !sourceMediaType) return;
 			const sourceTypeForInsertion = sourceMediaType;
-			const inSec = inFrameClamped !== null ? inFrameClamped / DEFAULT_FPS : 0;
+			const inSec = inFrameClamped !== null ? inFrameClamped / sourceFps : 0;
 			const outSec =
-				outFrameClamped !== null ? outFrameClamped / DEFAULT_FPS : duration;
+				outFrameClamped !== null ? Math.min(outFrameClamped / sourceFps, duration) : duration;
 			let mediaType: SourceMediaType = fileType ?? sourceTypeForInsertion;
 			let insertionSrc = sourceSrc;
 			let insertionDuration = duration;
@@ -374,7 +353,7 @@ export default function SourceControlPanel() {
 					duration: insertionDuration,
 					width: videoDimensions?.width ?? 1920,
 					height: videoDimensions?.height ?? 1080,
-					fps: DEFAULT_FPS,
+					fps: insertionSrc === sourceSrc ? sourceFps : DEFAULT_FPS,
 				};
 				const result = await placeMediaDrop({ upload, range: insertionRange });
 				if (!result.success) {
@@ -393,6 +372,7 @@ export default function SourceControlPanel() {
 			sourceName,
 			sourceAssetId,
 			sourceNativePath,
+			sourceFps,
 			duration,
 			inFrameClamped,
 			outFrameClamped,
@@ -404,9 +384,9 @@ export default function SourceControlPanel() {
 		(fileType?: string) => {
 			if (!sourceSrc || !sourceMediaType) return null;
 			const ft = fileType || sourceMediaType;
-			const inSec = inFrameClamped !== null ? inFrameClamped / DEFAULT_FPS : 0;
+			const inSec = inFrameClamped !== null ? inFrameClamped / sourceFps : 0;
 			const outSec =
-				outFrameClamped !== null ? outFrameClamped / DEFAULT_FPS : duration;
+				outFrameClamped !== null ? Math.min(outFrameClamped / sourceFps, duration) : duration;
 
 			return {
 				kind: "media",
@@ -426,7 +406,7 @@ export default function SourceControlPanel() {
 				hasInOut: inFrameClamped !== null && outFrameClamped !== null,
 				width: videoDimensions?.width ?? 1920,
 				height: videoDimensions?.height ?? 1080,
-				fps: DEFAULT_FPS,
+				fps: sourceFps,
 			};
 		},
 		[
@@ -435,6 +415,7 @@ export default function SourceControlPanel() {
 			sourceName,
 			sourceAssetId,
 			sourceNativePath,
+			sourceFps,
 			duration,
 			inFrameClamped,
 			outFrameClamped,
@@ -525,21 +506,26 @@ export default function SourceControlPanel() {
 				resolvedDurationSec: dur,
 				renderBranch: isAudio ? "audio-element" : isVideo ? "video-element" : "none",
 			});
-			setSourceSrc(itemSrc);
-			setSourceName(sourceTextField(item.name) ?? "Dropped clip");
-			setSourceAssetId(mediaId);
-			setSourceNativePath(sourceTextField(item.nativePath) ?? sourceTextField(item.details?.nativePath) ?? undefined);
+				const fps = isVideo ? sourceNumberField(item.fps) ?? sourceNumberField(item.metadata?.fps) : null;
+				const current = mediaRef.current;
+				const alreadyLoaded = current?.getAttribute("src") === itemSrc;
+				current?.pause();
+				setPlaying(false);
+				setSourceSrc(itemSrc);
+				setSourceName(sourceTextField(item.name) ?? "Dropped clip");
+				setSourceAssetId(mediaId);
+				setSourceNativePath(sourceTextField(item.nativePath) ?? sourceTextField(item.details?.nativePath) ?? undefined);
 				setSourceMediaType(mediaType);
 				setSourceType(isAudio ? "audio" : isVideo ? "video" : null);
-				setDuration(dur);
-				setVideoDimensions(null);
+				setSourceFps(fps !== null && fps > 0 ? fps : DEFAULT_FPS);
 				setInFrame(null);
 				setOutFrame(null);
-				setCurrentFrame(0);
-				stopPlaybackLoop();
-				if (videoRef.current) {
-					videoRef.current.currentTime = 0;
-					videoRef.current.load();
+				if (alreadyLoaded && current && current.readyState >= current.HAVE_METADATA) {
+					current.currentTime = 0;
+					handleLoadedMetadata(current);
+				} else {
+					setDuration(dur);
+					setVideoDimensions(null);
 				}
 				return;
 			}
@@ -551,22 +537,23 @@ export default function SourceControlPanel() {
 				if (file.type.startsWith("video/") || file.type.startsWith("audio/")) {
 					const url = URL.createObjectURL(file);
 					const mediaType: SourceMediaType = file.type.startsWith("video/") ? "video" : "audio";
+					mediaRef.current?.pause();
+					setPlaying(false);
 					setSourceSrc(url);
 					setSourceName(file.name);
 					setSourceAssetId(null);
 					setSourceNativePath(undefined);
 					setSourceMediaType(mediaType);
 					setSourceType(mediaType);
+					setSourceFps(DEFAULT_FPS);
+					setDuration(0);
 					setInFrame(null);
 					setOutFrame(null);
 					setVideoDimensions(null);
-					setCurrentFrame(0);
-					stopPlaybackLoop();
-					if (videoRef.current) videoRef.current.currentTime = 0;
 				}
 			}
 		},
-		[stopPlaybackLoop],
+		[handleLoadedMetadata],
 	);
 
 	useEffect(() => pointerMediaDragSession.registerTarget({
@@ -630,16 +617,6 @@ export default function SourceControlPanel() {
 		return () => window.removeEventListener("keydown", handleKeyDown);
 	}, [sourceSrc, selectedPanel, setIn, setOut, togglePlay, stepFrame]);
 
-	const formatTimecode = (frame: number) => {
-		const totalSec = frame / DEFAULT_FPS;
-		const h = Math.floor(totalSec / 3600);
-		const m = Math.floor((totalSec % 3600) / 60);
-		const s = Math.floor(totalSec % 60);
-		const f = frame % DEFAULT_FPS;
-		return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}:${f.toString().padStart(2, "0")}`;
-	};
-
-	const playheadPct = totalFrames > 0 ? (currentFrame / totalFrames) * 100 : 0;
 	const inPct =
 		totalFrames > 0 && inFrameClamped !== null
 			? (inFrameClamped / totalFrames) * 100
@@ -651,7 +628,7 @@ export default function SourceControlPanel() {
 
 	const frameMarkers = [];
 	const markerInterval = Math.max(1, Math.floor(totalFrames / 20));
-	for (let f = 0; f <= totalFrames; f += markerInterval) {
+	for (let f = 0; totalFrames > 0 && f <= totalFrames; f += markerInterval) {
 		frameMarkers.push(f);
 	}
 
@@ -681,12 +658,13 @@ export default function SourceControlPanel() {
 						style={{ touchAction: "none" }}
 					>
 					<video
-						ref={videoRef}
+						ref={setMediaElement}
 						src={sourceSrc}
 						className="w-full h-full object-contain cursor-pointer"
 						playsInline
+						muted={muted}
 						onLoadStart={(e) => logMediaElementState("source-video", "loadstart", e.currentTarget)}
-						onLoadedMetadata={(e) => { logMediaElementState("source-video", "loadedmetadata", e.currentTarget); handleLoadedMetadata(); }}
+						onLoadedMetadata={(e) => { logMediaElementState("source-video", "loadedmetadata", e.currentTarget); handleLoadedMetadata(e.currentTarget); }}
 						onLoadedData={(e) => logMediaElementState("source-video", "loadeddata", e.currentTarget)}
 						onCanPlay={(e) => logMediaElementState("source-video", "canplay", e.currentTarget)}
 						onCanPlayThrough={(e) => logMediaElementState("source-video", "canplaythrough", e.currentTarget)}
@@ -695,7 +673,10 @@ export default function SourceControlPanel() {
 						onAbort={(e) => logMediaElementState("source-video", "abort", e.currentTarget)}
 						onEmptied={(e) => logMediaElementState("source-video", "emptied", e.currentTarget)}
 						onError={(e) => logMediaElementState("source-video", "error", e.currentTarget)}
-						onEnded={handleEnded}
+						onPlay={() => setPlaying(true)}
+						onPause={(e) => handlePause(e.currentTarget)}
+						onSeeked={(e) => syncMediaPosition(e.currentTarget)}
+						onEnded={(e) => handleEnded(e.currentTarget)}
 						onClick={togglePlay}
 					/>
 					</div>
@@ -718,10 +699,11 @@ export default function SourceControlPanel() {
 						<AudioLines className="w-12 h-12 opacity-30" />
 						<span className="text-xs">{sourceName}</span>
 					<audio
-						ref={videoRef as any}
+						ref={setMediaElement}
 						src={sourceSrc}
+						muted={muted}
 						onLoadStart={(e) => logMediaElementState("source-audio", "loadstart", e.currentTarget)}
-						onLoadedMetadata={(e) => { logMediaElementState("source-audio", "loadedmetadata", e.currentTarget); handleLoadedMetadata(); }}
+						onLoadedMetadata={(e) => { logMediaElementState("source-audio", "loadedmetadata", e.currentTarget); handleLoadedMetadata(e.currentTarget); }}
 						onLoadedData={(e) => logMediaElementState("source-audio", "loadeddata", e.currentTarget)}
 						onCanPlay={(e) => logMediaElementState("source-audio", "canplay", e.currentTarget)}
 						onCanPlayThrough={(e) => logMediaElementState("source-audio", "canplaythrough", e.currentTarget)}
@@ -730,7 +712,10 @@ export default function SourceControlPanel() {
 						onAbort={(e) => logMediaElementState("source-audio", "abort", e.currentTarget)}
 						onEmptied={(e) => logMediaElementState("source-audio", "emptied", e.currentTarget)}
 						onError={(e) => logMediaElementState("source-audio", "error", e.currentTarget)}
-						onEnded={handleEnded}
+						onPlay={() => setPlaying(true)}
+						onPause={(e) => handlePause(e.currentTarget)}
+						onSeeked={(e) => syncMediaPosition(e.currentTarget)}
+						onEnded={(e) => handleEnded(e.currentTarget)}
 					/>
 					</div>
 				) : (
@@ -748,13 +733,13 @@ export default function SourceControlPanel() {
 						return (
 						<div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 mb-1">
 							<span className={`studio-timecode text-[10px] tabular-nums justify-self-start ${hasSource ? "text-primary" : "text-muted-foreground/40"}`}>
-								{hasSource ? formatTimecode(inFrameClamped ?? 0) : "--:--:--:--"}
+								{hasSource ? formatTimecode(inFrameClamped ?? 0, sourceFps) : "--:--:--:--"}
 							</span>
-							<span className={`studio-timecode text-[16px] tabular-nums font-medium justify-self-center text-center ${hasSource ? "text-foreground" : "text-muted-foreground/40"}`}>
-								{hasSource ? formatTimecode(currentFrame) : "--:--:--:--"}
+							<span ref={timecodeRef} className={`studio-timecode text-[16px] tabular-nums font-medium justify-self-center text-center ${hasSource ? "text-foreground" : "text-muted-foreground/40"}`}>
+								{hasSource ? "00:00:00:00" : "--:--:--:--"}
 							</span>
 							<span className={`studio-timecode text-[10px] tabular-nums justify-self-end ${hasSource ? "text-primary" : "text-muted-foreground/40"}`}>
-								{hasSource ? formatTimecode(outFrameClamped ?? totalFrames) : "--:--:--:--"}
+								{hasSource ? formatTimecode(outFrameClamped ?? totalFrames, sourceFps) : "--:--:--:--"}
 							</span>
 						</div>
 					);
@@ -787,7 +772,7 @@ export default function SourceControlPanel() {
 					{/* Frame tick marks */}
 					{frameMarkers.map((f) => {
 						const pct = (f / totalFrames) * 100;
-						const isSecond = f % DEFAULT_FPS === 0;
+						const isSecond = f % Math.max(1, Math.round(sourceFps)) === 0;
 						return (
 							<div
 								key={f}
@@ -822,19 +807,20 @@ export default function SourceControlPanel() {
 					)}
 
 					{/* Playhead */}
-					<div
-						className="absolute top-0 bottom-0 w-[2px] bg-primary transition-none"
-						style={{ left: `${playheadPct}%`, transform: "translateX(-1px)" }}
-					>
-						<div className="absolute -top-0.5 left-1/2 -translate-x-1/2 w-2.5 h-1.5 bg-primary rounded-sm" />
-					</div>
+					{hasSource && (
+						<div ref={playheadRef} className="pointer-events-none absolute inset-0" aria-hidden="true">
+							<div className="absolute inset-y-0 -left-px w-[2px] bg-primary">
+								<div className="absolute -top-0.5 left-1/2 -translate-x-1/2 w-2.5 h-1.5 bg-primary rounded-sm" />
+							</div>
+						</div>
+					)}
 				</div>
 
 				{/* Frame number */}
 				<div className="flex items-center justify-between mt-0.5">
 					<span className="text-[9px] text-muted-foreground">0</span>
-					<span className="text-[9px] text-muted-foreground">
-						{hasSource ? `Frame ${currentFrame} / ${totalFrames}` : "Frame -- / --"}
+					<span ref={frameCounterRef} className="text-[9px] text-muted-foreground">
+						{hasSource ? `Frame 0 / ${totalFrames}` : "Frame -- / --"}
 					</span>
 					<span className="text-[9px] text-muted-foreground">
 						{hasSource ? totalFrames : "--"}

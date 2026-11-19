@@ -858,6 +858,7 @@ pub(crate) fn current_preview_key(state: &AppState, cfg: PreviewConfig) -> Frame
 
 /// Encode once per cache key and serve stored bytes afterwards. Pure with
 /// respect to IPC: no emit, so unit tests can pin the encode-once contract.
+#[allow(dead_code)]
 pub(crate) fn encode_png_for_cache(
     cache: &Mutex<FrameCache>,
     key: FrameKey,

@@ -39,6 +39,7 @@ pub struct AppState {
     /// seek / scrub (engine.rs doc: "the desktop layer mirrors it into the
     /// Store via SET_PLAYHEAD"). Two independent locks, never held together.
     pub playback: Mutex<PlaybackEngine>,
+    pub(crate) transport_gate: Mutex<()>,
     /// Preview-render configuration for the native render loop (Phase 9). Off by
     /// default so the (already-verified) transport behavior is unchanged until
     /// the UI opts in; when enabled, the render loop streams frames at the
@@ -56,6 +57,7 @@ pub struct AppState {
     /// above: the legacy render-once sink stays untouched until adoption is
     /// separately approved.
     pub audio_session: Mutex<Option<octavius_playback::audio_session::AudioSession>>,
+    pub(crate) audio_session_epoch: AtomicU64,
     /// Per-clip media-resolution outcome from the last `octavius_audio_load`.
     ///
     /// Diagnostic only, and the reason it exists: a clip whose `src` is a
@@ -348,7 +350,9 @@ impl AppState {
             playback_preroll: Mutex::new(None),
             preview: Mutex::new(PreviewConfig::default()),
             audio: Mutex::new(PreviewAudioSink::new()),
+            transport_gate: Mutex::new(()),
             audio_session: Mutex::new(None),
+            audio_session_epoch: AtomicU64::new(0),
             audio_sources: Mutex::new(Vec::new()),
             frame_cache: Mutex::new(frame_cache),
             export: Mutex::new(ExportQueue::default()),
@@ -568,6 +572,7 @@ impl AppState {
     /// dispatches, audio device, generation bump — so no playback contract is
     /// rested outside the command surface.
     pub(crate) fn promote_playback_preroll(&self, expected: &PlaybackPreroll, upper: f64) {
+        let _transition = self.transport_gate.lock();
         {
             let mut slot = self.playback_preroll.lock();
             if slot.as_ref() != Some(expected) {
@@ -654,6 +659,7 @@ impl AppState {
 
     /// Cancellation flag for the current preview generation. A render started
     /// before the most recent explicit transition observes cancellation.
+    #[allow(dead_code)]
     pub(crate) fn preview_cancel_flag(&self) -> Arc<AtomicBool> {
         self.preview_cancel.lock().clone()
     }

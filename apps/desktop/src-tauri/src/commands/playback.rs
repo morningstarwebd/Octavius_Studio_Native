@@ -120,6 +120,7 @@ pub(crate) fn content_upper_ms(state: &AppState) -> f64 {
 }
 
 /// Root sequence fps — the frame-step denominator (derived from the exact rational rate).
+#[allow(dead_code)]
 pub(crate) fn content_fps(state: &AppState) -> f64 {
     content_frame_rate(state).as_f64()
 }

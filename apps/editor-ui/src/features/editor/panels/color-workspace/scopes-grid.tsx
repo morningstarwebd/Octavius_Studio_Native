@@ -282,25 +282,9 @@ export function ScopesGrid() {
   );
 }
 
-function ScopeTab({
-  label,
-  active,
-  onClick,
-}: {
-  label: string;
-  active: boolean;
-  onClick: () => void;
-}) {
+function ScopeTab({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
   return (
-    <button
-      onClick={onClick}
-      className={cn(
-        "px-2 py-0.5 rounded text-[10px]",
-        active
-          ? "bg-primary text-primary-foreground"
-          : "text-muted-foreground hover:text-foreground"
-      )}
-    >
+    <button onClick={onClick} className={cn("px-2 py-0.5 rounded text-[10px]", active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
       {label}
     </button>
   );

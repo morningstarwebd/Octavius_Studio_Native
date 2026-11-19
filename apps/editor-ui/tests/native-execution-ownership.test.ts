@@ -274,8 +274,17 @@ test("performing the transport gestures reaches every headlessly-drivable surfac
 			"the seek gesture must reach Rust",
 		);
 		assert.ok(
-			sent.includes("octavius_audio_session_play"),
-			"the audio leg must reach the native session",
+			shell.calls.some((call) =>
+				call.command === "octavius_audio_session_create" && call.args?.followTransport === true
+			),
+			"the audio session must adopt native transport when it finishes loading",
+		);
+		assert.equal(
+			sent.some((command) =>
+				command === "octavius_audio_session_play" || command === "octavius_audio_session_seek"
+			),
+			false,
+			"the timeline command already owns audio playback and seeks",
 		);
 
 		// The surfaces the proof reports for these gestures.

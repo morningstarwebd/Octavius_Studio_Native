@@ -89,7 +89,6 @@ import {
 	commitPresentationSample,
 	notePresentationTraceIncomplete,
 } from "./presentation-trace";
-import { setPaddingTimingSink } from "./preview-blit-renderers";
 
 const FRAME_MAGIC = 0x5650_524f; // "ORPV" little-endian
 const HEADER_LEN = ORPV_HEADER_LEN;
@@ -286,21 +285,9 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 					const sample = beginPresentationSample(frame.identity, frame.pixels.byteLength, receiveUs);
 					if (sample) sample.parse_us = parseUs;
 					try {
-						let paddingUs = 0;
-						setPaddingTimingSink(
-							sample
-								? (us) => {
-										paddingUs = us;
-										sample.padding_us = us;
-									}
-								: null,
-						);
-						const uploadT0 = performance.now();
+						const uploadT0 = sample ? performance.now() : 0;
 						r.upload(frame.w, frame.h, frame.pixels, computeBlitUniforms(canvas, refs.current));
-						const uploadUs = (performance.now() - uploadT0) * 1000;
-						setPaddingTimingSink(null);
-						// writeTexture enqueue excludes the row-padding copy.
-						if (sample) sample.enqueue_us = Math.max(0, uploadUs - paddingUs);
+						if (sample) sample.enqueue_us = (performance.now() - uploadT0) * 1000;
 						noteUploaded();
 						// Liveness advances only after a successful presentation.
 						noteFramePresented(frame.identity);
@@ -333,7 +320,6 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 							});
 						}
 					} catch (error) {
-						setPaddingTimingSink(null);
 						if (sample) notePresentationTraceIncomplete();
 						setWebGPUPreviewStatus("failed", `upload: ${String(error)}`);
 						noteMonitorFailed(`upload: ${String(error)}`);

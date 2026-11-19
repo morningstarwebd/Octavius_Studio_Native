@@ -1,25 +1,6 @@
 /**
  * grading-bridge.ts — Per-clip grading bridge
- *
- * The Color Workspace reuses the EXISTING clip effect system — it never
- * invents a second grading model. Every knob in the workspace edits the
- * same Lumetri / ASC-CDL effect instances you would edit by hand in the
- * Effect Controls panel, through the same engine commands (APPLY_EFFECT /
- * UPDATE_EFFECT). That keeps preview, timeline selection, undo, save /
- * reload and export in sync — the workspace is an alternate UI for the
- * same underlying effect data.
- *
- * Why a bridge:
- *  - The color-workspace tool panels (BasicCorrection, ColorWheels, Curves,
- *    HSLSecondary, etc.) were originally wired to globalGrading params with
- *    flat paths like "whiteBalance.temperature".
- *  - The canonical per-clip model is LumetriColorParams (nested: basicCorrection,
- *    creative, curves, colorWheelsAndMatch, hslSecondary, vignette …).
- *  - The bridge translates between the two shapes and auto-creates the
- *    backing effect when a user touches a control before the clip has one.
- *
- * Nothing in the edit workspace is modified. This file is the only
- * translation boundary between the workspace UI and the existing engine.
+ * Connects Color Workspace panels to the clip's backing LumetriColorParams.
  */
 
 import { useCallback, useMemo } from "react";
@@ -28,6 +9,7 @@ import { engineStore } from "../../engine/engine-core";
 import { dispatchEditorCommand, dispatchEditorCommands } from "../../bridge/dispatch-facade";
 import {
   applyEffect,
+  toggleEffect,
   updateEffectParams,
 } from "../../engine/commands";
 import {
@@ -78,6 +60,17 @@ function setNestedValue(
 // The workspace panels write flat paths (whiteBalance.* etc); the Lumetri
 // effect stores them nested. This table keeps panel files unchanged.
 const PATH_MAP: Record<string, string> = {
+  // Direct flat aliases from cards
+  "temperature": "basicCorrection.whiteBalance.temperature",
+  "tint": "basicCorrection.whiteBalance.tint",
+  "saturation": "basicCorrection.whiteBalance.saturation",
+  "exposure": "basicCorrection.light.exposure",
+  "contrast": "basicCorrection.light.contrast",
+  "highlights": "basicCorrection.light.highlights",
+  "shadows": "basicCorrection.light.shadows",
+  "whites": "basicCorrection.light.whites",
+  "blacks": "basicCorrection.light.blacks",
+
   // Basic Correction — panels write `whiteBalance.*` / `light.*`, effect has `basicCorrection.*`
   "whiteBalance.": "basicCorrection.whiteBalance.",
   "light.": "basicCorrection.light.",
@@ -121,13 +114,24 @@ function flattenLumetriParams(params: Record<string, unknown>): Record<string, u
   const qualifierStored = (params.qualifier || {}) as Record<string, unknown>;
   // Flatten only what panels read as flat keys
   return {
+    // Direct flat access
+    temperature: wb.temperature ?? 0,
+    tint: wb.tint ?? 0,
+    saturation: wb.saturation ?? 100,
+    exposure: light.exposure ?? 0,
+    contrast: light.contrast ?? 0,
+    highlights: light.highlights ?? 0,
+    shadows: light.shadows ?? 0,
+    whites: light.whites ?? 0,
+    blacks: light.blacks ?? 0,
+
     // Basic Correction (panels expect flat whiteBalance/light)
     whiteBalance: wb,
     light,
-    inputLUT: bc.inputLut,
+    inputLUT: bc.inputLut ?? "None",
     // Creative (panels expect flat adjustments/tint)
     adjustments,
-    tint,
+    creativeTint: tint,
     look: creative.look,
     colorSpace: creative.colorSpace,
     // Wheels / vignette / curves already top-level in effect — pass through
@@ -142,7 +146,6 @@ function flattenLumetriParams(params: Record<string, unknown>): Record<string, u
     correction: (hsl as Record<string, unknown>)?.["correction"],
     hslSecondary: params.hslSecondary,
     // Orphaned panels (qualifier / LUT) — expose a shape that matches their expectations
-    // Qualifier panel historically used flat `qualifier.*` top-level
     qualifier: Object.keys(qualifierStored).length > 0 ? qualifierStored : hsl,
     lut: {
       input: bc.inputLut ?? "none",
@@ -228,7 +231,31 @@ export function useLumetriBridge(clipId: string | null) {
     void dispatchEditorCommand(updateEffectParams(clipId, lumetriEffect.id, defaults));
   }, [clipId, lumetriEffect]);
 
-  return { params, rawParams, effect: lumetriEffect, onUpdate: handleUpdate, onResetAll: handleResetLumetri };
+  const handleResetAllFilters = useCallback(() => {
+    if (!clipId || !clip) return;
+    const commands = [];
+    if (lumetriEffect) {
+      const defaults = createLumetriColorParams() as unknown as Record<string, unknown>;
+      commands.push(updateEffectParams(clipId, lumetriEffect.id, defaults));
+    }
+    for (const eff of clip.appliedEffects) {
+      if (eff.id !== lumetriEffect?.id) {
+        commands.push(toggleEffect(clipId, eff.id, false));
+      }
+    }
+    if (commands.length > 0) {
+      void dispatchEditorCommands(commands);
+    }
+  }, [clipId, clip, lumetriEffect]);
+
+  return {
+    params,
+    rawParams,
+    effect: lumetriEffect,
+    onUpdate: handleUpdate,
+    onResetAll: handleResetLumetri,
+    onResetAllFilters: handleResetAllFilters,
+  };
 }
 
 // ─── Hook — ASC CDL bridge (per-clip, separate effect) ────────────────────
