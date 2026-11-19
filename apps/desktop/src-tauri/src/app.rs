@@ -225,6 +225,7 @@ pub fn run() {
         octavius_preview_render_status,
         octavius_preview_render_clear,
         octavius_preview_readback,
+        octavius_compute_scopes,
         octavius_preview_config,
         octavius_preview_get_config,
         octavius_audio_load,

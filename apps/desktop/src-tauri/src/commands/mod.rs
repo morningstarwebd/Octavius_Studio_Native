@@ -14,6 +14,7 @@ pub mod preview;
 pub mod preview_stream;
 pub mod project;
 pub mod recording;
+pub mod scopes;
 pub mod snap;
 pub mod system;
 pub mod track_forward;
@@ -39,6 +40,7 @@ pub(crate) use recording::{
     octavius_recording_resume, octavius_recording_save_diagnostics, octavius_recording_sources,
     octavius_recording_start, octavius_recording_status, octavius_recording_stop,
 };
+pub(crate) use scopes::*;
 pub(crate) use snap::*;
 pub(crate) use system::*;
 pub(crate) use track_forward::*;

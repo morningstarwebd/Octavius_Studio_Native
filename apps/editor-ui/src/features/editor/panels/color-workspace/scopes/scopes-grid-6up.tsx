@@ -7,6 +7,7 @@ import {
   computeScopes,
   type ScopeData,
 } from "../../video-scopes/compute-scopes";
+import { fetchNativeScopes } from "./native-scopes-client";
 import { generateSyntheticScopeData } from "./scope-synth";
 import { WaveformScope } from "./waveform-scope";
 import { ParadeScope } from "./parade-scope";
@@ -29,13 +30,28 @@ export function ScopesGrid6Up() {
       if (!running) return;
       if (!inflight) {
         inflight = true;
-        void captureFrameForScopes().then(({ image, sequence }) => {
-          inflight = false;
-          if (!running || !image) return;
-          if (sequence !== null && sequence === lastSeq) return;
-          lastSeq = sequence;
-          setScopeData(computeScopes(image));
-        });
+        void (async () => {
+          try {
+            // 1. Try high-performance native Rust computation directly
+            const native = await fetchNativeScopes();
+            if (!running) return;
+            if (native.data) {
+              if (native.sequence !== null && native.sequence === lastSeq) return;
+              lastSeq = native.sequence;
+              setScopeData(native.data);
+              return;
+            }
+
+            // 2. Fallback to image capture if native command is unavailable
+            const { image, sequence } = await captureFrameForScopes();
+            if (!running || !image) return;
+            if (sequence !== null && sequence === lastSeq) return;
+            lastSeq = sequence;
+            setScopeData(computeScopes(image));
+          } finally {
+            inflight = false;
+          }
+        })();
       }
       rafId = requestAnimationFrame(tick);
     };
