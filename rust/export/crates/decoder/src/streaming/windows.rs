@@ -674,7 +674,7 @@ impl StreamingVideoProvider {
         let served = *shared.last_served_ms.lock().unwrap();
         let diff = target_ms - served;
         if diff < -frame_duration_ms * 1.5
-            || diff > frame_duration_ms * FORWARD_DISCARD_MAX_FRAMES as f64
+            || diff > frame_duration_ms * WINDOW_ADVANCE_MAX_FRAMES as f64
         {
             return false;
         }

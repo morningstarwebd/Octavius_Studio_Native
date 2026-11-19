@@ -139,3 +139,60 @@ Per directive §3.2: `SKIPPED_BY_USER_AUTHORIZATION — PACKAGED PRODUCTION / GU
 2. **Phase 5 implementation** — composition/sidecar identity, frontend acknowledgement IPC, state-aware `decide()` + deadline policy, H1 regression, empty-monitor and asset-vs-frame validity tests.
 3. **Packaged GUI acceptance matrix** (human-only, currently excluded) — §4b presentation metrics, request→presentation age, telemetry export, 720p/4K per-operation p50/p95/max.
 4. **Unmeasured items** — NVDEC vs software at 4K; per-stage prime decomposition; VRAM; resource-export correlation.
+
+---
+
+# ADDENDUM — New Evidence Reconciliation & 4K Live Decoder Repair Directive (2026-11-19)
+
+## A. Reconciliation (section 3 of the new directive)
+
+- **Actual HEAD at start:** `627a05fef84e6e09b775f741e1a3c29fb4f5f88b`, branch `fix/preview-and-performance-issues`, clean tree.
+- **Relationship:** `627a05fef` (final report + Phase 4 design) → `48e38b527` (Phase 2) → `493e394f1` (Phase 1) → `e4f114d5a` (diagnosis) → `5e6082713` (720p capture) → HEAD. `627a05fef` IS HEAD; `5e6082713` is its ancestor.
+- **Phase 1 present and preserved:** `perf_decoder_attribution.rs`, `DecoderOpenKind`, `RespawnCause`, `note_decoder_open_kind`, schema_version=2.
+- **Phase 2 present and preserved:** `StillQuality`, `from_ipc`, `still_quality` IPC field, contain policy, 1,183,200-byte test.
+- **Evidence provenance:** packaged logs (01:54–02:34) and final report header (`5e6082713`) predate Phase 1/2. Phase 1 was behaviour-neutral; Phase 2 touched only stills. Live-decoder findings remain APPLICABLE. Verified, not discarded.
+
+## B. Reproduction and confirmed root cause (sections 4, 5)
+
+- New release harness `rust/export/crates/decoder/tests/live_coverage_4k.rs` drives the real live-peek + warmer with a wall-clock playhead. At uncapped 3840px decode edge it reproduced the packaged failure: **0/150 hits (0%)**, `buffer-empty` 149/150, no usable frame in 6 s, buffer coverage n=0 (packaged: 202/202 misses, 13 restarts). At 1920px: healthy.
+- **RC-1 (CONFIRMED):** the live render loop derived its decode edge from the raster with no cap; uncapped 3840px software decode (≈33 MB/frame RGBA) cannot produce frames at 25 fps.
+- **RC-2 (CONFIRMED):** `shared_covers` forward bound was 90 frames (~3.6 s); packaged prime jumps were ~3.6 s, so each jump killed a healthy forward-decoding stream and respawned behind the playhead — the 13-restart feedback loop.
+
+## C. Repair (section 6) — commit `a2c8780b6`
+
+1. `apps/desktop/src-tauri/src/preview_loop/render.rs`: live decode edge capped at `LIVE_MAX_DECODE_EDGE=1920` (matches v13).
+2. `streaming/types.rs` / `windows.rs`: `FORWARD_DISCARD_MAX_FRAMES` renamed/raised to `WINDOW_ADVANCE_MAX_FRAMES=480` (bounded; exact-PTS serving within ±½ frame; backward seeks and dead streams still reposition).
+3. Added `a_forward_stream_stays_covered_past_the_old_respawn_boundary` test and the opt-in harness; updated Phase 1 propagation test targets beyond the new bound.
+
+**Before/after (same 6 s workload, 3840 requested):** 0/150 → **104/150 hits (69.3%)**, 1 restart, all 45 misses confined to the 1.77 s cold spawn, 105/105 hits after warm-up. This is a real frame-stream improvement, not merely quieter logs. Note: 69.3% overall is limited by the unavoidable cold spawn; steady-state is 100%.
+
+## D. SW vs HW A/B (section 5) — MEASURED
+
+n=5 cold-start, identical 4K workload, 1920px edge, cuda opt-in:
+- Cold first-frame p50: software 1,161,532 us vs CUDA 1,044,405 us (~10% faster); p95 1,333,036 vs 1,121,839 us.
+- Warm decode p50: 2,241 us (SW) vs 2,441 us (CUDA) — CUDA slightly slower.
+- Cold decode p95 (n=40): 1,677,279 vs 1,690,732 us — no reliable difference. Composite/frames neutral.
+- **Decision:** no default policy change. Modest cold benefit, neutral/worse warm, HW→CPU download risk; root cause already fixed. Software default preserved, cuda opt-in kept. CPU/GPU utilisation and process count NOT MEASURED (external counter unavailable).
+
+## E. Remaining programme status
+
+| Item | Status |
+|---|---|
+| Live decoder repair | COMPLETED + VERIFIED (a2c8780b6) |
+| SW/HW A/B | MEASURED, no policy change |
+| Phase 4 async still acquisition | DESIGN COMPLETE (PREVIEW_PHASE4_CONCURRENCY_DESIGN.md), implementation deferred — six-invariant bounded executor is a multi-module high-risk subsystem; deliberately not conflated with the live repair |
+| Phase 5 presentation reliability | NOT STARTED (v13 design only) |
+| GPU Media-node upload | Secondary; post-fix NOT MEASURED (GUI excluded). No compositor rewrite without evidence |
+| Packaged GUI acceptance | SKIPPED_BY_USER_AUTHORIZATION |
+
+**Final status:** `PARTIALLY_COMPLETED` — the critical 4K live-decoder failure is reproduced, root-caused, repaired and measured; the remaining presentation/still-acquisition subsystems are designed but not implemented and are explicitly not claimed as done.
+
+## F. Final commits
+
+- `a2c8780b6` — fix(preview): repair 4K live decoder window coverage.
+- `b37866b80` — docs(preview): SW/NVDEC A/B and final status.
+- Working tree clean; no push/PR/merge.
+
+## G. Sustained stability verification (final directive)
+
+Verified at HEAD `9553630ea` (repair `a2c8780b6` unchanged, clean tree): the new opt-in release harness `live_coverage_4k_sustain.rs` ran 62.01 s covering the full 43.8 s source, loop/EOF wrap, a genuine 40 s→5 s backward seek, four forward seeks crossing the 480-frame boundary, pause/resume and recovery. Result: **1451 ticks / 1157 hits / 294 misses (79.7%)**, monotonic phase 1040/1095 (95.0%, 46 of 55 misses are cold-start), 9 restarts with 1 live window and 0 deferrals/recycled, 0 PTS errors, max PTS 43,480 ms < 43,800 ms source, warm peek p50 12 µs, coverage p50 240 ms, external ffmpeg process count constant at 1 and working set stable ~69 MB. All acceptance assertions passed; first sustained attempt was void due to a harness-only self-deadlock (documented in the test ledger) and was rerun cleanly. Regressions: desktop 1108 passed; decoder 52 passed / 2 pre-existing. No GUI presentation claim.

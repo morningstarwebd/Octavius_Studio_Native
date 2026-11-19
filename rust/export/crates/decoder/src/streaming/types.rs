@@ -14,7 +14,16 @@ pub(crate) const PREFETCH_CAP: usize = 8;
 
 /// Forward jumps within this many frames are served by decoding-and-discarding
 /// from the live stream (no respawn); larger jumps restart the child.
-pub(crate) const FORWARD_DISCARD_MAX_FRAMES: i64 = 90;
+///
+/// A HEALTHY live stream decodes forward and will eventually reach any target
+/// ahead of its cursor. Killing it merely because the playhead is temporarily
+/// further ahead pays a cold spawn (0.74–2.30 s at 4K) and restarts the window
+/// BEHIND the playhead — the feedback loop that produced the packaged 202
+/// misses / 13 restarts. Within this bound the stream is kept and allowed to
+/// catch up; the peek still serves only frames within ±½ frame of the target,
+/// so extending coverage can never publish a stale frame. Backward seeks and
+/// dead streams still reposition/respawn.
+pub(crate) const WINDOW_ADVANCE_MAX_FRAMES: i64 = 480;
 
 /// A sequential read that produces nothing within this long kills the stream
 /// and falls back to single-frame decode. Stream *open* reuses

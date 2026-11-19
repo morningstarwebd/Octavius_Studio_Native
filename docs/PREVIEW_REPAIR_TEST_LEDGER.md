@@ -78,3 +78,25 @@ The two `bounded_runner_*` failures are pre-existing Windows `cmd /C ping` grand
 | **Authoritative full desktop lib suite** | `cargo test --lib --manifest-path apps/desktop/src-tauri/Cargo.toml --no-default-features -- --skip preview_pipeline::tests::waker_wakes_parked_waiter` | **1108 passed / 0 failed / 1 ignored / 1 filtered, 42.51 s, EXIT=0** |
 
 An intermediate run failed only on (a) two schema-version assertions still expecting 1 after the Phase 1 bump to 2 — corrected in `preview_perf.rs`; and (b) `recording::tests::the_clock_reports_each_paused_span`, a load-sensitive timing test that passed 3/3 in isolation. Neither was a raster regression. The filtered test is the known pre-existing `waker_wakes_parked_waiter` flake.
+
+## 2026-11-19 — Live decoder coverage repair verification
+
+| Check | Command | Result |
+|---|---|---|
+| Focused forward-coverage test | `cargo test --manifest-path rust/export/Cargo.toml -p ner-decoder a_forward_stream_stays_covered` | 1 passed / 0 failed |
+| Phase 1 propagation retest | `... phase1_respawn_cause_survives` | 1 passed / 0 failed (targets updated beyond new 480-frame bound) |
+| Decoder+protocol full | `cargo test --manifest-path rust/export/Cargo.toml -p ner-decoder -p ner-protocol` | 52 passed / 0 new failures / 2 pre-existing (Windows `bounded_runner_*`) |
+| Desktop compile | `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets` | EXIT=0 |
+| Authoritative desktop lib suite | `cargo test --lib --manifest-path apps/desktop/src-tauri/Cargo.toml --no-default-features -- --skip preview_pipeline::tests::waker_wakes_parked_waiter` | 1108 passed / 0 failed / 1 ignored / 1 filtered, EXIT=0 |
+| Release live-coverage harness | `live_coverage_4k` release, 3840 requested | 104/150 hits (69.3%), 1 restart (see benchmark history) |
+
+## 2026-11-19 — Sustained 4K decoder stability verification
+
+| Check | Command | Result |
+|---|---|---|
+| Sustained 62 s harness (release) | `cargo test --manifest-path rust/export/Cargo.toml --release -p ner-decoder --test live_coverage_4k_sustain -- --ignored --nocapture` | **1 passed / 0 failed, 64.02 s, EXIT=0** (all acceptance assertions passed) |
+| External process/memory sampling | .NET `Thread.Sleep(2000)` ×16, `Get-Process` | ffmpeg=1 during run, 0 after exit; WS 68.9–69.0 MB (no growth) |
+| Decoder+protocol full | `cargo test --manifest-path rust/export/Cargo.toml -p ner-decoder -p ner-protocol` | 52 passed / 0 new failures / 2 pre-existing `bounded_runner_*` |
+| Desktop authoritative | `cargo test --lib --manifest-path apps/desktop/src-tauri/Cargo.toml --no-default-features -- --skip preview_pipeline::tests::waker_wakes_parked_waiter` | 1108 passed / 0 failed / 42.65 s, EXIT=0 |
+
+**Void run recorded honestly:** the first sustained attempt hung after ~62 s because the harness itself double-locked a `Mutex` inside a single `println!` expression (first guard held to end of statement). The process was verified hung (no output progress, flat CPU), terminated (`EXIT=-1`) and classified VOID — no partial result counted. The harness was fixed (single lock acquisition, dead assignments removed), rebuilt cleanly, and the rerun above is authoritative. The repair under test (`a2c8780b6`) was not modified.

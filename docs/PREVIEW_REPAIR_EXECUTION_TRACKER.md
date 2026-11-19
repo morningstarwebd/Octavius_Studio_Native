@@ -125,3 +125,37 @@ These thresholds are provisional until the packaged GUI matrix (excluded) can co
 | Phase 5 | `NOT STARTED` | v13 design only |
 
 **Programme-level status:** `PARTIALLY_COMPLETED`. Final report: `docs/PREVIEW_REPAIR_FINAL_EXECUTION_REPORT.md`. Authoritative suite at final code HEAD `48e38b527`: 1108 passed / 0 failed / 1 ignored / 1 filtered, 42.51 s, EXIT=0. Packaged GUI acceptance `SKIPPED_BY_USER_AUTHORIZATION`. No push/PR/merge.
+
+## 10. State reconciliation — new evidence reconciliation directive (2026-11-19)
+
+**Actual state (verified with git):**
+- HEAD = `627a05fef84e6e09b775f741e1a3c29fb4f5f88b`, branch `fix/preview-and-performance-issues`, clean tree.
+- `627a05fef` (final report + Phase 4 design), `48e38b527` (Phase 2), `493e394f1` (Phase 1), `e4f114d5a` (diagnosis), `5e6082713` (720p capture) are ALL ancestors of HEAD. Relationship: `5e6082713` → `e4f114d5a` → `493e394f1` → `48e38b527` → `627a05fef` = HEAD.
+- Phase 1 attribution IS present (`perf_decoder_attribution.rs`, `DecoderOpenKind`, `RespawnCause`, `note_decoder_open_kind`, `decoder_open_kind`, schema_version=2). PRESERVE.
+- Phase 2 still-raster correction IS present (`StillQuality`, `from_ipc`, `still_quality` IPC field, contain policy, 1_183_200-byte test). PRESERVE.
+- No user changes discarded; no reset/clean/overwrite performed.
+
+**Provenance of the new packaged-release evidence:** the final diagnosis report header names `HEAD 5e6082713`; evidence logs are timestamped 01:54–02:34, i.e. BEFORE Phase 1 (03:34) and Phase 2 (03:56) landed. Therefore the packaged release binary that produced the evidence predates both commits.
+- Phase 1 was behaviour-neutral instrumentation (explicitly kept open/restart counters identical), so the decoder lifecycle behaviour observed is unchanged.
+- Phase 2 touched only the still-raster path, not the live decoder/streaming path.
+- Conclusion: the live-decoder findings (202 misses, 13 restarts, cold 4K decode) REMAIN APPLICABLE to the current source. The report's historical line numbers were verified and adjusted to current locations. No finding was discarded.
+
+**Baseline commit for THIS directive:** `627a05fef` (current HEAD, includes Phases 1–2). All new work is additive on top.
+
+**Stale statements identified (to be updated as work proceeds):** the final execution report (§20) lists Phase 4 as deferred and Phase 5 as not started; this directive reopens that work. The "Phase 1 blocked" line in tracker §5 is superseded by the execution directive and this reconciliation.
+
+**Exact baseline commit:** `627a05fef84e6e09b775f741e1a3c29fb4f5f88b`.
+
+## 11. New-directive progress (2026-11-19)
+
+| Item | Status | Commit / doc |
+|---|---|---|
+| State reconciliation | DONE (baseline `627a05fef`; Phase 1/2 present & preserved) | tracker §10 |
+| Reproduce 4K live failure | DONE (0/150 hits at uncapped 3840px) | `live_coverage_4k` harness |
+| Live decoder window repair | IMPLEMENTED + VERIFIED | a2c8780b6 |
+| SW vs HW A/B | MEASURED (n=5), no policy change | benchmark history |
+| Phase 4 | DESIGN COMPLETE, implementation deferred | PREVIEW_PHASE4_CONCURRENCY_DESIGN.md |
+| Phase 5 | NOT STARTED (v13 design only) | — |
+| GPU Media upload | Secondary, post-fix NOT MEASURED | decision log |
+
+Final code commit: `a2c8780b6`. No push/PR/merge. Packaged GUI `SKIPPED_BY_USER_AUTHORIZATION`.
