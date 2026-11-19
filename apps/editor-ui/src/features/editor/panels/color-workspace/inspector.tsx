@@ -41,6 +41,8 @@ interface InspectorProps {
 
 const TOOL_SECTION: Record<ColorToolId, string> = {
   primary: "basic",
+  gallery: "basic",
+  nodes: "basic",
   wheels: "wheels",
   curves: "curves",
   hsl: "hsl",
@@ -48,6 +50,9 @@ const TOOL_SECTION: Record<ColorToolId, string> = {
   lut: "lut",
   "asc-cdl": "asc-cdl",
   vignette: "vignette",
+  mask: "qualifier",
+  tracker: "basic",
+  sizing: "basic",
 };
 
 export function Inspector({ clipId: _clipId, params, onUpdate, activeTool, onResetAll }: InspectorProps) {

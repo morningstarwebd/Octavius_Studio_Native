@@ -1,55 +1,64 @@
+"use client";
+
 /**
- * color-workspace.tsx - DaVinci Resolve-style Color Workspace
+ * color-workspace.tsx — Professional DaVinci Resolve-Style Color Workspace
  *
- * 5-zone layout:
- *   1. Left tool rail  (Primary | Wheels | Curves | HSL | Qualifier | LUT | ASC CDL | Limiter | Vignette)
- *   2. Center viewer   (ViewerBar + PreviewSurface + Transport)
- *   3. Scopes panel    (Waveform | RGB Parade | Vectorscope | Histogram)
- *   4. Right inspector (Drawer system: Basic / Wheels / Curves / HSL / Qualifier / LUT / ASC CDL / Limiter / Vignette)
- *                      + Node graph + Layer/Grade stack
- *   5. Mini timeline   (Clip filmstrip with adjustment layers and color mattes)
- *
- * This is a pure UI reorganization on top of the existing clip effect
- * system. The Edit Workspace, timeline engine, render pipeline and effect
- * logic are NOT modified. Every control here writes to the SAME per-clip
- * Lumetri / ASC-CDL effects you would edit by hand in the Effect Controls
- * panel — through the same engine commands — so preview, selection, undo,
- * save / reload and export stay in sync.
+ * 100% faithful pure-code replica of NLE Color Page:
+ *   - Far-Left: Slim vertical tool rail
+ *   - Tier 1 (Top): Gallery, Center Viewer, 6-Up Live Scopes, Effects Stack
+ *   - Tier 2 (Middle): Multi-track Mini Timeline (V2, V1 filmstrip, A1 waveform, playhead)
+ *   - Tier 3 (Bottom): Tool category tabs, 7 Horizontal tool cards, Bottom Keyframe Spline Dock
  */
 
-import { useCallback, useState } from "react";
+import React, { useState } from "react";
 import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
-import { Palette, RotateCcw, Power } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 import { useEngineSelector } from "../engine/engine-provider";
-import { dispatchEditorCommand } from "../bridge/dispatch-facade";
-import { toggleEffect, updateEffectParams, removeEffect } from "../engine/commands";
 import { selectActiveClip, selectSelection } from "../engine/selectors";
 import type { Clip } from "../engine/engine-core";
 import type { SceneRef } from "../scene/scene.types";
 
 import { ToolRail, type ColorToolId } from "./color-workspace/tool-rail";
-import { ViewerBar, type CompareMode } from "./color-workspace/viewer-bar";
-import { PreviewSurface } from "./color-workspace/preview-surface";
-import { Transport } from "./color-workspace/transport";
-import { ScopesGrid } from "./color-workspace/scopes-grid";
-import { Inspector } from "./color-workspace/inspector";
-import { NodeGraph } from "./color-workspace/node-graph";
-import { LayerGradeStack } from "./color-workspace/layer-grade-stack";
-import { MiniTimeline } from "./color-workspace/mini-timeline";
+import { GalleryPanel } from "./color-workspace/gallery/gallery-panel";
+import { ViewerPanel } from "./color-workspace/viewer/viewer-panel";
+import { ScopesGrid6Up } from "./color-workspace/scopes/scopes-grid-6up";
+import { EffectsStackPanel } from "./color-workspace/effects/effects-stack-panel";
+import { MiniTimeline } from "./color-workspace/timeline/mini-timeline";
+import { HorizontalToolStrip } from "./color-workspace/tools/horizontal-tool-strip";
+import { BottomKeyframeDock } from "./color-workspace/dock/bottom-keyframe-dock";
 import { useLumetriBridge } from "./color-workspace/grading-bridge";
 
-// ----- Color Workspace -----
+const COLOR_TABS = [
+  "Primary",
+  "Log",
+  "Wheels",
+  "Curves",
+  "Color Match",
+  "LUT",
+  "Creative",
+  "Qualifier",
+  "Mask",
+  "Window",
+  "Tracking",
+  "Stabilize",
+  "Grain",
+  "Lens",
+  "Transform",
+  "Color Space",
+  "ACES",
+  "Look Dev",
+];
 
-export default function ColorWorkspace({ sceneRef }: { sceneRef: React.RefObject<SceneRef | null> }) {
-  // Same selection model as Edit — no second source of truth.
-  // selectActiveClip returns null during multi-select; fall back to the
-  // first selected clip so the workspace never goes blank.
+export default function ColorWorkspace({
+  sceneRef,
+}: {
+  sceneRef: React.RefObject<SceneRef | null>;
+}) {
   const clip = useEngineSelector(selectActiveClip);
   const selection = useEngineSelector(selectSelection);
   const allClips = useEngineSelector((s) => {
@@ -59,162 +68,118 @@ export default function ColorWorkspace({ sceneRef }: { sceneRef: React.RefObject
   const activeClip: Clip | null =
     clip ?? (selection.length > 0 ? allClips[selection[0]] ?? null : null);
 
-  const [activeTool, setActiveTool] = useState<ColorToolId>("primary");
-  const [compare, setCompare] = useState<CompareMode>("grade");
+  const [activeRailTool, setActiveRailTool] = useState<ColorToolId>("wheels");
+  const [activeBottomTab, setActiveBottomTab] = useState<string>("Primary");
 
-  // Per-clip Lumetri bridge — every slider here edits the clip's Lumetri
-  // effect instance. Changes made here and in Effect Controls are the same
-  // object, so the two panels never diverge.
   const bridge = useLumetriBridge(activeClip?.id ?? null);
-  const hasEffect = !!bridge.effect;
-
-  const handleToggleEnabled = useCallback(() => {
-    if (!activeClip || !bridge.effect) return;
-    void dispatchEditorCommand(toggleEffect(activeClip.id, bridge.effect.id, !bridge.effect.enabled));
-  }, [activeClip, bridge.effect]);
-
-  const handleResetAll = useCallback(() => {
-    bridge.onResetAll();
-  }, [bridge]);
-
-  const hasClip = !!activeClip;
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col bg-background">
-      <ResizablePanelGroup direction="horizontal" className="flex-1 min-h-0">
-        {/* ZONE 1 - Tool Rail */}
-        <ResizablePanel
-          id="color-tool-rail"
-          order={1}
-          defaultSize={5}
-          minSize={3}
-          maxSize={8}
-          className="min-w-[72px]"
-        >
-          <ToolRail active={activeTool} onChange={setActiveTool} />
-        </ResizablePanel>
-        <ResizableHandle className="bg-border/60 w-px" />
+    <div className="flex-1 min-h-0 h-full w-full flex bg-[#0c0d12] text-zinc-300 font-sans select-none overflow-hidden">
+      {/* ─────────────────────────────────────────────────────────────
+          FAR-LEFT VERTICAL ICON DOCK
+      ───────────────────────────────────────────────────────────── */}
+      <ToolRail active={activeRailTool} onChange={setActiveRailTool} />
 
-        {/* ZONE 2 + 3 - Viewer + Scopes (stacked vertically) */}
-        <ResizablePanel
-          id="color-viewer-scopes"
-          order={2}
-          defaultSize={57}
-          minSize={35}
-        >
-          <ResizablePanelGroup direction="vertical" className="h-full">
+      {/* ─────────────────────────────────────────────────────────────
+          MAIN WORKSPACE CANVAS (3 TIERS)
+      ───────────────────────────────────────────────────────────── */}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+        {/* =========================================================
+            TIER 1: TOP 4 PANELS (Gallery, Viewer, Scopes, Effects)
+        ========================================================= */}
+        <div className="flex-1 min-h-0 flex overflow-hidden">
+          <ResizablePanelGroup direction="horizontal" className="h-full w-full">
+            {/* Column 1: Gallery / Stills / PowerGrades */}
+            <ResizablePanel
+              id="color-gallery"
+              order={1}
+              defaultSize={18}
+              minSize={14}
+              maxSize={26}
+            >
+              <GalleryPanel />
+            </ResizablePanel>
+
+            <ResizableHandle className="bg-[#23252b] w-[1px]" withHandle />
+
+            {/* Column 2: Center Viewer with Overlays & Transport */}
             <ResizablePanel
               id="color-viewer"
-              order={1}
-              defaultSize={70}
-              minSize={35}
+              order={2}
+              defaultSize={42}
+              minSize={28}
             >
-              <div className="h-full flex flex-col bg-background min-h-0">
-                <ViewerBar compare={compare} onCompareChange={setCompare} />
-                <div className="flex-1 min-h-0 relative">
-                  <PreviewSurface
-                    sceneRef={sceneRef}
-                    compare={compare}
-                    zoom={50}
-                  />
-                </div>
-                <Transport />
-              </div>
+              <ViewerPanel sceneRef={sceneRef} />
             </ResizablePanel>
-            <ResizableHandle className="bg-border/60 h-px" withHandle />
+
+            <ResizableHandle className="bg-[#23252b] w-[1px]" withHandle />
+
+            {/* Column 3: 6-Up Video Scopes */}
             <ResizablePanel
               id="color-scopes"
-              order={2}
-              defaultSize={30}
-              minSize={15}
+              order={3}
+              defaultSize={22}
+              minSize={16}
             >
-              <ScopesGrid />
+              <ScopesGrid6Up />
+            </ResizablePanel>
+
+            <ResizableHandle className="bg-[#23252b] w-[1px]" withHandle />
+
+            {/* Column 4: Effects Stack & Layer Stack */}
+            <ResizablePanel
+              id="color-effects-stack"
+              order={4}
+              defaultSize={18}
+              minSize={14}
+              maxSize={26}
+            >
+              <EffectsStackPanel />
             </ResizablePanel>
           </ResizablePanelGroup>
-        </ResizablePanel>
-        <ResizableHandle className="bg-border/60 w-px" withHandle />
+        </div>
 
-        {/* ZONE 4 - Inspector (drawers + node graph + layer/grade stack) */}
-        <ResizablePanel
-          id="color-inspector"
-          order={3}
-          defaultSize={38}
-          minSize={25}
-        >
-          <div className="h-full flex flex-col bg-card min-h-0">
-            <div className="flex items-center justify-between gap-2 px-2 py-1 border-b border-border/40 bg-card/60 flex-shrink-0">
-              <div className="flex items-center gap-1.5">
-                <Palette className="w-3.5 h-3.5 text-primary" />
-                <span className="text-[10px] font-medium uppercase tracking-wide">
-                  Color Grading
-                </span>
-              </div>
-              <div className="flex items-center gap-1">
+        {/* =========================================================
+            TIER 2: MIDDLE MULTI-TRACK MINI TIMELINE
+        ========================================================= */}
+        <div className="h-[62px] flex-shrink-0">
+          <MiniTimeline />
+        </div>
+
+        {/* =========================================================
+            TIER 3: BOTTOM COLOR GRADING TOOLS & KEYFRAME DOCK
+        ========================================================= */}
+        <div className="flex-shrink-0 flex flex-col bg-[#101116] border-t border-[#23252b]">
+          {/* Top Tool Navigation Tabs */}
+          <div className="h-6 flex items-center px-2 bg-[#14151c] border-b border-[#20222a] gap-1 overflow-x-auto no-scrollbar">
+            {COLOR_TABS.map((tab) => {
+              const isActive = activeBottomTab === tab;
+              return (
                 <button
-                  onClick={handleToggleEnabled}
-                  disabled={!hasClip || !hasEffect}
+                  key={tab}
+                  onClick={() => setActiveBottomTab(tab)}
                   className={cn(
-                    "p-1 rounded",
-                    hasEffect
-                      ? bridge.effect?.enabled !== false
-                        ? "text-primary"
-                        : "text-muted-foreground"
-                      : "text-muted-foreground/40",
-                    "disabled:opacity-30"
+                    "px-2 py-0.5 rounded text-[9px] font-medium whitespace-nowrap transition-colors",
+                    isActive
+                      ? "bg-[#9333ea] text-white font-semibold shadow-sm"
+                      : "text-zinc-400 hover:text-zinc-200 hover:bg-[#1a1c24]"
                   )}
-                  title={
-                    !hasEffect
-                      ? "No grading on this clip yet"
-                      : bridge.effect?.enabled !== false
-                        ? "Bypass grading for this clip"
-                        : "Enable grading for this clip"
-                  }
                 >
-                  <Power className="w-3.5 h-3.5" />
+                  {tab}
                 </button>
-                <button
-                  onClick={handleResetAll}
-                  disabled={!hasClip || !hasEffect}
-                  className="p-1 rounded text-muted-foreground hover:text-foreground disabled:opacity-30"
-                  title="Reset all grading on this clip"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-            <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
-              <div className={cn(!hasClip && "opacity-60 pointer-events-none")}>
-                <Inspector
-                  clipId={activeClip?.id ?? ""}
-                  params={bridge.params}
-                  onUpdate={bridge.onUpdate}
-                  activeTool={activeTool}
-                  onResetAll={handleResetAll}
-                />
-              </div>
-              {!hasClip && (
-                <div className="mx-2 mt-2 flex items-center gap-2 rounded border border-amber-500/20 bg-amber-500/10 px-2 py-1.5 text-[9px] text-amber-200/80">
-                  <Palette className="w-3 h-3 flex-shrink-0" />
-                  <span>Select a video clip from the timeline or strip below to grade. Controls stay visible but disabled until a clip is selected.</span>
-                </div>
-              )}
-              <div className={cn("border-t border-border/40 bg-card/40", !hasClip && "opacity-60 pointer-events-none")}>
-                <NodeGraph
-                  active={activeTool}
-                  onSelect={(id) => setActiveTool(id as ColorToolId)}
-                />
-              </div>
-              <div className={cn(!hasClip && "opacity-60 pointer-events-none")}>
-                <LayerGradeStack />
-              </div>
-            </div>
+              );
+            })}
           </div>
-        </ResizablePanel>
-      </ResizablePanelGroup>
 
-      {/* ZONE 5 - Mini timeline (clip strip) — always visible */}
-      <div className="h-[210px] flex-shrink-0 border-t border-border/60 bg-card">
-        <MiniTimeline />
+          {/* 7 Horizontal Tool Cards */}
+          <HorizontalToolStrip
+            params={bridge.params}
+            onUpdate={bridge.onUpdate}
+          />
+
+          {/* Bottom-most Keyframes & Curve Editor Dock */}
+          <BottomKeyframeDock />
+        </div>
       </div>
     </div>
   );

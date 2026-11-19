@@ -269,7 +269,7 @@ function EditorShell() {
 			<FullscreenProvider>
 				<div className="studio-shell pc-app-bg flex h-screen flex-col overflow-hidden bg-background">
 					<Navbar {...navbarProps} />
-					<div className="z-[1] flex-1">
+					<div className="z-[1] flex-1 min-h-0 flex flex-col overflow-hidden">
 						<ColorWorkspace sceneRef={sceneRef} />
 					</div>
 					<FloatingControl />
