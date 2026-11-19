@@ -20,6 +20,22 @@ export type WebGPUPreviewStatus =
 	/** WebGPU unavailable, or the stream reported a terminal failure. */
 	| "failed";
 
+/** Phase 5: retained pixels are not proof of a current valid presentation. */
+export type MonitorPresentationState =
+	| "never-received"
+	| "waiting"
+	| "displaying"
+	/** Pixels visible, but they belong to an earlier composition/asset. */
+	| "obsolete"
+	| "failed";
+
+export interface FrameValidity {
+	/** Displayed composition structure belongs to the expected composition. */
+	validForCurrentAsset: boolean;
+	/** Image matches the currently requested source position. */
+	validForCurrentRequest: boolean;
+}
+
 export interface WebGPUPreviewSnapshot {
 	status: WebGPUPreviewStatus;
 	/** Frames painted since mount. */
@@ -28,6 +44,12 @@ export interface WebGPUPreviewSnapshot {
 	lastFrameAt: number;
 	/** Human-readable failure reason, when status is "failed". */
 	detail: string | null;
+	/** Phase 5 monitor state (distinct from transport liveness `status`). */
+	monitorPresentation: MonitorPresentationState;
+	/** Phase 5 validity of the retained image. */
+	validity: FrameValidity;
+	/** Composition-level ORPV frame_index of the last accepted frame. */
+	lastCompositionFrameIndex: number | null;
 }
 
 /** A monitor that has not presented for this long is not "live". */
@@ -40,6 +62,9 @@ let snapshot: WebGPUPreviewSnapshot = {
 	framesPresented: 0,
 	lastFrameAt: 0,
 	detail: null,
+	monitorPresentation: "never-received",
+	validity: { validForCurrentAsset: false, validForCurrentRequest: false },
+	lastCompositionFrameIndex: null,
 };
 
 let livenessTimer: ReturnType<typeof setTimeout> | null = null;
@@ -77,16 +102,69 @@ export function setWebGPUPreviewStatus(
 	emit();
 }
 
-export function noteFramePresented(): void {
+/** Apply the NATIVE presentation verdict returned with the ack. The frontend
+ * never invents its own validity claim. */
+export function applyNativePresentationVerdict(verdict: {
+	valid_for_current_asset: boolean;
+	valid_for_current_request: boolean;
+	monitor_presentation: MonitorPresentationState;
+}): void {
+	snapshot = {
+		...snapshot,
+		monitorPresentation: verdict.monitor_presentation,
+		validity: {
+			validForCurrentAsset: verdict.valid_for_current_asset,
+			validForCurrentRequest: verdict.valid_for_current_request,
+		},
+	};
+	emit();
+}
+
+export function noteFramePresented(compositionFrameIndex: number | null = null): void {
 	const becameLive = snapshot.status !== "live";
 	snapshot = {
+		...snapshot,
 		status: "live",
 		framesPresented: snapshot.framesPresented + 1,
 		lastFrameAt: Date.now(),
 		detail: null,
+		monitorPresentation: "displaying",
+		validity: { validForCurrentAsset: true, validForCurrentRequest: true },
+		lastCompositionFrameIndex: compositionFrameIndex ?? snapshot.lastCompositionFrameIndex,
 	};
 	if (becameLive) emit();
 	livenessTimer ??= setTimeout(expireLiveness, PREVIEW_LIVENESS_MS);
+}
+
+/** Phase 5: a matching replacement was accepted but the requested source
+ * position has since advanced (seek / playback). Pixels stay visible. */
+export function noteRequestInvalidated(): void {
+	if (!snapshot.validity.validForCurrentRequest) return;
+	snapshot = {
+		...snapshot,
+		validity: { ...snapshot.validity, validForCurrentRequest: false },
+	};
+	emit();
+}
+
+/** Phase 5: composition/asset structure changed — retained pixels become
+ * obsolete but are deliberately NOT cleared. */
+export function noteCompositionObsolete(): void {
+	snapshot = {
+		...snapshot,
+		monitorPresentation: "obsolete",
+		validity: { validForCurrentAsset: false, validForCurrentRequest: false },
+	};
+	emit();
+}
+
+export function noteMonitorFailed(reason: string): void {
+	snapshot = {
+		...snapshot,
+		monitorPresentation: "failed",
+		detail: reason,
+	};
+	emit();
 }
 
 export function getWebGPUPreviewSnapshot(): WebGPUPreviewSnapshot {

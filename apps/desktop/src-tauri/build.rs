@@ -171,7 +171,7 @@ fn verify_browser_runtime() {
     let Ok(manifest_text) = std::fs::read_to_string(&manifest_path) else {
         fail(&format!(
             "browser-runtime/manifest.json is missing (expected at {})\n\
-             see docs/system_INFO/final_Browser_experience.md and\n\
+             see docs/system_INFO/browser/final_Browser_experience.md and\n\
              apps/desktop/src-tauri/browser-runtime/README.txt",
             manifest_path.display()
         ));

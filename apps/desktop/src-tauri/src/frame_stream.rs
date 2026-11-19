@@ -111,6 +111,12 @@ impl FrameStream {
 
     /// The context id of the current attachment. Producers stamp it into
     /// every frame so a frame from a detached attachment cannot be presented.
+    /// Sequence assigned by the most recent `send_rgba`. Used to register the
+    /// Phase 5 sidecar entry atomically-adjacent to publication.
+    pub fn last_sequence(&self) -> u64 {
+        self.sequence.load(Ordering::Relaxed)
+    }
+
     pub fn context_id(&self) -> u64 {
         self.context_id.load(Ordering::Acquire)
     }
@@ -150,6 +156,41 @@ impl FrameStream {
         pixels: &[u8],
         identity: &FramePublishIdentity,
     ) -> StreamSend {
+        self.send_rgba_inner(width, height, pixels, identity, |_, _| {}).0
+    }
+
+    /// Phase 5: atomically assign the ORPV sequence, register the sidecar
+    /// composition identity under that SAME sequence, and send. Passing the
+    /// sequence into the registration closure removes the read-after-send race
+    /// between a still and a concurrent live frame.
+    pub fn send_rgba_with_composition(
+        &self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        identity: &FramePublishIdentity,
+        sidecar: &crate::monitor_presentation::PresentationSidecar,
+        mut composition: crate::monitor_presentation::CompositionIdentity,
+    ) -> (StreamSend, u64) {
+        self.send_rgba_inner(width, height, pixels, identity, |sequence, sent| {
+            if sent {
+                composition.sequence = sequence;
+                sidecar.register(identity.context_id, sequence, composition);
+            }
+        })
+    }
+
+    fn send_rgba_inner<F>(
+        &self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        identity: &FramePublishIdentity,
+        on_sequence: F,
+    ) -> (StreamSend, u64)
+    where
+        F: FnOnce(u64, bool),
+    {
         debug_assert_eq!(
             pixels.len(),
             (width as usize) * (height as usize) * 4,
@@ -162,7 +203,7 @@ impl FrameStream {
         // atomic for the whole delivery; attach/detach simply wait.
         let mut guard = self.inner.lock();
         let Some(channel) = guard.as_ref() else {
-            return StreamSend::NotAttached;
+            return (StreamSend::NotAttached, 0);
         };
         let sequence = self.sequence.fetch_add(1, Ordering::AcqRel) + 1;
         let mut message = Vec::with_capacity(HEADER_LEN + pixels.len());
@@ -178,19 +219,19 @@ impl FrameStream {
 
         // Stage D: the real ORPV wire byte count, measured at the send site.
         let wire_bytes = message.len() as u64;
-        match channel.send(InvokeResponseBody::Raw(message)) {
-            Ok(()) => {
-                ner_protocol::perf::perf().orpv_payload(wire_bytes);
-                self.sent.fetch_add(1, Ordering::Relaxed);
-                self.lifetime_sent.fetch_add(1, Ordering::Relaxed);
-                StreamSend::Sent
-            }
-            Err(e) => {
-                tracing::warn!("[FRAME-STREAM] channel rejected the frame ({e}); detaching stream");
-                *guard = None;
-                StreamSend::Dead
-            }
-        }
+        let sent = matches!(channel.send(InvokeResponseBody::Raw(message)), Ok(()));
+        let outcome = if sent {
+            ner_protocol::perf::perf().orpv_payload(wire_bytes);
+            self.sent.fetch_add(1, Ordering::Relaxed);
+            self.lifetime_sent.fetch_add(1, Ordering::Relaxed);
+            StreamSend::Sent
+        } else {
+            tracing::warn!("[FRAME-STREAM] channel rejected the frame; detaching stream");
+            *guard = None;
+            StreamSend::Dead
+        };
+        on_sequence(sequence, sent);
+        (outcome, sequence)
     }
 
     /// Push one rendered frame's CPU pixels to the frontend.
@@ -203,6 +244,20 @@ impl FrameStream {
         }
         self.send_rgba(frame.width, frame.height, &frame.rgba, identity)
     }
+
+    /// Phase 5 live path: atomic sequence assignment + sidecar registration.
+    pub fn send_frame_with_composition(
+        &self,
+        frame: &RenderedFrame,
+        identity: &FramePublishIdentity,
+        sidecar: &crate::monitor_presentation::PresentationSidecar,
+        composition: crate::monitor_presentation::CompositionIdentity,
+    ) -> (StreamSend, u64) {
+        if frame.rgba.is_empty() {
+            return (StreamSend::NotAttached, 0);
+        }
+        self.send_rgba_with_composition(frame.width, frame.height, &frame.rgba, identity, sidecar, composition)
+    }
 }
 
 #[cfg(test)]
@@ -212,6 +267,33 @@ mod tests {
         PreviewContextKind, FRAME_MAGIC, FRAME_VERSION,
     };
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn phase5_sidecar_registration_uses_the_wire_sequence() {
+        use crate::monitor_presentation::{CompositionIdentity, PresentationSidecar};
+        let (channel, captured) = capturing_channel();
+        let stream = FrameStream::new();
+        let context_id = stream.attach_channel(channel);
+        let sidecar = PresentationSidecar::default();
+        let composition = CompositionIdentity {
+            kind: identity().kind.as_u32(), context_id, generation: 1, revision: 1,
+            frame_index: 7, timestamp_us: 30_000, sequence: 0, structure: vec![],
+            frame_position: Default::default(),
+        };
+        let mut wire_identity = identity();
+        wire_identity.context_id = context_id; // global next_context_id is shared across tests
+        let (outcome, sequence) = stream.send_rgba_with_composition(
+            2, 1, &[1, 2, 3, 4, 5, 6, 7, 8], &wire_identity, &sidecar, composition,
+        );
+        assert_eq!(outcome, StreamSend::Sent);
+        assert_eq!(sequence, 1, "first frame after attach is sequence 1");
+        assert!(sidecar.lookup(context_id, sequence).is_some(), "registered under the WIRE sequence");
+        assert!(sidecar.lookup(context_id, 0).is_none(), "never registered under 0");
+        // The header carries the same sequence the sidecar used.
+        let bytes = captured.lock().unwrap();
+        let header_seq = u64::from_le_bytes(bytes[0][48..56].try_into().unwrap());
+        assert_eq!(header_seq, sequence, "wire and sidecar sequence must agree");
+    }
 
     fn identity() -> FramePublishIdentity {
         FramePublishIdentity {

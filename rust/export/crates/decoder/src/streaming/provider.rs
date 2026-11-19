@@ -631,6 +631,31 @@ impl FrameProvider for StreamingVideoProvider {
         }
         result
     }
+
+    fn decode_still_for(
+        &self,
+        _consumer: &str,
+        source_ms: f64,
+        cancel: Arc<AtomicBool>,
+        timeline: Arc<crate::DecodeTimeline>,
+        timeout: std::time::Duration,
+    ) -> Result<VideoFrame> {
+        // Private one-shot decode from THIS provider's metadata. Never calls
+        // get_frame/park_stream — the shared playback child is untouched.
+        crate::decode_still_once(crate::PrivateStillSpec {
+            path: self.path.clone(),
+            width: self.width,
+            height: self.height,
+            duration_ms: self.duration_ms,
+            fps: self.fps,
+            last_pts_ms: self.last_pts_ms,
+            source_ms,
+            decode_config: Some(self.decode_config()),
+            cancel,
+            timeline,
+            timeout,
+        })
+    }
 }
 
 impl Drop for StreamingVideoProvider {

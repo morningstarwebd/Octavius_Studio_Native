@@ -219,6 +219,8 @@ pub fn run() {
         octavius_preview_attach_stream,
         octavius_preview_detach_stream,
         octavius_preview_stream_status,
+        octavius_preview_ack,
+        octavius_preview_presentation_status,
         octavius_preview_render_set_enabled,
         octavius_preview_render_generate,
         octavius_preview_render_cancel,

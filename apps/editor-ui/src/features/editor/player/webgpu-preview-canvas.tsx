@@ -54,6 +54,10 @@ import type { DisplayMode } from "./preview-geometry";
 import {
 	setWebGPUPreviewStatus,
 	noteFramePresented as noteFramePresentedToState,
+	noteCompositionObsolete,
+	noteRequestInvalidated,
+	noteMonitorFailed,
+	applyNativePresentationVerdict,
 } from "./webgpu-preview-state";
 import {
 	ORPV_HEADER_LEN,
@@ -287,8 +291,27 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 						noteUploaded();
 						// Liveness advances only after a successful presentation.
 						noteFramePresented(frame.identity);
-						noteFramePresentedToState();
+						noteFramePresentedToState(frame.identity.frame_index);
 						noteDiagnosticsPresented();
+						// Phase 5: acknowledge ONLY after a successful upload,
+						// carrying the exact (context_id, sequence) pair. Unknown,
+						// duplicate or expired acks are harmless natively.
+						void internals
+							.invoke<{
+								valid_for_current_asset: boolean;
+								valid_for_current_request: boolean;
+								monitor_presentation:
+									| "never-received"
+									| "waiting"
+									| "displaying"
+									| "obsolete"
+									| "failed";
+							}>("octavius_preview_ack", {
+								contextId: frame.identity.context_id,
+								sequence: frame.identity.sequence,
+							})
+							.then(applyNativePresentationVerdict)
+							.catch(() => {});
 						// Later rAF observation: a proxy, NOT proof of physical display.
 						if (sample) {
 							requestAnimationFrame((rafTs) => {
@@ -299,6 +322,7 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 					} catch (error) {
 						if (sample) notePresentationTraceIncomplete();
 						setWebGPUPreviewStatus("failed", `upload: ${String(error)}`);
+						noteMonitorFailed(`upload: ${String(error)}`);
 					}
 				};
 				const callbackId = internals.transformCallback(onFrame);
@@ -318,6 +342,10 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 					}
 					// The attach result is the ONLY active-context authority.
 					setActiveBinding(binding);
+					// Phase 5: a new composition context changes the expected
+					// structure; previously painted pixels are retained but are
+					// OBSOLETE until a frame of the new composition is accepted.
+					noteCompositionObsolete();
 					// A canvas remount during historical preview must not hand
 					// authority back to the live attachment while the banner is
 					// still active.

@@ -69,6 +69,9 @@ pub const FFMPEG_DECODE_TIMEOUT: Duration = Duration::from_secs(15);
 pub(crate) fn kill_child_tree(child: &mut std::process::Child) {
     let _ = child.kill();
     let _ = child.wait();
+    // Additive: records into the thread-local still timeline when a private
+    // still decode is in flight; a no-op for all other ffmpeg callers.
+    crate::still_timeline::note_child_killed_and_reaped();
 }
 
 /// Run one ffmpeg child to completion with a hard wall-clock budget.
@@ -122,6 +125,7 @@ pub(crate) fn run_ffmpeg_bounded(
             }
             None => {
                 if cancel() {
+                    crate::still_timeline::note_cancel_observed();
                     kill_child_tree(&mut child);
                     let _ = stdout_drain.join();
                     let _ = stderr_drain.join();

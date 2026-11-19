@@ -1,6 +1,6 @@
 # Octavius own code, licensed MIT.
 # Canonical processor contract and Octavius <-> Transit DSP adapter.
-# See docs/audio-processor-compatibility/processor-contract.md at the repository root.
+# See docs/audio/processor-compatibility/processor-contract.md at the repository root.
 
 [package]
 name = "octavius-plugins"

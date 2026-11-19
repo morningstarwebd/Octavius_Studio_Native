@@ -150,6 +150,18 @@ pub struct AppState {
     /// paused one-shot can never overwrite newer live frames and an edit can
     /// never be painted over by an in-flight pre-edit render.
     pub preview_generation: AtomicU64,
+    /// Phase 4: single bounded still-acquisition executor shared by all
+    /// on-demand still renders. One blocking decode at a time; newest-wins.
+    pub still_executor: Arc<crate::state::still_acquisition::StillExecutor>,
+    /// Phase 4: monotone request id for still acquisition (never `sequence`,
+    /// which changes on every 8 ms transport tick).
+    pub still_request_seq: AtomicU64,
+    /// Phase 5: monitor presentation state (retained pixels vs current validity).
+    pub monitor_state: crate::monitor_presentation::MonitorState,
+    /// Phase 5: bounded (context_id, sequence) -> composition identity sidecar.
+    pub presentation_sidecar: Arc<crate::monitor_presentation::PresentationSidecar>,
+    /// Phase 5: frame-deadline presentation counters.
+    pub deadline_counters: Mutex<crate::monitor_presentation::DeadlineCounters>,
     /// PHASE 1 (startup readiness): true until the first `reason=revision`
     /// still has been served at preview resolution. Startup hydration emits
     /// that still immediately after attach; at Full it produced the measured
@@ -362,6 +374,13 @@ impl AppState {
             preview_tap: LastFrameTap::new(),
             preview_snapshot: SnapshotCache::new(),
             preview_generation: AtomicU64::new(0),
+            still_executor: Arc::new(crate::state::still_acquisition::StillExecutor::new(Box::new(
+                crate::state::still_acquisition_types::ProviderStillDecode,
+            ))),
+            still_request_seq: AtomicU64::new(0),
+            monitor_state: crate::monitor_presentation::MonitorState::default(),
+            presentation_sidecar: Arc::new(crate::monitor_presentation::PresentationSidecar::default()),
+            deadline_counters: Mutex::new(crate::monitor_presentation::DeadlineCounters::default()),
             initial_still_pending: AtomicBool::new(true),
             preview_raster_scale_milli: AtomicU32::new(1000),
             preview_sink_us_ema: AtomicU64::new(0),
@@ -670,16 +689,14 @@ impl AppState {
     /// unless it is still set from an older explicit transition (seek,
     /// transport, project replacement) — then a fresh unset one replaces it.
     ///
-    /// Rationale: stills install this flag into the shared providers so a
-    /// LATER transition aborts their waits/ladder promptly (releasing the
-    /// paused-context lock for the newest request) instead of burning full
-    /// decode timeouts for an obsolete frame. But a flag left set by an
-    /// older transition would abort THIS render instantly at its first
-    /// wait — the stale-set-flag hazard the old clear-at-entry avoided by
-    /// giving up abort entirely. Drag ticks never bump, so consecutive drag
-    /// stills share one unset flag and never abort each other: the
-    /// soft-supersede contract holds. No generation move here (the still
-    /// does its own `fetch_add`) and no waker notify (pure flag hygiene).
+    /// Rationale (Phase 4 corrected): this token is passed to the cancellable
+    /// renderer, which checks it at stage boundaries, and to the still
+    /// executor, which installs it ONLY on a PRIVATE fallback child. It is
+    /// deliberately NEVER installed into the shared snapshot providers —
+    /// those serve live playback, and `park_stream()` would kill the playback
+    /// decoder. A flag left set by an older transition would abort THIS render
+    /// at its first boundary, so a fresh unset flag is issued on transition.
+    /// No generation move here and no waker notify (pure flag hygiene).
     pub(crate) fn cancel_flag_for_still(&self) -> Arc<AtomicBool> {
         let mut slot = self.preview_cancel.lock();
         if slot.load(Ordering::Acquire) {
@@ -873,6 +890,36 @@ pub(crate) fn still_raster_scale(
         // decode. Half cap bounds the gesture cost; it never exceeds need.
         Some("drag") | Some("attach") => need.min(PreviewQuality::Half.scale()),
         _ => need,
+    }
+}
+
+impl AppState {
+    /// Phase 5: record a presentation decision from the still/live publication
+    /// path. Counters are additive and strictly separated per §4a/§5c.
+    pub(crate) fn note_presentation_decision(
+        &self,
+        decision: crate::monitor_presentation::PresentationDecision,
+        first_frame: bool,
+    ) {
+        self.deadline_counters.lock().apply(decision, first_frame);
+    }
+
+    /// Phase 5: mark the presented composition (full identity) as accepted.
+    pub(crate) fn note_composition_accepted(
+        &self,
+        composition: crate::monitor_presentation::CompositionIdentity,
+        matches_expected: bool,
+    ) {
+        self.monitor_state.on_frame_accepted(composition, matches_expected);
+    }
+
+    /// Phase 5: expected composition structure changed — retained pixels are
+    /// obsolete even without an explicit asset-replacement command.
+    pub(crate) fn note_expected_structure(
+        &self,
+        structure: &[crate::monitor_presentation::CompositionStructureEntry],
+    ) {
+        self.monitor_state.on_expected_structure(structure);
     }
 }
 
