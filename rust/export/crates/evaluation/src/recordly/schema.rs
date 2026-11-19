@@ -273,6 +273,7 @@ pub fn parse_camera(map: &Map<String, Value>) -> CameraSettings {
         zoom_motion_blur_tuning: tuning,
         classic_mode: bool_or(map.get("classicMode"), false),
         cursor_follow: bool_or(map.get("cursorFollow"), true),
+        keyframes_driven: bool_or(map.get("keyframesDriven"), false),
         spring: spring_or_default(map.get("spring"), default_camera_spring()),
         regions: parse_regions(map.get("regions")),
     }
