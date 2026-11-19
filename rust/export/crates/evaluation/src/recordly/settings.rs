@@ -26,6 +26,9 @@ pub struct CameraSettings {
     pub zoom_motion_blur_tuning: ZoomMotionBlurTuning,
     pub classic_mode: bool,
     pub cursor_follow: bool,
+    /// True when a finished recording generated transform keyframes: the
+    /// camera track must then stay idle so the two do not double-apply zoom.
+    pub keyframes_driven: bool,
     pub spring: SpringTuning,
     pub regions: Vec<ZoomRegion>,
 }
@@ -47,6 +50,7 @@ impl Default for CameraSettings {
             zoom_motion_blur_tuning: ZoomMotionBlurTuning::default(),
             classic_mode: false,
             cursor_follow: true,
+            keyframes_driven: false,
             spring: default_camera_spring(),
             regions: Vec::new(),
         }
