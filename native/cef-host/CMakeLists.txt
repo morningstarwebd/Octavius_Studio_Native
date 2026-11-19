@@ -5,7 +5,7 @@
 # entry point and (b) hosts the Phase-1 standalone POC.
 #
 # CEF_ROOT must point at an extracted CEF binary distribution
-# (cef_binary_<ver>_windows64). See docs/cef-browser-integration.md.
+# (cef_binary_<ver>_windows64). See docs/browser-agent/cef-integration/README.md.
 #
 #   cmake -S native/cef-host -B native/cef-host/build -G "Visual Studio 18 2026" -A x64 -DCEF_ROOT=<path>
 #   cmake --build native/cef-host/build --config Release
