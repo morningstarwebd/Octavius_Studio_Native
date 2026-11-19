@@ -126,3 +126,17 @@ No test was rerun for this reconciliation; the verdict is unchanged (`1 passed /
 | Desktop `--all-targets` check | `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets` | EXIT=0 |
 
 One intermediate desktop run failed `historical_preview::tests::live_transport_resumes_without_a_playhead_jump`; it passed 3/3 in isolation (timing flake) and the rerun above is clean. No killed/void runs in the authoritative set. New modules: 306 / 251 / 126 / 111 / 96 lines (<=320); modified files are pre-existing grandfathered exceptions.
+
+## 2026-11-19 — Phase 5 verification
+
+| Check | Command | Result |
+|---|---|---|
+| Phase 5 native suite | `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib monitor_presentation -- --nocapture` | 22 passed / 0 failed |
+| Sequence/sidecar atomicity | `... --lib phase5_sidecar_registration -- --nocapture` | 1 passed / 0 failed (wire header seq == sidecar key; never seq 0) |
+| Phase 4 regression | `... --lib still_acquisition_tests` | 10 passed / 0 failed |
+| Frame stream regression | `... --lib frame_stream` | 5 passed / 0 failed |
+| Desktop authoritative | `cargo test --lib --manifest-path apps/desktop/src-tauri/Cargo.toml --no-default-features -- --skip preview_pipeline::tests::waker_wakes_parked_waiter` | **1141 passed / 0 failed / 1 ignored / 1 filtered**, EXIT=0 |
+| Decoder+protocol | `cargo test --manifest-path rust/export/Cargo.toml -p ner-decoder -p ner-protocol` | 54 passed / 2 pre-existing Windows `bounded_runner_*` |
+| Frontend typecheck + relevant tests | `pnpm --dir apps/editor-ui typecheck`; node:test presentation-trace / preview-frame-identity / webgpu-preview | EXIT=0 / 0 fail |
+
+Two independent adversarial reviews were run. The first found the identity/sidecar/decide were test-only and the frontend validity was hardcoded; these were corrected by wiring both production paths, making the ack return the native verdict, and removing the `try_lock`/read-after-send races. Re-review confirmed the sequence-return and single-Mutex fixes and added the wire-sequence regression test. One intermediate desktop flake (`browser_perception_tests::perception_parse_runs_in_background_and_measures`) passed 3/3 isolated; authoritative rerun clean. No GUI presentation claim.

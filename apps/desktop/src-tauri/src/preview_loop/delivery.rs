@@ -2,7 +2,65 @@ use crate::*;
 use std::sync::atomic::Ordering;
 use super::perf::*;
 
-/// Delivery worker ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â owns presentation selection.
+/// Phase 5: build the composition identity for a live frame from the current
+/// snapshot's required sources (every visible media dependency).
+fn live_composition(state: &AppState, identity: &crate::preview_identity::FramePublishIdentity) -> crate::monitor_presentation::CompositionIdentity {
+    use crate::monitor_presentation::*;
+    let sources: Vec<String> = state.preview_snapshot.current()
+        .map(|s| s.required_sources.clone())
+        .unwrap_or_default();
+    let structure: Vec<CompositionStructureEntry> = sources.iter().enumerate()
+        .map(|(i, key)| CompositionStructureEntry {
+            clip_id: key.clone(), provider_key: key.clone(),
+            trim_from_us: 0, trim_to_us: 0, source_mapping_id: format!("{key}#{i}"),
+        })
+        .collect();
+    let positions = structure.iter().enumerate()
+        .map(|(i, _)| DependencyPosition {
+            structure_index: i,
+            source_media_us: identity.timestamp_us,
+            frame_index: -1,
+        })
+        .collect();
+    CompositionIdentity {
+        kind: identity.kind.as_u32(), context_id: identity.context_id,
+        generation: identity.generation, revision: identity.revision,
+        frame_index: identity.frame_index, timestamp_us: identity.timestamp_us,
+        sequence: 0, structure,
+        frame_position: EvaluatedFramePosition { per_dependency: positions },
+    }
+}
+
+/// Phase 5: consult the sidecar and the two-layer identity contract BEFORE a
+/// live frame is admitted as a current valid presentation. Fails closed.
+fn gate_live_presentation(state: &AppState, expected: &crate::monitor_presentation::CompositionIdentity, sequence: u64) {
+    use crate::monitor_presentation::*;
+    let Some(candidate) = state.presentation_sidecar.lookup(expected.context_id, sequence) else {
+        state.presentation_sidecar.note_frame_rejected();
+        state.note_presentation_decision(PresentationDecision::HoldPrevious, false);
+        return;
+    };
+    let req = CompositionRequestIdentity {
+        kind: expected.kind, context_id: expected.context_id,
+        generation: expected.generation, revision: expected.revision,
+        structure: expected.structure.clone(),
+        requested_positions: expected.frame_position.clone(),
+        requested_project_timeline_us: expected.timestamp_us,
+        sequence_at_decision: expected.sequence,
+    };
+    let matches = composition_matches(&req, &candidate, source_position_tolerance_us(25.0, 0));
+    let first = state.monitor_state.counters().first_frame_accepted == 0;
+    let decision = decide(&state.monitor_state.snapshot(), Some(&req), &candidate,
+        0, 40_000, 200_000, false, 0, false, 0, matches);
+    if matches && matches!(decision, PresentationDecision::Present | PresentationDecision::PresentLate) {
+        state.note_composition_accepted(candidate, true);
+    } else {
+        state.presentation_sidecar.note_frame_rejected();
+    }
+    state.note_presentation_decision(decision, first);
+}
+
+/// Delivery worker ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â owns presentation selection.
 ///
 /// Takes the newest ready frame from the preview ring and hands it to the
 /// configured sink: WebView2 shared buffers on Windows, PNG/base64 only as
@@ -164,9 +222,15 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
             frame_index: frame.key.frame_index,
             timestamp_us: descriptor.timestamp_us(),
         };
-        let outcome = state.frame_stream.send_frame(&frame, &identity);
+        let composition = live_composition(&*state, &identity);
+        let (outcome, sequence) = state.frame_stream.send_frame_with_composition(
+            &frame, &identity, &state.presentation_sidecar, composition.clone(),
+        );
+        if matches!(outcome, crate::frame_stream::StreamSend::Sent) {
+            gate_live_presentation(&*state, &composition, sequence);
+        }
         trace_perf(state.inner(), "delivery.sink", _sink_t0);
-        // Delivery latency EMA — the sink half of the latency lead. Only a
+        // Delivery latency EMA â€” the sink half of the latency lead. Only a
         // frame that actually reached the frontend (Sent) may move it: it is
         // the only outcome where pixels experienced this pipeline.
         if matches!(outcome, crate::frame_stream::StreamSend::Sent) {
@@ -229,13 +293,13 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
             crate::frame_stream::StreamSend::Dead => {
                 // Channel is gone: the FrameStream already detached itself, so
                 // a later attach starts clean. The frame dropped here is the
-                // correct outcome — one pipeline, one consumer.
+                // correct outcome â€” one pipeline, one consumer.
                 state.perf.increment("render-loop.stream-dead-dropped");
                 preview_diag::diag().sink_outcome("stream-dead", _deliv_corr, 0, None);
                 tracing::warn!(
                     target: "native_preview",
                     frame = delivered_frame_index,
-                    "[NATIVE-PREVIEW][SINK] stream channel dead — frame dropped, stream detached",
+                    "[NATIVE-PREVIEW][SINK] stream channel dead â€” frame dropped, stream detached",
                 );
             }
         }
