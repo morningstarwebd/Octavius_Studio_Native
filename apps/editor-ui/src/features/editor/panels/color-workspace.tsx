@@ -179,6 +179,7 @@ export default function ColorWorkspace({
           <HorizontalToolStrip
             params={bridge.params}
             onUpdate={bridge.onUpdate}
+            onResetAll={bridge.onResetAllFilters}
           />
 
           {/* Bottom-most Keyframes & Curve Editor Dock */}

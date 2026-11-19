@@ -12,13 +12,14 @@ import { LensTransformCard } from "./lens-transform-card";
 interface HorizontalToolStripProps {
   params: Record<string, unknown>;
   onUpdate: (path: string, value: unknown) => void;
+  onResetAll?: () => void;
 }
 
-export function HorizontalToolStrip({ params, onUpdate }: HorizontalToolStripProps) {
+export function HorizontalToolStrip({ params, onUpdate, onResetAll }: HorizontalToolStripProps) {
   return (
     <div className="h-[175px] flex items-stretch gap-1 px-2 py-1 bg-[#0e0f14] border-b border-[#20222a] overflow-x-auto no-scrollbar flex-shrink-0">
       {/* 1. Basic Correction */}
-      <BasicCorrectionCard params={params} onUpdate={onUpdate} />
+      <BasicCorrectionCard params={params} onUpdate={onUpdate} onResetAll={onResetAll} />
 
       {/* 2. Color Wheels (Log) */}
       <ColorWheelsCard params={params} onUpdate={onUpdate} />

@@ -6,9 +6,10 @@ import { RotateCcw, Maximize2 } from "lucide-react";
 interface BasicCorrectionCardProps {
   params: Record<string, unknown>;
   onUpdate: (path: string, value: unknown) => void;
+  onResetAll?: () => void;
 }
 
-export function BasicCorrectionCard({ params, onUpdate }: BasicCorrectionCardProps) {
+export function BasicCorrectionCard({ params, onUpdate, onResetAll }: BasicCorrectionCardProps) {
   const getNum = (path: string, fallback: number) => {
     const val = params[path];
     return typeof val === "number" ? val : fallback;
@@ -35,9 +36,10 @@ export function BasicCorrectionCard({ params, onUpdate }: BasicCorrectionCardPro
           <button
             onClick={() => {
               sliders.forEach((s) => onUpdate(s.id, s.def));
+              onResetAll?.();
             }}
             className="p-0.5 hover:text-zinc-200"
-            title="Reset All"
+            title="Reset All (Clear Red Tint & Neutralize)"
           >
             <RotateCcw className="w-2.5 h-2.5" />
           </button>
