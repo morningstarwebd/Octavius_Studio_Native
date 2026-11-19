@@ -22,6 +22,7 @@ pub mod cursor_follow;
 pub mod cursor_shapes;
 pub mod easing;
 pub mod frame;
+pub mod motion;
 pub mod schema;
 pub mod schema_cursor;
 pub mod screen_recording;
@@ -63,6 +64,10 @@ pub use easing::{
 pub use frame::{
     default_camera_geometry, idle_camera, CameraGeometry, CameraTransform, ClickEffectState,
     EvaluatedScreenRecording, Hotspot, RecordlyCameraFrame, RecordlyCursorFrame, RecordlyFrame,
+};
+pub use motion::{
+    generate_motion, MotionPresetId, MotionPresetInfo, GeneratedKeyframe, GeneratedKeyframeTrack,
+    GeneratedKeyframes, MOTION_PRESETS,
 };
 pub use schema::{is_aspect_ratio, parse_recordly_data, read_recordly_data};
 pub use schema_cursor::{parse_appearance, parse_crop, parse_cursor, parse_padding};

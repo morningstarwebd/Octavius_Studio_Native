@@ -11,6 +11,8 @@
 //! copied from the reference implementation.
 
 pub mod ffmpeg;
+mod frame;
+mod motion_bridge;
 mod platform;
 pub mod session;
 pub mod types;

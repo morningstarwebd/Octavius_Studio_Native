@@ -121,6 +121,8 @@ export interface CameraSettings {
 	zoomMotionBlurTuning: ZoomMotionBlurTuning;
 	classicMode: boolean;
 	cursorFollow: boolean;
+	/** True when a recording generated transform keyframes at stop. */
+	keyframesDriven: boolean;
 	spring: CursorSpringTuning;
 	regions: ZoomRegion[];
 }

@@ -7,6 +7,9 @@
 //! is `features/editor/bridge/native-recording-client.ts`; both sides are
 //! camelCase because Tauri renames command arguments and serde renames fields.
 
+use ner_evaluation::recordly::{
+    GeneratedKeyframes, MotionPresetId, MotionPresetInfo, MOTION_PRESETS,
+};
 use serde::{Deserialize, Serialize};
 
 /// Capture cadence used when the caller does not ask for one.
@@ -92,11 +95,20 @@ pub struct RecordingCapabilities {
     /// a loopback device; never guessed.
     pub system_audio: bool,
     pub audio_device_count: usize,
+    /// Camera treatments the record dialog may choose from. Rust owns the
+    /// options so the UI never hard-codes a preset that does not exist.
+    pub motion_presets: Vec<MotionPresetInfo>,
     /// Why native capture is unavailable, when it is.
     pub reason: Option<String>,
 }
 
 impl RecordingCapabilities {
+    /// Presets are compiled into the native binary and identical on every
+    /// platform, including the honest unsupported answer.
+    pub fn motion_presets() -> Vec<MotionPresetInfo> {
+        MOTION_PRESETS.to_vec()
+    }
+
     /// The honest answer for every platform this build has no adapter for.
     pub fn unsupported(platform: &str, reason: &str) -> Self {
         Self {
@@ -108,6 +120,7 @@ impl RecordingCapabilities {
             microphone: false,
             system_audio: false,
             audio_device_count: 0,
+            motion_presets: Self::motion_presets(),
             reason: Some(reason.to_string()),
         }
     }
@@ -153,6 +166,19 @@ pub struct StartRequest {
     /// silently dropped.
     #[serde(default)]
     pub system_audio: Option<bool>,
+    /// Camera treatment used to turn this take's clicks into keyframes.
+    #[serde(default)]
+    pub motion_preset: Option<String>,
+    /// Output format applied to the project canvas at ingest.
+    #[serde(default)]
+    pub aspect_ratio: Option<String>,
+}
+
+impl StartRequest {
+    /// The preset named by the UI, or the documented default.
+    pub fn motion_preset(&self) -> MotionPresetId {
+        MotionPresetId::parse(self.motion_preset.as_deref())
+    }
 }
 
 /// One cursor sample. `interaction` uses the schema's enum strings
@@ -246,6 +272,10 @@ pub struct RecordingResult {
     pub pause_intervals: Vec<PauseInterval>,
     /// True when an audio track was captured.
     pub audio: bool,
+    /// Sparse transform keyframes generated from this take's clicks.
+    pub keyframes: GeneratedKeyframes,
+    /// Output format chosen at record time; ingest applies it to the canvas.
+    pub aspect_ratio: Option<String>,
     pub warnings: Vec<String>,
 }
 
@@ -316,65 +346,5 @@ impl RecordingError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_rect_normalizes_to_the_captured_frame_and_clamps() {
-        let rect = CaptureRect {
-            x: 100,
-            y: 50,
-            width: 200,
-            height: 100,
-        };
-        assert_eq!(rect.normalize(100, 50), (0.0, 0.0));
-        assert_eq!(rect.normalize(200, 100), (0.5, 0.5));
-        assert_eq!(rect.normalize(300, 150), (1.0, 1.0));
-        // Outside the frame — clamped, never a negative coordinate.
-        assert_eq!(rect.normalize(0, 0), (0.0, 0.0));
-        assert_eq!(rect.normalize(400, 300), (1.0, 1.0));
-    }
-
-    #[test]
-    fn degenerate_and_oversized_areas_are_rejected() {
-        for (width, height) in [(0, 100), (100, 0), (1, 100), (32_768, 100)] {
-            let rect = CaptureRect {
-                x: 0,
-                y: 0,
-                width,
-                height,
-            };
-            assert!(rect.validate().is_err(), "{width}x{height} must be rejected");
-        }
-        assert!(CaptureRect {
-            x: -200,
-            y: -200,
-            width: 640,
-            height: 480
-        }
-        .validate()
-        .is_ok());
-    }
-
-    #[test]
-    fn fps_falls_back_and_clamps() {
-        assert_eq!(clamp_fps(None), DEFAULT_FPS);
-        assert_eq!(clamp_fps(Some(f64::NAN)), DEFAULT_FPS);
-        assert_eq!(clamp_fps(Some(0.0)), DEFAULT_FPS);
-        assert_eq!(clamp_fps(Some(1.0)), MIN_FPS);
-        assert_eq!(clamp_fps(Some(60.0)), 60.0);
-        assert_eq!(clamp_fps(Some(1000.0)), MAX_FPS);
-    }
-
-    #[test]
-    fn only_finished_phases_accept_a_new_session() {
-        assert!(Phase::Idle.accepts_new_session());
-        assert!(Phase::Completed.accepts_new_session());
-        assert!(Phase::Cancelled.accepts_new_session());
-        assert!(Phase::Failed.accepts_new_session());
-        assert!(!Phase::Requesting.accepts_new_session());
-        assert!(!Phase::Capturing.accepts_new_session());
-        assert!(!Phase::Paused.accepts_new_session());
-        assert!(!Phase::Stopping.accepts_new_session());
-    }
-}
+#[path = "types/tests.rs"]
+mod tests;

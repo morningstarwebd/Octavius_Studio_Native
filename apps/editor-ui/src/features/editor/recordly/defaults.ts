@@ -204,6 +204,7 @@ export const DEFAULT_CAMERA: CameraSettings = {
 	zoomMotionBlurTuning: DEFAULT_ZOOM_MOTION_BLUR_TUNING,
 	classicMode: false,
 	cursorFollow: true,
+	keyframesDriven: false,
 	spring: DEFAULT_CAMERA_SPRING,
 	regions: [],
 };

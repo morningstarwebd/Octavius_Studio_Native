@@ -47,7 +47,7 @@ describe("recording preferences", () => {
 				systemAudio: "yes",
 				countdown: 7,
 			}),
-			DEFAULT_RECORDING_PREFERENCES,
+			{ ...DEFAULT_RECORDING_PREFERENCES, fps: "30", countdown: 0 },
 		);
 		assert.deepEqual(parseRecordingPreferences("fast"), {
 			...DEFAULT_RECORDING_PREFERENCES,
@@ -62,6 +62,8 @@ describe("recording preferences", () => {
 			systemAudio: true,
 			countdown: 5,
 			autoApplyZooms: false,
+			motionPreset: "bold",
+			aspectRatio: "9:16",
 		} as const;
 		writeRecordingPreferences(preferences, storage);
 		assert.deepEqual(readRecordingPreferences(storage), preferences);

@@ -26,6 +26,35 @@ export type NativeInvoke = <T>(
 	args?: Record<string, unknown>,
 ) => Promise<T> | null;
 
+/** A camera treatment compiled into Rust (`MotionPresetInfo`). */
+export interface NativeMotionPresetInfo {
+	id: "subtle" | "balanced" | "bold";
+	label: string;
+	description: string;
+}
+
+/** One generated key (`GeneratedKeyframe`). */
+export interface NativeGeneratedKeyframe {
+	id: string;
+	timeMs: number;
+	value: number;
+	interpolation: string;
+	presetId?: string;
+	source: string;
+}
+
+/** One canonical transform track (`GeneratedKeyframeTrack`). */
+export interface NativeGeneratedKeyframeTrack {
+	property: string;
+	defaultValue: number;
+	keyframes: NativeGeneratedKeyframe[];
+}
+
+/** Sparse keyframes computed natively at stop (`GeneratedKeyframes`). */
+export interface NativeGeneratedKeyframes {
+	tracks: NativeGeneratedKeyframeTrack[];
+}
+
 /** What the shell can actually capture (`RecordingCapabilities`). */
 export interface NativeRecordingCapabilities {
 	platform: string;
@@ -37,6 +66,8 @@ export interface NativeRecordingCapabilities {
 	microphone: boolean;
 	systemAudio: boolean;
 	audioDeviceCount: number;
+	/** Camera treatments Rust can generate; drives the preset picker. */
+	motionPresets: NativeMotionPresetInfo[];
 	/** Why capture is unavailable, when it is. */
 	reason: string | null;
 }
@@ -78,6 +109,10 @@ export interface NativeStartRequest {
 	microphone?: string;
 	/** Refused with a typed error when unavailable — never dropped. */
 	systemAudio?: boolean;
+	/** Camera treatment used at stop to generate zoom/pan keyframes. */
+	motionPreset?: string;
+	/** Output format applied to the project canvas at ingest. */
+	aspectRatio?: string;
 }
 
 /** One cursor telemetry sample (`CursorSample`). */
@@ -120,6 +155,9 @@ export interface NativeRecordingResult {
 	/** Empty when the take was never paused; the media already excludes them. */
 	pauseIntervals: NativePauseInterval[];
 	audio: boolean;
+	/** Sparse transform keyframes generated natively from this take's clicks. */
+	keyframes: NativeGeneratedKeyframes;
+	aspectRatio: string | null;
 	warnings: string[];
 }
 

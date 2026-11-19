@@ -73,6 +73,9 @@
 | `PHASE_5_BENCHMARK_RECORD.md` | Phase 5.4 benchmark record (50/500/5,000 clips; p50/p95; assumptions explicit) |
 | `VCS_PHASE_0_TO_5_FINAL_COMPLETION_REPORT.md` | **FINAL whole-Phase 0→5 completion record (Stage E) 2026-11-09** |
 
+| `SCREEN_RECORDING_NATIVE_MOTION_IMPLEMENTATION_REPORT.md` | Native click→keyframe screen recording: implementation, files, verification, limitations (2026-11-19) |
+| `SCREEN_RECORDING_NATIVE_MOTION_INDEPENDENT_AUDIT.md` | Independent audit of the native motion work — 7 findings, all remediated (2026-11-19) |
+
 ## Standing constraints & deferred work
 
 - Items 9–11 are **not** certified for TypeScript-editor or native-rendering paths; those are separate integration responsibilities.

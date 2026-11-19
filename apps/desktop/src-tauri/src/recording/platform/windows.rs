@@ -64,6 +64,7 @@ pub fn capabilities() -> RecordingCapabilities {
         // UI must not offer it.
         system_audio: false,
         audio_device_count: devices.len(),
+        motion_presets: RecordingCapabilities::motion_presets(),
         reason,
     }
 }
@@ -160,6 +161,30 @@ fn dpi_scale(monitor: HMONITOR) -> f64 {
 
 // ─── Windows ────────────────────────────────────────────────────────────────
 
+/// Bounding rectangle of every display in virtual-screen coordinates. A
+/// window's DWM frame can stick out past this (maximized windows especially),
+/// and gdigrab requires the capture rect to lie fully inside the desktop.
+fn virtual_screen(displays: &[RecordingSource]) -> Option<CaptureRect> {
+    let first = displays.first()?;
+    let (mut left, mut top) = (first.x, first.y);
+    let (mut right, mut bottom) = (
+        first.x + first.width as i32,
+        first.y + first.height as i32,
+    );
+    for display in &displays[1..] {
+        left = left.min(display.x);
+        top = top.min(display.y);
+        right = right.max(display.x + display.width as i32);
+        bottom = bottom.max(display.y + display.height as i32);
+    }
+    Some(CaptureRect {
+        x: left,
+        y: top,
+        width: (right - left).max(0) as u32,
+        height: (bottom - top).max(0) as u32,
+    })
+}
+
 fn windows_sources(displays: &[RecordingSource]) -> Vec<RecordingSource> {
     struct Ctx {
         out: Vec<RecordingSource>,
@@ -208,7 +233,22 @@ fn describe_window(hwnd: HWND, displays: &[RecordingSource]) -> Option<Recording
         return None;
     }
 
-    let rect = visible_bounds(hwnd)?;
+    let mut rect = visible_bounds(hwnd)?;
+    if let Some(screen) = virtual_screen(displays) {
+        let frame = CaptureRect {
+            x: rect.left,
+            y: rect.top,
+            width: (rect.right - rect.left).max(0) as u32,
+            height: (rect.bottom - rect.top).max(0) as u32,
+        };
+        let clipped = frame.intersect_screen(screen)?;
+        rect = RECT {
+            left: clipped.x,
+            top: clipped.y,
+            right: clipped.x + clipped.width as i32,
+            bottom: clipped.y + clipped.height as i32,
+        };
+    }
     let width = rect.right - rect.left;
     let height = rect.bottom - rect.top;
     if width < MIN_WINDOW_WIDTH || height < MIN_WINDOW_HEIGHT {

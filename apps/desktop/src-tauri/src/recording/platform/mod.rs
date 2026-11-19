@@ -50,12 +50,13 @@ pub struct Buttons {
 pub fn resolve_source(
     source_id: &str,
     area: Option<CaptureRect>,
+    aspect: Option<&str>,
 ) -> Result<ResolvedSource, RecordingError> {
     if source_id == AREA_SOURCE_ID {
         let rect = area.ok_or_else(|| {
             RecordingError::invalid_input("an area recording needs the drawn rectangle")
         })?;
-        let rect = rect.validate()?;
+        let rect = rect.with_aspect(aspect).validate()?;
         return Ok(ResolvedSource {
             id: AREA_SOURCE_ID.to_string(),
             kind: "area".to_string(),
@@ -77,6 +78,7 @@ pub fn resolve_source(
         width: source.width,
         height: source.height,
     }
+    .with_aspect(aspect)
     .validate()?;
     Ok(ResolvedSource {
         id: source.id,
