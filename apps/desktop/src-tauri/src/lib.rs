@@ -47,6 +47,7 @@ pub mod preview_pipeline;
 pub mod preview_render;
 pub mod frame_stream;
 pub mod historical_preview;
+pub mod monitor_presentation;
 pub mod preview_identity;
 mod preview_diag;
 mod preview_edit_trace;

@@ -100,3 +100,43 @@ An intermediate run failed only on (a) two schema-version assertions still expec
 | Desktop authoritative | `cargo test --lib --manifest-path apps/desktop/src-tauri/Cargo.toml --no-default-features -- --skip preview_pipeline::tests::waker_wakes_parked_waiter` | 1108 passed / 0 failed / 42.65 s, EXIT=0 |
 
 **Void run recorded honestly:** the first sustained attempt hung after ~62 s because the harness itself double-locked a `Mutex` inside a single `println!` expression (first guard held to end of statement). The process was verified hung (no output progress, flat CPU), terminated (`EXIT=-1`) and classified VOID — no partial result counted. The harness was fixed (single lock acquisition, dead assignments removed), rebuilt cleanly, and the rerun above is authoritative. The repair under test (`a2c8780b6`) was not modified.
+
+## 2026-11-19 — Reconciliation of the sustained-run summary (no rerun)
+
+| Item | Reported | Reconciled | Basis |
+|---|---|---|---|
+| Total misses | 294 | 294 lifetime (confirmed) | harness `Stats.misses` = provider `try_misses` |
+| Missing from reason map | 47 | ring-evicted peek samples | two sources: lifetime counter vs bounded 1024-entry decode ring also written by warmer prime samples |
+| Reason split | 235 + 12 = 247 | 247 ring-observed only | `miss_buffer_empty`/`miss_not_covering` lifetime counters not printed -> exact split of the 47 NOT MEASURED |
+| restarts=9 | "9 restarts" | 9 total stream OPENS (incl. initial) | `stream_restarts()` counts every spawn incl. first |
+| spawn events=8 | "8 spawn events" | 8 spawn samples retained in ring | first open's sample evicted; 9 opens = 1 initial + 8 respawns |
+
+No test was rerun for this reconciliation; the verdict is unchanged (`1 passed / 0 failed`, EXIT=0). Classification: ring-truncation mechanism CONFIRMED from source; cold-start identity of the 47 INFERRED; exact reason split of the 47 NOT MEASURED and explicitly left unresolved. Repair untouched.
+
+## 2026-11-19 — Phase 4 verification
+
+| Check | Command | Result |
+|---|---|---|
+| Six-invariant + lifecycle tests | `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib still_acquisition_tests -- --nocapture` | **10 passed / 0 failed**, 0.19 s |
+| Decoder timeline unit | `cargo test --manifest-path rust/export/Cargo.toml -p ner-decoder timeline_scope -- --nocapture` | 1 passed / 0 failed |
+| Real ffmpeg child cancel/reap timeline | `cargo test --manifest-path rust/export/Cargo.toml -p ner-decoder still_timeline_records_real_child -- --nocapture` | 1 passed / 0 failed, 0.20 s (direct `ping`, cancel at 200 ms: cancel observed + child terminated + reaped stamps all non-zero) |
+| Decoder+protocol full | `cargo test --manifest-path rust/export/Cargo.toml -p ner-decoder -p ner-protocol` | 54 passed / 0 new failures / 2 pre-existing Windows `bounded_runner_*` |
+| Desktop authoritative | `cargo test --lib --manifest-path apps/desktop/src-tauri/Cargo.toml --no-default-features -- --skip preview_pipeline::tests::waker_wakes_parked_waiter` | **1118 passed / 0 failed / 1 ignored / 1 filtered**, 44.69 s, EXIT=0 |
+| Frontend typecheck | `pnpm --dir apps/editor-ui typecheck` | EXIT=0 |
+| Desktop `--all-targets` check | `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets` | EXIT=0 |
+
+One intermediate desktop run failed `historical_preview::tests::live_transport_resumes_without_a_playhead_jump`; it passed 3/3 in isolation (timing flake) and the rerun above is clean. No killed/void runs in the authoritative set. New modules: 306 / 251 / 126 / 111 / 96 lines (<=320); modified files are pre-existing grandfathered exceptions.
+
+## 2026-11-19 — Phase 5 verification
+
+| Check | Command | Result |
+|---|---|---|
+| Phase 5 native suite | `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib monitor_presentation -- --nocapture` | 22 passed / 0 failed |
+| Sequence/sidecar atomicity | `... --lib phase5_sidecar_registration -- --nocapture` | 1 passed / 0 failed (wire header seq == sidecar key; never seq 0) |
+| Phase 4 regression | `... --lib still_acquisition_tests` | 10 passed / 0 failed |
+| Frame stream regression | `... --lib frame_stream` | 5 passed / 0 failed |
+| Desktop authoritative | `cargo test --lib --manifest-path apps/desktop/src-tauri/Cargo.toml --no-default-features -- --skip preview_pipeline::tests::waker_wakes_parked_waiter` | **1141 passed / 0 failed / 1 ignored / 1 filtered**, EXIT=0 |
+| Decoder+protocol | `cargo test --manifest-path rust/export/Cargo.toml -p ner-decoder -p ner-protocol` | 54 passed / 2 pre-existing Windows `bounded_runner_*` |
+| Frontend typecheck + relevant tests | `pnpm --dir apps/editor-ui typecheck`; node:test presentation-trace / preview-frame-identity / webgpu-preview | EXIT=0 / 0 fail |
+
+Two independent adversarial reviews were run. The first found the identity/sidecar/decide were test-only and the frontend validity was hardcoded; these were corrected by wiring both production paths, making the ack return the native verdict, and removing the `try_lock`/read-after-send races. Re-review confirmed the sequence-return and single-Mutex fixes and added the wire-sequence regression test. One intermediate desktop flake (`browser_perception_tests::perception_parse_runs_in_background_and_measures`) passed 3/3 isolated; authoritative rerun clean. No GUI presentation claim.

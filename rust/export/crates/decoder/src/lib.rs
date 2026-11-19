@@ -15,6 +15,8 @@ pub mod asset_store;
 pub mod audio_provider;
 pub mod ffmpeg;
 pub mod image_provider;
+pub mod still_decode;
+pub mod still_timeline;
 pub mod types;
 pub mod video_provider;
 
@@ -25,5 +27,7 @@ pub use asset_store::*;
 pub use audio_provider::*;
 pub use ffmpeg::*;
 pub use image_provider::*;
+pub use still_decode::*;
+pub use still_timeline::*;
 pub use types::*;
 pub use video_provider::*;

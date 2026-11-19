@@ -1,0 +1,306 @@
+//! Bounded, generation-safe still acquisition (v13 Phase 4).
+//!
+//! One dedicated consumer, at most ONE blocking decode in flight, bounded
+//! queue with newest-wins admission. Shared lookup is strictly non-blocking
+//! (`try_get_frame_for`); the only blocking path is a private cancellable
+//! one-shot provider. Cancellation sets ONLY the private child's flag.
+
+use super::still_acquisition_types::*;
+use ner_decoder::DecodeTimeline;
+use parking_lot::{Condvar, Mutex};
+use std::collections::VecDeque;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::Instant;
+
+/// A caller's handle to one submitted still request.
+pub struct StillTicket {
+    pub request_id: u64,
+    pub cancel: Arc<std::sync::atomic::AtomicBool>,
+    completion: Arc<StillCompletion>,
+}
+impl StillTicket {
+    pub fn wait(self, executor: &StillExecutor, deadline: Instant) -> std::result::Result<ner_decoder::VideoFrame, StillError> {
+        executor.wait(self.request_id, self.cancel, self.completion, deadline)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkerStatus { Ready, Busy, Quarantined }
+
+struct Queued {
+    req: StillRequest,
+    completion: Arc<StillCompletion>,
+}
+struct State {
+    pending: VecDeque<Queued>,
+    inflight: Option<Queued>,
+    newest: StillIdentity,
+    status: WorkerStatus,
+    /// Set when quarantined: the current worker MUST retire after its decode,
+    /// never be reused, regardless of what the decode returns.
+    retire: bool,
+    shutdown: bool,
+    live_underrun: bool,
+    cancel_requested_us: u64,
+    timeline: CancellationTimeline,
+    /// Bounded history of timelines for actually-cancelled requests.
+    cancelled_timelines: VecDeque<CancellationTimeline>,
+}
+struct Inner {
+    state: Mutex<State>,
+    wake: Condvar,
+    decode: Box<dyn StillDecode>,
+    counters: StillCounters,
+    cancel_bound: std::time::Duration,
+}
+
+/// Bounded single-flight still executor.
+pub struct StillExecutor {
+    inner: Arc<Inner>,
+    worker: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl StillExecutor {
+    pub fn new(decode: Box<dyn StillDecode>) -> Self {
+        Self::with_cancel_bound(decode, CANCEL_TO_RELEASE_BOUND)
+    }
+
+    /// Test/configurable cancellation-to-release bound. Production uses
+    /// `CANCEL_TO_RELEASE_BOUND`; short bounds make the quarantine path
+    /// deterministically testable without a multi-second wall wait.
+    pub fn with_cancel_bound(decode: Box<dyn StillDecode>, cancel_bound: std::time::Duration) -> Self {
+        let inner = Arc::new(Inner {
+            state: Mutex::new(State {
+                pending: VecDeque::new(), inflight: None,
+                newest: StillIdentity {
+                    request_id: 0, generation: 0, revision: 0,
+                    provider_key: String::new(), source_ref: ner_protocol::perf::StillSourceRef::default(),
+                },
+                status: WorkerStatus::Ready, retire: false, shutdown: false, live_underrun: false,
+                cancel_requested_us: 0, timeline: CancellationTimeline::default(),
+                cancelled_timelines: VecDeque::with_capacity(16),
+            }),
+            wake: Condvar::new(), decode, counters: StillCounters::default(), cancel_bound,
+        });
+        let worker = Self::spawn_worker(Arc::clone(&inner));
+        Self { inner, worker: Mutex::new(Some(worker)) }
+    }
+
+    fn spawn_worker(inner: Arc<Inner>) -> JoinHandle<()> {
+        std::thread::Builder::new()
+            .name("still-acquisition".into())
+            .spawn(move || Self::worker_loop(inner))
+            .expect("still worker spawn")
+    }
+
+    fn worker_loop(inner: Arc<Inner>) {
+        loop {
+            let queued = {
+                let mut s = inner.state.lock();
+                loop {
+                    if s.shutdown { return; }
+                    if s.live_underrun {
+                        inner.counters.add(StillCounter::ParkedForLive);
+                        inner.wake.wait(&mut s);
+                        continue;
+                    }
+                    if let Some(q) = s.pending.pop_front() { break q; }
+                    inner.wake.wait(&mut s);
+                }
+            };
+            let mut s = inner.state.lock();
+            s.inflight = Some(Queued { req: queued.req.clone(), completion: Arc::clone(&queued.completion) });
+            s.status = WorkerStatus::Busy;
+            // Reset the whole interval table per request: a prior cancellation
+            // must never appear on a fresh request's timeline.
+            s.timeline = CancellationTimeline { next_request_start_us: now_us(), ..Default::default() };
+            let req = queued.req;
+            let completion = queued.completion;
+            drop(s);
+
+            let timeline = Arc::new(DecodeTimeline::default());
+            // A panicking decoder must not kill the single worker and strand
+            // all future stills as Busy forever.
+            let decode_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                inner.decode.decode(&req, Arc::clone(&timeline))
+            }))
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("still decoder panicked")));
+
+            let mut s = inner.state.lock();
+            // Layer-4 publication gate: strict EPOCH equality (generation,
+            // revision, request_id). A single still render may acquire several
+            // dependencies (multi-clip composition) under one epoch; they share
+            // the epoch and must not reject one another. provider_key/source_ref
+            // stay in StillIdentity for asset invalidation via epoch changes and
+            // for diagnostics. Supersession is across epochs only.
+            let publish = s.newest.generation == req.generation
+                && s.newest.revision == req.revision
+                && s.newest.request_id == req.request_id;
+            let result = match decode_result {
+                Ok(frame) if publish => {
+                    inner.counters.add(StillCounter::Delivered);
+                    super::still_acquisition_types::STILL_GLOBAL_DELIVERED.fetch_add(1, Ordering::Relaxed);
+                    Ok(frame)
+                }
+                Ok(_) => {
+                    inner.counters.add(StillCounter::RejectedStale);
+                    Err(StillError::Stale)
+                }
+                Err(_) => {
+                    if req.cancel.load(Ordering::Acquire) {
+                        inner.counters.add(StillCounter::CancelledInflight);
+                        Err(StillError::Cancelled)
+                    } else {
+                        inner.counters.add(StillCounter::DecodeFailed);
+                        Err(StillError::DecodeFailed)
+                    }
+                }
+            };
+            s.timeline.cancel_observed_us = timeline.cancel_observed_us();
+            s.timeline.child_terminated_us = timeline.child_terminated_us();
+            s.timeline.child_reaped_us = timeline.child_reaped_us();
+            if s.cancel_requested_us != 0 {
+                s.timeline.worker_released_us = now_us();
+                let finished = s.timeline;
+                if s.cancelled_timelines.len() == 16 { s.cancelled_timelines.pop_front(); }
+                s.cancelled_timelines.push_back(finished);
+                publish_cancel_to_perf(finished);
+            }
+            s.inflight = None;
+            completion.set(result);
+            // A quarantined worker MUST retire; never flip back to Ready and
+            // process another decode while its old child may still be active.
+            if s.retire {
+                return;
+            }
+            s.status = WorkerStatus::Ready;
+            s.cancel_requested_us = 0;
+        }
+    }
+
+    /// Admit a request. Never blocks on the worker. Newest-wins on full.
+    pub fn submit(&self, req: StillRequest) -> StillTicket {
+        let identity = req.identity();
+        let request_id = req.request_id;
+        let cancel = Arc::clone(&req.cancel);
+        let completion = Arc::new(StillCompletion::new());
+        let mut s = self.inner.state.lock();
+        self.inner.counters.add(StillCounter::Submitted);
+
+        s.pending.retain(|q| {
+            if is_older(&q.req.identity(), &identity) {
+                q.req.cancel.store(true, Ordering::Release);
+                q.completion.set(Err(StillError::Cancelled));
+                self.inner.counters.add(StillCounter::CancelledPending);
+                false
+            } else { true }
+        });
+        if let Some(inf) = s.inflight.as_ref() {
+            if is_older(&inf.req.identity(), &identity) {
+                inf.req.cancel.store(true, Ordering::Release);
+                s.cancel_requested_us = now_us();
+                s.timeline.cancel_requested_us = s.cancel_requested_us;
+            }
+        }
+        if s.pending.len() >= STILL_QUEUE_CAPACITY {
+            if s.pending.iter().all(|q| !is_older(&q.req.identity(), &identity)) {
+                self.inner.counters.add(StillCounter::Unavailable);
+                completion.set(Err(StillError::Cancelled));
+                return StillTicket { request_id, cancel, completion };
+            }
+            let dropped = s.pending.pop_front().expect("full queue");
+            dropped.req.cancel.store(true, Ordering::Release);
+            dropped.completion.set(Err(StillError::Cancelled));
+            self.inner.counters.add(StillCounter::CancelledPending);
+        }
+        s.pending.push_back(Queued { req, completion: Arc::clone(&completion) });
+        self.inner.counters.set_max(StillCounter::PeakPending, s.pending.len() as u64);
+        if is_newer(&identity, &s.newest) { s.newest = identity; }
+        drop(s);
+        self.inner.wake.notify_all();
+        StillTicket { request_id, cancel, completion }
+    }
+
+    /// Wait for a submitted still. Bounded; quarantines an overdue worker.
+    pub fn wait(&self, request_id: u64, cancel: Arc<std::sync::atomic::AtomicBool>, completion: Arc<StillCompletion>, deadline: Instant) -> std::result::Result<ner_decoder::VideoFrame, StillError> {
+        loop {
+            if let Some(r) = completion.result.lock().take() { return r; }
+            let now = Instant::now();
+            if now >= deadline {
+                // A caller that gave up must stop its own decode rather than
+                // monopolise the single worker for the full ladder budget.
+                cancel.store(true, Ordering::Release);
+                {
+                    let mut s = self.inner.state.lock();
+                    let inflight_is_mine = s.inflight.as_ref()
+                        .is_some_and(|q| q.req.request_id == request_id);
+                    if inflight_is_mine && s.cancel_requested_us == 0 {
+                        s.cancel_requested_us = now_us();
+                        s.timeline.cancel_requested_us = s.cancel_requested_us;
+                    }
+                }
+                self.quarantine_if_overdue();
+                self.inner.counters.add(StillCounter::TimedOut);
+                return Err(StillError::Timeout);
+            }
+            let mut guard = completion.result.lock();
+            let _ = completion.cvar.wait_for(&mut guard, deadline.saturating_duration_since(now));
+        }
+    }
+
+    fn quarantine_if_overdue(&self) {
+        let mut s = self.inner.state.lock();
+        let overdue = s.cancel_requested_us != 0
+            && s.status == WorkerStatus::Busy
+            && now_us().saturating_sub(s.cancel_requested_us) > self.inner.cancel_bound.as_micros() as u64;
+        if overdue {
+            s.status = WorkerStatus::Quarantined;
+            s.retire = true;
+            s.timeline.worker_quarantined_us = now_us();
+            self.inner.counters.add(StillCounter::Quarantined);
+            super::still_acquisition_types::STILL_GLOBAL_QUARANTINED.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Set/clear the live-underrun priority gate.
+    pub fn set_live_underrun(&self, active: bool) {
+        self.inner.state.lock().live_underrun = active;
+        self.inner.wake.notify_all();
+    }
+
+    /// Recover a quarantined worker only after the old thread is confirmed
+    /// finished (no child may still be active). Otherwise `Unavailable`.
+    pub fn recover(&self) -> std::result::Result<(), StillError> {
+        if self.inner.state.lock().status != WorkerStatus::Quarantined { return Ok(()); }
+        let mut wh = self.worker.lock();
+        if !wh.as_ref().is_some_and(|h| h.is_finished()) {
+            self.inner.counters.add(StillCounter::Unavailable);
+            return Err(StillError::Unavailable);
+        }
+        let old = wh.take().expect("quarantined worker handle");
+        bounded_join(old);
+        *wh = Some(Self::spawn_worker(Arc::clone(&self.inner)));
+        let mut s = self.inner.state.lock();
+        s.status = WorkerStatus::Ready;
+        s.retire = false;
+        Ok(())
+    }
+
+    pub fn counters(&self) -> StillSnapshot { self.inner.counters.snapshot() }
+    pub fn last_timeline(&self) -> CancellationTimeline { self.inner.state.lock().timeline }
+    /// Bounded history of cancellation interval tables (newest last).
+    pub fn cancelled_timelines(&self) -> Vec<CancellationTimeline> {
+        self.inner.state.lock().cancelled_timelines.iter().copied().collect()
+    }
+    pub fn worker_status(&self) -> WorkerStatus { self.inner.state.lock().status }
+}
+
+impl Drop for StillExecutor {
+    fn drop(&mut self) {
+        self.inner.state.lock().shutdown = true;
+        self.inner.wake.notify_all();
+        if let Some(h) = self.worker.lock().take() { bounded_join(h); }
+    }
+}

@@ -1,6 +1,7 @@
 use anyhow::Result;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 // ─── Frame data types ────────────────────────────────────────────────────────
 
@@ -568,6 +569,23 @@ pub trait FrameProvider: Send + Sync {
     /// install tightly around the render call and clear it after, so a stale
     /// set flag can never fail unrelated later requests.
     fn set_cancel_flag(&self, _cancel: Option<Arc<AtomicBool>>) {}
+
+    /// Phase 4 private one-shot still decode. Creates a PRIVATE provider from
+    /// this provider's own media metadata; the shared provider/cursor is never
+    /// touched. The cancel flag is installed only on that private instance.
+    /// Default: unsupported (providers that never decode stills).
+    fn decode_still_for(
+        &self,
+        _consumer: &str,
+        _source_ms: f64,
+        _cancel: Arc<AtomicBool>,
+        _timeline: Arc<crate::DecodeTimeline>,
+        _timeout: Duration,
+    ) -> Result<VideoFrame> {
+        Err(anyhow::anyhow!(
+            "private still decode unsupported by this provider"
+        ))
+    }
 }
 
 /// True when `target_ms` sits in the source tail zone where the container

@@ -477,6 +477,18 @@ pub struct PerfReport {
     pub decode_samples: Vec<DecodeSample>,
     /// Stage C: lifetime decoder counters.
     pub decode_counters: DecodeCounterSnapshot,
+    /// Phase 4: cancellation-to-worker-release of the last cancelled still (us).
+    #[serde(default)]
+    pub still_cancel_to_release_us: u64,
+    /// Phase 4: whether the last cancellation reaped the private child (us stamps).
+    #[serde(default)]
+    pub still_child_reaped_us: u64,
+    /// Phase 4: lifetime still acquisitions delivered.
+    #[serde(default)]
+    pub still_delivered: u64,
+    /// Phase 4: lifetime still workers quarantined.
+    #[serde(default)]
+    pub still_quarantined: u64,
 }
 
 impl PerfReport {
@@ -514,7 +526,7 @@ impl PerfReport {
         let verdict = classify(samples, &stages, budget_us);
 
         Self {
-            schema_version: 2,
+            schema_version: 3,
             session_id: session_id.to_string(),
             generated_at_ms,
             budget_us,
@@ -536,6 +548,11 @@ impl PerfReport {
             import_counters,
             decode_samples,
             decode_counters,
+            // Shell-populated in preview_perf::snapshot(); zero until then.
+            still_cancel_to_release_us: 0,
+            still_child_reaped_us: 0,
+            still_delivered: 0,
+            still_quarantined: 0,
         }
     }
 }

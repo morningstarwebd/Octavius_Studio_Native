@@ -42,6 +42,11 @@ export interface PresentationSample {
 	canvas_raf_observed_us: number;
 	/** Raw ORPV payload bytes for this frame. */
 	payload_bytes: number;
+	/** Phase 5: monitor state after this presentation. */
+	monitor_presentation?: string;
+	/** Phase 5: validity of the retained image (does NOT assume match). */
+	valid_for_current_asset?: boolean;
+	valid_for_current_request?: boolean;
 }
 
 const TRACE_FLAG = "octavius.presentationTrace";

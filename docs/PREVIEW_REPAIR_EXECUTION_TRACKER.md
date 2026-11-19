@@ -159,3 +159,11 @@ These thresholds are provisional until the packaged GUI matrix (excluded) can co
 | GPU Media upload | Secondary, post-fix NOT MEASURED | decision log |
 
 Final code commit: `a2c8780b6`. No push/PR/merge. Packaged GUI `SKIPPED_BY_USER_AUTHORIZATION`.
+
+## 12. Phase 4 outcome (2026-11-19)
+
+| Item | Status | Commit |
+|---|---|---|
+| Phase 4 — bounded async still acquisition | `IMPLEMENTED` | 4eab9962c (contract), 8a53b4780 (migration) |
+
+Six invariants tested (10 deterministic tests); decoder timeline 2/2; desktop 1118 passed / 0 failed; decoder 54 passed / 2 pre-existing; frontend typecheck 0. Independent review findings corrected. Packaged GUI acceptance remains SKIPPED_BY_USER_AUTHORIZATION; Phase 5 not started.
