@@ -306,6 +306,11 @@ Docs: `PHASE_5_1_CHUNKED_SNAPSHOTS_DESIGN.md`, `PHASE_5_IMPLEMENTATION_REPORT.md
 We proceed step by step. After each item:
 1. Complete code changes strictly observing the $\le 400$ physical lines limit.
 2. Run format, lint, and targeted cargo test suites (T0/T1/T2).
+Screen-recording native motion (2026-11-19): generated keyframes wired into
+`keyframesByClip` through `SET_KEYFRAME_TRACKS`; see
+`SCREEN_RECORDING_NATIVE_MOTION_IMPLEMENTATION_REPORT.md` and its independent
+audit. `session/mod.rs` (435 lines) is a documented grandfathered exception.
+
 3. Produce a structured report detailing:
    - What was implemented
    - Where the code resides and how it works
