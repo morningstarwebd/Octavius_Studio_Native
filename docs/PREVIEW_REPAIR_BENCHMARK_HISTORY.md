@@ -75,3 +75,24 @@ Identical 4K source (303976.mp4), 1920px edge, same seek positions/frame count/c
 | Frames delivered | 40/40 | 40/40 | neutral |
 
 **Decision:** no default policy change. The cold-start benefit is modest (~10–16%), warm decode is neutral-to-slightly-worse, and the live path requires an HW→CPU download that the source documents can dominate the pipeline. Root-cause repair (1920 cap + forward coverage) already removed the 0-hit failure, so NVDEC is not needed to Fix the confirmed defect. Software stays default; `OCTAVIUS_PREVIEW_HWACCEL=cuda` remains an opt-in. CPU/GPU video-decode utilisation and process count were NOT MEASURED (external counter unavailable, GUI excluded); fallback frequency under stress NOT MEASURED.
+
+## 2026-11-19 — Sustained 4K live-decoder stability verification (62 s, release)
+
+Harness: `rust/export/crates/decoder/tests/live_coverage_4k_sustain.rs`, `OCTAVIUS_AB_MEDIA=303976.mp4 OCTAVIUS_AB_EDGE=1920 OCTAVIUS_PREVIEW_PERF=1`, `cargo test --manifest-path rust/export/Cargo.toml --release -p ner-decoder --test live_coverage_4k_sustain -- --ignored --nocapture`. Wall 62.01 s. Phases: monotonic 0→43.8 s; loop/EOF wrap; backward seek 40 s→5 s; 4 forward seeks (25/43/3/40 s, crossing the 480-frame boundary); pause 2 s + resume; pad to 62 s.
+
+| Metric | Value |
+|---|---|
+| Total ticks / hits / misses | 1451 / 1157 / 294 (79.7% overall) |
+| Phase 1 monotonic (0→43.8 s) | 1095 ticks / 1040 hits / 55 misses (95.0%; 46 of 55 are cold-start) |
+| Miss reasons | buffer-empty 235, stream-not-covering 12 (all others 0) |
+| Decoder restarts / live windows / deferrals / recycled | 9 / 1 / 0 / 0 |
+| Spawn events | 8 over 62 s including seeks (no feedback loop) |
+| Cold first frame | 1,845,140 us; cold misses 46 |
+| Warm peek cost | p50 12 us, p95 76 us, max 4,858 us |
+| Tick interval | p50 40,074 us, p95 43,025 us, max 101,382 us |
+| Buffer coverage | p50 240 ms, p95 280 ms, max 280 ms |
+| PTS errors (\|pts−target\|>0.5 frame) | **0**; max returned PTS 43,480 ms < 43,800 ms source |
+| Backward-seek phase hits | 113 (no stale frame served) |
+| External process/memory samples | ffmpeg=1 throughout (0 only after exit); test WS 68.9–69.0 MB stable |
+
+Cold acquisition is measured separately from steady state: after the 1.85 s cold window, monotonic playback was 1040/1049 (99.1%). The 9 restarts are attributable to the explicit seeks/loop wrap, not a monotonic feedback loop (live_windows stayed 1, deferrals/recycled 0).

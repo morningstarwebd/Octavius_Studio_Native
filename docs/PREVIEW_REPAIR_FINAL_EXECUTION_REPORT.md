@@ -192,3 +192,7 @@ n=5 cold-start, identical 4K workload, 1920px edge, cuda opt-in:
 - `a2c8780b6` — fix(preview): repair 4K live decoder window coverage.
 - `b37866b80` — docs(preview): SW/NVDEC A/B and final status.
 - Working tree clean; no push/PR/merge.
+
+## G. Sustained stability verification (final directive)
+
+Verified at HEAD `9553630ea` (repair `a2c8780b6` unchanged, clean tree): the new opt-in release harness `live_coverage_4k_sustain.rs` ran 62.01 s covering the full 43.8 s source, loop/EOF wrap, a genuine 40 s→5 s backward seek, four forward seeks crossing the 480-frame boundary, pause/resume and recovery. Result: **1451 ticks / 1157 hits / 294 misses (79.7%)**, monotonic phase 1040/1095 (95.0%, 46 of 55 misses are cold-start), 9 restarts with 1 live window and 0 deferrals/recycled, 0 PTS errors, max PTS 43,480 ms < 43,800 ms source, warm peek p50 12 µs, coverage p50 240 ms, external ffmpeg process count constant at 1 and working set stable ~69 MB. All acceptance assertions passed; first sustained attempt was void due to a harness-only self-deadlock (documented in the test ledger) and was rerun cleanly. Regressions: desktop 1108 passed; decoder 52 passed / 2 pre-existing. No GUI presentation claim.
