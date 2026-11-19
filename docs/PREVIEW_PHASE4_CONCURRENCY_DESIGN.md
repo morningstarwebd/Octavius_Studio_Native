@@ -1,6 +1,6 @@
 # Phase 4 — Asynchronous, generation-safe still acquisition: concurrency design review
 
-**Status:** DESIGN COMPLETE; implementation gated (v13 Phase 4 "Gate — design before code").
+**Status:** IMPLEMENTED (commits `4eab9962c` contract, `8a53b4780` caller migration). This document was written and reviewed BEFORE code, satisfying the v13 gate. The epoch-based publication gate (Layer 4) is a recorded design refinement: dependencies of one still render share an epoch and do not supersede one another.
 **Specification:** `docs/PREVIEW_REPAIR_IMPLEMENTATION_PLAN.md` v13, Phase 4.
 **Date:** 2026-11-19.
 
