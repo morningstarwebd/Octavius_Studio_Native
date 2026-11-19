@@ -210,6 +210,8 @@ const RESULT: NativeRecordingResult = {
 	],
 	pauseIntervals: [{ startMs: 1000, endMs: 1600 }],
 	audio: false,
+	keyframes: { tracks: [] },
+	aspectRatio: null,
 	warnings: ["microphone was unavailable"],
 };
 
