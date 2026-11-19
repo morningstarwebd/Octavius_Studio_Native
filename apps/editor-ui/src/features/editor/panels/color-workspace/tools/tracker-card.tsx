@@ -36,14 +36,14 @@ export function TrackerCard({ params: _params, onUpdate: _onUpdate }: TrackerCar
       </div>
 
       {/* Track Target Preview with Crosshairs Box */}
-      <div className="flex-1 h-[62px] bg-black rounded border border-[#2b2e3d] relative flex items-center justify-center overflow-hidden mt-1">
-        <svg className="w-10 h-10 opacity-70" viewBox="0 0 24 24">
-          <circle cx="12" cy="8" r="4.5" fill="#e2e8f0" />
-          <path d="M5 20 C5 14 8 13 12 13 C16 13 19 14 19 20 Z" fill="#94a3b8" />
-        </svg>
+      <div className="flex-1 h-[62px] bg-[#0c0d12] rounded border border-[#2b2e3d] relative flex items-center justify-center overflow-hidden mt-1">
+        <div className="w-full h-full opacity-30 flex items-center justify-center">
+          <div className="w-full h-[0.5px] bg-zinc-700" />
+          <div className="h-full w-[0.5px] bg-zinc-700 absolute" />
+        </div>
 
         {/* Tracking Crosshair Target Box */}
-        <div className="w-8 h-8 border border-purple-400 bg-purple-500/20 absolute flex items-center justify-center pointer-events-none">
+        <div className="w-8 h-8 border border-purple-400 bg-purple-500/20 absolute flex items-center justify-center pointer-events-none shadow-sm">
           <div className="w-full h-[0.5px] bg-purple-300" />
           <div className="h-full w-[0.5px] bg-purple-300 absolute" />
           <div className="w-1.5 h-1.5 rounded-full bg-purple-400" />

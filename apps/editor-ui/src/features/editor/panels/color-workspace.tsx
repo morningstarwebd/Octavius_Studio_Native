@@ -97,7 +97,11 @@ export default function ColorWorkspace({
               minSize={14}
               maxSize={26}
             >
-              <GalleryPanel />
+              <GalleryPanel
+                onApplyGrade={(patch) => {
+                  Object.entries(patch).forEach(([k, v]) => bridge.onUpdate(k, v));
+                }}
+              />
             </ResizablePanel>
 
             <ResizableHandle className="bg-[#23252b] w-[1px]" withHandle />

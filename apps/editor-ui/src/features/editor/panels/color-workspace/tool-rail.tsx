@@ -2,14 +2,15 @@
 
 import React from "react";
 import {
-  Sparkles,
-  GitBranch,
+  Image as ImageIcon,
+  Box,
   Disc,
   LineChart,
   Pipette,
-  Circle,
+  CircleDot,
   Crosshair,
-  Move,
+  Crop,
+  GitBranch,
   Settings,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -17,17 +18,17 @@ import { cn } from "@/lib/utils";
 export type ColorToolId =
   | "primary"
   | "gallery"
-  | "nodes"
+  | "lut"
   | "wheels"
   | "curves"
   | "hsl"
   | "qualifier"
-  | "lut"
   | "asc-cdl"
   | "vignette"
   | "mask"
   | "tracker"
-  | "sizing";
+  | "sizing"
+  | "nodes";
 
 export interface ColorToolDef {
   id: ColorToolId;
@@ -36,14 +37,15 @@ export interface ColorToolDef {
 }
 
 export const COLOR_TOOLS: ColorToolDef[] = [
-  { id: "gallery", label: "Gallery", Icon: Sparkles },
-  { id: "nodes", label: "Nodes", Icon: GitBranch },
-  { id: "wheels", label: "Wheels", Icon: Disc },
-  { id: "curves", label: "Curves", Icon: LineChart },
-  { id: "qualifier", label: "Qualifier", Icon: Pipette },
-  { id: "mask", label: "Mask", Icon: Circle },
-  { id: "tracker", label: "Tracker", Icon: Crosshair },
-  { id: "sizing", label: "Sizing", Icon: Move },
+  { id: "gallery", label: "Gallery & Stills", Icon: ImageIcon },
+  { id: "lut", label: "3D LUTs", Icon: Box },
+  { id: "wheels", label: "Color Wheels", Icon: Disc },
+  { id: "curves", label: "RGB Curves", Icon: LineChart },
+  { id: "qualifier", label: "HSL Qualifier", Icon: Pipette },
+  { id: "mask", label: "Power Windows / Mask", Icon: CircleDot },
+  { id: "tracker", label: "Window Tracker", Icon: Crosshair },
+  { id: "sizing", label: "Input Sizing", Icon: Crop },
+  { id: "nodes", label: "Node Tree", Icon: GitBranch },
 ];
 
 interface ToolRailProps {
@@ -53,7 +55,8 @@ interface ToolRailProps {
 
 export function ToolRail({ active, onChange }: ToolRailProps) {
   return (
-    <div className="flex flex-col items-center justify-between py-2 w-10 bg-[#101116] border-r border-[#20222a] select-none h-full flex-shrink-0">
+    <div className="flex flex-col items-center justify-between py-2 w-9 bg-[#0e0f14] border-r border-[#1e202a] select-none h-full flex-shrink-0 z-20">
+      {/* Tool icons top stack */}
       <div className="flex flex-col items-center gap-1.5 w-full">
         {COLOR_TOOLS.map(({ id, label, Icon }) => {
           const isActive = id === active;
@@ -63,25 +66,26 @@ export function ToolRail({ active, onChange }: ToolRailProps) {
               onClick={() => onChange(id)}
               title={label}
               className={cn(
-                "w-7 h-7 rounded flex items-center justify-center transition-all",
+                "w-6.5 h-6.5 rounded-[4px] flex items-center justify-center transition-all",
                 isActive
-                  ? "bg-[#9333ea] text-white shadow-md shadow-purple-900/40"
-                  : "text-zinc-400 hover:text-zinc-200 hover:bg-[#1a1c24]"
+                  ? "bg-[#9333ea] text-white shadow-md shadow-purple-900/50 ring-1 ring-purple-400/40"
+                  : "text-zinc-400 hover:text-zinc-200 hover:bg-[#181a24]"
               )}
             >
-              <Icon className="w-4 h-4" />
+              <Icon className="w-3.5 h-3.5" />
             </button>
           );
         })}
       </div>
 
-      <div className="flex flex-col items-center gap-1 w-full pt-2 border-t border-[#1c1d25]">
+      {/* Settings bottom icon */}
+      <div className="flex flex-col items-center gap-1 w-full pt-1.5 border-t border-[#1a1c24]">
         <button
           type="button"
           title="Color Settings"
-          className="w-7 h-7 rounded flex items-center justify-center text-zinc-500 hover:text-zinc-200 hover:bg-[#1a1c24] transition-colors"
+          className="w-6.5 h-6.5 rounded flex items-center justify-center text-zinc-500 hover:text-zinc-200 hover:bg-[#181a24] transition-colors"
         >
-          <Settings className="w-4 h-4" />
+          <Settings className="w-3.5 h-3.5" />
         </button>
       </div>
     </div>

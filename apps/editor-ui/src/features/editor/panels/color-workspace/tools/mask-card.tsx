@@ -63,20 +63,20 @@ export function MaskCard({ params: _params, onUpdate: _onUpdate }: MaskCardProps
         </label>
       </div>
 
-      {/* Mask Preview Window (Character with Elliptical Vignette Ring) */}
-      <div className="flex-1 h-[68px] bg-black rounded border border-[#2b2e3d] relative flex items-center justify-center overflow-hidden">
-        {/* Silhouette avatar */}
-        <svg className="w-10 h-10 opacity-70" viewBox="0 0 24 24">
-          <circle cx="12" cy="8" r="4.5" fill="#e2e8f0" />
-          <path d="M5 20 C5 14 8 13 12 13 C16 13 19 14 19 20 Z" fill="#94a3b8" />
-        </svg>
+      {/* Mask Preview Window (Video monitor surface with Elliptical Vignette Ring) */}
+      <div className="flex-1 h-[68px] bg-[#0c0d12] rounded border border-[#2b2e3d] relative flex items-center justify-center overflow-hidden">
+        {/* Subtle video frame grid */}
+        <div className="w-full h-full opacity-30 flex items-center justify-center">
+          <div className="w-full h-[0.5px] bg-zinc-700" />
+          <div className="h-full w-[0.5px] bg-zinc-700 absolute" />
+        </div>
 
         {/* Elliptical Mask Vector Overlay with control handles */}
-        <div className="absolute inset-2 border-2 border-dashed border-white/80 rounded-full pointer-events-none flex items-center justify-center">
-          <div className="w-1.5 h-1.5 bg-white rounded-full absolute -top-1" />
-          <div className="w-1.5 h-1.5 bg-white rounded-full absolute -bottom-1" />
-          <div className="w-1.5 h-1.5 bg-white rounded-full absolute -left-1" />
-          <div className="w-1.5 h-1.5 bg-white rounded-full absolute -right-1" />
+        <div className="absolute inset-2 border-2 border-dashed border-white/80 rounded-full pointer-events-none flex items-center justify-center shadow-inner">
+          <div className="w-1.5 h-1.5 bg-white rounded-full absolute -top-1 shadow" />
+          <div className="w-1.5 h-1.5 bg-white rounded-full absolute -bottom-1 shadow" />
+          <div className="w-1.5 h-1.5 bg-white rounded-full absolute -left-1 shadow" />
+          <div className="w-1.5 h-1.5 bg-white rounded-full absolute -right-1 shadow" />
         </div>
       </div>
 

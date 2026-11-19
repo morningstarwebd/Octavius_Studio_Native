@@ -1,82 +1,109 @@
 "use client";
 
 import React, { useRef, useEffect } from "react";
+import { captureFrameForScopes } from "../../video-scopes/compute-scopes";
 
 export function FalseColorScope() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    let running = true;
+    let inflight = false;
+    let timer: NodeJS.Timeout;
 
-    const w = canvas.width;
-    const h = canvas.height;
-    if (w < 1 || h < 1) return;
+    const render = async () => {
+      if (!running || inflight) return;
+      inflight = true;
 
-    // Dark background
-    ctx.fillStyle = "#0c0d12";
-    ctx.fillRect(0, 0, w, h);
+      const canvas = canvasRef.current;
+      if (!canvas) {
+        inflight = false;
+        return;
+      }
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        inflight = false;
+        return;
+      }
 
-    // Render false color figure silhouette
-    const cx = (w - 14) / 2;
-    const cy = h / 2;
+      const w = canvas.width;
+      const h = canvas.height;
+      if (w < 1 || h < 1) {
+        inflight = false;
+        return;
+      }
 
-    // Outer background cold (deep purple/blue)
-    const bgGrad = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.min(w, h) * 0.55);
-    bgGrad.addColorStop(0, "rgba(56, 189, 248, 0.4)");
-    bgGrad.addColorStop(0.4, "rgba(34, 197, 94, 0.35)");
-    bgGrad.addColorStop(0.7, "rgba(168, 85, 247, 0.3)");
-    bgGrad.addColorStop(1, "rgba(30, 27, 75, 0.2)");
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, w - 14, h);
+      const { image } = await captureFrameForScopes();
+      inflight = false;
 
-    // Subject Face & Hair (Skin tone false color pink/green/yellow)
-    // Head/Hair (Red / Orange highlights)
-    ctx.fillStyle = "#ef4444";
-    ctx.beginPath();
-    ctx.arc(cx, cy - 14, 16, Math.PI, 0);
-    ctx.fill();
+      ctx.fillStyle = "#0c0d12";
+      ctx.fillRect(0, 0, w, h);
 
-    // Face (Pink/Green 55-70 IRE skin tone)
-    const faceGrad = ctx.createRadialGradient(cx, cy - 8, 2, cx, cy - 8, 14);
-    faceGrad.addColorStop(0, "#fb7185"); // 70 IRE
-    faceGrad.addColorStop(0.6, "#22c55e"); // 55 IRE
-    faceGrad.addColorStop(1, "#06b6d4"); // 40 IRE
-    ctx.fillStyle = faceGrad;
-    ctx.beginPath();
-    ctx.arc(cx, cy - 8, 13, 0, Math.PI * 2);
-    ctx.fill();
+      if (image && image.width > 0 && image.height > 0) {
+        // Real video frame false-color pixel transform
+        const sw = image.width;
+        const sh = image.height;
+        const srcData = image.data;
+        const outImg = ctx.createImageData(w - 12, h);
+        const outBuf = outImg.data;
 
-    // Suit / Body (Blue / Cyan midtones)
-    const bodyGrad = ctx.createLinearGradient(cx - 24, cy + 8, cx + 24, h);
-    bodyGrad.addColorStop(0, "#38bdf8");
-    bodyGrad.addColorStop(0.5, "#3b82f6");
-    bodyGrad.addColorStop(1, "#1e1b4b");
-    ctx.fillStyle = bodyGrad;
-    ctx.beginPath();
-    ctx.moveTo(cx - 22, h - 2);
-    ctx.lineTo(cx - 10, cy + 6);
-    ctx.lineTo(cx + 10, cy + 6);
-    ctx.lineTo(cx + 22, h - 2);
-    ctx.closePath();
-    ctx.fill();
+        for (let dy = 0; dy < h; dy++) {
+          const sy = Math.min(Math.floor((dy / h) * sh), sh - 1);
+          for (let dx = 0; dx < w - 12; dx++) {
+            const sx = Math.min(Math.floor((dx / (w - 12)) * sw), sw - 1);
+            const si = (sy * sw + sx) * 4;
+            const r = srcData[si];
+            const g = srcData[si + 1];
+            const b = srcData[si + 2];
+            const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-    // Right IRE Color Legend Bar
-    const legendX = w - 10;
-    const legendW = 5;
-    const scaleGrad = ctx.createLinearGradient(0, 6, 0, h - 6);
-    scaleGrad.addColorStop(0, "#ef4444");    // 100+ IRE (Clipping)
-    scaleGrad.addColorStop(0.18, "#eab308"); // 90 IRE
-    scaleGrad.addColorStop(0.35, "#fb7185"); // 70 IRE (Skin high)
-    scaleGrad.addColorStop(0.52, "#22c55e"); // 55 IRE (Skin mid)
-    scaleGrad.addColorStop(0.70, "#06b6d4"); // 40 IRE (18% Gray)
-    scaleGrad.addColorStop(0.85, "#3b82f6"); // 20 IRE
-    scaleGrad.addColorStop(1, "#7e22ce");    // 0 IRE (Crushed)
+            // False Color LUT mapping by IRE
+            let fr = 30, fg = 27, fb = 75;
+            if (luma > 240) { fr = 239; fg = 68; fb = 68; } // Clipping Red
+            else if (luma > 215) { fr = 234; fg = 179; fb = 8; } // Highlights Yellow
+            else if (luma > 165) { fr = 251; fg = 113; fb = 133; } // Skin High Pink
+            else if (luma > 130) { fr = 34; fg = 197; fb = 94; } // Skin Mid Green
+            else if (luma > 95) { fr = 6; fg = 182; fb = 212; } // 18% Gray Cyan
+            else if (luma > 45) { fr = 59; fg = 130; fb = 246; } // Lows Blue
+            else { fr = 126; fg = 34; fb = 206; } // Crushed Purple
 
-    ctx.fillStyle = scaleGrad;
-    ctx.fillRect(legendX, 6, legendW, h - 12);
+            const di = (dy * (w - 12) + dx) * 4;
+            outBuf[di] = fr;
+            outBuf[di + 1] = fg;
+            outBuf[di + 2] = fb;
+            outBuf[di + 3] = 255;
+          }
+        }
+        ctx.putImageData(outImg, 0, 0);
+      } else {
+        // Fallback neutral monitor grid
+        ctx.strokeStyle = "rgba(255,255,255,0.06)";
+        ctx.strokeRect(4, 4, w - 20, h - 8);
+      }
+
+      // Right IRE Color Legend Bar
+      const legendX = w - 8;
+      const legendW = 5;
+      const scaleGrad = ctx.createLinearGradient(0, 6, 0, h - 6);
+      scaleGrad.addColorStop(0, "#ef4444");    // 100+ IRE (Clipping)
+      scaleGrad.addColorStop(0.18, "#eab308"); // 90 IRE
+      scaleGrad.addColorStop(0.35, "#fb7185"); // 70 IRE (Skin high)
+      scaleGrad.addColorStop(0.52, "#22c55e"); // 55 IRE (Skin mid)
+      scaleGrad.addColorStop(0.70, "#06b6d4"); // 40 IRE (18% Gray)
+      scaleGrad.addColorStop(0.85, "#3b82f6"); // 20 IRE
+      scaleGrad.addColorStop(1, "#7e22ce");    // 0 IRE (Crushed)
+
+      ctx.fillStyle = scaleGrad;
+      ctx.fillRect(legendX, 6, legendW, h - 12);
+
+      timer = setTimeout(render, 400);
+    };
+
+    void render();
+    return () => {
+      running = false;
+      clearTimeout(timer);
+    };
   }, []);
 
   return (

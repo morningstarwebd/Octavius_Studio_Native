@@ -96,17 +96,28 @@ export function MiniTimeline() {
             <div className="w-1 h-full bg-[#9333ea] flex-shrink-0" />
 
             {/* Filmstrip frames */}
-            <div className="flex-1 h-full flex items-center gap-1 px-1 overflow-hidden opacity-90">
-              {Array.from({ length: 16 }).map((_, i) => (
+            <div className="flex-1 h-full flex items-center gap-0.5 px-0.5 overflow-hidden opacity-90">
+              {Array.from({ length: 18 }).map((_, i) => (
                 <div
                   key={i}
-                  className="w-8 h-full bg-gradient-to-b from-[#381a17] to-[#1a0e0c] border-r border-[#9333ea]/30 flex items-center justify-center flex-shrink-0 relative overflow-hidden"
+                  className="w-9 h-full bg-[#1e202e] border-r border-[#9333ea]/40 flex flex-col justify-between p-0.5 flex-shrink-0 relative overflow-hidden"
                 >
-                  <svg className="w-5 h-5 drop-shadow" viewBox="0 0 24 24">
-                    <circle cx="12" cy="9" r="4.5" fill="#fed7aa" />
-                    <path d="M8 7 Q12 3 16 7 Q17 10 15 11 Q12 9 9 11 Z" fill="#9a3412" />
-                    <path d="M5 21 C5 15 8 14 12 14 C16 14 19 15 19 21 Z" fill="#475569" />
-                  </svg>
+                  {/* Sprocket holes */}
+                  <div className="flex justify-between w-full opacity-60">
+                    <div className="w-1 h-0.5 bg-black rounded-[0.5px]" />
+                    <div className="w-1 h-0.5 bg-black rounded-[0.5px]" />
+                  </div>
+
+                  <div className="flex items-center justify-center flex-1">
+                    <span className="text-[6px] font-mono text-zinc-500 font-medium">
+                      00:0{Math.floor(i / 2)}
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between w-full opacity-60">
+                    <div className="w-1 h-0.5 bg-black rounded-[0.5px]" />
+                    <div className="w-1 h-0.5 bg-black rounded-[0.5px]" />
+                  </div>
                 </div>
               ))}
             </div>
