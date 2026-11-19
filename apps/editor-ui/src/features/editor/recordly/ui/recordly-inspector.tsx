@@ -1,36 +1,25 @@
 "use client";
 
 /**
- * Screen Recording inspector, laid out like the reference editor panel: a
- * narrow icon rail, a title header with one Advanced switch, and the active
- * category's controls underneath. It reuses the existing section components and
- * the clip bridge — it owns only which category is visible.
+ * Screen Recording inspector — a compact, screen-recording-only tool set.
+ * Webcam and captions are deliberately absent: this panel edits the camera,
+ * cursor and annotations of a screen recording. Generated motion lives in the
+ * keyframe system, not here; this panel only points at it.
  */
 
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import {
-	Camera,
-	Captions,
-	Frame,
-	MousePointer2,
-	Settings2,
-} from "lucide-react";
+import { Frame, MousePointer2, PenLine, Sparkles } from "lucide-react";
 import React, { useState } from "react";
-import { hasActiveRecordlyContent } from "../normalize";
 import { AnnotationSection } from "./annotation-section";
 import { AppearanceSection } from "./appearance-section";
 import { CameraSection } from "./camera-section";
-import { CaptionSection } from "./caption-section";
 import { ActionButton, AdvancedProvider } from "./controls";
 import { CursorSection } from "./cursor-section";
-import { PresetSection } from "./preset-section";
-import { RegionSection } from "./region-section";
 import type { RecordlyClipBridge } from "./use-recordly-clip";
-import { WebcamSection } from "./webcam-section";
 
-type SectionId = "scene" | "cursor" | "webcam" | "captions" | "settings";
+type SectionId = "scene" | "motion" | "cursor" | "annotations";
 
 const SECTIONS: Array<{
 	id: SectionId;
@@ -38,93 +27,60 @@ const SECTIONS: Array<{
 	icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
 }> = [
 	{ id: "scene", label: "Scene", icon: Frame },
+	{ id: "motion", label: "Motion", icon: Sparkles },
 	{ id: "cursor", label: "Cursor", icon: MousePointer2 },
-	{ id: "webcam", label: "Webcam", icon: Camera },
-	{ id: "captions", label: "Captions", icon: Captions },
-	{ id: "settings", label: "Settings", icon: Settings2 },
+	{ id: "annotations", label: "Annotations", icon: PenLine },
 ];
-
-const ADVANCED_SECTIONS: ReadonlySet<SectionId> = new Set(["scene", "cursor"]);
 
 const AdoptionView: React.FC<{ bridge: RecordlyClipBridge }> = ({ bridge }) => (
 	<div className="flex flex-col gap-3">
 		<p className="text-xs leading-relaxed text-muted-foreground">
-			Add recording overlays to this clip to get automatic zooms on clicks, a
-			replayed cursor, framed padding and captions that stay in sync with the
-			timeline.
+			Add recording overlays to this clip for a replayed cursor, framed
+			padding and click-driven zoom.
 		</p>
-		<ActionButton onClick={() => bridge.enable()}>
-			Add recording overlays
-		</ActionButton>
+		<ActionButton onClick={() => bridge.enable()}>Add recording overlays</ActionButton>
 	</div>
 );
 
 const EmptyState: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 	<div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
-		<p className="max-w-[240px] text-xs leading-relaxed text-muted-foreground">
-			{children}
-		</p>
+		<p className="max-w-[240px] text-xs leading-relaxed text-muted-foreground">{children}</p>
 	</div>
 );
 
-export const RecordlyInspector: React.FC<{ bridge: RecordlyClipBridge }> = ({
-	bridge,
-}) => {
+export const RecordlyInspector: React.FC<{ bridge: RecordlyClipBridge }> = ({ bridge }) => {
 	const [active, setActive] = useState<SectionId>("scene");
-	const [advancedBySection, setAdvancedBySection] = useState<
-		Record<string, boolean>
-	>({});
-	const advanced = advancedBySection[active] ?? false;
-	const activeLabel =
-		SECTIONS.find((section) => section.id === active)?.label ?? "Scene";
+	const [advanced, setAdvanced] = useState(false);
 	const clip = bridge.clip;
-	const unsupported =
-		clip != null && (clip.type === "audio" || clip.type === "text");
-	const telemetryCount = bridge.data?.cursor.telemetry.length ?? 0;
-	const showTelemetryNote =
-		bridge.data != null &&
-		!hasActiveRecordlyContent(bridge.data) &&
-		telemetryCount === 0;
+	const activeLabel = SECTIONS.find((section) => section.id === active)?.label ?? "Scene";
+	const unsupported = clip != null && (clip.type === "audio" || clip.type === "text");
+	const keyframed = bridge.data?.camera.keyframesDriven === true;
 
 	const content = () => {
-		if (!clip) {
-			return (
-				<EmptyState>
-					Select a single clip to edit its recording overlays.
-				</EmptyState>
-			);
-		}
-		if (unsupported) {
-			return (
-				<EmptyState>
-					{clip.type} clips do not carry recording overlays.
-				</EmptyState>
-			);
-		}
+		if (!clip) return <EmptyState>Select a single clip to edit its recording overlays.</EmptyState>;
+		if (unsupported) return <EmptyState>{clip.type} clips do not carry recording overlays.</EmptyState>;
 		if (!bridge.data) return <AdoptionView bridge={bridge} />;
 
 		switch (active) {
+			case "motion":
+				return (
+					<div className="flex flex-col gap-4">
+						{keyframed ? (
+							<div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+								This recording already has zoom and pan keyframes generated from
+								your clicks. Fine-tune them in the Keyframe panel; the zoom
+								regions below are only used for new manual zooms.
+							</div>
+						) : null}
+						<CameraSection bridge={bridge} />
+					</div>
+				);
 			case "cursor":
 				return <CursorSection bridge={bridge} />;
-			case "webcam":
-				return <WebcamSection bridge={bridge} />;
-			case "captions":
-				return <CaptionSection bridge={bridge} />;
-			case "settings":
-				return (
-					<>
-						<PresetSection bridge={bridge} />
-						<RegionSection bridge={bridge} />
-					</>
-				);
+			case "annotations":
+				return <AnnotationSection bridge={bridge} />;
 			default:
-				return (
-					<>
-						<AppearanceSection bridge={bridge} />
-						<CameraSection bridge={bridge} />
-						<AnnotationSection bridge={bridge} />
-					</>
-				);
+				return <AppearanceSection bridge={bridge} />;
 		}
 	};
 
@@ -159,20 +115,13 @@ export const RecordlyInspector: React.FC<{ bridge: RecordlyClipBridge }> = ({
 			</nav>
 			<div className="flex min-w-0 flex-1 flex-col">
 				<header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-border/40 px-5 py-3">
-					<span className="truncate text-[14px] font-medium text-foreground">
-						{activeLabel}
-					</span>
-					{ADVANCED_SECTIONS.has(active) && bridge.data ? (
+					<span className="truncate text-[14px] font-medium text-foreground">{activeLabel}</span>
+					{active === "cursor" && bridge.data ? (
 						<div className="flex items-center gap-1.5 text-xs text-muted-foreground">
 							Advanced
 							<Switch
 								checked={advanced}
-								onCheckedChange={(value) =>
-									setAdvancedBySection((current) => ({
-										...current,
-										[active]: value,
-									}))
-								}
+								onCheckedChange={setAdvanced}
 								aria-label="Advanced settings"
 								className="scale-75"
 							/>
@@ -181,13 +130,6 @@ export const RecordlyInspector: React.FC<{ bridge: RecordlyClipBridge }> = ({
 				</header>
 				<ScrollArea className="min-h-0 flex-1">
 					<div className="flex flex-col gap-5 px-5 pt-2 pb-6">
-						{showTelemetryNote ? (
-							<p className="text-xs leading-relaxed text-muted-foreground">
-								This clip has no pointer telemetry, so zooms and the cursor have
-								nothing to follow. Add regions by hand, or re-import a recording
-								that captured the pointer.
-							</p>
-						) : null}
 						<AdvancedProvider value={advanced}>{content()}</AdvancedProvider>
 					</div>
 				</ScrollArea>
