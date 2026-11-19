@@ -26,11 +26,13 @@
  */
 
 import { invokeNative } from "./native-event-bridge";
+import type { NativeInvokeOptions } from "./native-invoke";
 
 /** The injectable IPC entry point, so the client is testable without Tauri. */
 export type NativeInvoke = <T>(
 	command: string,
 	args?: Record<string, unknown>,
+	options?: NativeInvokeOptions,
 ) => Promise<T> | null;
 
 /** `ProbeResult` wire shape (Rust struct, serde field names verbatim). */
@@ -156,7 +158,12 @@ export function createNativeMediaClient(
 		pending ?? Promise.resolve(null);
 
 	return {
-		pickMedia: () => settle(invoke<string | null>("octavius_pick_media")),
+		pickMedia: () =>
+			settle(
+				invoke<string | null>("octavius_pick_media", undefined, {
+					timeoutMs: 0,
+				}),
+			),
 
 		// `path: String` needs no renaming (single word).
 		probeMedia: (path: string) =>

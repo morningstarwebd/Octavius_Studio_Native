@@ -92,9 +92,18 @@ export default function Navbar({
 
   useEffect(() => {
     void fetchVcsState();
+    let inFlight = false;
     const interval = setInterval(() => {
-      void fetchVcsState();
-      void nativeVcsClient.triggerRecoverySnapshot();
+      void fetchVcsState().catch(() => {});
+      if (!inFlight) {
+        inFlight = true;
+        void nativeVcsClient
+          .triggerRecoverySnapshot()
+          .catch(() => false)
+          .finally(() => {
+            inFlight = false;
+          });
+      }
     }, 5000);
 
     const onVcsChange = () => void fetchVcsState();
