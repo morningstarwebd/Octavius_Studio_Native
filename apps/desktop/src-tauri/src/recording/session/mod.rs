@@ -16,6 +16,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use ner_evaluation::recordly::generate_motion;
 use parking_lot::Mutex;
 
 use super::types::{
@@ -24,8 +25,10 @@ use super::types::{
 };
 
 mod capture;
+mod diagnostics_text;
 
 use capture::{build_session, Session};
+use crate::recording::motion_bridge::to_telemetry;
 pub use capture::{classify_buttons, CaptureClock};
 
 // ─── Public surface ─────────────────────────────────────────────────────────
@@ -51,6 +54,10 @@ pub fn start(request: StartRequest) -> Result<RecordingStatus, RecordingError> {
         )));
     }
     clear_previous_session(&mut runtime);
+    // A finished take is reusable, but the transition table only accepts
+    // `Begin` from Idle. The previous take's files are gone, so returning the
+    // runtime to Idle here is the reset — not a guessed state transition.
+    runtime.phase = Phase::Idle;
     runtime.error = None;
     runtime.phase = transition(runtime.phase, SessionEvent::Begin)?;
 
@@ -147,6 +154,15 @@ pub fn stop() -> Result<RecordingResult, RecordingError> {
     let finalized = session.finalize();
     match finalized {
         Ok((output_path, duration_ms)) => {
+            let cursor = session.telemetry.lock().clone();
+            let keyframes = generate_motion(
+                &to_telemetry(&cursor),
+                duration_ms,
+                session.source.rect.width,
+                session.source.rect.height,
+                session.aspect_ratio.as_deref(),
+                session.motion_preset,
+            );
             let result = RecordingResult {
                 session_id: session.id.clone(),
                 output_path: output_path.display().to_string(),
@@ -156,9 +172,11 @@ pub fn stop() -> Result<RecordingResult, RecordingError> {
                 fps: session.fps,
                 source_kind: session.source.kind.clone(),
                 source_id: session.source.id.clone(),
-                cursor: session.telemetry.lock().clone(),
+                cursor,
                 pause_intervals: session.clock.intervals(),
                 audio: session.audio_device.is_some(),
+                keyframes,
+                aspect_ratio: session.aspect_ratio.clone(),
                 warnings: session.warnings.lock().clone(),
             };
             // Publish the diagnostics before ingest may `discard` the capture
@@ -243,48 +261,7 @@ pub fn diagnostics() -> Result<RecordingDiagnostics, RecordingError> {
     })
 }
 
-/// The report written by the save-diagnostics command. Plain text on purpose:
-/// it can be attached to a bug report without a reader.
-pub fn diagnostics_text(diagnostics: &RecordingDiagnostics) -> String {
-    let mut out = String::new();
-    out.push_str("Octavius screen-recording diagnostics\n");
-    out.push_str(&format!("platform: {}\n", diagnostics.platform));
-    out.push_str(&format!(
-        "session: {}\n",
-        diagnostics.session_id.as_deref().unwrap_or("none")
-    ));
-    out.push_str(&format!("state: {}\n", diagnostics.state));
-    out.push_str(&format!(
-        "error: {}\n",
-        diagnostics.error.as_deref().unwrap_or("none")
-    ));
-    out.push_str(&format!(
-        "output: {}\n",
-        diagnostics.output_path.as_deref().unwrap_or("none")
-    ));
-    out.push_str(&format!(
-        "log: {}\n",
-        diagnostics.log_path.as_deref().unwrap_or("none")
-    ));
-    out.push_str("\nwarnings:\n");
-    if diagnostics.warnings.is_empty() {
-        out.push_str("  none\n");
-    } else {
-        for warning in &diagnostics.warnings {
-            out.push_str(&format!("  - {warning}\n"));
-        }
-    }
-    out.push_str("\nffmpeg log:\n");
-    if diagnostics.log.trim().is_empty() {
-        out.push_str("  (empty)\n");
-    } else {
-        out.push_str(&diagnostics.log);
-        if !diagnostics.log.ends_with('\n') {
-            out.push('\n');
-        }
-    }
-    out
-}
+pub use diagnostics_text::diagnostics_text;
 
 /// Delete a finished session's temporary directory once its media has been
 /// imported. Only the most recent session can be discarded, and only if its
