@@ -63,6 +63,7 @@ pub async fn octavius_preview_attach_stream(
             0,
             None,
             Some("attach"),
+            None,
         ) {
             Ok(_) => tracing::info!(
                 target: "native_preview",

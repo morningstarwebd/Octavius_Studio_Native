@@ -370,8 +370,18 @@ impl FrameProvider for StreamingVideoProvider {
         {
             return self.resolve_tail_frame(time_ms, target_ms, frame_idx, tick);
         }
-        let (shared, covered, kill_us, spawn_us) =
-            self.ensure_live_shared(target_ms, frame_duration_ms, false, false, "")?;
+        let (shared, covered, kill_us, spawn_us) = self.ensure_live_shared(
+            target_ms,
+            frame_duration_ms,
+            false,
+            false,
+            "",
+            ner_protocol::perf::RespawnCause::RequestedSeek {
+                from: ner_protocol::perf::StillSourceRef::default(),
+                to: ner_protocol::perf::StillSourceRef::from_source_ms(target_ms),
+                generation: 0,
+            },
+        )?;
         let buf_len_at_entry;
         let mut discarded = 0u64;
         let wait_us;

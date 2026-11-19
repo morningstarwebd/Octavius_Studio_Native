@@ -183,6 +183,17 @@ pub(crate) fn octavius_dispatch(
     // stays reserved for explicit transitions (transport bumps, seek cancels,
     // project replacement via `invalidate_render_caches`).
     if applied && is_render_relevant(&changed) {
+        // Stage B: stamp the edit edge of the chain before invalidation moves
+        // the revision/generation. Observation only — no scheduling change.
+        let cold = state.preview_snapshot.current().is_none();
+        let generation = state.preview_generation.load(std::sync::atomic::Ordering::Acquire);
+        crate::preview_edit_trace::trace_edit_dispatch(
+            crate::preview_diag::diag(),
+            before,
+            after,
+            generation,
+            cold,
+        );
         state.note_preview_content_edit();
     }
     log_dispatch_outcome("dispatch", &wire_type, applied, before, after, &changed);

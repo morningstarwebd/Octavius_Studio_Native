@@ -186,6 +186,16 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
             crate::frame_stream::StreamSend::Sent => {
                 state.perf.increment("render-loop.stream-sent");
                 preview_diag::diag().sink_outcome("stream-ok", _deliv_corr, 0, None);
+                // Stage B: first ORPV frame carrying this content revision was
+                // actually sent to the canvas. Emits once per revision.
+                crate::preview_edit_trace::trace_first_frame_sent(
+                    crate::preview_diag::diag(),
+                    _deliv_corr.revision,
+                    _deliv_corr.generation,
+                    _deliv_corr.frame_index,
+                    _deliv_corr.transport_sequence,
+                    _deliv_corr.time_us,
+                );
                 {
                     let now_ms = preview_diag::now_ms();
                     let present_interval_ms = now_ms.saturating_sub(

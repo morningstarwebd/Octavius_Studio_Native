@@ -157,6 +157,9 @@ impl Drop for SnapshotBuildGuard<'_> {
 /// pipeline. Nothing is published on failure.
 pub(crate) fn ensure_snapshot(state: &AppState) -> Option<Arc<preview_pipeline::RenderSnapshot>> {
     let expected_revision = state.preview_snapshot.revision();
+    let edit_generation = state
+        .preview_generation
+        .load(std::sync::atomic::Ordering::Acquire);
     if let Some(current) = state.preview_snapshot.current() {
         if current.revision == expected_revision && current.complete {
             trace_counter(state, "render.snapshot.hit");
@@ -221,6 +224,13 @@ pub(crate) fn ensure_snapshot(state: &AppState) -> Option<Arc<preview_pipeline::
     let fallback = state.preview_snapshot.current();
     let fallback_fonts = fallback.as_ref().map(|snap| Arc::clone(&snap.font_store));
     let t0 = std::time::Instant::now();
+    // Stage B: rebuild edge of the same edit chain (expected revision is the
+    // cache era this rebuild is trying to publish).
+    crate::preview_edit_trace::trace_rebuild_start(
+        crate::preview_diag::diag(),
+        expected_revision,
+        edit_generation,
+    );
     match preview_pipeline::build_snapshot(
         project_arc,
         &state.media,
@@ -229,14 +239,22 @@ pub(crate) fn ensure_snapshot(state: &AppState) -> Option<Arc<preview_pipeline::
     ) {
         Ok(snap) => {
             trace_perf(state, "render.snapshot.build", t0);
-            if state
+            let published = state
                 .preview_snapshot
-                .publish_if_current(snap, expected_revision)
-            {
+                .publish_if_current(snap, expected_revision);
+            if published {
                 trace_counter(state, "render.snapshot.published");
             } else {
                 trace_counter(state, "render.snapshot.discarded-stale-build");
             }
+            // Stage B: rebuild end + publication/discard outcome.
+            crate::preview_edit_trace::trace_rebuild_end(
+                crate::preview_diag::diag(),
+                expected_revision,
+                edit_generation,
+                t0.elapsed().as_micros() as u64,
+                published,
+            );
             state.preview_snapshot.current()
         }
         Err(e) => {
@@ -249,6 +267,13 @@ pub(crate) fn ensure_snapshot(state: &AppState) -> Option<Arc<preview_pipeline::
                 "snapshot.build.failed",
             );
             trace_counter(state, "render.snapshot.build.timeout");
+            crate::preview_edit_trace::trace_rebuild_end(
+                crate::preview_diag::diag(),
+                expected_revision,
+                edit_generation,
+                t0.elapsed().as_micros() as u64,
+                false,
+            );
             // Never publish a failure: keep serving the previous snapshot
             // (stale), or `None` when no build has ever succeeded.
             fallback

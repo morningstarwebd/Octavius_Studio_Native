@@ -58,13 +58,45 @@ impl StreamingVideoProvider {
     ///
     /// `consumer` names the clip the window belongs to; an empty string is
     /// the legacy, consumer-less window.
-    pub(crate) fn spawn_stream(&self, seek_ms: f64, consumer: &str) -> Result<Stream> {
+    pub(crate) fn spawn_stream(
+        &self,
+        seek_ms: f64,
+        consumer: &str,
+        cause: ner_protocol::perf::RespawnCause,
+    ) -> Result<Stream> {
         let ffmpeg = find_ffmpeg()?;
-        let (stream_w, stream_h) = crate::preview_stream_dimensions_with(
-            self.width,
-            self.height,
-            *self.decode_config.lock().unwrap(),
-        );
+        let decode_config = *self.decode_config.lock().unwrap();
+        let (stream_w, stream_h) =
+            crate::preview_stream_dimensions_with(self.width, self.height, decode_config);
+        // v13 Phase 1: the cause is attached at the DECISION point and carried
+        // into the spawn. The provider's own counter counts every spawn; the
+        // first is an Initial open, later ones are attributed Respawns.
+        let prior_restarts = self.restarts.load(Ordering::Relaxed);
+        let open_kind = if prior_restarts == 0 {
+            ner_protocol::perf::DecoderOpenKind::Initial
+        } else {
+            ner_protocol::perf::DecoderOpenKind::Respawn(cause)
+        };
+        // Stage C: record the typed config and FFmpeg output dimensions at the
+        // ACTUAL spawn site, before any inference from source metadata.
+        if ner_protocol::perf::perf().is_enabled() {
+            ner_protocol::perf::perf().record_decode(ner_protocol::perf::DecodeSample {
+                event_kind: "spawn".to_string(),
+                provider_key: consumer.to_string(),
+                source_w: self.width,
+                source_h: self.height,
+                spawn_w: stream_w,
+                spawn_h: stream_h,
+                max_edge: decode_config.max_edge,
+                seek_ms,
+                at_ms: ner_protocol::perf::now_ms(),
+                decoder_open_kind: Some(open_kind),
+                target_source_media_us: (seek_ms * 1000.0) as i64,
+                requested_source_ms: seek_ms,
+                stream_seek_source_ms: seek_ms,
+                ..Default::default()
+            });
+        }
         let seek_sec = (seek_ms / 1000.0).max(0.0);
         let mut cmd = StdCommand::new(&ffmpeg);
         crate::ffmpeg::no_window::no_window(&mut cmd);
@@ -165,12 +197,14 @@ impl StreamingVideoProvider {
         // coming up, a restart is an open that replaces a previous one. That
         // distinction is what makes "the live path kills and respawns the
         // child" visible as a number instead of an inference.
-        let prior_restarts = self.restarts.load(Ordering::Relaxed);
         self.restarts.fetch_add(1, Ordering::Relaxed);
         ner_protocol::perf::perf().decoder_opened();
         if prior_restarts > 0 {
             ner_protocol::perf::perf().decoder_restarted();
         }
+        // Additive cause attribution. The existing counters above are kept
+        // byte-for-byte identical so Phase 1 stays behaviour-neutral.
+        ner_protocol::perf::perf().note_decoder_open_kind(open_kind);
         debug!(
             target: "native_preview",
             seek_ms = seek_ms,

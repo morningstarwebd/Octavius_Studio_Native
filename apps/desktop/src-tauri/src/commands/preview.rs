@@ -542,10 +542,22 @@ pub(crate) async fn octavius_render_frame(
     height: u32,
     req_id: Option<u64>,
     reason: Option<String>,
+    // v13 Phase 2 explicit still quality: `"inspect"` selects the full-canvas
+    // InspectRaster policy; absent/any other value keeps Delivered. This is
+    // deliberately NOT overloaded onto `reason` (drag/seek/manual, etc.).
+    still_quality: Option<String>,
 ) -> Result<RenderedFrameView, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        state.render_frame_with_app(Some(&app), time_ms, width, height, req_id, reason.as_deref())
+        state.render_frame_with_app(
+            Some(&app),
+            time_ms,
+            width,
+            height,
+            req_id,
+            reason.as_deref(),
+            still_quality.as_deref(),
+        )
     })
     .await
     .map_err(|e| format!("preview render task failed: {e}"))?

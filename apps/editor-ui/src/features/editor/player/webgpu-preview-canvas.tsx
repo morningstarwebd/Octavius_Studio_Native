@@ -80,6 +80,12 @@ import {
 	noteReceived,
 	noteUploaded,
 } from "./playback-diagnostics";
+import {
+	beginPresentationSample,
+	commitPresentationSample,
+	notePresentationTraceIncomplete,
+} from "./presentation-trace";
+import { setPaddingTimingSink } from "./preview-blit-renderers";
 
 const FRAME_MAGIC = 0x5650_524f; // "ORPV" little-endian
 const HEADER_LEN = ORPV_HEADER_LEN;
@@ -256,8 +262,12 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 				};
 
 				const onFrame = (data: unknown) => {
+					// Stage D: five distinct timing events, correlated by ORPV identity.
+					const receiveUs = performance.now() * 1000;
 					const envelope = data as { message?: unknown } | null;
+					const parseT0 = performance.now();
 					const frame = parseFrame(envelope?.message);
+					const parseUs = (performance.now() - parseT0) * 1000;
 					const r = rendererRef.current;
 					noteReceived();
 					if (!r || !frame) return;
@@ -268,14 +278,40 @@ const WebGPUPreviewCanvas: React.FC<WebGPUPreviewCanvasProps> = ({
 						return;
 					}
 					noteFrameAdmitted();
+					// Sampling off => null and the remaining Stage D work is skipped.
+					const sample = beginPresentationSample(frame.identity, frame.pixels.byteLength, receiveUs);
+					if (sample) sample.parse_us = parseUs;
 					try {
+						let paddingUs = 0;
+						setPaddingTimingSink(
+							sample
+								? (us) => {
+										paddingUs = us;
+										sample.padding_us = us;
+									}
+								: null,
+						);
+						const uploadT0 = performance.now();
 						r.upload(frame.w, frame.h, frame.pixels, computeBlitUniforms(canvas, refs.current));
+						const uploadUs = (performance.now() - uploadT0) * 1000;
+						setPaddingTimingSink(null);
+						// writeTexture enqueue excludes the row-padding copy.
+						if (sample) sample.enqueue_us = Math.max(0, uploadUs - paddingUs);
 						noteUploaded();
 						// Liveness advances only after a successful presentation.
 						noteFramePresented(frame.identity);
 						noteFramePresentedToState();
 						noteDiagnosticsPresented();
+						// Later rAF observation: a proxy, NOT proof of physical display.
+						if (sample) {
+							requestAnimationFrame((rafTs) => {
+								sample.canvas_raf_observed_us = rafTs * 1000;
+								commitPresentationSample(sample);
+							});
+						}
 					} catch (error) {
+						setPaddingTimingSink(null);
+						if (sample) notePresentationTraceIncomplete();
 						setWebGPUPreviewStatus("failed", `upload: ${String(error)}`);
 					}
 				};

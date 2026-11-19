@@ -427,6 +427,9 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
             height: cfg.height,
         };
         let time_ms = compute_time_for_frame_rate(target.frame_index, rate);
+        // Stage C: stamp the requested playback FPS so every decode sample
+        // recorded this tick carries the request's frame rate.
+        ner_protocol::perf::perf().set_requested_fps(fps);
         // Correlated identity for this iteration, stamped BEFORE any cache,
         // fast-path, or generic branch so every outcome below carries the same
         // (frame, sequence, generation, revision) quadruple.
