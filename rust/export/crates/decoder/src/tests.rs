@@ -465,6 +465,35 @@ fn bounded_runner_aborts_a_slow_child_when_superseded() {
     );
 }
 
+/// The real ffmpeg poll loop must record cancellation and child kill/reap into
+/// the thread-local still timeline (Phase 4). Deterministic: a long-lived child
+/// is cancelled 200 ms into a 30 s command.
+#[test]
+fn still_timeline_records_real_child_cancel_and_reap() {
+    use crate::still_timeline::{install_timeline, DecodeTimeline};
+    let timeline = Arc::new(DecodeTimeline::default());
+    let cancel = Arc::new(AtomicBool::new(false));
+    let setter = Arc::clone(&cancel);
+    let canceller = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        setter.store(true, Ordering::Release);
+    });
+    // Direct ping (no `cmd /C` grandchild) so kill+reap closes the pipe fast.
+    let mut cmd = StdCommand::new("ping");
+    cmd.args(["-n", "30", "127.0.0.1"]);
+    let _scope = install_timeline(Arc::clone(&timeline));
+    let result = run_ffmpeg_bounded(&mut cmd, Duration::from_secs(30), "decode", Path::new("still.mp4"), &|| {
+        cancel.load(Ordering::Acquire)
+    });
+    canceller.join().expect("canceller join");
+    assert!(result.is_err(), "cancelled run must not succeed");
+    assert!(crate::is_preview_cancel_error(&result.unwrap_err()), "canonical cancel sentinel");
+    assert!(timeline.cancel_observed_us() > 0, "poll must observe the flag");
+    assert!(timeline.child_terminated_us() > 0, "child kill recorded");
+    assert!(timeline.child_reaped_us() > 0, "child reap recorded");
+    assert!(timeline.child_reaped_us() >= timeline.cancel_observed_us());
+}
+
 #[test]
 fn probe_with_zero_budget_fails_fast_without_spawning() {
     // A non-positive remaining budget (snapshot deadline already gone)

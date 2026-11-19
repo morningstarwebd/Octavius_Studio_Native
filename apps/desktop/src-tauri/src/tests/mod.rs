@@ -15,6 +15,7 @@ mod preview_pipeline_tests;
 mod preview_render_tests;
 mod snap_session_tests;
 mod state_cache_tests;
+mod still_acquisition_tests;
 mod storage_readback_tests;
 mod transport_tests;
 mod worker_clock_tests;
