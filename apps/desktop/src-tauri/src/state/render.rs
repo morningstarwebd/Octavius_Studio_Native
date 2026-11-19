@@ -362,9 +362,44 @@ impl AppState {
             // context (evaluator/renderer setup survives across requests).
             // Never the live worker's context — stills must not inherit or
             // retain worker render state.
+            // Phase 4: wrap the shared providers so a still never blocks on
+            // the shared streaming decoder. The wrapper keeps `try_get_frame_for`
+            // a pure non-blocking peek; a miss is served by the bounded
+            // single-flight executor through a PRIVATE cancellable provider.
+            // All dependencies of this render share one epoch (generation,
+            // revision, request id) so they cannot supersede each other.
+            let still_request_id = self.still_request_seq.fetch_add(1, Ordering::AcqRel);
+            let still_quality = StillQuality::from_ipc(still_quality);
+            let wrapped: std::collections::HashMap<String, std::sync::Arc<dyn ner_decoder::FrameProvider>> = snapshot
+                .providers
+                .iter()
+                .map(|(key, provider)| {
+                    let w = StillAcquiringProvider::new(
+                        provider.clone(),
+                        self.still_executor.clone(),
+                        key.clone(),
+                        generation,
+                        revision,
+                        still_request_id,
+                        still_quality,
+                        Arc::clone(&cancel),
+                    );
+                    (key.clone(), std::sync::Arc::new(w) as std::sync::Arc<dyn ner_decoder::FrameProvider>)
+                })
+                .collect();
+            let still_snapshot = preview_pipeline::RenderSnapshot {
+                revision: snapshot.revision,
+                complete: snapshot.complete,
+                project: Arc::clone(&snapshot.project),
+                state: Arc::clone(&snapshot.state),
+                required_sources: snapshot.required_sources.clone(),
+                providers: Arc::new(wrapped),
+                font_store: Arc::clone(&snapshot.font_store),
+                font_key: snapshot.font_key.clone(),
+            };
             let render_result = preview_pipeline::render_frame_cancellable(
                 &mut *paused_ctx,
-                &snapshot,
+                &still_snapshot,
                 time_ms,
                 width,
                 height,

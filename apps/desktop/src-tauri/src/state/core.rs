@@ -148,6 +148,12 @@ pub struct AppState {
     /// paused one-shot can never overwrite newer live frames and an edit can
     /// never be painted over by an in-flight pre-edit render.
     pub preview_generation: AtomicU64,
+    /// Phase 4: single bounded still-acquisition executor shared by all
+    /// on-demand still renders. One blocking decode at a time; newest-wins.
+    pub still_executor: Arc<crate::state::still_acquisition::StillExecutor>,
+    /// Phase 4: monotone request id for still acquisition (never `sequence`,
+    /// which changes on every 8 ms transport tick).
+    pub still_request_seq: AtomicU64,
     /// PHASE 1 (startup readiness): true until the first `reason=revision`
     /// still has been served at preview resolution. Startup hydration emits
     /// that still immediately after attach; at Full it produced the measured
@@ -358,6 +364,10 @@ impl AppState {
             preview_tap: LastFrameTap::new(),
             preview_snapshot: SnapshotCache::new(),
             preview_generation: AtomicU64::new(0),
+            still_executor: Arc::new(crate::state::still_acquisition::StillExecutor::new(Box::new(
+                crate::state::still_acquisition_types::ProviderStillDecode,
+            ))),
+            still_request_seq: AtomicU64::new(0),
             initial_still_pending: AtomicBool::new(true),
             preview_raster_scale_milli: AtomicU32::new(1000),
             preview_sink_us_ema: AtomicU64::new(0),
@@ -664,16 +674,14 @@ impl AppState {
     /// unless it is still set from an older explicit transition (seek,
     /// transport, project replacement) — then a fresh unset one replaces it.
     ///
-    /// Rationale: stills install this flag into the shared providers so a
-    /// LATER transition aborts their waits/ladder promptly (releasing the
-    /// paused-context lock for the newest request) instead of burning full
-    /// decode timeouts for an obsolete frame. But a flag left set by an
-    /// older transition would abort THIS render instantly at its first
-    /// wait — the stale-set-flag hazard the old clear-at-entry avoided by
-    /// giving up abort entirely. Drag ticks never bump, so consecutive drag
-    /// stills share one unset flag and never abort each other: the
-    /// soft-supersede contract holds. No generation move here (the still
-    /// does its own `fetch_add`) and no waker notify (pure flag hygiene).
+    /// Rationale (Phase 4 corrected): this token is passed to the cancellable
+    /// renderer, which checks it at stage boundaries, and to the still
+    /// executor, which installs it ONLY on a PRIVATE fallback child. It is
+    /// deliberately NEVER installed into the shared snapshot providers —
+    /// those serve live playback, and `park_stream()` would kill the playback
+    /// decoder. A flag left set by an older transition would abort THIS render
+    /// at its first boundary, so a fresh unset flag is issued on transition.
+    /// No generation move here and no waker notify (pure flag hygiene).
     pub(crate) fn cancel_flag_for_still(&self) -> Arc<AtomicBool> {
         let mut slot = self.preview_cancel.lock();
         if slot.load(Ordering::Acquire) {

@@ -112,3 +112,17 @@ An intermediate run failed only on (a) two schema-version assertions still expec
 | spawn events=8 | "8 spawn events" | 8 spawn samples retained in ring | first open's sample evicted; 9 opens = 1 initial + 8 respawns |
 
 No test was rerun for this reconciliation; the verdict is unchanged (`1 passed / 0 failed`, EXIT=0). Classification: ring-truncation mechanism CONFIRMED from source; cold-start identity of the 47 INFERRED; exact reason split of the 47 NOT MEASURED and explicitly left unresolved. Repair untouched.
+
+## 2026-11-19 — Phase 4 verification
+
+| Check | Command | Result |
+|---|---|---|
+| Six-invariant + lifecycle tests | `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib still_acquisition_tests -- --nocapture` | **10 passed / 0 failed**, 0.19 s |
+| Decoder timeline unit | `cargo test --manifest-path rust/export/Cargo.toml -p ner-decoder timeline_scope -- --nocapture` | 1 passed / 0 failed |
+| Real ffmpeg child cancel/reap timeline | `cargo test --manifest-path rust/export/Cargo.toml -p ner-decoder still_timeline_records_real_child -- --nocapture` | 1 passed / 0 failed, 0.20 s (direct `ping`, cancel at 200 ms: cancel observed + child terminated + reaped stamps all non-zero) |
+| Decoder+protocol full | `cargo test --manifest-path rust/export/Cargo.toml -p ner-decoder -p ner-protocol` | 54 passed / 0 new failures / 2 pre-existing Windows `bounded_runner_*` |
+| Desktop authoritative | `cargo test --lib --manifest-path apps/desktop/src-tauri/Cargo.toml --no-default-features -- --skip preview_pipeline::tests::waker_wakes_parked_waiter` | **1118 passed / 0 failed / 1 ignored / 1 filtered**, 44.69 s, EXIT=0 |
+| Frontend typecheck | `pnpm --dir apps/editor-ui typecheck` | EXIT=0 |
+| Desktop `--all-targets` check | `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets` | EXIT=0 |
+
+One intermediate desktop run failed `historical_preview::tests::live_transport_resumes_without_a_playhead_jump`; it passed 3/3 in isolation (timing flake) and the rerun above is clean. No killed/void runs in the authoritative set. New modules: 306 / 251 / 126 / 111 / 96 lines (<=320); modified files are pre-existing grandfathered exceptions.

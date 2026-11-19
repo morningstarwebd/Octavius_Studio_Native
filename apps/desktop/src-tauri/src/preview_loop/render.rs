@@ -715,6 +715,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         let fast_presented = match fast_outcome {
             preview_pipeline::FastTickOutcome::Presented(presented) => {
                 trace_perf(state.inner(), "render-loop.render", _fast_t0);
+                state.still_executor.set_live_underrun(false);
                 from_fast_path = true;
                 Some((presented.frame, presented.timing))
             }
@@ -890,6 +891,9 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                             live_underrun_total += underruns;
                             live_underrun_streak += 1;
                             lead_collapsed = true;
+                            // Phase 4: give live playback priority over still
+                            // acquisition while frames are being starved.
+                            state.still_executor.set_live_underrun(true);
                             state
                                 .perf
                                 .increment_by("render.live.underruns", underruns);
@@ -995,6 +999,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         if live_underruns > 0 {
             live_underrun_total += live_underruns;
             live_underrun_streak += 1;
+            state.still_executor.set_live_underrun(true);
             // Collapse the lead for the next iteration so the worker asks
             // for the position the decoder actually has, instead of
             // re-requesting a target it can never serve.
@@ -1175,6 +1180,9 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         preview_diag::diag().render_outcome("completed", frame_total_us, diag_corr);
         match state.preview_delivery.publish(rendered, control) {
             Ok(descriptor) => {
+                // Frames are flowing again: release the still-acquisition
+                // priority gate so paused/gesture stills can proceed.
+                state.still_executor.set_live_underrun(false);
                 preview_diag::diag().ring_outcome(
                     "published",
                     preview_diag::Correlation::new(

@@ -117,3 +117,14 @@ Two DIFFERENT accounting sources were compared in the earlier entry:
 - `spawn events=8` is the count of `event_kind=="spawn"` samples in the same bounded ring. The FIRST spawn's sample (at t≈0) was evicted, so 8 retained samples are the 8 respawns. The two numbers (9 opens, 8 spawn samples) are NOT expected to match: one is a lifetime counter, the other a truncated ring view.
 
 Corrected statement: "9 total stream opens (1 initial + 8 respawns over 62 s including explicit seeks); 8 spawn samples retained in the bounded ring." The earlier wording "9 restarts vs 8 spawn events" used imprecise terminology; this entry supersedes it without altering historical numbers.
+
+## 2026-11-19 — Phase 4 cancellation/reaping evidence (no GUI)
+
+The six-invariant suite provides deterministic lifecycle evidence (no multi-second wall waits required):
+- **Single-flight:** `peak_active == 1` under A→B→C supersession and under a flood of up to 24 queued requests; `peak_pending <= STILL_QUEUE_CAPACITY(8)`.
+- **Cancellation timestamps:** for a cancelled private decode, `cancel_requested_us`, `cancel_observed_us`, `child_terminated_us`, `child_reaped_us`, `worker_released_us` all non-zero and ordered; `cancel_to_worker_release_us < CANCEL_TO_RELEASE_BOUND(3 s)`.
+- **Reaping/quarantine:** a child that ignores termination past the (test-shortened) bound yields `Quarantined`, `worker_quarantined_us > 0`, `StillAcquisitionUnavailable` on `recover()` while the old worker is unfinished, and a fresh worker only after confirmed finish.
+- **Real ffmpeg child:** direct `run_ffmpeg_bounded` cancel records all three timeline stamps in 0.20 s.
+- **Priority:** `parked_for_live > 0` while the live-underrun gate is active; still resumes on release.
+
+No release A/B of Phase 4 against the old blocking path was run (packaged GUI excluded); timing claims are limited to the deterministic harness. Perf artifact now carries `still_cancel_to_release_us`, `still_child_reaped_us`, `still_delivered`, `still_quarantined` (schema 3).
