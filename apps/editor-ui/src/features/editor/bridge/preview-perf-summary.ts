@@ -28,6 +28,9 @@ import type {
 	ResourceSnapshot,
 	StageStats,
 } from "./preview-perf-transport";
+import { formatBytesSI as formatBytes } from "@/lib/format/bytes";
+
+export { formatBytes };
 
 /** One labelled line of the summary. */
 export interface PerfSummaryRow {
@@ -82,27 +85,6 @@ export function formatDurationUs(us: number): string {
 export function formatPercentMilli(milli: number): string {
 	const safe = Number.isFinite(milli) ? milli : 0;
 	return `${(safe / 10).toFixed(1)} %`;
-}
-
-/**
- * Format a byte count: `333` -> `333 B`, `3600` -> `3.6 kB`,
- * `3700000` -> `3.7 MB`.
- *
- * SI units (1000-based), not binary ones: a VRAM figure the user compares
- * against a driver-reported number should not silently differ by 5 %.
- */
-export function formatBytes(bytes: number): string {
-	const safe = Number.isFinite(bytes) ? bytes : 0;
-	const abs = Math.abs(safe);
-	if (abs < 1000) return `${Math.round(safe)} B`;
-	if (abs < 1_000_000) return `${trimTrailingZero(safe / 1000)} kB`;
-	return `${trimTrailingZero(safe / 1_000_000)} MB`;
-}
-
-/** `512.0` -> `512`, `3.6` -> `3.6`. */
-function trimTrailingZero(value: number): string {
-	const text = value.toFixed(1);
-	return text.endsWith(".0") ? text.slice(0, -2) : text;
 }
 
 /** Compact duration for a single-line frame trace: `45600` -> `45.6ms`. */
