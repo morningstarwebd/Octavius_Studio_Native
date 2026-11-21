@@ -24,6 +24,7 @@
  */
 
 import React, { useCallback } from "react";
+import { formatSecondsSuffixed as fmtSecs } from "@/lib/format/time";
 import { Trash2, RotateCcw } from "lucide-react";
 import type { AppliedEffect } from "../../data/video-effects";
 import {
@@ -61,7 +62,6 @@ export type InspectorEffectTarget =
   | { kind: "range"; effect: ReturnType<typeof getClipRangeEffects>[number] }
   | { kind: "track"; effect: AppliedEffect; trackId: string };
 
-const fmtSecs = (ms: number) => `${(ms / 1000).toFixed(3)}s`;
 
 /** Minimal scope-honest context menu for scopes the effect clipboard does
  *  not target (track chain, range attachments): Reset to defaults, Remove. */
