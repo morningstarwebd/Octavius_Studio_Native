@@ -6,6 +6,7 @@
  */
 
 import React from "react";
+import { formatSecondsSuffixed as fmtSecs } from "@/lib/format/time";
 import { Volume2, Ban } from "lucide-react";
 import {
   updateClipProperties,
@@ -15,7 +16,6 @@ import { getClipRangeEffects } from "../../engine/range-effects";
 import { isAudioClip } from "./use-workspace-track";
 import type { Clip } from "../../engine/engine-core";
 
-const fmtSecs = (ms: number) => `${(ms / 1000).toFixed(3)}s`;
 
 export function ClipInspector({
   clip,
