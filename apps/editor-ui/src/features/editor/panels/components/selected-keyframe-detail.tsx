@@ -22,6 +22,7 @@
 import React, { useCallback, useState } from "react";
 import { NumericField } from "@/components/ui/numeric-field";
 import { cn } from "@/lib/utils";
+import { kfEpsilon } from "@/lib/numeric";
 import { Diamond, RotateCcw, Zap } from "lucide-react";
 import { StudioSlider, StudioNumericInput } from "@/components/ui/studio";
 import { useEngineSelector } from "../../engine/engine-provider";
@@ -92,7 +93,7 @@ export const SelectedKeyframeDetail: React.FC<{ clipId: string; clipFromMs: numb
   const fps = useEngineSelector(selectFps) || 30;
   const playheadTime = useEngineSelector(selectPlayheadTime, { skipPlayhead: false });
   const localPlayhead = Math.max(0, playheadTime - clipFromMs);
-  const keyframeEps = Math.max(8, 1000 / Math.max(1, fps) / 2);
+  const keyframeEps = kfEpsilon(fps);
 
   const keyframeStore = useKeyframeStore();
   const { getTrack, getValue, addKeyframe, updateKeyframeValue, updateInterpolation } = keyframeStore;
