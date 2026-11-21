@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/popover";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
+import { SectionShell } from "@/components/ui/section-renderer";
 import { StudioSegmentedControl as ToggleGroup, StudioSegmentedItem as ToggleGroupItem } from "@/components/ui/studio";
 import {
 	AlignCenter,
@@ -15,12 +16,11 @@ import {
 	AlignRight,
 	Bold,
 	ChevronDown,
-	ChevronRight,
 	Italic,
 	Strikethrough,
 	Underline,
 } from "lucide-react";
-import React, { useState } from "react";
+import React from "react";
 
 interface FormatSectionProps {
 	details: Record<string, any>;
@@ -40,8 +40,6 @@ export const FormatSection: React.FC<FormatSectionProps> = ({
 	details,
 	onPropertyChange,
 }) => {
-	const [isOpen, setIsOpen] = useState(true);
-
 	const fontWeight = String(details.fontWeight || "400");
 	const fontStyle = details.fontStyle || "normal";
 	const textDecoration = details.textDecoration || "none";
@@ -53,21 +51,7 @@ export const FormatSection: React.FC<FormatSectionProps> = ({
 	const decorationValues = textDecoration.split(" ").filter(Boolean);
 
 	return (
-		<div className="border-b border-border/30">
-			<button
-				type="button"
-				onClick={() => setIsOpen(!isOpen)}
-				className="flex items-center gap-1 w-full px-1.5 py-1 text-[10px] font-medium text-muted-foreground hover:text-white transition-colors cursor-pointer"
-			>
-				{isOpen ? (
-					<ChevronDown className="w-2 h-2 shrink-0" />
-				) : (
-					<ChevronRight className="w-2 h-2 shrink-0" />
-				)}
-				<span className="truncate">Format</span>
-			</button>
-			{isOpen && (
-				<div className="pb-1 px-1.5">
+		<SectionShell title="Format" defaultOpen>
 					{/* Style toggles (Bold / Italic) */}
 					<div className="flex items-center gap-1 py-0.5 hover:bg-white/5 rounded group">
 						<span className="text-[10px] text-muted-foreground w-12 flex-none truncate">
@@ -208,9 +192,7 @@ export const FormatSection: React.FC<FormatSectionProps> = ({
 							</Popover>
 						</div>
 					</div>
-				</div>
-			)}
-		</div>
+		</SectionShell>
 	);
 };
 
