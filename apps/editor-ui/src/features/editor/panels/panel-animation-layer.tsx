@@ -6,10 +6,10 @@ import {
   buildGenieKeyframes,
   createPanelSnapshot,
   getDockRect,
-  GENIE_DURATIONS,
-  GENIE_EASINGS,
   prefersReducedMotion,
 } from "./genie-animation";
+import { getPanelAnimation } from "@/lib/animation/catalog";
+import { waapiDriver } from "@/lib/animation/drivers/waapi";
 import type { PanelVisibility } from "../panel-visibility-context";
 
 // Keep in sync with PanelVisibility keys that are genie-animated
@@ -189,8 +189,8 @@ export async function runGenie(
   _hostParent.appendChild(host);
 
   const keyframes = buildGenieKeyframes(rect, dock, direction);
-  const duration = direction === "hide" ? GENIE_DURATIONS.hide : GENIE_DURATIONS.show;
-  const easing = direction === "hide" ? GENIE_EASINGS.hide : GENIE_EASINGS.show;
+  const spec = getPanelAnimation(direction === "hide" ? "genie.hide" : "genie.show");
+  if (!spec) throw new Error(`Unknown genie panel animation: ${direction}`);
 
   let didArrive = false;
   const doArrive = () => {
@@ -203,12 +203,13 @@ export async function runGenie(
   if (direction === "show") pulseDock(direction);
 
   try {
-    const anim = host.animate(keyframes as Keyframe[], {
-      duration,
-      easing,
-      fill: "forwards",
-    });
-    await anim.finished;
+    const result = waapiDriver.run(host, spec, keyframes as Keyframe[]);
+    // Typed unsupported result — never silently approximate a Genie animation.
+    if (!("finished" in result)) {
+      const reason = result.ok === false ? result.capability : "unknown";
+      throw new Error(`Genie animation unsupported: ${reason}`);
+    }
+    await result.finished;
     // Notify that we've arrived — real panel should become visible now
     // so the final fade is a cross-fade, not a gap.
     if (direction === "show") doArrive();
