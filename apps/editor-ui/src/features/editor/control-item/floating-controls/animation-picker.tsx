@@ -16,36 +16,9 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { AnimationDuration } from "../common/animation-duration";
 import { updateDetails } from "../../engine";
 import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
+import { getKeyframeFor, previewDurationCss } from "@/lib/animation/presets";
 
-// Map preset names to the CSS keyframe name registered in
-// `css-keyframes.ts`. When a preset has an empty `previewUrl` we render
-// a live-CSS-keyframe preview tile in the panel instead of a static
-// remote image.
-const KEYFRAME_FOR_PRESET: Record<string, string> = {
-  rotateIn: "anim-rotate",
-  rotateOut: "anim-rotate",
-  flipIn: "anim-flip",
-  flipOut: "anim-flip",
-  popIn: "anim-pop-bounce",
-  popOut: "anim-pop-bounce",
-  handwritingIn: "anim-handwriting",
-  handwritingOut: "anim-handwriting",
-  shakeHorizontalIn: "anim-shake-x",
-  shakeHorizontalOut: "anim-shake-x",
-  shakeVerticalIn: "anim-shake-y",
-  shakeVerticalOut: "anim-shake-y",
-};
-
-const PHASE_FOR_PRESET: Record<string, "in" | "out" | "loop"> = {
-  // Map the In / Out / Loop intent onto a phase for the keyframe
-  // preview animation. Loop presets already have their own keyframe
-  // names; everything else is driven by the helper above.
-};
-
-function getKeyframeFor(presetKey: string): string | null {
-  return KEYFRAME_FOR_PRESET[presetKey] ?? null;
-}
-
+// Live CSS keyframe previews are used when a preset has no static previewUrl.
 export const createPresetButtons = (
   filter: (key: string) => boolean,
   type: "in" | "out" | "loop",
@@ -90,8 +63,7 @@ export const createPresetButtons = (
             fontWeight: 600,
             letterSpacing: "0.5px",
             animationName: keyframeName,
-            animationDuration:
-              type === "loop" ? "1.2s" : `${Math.max(250, Math.min(1200, type === "in" ? 700 : 700))}ms`,
+            animationDuration: previewDurationCss(type),
             animationTimingFunction: type === "loop" ? "ease-in-out" : "ease-out",
             animationIterationCount: type === "loop" ? "infinite" : 1,
             animationDirection: type === "out" ? "reverse" : "normal",
