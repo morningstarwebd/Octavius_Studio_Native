@@ -96,6 +96,9 @@ impl SurfacePresenter {
 
         let config = Self::build_config(&surface, &device, width, height)?;
         let (bind_group_layout, pipeline, sampler) = blit::build_blit(&device, config.format);
+        // Configure BEFORE handing the presenter out: `get_current_texture()`
+        // panics ("Surface was not configured?") on an unconfigured surface.
+        surface.configure(&device.device, &config);
         let generation = device.generation();
 
         Ok(Self {
@@ -244,6 +247,11 @@ impl SurfacePresenter {
             .get_default_config(device.adapter(), width, height)
             .ok_or(SurfacePresentError::NoConfig { width, height })?;
         config.usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        // `get_default_config` takes `caps.present_modes[0]`, which on the
+        // Vulkan backend here is a mode wgpu cannot translate (it logs
+        // "Unrecognized present mode" and swapchain acquisition stalls).
+        // Fifo is the one mode guaranteed by the WebGPU spec.
+        config.present_mode = wgpu::PresentMode::Fifo;
         config.desired_maximum_frame_latency = FRAME_LATENCY;
         Ok(config)
     }
