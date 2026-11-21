@@ -37,6 +37,7 @@ import MonitorGrid, {
 	nextGridMode,
 	type MonitorGridMode,
 } from "./monitor-grid";
+import { useNativeSurfaceActive } from "../player/native-preview-surface-host";
 import NativePreviewSurface from "./native-preview-surface";
 import PreviewTransport from "./preview-transport";
 import { SceneRef } from "./scene.types";
@@ -89,6 +90,11 @@ const Scene = forwardRef<SceneRef, SceneProps>((props, ref) => {
 	useImperativeHandle(ref, () => ({ recalculateZoom }));
 
 	const hasClips = engineClipCount > 0;
+	// Native child HWNDs sit above every WebView2 DOM node. While the experiment
+	// is live, DOM overlays over the footage would be hidden behind it, so they
+	// are explicitly withheld (review P1-4). The whole state is flag-gated and
+	// reversible; with the flag off this list is byte-for-byte unchanged.
+	const nativeSurfaceActive = useNativeSurfaceActive();
 
 	return (
 		<MonitorCompareProvider side={grade}>
@@ -154,21 +160,25 @@ const Scene = forwardRef<SceneRef, SceneProps>((props, ref) => {
 							zoom={zoom}
 							displayMode={displayMode}
 						/>
-						<PreviewDrawingOverlay
-							containerRef={
-								playerContainerRef as React.RefObject<HTMLDivElement>
-							}
-						/>
-						{/* Mask select / move / resize / bezier editing over the
-						    footage — the same overlay the mask inspector drives,
-						    tracking-aware at the current playhead. */}
-						<MaskOverlayHost />
-						{/* Interactive AI Object Selection canvas (SAM 2.1 positive/negative prompt overlay) */}
-						<ObjectSelectionOverlay />
-						{/* Focus drag over the footage rect while a zoom region is
-						    active: the same command the panel/timeline write, so the
-						    preview owns no extra state. */}
-						<ScreenRecordingPreviewFocus />
+						{!nativeSurfaceActive && (
+							<>
+								<PreviewDrawingOverlay
+									containerRef={
+										playerContainerRef as React.RefObject<HTMLDivElement>
+									}
+								/>
+								{/* Mask select / move / resize / bezier editing over the
+								    footage — the same overlay the mask inspector drives,
+								    tracking-aware at the current playhead. */}
+								<MaskOverlayHost />
+								{/* Interactive AI Object Selection canvas (SAM 2.1 positive/negative prompt overlay) */}
+								<ObjectSelectionOverlay />
+								{/* Focus drag over the footage rect while a zoom region is
+								    active: the same command the panel/timeline write, so the
+								    preview owns no extra state. */}
+								<ScreenRecordingPreviewFocus />
+							</>
+						)}
 						<SceneInteractions
 							containerRef={videoAreaRef as React.RefObject<HTMLDivElement>}
 							playerContainerRef={
@@ -179,17 +189,19 @@ const Scene = forwardRef<SceneRef, SceneProps>((props, ref) => {
 						/>
 					</Board>
 					{/* Composition guide overlays — project-resolution SVG, zoom-inherited, UI-only */}
-					<GuideLayer />
+					{!nativeSurfaceActive && <GuideLayer />}
 					{/* HSL Secondary eyedropper — click capture over the MONITOR.
 					    The player container is exactly `canvasWidth × canvasHeight`
 					    and carries the SAME zoom transform as the native surface
 					    inside it, so the overlay's box IS the monitor's box: the
 					    normalized click it samples maps 1:1 onto the frame the
 					    user sees. */}
-					<HSLEyedropperOverlay
-						canvasWidth={canvasSize.width}
-						canvasHeight={canvasSize.height}
-					/>
+					{!nativeSurfaceActive && (
+						<HSLEyedropperOverlay
+							canvasWidth={canvasSize.width}
+							canvasHeight={canvasSize.height}
+						/>
+					)}
 				</div>
 			</div>
 			{/* Integrated monitor controls (spec §6-22) — compact strip, not a panel */}
