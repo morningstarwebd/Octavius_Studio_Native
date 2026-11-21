@@ -1,6 +1,7 @@
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { useDownloadState } from "./store/use-download-state";
 import { Button } from "@/components/ui/button";
+import { ProgressBar } from "@/components/ui/progress-bar";
 import { CircleCheckIcon, XIcon } from "lucide-react";
 import { DialogDescription, DialogTitle } from "@radix-ui/react-dialog";
 import { download } from "@/utils/download";
@@ -129,14 +130,7 @@ const DownloadProgressModal = () => {
             {getRuntimeBuildLabel() && (
               <div className="text-[10px] text-zinc-600">{getRuntimeBuildLabel()}</div>
             )}
-            <div className="w-64">
-              <div className="h-2 overflow-hidden rounded-full bg-zinc-800">
-                <div
-                  className="h-full rounded-full bg-[#A78BFA] transition-[width] duration-300"
-                  style={{ width: `${progress}%` }}
-                />
-              </div>
-            </div>
+            <ProgressBar value={progress} />
             <Button variant={"outline"} onClick={() => void actions.cancelExport()}>
               Cancel
             </Button>
