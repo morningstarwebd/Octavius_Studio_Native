@@ -20,6 +20,24 @@ function notifyVcsChanged() {
   }
 }
 
+/**
+ * Development-mode kill-switch for the built-in VCS. Mirrors `VCS_ENABLED` in
+ * the native shell. While false, every VCS command is a silent no-op and the
+ * native shell is never invoked — no history is created and no "VCS disabled"
+ * errors leak into the UI. Set to true to restore VCS behavior.
+ */
+const VCS_ENABLED = false;
+
+/** invokeNative, but disabled-aware: returns null instead of calling the shell. */
+function invokeVcs<T>(
+  command: string,
+  args?: Record<string, unknown>,
+  options?: Parameters<typeof invokeNative>[2],
+): Promise<T> | null {
+  if (!VCS_ENABLED) return null;
+  return invokeNative<T>(command, args, options);
+}
+
 export interface BranchRef {
   id: string;
   name: string;
@@ -229,7 +247,7 @@ export interface HistoricalPreviewFrameAck {
 
 export class NativeVcsClient {
   async getCurrentState(): Promise<VcsStateReport | null> {
-    const res = invokeNative<VcsStateReport>("octavius_vcs_current_state");
+    const res = invokeVcs<VcsStateReport>("octavius_vcs_current_state");
     return res ? await res : null;
   }
 
@@ -238,7 +256,7 @@ export class NativeVcsClient {
     description?: string;
     thumbnailBase64?: string;
   }): Promise<SaveVersionResponse | null> {
-    const res = invokeNative<SaveVersionResponse>("octavius_vcs_save_version", {
+    const res = invokeVcs<SaveVersionResponse>("octavius_vcs_save_version", {
       message: params.message ?? null,
       description: params.description ?? null,
       thumbnailBase64: params.thumbnailBase64 ?? null,
@@ -249,12 +267,12 @@ export class NativeVcsClient {
   }
 
   async getGraph(): Promise<GraphView | null> {
-    const res = invokeNative<GraphView>("octavius_vcs_get_graph");
+    const res = invokeVcs<GraphView>("octavius_vcs_get_graph");
     return res ? await res : null;
   }
 
   async listVersions(): Promise<CommitSummary[] | null> {
-    const res = invokeNative<CommitSummary[]>("octavius_vcs_list_versions");
+    const res = invokeVcs<CommitSummary[]>("octavius_vcs_list_versions");
     return res ? await res : null;
   }
 
@@ -262,7 +280,7 @@ export class NativeVcsClient {
     baseCommitId: string | null | undefined,
     targetCommitId: string
   ): Promise<SemanticDiffReport | null> {
-    const res = invokeNative<SemanticDiffReport>("octavius_vcs_compare_versions", {
+    const res = invokeVcs<SemanticDiffReport>("octavius_vcs_compare_versions", {
       baseCommitId: baseCommitId ?? null,
       targetCommitId,
     });
@@ -270,7 +288,7 @@ export class NativeVcsClient {
   }
 
   async switchBranch(targetBranchId: string): Promise<Record<string, unknown> | null> {
-    const res = invokeNative<Record<string, unknown> | null>("octavius_vcs_switch_branch", {
+    const res = invokeVcs<Record<string, unknown> | null>("octavius_vcs_switch_branch", {
       targetBranchId,
     });
     const result = res ? await res : null;
@@ -283,7 +301,7 @@ export class NativeVcsClient {
     fromCommitId?: string,
     color?: string
   ): Promise<BranchRef | null> {
-    const res = invokeNative<BranchRef>("octavius_vcs_create_branch", {
+    const res = invokeVcs<BranchRef>("octavius_vcs_create_branch", {
       name,
       fromCommitId: fromCommitId ?? null,
       color: color ?? null,
@@ -297,7 +315,7 @@ export class NativeVcsClient {
     commitId: string,
     createNewVersion: boolean = true
   ): Promise<Record<string, unknown> | null> {
-    const res = invokeNative<Record<string, unknown>>("octavius_vcs_restore_version", {
+    const res = invokeVcs<Record<string, unknown>>("octavius_vcs_restore_version", {
       commitId,
       createNewVersion,
     });
@@ -307,7 +325,7 @@ export class NativeVcsClient {
   }
 
   async previewVersion(commitId: string): Promise<Record<string, unknown> | null> {
-    const res = invokeNative<Record<string, unknown>>("octavius_vcs_preview_version", {
+    const res = invokeVcs<Record<string, unknown>>("octavius_vcs_preview_version", {
       commitId,
     });
     return res ? await res : null;
@@ -317,7 +335,7 @@ export class NativeVcsClient {
     project: Record<string, unknown>,
     commitId: string,
   ): Promise<HistoricalPreviewBinding | null> {
-    const res = invokeNative<HistoricalPreviewBinding>("octavius_vcs_preview_begin", {
+    const res = invokeVcs<HistoricalPreviewBinding>("octavius_vcs_preview_begin", {
       project,
       commitId,
     });
@@ -329,7 +347,7 @@ export class NativeVcsClient {
     width: number = 0,
     height: number = 0,
   ): Promise<HistoricalPreviewFrameAck | null> {
-    const res = invokeNative<HistoricalPreviewFrameAck>("octavius_vcs_preview_frame", {
+    const res = invokeVcs<HistoricalPreviewFrameAck>("octavius_vcs_preview_frame", {
       timeMs,
       width,
       height,
@@ -338,7 +356,7 @@ export class NativeVcsClient {
   }
 
   async endHistoricalPreview(): Promise<boolean> {
-    const res = invokeNative<boolean>("octavius_vcs_preview_end", {});
+    const res = invokeVcs<boolean>("octavius_vcs_preview_end", {});
     return (await res) === true;
   }
 
@@ -354,7 +372,7 @@ export class NativeVcsClient {
     audioCodec?: string;
     quality?: string;
   }): Promise<string | null> {
-    const res = invokeNative<string>("octavius_vcs_historical_export", {
+    const res = invokeVcs<string>("octavius_vcs_historical_export", {
       commitId: params.commitId,
       outputPath: params.outputPath,
       assetDir: params.assetDir ?? "",
@@ -374,7 +392,7 @@ export class NativeVcsClient {
     resolutions?: Record<string, "ours" | "theirs">,
     expectedHeadCommitId?: string
   ): Promise<CombineResponse | null> {
-    const res = invokeNative<CombineResponse>("octavius_vcs_combine_branches", {
+    const res = invokeVcs<CombineResponse>("octavius_vcs_combine_branches", {
       sourceCommitId,
       resolutions: resolutions ? { choices: resolutions } : null,
       expectedHeadCommitId: expectedHeadCommitId ?? null,
@@ -391,7 +409,7 @@ export class NativeVcsClient {
     color?: string;
     isProtected?: boolean;
   }): Promise<MilestoneRef | null> {
-    const res = invokeNative<MilestoneRef>("octavius_vcs_create_milestone", {
+    const res = invokeVcs<MilestoneRef>("octavius_vcs_create_milestone", {
       commitId: params.commitId,
       name: params.name,
       description: params.description ?? null,
@@ -404,7 +422,7 @@ export class NativeVcsClient {
   }
 
   async deleteMilestone(milestoneId: string): Promise<boolean> {
-    const res = invokeNative<void>("octavius_vcs_delete_milestone", { milestoneId });
+    const res = invokeVcs<void>("octavius_vcs_delete_milestone", { milestoneId });
     if (!res) return false;
     await res;
     notifyVcsChanged();
@@ -415,7 +433,7 @@ export class NativeVcsClient {
     branchId: string,
     targetCommitId: string
   ): Promise<Record<string, unknown> | null> {
-    const res = invokeNative<Record<string, unknown>>("octavius_vcs_rollback_branch", {
+    const res = invokeVcs<Record<string, unknown>>("octavius_vcs_rollback_branch", {
       branchId,
       targetCommitId,
     });
@@ -425,12 +443,12 @@ export class NativeVcsClient {
   }
 
   async scanRecovery(): Promise<RecoveryCandidate[]> {
-    const res = invokeNative<RecoveryCandidate[]>("octavius_vcs_scan_recovery");
+    const res = invokeVcs<RecoveryCandidate[]>("octavius_vcs_scan_recovery");
     return res ? (await res) ?? [] : [];
   }
 
   async recoverCandidate(candidatePath: string): Promise<Record<string, unknown> | null> {
-    const res = invokeNative<Record<string, unknown>>("octavius_vcs_recover_candidate", {
+    const res = invokeVcs<Record<string, unknown>>("octavius_vcs_recover_candidate", {
       candidatePath,
     });
     const result = res ? await res : null;
@@ -439,7 +457,7 @@ export class NativeVcsClient {
   }
 
   async discardCandidate(candidatePath: string): Promise<boolean> {
-    const res = invokeNative<boolean>("octavius_vcs_discard_recovery_candidate", {
+    const res = invokeVcs<boolean>("octavius_vcs_discard_recovery_candidate", {
       candidatePath,
     });
     return res ? (await res) ?? false : false;
@@ -447,7 +465,7 @@ export class NativeVcsClient {
 
   async triggerRecoverySnapshot(): Promise<boolean> {
     try {
-      const res = invokeNative<boolean>(
+      const res = invokeVcs<boolean>(
         "octavius_vcs_trigger_recovery_snapshot",
         undefined,
         { timeoutMs: 15_000 }
