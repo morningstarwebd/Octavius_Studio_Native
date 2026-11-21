@@ -7,16 +7,17 @@
 
 import React, { useEffect, useState } from "react";
 import { pollNativeMeter } from "../../player/lib/native-meter-tick";
+import { useMeterFrame } from "@/hooks/animation/use-meter-frame";
 
 export function MeterFooter({ clipId }: { clipId: string | null }) {
   const [db, setDb] = useState({ left: -60, right: -60 });
 
-  useEffect(() => {
-    let alive = true;
-    const id = window.setInterval(async () => {
-      if (!alive) return;
+  useMeterFrame({
+    mode: "interval",
+    intervalMs: 120,
+    sample: async (isActive) => {
       const frame = await pollNativeMeter();
-      if (!alive) return;
+      if (!isActive()) return; // AUDIT FIX: no state write after unmount
       if (frame?.hasSignal) {
         setDb({
           left: Math.max(-60, Math.min(0, frame.leftPeakDb)),
@@ -25,12 +26,8 @@ export function MeterFooter({ clipId }: { clipId: string | null }) {
       } else {
         setDb({ left: -60, right: -60 });
       }
-    }, 120);
-    return () => {
-      alive = false;
-      window.clearInterval(id);
-    };
-  }, [clipId]);
+    },
+  });
 
   const h = (v: number) => ((v + 60) / 60) * 100;
   const color = (v: number) =>
