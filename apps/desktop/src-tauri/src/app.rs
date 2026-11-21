@@ -377,12 +377,20 @@ octavius_browser_window_minimize,
         octavius_recording_discard,
         octavius_recording_diagnostics,
         octavius_recording_save_diagnostics,
+        octavius_preview_surface_status,
+        octavius_preview_surface_attach,
+        octavius_preview_surface_set_bounds,
+        octavius_preview_surface_set_visible,
+        octavius_preview_surface_detach,
+        octavius_preview_surface_geometry_proof,
     ]);
     probe.stage(Stage::HandlerRegistered);
     let probe_window = probe.clone();
     let builder = builder.on_window_event(move |_window, event| {
         use tauri::WindowEvent;
         if let WindowEvent::CloseRequested { .. } = event {
+            // Drop the wgpu surface before its HWND and before the device.
+            crate::preview_surface::detach_for_shutdown(&_window.app_handle());
             ner_gpu::mark_shutdown();
             // End any historical session and detach the frame channel so a
             // shutdown cannot leave a background renderer publishing frames.
