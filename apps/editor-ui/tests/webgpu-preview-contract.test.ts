@@ -100,20 +100,27 @@ test("the canvas never mounts video elements or the SharedBuffer path", () => {
 	);
 });
 
-test("the monitor surface mounts exactly one WebGPU canvas and nothing else", () => {
+test("the monitor surface mounts one WebGPU canvas or one gated native host", () => {
 	const surface = code(SURFACE_SRC);
 	assert.ok(
 		surface.includes("<WebGPUPreviewCanvas"),
-		"surface must mount the canvas",
+		"surface must mount the canvas on the fallback path",
 	);
 	assert.ok(
 		surface.includes("from \"../player/webgpu-preview-canvas\""),
 		"surface must import the canvas",
 	);
+	// The native host is allowed ONLY behind the Rust-owned active flag. The
+	// WebView canvas remains the default and the whole state is reversible.
+	const branch = surface.indexOf("nativeActive ?");
+	assert.ok(branch >= 0, "native host must be gated on nativeActive");
+	assert.ok(
+		surface.indexOf("data-native-preview-host") > branch,
+		"native host must be inside the active branch",
+	);
 	for (const forbidden of [
 		"NativePreviewOverlay",
 		"native-preview-overlay",
-		"native-preview-host",
 		"<img",
 		"<video",
 		"RemotionPlayer",
@@ -200,7 +207,7 @@ test("the frame driver and scrubber still drive the rust pipeline", () => {
 	);
 });
 
-test("the surface does not attach or mount any native window", () => {
+test("the surface declares no native window API of its own", () => {
 	const surface = code(SURFACE_SRC);
 	for (const forbidden of [
 		"SetWindowPos",
@@ -209,13 +216,15 @@ test("the surface does not attach or mount any native window", () => {
 		"ws_child",
 		"preview_host_attach",
 		"preview_host_resize",
-		"native-preview-host",
 	]) {
 		assert.ok(
 			!surface.includes(forbidden),
 			`surface must not reference ${forbidden}`,
 		);
 	}
+	// The native host is a plain, flag-gated placeholder div. All Win32 work
+	// lives in Rust; the surface only measures a rectangle.
+	assert.ok(surface.includes("data-native-preview-host"));
 });
 
 test("editor.tsx starts the always-on driver and does not reintroduce DOM mask paint", () => {

@@ -2081,6 +2081,7 @@ dependencies = [
  "ner-mask-intel",
  "ner-protocol",
  "ner-render-graph",
+ "thiserror 1.0.69",
  "tokio",
  "tokio-util",
  "tracing",

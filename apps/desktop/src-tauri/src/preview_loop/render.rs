@@ -82,7 +82,10 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
     // The live worker must carry CPU pixels: the frame stream (WebGPU canvas)
     // consumes RGBA8 directly, so zero-readback GPU-only frames would have
     // nothing to deliver. Cost is one readback per Half-quality frame.
-    render_ctx.set_readback_enabled(true);
+    // Native presentation skips the GPU→CPU readback entirely. Re-evaluated
+    // every tick so a late attach or a fail-closed detach takes effect without
+    // restarting this worker; flag off keeps the byte-for-byte ORPV path.
+    render_ctx.set_readback_enabled(!crate::preview_surface::active());
     // Native playback fast path (Fix 1): one compiled plan per (snapshot
     // revision, raster size) for simple single-video scenes. Anything the
     // plan refuses falls through to the generic path below with zero
@@ -133,6 +136,10 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
             }
         }
         let state = app.state::<AppState>();
+        let want_readback = !crate::preview_surface::active();
+        if render_ctx.is_readback_enabled() != want_readback {
+            render_ctx.set_readback_enabled(want_readback);
+        }
 
         // Idle park: only render while preview is enabled AND (the transport
         // is playing OR a play preroll is armed). An armed preroll asks this

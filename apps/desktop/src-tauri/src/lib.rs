@@ -46,6 +46,7 @@ mod resource_telemetry;
 pub mod preview_pipeline;
 pub mod preview_render;
 pub mod frame_stream;
+pub mod preview_surface;
 pub mod historical_preview;
 pub mod monitor_presentation;
 pub mod preview_identity;
@@ -136,6 +137,7 @@ pub(crate) use playback_clock::*;
 
 pub mod commands;
 pub use commands::*;
+pub use preview_surface::*;
 
 pub mod app;
 pub use app::run;

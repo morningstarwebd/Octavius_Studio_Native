@@ -55,6 +55,11 @@ import {
 	getWebGPUPreviewSnapshot,
 	subscribeWebGPUPreview,
 } from "../player/webgpu-preview-state";
+import {
+	useNativeSurfaceActive,
+	useNativeSurfaceGeometry,
+	useNativeSurfaceStatus,
+} from "../player/native-preview-surface-host";
 import WebGPUPreviewCanvas from "../player/webgpu-preview-canvas";
 import { diagnostics } from "../render/diagnostics";
 
@@ -266,6 +271,12 @@ const NativePreviewSurface: React.FC<NativePreviewSurfaceProps> = ({
 	);
 	usePreviewExecutionProof();
 	const blockingReason = useBlockingReason(state);
+	// Rust owns activation. When a swapchain is live the pixel surface is a
+	// native child window; otherwise the unchanged WebGPU canvas is mounted.
+	const nativeStatus = useNativeSurfaceStatus();
+	const nativeActive = useNativeSurfaceActive();
+	const nativeHostRef = useRef<HTMLDivElement>(null);
+	useNativeSurfaceGeometry(nativeHostRef, nativeStatus.optedIn);
 
 	// Tell the shell the pixels the monitor will actually paint.
 	useEffect(() => {
@@ -322,12 +333,20 @@ const NativePreviewSurface: React.FC<NativePreviewSurfaceProps> = ({
 				overflow: "hidden",
 			}}
 		>
-			<WebGPUPreviewCanvas
-				sequenceWidth={canvasWidth}
-				sequenceHeight={canvasHeight}
-				displayMode={displayMode}
-				customScale={zoom}
-			/>
+			{nativeActive ? (
+				<div
+					ref={nativeHostRef}
+					data-native-preview-host=""
+					style={{ position: "absolute", inset: 0, background: "transparent" }}
+				/>
+			) : (
+				<WebGPUPreviewCanvas
+					sequenceWidth={canvasWidth}
+					sequenceHeight={canvasHeight}
+					displayMode={displayMode}
+					customScale={zoom}
+				/>
+			)}
 			{skippedSources.length > 0 && (
 				<div
 					data-native-preview-skipped={String(skippedSources.length)}
