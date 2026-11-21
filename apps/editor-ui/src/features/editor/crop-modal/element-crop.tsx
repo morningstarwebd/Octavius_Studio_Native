@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { usePointerDrag } from "../hooks/use-pointer-drag";
+import { usePointerDrag } from "@/hooks/use-pointer-drag";
 import { Area } from "../interfaces/editor";
 import useCropStore from "../store/use-crop-store";
 import { engineStore } from "../engine";
