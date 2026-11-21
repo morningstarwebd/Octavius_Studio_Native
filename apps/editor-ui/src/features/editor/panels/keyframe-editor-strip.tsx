@@ -17,6 +17,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { kfEpsilon } from "@/lib/numeric";
 import { Diamond, ChevronLeft, ChevronRight, Plus, Trash2, X, ZoomIn, ZoomOut, Maximize2 } from "lucide-react";
 import { useEngineSelector, useEngineDispatch } from "../engine/engine-provider";
 import type { Clip } from "../engine/engine-core";
@@ -96,7 +97,7 @@ export const KeyframeEditorStrip: React.FC<{ onClose: () => void }> = ({ onClose
   const totalWidth = Math.max(240, clipDurationSec * pxPerSecond);
   const localPlayhead = playheadTime - clipFrom;
   const playheadX = Math.max(0, localPlayhead) * (pxPerSecond / 1000);
-  const keyframeEps = Math.max(8, 1000 / fps / 2);
+  const keyframeEps = kfEpsilon(fps);
 
   // Vertical fit: fill the available horizontal scroll width with the clip range.
   const fitToClip = useCallback(() => {

@@ -9,6 +9,7 @@ import {
 } from "../../video-scopes/compute-scopes";
 import { fetchNativeScopes } from "./native-scopes-client";
 import { generateSyntheticScopeData } from "./scope-synth";
+import { useScopeCapture } from "@/hooks/animation/use-scope-capture";
 import { WaveformScope } from "./waveform-scope";
 import { ParadeScope } from "./parade-scope";
 import { VectorscopeScope } from "./vectorscope-scope";
@@ -20,48 +21,23 @@ export function ScopesGrid6Up() {
   const [scopeLayout, setScopeLayout] = useState<string>("Parade");
   const [scopeData, setScopeData] = useState<ScopeData>(() => generateSyntheticScopeData());
 
-  useEffect(() => {
-    let running = true;
-    let inflight = false;
-    let lastSeq: number | null = null;
-    let rafId = 0;
-
-    const tick = () => {
-      if (!running) return;
-      if (!inflight) {
-        inflight = true;
-        void (async () => {
-          try {
-            // 1. Try high-performance native Rust computation directly
-            const native = await fetchNativeScopes();
-            if (!running) return;
-            if (native.data) {
-              if (native.sequence !== null && native.sequence === lastSeq) return;
-              lastSeq = native.sequence;
-              setScopeData(native.data);
-              return;
-            }
-
-            // 2. Fallback to image capture if native command is unavailable
-            const { image, sequence } = await captureFrameForScopes();
-            if (!running || !image) return;
-            if (sequence !== null && sequence === lastSeq) return;
-            lastSeq = sequence;
-            setScopeData(computeScopes(image));
-          } finally {
-            inflight = false;
-          }
-        })();
+  // Native-first scope sampling with image-capture fallback. The shared hook
+  // owns the rAF loop, in-flight guard, stale-sequence rejection and cleanup.
+  useScopeCapture<ScopeData | null>({
+    mode: "raf",
+    sample: async () => {
+      const native = await fetchNativeScopes();
+      if (native.data) {
+        return { value: native.data, sequence: native.sequence };
       }
-      rafId = requestAnimationFrame(tick);
-    };
-
-    rafId = requestAnimationFrame(tick);
-    return () => {
-      running = false;
-      cancelAnimationFrame(rafId);
-    };
-  }, []);
+      const { image, sequence } = await captureFrameForScopes();
+      if (!image) return { value: null, sequence, valid: false };
+      return { value: computeScopes(image), sequence };
+    },
+    onFrame: (data) => {
+      if (data) setScopeData(data);
+    },
+  });
 
   return (
     <div className="h-full flex flex-col bg-[#101115] border-r border-[#23252b] text-[10px] select-none overflow-hidden">

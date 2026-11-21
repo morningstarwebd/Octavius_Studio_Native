@@ -1,4 +1,5 @@
 import React, { useRef, useEffect, useState } from "react";
+import { useRafThrottle } from "@/hooks/use-raf-throttle";
 import { useIsRevealing } from "../panel-visibility-context";
 import { registerPanelRef } from "../panels/panel-animation-layer";
 
@@ -95,21 +96,18 @@ export function useMinSizePx(minPx: number): number {
     return Math.min(40, (minPx / window.innerWidth) * 100);
   });
 
+  const update = useRafThrottle(() =>
+    setPct(Math.min(40, (minPx / window.innerWidth) * 100)),
+  );
+
   useEffect(() => {
-    let raf = 0;
-    const update = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() =>
-        setPct(Math.min(40, (minPx / window.innerWidth) * 100))
-      );
-    };
     update();
     window.addEventListener("resize", update);
     return () => {
-      cancelAnimationFrame(raf);
       window.removeEventListener("resize", update);
+      update.cancel(); // AUDIT FIX: drop a queued frame on cleanup
     };
-  }, [minPx]);
+  }, [minPx, update]);
 
   return pct;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
+import { FRAMER_DEFAULT_SPRING } from "@/lib/animation/drivers/framer";
 import { X } from "lucide-react";
 
 interface InterruptPromptProps {
@@ -18,7 +19,7 @@ export function InterruptPrompt({ isOpen, close }: InterruptPromptProps) {
             top: -40,
             filter: "blur(0px)",
             transition: {
-              type: "spring",
+              ...FRAMER_DEFAULT_SPRING,
               filter: { type: "tween" }
             }
           }}

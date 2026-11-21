@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { Camera, Grid, Maximize2, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { captureFrameForScopes } from "../../video-scopes/compute-scopes";
+import { useScopeCapture } from "@/hooks/animation/use-scope-capture";
 
 export type StillGradeType = "base" | "warm" | "cool" | "cinematic" | "teal_orange" | "moody";
 
@@ -34,34 +35,17 @@ export function GalleryStills({ onSelectStill }: GalleryStillsProps) {
   const [videoFrame, setVideoFrame] = useState<ImageData | null>(null);
   const canvasRefs = useRef<Record<string, HTMLCanvasElement | null>>({});
 
-  // Capture real video frame from the active preview monitor
-  useEffect(() => {
-    let running = true;
-    let inflight = false;
-    let lastSeq: number | null = null;
-    let timer: NodeJS.Timeout;
-
-    const poll = () => {
-      if (!running) return;
-      if (!inflight) {
-        inflight = true;
-        void captureFrameForScopes().then(({ image, sequence }) => {
-          inflight = false;
-          if (!running || !image) return;
-          if (sequence !== null && sequence === lastSeq) return;
-          lastSeq = sequence;
-          setVideoFrame(image);
-        });
-      }
-      timer = setTimeout(poll, 500); // 2 Hz sampling
-    };
-
-    poll();
-    return () => {
-      running = false;
-      clearTimeout(timer);
-    };
-  }, []);
+  // Capture real video frame from the active preview monitor (2 Hz sampling).
+  // Shared primitive owns the inflight guard, stale-sequence rejection and cleanup.
+  useScopeCapture({
+    mode: "interval",
+    intervalMs: 500,
+    sample: async () => {
+      const { image, sequence } = await captureFrameForScopes();
+      return { value: image, sequence, valid: Boolean(image) };
+    },
+    onFrame: (image) => setVideoFrame(image),
+  });
 
   // Render the video frame with grade filter on each still card's canvas
   useEffect(() => {
