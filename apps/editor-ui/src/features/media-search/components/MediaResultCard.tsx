@@ -6,14 +6,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import type { MediaResult } from "@/lib/media-search/types";
 import { handleFileUpload } from "@/store/upload-store";
-
-function formatDuration(ms?: number): string | null {
-  if (!ms || ms <= 0) return null;
-  const totalSec = Math.round(ms / 1000);
-  const m = Math.floor(totalSec / 60);
-  const s = totalSec % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
+import { formatDurationSeconds as formatDuration } from "@/lib/format/time";
 
 export function MediaResultCard({
   result,

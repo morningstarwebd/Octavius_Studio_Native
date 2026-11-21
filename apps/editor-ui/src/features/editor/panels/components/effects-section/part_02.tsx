@@ -1,20 +1,16 @@
 // Part 2 of the split module (mechanical; logic unchanged).
 import type { EffectsSectionProps } from "./part_01";
 import { ColorChip, EffectLayerRow, HexInput } from "./part_01";
-import {
-	ChevronDown,
-	ChevronRight,
-	X,
-} from "lucide-react";
+import { X } from "lucide-react";
 import React, { useState, useEffect, useRef } from "react";
 import { SliderInputRow } from "../slider-input-row";
+import { SectionShell } from "@/components/ui/section-renderer";
 
 
 export const EffectsSection: React.FC<EffectsSectionProps> = ({
 	details,
 	onPropertyChange,
 }) => {
-	const [isOpen, setIsOpen] = useState(true);
 	const [openRow, setOpenRow] = useState<
 		"shadow" | "glow" | "stroke" | null
 	>(null);
@@ -137,21 +133,7 @@ export const EffectsSection: React.FC<EffectsSectionProps> = ({
 	// with existing projects; new edits can no longer create outline layers.
 
 	return (
-		<div className="border-b border-border/30">
-			<button
-				type="button"
-				onClick={() => setIsOpen(!isOpen)}
-				className="flex items-center gap-1 w-full px-1.5 py-1 text-[10px] font-medium text-muted-foreground hover:text-white transition-colors cursor-pointer"
-			>
-				{isOpen ? (
-					<ChevronDown className="w-2 h-2 shrink-0" />
-				) : (
-					<ChevronRight className="w-2 h-2 shrink-0" />
-				)}
-				<span className="truncate">Effects</span>
-			</button>
-			{isOpen && (
-				<div className="pb-1 px-1.5">
+		<SectionShell title="Effects" defaultOpen>
 					{/* ---- Shadow ---- */}
 					<EffectLayerRow
 						title="Text Shadow"
@@ -396,9 +378,7 @@ export const EffectsSection: React.FC<EffectsSectionProps> = ({
 							</div>
 						))}
 					</EffectLayerRow>
-				</div>
-			)}
-		</div>
+		</SectionShell>
 	);
 };
 

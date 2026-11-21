@@ -6,6 +6,10 @@
  */
 
 import type { ExportStage, ExportProgress } from "./types";
+export {
+  formatFrameCount as formatFrame,
+  formatTimeSeconds as formatTime,
+} from "@/lib/format/time";
 
 export class ExportProgressTracker {
   totalFrames: number;
@@ -66,13 +70,4 @@ export class ExportProgressTracker {
   }
 }
 
-export function formatTime(ms: number): string {
-  const totalSec = Math.round(ms / 1000);
-  const min = Math.floor(totalSec / 60);
-  const sec = totalSec % 60;
-  return `${min}:${String(sec).padStart(2, "0")}`;
-}
 
-export function formatFrame(frame: number, total: number): string {
-  return `Frame ${frame} / ${total}`;
-}

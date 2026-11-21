@@ -3,6 +3,7 @@
 import { useState, useCallback } from "react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { ProgressBar } from "@/components/ui/progress-bar";
 import { CircleCheckIcon, XIcon, Loader2, Package, Film, FileText } from "lucide-react";
 import { runConnectorExport, downloadConnectorPackage, type ConnectorExportResult } from "./interchange/adapter";
 
@@ -143,11 +144,7 @@ export function ConnectorExportModal({ open, onOpenChange, destination }: Connec
               {state === "packaging" && "Assembling ZIP â€” media + baked + XML + manifest"}
               {state === "idle" && "Startingâ€¦"}
             </div>
-            <div className="w-64">
-              <div className="h-2 overflow-hidden rounded-full bg-zinc-800">
-                <div className="h-full rounded-full bg-[#A78BFA] transition-[width] duration-300" style={{ width: `${progress}%` }} />
-              </div>
-            </div>
+            <ProgressBar value={progress} />
             <div className="text-xs text-zinc-600">Octavius is source of truth â€” Premiere/Resolve receive native, translated, or baked representations. Nothing disappears silently.</div>
           </div>
         )}

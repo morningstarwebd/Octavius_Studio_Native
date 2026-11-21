@@ -3,14 +3,13 @@ import type { BackgroundSectionProps, BackgroundShadow, FillType } from "./part_
 import { ColorChip, HexInput } from "./part_01";
 import PanelSwitch from "../panel-switch";
 import {
-	ChevronDown,
-	ChevronRight,
 	Link2,
 	Unlink,
 	X,
 } from "lucide-react";
 import React, { useState, useEffect, useRef } from "react";
 import { SliderInputRow } from "../slider-input-row";
+import { SectionShell } from "@/components/ui/section-renderer";
 
 
 /**
@@ -31,7 +30,6 @@ export const BackgroundSection: React.FC<BackgroundSectionProps> = ({
 	details,
 	onPropertyChange,
 }) => {
-	const [isOpen, setIsOpen] = useState(true);
 	const [linkRadius, setLinkRadius] = useState<boolean>(
 		details.boxRadiusLinked !== false,
 	);
@@ -70,20 +68,12 @@ export const BackgroundSection: React.FC<BackgroundSectionProps> = ({
 	const bgGradientType = (details.boxGradientType as string) ?? "linear";
 
 	return (
-		<div className="border-b border-border/30">
-			<div className="flex items-center justify-between px-1.5 py-0.5">
-				<button
-					type="button"
-					onClick={() => setIsOpen(!isOpen)}
-					className="flex items-center gap-1 text-[10px] font-medium text-muted-foreground hover:text-white transition-colors"
-				>
-					{isOpen ? (
-						<ChevronDown className="w-2 h-2 shrink-0" />
-					) : (
-						<ChevronRight className="w-2 h-2 shrink-0" />
-					)}
-					<span>Background</span>
-				</button>
+		<SectionShell
+			title="Background"
+			defaultOpen
+			enabled={bgEnabled}
+			bodyClassName="flex flex-col gap-0.5 pb-1"
+			actions={
 				<PanelSwitch
 					checked={bgEnabled}
 					onCheckedChange={(v) => {
@@ -101,9 +91,8 @@ export const BackgroundSection: React.FC<BackgroundSectionProps> = ({
 						onPropertyChange("boxBackgroundEnabled", v);
 					}}
 				/>
-			</div>
-			{isOpen && bgEnabled && (
-				<div className="flex flex-col gap-0.5 pb-1">
+			}
+		>
 					{/* Fill Type dropdown */}
 					<div className="flex items-center gap-1 px-1.5 py-0.5 hover:bg-white/5 rounded group">
 						<span className="text-[10px] text-muted-foreground w-12 flex-none truncate">
@@ -459,9 +448,7 @@ export const BackgroundSection: React.FC<BackgroundSectionProps> = ({
 							Reset to defaults
 						</button>
 					</div>
-				</div>
-			)}
-		</div>
+		</SectionShell>
 	);
 };
 

@@ -10,6 +10,7 @@
 import React, { useState, useCallback, useRef,
 useEffect, useLayoutEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
+import { formatBytesBinary as formatFileSize } from "@/lib/format/bytes";
 import { MEDIA_ACCEPT } from "@/features/editor/media/detect/accept";
 import { cn } from "@/lib/utils";
 import {
@@ -56,12 +57,6 @@ const dispatch = (key: string, payload: { payload?: unknown; options?: unknown }
 const generateId = () => {
   return Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
 };
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes}B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
-}
 
 /** Compact, honest metadata line for list rows: duration · resolution · fps.
  *  Falls back to file size when no timing/dimension metadata exists. */

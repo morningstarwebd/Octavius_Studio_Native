@@ -5,6 +5,7 @@ import { Slider } from "@/components/ui/slider";
 import { NumericField } from "@/components/ui/numeric-field";
 import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { kfEpsilon } from "@/lib/numeric";
 import { useRafThrottle } from "../../hooks/use-raf-throttle";
 import {
   useKeyframeStore,
@@ -37,8 +38,6 @@ interface PropertyRowProps {
   currentTimeMs: number;
   onChange: (v: number) => void;
 }
-
-const kfEpsilon = (fps: number) => Math.max(8, 1000 / Math.max(1, fps) / 2);
 
 const PropertyRow: React.FC<PropertyRowProps> = ({
   clipId,

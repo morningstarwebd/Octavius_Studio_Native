@@ -323,23 +323,23 @@ const NativePreviewSurface: React.FC<NativePreviewSurfaceProps> = ({
 
 	return (
 		<div
+			ref={nativeHostRef}
+			data-native-preview-host=""
 			{...{ [NATIVE_PREVIEW_SURFACE_ATTR]: "" }}
 			style={{
 				position: "absolute",
 				inset: 0,
 				width: "100%",
 				height: "100%",
-				background: "#000000",
+				background: nativeActive ? "transparent" : "#000000",
 				overflow: "hidden",
 			}}
 		>
-			{nativeActive ? (
-				<div
-					ref={nativeHostRef}
-					data-native-preview-host=""
-					style={{ position: "absolute", inset: 0, background: "transparent" }}
-				/>
-			) : (
+			{/* The native child HWND is parented to the main window and positioned
+			    over this always-mounted rectangle. It is measured on every layout
+			    change; presence of the RECT must not depend on the presenter being
+			    active, or activation could never start. */}
+			{!nativeActive && (
 				<WebGPUPreviewCanvas
 					sequenceWidth={canvasWidth}
 					sequenceHeight={canvasHeight}

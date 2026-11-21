@@ -15,6 +15,11 @@ import {
 import { driveNativeAudio } from "../player/native-audio-driver";
 import { pvLog } from "../bridge/preview-diag";
 import { useRafThrottle } from "../hooks/use-raf-throttle";
+import {
+  NICE_INTERVALS_SECONDS,
+  pickNiceInterval,
+} from "@/lib/timeline-math";
+import { useRafScrollSync } from "@/hooks/use-raf-scroll-sync";
 import { noteUserSeekCommitted } from "../player/live-playhead";
 import {
 	TIMELINE_RULER_HEIGHT,
@@ -31,16 +36,6 @@ interface RulerProps {
 
 // The ruler height is CANONICAL and shared - see timeline-constants.ts.
 // It used to be declared here AND (unused) in playhead.tsx.
-
-// Nice-interval ladder in seconds — every value *100 is integer for exact modulo
-const LADDER: number[] = [0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60];
-
-function pickInterval(pps: number, minPx: number): number {
-  for (const iv of LADDER) {
-    if (iv * pps >= minPx) return iv;
-  }
-  return LADDER[LADDER.length - 1];
-}
 
 const Ruler = ({
   scrollLeft = 0,
@@ -67,7 +62,6 @@ const Ruler = ({
   const pixelsPerSecond = pixelsPerMs * 1000;
 
   // rAF coalescing for scroll — read actual scrollLeft, not React state
-  const rafIdRef = useRef<number | null>(null);
   const lastDrawScrollLeftRef = useRef<number>(scrollLeft);
   const dprRef = useRef<number>(1);
   const lastWRef = useRef<number>(0);
@@ -117,11 +111,11 @@ const Ruler = ({
       ctx.clearRect(0, 0, canvasWidth, canvasHeight);
 
       // --- Nice-interval selection — guarantees min pixel spacing ---
-      const minorInterval = pickInterval(pixelsPerSecond, 7);
-      const labelInterval = pickInterval(pixelsPerSecond, 72);
+      const minorInterval = pickNiceInterval(pixelsPerSecond, 7);
+      const labelInterval = pickNiceInterval(pixelsPerSecond, 72);
       // medium is the smallest interval >=20px that sits strictly between minor and label
       let mediumInterval: number | null = null;
-      for (const iv of LADDER) {
+      for (const iv of NICE_INTERVALS_SECONDS) {
         if (iv <= minorInterval) continue;
         if (iv >= labelInterval) break;
         if (iv * pixelsPerSecond >= 18) {
@@ -239,32 +233,9 @@ const Ruler = ({
     draw(scrollLeft);
   }, [draw, scrollLeft, pixelsPerSecond]);
 
-  // rAF scroll sync — read actual scrollLeft, coalesce multiple scroll events per frame
-  useEffect(() => {
-    const el = scrollContainerRef?.current;
-    if (!el) {
-      // Fallback: if no ref provided, rely on prop-driven draws (already handled above)
-      return;
-    }
-    const onScroll = () => {
-      if (rafIdRef.current !== null) return;
-      rafIdRef.current = requestAnimationFrame(() => {
-        rafIdRef.current = null;
-        const actual = el.scrollLeft;
-        // Avoid redundant draw if prop already matches (e.g., programmatic scroll that also set state)
-        if (Math.abs(actual - lastDrawScrollLeftRef.current) < 0.5) return;
-        draw(actual);
-      });
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      el.removeEventListener("scroll", onScroll);
-      if (rafIdRef.current !== null) {
-        cancelAnimationFrame(rafIdRef.current);
-        rafIdRef.current = null;
-      }
-    };
-  }, [draw, scrollContainerRef]);
+  // rAF scroll sync — shared hook keeps this pixel-locked with the render bar.
+  // Without a ref, prop-driven draws above remain the fallback.
+  useRafScrollSync(scrollContainerRef, lastDrawScrollLeftRef, draw);
 
 	// The synchronous scrub body: one local + native seek at `clientX`.
 	// Shared by the press commit, the RAF throttle (pointer storms) and the

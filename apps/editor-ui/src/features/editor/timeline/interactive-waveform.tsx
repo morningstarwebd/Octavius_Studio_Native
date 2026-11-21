@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PreviewRegion } from "../engine/silence-types";
+import { fadeInShape, fadeOutShape } from "@/lib/animation/fade-shape";
 
 const HANDLE_WIDTH = 8;
 const MIN_TRIM_MS = 100;
@@ -214,18 +215,19 @@ export default function InteractiveWaveform({
 					const fadePixels = (fadeInMs / totalDurationMs) * canvasWidth;
 					const fadeEndX = Math.min(regionStartX + fadePixels, regionEndX);
 
+					const fade = fadeInShape(regionStartX, canvasHeight, fadeEndX, 0);
 					ctx.strokeStyle = "rgba(197, 174, 255, 0.7)";
 					ctx.lineWidth = 2;
 					ctx.beginPath();
-					ctx.moveTo(regionStartX, canvasHeight);
-					ctx.lineTo(fadeEndX, 0);
+					ctx.moveTo(fade.x0, fade.y0);
+					ctx.quadraticCurveTo(fade.cx, fade.cy, fade.x1, fade.y1);
 					ctx.stroke();
 
 					ctx.fillStyle = "rgba(197, 174, 255, 0.08)";
 					ctx.beginPath();
-					ctx.moveTo(regionStartX, canvasHeight);
-					ctx.lineTo(fadeEndX, 0);
-					ctx.lineTo(fadeEndX, canvasHeight);
+					ctx.moveTo(fade.x0, fade.y0);
+					ctx.quadraticCurveTo(fade.cx, fade.cy, fade.x1, fade.y1);
+					ctx.lineTo(fade.x1, canvasHeight);
 					ctx.closePath();
 					ctx.fill();
 				}
@@ -235,18 +237,19 @@ export default function InteractiveWaveform({
 					const fadePixels = (fadeOutMs / totalDurationMs) * canvasWidth;
 					const fadeStartX = Math.max(regionEndX - fadePixels, regionStartX);
 
+					const fade = fadeOutShape(fadeStartX, 0, regionEndX, canvasHeight);
 					ctx.strokeStyle = "rgba(197, 174, 255, 0.7)";
 					ctx.lineWidth = 2;
 					ctx.beginPath();
-					ctx.moveTo(fadeStartX, 0);
-					ctx.lineTo(regionEndX, canvasHeight);
+					ctx.moveTo(fade.x0, fade.y0);
+					ctx.quadraticCurveTo(fade.cx, fade.cy, fade.x1, fade.y1);
 					ctx.stroke();
 
 					ctx.fillStyle = "rgba(197, 174, 255, 0.08)";
 					ctx.beginPath();
-					ctx.moveTo(fadeStartX, 0);
-					ctx.lineTo(regionEndX, canvasHeight);
-					ctx.lineTo(fadeStartX, canvasHeight);
+					ctx.moveTo(fade.x0, fade.y0);
+					ctx.quadraticCurveTo(fade.cx, fade.cy, fade.x1, fade.y1);
+					ctx.lineTo(fade.x0, canvasHeight);
 					ctx.closePath();
 					ctx.fill();
 				}

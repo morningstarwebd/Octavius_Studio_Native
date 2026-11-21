@@ -58,8 +58,12 @@ test("pixel surface is gated on the Rust-owned active flag", () => {
 	assert.match(surface, /data-native-preview-host/);
 	assert.match(surface, /WebGPUPreviewCanvas/);
 	const canvasIndex = surface.indexOf("<WebGPUPreviewCanvas");
-	const branchIndex = surface.indexOf("nativeActive ?");
+	const branchIndex = surface.indexOf("{!nativeActive && (");
 	assert.ok(branchIndex >= 0 && canvasIndex > branchIndex);
+	// The measurement rect is ALWAYS mounted: activation cannot depend on a
+	// rect that only appears after activation (chicken-and-egg guard).
+	const rectIndex = surface.indexOf("data-native-preview-host");
+	assert.ok(rectIndex >= 0 && rectIndex < branchIndex);
 });
 
 test("DOM overlays are withheld while a native HWND owns the pixels", () => {

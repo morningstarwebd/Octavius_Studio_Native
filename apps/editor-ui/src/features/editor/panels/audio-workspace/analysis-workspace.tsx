@@ -11,7 +11,7 @@
  */
 
 import React from "react";
-import { cn } from "@/lib/utils";
+import { TabStrip } from "@/components/ui/tab-strip";
 import {
   Activity,
   AudioWaveform,
@@ -61,30 +61,13 @@ export function AnalysisWorkspace() {
           <Activity className="w-3.5 h-3.5 text-[#858A99]" aria-hidden />
           <span className="text-[11px] font-medium text-[#E7E8EF] hidden lg:inline">Analysis</span>
         </div>
-        <div className="flex items-stretch min-w-0 overflow-x-auto scrollbar-none" role="tablist" aria-label="Analysis modules">
-          {TABS.map((t) => {
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                role="tab"
-                aria-selected={active}
-                title={t.title ?? t.label}
-                onClick={() => store.setAnalysisTab(t.id)}
-                className={cn(
-                  "relative h-full px-3 flex items-center gap-1.5 text-[11px] font-medium transition-colors whitespace-nowrap flex-none outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#A78BFA]/60",
-                  active ? "text-[#E7E8EF]" : "text-[#858A99] hover:text-[#C9CBD4]",
-                )}
-              >
-                {t.icon}
-                <span className="hidden md:inline">{t.label}</span>
-                {active && (
-                  <span aria-hidden className="absolute left-2 right-2 bottom-0 h-[2px] rounded-t-full bg-[#A78BFA]" />
-                )}
-              </button>
-            );
-          })}
-        </div>
+        <TabStrip
+          tabs={TABS}
+          value={tab}
+          onChange={(id) => store.setAnalysisTab(id)}
+          ariaLabel="Analysis modules"
+          labelClassName="hidden md:inline"
+        />
         <div className="flex-1" />
         {clip && (
           <div

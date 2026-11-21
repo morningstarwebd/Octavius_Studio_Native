@@ -19,6 +19,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { clamp, formatNumber, precisionFromStep } from "@/lib/numeric";
 import { cn } from "@/lib/utils";
 
 export interface NumericFieldProps {
@@ -36,12 +37,6 @@ export interface NumericFieldProps {
   precision?: number;
   onGestureBegin?: () => void;
   onGestureCommit?: () => void;
-}
-
-function precisionFromStep(step: number): number {
-  const s = String(step);
-  const dot = s.indexOf(".");
-  return dot === -1 ? 0 : Math.min(4, s.length - dot - 1);
 }
 
 export const NumericField: React.FC<NumericFieldProps> = ({
@@ -64,14 +59,9 @@ export const NumericField: React.FC<NumericFieldProps> = ({
   const [draft, setDraft] = useState<string | null>(null);
   const digits = precision ?? precisionFromStep(step);
 
-  const clamp = useCallback((v: number) => Math.min(max, Math.max(min, v)), [min, max]);
   const format = useCallback(
-    (v: number) => {
-      if (!Number.isFinite(v)) return "0";
-      const rounded = clamp(v);
-      return digits === 0 ? String(Math.round(rounded)) : rounded.toFixed(digits).replace(/\.?0+$/, "");
-    },
-    [clamp, digits],
+    (v: number) => formatNumber(v, digits, min, max),
+    [digits, min, max],
   );
 
   // While scrubbing or typing, keep a draft; otherwise mirror the prop.
@@ -112,7 +102,7 @@ export const NumericField: React.FC<NumericFieldProps> = ({
     }
     const factor = e.shiftKey ? 0.1 : e.altKey ? 10 : 1;
     dirtyRef.current = true;
-    onChange(clamp(Math.round((s.startVal + dx * step * factor) / step) * step));
+    onChange(clamp(Math.round((s.startVal + dx * step * factor) / step) * step, min, max));
     e.preventDefault();
   };
   const onPointerUp = () => {
@@ -153,7 +143,7 @@ export const NumericField: React.FC<NumericFieldProps> = ({
           const v = parseFloat(e.target.value);
           if (!Number.isNaN(v)) {
             dirtyRef.current = true;
-            onChange(clamp(v));
+            onChange(clamp(v, min, max));
           }
         }}
         onBlur={handleBlur}

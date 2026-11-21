@@ -224,13 +224,4 @@ export async function applyAutoCutSilence(
   return dispatchEditorCommands(commands);
 }
 
-/**
- * Format milliseconds to MM:SS.ms display string.
- */
-export function formatTime(ms: number): string {
-  const totalSec = ms / 1000;
-  const min = Math.floor(totalSec / 60);
-  const sec = Math.floor(totalSec % 60);
-  const millis = Math.floor((totalSec % 1) * 100);
-  return `${min}:${sec.toString().padStart(2, "0")}.${millis.toString().padStart(2, "0")}`;
-}
+export { formatTimeHundredths as formatTime } from "@/lib/format/time";

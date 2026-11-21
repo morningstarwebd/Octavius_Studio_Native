@@ -21,7 +21,7 @@
  */
 
 import React, { useMemo } from "react";
-import { cn } from "@/lib/utils";
+import { TabStrip } from "@/components/ui/tab-strip";
 import { ChevronDown, Sliders, Diamond, Activity, Gauge, LayoutGrid } from "lucide-react";
 import { useEngineDispatch, useEngineSelector } from "../../engine/engine-provider";
 import { selectSelection } from "../../engine/selectors";
@@ -110,29 +110,13 @@ export function CoreConsole() {
     >
       {/* ── Console bar ─────────────────────────────────────────────── */}
       <div className="h-10 flex-none flex items-stretch gap-1 px-2 border-b border-[#20222D] bg-[#151720]">
-        <div className="flex items-stretch min-w-0 overflow-x-auto scrollbar-none" role="tablist" aria-label="Console tabs">
-          {CONSOLE_TABS.map((t) => {
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                role="tab"
-                aria-selected={active}
-                onClick={() => store.setConsoleTab(t.id)}
-                className={cn(
-                  "relative h-full px-3 flex items-center gap-1.5 text-[11px] font-medium transition-colors whitespace-nowrap flex-none outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#A78BFA]/60",
-                  active ? "text-[#E7E8EF]" : "text-[#858A99] hover:text-[#C9CBD4]",
-                )}
-              >
-                {t.icon}
-                <span className="hidden sm:inline">{t.label}</span>
-                {active && (
-                  <span aria-hidden className="absolute left-2 right-2 bottom-0 h-[2px] rounded-t-full bg-[#A78BFA]" />
-                )}
-              </button>
-            );
-          })}
-        </div>
+        <TabStrip
+          tabs={CONSOLE_TABS}
+          value={tab}
+          onChange={(id) => store.setConsoleTab(id)}
+          ariaLabel="Console tabs"
+          labelClassName="hidden sm:inline"
+        />
         <div className="flex-1" />
         <div className="flex items-center gap-1.5">
         {/* Channel selector — pins the workspace track */}

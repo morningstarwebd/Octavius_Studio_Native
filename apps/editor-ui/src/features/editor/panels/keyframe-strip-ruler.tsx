@@ -9,15 +9,12 @@
 
 import React from "react";
 import { formatTimecode } from "../utils/time";
+import {
+  KEYFRAME_INTERVALS_SECONDS,
+  pickNiceInterval,
+} from "@/lib/timeline-math";
 
 const RULER_H = 22;
-
-function pickInterval(pxPerSecond: number, minPx: number): number {
-  for (const iv of [0.25, 0.5, 1, 2, 5, 10, 15, 30, 60]) {
-    if (iv * pxPerSecond >= minPx) return iv;
-  }
-  return 60;
-}
 
 export const KeyframeStripRuler: React.FC<{
   durationSec: number;
@@ -27,7 +24,11 @@ export const KeyframeStripRuler: React.FC<{
   fps: number;
   onSeekFraction: (fraction: number) => void;
 }> = ({ durationSec, leftColumnPx, totalWidthPx, pxPerSecond, fps, onSeekFraction }) => {
-  const labelInterval = pickInterval(pxPerSecond, 90);
+  const labelInterval = pickNiceInterval(
+    pxPerSecond,
+    90,
+    KEYFRAME_INTERVALS_SECONDS,
+  );
   const tickCount = Math.max(2, Math.ceil(durationSec / labelInterval));
 
   return (

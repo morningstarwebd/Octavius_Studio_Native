@@ -24,6 +24,10 @@
 import { useCallback, useEffect, useRef } from "react";
 import { usePreviewRenderStatus } from "../hooks/use-preview-render-status";
 import type { NativePreviewRenderSegmentState } from "../bridge/native-preview-render-client";
+import { frameToPxWithScroll as frameToPx } from "@/lib/timeline-math";
+import { useRafScrollSync } from "@/hooks/use-raf-scroll-sync";
+
+export { frameToPx };
 
 const BAR_HEIGHT = 3;
 const ROW_HEIGHT = 3;
@@ -48,16 +52,6 @@ export function segmentColor(state: NativePreviewRenderSegmentState | string): s
 	return PREVIEW_RENDER_BAR_COLORS[state] ?? PREVIEW_RENDER_BAR_COLORS.unknown;
 }
 
-/** Wire x for a chunk: frame → ms (fps) → px (pixelsPerMs) → minus scroll. */
-export function frameToPx(
-	frame: number,
-	fps: number,
-	pixelsPerMs: number,
-	scrollLeft: number,
-): number {
-	return (frame / fps) * 1000 * pixelsPerMs - scrollLeft;
-}
-
 export interface PreviewRenderBarProps {
 	/** Live horizontal scroll of the timeline content (prop fallback for first draw). */
 	scrollLeft?: number;
@@ -78,7 +72,6 @@ const PreviewRenderBar = ({
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const drewScrollLeftRef = useRef<number>(scrollLeft);
-	const rafIdRef = useRef<number | null>(null);
 	const dprRef = useRef<number>(1);
 	const lastWRef = useRef<number>(0);
 
@@ -130,28 +123,8 @@ const PreviewRenderBar = ({
 		draw(scrollContainerRef?.current?.scrollLeft ?? scrollLeft);
 	}, [draw, scrollLeft, scrollContainerRef, status]);
 
-	// rAF scroll sync — pixel-locked with the ruler (same pattern as ruler.tsx).
-	useEffect(() => {
-		const el = scrollContainerRef?.current;
-		if (!el) return;
-		const onScroll = () => {
-			if (rafIdRef.current !== null) return;
-			rafIdRef.current = requestAnimationFrame(() => {
-				rafIdRef.current = null;
-				const actual = el.scrollLeft;
-				if (Math.abs(actual - drewScrollLeftRef.current) < 0.5) return;
-				draw(actual);
-			});
-		};
-		el.addEventListener("scroll", onScroll, { passive: true });
-		return () => {
-			el.removeEventListener("scroll", onScroll);
-			if (rafIdRef.current !== null) {
-				cancelAnimationFrame(rafIdRef.current);
-				rafIdRef.current = null;
-			}
-		};
-	}, [draw, scrollContainerRef]);
+	// rAF scroll sync — shared hook keeps this pixel-locked with the ruler.
+	useRafScrollSync(scrollContainerRef, drewScrollLeftRef, draw);
 
 	const colored = status && status.enabled ? status.segments : [];
 	const readyFrames = colored

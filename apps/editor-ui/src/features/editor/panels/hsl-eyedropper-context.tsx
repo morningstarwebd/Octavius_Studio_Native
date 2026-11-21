@@ -1,4 +1,11 @@
 import React, { createContext, useContext, useState, useCallback } from "react";
+import {
+  clampRange,
+  luma709,
+  normalizeRgbInput,
+  rgbToHex,
+  rgbToHSL,
+} from "@/lib/color";
 
 /**
  * HSL Secondary eyedropper context.
@@ -99,14 +106,10 @@ export const HSLEyedropperProvider: React.FC<{ children: React.ReactNode }> = ({
     (rIn: number, gIn: number, bIn: number): HSLEyedropperResult | null => {
       if (!target) return null;
       // Accept either 0-1 or 0-255 samples.
-      const max = Math.max(rIn, gIn, bIn);
-      const r = max > 1.5 ? rIn / 255 : rIn;
-      const g = max > 1.5 ? gIn / 255 : gIn;
-      const b = max > 1.5 ? bIn / 255 : bIn;
+      const [r, g, b] = normalizeRgbInput(rIn, gIn, bIn);
 
       const hsl = rgbToHSL(r, g, b);
-      const rec709Luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      const lumaPct = rec709Luma * 100;
+      const lumaPct = luma709(r, g, b) * 100;
 
       // Default spreads: 20 deg hue, 25 sat, 25 luma. These match the
       // ranges a colorist would expect when sampling a real-world
@@ -157,34 +160,4 @@ export function useHSLEyedropper() {
     throw new Error("useHSLEyedropper must be used inside <HSLEyedropperProvider>");
   }
   return ctx;
-}
-
-// ------------------------------------------------------------------
-// Helpers
-// ------------------------------------------------------------------
-
-function rgbToHSL(r: number, g: number, b: number): { h: number; s: number; l: number } {
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const l = (max + min) / 2;
-  if (max === min) return { h: 0, s: 0, l: l * 100 };
-  const d = max - min;
-  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-  let h: number;
-  if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
-  else if (max === g) h = ((b - r) / d + 2) / 6;
-  else h = ((r - g) / d + 4) / 6;
-  return { h: h * 360, s: s * 100, l: l * 100 };
-}
-
-function rgbToHex(r: number, g: number, b: number): string {
-  const to = (v: number) => {
-    const n = Math.max(0, Math.min(255, Math.round(v * 255)));
-    return n.toString(16).padStart(2, "0");
-  };
-  return `#${to(r)}${to(g)}${to(b)}`;
-}
-
-function clampRange(lo: number, hi: number, min: number, max: number) {
-  return { min: Math.max(min, Math.min(lo, hi)), max: Math.min(max, Math.max(lo, hi)) };
 }

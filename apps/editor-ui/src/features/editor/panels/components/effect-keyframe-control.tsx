@@ -19,6 +19,7 @@
 import React, { useCallback, useRef, useEffect } from "react";
 import { Diamond } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { kfEpsilon } from "@/lib/numeric";
 import {
   useKeyframeStore,
   makeEffectPropertyId,
@@ -73,11 +74,6 @@ function resolveAudioEffectClipId(
     }
   } catch { /* ignore */ }
   return clipId;
-}
-
-/** Tolerance for "keyframe at playhead" — half a frame. */
-function kfEpsilon(fps: number): number {
-  return Math.max(8, 1000 / Math.max(1, fps) / 2);
 }
 
 interface EffectParamKeyframeApi {

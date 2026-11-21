@@ -4,8 +4,15 @@
  * fade-curve.tsx — SVG visualization of fade in/out curves
  *
  * Shows a small graph of the fade shape so users instantly
- * understand what the fade will sound like.
+ * understand what the fade will sound like. The shape itself is shared with
+ * the waveform overlay so both render the same curve.
  */
+import {
+	fadeInShape,
+	fadeOutShape,
+	fadeShapeFillPath,
+	fadeShapePath,
+} from "@/lib/animation/fade-shape";
 
 interface FadeCurveProps {
 	fadeInMs: number;
@@ -25,46 +32,27 @@ export default function FadeCurve({
 	const hasFadeIn = fadeInMs > 0;
 	const hasFadeOut = fadeOutMs > 0;
 
-	// Build fade-in path (left side): quadratic ease-out ramp 0→1
-	const fadeInPath = hasFadeIn
-		? (() => {
-				const duration = Math.min(fadeInMs, maxMs);
-				const x = pad + (duration / maxMs) * (w / 2 - pad * 2);
-				const midX = pad + (x - pad) * 0.6;
-				return `M${pad},${h - pad} Q${midX},${h - pad} ${x},${pad}`;
-			})()
-		: "";
+	const fadeIn = hasFadeIn
+		? fadeInShape(
+				pad,
+				h - pad,
+				pad + (Math.min(fadeInMs, maxMs) / maxMs) * (w / 2 - pad * 2),
+				pad,
+			)
+		: null;
+	const fadeOut = hasFadeOut
+		? fadeOutShape(
+				w - pad - (Math.min(fadeOutMs, maxMs) / maxMs) * (w / 2 - pad * 2),
+				pad,
+				w - pad,
+				h - pad,
+			)
+		: null;
 
-	// Build fade-out path (right side): quadratic ease-in ramp 1→0
-	const fadeOutPath = hasFadeOut
-		? (() => {
-				const duration = Math.min(fadeOutMs, maxMs);
-				const startX = w - pad - (duration / maxMs) * (w / 2 - pad * 2);
-				const endX = w - pad;
-				const midX = startX + (endX - startX) * 0.4;
-				return `M${startX},${pad} Q${midX},${pad} ${endX},${h - pad}`;
-			})()
-		: "";
-
-	// Fill areas under curves
-	const fadeInFill = hasFadeIn
-		? (() => {
-				const duration = Math.min(fadeInMs, maxMs);
-				const x = pad + (duration / maxMs) * (w / 2 - pad * 2);
-				const midX = pad + (x - pad) * 0.6;
-				return `M${pad},${h - pad} Q${midX},${h - pad} ${x},${pad} L${x},${h - pad} Z`;
-			})()
-		: "";
-
-	const fadeOutFill = hasFadeOut
-		? (() => {
-				const duration = Math.min(fadeOutMs, maxMs);
-				const startX = w - pad - (duration / maxMs) * (w / 2 - pad * 2);
-				const endX = w - pad;
-				const midX = startX + (endX - startX) * 0.4;
-				return `M${startX},${pad} Q${midX},${pad} ${endX},${h - pad} L${startX},${h - pad} Z`;
-			})()
-		: "";
+	const fadeInPath = fadeIn ? fadeShapePath(fadeIn) : "";
+	const fadeOutPath = fadeOut ? fadeShapePath(fadeOut) : "";
+	const fadeInFill = fadeIn ? fadeShapeFillPath(fadeIn, h - pad) : "";
+	const fadeOutFill = fadeOut ? fadeShapeFillPath(fadeOut, h - pad) : "";
 
 	return (
 		<svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="shrink-0">

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { formatRelativeTime } from "@/lib/format/time";
 import {
   GitBranch,
   GitCommit,
@@ -64,17 +65,6 @@ interface HistoryWorkspaceModalProps {
 }
 
 export type HistoryNavTab = "history" | "branches" | "compare" | "milestones";
-
-function formatRelativeTime(unixMs: number): string {
-  const diffSec = Math.max(0, Math.floor((Date.now() - unixMs) / 1000));
-  if (diffSec < 60) return "Just now";
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHours = Math.floor(diffMin / 60);
-  if (diffHours < 24) return `${diffHours}h ago`;
-  const diffDays = Math.floor(diffHours / 24);
-  return `${diffDays}d ago`;
-}
 
 export default function HistoryWorkspaceModal({
   open,

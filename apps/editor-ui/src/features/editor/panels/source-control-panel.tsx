@@ -17,6 +17,7 @@ import { beginPointerMediaDrag, pointerMediaDragSession } from "../drag/pointer-
 import { applyMediaDropEffect, hasFileDrag, readMediaDragPayload, type MediaDragPayload } from "@/components/shared/media-drop-contract";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { formatFrameTimecode as formatTimecode } from "@/lib/format/time";
 import { type UploadedFile, placeMediaDrop } from "@/store/upload-store";
 import { extractAudioOnly, extractVideoOnly } from "../utils/media-extraction";
 import { toast } from "sonner";
@@ -51,17 +52,6 @@ function sourceTextField(value: unknown): string | null {
 
 function sourceNumberField(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function formatTimecode(frame: number, fps: number) {
-	const timecodeFps = Math.max(1, Math.round(fps));
-	const seconds = Math.floor(frame / timecodeFps);
-	return [
-		Math.floor(seconds / 3600),
-		Math.floor((seconds % 3600) / 60),
-		seconds % 60,
-		frame % timecodeFps,
-	].map((field) => String(field).padStart(2, "0")).join(":");
 }
 
 // [media-debug] source-panel diagnosis: one log shape for every media-element

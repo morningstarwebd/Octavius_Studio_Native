@@ -112,11 +112,11 @@ test("the monitor surface mounts one WebGPU canvas or one gated native host", ()
 	);
 	// The native host is allowed ONLY behind the Rust-owned active flag. The
 	// WebView canvas remains the default and the whole state is reversible.
-	const branch = surface.indexOf("nativeActive ?");
-	assert.ok(branch >= 0, "native host must be gated on nativeActive");
+	const branch = surface.indexOf("{!nativeActive && (");
+	assert.ok(branch >= 0, "canvas must be gated on !nativeActive");
 	assert.ok(
-		surface.indexOf("data-native-preview-host") > branch,
-		"native host must be inside the active branch",
+		surface.indexOf("data-native-preview-host") < branch,
+		"native host rect must be always mounted so it can be measured",
 	);
 	for (const forbidden of [
 		"NativePreviewOverlay",

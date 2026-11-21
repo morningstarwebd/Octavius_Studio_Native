@@ -17,7 +17,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from "react";
-import { cn } from "@/lib/utils";
+import { TabStrip } from "@/components/ui/tab-strip";
 import {
   Zap,
   ClipboardList,
@@ -146,28 +146,15 @@ export function AudioInspector() {
       </div>
 
       {/* Mode tabs — compact, bottom-border active */}
-      <div className="h-9 flex-none flex items-stretch gap-0.5 px-1.5 border-b border-[#20222D] bg-[#14151D]" role="tablist" aria-label="Inspector modes">
-        {tabs.map((t) => {
-          const active = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={active}
-              onClick={() => setTab(t.id)}
-              className={cn(
-                "relative h-full px-2.5 flex items-center gap-1.5 text-[10px] font-medium transition-colors whitespace-nowrap outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#A78BFA]/60",
-                active ? "text-[#E7E8EF]" : "text-[#858A99] hover:text-[#C9CBD4]",
-              )}
-            >
-              {t.icon}
-              <span className="hidden min-[420px]:inline">{t.label}</span>
-              {active && (
-                <span aria-hidden className="absolute left-2 right-2 bottom-0 h-[2px] rounded-t-full bg-[#A78BFA]" />
-              )}
-            </button>
-          );
-        })}
+      <div className="h-9 flex-none flex items-stretch gap-0.5 px-1.5 border-b border-[#20222D] bg-[#14151D]">
+        <TabStrip
+          tabs={tabs}
+          value={tab}
+          onChange={setTab}
+          ariaLabel="Inspector modes"
+          size="compact"
+          labelClassName="hidden min-[420px]:inline"
+        />
       </div>
 
       {/* Body */}

@@ -1,9 +1,9 @@
 "use client";
 
 import PanelSwitch from "./panel-switch";
-import { ChevronDown, ChevronRight } from "lucide-react";
-import React, { useState } from "react";
+import React from "react";
 import { SliderInputRow } from "./slider-input-row";
+import { SectionShell } from "@/components/ui/section-renderer";
 
 interface LayoutSectionProps {
 	details: Record<string, any>;
@@ -33,8 +33,6 @@ export const LayoutSection: React.FC<LayoutSectionProps> = ({
 	onPropertyChange,
 	selection,
 }) => {
-	const [isOpen, setIsOpen] = useState(true);
-
 	const wb = (details.wordBehavior as Record<string, any>) ?? {};
 	const layoutMode: LayoutMode = (wb.layoutMode as LayoutMode) ??
 		(wb.mode === "break" ? "break" : "straight");
@@ -67,21 +65,7 @@ export const LayoutSection: React.FC<LayoutSectionProps> = ({
 	};
 
 	return (
-		<div className="border-b border-border/30">
-			<button
-				type="button"
-				onClick={() => setIsOpen(!isOpen)}
-				className="flex items-center gap-1 w-full px-1.5 py-1 text-[10px] font-medium text-muted-foreground hover:text-white transition-colors cursor-pointer"
-			>
-				{isOpen ? (
-					<ChevronDown className="w-2 h-2 shrink-0" />
-				) : (
-					<ChevronRight className="w-2 h-2 shrink-0" />
-				)}
-				<span className="truncate">Layout</span>
-			</button>
-			{isOpen && (
-				<div className="pb-1 px-1.5">
+		<SectionShell title="Layout" defaultOpen>
 					<div className="flex items-center gap-1 py-0.5 hover:bg-white/5 rounded group">
 						<span className="text-[10px] text-muted-foreground w-12 flex-none truncate">
 							Mode
@@ -180,9 +164,7 @@ export const LayoutSection: React.FC<LayoutSectionProps> = ({
 							</div>
 						</>
 					)}
-				</div>
-			)}
-		</div>
+		</SectionShell>
 	);
 };
 

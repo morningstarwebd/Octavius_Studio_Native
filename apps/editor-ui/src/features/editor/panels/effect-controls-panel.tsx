@@ -4,6 +4,7 @@ import React, { useState, useCallback, useEffect, useRef } from "react";
 import { Slider } from "@/components/ui/slider";
 import { NumericField } from "@/components/ui/numeric-field";
 import { RotateCcw } from "lucide-react";
+import { kfEpsilon } from "@/lib/numeric";
 import {
   useKeyframeStore,
   AnimatableProperty,
@@ -22,8 +23,6 @@ import { requestKeyframePanelFocus } from "../store/use-keyframe-selection";
 import { EffectControlsInner } from "./effect-controls/effect-controls-inner";
 
 export { finiteControlValue };
-
-const kfEpsilon = (fps: number) => Math.max(8, 1000 / Math.max(1, fps) / 2);
 
 export interface PropertyRowProps {
   clipId: string;

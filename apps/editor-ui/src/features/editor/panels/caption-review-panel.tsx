@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import React, { useMemo, useCallback } from "react";
+import { formatTimeZeroPadded as formatTime } from "@/lib/format/time";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useEngineSelector, useEngineDispatch } from "../engine/engine-provider";
 import { selectActiveClip, selectSelection } from "../engine/selectors";
@@ -33,14 +34,6 @@ interface CaptionClip {
 		textDecoration?: string;
 		wordBehavior?: { mode?: string };
 	};
-}
-
-function formatTime(ms: number): string {
-	const totalSec = ms / 1000;
-	const min = Math.floor(totalSec / 60);
-	const sec = Math.floor(totalSec % 60);
-	const ms2 = Math.floor((totalSec % 1) * 100);
-	return `${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")}.${String(ms2).padStart(2, "0")}`;
 }
 
 function CaptionReviewItem({
