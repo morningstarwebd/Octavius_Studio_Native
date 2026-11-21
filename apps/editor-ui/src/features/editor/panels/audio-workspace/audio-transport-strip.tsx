@@ -10,6 +10,7 @@
  */
 
 import React from "react";
+import { formatAudioTimecode as fmtTimecode } from "@/lib/format/time";
 import {
   Play,
   Pause,
@@ -27,20 +28,6 @@ import { setPlaying, setPlayhead, setZoom } from "../../engine/commands";
 import { selectFps, selectZoom, selectNaturalEndMs } from "../../engine/selectors";
 import { fitZoom, ZOOM_MIN, ZOOM_MAX, zoomToPixelsPerMs } from "../../engine/time-scale";
 import { useAudioEditor } from "./audio-editor-store";
-
-/** Frame-accurate timecode: HH:MM:SS:FF. */
-const fmtTimecode = (ms: number, fps: number): string => {
-  if (!Number.isFinite(ms) || ms < 0) ms = 0;
-  const safeFps = Math.max(1, Math.round(fps));
-  const totalFrames = Math.floor((ms / 1000) * safeFps);
-  const ff = totalFrames % safeFps;
-  const totalSeconds = Math.floor(totalFrames / safeFps);
-  const ss = totalSeconds % 60;
-  const mm = Math.floor(totalSeconds / 60) % 60;
-  const hh = Math.floor(totalSeconds / 3600);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(hh)}:${pad(mm)}:${pad(ss)}:${pad(ff)}`;
-};
 
 const SAMPLE_RATE = 48000;
 
