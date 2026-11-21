@@ -14,6 +14,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  formatAudioDuration as fmtDuration,
+  formatSecondsFixed as fmtSecs,
+} from "@/lib/format/time";
+import {
   MousePointer2,
   Scissors,
   MoveHorizontal,
@@ -49,13 +53,6 @@ import {
   joinSelectedClips,
 } from "../../engine/audio-range-ops";
 import { defaultAudioParams, getAudioEffectDef } from "../../data/audio-effects";
-
-const fmtSecs = (ms: number): string => (ms / 1000).toFixed(3);
-const fmtDuration = (ms: number): string => {
-  const s = ms / 1000;
-  const m = Math.floor(s / 60);
-  return `${m}:${(s - m * 60).toFixed(3).padStart(6, "0")}`;
-};
 
 function ToolButton({
   active,
