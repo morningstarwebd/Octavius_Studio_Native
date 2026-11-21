@@ -24,6 +24,15 @@ impl PlaybackPreroll {
 /// still starts — bounded, so latency never becomes a lock.
 pub const PREROLL_MAX_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
+/// Built-in VCS kill-switch.
+///
+/// Development-mode default: the Octavius built-in version control system is
+/// disabled. No repository is ever opened or initialized, so no `.octavius-vcs`
+/// history is created, reopened or recorded. The UI bridge mirrors this switch
+/// so VCS calls become silent no-ops instead of surfacing errors.
+/// Set to `true` to restore normal VCS behavior.
+pub const VCS_ENABLED: bool = false;
+
 /// The one authoritative native project lives here.
 ///
 /// `octavius-app::Store` already implements TS-exact dispatch (history-excluded
@@ -427,6 +436,9 @@ impl AppState {
 
     /// Resolves or initializes the VCS engine for the active project.
     pub fn ensure_vcs_engine(&self) -> Result<octavius_vcs::VcsEngine, String> {
+        if !VCS_ENABLED {
+            return Err("Octavius built-in VCS is disabled in this build.".to_string());
+        }
         let store = self.store.lock();
         let proj_id = store.project.id.clone();
         drop(store);
