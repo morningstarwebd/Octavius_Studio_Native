@@ -1115,7 +1115,10 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // replay with an approximate frame. The ring (newest-wins live
         // delivery) is the only place fast pixels land.
         let _insert_t0 = std::time::Instant::now();
-        if !from_fast_path {
+        // A zero-readback GPU frame carries pixels only in its texture; its
+        // `rgba` is empty by contract. Inserting that into the RGBA cache would
+        // make later cache hits fail the ring's pixel-stride contract.
+        if !from_fast_path && !rendered.rgba.is_empty() {
             // ONE hold covers the era check and the insert; see
             // `AppState::live_cache_insert`. It must not be re-entered with
             // `AppState::cache_insert_is_current`, which acquires the same
