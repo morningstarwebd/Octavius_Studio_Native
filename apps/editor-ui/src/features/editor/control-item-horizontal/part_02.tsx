@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useIsLargeScreen } from "@/hooks/use-media-query";
 import { Icons } from "@/components/shared/icons";
 import { motion, PanInfo, useAnimation } from "framer-motion";
+import { FRAMER_DRAWER, FRAMER_SPRING } from "@/lib/animation/drivers/framer";
 import { useEngineSelector, useEngineDispatch } from "../engine/engine-provider";
 import { selectActiveClip } from "../engine/selectors";
 
@@ -70,14 +71,14 @@ export default function ControlItemHorizontal() {
   const handleDragEnd = (event: any, info: PanInfo) => {
     const { offset, velocity } = info;
 
-    // Close drawer if dragged down more than 50px or with sufficient velocity
-    if (offset.y > 50 || velocity.y > 500) {
+    // Close drawer if dragged down past the shared threshold
+    if (offset.y > FRAMER_DRAWER.dismissOffsetPx || velocity.y > FRAMER_DRAWER.dismissVelocity) {
       setControItemDrawerOpen(false);
     } else {
       // Animate back to original position
       controls.start({
         y: 0,
-        transition: { type: "spring", damping: 25, stiffness: 300 }
+        transition: { type: "spring", ...FRAMER_SPRING }
       });
     }
   };
@@ -89,18 +90,16 @@ export default function ControlItemHorizontal() {
       y: 0,
       transition: {
         type: "spring",
-        damping: 25,
-        stiffness: 300,
-        duration: 0.3
+        ...FRAMER_SPRING,
+        duration: FRAMER_DRAWER.visibleDuration
       }
     },
     exit: {
       y: "100%",
       transition: {
         type: "spring",
-        damping: 25,
-        stiffness: 300,
-        duration: 0.2
+        ...FRAMER_SPRING,
+        duration: FRAMER_DRAWER.exitDuration
       }
     }
   };
@@ -130,7 +129,7 @@ export default function ControlItemHorizontal() {
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
-            transition={{ type: "spring", damping: 25, stiffness: 300 }}
+            transition={{ type: "spring", ...FRAMER_SPRING }}
           >
             <div className="flex flex-col h-full">
               <motion.div
