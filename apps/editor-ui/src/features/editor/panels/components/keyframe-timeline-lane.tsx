@@ -10,8 +10,9 @@
  * Used inside the Keyframe Panel's timeline section.
  */
 
-import React, { useRef, useCallback, useState } from "react";
+import React, { useRef, useCallback } from "react";
 import { cn } from "@/lib/utils";
+import { usePointerDrag } from "@/hooks/use-pointer-drag";
 import {
   useKeyframeStore,
   beginKeyframeEdit,
@@ -56,10 +57,6 @@ const KeyframeTimelineLane: React.FC<KeyframeTimelineLaneProps> = ({
   const track = getTrack(clipId, property);
   const clipDuration = clipToMs - clipFromMs;
 
-  // Drag state
-  const [dragging, setDragging] = useState<string | null>(null);
-  const dragStartX = useRef(0);
-  const dragStartTime = useRef(0);
 
   // ALL times in this component are CLIP-LOCAL ms (canonical keyframe
   // domain). Absolute time only appears when seeking (onSeek(absTime)).
@@ -95,39 +92,38 @@ const KeyframeTimelineLane: React.FC<KeyframeTimelineLaneProps> = ({
     [clipId, property, xToTime, snapTime, fps, getValue, addKeyframe]
   );
 
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent, kf: Keyframe) => {
-      e.stopPropagation();
+  const applyKeyframeMove = (data: { x: number; state: { kf: Keyframe } }) => {
+    const kf = data.state.kf;
+    // Snapping (spec §29): sibling keyframes first, then the frame grid.
+    const raw = xToTime(data.x);
+    const snapped = snapTime(clipId, property, raw, { fps, excludeIds: [kf.id] });
+    moveKeyframe(clipId, property, kf.id, Math.max(0, snapped));
+  };
+
+  // One shared pointer-drag machine; per-keyframe identity travels as state.
+  // Undo hardening (spec §27): a whole drag = ONE history entry.
+  const { dragProps, isDragging, dragState } = usePointerDrag<{ kf: Keyframe }>({
+    pointerDownStopPropagation: true,
+    onBeforeStart: (data) => {
+      const kf = data.state.kf;
       onSelect();
       // Unified selection: clicking a diamond selects it AND moves the
       // playhead to its time so value editors target exactly this keyframe.
       onSelectKeyframe?.(kf.id, kf.time);
-      setDragging(kf.id);
-      dragStartX.current = e.clientX;
-      dragStartTime.current = kf.time;
-
-      // Undo hardening (spec §27): a whole drag = ONE history entry.
-      beginKeyframeEdit();
-      const handleMouseMove = (me: MouseEvent) => {
-        // Snapping (spec §29): sibling keyframes (cross-property) first,
-        // then the frame grid.
-        const raw = xToTime(me.clientX);
-        const snapped = snapTime(clipId, property, raw, { fps, excludeIds: [kf.id] });
-        moveKeyframe(clipId, property, kf.id, Math.max(0, snapped));
-      };
-
-      const handleMouseUp = () => {
-        endKeyframeEdit(`move keyframe (${property})`);
-        setDragging(null);
-        window.removeEventListener("mousemove", handleMouseMove);
-        window.removeEventListener("mouseup", handleMouseUp);
-      };
-
-      window.addEventListener("mousemove", handleMouseMove);
-      window.addEventListener("mouseup", handleMouseUp);
     },
-    [clipId, property, moveKeyframe, xToTime, snapTime, fps, onSelect, onSelectKeyframe]
-  );
+    // AUDIT FIX: open the undo batch only when a real drag starts. Opening it
+    // on every pointerdown leaves it permanently open on a plain click, which
+    // suppresses ALL global history recording (batchDepth never returns to 0).
+    onStart: (data) => {
+      beginKeyframeEdit();
+      applyKeyframeMove(data); // AUDIT: first move must also move the keyframe
+    },
+    onMove: (data) => applyKeyframeMove(data),
+    onEnd: () => {
+      endKeyframeEdit(`move keyframe (${property})`);
+    },
+  });
+  const draggedKeyframeId = isDragging ? dragState?.kf.id : undefined;
 
   const handleLaneClick = useCallback(
     (e: React.MouseEvent) => {
@@ -156,7 +152,7 @@ const KeyframeTimelineLane: React.FC<KeyframeTimelineLaneProps> = ({
       {/* Keyframe diamonds */}
       {sorted.map((kf) => {
         const xPct = timeToX(kf.time);
-        const isBeingDragged = dragging === kf.id;
+        const isBeingDragged = draggedKeyframeId === kf.id;
         return (
           <div
             key={kf.id}
@@ -166,7 +162,7 @@ const KeyframeTimelineLane: React.FC<KeyframeTimelineLaneProps> = ({
               isBeingDragged && "z-10"
             )}
             style={{ left: `${xPct}%` }}
-            onMouseDown={(e) => handleMouseDown(e, kf)}
+            {...dragProps({ kf })}
             onDoubleClick={(e) => {
               e.stopPropagation();
               removeKeyframe(clipId, property, kf.id);
