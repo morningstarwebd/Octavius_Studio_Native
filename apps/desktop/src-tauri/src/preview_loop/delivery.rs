@@ -223,6 +223,56 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
             timestamp_us: descriptor.timestamp_us(),
         };
         let composition = live_composition(&*state, &identity);
+        // Native presentation branch. Fail-closed: any error deactivates the
+        // surface inside `present`, and the NEXT frame takes the unchanged
+        // ORPV/WebView path below. The identity gate above is shared.
+        if crate::preview_surface::active() {
+            let sink_started = std::time::Instant::now();
+            let presented = match crate::preview_surface::present(&state, &frame) {
+                Ok(ner_gpu::PresentResult::Presented) => {
+                    state.perf.increment("render-loop.native-presented");
+                    let sink_us = sink_started.elapsed().as_micros() as u64;
+                    let previous = state.preview_sink_us_ema.load(Ordering::Relaxed);
+                    let next = if previous == 0 {
+                        sink_us
+                    } else {
+                        (previous.saturating_mul(7).saturating_add(sink_us)) / 8
+                    };
+                    state.preview_sink_us_ema.store(next, Ordering::Relaxed);
+                    true
+                }
+                Ok(ner_gpu::PresentResult::Skipped) => false,
+                Err(error) => {
+                    state.perf.increment("render-loop.native-present-failed");
+                    tracing::warn!(target: "native_preview", error = %error,
+                        "[NATIVE-PREVIEW][SINK] native presentation failed");
+                    false
+                }
+            };
+            if presented {
+                preview_diag::diag().sink_outcome("native-present-ok", _deliv_corr, 0, None);
+                let mut last_line = last_present_line_ms
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let now_ms = preview_diag::now_ms();
+                if now_ms.saturating_sub(*last_line) >= 1000 {
+                    *last_line = now_ms;
+                    // `sink_us` above is CPU submit time for a GPU→GPU blit,
+                    // NOT a readback or a GPU execution time. Label it honestly
+                    // so the A/B comparison is not mistaken for a copy cost.
+                    tracing::info!(
+                        target: "native_preview",
+                        frame = delivered_frame_index,
+                        stage = "gpu-blit-submit",
+                        "[NATIVE-PREVIEW][PRESENT] frame presented to native swapchain",
+                    );
+                }
+            }
+            // Same slot contract as the channel path (L248): a dropped frame
+            // must never wedge its slot in CONSUMED.
+            state.preview_delivery.release(descriptor.slot());
+            continue;
+        }
         let (outcome, sequence) = state.frame_stream.send_frame_with_composition(
             &frame, &identity, &state.presentation_sidecar, composition.clone(),
         );
