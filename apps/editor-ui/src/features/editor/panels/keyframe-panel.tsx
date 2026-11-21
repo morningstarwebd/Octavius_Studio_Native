@@ -27,6 +27,7 @@
 
 import React, { useCallback, useMemo, useRef } from "react";
 import { cn } from "@/lib/utils";
+import { kfEpsilon } from "@/lib/numeric";
 import { Diamond, ChevronLeft, ChevronRight, ChevronDown, Trash2, Plus, PanelBottomOpen } from "lucide-react";
 import { useEngineSelector, useEngineDispatch } from "../engine/engine-provider";
 import type { Clip } from "../engine/engine-core";
@@ -235,7 +236,7 @@ const KeyframePanel: React.FC = () => {
   const clipTo = activeClip.display?.to ?? 0;
   const currentTimeMs = playheadTime;
   const localPlayhead = Math.max(0, currentTimeMs - clipFrom);
-  const keyframeEps = Math.max(8, 1000 / Math.max(1, fps) / 2);
+  const keyframeEps = kfEpsilon(fps);
 
   // All keyframe times on this clip, sorted, optionally property-scoped —
   // shared by the header navigation and the delete action.
@@ -682,7 +683,7 @@ const TimeRuler: React.FC<{
   // Toolbar state â€” shares the same clip-local coordinate as the ruler
   const store = useKeyframeStore();
   const clipTimeMs = currentTimeMs - clipFromMs;
-  const kfEps = Math.max(8, 1000 / Math.max(1, fps) / 2);
+  const kfEps = kfEpsilon(fps);
   const toolbarTrack = selectedProperty ? store.getTrack(clipId, selectedProperty) : null;
   const hasKFs = !!toolbarTrack && toolbarTrack.keyframes.length > 0;
   const keyframeAtPlayhead = toolbarTrack?.keyframes.find((kf) => Math.abs(kf.time - clipTimeMs) <= kfEps) ?? null;
