@@ -909,6 +909,48 @@
       "ledger": "docs/integration/Recordly_Subsystem_Migration_Plan.md Phase 4 (typed session state machine)",
       "contractTest": "apps/editor-ui/tests/native-recording-contract.test.ts",
       "wiredOn": "2026-10-30"
+    },
+    "octavius_preview_surface_status": {
+      "reason": "Single authoritative activation/status record for the preview-only native surface. Rust owns the switch (OCTAVIUS_NATIVE_PREVIEW_SURFACE); React reads this instead of keeping a second localStorage flag that could disagree with the presenter.",
+      "ledger": "Native preview surface experiment — review P0-3 (unify activation flags)",
+      "contractTest": "apps/editor-ui/tests/native-preview-surface-contract.test.ts",
+      "wiredOn": "2026-11-21"
+    },
+    "octavius_preview_surface_attach": {
+      "reason": "Creates the child HWND for the preview surface. Idempotent; no swapchain yet — the presenter is created on the first real placement so no 1x1 flash can occur.",
+      "ledger": "Native preview surface experiment — Win32 child-window lifecycle",
+      "contractTest": "apps/editor-ui/tests/native-preview-surface-contract.test.ts",
+      "wiredOn": "2026-11-21"
+    },
+    "octavius_preview_surface_set_bounds": {
+      "reason": "Maps a React-measured CSS rectangle to parent-client device pixels and creates/resizes the wgpu swapchain. Shares the tested region::plan geometry path with the browser host.",
+      "ledger": "Native preview surface experiment — React owns layout, Rust owns the window",
+      "contractTest": "apps/editor-ui/tests/native-preview-surface-contract.test.ts",
+      "wiredOn": "2026-11-21"
+    },
+    "octavius_preview_surface_set_visible": {
+      "reason": "Shows or hides the child window without changing its extent; used by the host hook's mount/unmount path.",
+      "ledger": "Native preview surface experiment — surface lifecycle",
+      "contractTest": "apps/editor-ui/tests/native-preview-surface-contract.test.ts",
+      "wiredOn": "2026-11-21"
+    },
+    "octavius_preview_surface_detach": {
+      "reason": "Drops the wgpu surface BEFORE destroying the HWND, then clears activation so the next frame resumes the unchanged WebView/ORPV path. Never called except by teardown or shutdown.",
+      "ledger": "Native preview surface experiment — review P0-6 (lifecycle and device loss)",
+      "contractTest": "apps/editor-ui/tests/native-preview-surface-contract.test.ts",
+      "wiredOn": "2026-11-21"
+    },
+    "octavius_preview_surface_geometry_proof": {
+      "reason": "Separate measurement of expected vs actual child-window placement, deliberately not folded into set_bounds so a number cannot be compared against itself.",
+      "ledger": "Native preview surface experiment — review P1-4 (HWND composition)",
+      "contractTest": "apps/editor-ui/tests/native-preview-surface-contract.test.ts",
+      "wiredOn": "2026-11-21"
+    },
+    "octavius://preview-surface-state": {
+      "reason": "Push of the one authoritative PreviewSurfaceStatus after every native surface transition. React follows this event rather than maintaining its own flag.",
+      "ledger": "Native preview surface experiment — review P0-3 (unify activation flags)",
+      "contractTest": "apps/editor-ui/tests/native-preview-surface-contract.test.ts",
+      "wiredOn": "2026-11-21"
     }
   }
 }
