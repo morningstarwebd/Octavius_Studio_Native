@@ -218,6 +218,9 @@ pub struct AppState {
     /// without an adapter. Stills clone from it without ever paying cold
     /// acquisition; holders only lock to clone-or-store the handle.
     pub(crate) shared_gpu_device: octavius_playback::scene::SharedGpuDevice,
+    /// Optional native preview surface. Empty until the opt-in experiment
+    /// attaches it; the ORPV/WebView path stays authoritative otherwise.
+    pub(crate) preview_surface: Mutex<crate::preview_surface::PreviewSurfaceState>,
     pub(crate) frame_stream: crate::frame_stream::FrameStream,
     /// Idle waker for the preview workers (freeze fix). The playback clock
     /// and the render worker park on this instead of waking every 8/33 ms
@@ -417,6 +420,7 @@ impl AppState {
             last_recovery_save: Mutex::new(None),
             recovery_first_dirty: Mutex::new(None),
             recovery_session: Mutex::new(None),
+            preview_surface: Mutex::new(crate::preview_surface::PreviewSurfaceState::default()),
             frame_stream: crate::frame_stream::FrameStream::new(),
         }
     }
