@@ -1,0 +1,23 @@
+{
+  "element_id": "R11",
+  "class": "Shell-only",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S001_base.png",
+    "gpui_capture": "captures/gpui/G000_base_1600x900.png"
+  },
+  "tool_count": 8,
+  "tools_exact": ["Select", "Track Select", "Ripple Edit", "Razor", "Pen", "Rectangle", "Hand", "Text"],
+  "separators_before": [4, 6],
+  "rail_width": 44,
+  "finding": "Eight tools and two separators are already in React order; the separator constant was made renderer-owned and mutation-checked.",
+  "classification": "Shell-only",
+  "native_only": false,
+  "approximations": [
+    "Lucide icons approximated by text glyphs",
+    "GPUI rail is cut off at the 844px client bottom, so the crop only covers the visible upper part",
+    "pixel parity is indicative triage only"
+  ],
+  "checked_at": "2026-11-24"
+}
