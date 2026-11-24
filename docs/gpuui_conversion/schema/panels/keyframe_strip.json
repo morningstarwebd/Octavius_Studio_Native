@@ -1,0 +1,235 @@
+{
+  "id": "keyframe_strip",
+  "name": "Keyframe Editor strip",
+  "domain": "keyframe",
+  "description": "Slide-out strip docked under the timeline, toggled by the Media Toolbar Diamond button. Exact constants from keyframe-editor-strip.tsx.",
+  "source_files": [
+    "features/editor/panels/keyframe-editor-strip.tsx",
+    "features/editor/panels/keyframe-strip-ruler.tsx"
+  ],
+  "default_visible": false,
+  "status": "implemented",
+  "geometry": {
+    "h": 210,
+    "min_h": 150,
+    "max_h": 320,
+    "raw": "flex-none border-t bg-[#141419] flex flex-col; height min(stateHeight, 42%)",
+    "source": "features/editor/panels/keyframe-editor-strip.tsx:41"
+  },
+  "state": {
+    "left_col_px": 176,
+    "header_h": 30,
+    "lane_h": 26,
+    "ruler_h": 22,
+    "resize_h": 5,
+    "px_per_second": 150,
+    "px_per_second_min": 20,
+    "px_per_second_max": 1400,
+    "lane_colors": {
+      "video": "#8B6FE8",
+      "audio": "#5B7290",
+      "text": "#7C5CFF",
+      "caption": "#A3A3A3",
+      "image": "#7C5CFF"
+    }
+  },
+  "commands": [
+    "TOGGLE_KEYFRAME_STRIP",
+    "KEYFRAME_JUMP",
+    "KEYFRAME_ADD",
+    "KEYFRAME_DELETE"
+  ],
+  "tree": {
+    "id": "kf_strip_root",
+    "kind": "column",
+    "role": "drawer",
+    "classes": [
+      "flex-none",
+      "border-t",
+      "border-[#2E2E37]",
+      "bg-[#141419]",
+      "flex",
+      "flex-col"
+    ],
+    "geometry": {
+      "h": 210,
+      "min_h": 150,
+      "max_h": 320
+    },
+    "children": [
+      {
+        "id": "kf_resize",
+        "kind": "handle",
+        "geometry": {
+          "h": 5
+        },
+        "notes": "3x40px pill centred"
+      },
+      {
+        "id": "kf_header",
+        "kind": "row",
+        "role": "header",
+        "geometry": {
+          "h": 30,
+          "pad_x": 8,
+          "gap": 4
+        },
+        "children": [
+          {
+            "id": "kf_diamond",
+            "kind": "icon",
+            "icon": "Diamond",
+            "icon_size_px": 12,
+            "colors": {
+              "text": "#A78BFA"
+            }
+          },
+          {
+            "id": "kf_title",
+            "kind": "text",
+            "text": "Keyframe Editor",
+            "classes": [
+              "text-[9px]",
+              "uppercase"
+            ]
+          },
+          {
+            "id": "kf_clip_name",
+            "kind": "text",
+            "text": "No clip selected",
+            "classes": [
+              "text-[10px]"
+            ]
+          },
+          {
+            "id": "kf_prev",
+            "kind": "button",
+            "icon": "ChevronLeft",
+            "geometry": {
+              "w": 24,
+              "h": 24
+            }
+          },
+          {
+            "id": "kf_add",
+            "kind": "button",
+            "icon": "Plus",
+            "geometry": {
+              "w": 24,
+              "h": 24
+            }
+          },
+          {
+            "id": "kf_next",
+            "kind": "button",
+            "icon": "ChevronRight",
+            "geometry": {
+              "w": 24,
+              "h": 24
+            }
+          },
+          {
+            "id": "kf_delete",
+            "kind": "button",
+            "icon": "Trash2",
+            "geometry": {
+              "w": 24,
+              "h": 24
+            }
+          },
+          {
+            "id": "kf_timecode",
+            "kind": "text",
+            "text": "00:00:00:00",
+            "classes": [
+              "text-[10px]"
+            ]
+          },
+          {
+            "id": "kf_zoom_out",
+            "kind": "button",
+            "geometry": {
+              "w": 24,
+              "h": 24
+            }
+          },
+          {
+            "id": "kf_zoom_in",
+            "kind": "button",
+            "geometry": {
+              "w": 24,
+              "h": 24
+            }
+          },
+          {
+            "id": "kf_close",
+            "kind": "button",
+            "icon": "X",
+            "geometry": {
+              "w": 24,
+              "h": 24
+            },
+            "actions": [
+              "TOGGLE_KEYFRAME_STRIP"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "kf_body",
+        "kind": "scroll",
+        "children": [
+          {
+            "id": "kf_ruler",
+            "kind": "container",
+            "role": "ruler",
+            "geometry": {
+              "h": 22
+            },
+            "notes": "sticky; 'Tracks' label in the 176px gutter"
+          },
+          {
+            "id": "kf_lane",
+            "kind": "row",
+            "role": "lane",
+            "geometry": {
+              "h": 26
+            },
+            "children": [
+              {
+                "id": "kf_lane_property",
+                "kind": "button",
+                "icon": "Diamond",
+                "icon_size_px": 10,
+                "geometry": {
+                  "w": 176
+                },
+                "notes": "sticky 176px property button"
+              }
+            ]
+          },
+          {
+            "id": "kf_playhead",
+            "kind": "container",
+            "notes": "1px purple line at 176 + playhead*(pps/1000)"
+          },
+          {
+            "id": "kf_empty",
+            "kind": "text",
+            "text": "Select a clip to edit its animation tracks."
+          }
+        ]
+      }
+    ]
+  },
+  "acceptance": [
+    {
+      "kind": "pixel",
+      "expected": "default 210px (clamped 150..320), 176px gutter, 30px header, 22px ruler, 26px lanes"
+    },
+    {
+      "kind": "text",
+      "expected": "KEYFRAME EDITOR header label and 24x24 tool buttons"
+    }
+  ]
+}

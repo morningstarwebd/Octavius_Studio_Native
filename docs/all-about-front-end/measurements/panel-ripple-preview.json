@@ -1,0 +1,119 @@
+﻿{
+  "row": {
+    "x": 863,
+    "y": 420,
+    "w": 218,
+    "h": 24,
+    "z": "auto"
+  },
+  "overlays": [
+    {
+      "rect": {
+        "x": 588,
+        "y": 723.8,
+        "w": 686.2,
+        "h": 176.2,
+        "z": "auto"
+      },
+      "cls": "flex-1 relative bg-[#0B0B0E] min-h-full h-full ",
+      "text": "Text ΓåÉ 5.0s will be removed ΓåÆ Preview ΓÇö no changes yet",
+      "buttons": []
+    },
+    {
+      "rect": {
+        "x": 420,
+        "y": 218,
+        "w": 760,
+        "h": 464,
+        "z": "auto"
+      },
+      "cls": "relative flex w-[760px] max-w-full flex-col overflow-hidden rounded-[14px] border shadow-[0_24px_60px_rgba(0,0,0,0.5)]",
+      "text": "Ripple Delete Preview Review the changes before applying them to your timeline. 5.0s will be removed 1 tracks affected 1 clips affected Timeline Preview Affected Items (1) Before After (Preview) 0.0s 2.7s 5.4s 8.1s 10.8s T1 0.0s 2.7s 5.4s 8.1s 10.8s 1 removed 0 split 0 trimmed 0 moved This is a preview only. No changes have been made to your timeline. Cancel Ripple Delete Shift + Delete",
+      "buttons": [
+        {
+          "rect": {
+            "x": 1135,
+            "y": 228.5,
+            "w": 28,
+            "h": 28,
+            "z": "auto"
+          },
+          "text": ""
+        },
+        {
+          "rect": {
+            "x": 437,
+            "y": 385,
+            "w": 97.8,
+            "h": 33,
+            "z": "auto"
+          },
+          "text": "Timeline Preview"
+        },
+        {
+          "rect": {
+            "x": 554.8,
+            "y": 385,
+            "w": 104.4,
+            "h": 33,
+            "z": "auto"
+          },
+          "text": "Affected Items (1)"
+        },
+        {
+          "rect": {
+            "x": 437,
+            "y": 626.3,
+            "w": 88,
+            "h": 34,
+            "z": "auto"
+          },
+          "text": "Cancel"
+        },
+        {
+          "rect": {
+            "x": 1011,
+            "y": 617.5,
+            "w": 152,
+            "h": 34,
+            "z": "auto"
+          },
+          "text": "Ripple Delete"
+        }
+      ]
+    },
+    {
+      "rect": {
+        "x": 421,
+        "y": 267,
+        "w": 758,
+        "h": 337.5,
+        "z": "auto"
+      },
+      "cls": "flex-1 min-h-0 overflow-y-auto overflow-x-hidden",
+      "text": "Review the changes before applying them to your timeline. 5.0s will be removed 1 tracks affected 1 clips affected Timeline Preview Affected Items (1) Before After (Preview) 0.0s 2.7s 5.4s 8.1s 10.8s T1 0.0s 2.7s 5.4s 8.1s 10.8s 1 removed 0 split 0 trimmed 0 moved This is a preview only. No changes have been made to your timeline.",
+      "buttons": [
+        {
+          "rect": {
+            "x": 437,
+            "y": 385,
+            "w": 97.8,
+            "h": 33,
+            "z": "auto"
+          },
+          "text": "Timeline Preview"
+        },
+        {
+          "rect": {
+            "x": 554.8,
+            "y": 385,
+            "w": 104.4,
+            "h": 33,
+            "z": "auto"
+          },
+          "text": "Affected Items (1)"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+$ cargo test ui::editing_rail_model::tests -- --nocapture
+running 2 tests
+test ui::editing_rail_model::tests::rail_has_eight_tools_in_react_order ... ok
+test ui::editing_rail_model::tests::separators_are_before_pen_and_hand ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.00s
+EXIT=0
+
+# mutation: RAIL_SEPARATOR_BEFORE [4,6] -> [5,6] (wired into the renderer)
+$ cargo test ui::editing_rail_model::tests -- --nocapture
+assertion `left == right` failed
+  left: [5, 6]
+ right: [4, 6]
+test ui::editing_rail_model::tests::separators_are_before_pen_and_hand ... FAILED
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.00s
+error: test failed, to rerun pass `--bin octavius-gpui`
+EXIT=101
+
+# restored: [5,6] -> [4,6]
+$ cargo test ui::editing_rail_model::tests -- --nocapture
+running 2 tests
+test ui::editing_rail_model::tests::rail_has_eight_tools_in_react_order ... ok
+test ui::editing_rail_model::tests::separators_are_before_pen_and_hand ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.00s
+EXIT=0
+
+# guard discriminates: RED when broken, GREEN when restored.
+# The first version of the separator test was vacuous (it asserted its own
+# literal filter); it was rebuilt against the renderer-owned constant.

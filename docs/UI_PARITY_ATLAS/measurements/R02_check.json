@@ -1,0 +1,25 @@
+{
+  "element_id": "R02",
+  "class": "Near",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S001_base.png",
+    "gpui_capture": "captures/gpui/G000_base_1600x900.png",
+    "react_sources": ["apps/editor-ui/src/features/editor/navbar.tsx"],
+    "atlas": "06_SUPERIMPOSITION_REGISTRY.md:R02"
+  },
+  "navbar_contract": {
+    "rect": [0, 0, 1600, 48],
+    "pad_x": 12,
+    "menu_headers": ["File", "Edit", "Clip", "Sequence", "Markers", "Graphics & Titles", "View", "Window", "Help"],
+    "workspace_pills": ["Edit", "Agenting", "Color", "Audio"],
+    "export_label": "Export",
+    "agent_x_label": "Agent X"
+  },
+  "known_issue": "indicative crop parity 91.51%; visible label drift vs React; ≤1px geometry not proven",
+  "classification": "Near (geometry drift)",
+  "native_only": false,
+  "approximations": ["GPUI client is 1539x844; right-side values fall outside the capture; crop parity is indicative triage only"],
+  "checked_at": "2026-11-24"
+}

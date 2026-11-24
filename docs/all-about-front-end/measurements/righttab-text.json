@@ -1,0 +1,27 @@
+{
+  "panel": {
+    "x": 1283.2,
+    "y": 56,
+    "w": 316.8,
+    "h": 844,
+    "z": "auto"
+  },
+  "active": [
+    "Text"
+  ],
+  "textLen": 791,
+  "text": "Effect Controls\nText\nSubtitle\nRecording\nTitle Text\nTEXT\nEdit\nText Box\n14 characters\nFont\nInter\nWeight\n400\nFace\nRegular\nSize\npx\nPresets\nTITLE\nHeading\nSubtitle\nBody\nIMPACT\nElegant\nTreatments\nBold White\nUPPERCASE\nGlow Border\nYellow Highlight\nRed Border\nPresets\nFormat\nStyle\nDecor\nAlign\nCase\nAs Typed\nColors\nFill\nGradient\nEffects\nText Shadow\nGlow\nStroke\nBackground\nTransform\nAnimation\nNone\n\nNone\n\nNo Animation\n\nYour\ntext\nhere\n\nSlide Up\n\nSlide\n\nYour\ntext\nhere\n\nSlide Down\n\nSlide\n\nYour\ntext\nhere\n\nSlide Left\n\nSlide\n\nYour\ntext\nhere\n\nSlide Right\n\nSlide\n\nYour\ntext\nhere\n\nPop Up\n\nPop\n\nYour\ntext\nhere\n\nPop Down\n\nPop\n\nYour\ntext\nhere\n\nZoom In\n\nZoom\n\nYour\ntext\nhere\n\nZoom Out\n\nZoom\n\nYour\ntext\nhere\n\nTypewriter\n\nType\n\nYour\ntext\nhere\n\nSpin\n\nSpin\n\nYour\ntext\nhere\n\nFlip\n\nFlip\n\nYour\ntext\nhere\n\nRotation\n\nRotate",
+  "ctl": {
+    "sliders": 1,
+    "inputs": 2,
+    "buttons": 44,
+    "switches": 5,
+    "selects": 0,
+    "headings": [
+      "TEXT",
+      "TITLE",
+      "IMPACT",
+      "UPPERCASE"
+    ]
+  }
+}

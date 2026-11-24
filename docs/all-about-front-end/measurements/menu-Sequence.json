@@ -1,0 +1,135 @@
+﻿{
+  "name": "Sequence",
+  "menu": {
+    "rect": {
+      "x": 464,
+      "y": 39.3,
+      "w": 260,
+      "h": 269
+    },
+    "cls": "absolute left-0 top-full z-[10000] mt-0.5 min-w-[260px] bg-popover border border-border rounded-md shadow-2xl py-1 animate-in fade-in duration-100 pointer-events-auto",
+    "childCount": 10
+  },
+  "rows": [
+    {
+      "i": 0,
+      "text": "Sequence SettingsΓÇª",
+      "rect": {
+        "x": 465,
+        "y": 44.3,
+        "w": 258,
+        "h": 28
+      },
+      "cls": "",
+      "disabled": false
+    },
+    {
+      "i": 1,
+      "text": "",
+      "rect": {
+        "x": 465,
+        "y": 76.3,
+        "w": 258,
+        "h": 17
+      },
+      "cls": "",
+      "disabled": false
+    },
+    {
+      "i": 2,
+      "text": "Add TracksΓÇª",
+      "rect": {
+        "x": 465,
+        "y": 93.3,
+        "w": 258,
+        "h": 28
+      },
+      "cls": "",
+      "disabled": false
+    },
+    {
+      "i": 3,
+      "text": "Delete TracksΓÇª",
+      "rect": {
+        "x": 465,
+        "y": 121.3,
+        "w": 258,
+        "h": 28
+      },
+      "cls": "",
+      "disabled": false
+    },
+    {
+      "i": 4,
+      "text": "",
+      "rect": {
+        "x": 465,
+        "y": 153.3,
+        "w": 258,
+        "h": 17
+      },
+      "cls": "",
+      "disabled": false
+    },
+    {
+      "i": 5,
+      "text": "Render Previews In-to-Out Enter",
+      "rect": {
+        "x": 465,
+        "y": 170.3,
+        "w": 258,
+        "h": 28
+      },
+      "cls": "",
+      "disabled": false
+    },
+    {
+      "i": 6,
+      "text": "Cancel Preview Render",
+      "rect": {
+        "x": 465,
+        "y": 198.3,
+        "w": 258,
+        "h": 28
+      },
+      "cls": "",
+      "disabled": false
+    },
+    {
+      "i": 7,
+      "text": "",
+      "rect": {
+        "x": 465,
+        "y": 230.3,
+        "w": 258,
+        "h": 17
+      },
+      "cls": "",
+      "disabled": false
+    },
+    {
+      "i": 8,
+      "text": "Remove Edit",
+      "rect": {
+        "x": 465,
+        "y": 247.3,
+        "w": 258,
+        "h": 28
+      },
+      "cls": "",
+      "disabled": false
+    },
+    {
+      "i": 9,
+      "text": "Remove All Edits",
+      "rect": {
+        "x": 465,
+        "y": 275.3,
+        "w": 258,
+        "h": 28
+      },
+      "cls": "",
+      "disabled": false
+    }
+  ]
+}

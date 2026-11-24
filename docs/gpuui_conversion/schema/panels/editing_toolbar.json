@@ -1,0 +1,30 @@
+{
+  "id": "editing_toolbar",
+  "name": "Editing toolbar / tool rail",
+  "domain": "timeline",
+  "description": "44px vertical rail left of the timeline. Eight tools with two 20x1px separators before pen and hand.",
+  "source_files": ["features/editor/editing-toolbar.tsx"],
+  "default_visible": true,
+  "status": "implemented",
+  "geometry": { "w": 44, "pad_x": 2, "pad_y": 8, "raw": "w-11 py-2 px-0.5 bg-[#141419] border-r-[#2E2E37]", "source": "features/editor/editing-toolbar.tsx" },
+  "state": { "button_size_px": 32, "active_bg": "#292932", "active_ring": "rgba(167,139,250,0.4)", "icon_size_px": 16 },
+  "tree": {
+    "id": "tool_rail_root", "kind": "toolbar", "role": "tool_rail", "classes": ["w-11", "py-2", "px-0.5"], "geometry": { "w": 44, "pad_x": 2, "pad_y": 8 },
+    "children": [
+      { "id": "select", "kind": "button", "icon": "MousePointer2", "label": "V", "geometry": { "w": 32, "h": 32 }, "state": { "default_selected": true }, "actions": ["SET_TOOL_SELECT"] },
+      { "id": "trackSelect", "kind": "button", "icon": "List", "label": "A", "geometry": { "w": 32, "h": 32 }, "actions": ["SET_TOOL_TRACK"] },
+      { "id": "rippleEdit", "kind": "button", "icon": "ArrowRightLeft", "label": "B", "geometry": { "w": 32, "h": 32 }, "actions": ["SET_TOOL_RIPPLE"] },
+      { "id": "razor", "kind": "button", "icon": "Scissors", "label": "C", "geometry": { "w": 32, "h": 32 }, "actions": ["SET_TOOL_RAZOR"] },
+      { "id": "sep_1", "kind": "separator", "geometry": { "w": 20, "h": 1 } },
+      { "id": "pen", "kind": "button", "icon": "Pen", "label": "P", "geometry": { "w": 32, "h": 32 }, "actions": ["SET_TOOL_PEN"] },
+      { "id": "rectangle", "kind": "button", "icon": "Square", "label": "R", "geometry": { "w": 32, "h": 32 }, "actions": ["SET_TOOL_RECT"] },
+      { "id": "sep_2", "kind": "separator", "geometry": { "w": 20, "h": 1 } },
+      { "id": "hand", "kind": "button", "icon": "Hand", "label": "H", "geometry": { "w": 32, "h": 32 }, "actions": ["SET_TOOL_HAND"] },
+      { "id": "text", "kind": "button", "icon": "Type", "label": "T", "geometry": { "w": 32, "h": 32 }, "actions": ["SET_TOOL_TEXT"] }
+    ]
+  },
+  "acceptance": [
+    { "kind": "order", "expected": "select(V), trackSelect(A), rippleEdit(B), razor(C) | pen(P), rectangle(R) | hand(H), text(T)" },
+    { "kind": "pixel", "expected": "rail 44px; buttons 32x32; separators 20x1px before index 4 and 6" }
+  ]
+}

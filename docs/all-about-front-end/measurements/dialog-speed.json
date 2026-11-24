@@ -1,0 +1,56 @@
+﻿{
+  "menuRow": {
+    "x": 863,
+    "y": 867,
+    "w": 218,
+    "h": 24,
+    "z": "auto"
+  },
+  "dialog": {
+    "x": 659.6,
+    "y": 634.6,
+    "w": 360,
+    "h": 199.5,
+    "z": "auto"
+  },
+  "text": "Speed / Duration Adjust playback speed. Duration updates automatically (0.1├ù ΓÇô 4├ù). Speed 1.0├ù Original: 5.00s ΓÇó New: 5000.00s Cancel Apply",
+  "inputs": [
+    {
+      "rect": {
+        "x": 752.6,
+        "y": 734.6,
+        "w": 190,
+        "h": 4,
+        "z": "auto"
+      },
+      "type": "range",
+      "value": "1",
+      "placeholder": "",
+      "min": "0.1",
+      "max": "4",
+      "step": "0.1"
+    }
+  ],
+  "buttons": [
+    {
+      "rect": {
+        "x": 862.6,
+        "y": 785.1,
+        "w": 66.7,
+        "h": 32,
+        "z": "auto"
+      },
+      "text": "Cancel"
+    },
+    {
+      "rect": {
+        "x": 937.3,
+        "y": 785.1,
+        "w": 65.3,
+        "h": 32,
+        "z": "auto"
+      },
+      "text": "Apply"
+    }
+  ]
+}

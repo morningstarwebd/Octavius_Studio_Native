@@ -1,0 +1,34 @@
+﻿{
+  "dialog": {
+    "x": 440,
+    "y": 140,
+    "w": 720,
+    "h": 620,
+    "z": "300"
+  },
+  "cls": "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] lef",
+  "text": "Export to Premiere Pro Octavius Connector package for Premiere Pro Export for Premiere Pro Package ready ZIP with XML + manifest + SRT ├óΓé¼ΓÇ¥ relink media folder in host NLE. Untitled_Project_f81004_2026-11-23.zip (0.00 MB) ├óΓé¼ΓÇ¥ client ├é┬╖ 0 clips analyzed ├é┬╖ 0 native ├é┬╖ 0 translated ├é┬╖ 0 baked ├é┬╖ 0 manual manifest.json project.xml Download ZIP Close Premiere: File ├óΓÇáΓÇÖ Import ├óΓÇáΓÇÖ project.xml ├óΓÇáΓÇÖ auto-relink to media/. Resolve: File ├óΓÇáΓÇÖ Import AAF/EDL/XML ├óΓÇáΓÇÖ project.xml (media search = media/). Baked visuals are in baked/ as ProRes 4444 with alpha.",
+  "buttons": [
+    {
+      "rect": {
+        "x": 696.1,
+        "y": 591.6,
+        "w": 127.5,
+        "h": 36,
+        "z": "auto"
+      },
+      "text": "Download ZIP"
+    },
+    {
+      "rect": {
+        "x": 831.5,
+        "y": 591.6,
+        "w": 72.4,
+        "h": 36,
+        "z": "auto"
+      },
+      "text": "Close"
+    }
+  ],
+  "inputs": []
+}

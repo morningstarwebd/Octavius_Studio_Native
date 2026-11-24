@@ -1,0 +1,145 @@
+﻿{
+  "button": {
+    "x": 1420.5,
+    "y": 8,
+    "w": 76.3,
+    "h": 32,
+    "z": "auto",
+    "pos": "static",
+    "bg": "rgba(0, 0, 0, 0)"
+  },
+  "aiChatPanel": {
+    "x": 1295,
+    "y": 56,
+    "w": 305,
+    "h": 844,
+    "z": "auto",
+    "pos": "static",
+    "bg": "rgba(0, 0, 0, 0)"
+  },
+  "text": "Agent X AI editing assistant Γùë Connect an AI provider to chat OpenAI ┬╖ OpenRouter ┬╖ Custom Configure How can I help you edit? Ask Agent X to trim, caption, or organize your timeline. Remove silence Create captions Clean up audio Organize media Config",
+  "buttons": 8,
+  "inputs": 1,
+  "panels": [
+    [
+      "left-sidebar",
+      {
+        "x": 0,
+        "y": 56,
+        "w": 317.7,
+        "h": 844,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      }
+    ],
+    [
+      "sourceMonitor",
+      {
+        "x": 0,
+        "y": 56,
+        "w": 317.7,
+        "h": 486.2,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      }
+    ],
+    [
+      "projectPanel",
+      {
+        "x": 0,
+        "y": 558.2,
+        "w": 317.7,
+        "h": 337.8,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      }
+    ],
+    [
+      "center-area",
+      {
+        "x": 325.7,
+        "y": 56,
+        "w": 699,
+        "h": 844,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      }
+    ],
+    [
+      "center-top",
+      {
+        "x": 325.7,
+        "y": 56,
+        "w": 699,
+        "h": 496.8,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      }
+    ],
+    [
+      "preview",
+      {
+        "x": 325.7,
+        "y": 56,
+        "w": 483.7,
+        "h": 496.8,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      }
+    ],
+    [
+      "keyframePanel",
+      {
+        "x": 817.5,
+        "y": 56,
+        "w": 207.3,
+        "h": 496.8,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      }
+    ],
+    [
+      "timeline",
+      {
+        "x": 325.7,
+        "y": 568.8,
+        "w": 699,
+        "h": 331.2,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      }
+    ],
+    [
+      "effect-controls",
+      {
+        "x": 1032.8,
+        "y": 56,
+        "w": 254.2,
+        "h": 844,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      }
+    ],
+    [
+      "ai-chat",
+      {
+        "x": 1295,
+        "y": 56,
+        "w": 305,
+        "h": 844,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      }
+    ]
+  ]
+}

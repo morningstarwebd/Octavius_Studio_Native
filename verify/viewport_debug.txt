@@ -1,0 +1,1 @@
+scale=1.25 viewport=Size { 1536px × 792.8px } width=1228.8 height=570.24

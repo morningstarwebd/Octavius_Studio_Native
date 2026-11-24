@@ -1,0 +1,57 @@
+{
+  "id": "navbar",
+  "name": "Navbar",
+  "domain": "shell",
+  "description": "48px shell header. CSS grid 320px | 1fr | 320px with px-3 (12px) padding. Never scrolls.",
+  "source_files": ["features/editor/navbar.tsx", "features/editor/menu-bar.tsx"],
+  "default_visible": true,
+  "status": "implemented",
+  "geometry": { "h": 48, "pad_x": 12, "raw": "studio-panel ... flex h-12 ... px-3", "source": "features/editor/navbar.tsx:331" },
+  "state": { "grid_columns": "320px 1fr 320px", "large_screen_grid": "1fr 1fr 1fr" },
+  "commands": ["UNDO", "REDO", "SET_WORKSPACE"],
+  "tree": {
+    "id": "navbar_root", "kind": "container", "role": "header",
+    "classes": ["studio-panel", "pointer-events-none", "relative", "z-[200]", "flex", "h-12", "px-3"],
+    "geometry": { "h": 48, "pad_x": 12, "raw": "flex h-12 px-3" },
+    "children": [
+      {
+        "id": "navbar_left", "kind": "row", "geometry": { "gap": 8 },
+        "children": [
+          { "id": "logo", "kind": "container", "geometry": { "w": 32, "h": 40 }, "notes": "Octavius mark" },
+          { "id": "title", "kind": "text", "text": "Octavius Studio", "classes": ["text-[14px]", "font-semibold"], "notes": "14px, font-semibold" },
+          { "id": "history", "kind": "row", "geometry": { "gap": 8 }, "notes": "undo/redo visible only at >=2xl", "children": [
+            { "id": "undo", "kind": "button", "icon": "Undo2", "icon_size_px": 16, "geometry": { "w": 36, "h": 36 }, "actions": ["UNDO"] },
+            { "id": "redo", "kind": "button", "icon": "Redo2", "icon_size_px": 16, "geometry": { "w": 36, "h": 36 }, "actions": ["REDO"] }
+          ] }
+        ]
+      },
+      {
+        "id": "navbar_center", "kind": "row", "geometry": { "gap": 8 },
+        "children": [
+          { "id": "menu_bar", "kind": "menu", "spec": "menu-bar", "notes": "9 headers File Edit Clip Sequence Markers Graphics and Titles View Window Help" },
+          { "id": "menu_divider", "kind": "separator", "geometry": { "w": 1, "h": 20 }, "classes": ["mx-2"] },
+          { "id": "workspace_pills", "kind": "row", "geometry": { "gap": 8 }, "children": [
+            { "id": "pill_edit", "kind": "button", "label": "Edit", "icon": "Pencil", "icon_size_px": 14, "state": { "default_selected": true }, "classes": ["text-[12px]", "px-3", "py-1.5", "rounded-md"] },
+            { "id": "pill_agenting", "kind": "button", "label": "Agenting", "icon": "Sparkles", "icon_size_px": 14, "classes": ["text-[12px]", "px-3", "py-1.5", "rounded-md"] },
+            { "id": "pill_color", "kind": "button", "label": "Color", "icon": "Palette", "icon_size_px": 14, "classes": ["text-[12px]", "px-3", "py-1.5", "rounded-md"] },
+            { "id": "pill_audio", "kind": "button", "label": "Audio", "icon": "AudioWaveform", "icon_size_px": 14, "classes": ["text-[12px]", "px-3", "py-1.5", "rounded-md"] }
+          ] }
+        ]
+      },
+      {
+        "id": "navbar_right", "kind": "row", "geometry": { "gap": 10 },
+        "children": [
+          { "id": "vcs_cluster", "kind": "row", "notes": "branch / version / dirty / Save Version / History", "state": { "hidden": true } },
+          { "id": "agent_x", "kind": "button", "label": "Agent X", "geometry": { "h": 32 }, "classes": ["text-[12px]"], "actions": ["TOGGLE_AI_CHAT"] },
+          { "id": "export", "kind": "button", "label": "Export", "geometry": { "h": 32, "pad_x": 16 }, "classes": ["bg-[#A78BFA]", "text-[#1B1430]", "text-[13px]"], "colors": { "bg": "#A78BFA", "text": "#1B1430" }, "actions": ["OPEN_EXPORT_POPOVER"], "notes": "popover items MP4 / JSON" }
+        ]
+      }
+    ]
+  },
+  "acceptance": [
+    { "kind": "pixel", "expected": "root height 48px, px-3 = 12px" },
+    { "kind": "text", "expected": "Export (never Download)" },
+    { "kind": "order", "expected": "workspace pills Edit, Agenting, Color, Audio" }
+  ],
+  "notes": ["Golden screenshot shows the stale 'Download' label; current source says 'Export'."]
+}

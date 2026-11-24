@@ -1,0 +1,146 @@
+{
+  "id": "subtitle",
+  "name": "Subtitle panel",
+  "domain": "subtitle",
+  "description": "Subtitle tab with Edit / Animations / Presets, stacked edit sections, review list, per-word effects and DOM mini-preview.",
+  "source_files": [
+    "features/editor/panels/subtitle-panel.tsx",
+    "features/editor/panels/subtitle-edit-panel.tsx",
+    "features/editor/panels/caption-preview.tsx",
+    "features/editor/panels/caption-review-panel.tsx",
+    "features/editor/panels/components/caption-settings-section.tsx",
+    "features/editor/panels/components/caption-colors-section.tsx"
+  ],
+  "default_visible": false,
+  "status": "implemented",
+  "geometry": {
+    "raw": "flex flex-col h-full min-h-0 overflow-hidden",
+    "source": "features/editor/panels/subtitle-panel.tsx"
+  },
+  "tabs": [
+    {
+      "id": "edit",
+      "label": "Edit",
+      "default_selected": true
+    },
+    {
+      "id": "animations",
+      "label": "Animations",
+      "default_selected": false
+    },
+    {
+      "id": "presets",
+      "label": "Presets",
+      "default_selected": false
+    }
+  ],
+  "state": {
+    "edit_sections": 8
+  },
+  "commands": [
+    "UPDATE_CLIP",
+    "SET_SELECTION",
+    "SET_PLAYHEAD"
+  ],
+  "tree": {
+    "id": "subtitle_root",
+    "kind": "column",
+    "role": "panel",
+    "children": [
+      {
+        "id": "subtitle_tabs",
+        "kind": "tab",
+        "notes": "Edit / Animations / Presets"
+      },
+      {
+        "id": "subtitle_empty",
+        "kind": "column",
+        "role": "empty_state",
+        "children": [
+          {
+            "id": "subtitle_empty_icon",
+            "kind": "icon",
+            "icon": "Captions",
+            "icon_size_px": 16
+          },
+          {
+            "id": "subtitle_empty_text",
+            "kind": "text",
+            "text": "Select a caption clip"
+          }
+        ]
+      },
+      {
+        "id": "subtitle_text_area",
+        "kind": "textarea",
+        "classes": [
+          "text-[11px]"
+        ],
+        "geometry": {
+          "min_h": 84,
+          "max_h": 180
+        },
+        "notes": "11px font, 16px line-height"
+      },
+      {
+        "id": "subtitle-word-map",
+        "kind": "row",
+        "role": "word_effects",
+        "notes": "word/shift/line selection, Escape clears; per-word color/scale/effect"
+      },
+      {
+        "id": "subtitle_settings",
+        "kind": "collapsible",
+        "label": "Caption Settings",
+        "state": {
+          "default_open": true
+        },
+        "children": [
+          {
+            "id": "box_opacity",
+            "kind": "slider",
+            "label": "Box Opacity",
+            "min": 0,
+            "max": 100,
+            "value": 80,
+            "notes": "documents 0.8 vs 1 discrepancy between DOM preview and native render"
+          }
+        ]
+      },
+      {
+        "id": "subtitle_colors",
+        "kind": "collapsible",
+        "label": "Caption Colors",
+        "state": {
+          "default_open": true
+        }
+      },
+      {
+        "id": "subtitle_review",
+        "kind": "list",
+        "role": "review_list",
+        "notes": "caption rows with in/out timecode and edit action"
+      },
+      {
+        "id": "subtitle_mini_preview",
+        "kind": "container",
+        "role": "dom_preview",
+        "notes": "calculateTextStyles(details); mini thumbnail only; native render is authoritative"
+      }
+    ]
+  },
+  "acceptance": [
+    {
+      "kind": "order",
+      "expected": "Edit, Animations, Presets"
+    },
+    {
+      "kind": "behavior",
+      "expected": "per-word selection uses word/shift/line/Escape semantics"
+    },
+    {
+      "kind": "state",
+      "expected": "default caption box opacity 0.8"
+    }
+  ]
+}

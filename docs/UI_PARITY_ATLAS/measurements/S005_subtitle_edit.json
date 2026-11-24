@@ -1,0 +1,183 @@
+{
+  "scenario": "subtitle_tab",
+  "outName": "S005_subtitle_edit",
+  "viewport": "1600x900",
+  "inject": {
+    "clips": 5,
+    "ids": {
+      "v1": "clip_h3b2fjgg",
+      "v2": "clip_39unw8fs",
+      "a1": "clip_u5u859rc",
+      "t1": "clip_kp7bj9q7",
+      "c1": "cap_55eywkfw"
+    }
+  },
+  "actResult": {
+    "clicked": true
+  },
+  "dom": {
+    "url": "http://127.0.0.1:3000/",
+    "panels": {
+      "left-sidebar": {
+        "x": 0,
+        "y": 56,
+        "w": 396,
+        "h": 844
+      },
+      "sourceMonitor": {
+        "x": 0,
+        "y": 56,
+        "w": 396,
+        "h": 486.2
+      },
+      "projectPanel": {
+        "x": 0,
+        "y": 558.2,
+        "w": 396,
+        "h": 337.8
+      },
+      "center-area": {
+        "x": 404,
+        "y": 56,
+        "w": 871.2,
+        "h": 844
+      },
+      "center-top": {
+        "x": 404,
+        "y": 56,
+        "w": 871.2,
+        "h": 496.8
+      },
+      "preview": {
+        "x": 404,
+        "y": 56,
+        "w": 604.2,
+        "h": 496.8
+      },
+      "keyframePanel": {
+        "x": 1016.2,
+        "y": 56,
+        "w": 259,
+        "h": 496.8
+      },
+      "timeline": {
+        "x": 404,
+        "y": 568.8,
+        "w": 871.2,
+        "h": 331.2
+      },
+      "effect-controls": {
+        "x": 1283.2,
+        "y": 56,
+        "w": 316.8,
+        "h": 844
+      }
+    },
+    "tabs": [
+      {
+        "t": "Transitions",
+        "r": {
+          "x": 1022.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "true"
+      },
+      {
+        "t": "Keyframes",
+        "r": {
+          "x": 1105.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Curve",
+        "r": {
+          "x": 1188.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Effect Controls",
+        "r": {
+          "x": 1287.2,
+          "y": 59,
+          "w": 89.1,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Text",
+        "r": {
+          "x": 1376.3,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Subtitle",
+        "r": {
+          "x": 1449.5,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "true"
+      },
+      {
+        "t": "Recording",
+        "r": {
+          "x": 1522.8,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Edit",
+        "r": {
+          "x": 1295.2,
+          "y": 103,
+          "w": 54,
+          "h": 36
+        },
+        "sel": "true"
+      },
+      {
+        "t": "Animations",
+        "r": {
+          "x": 1349.2,
+          "y": 103,
+          "w": 92.9,
+          "h": 36
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Presets",
+        "r": {
+          "x": 1442.1,
+          "y": 103,
+          "w": 73.5,
+          "h": 36
+        },
+        "sel": "false"
+      }
+    ],
+    "buttons": 131,
+    "inputs": 8,
+    "scrollHeight": 900
+  },
+  "capturedAt": "2026-11-23T23:23:05.312Z"
+}

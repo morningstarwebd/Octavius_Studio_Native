@@ -1,0 +1,13 @@
+$ cargo test <filter> -- --nocapture
+# navbar constants, workspace pills, window menu, export label
+test ui::navbar::tests::export_label_is_export_never_download ... ok
+test ui::navbar::tests::navbar_constants_match_spec ... ok
+test ui::navbar::tests::window_menu_order_matches_spec ... ok
+test ui::navbar::tests::workspace_pills_order_matches_react ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 69 filtered out; finished in 0.00s
+EXIT=0
+
+# mutation evidence (navbar/panels constant): see PARITY_LEDGER.md R02/R03/R05/R07/R09 rows.
+# "EditX" for WORKSPACE_PILLS[0] reddens workspace_pills_order_matches_react;
+# "Source: No clip chosen" for SOURCE_MONITOR reddens constants_match_reference_copy.
+# Both restored GREEN.

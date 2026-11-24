@@ -1,0 +1,23 @@
+﻿{
+  "overlay": {
+    "x": 0,
+    "y": 0,
+    "w": 1600,
+    "h": 900,
+    "z": "10060"
+  },
+  "children": [
+    {
+      "cls": "bg-popover border border-border rounded-lg shadow-2xl w-[420px] max-h-[70vh] flex flex-col",
+      "rect": {
+        "x": 590,
+        "y": 297.5,
+        "w": 420,
+        "h": 305,
+        "z": "auto"
+      },
+      "text": "Keyboard Shortcuts Show keyboard shortcuts Alt+Ctrl+K Exit fullscreen panel Esc Find clips Ctrl+F Redo Ctrl+Shift+Z Redo (Ctrl+Y) Ctrl+Y Undo Ctrl+Z Close",
+      "children": 3
+    }
+  ]
+}

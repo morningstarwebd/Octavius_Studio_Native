@@ -1,0 +1,29 @@
+﻿{
+  "MENU": "Clip",
+  "SUB": "Label",
+  "menus": [
+    {
+      "rect": {
+        "x": 421.9,
+        "y": 39.3,
+        "w": 260,
+        "h": 297,
+        "z": "10000"
+      },
+      "text": "Unlink Ctrl+Shift+L Link Ctrl+L Speed/DurationΓÇª Ctrl+R NestΓÇª Enable Label Aqua Blue Cyan Green Magenta Olive Orange Purple Red Rose Sky Blue Tan Yellow None Rotoscope SubjectΓÇª Add TrackΓÇª",
+      "rows": [
+        "Unlink Ctrl+Shift+L",
+        "Link Ctrl+L",
+        "",
+        "Speed/DurationΓÇª Ctrl+R",
+        "",
+        "NestΓÇª",
+        "",
+        "Enable",
+        "Label Aqua Blue Cyan Green Magenta Olive Orange Purple Red Rose Sky Bl",
+        "Rotoscope SubjectΓÇª",
+        "Add TrackΓÇª"
+      ]
+    }
+  ]
+}

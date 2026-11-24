@@ -1,0 +1,24 @@
+$ cargo test <filter> -- --nocapture
+# ruler ticks, playhead, labels
+test timeline_view::tests::every_tool_has_a_stable_id_and_glyph ... ok
+test timeline_view::tests::playhead_tracks_time ... ok
+test timeline_view::tests::ruler_labels_are_hh_mm_ss_ff ... ok
+test timeline_view::tests::ticks_are_ten_seconds_apart ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 69 filtered out; finished in 0.00s
+EXIT=0
+
+# mutation (constant owner): PX_PER_SECOND 10.0 -> 9.0
+$ cargo test geometry::tests::timeline_constants_match_react_source -- --nocapture
+test geometry::tests::timeline_constants_match_react_source ... FAILED
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 72 filtered out; finished in 0.00s
+EXIT=101
+
+# restored: 9.0 -> 10.0
+$ cargo test geometry::tests::timeline_constants_match_react_source -- --nocapture
+test geometry::tests::timeline_constants_match_react_source ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 72 filtered out; finished in 0.00s
+EXIT=0
+
+# guard discriminates: RED when broken, GREEN when restored.

@@ -1,0 +1,45 @@
+{
+  "panel": {
+    "x": 404,
+    "y": 56,
+    "w": 871.2,
+    "h": 844
+  },
+  "tabs": [
+    {
+      "t": "Transitions",
+      "rect": {
+        "x": 1022.2,
+        "y": 59,
+        "w": 81,
+        "h": 29
+      },
+      "state": "inactive"
+    },
+    {
+      "t": "Keyframes",
+      "rect": {
+        "x": 1105.2,
+        "y": 59,
+        "w": 81,
+        "h": 29
+      },
+      "state": "active"
+    },
+    {
+      "t": "Curve",
+      "rect": {
+        "x": 1188.2,
+        "y": 59,
+        "w": 81,
+        "h": 29
+      },
+      "state": "inactive"
+    }
+  ],
+  "active": [
+    "Keyframes"
+  ],
+  "textLen": 593,
+  "text": "Program Monitor\nPreview is available in the desktop app\n00:00:02:15 / 00:01:31:15\nFit\nFill\n1:1\nPerf\nBalanced\nQuality\nFull\n85%\nTransitions\nKeyframes\nCurve\ntest-video-2.mp4\nANIMATION TRACKS\n0 animated\nMOTION\nPosition X\n—\nPosition Y\n—\nScale\n—\nRotation\n—\nAnchor X\n—\nAnchor Y\n—\nOpacity\n—\n\nNo keyframes yet. Toggle a stopwatch in the Inspector, or pick a property above and press the plus button.\n\nSELECTED KEYFRAME\nAUTO\n\nSelect a property track, then a keyframe, to edit it here.\n\nTIMELINE\n[\n]\n00:00:02:15\n00:00:02:15\nT1\nV1\nA1\nS\nM\ntest-audio.wav\nCaption 1\nTitle Text\ntest-video-2.mp4\ntest-video.mp4"
+}

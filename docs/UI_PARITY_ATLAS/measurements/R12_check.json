@@ -1,0 +1,49 @@
+{
+  "element_id": "R12",
+  "class": "Placeholder",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S001_base.png",
+    "measurement": "measurements/S001_base.json",
+    "react_sources": [
+      "apps/editor-ui/src/features/editor/panels/effect-controls/effect-controls-inner.tsx",
+      "apps/editor-ui/src/features/editor/panels/effect-controls/sections/motion-section.tsx",
+      "apps/editor-ui/src/features/editor/panels/effect-controls/sections/time-opacity-section.tsx",
+      "apps/editor-ui/src/features/editor/panels/effect-controls/sections/adjustments-crop-section.tsx",
+      "apps/editor-ui/src/features/editor/panels/effect-controls/sections/applied-effects-section.tsx",
+      "apps/editor-ui/src/features/editor/control-item/common/mask-editor.tsx:191-281",
+      "apps/editor-ui/src/features/editor/panels/components/clip-info-section.tsx"
+    ],
+    "injection": "tools/react_capture.mjs:55-74"
+  },
+  "selected_clip": {
+    "name": "test-video.mp4",
+    "type": "VIDEO",
+    "scale": 0.85,
+    "anchorX": 0.5,
+    "anchorY": 0.5,
+    "opacity": 1.0,
+    "applied_effects": ["lumetri-color", "gaussian-blur", "crop"]
+  },
+  "section_order_exact": ["MOTION", "OPACITY", "ADJUSTMENTS", "AUDIO", "CROP", "APPLIED EFFECTS (3)", "CLIP INFO"],
+  "motion_rows_exact": ["Position X", "Position Y", "Scale", "Rotation", "Anchor X", "Anchor Y"],
+  "opacity_mask_block": ["Mask", "Blend Mode: Normal", "Masks (0)", "No masks. Use the buttons above, or draw one on the preview.", "TIME REMAPPING (collapsed)"],
+  "gpui_defects": [
+    "extra COLOR section on a video clip",
+    "Anchor Point instead of Anchor X / Anchor Y",
+    "missing Mask / Blend Mode / Masks (0) / helper text",
+    "wrong Time Remapping + phantom Advanced rows",
+    "Adjustments rows wrong (Exposure/Highlights/Shadows instead of Blur/Brightness/Contrast/Saturation)",
+    "Applied Effects lacked (3) count and BYPASS label",
+    "Clip Info open with FPS/Resolution instead of closed with Type/Timeline In/Timeline Out"
+  ],
+  "classification": "Placeholder",
+  "native_only": false,
+  "approximations": [
+    "Lucide icons rendered as text glyphs (fx, Layers, Circle, Square, Pen, Sparkles, Zap)",
+    "verify fixture uses splits [0,55,45] so the 316.8px panel overflows the 1539px client; right edge is cut in the capture",
+    "pixel parity is indicative triage only, not proof of <=1px geometry"
+  ],
+  "checked_at": "2026-11-24"
+}

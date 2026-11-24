@@ -1,0 +1,29 @@
+{
+  "element_id": "R28",
+  "class": "Placeholder",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S003_media_effects.png",
+    "react_sources": [
+      "apps/editor-ui/src/features/editor/panels/effects-tab/part_02.tsx:397-465",
+      "apps/editor-ui/src/features/editor/data/video-effects/constants.ts:3-9"
+    ],
+    "count_script": "verify/count_effects.py"
+  },
+  "tab_rail_exact": [["Effects", 122], ["Audio", 32], ["Transitions", 112]],
+  "group_count": 21,
+  "adjust_rows_exact": ["Extract [Rust]", "Levels [Rust]", "Lighting Effects [Rust]", "ProcAmp [Rust]"],
+  "gpui_defects": [
+    "old placeholder had 8 wrong groups instead of 21 React categories",
+    "no tab rail with counts, no search field, no footer hint"
+  ],
+  "classification": "Placeholder",
+  "native_only": false,
+  "approximations": [
+    "only the ADJUST group rows are enumerated; other 20 groups show headers/counts only",
+    "per-effect icons and custom effect panels are native-only / Deferred",
+    "pixel parity is indicative triage only"
+  ],
+  "checked_at": "2026-11-24"
+}

@@ -1,0 +1,25 @@
+{
+  "panel": {
+    "x": 1283.2,
+    "y": 56,
+    "w": 316.8,
+    "h": 844,
+    "z": "auto"
+  },
+  "active": [
+    "Subtitle",
+    "Edit"
+  ],
+  "textLen": 317,
+  "text": "Effect Controls\nText\nSubtitle\nRecording\nEdit\nAnimations\nPresets\nCaption 1\nSUBTITLE\nEdit\nCaption Preview\nText Box\n43 characters\nFont\nInter\nWeight\n400\nFace\nRegular\nSize\npx\nTransform\nLayout\nMode\nStraight\nBreak\nFormat\nStyle\nDecor\nAlign\nCase\nAs Typed\nColors\nFill\nGradient\nBackground\nSpacing\nEffects\nText Shadow\nGlow\nStroke",
+  "ctl": {
+    "sliders": 1,
+    "inputs": 2,
+    "buttons": 37,
+    "switches": 5,
+    "selects": 1,
+    "headings": [
+      "SUBTITLE"
+    ]
+  }
+}

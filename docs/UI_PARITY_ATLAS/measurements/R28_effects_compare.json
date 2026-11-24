@@ -1,0 +1,38 @@
+{
+  "surface": "R28_effects",
+  "react_rect": [
+    0,
+    560,
+    396,
+    340
+  ],
+  "gpui_rect": [
+    10,
+    690,
+    475,
+    154
+  ],
+  "gpui_crop_resampled": true,
+  "alignment_note": "manual landmark match of the same logical surface; GPUI is window-client capture at different scale, so MAE is indicative only",
+  "metrics": {
+    "mae_0_255": 12.136,
+    "indicative_pixel_parity_percent": 95.24,
+    "dominant_color_react": [
+      26.9,
+      26.6,
+      32.7
+    ],
+    "dominant_color_gpui": [
+      30.8,
+      30.4,
+      37.8
+    ],
+    "dominant_color_delta": 4.28
+  },
+  "evidence": {
+    "blend": "captures/superimpose/R28_effects_blend.png",
+    "diff": "captures/diffmaps/R28_effects_diff.png",
+    "react_crop": "captures/superimpose/R28_effects_react_crop.png",
+    "gpui_crop": "captures/superimpose/R28_effects_gpui_crop.png"
+  }
+}

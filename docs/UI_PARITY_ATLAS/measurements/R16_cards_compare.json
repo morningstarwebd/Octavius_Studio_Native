@@ -1,0 +1,38 @@
+{
+  "surface": "R16_cards",
+  "react_rect": [
+    1290,
+    155,
+    285,
+    220
+  ],
+  "gpui_rect": [
+    1095,
+    210,
+    425,
+    220
+  ],
+  "gpui_crop_resampled": true,
+  "alignment_note": "manual landmark match of the same logical surface; GPUI is window-client capture at different scale, so MAE is indicative only",
+  "metrics": {
+    "mae_0_255": 13.239,
+    "indicative_pixel_parity_percent": 94.81,
+    "dominant_color_react": [
+      26.0,
+      26.1,
+      29.6
+    ],
+    "dominant_color_gpui": [
+      21.7,
+      22.3,
+      23.7
+    ],
+    "dominant_color_delta": 4.67
+  },
+  "evidence": {
+    "blend": "captures/superimpose/R16_cards_blend.png",
+    "diff": "captures/diffmaps/R16_cards_diff.png",
+    "react_crop": "captures/superimpose/R16_cards_react_crop.png",
+    "gpui_crop": "captures/superimpose/R16_cards_gpui_crop.png"
+  }
+}

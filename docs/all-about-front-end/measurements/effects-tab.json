@@ -1,0 +1,21 @@
+﻿{
+  "tab": {
+    "x": 198,
+    "y": 558.2,
+    "w": 198,
+    "h": 34.5
+  },
+  "text": "Media Effects EFFECTS 122 AUDIO 32 TRANSITIONS 112 ADJUST 4 Extract [Rust] Apply Levels [Rust] Apply Lighting Effects [Rust] Apply ProcAmp [Rust] Apply BLUR & SHARPEN 10 Camera Blur [Rust] Apply Directional Blur [Rust] Apply Gaussian Blur [Rust] Apply Sharpen [Rust] Apply Unsharp Mask [Rust] Apply Bokeh Blur [Rust] Apply Channel Blur [Rust] Apply Compound Blur [Rust] Apply Focus Blur [Rust] Apply Median [Rust] Apply COLOR CORRECTION 9 ASC CDL [Rust] Apply Brightness [Rust] Apply Contrast [Rust] Apply Saturation [Rust] Apply Brightness & Contrast [Rust] Apply Color Balance [Rust] Apply Lumetri Color [Rust] Apply Tint [Rust] Apply Vignette [Rust] Apply CHANNEL 1 DISTORT 9 FILM IMPACT ESSENTIAL FX 7 FILM IMPACT LIGHTS & BLURS FX 9 FILM IMPACT MOTION FX 1 STYLIZE 15 TRANSFORM 13 PERSPECTIVE 3 TIME 2 GENERATE 8 KEYING 5 LIGHTS & GLOWS 9 NOISE & GRAIN 1 IMAGE CONTROL 8 UTILITY 8 Double-click t",
+  "searchInputs": [
+    {
+      "rect": {
+        "x": 8,
+        "y": 631.7,
+        "w": 380,
+        "h": 24
+      },
+      "placeholder": "Search effectsΓÇª"
+    }
+  ],
+  "cards": []
+}

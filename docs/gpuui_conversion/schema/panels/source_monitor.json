@@ -1,0 +1,74 @@
+{
+  "id": "source_monitor",
+  "name": "Source Monitor",
+  "domain": "edit",
+  "description": "Independent source monitor with frame-based scrubber and In/Out transport. Default empty state is authoritative.",
+  "source_files": ["features/editor/panels/source-control-panel.tsx"],
+  "default_visible": true,
+  "status": "implemented",
+  "geometry": { "raw": "studio-panel flex flex-col h-full overflow-hidden", "source": "features/editor/panels/source-control-panel.tsx:626" },
+  "tree": {
+    "id": "source_root", "kind": "column", "role": "panel",
+    "classes": ["studio-panel", "flex", "flex-col", "h-full", "overflow-hidden"],
+    "children": [
+      {
+        "id": "source_header", "kind": "row", "role": "header",
+        "classes": ["flex", "items-center", "justify-between", "px-3", "py-1.5", "border-b"],
+        "geometry": { "pad_x": 12, "pad_y": 6, "raw": "px-3 py-1.5 border-b border-white/[0.04]" },
+        "children": [
+          { "id": "source_title", "kind": "text", "text": "Source: No clip selected", "classes": ["text-[11px]", "font-medium", "normal-case"] }
+        ]
+      },
+      {
+        "id": "source_media", "kind": "container", "role": "media_drop_zone",
+        "classes": ["relative", "flex-1", "bg-black/55", "flex", "items-center", "justify-center", "min-h-[120px]", "px-3", "py-3"],
+        "geometry": { "min_h": 120, "pad_x": 12, "pad_y": 12 },
+        "notes": "data-media-drop-zone=source; drop highlights with ring-2 ring-blue-400/50",
+        "children": [
+          { "id": "source_empty_icon", "kind": "icon", "icon": "Film", "icon_size_px": 32, "colors": { "opacity": "0.25" }, "state": { "hidden": false } },
+          { "id": "source_empty_text", "kind": "text", "text": "Select a media asset to open in Source", "classes": ["text-[10px]"], "colors": { "text": "#9999A6" } }
+        ]
+      },
+      {
+        "id": "source_timecode", "kind": "column", "role": "timecode_block",
+        "classes": ["px-3", "py-1.5", "border-t"], "geometry": { "pad_x": 12, "pad_y": 6 },
+        "children": [
+          { "id": "source_tc_grid", "kind": "grid", "classes": ["grid-cols-[1fr_auto_1fr]", "gap-2", "mb-1"], "geometry": { "gap": 8 }, "children": [
+            { "id": "source_tc_in", "kind": "text", "text": "--:--:--:--", "classes": ["text-[10px]"] },
+            { "id": "source_tc_center", "kind": "text", "text": "--:--:--:--", "classes": ["text-[16px]"] },
+            { "id": "source_tc_out", "kind": "text", "text": "--:--:--:--", "classes": ["text-[10px]"] }
+          ] },
+          { "id": "source_scrubber", "kind": "slider", "classes": ["relative", "h-6", "bg-[#18181D]", "rounded-full"], "geometry": { "h": 24 }, "notes": "ticks + playhead bar" },
+          { "id": "source_frame_row", "kind": "row", "classes": ["flex", "justify-between", "mt-0.5"], "children": [
+            { "id": "source_frame_start", "kind": "text", "text": "0", "classes": ["text-[9px]"] },
+            { "id": "source_frame_center", "kind": "text", "text": "Frame -- / --", "classes": ["text-[9px]"] },
+            { "id": "source_frame_end", "kind": "text", "text": "--", "classes": ["text-[9px]"] }
+          ] }
+        ]
+      },
+      {
+        "id": "source_transport", "kind": "row", "role": "toolbar",
+        "classes": ["flex", "justify-center", "gap-1", "px-2", "py-1.5", "border-t"],
+        "geometry": { "gap": 4, "pad_x": 8, "pad_y": 6 },
+        "children": [
+          { "id": "src_in", "kind": "button", "label": "[", "geometry": { "w": 28, "h": 28 }, "actions": ["SET_MARK_IN"] },
+          { "id": "src_prev", "kind": "button", "icon": "SkipBack", "geometry": { "w": 28, "h": 28 }, "actions": ["STEP_BACK"] },
+          { "id": "src_play", "kind": "button", "icon": "Play", "geometry": { "w": 28, "h": 28 }, "actions": ["SET_PLAYING"] },
+          { "id": "src_next", "kind": "button", "icon": "SkipForward", "geometry": { "w": 28, "h": 28 }, "actions": ["STEP_FORWARD"] },
+          { "id": "src_out", "kind": "button", "label": "]", "geometry": { "w": 28, "h": 28 }, "actions": ["SET_MARK_OUT"] },
+          { "id": "src_sep", "kind": "separator", "geometry": { "w": 1, "h": 16 } },
+          { "id": "src_volume", "kind": "button", "icon": "Volume2", "icon_size_px": 24, "geometry": { "w": 24, "h": 24 } },
+          { "id": "src_video", "kind": "button", "icon": "Video", "icon_size_px": 24, "geometry": { "w": 24, "h": 24 } },
+          { "id": "src_mute", "kind": "button", "icon": "VolumeX", "icon_size_px": 24, "geometry": { "w": 24, "h": 24 } }
+        ]
+      }
+    ]
+  },
+  "commands": ["SET_MARK_IN", "SET_MARK_OUT", "SET_PLAYING", "SET_PLAYHEAD", "SET_UPLOAD_MODAL"],
+  "acceptance": [
+    { "kind": "text", "expected": "Source: No clip selected" },
+    { "kind": "text", "expected": "Select a media asset to open in Source" },
+    { "kind": "text", "expected": "--:--:--:-- in all three timecode slots; Frame -- / --" },
+    { "kind": "pixel", "expected": "transport buttons 28x28; scrubber 24px; media min-height 120px" }
+  ]
+}

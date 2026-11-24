@@ -1,0 +1,38 @@
+{
+  "surface": "R06_shortcuts",
+  "react_rect": [
+    590,
+    298,
+    420,
+    305
+  ],
+  "gpui_rect": [
+    713,
+    375,
+    520,
+    375
+  ],
+  "gpui_crop_resampled": true,
+  "alignment_note": "manual landmark match of the same logical surface; GPUI is window-client capture at different scale, so MAE is indicative only",
+  "metrics": {
+    "mae_0_255": 9.866,
+    "indicative_pixel_parity_percent": 96.13,
+    "dominant_color_react": [
+      37.4,
+      37.1,
+      45.5
+    ],
+    "dominant_color_gpui": [
+      34.2,
+      34.2,
+      41.0
+    ],
+    "dominant_color_delta": 3.53
+  },
+  "evidence": {
+    "blend": "captures/superimpose/R06_shortcuts_blend.png",
+    "diff": "captures/diffmaps/R06_shortcuts_diff.png",
+    "react_crop": "captures/superimpose/R06_shortcuts_react_crop.png",
+    "gpui_crop": "captures/superimpose/R06_shortcuts_gpui_crop.png"
+  }
+}

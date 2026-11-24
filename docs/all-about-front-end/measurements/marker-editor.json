@@ -1,0 +1,140 @@
+﻿{
+  "pins": 1,
+  "pin": {
+    "x": 583,
+    "y": 692.8,
+    "w": 10,
+    "h": 20,
+    "z": "auto",
+    "pos": "static"
+  },
+  "pinHolder": {
+    "x": 583,
+    "y": 692.8,
+    "w": 10,
+    "h": 20,
+    "z": "30",
+    "pos": "absolute"
+  },
+  "dialog": {
+    "x": 630,
+    "y": 239.3,
+    "w": 340,
+    "h": 421.5,
+    "z": "auto",
+    "pos": "static"
+  },
+  "dialogText": "Edit Marker Position: 0ms LABEL COLOR NOTES Delete Cancel Save",
+  "swatches": [
+    {
+      "rect": {
+        "x": 649.8,
+        "y": 427.4,
+        "w": 26.8,
+        "h": 30.8,
+        "z": "auto",
+        "pos": "relative"
+      },
+      "title": "Red"
+    },
+    {
+      "rect": {
+        "x": 681.4,
+        "y": 428.8,
+        "w": 24.4,
+        "h": 28,
+        "z": "auto",
+        "pos": "relative"
+      },
+      "title": "Orange"
+    },
+    {
+      "rect": {
+        "x": 711.8,
+        "y": 428.8,
+        "w": 24.4,
+        "h": 28,
+        "z": "auto",
+        "pos": "relative"
+      },
+      "title": "Yellow"
+    },
+    {
+      "rect": {
+        "x": 742.2,
+        "y": 428.8,
+        "w": 24.4,
+        "h": 28,
+        "z": "auto",
+        "pos": "relative"
+      },
+      "title": "Green"
+    },
+    {
+      "rect": {
+        "x": 772.6,
+        "y": 428.8,
+        "w": 24.4,
+        "h": 28,
+        "z": "auto",
+        "pos": "relative"
+      },
+      "title": "Teal"
+    },
+    {
+      "rect": {
+        "x": 803,
+        "y": 428.8,
+        "w": 24.4,
+        "h": 28,
+        "z": "auto",
+        "pos": "relative"
+      },
+      "title": "Blue"
+    },
+    {
+      "rect": {
+        "x": 833.4,
+        "y": 428.8,
+        "w": 24.4,
+        "h": 28,
+        "z": "auto",
+        "pos": "relative"
+      },
+      "title": "Purple"
+    },
+    {
+      "rect": {
+        "x": 863.8,
+        "y": 428.8,
+        "w": 24.4,
+        "h": 28,
+        "z": "auto",
+        "pos": "relative"
+      },
+      "title": "Pink"
+    },
+    {
+      "rect": {
+        "x": 894.2,
+        "y": 428.8,
+        "w": 24.4,
+        "h": 28,
+        "z": "auto",
+        "pos": "relative"
+      },
+      "title": "Gray"
+    },
+    {
+      "rect": {
+        "x": 924.6,
+        "y": 428.8,
+        "w": 24.4,
+        "h": 28,
+        "z": "auto",
+        "pos": "relative"
+      },
+      "title": "Mint"
+    }
+  ]
+}

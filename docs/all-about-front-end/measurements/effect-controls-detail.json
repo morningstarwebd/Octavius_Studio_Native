@@ -1,0 +1,651 @@
+﻿{
+  "panel": {
+    "x": 1283.2,
+    "y": 56,
+    "w": 316.8,
+    "h": 844,
+    "z": "auto"
+  },
+  "sections": [
+    {
+      "text": "TEXT",
+      "rect": {
+        "x": 1548.9,
+        "y": 106,
+        "w": 37.1,
+        "h": 18,
+        "z": "auto"
+      }
+    },
+    {
+      "text": "MOTION",
+      "rect": {
+        "x": 1317.2,
+        "y": 141,
+        "w": 266.8,
+        "h": 12,
+        "z": "auto"
+      }
+    },
+    {
+      "text": "OPACITY",
+      "rect": {
+        "x": 1317.2,
+        "y": 394,
+        "w": 266.8,
+        "h": 12,
+        "z": "auto"
+      }
+    },
+    {
+      "text": "CLIP INFO",
+      "rect": {
+        "x": 1317.2,
+        "y": 467,
+        "w": 266.8,
+        "h": 12,
+        "z": "auto"
+      }
+    }
+  ],
+  "rows": [
+    {
+      "text": "Text TEXT",
+      "rect": {
+        "x": 1291.2,
+        "y": 100,
+        "w": 300.8,
+        "h": 31,
+        "z": "auto"
+      },
+      "cls": "flex items-center justify-between px-1.5 py-1.5 border-b border-border/35 shrink-0 min-w-0"
+    },
+    {
+      "text": "Position X px",
+      "rect": {
+        "x": 1291.2,
+        "y": 163,
+        "w": 300.8,
+        "h": 36,
+        "z": "auto"
+      },
+      "cls": "flex items-center gap-1.5 px-2 py-1 hover:bg-[rgba(255,255,255,0.025)] rounded-md group tr"
+    },
+    {
+      "text": "Position Y px",
+      "rect": {
+        "x": 1291.2,
+        "y": 199,
+        "w": 300.8,
+        "h": 36,
+        "z": "auto"
+      },
+      "cls": "flex items-center gap-1.5 px-2 py-1 hover:bg-[rgba(255,255,255,0.025)] rounded-md group tr"
+    },
+    {
+      "text": "Scale %",
+      "rect": {
+        "x": 1291.2,
+        "y": 235,
+        "w": 300.8,
+        "h": 36,
+        "z": "auto"
+      },
+      "cls": "flex items-center gap-1.5 px-2 py-1 hover:bg-[rgba(255,255,255,0.025)] rounded-md group tr"
+    },
+    {
+      "text": "Rotation ┬░",
+      "rect": {
+        "x": 1291.2,
+        "y": 271,
+        "w": 300.8,
+        "h": 36,
+        "z": "auto"
+      },
+      "cls": "flex items-center gap-1.5 px-2 py-1 hover:bg-[rgba(255,255,255,0.025)] rounded-md group tr"
+    },
+    {
+      "text": "Anchor X %",
+      "rect": {
+        "x": 1291.2,
+        "y": 307,
+        "w": 300.8,
+        "h": 36,
+        "z": "auto"
+      },
+      "cls": "flex items-center gap-1.5 px-2 py-1 hover:bg-[rgba(255,255,255,0.025)] rounded-md group tr"
+    },
+    {
+      "text": "Anchor Y %",
+      "rect": {
+        "x": 1291.2,
+        "y": 343,
+        "w": 300.8,
+        "h": 36,
+        "z": "auto"
+      },
+      "cls": "flex items-center gap-1.5 px-2 py-1 hover:bg-[rgba(255,255,255,0.025)] rounded-md group tr"
+    },
+    {
+      "text": "Opacity %",
+      "rect": {
+        "x": 1291.2,
+        "y": 416,
+        "w": 300.8,
+        "h": 36,
+        "z": "auto"
+      },
+      "cls": "flex items-center gap-1.5 px-2 py-1 hover:bg-[rgba(255,255,255,0.025)] rounded-md group tr"
+    }
+  ],
+  "sliders": [
+    {
+      "rect": {
+        "x": 1401.2,
+        "y": 180,
+        "w": 80.8,
+        "h": 2,
+        "z": "auto"
+      },
+      "cls": "relative flex w-full touch-none items-center select-none data-[disabled]:opacity-50 data-[orientatio",
+      "role": null,
+      "val": null
+    },
+    {
+      "rect": {
+        "x": 1438.1,
+        "y": 177.5,
+        "w": 7,
+        "h": 7,
+        "z": "auto"
+      },
+      "cls": "border-primary bg-background ring-ring/50 block size-[7px] shrink-0 rounded-full border shadow-sm tr",
+      "role": "slider",
+      "val": "0"
+    },
+    {
+      "rect": {
+        "x": 1401.2,
+        "y": 216,
+        "w": 80.8,
+        "h": 2,
+        "z": "auto"
+      },
+      "cls": "relative flex w-full touch-none items-center select-none data-[disabled]:opacity-50 data-[orientatio",
+      "role": null,
+      "val": null
+    },
+    {
+      "rect": {
+        "x": 1438.1,
+        "y": 213.5,
+        "w": 7,
+        "h": 7,
+        "z": "auto"
+      },
+      "cls": "border-primary bg-background ring-ring/50 block size-[7px] shrink-0 rounded-full border shadow-sm tr",
+      "role": "slider",
+      "val": "0"
+    },
+    {
+      "rect": {
+        "x": 1401.2,
+        "y": 252,
+        "w": 80.8,
+        "h": 2,
+        "z": "auto"
+      },
+      "cls": "relative flex w-full touch-none items-center select-none data-[disabled]:opacity-50 data-[orientatio",
+      "role": null,
+      "val": null
+    },
+    {
+      "rect": {
+        "x": 1413.6,
+        "y": 249.5,
+        "w": 7,
+        "h": 7,
+        "z": "auto"
+      },
+      "cls": "border-primary bg-background ring-ring/50 block size-[7px] shrink-0 rounded-full border shadow-sm tr",
+      "role": "slider",
+      "val": "85"
+    },
+    {
+      "rect": {
+        "x": 1401.2,
+        "y": 288,
+        "w": 80.8,
+        "h": 2,
+        "z": "auto"
+      },
+      "cls": "relative flex w-full touch-none items-center select-none data-[disabled]:opacity-50 data-[orientatio",
+      "role": null,
+      "val": null
+    },
+    {
+      "rect": {
+        "x": 1438.1,
+        "y": 285.5,
+        "w": 7,
+        "h": 7,
+        "z": "auto"
+      },
+      "cls": "border-primary bg-background ring-ring/50 block size-[7px] shrink-0 rounded-full border shadow-sm tr",
+      "role": "slider",
+      "val": "0"
+    },
+    {
+      "rect": {
+        "x": 1401.2,
+        "y": 324,
+        "w": 80.8,
+        "h": 2,
+        "z": "auto"
+      },
+      "cls": "relative flex w-full touch-none items-center select-none data-[disabled]:opacity-50 data-[orientatio",
+      "role": null,
+      "val": null
+    },
+    {
+      "rect": {
+        "x": 1438.1,
+        "y": 321.5,
+        "w": 7,
+        "h": 7,
+        "z": "auto"
+      },
+      "cls": "border-primary bg-background ring-ring/50 block size-[7px] shrink-0 rounded-full border shadow-sm tr",
+      "role": "slider",
+      "val": "50"
+    },
+    {
+      "rect": {
+        "x": 1401.2,
+        "y": 360,
+        "w": 80.8,
+        "h": 2,
+        "z": "auto"
+      },
+      "cls": "relative flex w-full touch-none items-center select-none data-[disabled]:opacity-50 data-[orientatio",
+      "role": null,
+      "val": null
+    },
+    {
+      "rect": {
+        "x": 1438.1,
+        "y": 357.5,
+        "w": 7,
+        "h": 7,
+        "z": "auto"
+      },
+      "cls": "border-primary bg-background ring-ring/50 block size-[7px] shrink-0 rounded-full border shadow-sm tr",
+      "role": "slider",
+      "val": "50"
+    },
+    {
+      "rect": {
+        "x": 1401.2,
+        "y": 433,
+        "w": 80.8,
+        "h": 2,
+        "z": "auto"
+      },
+      "cls": "relative flex w-full touch-none items-center select-none data-[disabled]:opacity-50 data-[orientatio",
+      "role": null,
+      "val": null
+    },
+    {
+      "rect": {
+        "x": 1475,
+        "y": 430.5,
+        "w": 7,
+        "h": 7,
+        "z": "auto"
+      },
+      "cls": "border-primary bg-background ring-ring/50 block size-[7px] shrink-0 rounded-full border shadow-sm tr",
+      "role": "slider",
+      "val": "100"
+    }
+  ],
+  "inputs": [
+    {
+      "rect": {
+        "x": 1488,
+        "y": 167,
+        "w": 52,
+        "h": 28,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0",
+      "placeholder": ""
+    },
+    {
+      "rect": {
+        "x": 1488,
+        "y": 203,
+        "w": 52,
+        "h": 28,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0",
+      "placeholder": ""
+    },
+    {
+      "rect": {
+        "x": 1488,
+        "y": 239,
+        "w": 52,
+        "h": 28,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "85",
+      "placeholder": ""
+    },
+    {
+      "rect": {
+        "x": 1488,
+        "y": 275,
+        "w": 52,
+        "h": 28,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0",
+      "placeholder": ""
+    },
+    {
+      "rect": {
+        "x": 1488,
+        "y": 311,
+        "w": 52,
+        "h": 28,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "50",
+      "placeholder": ""
+    },
+    {
+      "rect": {
+        "x": 1488,
+        "y": 347,
+        "w": 52,
+        "h": 28,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "50",
+      "placeholder": ""
+    },
+    {
+      "rect": {
+        "x": 1488,
+        "y": 420,
+        "w": 52,
+        "h": 28,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "100",
+      "placeholder": ""
+    }
+  ],
+  "buttons": [
+    {
+      "rect": {
+        "x": 1287.2,
+        "y": 59,
+        "w": 89.1,
+        "h": 29,
+        "z": "auto"
+      },
+      "title": "Effect Controls",
+      "text": "Effect Controls",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1376.3,
+        "y": 59,
+        "w": 73.2,
+        "h": 29,
+        "z": "auto"
+      },
+      "title": "Text",
+      "text": "Text",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1449.5,
+        "y": 59,
+        "w": 73.2,
+        "h": 29,
+        "z": "auto"
+      },
+      "title": "Subtitle",
+      "text": "Subtitle",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1522.8,
+        "y": 59,
+        "w": 73.2,
+        "h": 29,
+        "z": "auto"
+      },
+      "title": "Screen Recording",
+      "text": "Recording",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1291.2,
+        "y": 133,
+        "w": 300.8,
+        "h": 28,
+        "z": "auto"
+      },
+      "title": "",
+      "text": "MOTION",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1299.2,
+        "y": 172,
+        "w": 18,
+        "h": 18,
+        "z": "auto"
+      },
+      "title": "Enable keyframing ΓÇö click to add first keyframe",
+      "text": "",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1576,
+        "y": 177,
+        "w": 8,
+        "h": 8,
+        "z": "auto"
+      },
+      "title": "Reset to default",
+      "text": "",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1299.2,
+        "y": 208,
+        "w": 18,
+        "h": 18,
+        "z": "auto"
+      },
+      "title": "Enable keyframing ΓÇö click to add first keyframe",
+      "text": "",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1576,
+        "y": 213,
+        "w": 8,
+        "h": 8,
+        "z": "auto"
+      },
+      "title": "Reset to default",
+      "text": "",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1299.2,
+        "y": 244,
+        "w": 18,
+        "h": 18,
+        "z": "auto"
+      },
+      "title": "Enable keyframing ΓÇö click to add first keyframe",
+      "text": "",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1576,
+        "y": 249,
+        "w": 8,
+        "h": 8,
+        "z": "auto"
+      },
+      "title": "Reset to default",
+      "text": "",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1299.2,
+        "y": 280,
+        "w": 18,
+        "h": 18,
+        "z": "auto"
+      },
+      "title": "Enable keyframing ΓÇö click to add first keyframe",
+      "text": "",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1576,
+        "y": 285,
+        "w": 8,
+        "h": 8,
+        "z": "auto"
+      },
+      "title": "Reset to default",
+      "text": "",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1299.2,
+        "y": 316,
+        "w": 18,
+        "h": 18,
+        "z": "auto"
+      },
+      "title": "Enable keyframing ΓÇö click to add first keyframe",
+      "text": "",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1576,
+        "y": 321,
+        "w": 8,
+        "h": 8,
+        "z": "auto"
+      },
+      "title": "Reset to default",
+      "text": "",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1299.2,
+        "y": 352,
+        "w": 18,
+        "h": 18,
+        "z": "auto"
+      },
+      "title": "Enable keyframing ΓÇö click to add first keyframe",
+      "text": "",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1576,
+        "y": 357,
+        "w": 8,
+        "h": 8,
+        "z": "auto"
+      },
+      "title": "Reset to default",
+      "text": "",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1291.2,
+        "y": 386,
+        "w": 300.8,
+        "h": 28,
+        "z": "auto"
+      },
+      "title": "",
+      "text": "OPACITY",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1299.2,
+        "y": 425,
+        "w": 18,
+        "h": 18,
+        "z": "auto"
+      },
+      "title": "Enable keyframing ΓÇö click to add first keyframe",
+      "text": "",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1576,
+        "y": 430,
+        "w": 8,
+        "h": 8,
+        "z": "auto"
+      },
+      "title": "Reset to default",
+      "text": "",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 1291.2,
+        "y": 459,
+        "w": 300.8,
+        "h": 28,
+        "z": "auto"
+      },
+      "title": "",
+      "text": "CLIP INFO",
+      "aria": ""
+    }
+  ]
+}

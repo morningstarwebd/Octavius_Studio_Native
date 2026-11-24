@@ -1,0 +1,61 @@
+{
+  "id": "agent_x",
+  "name": "Agent X dock",
+  "domain": "agenting",
+  "description": "Right-side AI chat dock toggled from the navbar Agent X button. Default hidden.",
+  "source_files": [
+    "features/editor/panels/agenting-workspace.tsx",
+    "features/editor/navbar.tsx"
+  ],
+  "default_visible": false,
+  "status": "implemented",
+  "geometry": {
+    "w": 280,
+    "source": "GPUI port width (React uses its own agenting workspace)"
+  },
+  "tree": {
+    "id": "agent_x_root",
+    "kind": "column",
+    "role": "dock",
+    "children": [
+      {
+        "id": "agent_x_header",
+        "kind": "row",
+        "role": "header",
+        "geometry": {
+          "h": 36,
+          "pad_x": 12
+        },
+        "children": [
+          {
+            "id": "agent_x_title",
+            "kind": "text",
+            "text": "Agent X",
+            "classes": [
+              "text-[12px]"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "agent_x_empty",
+        "kind": "text",
+        "text": "Ask about your project, or describe an edit to perform.",
+        "classes": [
+          "text-[11px]"
+        ]
+      },
+      {
+        "id": "agent_x_input",
+        "kind": "input",
+        "label": "Message Agent X"
+      }
+    ]
+  },
+  "acceptance": [
+    {
+      "kind": "behavior",
+      "expected": "navbar Agent X toggles dock visibility"
+    }
+  ]
+}

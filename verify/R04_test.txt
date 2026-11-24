@@ -1,0 +1,26 @@
+$ cargo test ui::menu_rails_model::tests -- --nocapture
+running 2 tests
+test ui::menu_rails_model::tests::horizontal_rail_has_six_items ... ok
+test ui::menu_rails_model::tests::nine_vertical_rails_with_exact_labels ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 69 filtered out; finished in 0.00s
+EXIT=0
+
+# mutation: VERTICAL_RAIL_ITEMS[0] "Audios" -> "Audio" (rendered rail label)
+$ cargo test ui::menu_rails_model::tests -- --nocapture
+test ui::menu_rails_model::tests::horizontal_rail_has_six_items ... ok
+test ui::menu_rails_model::tests::nine_vertical_rails_with_exact_labels ... FAILED
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 69 filtered out; finished in 0.00s
+EXIT=101
+
+# restored: "Audio" -> "Audios"
+$ cargo test ui::menu_rails_model::tests -- --nocapture
+running 2 tests
+test ui::menu_rails_model::tests::horizontal_rail_has_six_items ... ok
+test ui::menu_rails_model::tests::nine_vertical_rails_with_exact_labels ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 69 filtered out; finished in 0.00s
+EXIT=0
+
+# guard discriminates: RED when broken, GREEN when restored.

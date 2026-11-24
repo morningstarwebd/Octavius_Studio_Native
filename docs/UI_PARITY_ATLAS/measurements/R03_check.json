@@ -1,0 +1,25 @@
+{
+  "element_id": "R03",
+  "class": "Near",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S002_file_menu.png",
+    "gpui_capture": "captures/gpui/G001_file_menu_1600x900.png",
+    "atlas": "06_SUPERIMPOSITION_REGISTRY.md:R03"
+  },
+  "window_menu_contract": {
+    "min_width_px": 260,
+    "row_height_px": 28,
+    "z": 10000,
+    "items_exact": [
+      "Workspace", "Source Monitor", "Project Panel", "Preview", "Effect Controls",
+      "Keyframe Panel", "Timeline", "Video Scopes", "Rotoscope Panel", "Browser"
+    ],
+    "checked_items_base": ["Source Monitor", "Project Panel", "Preview", "Effect Controls", "Keyframe Panel", "Timeline"]
+  },
+  "classification": "Near",
+  "native_only": false,
+  "approximations": ["Lucide check glyph is a text approximation; crop parity is indicative triage only"],
+  "checked_at": "2026-11-24"
+}

@@ -1,0 +1,31 @@
+{
+  "element_id": "R24",
+  "class": "Shell-only",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S011_clip_context.png",
+    "react_source": "apps/editor-ui/src/features/editor/timeline/clip-context-menu.tsx:176-239"
+  },
+  "row_count": 28,
+  "rows_exact_first_last": ["Cut", "Rename..."],
+  "label_swatches": 14,
+  "disabled_exact": ["Paste Attributes...", "Remove Attributes...", "Ungroup", "Synchronize", "Merge Clips...", "Unmerge", "Make Subsequence", "Fill Frame", "Adjustment Layer"],
+  "checked_exact": ["Enable"],
+  "gpui_defects": [
+    "context menu never rendered in captures: root was a flex child instead of a positioned overlay (fixed)",
+    "Paste Attributes / Remove Attributes / Merge Clips / Make Subsequence / Fill Frame / Adjustment Layer were not disabled (fixed)",
+    "Label row rendered 'Label >' inline instead of a separate arrow (fixed)",
+    "per-row Lucide icons absent from GPUI rows (still open)"
+  ],
+  "classification": "Shell-only",
+  "native_only": false,
+  "approximations": [
+    "menu row icons are not rendered; only the checked mark on Enable is drawn",
+    "verify origin moved to (420,115) so the 624px menu fits inside the 844px client",
+    "cursor moved to (5,5) before capture to avoid a hover highlight",
+    "pixel parity is indicative triage only"
+  ],
+  "gate_note": "Context menus require 100%; row icons are still missing, so this element is NOT 100% and the gate remains failed.",
+  "checked_at": "2026-11-24"
+}

@@ -1,0 +1,62 @@
+﻿{
+  "clip": {
+    "x": 588,
+    "y": 723.8,
+    "w": 50,
+    "h": 35,
+    "z": "5"
+  },
+  "row": {
+    "x": 599,
+    "y": 486,
+    "w": 218,
+    "h": 24,
+    "z": "auto"
+  },
+  "disabled": false,
+  "cands": [
+    {
+      "rect": {
+        "x": 544,
+        "y": 313.3,
+        "w": 512,
+        "h": 273.5,
+        "z": "300"
+      },
+      "cls": "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+      "text": "Auto Cut Silence Detect and remove silence while preserving natural pauses. silence analysis requires the native audio engine; no native analysis is available in this build Cancel Apply 0 Cuts Close",
+      "buttons": [
+        {
+          "rect": {
+            "x": 807.6,
+            "y": 537.8,
+            "w": 78.9,
+            "h": 36,
+            "z": "auto"
+          },
+          "text": "Cancel"
+        },
+        {
+          "rect": {
+            "x": 894.5,
+            "y": 537.8,
+            "w": 136.5,
+            "h": 36,
+            "z": "auto"
+          },
+          "text": "Apply 0 Cuts"
+        },
+        {
+          "rect": {
+            "x": 1023,
+            "y": 330.3,
+            "w": 16,
+            "h": 16,
+            "z": "auto"
+          },
+          "text": "Close"
+        }
+      ]
+    }
+  ]
+}

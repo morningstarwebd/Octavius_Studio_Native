@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://octavius.local/schema/panel-spec.schema.json",
+  "title": "Octavius GPUI panel specification",
+  "description": "Machine-readable structural contract for one React editor panel. Every GPUI implementation must satisfy the matching instance in panels/. Values are read from apps/editor-ui/src, never from the stale golden screenshot.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "domain", "source_files", "default_visible", "geometry", "tree"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9_]+$", "description": "Stable snake_case panel id" },
+    "name": { "type": "string", "description": "Human-readable panel name as shown in React" },
+    "domain": {
+      "type": "string",
+      "enum": ["shell", "edit", "text", "subtitle", "effect_controls", "keyframe", "transition", "timeline", "scopes", "media", "color", "audio", "agenting", "menu"]
+    },
+    "description": { "type": "string" },
+    "source_files": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+    "default_visible": { "type": "boolean" },
+    "status": { "type": "string", "enum": ["implemented", "partial", "not_implemented", "deferred"], "default": "not_implemented" },
+    "geometry": { "$ref": "#/$defs/geometry" },
+    "tabs": { "type": "array", "items": { "$ref": "#/$defs/tab" } },
+    "state": { "type": "object", "additionalProperties": true },
+    "animations": { "type": "array", "items": { "$ref": "#/$defs/animation" } },
+    "commands": { "type": "array", "items": { "type": "string" } },
+    "tree": { "$ref": "#/$defs/element" },
+    "acceptance": { "type": "array", "items": { "$ref": "#/$defs/acceptance" } },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "px": { "type": "number", "minimum": 0 },
+    "geometry": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "All numeric values are logical CSS pixels (GPUI px()), exactly as Tailwind expands in the source.",
+      "properties": {
+        "x": { "$ref": "#/$defs/px" },
+        "y": { "$ref": "#/$defs/px" },
+        "w": { "$ref": "#/$defs/px" },
+        "h": { "$ref": "#/$defs/px" },
+        "min_w": { "$ref": "#/$defs/px" },
+        "max_w": { "$ref": "#/$defs/px" },
+        "min_h": { "$ref": "#/$defs/px" },
+        "max_h": { "$ref": "#/$defs/px" },
+        "pad": { "$ref": "#/$defs/px" },
+        "pad_x": { "$ref": "#/$defs/px" },
+        "pad_y": { "$ref": "#/$defs/px" },
+        "pad_t": { "$ref": "#/$defs/px" },
+        "pad_r": { "$ref": "#/$defs/px" },
+        "pad_b": { "$ref": "#/$defs/px" },
+        "pad_l": { "$ref": "#/$defs/px" },
+        "gap": { "$ref": "#/$defs/px" },
+        "gap_x": { "$ref": "#/$defs/px" },
+        "gap_y": { "$ref": "#/$defs/px" },
+        "raw": { "type": "string", "description": "Verbatim Tailwind class string from the React source" },
+        "source": { "type": "string", "description": "file:line reference in apps/editor-ui/src" }
+      }
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "container", "row", "column", "grid", "overlay", "scroll", "list", "separator", "toolbar",
+        "text", "label", "button", "icon", "input", "textarea", "slider", "numeric",
+        "toggle", "select", "checkbox", "tab", "collapsible", "canvas", "image",
+        "popover", "menu", "menuitem", "drawer", "handle", "progress", "badge"
+      ]
+    },
+    "element": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind"],
+      "properties": {
+        "id": { "type": "string", "description": "Stable id; GPUI element id should be derived from it" },
+        "kind": { "$ref": "#/$defs/kind" },
+        "label": { "type": "string", "description": "Exact visible label string, if any" },
+        "text": { "type": "string", "description": "Exact static text content, if any" },
+        "role": { "type": "string", "description": "Semantic role, e.g. header, toolbar, empty_state, property_row" },
+        "icon": { "type": "string", "description": "Lucide component name, verbatim (e.g. ChevronDown)" },
+        "icon_size_px": { "$ref": "#/$defs/px" },
+        "classes": { "type": "array", "items": { "type": "string" }, "description": "Verbatim Tailwind classes for this element" },
+        "geometry": { "$ref": "#/$defs/geometry" },
+        "state": { "$ref": "#/$defs/elementState" },
+        "options": { "type": "array", "items": { "type": "string" } },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "step": { "type": "number" },
+        "value": { "type": ["number", "string", "boolean", "null"] },
+        "unit": { "type": "string" },
+        "colors": { "type": "object", "additionalProperties": { "type": "string" } },
+        "actions": { "type": "array", "items": { "type": "string" }, "description": "EditorCommand / handler names" },
+        "source": { "type": "string", "description": "file:line reference in apps/editor-ui/src" },
+        "spec": { "type": "string", "description": "id of another panel spec this element delegates to" },
+        "notes": { "type": "string" },
+        "children": { "type": "array", "items": { "$ref": "#/$defs/element" } }
+      }
+    },
+    "elementState": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default_open": { "type": "boolean" },
+        "default_selected": { "type": "boolean" },
+        "selected_index": { "type": "integer", "minimum": 0 },
+        "checked": { "type": "boolean" },
+        "disabled": { "type": "boolean" },
+        "hidden": { "type": "boolean" },
+        "hover_reveal": { "type": "boolean" },
+        "value": { "type": ["number", "string", "boolean", "null"] }
+      }
+    },
+    "tab": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label"],
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "icon": { "type": "string" },
+        "default_selected": { "type": "boolean" },
+        "bar_height_px": { "$ref": "#/$defs/px" },
+        "source": { "type": "string" }
+      }
+    },
+    "animation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "source"],
+      "properties": {
+        "name": { "type": "string" },
+        "duration_ms": { "type": "number", "minimum": 0 },
+        "delay_ms": { "type": "number", "minimum": 0 },
+        "easing": { "type": "string" },
+        "properties": { "type": "array", "items": { "type": "string" } },
+        "trigger": { "type": "string" },
+        "source": { "type": "string" },
+        "ui_chrome": { "type": "boolean", "description": "true = recreate as GPUI motion; false = video-content data model" }
+      }
+    },
+    "acceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "expected"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["text", "pixel", "behavior", "state", "command", "order"] },
+        "expected": { "type": "string" },
+        "source": { "type": "string" }
+      }
+    }
+  }
+}

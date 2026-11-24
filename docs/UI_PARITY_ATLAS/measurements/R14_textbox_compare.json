@@ -1,0 +1,38 @@
+{
+  "surface": "R14_textbox",
+  "react_rect": [
+    1291,
+    381,
+    288,
+    64
+  ],
+  "gpui_rect": [
+    1093,
+    459,
+    288,
+    64
+  ],
+  "gpui_crop_resampled": false,
+  "alignment_note": "manual landmark match of the same logical surface; GPUI is window-client capture at different scale, so MAE is indicative only",
+  "metrics": {
+    "mae_0_255": 17.031,
+    "indicative_pixel_parity_percent": 93.32,
+    "dominant_color_react": [
+      39.6,
+      38.5,
+      41.4
+    ],
+    "dominant_color_gpui": [
+      40.9,
+      40.9,
+      47.8
+    ],
+    "dominant_color_delta": 3.34
+  },
+  "evidence": {
+    "blend": "captures/superimpose/R14_textbox_blend.png",
+    "diff": "captures/diffmaps/R14_textbox_diff.png",
+    "react_crop": "captures/superimpose/R14_textbox_react_crop.png",
+    "gpui_crop": "captures/superimpose/R14_textbox_gpui_crop.png"
+  }
+}

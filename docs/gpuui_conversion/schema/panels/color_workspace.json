@@ -1,0 +1,111 @@
+{
+  "id": "color_workspace",
+  "name": "Color workspace",
+  "domain": "color",
+  "description": "Full-screen workspace replacing the Edit shell when the Color pill is active. Not implemented in GPUI; specified so nothing is lost.",
+  "source_files": [
+    "features/editor/panels/color-workspace.tsx",
+    "features/editor/panels/color-workspace/viewer/viewer-panel.tsx",
+    "features/editor/panels/color-workspace/tool-rail.tsx",
+    "features/editor/panels/color-workspace/gallery/gallery-panel.tsx",
+    "features/editor/panels/color-workspace/scopes-grid.tsx",
+    "features/editor/panels/color-workspace/dock/bottom-keyframe-dock.tsx",
+    "features/editor/panels/color-workspace/timeline/mini-timeline.tsx"
+  ],
+  "default_visible": false,
+  "status": "implemented",
+  "geometry": {
+    "raw": "studio-shell flex h-screen flex-col overflow-hidden",
+    "source": "features/editor/panels/color-workspace.tsx"
+  },
+  "tree": {
+    "id": "color_root",
+    "kind": "column",
+    "role": "workspace",
+    "children": [
+      {
+        "id": "viewer_bar",
+        "kind": "toolbar",
+        "role": "header"
+      },
+      {
+        "id": "color_body",
+        "kind": "row",
+        "children": [
+          {
+            "id": "color_tool_rail",
+            "kind": "toolbar",
+            "role": "rail",
+            "notes": "qualifier, curves, wheels, HSL, masks, tracker"
+          },
+          {
+            "id": "viewer_panel",
+            "kind": "container",
+            "role": "viewer",
+            "children": [
+              {
+                "id": "viewer_left_hud",
+                "kind": "overlay"
+              },
+              {
+                "id": "viewer_right_hud",
+                "kind": "overlay"
+              },
+              {
+                "id": "viewer_transport",
+                "kind": "toolbar"
+              },
+              {
+                "id": "preview_surface",
+                "kind": "canvas",
+                "role": "native_video_surface"
+              }
+            ]
+          },
+          {
+            "id": "gallery_panel",
+            "kind": "column",
+            "children": [
+              {
+                "id": "gallery_stills",
+                "kind": "list"
+              },
+              {
+                "id": "gallery_accordions",
+                "kind": "column",
+                "role": "collapsibles",
+                "notes": "camera profiles, looks"
+              }
+            ]
+          },
+          {
+            "id": "scopes_grid",
+            "kind": "grid",
+            "notes": "6-up: parade / 6 up / waveform / vectorscope / histogram"
+          }
+        ]
+      },
+      {
+        "id": "grade_stack",
+        "kind": "column",
+        "notes": "layer grade stack, blend modes, effects stack"
+      },
+      {
+        "id": "spline_graph",
+        "kind": "canvas",
+        "notes": "animation curve card + keyframe tree"
+      },
+      {
+        "id": "mini_timeline",
+        "kind": "container",
+        "role": "timeline"
+      }
+    ]
+  },
+  "acceptance": [
+    {
+      "kind": "behavior",
+      "expected": "Color pill switches to this workspace; Edit shell is hidden, not overlaid"
+    }
+  ]
+}

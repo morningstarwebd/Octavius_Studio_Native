@@ -1,0 +1,49 @@
+﻿{
+  "button": {
+    "x": 240.7,
+    "y": 602.4,
+    "w": 75.3,
+    "h": 30.5,
+    "z": "auto"
+  },
+  "dialog": {
+    "x": 544,
+    "y": 289.9,
+    "w": 512,
+    "h": 320.3,
+    "z": "300"
+  },
+  "text": "Record your screen Capture a display or window. Clicks become smooth zoom and pan keyframes automatically when you stop. Ready 00:00 Screen recording is available in the desktop app. Close Start recording Close",
+  "buttons": [
+    {
+      "rect": {
+        "x": 858.6,
+        "y": 565.1,
+        "w": 53.5,
+        "h": 32,
+        "z": "auto"
+      },
+      "text": "Close"
+    },
+    {
+      "rect": {
+        "x": 920.2,
+        "y": 565.1,
+        "w": 110.8,
+        "h": 32,
+        "z": "auto"
+      },
+      "text": "Start recording"
+    },
+    {
+      "rect": {
+        "x": 1023,
+        "y": 306.9,
+        "w": 16,
+        "h": 16,
+        "z": "auto"
+      },
+      "text": "Close"
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+﻿{
+  "rowRect": {
+    "x": 0,
+    "y": 0,
+    "w": 0,
+    "h": 0,
+    "z": "",
+    "pos": "",
+    "bg": ""
+  },
+  "rotoscope": {
+    "x": 0,
+    "y": 900,
+    "w": 1600,
+    "h": 0,
+    "z": "1",
+    "pos": "relative",
+    "bg": "rgba(0, 0, 0, 0)"
+  },
+  "rotText": "Rotoscope Select a video clip on the timeline Click a video clip in the timeline, then open Rotoscope from the Window menu. The selected clip is the one that will be rotoscoped. no source",
+  "genie": [
+    {
+      "id": "videoScopes",
+      "rect": {
+        "x": 0,
+        "y": 900,
+        "w": 1600,
+        "h": 0,
+        "z": "1",
+        "pos": "relative",
+        "bg": "rgba(0, 0, 0, 0)"
+      }
+    },
+    {
+      "id": "rotoscopePanel",
+      "rect": {
+        "x": 0,
+        "y": 900,
+        "w": 1600,
+        "h": 0,
+        "z": "1",
+        "pos": "relative",
+        "bg": "rgba(0, 0, 0, 0)"
+      }
+    }
+  ],
+  "panelCount": 17
+}

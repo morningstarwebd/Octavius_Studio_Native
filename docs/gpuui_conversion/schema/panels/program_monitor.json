@@ -1,0 +1,27 @@
+{
+  "id": "program_monitor",
+  "name": "Program Monitor (Scene / Preview)",
+  "domain": "edit",
+  "description": "Center-top preview. The label is an absolute overlay at left 12px / top 8px. Video frames require a native surface; GPUI text/image rendering is not sufficient.",
+  "source_files": ["features/editor/layout/editor-areas.tsx", "features/editor/scene/scene.tsx", "features/editor/scene/native-preview-surface.tsx"],
+  "default_visible": true,
+  "status": "implemented",
+  "geometry": { "raw": "absolute left-3 top-2", "source": "features/editor/layout/editor-areas.tsx" },
+  "state": { "surface": "native_win32_popup", "fill_compose": "fail_closed" },
+  "tree": {
+    "id": "program_root", "kind": "container", "role": "monitor", "classes": ["relative", "size-full"],
+    "children": [
+      { "id": "program_label", "kind": "text", "label": "Program Monitor", "text": "Program Monitor", "classes": ["absolute", "left-3", "top-2", "text-[11px]", "font-medium", "text-foreground/90"], "geometry": { "x": 12, "y": 8 } },
+      { "id": "program_surface", "kind": "canvas", "role": "native_video_surface", "notes": "Owned WS_POPUP with WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW; parent HWND ClientToScreen gives device-pixel origin", "state": { "hidden": false } },
+      { "id": "program_empty", "kind": "column", "role": "empty_state", "state": { "hidden": false }, "children": [
+        { "id": "program_guideline", "kind": "text", "text": "" }
+      ] },
+      { "id": "program_overlays", "kind": "overlay", "notes": "mask overlay, object selection, guides, safe-area, scale control, preview transport" }
+    ]
+  },
+  "acceptance": [
+    { "kind": "text", "expected": "Program Monitor (never 'Preview' alone)" },
+    { "kind": "pixel", "expected": "label at (12,8), 11px" },
+    { "kind": "behavior", "expected": "native video surface present; no fake stretched GPUI image" }
+  ]
+}

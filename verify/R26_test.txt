@@ -1,0 +1,27 @@
+$ cargo test ui::track_menu_model::tests -- --nocapture
+running 1 test
+test ui::track_menu_model::tests::track_menu_rows_are_exact ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 59 filtered out; finished in 0.00s
+EXIT=0
+
+# mutation: "Add Track" -> "Add Track..."
+$ cargo test ui::track_menu_model::tests -- --nocapture
+assertion `left == right` failed
+  left: "Add Track..."
+ right: "Add Track"
+test ui::track_menu_model::tests::track_menu_rows_are_exact ... FAILED
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 59 filtered out; finished in 0.00s
+error: test failed, to rerun pass `--bin octavius-gpui`
+EXIT=101
+
+# restored: "Add Track..." -> "Add Track"
+$ cargo test ui::track_menu_model::tests -- --nocapture
+running 1 test
+test ui::track_menu_model::tests::track_menu_rows_are_exact ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 59 filtered out; finished in 0.00s
+EXIT=0
+
+# guard discriminates: RED when broken, GREEN when restored.

@@ -1,0 +1,136 @@
+{
+  "id": "menu_rails",
+  "name": "Menu rails and side panels",
+  "domain": "menu",
+  "description": "Nine media-insertion side panels selected from the vertical/horizontal menu rails. Each has a search field and a result placeholder list.",
+  "source_files": [
+    "features/editor/menu-list.tsx",
+    "features/editor/menu-list-horizontal.tsx",
+    "features/editor/menu-item/menu-item.tsx",
+    "features/editor/menu-item/audios.tsx",
+    "features/editor/menu-item/captions.tsx",
+    "features/editor/menu-item/elements.tsx",
+    "features/editor/menu-item/images.tsx",
+    "features/editor/menu-item/sfx.tsx",
+    "features/editor/menu-item/texts.tsx",
+    "features/editor/menu-item/transitions.tsx",
+    "features/editor/menu-item/videos.tsx",
+    "features/editor/menu-item/voice-over.tsx"
+  ],
+  "default_visible": false,
+  "status": "implemented",
+  "geometry": {
+    "raw": "flex h-full; rail w-auto; panel flex-1",
+    "source": "features/editor/menu-list.tsx"
+  },
+  "state": {
+    "vertical_rail_items": 9,
+    "horizontal_rail_items": 6
+  },
+  "tree": {
+    "id": "menu_rails_root",
+    "kind": "row",
+    "role": "panel_group",
+    "children": [
+      {
+        "id": "vertical_rail",
+        "kind": "toolbar",
+        "role": "rail",
+        "children": [
+          {
+            "id": "rail_audio",
+            "kind": "button",
+            "label": "Audios",
+            "actions": [
+              "SET_ACTIVE_MENU_ITEM"
+            ]
+          },
+          {
+            "id": "rail_captions",
+            "kind": "button",
+            "label": "Captions",
+            "actions": [
+              "SET_ACTIVE_MENU_ITEM"
+            ]
+          },
+          {
+            "id": "rail_elements",
+            "kind": "button",
+            "label": "Elements",
+            "actions": [
+              "SET_ACTIVE_MENU_ITEM"
+            ]
+          },
+          {
+            "id": "rail_images",
+            "kind": "button",
+            "label": "Images",
+            "actions": [
+              "SET_ACTIVE_MENU_ITEM"
+            ]
+          },
+          {
+            "id": "rail_sfx",
+            "kind": "button",
+            "label": "SFX",
+            "actions": [
+              "SET_ACTIVE_MENU_ITEM"
+            ]
+          },
+          {
+            "id": "rail_texts",
+            "kind": "button",
+            "label": "Texts",
+            "actions": [
+              "SET_ACTIVE_MENU_ITEM"
+            ]
+          },
+          {
+            "id": "rail_transitions",
+            "kind": "button",
+            "label": "Transitions",
+            "actions": [
+              "SET_ACTIVE_MENU_ITEM"
+            ]
+          },
+          {
+            "id": "rail_videos",
+            "kind": "button",
+            "label": "Videos",
+            "actions": [
+              "SET_ACTIVE_MENU_ITEM"
+            ]
+          },
+          {
+            "id": "rail_voiceover",
+            "kind": "button",
+            "label": "Voice Over",
+            "actions": [
+              "SET_ACTIVE_MENU_ITEM"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "side_panel",
+        "kind": "column",
+        "role": "side_panel",
+        "children": [
+          {
+            "id": "side_search",
+            "kind": "input",
+            "notes": "per-panel placeholder from research/08_MENUS_TOOLBARS.md"
+          },
+          {
+            "id": "side_results",
+            "kind": "list",
+            "notes": "Pexels grids / Elements placeholders / caption generation"
+          }
+        ]
+      }
+    ]
+  },
+  "notes": [
+    "SFX, VoiceOver and ControlAllItems are documented stubs in React \u2014 do not fake them."
+  ]
+}

@@ -1,0 +1,191 @@
+{
+  "panel": {
+    "x": 0,
+    "y": 56,
+    "w": 396,
+    "h": 844
+  },
+  "text": "Source: No clip selected Select a media asset to open in Source --:--:--:-- --:--:--:-- --:--:--:-- 0 Frame -- / -- -- [ ] Media Effects Import Record VIDEOS (2) test-video.mp4 0:06 · 1280×720 test-video-2.mp4 0:05 · 1280×720 AUDIO (1) test-audio.wav 0:08 Create New",
+  "buttons": [
+    {
+      "t": "[",
+      "title": "Set In Point (I)",
+      "rect": {
+        "x": 69,
+        "y": 508.2,
+        "w": 28,
+        "h": 28
+      }
+    },
+    {
+      "t": "",
+      "title": "Previous Frame (Left)",
+      "rect": {
+        "x": 101,
+        "y": 508.2,
+        "w": 28,
+        "h": 28
+      }
+    },
+    {
+      "t": "",
+      "title": "Play/Pause (Space)",
+      "rect": {
+        "x": 133,
+        "y": 508.2,
+        "w": 28,
+        "h": 28
+      }
+    },
+    {
+      "t": "",
+      "title": "Next Frame (Right)",
+      "rect": {
+        "x": 165,
+        "y": 508.2,
+        "w": 28,
+        "h": 28
+      }
+    },
+    {
+      "t": "]",
+      "title": "Set Out Point (O)",
+      "rect": {
+        "x": 197,
+        "y": 508.2,
+        "w": 28,
+        "h": 28
+      }
+    },
+    {
+      "t": "",
+      "title": "Extract audio only",
+      "rect": {
+        "x": 238,
+        "y": 510.2,
+        "w": 24,
+        "h": 24
+      }
+    },
+    {
+      "t": "",
+      "title": "Extract video only",
+      "rect": {
+        "x": 266,
+        "y": 510.2,
+        "w": 24,
+        "h": 24
+      }
+    },
+    {
+      "t": "",
+      "title": "Mute (Source)",
+      "rect": {
+        "x": 303,
+        "y": 510.2,
+        "w": 24,
+        "h": 24
+      }
+    },
+    {
+      "t": "Media",
+      "title": null,
+      "rect": {
+        "x": 0,
+        "y": 558.2,
+        "w": 198,
+        "h": 34.5
+      }
+    },
+    {
+      "t": "Effects",
+      "title": null,
+      "rect": {
+        "x": 198,
+        "y": 558.2,
+        "w": 198,
+        "h": 34.5
+      }
+    },
+    {
+      "t": "Import",
+      "title": "Import media",
+      "rect": {
+        "x": 162.3,
+        "y": 602.4,
+        "w": 72.4,
+        "h": 30.5
+      }
+    },
+    {
+      "t": "Record",
+      "title": "Record your screen",
+      "rect": {
+        "x": 240.7,
+        "y": 602.4,
+        "w": 75.3,
+        "h": 30.5
+      }
+    },
+    {
+      "t": "",
+      "title": "List view",
+      "rect": {
+        "x": 323,
+        "y": 603.7,
+        "w": 32,
+        "h": 28
+      }
+    },
+    {
+      "t": "",
+      "title": "Grid view",
+      "rect": {
+        "x": 355,
+        "y": 603.7,
+        "w": 32,
+        "h": 28
+      }
+    },
+    {
+      "t": "",
+      "title": null,
+      "rect": {
+        "x": 368,
+        "y": 676.7,
+        "w": 16,
+        "h": 16
+      }
+    },
+    {
+      "t": "",
+      "title": null,
+      "rect": {
+        "x": 368,
+        "y": 709.2,
+        "w": 16,
+        "h": 16
+      }
+    },
+    {
+      "t": "",
+      "title": null,
+      "rect": {
+        "x": 368,
+        "y": 768.7,
+        "w": 16,
+        "h": 16
+      }
+    },
+    {
+      "t": "Create New",
+      "title": "Create new item",
+      "rect": {
+        "x": 8,
+        "y": 853.5,
+        "w": 380,
+        "h": 34.5
+      }
+    }
+  ]
+}

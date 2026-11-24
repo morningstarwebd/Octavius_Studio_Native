@@ -1,0 +1,23 @@
+﻿{
+  "label": "Waveform",
+  "button": {
+    "x": 963.6,
+    "y": 576.8,
+    "w": 32,
+    "h": 32,
+    "z": "auto",
+    "pos": "static",
+    "bg": "rgb(27, 27, 34)"
+  },
+  "popover": {
+    "x": 907.6,
+    "y": 612.8,
+    "w": 144,
+    "h": 144.5,
+    "z": "50",
+    "pos": "absolute",
+    "bg": "rgb(23, 23, 28)"
+  },
+  "text": "WAVEFORM METER Real-time dB meter shown on the right side of the timeline Meter visible Hide Meter",
+  "buttons": 1
+}

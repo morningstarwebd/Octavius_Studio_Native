@@ -1,14 +1,20 @@
 param(
-    [string]$Exe = "D:\Octavius_Studio_Native\video-editor-native\target\debug\octavius-desktop.exe",
+    [string]$Exe = "D:\octavius-tauri-target\debug\octavius-gpui.exe",
     [int]$Width = 1280,
     [int]$Height = 720,
     [string]$Out = "D:\Octavius_Studio_Native\verify\n2-icons-1280x720.png",
     [string]$StdErr = "D:\Octavius_Studio_Native\verify\n2-icons-stderr.txt",
+    [string]$Scenario = "",
     [int]$SettleMs = 3500,
-    [int]$TimeoutMs = 20000
+    [int]$TimeoutMs = 20000,
+    [switch]$Maximize
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($Scenario -ne "") {
+    $env:OCTAVIUS_GPUI_VERIFY = $Scenario
+}
 
 $source = @'
 using System;
@@ -40,6 +46,9 @@ public static class NativeWindowCapture
 
     [DllImport("user32.dll")]
     public static extern bool GetClientRect(IntPtr hWnd, out NativeRect rect);
+
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
     [DllImport("user32.dll")]
     public static extern bool ClientToScreen(IntPtr hWnd, ref NativePoint point);
@@ -89,6 +98,18 @@ public static class NativeWindowCapture
         return found;
     }
 
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    // CopyFromScreen captures whatever is on top of the window rectangle.
+    // Bring the target to the foreground first, otherwise an unrelated window
+    // (e.g. a browser left open by a previous capture) is recorded instead.
+    public static void BringToFront(IntPtr hWnd)
+    {
+        ShowWindow(hWnd, 9); // SW_RESTORE
+        SetForegroundWindow(hWnd);
+    }
+
     public static void MoveTopLeftWithoutResize(IntPtr hWnd)
     {
         NativeRect outer;
@@ -101,7 +122,9 @@ public static class NativeWindowCapture
 
     public static Rectangle CaptureBounds(IntPtr hWnd)
     {
-        MoveTopLeftWithoutResize(hWnd);
+        // Do not move the GPUI window here: its owned native video surface is
+        // an independent popup placed at activation time and does not follow
+        // a SetWindowPos move, which would break capture alignment.
         NativeRect client;
         if (!GetClientRect(hWnd, out client)) throw new Exception("GetClientRect failed: " + Marshal.GetLastWin32Error());
         NativePoint origin = new NativePoint { X = 0, Y = 0 };
@@ -109,7 +132,10 @@ public static class NativeWindowCapture
         return new Rectangle(origin.X, origin.Y, client.Right - client.Left, client.Bottom - client.Top);
     }
 
-    public static void Capture(Rectangle bounds, string path)
+    [DllImport("user32.dll")]
+    public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
+
+    public static void Capture(IntPtr hWnd, Rectangle bounds, string path)
     {
         if (bounds.Width <= 0 || bounds.Height <= 0) throw new Exception("Capture bounds are empty.");
         var bmp = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
@@ -117,7 +143,28 @@ public static class NativeWindowCapture
         {
             using (var gfx = Graphics.FromImage(bmp))
             {
-                gfx.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
+                // PrintWindow(PW_RENDERFULLCONTENT) renders the target window
+                // even when an unrelated window sits on top of its rectangle.
+                // CopyFromScreen is only a fallback: it records whatever is
+                // topmost at those screen coordinates, which can be a browser.
+                bool printed = false;
+                try
+                {
+                    IntPtr hdc = gfx.GetHdc();
+                    try
+                    {
+                        printed = PrintWindow(hWnd, hdc, 2);
+                    }
+                    finally
+                    {
+                        gfx.ReleaseHdc(hdc);
+                    }
+                }
+                catch { printed = false; }
+                if (!printed)
+                {
+                    gfx.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
+                }
             }
             bmp.Save(path, ImageFormat.Png);
         }
@@ -125,6 +172,11 @@ public static class NativeWindowCapture
         {
             bmp.Dispose();
         }
+    }
+
+    public static void Capture(Rectangle bounds, string path)
+    {
+        Capture(found, bounds, path);
     }
 }
 '@
@@ -135,7 +187,14 @@ Add-Type -TypeDefinition $source -ReferencedAssemblies System.Drawing
 $env:OCTAVIUS_W = "$Width"
 $env:OCTAVIUS_H = "$Height"
 
-$proc = Start-Process -FilePath $Exe -RedirectStandardError $StdErr -PassThru
+$psi = New-Object System.Diagnostics.ProcessStartInfo
+$psi.FileName = $Exe
+$psi.RedirectStandardError = $true
+$psi.UseShellExecute = $false
+if ($Scenario -ne "") {
+    $psi.EnvironmentVariables["OCTAVIUS_GPUI_VERIFY"] = $Scenario
+}
+$proc = [System.Diagnostics.Process]::Start($psi)
 $deadline = (Get-Date).AddMilliseconds($TimeoutMs)
 $hwnd = [IntPtr]::Zero
 while ((Get-Date) -lt $deadline) {
@@ -144,6 +203,14 @@ while ((Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 100
 }
 if ($hwnd -eq [IntPtr]::Zero) { throw "Octavius window not found." }
+
+[NativeWindowCapture]::BringToFront($hwnd)
+Start-Sleep -Milliseconds 400
+
+if ($Maximize) {
+    [NativeWindowCapture]::ShowWindow($hwnd, 3) # SW_MAXIMIZE
+    Start-Sleep -Milliseconds 500
+}
 
 try {
     $bounds = [NativeWindowCapture]::CaptureBounds($hwnd)

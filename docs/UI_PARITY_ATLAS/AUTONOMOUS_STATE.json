@@ -1,0 +1,527 @@
+{
+  "schema": 1,
+  "startedAt": "2026-11-24T07:58:20.666Z",
+  "updatedAt": "2026-11-24T16:46:34.916Z",
+  "iteration": 27,
+  "currentWp": 10,
+  "currentElement": null,
+  "elements": {
+    "R13": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/text_tab.rs",
+            "apps/native-gpui/src/ui/text_tab_model.rs",
+            "apps/native-gpui/src/ui/text_tab_sections.rs"
+          ],
+          "at": "2026-11-24T08:38:23.033Z",
+          "sourceFingerprint": "f7c22ca76e11c5960707b99cfe15e034ba263234"
+        }
+      }
+    },
+    "R14": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/subtitle_tab.rs",
+            "apps/native-gpui/src/ui/subtitle_tab_model.rs"
+          ],
+          "at": "2026-11-24T09:01:45.489Z",
+          "sourceFingerprint": "169d25ba308c38b9bc4014a471b5ec9788962df7"
+        }
+      }
+    },
+    "R17": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/recording_tab.rs",
+            "apps/native-gpui/src/ui/recording_tab_model.rs"
+          ],
+          "at": "2026-11-24T09:16:13.543Z",
+          "sourceFingerprint": "70499996f7e1a56efc05bc35b6b38b7773e1b153"
+        }
+      }
+    },
+    "R12": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/effect_controls_model.rs",
+            "apps/native-gpui/src/ui/panels.rs"
+          ],
+          "at": "2026-11-24T09:41:38.731Z",
+          "sourceFingerprint": "3a5283e795c03013cdb880dfa7a2497c06f12526"
+        }
+      }
+    },
+    "R15": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/subtitle_animation_model.rs",
+            "apps/native-gpui/src/ui/subtitle_catalog.rs"
+          ],
+          "at": "2026-11-24T09:57:16.565Z",
+          "sourceFingerprint": "9d1da1a17f1ff908db655572e08a2787c385042b"
+        }
+      }
+    },
+    "R16": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/subtitle_preset_model.rs",
+            "apps/native-gpui/src/ui/subtitle_catalog.rs"
+          ],
+          "at": "2026-11-24T10:06:45.179Z",
+          "sourceFingerprint": "fe85a9aa0669267461d25eaf6ac427e5185db64c"
+        }
+      }
+    },
+    "R18": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/transitions_model.rs"
+          ],
+          "at": "2026-11-24T10:16:31.305Z",
+          "sourceFingerprint": "2677bc44595bae2236298b7733c3d48f60ff3b70"
+        }
+      }
+    },
+    "R20": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/curve_model.rs",
+            "apps/native-gpui/src/ui/keyframes_panel.rs"
+          ],
+          "at": "2026-11-24T10:27:55.492Z",
+          "sourceFingerprint": "9a306f6f2ab2707bf5d277b9b5d05427f99e80e9"
+        }
+      }
+    },
+    "R19": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/keyframes_model.rs",
+            "apps/native-gpui/src/ui/keyframes_panel.rs"
+          ],
+          "at": "2026-11-24T10:40:01.605Z",
+          "sourceFingerprint": "396654c9932941e3d4708d6822cbca31ac53d687"
+        }
+      }
+    },
+    "R24": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/context_menu_model.rs",
+            "apps/native-gpui/src/ui/context_menus.rs"
+          ],
+          "at": "2026-11-24T10:59:35.529Z",
+          "sourceFingerprint": "948d39f807dd002ea1b2f8211d2b3024e690c93d"
+        }
+      }
+    },
+    "R25": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/label_submenu_model.rs"
+          ],
+          "at": "2026-11-24T11:07:47.053Z",
+          "sourceFingerprint": "b7a7837295f22149dec2965e65c4d14973c1a5ef"
+        }
+      }
+    },
+    "R26": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/track_menu_model.rs",
+            "apps/native-gpui/src/ui/context_menus.rs"
+          ],
+          "at": "2026-11-24T11:22:23.157Z",
+          "sourceFingerprint": "b974a5b16e84a7f74a4fd0c50e58307226b2f5dd"
+        }
+      }
+    },
+    "R23": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/keyframe_strip_model.rs"
+          ],
+          "at": "2026-11-24T11:29:48.004Z",
+          "sourceFingerprint": "52e295a0203f4926e073c7884d7d285db1e29c53"
+        }
+      }
+    },
+    "R10": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/media_toolbar_model.rs"
+          ],
+          "at": "2026-11-24T11:41:25.199Z",
+          "sourceFingerprint": "830baf3498bce08f6ed53df8bb55537d2de3b610"
+        }
+      }
+    },
+    "R11": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/editing_rail_model.rs",
+            "apps/native-gpui/src/timeline_view.rs"
+          ],
+          "at": "2026-11-24T11:52:30.678Z",
+          "sourceFingerprint": "6302779245fc50663f9f7108647f43e0e51ffc7b"
+        }
+      }
+    },
+    "R21": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/expansion_model.rs"
+          ],
+          "at": "2026-11-24T11:58:50.285Z",
+          "sourceFingerprint": "7d42d813514ae70dd5cc98e220ac34c4a1634ba7"
+        }
+      }
+    },
+    "R28": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/effects_catalogue_model.rs",
+            "apps/native-gpui/src/ui/media_panel.rs"
+          ],
+          "at": "2026-11-24T12:14:45.865Z",
+          "sourceFingerprint": "0abbbbe6df16ff29c3028250188e6a038de0ff68"
+        }
+      }
+    },
+    "R04": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/menu_rails_model.rs",
+            "apps/native-gpui/src/ui/menu_rails.rs"
+          ],
+          "at": "2026-11-24T12:25:49.764Z",
+          "sourceFingerprint": "0dd36d0e9f196d33a36c0eef75b376b918ee4361"
+        }
+      }
+    },
+    "R27": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/scopes_model.rs",
+            "apps/native-gpui/src/shell.rs"
+          ],
+          "at": "2026-11-24T12:47:54.408Z",
+          "sourceFingerprint": "b03089180f422f6c28fa9291031a85c2bb852120"
+        }
+      }
+    },
+    "R01": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/geometry.rs",
+            "apps/native-gpui/src/shell.rs"
+          ],
+          "at": "2026-11-24T12:59:09.611Z",
+          "sourceFingerprint": "23a2753b7aa85c68df598b3834abf576b728918d"
+        }
+      }
+    },
+    "R02": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/navbar.rs"
+          ],
+          "at": "2026-11-24T13:44:22.856Z",
+          "sourceFingerprint": "a9d698f0ad4d51087f6cad7db52ed4e3bce59766"
+        }
+      }
+    },
+    "R03": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/navbar.rs",
+            "apps/native-gpui/src/shell.rs"
+          ],
+          "at": "2026-11-24T13:44:23.012Z",
+          "sourceFingerprint": "a9d698f0ad4d51087f6cad7db52ed4e3bce59766"
+        }
+      }
+    },
+    "R05": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/shell.rs"
+          ],
+          "at": "2026-11-24T13:44:23.091Z",
+          "sourceFingerprint": "a9d698f0ad4d51087f6cad7db52ed4e3bce59766"
+        }
+      }
+    },
+    "R06": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/shell.rs",
+            "apps/native-gpui/src/ui/panel_visibility.rs"
+          ],
+          "at": "2026-11-24T13:44:23.162Z",
+          "sourceFingerprint": "a9d698f0ad4d51087f6cad7db52ed4e3bce59766"
+        }
+      }
+    },
+    "R07": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/panels.rs"
+          ],
+          "at": "2026-11-24T13:44:23.240Z",
+          "sourceFingerprint": "a9d698f0ad4d51087f6cad7db52ed4e3bce59766"
+        }
+      }
+    },
+    "R09": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/ui/panels.rs",
+            "apps/native-gpui/src/ui/media_panel.rs"
+          ],
+          "at": "2026-11-24T13:44:23.311Z",
+          "sourceFingerprint": "a9d698f0ad4d51087f6cad7db52ed4e3bce59766"
+        }
+      }
+    },
+    "R22": {
+      "stages": {
+        "implement": {
+          "status": "pass",
+          "files": [
+            "apps/native-gpui/src/timeline_view.rs",
+            "apps/native-gpui/src/geometry.rs"
+          ],
+          "at": "2026-11-24T13:44:23.384Z",
+          "sourceFingerprint": "a9d698f0ad4d51087f6cad7db52ed4e3bce59766"
+        }
+      }
+    }
+  },
+  "parityHistory": [
+    {
+      "iteration": 0,
+      "overall": 30,
+      "shell": 90,
+      "panels": 20,
+      "source": "baseline — honest 25–35% from DEEP_UI_AUDIT_AND_GPUI_GAP.md §4"
+    },
+    {
+      "iteration": 1,
+      "overall": 95.1,
+      "evidenceCoverage": 0,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 2,
+      "overall": 95.18,
+      "evidenceCoverage": 2.96,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 3,
+      "overall": 95.18,
+      "evidenceCoverage": 3.7,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 4,
+      "overall": 95.18,
+      "evidenceCoverage": 3.7,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 5,
+      "overall": 94.94,
+      "evidenceCoverage": 7.41,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 6,
+      "overall": 94.96,
+      "evidenceCoverage": 11.11,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 7,
+      "overall": 94.96,
+      "evidenceCoverage": 11.11,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 8,
+      "overall": 95.16,
+      "evidenceCoverage": 14.81,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 9,
+      "overall": 95.23,
+      "evidenceCoverage": 18.52,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 10,
+      "overall": 95.2,
+      "evidenceCoverage": 22.22,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 11,
+      "overall": 95.25,
+      "evidenceCoverage": 25.93,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 12,
+      "overall": 95.24,
+      "evidenceCoverage": 29.63,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 13,
+      "overall": 95.37,
+      "evidenceCoverage": 33.33,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 14,
+      "overall": 95.34,
+      "evidenceCoverage": 37.04,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 15,
+      "overall": 95.19,
+      "evidenceCoverage": 40.74,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 16,
+      "overall": 95.03,
+      "evidenceCoverage": 44.44,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 17,
+      "overall": 95.03,
+      "evidenceCoverage": 47.41,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 18,
+      "overall": 95.04,
+      "evidenceCoverage": 48.15,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 19,
+      "overall": 95,
+      "evidenceCoverage": 51.85,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 20,
+      "overall": 94.92,
+      "evidenceCoverage": 55.56,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 21,
+      "overall": 94.95,
+      "evidenceCoverage": 59.26,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 22,
+      "overall": 94.96,
+      "evidenceCoverage": 62.96,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 23,
+      "overall": 94.88,
+      "evidenceCoverage": 66.67,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 24,
+      "overall": 94.98,
+      "evidenceCoverage": 70.37,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 25,
+      "overall": 94.94,
+      "evidenceCoverage": 77.78,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 26,
+      "overall": 94.82,
+      "evidenceCoverage": 100,
+      "source": "driver --step"
+    },
+    {
+      "iteration": 27,
+      "overall": 94.82,
+      "evidenceCoverage": 100,
+      "source": "driver --step"
+    }
+  ],
+  "sourceFingerprint": "a9d698f0ad4d51087f6cad7db52ed4e3bce59766",
+  "accepted": true
+}

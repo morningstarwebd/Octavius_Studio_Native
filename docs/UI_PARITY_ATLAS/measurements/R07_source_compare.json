@@ -1,0 +1,38 @@
+{
+  "surface": "R07_source",
+  "react_rect": [
+    8,
+    82,
+    390,
+    340
+  ],
+  "gpui_rect": [
+    28,
+    110,
+    470,
+    380
+  ],
+  "gpui_crop_resampled": true,
+  "alignment_note": "manual landmark match of the same logical surface; GPUI is window-client capture at different scale, so MAE is indicative only",
+  "metrics": {
+    "mae_0_255": 3.7,
+    "indicative_pixel_parity_percent": 98.55,
+    "dominant_color_react": [
+      10.5,
+      10.6,
+      13.7
+    ],
+    "dominant_color_gpui": [
+      13.2,
+      13.2,
+      16.6
+    ],
+    "dominant_color_delta": 2.74
+  },
+  "evidence": {
+    "blend": "captures/superimpose/R07_source_blend.png",
+    "diff": "captures/diffmaps/R07_source_diff.png",
+    "react_crop": "captures/superimpose/R07_source_react_crop.png",
+    "gpui_crop": "captures/superimpose/R07_source_gpui_crop.png"
+  }
+}

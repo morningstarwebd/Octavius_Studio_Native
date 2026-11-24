@@ -1,0 +1,16 @@
+﻿{
+  "effectControls": {
+    "x": 1283.2,
+    "y": 56,
+    "w": 316.8,
+    "h": 844,
+    "z": "auto",
+    "pos": "static",
+    "bg": "rgba(0, 0, 0, 0)"
+  },
+  "ecText": "Effect Controls Text Subtitle Recording Text TEXT MOTION Position X px Position Y px Scale % Rotation ┬░ Anchor X % Anchor Y % OPACITY Opacity % CLIP INFO",
+  "ecButtons": 21,
+  "timelineText": "[ ] 00:00:00:00 00:00:00:00 T1 V1 A1 S M Text",
+  "clips": [],
+  "bodyHasNewText": false
+}

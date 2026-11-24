@@ -1,0 +1,155 @@
+﻿{
+  "name": "Audio",
+  "button": {
+    "x": 1141.9,
+    "y": 10,
+    "w": 78,
+    "h": 28,
+    "z": "auto",
+    "pos": "static",
+    "bg": "rgba(0, 0, 0, 0)"
+  },
+  "shell": {
+    "x": 0,
+    "y": 0,
+    "w": 1600,
+    "h": 900,
+    "z": "1",
+    "pos": "relative",
+    "bg": "rgb(16, 16, 20)"
+  },
+  "children": [
+    {
+      "cls": "studio-panel pointer-events-none relative z-[200] flex h-12 items-center border-b border-[rgba(255,2",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 1600,
+        "h": 48,
+        "z": "200",
+        "pos": "relative",
+        "bg": "rgb(23, 23, 28)"
+      },
+      "text": "Octavius Studio File Edit Clip Sequence Markers Graphics & Titles View Window Help Edit Agenting Color Audio Agent X Export"
+    },
+    {
+      "cls": "z-[1] flex-1 min-h-0 flex flex-col",
+      "rect": {
+        "x": 0,
+        "y": 48,
+        "w": 1600,
+        "h": 852,
+        "z": "1",
+        "pos": "relative",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      "text": "Library Project media Media Effects Presets Tools Favorites No audio imported yet. Import audio from the Media panel or drag it onto the timeline. 00:00:00:00 000000000 smp ┬╖ frame"
+    }
+  ],
+  "pills": [
+    {
+      "label": "Edit workspace",
+      "rect": {
+        "x": 897.2,
+        "y": 10,
+        "w": 66.3,
+        "h": 28,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      "cls": "ransition-colors text-muted-foreground hover:text-foreground"
+    },
+    {
+      "label": "Agenting workspace",
+      "rect": {
+        "x": 965.5,
+        "y": 10,
+        "w": 96.8,
+        "h": 28,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      "cls": "ransition-colors text-muted-foreground hover:text-foreground"
+    },
+    {
+      "label": "Color workspace",
+      "rect": {
+        "x": 1064.3,
+        "y": 10,
+        "w": 75.6,
+        "h": 28,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      "cls": "ransition-colors text-muted-foreground hover:text-foreground"
+    },
+    {
+      "label": "Audio workspace",
+      "rect": {
+        "x": 1141.9,
+        "y": 10,
+        "w": 78,
+        "h": 28,
+        "z": "auto",
+        "pos": "static",
+        "bg": "oklab(0.708958 0.0636038 -0.145903 / 0.15)"
+      },
+      "cls": "dium rounded-md transition-colors bg-primary/15 text-primary"
+    },
+    {
+      "label": "Edit workspace",
+      "rect": {
+        "x": 5.5,
+        "y": 60,
+        "w": 36,
+        "h": 36,
+        "z": "auto",
+        "pos": "relative",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      "cls": "60 text-[#858A99] hover:text-[#E7E8EF] hover:bg-white/[0.04]"
+    },
+    {
+      "label": "Agenting workspace",
+      "rect": {
+        "x": 5.5,
+        "y": 102,
+        "w": 36,
+        "h": 36,
+        "z": "auto",
+        "pos": "relative",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      "cls": "60 text-[#858A99] hover:text-[#E7E8EF] hover:bg-white/[0.04]"
+    },
+    {
+      "label": "Color workspace",
+      "rect": {
+        "x": 5.5,
+        "y": 144,
+        "w": 36,
+        "h": 36,
+        "z": "auto",
+        "pos": "relative",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      "cls": "60 text-[#858A99] hover:text-[#E7E8EF] hover:bg-white/[0.04]"
+    },
+    {
+      "label": "Audio workspace",
+      "rect": {
+        "x": 5.5,
+        "y": 186,
+        "w": 36,
+        "h": 36,
+        "z": "auto",
+        "pos": "relative",
+        "bg": "rgba(167, 139, 250, 0.12)"
+      },
+      "cls": "ring-[#A78BFA]/60 text-[#A78BFA] bg-[rgba(167,139,250,0.12)]"
+    }
+  ]
+}

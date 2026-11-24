@@ -1,0 +1,363 @@
+{
+  "id": "effect_controls",
+  "name": "Effect Controls panel",
+  "domain": "effect_controls",
+  "description": "Right sidebar inspector. Four tabs; no-clip empty state; exact section order with per-section default open/closed.",
+  "source_files": [
+    "features/editor/panels/effect-controls-panel.tsx",
+    "features/editor/panels/effect-controls/effect-controls-inner.tsx",
+    "features/editor/panels/effect-controls/sections/motion-section.tsx",
+    "features/editor/panels/effect-controls/sections/time-opacity-section.tsx",
+    "features/editor/panels/effect-controls/sections/adjustments-crop-section.tsx",
+    "features/editor/panels/effect-controls/sections/applied-effects-section.tsx",
+    "features/editor/panels/components/effect-section.tsx"
+  ],
+  "default_visible": true,
+  "status": "implemented",
+  "geometry": {
+    "pad_x": 8,
+    "gap": 2,
+    "raw": "padding 0 8px; gap 2px; font 10px; line-height 12px"
+  },
+  "tabs": [
+    {
+      "id": "effect_controls",
+      "label": "Effect Controls",
+      "default_selected": true,
+      "bar_height_px": 36
+    },
+    {
+      "id": "text",
+      "label": "Text",
+      "default_selected": false,
+      "bar_height_px": 36
+    },
+    {
+      "id": "subtitle",
+      "label": "Subtitle",
+      "default_selected": false,
+      "bar_height_px": 36
+    },
+    {
+      "id": "recording",
+      "label": "Recording",
+      "default_selected": false,
+      "bar_height_px": 36
+    }
+  ],
+  "state": {
+    "section_order": [
+      "Color",
+      "Motion",
+      "Opacity",
+      "Adjustments",
+      "Audio",
+      "Crop",
+      "Applied Effects",
+      "Clip Info"
+    ]
+  },
+  "tree": {
+    "id": "effect_root",
+    "kind": "column",
+    "role": "panel",
+    "classes": [
+      "flex",
+      "flex-col",
+      "h-full"
+    ],
+    "children": [
+      {
+        "id": "effect_tabs",
+        "kind": "tab",
+        "geometry": {
+          "h": 36,
+          "pad_x": 4
+        },
+        "classes": [
+          "h-9",
+          "px-1",
+          "text-[10px]"
+        ]
+      },
+      {
+        "id": "effect_empty",
+        "kind": "column",
+        "role": "empty_state",
+        "geometry": {
+          "gap": 8,
+          "pad_x": 24
+        },
+        "children": [
+          {
+            "id": "effect_empty_icon",
+            "kind": "icon",
+            "icon": "Clock",
+            "icon_size_px": 16,
+            "colors": {
+              "opacity": "0.4"
+            }
+          },
+          {
+            "id": "effect_empty_text",
+            "kind": "text",
+            "text": "Select a clip to see properties",
+            "classes": [
+              "text-[9px]"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "effect_body",
+        "kind": "scroll",
+        "classes": [
+          "flex-1",
+          "overflow-y-auto",
+          "overflow-x-hidden",
+          "no-scrollbar"
+        ],
+        "children": [
+          {
+            "id": "sec_color",
+            "kind": "collapsible",
+            "label": "Color",
+            "state": {
+              "default_open": true
+            },
+            "notes": "ColormatteSection"
+          },
+          {
+            "id": "sec_motion",
+            "kind": "collapsible",
+            "label": "Motion",
+            "state": {
+              "default_open": true
+            },
+            "children": [
+              {
+                "id": "property_row",
+                "kind": "row",
+                "role": "property_row",
+                "notes": "label 72px / slider 2px / numeric 52px / unit 24px / RotateCcw 8px hover-revealed",
+                "geometry": {
+                  "gap": 6
+                },
+                "children": [
+                  {
+                    "id": "prop_label",
+                    "kind": "label",
+                    "classes": [
+                      "w-[72px]",
+                      "text-[10px]",
+                      "text-muted-foreground/80"
+                    ],
+                    "geometry": {
+                      "w": 72
+                    }
+                  },
+                  {
+                    "id": "prop_slider",
+                    "kind": "slider",
+                    "classes": [
+                      "h-0.5"
+                    ],
+                    "geometry": {
+                      "h": 2
+                    }
+                  },
+                  {
+                    "id": "prop_numeric",
+                    "kind": "numeric",
+                    "geometry": {
+                      "w": 52
+                    }
+                  },
+                  {
+                    "id": "prop_unit",
+                    "kind": "text",
+                    "classes": [
+                      "w-6",
+                      "text-[9px]"
+                    ],
+                    "geometry": {
+                      "w": 24
+                    }
+                  },
+                  {
+                    "id": "prop_reset",
+                    "kind": "icon",
+                    "icon": "RotateCcw",
+                    "icon_size_px": 8,
+                    "state": {
+                      "hover_reveal": true
+                    },
+                    "notes": "title Reset to default"
+                  }
+                ]
+              },
+              {
+                "id": "prop_position",
+                "kind": "slider",
+                "label": "Position",
+                "min": -4000,
+                "max": 4000,
+                "unit": "px"
+              },
+              {
+                "id": "prop_scale",
+                "kind": "slider",
+                "label": "Scale",
+                "min": 1,
+                "max": 500,
+                "unit": "%"
+              },
+              {
+                "id": "prop_rotation",
+                "kind": "slider",
+                "label": "Rotation",
+                "min": -360,
+                "max": 360,
+                "step": 0.1,
+                "unit": "\u00b0"
+              },
+              {
+                "id": "prop_anchor",
+                "kind": "slider",
+                "label": "Anchor Point",
+                "unit": "px"
+              }
+            ]
+          },
+          {
+            "id": "sec_opacity",
+            "kind": "collapsible",
+            "label": "Opacity",
+            "state": {
+              "default_open": true
+            },
+            "children": [
+              {
+                "id": "time_remap",
+                "kind": "collapsible",
+                "label": "Time Remapping",
+                "state": {
+                  "default_open": false
+                }
+              },
+              {
+                "id": "advanced",
+                "kind": "collapsible",
+                "label": "Advanced",
+                "state": {
+                  "default_open": false
+                }
+              }
+            ]
+          },
+          {
+            "id": "sec_adjustments",
+            "kind": "collapsible",
+            "label": "Adjustments",
+            "state": {
+              "default_open": false
+            }
+          },
+          {
+            "id": "sec_audio",
+            "kind": "collapsible",
+            "label": "Audio",
+            "state": {
+              "default_open": true
+            }
+          },
+          {
+            "id": "sec_crop",
+            "kind": "collapsible",
+            "label": "Crop",
+            "state": {
+              "default_open": false
+            }
+          },
+          {
+            "id": "sec_applied",
+            "kind": "collapsible",
+            "label": "Applied Effects",
+            "state": {
+              "default_open": true
+            },
+            "children": [
+              {
+                "id": "applied_empty",
+                "kind": "text",
+                "text": "No effects applied"
+              },
+              {
+                "id": "effect_card",
+                "kind": "container",
+                "role": "effect_row",
+                "children": [
+                  {
+                    "id": "effect_chevron",
+                    "kind": "icon",
+                    "icon": "ChevronRight",
+                    "icon_size_px": 12
+                  },
+                  {
+                    "id": "effect_enable",
+                    "kind": "icon",
+                    "icon": "Eye",
+                    "icon_size_px": 12
+                  },
+                  {
+                    "id": "effect_reset",
+                    "kind": "icon",
+                    "icon": "RotateCcw",
+                    "icon_size_px": 12
+                  },
+                  {
+                    "id": "effect_delete",
+                    "kind": "icon",
+                    "icon": "Trash2",
+                    "icon_size_px": 12
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "sec_clip_info",
+            "kind": "collapsible",
+            "label": "Clip Info",
+            "state": {
+              "default_open": true
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "commands": [
+    "UPDATE_CLIP",
+    "UPDATE_EFFECT",
+    "TRIM_CLIP"
+  ],
+  "acceptance": [
+    {
+      "kind": "order",
+      "expected": "Color, Motion, Opacity, Adjustments, Audio, Crop, Applied Effects, Clip Info"
+    },
+    {
+      "kind": "state",
+      "expected": "Adjustments and Crop default CLOSED; others OPEN"
+    },
+    {
+      "kind": "pixel",
+      "expected": "PropertyRow label 72px, slider 2px, numeric 52px, unit 24px, reset 8px"
+    },
+    {
+      "kind": "text",
+      "expected": "Select a clip to see properties"
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+﻿{
+  "MENU": "File",
+  "SUB": "New",
+  "menus": [
+    {
+      "rect": {
+        "x": 340,
+        "y": 39.3,
+        "w": 260,
+        "h": 857,
+        "z": "10000"
+      },
+      "text": "New ProjectΓÇª ProductionΓÇª Team ProjectΓÇª SequenceΓÇª Add TrackΓÇª Open ProjectΓÇª Ctrl+O Open ProductionΓÇª Open Team ProjectΓÇª Open Recent Close Close Project Close All Projects Save Ctrl+S Save AsΓÇª Save a CopyΓÇª Save as TemplateΓÇª Save All Revert Link Media Make Offline ImportΓÇª Ctrl+I Import Recent File Search Adobe Stock Export Get Media File Properties Project Settings Production Settings Project Manager Exit",
+      "rows": [
+        "New ProjectΓÇª ProductionΓÇª Team ProjectΓÇª SequenceΓÇª Add TrackΓÇª",
+        "",
+        "Open ProjectΓÇª Ctrl+O",
+        "Open ProductionΓÇª",
+        "Open Team ProjectΓÇª",
+        "Open Recent",
+        "",
+        "Close",
+        "Close Project",
+        "Close All Projects",
+        "",
+        "Save Ctrl+S",
+        "Save AsΓÇª",
+        "Save a CopyΓÇª",
+        "Save as TemplateΓÇª",
+        "Save All",
+        "Revert",
+        "",
+        "Link Media",
+        "Make Offline",
+        "",
+        "ImportΓÇª Ctrl+I",
+        "Import Recent File",
+        "Search Adobe Stock",
+        "Export",
+        "",
+        "Get Media File Properties",
+        "Project Settings",
+        "Production Settings",
+        "Project Manager",
+        "",
+        "Exit"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "element_id": "R14",
+  "class": "Placeholder",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S005_subtitle_edit.png",
+    "measurement": "measurements/S005_subtitle_edit.json",
+    "react_source": "apps/editor-ui/src/features/editor/panels/subtitle-edit-panel.tsx:495-568",
+    "injection": "tools/react_capture.mjs:72"
+  },
+  "sub_tabs": ["Edit", "Animations", "Presets"],
+  "default_text": "Welcome to Octavius Studio the video editor",
+  "char_count": 43,
+  "font_family": "Inter",
+  "font_weight": "400",
+  "font_face": "Regular",
+  "font_size": 48,
+  "mode": "Straight",
+  "section_order_exact": ["Text", "Transform", "Layout", "Format", "Colors", "Background", "Spacing", "Effects"],
+  "caption_preview_label": "Caption Preview",
+  "format_rows": [["B", "I", "U", "S"], ["U", "S"], ["☰", "≡", "☷"], "As Typed"],
+  "gpi_defects": [
+    "placeholder 'Caption text content...' instead of injected caption text",
+    "no Caption Preview box",
+    "no Face/Size controls",
+    "no Transform/Layout/Background/Spacing sections",
+    "wrong combined Format/Colors/Effects section",
+    "type badge 'SUBTITLE' instead of 'CAPTION'"
+  ],
+  "classification": "Placeholder",
+  "native_only": false,
+  "approximations": [
+    "Lucide align icons as text glyphs",
+    "Caption Preview rendered as a flat stage box with a purple bar (real preview is native-only)",
+    "verify fixture uses a Video clip, so the badge reads VIDEO rather than CAPTION"
+  ],
+  "checked_at": "2026-11-24"
+}

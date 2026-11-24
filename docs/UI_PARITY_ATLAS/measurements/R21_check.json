@@ -1,0 +1,23 @@
+{
+  "element_id": "R21",
+  "class": "Approximation",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "react_capture": "captures/react/S012_expand_timeline.png",
+    "gpui_capture": "captures/gpui/G008_expand_timeline_1600x900.png",
+    "react_source": "apps/editor-ui/src/features/editor/panels/panel-expand-animation.ts",
+    "gpui_source": "apps/native-gpui/src/shell.rs:186-260",
+    "constants": "apps/native-gpui/src/geometry.rs:32-39"
+  },
+  "geometry_exact": {"max_w": 800, "max_w_timeline": 1440, "side_margin": 56, "side_margin_timeline": 32, "max_h": 700, "v_margin": 120, "navbar_gap": 12},
+  "finding": "Expansion geometry already matched React; a mutation-checked owner test was added. FLIP animation and backdrop-blur remain documented approximations (GPUI 0.2.2 has neither).",
+  "classification": "Approximation",
+  "native_only": false,
+  "approximations": [
+    "FLIP spring animation replaced with an instant position change",
+    "backdrop-blur approximated with a translucent scrim",
+    "pixel parity is indicative triage only"
+  ],
+  "checked_at": "2026-11-24"
+}

@@ -1,0 +1,45 @@
+{
+  "id": "agenting_workspace",
+  "name": "Agenting workspace",
+  "domain": "agenting",
+  "description": "Full-screen workspace replacing the Edit shell when the Agenting pill is active.",
+  "source_files": [
+    "features/editor/panels/agenting-workspace.tsx"
+  ],
+  "default_visible": false,
+  "status": "implemented",
+  "geometry": {
+    "raw": "studio-shell flex h-screen flex-col overflow-hidden",
+    "source": "features/editor/panels/agenting-workspace.tsx"
+  },
+  "tree": {
+    "id": "agenting_root",
+    "kind": "column",
+    "role": "workspace",
+    "children": [
+      {
+        "id": "agenting_header",
+        "kind": "toolbar",
+        "role": "header"
+      },
+      {
+        "id": "agenting_conversation",
+        "kind": "scroll",
+        "role": "chat",
+        "notes": "message list, tool-call cards, approval controls"
+      },
+      {
+        "id": "agenting_composer",
+        "kind": "input",
+        "label": "Message",
+        "role": "composer"
+      }
+    ]
+  },
+  "acceptance": [
+    {
+      "kind": "behavior",
+      "expected": "Agenting pill switches to this workspace"
+    }
+  ]
+}

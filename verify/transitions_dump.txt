@@ -1,0 +1,112 @@
+Dissolve	Cross Dissolve		cross_dissolve
+Dissolve	Dip to Black		dip_to_black
+Dissolve	Non-Additive Dissolve		non_additive_dissolve
+Dissolve	Burn Alpha		burn_alpha
+Dissolve	Dip to Color		dip_to_color
+Dissolve	Luma Fade		luma_fade
+Wipe	Linear Wipe		linear_wipe
+Wipe	Clock Wipe		clock_wipe
+Wipe	Iris Round		iris_round
+Transformers	Push		push
+Transformers	Slide		slide
+Dissolve	Film Dissolve		film_dissolve
+Transformers	Whip		whip
+Lights	Cross Zoom		cross_zoom
+Wipe	Star Wipe		star_wipe
+Transformers	Page Peel		page_peel
+Wipe	Radial Wipe		radial_wipe
+Wipe	Iris Box		iris_box
+Wipe	Iris Diamond		iris_diamond
+Wipe	Iris Cross		iris_cross
+Wipe	Inset		inset
+Wipe	VR Iris Wipe		vr_iris_wipe
+Immersive	VR Chroma Leaks		vr_chroma_leaks
+Immersive	VR Gradient Wipe		vr_gradient_wipe
+Immersive	VR Random Blocks		vr_random_blocks
+Immersive	VR Spherical Blur		vr_spherical_blur
+Dissolve	Dip to White		dip_to_white
+Dissolve	Additive Dissolve (Legacy)		additive_dissolve_legacy
+Transformers	Cube Spin		cube_spin
+Transformers	Flip Over		flip_over
+Transformers	Gradient Wipe		gradient_wipe
+Transformers	Page Turn		page_turn
+Transformers	Venetian Blinds		venetian_blinds
+Wipe	Neon Wipe		neon_wipe
+Wipe	Panel Wipe		panel_wipe
+Wipe	Plateau Wipe		plateau_wipe
+Wipe	Soft Wipe		soft_wipe
+Wipe	Stretch Wipe		stretch_wipe
+Lights	Burn Chroma		burn_chroma
+Lights	Chroma Leak		chroma_leak
+Lights	Directional Blur		directional_blur_transition
+Lights	Flare		flare
+Lights	Flash		flash
+Lights	Glow		glow
+Lights	Lens Blur		lens_blur
+Lights	Light Leak		light_leak
+Lights	Light Sweep		light_sweep
+Lights	Phosphor		phosphor
+Lights	Radial Blur		radial_blur
+Lights	Ray		ray
+Lights	Solarize		solarize
+Lights	Stripe		stripe
+Lights	Zoom Blur		zoom_blur
+Immersive	Text Animator		text_animator
+Immersive	Typewriter		typewriter
+Grunge	Chaos		chaos
+Grunge	Earthquake		earthquake
+Grunge	Flicker		flicker
+Grunge	Glass		glass
+Grunge	Glitch		glitch
+Grunge	Grunge		grunge
+Grunge	Kaleidoscope		kaleidoscope
+Grunge	Liquid Distortion		liquid_distortion
+Grunge	TV Power		tv_power
+Grunge	VHS Damage		vhs_damage
+Immersive	Shape Dissolve		shape_dissolve
+Immersive	Shape Flow		shape_flow
+Immersive	VR Light Leaks		vr_light_leaks
+Immersive	VR Light Rays		vr_light_rays
+Immersive	VR Mobius Zoom		vr_mobius_zoom
+Wipe	Barn Doors		barn_doors
+Dissolve	Additive Dissolve		additive_dissolve
+Dissolve	Blur Dissolve		blur_dissolve
+Dissolve	Morph Cut	Soon	morph_cut
+Dissolve	Mosaic		mosaic_transition
+Transformers	Film Roll		film_roll
+Transformers	Roll		roll
+Transformers	3D Roll		roll_3d
+Transformers	Split		split
+Transformers	Stretch		stretch
+Transformers	Block Motion		block_motion
+Transformers	Flip Motion		flip_motion
+Transformers	Fold Motion		fold_motion
+Transformers	Pop Motion		pop_motion
+Transformers	Pull Motion		pull_motion
+Transformers	Spin Motion		spin_motion
+Transformers	Spring Motion		spring_motion
+Transformers	Travel Motion		travel_motion
+Transformers	Frame		frame
+Transformers	Louver		louver
+Transformers	Mirror		mirror_transition
+Transformers	Slice		slice
+Transformers	3D Spin		spin_3d
+Transformers	3D Spinback		spinback_3d
+Transformers	Wave		wave
+Transformers	Motion Camera		motion_camera
+Transformers	Motion Tween		motion_tween
+Transformers	Clock Wipe (Legacy)		clock_wipe_legacy
+Dissolve	Cross Dissolve (Legacy)		cross_dissolve_legacy
+Transformers	Cross Zoom (Legacy)		cross_zoom_legacy
+Dissolve	Dip to Black (Legacy)		dip_to_black_legacy
+Dissolve	Dip to White (Legacy)		dip_to_white_legacy
+Dissolve	Film Dissolve (Legacy)		film_dissolve_legacy
+Transformers	Push (Legacy)		push_legacy
+Transformers	Radial Wipe (Legacy)		radial_wipe_legacy
+Transformers	Slide (Legacy)		slide_legacy
+Transformers	Whip (Legacy)		whip_legacy
+Transformers	Center Split		center_split
+Transformers	Split (Legacy)		split_legacy
+Transformers	Wipe		wipe
+Transformers	Band Slide		band_slide
+Transformers	Checker Wipe		checker_wipe

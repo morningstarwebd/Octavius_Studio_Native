@@ -1,0 +1,38 @@
+{
+  "surface": "R22_timeline",
+  "react_rect": [
+    404,
+    570,
+    875,
+    90
+  ],
+  "gpui_rect": [
+    506,
+    675,
+    730,
+    90
+  ],
+  "gpui_crop_resampled": true,
+  "alignment_note": "manual landmark match of the same logical surface; GPUI is window-client capture at different scale, so MAE is indicative only",
+  "metrics": {
+    "mae_0_255": 14.421,
+    "indicative_pixel_parity_percent": 94.34,
+    "dominant_color_react": [
+      22.8,
+      23.2,
+      27.1
+    ],
+    "dominant_color_gpui": [
+      21.7,
+      22.1,
+      25.8
+    ],
+    "dominant_color_delta": 1.18
+  },
+  "evidence": {
+    "blend": "captures/superimpose/R22_timeline_blend.png",
+    "diff": "captures/diffmaps/R22_timeline_diff.png",
+    "react_crop": "captures/superimpose/R22_timeline_react_crop.png",
+    "gpui_crop": "captures/superimpose/R22_timeline_gpui_crop.png"
+  }
+}

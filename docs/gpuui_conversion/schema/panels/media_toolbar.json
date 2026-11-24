@@ -1,0 +1,30 @@
+{
+  "id": "media_toolbar",
+  "name": "Media toolbar",
+  "domain": "timeline",
+  "description": "Ten 32x32 buttons above the timeline. The Diamond button toggles the Keyframe Editor strip.",
+  "source_files": ["features/editor/media-toolbar.tsx"],
+  "default_visible": true,
+  "status": "implemented",
+  "geometry": { "h": 48, "pad_x": 8, "pad_y": 8, "gap": 8, "raw": "py-2 px-2 gap-2 bg-[#0d0e0f]/95 border-b", "source": "features/editor/media-toolbar.tsx" },
+  "state": { "button_size_px": 32, "bg": "#1B1B22", "border": "rgba(255,255,255,0.06)", "icon_color": "#9A9AA3", "icon_size_px": 14 },
+  "tree": {
+    "id": "media_toolbar_root", "kind": "toolbar", "role": "toolbar", "classes": ["py-2", "px-2", "gap-2"], "geometry": { "pad_x": 8, "pad_y": 8, "gap": 8 },
+    "children": [
+      { "id": "upload", "kind": "button", "icon": "Upload", "geometry": { "w": 32, "h": 32 }, "actions": ["SET_UPLOAD_MODAL"] },
+      { "id": "type", "kind": "button", "icon": "Type", "geometry": { "w": 32, "h": 32 }, "actions": ["INSERT_TEXT"] },
+      { "id": "video", "kind": "button", "icon": "Video", "geometry": { "w": 32, "h": 32 } },
+      { "id": "captions", "kind": "button", "icon": "Captions", "geometry": { "w": 32, "h": 32 } },
+      { "id": "images", "kind": "button", "icon": "Images", "geometry": { "w": 32, "h": 32 } },
+      { "id": "audio", "kind": "button", "icon": "AudioLines", "geometry": { "w": 32, "h": 32 } },
+      { "id": "snapshot", "kind": "button", "icon": "Camera", "geometry": { "w": 32, "h": 32 } },
+      { "id": "volume", "kind": "button", "icon": "Volume2", "geometry": { "w": 32, "h": 32 }, "notes": "dynamic icon; 96px volume slider 0-200% popover" },
+      { "id": "waveform", "kind": "button", "icon": "AudioWaveform", "geometry": { "w": 32, "h": 32 }, "notes": "144px waveform popover" },
+      { "id": "keyframes", "kind": "button", "icon": "Diamond", "geometry": { "w": 32, "h": 32 }, "actions": ["TOGGLE_KEYFRAME_STRIP"], "state": { "checked": false } }
+    ]
+  },
+  "acceptance": [
+    { "kind": "order", "expected": "Upload, Type, Video, Captions, Images, Audio, Snapshot, Volume, AudioWaveform, Diamond" },
+    { "kind": "pixel", "expected": "each button 32x32; bar py-2 px-2 gap-2" }
+  ]
+}

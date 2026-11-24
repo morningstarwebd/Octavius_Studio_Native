@@ -1,0 +1,22 @@
+$ cargo test <filter> -- --nocapture
+# shortcuts dialog default-hidden guard
+test ui::panel_visibility::tests::defaults_match_react ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 72 filtered out; finished in 0.00s
+EXIT=0
+
+# guard rebuilt: defaults_match_react originally omitted shortcuts_dialog_open
+# mutation: PanelVisibility shortcut default false -> true (rebuilt guard)
+$ cargo test ui::panel_visibility::tests::defaults_match_react -- --nocapture
+test ui::panel_visibility::tests::defaults_match_react ... FAILED
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 72 filtered out; finished in 0.00s
+EXIT=101
+
+# restored: true -> false
+$ cargo test ui::panel_visibility::tests::defaults_match_react -- --nocapture
+test ui::panel_visibility::tests::defaults_match_react ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 72 filtered out; finished in 0.00s
+EXIT=0
+
+# guard discriminates: RED when broken, GREEN when restored.

@@ -1,0 +1,46 @@
+{
+  "element_id": "R04",
+  "class": "Placeholder",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S013_menu_rails.png",
+    "dom_measurement": "measurements/S013_menu_rails.json",
+    "react_sources": [
+      "apps/editor-ui/src/features/editor/menu-list.tsx:466-498",
+      "apps/editor-ui/src/features/editor/menu-list-horizontal.tsx:501-516"
+    ],
+    "atlas": [
+      "06_SUPERIMPOSITION_REGISTRY.md:R04",
+      "03_COMPONENT_PROFILES.md:62-64"
+    ]
+  },
+  "navbar_menu_headers_exact": [
+    "File", "Edit", "Clip", "Sequence", "Markers",
+    "Graphics & Titles", "View", "Window", "Help"
+  ],
+  "vertical_rail_items_exact": [
+    "Audios", "Captions", "Elements", "Images", "SFX",
+    "Texts", "Transitions", "Videos", "Voice Over"
+  ],
+  "horizontal_rail_items_exact": [
+    "Texts", "Videos", "Captions", "Images", "Audios", "Transitions"
+  ],
+  "search_placeholders_exact": {
+    "0": "Search music...",
+    "8": "Generate AI voice over"
+  },
+  "react_capture_note": "S013 actResult.clicked = false: no rail drawer opened in React capture; the visible landmark is the 9-item navbar menu header rail, which is what superimposition measures.",
+  "gpui_defects": [
+    "menu rail labels were not owned by a typed, mutation-checked constant owner",
+    "stub rows must stay disabled with 'Currently not available'"
+  ],
+  "classification": "Placeholder (stubs intended)",
+  "native_only": false,
+  "approximations": [
+    "React rail drawer was not opened by the capture action; drawer internals are verified by typed constants/tests, not by drawer-to-drawer pixels",
+    "per-row Lucide icons are text-glyph approximations",
+    "pixel parity is indicative triage only"
+  ],
+  "checked_at": "2026-11-24"
+}

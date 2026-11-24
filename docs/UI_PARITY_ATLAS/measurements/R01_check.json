@@ -1,0 +1,38 @@
+{
+  "element_id": "R01",
+  "class": "Near",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S001_base.png",
+    "dom_measurement": "measurements/S001_base.json",
+    "gpui_capture": "captures/gpui/G000_base_1600x900.png",
+    "atlas": "06_SUPERIMPOSITION_REGISTRY.md:R01"
+  },
+  "shell_contract": {
+    "window": [1600, 900],
+    "navbar_height": 48,
+    "layout_top_pad": 8,
+    "outer_split_percent": [25, 55, 20],
+    "panel_gap_horizontal_px": 8,
+    "panel_gap_vertical_px": 16,
+    "resize_handle_horizontal_px": 8,
+    "resize_handle_vertical_px": 16
+  },
+  "measured_seam_edges_y300": {
+    "react_left_center": 395,
+    "react_center_right": 1274,
+    "gpui_left_center": 488,
+    "gpui_center_right": 1223
+  },
+  "quirks_preserved": [
+    "16px vertical seam handles (data-[panel-group-direction=vertical]:h-4 override)",
+    "8px horizontal handles"
+  ],
+  "classification": "Near",
+  "native_only": false,
+  "approximations": [
+    "GPUI client is 1539x844 at a different scale; seam x positions differ in capture pixels; crop parity is indicative triage only"
+  ],
+  "checked_at": "2026-11-24"
+}

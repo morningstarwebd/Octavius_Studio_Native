@@ -1,0 +1,78 @@
+{
+  "element_id": "R13",
+  "class": "Placeholder",
+  "stage": "CHECK",
+  "source_of_truth": "built export at http://127.0.0.1:3000 (apps/editor-ui/out)",
+  "react_source": [
+    "apps/editor-ui/src/features/editor/panels/text-properties-panel.tsx:104-199",
+    "apps/editor-ui/src/features/editor/panels/components/text-section.tsx:1-130",
+    "docs/gpuui_conversion/research/01_TEXT.md §1-2"
+  ],
+  "evidence": {
+    "capture": "docs/UI_PARITY_ATLAS/captures/react/S004_text_tab.png",
+    "measurement": "docs/UI_PARITY_ATLAS/measurements/S004_text_tab.json",
+    "detailed_measurement": "docs/all-about-front-end/measurements/right-tab-text.json"
+  },
+  "tab": {
+    "label": "Text",
+    "rect": { "x": 1376.3, "y": 59, "w": 73.2, "h": 29 },
+    "selected": true
+  },
+  "panel_rect": { "x": 1283.2, "y": 56, "w": 316.8, "h": 844 },
+  "states": {
+    "no_clip": { "string": "Select a text or caption clip", "icon": "Clock 16px @40% opacity" },
+    "caption_clip": { "string": "Subtitle / caption layers are edited in the Subtitle tab.", "type_label": "CAPTION" },
+    "text_clip": {
+      "name": "test-video.mp4",
+      "type_label": "VIDEO",
+      "text": "Heading and some body",
+      "char_count": 21,
+      "font_family": "Inter Variable",
+      "font_weight": "400",
+      "font_face": "Regular",
+      "font_size": 120,
+      "size_unit": "px"
+    }
+  },
+  "section_order_exact": ["Edit", "Presets", "Format", "Colors", "Effects", "Background", "Transform", "Animations"],
+  "quick_style_groups": {
+    "TITLE": ["Heading", "Subtitle", "Body"],
+    "IMPACT": ["Elegant"],
+    "Treatments": ["Bold White", "UPPERCASE", "Glow Border", "Yellow Highlight", "Red Border"]
+  },
+  "treatment_colours": {
+    "Glow Border": "#00ffff",
+    "Yellow Highlight": "#ffde00",
+    "Red Border": "#ff3333"
+  },
+  "format_controls": {
+    "Style": ["B", "I", "U", "S"],
+    "Align": ["left", "center", "right", "justify"],
+    "Case": "As Typed"
+  },
+  "effects_rows": ["Text Shadow", "Glow", "Stroke"],
+  "colours_rows": ["Fill", "Gradient"],
+  "animation_card_count": 12,
+  "gpi_current": {
+    "file": "apps/native-gpui/src/ui/text_tab.rs",
+    "defects": [
+      "hardcoded 'Title Text' instead of details.text 'Heading and some body'",
+      "hardcoded font 'Inter' instead of 'Inter Variable'",
+      "hardcoded size '48' instead of 120 with -/+ slider",
+      "char count derived from wrong default = 10 instead of 21",
+      "missing empty and caption branches",
+      "missing Background and Transform sections",
+      "missing Align controls and Case label in Format",
+      "treatment chips not colour-coded",
+      "no typed DTO; reads one details key only"
+    ]
+  },
+  "classification": "Placeholder",
+  "quirk_to_preserve": "Presets section header collapsed in base capture",
+  "native_only": false,
+  "approximations": [
+    "Lucide align icons approximated with text glyphs (GPUI 0.2.2 has no Lucide set)"
+  ],
+  "gates_to_advance": "all 12 fields filled; class assigned; deltas enumerated",
+  "checked_at": "2026-11-24"
+}

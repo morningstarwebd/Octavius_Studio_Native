@@ -1,0 +1,51 @@
+{
+  "panel": {
+    "x": 0,
+    "y": 558.2,
+    "w": 396,
+    "h": 337.8
+  },
+  "text": "Media\nEffects\nEFFECTS\n122\nAUDIO\n32\nTRANSITIONS\n112\nTransitions mount on video/image clips. Drag a transition directly onto a cut, or select a video clip first.\nDISSOLVE\nCross Dissolve\nDip to Black\nNon-Additive Dissolve\nBurn Alpha\nDip to Color\nLuma Fade\nFilm Dissolve\nDip to White\nAdditive Dissolve (Legacy)\nCross Dissolve (Legacy)\nDip to Black (Legacy)\nDip to White (Legacy)\nFilm Dissolve (Legacy)\nAdditive Dissolve\nBlur Dissolve\nMorph Cut\nSoon\nMosaic\nWIPE\nLinear Wipe\nClock Wipe\nIris Round\nStar Wipe\nRadial Wipe\nIris Box\nIris Diamond\nIris Cross\nInset\nVR Iris Wipe\nNeon Wipe\nPanel Wipe\nPlateau Wipe\nSoft Wipe\nStretch Wipe\nBarn Doors\nLIGHTS\nCross Zoom\nBurn Chroma\nChroma Leak\nDirectional Blur\nFlare\nFlash\nGlow\nLens Blur\nLight Leak\nLight Sweep\nPhosphor\nRadial Blur\nRay\nSolarize\nStripe\nZoom Blur\nGRUNGE\nChaos\nEarthquake\nFlicker\nGlass\nGlitch\nGrunge\nKaleidoscope\nLiquid Distortion\nTV Power\nVHS Damage\nTRANSFORMERS\nPush\nSlide\nWhip\nPage Peel\nClock Wipe (Legacy)\nCross Zoom (Legacy)\nPush (Legacy)\nRadial Wipe (Legacy)\nSlide (Legacy)\nWhip (Legacy)\nCenter Split\nSplit (Legacy)\nWipe\nBand Slide\nChecker Wipe\nCube Spin\nFlip Over\nGradient Wipe\nPage Turn\nVenetian Blinds\nFilm Roll\nRoll\n3D Roll\nSplit\nStretch\nBlock Motion\nFlip Motion\nFold Motion\nPop Motion\nPull Motion\nSpin Motion\nSpring Motion\nTravel Motion\nFrame\nLouver\nMirror\nSlice\n3D Spin\n3D Spinback\nWave\nMotion Camera\nMotion Tween\nIMMERSIVE\nVR Chroma Leaks\nVR ",
+  "len": 1580,
+  "subtabs": [
+    {
+      "t": "EFFECTS 122",
+      "rect": {
+        "x": 0,
+        "y": 593.7,
+        "w": 132,
+        "h": 31
+      }
+    },
+    {
+      "t": "AUDIO 32",
+      "rect": {
+        "x": 132,
+        "y": 593.7,
+        "w": 132,
+        "h": 31
+      }
+    },
+    {
+      "t": "TRANSITIONS 112",
+      "rect": {
+        "x": 264,
+        "y": 593.7,
+        "w": 132,
+        "h": 31
+      }
+    }
+  ],
+  "cards": 0,
+  "search": [
+    {
+      "ph": "Search transitions",
+      "rect": {
+        "x": 8,
+        "y": 633.7,
+        "w": 380,
+        "h": 28
+      }
+    }
+  ]
+}

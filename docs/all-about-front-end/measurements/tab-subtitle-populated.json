@@ -1,0 +1,443 @@
+{
+  "panel": {
+    "x": 1283.2,
+    "y": 56,
+    "w": 316.8,
+    "h": 844,
+    "z": "auto"
+  },
+  "text": "Effect Controls Text Subtitle Recording Edit Animations Presets Caption SUBTITLE Edit Caption Preview Caption Text Box 7 characters Font Inter Variable Weight 400 Face Regular Size px Transform Layout Mode Straight Break Format Style Decor Align Case As Typed Colors Fill Gradient Background Spacing Effects Text Shadow Glow Stroke",
+  "buttons": [
+    {
+      "rect": {
+        "x": 1287.2,
+        "y": 59,
+        "w": 89.1,
+        "h": 29,
+        "z": "auto"
+      },
+      "text": "Effect Controls",
+      "title": "Effect Controls"
+    },
+    {
+      "rect": {
+        "x": 1376.3,
+        "y": 59,
+        "w": 73.2,
+        "h": 29,
+        "z": "auto"
+      },
+      "text": "Text",
+      "title": "Text"
+    },
+    {
+      "rect": {
+        "x": 1449.5,
+        "y": 59,
+        "w": 73.2,
+        "h": 29,
+        "z": "auto"
+      },
+      "text": "Subtitle",
+      "title": "Subtitle"
+    },
+    {
+      "rect": {
+        "x": 1522.8,
+        "y": 59,
+        "w": 73.2,
+        "h": 29,
+        "z": "auto"
+      },
+      "text": "Recording",
+      "title": "Screen Recording"
+    },
+    {
+      "rect": {
+        "x": 1295.2,
+        "y": 103,
+        "w": 54,
+        "h": 36,
+        "z": "auto"
+      },
+      "text": "Edit",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1349.2,
+        "y": 103,
+        "w": 92.9,
+        "h": 36,
+        "z": "auto"
+      },
+      "text": "Animations",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1442.1,
+        "y": 103,
+        "w": 73.5,
+        "h": 36,
+        "z": "auto"
+      },
+      "text": "Presets",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1283.2,
+        "y": 180,
+        "w": 316.8,
+        "h": 20,
+        "z": "auto"
+      },
+      "text": "Edit",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1379.6,
+        "y": 265.5,
+        "w": 16,
+        "h": 29,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1578,
+        "y": 357,
+        "w": 16,
+        "h": 16,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Expand editor"
+    },
+    {
+      "rect": {
+        "x": 1341.2,
+        "y": 469,
+        "w": 252.8,
+        "h": 28,
+        "z": "auto"
+      },
+      "text": "Inter Variable",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1341.2,
+        "y": 501,
+        "w": 252.8,
+        "h": 28,
+        "z": "auto"
+      },
+      "text": "400",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1341.2,
+        "y": 533,
+        "w": 252.8,
+        "h": 28,
+        "z": "auto"
+      },
+      "text": "Regular",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1341.2,
+        "y": 565,
+        "w": 28,
+        "h": 28,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1441.2,
+        "y": 565,
+        "w": 28,
+        "h": 28,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1283.2,
+        "y": 635,
+        "w": 316.8,
+        "h": 20,
+        "z": "auto"
+      },
+      "text": "Layout",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1283.2,
+        "y": 692,
+        "w": 316.8,
+        "h": 20,
+        "z": "auto"
+      },
+      "text": "Format",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1341.2,
+        "y": 714,
+        "w": 32,
+        "h": 24,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Bold"
+    },
+    {
+      "rect": {
+        "x": 1377.2,
+        "y": 714,
+        "w": 32,
+        "h": 24,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Italic"
+    },
+    {
+      "rect": {
+        "x": 1341.2,
+        "y": 742,
+        "w": 32,
+        "h": 24,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Underline"
+    },
+    {
+      "rect": {
+        "x": 1377.2,
+        "y": 742,
+        "w": 32,
+        "h": 24,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Strike"
+    },
+    {
+      "rect": {
+        "x": 1341.2,
+        "y": 770,
+        "w": 32,
+        "h": 24,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Align left"
+    },
+    {
+      "rect": {
+        "x": 1373.2,
+        "y": 770,
+        "w": 32,
+        "h": 24,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Align center"
+    },
+    {
+      "rect": {
+        "x": 1405.2,
+        "y": 770,
+        "w": 32,
+        "h": 24,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Align right"
+    },
+    {
+      "rect": {
+        "x": 1341.2,
+        "y": 798,
+        "w": 252.8,
+        "h": 28,
+        "z": "auto"
+      },
+      "text": "As Typed",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1283.2,
+        "y": 837,
+        "w": 316.8,
+        "h": 20,
+        "z": "auto"
+      },
+      "text": "Colors",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1556,
+        "y": 893,
+        "w": 32,
+        "h": 18.4,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1289.2,
+        "y": 929.6,
+        "w": 69.5,
+        "h": 12,
+        "z": "auto"
+      },
+      "text": "Background",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1562,
+        "y": 926.4,
+        "w": 32,
+        "h": 18.4,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1283.2,
+        "y": 951.8,
+        "w": 316.8,
+        "h": 20,
+        "z": "auto"
+      },
+      "text": "Spacing",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1283.2,
+        "y": 976.8,
+        "w": 316.8,
+        "h": 20,
+        "z": "auto"
+      },
+      "text": "Effects",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1295.2,
+        "y": 1002,
+        "w": 260.8,
+        "h": 12,
+        "z": "auto"
+      },
+      "text": "Text Shadow",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1556,
+        "y": 998.8,
+        "w": 32,
+        "h": 18.4,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1295.2,
+        "y": 1025.4,
+        "w": 260.8,
+        "h": 12,
+        "z": "auto"
+      },
+      "text": "Glow",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1556,
+        "y": 1022.2,
+        "w": 32,
+        "h": 18.4,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1295.2,
+        "y": 1048.8,
+        "w": 260.8,
+        "h": 12,
+        "z": "auto"
+      },
+      "text": "Stroke",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1556,
+        "y": 1045.6,
+        "w": 32,
+        "h": 18.4,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    }
+  ],
+  "inputs": [
+    {
+      "rect": {
+        "x": 1373.2,
+        "y": 565,
+        "w": 40,
+        "h": 28,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "60"
+    },
+    {
+      "rect": {
+        "x": 1341.2,
+        "y": 859,
+        "w": 252.8,
+        "h": 24,
+        "z": "auto"
+      },
+      "type": "text",
+      "value": "#ffffff"
+    }
+  ]
+}

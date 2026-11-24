@@ -1,0 +1,20 @@
+{
+  "element_id": "R10",
+  "class": "Shell-only",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S001_base.png",
+    "gpui_capture": "captures/gpui/G000_base_1600x900.png"
+  },
+  "button_count": 10,
+  "geometry": {"width": 32, "height": 32, "gap": 8, "radius": 8},
+  "finding": "Ten 32px buttons with 8px gaps and 8px radius are rendered in the React order; glyphs are text approximations of Lucide icons.",
+  "classification": "Shell-only",
+  "native_only": false,
+  "approximations": [
+    "Lucide icons approximated by text glyphs, so icon shapes are not pixel-exact",
+    "pixel parity is indicative triage only"
+  ],
+  "checked_at": "2026-11-24"
+}

@@ -1,0 +1,36 @@
+{
+  "element_id": "R16",
+  "class": "Placeholder",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S007_subtitle_presets.png",
+    "react_sources": [
+      "apps/editor-ui/src/features/editor/panels/preset-gallery-panel.tsx:47,276-305",
+      "apps/editor-ui/src/features/editor/data/caption-templates.ts"
+    ]
+  },
+  "preset_count": 30,
+  "first_four_exact": ["Kalakar Glow", "Kalakar", "Deep Glow", "Kalakar Word"],
+  "card_geometry": {
+    "canvas_height_px": 120,
+    "preview_text": "YOUR TEXT HERE",
+    "footer": "px-2.5 py-2 bg #0E0E12, name 9px, category 8px capitalize",
+    "border_selected": "solid rgba(167,139,250,0.85)",
+    "border_unselected": "solid rgba(255,255,255,0.06)"
+  },
+  "gpui_defects": [
+    "card height 52 instead of 120px canvas + footer",
+    "name coloured by preset instead of white",
+    "small colour swatch instead of styled caption preview",
+    "no footer background / two-line name+category"
+  ],
+  "classification": "Placeholder",
+  "native_only": false,
+  "approximations": [
+    "per-template canvas rendering and caption animation are native-only; a styled text node with a colour wash is used",
+    "preview font 20px bold instead of canvas 24px with per-template letter spacing",
+    "pixel parity is indicative triage only"
+  ],
+  "checked_at": "2026-11-24"
+}

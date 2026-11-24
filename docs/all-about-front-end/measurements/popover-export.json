@@ -1,0 +1,33 @@
+﻿{
+  "button": {
+    "x": 1504.7,
+    "y": 8,
+    "w": 75.3,
+    "h": 32,
+    "z": "auto",
+    "pos": "static",
+    "bg": "rgb(167, 139, 250)"
+  },
+  "popover": {
+    "x": 1340,
+    "y": 44,
+    "w": 240,
+    "h": 152,
+    "z": "250",
+    "pos": "static",
+    "bg": "rgb(20, 20, 26)"
+  },
+  "popText": "Export settings MP4 Export",
+  "typeTrigger": {
+    "rect": {
+      "x": 1357,
+      "y": 91,
+      "w": 206,
+      "h": 36,
+      "z": "auto",
+      "pos": "static",
+      "bg": "oklab(0.246568 0.00351264 -0.012714 / 0.3)"
+    },
+    "text": "MP4"
+  }
+}

@@ -1,0 +1,48 @@
+﻿{
+  "before": {
+    "x": 404,
+    "y": 568.8,
+    "w": 871.2,
+    "h": 331.2,
+    "z": "auto",
+    "pos": "relative",
+    "bg": "rgb(23, 23, 28)"
+  },
+  "after": {
+    "x": 0,
+    "y": 0,
+    "w": 0,
+    "h": 0,
+    "z": "",
+    "pos": "",
+    "bg": ""
+  },
+  "scrim": {
+    "x": 0,
+    "y": 0,
+    "w": 1600,
+    "h": 900,
+    "z": "9998",
+    "pos": "fixed",
+    "bg": "oklab(0 0 0 / 0.4)"
+  },
+  "floating": {
+    "x": 80,
+    "y": 100,
+    "w": 1440,
+    "h": 700,
+    "z": "9999",
+    "pos": "fixed",
+    "bg": "rgb(23, 23, 28)"
+  },
+  "close": {
+    "x": 1487,
+    "y": 109,
+    "w": 24,
+    "h": 24,
+    "z": "auto",
+    "pos": "static",
+    "bg": "rgba(0, 0, 0, 0.5)"
+  },
+  "floatingText": "Delete Split at Playhead Duplicate Generate Captions [ ] 00:00:00:00 | 00:00:10:00 Frame 0 00:00:00:00 T1 V1 A1 S M"
+}

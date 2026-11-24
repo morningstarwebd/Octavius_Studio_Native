@@ -1,0 +1,60 @@
+{
+  "id": "octavius_editor_topology",
+  "source_files": ["features/editor/editor.tsx", "features/editor/layout/editor-areas.tsx", "features/editor/layout/sidebar-panels.tsx", "features/editor/panel-visibility-context.tsx"],
+  "workspaces": [
+    { "id": "edit", "label": "Edit", "icon": "Pencil", "default_selected": true, "status": "partial" },
+    { "id": "agenting", "label": "Agenting", "icon": "Sparkles", "default_selected": false, "status": "not_implemented" },
+    { "id": "color", "label": "Color", "icon": "Palette", "default_selected": false, "status": "not_implemented" },
+    { "id": "audio", "label": "Audio", "icon": "AudioWaveform", "default_selected": false, "status": "not_implemented" }
+  ],
+  "edit_workspace": {
+    "panels": [
+      { "id": "navbar", "name": "Navbar", "default_visible": true, "spec": "panels/navbar.json", "status": "partial" },
+      { "id": "window_menu", "name": "Window menu", "default_visible": false, "spec": "panels/window_menu.json", "status": "partial" },
+      { "id": "source_monitor", "name": "Source Monitor", "default_visible": true, "spec": "panels/source_monitor.json", "status": "partial" },
+      { "id": "media_project", "name": "Project Panel", "default_visible": true, "spec": "panels/media_project.json", "status": "partial" },
+      { "id": "program_monitor", "name": "Program Monitor", "default_visible": true, "spec": "panels/program_monitor.json", "status": "partial" },
+      { "id": "media_toolbar", "name": "Media Toolbar", "default_visible": true, "spec": "panels/media_toolbar.json", "status": "partial" },
+      { "id": "editing_toolbar", "name": "Editing Toolbar", "default_visible": true, "spec": "panels/editing_toolbar.json", "status": "partial" },
+      { "id": "timeline", "name": "Timeline", "default_visible": true, "spec": "panels/timeline.json", "status": "partial" },
+      { "id": "effect_controls", "name": "Effect Controls", "default_visible": true, "spec": "panels/effect_controls.json", "status": "partial" },
+      { "id": "text", "name": "Text tab", "default_visible": false, "spec": "panels/text.json", "status": "not_implemented" },
+      { "id": "subtitle", "name": "Subtitle tab", "default_visible": false, "spec": "panels/subtitle.json", "status": "not_implemented" },
+      { "id": "keyframe_panel", "name": "Keyframe Panel", "default_visible": true, "spec": "panels/keyframe_panel.json", "status": "partial" },
+      { "id": "keyframe_strip", "name": "Keyframe Editor strip", "default_visible": false, "spec": "panels/keyframe_strip.json", "status": "partial" },
+      { "id": "video_scopes", "name": "Video Scopes", "default_visible": false, "spec": "panels/video_scopes.json", "status": "partial" },
+      { "id": "agent_x", "name": "Agent X dock", "default_visible": false, "spec": "panels/agent_x.json", "status": "partial" },
+      { "id": "menu_rails", "name": "Menu rails", "default_visible": false, "spec": "panels/menu_rails.json", "status": "not_implemented" },
+      { "id": "color_workspace", "name": "Color workspace", "default_visible": false, "spec": "panels/color_workspace.json", "status": "not_implemented" },
+      { "id": "audio_workspace", "name": "Audio workspace", "default_visible": false, "spec": "panels/audio_workspace.json", "status": "not_implemented" },
+      { "id": "agenting_workspace", "name": "Agenting workspace", "default_visible": false, "spec": "panels/agenting_workspace.json", "status": "not_implemented" }
+    ],
+    "splits": [
+      { "id": "outer_horizontal", "direction": "horizontal", "default_sizes": [25, 55, 20], "min_sizes": [0, 20, 10], "handle_px": 8, "source": "features/editor/editor.tsx" },
+      { "id": "left_sidebar_vertical", "direction": "vertical", "default_sizes": [59, 41], "handle_px": 8, "source": "research/16_PANEL_DRAWER_RESEARCH.md" },
+      { "id": "center_vertical", "direction": "vertical", "default_sizes": [60, 40], "min_sizes": [10, 10], "handle_px": 8, "source": "features/editor/layout/editor-areas.tsx" },
+      { "id": "center_top_horizontal", "direction": "horizontal", "default_sizes": [70, 30], "min_sizes": [20, 10], "handle_px": 8, "source": "features/editor/layout/editor-areas.tsx" }
+    ]
+  },
+  "panel_specs": [
+    "panels/navbar.json",
+    "panels/window_menu.json",
+    "panels/source_monitor.json",
+    "panels/program_monitor.json",
+    "panels/media_project.json",
+    "panels/effect_controls.json",
+    "panels/text.json",
+    "panels/subtitle.json",
+    "panels/keyframe_panel.json",
+    "panels/keyframe_strip.json",
+    "panels/video_scopes.json",
+    "panels/timeline.json",
+    "panels/media_toolbar.json",
+    "panels/editing_toolbar.json",
+    "panels/agent_x.json",
+    "panels/menu_rails.json",
+    "panels/color_workspace.json",
+    "panels/audio_workspace.json",
+    "panels/agenting_workspace.json"
+  ]
+}

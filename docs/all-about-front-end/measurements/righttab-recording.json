@@ -1,0 +1,22 @@
+{
+  "panel": {
+    "x": 1283.2,
+    "y": 56,
+    "w": 316.8,
+    "h": 844,
+    "z": "auto"
+  },
+  "active": [
+    "Recording"
+  ],
+  "textLen": 167,
+  "text": "Effect Controls\nText\nSubtitle\nRecording\nScene\n\nAdd recording overlays to this clip for a replayed cursor, framed padding and click-driven zoom.\n\nAdd recording overlays",
+  "ctl": {
+    "sliders": 0,
+    "inputs": 0,
+    "buttons": 9,
+    "switches": 0,
+    "selects": 0,
+    "headings": []
+  }
+}

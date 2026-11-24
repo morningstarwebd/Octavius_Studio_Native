@@ -1,0 +1,33 @@
+{
+  "element_id": "R19",
+  "class": "Placeholder",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S009_keyframes.png",
+    "react_source": "apps/editor-ui/src/features/editor/panels/keyframe-panel.tsx:55-76,394-488",
+    "selected_keyframe_source": "apps/editor-ui/src/features/editor/panels/components/selected-keyframe-detail.tsx:185"
+  },
+  "clip_header": "purple dot + truncated name + ‹ › + add/copy/delete/open-editor icons",
+  "animation_tracks": "Animation tracks (uppercase via CSS) + 0 animated",
+  "motion_lanes": ["Position X", "Position Y", "Scale", "Rotation", "Anchor X", "Anchor Y", "Opacity"],
+  "visible_lanes_in_base_capture": 4,
+  "selected_keyframe": "purple diamond + SELECTED KEYFRAME + AUTO badge",
+  "empty_hint": "Select a property track, then a keyframe, to edit it here.",
+  "timeline": "TIMELINE collapsed header",
+  "gpui_defects": [
+    "clip header missing purple dot and five action icons",
+    "Animation tracks / 0 animated row missing",
+    "boxed No keyframes yet notice not in the React capture",
+    "no chart glyph above the empty hint",
+    "selected keyframe header lacked purple diamond"
+  ],
+  "classification": "Placeholder",
+  "native_only": false,
+  "approximations": [
+    "Lucide action icons rendered as text glyphs",
+    "lane scroll viewport height approximated to show four rows",
+    "pixel parity is indicative triage only"
+  ],
+  "checked_at": "2026-11-24"
+}
