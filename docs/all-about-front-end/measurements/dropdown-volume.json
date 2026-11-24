@@ -1,0 +1,20 @@
+﻿{
+  "button": {
+    "rect": {
+      "x": 923.6,
+      "y": 576.8,
+      "w": 32,
+      "h": 32,
+      "z": "auto",
+      "pos": "static",
+      "bg": "rgb(27, 27, 34)"
+    },
+    "title": "Volume ΓÇö select a video or audio clip"
+  },
+  "wrapper": null,
+  "slider": null,
+  "bubble": null,
+  "track": null,
+  "thumb": null,
+  "sliderText": null
+}
