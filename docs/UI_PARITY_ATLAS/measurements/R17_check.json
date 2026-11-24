@@ -1,0 +1,35 @@
+{
+  "element_id": "R17",
+  "class": "Placeholder",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S008_recording_tab.png",
+    "react_source": "apps/editor-ui/src/features/editor/recordly/ui/recordly-inspector.tsx:24-43,88-133",
+    "button_source": "apps/editor-ui/src/features/editor/recordly/ui/controls.tsx:234-253"
+  },
+  "tool_rail": {
+    "width_px": 64,
+    "button_px": 40,
+    "gap_px": 12,
+    "padding_y_px": 10,
+    "sections": ["Scene", "Motion", "Cursor", "Annotations"],
+    "icons": ["Frame", "Sparkles", "MousePointer2", "PenLine"],
+    "active": "bg-foreground/10, text-foreground"
+  },
+  "header": { "label": "Scene", "min_height_px": 56, "font_px": 14, "padding_px": 20 },
+  "description": "Add recording overlays to this clip for a replayed cursor, framed padding and click-driven zoom.",
+  "button": {
+    "label": "Add recording overlays",
+    "height_px": 28,
+    "bg": "bg-foreground/[0.08] = #E6E6EC14",
+    "text": "#E6E6EC",
+    "radius_px": 6,
+    "font_px": 12
+  },
+  "gpi_defects": ["missing 64px four-tool rail", "wrong button colour (purple instead of 8% white)", "wrong button height 32 vs 28", "wrong padding"],
+  "classification": "Placeholder",
+  "native_only": false,
+  "approximations": ["Lucide tool icons as text glyphs"],
+  "checked_at": "2026-11-24"
+}
