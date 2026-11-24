@@ -1,0 +1,26 @@
+{
+  "element_id": "R22",
+  "class": "Near",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S001_base.png",
+    "dom_measurement": "measurements/timeline.json",
+    "gpui_capture": "captures/gpui/G000_base_1600x900.png",
+    "atlas": "06_SUPERIMPOSITION_REGISTRY.md:R22"
+  },
+  "timeline_contract": {
+    "rect": [404, 568.8, 871.2, 331.2],
+    "ruler_height": 28,
+    "track_label_width": 140,
+    "playhead_width": 14,
+    "px_per_second": 10,
+    "ruler_label_format": "HH:MM:SS:FF",
+    "ticks_major_every_10s": true,
+    "tracks_base": ["T1", "V1", "A1"]
+  },
+  "classification": "Near",
+  "native_only": false,
+  "approximations": ["crop parity is indicative triage only"],
+  "checked_at": "2026-11-24"
+}
