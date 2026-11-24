@@ -1,0 +1,25 @@
+{
+  "element_id": "R25",
+  "class": "Shell-only",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "docs/all-about-front-end/screenshots/timeline-label-submenu.png",
+    "react_source": "apps/editor-ui/src/features/editor/timeline/clip-context-menu.tsx:210-228",
+    "measurement": "docs/all-about-front-end/measurements/timeline-label-submenu.json"
+  },
+  "swatches_exact": ["Aqua", "Blue", "Cyan", "Green", "Magenta", "Olive", "Orange", "Purple", "Red", "Rose", "Sky Blue", "Tan", "Yellow", "None"],
+  "z_order": "submenu renders above the clip context menu (z=110 pending re-measure)",
+  "gpui_defects": [
+    "submenu was invisible because the parent context-menu root was a flex child (fixed in R24)",
+    "verify origin repositioned so the submenu is inside the captured client"
+  ],
+  "classification": "Shell-only",
+  "native_only": false,
+  "approximations": [
+    "swatch colours approximated with solid RGB dots",
+    "submenu origin differs from React because of the 1539px client; manual rects align the crops",
+    "pixel parity is indicative triage only"
+  ],
+  "checked_at": "2026-11-24"
+}
