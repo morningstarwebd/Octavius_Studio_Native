@@ -1,0 +1,24 @@
+﻿{
+  "MENU": "Graphics & Titles",
+  "SUB": "New Layer",
+  "menus": [
+    {
+      "rect": {
+        "x": 603.5,
+        "y": 39.3,
+        "w": 260,
+        "h": 164,
+        "z": "10000"
+      },
+      "text": "New Layer Text Rectangle Ellipse Legacy Titler Track Matte Key Essential Graphics Captions",
+      "rows": [
+        "New Layer Text Rectangle Ellipse Legacy Titler",
+        "",
+        "Track Matte Key",
+        "Essential Graphics",
+        "",
+        "Captions"
+      ]
+    }
+  ]
+}
