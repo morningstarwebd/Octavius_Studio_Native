@@ -1,0 +1,33 @@
+{
+  "element_id": "R20",
+  "class": "Placeholder",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S010_curve.png",
+    "react_source": "apps/editor-ui/src/features/editor/curves/graph/curve-tab.tsx:245-320,449-452"
+  },
+  "header": "7px purple dot + 13px clip name + VIDEO 10px uppercase, h40",
+  "property_row": "PROPERTY 10px uppercase + Select property 13px h34, min-h48",
+  "empty_state_exact": {
+    "title": "No animated properties\non this clip",
+    "helper": "Enable keyframing on any property (at least two keyframes) to edit its curve.",
+    "button": "Add Keyframes"
+  },
+  "footer_exact": ["Reset", "Revert", "Apply"],
+  "gpui_defects": [
+    "no purple clip dot",
+    "Add Keyframes in footer instead of empty state",
+    "Apply filled purple instead of disabled muted",
+    "wrong type scale throughout (9-11px vs React 10-13px)",
+    "no chart icon above the empty title"
+  ],
+  "classification": "Placeholder",
+  "native_only": false,
+  "approximations": [
+    "React's 20px SVG line-chart icon approximated by a text glyph",
+    "gradient/ring accents on the empty-state button approximated by a solid border",
+    "pixel parity is indicative triage only"
+  ],
+  "checked_at": "2026-11-24"
+}
