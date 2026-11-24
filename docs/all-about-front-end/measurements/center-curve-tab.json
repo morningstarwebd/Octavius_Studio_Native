@@ -1,0 +1,45 @@
+{
+  "panel": {
+    "x": 404,
+    "y": 56,
+    "w": 871.2,
+    "h": 844
+  },
+  "tabs": [
+    {
+      "t": "Transitions",
+      "rect": {
+        "x": 1022.2,
+        "y": 59,
+        "w": 81,
+        "h": 29
+      },
+      "state": "inactive"
+    },
+    {
+      "t": "Keyframes",
+      "rect": {
+        "x": 1105.2,
+        "y": 59,
+        "w": 81,
+        "h": 29
+      },
+      "state": "inactive"
+    },
+    {
+      "t": "Curve",
+      "rect": {
+        "x": 1188.2,
+        "y": 59,
+        "w": 81,
+        "h": 29
+      },
+      "state": "active"
+    }
+  ],
+  "active": [
+    "Curve"
+  ],
+  "textLen": 460,
+  "text": "Program Monitor\nPreview is available in the desktop app\n00:00:02:15 / 00:01:31:15\nFit\nFill\n1:1\nPerf\nBalanced\nQuality\nFull\n85%\nTransitions\nKeyframes\nCurve\ntest-video-2.mp4\nVIDEO\nPROPERTY\nSelect property\n\nNo animated properties\non this clip\n\nEnable keyframing on any property (at least two keyframes) to edit its curve.\n\nAdd Keyframes\nReset\nRevert\nApply\n[\n]\n00:00:02:15\n00:00:02:15\nT1\nV1\nA1\nS\nM\ntest-audio.wav\nCaption 1\nTitle Text\ntest-video-2.mp4\ntest-video.mp4"
+}
