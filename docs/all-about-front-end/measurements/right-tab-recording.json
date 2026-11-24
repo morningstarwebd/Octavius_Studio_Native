@@ -1,0 +1,103 @@
+{
+  "activeTab": [
+    {
+      "text": "Recording",
+      "rect": {
+        "x": 1522.8,
+        "y": 59,
+        "w": 73.2,
+        "h": 29
+      }
+    }
+  ],
+  "text": "Effect Controls Text Subtitle Recording Scene Select a single clip to edit its recording overlays.",
+  "buttons": [
+    {
+      "rect": {
+        "x": 1287.2,
+        "y": 59,
+        "w": 89.1,
+        "h": 29
+      },
+      "text": "Effect Controls",
+      "title": "Effect Controls"
+    },
+    {
+      "rect": {
+        "x": 1376.3,
+        "y": 59,
+        "w": 73.2,
+        "h": 29
+      },
+      "text": "Text",
+      "title": "Text"
+    },
+    {
+      "rect": {
+        "x": 1449.5,
+        "y": 59,
+        "w": 73.2,
+        "h": 29
+      },
+      "text": "Subtitle",
+      "title": "Subtitle"
+    },
+    {
+      "rect": {
+        "x": 1522.8,
+        "y": 59,
+        "w": 73.2,
+        "h": 29
+      },
+      "text": "Recording",
+      "title": "Screen Recording"
+    },
+    {
+      "rect": {
+        "x": 1294.7,
+        "y": 110,
+        "w": 40,
+        "h": 40
+      },
+      "text": "",
+      "title": "Scene"
+    },
+    {
+      "rect": {
+        "x": 1294.7,
+        "y": 162,
+        "w": 40,
+        "h": 40
+      },
+      "text": "",
+      "title": "Motion"
+    },
+    {
+      "rect": {
+        "x": 1294.7,
+        "y": 214,
+        "w": 40,
+        "h": 40
+      },
+      "text": "",
+      "title": "Cursor"
+    },
+    {
+      "rect": {
+        "x": 1294.7,
+        "y": 266,
+        "w": 40,
+        "h": 40
+      },
+      "text": "",
+      "title": "Annotations"
+    }
+  ],
+  "inputs": [],
+  "active": {
+    "x": 1522.8,
+    "y": 59,
+    "w": 73.2,
+    "h": 29
+  }
+}
