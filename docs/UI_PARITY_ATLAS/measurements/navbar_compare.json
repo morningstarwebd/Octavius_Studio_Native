@@ -1,0 +1,38 @@
+{
+  "surface": "navbar",
+  "react_rect": [
+    0,
+    0,
+    1600,
+    48
+  ],
+  "gpui_rect": [
+    25,
+    25,
+    1495,
+    45
+  ],
+  "gpui_crop_resampled": true,
+  "alignment_note": "manual landmark match of the same logical surface; GPUI is window-client capture at different scale, so MAE is indicative only",
+  "metrics": {
+    "mae_0_255": 21.937,
+    "indicative_pixel_parity_percent": 91.4,
+    "dominant_color_react": [
+      32.1,
+      31.1,
+      39.3
+    ],
+    "dominant_color_gpui": [
+      26.7,
+      26.4,
+      32.0
+    ],
+    "dominant_color_delta": 5.84
+  },
+  "evidence": {
+    "blend": "captures/superimpose/navbar_blend.png",
+    "diff": "captures/diffmaps/navbar_diff.png",
+    "react_crop": "captures/superimpose/navbar_react_crop.png",
+    "gpui_crop": "captures/superimpose/navbar_gpui_crop.png"
+  }
+}
