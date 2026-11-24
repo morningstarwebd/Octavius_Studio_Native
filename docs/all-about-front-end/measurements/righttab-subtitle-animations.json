@@ -1,0 +1,23 @@
+{
+  "panel": {
+    "x": 1283.2,
+    "y": 56,
+    "w": 316.8,
+    "h": 844,
+    "z": "auto"
+  },
+  "active": [
+    "Subtitle",
+    "Animations"
+  ],
+  "textLen": 474,
+  "text": "Effect Controls\nText\nSubtitle\nRecording\nEdit\nAnimations\nPresets\nNone\n\nNone\n\nNo Animation\n\nYour\nText\nHere\n\nSlide Up\n\nSlide\n\nYour\nText\nHere\n\nSlide Down\n\nSlide\n\nYour\nText\nHere\n\nSlide Left\n\nSlide\n\nYour\nText\nHere\n\nSlide Right\n\nSlide\n\nYour\nText\nHere\n\nPop Up\n\nPop\n\nYour\nText\nHere\n\nPop Down\n\nPop\n\nYour\nText\nHere\n\nZoom In\n\nZoom\n\nYour\nText\nHere\n\nZoom Out\n\nZoom\n\nYour\nText\nHere\n\nTypewriter\n\nType\n\nYour\nText\nHere\n\nSpin\n\nSpin\n\nYour\nText\nHere\n\nFlip\n\nFlip\n\nYour\nText\nHere\n\nRotation\n\nRotate",
+  "ctl": {
+    "sliders": 0,
+    "inputs": 0,
+    "buttons": 7,
+    "switches": 0,
+    "selects": 0,
+    "headings": []
+  }
+}
