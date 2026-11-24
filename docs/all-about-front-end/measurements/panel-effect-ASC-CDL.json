@@ -1,0 +1,784 @@
+{
+  "panel": {
+    "x": 1283.2,
+    "y": 56,
+    "w": 316.8,
+    "h": 844,
+    "z": "auto"
+  },
+  "text": "Effect Controls Text Subtitle Recording Doc Video Clip VIDEO MOTION Position X px Position Y px Scale % Rotation ° Anchor X % Anchor Y % OPACITY Opacity % fx Mask Blend Mode Normal Dissolve Darken Multiply Color Burn Linear Burn Darker Color Lighten Screen Color Dodge Linear Dodge (Add) Lighter Color Overlay Soft Light Hard Light Vivid Light Linear Light Pin Light Hard Mix Difference Exclusion Subtract Divide Hue Saturation Color Luminosity Masks (0) No masks. Use the buttons above, or draw one on the preview. TIME REMAPPING ADJUSTMENTS AUDIO Volume % CROP APPLIED EFFECTS (2) BYPASS FX Lumetri Color Basic Correction Input LUT None ARRI LogC ARRI LogC2 Rec.709 Sony S-Log Sony S-Log2 Canon C-Log Canon C-Log3 RED Log RED Log3G Panasonic V-Log Fuji F-Log DJI D-Log Color Temperature Tint Saturation % Light Exposure Contrast Highlights Shadows Whites Blacks Creative Look None Cinematic Vintage B&W Vibrant Muted Film Warm Cool High Contrast Faded Color Space Rec.709 Rec.2020 P3 DCI P3 D65 sRGB Intensity % Adjustments Faded Film Sharpen Vibrance Saturation Tint Tint Balance Curves RGB Curves M R G B Hue Saturation Curves Hue vs Sat ← Hue (0-360°) → +Sat -Sat Hue vs Hue ← Hue (0-360°) → +Hue -Hue Hue vs Luma ← Hue (0-360°) → +Luma -Luma Luma vs Sat ← Luma → Sat vs Sat ← Input → Color Wheels Match Comparison View Face Detection Apply Match Color Wheels Shadows Midtones Highlights HSL Sec",
+  "buttons": [
+    {
+      "rect": {
+        "x": 1287.2,
+        "y": 59,
+        "w": 89.1,
+        "h": 29,
+        "z": "auto"
+      },
+      "text": "Effect Controls",
+      "title": "Effect Controls"
+    },
+    {
+      "rect": {
+        "x": 1376.3,
+        "y": 59,
+        "w": 73.2,
+        "h": 29,
+        "z": "auto"
+      },
+      "text": "Text",
+      "title": "Text"
+    },
+    {
+      "rect": {
+        "x": 1449.5,
+        "y": 59,
+        "w": 73.2,
+        "h": 29,
+        "z": "auto"
+      },
+      "text": "Subtitle",
+      "title": "Subtitle"
+    },
+    {
+      "rect": {
+        "x": 1522.8,
+        "y": 59,
+        "w": 73.2,
+        "h": 29,
+        "z": "auto"
+      },
+      "text": "Recording",
+      "title": "Screen Recording"
+    },
+    {
+      "rect": {
+        "x": 1291.2,
+        "y": 133,
+        "w": 300.8,
+        "h": 28,
+        "z": "auto"
+      },
+      "text": "MOTION",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1299.2,
+        "y": 172,
+        "w": 18,
+        "h": 18,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Enable keyframing — click to add first keyframe"
+    },
+    {
+      "rect": {
+        "x": 1576,
+        "y": 177,
+        "w": 8,
+        "h": 8,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Reset to default"
+    },
+    {
+      "rect": {
+        "x": 1299.2,
+        "y": 208,
+        "w": 18,
+        "h": 18,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Enable keyframing — click to add first keyframe"
+    },
+    {
+      "rect": {
+        "x": 1576,
+        "y": 213,
+        "w": 8,
+        "h": 8,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Reset to default"
+    },
+    {
+      "rect": {
+        "x": 1299.2,
+        "y": 244,
+        "w": 18,
+        "h": 18,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Enable keyframing — click to add first keyframe"
+    },
+    {
+      "rect": {
+        "x": 1576,
+        "y": 249,
+        "w": 8,
+        "h": 8,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Reset to default"
+    },
+    {
+      "rect": {
+        "x": 1299.2,
+        "y": 280,
+        "w": 18,
+        "h": 18,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Enable keyframing — click to add first keyframe"
+    },
+    {
+      "rect": {
+        "x": 1576,
+        "y": 285,
+        "w": 8,
+        "h": 8,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Reset to default"
+    },
+    {
+      "rect": {
+        "x": 1299.2,
+        "y": 316,
+        "w": 18,
+        "h": 18,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Enable keyframing — click to add first keyframe"
+    },
+    {
+      "rect": {
+        "x": 1576,
+        "y": 321,
+        "w": 8,
+        "h": 8,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Reset to default"
+    },
+    {
+      "rect": {
+        "x": 1299.2,
+        "y": 352,
+        "w": 18,
+        "h": 18,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Enable keyframing — click to add first keyframe"
+    },
+    {
+      "rect": {
+        "x": 1576,
+        "y": 357,
+        "w": 8,
+        "h": 8,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Reset to default"
+    },
+    {
+      "rect": {
+        "x": 1291.2,
+        "y": 386,
+        "w": 300.8,
+        "h": 28,
+        "z": "auto"
+      },
+      "text": "OPACITY",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1299.2,
+        "y": 425,
+        "w": 18,
+        "h": 18,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Enable keyframing — click to add first keyframe"
+    },
+    {
+      "rect": {
+        "x": 1576,
+        "y": 430,
+        "w": 8,
+        "h": 8,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Reset to default"
+    },
+    {
+      "rect": {
+        "x": 1496,
+        "y": 554,
+        "w": 20,
+        "h": 20,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Add oval mask"
+    },
+    {
+      "rect": {
+        "x": 1518,
+        "y": 554,
+        "w": 20,
+        "h": 20,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Add rectangle mask"
+    },
+    {
+      "rect": {
+        "x": 1540,
+        "y": 554,
+        "w": 20,
+        "h": 20,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Draw a custom Bézier curve mask with Pen tool"
+    },
+    {
+      "rect": {
+        "x": 1562,
+        "y": 554,
+        "w": 20,
+        "h": 20,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Add Object Selection mask (AI Prompt Segmentation)"
+    },
+    {
+      "rect": {
+        "x": 1291.2,
+        "y": 632,
+        "w": 300.8,
+        "h": 28,
+        "z": "auto"
+      },
+      "text": "TIME REMAPPING",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1291.2,
+        "y": 668,
+        "w": 300.8,
+        "h": 28,
+        "z": "auto"
+      },
+      "text": "ADJUSTMENTS",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1291.2,
+        "y": 697,
+        "w": 300.8,
+        "h": 28,
+        "z": "auto"
+      },
+      "text": "AUDIO",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1299.2,
+        "y": 736,
+        "w": 18,
+        "h": 18,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Enable keyframing — click to add first keyframe"
+    },
+    {
+      "rect": {
+        "x": 1576,
+        "y": 741,
+        "w": 8,
+        "h": 8,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Reset to default"
+    },
+    {
+      "rect": {
+        "x": 1291.2,
+        "y": 770,
+        "w": 300.8,
+        "h": 28,
+        "z": "auto"
+      },
+      "text": "CROP",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1291.2,
+        "y": 799,
+        "w": 231.6,
+        "h": 28,
+        "z": "auto"
+      },
+      "text": "APPLIED EFFECTS (2)",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1522.8,
+        "y": 803,
+        "w": 63.2,
+        "h": 20,
+        "z": "auto"
+      },
+      "text": "BYPASS",
+      "title": "Bypass all effects"
+    },
+    {
+      "rect": {
+        "x": 1291.2,
+        "y": 2640,
+        "w": 16,
+        "h": 16,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Move up"
+    },
+    {
+      "rect": {
+        "x": 1291.2,
+        "y": 2656,
+        "w": 16,
+        "h": 16,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Move down"
+    },
+    {
+      "rect": {
+        "x": 1329.2,
+        "y": 837,
+        "w": 16,
+        "h": 16,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Collapse effect"
+    },
+    {
+      "rect": {
+        "x": 1349.2,
+        "y": 837,
+        "w": 18.6,
+        "h": 16,
+        "z": "auto"
+      },
+      "text": "FX",
+      "title": "Disable Lumetri Color"
+    },
+    {
+      "rect": {
+        "x": 1570,
+        "y": 837,
+        "w": 16,
+        "h": 16,
+        "z": "auto"
+      },
+      "text": "",
+      "title": "Effect options"
+    },
+    {
+      "rect": {
+        "x": 1331.2,
+        "y": 863,
+        "w": 14,
+        "h": 14,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1572,
+        "y": 864,
+        "w": 12,
+        "h": 12,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1570,
+        "y": 942,
+        "w": 10,
+        "h": 10,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1570,
+        "y": 968,
+        "w": 10,
+        "h": 10,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1570,
+        "y": 994,
+        "w": 10,
+        "h": 10,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1570,
+        "y": 1038,
+        "w": 10,
+        "h": 10,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1570,
+        "y": 1064,
+        "w": 10,
+        "h": 10,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1570,
+        "y": 1090,
+        "w": 10,
+        "h": 10,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    }
+  ],
+  "inputs": [
+    {
+      "rect": {
+        "x": 1488,
+        "y": 167,
+        "w": 52,
+        "h": 28,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0"
+    },
+    {
+      "rect": {
+        "x": 1488,
+        "y": 203,
+        "w": 52,
+        "h": 28,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0"
+    },
+    {
+      "rect": {
+        "x": 1488,
+        "y": 239,
+        "w": 52,
+        "h": 28,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "85"
+    },
+    {
+      "rect": {
+        "x": 1488,
+        "y": 275,
+        "w": 52,
+        "h": 28,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0"
+    },
+    {
+      "rect": {
+        "x": 1488,
+        "y": 311,
+        "w": 52,
+        "h": 28,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "50"
+    },
+    {
+      "rect": {
+        "x": 1488,
+        "y": 347,
+        "w": 52,
+        "h": 28,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "50"
+    },
+    {
+      "rect": {
+        "x": 1488,
+        "y": 420,
+        "w": 52,
+        "h": 28,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "100"
+    },
+    {
+      "rect": {
+        "x": 1488,
+        "y": 731,
+        "w": 52,
+        "h": 28,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "100"
+    },
+    {
+      "rect": {
+        "x": 1514,
+        "y": 937,
+        "w": 48,
+        "h": 20,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0"
+    },
+    {
+      "rect": {
+        "x": 1514,
+        "y": 963,
+        "w": 48,
+        "h": 20,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0"
+    },
+    {
+      "rect": {
+        "x": 1490,
+        "y": 989,
+        "w": 48,
+        "h": 20,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "100"
+    },
+    {
+      "rect": {
+        "x": 1514,
+        "y": 1033,
+        "w": 48,
+        "h": 20,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0"
+    },
+    {
+      "rect": {
+        "x": 1514,
+        "y": 1059,
+        "w": 48,
+        "h": 20,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0"
+    },
+    {
+      "rect": {
+        "x": 1514,
+        "y": 1085,
+        "w": 48,
+        "h": 20,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0"
+    },
+    {
+      "rect": {
+        "x": 1514,
+        "y": 1111,
+        "w": 48,
+        "h": 20,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0"
+    },
+    {
+      "rect": {
+        "x": 1514,
+        "y": 1137,
+        "w": 48,
+        "h": 20,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0"
+    },
+    {
+      "rect": {
+        "x": 1514,
+        "y": 1163,
+        "w": 48,
+        "h": 20,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0"
+    },
+    {
+      "rect": {
+        "x": 1490,
+        "y": 1292,
+        "w": 48,
+        "h": 20,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "100"
+    },
+    {
+      "rect": {
+        "x": 1514,
+        "y": 1336,
+        "w": 48,
+        "h": 20,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0"
+    },
+    {
+      "rect": {
+        "x": 1514,
+        "y": 1362,
+        "w": 48,
+        "h": 20,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0"
+    },
+    {
+      "rect": {
+        "x": 1514,
+        "y": 1388,
+        "w": 48,
+        "h": 20,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0"
+    },
+    {
+      "rect": {
+        "x": 1514,
+        "y": 1414,
+        "w": 48,
+        "h": 20,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "100"
+    },
+    {
+      "rect": {
+        "x": 1514,
+        "y": 1564,
+        "w": 48,
+        "h": 20,
+        "z": "auto"
+      },
+      "type": "number",
+      "value": "0"
+    },
+    {
+      "rect": {
+        "x": 1335.2,
+        "y": 3094,
+        "w": 12,
+        "h": 12,
+        "z": "auto"
+      },
+      "type": "checkbox",
+      "value": "on"
+    },
+    {
+      "rect": {
+        "x": 1436.5,
+        "y": 3094,
+        "w": 12,
+        "h": 12,
+        "z": "auto"
+      },
+      "type": "checkbox",
+      "value": "on"
+    }
+  ]
+}
