@@ -1,0 +1,106 @@
+﻿{
+  "button": {
+    "x": 618,
+    "y": 628.8,
+    "w": 38,
+    "h": 28
+  },
+  "modal": {
+    "x": 0,
+    "y": 0,
+    "w": 1600,
+    "h": 900
+  },
+  "text": "Auto Caption Turn your speech into accurate, styled captions. Language Select the language used in the audio. English Hindi Hinglish Words per Sentence Maximum words per caption line. 1 8 3 words Power Level How much punch the captions have. Light Medium Aggressive 1 Reset to Default Cancel Generate Captions",
+  "buttons": [
+    {
+      "rect": {
+        "x": 1133,
+        "y": 233.5,
+        "w": 32,
+        "h": 32
+      },
+      "text": ""
+    },
+    {
+      "rect": {
+        "x": 785.4,
+        "y": 318.5,
+        "w": 127.2,
+        "h": 32
+      },
+      "text": "English"
+    },
+    {
+      "rect": {
+        "x": 911.6,
+        "y": 318.5,
+        "w": 127.2,
+        "h": 32
+      },
+      "text": "Hindi"
+    },
+    {
+      "rect": {
+        "x": 1037.8,
+        "y": 318.5,
+        "w": 127.2,
+        "h": 32
+      },
+      "text": "Hinglish"
+    },
+    {
+      "rect": {
+        "x": 435,
+        "y": 640.5,
+        "w": 150,
+        "h": 34
+      },
+      "text": "Reset to Default"
+    },
+    {
+      "rect": {
+        "x": 903,
+        "y": 640.5,
+        "w": 84,
+        "h": 34
+      },
+      "text": "Cancel"
+    },
+    {
+      "rect": {
+        "x": 997,
+        "y": 640.5,
+        "w": 168,
+        "h": 34
+      },
+      "text": "Generate Captions"
+    }
+  ],
+  "inputs": [
+    {
+      "rect": {
+        "x": 785.4,
+        "y": 400,
+        "w": 291.7,
+        "h": 16
+      },
+      "type": "range",
+      "min": "1",
+      "max": "8",
+      "value": "3"
+    },
+    {
+      "rect": {
+        "x": 785.4,
+        "y": 485.3,
+        "w": 329.6,
+        "h": 16
+      },
+      "type": "range",
+      "min": "1",
+      "max": "3",
+      "value": "1"
+    }
+  ]
+}
