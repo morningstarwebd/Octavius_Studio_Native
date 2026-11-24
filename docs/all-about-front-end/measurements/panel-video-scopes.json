@@ -1,0 +1,81 @@
+﻿{
+  "menuRect": {
+    "x": 761.1,
+    "y": 39.3,
+    "w": 260,
+    "h": 353,
+    "z": "10000",
+    "pos": "absolute",
+    "bg": "rgb(32, 32, 39)"
+  },
+  "rowRect": {
+    "x": 762.1,
+    "y": 261.3,
+    "w": 258,
+    "h": 28,
+    "z": "auto",
+    "pos": "static",
+    "bg": "rgba(0, 0, 0, 0)"
+  },
+  "scopes": {
+    "x": 80,
+    "y": 80,
+    "w": 600,
+    "h": 500,
+    "z": "100",
+    "pos": "fixed",
+    "bg": "rgb(17, 18, 20)"
+  },
+  "header": {
+    "x": 81,
+    "y": 116,
+    "w": 598,
+    "h": 463,
+    "z": "auto",
+    "pos": "static",
+    "bg": "rgba(0, 0, 0, 0)"
+  },
+  "canvases": [
+    {
+      "rect": {
+        "x": 88,
+        "y": 147,
+        "w": 288,
+        "h": 215.7,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      "attrW": 287,
+      "attrH": 215
+    },
+    {
+      "rect": {
+        "x": 384,
+        "y": 147,
+        "w": 288,
+        "h": 215.7,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      "attrW": 287,
+      "attrH": 215
+    },
+    {
+      "rect": {
+        "x": 88,
+        "y": 394.7,
+        "w": 288,
+        "h": 288,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      "attrW": 287,
+      "attrH": 287
+    }
+  ],
+  "toggles": [],
+  "panelText": "Video Scopes WAVEFORM LUMA RGB PARADE VECTORSCOPE YUV"
+}
