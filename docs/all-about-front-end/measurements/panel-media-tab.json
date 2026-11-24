@@ -1,0 +1,199 @@
+{
+  "panel": {
+    "x": 0,
+    "y": 558.2,
+    "w": 396,
+    "h": 337.8,
+    "z": "auto"
+  },
+  "textLen": 143,
+  "text": "Media\nEffects\nImport\nRecord\nVIDEOS (2)\ntest-video.mp4\n0:06 · 1280×720\ntest-video-2.mp4\n0:05 · 1280×720\nAUDIO (1)\ntest-audio.wav\n0:08\nCreate New",
+  "ctl": {
+    "tabs": [
+      {
+        "t": "Media",
+        "rect": {
+          "x": 0,
+          "y": 558.2,
+          "w": 198,
+          "h": 34.5,
+          "z": "auto"
+        }
+      },
+      {
+        "t": "Effects",
+        "rect": {
+          "x": 198,
+          "y": 558.2,
+          "w": 198,
+          "h": 34.5,
+          "z": "auto"
+        }
+      }
+    ],
+    "buttons": [
+      {
+        "t": "Media",
+        "title": null,
+        "rect": {
+          "x": 0,
+          "y": 558.2,
+          "w": 198,
+          "h": 34.5,
+          "z": "auto"
+        }
+      },
+      {
+        "t": "Effects",
+        "title": null,
+        "rect": {
+          "x": 198,
+          "y": 558.2,
+          "w": 198,
+          "h": 34.5,
+          "z": "auto"
+        }
+      },
+      {
+        "t": "Import",
+        "title": "Import media",
+        "rect": {
+          "x": 162.3,
+          "y": 602.4,
+          "w": 72.4,
+          "h": 30.5,
+          "z": "auto"
+        }
+      },
+      {
+        "t": "Record",
+        "title": "Record your screen",
+        "rect": {
+          "x": 240.7,
+          "y": 602.4,
+          "w": 75.3,
+          "h": 30.5,
+          "z": "auto"
+        }
+      },
+      {
+        "t": "",
+        "title": "List view",
+        "rect": {
+          "x": 323,
+          "y": 603.7,
+          "w": 32,
+          "h": 28,
+          "z": "auto"
+        }
+      },
+      {
+        "t": "",
+        "title": "Grid view",
+        "rect": {
+          "x": 355,
+          "y": 603.7,
+          "w": 32,
+          "h": 28,
+          "z": "auto"
+        }
+      },
+      {
+        "t": "",
+        "title": null,
+        "rect": {
+          "x": 368,
+          "y": 676.7,
+          "w": 16,
+          "h": 16,
+          "z": "auto"
+        }
+      },
+      {
+        "t": "",
+        "title": null,
+        "rect": {
+          "x": 368,
+          "y": 709.2,
+          "w": 16,
+          "h": 16,
+          "z": "auto"
+        }
+      },
+      {
+        "t": "",
+        "title": null,
+        "rect": {
+          "x": 368,
+          "y": 768.7,
+          "w": 16,
+          "h": 16,
+          "z": "auto"
+        }
+      },
+      {
+        "t": "Create New",
+        "title": "Create new item",
+        "rect": {
+          "x": 8,
+          "y": 853.5,
+          "w": 380,
+          "h": 34.5,
+          "z": "auto"
+        }
+      }
+    ],
+    "items": [
+      {
+        "t": "Media Effects Import Record VIDEOS (2) test-video.",
+        "rect": {
+          "x": 0,
+          "y": 558.2,
+          "w": 396,
+          "h": 337.8,
+          "z": "auto"
+        }
+      },
+      {
+        "t": "Media Effects Import Record VIDEOS (2) test-video.",
+        "rect": {
+          "x": 0,
+          "y": 558.2,
+          "w": 396,
+          "h": 337.8,
+          "z": "auto"
+        }
+      },
+      {
+        "t": "test-video.mp4 0:06 · 1280×720",
+        "rect": {
+          "x": 0,
+          "y": 669.7,
+          "w": 396,
+          "h": 32.5,
+          "z": "auto"
+        }
+      },
+      {
+        "t": "test-video-2.mp4 0:05 · 1280×720",
+        "rect": {
+          "x": 0,
+          "y": 702.2,
+          "w": 396,
+          "h": 32.5,
+          "z": "auto"
+        }
+      },
+      {
+        "t": "test-audio.wav 0:08",
+        "rect": {
+          "x": 0,
+          "y": 761.7,
+          "w": 396,
+          "h": 32.5,
+          "z": "auto"
+        }
+      }
+    ]
+  }
+}
