@@ -1,0 +1,32 @@
+{
+  "element_id": "R23",
+  "class": "Implemented",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "react_source": "apps/editor-ui/src/features/editor/panels/keyframe-editor-strip.tsx:6-16,41-48",
+    "react_reference": "docs/all-about-front-end/panels/15-keyframe-editor-strip.png",
+    "gpui_source": "apps/native-gpui/src/shell.rs:938-1035,1892-1894",
+    "gpui_constants": "apps/native-gpui/src/geometry.rs:41-49",
+    "base_capture": "captures/gpui/G000_base_1600x900.png (no strip visible)",
+    "open_capture": "captures/gpui/G026_keyframe_strip_1600x900.png"
+  },
+  "finding": "Strip is hidden by default (PanelVisibility::default().keyframes_open == false) and all eight geometry constants match React exactly. Both properties are now mutation-checked.",
+  "geometry_exact": {
+    "left_col": 176,
+    "min_height": 150,
+    "max_height": 320,
+    "default_height": 210,
+    "header": 30,
+    "lane": 26,
+    "ruler": 22,
+    "resize": 5
+  },
+  "classification": "Implemented",
+  "native_only": false,
+  "approximations": [
+    "the open-strip capture is cut off by the 844px client; the strip is docked below the timeline",
+    "no meaningful superimposition crop was possible for the open state; default-hidden state is proven by the base capture and the test"
+  ],
+  "checked_at": "2026-11-24"
+}
