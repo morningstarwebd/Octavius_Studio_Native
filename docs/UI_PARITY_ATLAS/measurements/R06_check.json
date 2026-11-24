@@ -1,0 +1,30 @@
+{
+  "element_id": "R06",
+  "class": "Near",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S099_shortcuts_dialog.png",
+    "gpui_capture": "captures/gpui/G004_shortcuts_dialog_1600x900.png",
+    "atlas": "02_SCENARIO_MATRIX.md:S099"
+  },
+  "dialog_contract": {
+    "title": "Keyboard Shortcuts",
+    "rect": [590, 297.5, 420, 305],
+    "z": 10060,
+    "rows_exact": [
+      ["Show keyboard shortcuts", "Alt+Ctrl+K"],
+      ["Exit fullscreen panel", "Esc"],
+      ["Find clips", "Ctrl+F"],
+      ["Redo", "Ctrl+Shift+Z"],
+      ["Redo (Ctrl+Y)", "Ctrl+Y"],
+      ["Undo", "Ctrl+Z"]
+    ],
+    "close_label": "Close",
+    "absent_from_built_export": ["Change", "Reset", "User Guide", "System Requirements", "About"]
+  },
+  "classification": "Near",
+  "native_only": false,
+  "approximations": ["keycap glyphs are text approximations; crop parity is indicative triage only"],
+  "checked_at": "2026-11-24"
+}
