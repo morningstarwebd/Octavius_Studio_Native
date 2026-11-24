@@ -1,0 +1,32 @@
+{
+  "element_id": "R18",
+  "class": "Implemented-data / Placeholder-evidence",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S001_base.png",
+    "react_sources": [
+      "apps/editor-ui/src/features/editor/data/adopted-transitions/catalog-base.ts",
+      "apps/editor-ui/src/features/editor/data/adopted-transitions/catalog-legacy.ts",
+      "apps/editor-ui/src/features/editor/data/adopted-transitions/catalog-extended.ts",
+      "apps/editor-ui/src/features/editor/panels/adopted-transition-panel.tsx:111-172,328-368"
+    ],
+    "cross_check": "verify/compare_transition_names.py and verify/count_transitions.py"
+  },
+  "entry_count": 112,
+  "groups_exact": ["DISSOLVE", "WIPE", "LIGHTS", "GRUNGE", "TRANSFORMERS", "IMMERSIVE"],
+  "group_counts": [17, 16, 16, 10, 42, 11],
+  "finding": "GPUI catalogue already matches React exactly: 112 entries, same names, same order, same six rendered groups. React's ADOPTED_TRANSITION_GROUPS lists four further groups (Slide/Text/Animation/Smart) with zero entries, which render nothing.",
+  "gpui_defects": [
+    "no mutation-checked test coverage before R18 (added)",
+    "row spacing in the capture differs slightly from React, so superimposition rows interleave"
+  ],
+  "classification": "Implemented-data / Placeholder-evidence",
+  "native_only": false,
+  "approximations": [
+    "no drag-and-drop apply (native-only)",
+    "selected-row 2px accent bar not rendered (base capture has no selection)",
+    "pixel parity is indicative triage only"
+  ],
+  "checked_at": "2026-11-24"
+}
