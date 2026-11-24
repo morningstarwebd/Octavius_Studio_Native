@@ -4,6 +4,7 @@
 
 use gpui::{Context, Entity};
 use octavius_app::dispatch::Store;
+use octavius_app::timeline_ops::drop::{commit_external_drop, DropIntent, DropOutcome};
 use octavius_core::commands::EditorCommand;
 use parking_lot::Mutex;
 use std::sync::Arc;
@@ -82,6 +83,31 @@ impl EngineBridge {
 
     pub fn set_playing(&mut self, playing: bool, cx: &mut Context<Self>) -> DispatchOutcome {
         self.dispatch(EditorCommand::SetPlaying { playing }, cx)
+    }
+
+    /// Place a media-bin asset on the timeline through the canonical engine
+    /// drop operation (the same one the Tauri `octavius_drop_media` command
+    /// uses). Owns lane creation, selection, playhead and one history entry —
+    /// no presentation code duplicates that logic.
+    pub fn drop_media(&mut self, intent: DropIntent, cx: &mut Context<Self>) -> DropOutcome {
+        let outcome = {
+            let mut guard = self.store.lock();
+            commit_external_drop(&mut guard, &intent)
+        };
+        let (playhead, playing, revision) = {
+            let guard = self.store.lock();
+            (
+                guard.project.ui.playhead_time,
+                guard.project.ui.is_playing,
+                guard.revision(),
+            )
+        };
+        self.playhead_ms = playhead;
+        self.playing = playing;
+        self.revision = revision;
+        self.changed = vec!["project".to_string()];
+        cx.notify();
+        outcome
     }
 
     /// Send a typed engine command. Returns the captured change metadata so

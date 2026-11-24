@@ -3,13 +3,24 @@
   "startedAt": "2026-11-24T17:00:00.000Z",
   "updatedAt": "2026-11-24T17:30:00.000Z",
   "mission": "react-nextjs-to-rust-gpui-logic-adoption",
-  "currentPanel": "P01",
+  "currentPanel": "P02",
   "panels": {
     "P01": {
       "name": "Media / Project bin",
       "stages": {
         "check": { "status": "pass", "artifact": "04_CHECK_CARDS/P01_media_bin_check.json" },
-        "dataset": { "status": "pass", "react": "UI_PARITY_ATLAS/captures/react/S200_media_assets_dataset.png", "measurements": "UI_PARITY_ATLAS/measurements/S200_media_assets_dataset.json" },
+        "dataset": { "status": "pass", "react": "UI_PARITY_ATLAS/captures/react/S201_media_bin_dataset.png", "measurements": "UI_PARITY_ATLAS/measurements/S201_media_bin_dataset.json", "gpuiBaseline": "UI_PARITY_ATLAS/captures/gpui/G200_p01_media_base_1600x900.png" },
+        "implement": { "status": "pass", "files": ["apps/native-gpui/src/ui/media_bin_model.rs", "apps/native-gpui/src/ui/media_bin.rs", "apps/native-gpui/src/ui/panels.rs", "apps/native-gpui/src/ui/media_panel.rs", "apps/native-gpui/src/bridge.rs", "apps/native-gpui/src/shell.rs"] },
+        "verify": { "status": "pass", "artifact": "verify/P01_media_bin_test.txt", "suite": "78 passed; 0 failed" },
+        "superimpose": { "status": "pass", "indicativePercent": 96.11, "mae": 9.917, "measurement": "UI_PARITY_ATLAS/measurements/p01_media_bin_final_compare.json" },
+        "register": { "status": "pass", "artifact": "06_PARITY_LEDGER.md" }
+      }
+    },
+    "P02": {
+      "name": "Timeline core",
+      "stages": {
+        "check": { "status": "todo" },
+        "dataset": { "status": "todo" },
         "implement": { "status": "todo" },
         "verify": { "status": "todo" },
         "superimpose": { "status": "todo" },

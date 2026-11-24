@@ -5,9 +5,14 @@
 use crate::bridge::BridgeEntity;
 use crate::design_tokens;
 use crate::ui::effect_controls_model as effect_model;
+use crate::ui::media_bin;
+use crate::ui::media_bin_model::{
+    group_has_rows, partition_unfiled, AssetRowDto, GROUP_LABELS,
+};
 use gpui::{
-    div, px, AnyElement, Context, CursorStyle, Div, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
+    div, px, AnyElement, Context, CursorStyle, Div, FocusHandle, FontWeight, InteractiveElement,
+    IntoElement, KeyDownEvent, ParentElement, Render, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Window,
 };
 use octavius_core::commands::EditorCommand;
 
@@ -92,6 +97,15 @@ pub struct InteractivePanel {
     properties_open: bool,
     /// Context menu for Create New (Folder, Adjustment Layer, Color Matte).
     pub create_menu_open: bool,
+    /// P01 media bin: local filter text and selected upload id. Project truth
+    /// (uploads/folders) stays in the engine Store.
+    pub media_search: String,
+    pub selected_asset_id: Option<String>,
+    /// Engine decline surfaced to the user (React uses a sonner toast).
+    pub media_error: Option<String>,
+    /// GPUI 0.2.2 has no text-input element; a focused div with key handling
+    /// reproduces the React search box behaviour.
+    pub search_focus: FocusHandle,
     // Effect Controls section drawers (order: Color, Motion, Opacity, Adjustments, Audio, Crop, Applied Effects, Clip Info)
     pub sec_color_open: bool,
     pub sec_motion_open: bool,
@@ -131,8 +145,9 @@ impl InteractivePanel {
         cx.notify();
     }
 
-    pub fn new(kind: PanelKind, bridge: BridgeEntity) -> Self {
+    pub fn new(kind: PanelKind, bridge: BridgeEntity, cx: &mut Context<Self>) -> Self {
         Self {
+            search_focus: cx.focus_handle(),
             kind,
             bridge,
             tab: 0,
@@ -148,6 +163,9 @@ impl InteractivePanel {
             groups_open: [false; 4],
             properties_open: false,
             create_menu_open: false,
+            media_search: String::new(),
+            selected_asset_id: None,
+            media_error: None,
             // Effect Controls defaults: Adjustments and Crop default CLOSED; others OPEN.
             sec_color_open: true,
             sec_motion_open: true,
@@ -187,6 +205,178 @@ impl InteractivePanel {
 
     fn playing(&self, cx: &Context<Self>) -> bool {
         self.bridge.read(cx).is_playing()
+    }
+
+    /// Engine-owned uploads projected onto render rows. `AddUpload` prepends,
+    /// so the stored order is already the React display order.
+    fn asset_rows(&self, cx: &Context<Self>) -> Vec<AssetRowDto> {
+        self.bridge
+            .read(cx)
+            .project_snapshot()
+            .uploads
+            .iter()
+            .map(AssetRowDto::from_upload)
+            .collect()
+    }
+
+    fn select_asset(&mut self, id: String, cx: &mut Context<Self>) {
+        self.selected_asset_id = Some(id);
+        cx.notify();
+    }
+
+    /// Double-click / hover `+` / context action. Uses the canonical engine
+    /// drop operation rather than a hand-built `AddClip`.
+    fn add_asset_to_timeline(&mut self, id: String, cx: &mut Context<Self>) {
+        let Some(row) = self.asset_rows(cx).into_iter().find(|row| row.id == id) else {
+            return;
+        };
+        let file_type = match row.upload_type {
+            octavius_core::model::UploadType::Audio => "audio",
+            octavius_core::model::UploadType::Image => "image",
+            octavius_core::model::UploadType::Adjustment => "adjustment",
+            octavius_core::model::UploadType::ColorMatte => "colormatte",
+            octavius_core::model::UploadType::Video => "video",
+        };
+        let duration_ms = row.duration_secs * 1000.0;
+        let intent = octavius_app::timeline_ops::drop::DropIntent {
+            asset_id: row.id.clone(),
+            name: row.name.clone(),
+            file_type: file_type.to_string(),
+            src: row.playable_src.clone(),
+            duration_ms,
+            source_in_ms: Some(0.0),
+            source_out_ms: Some(duration_ms),
+            width: row.width as f64,
+            height: row.height as f64,
+            fps: 0.0,
+            drop_time_ms: None,
+            target_track_id: None,
+            color: row.color.clone(),
+        };
+        let outcome = self.bridge.update(cx, |bridge, cx| bridge.drop_media(intent, cx));
+        self.media_error = if outcome.success {
+            self.selected_asset_id = Some(id);
+            None
+        } else {
+            outcome.error
+        };
+        cx.notify();
+    }
+
+    /// Create New items. The web build asks for a folder name via `prompt`;
+    /// GPUI 0.2.2 has no dialog primitive, so a deterministic numbered name
+    /// is used (recorded as an approximation in the ledger).
+    fn create_asset(&mut self, index: usize, cx: &mut Context<Self>) {
+        use octavius_core::model::{ProjectFolder, UploadType, UploadedFile};
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let id = format!("asset-{stamp}");
+        let command = match index {
+            0 => {
+                let count = self.bridge.read(cx).project_snapshot().folders.len() + 1;
+                EditorCommand::AddFolder {
+                    folder: ProjectFolder {
+                        id,
+                        name: format!("Folder {count}"),
+                        created_at: stamp as i64,
+                    },
+                }
+            }
+            _ => {
+                let (upload_type, label, color) = if index == 1 {
+                    (UploadType::Adjustment, "Adjustment Layer", None)
+                } else {
+                    (UploadType::ColorMatte, "Color Matte", Some("#3b82f6".to_string()))
+                };
+                let count = self
+                    .asset_rows(cx)
+                    .iter()
+                    .filter(|row| row.upload_type == upload_type)
+                    .count()
+                    + 1;
+                EditorCommand::AddUpload {
+                    upload: UploadedFile {
+                        id,
+                        file_name: format!("{label} {count}"),
+                        file_path: String::new(),
+                        file_size: 0,
+                        content_type: "image/png".to_string(),
+                        upload_type,
+                        object_url: String::new(),
+                        status: "completed".to_string(),
+                        progress: 100.0,
+                        created_at: stamp as i64,
+                        duration: Some(5.0),
+                        width: Some(1920),
+                        height: Some(1080),
+                        fps: None,
+                        color,
+                        folder_id: None,
+                        probe: None,
+                        persist_status: None,
+                        asset_ref: None,
+                        decode_strategy: None,
+                        native_path: None,
+                        source_url: None,
+                    },
+                }
+            }
+        };
+        self.dispatch(command, cx);
+        self.create_menu_open = false;
+        cx.notify();
+    }
+
+    /// Verification-only seed matching the React `acs_project_v1` fixture.
+    /// `AddUpload` prepends, so dispatch in reverse display order.
+    pub fn seed_verify_assets(&mut self, cx: &mut Context<Self>) {
+        use octavius_core::model::{UploadType, UploadedFile};
+        let snapshot = self.bridge.read(cx).project_snapshot();
+        if snapshot.uploads.iter().any(|u| u.file_name == "test-video.mp4") {
+            return;
+        }
+        let assets = [
+            ("a1", "test-audio.wav", UploadType::Audio, 8.0, None, None, None),
+            ("v2", "test-video-2.mp4", UploadType::Video, 5.0, Some(1280), Some(720), None),
+            ("v1", "test-video.mp4", UploadType::Video, 6.0, Some(1280), Some(720), None),
+        ];
+        for (id, name, upload_type, duration, width, height, fps) in assets {
+            self.dispatch(
+                EditorCommand::AddUpload {
+                    upload: UploadedFile {
+                        id: id.to_string(),
+                        file_name: name.to_string(),
+                        file_path: String::new(),
+                        file_size: 1_024_000,
+                        content_type: if upload_type == UploadType::Audio {
+                            "audio/wav".to_string()
+                        } else {
+                            "video/mp4".to_string()
+                        },
+                        upload_type,
+                        object_url: "http://127.0.0.1:3000/__audit/test-video.mp4".to_string(),
+                        status: "completed".to_string(),
+                        progress: 100.0,
+                        created_at: 0,
+                        duration: Some(duration),
+                        width,
+                        height,
+                        fps,
+                        color: None,
+                        folder_id: None,
+                        probe: None,
+                        persist_status: None,
+                        asset_ref: None,
+                        decode_strategy: None,
+                        native_path: Some(format!("D:/media/{name}")),
+                        source_url: None,
+                    },
+                },
+                cx,
+            );
+        }
     }
 }
 
@@ -392,29 +582,98 @@ impl InteractivePanel {
         if self.tab == 0 {
             body = body
                 .child(crate::ui::media_panel::render_media_toolbar(
+                    &self.media_search,
+                    self.view,
+                    &self.search_focus,
                     cx,
                     |this, cx| {
                         this.dispatch(EditorCommand::SetUploadModal { show: true }, cx);
                     },
-                ))
-                .child(crate::ui::media_panel::render_media_empty_state(
-                    cx,
-                    |this, cx| {
-                        this.dispatch(EditorCommand::SetUploadModal { show: true }, cx);
-                    },
-                ))
-                .child(crate::ui::media_panel::render_create_new_footer(
-                    self.create_menu_open,
-                    cx,
-                    |this, cx| {
-                        this.create_menu_open = !this.create_menu_open;
+                    |this, view, cx| {
+                        this.view = view;
                         cx.notify();
                     },
-                    |this, _item_idx, cx| {
-                        this.create_menu_open = false;
+                    |this, event, cx| {
+                        let key = event.keystroke.key.as_str();
+                        if key == "backspace" {
+                            this.media_search.pop();
+                        } else if key == "escape" {
+                            this.media_search.clear();
+                        } else if key.chars().count() == 1
+                            && !event.keystroke.modifiers.control
+                            && !event.keystroke.modifiers.alt
+                            && !event.keystroke.modifiers.platform
+                        {
+                            this.media_search.push_str(key);
+                        }
                         cx.notify();
                     },
                 ));
+
+            if let Some(error) = self.media_error.clone() {
+                body = body.child(
+                    div()
+                        .w_full()
+                        .flex_shrink_0()
+                        .px(px(12.0))
+                        .py(px(6.0))
+                        .text_size(px(10.0))
+                        .text_color(design_tokens::destructive())
+                        .child(error),
+                );
+            }
+
+            let rows = self.asset_rows(cx);
+            let search = self.media_search.clone();
+            let groups = partition_unfiled(&rows, &search);
+            let has_uploads = !rows.is_empty();
+            let has_match = groups.iter().any(|group| group_has_rows(group));
+            let selected = self.selected_asset_id.clone();
+            let on_select = |this: &mut Self, id: String, cx: &mut Context<Self>| {
+                this.select_asset(id, cx);
+            };
+            let on_add = |this: &mut Self, id: String, cx: &mut Context<Self>| {
+                this.add_asset_to_timeline(id, cx);
+            };
+            let actions = (on_select, on_add);
+            let list = if !has_uploads {
+                crate::ui::media_panel::render_media_empty_state(cx, |this, cx| {
+                    this.dispatch(EditorCommand::SetUploadModal { show: true }, cx);
+                })
+            } else if !has_match {
+                media_bin::render_no_match(&search)
+            } else {
+                let mut container = div()
+                    .id("media-asset-container")
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .w_full()
+                    .overflow_y_scroll();
+                for (index, group) in groups.iter().enumerate() {
+                    if group_has_rows(group) {
+                        container = container.child(media_bin::render_group(
+                            GROUP_LABELS[index],
+                            group,
+                            self.view,
+                            selected.as_deref(),
+                            cx,
+                            actions,
+                        ));
+                    }
+                }
+                container.into_any_element()
+            };
+            body = body.child(list).child(crate::ui::media_panel::render_create_new_footer(
+                self.create_menu_open,
+                cx,
+                |this, cx| {
+                    this.create_menu_open = !this.create_menu_open;
+                    cx.notify();
+                },
+                |this, item_idx, cx| {
+                    this.create_asset(item_idx, cx);
+                },
+            ));
         } else {
             body = body.child(crate::ui::media_panel::render_effects_catalogue());
         }

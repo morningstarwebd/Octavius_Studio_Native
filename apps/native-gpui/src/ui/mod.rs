@@ -10,6 +10,8 @@ pub mod keyframes_model;
 pub mod keyframe_strip_model;
 pub mod keyframes_panel;
 pub mod label_submenu_model;
+pub mod media_bin;
+pub mod media_bin_model;
 pub mod media_panel;
 pub mod menu_rails;
 pub mod navbar;

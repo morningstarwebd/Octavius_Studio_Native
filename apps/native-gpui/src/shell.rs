@@ -122,11 +122,13 @@ impl AppShell {
         let navbar = cx.new(|_| Navbar::new("Edit", bridge.clone(), visibility.clone()));
         let transport = cx.new(|_| Transport::new(bridge.clone()));
         let timeline_view = cx.new(|_| TimelineView::new(bridge.clone(), visibility.clone()));
-        let source_panel = cx.new(|_| InteractivePanel::new(PanelKind::Source, bridge.clone()));
-        let media_panel = cx.new(|_| InteractivePanel::new(PanelKind::Media, bridge.clone()));
-        let preview_panel = cx.new(|_| InteractivePanel::new(PanelKind::Preview, bridge.clone()));
-        let transition_panel = cx.new(|_| InteractivePanel::new(PanelKind::Transition, bridge.clone()));
-        let effect_panel = cx.new(|_| InteractivePanel::new(PanelKind::EffectControls, bridge.clone()));
+        let source_panel = cx.new(|cx| InteractivePanel::new(PanelKind::Source, bridge.clone(), cx));
+        let media_panel = cx.new(|cx| InteractivePanel::new(PanelKind::Media, bridge.clone(), cx));
+        let preview_panel = cx.new(|cx| InteractivePanel::new(PanelKind::Preview, bridge.clone(), cx));
+        let transition_panel =
+            cx.new(|cx| InteractivePanel::new(PanelKind::Transition, bridge.clone(), cx));
+        let effect_panel =
+            cx.new(|cx| InteractivePanel::new(PanelKind::EffectControls, bridge.clone(), cx));
         let menu_rails = cx.new(|_| MenuRails::new(bridge.clone()));
         Self {
             navbar,
@@ -602,6 +604,14 @@ impl AppShell {
             "effects_tab" => {
                 self.media_panel.update(cx, |panel, cx| {
                     panel.select_tab_for_verify(1, cx);
+                });
+            }
+            "media_assets" => {
+                // P01: seed the exact React fixture rows through the engine so
+                // the capture shows the populated bin, not the empty state.
+                self.media_panel.update(cx, |panel, cx| {
+                    panel.select_tab_for_verify(0, cx);
+                    panel.seed_verify_assets(cx);
                 });
             }
             "curve" => {
