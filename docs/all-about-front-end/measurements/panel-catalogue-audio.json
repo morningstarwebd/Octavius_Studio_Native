@@ -1,0 +1,51 @@
+{
+  "panel": {
+    "x": 0,
+    "y": 558.2,
+    "w": 396,
+    "h": 337.8
+  },
+  "text": "Media\nEffects\nEFFECTS\n122\nAUDIO\n32\nTRANSITIONS\n112\nVOLUME\n4\nAmplify / Gain\nApply\nNormalize (Peak)\nApply\nLoudness Normalize (LUFS)\nApply\nChannel Volume [Rust]\nApply\nEQ\n8\nBass & Treble\nApply\nParametric EQ\nApply\nGraphic EQ (31 Band) [Rust]\nApply\nScientific Filter [Rust]\nApply\nFilter (HPF/LPF/BPF/Notch) [Rust]\nApply\nFFT Filter [Rust]\nApply\nSimple 3-Band EQ [Rust]\nApply\nNotch Filter (6-Band) [Rust]\nApply\nDYNAMICS\n5\nCompressor\nApply\nTube Compressor [Rust]\nApply\nLimiter\nApply\nMultiband Compressor [Rust]\nApply\nDynamics Rack [Rust]\nApply\nREPAIR\n4\nSPATIAL\n3\nTIME & PITCH\n1\nCREATIVE\n7\nDouble-click to apply · Drag to clip",
+  "len": 616,
+  "subtabs": [
+    {
+      "t": "EFFECTS 122",
+      "rect": {
+        "x": 0,
+        "y": 593.7,
+        "w": 132,
+        "h": 31
+      }
+    },
+    {
+      "t": "AUDIO 32",
+      "rect": {
+        "x": 132,
+        "y": 593.7,
+        "w": 132,
+        "h": 31
+      }
+    },
+    {
+      "t": "TRANSITIONS 112",
+      "rect": {
+        "x": 264,
+        "y": 593.7,
+        "w": 132,
+        "h": 31
+      }
+    }
+  ],
+  "cards": 17,
+  "search": [
+    {
+      "ph": "Search audio effects…",
+      "rect": {
+        "x": 8,
+        "y": 631.7,
+        "w": 380,
+        "h": 24
+      }
+    }
+  ]
+}
