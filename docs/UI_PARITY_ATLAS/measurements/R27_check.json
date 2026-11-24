@@ -1,0 +1,44 @@
+{
+  "element_id": "R27",
+  "class": "Partial",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S084_video_scopes_window.png",
+    "capture_scenario": "video_scopes (Window menu -> Video Scopes)",
+    "dom_measurement": "measurements/S084_video_scopes_window.json",
+    "react_sources": [
+      "apps/editor-ui/src/features/editor/panels/video-scopes-panel/part_01.tsx",
+      "research/05_SCOPES.md:37-288"
+    ],
+    "atlas": "06_SUPERIMPOSITION_REGISTRY.md:R27"
+  },
+  "window_contract": {
+    "title": "Video Scopes",
+    "rect": [80, 80, 600, 500],
+    "z": 100,
+    "min_size": [300, 250],
+    "draggable": true,
+    "resize_hatch": true,
+    "titlebar_controls": ["Move glyph", "settings gear", "close X"]
+  },
+  "scope_cards_exact": [
+    ["Waveform", "Luma"],
+    ["RGB Parade", ""],
+    ["Vectorscope", "YUV"],
+    ["Histogram", ""]
+  ],
+  "grid": { "cols": 2, "rows": 2, "gap_px": 6, "pad_px": 6 },
+  "background_hex": "0x111214",
+  "gpui_defects": [
+    "scope cards render a neutral 'scope' placeholder instead of live canvas traces; native frames are Deferred by scope",
+    "title/card labels were literals, not owned by a typed mutation-checkable constant"
+  ],
+  "classification": "Partial (live scope traces are native-only / Deferred)",
+  "native_only": false,
+  "approximations": [
+    "empty gridded scope surfaces with axis labels are approximated by a single centered 'scope' caption",
+    "pixel parity is indicative triage only"
+  ],
+  "checked_at": "2026-11-24"
+}
