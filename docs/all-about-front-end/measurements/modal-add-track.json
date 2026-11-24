@@ -1,0 +1,115 @@
+﻿{
+  "modal": {
+    "x": 590,
+    "y": 245.5,
+    "w": 420,
+    "h": 409,
+    "z": "auto",
+    "pos": "static",
+    "bg": "rgb(20, 20, 26)"
+  },
+  "cls": "bg-sidebar border border-border rounded-lg shadow-xl w-[420px]",
+  "text": "Add Track Add Video Tracks Add Audio Tracks Add Audio Submix Tracks Add Text Tracks Add Subtitle Tracks OK Cancel",
+  "checkboxes": [
+    {
+      "rect": {
+        "x": 620,
+        "y": 326,
+        "w": 12,
+        "h": 12,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      "next": "Add Video Tracks"
+    },
+    {
+      "rect": {
+        "x": 620,
+        "y": 387,
+        "w": 12,
+        "h": 12,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      "next": "Add Audio Tracks"
+    },
+    {
+      "rect": {
+        "x": 620,
+        "y": 448,
+        "w": 12,
+        "h": 12,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      "next": "Add Audio Submix Tracks"
+    },
+    {
+      "rect": {
+        "x": 620,
+        "y": 501,
+        "w": 12,
+        "h": 12,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      "next": "Add Text Tracks"
+    },
+    {
+      "rect": {
+        "x": 620,
+        "y": 562,
+        "w": 12,
+        "h": 12,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      "next": "Add Subtitle Tracks"
+    }
+  ],
+  "selects": [],
+  "numberInputs": [],
+  "buttons": [
+    {
+      "rect": {
+        "x": 969,
+        "y": 258.5,
+        "w": 24,
+        "h": 24,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgba(0, 0, 0, 0)"
+      },
+      "text": ""
+    },
+    {
+      "rect": {
+        "x": 732.9,
+        "y": 621.5,
+        "w": 49.5,
+        "h": 24,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgb(167, 139, 250)"
+      },
+      "text": "OK"
+    },
+    {
+      "rect": {
+        "x": 794.4,
+        "y": 621.5,
+        "w": 72.7,
+        "h": 24,
+        "z": "auto",
+        "pos": "static",
+        "bg": "rgb(30, 30, 38)"
+      },
+      "text": "Cancel"
+    }
+  ]
+}
