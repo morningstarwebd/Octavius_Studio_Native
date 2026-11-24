@@ -1,0 +1,122 @@
+{
+  "dialog": {
+    "x": 576,
+    "y": 114.3,
+    "w": 448,
+    "h": 671.4
+  },
+  "cls": "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+  "text": "AI Provider Your API key goes straight to the OS-protected vault â€” the app never stores or displays it. Provider OpenCode Paste your OpenCode Zen API key. Free fleet (big-pickle, *-free) is shared and rate-limited (often 5 req/min) — one Test + one agent call can already hit 429. If you see Rate limit/No output, wait 60s or switch to a paid model (deepseek-v4-flash, glm-5.2, minimax-m2.7). Browser tasks need 8–12 steps, so paid models are strongly recommended. Model list is filtered to 15 models this app can actually use. API Key * Get key Remember on this PC (OS-protected storage, survives restarts) Model Discover models Endpoint https://opencode.ai/zen/v1 Fixed for OpenCode â€” the provider, not the URL, selects the endpoint. Use â€œCustomâ€ for another endpoint. Clear Test Connection Test Agent Path Save Close",
+  "buttons": [
+    {
+      "rect": {
+        "x": 601,
+        "y": 241.3,
+        "w": 116,
+        "h": 36
+      },
+      "text": "OpenCode",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 601,
+        "y": 580.1,
+        "w": 86.4,
+        "h": 16.5
+      },
+      "text": "Discover models",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 629.4,
+        "y": 728.7,
+        "w": 54.8,
+        "h": 32
+      },
+      "text": "Clear",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 692.2,
+        "y": 728.7,
+        "w": 120.7,
+        "h": 32
+      },
+      "text": "Test Connection",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 820.8,
+        "y": 728.7,
+        "w": 117.8,
+        "h": 32
+      },
+      "text": "Test Agent Path",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 946.7,
+        "y": 728.7,
+        "w": 52.3,
+        "h": 32
+      },
+      "text": "Save",
+      "aria": ""
+    },
+    {
+      "rect": {
+        "x": 991,
+        "y": 131.3,
+        "w": 16,
+        "h": 16
+      },
+      "text": "Close",
+      "aria": ""
+    }
+  ],
+  "inputs": [
+    {
+      "rect": {
+        "x": 601,
+        "y": 435.1,
+        "w": 350.7,
+        "h": 36
+      },
+      "type": "password",
+      "placeholder": "Required â€” paste your key"
+    },
+    {
+      "rect": {
+        "x": 601,
+        "y": 478.3,
+        "w": 14,
+        "h": 14
+      },
+      "type": "checkbox",
+      "placeholder": ""
+    },
+    {
+      "rect": {
+        "x": 601,
+        "y": 532.1,
+        "w": 398,
+        "h": 36
+      },
+      "type": "text",
+      "placeholder": "e.g. glm-5.2, big-pickle"
+    }
+  ],
+  "comboboxes": [
+    {
+      "x": 601,
+      "y": 241.3,
+      "w": 116,
+      "h": 36
+    }
+  ]
+}
