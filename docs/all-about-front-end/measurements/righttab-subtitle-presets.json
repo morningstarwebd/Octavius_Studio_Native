@@ -1,0 +1,23 @@
+{
+  "panel": {
+    "x": 1283.2,
+    "y": 56,
+    "w": 316.8,
+    "h": 844,
+    "z": "auto"
+  },
+  "active": [
+    "Subtitle",
+    "Presets"
+  ],
+  "textLen": 667,
+  "text": "Effect Controls\nText\nSubtitle\nRecording\nEdit\nAnimations\nPresets\n\nKalakar Glow\n\nNeon\n\nKalakar\n\nNeon\n\nDeep Glow\n\nNeon\n\nKalakar Word\n\nNeon\n\nKalakar Shadow\n\nBold\n\nHormozi Style\n\nBold\n\nDouble Trouble\n\nBold\n\nDevin Jatho\n\nBold\n\nBlack Punch\n\nBold\n\nTabahi\n\nBold\n\nSeedha Saadha\n\nBold\n\nZiada\n\nBold\n\nMota\n\nBold\n\nAli Abdaal\n\nMinimal\n\nClean Motion\n\nMinimal\n\nClean Glow Style\n\nMinimal\n\nKalakar Clean\n\nMinimal\n\nSearch Bar\n\nMinimal\n\nDull\n\nMinimal\n\nBubble Style\n\nViral\n\nEditing Skool\n\nViral\n\nMr Beast Style 1\n\nViral\n\nMr Beast Style 2\n\nViral\n\nHighlighted Word\n\nViral\n\nTop Up\n\nViral\n\nZero Gravity\n\nViral\n\nDelhi\n\nCinematic\n\nIman Gadzhi\n\nCreator\n\nPixelated Word\n\nRetro\n\nLiquid Glass\n\nGlass",
+  "ctl": {
+    "sliders": 0,
+    "inputs": 0,
+    "buttons": 7,
+    "switches": 0,
+    "selects": 0,
+    "headings": []
+  }
+}
