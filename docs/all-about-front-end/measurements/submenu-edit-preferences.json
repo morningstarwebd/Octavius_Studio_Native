@@ -1,0 +1,36 @@
+﻿{
+  "MENU": "Edit",
+  "SUB": "Preferences",
+  "menus": [
+    {
+      "rect": {
+        "x": 380.3,
+        "y": 39.3,
+        "w": 260,
+        "h": 486,
+        "z": "10000"
+      },
+      "text": "Undo Ctrl+Z Redo Ctrl+Shift+Z Cut Ctrl+X Copy Ctrl+C Paste Ctrl+V Clear Delete Duplicate Ctrl+Shift+/ Select All Ctrl+A Deselect All Ctrl+Shift+A Mark In Shift+I Mark Out Shift+O Clear In and Out Shift+P Find Ctrl+F Preferences General Audio Auto Save Captions Labels Media Memory Playback Timeline Trim",
+      "rows": [
+        "Undo Ctrl+Z",
+        "Redo Ctrl+Shift+Z",
+        "",
+        "Cut Ctrl+X",
+        "Copy Ctrl+C",
+        "Paste Ctrl+V",
+        "Clear Delete",
+        "",
+        "Duplicate Ctrl+Shift+/",
+        "Select All Ctrl+A",
+        "Deselect All Ctrl+Shift+A",
+        "",
+        "Mark In Shift+I",
+        "Mark Out Shift+O",
+        "Clear In and Out Shift+P",
+        "",
+        "Find Ctrl+F",
+        "Preferences General Audio Auto Save Captions Labels Media Memory Playb"
+      ]
+    }
+  ]
+}
