@@ -1,0 +1,26 @@
+{
+  "element_id": "R07",
+  "class": "Near",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S001_base.png",
+    "dom_measurement": "measurements/source_monitor.json",
+    "gpui_capture": "captures/gpui/G000_base_1600x900.png",
+    "atlas": "06_SUPERIMPOSITION_REGISTRY.md:R07"
+  },
+  "source_monitor_contract": {
+    "rect": [0, 56, 396, 486.2],
+    "title": "Source: No clip selected",
+    "empty_hint": "Select a media asset to open in Source",
+    "timecode_empty": "--:--:--:--",
+    "frame_empty": "Frame -- / --",
+    "media_min_h": 120,
+    "scrubber_h": 24,
+    "transport_button_size": 28
+  },
+  "classification": "Near",
+  "native_only": false,
+  "approximations": ["crop parity is indicative triage only"],
+  "checked_at": "2026-11-24"
+}
