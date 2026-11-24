@@ -1,0 +1,23 @@
+﻿{
+  "label": "Images",
+  "button": {
+    "x": 803.6,
+    "y": 576.8,
+    "w": 32,
+    "h": 32,
+    "z": "auto",
+    "pos": "static",
+    "bg": "rgb(27, 27, 34)"
+  },
+  "popover": {
+    "x": 707.6,
+    "y": 612.8,
+    "w": 224,
+    "h": 155,
+    "z": "50",
+    "pos": "absolute",
+    "bg": "rgb(23, 23, 28)"
+  },
+  "text": "Images No images uploaded Upload Image",
+  "buttons": 2
+}
