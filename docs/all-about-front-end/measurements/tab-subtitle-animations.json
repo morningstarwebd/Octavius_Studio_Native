@@ -1,0 +1,90 @@
+{
+  "panel": {
+    "x": 1283.2,
+    "y": 56,
+    "w": 316.8,
+    "h": 844,
+    "z": "auto"
+  },
+  "text": "Effect Controls Text Subtitle Recording Edit Animations Presets None None No Animation Your Text Here Slide Up Slide Your Text Here Slide Down Slide Your Text Here Slide Left Slide Your Text Here Slide Right Slide Your Text Here Pop Up Pop Your Text Here Pop Down Pop Your Text Here Zoom In Zoom Your Text Here Zoom Out Zoom Your Text Here Typewriter Type Your Text Here Spin Spin Your Text Here Flip Flip Your Text Here Rotation Rotate",
+  "buttons": [
+    {
+      "rect": {
+        "x": 1287.2,
+        "y": 59,
+        "w": 89.1,
+        "h": 29,
+        "z": "auto"
+      },
+      "text": "Effect Controls",
+      "title": "Effect Controls"
+    },
+    {
+      "rect": {
+        "x": 1376.3,
+        "y": 59,
+        "w": 73.2,
+        "h": 29,
+        "z": "auto"
+      },
+      "text": "Text",
+      "title": "Text"
+    },
+    {
+      "rect": {
+        "x": 1449.5,
+        "y": 59,
+        "w": 73.2,
+        "h": 29,
+        "z": "auto"
+      },
+      "text": "Subtitle",
+      "title": "Subtitle"
+    },
+    {
+      "rect": {
+        "x": 1522.8,
+        "y": 59,
+        "w": 73.2,
+        "h": 29,
+        "z": "auto"
+      },
+      "text": "Recording",
+      "title": "Screen Recording"
+    },
+    {
+      "rect": {
+        "x": 1295.2,
+        "y": 103,
+        "w": 54,
+        "h": 36,
+        "z": "auto"
+      },
+      "text": "Edit",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1349.2,
+        "y": 103,
+        "w": 92.9,
+        "h": 36,
+        "z": "auto"
+      },
+      "text": "Animations",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 1442.1,
+        "y": 103,
+        "w": 73.5,
+        "h": 36,
+        "z": "auto"
+      },
+      "text": "Presets",
+      "title": ""
+    }
+  ],
+  "inputs": []
+}
