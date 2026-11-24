@@ -1,0 +1,38 @@
+{
+  "surface": "R01_seam",
+  "react_rect": [
+    370,
+    150,
+    60,
+    300
+  ],
+  "gpui_rect": [
+    460,
+    150,
+    60,
+    300
+  ],
+  "gpui_crop_resampled": false,
+  "alignment_note": "manual landmark match of the same logical surface; GPUI is window-client capture at different scale, so MAE is indicative only",
+  "metrics": {
+    "mae_0_255": 7.926,
+    "indicative_pixel_parity_percent": 96.89,
+    "dominant_color_react": [
+      13.0,
+      13.0,
+      16.6
+    ],
+    "dominant_color_gpui": [
+      19.6,
+      19.6,
+      24.1
+    ],
+    "dominant_color_delta": 6.93
+  },
+  "evidence": {
+    "blend": "captures/superimpose/R01_seam_blend.png",
+    "diff": "captures/diffmaps/R01_seam_diff.png",
+    "react_crop": "captures/superimpose/R01_seam_react_crop.png",
+    "gpui_crop": "captures/superimpose/R01_seam_gpui_crop.png"
+  }
+}
