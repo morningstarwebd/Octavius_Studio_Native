@@ -1,0 +1,91 @@
+﻿{
+  "modal": {
+    "x": 590,
+    "y": 272,
+    "w": 420,
+    "h": 356,
+    "z": "auto"
+  },
+  "text": "Delete Track Delete Video Tracks Delete Audio Tracks Delete Text Tracks Delete Subtitle Tracks Delete Cancel",
+  "checkboxes": [
+    {
+      "rect": {
+        "x": 620,
+        "y": 352.5,
+        "w": 12,
+        "h": 12,
+        "z": "auto"
+      },
+      "label": "Delete Video Tracks",
+      "disabled": false
+    },
+    {
+      "rect": {
+        "x": 620,
+        "y": 413.5,
+        "w": 12,
+        "h": 12,
+        "z": "auto"
+      },
+      "label": "Delete Audio Tracks",
+      "disabled": false
+    },
+    {
+      "rect": {
+        "x": 620,
+        "y": 474.5,
+        "w": 12,
+        "h": 12,
+        "z": "auto"
+      },
+      "label": "Delete Text Tracks",
+      "disabled": false
+    },
+    {
+      "rect": {
+        "x": 620,
+        "y": 535.5,
+        "w": 12,
+        "h": 12,
+        "z": "auto"
+      },
+      "label": "Delete Subtitle Tracks",
+      "disabled": false
+    }
+  ],
+  "buttons": [
+    {
+      "rect": {
+        "x": 969,
+        "y": 285,
+        "w": 24,
+        "h": 24,
+        "z": "auto"
+      },
+      "text": "",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 723.1,
+        "y": 595,
+        "w": 69.1,
+        "h": 24,
+        "z": "auto"
+      },
+      "text": "Delete",
+      "title": ""
+    },
+    {
+      "rect": {
+        "x": 804.2,
+        "y": 595,
+        "w": 72.7,
+        "h": 24,
+        "z": "auto"
+      },
+      "text": "Cancel",
+      "title": ""
+    }
+  ]
+}
