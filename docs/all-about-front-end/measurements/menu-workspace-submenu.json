@@ -1,0 +1,40 @@
+﻿{
+  "parent": {
+    "x": 761.1,
+    "y": 39.3,
+    "w": 260,
+    "h": 353,
+    "z": "10000",
+    "pos": "absolute",
+    "bg": "rgb(32, 32, 39)"
+  },
+  "allMenus": [
+    {
+      "rect": {
+        "x": 761.1,
+        "y": 39.3,
+        "w": 260,
+        "h": 353,
+        "z": "10000",
+        "pos": "absolute",
+        "bg": "rgb(32, 32, 39)"
+      },
+      "text": "Workspace Editing Agenting Color Effects Assembly Audio Learning Reset to Saved Layout Source Monitor Project Panel Preview Effect Controls Keyframe Panel Timeline Video Scopes Rotoscope Panel Browser",
+      "children": [
+        "Workspace Editing Agenting Color Effects Assembly Audio Lear",
+        "Source Monitor",
+        "Project Panel",
+        "Preview",
+        "Effect Controls",
+        "Keyframe Panel",
+        "Timeline",
+        "",
+        "Video Scopes",
+        "",
+        "Rotoscope Panel",
+        "",
+        "Browser"
+      ]
+    }
+  ]
+}
