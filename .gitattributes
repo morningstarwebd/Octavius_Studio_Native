@@ -33,3 +33,5 @@
 *.glsl text eol=lf
 *.wgsl text eol=lf
 *.exe filter=lfs diff=lfs merge=lfs -text
+docs/10_UI_PORT_ATLAS/DEEP_ANALYSIS/01_READ_LOGS/reader_sweep_rest_v2.jsonl filter=lfs diff=lfs merge=lfs -text
+docs/10_UI_PORT_ATLAS/DEEP_ANALYSIS/01_READ_LOGS/reader_sweep_rest_tail.jsonl filter=lfs diff=lfs merge=lfs -text

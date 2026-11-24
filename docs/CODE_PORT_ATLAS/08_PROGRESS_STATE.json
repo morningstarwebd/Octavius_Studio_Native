@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "startedAt": "2026-11-24T17:00:00.000Z",
+  "updatedAt": "2026-11-24T17:30:00.000Z",
+  "mission": "react-nextjs-to-rust-gpui-logic-adoption",
+  "currentPanel": "P01",
+  "panels": {
+    "P01": {
+      "name": "Media / Project bin",
+      "stages": {
+        "check": { "status": "pass", "artifact": "04_CHECK_CARDS/P01_media_bin_check.json" },
+        "dataset": { "status": "pass", "react": "UI_PARITY_ATLAS/captures/react/S200_media_assets_dataset.png", "measurements": "UI_PARITY_ATLAS/measurements/S200_media_assets_dataset.json" },
+        "implement": { "status": "todo" },
+        "verify": { "status": "todo" },
+        "superimpose": { "status": "todo" },
+        "register": { "status": "todo" }
+      }
+    }
+  },
+  "codeReading": {
+    "census": "02_CODE_CENSUS.md",
+    "status": "in-progress",
+    "agents": [
+      "React engine/bridge/store/hooks/lib/app",
+      "React panels/layout/toolbars/curves",
+      "React timeline/scene/player/drag",
+      "React remaining source + connector",
+      "Rust octavius-core + octavius-app",
+      "Rust native-gpui (all 43 files)",
+      "Rust Tauri desktop",
+      "Rust remaining crates + filmcraft + tools"
+    ]
+  },
+  "environment": {
+    "reactExportServer": "http://127.0.0.1:3000 (Python http.server, apps/editor-ui/out)",
+    "cdp": "http://127.0.0.1:9222 (headless Chromium; capture harness now uses a fresh tab + cache disabled)",
+    "gpuiBinary": "D:\\octavius-tauri-target\\debug\\octavius-gpui.exe",
+    "branch": "GPUI_conversion",
+    "head": "5af7ec0d6"
+  },
+  "accepted": false
+}

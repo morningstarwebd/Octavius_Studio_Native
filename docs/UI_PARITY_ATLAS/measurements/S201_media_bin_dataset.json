@@ -1,0 +1,364 @@
+{
+  "scenario": "media_bin_dataset",
+  "outName": "S201_media_bin_dataset",
+  "viewport": "1600x900",
+  "inject": {
+    "clips": 5,
+    "ids": {
+      "v1": "clip_szoe1h0u",
+      "v2": "clip_z35crlyw",
+      "a1": "clip_sh37k76k",
+      "t1": "clip_rvtvjxzp",
+      "c1": "cap_5kp6iopi"
+    }
+  },
+  "actResult": {
+    "ok": true,
+    "panel": {
+      "x": 0,
+      "y": 558.2,
+      "w": 396,
+      "h": 337.8,
+      "text": "Media\nEffects\nImport\nRecord\nVIDEOS (2)\ntest-video.mp4\n0:06 · 1280×720\ntest-video-2.mp4\n0:05 · 1280×720\nAUDIO (1)\ntest-au",
+      "color": "rgb(230, 230, 236)",
+      "bg": "rgba(0, 0, 0, 0)",
+      "border": "rgb(52, 52, 62)",
+      "cls": "min-h-0"
+    },
+    "buttons": [
+      {
+        "x": 0,
+        "y": 558.2,
+        "w": 198,
+        "h": 34.5,
+        "text": "Media",
+        "color": "rgb(230, 230, 236)",
+        "bg": "rgba(0, 0, 0, 0)",
+        "border": "rgb(167, 139, 250)",
+        "cls": "flex-1 min-w-0 py-2 text-[11px] font-medium border-b-2 transition-colors truncate text-foreground border-primary"
+      },
+      {
+        "x": 198,
+        "y": 558.2,
+        "w": 198,
+        "h": 34.5,
+        "text": "Effects",
+        "color": "rgb(153, 153, 166)",
+        "bg": "rgba(0, 0, 0, 0)",
+        "border": "rgba(0, 0, 0, 0)",
+        "cls": "flex-1 min-w-0 py-2 text-[11px] font-medium border-b-2 transition-colors truncate text-muted-foreground border-transparent hover:text-foregr"
+      },
+      {
+        "x": 162.3,
+        "y": 602.4,
+        "w": 72.4,
+        "h": 30.5,
+        "text": "Import",
+        "color": "rgb(230, 230, 236)",
+        "bg": "rgb(32, 32, 39)",
+        "border": "rgb(52, 52, 62)",
+        "cls": "shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-medium bg-[#202027] text-foreground border border-[#34343E] hover"
+      },
+      {
+        "x": 240.7,
+        "y": 602.4,
+        "w": 75.3,
+        "h": 30.5,
+        "text": "Record",
+        "color": "rgb(230, 230, 236)",
+        "bg": "rgb(32, 32, 39)",
+        "border": "rgb(52, 52, 62)",
+        "cls": "shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-medium bg-[#202027] text-foreground border border-[#34343E] hover"
+      },
+      {
+        "x": 323,
+        "y": 603.7,
+        "w": 32,
+        "h": 28,
+        "text": "",
+        "color": "rgb(230, 230, 236)",
+        "bg": "oklab(0.999994 0.0000455678 0.0000200868 / 0.1)",
+        "border": "rgb(52, 52, 62)",
+        "cls": "w-8 h-7 flex items-center justify-center transition-colors bg-white/10 text-foreground"
+      },
+      {
+        "x": 355,
+        "y": 603.7,
+        "w": 32,
+        "h": 28,
+        "text": "",
+        "color": "oklab(0.687119 0.00520298 -0.0181516 / 0.6)",
+        "bg": "rgba(0, 0, 0, 0)",
+        "border": "oklab(0.329067 0.00466998 -0.0168976 / 0.4)",
+        "cls": "w-8 h-7 flex items-center justify-center border-l border-border/40 transition-colors text-muted-foreground/60 hover:text-foreground hover:bg"
+      },
+      {
+        "x": 368,
+        "y": 676.7,
+        "w": 16,
+        "h": 16,
+        "text": "",
+        "color": "rgb(230, 230, 236)",
+        "bg": "rgba(0, 0, 0, 0)",
+        "border": "rgb(52, 52, 62)",
+        "cls": "opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-white/10 transition"
+      },
+      {
+        "x": 368,
+        "y": 709.2,
+        "w": 16,
+        "h": 16,
+        "text": "",
+        "color": "rgb(230, 230, 236)",
+        "bg": "rgba(0, 0, 0, 0)",
+        "border": "rgb(52, 52, 62)",
+        "cls": "opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-white/10 transition"
+      },
+      {
+        "x": 368,
+        "y": 768.7,
+        "w": 16,
+        "h": 16,
+        "text": "",
+        "color": "rgb(230, 230, 236)",
+        "bg": "rgba(0, 0, 0, 0)",
+        "border": "rgb(52, 52, 62)",
+        "cls": "opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-white/10 transition"
+      },
+      {
+        "x": 8,
+        "y": 853.5,
+        "w": 380,
+        "h": 34.5,
+        "text": "Create New",
+        "color": "rgb(230, 230, 236)",
+        "bg": "rgb(32, 32, 39)",
+        "border": "rgb(52, 52, 62)",
+        "cls": "flex items-center gap-1.5 px-3 py-2 rounded-md text-[11px] font-medium bg-[#202027] hover:bg-[#292932] text-foreground transition-[backgroun"
+      }
+    ],
+    "inputs": [
+      {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "text": "",
+        "color": "rgb(230, 230, 236)",
+        "bg": "rgba(0, 0, 0, 0)",
+        "border": "rgb(52, 52, 62)",
+        "cls": "hidden",
+        "placeholder": null,
+        "value": ""
+      },
+      {
+        "x": 8,
+        "y": 601.7,
+        "w": 148.3,
+        "h": 32,
+        "text": "",
+        "color": "rgb(230, 230, 236)",
+        "bg": "oklab(0.246568 0.00351264 -0.012714 / 0.3)",
+        "border": "rgb(52, 52, 62)",
+        "cls": "file:text-foreground placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground dark:bg-input/30 flex w-full m",
+        "placeholder": "Search assets...",
+        "value": ""
+      }
+    ],
+    "rows": [
+      {
+        "x": 0,
+        "y": 669.7,
+        "w": 396,
+        "h": 32.5,
+        "text": "test-video.mp4\n0:06 · 1280×720",
+        "color": "rgb(230, 230, 236)",
+        "bg": "rgba(0, 0, 0, 0)",
+        "border": "rgba(0, 0, 0, 0)",
+        "cls": "flex items-center gap-2 px-3 py-[7px] cursor-grab text-[11px] group transition-colors active:cursor-grabbing border-l-2 border-transparent h"
+      },
+      {
+        "x": 0,
+        "y": 702.2,
+        "w": 396,
+        "h": 32.5,
+        "text": "test-video-2.mp4\n0:05 · 1280×720",
+        "color": "rgb(230, 230, 236)",
+        "bg": "rgba(0, 0, 0, 0)",
+        "border": "rgba(0, 0, 0, 0)",
+        "cls": "flex items-center gap-2 px-3 py-[7px] cursor-grab text-[11px] group transition-colors active:cursor-grabbing border-l-2 border-transparent h"
+      },
+      {
+        "x": 0,
+        "y": 761.7,
+        "w": 396,
+        "h": 32.5,
+        "text": "test-audio.wav\n0:08",
+        "color": "rgb(230, 230, 236)",
+        "bg": "rgba(0, 0, 0, 0)",
+        "border": "rgba(0, 0, 0, 0)",
+        "cls": "flex items-center gap-2 px-3 py-[7px] cursor-grab text-[11px] group transition-colors active:cursor-grabbing border-l-2 border-transparent h"
+      }
+    ],
+    "groups": [
+      {
+        "x": 0,
+        "y": 646.7,
+        "w": 396,
+        "h": 23,
+        "text": "VIDEOS (2)",
+        "color": "rgb(153, 153, 166)",
+        "bg": "rgba(0, 0, 0, 0)",
+        "border": "rgb(52, 52, 62)",
+        "cls": "flex items-center gap-1.5 px-3 py-1 text-[10px] font-medium text-muted-foreground uppercase tracking-wider"
+      },
+      {
+        "x": 0,
+        "y": 738.7,
+        "w": 396,
+        "h": 23,
+        "text": "AUDIO (1)",
+        "color": "rgb(153, 153, 166)",
+        "bg": "rgba(0, 0, 0, 0)",
+        "border": "rgb(52, 52, 62)",
+        "cls": "flex items-center gap-1.5 px-3 py-1 text-[10px] font-medium text-muted-foreground uppercase tracking-wider"
+      }
+    ],
+    "text": "Media\nEffects\nImport\nRecord\nVIDEOS (2)\ntest-video.mp4\n0:06 · 1280×720\ntest-video-2.mp4\n0:05 · 1280×720\nAUDIO (1)\ntest-audio.wav\n0:08\nCreate New"
+  },
+  "dom": {
+    "url": "http://127.0.0.1:3000/",
+    "panels": {
+      "left-sidebar": {
+        "x": 0,
+        "y": 56,
+        "w": 396,
+        "h": 844
+      },
+      "sourceMonitor": {
+        "x": 0,
+        "y": 56,
+        "w": 396,
+        "h": 486.2
+      },
+      "projectPanel": {
+        "x": 0,
+        "y": 558.2,
+        "w": 396,
+        "h": 337.8
+      },
+      "center-area": {
+        "x": 404,
+        "y": 56,
+        "w": 871.2,
+        "h": 844
+      },
+      "center-top": {
+        "x": 404,
+        "y": 56,
+        "w": 871.2,
+        "h": 496.8
+      },
+      "preview": {
+        "x": 404,
+        "y": 56,
+        "w": 604.2,
+        "h": 496.8
+      },
+      "keyframePanel": {
+        "x": 1016.2,
+        "y": 56,
+        "w": 259,
+        "h": 496.8
+      },
+      "timeline": {
+        "x": 404,
+        "y": 568.8,
+        "w": 871.2,
+        "h": 331.2
+      },
+      "effect-controls": {
+        "x": 1283.2,
+        "y": 56,
+        "w": 316.8,
+        "h": 844
+      }
+    },
+    "tabs": [
+      {
+        "t": "Transitions",
+        "r": {
+          "x": 1022.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "true"
+      },
+      {
+        "t": "Keyframes",
+        "r": {
+          "x": 1105.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Curve",
+        "r": {
+          "x": 1188.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Effect Controls",
+        "r": {
+          "x": 1287.2,
+          "y": 59,
+          "w": 89.1,
+          "h": 29
+        },
+        "sel": "true"
+      },
+      {
+        "t": "Text",
+        "r": {
+          "x": 1376.3,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Subtitle",
+        "r": {
+          "x": 1449.5,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Recording",
+        "r": {
+          "x": 1522.8,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      }
+    ],
+    "buttons": 227,
+    "inputs": 53,
+    "scrollHeight": 900
+  },
+  "capturedAt": "2026-11-24T17:26:18.322Z"
+}

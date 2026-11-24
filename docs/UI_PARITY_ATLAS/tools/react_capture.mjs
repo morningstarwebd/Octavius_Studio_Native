@@ -18,9 +18,11 @@ const SITE = 'http://127.0.0.1:3000/';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function cdp() {
-  const targets = await (await fetch(`${CDP}/json/list`)).json();
-  const page = targets.find((t) => t.type === 'page');
-  if (!page) throw new Error('No CDP page target');
+  // A fresh tab is mandatory: a previously navigated tab can carry a poisoned
+  // HTTP cache (ERR_CACHE_READ_FAILURE) that renders Chromium's error page
+  // while the static server is healthy. Cross-verified 2026-11-24.
+  const page = await (await fetch(`${CDP}/json/new?about:blank`, { method: 'PUT' })).json();
+  if (!page || !page.webSocketDebuggerUrl) throw new Error('Could not open a fresh CDP page target');
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
   let id = 0;
@@ -32,7 +34,7 @@ async function cdp() {
   const send = (method, params = {}) => new Promise((res) => {
     const n = ++id; pending.set(n, res); ws.send(JSON.stringify({ id: n, method, params }));
   });
-  return { ws, send };
+  return { ws, send, targetId: page.id };
 }
 
 // JS executed inside the page to inject a realistic project (clips, effects, tracks,
@@ -123,6 +125,19 @@ const ACTIONS = {
   applied_effect_panel: `async () => { const s=ms=>new Promise(r=>setTimeout(r,ms)); const e=[...document.querySelectorAll('div,button,span')].find(x=>(x.textContent||'').trim()==='Lumetri Color'); if(e){window.__CLK(e);await s(600);} return {clicked:!!e}; }`,
   export_popover: `async () => { const s=ms=>new Promise(r=>setTimeout(r,ms)); const b=[...document.querySelectorAll('button')].find(x=>(x.textContent||'').trim()==='Export'); if(b){window.__CLK(b);await s(500);} return {clicked:!!b}; }`,
   shortcuts_dialog: `async () => { const s=ms=>new Promise(r=>setTimeout(r,ms)); const h=[...document.querySelectorAll('button')].find(x=>(x.textContent||'').trim()==='Help'); if(h){window.__CLK(h);await s(400);} const k=[...document.querySelectorAll('button,[role="menuitem"],div,span')].filter(x=>(x.textContent||'').trim().startsWith('Keyboard Shortcuts')).sort((a,b)=>a.children.length-b.children.length)[0]; if(k){window.__CLK(k);await s(500);} return {help:!!h, shortcuts:!!k}; }`,
+  // P01 media-bin dataset: dump every rendered row/header/control with exact
+  // rects and computed colors. Visual truth for the GPUI port, no assumptions.
+  media_bin_dataset: `async () => {
+    const R=e=>{if(!e)return null;const b=e.getBoundingClientRect();const c=getComputedStyle(e);return{x:+b.x.toFixed(1),y:+b.y.toFixed(1),w:+b.width.toFixed(1),h:+b.height.toFixed(1),text:(e.innerText||'').trim().slice(0,120),color:c.color,bg:c.backgroundColor,border:c.borderBottomColor,cls:(e.className||'').toString().slice(0,140)};};
+    const p=document.querySelector('[data-panel-id="projectPanel"]');
+    if(!p) return {ok:false,reason:'projectPanel not found'};
+    const buttons=[...p.querySelectorAll('button')].map(R);
+    const inputs=[...p.querySelectorAll('input')].map(e=>({...R(e),placeholder:e.getAttribute('placeholder'),value:e.value}));
+    const rows=[...p.querySelectorAll('[data-no-panel-toggle]')].map(R);
+    const all=[...p.querySelectorAll('div')];
+    const groups=all.filter(e=>/^(VIDEOS|IMAGES|AUDIO|ADJUSTMENT LAYERS|COLOR MATTES) \\(\\d+\\)$/.test((e.innerText||'').trim())&&e.children.length<=3).map(R);
+    return {ok:true,panel:R(p),buttons,inputs,rows,groups,text:(p.innerText||'').trim()};
+  }`,
 };
 
 async function evaluate(send, expression, awaitPromise = true) {
@@ -136,8 +151,9 @@ async function main() {
   if (!scenario || !outName) { console.error('usage: react_capture.mjs <scenario> <outName> [w] [h]'); process.exit(1); }
   const W = Number(wStr || 1600), H = Number(hStr || 900);
   fs.mkdirSync(CAPTURES, { recursive: true }); fs.mkdirSync(MEASURE, { recursive: true });
-  const { ws, send } = await cdp();
+  const { ws, send, targetId } = await cdp();
   await send('Page.enable'); await send('Runtime.enable');
+  await send('Network.enable'); await send('Network.setCacheDisabled', { cacheDisabled: true });
   await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, screenWidth: W, screenHeight: H, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: SITE });
   await sleep(2200);
@@ -163,5 +179,6 @@ async function main() {
   fs.writeFileSync(path.join(MEASURE, `${outName}.json`), JSON.stringify(meta, null, 2));
   console.log(`CAPTURED ${outName} (${W}x${H}) inject=${JSON.stringify(inject)} action=${JSON.stringify(actResult)}`);
   ws.close();
+  try { await fetch(`${CDP}/json/close/${targetId}`); } catch { /* tab cleanup is best-effort */ }
 }
 main().catch((e) => { console.error('ERROR', e); process.exit(1); });
