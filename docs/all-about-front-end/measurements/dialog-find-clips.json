@@ -1,0 +1,55 @@
+﻿{
+  "row": {
+    "x": 0,
+    "y": 0,
+    "w": 0,
+    "h": 0
+  },
+  "overlay": {
+    "x": 0,
+    "y": 0,
+    "w": 1600,
+    "h": 900
+  },
+  "text": "Find Clips (Ctrl+F) Find Next Close",
+  "inputs": [
+    {
+      "rect": {
+        "x": 633,
+        "y": 117,
+        "w": 224.1,
+        "h": 28
+      },
+      "placeholder": "Clip nameΓÇª"
+    }
+  ],
+  "buttons": [
+    {
+      "rect": {
+        "x": 865.1,
+        "y": 117,
+        "w": 48.9,
+        "h": 28
+      },
+      "text": "Find"
+    },
+    {
+      "rect": {
+        "x": 922,
+        "y": 117,
+        "w": 45,
+        "h": 28
+      },
+      "text": "Next"
+    },
+    {
+      "rect": {
+        "x": 934.2,
+        "y": 153,
+        "w": 32.8,
+        "h": 16
+      },
+      "text": "Close"
+    }
+  ]
+}
