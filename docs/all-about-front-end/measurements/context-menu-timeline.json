@@ -1,0 +1,441 @@
+﻿{
+  "menu": {
+    "x": 931,
+    "y": 276,
+    "w": 220,
+    "h": 604.4
+  },
+  "cls": "fixed z-[10001] min-w-[220px] max-h-[70vh] bg-sidebar border border-border rounded-md shadow-xl py-1 overflow-y-auto scrollbar-thin animate-in fade-in slide-in-from-top-1 duration-100",
+  "items": [
+    {
+      "i": 0,
+      "text": ".scrollbar-thin::-webkit-scrollbar { width: 4px; } .scrollbar-thin::-webkit-scro",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0
+      },
+      "disabled": false
+    },
+    {
+      "i": 1,
+      "text": "Cut",
+      "rect": {
+        "x": 932,
+        "y": 281,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 2,
+      "text": "Copy",
+      "rect": {
+        "x": 932,
+        "y": 305,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 3,
+      "text": "Paste",
+      "rect": {
+        "x": 932,
+        "y": 329,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 4,
+      "text": "Paste Attributes...",
+      "rect": {
+        "x": 932,
+        "y": 353,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 5,
+      "text": "",
+      "rect": {
+        "x": 932,
+        "y": 381,
+        "w": 218,
+        "h": 1
+      },
+      "disabled": false
+    },
+    {
+      "i": 6,
+      "text": "Remove Attributes...",
+      "rect": {
+        "x": 932,
+        "y": 386,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 7,
+      "text": "Clear",
+      "rect": {
+        "x": 932,
+        "y": 410,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 8,
+      "text": "Ripple Delete",
+      "rect": {
+        "x": 932,
+        "y": 434,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 9,
+      "text": "",
+      "rect": {
+        "x": 932,
+        "y": 462,
+        "w": 218,
+        "h": 1
+      },
+      "disabled": false
+    },
+    {
+      "i": 10,
+      "text": "Render Previews In-to-Out",
+      "rect": {
+        "x": 932,
+        "y": 467,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 11,
+      "text": "",
+      "rect": {
+        "x": 932,
+        "y": 495,
+        "w": 218,
+        "h": 1
+      },
+      "disabled": false
+    },
+    {
+      "i": 12,
+      "text": "Auto Cut Silence",
+      "rect": {
+        "x": 932,
+        "y": 500,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 13,
+      "text": "Rotoscope Subject...",
+      "rect": {
+        "x": 932,
+        "y": 524,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 14,
+      "text": "",
+      "rect": {
+        "x": 932,
+        "y": 552,
+        "w": 218,
+        "h": 1
+      },
+      "disabled": false
+    },
+    {
+      "i": 15,
+      "text": "Enable",
+      "rect": {
+        "x": 932,
+        "y": 557,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 16,
+      "text": "Link",
+      "rect": {
+        "x": 932,
+        "y": 581,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 17,
+      "text": "Group",
+      "rect": {
+        "x": 932,
+        "y": 605,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 18,
+      "text": "Ungroup",
+      "rect": {
+        "x": 932,
+        "y": 629,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 19,
+      "text": "",
+      "rect": {
+        "x": 932,
+        "y": 657,
+        "w": 218,
+        "h": 1
+      },
+      "disabled": false
+    },
+    {
+      "i": 20,
+      "text": "Select Track Clips",
+      "rect": {
+        "x": 932,
+        "y": 662,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 21,
+      "text": "Add Track...",
+      "rect": {
+        "x": 932,
+        "y": 686,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 22,
+      "text": "",
+      "rect": {
+        "x": 932,
+        "y": 714,
+        "w": 218,
+        "h": 1
+      },
+      "disabled": false
+    },
+    {
+      "i": 23,
+      "text": "Synchronize",
+      "rect": {
+        "x": 932,
+        "y": 719,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 24,
+      "text": "Merge Clips...",
+      "rect": {
+        "x": 932,
+        "y": 743,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 25,
+      "text": "Unmerge",
+      "rect": {
+        "x": 932,
+        "y": 767,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 26,
+      "text": "Nest...",
+      "rect": {
+        "x": 932,
+        "y": 791,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 27,
+      "text": "Make Subsequence",
+      "rect": {
+        "x": 932,
+        "y": 815,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 28,
+      "text": "",
+      "rect": {
+        "x": 932,
+        "y": 843,
+        "w": 218,
+        "h": 1
+      },
+      "disabled": false
+    },
+    {
+      "i": 29,
+      "text": "Label Γû╢",
+      "rect": {
+        "x": 932,
+        "y": 848,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 30,
+      "text": "",
+      "rect": {
+        "x": 932,
+        "y": 876,
+        "w": 218,
+        "h": 1
+      },
+      "disabled": false
+    },
+    {
+      "i": 31,
+      "text": "Speed/Duration...",
+      "rect": {
+        "x": 932,
+        "y": 881,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 32,
+      "text": "",
+      "rect": {
+        "x": 932,
+        "y": 909,
+        "w": 218,
+        "h": 1
+      },
+      "disabled": false
+    },
+    {
+      "i": 33,
+      "text": "Scale to Frame Size",
+      "rect": {
+        "x": 932,
+        "y": 914,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 34,
+      "text": "Fit to Frame",
+      "rect": {
+        "x": 932,
+        "y": 938,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 35,
+      "text": "Fill Frame",
+      "rect": {
+        "x": 932,
+        "y": 962,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 36,
+      "text": "Adjustment Layer",
+      "rect": {
+        "x": 932,
+        "y": 986,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    },
+    {
+      "i": 37,
+      "text": "",
+      "rect": {
+        "x": 932,
+        "y": 1014,
+        "w": 218,
+        "h": 1
+      },
+      "disabled": false
+    },
+    {
+      "i": 38,
+      "text": "Rename...",
+      "rect": {
+        "x": 932,
+        "y": 1019,
+        "w": 218,
+        "h": 24
+      },
+      "disabled": false
+    }
+  ],
+  "text": "Cut Copy Paste Paste Attributes... Remove Attributes... Clear Ripple Delete Render Previews In-to-Out Auto Cut Silence Rotoscope Subject... Enable Link Group Ungroup Select Track Clips Add Track... Synchronize Merge Clips... Unmerge Nest... Make Subsequence Label Γû╢ Speed/Duration... Scale to Frame Size Fit to Frame Fill Frame Adjustment Layer Rename..."
+}
