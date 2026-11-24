@@ -1,0 +1,44 @@
+﻿{
+  "textarea": {
+    "x": 1317,
+    "y": 826,
+    "w": 261,
+    "h": 22,
+    "z": "auto"
+  },
+  "pops": [
+    {
+      "rect": {
+        "x": 1296,
+        "y": 155.1,
+        "w": 303,
+        "h": 243.8,
+        "z": "auto"
+      },
+      "cls": "",
+      "text": "How can I help you edit? Ask Agent X to trim, caption, or organize your timeline. Remove silence Create captions Clean up audio Organize media Configure a provider to start chatting"
+    },
+    {
+      "rect": {
+        "x": 1296,
+        "y": 155.1,
+        "w": 303,
+        "h": 243.8,
+        "z": "auto"
+      },
+      "cls": "flex flex-1 flex-col items-center justify-center px-4 py-10 text-center",
+      "text": "How can I help you edit? Ask Agent X to trim, caption, or organize your timeline. Remove silence Create captions Clean up audio Organize media Configure a provider to start chatting"
+    },
+    {
+      "rect": {
+        "x": 1317,
+        "y": 578,
+        "w": 261,
+        "h": 240,
+        "z": "1000"
+      },
+      "cls": "fixed z-[1000] max-h-60 overflow-auto rounded-[10px] border border-white/[0.07] bg-[#18181B] p-1 shadow-lg shadow-black/40",
+      "text": "cut Split split Split trim Trim delete Delete clip move Move duplicate Duplicate import Import media organize Move media silence Remove silence captions Transcribe text Add text effect Apply effect transition Apply transition marker Add marker undo-agent Undo agent task redo-agent Redo agent task usage Agent usage context Inspect agent context inspect Inspect frame skill List skills audio Apply audio effect duck Duck audio mask Add mask blend Set blend mode fade Audio fades ramp Speed ramp animate Apply text animation grade Apply grading find Web search search Web search footage Media search i"
+    }
+  ]
+}
