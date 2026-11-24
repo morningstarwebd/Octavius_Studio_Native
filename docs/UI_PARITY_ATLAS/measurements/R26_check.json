@@ -1,0 +1,25 @@
+{
+  "element_id": "R26",
+  "class": "Shell-only",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S015_track_context.png",
+    "measurement": "docs/all-about-front-end/measurements/track-context-menu.json"
+  },
+  "rows_exact": ["Add Track", "Delete Track", "Toggle Video Output", "Toggle Audio Output"],
+  "separator_after": "Delete Track",
+  "gpui_defects": [
+    "track menu never rendered in captures: root was a flex child instead of a positioned overlay (fixed)",
+    "verify origin y=738 pushed the menu below the 844px client (moved to 350)",
+    "per-row icons absent from GPUI rows (still open)"
+  ],
+  "classification": "Shell-only",
+  "native_only": false,
+  "approximations": [
+    "Lucide row icons not rendered",
+    "pixel parity is indicative triage only"
+  ],
+  "gate_note": "Context menus require 100%; row icons are still missing, so this element is NOT 100%.",
+  "checked_at": "2026-11-24"
+}
