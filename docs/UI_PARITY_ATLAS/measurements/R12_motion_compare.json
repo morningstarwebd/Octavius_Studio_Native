@@ -1,0 +1,38 @@
+{
+  "surface": "R12_motion",
+  "react_rect": [
+    1288,
+    138,
+    285,
+    232
+  ],
+  "gpui_rect": [
+    1132,
+    215,
+    425,
+    232
+  ],
+  "gpui_crop_resampled": true,
+  "alignment_note": "manual landmark match of the same logical surface; GPUI is window-client capture at different scale, so MAE is indicative only",
+  "metrics": {
+    "mae_0_255": 9.878,
+    "indicative_pixel_parity_percent": 96.13,
+    "dominant_color_react": [
+      24.5,
+      24.3,
+      29.7
+    ],
+    "dominant_color_gpui": [
+      27.5,
+      27.1,
+      33.8
+    ],
+    "dominant_color_delta": 3.28
+  },
+  "evidence": {
+    "blend": "captures/superimpose/R12_motion_blend.png",
+    "diff": "captures/diffmaps/R12_motion_diff.png",
+    "react_crop": "captures/superimpose/R12_motion_react_crop.png",
+    "gpui_crop": "captures/superimpose/R12_motion_gpui_crop.png"
+  }
+}
