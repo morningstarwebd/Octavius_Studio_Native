@@ -1,0 +1,40 @@
+{
+  "crop": "source_monitor",
+  "react_rect": {
+    "x": 8,
+    "y": 56,
+    "w": 390,
+    "h": 490
+  },
+  "alignment": {
+    "gpuiscale": 1.0,
+    "phase_score": 0.0131,
+    "matched_origin_in_scaled_gpui": {
+      "x": 0,
+      "y": 0
+    },
+    "note": "translation+scale solved by FFT phase correlation; client-area vs viewport offset absorbed"
+  },
+  "metrics": {
+    "mean_absolute_error_0_255": 9.972,
+    "pixel_parity_percent": 96.09,
+    "dominant_color_react": [
+      15.2,
+      15.2,
+      18.9
+    ],
+    "dominant_color_gpui": [
+      16.5,
+      16.5,
+      19.7
+    ],
+    "dominant_color_delta_0_255": 1.12
+  },
+  "evidence": {
+    "blend": "captures/superimpose/react_vs_gpui_1600_blend.png",
+    "diff": "captures/diffmaps/react_vs_gpui_1600_diff.png",
+    "diff_x3": "captures/diffmaps/react_vs_gpui_1600_diff_x3.png",
+    "react_crop": "captures/superimpose/react_vs_gpui_1600_react_crop.png",
+    "gpui_crop": "captures/superimpose/react_vs_gpui_1600_gpui_crop.png"
+  }
+}
