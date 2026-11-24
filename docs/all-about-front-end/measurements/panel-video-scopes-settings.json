@@ -1,0 +1,85 @@
+﻿{
+  "scopes": {
+    "x": 80,
+    "y": 80,
+    "w": 600,
+    "h": 500,
+    "z": "100"
+  },
+  "gear": {
+    "x": 619,
+    "y": 87,
+    "w": 22,
+    "h": 22,
+    "z": "auto"
+  },
+  "layoutSelect": {
+    "rect": {
+      "x": 134.6,
+      "y": 124,
+      "w": 92,
+      "h": 30,
+      "z": "auto"
+    },
+    "options": [
+      "2├ù2 Grid",
+      "Horizontal",
+      "Vertical",
+      "Single"
+    ],
+    "value": "2x2"
+  },
+  "checks": [
+    {
+      "label": "Waveform (Luma)",
+      "checked": true,
+      "rect": {
+        "x": 238.6,
+        "y": 133,
+        "w": 12,
+        "h": 12,
+        "z": "auto"
+      }
+    },
+    {
+      "label": "RGB Parade",
+      "checked": true,
+      "rect": {
+        "x": 361,
+        "y": 133,
+        "w": 12,
+        "h": 12,
+        "z": "auto"
+      }
+    },
+    {
+      "label": "Vectorscope YUV",
+      "checked": true,
+      "rect": {
+        "x": 452,
+        "y": 133,
+        "w": 12,
+        "h": 12,
+        "z": "auto"
+      }
+    },
+    {
+      "label": "Histogram",
+      "checked": false,
+      "rect": {
+        "x": 572,
+        "y": 133,
+        "w": 12,
+        "h": 12,
+        "z": "auto"
+      }
+    }
+  ],
+  "bar": {
+    "x": 238.6,
+    "y": 133,
+    "w": 12,
+    "h": 12,
+    "z": "auto"
+  }
+}
