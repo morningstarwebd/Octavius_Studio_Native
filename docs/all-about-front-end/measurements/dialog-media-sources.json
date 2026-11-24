@@ -1,0 +1,59 @@
+{
+  "dialog": {
+    "x": 576,
+    "y": 262.6,
+    "w": 448,
+    "h": 374.8
+  },
+  "text": "Media Sources — Pexels Bring your own key. Keys stay in memory for this session only — never written to disk or logs. Pexels Paste your Pexels API key. Free, no watermark on downloaded files. Key stays in memory for this session only. Get API key · Tutorial API Key Not configured — searches will show a setup prompt. Clear Test Connection Save for session Close",
+  "inputs": [
+    {
+      "rect": {
+        "x": 601,
+        "y": 505.9,
+        "w": 398,
+        "h": 36
+      },
+      "type": "password",
+      "placeholder": "Paste Pexels API key"
+    }
+  ],
+  "buttons": [
+    {
+      "rect": {
+        "x": 688,
+        "y": 580.4,
+        "w": 54.8,
+        "h": 32
+      },
+      "text": "Clear"
+    },
+    {
+      "rect": {
+        "x": 750.8,
+        "y": 580.4,
+        "w": 120.7,
+        "h": 32
+      },
+      "text": "Test Connection"
+    },
+    {
+      "rect": {
+        "x": 879.4,
+        "y": 580.4,
+        "w": 119.6,
+        "h": 32
+      },
+      "text": "Save for session"
+    },
+    {
+      "rect": {
+        "x": 991,
+        "y": 279.6,
+        "w": 16,
+        "h": 16
+      },
+      "text": "Close"
+    }
+  ]
+}
