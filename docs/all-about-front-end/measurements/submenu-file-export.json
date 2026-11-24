@@ -1,0 +1,50 @@
+﻿{
+  "MENU": "File",
+  "SUB": "Export",
+  "menus": [
+    {
+      "rect": {
+        "x": 340,
+        "y": 39.3,
+        "w": 260,
+        "h": 857,
+        "z": "10000"
+      },
+      "text": "New Open ProjectΓÇª Ctrl+O Open ProductionΓÇª Open Team ProjectΓÇª Open Recent Close Close Project Close All Projects Save Ctrl+S Save AsΓÇª Save a CopyΓÇª Save as TemplateΓÇª Save All Revert Link Media Make Offline ImportΓÇª Ctrl+I Import Recent File Search Adobe Stock Export MediaΓÇª Ctrl+M Send to Adobe Media Encoder Captions EDL OMF AAF Final Cut Pro XML Octavius ΓåÆ Premiere ProΓÇª Octavius ΓåÆ DaVinci ResolveΓÇª Get Media File Properties Project Settings Production Settings Project Manager Exit",
+      "rows": [
+        "New",
+        "",
+        "Open ProjectΓÇª Ctrl+O",
+        "Open ProductionΓÇª",
+        "Open Team ProjectΓÇª",
+        "Open Recent",
+        "",
+        "Close",
+        "Close Project",
+        "Close All Projects",
+        "",
+        "Save Ctrl+S",
+        "Save AsΓÇª",
+        "Save a CopyΓÇª",
+        "Save as TemplateΓÇª",
+        "Save All",
+        "Revert",
+        "",
+        "Link Media",
+        "Make Offline",
+        "",
+        "ImportΓÇª Ctrl+I",
+        "Import Recent File",
+        "Search Adobe Stock",
+        "Export MediaΓÇª Ctrl+M Send to Adobe Media Encoder Captions EDL OMF AAF ",
+        "",
+        "Get Media File Properties",
+        "Project Settings",
+        "Production Settings",
+        "Project Manager",
+        "",
+        "Exit"
+      ]
+    }
+  ]
+}
