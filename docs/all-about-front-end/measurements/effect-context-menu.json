@@ -1,0 +1,21 @@
+[
+  {
+    "rect": {
+      "x": 1400,
+      "y": 745,
+      "w": 120,
+      "h": 147,
+      "z": "10002",
+      "pos": "fixed"
+    },
+    "cls": "fixed z-[10002] min-w-[120px] rounded-md border bg-popover p-1 shadow-md",
+    "text": "Cut Copy Paste Delete",
+    "items": [
+      "Cut",
+      "Copy",
+      "Paste",
+      "",
+      "Delete"
+    ]
+  }
+]
