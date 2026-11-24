@@ -1,0 +1,110 @@
+﻿{
+  "row": {
+    "x": 863,
+    "y": 1005,
+    "w": 218,
+    "h": 24,
+    "z": "auto"
+  },
+  "overlays": [
+    {
+      "rect": {
+        "x": 588,
+        "y": 723.8,
+        "w": 686.2,
+        "h": 176.2,
+        "z": "auto"
+      },
+      "cls": "flex-1 relative bg-[#0B0B0E] min-h-full h-full ",
+      "text": "Text Rename Clip Cancel Rename",
+      "buttons": [
+        {
+          "rect": {
+            "x": 848.7,
+            "y": 756.4,
+            "w": 66.7,
+            "h": 32,
+            "z": "auto"
+          },
+          "text": "Cancel"
+        },
+        {
+          "rect": {
+            "x": 923.4,
+            "y": 756.4,
+            "w": 79.2,
+            "h": 32,
+            "z": "auto"
+          },
+          "text": "Rename"
+        }
+      ]
+    },
+    {
+      "rect": {
+        "x": 404,
+        "y": 568.8,
+        "w": 871.2,
+        "h": 331.2,
+        "z": "10050"
+      },
+      "cls": "fixed inset-0 z-[10050] flex items-center justify-center bg-black/60",
+      "text": "Rename Clip Cancel Rename",
+      "buttons": [
+        {
+          "rect": {
+            "x": 848.7,
+            "y": 756.4,
+            "w": 66.7,
+            "h": 32,
+            "z": "auto"
+          },
+          "text": "Cancel"
+        },
+        {
+          "rect": {
+            "x": 923.4,
+            "y": 756.4,
+            "w": 79.2,
+            "h": 32,
+            "z": "auto"
+          },
+          "text": "Rename"
+        }
+      ]
+    },
+    {
+      "rect": {
+        "x": 659.6,
+        "y": 663.4,
+        "w": 360,
+        "h": 142,
+        "z": "auto"
+      },
+      "cls": "bg-card border border-border rounded-md shadow-xl w-[360px] p-4 flex flex-col gap-3",
+      "text": "Rename Clip Cancel Rename",
+      "buttons": [
+        {
+          "rect": {
+            "x": 848.7,
+            "y": 756.4,
+            "w": 66.7,
+            "h": 32,
+            "z": "auto"
+          },
+          "text": "Cancel"
+        },
+        {
+          "rect": {
+            "x": 923.4,
+            "y": 756.4,
+            "w": 79.2,
+            "h": 32,
+            "z": "auto"
+          },
+          "text": "Rename"
+        }
+      ]
+    }
+  ]
+}
