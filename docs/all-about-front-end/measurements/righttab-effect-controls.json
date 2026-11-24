@@ -1,0 +1,32 @@
+{
+  "panel": {
+    "x": 1283.2,
+    "y": 56,
+    "w": 316.8,
+    "h": 844,
+    "z": "auto"
+  },
+  "active": [
+    "Effect Controls"
+  ],
+  "textLen": 718,
+  "text": "Effect Controls\nText\nSubtitle\nRecording\ntest-video-2.mp4\nVIDEO\nMOTION\nPosition X\npx\nPosition Y\npx\nScale\n%\nRotation\n°\nAnchor X\n%\nAnchor Y\n%\nOPACITY\nOpacity\n%\nfx\nMask\nBlend Mode\nNormal\nDissolve\nDarken\nMultiply\nColor Burn\nLinear Burn\nDarker Color\nLighten\nScreen\nColor Dodge\nLinear Dodge (Add)\nLighter Color\nOverlay\nSoft Light\nHard Light\nVivid Light\nLinear Light\nPin Light\nHard Mix\nDifference\nExclusion\nSubtract\nDivide\nHue\nSaturation\nColor\nLuminosity\nMasks (0)\nNo masks. Use the buttons above, or draw one on the preview.\nTIME REMAPPING\nADJUSTMENTS\nAUDIO\nVolume\n%\nCROP\nAPPLIED EFFECTS (0)\nNo effects applied. Drag effects from the Effects tab or use keyboard shortcuts.\nCtrl+Shift+C = Copy | Ctrl+Shift+V = Paste\nCLIP INFO",
+  "ctl": {
+    "sliders": 8,
+    "inputs": 8,
+    "buttons": 32,
+    "switches": 0,
+    "selects": 1,
+    "headings": [
+      "VIDEO",
+      "MOTION",
+      "OPACITY",
+      "TIME REMAPPING",
+      "ADJUSTMENTS",
+      "AUDIO",
+      "CROP",
+      "APPLIED EFFECTS (0)",
+      "CLIP INFO"
+    ]
+  }
+}
