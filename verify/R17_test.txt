@@ -1,0 +1,24 @@
+$ cargo test ui::recording_tab_model::tests -- --nocapture
+running 1 test
+test ui::recording_tab_model::tests::sections_and_adoption_copy_are_exact ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.00s
+
+# mutation: ADOPTION_BUTTON "Add recording overlays" -> "Add overlays"
+$ cargo test ui::recording_tab_model::tests -- --nocapture
+assertion `left == right` failed
+  left: "Add overlays"
+ right: "Add recording overlays"
+test ui::recording_tab_model::tests::sections_and_adoption_copy_are_exact ... FAILED
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.00s
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+# restored: "Add overlays" -> "Add recording overlays"
+$ cargo test ui::recording_tab_model::tests -- --nocapture
+running 1 test
+test ui::recording_tab_model::tests::sections_and_adoption_copy_are_exact ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.00s
+
+# guard discriminates: RED when broken, GREEN when restored.

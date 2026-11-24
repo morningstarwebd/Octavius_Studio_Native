@@ -1,0 +1,45 @@
+{
+  "id": "media_project",
+  "name": "Project / Media panel",
+  "domain": "media",
+  "description": "Left sidebar media browser with Media / Effects tabs, search, import/record, empty state, Create New footer.",
+  "source_files": ["features/editor/panels/project-panel.tsx"],
+  "default_visible": true,
+  "status": "implemented",
+  "geometry": { "raw": "flex flex-col h-full", "source": "features/editor/panels/project-panel.tsx" },
+  "tabs": [
+    { "id": "media", "label": "Media", "default_selected": true, "bar_height_px": 28 },
+    { "id": "effects", "label": "Effects", "default_selected": false, "bar_height_px": 28 }
+  ],
+  "tree": {
+    "id": "media_root", "kind": "column", "role": "panel",
+    "children": [
+      { "id": "media_tabs", "kind": "tab", "classes": ["py-2", "text-[11px]"], "notes": "active bottom border 2px border-primary" },
+      { "id": "media_toolbar", "kind": "row", "role": "toolbar", "classes": ["gap-1.5", "px-2", "py-2", "border-b", "border-border/30"], "geometry": { "gap": 6, "pad_x": 8, "pad_y": 8 }, "children": [
+        { "id": "media_search", "kind": "input", "label": "Search assets…", "classes": ["h-8", "rounded-md", "pl-8", "text-[12px]", "bg-[#202027]", "border-[#34343E]"], "geometry": { "h": 32 } },
+        { "id": "import", "kind": "button", "label": "Import", "classes": ["px-2.5", "py-1.5", "text-[11px]"], "geometry": { "pad_x": 10, "pad_y": 6 }, "actions": ["SET_UPLOAD_MODAL"] },
+        { "id": "record", "kind": "button", "label": "Record", "classes": ["px-2.5", "py-1.5", "text-[11px]"], "geometry": { "pad_x": 10, "pad_y": 6 }, "notes": "label only at >=xl" },
+        { "id": "view_list", "kind": "button", "icon": "List", "geometry": { "w": 32, "h": 28 } },
+        { "id": "view_grid", "kind": "button", "icon": "Grid", "geometry": { "w": 32, "h": 28 } }
+      ] },
+      { "id": "media_empty", "kind": "column", "role": "empty_state", "classes": ["flex-1", "flex", "flex-col", "items-center", "justify-center", "gap-3"], "geometry": { "gap": 12 }, "children": [
+        { "id": "media_empty_icon", "kind": "icon", "icon": "Upload", "icon_size_px": 24, "colors": { "opacity": "0.4" } },
+        { "id": "media_empty_title", "kind": "text", "text": "Import media to get started", "classes": ["text-[12px]", "font-medium"] },
+        { "id": "media_empty_body", "kind": "text", "text": "Videos, images and audio — or drag files anywhere in this panel.", "classes": ["text-[11px]", "max-w-[220px]"], "geometry": { "max_w": 220 } },
+        { "id": "media_import_button", "kind": "button", "label": "Import media", "classes": ["h-7", "px-3", "bg-[#A78BFA]", "text-[#1B1430]"], "geometry": { "h": 28, "pad_x": 12 }, "actions": ["SET_UPLOAD_MODAL"] }
+      ] },
+      { "id": "media_footer", "kind": "column", "role": "footer", "classes": ["px-8", "py-8", "border-t"], "children": [
+        { "id": "create_new", "kind": "button", "label": "Create New", "icon": "Plus", "icon_size_px": 14, "classes": ["w-full", "px-3", "py-2", "rounded-md", "bg-[#202027]", "border-[#34343E]"], "children": [
+          { "id": "create_folder", "kind": "menuitem", "label": "Folder" },
+          { "id": "create_adjustment", "kind": "menuitem", "label": "Adjustment Layer" },
+          { "id": "create_matte", "kind": "menuitem", "label": "Color Matte" }
+        ] }
+      ] }
+    ]
+  },
+  "acceptance": [
+    { "kind": "text", "expected": "Import media to get started" },
+    { "kind": "text", "expected": "Videos, images and audio — or drag files anywhere in this panel." },
+    { "kind": "text", "expected": "Create New with Folder / Adjustment Layer / Color Matte" }
+  ]
+}

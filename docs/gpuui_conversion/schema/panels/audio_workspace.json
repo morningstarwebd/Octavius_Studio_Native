@@ -1,0 +1,99 @@
+{
+  "id": "audio_workspace",
+  "name": "Audio workspace",
+  "domain": "audio",
+  "description": "Full-screen workspace replacing the Edit shell when the Audio pill is active. Contains mixer, automation, console rack and inspector tabs.",
+  "source_files": [
+    "features/editor/panels/audio-workspace.tsx",
+    "features/editor/panels/audio-workspace/nav-rail.tsx",
+    "features/editor/panels/audio-workspace/audio-browser.tsx",
+    "features/editor/panels/audio-workspace/mixer-strips.tsx",
+    "features/editor/panels/audio-workspace/automation-dock.tsx",
+    "features/editor/panels/audio-workspace/core-console.tsx",
+    "features/editor/panels/audio-workspace/console-eq.tsx",
+    "features/editor/panels/audio-workspace/console-dynamics.tsx",
+    "features/editor/panels/audio-workspace/audio-inspector.tsx"
+  ],
+  "default_visible": false,
+  "status": "implemented",
+  "geometry": {
+    "raw": "studio-shell flex h-screen flex-col overflow-hidden",
+    "source": "features/editor/panels/audio-workspace.tsx"
+  },
+  "tabs": [
+    {
+      "id": "clip",
+      "label": "Clip",
+      "default_selected": true
+    },
+    {
+      "id": "effect",
+      "label": "Effect",
+      "default_selected": false
+    },
+    {
+      "id": "project",
+      "label": "Project",
+      "default_selected": false
+    }
+  ],
+  "tree": {
+    "id": "audio_root",
+    "kind": "column",
+    "role": "workspace",
+    "children": [
+      {
+        "id": "audio_toolbar",
+        "kind": "toolbar",
+        "role": "header"
+      },
+      {
+        "id": "audio_body",
+        "kind": "row",
+        "children": [
+          {
+            "id": "nav_rail",
+            "kind": "toolbar",
+            "role": "rail"
+          },
+          {
+            "id": "audio_browser",
+            "kind": "column",
+            "notes": "media + effects lists"
+          },
+          {
+            "id": "audio_editor",
+            "kind": "container",
+            "notes": "waveform editor, transport strip"
+          },
+          {
+            "id": "mixer",
+            "kind": "row",
+            "notes": "channel strips with faders, meters, S/M"
+          },
+          {
+            "id": "console",
+            "kind": "grid",
+            "notes": "EQ 333 lines, dynamics 377, limiter 164, meters 113, stereo 154"
+          },
+          {
+            "id": "automation_dock",
+            "kind": "column",
+            "notes": "automation lanes, curve editor"
+          },
+          {
+            "id": "inspector",
+            "kind": "column",
+            "notes": "Clip / Effect / Project tabs"
+          }
+        ]
+      }
+    ]
+  },
+  "acceptance": [
+    {
+      "kind": "behavior",
+      "expected": "Audio pill switches to this workspace; shared engine state with Edit workspace"
+    }
+  ]
+}

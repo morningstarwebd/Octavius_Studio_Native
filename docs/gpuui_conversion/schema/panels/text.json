@@ -1,0 +1,291 @@
+{
+  "id": "text",
+  "name": "Text panel",
+  "domain": "text",
+  "description": "Text properties tab of Effect Controls. Eight sections; edits write UPDATE_CLIP details and drive the native preview.",
+  "source_files": [
+    "features/editor/panels/text-properties-panel.tsx",
+    "features/editor/panels/components/text-section.tsx",
+    "features/editor/panels/components/format-section.tsx",
+    "features/editor/panels/components/spacing-section.tsx",
+    "features/editor/panels/components/layout-section.tsx",
+    "features/editor/panels/components/appearance-section.tsx"
+  ],
+  "default_visible": false,
+  "status": "implemented",
+  "geometry": {
+    "raw": "flex flex-col h-full; padding 0 8px; font 10px; line-height 12px",
+    "source": "features/editor/panels/text-properties-panel.tsx"
+  },
+  "state": {
+    "section_order": [
+      "Text",
+      "Presets",
+      "Format",
+      "Colors",
+      "Effects",
+      "Background",
+      "Transform",
+      "Animations"
+    ]
+  },
+  "commands": [
+    "UPDATE_CLIP",
+    "UPDATE_TRANSFORM"
+  ],
+  "tree": {
+    "id": "text_root",
+    "kind": "column",
+    "role": "panel",
+    "children": [
+      {
+        "id": "text_empty",
+        "kind": "column",
+        "role": "empty_state",
+        "children": [
+          {
+            "id": "text_empty_icon",
+            "kind": "icon",
+            "icon": "Clock",
+            "icon_size_px": 16
+          },
+          {
+            "id": "text_empty_text",
+            "kind": "text",
+            "text": "Select a text or caption clip",
+            "classes": [
+              "text-[9px]"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "text_caption_notice",
+        "kind": "text",
+        "text": "This caption is edited in the Subtitle tab.",
+        "notes": "shown when activeClip.type === caption"
+      },
+      {
+        "id": "sec_edit",
+        "kind": "collapsible",
+        "label": "Edit",
+        "state": {
+          "default_open": true
+        },
+        "children": [
+          {
+            "id": "text_area",
+            "kind": "textarea",
+            "label": "Enter text",
+            "classes": [
+              "text-[11px]"
+            ],
+            "geometry": {
+              "min_h": 84,
+              "max_h": 180
+            },
+            "notes": "writes text + words + lineBreaks via retokenizeCaptionText"
+          },
+          {
+            "id": "char_counter",
+            "kind": "text",
+            "notes": "character count"
+          },
+          {
+            "id": "font_picker",
+            "kind": "select",
+            "notes": "search, category tabs, AaBbCcDd swatches, Star favorite 14px"
+          },
+          {
+            "id": "font_weight",
+            "kind": "slider",
+            "label": "Weight",
+            "min": 100,
+            "max": 900,
+            "step": 100
+          },
+          {
+            "id": "font_face",
+            "kind": "select",
+            "options": [
+              "regular",
+              "italic"
+            ],
+            "notes": "Check icon marks selection"
+          },
+          {
+            "id": "font_size",
+            "kind": "numeric",
+            "label": "Size",
+            "min": 1,
+            "max": 1000,
+            "unit": "px",
+            "notes": "paired slider min 8 max 200"
+          },
+          {
+            "id": "typography_presets",
+            "kind": "row",
+            "notes": "6 typography presets + 5 treatments; showQuickStyles default true, Subtitle panel passes false"
+          }
+        ]
+      },
+      {
+        "id": "sec_presets",
+        "kind": "collapsible",
+        "label": "Presets",
+        "state": {
+          "default_open": false
+        }
+      },
+      {
+        "id": "sec_format",
+        "kind": "collapsible",
+        "label": "Format",
+        "state": {
+          "default_open": true
+        },
+        "children": [
+          {
+            "id": "fmt_bold",
+            "kind": "button",
+            "icon": "Bold",
+            "icon_size_px": 12
+          },
+          {
+            "id": "fmt_italic",
+            "kind": "button",
+            "icon": "Italic",
+            "icon_size_px": 12
+          },
+          {
+            "id": "fmt_underline",
+            "kind": "button",
+            "icon": "Underline",
+            "icon_size_px": 12
+          },
+          {
+            "id": "fmt_strike",
+            "kind": "button",
+            "icon": "Strikethrough",
+            "icon_size_px": 12
+          },
+          {
+            "id": "fmt_align",
+            "kind": "select",
+            "options": [
+              "left",
+              "center",
+              "right"
+            ],
+            "state": {
+              "selected_index": 1
+            },
+            "notes": "default center"
+          },
+          {
+            "id": "fmt_case",
+            "kind": "select",
+            "options": [
+              "As Typed",
+              "upper",
+              "lower",
+              "capitalize"
+            ],
+            "state": {
+              "selected_index": 0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sec_spacing",
+        "kind": "collapsible",
+        "label": "Spacing",
+        "state": {
+          "default_open": false
+        },
+        "children": [
+          {
+            "id": "letter_spacing",
+            "kind": "slider",
+            "label": "Letter",
+            "min": -5,
+            "max": 20,
+            "unit": "px"
+          },
+          {
+            "id": "word_spacing",
+            "kind": "slider",
+            "label": "Word",
+            "min": -5,
+            "max": 20,
+            "unit": "px"
+          },
+          {
+            "id": "line_height",
+            "kind": "slider",
+            "label": "Line H",
+            "min": 0.5,
+            "max": 3,
+            "step": 0.1,
+            "unit": ""
+          }
+        ]
+      },
+      {
+        "id": "sec_colors",
+        "kind": "collapsible",
+        "label": "Colors",
+        "state": {
+          "default_open": false
+        }
+      },
+      {
+        "id": "sec_effects",
+        "kind": "collapsible",
+        "label": "Effects",
+        "state": {
+          "default_open": false
+        }
+      },
+      {
+        "id": "sec_background",
+        "kind": "collapsible",
+        "label": "Background",
+        "state": {
+          "default_open": false
+        }
+      },
+      {
+        "id": "sec_transform",
+        "kind": "collapsible",
+        "label": "Transform",
+        "state": {
+          "default_open": false
+        }
+      },
+      {
+        "id": "sec_animations",
+        "kind": "collapsible",
+        "label": "Animations",
+        "state": {
+          "default_open": false
+        }
+      }
+    ]
+  },
+  "acceptance": [
+    {
+      "kind": "text",
+      "expected": "Select a text or caption clip"
+    },
+    {
+      "kind": "state",
+      "expected": "Edit OPEN, Format OPEN, Spacing CLOSED, Layout OPEN, Styling CLOSED"
+    },
+    {
+      "kind": "behavior",
+      "expected": "text edits update engineStore clip.details and re-render the native monitor"
+    }
+  ]
+}

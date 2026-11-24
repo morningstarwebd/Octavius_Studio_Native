@@ -1,0 +1,340 @@
+{
+  "id": "timeline",
+  "name": "Timeline panel",
+  "domain": "timeline",
+  "description": "Center-bottom timeline: media toolbar, 50px header, 24px quick bar, 28px ruler, 140px fixed track-header column, scrolling lanes, playhead overlay.",
+  "source_files": [
+    "features/editor/timeline/timeline.tsx",
+    "features/editor/timeline/header.tsx",
+    "features/editor/timeline/ruler.tsx",
+    "features/editor/timeline/timeline-header-toolbar.tsx",
+    "features/editor/timeline/playhead.tsx",
+    "features/editor/timeline/timeline-tracks-layer.tsx",
+    "features/editor/timeline/timeline-track-headers-column.tsx",
+    "features/editor/timeline/timeline-constants.ts",
+    "features/editor/timeline/timeline-drop-helpers.ts",
+    "features/editor/timeline/items/timeline-clip.tsx"
+  ],
+  "default_visible": true,
+  "status": "implemented",
+  "geometry": {
+    "raw": "timelineInnerHeight = max(sum(lane heights)+4*(groups-1), 200)",
+    "source": "features/editor/timeline/timeline.tsx"
+  },
+  "state": {
+    "ruler_h": 28,
+    "track_h": 36,
+    "label_w": 140,
+    "group_separator_h": 4,
+    "header_h": 50,
+    "quick_bar_h": 24,
+    "default_zoom": 0.1,
+    "px_per_second": 10,
+    "fps": 30,
+    "groups": [
+      "subtitle",
+      "text",
+      "video",
+      "audio"
+    ],
+    "timecode_format": "HH:MM:SS:FF"
+  },
+  "commands": [
+    "SET_PLAYHEAD",
+    "SET_PLAYING",
+    "SPLIT_AT_PLAYHEAD",
+    "DELETE_CLIP",
+    "DUPLICATE_CLIP",
+    "GENERATE_CAPTIONS",
+    "SET_ZOOM",
+    "SET_SNAP"
+  ],
+  "tree": {
+    "id": "timeline_root",
+    "kind": "column",
+    "role": "panel",
+    "children": [
+      {
+        "id": "media_toolbar_ref",
+        "kind": "toolbar",
+        "spec": "media_toolbar"
+      },
+      {
+        "id": "timeline_header",
+        "kind": "row",
+        "role": "header",
+        "geometry": {
+          "h": 50,
+          "pad_x": 8,
+          "gap": 6
+        },
+        "children": [
+          {
+            "id": "header_actions",
+            "kind": "row",
+            "notes": "labels hidden below 1100px",
+            "children": [
+              {
+                "id": "clear",
+                "kind": "button",
+                "icon": "XCircle",
+                "label": "Clear"
+              },
+              {
+                "id": "delete",
+                "kind": "button",
+                "icon": "Trash2",
+                "label": "Delete"
+              },
+              {
+                "id": "split",
+                "kind": "button",
+                "icon": "Scissors",
+                "label": "Split at Playhead",
+                "actions": [
+                  "SPLIT_AT_PLAYHEAD"
+                ]
+              },
+              {
+                "id": "duplicate",
+                "kind": "button",
+                "icon": "Copy",
+                "label": "Duplicate",
+                "actions": [
+                  "DUPLICATE_CLIP"
+                ]
+              },
+              {
+                "id": "captions",
+                "kind": "button",
+                "icon": "Captions",
+                "label": "Generate Captions",
+                "actions": [
+                  "GENERATE_CAPTIONS"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "transport",
+            "kind": "row",
+            "notes": "prev / play / next, [ / ], timecode min-w 82px, duration, Frame N",
+            "children": [
+              {
+                "id": "prev",
+                "kind": "button",
+                "icon": "SkipBack"
+              },
+              {
+                "id": "play",
+                "kind": "button",
+                "icon": "Play",
+                "actions": [
+                  "SET_PLAYING"
+                ]
+              },
+              {
+                "id": "next",
+                "kind": "button",
+                "icon": "SkipForward"
+              },
+              {
+                "id": "mark_in",
+                "kind": "button",
+                "label": "["
+              },
+              {
+                "id": "mark_out",
+                "kind": "button",
+                "label": "]"
+              },
+              {
+                "id": "timecode",
+                "kind": "text",
+                "text": "00:00:00:00",
+                "geometry": {
+                  "min_w": 82
+                }
+              },
+              {
+                "id": "duration",
+                "kind": "text"
+              },
+              {
+                "id": "frame",
+                "kind": "text",
+                "text": "Frame 0"
+              }
+            ]
+          },
+          {
+            "id": "zoom",
+            "kind": "row",
+            "children": [
+              {
+                "id": "zoom_out",
+                "kind": "button",
+                "icon": "ZoomOut"
+              },
+              {
+                "id": "zoom_slider",
+                "kind": "slider",
+                "geometry": {
+                  "w": 56
+                },
+                "classes": [
+                  "w-14"
+                ]
+              },
+              {
+                "id": "zoom_in",
+                "kind": "button",
+                "icon": "ZoomIn"
+              },
+              {
+                "id": "fit",
+                "kind": "button",
+                "label": "Fit"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "quick_bar",
+        "kind": "row",
+        "role": "toolbar",
+        "geometry": {
+          "h": 24,
+          "gap": 4,
+          "pad_x": 4
+        },
+        "classes": [
+          "p-1",
+          "gap-1"
+        ],
+        "children": [
+          {
+            "id": "snap",
+            "kind": "button",
+            "icon": "Magnet",
+            "icon_size_px": 14,
+            "actions": [
+              "SET_SNAP"
+            ]
+          },
+          {
+            "id": "marker",
+            "kind": "button",
+            "icon": "Bookmark",
+            "icon_size_px": 14
+          }
+        ]
+      },
+      {
+        "id": "timeline_body",
+        "kind": "row",
+        "children": [
+          {
+            "id": "tool_rail_ref",
+            "kind": "toolbar",
+            "spec": "editing_toolbar"
+          },
+          {
+            "id": "track_headers",
+            "kind": "column",
+            "role": "fixed_column",
+            "geometry": {
+              "w": 140
+            },
+            "notes": "fixed sibling, not sticky; scrollTop mirrored programmatically"
+          },
+          {
+            "id": "lanes_scroller",
+            "kind": "scroll",
+            "role": "timeline_scroller",
+            "classes": [
+              "overflow-auto",
+              "data-timeline"
+            ],
+            "notes": "single scroll container; ruler/playhead are outside and read live scrollLeft",
+            "children": [
+              {
+                "id": "clip",
+                "kind": "container",
+                "role": "clip",
+                "geometry": {
+                  "h": 35
+                },
+                "notes": "laneHeight-1; color per group: video rgba(77,82,217,0.25), audio rgba(84,227,168,0.25), text rgba(124,92,255,0.25), subtitle rgba(163,163,163,0.25)"
+              },
+              {
+                "id": "waveform",
+                "kind": "canvas",
+                "notes": "sine + Catmull-Rom, LRU cache"
+              },
+              {
+                "id": "spectrogram",
+                "kind": "canvas",
+                "notes": "STFT + color ramp"
+              }
+            ]
+          },
+          {
+            "id": "ruler",
+            "kind": "container",
+            "role": "ruler",
+            "geometry": {
+              "h": 28
+            },
+            "notes": "interval ladder [0.01,0.02,0.05,0.1,0.25,0.5,1,2,5,10,15,30,60]; label >=72px, minor >=7px; colors #B9B9C4 / rgba(255,255,255,0.22/0.10/0.05)"
+          },
+          {
+            "id": "playhead",
+            "kind": "container",
+            "role": "playhead",
+            "geometry": {
+              "w": 14
+            },
+            "notes": "#EF4444, 1px line + 12x10 diamond head, translateX(-6px)"
+          },
+          {
+            "id": "resize_edge",
+            "kind": "handle",
+            "geometry": {
+              "w": 6
+            },
+            "classes": [
+              "w-1.5",
+              "cursor-col-resize"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "animations": [
+    {
+      "name": "timeline-three-phase-collapse",
+      "duration_ms": 515,
+      "easing": "cubic-bezier(0.16,1,0.3,1)",
+      "trigger": "collapse expanded timeline",
+      "ui_chrome": true,
+      "source": "panels/panel-expand-animation.ts:100"
+    }
+  ],
+  "acceptance": [
+    {
+      "kind": "pixel",
+      "expected": "header 50px, quick bar 24px, ruler 28px, track 36px, label column 140px, playhead 14px with 12x10 head"
+    },
+    {
+      "kind": "text",
+      "expected": "ruler labels HH:MM:SS:FF (00:00:00:00)"
+    },
+    {
+      "kind": "behavior",
+      "expected": "single horizontal scroll; ruler and playhead derive from live scrollLeft; zoom preserves viewport-centre time anchor"
+    }
+  ]
+}

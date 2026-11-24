@@ -1,0 +1,164 @@
+{
+  "id": "keyframe_panel",
+  "name": "Keyframe Panel (top-right sidebar)",
+  "domain": "keyframe",
+  "description": "React panel id keyframePanel; its content is TransitionPanel with tabs Transitions / Keyframes / Curve.",
+  "source_files": [
+    "features/editor/panels/transition-panel.tsx",
+    "features/editor/panels/keyframe-panel.tsx"
+  ],
+  "default_visible": true,
+  "status": "implemented",
+  "tabs": [
+    {
+      "id": "transitions",
+      "label": "Transitions",
+      "default_selected": true,
+      "bar_height_px": 36
+    },
+    {
+      "id": "keyframes",
+      "label": "Keyframes",
+      "default_selected": false,
+      "bar_height_px": 36
+    },
+    {
+      "id": "curve",
+      "label": "Curve",
+      "default_selected": false,
+      "bar_height_px": 36
+    }
+  ],
+  "geometry": {
+    "raw": "flex flex-col h-full min-h-0 overflow-hidden @container; tabbar h-9",
+    "source": "features/editor/panels/transition-panel.tsx:659"
+  },
+  "tree": {
+    "id": "keyframe_root",
+    "kind": "column",
+    "role": "panel",
+    "classes": [
+      "flex",
+      "flex-col",
+      "h-full",
+      "min-h-0",
+      "overflow-hidden",
+      "@container"
+    ],
+    "children": [
+      {
+        "id": "keyframe_tabs",
+        "kind": "tab",
+        "classes": [
+          "studio-tabbar",
+          "h-9",
+          "px-1.5",
+          "gap-0.5",
+          "text-[10px]"
+        ],
+        "geometry": {
+          "h": 36,
+          "pad_x": 6,
+          "gap": 2
+        }
+      },
+      {
+        "id": "transition_browser",
+        "kind": "container",
+        "role": "tab_content",
+        "notes": "AdoptedTransitionBrowser: searchable list of transition groups"
+      },
+      {
+        "id": "transition_edit",
+        "kind": "column",
+        "role": "tab_content",
+        "children": [
+          {
+            "id": "transition_header",
+            "kind": "row",
+            "geometry": {
+              "h": 48
+            },
+            "classes": [
+              "h-12"
+            ]
+          },
+          {
+            "id": "transition_body",
+            "kind": "scroll",
+            "classes": [
+              "min-h-0",
+              "flex-1",
+              "overflow-y-auto"
+            ],
+            "children": [
+              {
+                "id": "placement",
+                "kind": "select",
+                "label": "Placement",
+                "options": [
+                  "Start",
+                  "Center",
+                  "End"
+                ],
+                "geometry": {
+                  "h": 28
+                }
+              },
+              {
+                "id": "duration",
+                "kind": "numeric",
+                "label": "Duration",
+                "geometry": {
+                  "w": 76
+                }
+              },
+              {
+                "id": "motion",
+                "kind": "select",
+                "label": "Motion \u2192 Easing",
+                "options": [
+                  "Linear",
+                  "Ease In",
+                  "Ease Out",
+                  "Ease In Out",
+                  "Ease In Out Cubic"
+                ]
+              },
+              {
+                "id": "reverse",
+                "kind": "checkbox",
+                "label": "Reverse direction",
+                "state": {
+                  "checked": false
+                }
+              },
+              {
+                "id": "advanced",
+                "kind": "collapsible",
+                "label": "Advanced controls (N)",
+                "state": {
+                  "default_open": false
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "acceptance": [
+    {
+      "kind": "order",
+      "expected": "Transitions, Keyframes, Curve"
+    },
+    {
+      "kind": "text",
+      "expected": "Transitions (plural, not 'Transition')"
+    },
+    {
+      "kind": "pixel",
+      "expected": "tab bar 36px; transition edit header 48px; duration numeric 76px"
+    }
+  ]
+}

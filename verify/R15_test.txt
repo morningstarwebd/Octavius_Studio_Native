@@ -1,0 +1,32 @@
+$ cargo test ui::subtitle_animation_model::tests -- --nocapture
+running 2 tests
+test ui::subtitle_animation_model::tests::card_geometry_matches_react_inline_styles ... ok
+test ui::subtitle_animation_model::tests::gallery_has_none_plus_twelve_animations_in_react_order ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 48 filtered out; finished in 0.00s
+EXIT=0
+
+# mutation: PREVIEW_HEIGHT_PX 84.0 -> 72.0
+$ cargo test ui::subtitle_animation_model::tests -- --nocapture
+assertion `left == right` failed
+  left: 72.0
+ right: 84.0
+test ui::subtitle_animation_model::tests::card_geometry_matches_react_inline_styles ... FAILED
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 48 filtered out; finished in 0.00s
+error: test failed, to rerun pass `--bin octavius-gpui`
+EXIT=101
+
+# restored: 72.0 -> 84.0
+$ cargo test ui::subtitle_animation_model::tests -- --nocapture
+running 2 tests
+test ui::subtitle_animation_model::tests::card_geometry_matches_react_inline_styles ... ok
+test ui::subtitle_animation_model::tests::gallery_has_none_plus_twelve_animations_in_react_order ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 48 filtered out; finished in 0.00s
+EXIT=0
+
+# guard discriminates: RED when broken, GREEN when restored.
+# Visual comparison found and fixed two real defects: 8-bit hex passed to
+# rgb() shifted blue into the card background, and missing flex_shrink_0
+# compressed the 84px preview. Both fixed before registration.

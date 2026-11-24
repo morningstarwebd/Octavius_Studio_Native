@@ -1,0 +1,296 @@
+﻿[
+  {
+    "rect": {
+      "x": 1016.2,
+      "y": 135,
+      "w": 259,
+      "h": 417.8,
+      "z": "auto",
+      "pos": "static"
+    },
+    "cls": "flex-1 overflow-y-auto px-1 pb-2",
+    "text": "DISSOLVE Cross Dissolve Dip to Black Non-Additive Dissolve Burn Alpha Dip to Color Luma Fade Film Dissolve Dip to White Additive Dissolve (Legacy) Cross Dissolve (Legacy) Dip to Black (Legacy) Dip to White (Legacy) Film Dissolve (Legacy) Additive Dissolve Blur Dissolve Morph Cut Soon Mosaic WIPE Linear Wipe Clock Wipe Iris Round Star Wipe Radial Wipe Iris Box Iris Diamond Iris Cross Inset VR Iris Wipe Neon Wipe Panel Wipe Plateau Wipe Soft Wipe Stretch Wipe Barn Doors LIGHTS Cross Zoom Burn Chroma Chroma Leak Directional Blur Flare Flash Glow Lens Blur Light Leak Light Sweep Phosphor Radial Blur Ray Solarize Stripe Zoom Blur GRUNGE Chaos Earthquake Flicker Glass Glitch Grunge Kaleidoscope Liquid Distortion TV Power VHS Damage TRANSFORMERS Push Slide Whip Page Peel Clock Wipe (Legacy) Cross Zoom (Legacy) Push (Legacy) Radial Wipe (Legacy) Slide (Legacy) Whip (Legacy) Center Split Split (Legacy) Wipe Band Slide Checker Wipe Cube Spin Flip Over Gradient Wipe Page Turn Venetian Blinds Film Roll Roll 3D Roll Split Stretch Block Motion Flip Motion Fold Motion Pop Motion Pull Motion Spin Motion Spring Motion Travel Motion Frame Louver Mirror Slice 3D Spin 3D Spinback Wave Motion Camera Motion Tween IMMERSIVE VR Chroma Leaks VR Gradient Wipe VR Random Blocks VR Spherical Blur Text Animator Typewriter Shape Dissolve Shape Flow VR Light Leaks VR Light Rays VR Mobius Zoom",
+    "rows": [
+      {
+        "t": "DISSOLVE Cross Dissolve Dip to Black Non-Additive Dissolve B",
+        "cls": "mb-1"
+      },
+      {
+        "t": "WIPE Linear Wipe Clock Wipe Iris Round Star Wipe Radial Wipe",
+        "cls": "mb-1"
+      },
+      {
+        "t": "LIGHTS Cross Zoom Burn Chroma Chroma Leak Directional Blur F",
+        "cls": "mb-1"
+      },
+      {
+        "t": "GRUNGE Chaos Earthquake Flicker Glass Glitch Grunge Kaleidos",
+        "cls": "mb-1"
+      },
+      {
+        "t": "TRANSFORMERS Push Slide Whip Page Peel Clock Wipe (Legacy) C",
+        "cls": "mb-1"
+      },
+      {
+        "t": "IMMERSIVE VR Chroma Leaks VR Gradient Wipe VR Random Blocks ",
+        "cls": "mb-1"
+      }
+    ]
+  },
+  {
+    "rect": {
+      "x": 1020.2,
+      "y": 135,
+      "w": 251,
+      "h": 554.5,
+      "z": "auto",
+      "pos": "static"
+    },
+    "cls": "mb-1",
+    "text": "DISSOLVE Cross Dissolve Dip to Black Non-Additive Dissolve Burn Alpha Dip to Color Luma Fade Film Dissolve Dip to White Additive Dissolve (Legacy) Cross Dissolve (Legacy) Dip to Black (Legacy) Dip to White (Legacy) Film Dissolve (Legacy) Additive Dissolve Blur Dissolve Morph Cut Soon Mosaic",
+    "rows": [
+      {
+        "t": "DISSOLVE",
+        "cls": "px-2.5 pt-2.5 pb-1 text-[9px] font-semibold uppercase tracki"
+      },
+      {
+        "t": "Cross Dissolve",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      },
+      {
+        "t": "Dip to Black",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      },
+      {
+        "t": "Non-Additive Dissolve",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      },
+      {
+        "t": "Burn Alpha",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      },
+      {
+        "t": "Dip to Color",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      },
+      {
+        "t": "Luma Fade",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      },
+      {
+        "t": "Film Dissolve",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      },
+      {
+        "t": "Dip to White",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      },
+      {
+        "t": "Additive Dissolve (Legacy)",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      },
+      {
+        "t": "Cross Dissolve (Legacy)",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      },
+      {
+        "t": "Dip to Black (Legacy)",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      },
+      {
+        "t": "Dip to White (Legacy)",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      },
+      {
+        "t": "Film Dissolve (Legacy)",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      },
+      {
+        "t": "Additive Dissolve",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      },
+      {
+        "t": "Blur Dissolve",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      },
+      {
+        "t": "Morph Cut Soon",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      },
+      {
+        "t": "Mosaic",
+        "cls": "group flex items-center gap-2 px-2.5 py-2 rounded-md select-"
+      }
+    ]
+  },
+  {
+    "rect": {
+      "x": 670,
+      "y": 262,
+      "w": 220,
+      "h": 623.5,
+      "z": "10001",
+      "pos": "fixed"
+    },
+    "cls": "fixed z-[10001] min-w-[220px] max-h-[70vh] bg-sidebar border border-border rounded-md shadow-xl py-1 overflow-y-auto scrollbar-thin animate-in fade-in slide-in-from-top-1 duration-",
+    "text": "Cut Copy Paste Paste Attributes... Remove Attributes... Clear Ripple Delete Render Previews In-to-Out Auto Cut Silence Rotoscope Subject... Enable Link Group Ungroup Select Track Clips Add Track... Synchronize Merge Clips... Unmerge Nest... Make Subsequence Label Γû╢ Speed/Duration... Scale to Frame Size Fit to Frame Fill Frame Adjustment Layer Rename...",
+    "rows": [
+      {
+        "t": ".scrollbar-thin::-webkit-scrollbar { width: 4px; } .scrollba",
+        "cls": ""
+      },
+      {
+        "t": "Cut",
+        "cls": "relative"
+      },
+      {
+        "t": "Copy",
+        "cls": "relative"
+      },
+      {
+        "t": "Paste",
+        "cls": "relative"
+      },
+      {
+        "t": "Paste Attributes...",
+        "cls": "relative"
+      },
+      {
+        "t": "",
+        "cls": "h-px bg-border/50 my-1"
+      },
+      {
+        "t": "Remove Attributes...",
+        "cls": "relative"
+      },
+      {
+        "t": "Clear",
+        "cls": "relative"
+      },
+      {
+        "t": "Ripple Delete",
+        "cls": "relative"
+      },
+      {
+        "t": "",
+        "cls": "h-px bg-border/50 my-1"
+      },
+      {
+        "t": "Render Previews In-to-Out",
+        "cls": "relative"
+      },
+      {
+        "t": "",
+        "cls": "h-px bg-border/50 my-1"
+      },
+      {
+        "t": "Auto Cut Silence",
+        "cls": "relative"
+      },
+      {
+        "t": "Rotoscope Subject...",
+        "cls": "relative"
+      },
+      {
+        "t": "",
+        "cls": "h-px bg-border/50 my-1"
+      },
+      {
+        "t": "Enable",
+        "cls": "relative"
+      },
+      {
+        "t": "Link",
+        "cls": "relative"
+      },
+      {
+        "t": "Group",
+        "cls": "relative"
+      },
+      {
+        "t": "Ungroup",
+        "cls": "relative"
+      },
+      {
+        "t": "",
+        "cls": "h-px bg-border/50 my-1"
+      },
+      {
+        "t": "Select Track Clips",
+        "cls": "relative"
+      },
+      {
+        "t": "Add Track...",
+        "cls": "relative"
+      },
+      {
+        "t": "",
+        "cls": "h-px bg-border/50 my-1"
+      },
+      {
+        "t": "Synchronize",
+        "cls": "relative"
+      },
+      {
+        "t": "Merge Clips...",
+        "cls": "relative"
+      },
+      {
+        "t": "Unmerge",
+        "cls": "relative"
+      },
+      {
+        "t": "Nest...",
+        "cls": "relative"
+      },
+      {
+        "t": "Make Subsequence",
+        "cls": "relative"
+      },
+      {
+        "t": "",
+        "cls": "h-px bg-border/50 my-1"
+      },
+      {
+        "t": "Label Γû╢",
+        "cls": "relative"
+      },
+      {
+        "t": "",
+        "cls": "h-px bg-border/50 my-1"
+      },
+      {
+        "t": "Speed/Duration...",
+        "cls": "relative"
+      },
+      {
+        "t": "",
+        "cls": "h-px bg-border/50 my-1"
+      },
+      {
+        "t": "Scale to Frame Size",
+        "cls": "relative"
+      },
+      {
+        "t": "Fit to Frame",
+        "cls": "relative"
+      },
+      {
+        "t": "Fill Frame",
+        "cls": "relative"
+      },
+      {
+        "t": "Adjustment Layer",
+        "cls": "relative"
+      },
+      {
+        "t": "",
+        "cls": "h-px bg-border/50 my-1"
+      },
+      {
+        "t": "Rename...",
+        "cls": "relative"
+      }
+    ]
+  }
+]

@@ -1,0 +1,27 @@
+$ cargo test ui::curve_model::tests -- --nocapture
+running 1 test
+test ui::curve_model::tests::empty_state_strings_are_exact ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 54 filtered out; finished in 0.00s
+EXIT=0
+
+# mutation: EMPTY_HELPER shortened (removed the "(at least two keyframes)" clause)
+$ cargo test ui::curve_model::tests -- --nocapture
+assertion `left == right` failed
+  left: "Enable keyframing on any property to edit its curve."
+ right: "Enable keyframing on any property (at least two keyframes) to edit its curve."
+test ui::curve_model::tests::empty_state_strings_are_exact ... FAILED
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 54 filtered out; finished in 0.00s
+error: test failed, to rerun pass `--bin octavius-gpui`
+EXIT=101
+
+# restored to the exact React string
+$ cargo test ui::curve_model::tests -- --nocapture
+running 1 test
+test ui::curve_model::tests::empty_state_strings_are_exact ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 54 filtered out; finished in 0.00s
+EXIT=0
+
+# guard discriminates: RED when broken, GREEN when restored.

@@ -1,0 +1,245 @@
+{
+  "id": "video_scopes",
+  "name": "Video Scopes floating window",
+  "domain": "scopes",
+  "description": "Viewport-fixed window at (80,80), 600x500, min 300x250. Four scope cards in a 2x2 grid by default. Rendered at shell root so the timeline cannot clip it.",
+  "source_files": [
+    "features/editor/panels/video-scopes-panel/part_01.tsx",
+    "features/editor/panels/video-scopes/render-scopes.ts",
+    "features/editor/panels/video-scopes/compute-scopes.ts"
+  ],
+  "default_visible": false,
+  "status": "implemented",
+  "geometry": {
+    "x": 80,
+    "y": 80,
+    "w": 600,
+    "h": 500,
+    "min_w": 300,
+    "min_h": 250,
+    "raw": "fixed z-[100] ... rounded-lg shadow-2xl",
+    "source": "features/editor/panels/video-scopes-panel/part_01.tsx"
+  },
+  "state": {
+    "layout": "2x2",
+    "settings_collapsed": true,
+    "scopes_on": [
+      "Waveform",
+      "RGB Parade",
+      "Vectorscope"
+    ],
+    "scopes_off": [
+      "Histogram"
+    ],
+    "grid_gap_px": 6,
+    "grid_pad_px": 6
+  },
+  "animations": [
+    {
+      "name": "open",
+      "duration_ms": 0,
+      "easing": "none",
+      "trigger": "Window menu / settings toggle",
+      "ui_chrome": true,
+      "source": "panel-visibility-context.tsx"
+    }
+  ],
+  "tree": {
+    "id": "scopes_root",
+    "kind": "overlay",
+    "role": "floating_window",
+    "classes": [
+      "fixed",
+      "z-[100]",
+      "bg-[#111214]",
+      "rounded-lg",
+      "shadow-2xl"
+    ],
+    "geometry": {
+      "x": 80,
+      "y": 80,
+      "w": 600,
+      "h": 500,
+      "min_w": 300,
+      "min_h": 250
+    },
+    "colors": {
+      "bg": "#111214"
+    },
+    "children": [
+      {
+        "id": "scopes_titlebar",
+        "kind": "row",
+        "role": "header",
+        "geometry": {
+          "h": 25,
+          "pad_x": 12,
+          "pad_y": 6
+        },
+        "classes": [
+          "px-3",
+          "py-1.5"
+        ],
+        "children": [
+          {
+            "id": "scopes_move",
+            "kind": "icon",
+            "icon": "Move",
+            "icon_size_px": 12,
+            "actions": [
+              "DRAG_WINDOW"
+            ]
+          },
+          {
+            "id": "scopes_title",
+            "kind": "text",
+            "text": "Video Scopes",
+            "classes": [
+              "text-[12px]"
+            ]
+          },
+          {
+            "id": "scopes_settings",
+            "kind": "button",
+            "icon": "Settings",
+            "icon_size_px": 14,
+            "geometry": {
+              "w": 22,
+              "h": 22
+            },
+            "actions": [
+              "TOGGLE_SETTINGS_BAR"
+            ]
+          },
+          {
+            "id": "scopes_close",
+            "kind": "button",
+            "icon": "X",
+            "icon_size_px": 14,
+            "geometry": {
+              "w": 22,
+              "h": 22
+            },
+            "actions": [
+              "TOGGLE_VIDEO_SCOPES"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "scopes_settings_bar",
+        "kind": "row",
+        "role": "settings",
+        "state": {
+          "hidden": true
+        },
+        "children": [
+          {
+            "id": "layout_select",
+            "kind": "select",
+            "label": "Layout",
+            "options": [
+              "2x2 Grid",
+              "Horizontal",
+              "Vertical",
+              "Single"
+            ],
+            "state": {
+              "selected_index": 0
+            }
+          },
+          {
+            "id": "toggle_waveform",
+            "kind": "checkbox",
+            "label": "Waveform (Luma)",
+            "state": {
+              "checked": true
+            }
+          },
+          {
+            "id": "toggle_rgb",
+            "kind": "checkbox",
+            "label": "RGB Parade",
+            "state": {
+              "checked": true
+            }
+          },
+          {
+            "id": "toggle_vectorscope",
+            "kind": "checkbox",
+            "label": "Vectorscope YUV",
+            "state": {
+              "checked": true
+            }
+          },
+          {
+            "id": "toggle_histogram",
+            "kind": "checkbox",
+            "label": "Histogram",
+            "state": {
+              "checked": false
+            }
+          }
+        ]
+      },
+      {
+        "id": "scopes_grid",
+        "kind": "grid",
+        "geometry": {
+          "gap": 6,
+          "pad": 6
+        },
+        "notes": "canvas inner width = cell width - 20",
+        "children": [
+          {
+            "id": "scope_waveform",
+            "kind": "canvas",
+            "label": "Waveform",
+            "notes": "Rec.709 luma, 320x256 density bins, IRE grid"
+          },
+          {
+            "id": "scope_parade",
+            "kind": "canvas",
+            "label": "RGB Parade",
+            "notes": "thirds, 320x256 bins"
+          },
+          {
+            "id": "scope_vectorscope",
+            "kind": "canvas",
+            "label": "Vectorscope/YUV",
+            "notes": "CIE locus + 709 triangle, 287x287 default cell"
+          },
+          {
+            "id": "scope_histogram",
+            "kind": "canvas",
+            "label": "Histogram",
+            "notes": "256-bin areas, off by default"
+          }
+        ]
+      },
+      {
+        "id": "scopes_resize",
+        "kind": "handle",
+        "geometry": {
+          "w": 16,
+          "h": 16
+        },
+        "notes": "bottom-right diagonal-hatch grip"
+      }
+    ]
+  },
+  "acceptance": [
+    {
+      "kind": "pixel",
+      "expected": "(80,80), 600x500, min 300x250, 6px grid gap/pad"
+    },
+    {
+      "kind": "state",
+      "expected": "Histogram OFF by default; layout 2x2; settings collapsed"
+    },
+    {
+      "kind": "text",
+      "expected": "Video Scopes title, Waveform / RGB Parade / Vectorscope YUV / Histogram labels"
+    }
+  ]
+}
