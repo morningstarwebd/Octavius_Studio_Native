@@ -1,0 +1,46 @@
+[package]
+name = "octavius-gpui"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "GPUI native UI shell for Octavius Studio — Phase 1 foundation"
+
+# Standalone workspace: the existing Tauri shell owns its own workspace and
+# rust/engine is a separate workspace. This shell must not join either.
+[workspace]
+
+[dependencies]
+# Official Zed GPUI crate from crates.io, pinned exactly (decision D1 in
+# docs/gpuui_conversion/03_GPUI_API_DEPENDENCY_VERIFICATION.md). Required to
+# replace the WebView UI with a native Rust UI; no Rune dependency exists.
+gpui = "=0.2.2"
+
+# Clip.details is a serde_json::Value; the typed Text/Subtitle DTOs read it
+# directly and their tests build fixtures with json!. Already present in the
+# lockfile transitively via octavius-core, declared here for direct use.
+serde_json = "1"
+
+# Reuse the existing authoritative engine — never fork or duplicate it.
+octavius-app = { path = "../../rust/engine/crates/octavius-app" }
+octavius-core = { path = "../../rust/engine/crates/octavius-core" }
+ner-gpu = { path = "../../rust/export/crates/gpu" }
+parking_lot = "0.12"
+futures = "0.3"
+wgpu = "0.19"
+
+[target.'cfg(windows)'.dependencies]
+# Set PerMonitorV2 awareness before GPUI creates its window. Without this the
+# compositor scales our logical layout by the display DPI and columns overflow.
+windows = { version = "0.61.3", features = [
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+] }
+
+[build-dependencies]
+# Embed the DPI-awareness manifest into THIS binary. gpui's own manifest lives
+# in its library and does not reliably propagate to the final executable;
+# without it Windows scales the UI and panel geometry breaks (risk R9).
+embed-resource = "3.0"
