@@ -1,0 +1,44 @@
+{
+  "element_id": "R15",
+  "class": "Placeholder",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S006_subtitle_animations.png",
+    "measurement": "measurements/S006_subtitle_animations.json",
+    "react_sources": [
+      "apps/editor-ui/src/features/editor/panels/animation-gallery-panel/part_01.tsx:17-32,278-340",
+      "apps/editor-ui/src/features/editor/panels/animation-gallery-panel/part_02.tsx:132-176"
+    ]
+  },
+  "card_count": 13,
+  "cards_exact": ["None", "Slide Up", "Slide Down", "Slide Left", "Slide Right", "Pop Up", "Pop Down", "Zoom In", "Zoom Out", "Typewriter", "Spin", "Flip", "Rotation"],
+  "card_geometry": {
+    "preview_height_px": 84,
+    "preview_bg": "#0E0E12",
+    "card_bg": "#1D1D23",
+    "active_border": "rgba(167,139,250,0.85)",
+    "unselected_none_border": "dashed rgba(255,255,255,0.12)",
+    "unselected_card_border": "rgba(255,255,255,0.06)",
+    "preview_words": ["Your", "Text", "Here"],
+    "preview_font_px": 15,
+    "preview_weight": 600,
+    "footer_name_px": 10,
+    "footer_category_px": 8
+  },
+  "gpui_defects": [
+    "card height 72 instead of 84px preview + footer",
+    "preview text 9px muted multiline instead of 15px white three spans",
+    "no #1D1D23 footer / no name+category two-line layout",
+    "no chevron",
+    "selected-state border approximation"
+  ],
+  "classification": "Placeholder",
+  "native_only": false,
+  "approximations": [
+    "live CSS keyframe animation of preview words is native-only; static words rendered",
+    "chevron glyph may be cut at the 1539px client edge",
+    "pixel parity is indicative triage only"
+  ],
+  "checked_at": "2026-11-24"
+}
