@@ -1,0 +1,23 @@
+{
+  "mediaText": "Media\nEffects\nImport\nRecord\nVIDEOS (2)\ntest-video.mp4\n0:06 · 1280×720\ntest-video-2.mp4\n0:05 · 1280×720\nAUDIO (1)\ntest-audio.wav\n0:08\nCreate New",
+  "mediaLen": 143,
+  "menu": [
+    {
+      "rect": {
+        "x": 198,
+        "y": 730,
+        "w": 160,
+        "h": 94,
+        "z": "10001",
+        "pos": "fixed"
+      },
+      "cls": "fixed z-[10001] bg-card border border-border rounded-md shadow-xl py-1 min-w-[160px] animate-in fade-in slide-in-from-top-1 duration-100",
+      "text": "Folder Adjustment Layer Color Matte",
+      "rows": [
+        "Folder",
+        "Adjustment Layer",
+        "Color Matte"
+      ]
+    }
+  ]
+}
