@@ -1,0 +1,31 @@
+{
+  "element_id": "R05",
+  "class": "Near",
+  "stage": "CHECK",
+  "source_of_truth": "built export http://127.0.0.1:3000",
+  "evidence": {
+    "capture": "captures/react/S100_export_popover.png",
+    "gpui_capture": "captures/gpui/G003_export_popover_1600x900.png",
+    "atlas": "02_SCENARIO_MATRIX.md:S100, 06_SUPERIMPOSITION_REGISTRY.md:R05"
+  },
+  "popover_contract": {
+    "rect": [1340, 44, 240, 152],
+    "z": 250,
+    "background": "sidebar",
+    "title": "Export settings",
+    "type_options": ["MP4", "JSON"],
+    "confirm_label": "Export",
+    "trigger_label": "Export"
+  },
+  "gpui_defects_found": [
+    "overlay was added to the render root but never painted: zero-size absolute flex backdrop clipped the card",
+    "fixed with full-size flex backdrop and explicitly sized absolutely positioned card"
+  ],
+  "classification": "Near (approximation: GPUI absolute-position scale offset)",
+  "native_only": false,
+  "approximations": [
+    "GPUI card renders larger and offset left/down because the client is 1539x844 at a different scale; crop parity is indicative triage only",
+    "export runner itself is native-only / Deferred"
+  ],
+  "checked_at": "2026-11-24"
+}
