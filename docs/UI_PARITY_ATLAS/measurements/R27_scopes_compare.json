@@ -1,0 +1,38 @@
+{
+  "surface": "R27_scopes",
+  "react_rect": [
+    80,
+    80,
+    600,
+    500
+  ],
+  "gpui_rect": [
+    121,
+    111,
+    747,
+    632
+  ],
+  "gpui_crop_resampled": true,
+  "alignment_note": "manual landmark match of the same logical surface; GPUI is window-client capture at different scale, so MAE is indicative only",
+  "metrics": {
+    "mae_0_255": 6.057,
+    "indicative_pixel_parity_percent": 97.62,
+    "dominant_color_react": [
+      17.0,
+      17.9,
+      20.4
+    ],
+    "dominant_color_gpui": [
+      12.4,
+      13.4,
+      13.8
+    ],
+    "dominant_color_delta": 5.21
+  },
+  "evidence": {
+    "blend": "captures/superimpose/R27_scopes_blend.png",
+    "diff": "captures/diffmaps/R27_scopes_diff.png",
+    "react_crop": "captures/superimpose/R27_scopes_react_crop.png",
+    "gpui_crop": "captures/superimpose/R27_scopes_gpui_crop.png"
+  }
+}
