@@ -1,0 +1,71 @@
+﻿P03 Effect Controls — verbatim verification tails (post-audit remediation)
+Commands run from D:\Octavius_Studio_Native; captured with PowerShell *> (stdout+stderr).
+
+=== MUTATION 1: scale normalization v/100 -> v (EXPECT RED) ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml effect_controls_patch
+
+---- ui::effect_controls_patch::tests::commands_serialize_to_react_wire_names stdout ----
+
+thread 'ui::effect_controls_patch::tests::commands_serialize_to_react_wire_names' (14516) panicked at src\ui\effect_controls_patch.rs:236:9:
+assertion `left == right` failed
+  left: Number(85.0)
+ right: Number(0.85)
+
+
+failures:
+    ui::effect_controls_patch::tests::commands_serialize_to_react_wire_names
+    ui::effect_controls_patch::tests::scale_anchor_and_opacity_normalize_to_fractions
+
+test result: FAILED. 5 passed; 2 failed; 0 ignored; 0 measured; 82 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== RESTORE 1 (EXPECT GREEN) ===
+test ui::effect_controls_patch::tests::commands_serialize_to_react_wire_names ... ok
+test ui::effect_controls_patch::tests::bypass_toggles_muted_without_losing_effects ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 82 filtered out; finished in 0.00s
+
+
+=== MUTATION 2 (independent-audit finding): Anchor X also writes anchor_y=0 (EXPECT RED) ===
+assertion `left == right` failed: Anchor X must never write Anchor Y
+  left: Some(0.0)
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- ui::effect_controls_patch::tests::typed_patch_mutates_the_authoritative_store stdout ----
+
+thread 'ui::effect_controls_patch::tests::typed_patch_mutates_the_authoritative_store' (10772) panicked at src\ui\effect_controls_patch.rs:274:9:
+assertion `left == right` failed: opposite anchor axis was clobbered
+  left: 0.0
+ right: 0.5
+
+
+failures:
+    ui::effect_controls_patch::tests::scale_anchor_and_opacity_normalize_to_fractions
+    ui::effect_controls_patch::tests::typed_patch_mutates_the_authoritative_store
+
+test result: FAILED. 6 passed; 2 failed; 0 ignored; 0 measured; 83 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== RESTORE 2 (EXPECT GREEN) ===
+test ui::effect_controls_patch::tests::bypass_toggles_muted_without_losing_effects ... ok
+test ui::effect_controls_patch::tests::typed_patch_mutates_the_authoritative_store ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 83 filtered out; finished in 0.00s
+
+
+=== FULL SUITE GATE ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+
+test result: ok. 91 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+=== BUILD GATE ===
+cargo build --manifest-path apps/native-gpui/Cargo.toml
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 28.55s
+warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 
+v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report 
+future-incompatibilities --id 1`
