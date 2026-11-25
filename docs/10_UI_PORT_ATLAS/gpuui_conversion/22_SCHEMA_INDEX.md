@@ -14,7 +14,7 @@ satisfy the matching spec; a spec change requires a source citation.
 | `schema/panels/*.json` | 19 concrete panel specs — the per-panel checklist |
 | `schema/validate.py` | Validates all instances; uses `jsonschema` when installed, otherwise a built-in structural validator |
 
-Run: `python docs/gpuui_conversion/schema/validate.py` → `PASS [..] — 19 panel specs + topology validated`.
+Run: `python docs/10_UI_PORT_ATLAS/gpuui_conversion/schema/validate.py` → `PASS [..] — 19 panel specs + topology validated`.
 
 ## The element model
 
