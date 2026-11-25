@@ -1,6 +1,6 @@
 # Octavius Studio — Mask Intelligence & Offline AI Adoption Session Record
 
-**Document:** `docs/features/keyframes-masks/MASK_INTELLIGENCE_OFFLINE_AI_ADOPTION_SESSION.md`  
+**Document:** `docs/20_SUBSYSTEM_SPECS/features/keyframes-masks/MASK_INTELLIGENCE_OFFLINE_AI_ADOPTION_SESSION.md`  
 **Date:** October 31, 2026  
 **Session Type:** Post-Implementation Verification & AI Mask Completion Session  
 **Branch:** `feature/fonts-mask-tracking-dnd`  
