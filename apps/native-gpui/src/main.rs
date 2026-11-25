@@ -1,6 +1,7 @@
 //! GPUI native shell entry point (Phase 1 foundation).
-//! Verified against docs.rs/gpui/0.2.2 — see docs/gpuui_conversion/03_*.md.
+//! Verified against docs.rs/gpui/0.2.2 — see docs/10_UI_PORT_ATLAS/gpuui_conversion/03_*.md.
 
+mod backend;
 mod bridge;
 mod design_tokens;
 mod geometry;

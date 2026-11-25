@@ -13,7 +13,7 @@ use crate::ui::panel_visibility::{PanelKey, PanelVisibility, VisibilityEntity};
 use crate::ui::panels::{InteractivePanel, PanelKind};
 use gpui::{
     div, px, AnyElement, App, AppContext, Context, CursorStyle, DispatchPhase, Entity, FontWeight,
-    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ParentElement, Pixels, Point, Render, SharedString, StatefulInteractiveElement, Styled, Window,
 };
 
@@ -130,6 +130,45 @@ impl AppShell {
         let effect_panel =
             cx.new(|cx| InteractivePanel::new(PanelKind::EffectControls, bridge.clone(), cx));
         let menu_rails = cx.new(|_| MenuRails::new(bridge.clone()));
+        // Periodic, cheap preview check. `refresh_preview` keys on the clip and
+        // time bucket, so this does no ffmpeg work while the still is unchanged.
+        cx.spawn(|this: gpui::WeakEntity<AppShell>, cx: &mut gpui::AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                let mut last_tick = std::time::Instant::now();
+                loop {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(100))
+                        .await;
+                    let now = std::time::Instant::now();
+                    let elapsed_ms = now.duration_since(last_tick).as_secs_f64() * 1000.0;
+                    last_tick = now;
+                    this.update(&mut cx, |shell, cx| {
+                        shell.bridge.update(cx, |bridge, cx| {
+                            if bridge.is_playing() {
+                                let at = bridge.playhead_ms() + elapsed_ms;
+                                let project = bridge.project_snapshot();
+                                let end = project
+                                    .clips
+                                    .values()
+                                    .map(|clip| clip.display.to)
+                                    .fold(0.0_f64, f64::max);
+                                let next = if end > 0.0 && at >= end { 0.0 } else { at };
+                                bridge.dispatch(
+                                    octavius_core::commands::EditorCommand::SetPlayhead {
+                                        timeMs: next,
+                                    },
+                                    cx,
+                                );
+                            }
+                            bridge.refresh_preview(cx);
+                        });
+                    })
+                    .ok();
+                }
+            }
+        })
+        .detach();
         Self {
             navbar,
             bridge,
@@ -371,6 +410,9 @@ impl AppShell {
                 });
             }
             "clip_context" => {
+                let id = self.bridge.read(cx).project_snapshot().ui.selection.first().cloned();
+                crate::ui::panel_48_menu_patch::capture(id);
+                crate::ui::panel_48_menu_patch::clear_ripple();
                 self.visibility.update(cx, |visibility, cx| {
                     visibility.clip_context_open = true;
                     // Fit the 624px menu inside the 844px client and near
@@ -380,6 +422,9 @@ impl AppShell {
                 });
             }
             "label_submenu" => {
+                let id = self.bridge.read(cx).project_snapshot().ui.selection.first().cloned();
+                crate::ui::panel_48_menu_patch::capture(id);
+                crate::ui::panel_48_menu_patch::clear_ripple();
                 self.visibility.update(cx, |visibility, cx| {
                     visibility.clip_context_open = true;
                     visibility.clip_context_origin = (420.0, 115.0);
@@ -388,6 +433,8 @@ impl AppShell {
                 });
             }
             "track_context" => {
+                crate::ui::panel_48_menu_patch::clear();
+                crate::ui::panel_48_menu_patch::clear_ripple();
                 self.visibility.update(cx, |visibility, cx| {
                     visibility.track_context_open = true;
                     // y=738 pushed the menu below the 844px client; place it
@@ -913,9 +960,8 @@ impl AppShell {
                     .child(*glyph)
                     .on_click(cx.listener(move |this, _e, _w, cx| {
                         if index == 0 {
-                            this.bridge.update(cx, |bridge, cx| {
-                                bridge.dispatch(octavius_core::commands::EditorCommand::SetUploadModal { show: true }, cx);
-                            });
+                            this.bridge
+                                .update(cx, |bridge, cx| bridge.prompt_and_import_media(cx));
                         }
                     })),
             );
@@ -2054,38 +2100,131 @@ impl AppShell {
     }
 }
 
+/// Resolve and dispatch one keyboard shortcut using engine truth.
+///
+/// This is attached to the root element's dispatch node, which is an ancestor
+/// of every focusable child. A window-level listener registered from a sibling
+/// canvas is never on the root→focus dispatch path and therefore never fires.
+fn dispatch_shortcut(
+    bridge: &Entity<EngineBridge>,
+    keystroke: &gpui::Keystroke,
+    window: &Window,
+    app: &mut App,
+) {
+    let modifiers = keystroke.modifiers;
+    let key = keystroke.key.as_str();
+    // Bare combos are suppressed while a text field has focus (typing `c` in
+    // media search must not silently split the selected clip).
+    if window.focused(app).is_some() && !key.is_empty() {
+        let bare = !modifiers.control
+            && !modifiers.platform
+            && !modifiers.alt
+            && !modifiers.shift;
+        if bare {
+            return;
+        }
+    }
+    let combo = if modifiers.control || modifiers.platform {
+        if modifiers.shift {
+            format!("mod+shift+{key}")
+        } else if modifiers.alt {
+            format!("mod+alt+{key}")
+        } else {
+            format!("mod+{key}")
+        }
+    } else {
+        key.to_string()
+    };
+    let (playing, target) = {
+        let guard = bridge.read(app);
+        let project = guard.project_snapshot();
+        let target = if combo == "c" && project.ui.selection.len() == 1 {
+            project.clips.get(&project.ui.selection[0]).and_then(|clip| {
+                let at = project.ui.playhead_time;
+                if at > clip.display.from && at < clip.display.to {
+                    Some((clip.id.clone(), at))
+                } else {
+                    None
+                }
+            })
+        } else {
+            None
+        };
+        (guard.is_playing(), target)
+    };
+    // Project I/O uses native dialogs through the backend connector, not an
+    // EditorCommand (the engine owns persistence but the shell owns paths).
+    if combo == "mod+s" || combo == "mod+o" {
+        app.stop_propagation();
+        if combo == "mod+s" {
+            bridge.update(app, |bridge, cx| bridge.prompt_and_save_project(cx));
+        } else {
+            bridge.update(app, |bridge, cx| bridge.prompt_and_load_project(cx));
+        }
+        return;
+    }
+    let target = target.as_ref().map(|(id, at)| (id.as_str(), *at));
+    if let Some(command) = crate::ui::shortcut_model::resolve(&combo, playing, target) {
+        app.stop_propagation();
+        bridge.update(app, |bridge, cx| bridge.dispatch(command, cx));
+    }
+}
+
 impl Render for AppShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // While a divider is held, track the pointer at window scope so the
-        // drag continues even when the cursor leaves the slim handle.
-        if self.drag.is_some() {
-            let entity = cx.entity();
-            let entity_up = entity.clone();
-            window.on_mouse_event(
-                move |event: &MouseMoveEvent,
-                      _phase: DispatchPhase,
-                      _window: &mut Window,
-                      app: &mut App| {
-                    entity.update(app, |shell, cx| {
-                        if let Some(drag) = shell.drag.clone() {
-                            shell.apply_drag(&drag, event.position, cx);
-                        }
-                    });
-                },
-            );
-            window.on_mouse_event(
-                move |_event: &MouseUpEvent,
-                      _phase: DispatchPhase,
-                      _window: &mut Window,
-                      app: &mut App| {
-                    entity_up.update(app, |shell, cx| {
-                        if shell.drag.take().is_some() {
-                            cx.notify();
-                        }
-                    });
-                },
-            );
-        }
+        // GPUI requires `window.on_key_event` / `window.on_mouse_event` to be
+        // called during the PAINT phase (`debug_assert_paint`). Calling them
+        // directly here (request_layout) panics at runtime with
+        // "this method can only be called during paint". Register them from a
+        // zero-size canvas element's paint callback instead; the typed model
+        // still owns every combo and the command is built from engine truth.
+        let drag_entity = cx.entity();
+        let drag_active = self.drag.is_some();
+        let listener_canvas = gpui::canvas(
+            |_: gpui::Bounds<Pixels>, _: &mut Window, _: &mut App| (),
+            move |_: gpui::Bounds<Pixels>, _: (), window: &mut Window, _app: &mut App| {
+                // Mouse drag listeners are genuinely window-scope and belong here.
+                // Keyboard shortcuts must NOT be registered here: this canvas is
+                // a zero-size sibling whose dispatch node is never an ancestor of
+                // the focused element, so its listener is never on a key dispatch
+                // path. `AppShell::render` attaches those to the root element.
+                // While a divider is held, track the pointer at window scope so
+                // the drag continues even outside the slim handle.
+                if drag_active {
+                    let entity = drag_entity.clone();
+                    let entity_up = entity.clone();
+                    window.on_mouse_event(
+                        move |event: &MouseMoveEvent,
+                              _phase: DispatchPhase,
+                              _window: &mut Window,
+                              app: &mut App| {
+                            entity.update(app, |shell, cx| {
+                                if let Some(drag) = shell.drag.clone() {
+                                    shell.apply_drag(&drag, event.position, cx);
+                                }
+                            });
+                        },
+                    );
+                    window.on_mouse_event(
+                        move |_event: &MouseUpEvent,
+                              _phase: DispatchPhase,
+                              _window: &mut Window,
+                              app: &mut App| {
+                            entity_up.update(app, |shell, cx| {
+                                if shell.drag.take().is_some() {
+                                    cx.notify();
+                                }
+                            });
+                        },
+                    );
+                }
+            },
+        )
+        .absolute()
+        .left(px(0.0))
+        .top(px(0.0))
+        .w(px(0.0))
+        .h(px(0.0));
 
         self.update_video_surface_visibility(cx);
 
@@ -2104,6 +2243,10 @@ impl Render for AppShell {
             .flex_col()
             .bg(design_tokens::background())
             .text_color(design_tokens::foreground())
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                dispatch_shortcut(&this.bridge, &event.keystroke, window, cx);
+            }))
+            .child(listener_canvas)
             .child(self.navbar.clone())
             .child(body_content);
         if self.visibility.read(cx).menu_rails_open && self.expanded.is_none() {
@@ -2134,42 +2277,53 @@ impl Render for AppShell {
         }
         if self.visibility.read(cx).clip_context_open {
             let vis = self.visibility.read(cx).clone();
-            let origin = vis.clip_context_origin;
-            let label_open = vis.label_submenu_open;
+            let snapshot = self.bridge.read(cx).project_snapshot();
+            let captured = crate::ui::panel_48_menu_patch::captured();
+            let cap = captured.as_deref();
+            let acts = crate::ui::context_menu_actions::clip_actions(&snapshot, cap);
+            let labels = crate::ui::context_menu_actions::label_actions(&snapshot);
+            let flags = crate::ui::context_menu_actions::checked_flags(&snapshot, cap);
+            let ripple = crate::ui::panel_48_menu_patch::ripple_state();
             root = root.child(crate::ui::context_menus::render_clip_context_menu(
-                origin,
-                label_open,
-                cx,
-                |this, cx| {
-                    this.visibility.update(cx, |v, cx| {
-                        v.clip_context_open = false;
-                        v.label_submenu_open = false;
-                        cx.notify();
-                    });
-                },
-                |this, cx| {
-                    this.visibility.update(cx, |v, cx| {
-                        v.label_submenu_open = !v.label_submenu_open;
-                        cx.notify();
-                    });
-                },
+                vis.clip_context_origin, vis.label_submenu_open, &acts, &labels, &flags, ripple.as_ref(), cx,
+                |this, cx| { crate::ui::panel_48_menu_patch::clear(); crate::ui::panel_48_menu_patch::clear_ripple(); this.visibility.update(cx, |v, cx| { v.clip_context_open = false; v.label_submenu_open = false; cx.notify(); }); },
+                |this, cx| this.visibility.update(cx, |v, cx| { v.label_submenu_open = !v.label_submenu_open; cx.notify(); }),
+                |this, action, cx| crate::ui::context_menu_actions::dispatch(action, &this.bridge, cx),
             ));
         }
         if self.visibility.read(cx).track_context_open {
             let origin = self.visibility.read(cx).track_context_origin;
+            let acts = crate::ui::context_menu_actions::track_actions(&self.bridge.read(cx).project_snapshot());
             root = root.child(crate::ui::context_menus::render_track_context_menu(
-                origin,
-                cx,
-                |this, cx| {
-                    this.visibility.update(cx, |v, cx| {
-                        v.track_context_open = false;
-                        cx.notify();
-                    });
-                },
+                origin, &acts, cx,
+                |this, cx| this.visibility.update(cx, |v, cx| { v.track_context_open = false; cx.notify(); }),
+                |this, action, cx| crate::ui::context_menu_actions::dispatch(action, &this.bridge, cx),
             ));
         }
         if self.visibility.read(cx).shortcuts_dialog_open {
             root = root.child(self.shortcuts_dialog_overlay(cx));
+        }
+        if let Some(notice) = self.bridge.read(cx).notice().map(str::to_owned) {
+            let notice_bridge = self.bridge.clone();
+            root = root.child(
+                div()
+                    .absolute()
+                    .bottom(px(12.0))
+                    .right(px(16.0))
+                    .max_w(px(420.0))
+                    .px(px(12.0))
+                    .py(px(8.0))
+                    .bg(design_tokens::card())
+                    .text_color(design_tokens::foreground())
+                    .border_1()
+                    .border_color(design_tokens::border())
+                    .text_size(px(11.0))
+                    .child(notice)
+                    .id("backend-notice")
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        notice_bridge.update(cx, |bridge, cx| bridge.clear_notice(cx));
+                    })),
+            );
         }
         root
     }
