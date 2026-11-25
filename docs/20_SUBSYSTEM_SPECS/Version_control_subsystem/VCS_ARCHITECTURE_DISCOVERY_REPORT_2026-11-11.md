@@ -3,7 +3,7 @@
 **Date:** 2026-11-11
 **Type:** Independent architecture discovery, implementation audit & capability mapping (investigation only — no implementation or refactoring performed)
 **Working tree at time of investigation:** branch `typescript-cleanup`, HEAD `184ce970`, clean tree, nothing staged, nothing untracked. Zero git mutations, no files created/edited during investigation, no tests executed, no GC or migrations run.
-**Method:** direct source inspection across `rust/engine/crates/octavius-vcs` (+ `octavius-core`, `octavius-format`), `apps/desktop/src-tauri`, `apps/editor-ui`, plus `docs/Version_control_subsystem` as secondary evidence only. Every finding cites file paths and symbols; unverifiable claims are marked **UNVERIFIED**.
+**Method:** direct source inspection across `rust/engine/crates/octavius-vcs` (+ `octavius-core`, `octavius-format`), `apps/desktop/src-tauri`, `apps/editor-ui`, plus `docs/20_SUBSYSTEM_SPECS/Version_control_subsystem` as secondary evidence only. Every finding cites file paths and symbols; unverifiable claims are marked **UNVERIFIED**.
 
 ---
 
