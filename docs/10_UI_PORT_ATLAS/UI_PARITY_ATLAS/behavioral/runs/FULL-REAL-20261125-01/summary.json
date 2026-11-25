@@ -1,0 +1,171 @@
+{
+  "run": "FULL-REAL-20261125-01",
+  "startedAt": "2026-11-25T09:22:25.829Z",
+  "finishedAt": "2026-11-25T09:22:49.525Z",
+  "elapsedMs": 23696,
+  "readyMs": 949,
+  "fixture": {
+    "durationMs": 1800000,
+    "tracks": 13,
+    "clips": 333,
+    "markers": 30,
+    "assets": 4,
+    "bytes": 457812,
+    "firstClipId": "clipV_001",
+    "seqId": "cb18a7751cfc42b187018",
+    "media": {
+      "videoA": "http://127.0.0.1:3000/__behavioral/media/loop_a_60s.mp4",
+      "videoB": "http://127.0.0.1:3000/__behavioral/media/loop_b_60s.mp4",
+      "audio": "http://127.0.0.1:3000/__behavioral/media/tone_60s.wav",
+      "still": "http://127.0.0.1:3000/__behavioral/media/still_banner.png"
+    }
+  },
+  "stepIndex": [
+    {
+      "no": "01",
+      "id": "baseline",
+      "file": "steps/01_baseline.json"
+    },
+    {
+      "no": "02",
+      "id": "timeline_dataset",
+      "file": "steps/02_timeline_dataset.json"
+    },
+    {
+      "no": "03",
+      "id": "select_clip",
+      "file": "steps/03_select_clip.json"
+    },
+    {
+      "no": "04",
+      "id": "source_double_click",
+      "file": "steps/04_source_double_click.json"
+    },
+    {
+      "no": "05",
+      "id": "play_pause",
+      "file": "steps/05_play_pause.json"
+    },
+    {
+      "no": "06",
+      "id": "seek_keyboard_10f",
+      "file": "steps/06_seek_keyboard_10f.json"
+    },
+    {
+      "no": "07",
+      "id": "real_file_import",
+      "file": "steps/07_real_file_import.json"
+    },
+    {
+      "no": "08",
+      "id": "expand_timeline",
+      "file": "steps/08_expand_timeline.json"
+    },
+    {
+      "no": "09",
+      "id": "collapse_escape",
+      "file": "steps/09_collapse_escape.json"
+    },
+    {
+      "no": "10",
+      "id": "tab_effect_controls",
+      "file": "steps/10_tab_effect_controls.json"
+    },
+    {
+      "no": "11",
+      "id": "tab_text",
+      "file": "steps/11_tab_text.json"
+    },
+    {
+      "no": "12",
+      "id": "tab_subtitle",
+      "file": "steps/12_tab_subtitle.json"
+    },
+    {
+      "no": "13",
+      "id": "tab_keyframes",
+      "file": "steps/13_tab_keyframes.json"
+    },
+    {
+      "no": "14",
+      "id": "tab_curve",
+      "file": "steps/14_tab_curve.json"
+    },
+    {
+      "no": "15",
+      "id": "tab_transitions",
+      "file": "steps/15_tab_transitions.json"
+    },
+    {
+      "no": "16",
+      "id": "effect_toggle",
+      "file": "steps/16_effect_toggle.json"
+    },
+    {
+      "no": "17",
+      "id": "subtitle_edit",
+      "file": "steps/17_subtitle_edit.json"
+    },
+    {
+      "no": "18",
+      "id": "transition_apply",
+      "file": "steps/18_transition_apply.json"
+    },
+    {
+      "no": "19",
+      "id": "context_menu",
+      "file": "steps/19_context_menu.json"
+    },
+    {
+      "no": "20",
+      "id": "split_at_playhead",
+      "file": "steps/20_split_at_playhead.json"
+    },
+    {
+      "no": "21",
+      "id": "stress",
+      "file": "steps/21_stress.json"
+    }
+  ],
+  "perf": {
+    "Timestamp": 23.053,
+    "AudioHandlers": 1,
+    "AudioWorkletProcessors": 0,
+    "Documents": -1,
+    "Frames": 0,
+    "JSEventListeners": 14100,
+    "LayoutObjects": 4138,
+    "MediaKeySessions": 0,
+    "MediaKeys": 0,
+    "Nodes": 4458,
+    "Resources": 412,
+    "ContextLifecycleStateObservers": 26,
+    "V8PerContextDatas": 0,
+    "WorkerGlobalScopes": 0,
+    "UACSSResources": 0,
+    "RTCPeerConnections": 0,
+    "ResourceFetchers": -1,
+    "AdSubframes": 0,
+    "DetachedScriptStates": 0,
+    "ArrayBufferContents": 6,
+    "LayoutCount": 58,
+    "RecalcStyleCount": 309,
+    "LayoutDuration": 0.259,
+    "RecalcStyleDuration": 0.476,
+    "DevToolsCommandDuration": 0.195,
+    "ScriptDuration": 2.415,
+    "V8CompileDuration": 0.006,
+    "TaskDuration": 4.618,
+    "TaskOtherDuration": 1.268,
+    "ThreadTime": 4.289,
+    "ProcessTime": 8.91,
+    "JSHeapUsedSize": 106747496,
+    "JSHeapTotalSize": 160411648,
+    "FirstMeaningfulPaint": 1149427.994,
+    "DomContentLoaded": 2.453,
+    "NavigationStart": 2.377
+  },
+  "cdpEvents": 753,
+  "consoleEvents": 25,
+  "exceptions": 0
+}
