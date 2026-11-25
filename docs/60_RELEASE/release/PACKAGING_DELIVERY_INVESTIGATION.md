@@ -21,7 +21,7 @@ changed. No distributable build was produced (gated on approval).
 5. copies `public/` → `out/`.
 
 `apps/editor-ui/out/` **exists** (regenerated 2026-11-17) with `index.html`, `edit/`, `_next/static/`,
-`fonts/`, `ffmpeg/`, and image assets. `docs/bench/BENCHMARK_NOTES.md` (2026-11-13) predates this script
+`fonts/`, `ffmpeg/`, and image assets. `docs/30_PREVIEW_PERFORMANCE/bench/BENCHMARK_NOTES.md` (2026-11-13) predates this script
 and its claim that no `out/` exists is no longer true. **No architecture change is needed to make
 `frontendDist` resolvable.**
 
