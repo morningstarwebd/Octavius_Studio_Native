@@ -1,7 +1,7 @@
 # Phase 0 — Release Baseline and System Resource Telemetry
 
 **Status:** IN PROGRESS — telemetry implemented and verified; packaged GUI matrix **BLOCKED** awaiting permitted manual execution.
-**Specification:** `docs/preview-performance/PREVIEW_REPAIR_IMPLEMENTATION_PLAN.md` v13, Phase 0.
+**Specification:** `docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_REPAIR_IMPLEMENTATION_PLAN.md` v13, Phase 0.
 **Baseline HEAD before implementation:** `f2ad82252672dddb592867194a57064d213466f5`.
 
 ## 1. Verified environment

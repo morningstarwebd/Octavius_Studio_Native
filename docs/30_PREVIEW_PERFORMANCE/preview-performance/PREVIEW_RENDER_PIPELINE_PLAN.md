@@ -1,7 +1,7 @@
 # Unified Timeline Preview Rendering Pipeline — Implementation Plan & State
 
 > **Document version:** 2026-10-23 · Branch `feature/preview-render-pipeline`
-> **Basis:** `docs/preview-performance/OCTAVIUS_NATIVE_PREVIEW_FINAL_IMPLEMENTATION_SPEC.md` + `docs/preview-performance/NATIVE_PREVIEW_SESSION_HANDOFF.md`
+> **Basis:** `docs/30_PREVIEW_PERFORMANCE/preview-performance/OCTAVIUS_NATIVE_PREVIEW_FINAL_IMPLEMENTATION_SPEC.md` + `docs/30_PREVIEW_PERFORMANCE/preview-performance/NATIVE_PREVIEW_SESSION_HANDOFF.md`
 > This document is the single authoritative map of WHAT was built, the MATH it is
 > built on, FILE BY FILE, and exactly WHERE the work stands (stage 6 exit).
 

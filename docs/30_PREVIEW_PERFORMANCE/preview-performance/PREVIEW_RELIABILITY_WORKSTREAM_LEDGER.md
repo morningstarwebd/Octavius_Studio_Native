@@ -91,4 +91,4 @@ Verification: full shell suite 1101 passed / 0 failed; frontend 3607 passed / 0 
 
 Measured (release, Defender-active, headless): import (720×1280) cold 1,218 ms of which ffprobe 1,195 ms (98%), hash+copy 22 ms (1.8%); native frame path p50 render 22.1 ms with composite diagnosis ON vs 4.2 ms truth (pre-existing diagnosis inflates ~18 ms/frame); 10 real decoder spawn samples with typed config. Overhead A/B (5 runs each): render p50 +0.12%, render p95 +2.21%, total +1.32% (all <5%); fetch delta classified as noise (no hook on that path, overlapping distributions).
 
-Blocked: packaged release GUI matrix — no distributable binary (frontendDist/Tauri CLI), no 4K media, GUI automation forbidden. Full evidence and decision classification in `docs/preview-performance/PERFORMANCE_BASELINE_MEASURED_REPORT.md`. No performance optimization performed.
+Blocked: packaged release GUI matrix — no distributable binary (frontendDist/Tauri CLI), no 4K media, GUI automation forbidden. Full evidence and decision classification in `docs/30_PREVIEW_PERFORMANCE/preview-performance/PERFORMANCE_BASELINE_MEASURED_REPORT.md`. No performance optimization performed.
