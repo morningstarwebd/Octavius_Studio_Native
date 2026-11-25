@@ -1,7 +1,7 @@
 # ADOPTION MATRIX (authoritative — Phase 1 deliverable of FINAL_PLAN_FOR_INTEGRATION.md)
 
 Generated counts are machine-reconciled (`python tools/gen-donor-matrix.py` →
-`docs/integration/DONOR_MATRIX.json`). Fidelity verdicts are from direct donor-vs-host
+`docs/20_SUBSYSTEM_SPECS/integration/DONOR_MATRIX.json`). Fidelity verdicts are from direct donor-vs-host
 source comparison this turn, not registry counts. A name in a registry is not
 proof of functionality.
 
@@ -23,7 +23,7 @@ Why the transition numbers differ: 112 donor ids include legacy aliases and
 families never paneled (Lights & Blurs 16, Text 2); 67 is the panel; 71/69/32
 are renderer capability tiers. They measure different things.
 
-## Matrix statuses (`docs/integration/DONOR_MATRIX.json`)
+## Matrix statuses (`docs/20_SUBSYSTEM_SPECS/integration/DONOR_MATRIX.json`)
 
 59 complete-vendored · 13 protected-working · 49 missing-adoptable ·
 3 donor-alias rows · 1 registered-noop.

@@ -82,7 +82,7 @@ test rather than by hand-maintenance.
 | Panel gate | Verified: `isEffectDisabled` equals `DISABLED_EFFECT_CATEGORIES` membership for every def. Enabled: blur-sharpen, adjust, color-correction, image-control, keying, transform, distort, stylize, lights, generate, perspective, utility, channel. |
 | Keyframes | Verified: only `range` controls are animatable (panel gate) and the stopwatch dispatches `addAtPlayhead`; the preview shows the playhead-evaluated value. |
 | Transition parameter contract | Typed project bag (`number \| string \| boolean`) ↔ numeric uniform bag, with ONE sanctioned crossing: `transitions/params.ts::encodeTransitionParams` (TS) / `transitions::encode_transition_params` (Rust). The unsafe `as Record<string, number>` cast was removed from both transition UIs; a colour string can no longer reach `gl.uniform1f` as NaN. The native store's `Transition.params` is now `HashMap<String, serde_json::Value>`, and its apply-time defaults keep their authored type (previously every non-numeric default silently became `0.0`). |
-| Real-media verification | **Not yet performed.** Automated coverage is unit/integration level only. Desktop-app and MP4-bake verification is the deferred Phase 3+4 pass; manual steps live in `docs/integration/MANUAL_TEST_PROCEDURE.md`. |
+| Real-media verification | **Not yet performed.** Automated coverage is unit/integration level only. Desktop-app and MP4-bake verification is the deferred Phase 3+4 pass; manual steps live in `docs/20_SUBSYSTEM_SPECS/integration/MANUAL_TEST_PROCEDURE.md`. |
 
 ## Wave 3 verification corrections (inventory method)
 
