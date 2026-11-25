@@ -1,15 +1,22 @@
 //! Screen Recording tab — adoption view with the four-tool rail.
-//! Ground truth: apps/editor-ui/src/features/editor/recordly/ui/recordly-inspector.tsx.
-//! The Recordly-enabled panel is native-only and stays Deferred; this is the
-//! exact deployed-build state with no Recordly data.
+//! Ground truth: apps/editor-ui/src/features/editor/recordly/ui/recordly-inspector.tsx:24-110.
+//! The Recordly-enabled bodies stay Deferred; the tool rail's local selection
+//! state is adopted exactly (`useState<SectionId>("scene")`, onClick setActive).
 
 use gpui::*;
 
 use crate::design_tokens;
-use crate::ui::recording_tab_model::{ADOPTION_BUTTON, ADOPTION_DESCRIPTION, SECTIONS};
+use crate::ui::recording_tab_model::{ADOPTION_BUTTON, ADOPTION_DESCRIPTION, SECTIONS, is_selected, section_label};
 
-fn tool_button(label: &'static str, glyph: &'static str, selected: bool) -> AnyElement {
-    div()
+fn tool_button<T: 'static>(
+    label: &'static str,
+    glyph: &'static str,
+    index: usize,
+    selected: bool,
+    cx: &mut Context<T>,
+    on_select: impl Fn(&mut T, usize, &mut Context<T>) + Copy + 'static,
+) -> AnyElement {
+    let mut element = div()
         .id(SharedString::from(format!("record-tool-{label}")))
         .w(px(40.0))
         .h(px(40.0))
@@ -24,11 +31,19 @@ fn tool_button(label: &'static str, glyph: &'static str, selected: bool) -> AnyE
         } else {
             design_tokens::muted_foreground()
         })
-        .child(glyph)
-        .into_any_element()
+        .hover(|s| s.bg(gpui::rgba(0xFFFFFF0F)))
+        .child(glyph);
+    element = element.on_click(cx.listener(move |this, _e, _window, cx| on_select(this, index, cx)));
+    element.into_any_element()
 }
 
-pub fn render_recording_tab() -> AnyElement {
+/// Render the adoption view with React's locally selected section.
+pub fn render_recording_tab<T: 'static>(
+    selected: usize,
+    cx: &mut Context<T>,
+    on_select: impl Fn(&mut T, usize, &mut Context<T>) + Copy + 'static,
+) -> AnyElement {
+    let active = section_label(selected);
     div()
         .id("righttab-recording-body")
         .size_full()
@@ -44,7 +59,7 @@ pub fn render_recording_tab() -> AnyElement {
                 .border_r_1()
                 .border_color(design_tokens::border())
                 .children(SECTIONS.iter().enumerate().map(|(index, (label, glyph))| {
-                    tool_button(label, glyph, index == 0)
+                    tool_button(label, glyph, index, is_selected(index, selected), cx, on_select)
                 })),
         )
         .child(
@@ -65,7 +80,7 @@ pub fn render_recording_tab() -> AnyElement {
                         .text_size(px(14.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(design_tokens::foreground())
-                        .child(SECTIONS[0].0),
+                        .child(active),
                 )
                 .child(
                     div()

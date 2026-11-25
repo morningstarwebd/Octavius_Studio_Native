@@ -5,16 +5,21 @@
 use crate::bridge::BridgeEntity;
 use crate::design_tokens;
 use crate::ui::effect_controls_model as effect_model;
+use crate::ui::effect_controls_patch as effect_patch;
+use crate::ui::keyframes_panel::keyframes_actions as kf_actions;
+use crate::ui::keyframes_panel::keyframes_actions::KeyframeControl;
 use crate::ui::media_bin;
 use crate::ui::media_bin_model::{
     group_has_rows, partition_unfiled, AssetRowDto, GROUP_LABELS,
 };
+use crate::ui::transition_patch::Notice;
 use gpui::{
-    div, px, AnyElement, Context, CursorStyle, Div, FocusHandle, FontWeight, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement, Render, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Window,
+    div, img, px, AnyElement, Context, CursorStyle, Div, FocusHandle, FontWeight,
+    InteractiveElement, IntoElement, ObjectFit, ParentElement, Render, RenderImage,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window,
 };
 use octavius_core::commands::EditorCommand;
+use std::sync::Arc;
 
 pub const SOURCE_MONITOR: &str = "Source: No clip selected";
 pub const SOURCE_EMPTY_HINT: &str = "Select a media asset to open in Source";
@@ -26,7 +31,7 @@ pub const SOURCE_TRANSPORT_BTN_SIZE: f32 = 28.0;
 
 pub const CREATE_NEW_ITEMS: [&str; 3] = ["Folder", "Adjustment Layer", "Color Matte"];
 pub const MEDIA_EMPTY_TITLE: &str = "Import media to get started";
-pub const MEDIA_EMPTY_BODY: &str = "Videos, images and audio — or drag files anywhere in this panel.";
+pub const MEDIA_EMPTY_BODY: &str = "Videos, images and audio â€” or drag files anywhere in this panel.";
 
 pub const MEDIA: &str = "Media";
 pub const PREVIEW: &str = "Program Monitor";
@@ -80,15 +85,21 @@ pub enum PanelKind {
 /// the Store and is read through `BridgeEntity`.
 pub struct InteractivePanel {
     kind: PanelKind,
-    bridge: BridgeEntity,
-    tab: usize,
+    pub(crate) bridge: BridgeEntity,
+    pub(crate) tab: usize,
     apply_at: usize,
-    selected_transition: Option<usize>,
+    pub(crate) selected_transition: Option<usize>,
     search_transition: String,
     selected_anim: Option<usize>,
     selected_preset: Option<usize>,
-    selected_kf_prop: Option<usize>,
-    kf_timeline_open: bool,
+    pub(crate) selected_kf_prop: Option<usize>,
+    pub(crate) kf_timeline_open: bool,
+    /// P11: keyframe selected by clicking a lane diamond; empty until then.
+    pub(crate) kf_selected_keyframe: Option<String>,
+    /// P11: ▤ visible local strip state (shell strip ownership blocks a real dock).
+    pub(crate) kf_strip_open: bool,
+    /// P11: curve staging draft (committed + preview track), engine-owned truth.
+    pub(crate) kf_ui: kf_actions::KeyframeUiState,
     view: usize,
     /// Drawer state: DISSOLVE and the four Film Impact groups.
     dissolve_open: bool,
@@ -103,6 +114,15 @@ pub struct InteractivePanel {
     pub selected_asset_id: Option<String>,
     /// Engine decline surfaced to the user (React uses a sonner toast).
     pub media_error: Option<String>,
+    pub transition_notice: Option<Notice>,
+    pub source_notice: Option<crate::ui::source_monitor_model::Notice>,
+    pub source_muted: bool,
+    /// Source-local marks in media time (React keeps these component-local).
+    pub source_mark_in: Option<f64>,
+    pub source_mark_out: Option<f64>,
+    /// Clip id the marks belong to; a different selection must not inherit them.
+    pub source_marks_clip: Option<String>,
+    pub recording_section: usize,
     /// GPUI 0.2.2 has no text-input element; a focused div with key handling
     /// reproduces the React search box behaviour.
     pub search_focus: FocusHandle,
@@ -130,6 +150,10 @@ pub struct InteractivePanel {
     pub sub_settings_open: bool,
     pub sub_colors_open: bool,
     pub sub_box_opacity: f32,
+    /// Program Monitor: last presented decoded still, released from the GPUI
+    /// sprite atlas when a new frame replaces it.
+    preview_key: Option<String>,
+    preview_image: Option<Arc<RenderImage>>,
 }
 
 impl InteractivePanel {
@@ -158,6 +182,9 @@ impl InteractivePanel {
             selected_preset: None,
             selected_kf_prop: None,
             kf_timeline_open: false,
+            kf_selected_keyframe: None,
+            kf_strip_open: false,
+            kf_ui: kf_actions::KeyframeUiState::default(),
             view: 0,
             dissolve_open: true,
             groups_open: [false; 4],
@@ -166,6 +193,13 @@ impl InteractivePanel {
             media_search: String::new(),
             selected_asset_id: None,
             media_error: None,
+            transition_notice: None,
+            source_notice: None,
+            source_muted: false,
+            source_mark_in: None,
+            source_mark_out: None,
+            source_marks_clip: None,
+            recording_section: 0,
             // Effect Controls defaults: Adjustments and Crop default CLOSED; others OPEN.
             sec_color_open: true,
             sec_motion_open: true,
@@ -190,6 +224,8 @@ impl InteractivePanel {
             sub_settings_open: true,
             sub_colors_open: true,
             sub_box_opacity: 80.0,
+            preview_key: None,
+            preview_image: None,
         }
     }
 
@@ -505,67 +541,35 @@ impl InteractivePanel {
     }
 
     fn source(&self, cx: &mut Context<Self>) -> AnyElement {
-        let playhead = self.playhead(cx);
-        let playing = self.playing(cx);
-        // No source is loaded in the native port yet, so every timecode is the
-        // React empty-state string "--:--:--:--" (source-control-panel.tsx).
-        panel(
-            div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .child(self.header(SOURCE_MONITOR, &[], 24.0, cx))
-                .child(
-                    div()
-                        .flex_1().min_h(px(SOURCE_MEDIA_MIN_H)).w_full().flex().flex_col()
-                        .items_center().justify_center().gap(px(8.0))
-                        .px(px(12.0)).py(px(12.0))
-                        .bg(design_tokens::stage())
-                        .text_color(design_tokens::muted_dim())
-                        .child(div().text_size(px(32.0)).child("▤"))
-                        .child(div().text_size(px(10.0)).child(SOURCE_EMPTY_HINT)),
-                )
-                .child(
-                    div().w_full().px(px(12.0)).py(px(6.0))
-                        .border_t_1().border_color(design_tokens::border())
-                        .child(
-                            div().w_full().flex().items_center().justify_between()
-                                .mb(px(4.0)).gap(px(8.0))
-                                .child(div().flex_1().text_size(px(10.0)).text_color(design_tokens::muted_dim()).child(SOURCE_TIMECODE_EMPTY))
-                                .child(div().text_size(px(16.0)).font_weight(FontWeight::MEDIUM).text_color(design_tokens::muted_dim()).child(SOURCE_TIMECODE_EMPTY))
-                                .child(div().flex_1().text_right().text_size(px(10.0)).text_color(design_tokens::muted_dim()).child(SOURCE_TIMECODE_EMPTY)),
-                        )
-                        .child(
-                            div().mt(px(4.0)).h(px(SOURCE_SCRUBBER_H)).w_full().flex().items_center()
-                                .rounded_full().bg(design_tokens::popover())
-                                .border_1().border_color(design_tokens::border())
-                                .child(
-                                    div().ml(px(1.0)).w(px(2.0)).h(px(12.0))
-                                        .bg(design_tokens::primary()).rounded_full(),
-                                ),
-                        )
-                        .child(
-                            div().mt(px(2.0)).w_full().flex().justify_between()
-                                .text_size(px(9.0)).text_color(design_tokens::muted_dim())
-                                .child("0").child(SOURCE_FRAME_EMPTY).child("--"),
-                        ),
-                )
-                .child(
-                    div().w_full().flex().items_center().justify_center().gap(px(4.0))
-                        .px(px(8.0)).py(px(6.0)).border_t_1().border_color(design_tokens::border())
-                        .child(self.action("src-in", "[", EditorCommand::SetMarkIn { timeMs: Some(playhead) }, cx))
-                        .child(self.action("src-prev", "◀", EditorCommand::SetPlayhead { timeMs: (playhead - 1000.0 / 30.0).max(0.0) }, cx))
-                        .child(self.action("src-play", if playing { "❚❚" } else { "▶" }, EditorCommand::SetPlaying { playing: !playing }, cx))
-                        .child(self.action("src-next", "▶|", EditorCommand::SetPlayhead { timeMs: playhead + 1000.0 / 30.0 }, cx))
-                        .child(self.action("src-out", "]", EditorCommand::SetMarkOut { timeMs: Some(playhead) }, cx))
-                        .child(separator())
-                        .child(self.action_sized("src-audio", "♪", 24.0, 24.0, EditorCommand::SetUploadModal { show: true }, cx))
-                        .child(self.action_sized("src-video", "▣", 24.0, 24.0, EditorCommand::SetUploadModal { show: true }, cx))
-                        .child(separator())
-                        .child(self.action_sized("src-mute", "◖", 24.0, 24.0, EditorCommand::SetProjectMasterVolume { volume: 0.0 }, cx)),
-                ),
+        let project = self.bridge.read(cx).project_snapshot();
+        // React resets Source marks whenever the source changes. Key them by
+        // clip id so a stale mark can never insert an unrequested range.
+        let selected = if project.ui.selection.len() == 1 {
+            project.ui.selection[0].as_str()
+        } else {
+            ""
+        };
+        let marks = if self.source_marks_clip.as_deref() == Some(selected) && !selected.is_empty() {
+            (self.source_mark_in, self.source_mark_out)
+        } else {
+            (None, None)
+        };
+        let dto = crate::ui::source_monitor_model::from_project(&project, marks.0, marks.1);
+        crate::ui::source_monitor::render_source_panel(
+            dto.as_ref(),
+            self.source_notice.as_ref(),
+            self.source_muted,
+            self.playhead(cx),
+            self.playing(cx),
+            cx,
+            |this, action, cx| crate::ui::source_monitor::apply_source_action(this, action, cx),
         )
-        .into_any_element()
+    }
+
+    /// Open the native file picker and import through the backend connector.
+    fn prompt_import(&mut self, cx: &mut Context<Self>) {
+        self.bridge
+            .update(cx, |bridge, cx| bridge.prompt_and_import_media(cx));
     }
 
     fn media(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -587,7 +591,7 @@ impl InteractivePanel {
                     &self.search_focus,
                     cx,
                     |this, cx| {
-                        this.dispatch(EditorCommand::SetUploadModal { show: true }, cx);
+                        this.prompt_import(cx);
                     },
                     |this, view, cx| {
                         this.view = view;
@@ -680,98 +684,97 @@ impl InteractivePanel {
         panel(body).into_any_element()
     }
 
-    fn preview(&self, cx: &mut Context<Self>) -> AnyElement {
-        let has_clips = !self.bridge.read(cx).project_snapshot().clips.is_empty();
-        if has_clips {
-            div().relative().size_full().flex().flex_col()
+    fn preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        // A real decoded still is presented whenever a clip is under the
+        // playhead and its native media source can be resolved.
+        if let Some(frame) = self.bridge.read(cx).preview_frame().cloned() {
+            if self.preview_key.as_deref() != Some(frame.key.as_str()) {
+                if let Some(previous) = self.preview_image.take() {
+                    let _ = window.drop_image(previous);
+                }
+                self.preview_key = Some(frame.key.clone());
+                self.preview_image = Some(frame.image.clone());
+            }
+            return div()
+                .relative()
+                .size_full()
+                .flex()
+                .flex_col()
                 .child(
                     div().absolute().left(px(12.0)).top(px(8.0))
                         .text_size(px(11.0)).text_color(design_tokens::foreground())
                         .child(PREVIEW),
                 )
                 .child(
-                    div().flex_1().w_full().flex().flex_col().items_center().justify_center().gap(px(8.0)).px(px(24.0)).text_center()
-                        .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(design_tokens::foreground()).child("Preview is available in the desktop app"))
-                        .child(div().text_size(px(10.0)).text_color(design_tokens::muted_foreground()).child("Real video frames render directly to the hardware surface")),
-                )
-                .into_any_element()
-        } else {
-            div().relative().size_full().flex().flex_col()
-                .child(
-                    div().absolute().left(px(12.0)).top(px(8.0))
-                        .text_size(px(11.0)).text_color(design_tokens::foreground())
-                        .child(PREVIEW),
-                )
-                .child(
-                    div().flex_1().w_full().flex().items_center().justify_center().py(px(16.0))
+                    div().flex_1().w_full().flex().items_center().justify_center().overflow_hidden()
                         .child(
-                            div().w(px(216.0)).h_full().flex().flex_col()
-                                .items_center().justify_center().gap(px(14.0))
-                                .border_1().border_dashed().border_color(design_tokens::border())
-                                .rounded(px(4.0))
-                                .child(
-                                    div().w(px(40.0)).h(px(40.0)).flex().items_center().justify_center()
-                                        .rounded(px(8.0)).bg(design_tokens::primary())
-                                        .text_size(px(22.0)).text_color(design_tokens::background())
-                                        .child("+"),
-                                )
-                                .child(
-                                    div().flex().flex_col().items_center().gap(px(4.0)).text_center()
-                                        .child(div().text_size(px(12.0))
-                                            .text_color(design_tokens::muted_foreground()).child("Click to upload"))
-                                        .child(div().text_size(px(10.0))
-                                            .text_color(design_tokens::muted_dim())
-                                            .child("Import media from the Media panel")),
-                                ),
+                            img(frame.image.clone())
+                                .w_full()
+                                .h_full()
+                                .object_fit(ObjectFit::Contain),
                         ),
                 )
-                .into_any_element()
+                .into_any_element();
         }
+
+        div().relative().size_full().flex().flex_col()
+            .child(
+                div().absolute().left(px(12.0)).top(px(8.0))
+                    .text_size(px(11.0)).text_color(design_tokens::foreground())
+                    .child(PREVIEW),
+            )
+            .child(
+                div().flex_1().w_full().flex().items_center().justify_center().py(px(16.0))
+                    .child(
+                        div().w(px(216.0)).h_full().flex().flex_col()
+                            .items_center().justify_center().gap(px(14.0))
+                            .border_1().border_dashed().border_color(design_tokens::border())
+                            .rounded(px(4.0))
+                            .id("preview-upload")
+                            .on_click(cx.listener(|this, _, _, cx| this.prompt_import(cx)))
+                            .child(
+                                div().w(px(40.0)).h(px(40.0)).flex().items_center().justify_center()
+                                    .rounded(px(8.0)).bg(design_tokens::primary())
+                                    .text_size(px(22.0)).text_color(design_tokens::background())
+                                    .child("+"),
+                            )
+                            .child(
+                                div().flex().flex_col().items_center().gap(px(4.0)).text_center()
+                                    .child(div().text_size(px(12.0))
+                                        .text_color(design_tokens::muted_foreground()).child("Click to upload"))
+                                    .child(div().text_size(px(10.0))
+                                        .text_color(design_tokens::muted_dim())
+                                        .child("Import media from the Media panel")),
+                            ),
+                    ),
+            )
+            .into_any_element()
     }
 
     fn transition(&self, cx: &mut Context<Self>) -> AnyElement {
         const TABS: [&str; 3] = ["Transitions", "Keyframes", "Curve"];
 
-        if self.tab == 1 {
-            let body = div().size_full().flex().flex_col()
-                .child(self.header(TRANSITION, &TABS, 36.0, cx));
+        if self.tab == 1 || self.tab == 2 {
+            let body = div().size_full().flex().flex_col().child(self.header(TRANSITION, &TABS, 36.0, cx));
             let project = self.bridge.read(cx).project_snapshot();
-            let selected_clip = project
-                .ui
-                .selection
-                .first()
-                .and_then(|id| project.clips.get(id));
-            let clip_name = selected_clip.map(|c| c.name.as_str());
-
-            let kf_panel = crate::ui::keyframes_panel::render_keyframes_panel(
-                clip_name,
-                self.selected_kf_prop,
-                self.kf_timeline_open,
-                cx,
-                |this, cx| {
-                    this.kf_timeline_open = !this.kf_timeline_open;
-                    cx.notify();
-                },
-                |this, idx, cx| {
-                    this.selected_kf_prop = Some(idx);
-                    cx.notify();
-                },
+            let clip_name = project.ui.selection.first().and_then(|id| project.clips.get(id)).map(|c| c.name.as_str());
+            if self.tab == 1 {
+                let kf_panel = crate::ui::keyframes_panel::render_keyframes_panel(
+                    clip_name, self.selected_kf_prop, self.kf_timeline_open, cx,
+                    |this, cx| kf_actions::on_control(this, KeyframeControl::ToggleTimeline, cx),
+                    |this, idx, cx| kf_actions::on_control(this, KeyframeControl::SelectProperty(idx), cx),
+                    |this, cx| kf_actions::on_control(this, KeyframeControl::PrevKeyframe, cx),
+                    |this, cx| kf_actions::on_control(this, KeyframeControl::AddKeyframe, cx),
+                    |this, cx| kf_actions::on_control(this, KeyframeControl::NextKeyframe, cx),
+                    |this, cx| kf_actions::on_control(this, KeyframeControl::DeleteKeyframe, cx),
+                    |this, cx| kf_actions::on_control(this, KeyframeControl::DuplicateKeyframe, cx), |this, cx| kf_actions::on_control(this, KeyframeControl::ToggleStrip, cx),
+                );
+                return panel(body.child(kf_panel)).into_any_element();
+            }
+            let curve_panel = crate::ui::keyframes_panel::render_curve_panel(
+                clip_name, cx, |this, cx| kf_actions::on_control(this, KeyframeControl::CurveAddKeyframes, cx), |this, cx| kf_actions::on_control(this, KeyframeControl::CurveReset, cx),
+                |this, cx| kf_actions::on_control(this, KeyframeControl::CurveRevert, cx), |this, cx| kf_actions::on_control(this, KeyframeControl::CurveApply, cx),
             );
-            return panel(body.child(kf_panel)).into_any_element();
-        }
-
-        if self.tab == 2 {
-            let body = div().size_full().flex().flex_col()
-                .child(self.header(TRANSITION, &TABS, 36.0, cx));
-            let project = self.bridge.read(cx).project_snapshot();
-            let selected_clip = project
-                .ui
-                .selection
-                .first()
-                .and_then(|id| project.clips.get(id));
-            let clip_name = selected_clip.map(|c| c.name.as_str());
-
-            let curve_panel = crate::ui::keyframes_panel::render_curve_panel(clip_name, cx);
             return panel(body.child(curve_panel)).into_any_element();
         }
 
@@ -787,123 +790,49 @@ impl InteractivePanel {
             has_target,
             &self.bridge,
             cx,
-            |this, idx, kind, cx| {
-                this.selected_transition = Some(idx);
-                this.dispatch(
-                    EditorCommand::ApplyTransition {
-                        outgoingClipId: String::new(),
-                        incomingClipId: None,
-                        kind: kind.to_string(),
-                        durationMs: 500.0,
-                        transitionId: None,
-                        alignment: None,
-                        easing: None,
-                        params: None,
-                        reverse: None,
-                        placement: None,
-                    },
-                    cx,
-                );
-                cx.notify();
-            },
+            |this, idx, kind, cx| crate::ui::transition_apply::on_row_click(this, idx, kind, cx),
         );
-        panel(body.child(tr_panel)).into_any_element()
+        let notice = crate::ui::transition_apply::notice_element(self.transition_notice.as_ref());
+        panel(body.child(notice).child(tr_panel)).into_any_element()
     }
 
     fn effect_property_row(
         &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
         label: &'static str,
         val: f32,
         min: f32,
         max: f32,
         unit: &'static str,
     ) -> impl IntoElement {
-        let pct = if max > min {
-            ((val - min) / (max - min)).clamp(0.0, 1.0) * 100.0
-        } else {
-            0.0
-        };
-        div()
-            .w_full()
-            .h(px(26.0))
-            .flex()
-            .items_center()
-            .gap(px(6.0))
-            .px(px(8.0))
-            .rounded(px(4.0))
-            .hover(|s| s.bg(gpui::rgba(0xFFFFFF08)))
-            // Stopwatch / Keyframe indicator
-            .child(
-                div()
-                    .w(px(12.0))
-                    .text_size(px(10.0))
-                    .text_color(design_tokens::muted_dim())
-                    .child("⏱"),
-            )
-            // Label: 72px fixed width
-            .child(
-                div()
-                    .w(px(72.0))
-                    .flex_shrink_0()
-                    .text_size(px(10.0))
-                    .text_color(design_tokens::muted_foreground())
-                    .child(label),
-            )
-            // Slider: 2px track height
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h(px(2.0))
-                    .rounded_full()
-                    .bg(gpui::rgba(0x34343EFF))
-                    .child(
-                        div()
-                            .h_full()
-                            .w(gpui::relative(pct / 100.0))
-                            .bg(design_tokens::primary()),
-                    ),
-            )
-            // Numeric field: 52px fixed width
-            .child(
-                div()
-                    .w(px(52.0))
-                    .h(px(20.0))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .px(px(4.0))
-                    .rounded(px(3.0))
-                    .bg(gpui::rgba(0x18181DFF))
-                    .border_1()
-                    .border_color(gpui::rgba(0x282830FF))
-                    .text_size(px(10.0))
-                    .text_color(design_tokens::foreground())
-                    .child(format!("{:.1}", val)),
-            )
-            // Unit: 24px fixed width
-            .child(
-                div()
-                    .w(px(24.0))
-                    .flex_shrink_0()
-                    .text_size(px(9.0))
-                    .text_color(design_tokens::muted_dim())
-                    .child(unit),
-            )
-            // Reset button: 8px icon
-            .child(
-                div()
-                    .w(px(12.0))
-                    .h(px(12.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(8.0))
-                    .text_color(design_tokens::muted_dim())
-                    .hover(|s| s.text_color(design_tokens::foreground()))
-                    .child("↺"),
-            )
+        // Thin adapter: the render lives in effect_controls_rows, and the
+        // command is rebuilt from the authoritative selection at event time.
+        crate::ui::effect_controls_rows::render_property_row(
+            window,
+            cx,
+            label,
+            val,
+            min,
+            max,
+            unit,
+            move |this: &mut Self, next: f64, cx: &mut Context<Self>| {
+                // React dispatchEdit/dispatchTransform iterate every selected id.
+                let ids = this.bridge.read(cx).project_snapshot().ui.selection.clone();
+                for clip_id in ids {
+                    let Some(patch) = effect_patch::property_patch(
+                        &clip_id,
+                        label,
+                        next,
+                        min as f64,
+                        max as f64,
+                    ) else {
+                        continue;
+                    };
+                    this.dispatch(patch.into_command(), cx);
+                }
+            },
+        )
     }
 
     fn effect_section_header(
@@ -926,11 +855,11 @@ impl InteractivePanel {
             .text_size(px(9.0))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(design_tokens::muted_foreground())
-            .child(if open { "⌄" } else { "›" })
+            .child(if open { "âŒ„" } else { "â€º" })
             .child(title)
     }
 
-    fn effect_controls(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn effect_controls(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let mut body = div().size_full().flex().flex_col()
             .child(crate::ui::effect_controls::render_effect_tabs(
                 self.tab,
@@ -1007,6 +936,7 @@ impl InteractivePanel {
                 if self.sec_motion_open && !dto.is_audio {
                     for row in &dto.motion {
                         inspector = inspector.child(self.effect_property_row(
+                            window, cx,
                             row.label, row.value as f32, row.min as f32, row.max as f32, row.unit,
                         ));
                     }
@@ -1024,6 +954,7 @@ impl InteractivePanel {
                 );
                 if self.sec_opacity_open {
                     inspector = inspector.child(self.effect_property_row(
+                        window, cx,
                         effect_model::ROW_OPACITY, dto.opacity as f32, 0.0, 100.0, "%",
                     ));
                     if !dto.is_audio {
@@ -1048,19 +979,19 @@ impl InteractivePanel {
                                         .bg(gpui::rgb(0x000000)).border_1().border_color(design_tokens::border())
                                         .flex().items_center().justify_between()
                                         .child(div().text_size(px(9.0)).text_color(design_tokens::foreground()).child(dto.blend_mode.clone()))
-                                        .child(div().text_size(px(9.0)).text_color(design_tokens::muted_dim()).child("▾"))),
+                                        .child(div().text_size(px(9.0)).text_color(design_tokens::muted_dim()).child("â–¾"))),
                             )
                             .child(
                                 div().w_full().px(px(8.0)).py(px(4.0)).flex().items_center().justify_between()
                                     .child(div().flex().items_center().gap(px(6.0))
-                                        .child(div().text_size(px(10.0)).text_color(design_tokens::muted_foreground()).child("☰"))
+                                        .child(div().text_size(px(10.0)).text_color(design_tokens::muted_foreground()).child("â˜°"))
                                         .child(div().text_size(px(10.0)).font_weight(FontWeight::MEDIUM)
                                             .text_color(design_tokens::foreground()).child(masks_label)))
                                     .child(div().flex().items_center().gap(px(8.0))
-                                        .child(div().text_size(px(10.0)).text_color(design_tokens::muted_dim()).child("◯"))
-                                        .child(div().text_size(px(10.0)).text_color(design_tokens::muted_dim()).child("▢"))
-                                        .child(div().text_size(px(10.0)).text_color(design_tokens::muted_dim()).child("✎"))
-                                        .child(div().text_size(px(10.0)).text_color(design_tokens::foreground()).child("✦"))),
+                                        .child(div().text_size(px(10.0)).text_color(design_tokens::muted_dim()).child("â—¯"))
+                                        .child(div().text_size(px(10.0)).text_color(design_tokens::muted_dim()).child("â–¢"))
+                                        .child(div().text_size(px(10.0)).text_color(design_tokens::muted_dim()).child("âœŽ"))
+                                        .child(div().text_size(px(10.0)).text_color(design_tokens::foreground()).child("âœ¦"))),
                             );
                         if dto.mask_count == 0 {
                             inspector = inspector.child(
@@ -1092,6 +1023,7 @@ impl InteractivePanel {
                 if self.sec_adjustments_open && !dto.is_audio {
                     for row in &dto.adjustments {
                         inspector = inspector.child(self.effect_property_row(
+                            window, cx,
                             row.label, row.value as f32, row.min as f32, row.max as f32, row.unit,
                         ));
                     }
@@ -1109,6 +1041,7 @@ impl InteractivePanel {
                 );
                 if self.sec_audio_open {
                     inspector = inspector.child(self.effect_property_row(
+                        window, cx,
                         effect_model::ROW_VOLUME, dto.volume as f32, 0.0, 200.0, "%",
                     ));
                 }
@@ -1126,6 +1059,7 @@ impl InteractivePanel {
                 if self.sec_crop_open {
                     for row in &dto.crop {
                         inspector = inspector.child(self.effect_property_row(
+                            window, cx,
                             row.label, row.value as f32, row.min as f32, row.max as f32, row.unit,
                         ));
                     }
@@ -1145,15 +1079,33 @@ impl InteractivePanel {
                         this.sec_applied_open = !this.sec_applied_open;
                         cx.notify();
                     }))
-                    .child(if self.sec_applied_open { "⌄" } else { "›" })
+                    .child(if self.sec_applied_open { "âŒ„" } else { "â€º" })
                     .child(applied_title)
                     .child(div().flex_1());
                 if !dto.effect_labels.is_empty() {
                     applied_header = applied_header.child(
-                        div().h(px(20.0)).px(px(6.0)).flex().items_center().gap(px(4.0))
+                        div().id("ec-bypass")
+                            .h(px(20.0)).px(px(6.0)).flex().items_center().gap(px(4.0))
                             .rounded(px(4.0)).border_1().border_color(design_tokens::border())
                             .text_size(px(9.0)).text_color(design_tokens::muted_foreground())
-                            .child("⚡").child(effect_model::BYPASS_LABEL),
+                            .cursor(CursorStyle::PointingHand)
+                            .on_click(cx.listener(|this, _e, _w, cx| {
+                                // React handleToggleBypassAll iterates every selected id.
+                                let ids = this.bridge.read(cx).project_snapshot().ui.selection.clone();
+                                for clip_id in ids {
+                                    let project = this.bridge.read(cx).project_snapshot();
+                                    let Some(clip) = project.clips.get(&clip_id) else { continue; };
+                                    let effects = clip.applied_effects.clone();
+                                    let all_bypassed = !effects.is_empty() && effects.iter().all(|fx| {
+                                        fx.params.get("__muted").and_then(serde_json::Value::as_bool).unwrap_or(false)
+                                    });
+                                    if let Some(cmd) = effect_patch::bypass_command(&clip_id, &effects, all_bypassed) {
+                                        this.dispatch(cmd, cx);
+                                    }
+                                }
+                                cx.notify();
+                            }))
+                            .child("âš¡").child(effect_model::BYPASS_LABEL),
                     );
                 }
                 inspector = inspector.child(applied_header);
@@ -1165,15 +1117,47 @@ impl InteractivePanel {
                                 .child(effect_model::NO_EFFECTS_LABEL),
                         );
                     } else {
-                        for label in &dto.effect_labels {
+                        for (index, label) in dto.effect_labels.iter().enumerate() {
                             inspector = inspector.child(
                                 div().w_full().min_h(px(28.0)).flex().items_center().justify_between().px(px(12.0))
                                     .border_b_1().border_color(design_tokens::border())
                                     .text_size(px(10.0)).text_color(design_tokens::foreground())
-                                    .child(div().flex().items_center().gap(px(6.0))
-                                        .child("✓").child("FX").child(label.clone()))
-                                    .child(div().text_size(px(10.0)).text_color(design_tokens::muted_dim())
-                                        .child("⋯")),
+                                    .child(div().id(SharedString::from(format!("ec-fx-toggle-{index}")))
+                                        .flex().items_center().gap(px(6.0)).cursor(CursorStyle::PointingHand)
+                                        .on_click(cx.listener(move |this, _e, _w, cx| {
+                                            let state = this.bridge.read(cx).project_snapshot();
+                                            let Some(clip_id) = state.ui.selection.first().cloned() else { return; };
+                                            let Some(effect) = state.clips.get(&clip_id)
+                                                .and_then(|c| c.applied_effects.get(index)) else { return; };
+                                            let muted = effect.params
+                                                .get("__muted")
+                                                .and_then(serde_json::Value::as_bool)
+                                                .unwrap_or(false);
+                                            if let Some(cmd) = effect_patch::mute_effect_command(
+                                                &clip_id, &effect.id, !muted,
+                                            ) {
+                                                this.dispatch(cmd, cx);
+                                                cx.notify();
+                                            }
+                                        }))
+                                        .child("âœ“").child("FX").child(label.clone()))
+                                    .child(div().id(SharedString::from(format!("ec-fx-remove-{index}")))
+                                        .text_size(px(10.0)).text_color(design_tokens::muted_dim())
+                                        .cursor(CursorStyle::PointingHand)
+                                        .on_click(cx.listener(move |this, _e, _w, cx| {
+                                            // React removeEffect loops every selected id.
+                                            let ids = this.bridge.read(cx).project_snapshot().ui.selection.clone();
+                                            for clip_id in ids {
+                                                let state = this.bridge.read(cx).project_snapshot();
+                                                let Some(effect) = state.clips.get(&clip_id)
+                                                    .and_then(|c| c.applied_effects.get(index)) else { continue; };
+                                                if let Some(cmd) = effect_patch::remove_effect_command(&clip_id, &effect.id) {
+                                                    this.dispatch(cmd, cx);
+                                                }
+                                            }
+                                            cx.notify();
+                                        }))
+                                        .child("â‹¯")),
                             );
                         }
                     }
@@ -1214,6 +1198,7 @@ impl InteractivePanel {
                     this.selected_anim = Some(idx);
                     cx.notify();
                 },
+                |this, edit, cx| crate::ui::text_tab_editable::apply_text_edits(&this.bridge, edit, cx),
             );
             body = body.child(text_panel);
         } else if self.tab == 2 {
@@ -1228,19 +1213,21 @@ impl InteractivePanel {
                     this.subtitle_subtab = subtab;
                     cx.notify();
                 },
-                |this, idx, cx| {
-                    this.selected_anim = Some(idx);
-                    cx.notify();
-                },
-                |this, idx, cx| {
-                    this.selected_preset = Some(idx);
-                    cx.notify();
-                },
+                |this, idx, cx| { this.selected_anim = Some(idx); crate::ui::subtitle_editable::apply_animation(&this.bridge, idx, cx); },
+                |this, idx, cx| { this.selected_preset = Some(idx); crate::ui::subtitle_editable::apply_preset(&this.bridge, idx, cx); },
+                |this, edit, cx| crate::ui::subtitle_editable::apply_subtitle_edits(&this.bridge, edit, cx),
             );
             body = body.child(sub_panel);
         } else {
             // Tab 3: Screen Recording
-            let rec_panel = crate::ui::recording_tab::render_recording_tab();
+            let rec_panel = crate::ui::recording_tab::render_recording_tab(
+                self.recording_section,
+                cx,
+                |this, index, cx| {
+                    this.recording_section = index;
+                    cx.notify();
+                },
+            );
             body = body.child(rec_panel);
         }
         panel(body).into_any_element()
@@ -1248,13 +1235,13 @@ impl InteractivePanel {
 }
 
 impl Render for InteractivePanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match self.kind {
             PanelKind::Source => self.source(cx),
             PanelKind::Media => self.media(cx),
-            PanelKind::Preview => self.preview(cx),
+            PanelKind::Preview => self.preview(window, cx),
             PanelKind::Transition => self.transition(cx),
-            PanelKind::EffectControls => self.effect_controls(cx),
+            PanelKind::EffectControls => self.effect_controls(window, cx),
         }
     }
 }
@@ -1275,7 +1262,7 @@ mod tests {
         assert_eq!(MEDIA_EMPTY_TITLE, "Import media to get started");
         assert_eq!(
             MEDIA_EMPTY_BODY,
-            "Videos, images and audio — or drag files anywhere in this panel."
+            "Videos, images and audio â€” or drag files anywhere in this panel."
         );
         assert_eq!(CREATE_NEW_ITEMS, ["Folder", "Adjustment Layer", "Color Matte"]);
         assert_eq!(PREVIEW, "Program Monitor");
