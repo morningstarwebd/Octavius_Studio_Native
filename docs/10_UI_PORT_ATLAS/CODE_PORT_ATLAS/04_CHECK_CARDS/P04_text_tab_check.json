@@ -1,0 +1,40 @@
+{
+  "element_id": "P04",
+  "name": "Text tab — atomic details patches",
+  "class": "Wrong model — the Text inspector renders every field but no control writes to the engine Store",
+  "checked_at": "2026-11-26",
+  "react_source": [
+    "apps/editor-ui/src/features/editor/panels/text-properties-panel.tsx:48-102",
+    "apps/editor-ui/src/features/editor/panels/components/text-section.tsx:38-54,189-205,428-478,480-536",
+    "apps/editor-ui/src/features/editor/panels/components/format-section.tsx:43-192",
+    "apps/editor-ui/src/features/editor/panels/utils/per-word-effects.ts:60-68"
+  ],
+  "built_export_evidence": {
+    "capture": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/react/S004_text_tab.png",
+    "measurements": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/measurements/S004_text_tab.json",
+    "gpui_baseline": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/gpui/G015_text_tab_1600x900.png"
+  },
+  "measured_rect": { "panel": { "x": 1283.2, "y": 56, "w": 316.8, "h": 844 } },
+  "react_control_model": {
+    "dispatchEdit": "UPDATE_CLIP { clipId, details: { [property]: safeValue } } applied to every selectedClipIds; Number.isFinite(v) ? v : 0",
+    "atomic_form": "dispatchEdit(object) -> one UPDATE_CLIP with the whole patch (one history entry)",
+    "effects_merge": "for property 'effects': mergeEffects(current.details.effects, patch) = shallow {...current, ...patch}",
+    "text_box": "text -> three patches: text, words (retokenizeCaptionText), lineBreaks",
+    "font": "fontFamily (+fontUrl), fontWeight, fontStyle, fontSize (minus clamps min 1; NumericField 1..1000, step 1)",
+    "preset_keys": "Title/Heading/Subtitle/Body/Impact/Elegant and 5 treatments: color, fontWeight, textTransform, fontStyle, effects, box* keys — exact sets in text-section.tsx:38-54",
+    "format": "B/I -> fontWeight 700|400 + fontStyle italic|normal; U/S -> textDecoration joined ' ' or 'none'; align -> textAlign left|center|right; case -> textTransform none|uppercase|lowercase|capitalize"
+  },
+  "gpui_current": {
+    "render": "text_tab.rs + text_tab_sections.rs render DTO verbatim; field_row / glyph_button / chip / toggle_row are inert divs",
+    "gap": "no UpdateClip is issued from the Text tab; font size −/+ chips, presets, format and toggles are all static"
+  },
+  "source_citations": [
+    "text-properties-panel.tsx:48-92 exact dispatchEdit and effects merge; :94-102 handleTransform",
+    "text-section.tsx:38-54 exact 11 preset payloads; :437-464 fontSize minus/plus/NumericField; :480-536 chips",
+    "format-section.tsx:43-50 derived defaults; :67-75 style toggles; :104-109 decoration; :139 align; :181 case",
+    "per-word-effects.ts:64-68 mergeEffects shallow merge"
+  ],
+  "classification": "Wrong model: correct read model and appearance, no write path.",
+  "native_only": "Font loading (loadFonts) and font library favourites are Deferred; retokenizeCaptionText words/lineBreaks derivation is approximated from text.",
+  "quirk_to_preserve": "Section order Edit/Presets/Format/Colors/Effects/Background/Transform/Animations; Caption clips show the subtitle-tab notice; 4 align glyphs in GPUI vs 3 React options — keep the 4th inert."
+}
