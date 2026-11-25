@@ -26,7 +26,7 @@ Plan Complete — All Phases (0, 1, 2, 3, 4, 5, 6) Executed, Verified, and Close
 
 All 5 original symptoms eliminated and verified (see §Final Status above).
 
-## Sequence position — cleanup phase (docs/engineering/CLEANUP_2026-11-10.md)
+## Sequence position — cleanup phase (docs/50_ENGINEERING_HYGIENE/engineering/CLEANUP_2026-11-10.md)
 - Cleanup 2026-11-10 (uncommitted): TS dead-code purge (37 files), timeline two-brain parity wiring (RESOLVE_OVERWRITE port; native snap session IPC; track_forward IPC; web PCM meter removed), 2 baseline type defects fixed.
 - Key results: targeted TS contract tests 103/103 green; full TS suite 3618 pass / 7 pre-existing fail; `npm run typecheck` exit 0; `npm run build` exit 0 (14/14 static prerender); Rust workspace 463 pass / 0 fail (exit 0); shell cargo check exit 0; snap-session IPC contract test 1/1 green.
 - Pending: interactive drag verification in the desktop binary (not possible in this environment); TS→web-toolchain retirement NOT done (separate task).
