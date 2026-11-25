@@ -1,0 +1,21 @@
+{
+  "element_id": "P13",
+  "name": "Screen recording UI — tool rail selection",
+  "class": "Incomplete state — the four-tool rail and adoption copy are exact but the selected section is hardcoded to Scene",
+  "checked_at": "2026-11-26",
+  "react_source": [
+    "apps/editor-ui/src/features/editor/recordly/ui/recordly-inspector.tsx:24-43,51-110"
+  ],
+  "react_contract": {
+    "sections": ["Scene", "Motion", "Cursor", "Annotations"],
+    "selection": "useState<SectionId>('scene'); each tool button onClick setActive(section.id); activeLabel = SECTIONS.find(...).label ?? 'Scene'",
+    "adoption": "no Recordly data in the deployed build -> AdoptionView with exact description and 'Add recording overlays' button"
+  },
+  "gpui_before": "ui/recording_tab.rs (103 lines) renders tool_button with selected = index == 0; no on_click; render_recording_tab() is a free function with no state",
+  "native_decision": "adopt the component-local section selection through InteractivePanel::recording_section (engine truth is untouched); Recordly data, overlays and recorder commands remain Deferred",
+  "dataset": {
+    "react": "UI_PARITY_ATLAS/measurements/S008_recording_tab.json",
+    "compare": "UI_PARITY_ATLAS/measurements/R17_recording_compare.json"
+  },
+  "preserve": "64px rail, 40x40 tools, exact section copy/glyphs, 56px header, adoption description and button; no new command dispatch"
+}
