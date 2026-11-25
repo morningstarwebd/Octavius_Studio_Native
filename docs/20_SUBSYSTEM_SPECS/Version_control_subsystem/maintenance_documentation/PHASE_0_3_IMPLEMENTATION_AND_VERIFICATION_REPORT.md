@@ -3,7 +3,7 @@
 
 **Document Version:** 1.0  
 **Date:** November 6, 2026  
-**Reference Specification:** `docs/Version_control_subsystem/implementation/VCS_PRODUCTION_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` (v3.1 + Addendum v1.2) §10.6, §10.8, §10.9, §14 P0-3, §15.3, §15.8, §15.12, §20.6, §20.10, §20.11 #4.  
+**Reference Specification:** `docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/implementation/VCS_PRODUCTION_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` (v3.1 + Addendum v1.2) §10.6, §10.8, §10.9, §14 P0-3, §15.3, §15.8, §15.12, §20.6, §20.10, §20.11 #4.  
 **Crate Target:** `rust/engine/crates/octavius-vcs`  
 **Execution Status:** **100% COMPLETE — ALL 99 TESTS PASSING (0 FAILED, 0 REGRESSIONS, 0 LINE-LIMIT VIOLATIONS)**
 
