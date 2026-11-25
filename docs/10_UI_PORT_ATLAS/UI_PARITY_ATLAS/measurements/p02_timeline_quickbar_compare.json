@@ -1,0 +1,38 @@
+{
+  "surface": "p02_timeline_quickbar",
+  "react_rect": [
+    448,
+    620,
+    360,
+    46
+  ],
+  "gpui_rect": [
+    496,
+    780,
+    360,
+    46
+  ],
+  "gpui_crop_resampled": false,
+  "alignment_note": "manual landmark match of the same logical surface; GPUI is window-client capture at different scale, so MAE is indicative only",
+  "metrics": {
+    "mae_0_255": 12.017,
+    "indicative_pixel_parity_percent": 95.29,
+    "dominant_color_react": [
+      24.6,
+      24.6,
+      29.9
+    ],
+    "dominant_color_gpui": [
+      29.9,
+      29.0,
+      34.7
+    ],
+    "dominant_color_delta": 4.84
+  },
+  "evidence": {
+    "blend": "captures/superimpose/p02_timeline_quickbar_blend.png",
+    "diff": "captures/diffmaps/p02_timeline_quickbar_diff.png",
+    "react_crop": "captures/superimpose/p02_timeline_quickbar_react_crop.png",
+    "gpui_crop": "captures/superimpose/p02_timeline_quickbar_gpui_crop.png"
+  }
+}
