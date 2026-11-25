@@ -521,7 +521,7 @@ Explicit distinctions required of the contract:
 9. LINE LIMITS — see §7.3
 ```
 
-Baseline (last recorded, `docs/preview-performance/PREVIEW_REPAIR_TEST_LEDGER.md:138`): desktop lib suite **1141 passed / 0 failed / 1 ignored / 1 filtered**. Known flake: `preview_pipeline/tests.rs:1739`. Report exact counts; never infer or round.
+Baseline (last recorded, `docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_REPAIR_TEST_LEDGER.md:138`): desktop lib suite **1141 passed / 0 failed / 1 ignored / 1 filtered**. Known flake: `preview_pipeline/tests.rs:1739`. Report exact counts; never infer or round.
 
 ### 7.2 Before/after performance comparisons
 

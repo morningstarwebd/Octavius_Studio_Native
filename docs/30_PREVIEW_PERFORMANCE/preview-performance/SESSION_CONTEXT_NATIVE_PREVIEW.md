@@ -16,8 +16,8 @@
 > This document is the durable handoff for the native-preview work. It records
 > what was done, in which file, with which evidence, what is still open, and
 > exactly how to re-run every gate. The live tracker of findings is
-> `docs/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md` (1 037 lines). The
-> authoritative spec is `docs/preview-performance/OCTAVIUS_NATIVE_PREVIEW_FINAL_IMPLEMENTATION_SPEC.md`
+> `docs/30_PREVIEW_PERFORMANCE/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md` (1 037 lines). The
+> authoritative spec is `docs/30_PREVIEW_PERFORMANCE/preview-performance/OCTAVIUS_NATIVE_PREVIEW_FINAL_IMPLEMENTATION_SPEC.md`
 > (56 236 bytes).
 
 ---
@@ -52,7 +52,7 @@ claim — that the decoder-cursor pool blocks live playback — is **wrong**. Se
 
 ## 3. The tracker and its clusters
 
-`docs/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md` is the single live
+`docs/30_PREVIEW_PERFORMANCE/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md` is the single live
 document. It has one section per cluster **C0–C14**, a findings table
 **N1–N21**, and the C14 script.
 
@@ -192,7 +192,7 @@ all validated against mermaid v12.2.0. Committed as `b39f1d59` + `123c4dc2`.
 ## 5. The findings table (N1–N21)
 
 Every row is in the tracker at
-`docs/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md:87-108`.
+`docs/30_PREVIEW_PERFORMANCE/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md:87-108`.
 
 ### Fixed
 
@@ -386,8 +386,8 @@ media reconciliation), `engine/` (`engine-core.ts`, `commands.ts`,
 `transition-easing-parity`, `transition-placement-contract`.
 
 **Docs** — `Readme.md` (1 342 → 2 470 lines, 34 mermaid blocks),
-`docs/preview-performance/OCTAVIUS_NATIVE_PREVIEW_FINAL_IMPLEMENTATION_SPEC.md`,
-`docs/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md`.
+`docs/30_PREVIEW_PERFORMANCE/preview-performance/OCTAVIUS_NATIVE_PREVIEW_FINAL_IMPLEMENTATION_SPEC.md`,
+`docs/30_PREVIEW_PERFORMANCE/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md`.
 
 ### Uncommitted right now — 22 files
 
@@ -416,8 +416,8 @@ media reconciliation), `engine/` (`engine-core.ts`, `commands.ts`,
 | `apps/editor-ui/src/features/editor/player/native-preview-scrub.ts` | +28 — the per-frame transport trace → `pvLogThrottled(..., 1000, ...)`; the play-pending line stays per-event |
 | `apps/editor-ui/tests/media-project-reconciliation.test.ts` | +18 — assert the adopted asset is registered under the row's id and that the import uuid does not become a second library row |
 | `apps/editor-ui/tests/preview-diag-contract.test.ts` | +46 — three new tests: first-call-prints + holds the line; per-key budgets; honours the mute switch |
-| `docs/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md` | +8 (N14-N21), +7 more (N22-N28), + the **C15** section |
-| `docs/preview-performance/SESSION_CONTEXT_NATIVE_PREVIEW.md` | **NEW** — this document |
+| `docs/30_PREVIEW_PERFORMANCE/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md` | +8 (N14-N21), +7 more (N22-N28), + the **C15** section |
+| `docs/30_PREVIEW_PERFORMANCE/preview-performance/SESSION_CONTEXT_NATIVE_PREVIEW.md` | **NEW** — this document |
 
 
 ---
@@ -515,7 +515,7 @@ npm run tauri dev        # or: cargo tauri dev
 For anything that misbehaves, record: which scenario, what you saw, and the
 `target: "native_preview"` log lines around it. The lines to read:
 `[MEDIA_DECODE]`, `[RENDERER_TRANSITION]`, `[TRANSITION]`, `[RENDER_PIPELINE]`,
-`[RENDER_GRAPH]`. The operator manual is `docs/preview-performance/PREVIEW_DIAGNOSTICS.md`
+`[RENDER_GRAPH]`. The operator manual is `docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_DIAGNOSTICS.md`
 (38 684 bytes).
 
 ---
