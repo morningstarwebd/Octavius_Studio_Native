@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://octavius.local/schemas/caption-port/caption-result.schema.json",
+  "title": "Caption Pipeline Result and Core Data Types",
+  "description": "Typed boundary between octavius-captions and the editor adapter. No SRT/VTT/export fields by decision D-11.",
+  "type": "object",
+  "required": ["schema_version", "definitions"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "definitions": {
+      "type": "object",
+      "required": ["Word", "Segment", "PipelineMetrics", "PipelineResult", "PipelineOptions", "CaptionError"],
+      "properties": {
+        "Word": {
+          "type": "object",
+          "required": ["word", "start", "end", "score", "is_power"],
+          "properties": {
+            "word": { "type": "string", "description": "Token text, including any leading/trailing whitespace from alignment" },
+            "start": { "type": "number", "minimum": 0 },
+            "end": { "type": "number", "minimum": 0 },
+            "score": { "type": "number", "minimum": 0, "maximum": 1 },
+            "is_power": { "type": "boolean", "description": "Owned exclusively by src/power/detect.rs" }
+          }
+        },
+        "Segment": {
+          "type": "object",
+          "required": ["text", "start", "end", "words"],
+          "properties": {
+            "text": { "type": "string" },
+            "start": { "type": "number", "minimum": 0 },
+            "end": { "type": "number", "minimum": 0 },
+            "words": { "type": "array", "items": { "$ref": "#/properties/definitions/properties/Word" } }
+          }
+        },
+        "PipelineMetrics": {
+          "type": "object",
+          "required": ["total_chunks", "accepted", "rejected", "avg_score", "duration_s", "error"],
+          "properties": {
+            "total_chunks": { "type": "integer", "minimum": 0 },
+            "accepted": { "type": "integer", "minimum": 0 },
+            "rejected": { "type": "integer", "minimum": 0 },
+            "avg_score": { "type": "number", "minimum": 0, "maximum": 1 },
+            "duration_s": { "type": "number", "minimum": 0 },
+            "error": { "type": ["string", "null"] }
+          }
+        },
+        "PipelineResult": {
+          "type": "object",
+          "required": ["status", "segments", "metrics"],
+          "properties": {
+            "status": { "type": "string", "const": "success" },
+            "segments": { "type": "array", "items": { "$ref": "#/properties/definitions/properties/Segment" } },
+            "metrics": { "$ref": "#/properties/definitions/properties/PipelineMetrics" },
+            "audio_duration_s": { "type": "number", "minimum": 0, "description": "Duration of the timeline audio; helps the editor place caption layers" }
+          }
+        },
+        "PipelineOptions": {
+          "type": "object",
+          "required": ["target_lang", "intensity"],
+          "properties": {
+            "target_lang": { "type": "string", "enum": ["en", "hi", "bn", "hinglish"] },
+            "intensity": { "type": "string", "enum": ["light", "medium", "aggressive"] },
+            "profile": { "type": "string", "enum": ["quality", "lite"], "default": "quality" },
+            "source_lang_override": { "type": ["string", "null"], "default": null },
+            "audio_sample_rate": { "type": "integer", "const": 16000, "default": 16000 },
+            "data_dir": { "type": ["string", "null"], "default": null }
+          }
+        },
+        "CaptionError": {
+          "type": "object",
+          "required": ["code", "message", "stage", "recoverable"],
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": ["MODEL_NOT_INSTALLED", "MODEL_CHECKSUM_MISMATCH", "INVALID_AUDIO", "TRANSCRIPTION_FAILED", "ALIGNMENT_FAILED", "LLM_FAILED", "CANCELLED", "INVALID_OPTIONS", "IO_ERROR"]
+            },
+            "message": { "type": "string" },
+            "stage": { "type": "string" },
+            "recoverable": { "type": "boolean" }
+          }
+        }
+      }
+    }
+  }
+}
