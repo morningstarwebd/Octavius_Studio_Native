@@ -1,0 +1,356 @@
+{
+  "no": "11",
+  "id": "tab_tour",
+  "at": "2026-11-25T09:08:03.106Z",
+  "durationMs": 3414,
+  "result": [
+    {
+      "label": "Effects",
+      "found": true,
+      "rect": {
+        "x": 198,
+        "y": 558.2,
+        "w": 198,
+        "h": 34.5
+      },
+      "tabsAfter": [
+        "Transitions",
+        "Effect Controls"
+      ],
+      "anims": 0,
+      "domDelta": 120,
+      "panelText": "[\n]\n00:00:10:00\n00:00:10:00\nT2\nT1\nV5\nV4\nV3\nV2\nV1\nA1\nS\nM\nA2\nS\nM\nA3\nS\nM\nshot_1_01.mp4\nshot_2_01.mp4\nshot_3_01.mp4\nshot_4_01.mp4\nshot_5_01.mp4\ndialogue_1_01.wav\ndialogue_2_01.wav\ndialogue_3_01.wav\nCaption 1\nTitle 1\ndialogue_1_02.wav\ndialogue_2_02.wav\ndialogue_3_02.wav\nCaption 2\nTitle 2\nshot_1_02.mp4\nsh"
+    },
+    {
+      "label": "Text",
+      "found": true,
+      "rect": {
+        "x": 1376.3,
+        "y": 59,
+        "w": 73.2,
+        "h": 29
+      },
+      "tabsAfter": [
+        "Transitions",
+        "Text"
+      ],
+      "anims": 0,
+      "domDelta": -1,
+      "panelText": "[\n]\n00:00:10:00\n00:00:10:00\nT2\nT1\nV5\nV4\nV3\nV2\nV1\nA1\nS\nM\nA2\nS\nM\nA3\nS\nM\nshot_1_01.mp4\nshot_2_01.mp4\nshot_3_01.mp4\nshot_4_01.mp4\nshot_5_01.mp4\ndialogue_1_01.wav\ndialogue_2_01.wav\ndialogue_3_01.wav\nCaption 1\nTitle 1\ndialogue_1_02.wav\ndialogue_2_02.wav\ndialogue_3_02.wav\nCaption 2\nTitle 2\nshot_1_02.mp4\nsh"
+    },
+    {
+      "label": "Subtitle",
+      "found": true,
+      "rect": {
+        "x": 1449.5,
+        "y": 59,
+        "w": 73.2,
+        "h": 29
+      },
+      "tabsAfter": [
+        "Transitions",
+        "Subtitle",
+        "Edit"
+      ],
+      "anims": 0,
+      "domDelta": 223,
+      "panelText": "[\n]\n00:00:10:00\n00:00:10:00\nT2\nT1\nV5\nV4\nV3\nV2\nV1\nA1\nS\nM\nA2\nS\nM\nA3\nS\nM\nshot_1_01.mp4\nshot_2_01.mp4\nshot_3_01.mp4\nshot_4_01.mp4\nshot_5_01.mp4\ndialogue_1_01.wav\ndialogue_2_01.wav\ndialogue_3_01.wav\nCaption 1\nTitle 1\ndialogue_1_02.wav\ndialogue_2_02.wav\ndialogue_3_02.wav\nCaption 2\nTitle 2\nshot_1_02.mp4\nsh"
+    },
+    {
+      "label": "Animations",
+      "found": true,
+      "rect": {
+        "x": 1349.2,
+        "y": 103,
+        "w": 92.9,
+        "h": 36
+      },
+      "tabsAfter": [
+        "Transitions",
+        "Subtitle",
+        "Animations"
+      ],
+      "anims": 0,
+      "domDelta": -50,
+      "panelText": "[\n]\n00:00:10:00\n00:00:10:00\nT2\nT1\nV5\nV4\nV3\nV2\nV1\nA1\nS\nM\nA2\nS\nM\nA3\nS\nM\nshot_1_01.mp4\nshot_2_01.mp4\nshot_3_01.mp4\nshot_4_01.mp4\nshot_5_01.mp4\ndialogue_1_01.wav\ndialogue_2_01.wav\ndialogue_3_01.wav\nCaption 1\nTitle 1\ndialogue_1_02.wav\ndialogue_2_02.wav\ndialogue_3_02.wav\nCaption 2\nTitle 2\nshot_1_02.mp4\nsh"
+    },
+    {
+      "label": "Presets",
+      "found": true,
+      "rect": {
+        "x": 1442.1,
+        "y": 103,
+        "w": 73.5,
+        "h": 36
+      },
+      "tabsAfter": [
+        "Transitions",
+        "Subtitle",
+        "Presets"
+      ],
+      "anims": 0,
+      "domDelta": -13,
+      "panelText": "[\n]\n00:00:10:00\n00:00:10:00\nT2\nT1\nV5\nV4\nV3\nV2\nV1\nA1\nS\nM\nA2\nS\nM\nA3\nS\nM\nshot_1_01.mp4\nshot_2_01.mp4\nshot_3_01.mp4\nshot_4_01.mp4\nshot_5_01.mp4\ndialogue_1_01.wav\ndialogue_2_01.wav\ndialogue_3_01.wav\nCaption 1\nTitle 1\ndialogue_1_02.wav\ndialogue_2_02.wav\ndialogue_3_02.wav\nCaption 2\nTitle 2\nshot_1_02.mp4\nsh"
+    },
+    {
+      "label": "Keyframes",
+      "found": true,
+      "rect": {
+        "x": 1105.2,
+        "y": 59,
+        "w": 81,
+        "h": 29
+      },
+      "tabsAfter": [
+        "Keyframes",
+        "Subtitle",
+        "Presets"
+      ],
+      "anims": 0,
+      "domDelta": -74,
+      "panelText": "[\n]\n00:00:10:00\n00:00:10:00\nT2\nT1\nV5\nV4\nV3\nV2\nV1\nA1\nS\nM\nA2\nS\nM\nA3\nS\nM\nshot_1_01.mp4\nshot_2_01.mp4\nshot_3_01.mp4\nshot_4_01.mp4\nshot_5_01.mp4\ndialogue_1_01.wav\ndialogue_2_01.wav\ndialogue_3_01.wav\nCaption 1\nTitle 1\ndialogue_1_02.wav\ndialogue_2_02.wav\ndialogue_3_02.wav\nCaption 2\nTitle 2\nshot_1_02.mp4\nsh"
+    },
+    {
+      "label": "Curve",
+      "found": true,
+      "rect": {
+        "x": 1188.2,
+        "y": 59,
+        "w": 81,
+        "h": 29
+      },
+      "tabsAfter": [
+        "Curve",
+        "Subtitle",
+        "Presets"
+      ],
+      "anims": 0,
+      "domDelta": 2,
+      "panelText": "[\n]\n00:00:10:00\n00:00:10:00\nT2\nT1\nV5\nV4\nV3\nV2\nV1\nA1\nS\nM\nA2\nS\nM\nA3\nS\nM\nshot_1_01.mp4\nshot_2_01.mp4\nshot_3_01.mp4\nshot_4_01.mp4\nshot_5_01.mp4\ndialogue_1_01.wav\ndialogue_2_01.wav\ndialogue_3_01.wav\nCaption 1\nTitle 1\ndialogue_1_02.wav\ndialogue_2_02.wav\ndialogue_3_02.wav\nCaption 2\nTitle 2\nshot_1_02.mp4\nsh"
+    },
+    {
+      "label": "Transitions",
+      "found": true,
+      "rect": {
+        "x": 288.6,
+        "y": 601.2,
+        "w": 79.7,
+        "h": 15
+      },
+      "tabsAfter": [
+        "Curve",
+        "Subtitle",
+        "Presets"
+      ],
+      "anims": 0,
+      "domDelta": -51,
+      "panelText": "[\n]\n00:00:10:00\n00:00:10:00\nT2\nT1\nV5\nV4\nV3\nV2\nV1\nA1\nS\nM\nA2\nS\nM\nA3\nS\nM\nshot_1_01.mp4\nshot_2_01.mp4\nshot_3_01.mp4\nshot_4_01.mp4\nshot_5_01.mp4\ndialogue_1_01.wav\ndialogue_2_01.wav\ndialogue_3_01.wav\nCaption 1\nTitle 1\ndialogue_1_02.wav\ndialogue_2_02.wav\ndialogue_3_02.wav\nCaption 2\nTitle 2\nshot_1_02.mp4\nsh"
+    },
+    {
+      "label": "Recording",
+      "found": true,
+      "rect": {
+        "x": 1522.8,
+        "y": 59,
+        "w": 73.2,
+        "h": 29
+      },
+      "tabsAfter": [
+        "Curve",
+        "Recording"
+      ],
+      "anims": 0,
+      "domDelta": -134,
+      "panelText": "[\n]\n00:00:10:00\n00:00:10:00\nT2\nT1\nV5\nV4\nV3\nV2\nV1\nA1\nS\nM\nA2\nS\nM\nA3\nS\nM\nshot_1_01.mp4\nshot_2_01.mp4\nshot_3_01.mp4\nshot_4_01.mp4\nshot_5_01.mp4\ndialogue_1_01.wav\ndialogue_2_01.wav\ndialogue_3_01.wav\nCaption 1\nTitle 1\ndialogue_1_02.wav\ndialogue_2_02.wav\ndialogue_3_02.wav\nCaption 2\nTitle 2\nshot_1_02.mp4\nsh"
+    },
+    {
+      "label": "Video Scopes",
+      "found": false,
+      "rect": null,
+      "tabsAfter": [
+        "Curve",
+        "Recording"
+      ],
+      "anims": 0,
+      "domDelta": 0,
+      "panelText": "[\n]\n00:00:10:00\n00:00:10:00\nT2\nT1\nV5\nV4\nV3\nV2\nV1\nA1\nS\nM\nA2\nS\nM\nA3\nS\nM\nshot_1_01.mp4\nshot_2_01.mp4\nshot_3_01.mp4\nshot_4_01.mp4\nshot_5_01.mp4\ndialogue_1_01.wav\ndialogue_2_01.wav\ndialogue_3_01.wav\nCaption 1\nTitle 1\ndialogue_1_02.wav\ndialogue_2_02.wav\ndialogue_3_02.wav\nCaption 2\nTitle 2\nshot_1_02.mp4\nsh"
+    }
+  ],
+  "snapshot": {
+    "ts": 15069.900000095367,
+    "url": "http://127.0.0.1:3000/",
+    "domNodes": 2097,
+    "panels": {
+      "left-sidebar": {
+        "x": 0,
+        "y": 56,
+        "w": 396,
+        "h": 844,
+        "cls": "",
+        "flight": null
+      },
+      "sourceMonitor": {
+        "x": 0,
+        "y": 56,
+        "w": 396,
+        "h": 486.2,
+        "cls": "min-h-0",
+        "flight": null
+      },
+      "projectPanel": {
+        "x": 0,
+        "y": 558.2,
+        "w": 396,
+        "h": 337.8,
+        "cls": "min-h-0",
+        "flight": null
+      },
+      "center-area": {
+        "x": 404,
+        "y": 56,
+        "w": 871.2,
+        "h": 844,
+        "cls": "",
+        "flight": null
+      },
+      "center-top": {
+        "x": 404,
+        "y": 56,
+        "w": 871.2,
+        "h": 496.8,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "preview": {
+        "x": 404,
+        "y": 56,
+        "w": 604.2,
+        "h": 496.8,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "keyframePanel": {
+        "x": 1016.2,
+        "y": 56,
+        "w": 259,
+        "h": 496.8,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "timeline": {
+        "x": 404,
+        "y": 568.8,
+        "w": 871.2,
+        "h": 331.2,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "effect-controls": {
+        "x": 1283.2,
+        "y": 56,
+        "w": 316.8,
+        "h": 844,
+        "cls": "",
+        "flight": null
+      }
+    },
+    "tabs": [
+      {
+        "t": "Transitions",
+        "r": {
+          "x": 1022.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Keyframes",
+        "r": {
+          "x": 1105.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Curve",
+        "r": {
+          "x": 1188.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "true"
+      },
+      {
+        "t": "Effect Controls",
+        "r": {
+          "x": 1287.2,
+          "y": 59,
+          "w": 89.1,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Text",
+        "r": {
+          "x": 1376.3,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Subtitle",
+        "r": {
+          "x": 1449.5,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Recording",
+        "r": {
+          "x": 1522.8,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "true"
+      }
+    ],
+    "videos": [],
+    "animations": [],
+    "state": {
+      "selection": [
+        "25cc28d2493742549f640"
+      ],
+      "playheadTime": 10000,
+      "clips": 270,
+      "tracks": 10,
+      "markers": 30
+    },
+    "longTasks": 2,
+    "longTaskTail": [
+      {
+        "start": 13009.5,
+        "duration": 54,
+        "name": "self"
+      },
+      {
+        "start": 13068.9,
+        "duration": 71,
+        "name": "self"
+      }
+    ],
+    "memoryMB": 34.7,
+    "panelText": "[\n]\n00:00:10:00\n00:00:10:00\nT2\nT1\nV5\nV4\nV3\nV2\nV1\nA1\nS\nM\nA2\nS\nM\nA3\nS\nM\nshot_1_01.mp4\nshot_2_01.mp4\nshot_3_01.mp4\nshot_4_01.mp4\nshot_5_01.mp4\ndialogue_1_01.wav\ndialogue_2_01.wav\ndialogue_3_01.wav\nCaption 1\nTitle 1\ndialogue_1_02.wav\ndialogue_2_02.wav\ndialogue_3_02.wav\nCaption 2\nTitle 2\nshot_1_02.mp4\nsh"
+  }
+}
