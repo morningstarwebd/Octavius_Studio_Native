@@ -1,4 +1,4 @@
-# Index — `docs/all-about-front-end`
+# Index — `docs/10_UI_PORT_ATLAS/all-about-front-end`
 
 Everything about the TypeScript / React / Next.js frontend wrapped by Tauri.
 
@@ -14,7 +14,7 @@ Everything about the TypeScript / React / Next.js frontend wrapped by Tauri.
 8. **`DEEP_UI_AUDIT_AND_GPUI_GAP.md`** — hands-on audit with real video/audio/text/caption clips: every tab, sub-tab, drawer, dropdown and context menu reachable in an edited project, plus a panel-by-panel React ↔ GPUI gap matrix and an ordered refinement backlog. **Read this first when working on GPUI refinements.**
 9. **`AUTONOMOUS_REFINEMENT_TO_PARITY_PROMPT.md`** — the in-depth autonomous prompt that folds in the honest 25–35% parity assessment, drift sources and risks, and drives an agent to fix both missing **and inaccurate** implementations through 10 ordered work packages, a parity ledger and fresh dual-viewport verification. **Copy this into a refinement agent.**
 
-> **For the single, unified end-to-end comparison** — live scenario-driven captures of both apps, superimposed visual evidence, per-component technical profiles, colour/gradient/motion atlases and the remediation register — see **`../UI_PARITY_ATLAS/00_MASTER_INDEX.md`**. It synthesises this folder with `docs/gpuui_conversion/` into one dedicated, reproducible registry.
+> **For the single, unified end-to-end comparison** — live scenario-driven captures of both apps, superimposed visual evidence, per-component technical profiles, colour/gradient/motion atlases and the remediation register — see **`../UI_PARITY_ATLAS/00_MASTER_INDEX.md`**. It synthesises this folder with `docs/10_UI_PORT_ATLAS/gpuui_conversion/` into one dedicated, reproducible registry.
 
 ## Folders
 
