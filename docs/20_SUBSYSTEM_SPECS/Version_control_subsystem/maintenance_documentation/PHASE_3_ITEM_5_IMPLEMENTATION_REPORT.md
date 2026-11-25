@@ -1,6 +1,6 @@
 # Octavius Studio VCS — Phase 3, Item 5: Keyframes Adapter — Implementation Report
 
-**Document Reference:** `docs/Version_control_subsystem/implementation/VCS_PRODUCTION_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` (v3.1 + Addendum v1.2, Appendix B, §7, §C4)
+**Document Reference:** `docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/implementation/VCS_PRODUCTION_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` (v3.1 + Addendum v1.2, Appendix B, §7, §C4)
 
 **Date:** 2026-11-08 (implemented) / 2026-11-09 (audited)
 
