@@ -88,7 +88,7 @@ See KNOWN_ISSUES.md — no hidden or suppressed regressions remain.
 
 ## 6. Deliverables & documents
 
-All modularization docs in `docs/engineering/oversized-file-modularization/`:
+All modularization docs in `docs/50_ENGINEERING_HYGIENE/engineering/oversized-file-modularization/`:
 README · BASELINE · FILE_INVENTORY.csv · ARCHITECTURE_MAP · CHANGELOG · DECISIONS (D1–D14) · TEST_RESULTS · BENCHMARKS (NOT RUN) · EXCLUSIONS · ROLLBACK · KNOWN_ISSUES · FINAL_REPORT (this file)
 
 ## 7. What this does not constitute
