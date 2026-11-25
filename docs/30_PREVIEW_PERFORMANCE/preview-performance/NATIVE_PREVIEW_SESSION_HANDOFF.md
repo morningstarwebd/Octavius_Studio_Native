@@ -22,7 +22,7 @@ evidence, and there is now an opt-in instrument that MEASURES the preview
 pipeline instead of guessing at it." It happened in three phases:
 
 1. **The implementation pass** — 179 commits executing clusters **C0–C13** of
-   `docs/preview-performance/OCTAVIUS_NATIVE_PREVIEW_FINAL_IMPLEMENTATION_SPEC.md`, fixing every
+   `docs/30_PREVIEW_PERFORMANCE/preview-performance/OCTAVIUS_NATIVE_PREVIEW_FINAL_IMPLEMENTATION_SPEC.md`, fixing every
    *correctness* defect the spec named (live-decode classification, frame
    identity, provider/cursor ownership, failure gates, transition contracts and
    shape parity, effect controls, colour grading, GPU bounds, the dispatch
@@ -45,13 +45,13 @@ Everything is **uncommitted**. The full gates are green (§7).
 
 | Document | Lines | What it is |
 |---|---|---|
-| `docs/preview-performance/OCTAVIUS_NATIVE_PREVIEW_FINAL_IMPLEMENTATION_SPEC.md` | 620 | The authoritative **plan** — clusters C0–C14 and §15 out-of-scope. |
-| `docs/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md` | **1 147** | The live **tracker** — cluster-by-cluster state, the findings table **N1–N28**, the **C15** section, and the C14 acceptance script. |
-| `docs/preview-performance/SESSION_CONTEXT_NATIVE_PREVIEW.md` | 810 | The **narrative handoff** — what was done and why, the capture analysis, the next moves. |
-| **`docs/preview-performance/NATIVE_PREVIEW_SESSION_HANDOFF.md`** | this file | The **master index**: every file, every finding, every gate, every rule. |
+| `docs/30_PREVIEW_PERFORMANCE/preview-performance/OCTAVIUS_NATIVE_PREVIEW_FINAL_IMPLEMENTATION_SPEC.md` | 620 | The authoritative **plan** — clusters C0–C14 and §15 out-of-scope. |
+| `docs/30_PREVIEW_PERFORMANCE/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md` | **1 147** | The live **tracker** — cluster-by-cluster state, the findings table **N1–N28**, the **C15** section, and the C14 acceptance script. |
+| `docs/30_PREVIEW_PERFORMANCE/preview-performance/SESSION_CONTEXT_NATIVE_PREVIEW.md` | 810 | The **narrative handoff** — what was done and why, the capture analysis, the next moves. |
+| **`docs/30_PREVIEW_PERFORMANCE/preview-performance/NATIVE_PREVIEW_SESSION_HANDOFF.md`** | this file | The **master index**: every file, every finding, every gate, every rule. |
 | `Readme.md` | 2 470 | Rewritten this session (1 342 → 2 470), 34 mermaid diagrams, all validated against mermaid v12.2.0. |
-| `docs/preview-performance/PREVIEW_DIAGNOSTICS.md` | — | The operator manual: enable/mute, the line catalog, the 10-scenario playbook. |
-| `docs/preview-performance/agent_CONTEXT_FOR_PREVIEW.md` | — | An earlier handoff (the logging work this session built on). |
+| `docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_DIAGNOSTICS.md` | — | The operator manual: enable/mute, the line catalog, the 10-scenario playbook. |
+| `docs/30_PREVIEW_PERFORMANCE/preview-performance/agent_CONTEXT_FOR_PREVIEW.md` | — | An earlier handoff (the logging work this session built on). |
 
 ---
 
@@ -362,7 +362,7 @@ window; Export writes `<app-data>/perf-reports/octavius-preview-perf-<ms>.json`.
 
 ## 5. The findings table (N1–N28) — quick reference
 
-**Full text with evidence: `docs/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md:87–118`.**
+**Full text with evidence: `docs/30_PREVIEW_PERFORMANCE/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md:87–118`.**
 
 | # | Finding | State |
 |---|---|---|
@@ -427,9 +427,9 @@ window; Export writes `<app-data>/perf-reports/octavius-preview-perf-<ms>.json`.
 | `apps/editor-ui/tests/preview-diag-contract.test.ts` | +46 | 3 new tests. |
 | `apps/editor-ui/tests/media-project-reconciliation.test.ts` | +18 | 1 new assertion group. |
 | `verify/bridge-wiring-allowlist.json` | +24 | 4 additive entries for the new commands. |
-| `docs/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md` | +118 | N14–N28 and the **C15** section. |
-| `docs/preview-performance/SESSION_CONTEXT_NATIVE_PREVIEW.md` | **NEW** | The narrative handoff. |
-| `docs/preview-performance/NATIVE_PREVIEW_SESSION_HANDOFF.md` | **NEW** | This file. |
+| `docs/30_PREVIEW_PERFORMANCE/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md` | +118 | N14–N28 and the **C15** section. |
+| `docs/30_PREVIEW_PERFORMANCE/preview-performance/SESSION_CONTEXT_NATIVE_PREVIEW.md` | **NEW** | The narrative handoff. |
+| `docs/30_PREVIEW_PERFORMANCE/preview-performance/NATIVE_PREVIEW_SESSION_HANDOFF.md` | **NEW** | This file. |
 
 ---
 
@@ -598,9 +598,9 @@ happens on a graph with no effect at all.
 ## 10. If you are starting a new session — read these, in this order
 
 1. **This file**, §5 (the findings table) and §8 (the next moves).
-2. `docs/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md` — the live tracker.
+2. `docs/30_PREVIEW_PERFORMANCE/preview-performance/OCTAVIUS_NATIVE_PREVIEW_IMPLEMENTATION_TODO.md` — the live tracker.
    §C15 describes the new instrument; §C14 has the 12 acceptance scenarios.
-3. `docs/preview-performance/SESSION_CONTEXT_NATIVE_PREVIEW.md` — §13 is the 20 Oct capture
+3. `docs/30_PREVIEW_PERFORMANCE/preview-performance/SESSION_CONTEXT_NATIVE_PREVIEW.md` — §13 is the 20 Oct capture
    analysis; §14 is the diagnostics system.
 4. `git status` — **26 files are uncommitted**. They are verified green
    (§7). Commit them before starting anything new.
@@ -1124,7 +1124,7 @@ shared maths, the donor's `Image` and its three samplers
 
 The renderer's existing image-level path (`apply_transition_frame`) carries
 them; the donor's maths is verbatim. The adaptations are the ones listed in
-`docs/integration/DONOR_TRANSITION_PORTING.md`: `Tx` became `Ctx` (a one-word change per
+`docs/20_SUBSYSTEM_SPECS/integration/DONOR_TRANSITION_PORTING.md`: `Tx` became `Ctx` (a one-word change per
 call site), the donor's `Image` became a vendored type, `paint` returns a
 flat buffer, `rayon` became sequential loops, and the working scale is 1.
 
