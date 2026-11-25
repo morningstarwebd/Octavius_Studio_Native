@@ -1,6 +1,6 @@
 // React static-export capture harness (CDP).
 // Usage:
-//   node docs/UI_PARITY_ATLAS/tools/react_capture.mjs <scenarioId> <outName> [width] [height]
+//   node docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/tools/react_capture.mjs <scenarioId> <outName> [width] [height]
 // Requires the static server on http://127.0.0.1:3000 and Chromium CDP on 127.0.0.1:9222.
 // The deployed build in apps/editor-ui/out is the visual source of truth.
 
@@ -127,6 +127,15 @@ const ACTIONS = {
   shortcuts_dialog: `async () => { const s=ms=>new Promise(r=>setTimeout(r,ms)); const h=[...document.querySelectorAll('button')].find(x=>(x.textContent||'').trim()==='Help'); if(h){window.__CLK(h);await s(400);} const k=[...document.querySelectorAll('button,[role="menuitem"],div,span')].filter(x=>(x.textContent||'').trim().startsWith('Keyboard Shortcuts')).sort((a,b)=>a.children.length-b.children.length)[0]; if(k){window.__CLK(k);await s(500);} return {help:!!h, shortcuts:!!k}; }`,
   // P01 media-bin dataset: dump every rendered row/header/control with exact
   // rects and computed colors. Visual truth for the GPUI port, no assumptions.
+  timeline_core_dataset: `async () => {
+    const R=e=>{if(!e)return null;const b=e.getBoundingClientRect();return{x:+b.x.toFixed(1),y:+b.y.toFixed(1),w:+b.width.toFixed(1),h:+b.height.toFixed(1),text:(e.innerText||'').trim().slice(0,80)};};
+    const t=document.querySelector('[data-panel-id="timeline"]');
+    if(!t) return {ok:false,reason:'timeline not found'};
+    const buttons=[...t.querySelectorAll('button')].map(e=>({...R(e),title:e.getAttribute('title')||'',aria:e.getAttribute('aria-label')||''}));
+    const clips=[...t.querySelectorAll('[data-clip-id]')].map(e=>({...R(e),id:e.getAttribute('data-clip-id')}));
+    const lanes=[...t.querySelectorAll('[data-track-id]')].map(e=>({...R(e),id:e.getAttribute('data-track-id')}));
+    return {ok:true,panel:R(t),buttons,clips,lanes,text:(t.innerText||'').trim().slice(0,400)};
+  }`,
   media_bin_dataset: `async () => {
     const R=e=>{if(!e)return null;const b=e.getBoundingClientRect();const c=getComputedStyle(e);return{x:+b.x.toFixed(1),y:+b.y.toFixed(1),w:+b.width.toFixed(1),h:+b.height.toFixed(1),text:(e.innerText||'').trim().slice(0,120),color:c.color,bg:c.backgroundColor,border:c.borderBottomColor,cls:(e.className||'').toString().slice(0,140)};};
     const p=document.querySelector('[data-panel-id="projectPanel"]');

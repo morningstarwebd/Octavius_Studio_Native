@@ -3,7 +3,7 @@
 **Repository:** `d:\Octavius_Studio_Native`  
 **Branch:** `typescript-cleanup`  
 **HEAD:** `184ce970d0c870d70465aa4d98a10af4c02ccc74`  
-**Protected File:** `docs/Version_control_subsystem/Production/What_to_do.md` (NEVER opened, read, modified, renamed, or deleted)  
+**Protected File:** `docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/Production/What_to_do.md` (NEVER opened, read, modified, renamed, or deleted)  
 **Git Mutation Policy:** Zero commits, zero pushes, zero branch switches, zero resets/cleans/stashes.
 
 ---
@@ -136,7 +136,7 @@ This addendum closes the four items from the Phase-6 review of this report. No M
 Recipe (this host, this addendum):
 1. `git status --porcelain=v1 -uall` from repo root → all modified/staged/untracked entries (build artifacts excluded by git ignore; `git status -uall` lists none).
 2. For each entry path (rename entries take the post-move path), compute `sha256` of the working-tree file bytes; missing/deleted → marker `DELETED_OR_MISSING`; directories → `DIRECTORY`.
-3. **Exclude `docs/Version_control_subsystem/Production/` entirely** (protected file never opened/read/modified — the excluded entry's bytes are not hashed).
+3. **Exclude `docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/Production/` entirely** (protected file never opened/read/modified — the excluded entry's bytes are not hashed).
 4. Build one line per entry `{status} {path} {sha256}`, sort by path, join with `\n`, UTF-8 no BOM, then `DIFF_SHA256 = sha256(manifest)`.
 Observed: 59 entries processed, 1 protected-excluded, manifest 7634 bytes → **`DIFF_SHA256=7a9b5b1528daeb41bfbe57cafb021a582d1a341f88286c3cf5f4340ca4843991`**. Supersedes the ad-hoc `DIFF_SHA256=df785703...` used in earlier audit notes (which was `git diff` output only).
 

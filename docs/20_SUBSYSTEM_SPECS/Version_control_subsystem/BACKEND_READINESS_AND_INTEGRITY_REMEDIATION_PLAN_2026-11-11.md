@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-11 · **Revision 2** (incorporates review corrections — see changelog)
 **Companion to:** `VCS_ARCHITECTURE_DISCOVERY_REPORT_2026-11-11.md` (2026-11-11)
-**Frozen baseline (verified 2026-11-11, post-review):** branch `typescript-cleanup`, HEAD `184ce970d0c870d70465aa4d98a10af4c02ccc74`, in sync with `origin/typescript-cleanup` (same commit). Staged 0 · Modified tracked 0 · Stash empty. Untracked files: `VCS_ARCHITECTURE_DISCOVERY_REPORT_2026-11-11.md` (investigation deliverable), this plan, and **`docs/Version_control_subsystem/Production/What_to_do.md` — pre-existing user work, not created by the investigation, preserved untouched.** Sibling branches (`main`, `feature/version-control-system`, etc.) are **not** interchangeable with Task-1 baseline; no work must be performed against them in this stage. Working tree inventory recorded; no changes made.
+**Frozen baseline (verified 2026-11-11, post-review):** branch `typescript-cleanup`, HEAD `184ce970d0c870d70465aa4d98a10af4c02ccc74`, in sync with `origin/typescript-cleanup` (same commit). Staged 0 · Modified tracked 0 · Stash empty. Untracked files: `VCS_ARCHITECTURE_DISCOVERY_REPORT_2026-11-11.md` (investigation deliverable), this plan, and **`docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/Production/What_to_do.md` — pre-existing user work, not created by the investigation, preserved untouched.** Sibling branches (`main`, `feature/version-control-system`, etc.) are **not** interchangeable with Task-1 baseline; no work must be performed against them in this stage. Working tree inventory recorded; no changes made.
 **Status:** REVISED PROPOSAL — **no code changes are authorized by this document.** Implementation requires separate approval, delivered in controlled batches.
 **Scope:** Stage 0 (confirmation) and Stage 1 (integrity remediation) only.
 **Explicit non-goals (this assignment):** semantic merge implementation, selective restore, media preservation, capability-system wiring, UI development, Phase 6/7 work, GC or migration *changes*, adapter retirement, doc rewrites.
@@ -25,7 +25,7 @@
 ### 0.1 Repository state
 - Branch: `typescript-cleanup` · HEAD: `184ce970d0c870d70465aa4d98a10af4c02ccc74`
 - Staged: **0** · Modified tracked: **0**
-- Untracked: `docs/Version_control_subsystem/VCS_ARCHITECTURE_DISCOVERY_REPORT_2026-11-11.md` (investigation deliverable) and this plan.
+- Untracked: `docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/VCS_ARCHITECTURE_DISCOVERY_REPORT_2026-11-11.md` (investigation deliverable) and this plan.
 
 ### 0.2 Stage 4R fixes — source-verified present (runtime-unverified; re-audit outstanding)
 | Defect | Verified at |
@@ -646,4 +646,4 @@ At repository snapshot `typescript-cleanup` @ `HEAD=184ce970d0c870d70465aa4d98a1
   1. `n1_symlink_hardening_test`: 4 Windows file-symlink runtime tests self-skip on unprivileged hosts (`os error 1314`); runtime symlink coverage requires an elevated/Developer-Mode Windows or POSIX CI runner.
   2. `octavius-tauri-shell` `cargo test` compilation is blocked by pre-existing unrelated missing `format` field in `apps/desktop/src-tauri/src/tests/helpers.rs:180`.
   3. Stage 1's 4 reconstructed test files (`compensation_crash_test.rs`, `r2_journal_integrity_correction_test.rs`, `recovery_publication_test.rs`, `repository_open_recovery_test.rs`) are successor witnesses, not byte-identical restorations of the truncated originals.
-  4. See `docs/Version_control_subsystem/PHASE_6_BACKEND_INTEGRATION_CONTRACT_2026-11-12.md` for UI integration contracts.
+  4. See `docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/PHASE_6_BACKEND_INTEGRATION_CONTRACT_2026-11-12.md` for UI integration contracts.
