@@ -1,0 +1,75 @@
+{
+  "surface": "p10_context_menus",
+  "reused_from": [
+    "docs/UI_PARITY_ATLAS/measurements/R24_menu_compare.json",
+    "docs/UI_PARITY_ATLAS/measurements/R25_submenu_compare.json",
+    "docs/UI_PARITY_ATLAS/measurements/R26_menu_compare.json"
+  ],
+  "reuse_note": "No new capture was taken for P10. These are the pre-existing R24/R25/R26 manual-landmark comparisons of the same three logical surfaces, at a different client scale, and predate the per-row glyph pass. All pixel numbers are INDICATIVE ONLY and are not evidence of P10 pixel parity.",
+  "surfaces": {
+    "clip_menu": {
+      "source": "R24",
+      "geometry_gpui": [220, 624],
+      "react_rect": [600, 262, 220, 620],
+      "gpui_rect": [533, 182, 275, 620],
+      "gpui_crop_resampled": true,
+      "metrics": {
+        "mae_0_255": 13.298,
+        "indicative_pixel_parity_percent": 94.79,
+        "dominant_color_delta": 0.78
+      },
+      "evidence": {
+        "blend": "captures/superimpose/R24_menu_blend.png",
+        "diff": "captures/diffmaps/R24_menu_diff.png"
+      }
+    },
+    "label_submenu": {
+      "source": "R25",
+      "geometry_gpui": [140, 355],
+      "react_z": 110,
+      "gpui_z_note": "GPUI 0.2.2 has no z-index; paint order emulates z=110 (LABEL_SUBMENU_Z=110)",
+      "react_rect": [893, 832, 137, 68],
+      "gpui_rect": [812, 555, 175, 68],
+      "gpui_crop_resampled": true,
+      "metrics": {
+        "mae_0_255": 19.442,
+        "indicative_pixel_parity_percent": 92.38,
+        "dominant_color_delta": 3.33
+      },
+      "evidence": {
+        "blend": "captures/superimpose/R25_submenu_blend.png",
+        "diff": "captures/diffmaps/R25_submenu_diff.png"
+      }
+    },
+    "track_menu": {
+      "source": "R26",
+      "geometry_gpui": [160, 115],
+      "react_rect": [463, 771, 154, 113],
+      "gpui_rect": [384, 474, 199, 145],
+      "gpui_crop_resampled": true,
+      "metrics": {
+        "mae_0_255": 20.475,
+        "indicative_pixel_parity_percent": 91.97,
+        "dominant_color_delta": 2.02
+      },
+      "evidence": {
+        "blend": "captures/superimpose/R26_menu_blend.png",
+        "diff": "captures/diffmaps/R26_menu_diff.png"
+      }
+    }
+  },
+  "behavioural": {
+    "row_coverage": { "clip": 28, "label": 14, "track": 4, "total": 46 },
+    "rows_with_native_command": "Cut, Copy, Paste, Clear, Enable, Link toggle, Group, Ungroup, Merge Clips..., Select Track Clips, Scale to Frame Size, Fit to Frame, Rotoscope Subject..., 14 label swatches, 2 track output toggles; Ripple Delete dispatches after a second confirming click",
+    "stub_rows": "Disabled rows plus dialog/custom-event rows (Render Previews, Auto Cut Silence, Add Track..., Nest..., Label submenu opener, Speed/Duration..., Rename...) return ContextAction::Unsupported and dispatch nothing",
+    "verified_by": "docs/CODE_PORT_ATLAS/verify/P10_context_menus_test.txt (181 passed; 7 mutations RED->GREEN)",
+    "click_driver_e2e": false
+  },
+  "documented_approximations": [
+    "Single Unicode glyphs stand in for Lucide icons; exact icon shapes and strokes are not claimed",
+    "Submenu z=110 emulated by paint order",
+    "Ripple Delete uses a typed two-step in-menu notice instead of React's separate RippleDeletePreviewPanel with Cancel/Confirm buttons; the first click never dispatches",
+    "R24/R25/R26 crops are resampled and manually aligned; MAE is indicative only"
+  ],
+  "alignment_note": "manual landmark match of the same logical surface; GPUI is window-client capture at different scale, so MAE is indicative only"
+}
