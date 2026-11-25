@@ -22,7 +22,7 @@ Defender: ACTIVE (exclusion not permitted).
 | acceptance_2 continuous drag (debug) | 4 commands → ~0.1 ms audible latency, 0 re-renders | printed 2026-11-09 pre-fix binary |
 | acceptance_3 / 4 | pass (no clicks; 0 underruns under 8 video threads) | printed same binary |
 | acceptance_5 decoded cache | hits 0.328 ms, 2 entries | printed same binary |
-| batch_2b 60 s streaming (48 kHz stereo, PEQ+Comp+Reverb) | live(peq+comp) drain 2.54 s (ring=16); fallback(reverb) drain 22.10 s | Defender-active; debug DSP; JSON written to `docs/bench/streaming_benchmark.json` |
+| batch_2b 60 s streaming (48 kHz stereo, PEQ+Comp+Reverb) | live(peq+comp) drain 2.54 s (ring=16); fallback(reverb) drain 22.10 s | Defender-active; debug DSP; JSON written to `docs/30_PREVIEW_PERFORMANCE/bench/streaming_benchmark.json` |
 | batch_2b worker block live(peq+comp) ring=16 | p50 = 22.2 µs; p95 = 32.5 µs; p99 = 50.9 µs (gate < 1000 µs PASS); 0 underruns | mean 21.9 µs |
 | batch_2b worker block fallback(reverb) ring=16 | p50 = 23.8 µs; p95 = 6479.0 µs; p99 = 8524.3 µs; 0 underruns | mean 895.0 µs |
 | live vs fallback max abs diff (10 s) | 0.000e0 | bit-exact parity smoke |
@@ -37,7 +37,7 @@ Measured (n=5 per duration, warm):
 Code trace confirms every operation is O(1) in clip length (HashMap lookups, constant-size string formatting, slot insert with capacity guard). No scaling term with seconds of media.
 
 ### Per-effect DSP cost summary (10 s silence @ 48 kHz, 128-frame quantum, 3750 blocks, debug):
-Archived in `docs/bench/streaming_benchmark.json`.
+Archived in `docs/30_PREVIEW_PERFORMANCE/bench/streaming_benchmark.json`.
 - Gain/routing (`amplify-gain`, `stereo-tools`, `channel-mixer`): 0.2–0.3 µs / block
 - Filters & EQ (`standalone-filter`, `scientific-filter`, `parametric-eq`, `bass-treble`): 1.0–1.9 µs / block
 - Dynamics (`noise-gate`, `expander`, `gate-expander`, `de-esser`, `audio-saturation`, `compressor`, `limiter`): 1.1–3.6 µs / block
@@ -87,7 +87,7 @@ C. defer release, keep dev as the verification runtime (current status quo).
 | Stage E swap crossfade | 512 frames (`SWAP_CROSSFADE_FRAMES`) | design constant |
 | Borrowed: VCS bench environment | Defender active (exclusion denied) | same machine class |
 
-## 2026-11-13 — native effects benchmark (`docs/bench/AUDIO_EFFECTS_BENCHMARK.md`)
+## 2026-11-13 — native effects benchmark (`docs/30_PREVIEW_PERFORMANCE/bench/AUDIO_EFFECTS_BENCHMARK.md`)
 
 New harness `ner-audio/tests/effect_benchmark.rs` (run command in the doc)
 measures every whitelisted effect on impulse/sine/silence/noise probes plus
