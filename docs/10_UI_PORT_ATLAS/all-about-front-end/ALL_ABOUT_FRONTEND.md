@@ -38,7 +38,7 @@ Volume 3 for "what effects exist"; Volume 4 for captions/recording/modals; Volum
 | Machine-readable measurements | `measurements/*.json` |
 
 **Source-of-truth rule used:** the running React build is the only truth; the older
-`verify/n1-react-golden.png` and the prose in `docs/gpuui_conversion/17_REACT_LAYOUT_GROUND_TRUTH.md`
+`verify/n1-react-golden.png` and the prose in `docs/10_UI_PORT_ATLAS/gpuui_conversion/17_REACT_LAYOUT_GROUND_TRUTH.md`
 are useful hints but disagree with the current build in several places (noted in §13).
 Every number below was either read from the running DOM or read directly from source
 and then confirmed in the DOM.
@@ -675,7 +675,7 @@ the navbar (the navbar always stays).
 
 ---
 
-## 11. Evidence index (everything is inside `docs/all-about-front-end/`)
+## 11. Evidence index (everything is inside `docs/10_UI_PORT_ATLAS/all-about-front-end/`)
 
 ```
 ALL_ABOUT_FRONTEND.md                 <- this document

@@ -22,8 +22,8 @@ animations, same workspaces — pixel-for-pixel at the reference viewports.
 
 You do **not** ask the human questions. You resolve every ambiguity yourself, in this order:
 1. this prompt;
-2. `docs/all-about-front-end/` (the authoritative capture set);
-3. `docs/gpuui_conversion/` (prior ground truth + machine-readable schemas);
+2. `docs/10_UI_PORT_ATLAS/all-about-front-end/` (the authoritative capture set);
+3. `docs/10_UI_PORT_ATLAS/gpuui_conversion/` (prior ground truth + machine-readable schemas);
 4. the actual React source under `apps/editor-ui/src/` (final arbiter for behaviour);
 5. the running builds/screenshots;
 6. then, only if still ambiguous, pick the conservative option that preserves data integrity
@@ -36,16 +36,16 @@ Proceeding is always correct; asking is always wrong.
 
 | Order | File / folder | Why |
 |---:|---|---|
-| 1 | `docs/all-about-front-end/INDEX.md` | map of the whole capture set |
-| 2 | `docs/all-about-front-end/ALL_ABOUT_FRONTEND.md` | geometry master: every panel rect, z-index, screen sizes, control dimensions, sync map |
-| 3 | `docs/all-about-front-end/IMAGE_ATLAS.md` | every screenshot and crop with the exact source rectangle; use the crops as the visual reference for shape/colour/icon |
-| 4 | `docs/all-about-front-end/UX_AND_INTERACTIONS.md` | default vs expanded forms, buttons, icons, gradients, animations, menus, submenus, context menus, dialogs, markers, shortcuts, state graphs |
-| 5 | `docs/all-about-front-end/EFFECTS_CATALOG.md` | all effects and every control, shared primitive geometry, applied-effects stack, masks, keyframes, presets |
-| 6 | `docs/all-about-front-end/CAPTIONS_RECORDING_AND_DIALOGS.md` | auto caption, subtitle/text/recording tabs, Add/Delete Track, marker editor, Find, all dialogs |
-| 7 | `docs/all-about-front-end/MISSED_AND_STUBS.md` | disabled/no-op controls, orphaned components, native-only surfaces, observed quirks — do **not** "fix" or reimplement stubs as working features |
-| 8 | `docs/all-about-front-end/DEEP_UI_AUDIT_AND_GPUI_GAP.md` | hands-on audit with real clips: every tab/sub-tab/drawer/dropdown/context-menu reachable in an edited project, plus the React ↔ GPUI gap matrix and the ordered refinement backlog — **read this before any refinement work** |
-| 9 | `docs/all-about-front-end/measurements/layout-1600x900.json` and `layout-1536x864.json` | machine-readable DOM geometry (x/y/w/h, z-index, counts) |
-| 10 | `docs/gpuui_conversion/17_REACT_LAYOUT_GROUND_TRUTH.md`, `19_FRONTEND_MIND_MAP.md`, `21_PANEL_BY_PANEL_PLAN.md`, `schema/panels/*.json`, `schema/editor-topology.json` | prior art, panel-by-panel execution order and typed contracts — but the capture set wins on any disagreement |
+| 1 | `docs/10_UI_PORT_ATLAS/all-about-front-end/INDEX.md` | map of the whole capture set |
+| 2 | `docs/10_UI_PORT_ATLAS/all-about-front-end/ALL_ABOUT_FRONTEND.md` | geometry master: every panel rect, z-index, screen sizes, control dimensions, sync map |
+| 3 | `docs/10_UI_PORT_ATLAS/all-about-front-end/IMAGE_ATLAS.md` | every screenshot and crop with the exact source rectangle; use the crops as the visual reference for shape/colour/icon |
+| 4 | `docs/10_UI_PORT_ATLAS/all-about-front-end/UX_AND_INTERACTIONS.md` | default vs expanded forms, buttons, icons, gradients, animations, menus, submenus, context menus, dialogs, markers, shortcuts, state graphs |
+| 5 | `docs/10_UI_PORT_ATLAS/all-about-front-end/EFFECTS_CATALOG.md` | all effects and every control, shared primitive geometry, applied-effects stack, masks, keyframes, presets |
+| 6 | `docs/10_UI_PORT_ATLAS/all-about-front-end/CAPTIONS_RECORDING_AND_DIALOGS.md` | auto caption, subtitle/text/recording tabs, Add/Delete Track, marker editor, Find, all dialogs |
+| 7 | `docs/10_UI_PORT_ATLAS/all-about-front-end/MISSED_AND_STUBS.md` | disabled/no-op controls, orphaned components, native-only surfaces, observed quirks — do **not** "fix" or reimplement stubs as working features |
+| 8 | `docs/10_UI_PORT_ATLAS/all-about-front-end/DEEP_UI_AUDIT_AND_GPUI_GAP.md` | hands-on audit with real clips: every tab/sub-tab/drawer/dropdown/context-menu reachable in an edited project, plus the React ↔ GPUI gap matrix and the ordered refinement backlog — **read this before any refinement work** |
+| 9 | `docs/10_UI_PORT_ATLAS/all-about-front-end/measurements/layout-1600x900.json` and `layout-1536x864.json` | machine-readable DOM geometry (x/y/w/h, z-index, counts) |
+| 10 | `docs/10_UI_PORT_ATLAS/gpuui_conversion/17_REACT_LAYOUT_GROUND_TRUTH.md`, `19_FRONTEND_MIND_MAP.md`, `21_PANEL_BY_PANEL_PLAN.md`, `schema/panels/*.json`, `schema/editor-topology.json` | prior art, panel-by-panel execution order and typed contracts — but the capture set wins on any disagreement |
 | 11 | `apps/editor-ui/src/features/editor/editor.tsx`, `layout/editor-areas.tsx`, `layout/sidebar-panels.tsx`, `layout/resizable-panel-wrapper.tsx`, `panel-visibility-context.tsx`, `navbar.tsx`, `menu-bar.tsx` | source of truth for behaviour when docs are silent |
 | 12 | `apps/native-gpui/` | existing GPUI crate — extend it, do not start a second app |
 
@@ -58,7 +58,7 @@ verification, and the eight-state honest reporting requirement.
 
 ## 2. Reference environment and exact target geometry
 
-- **Reference captures:** `docs/all-about-front-end/screenshots/edit-workspace-1600x900-golden.png`
+- **Reference captures:** `docs/10_UI_PORT_ATLAS/all-about-front-end/screenshots/edit-workspace-1600x900-golden.png`
   (authoritative, 1600 × 900 CSS px, DPR 1) and `laptop-screen-1536x864.png`.
 - **Tauri default window:** 1600 × 900. Your GPUI window must default to that size and be resizable.
 - **Colours:** app bg `#101014`; panel `#17171C`; muted panel `#141419`; tab bar `#1B1B21`;
@@ -178,7 +178,7 @@ AI chat is not part of the double-click system.
 
 ## 5. Known GPUI traps (already discovered — do not re-learn)
 
-From `docs/gpuui_conversion/19_FRONTEND_MIND_MAP.md` §8 and the existing parity work:
+From `docs/10_UI_PORT_ATLAS/gpuui_conversion/19_FRONTEND_MIND_MAP.md` §8 and the existing parity work:
 - `rgba()` in GPUI 0.2.2 is `0xRRGGBBAA` (cyan borders came from `0x10FFFFFF`).
 - There is no `on_double_click`; use `on_mouse_down` with `click_count == 2`.
 - `Rgba` has no `.opacity()`; use a literal like `gpui::rgba(0xA78BFA26)`.
@@ -201,7 +201,7 @@ From `docs/gpuui_conversion/19_FRONTEND_MIND_MAP.md` §8 and the existing parity
   all five seam handles (8 px horizontal / 16 px vertical), `editor-panel-layout` event. Verify
   against `layout-1600x900.json` and `layout-1536x864.json` before proceeding.
 - **Phase 2 — Edit workspace panels**, one at a time in the order of
-  `docs/gpuui_conversion/21_PANEL_BY_PANEL_PLAN.md`: Source Monitor, Project, Preview, Keyframe
+  `docs/10_UI_PORT_ATLAS/gpuui_conversion/21_PANEL_BY_PANEL_PLAN.md`: Source Monitor, Project, Preview, Keyframe
   Panel, Timeline internals, Effect Controls. Each panel closes against its crop and rect.
 - **Phase 3 — Chrome:** navbar menus/submenus, dropdowns, all context menus, all dialogs, markers.
 - **Phase 4 — Effects/captions/recording** UI and typed catalogues, applied stack, masks, keyframes.
@@ -223,7 +223,7 @@ From `docs/gpuui_conversion/19_FRONTEND_MIND_MAP.md` §8 and the existing parity
   suspiciously clean numbers instead of explaining them away.
 - Visual regression: capture GPUI at **1600×900 and 1536×864, DPR 1** into `verify/` (the repo
   already contains `gpui-*.png` parity shots). Compare against the React golden crops; record a
-  per-panel delta table (x/y/w/h and colour) in `docs/gpuui_conversion/`. A panel is not "aligned"
+  per-panel delta table (x/y/w/h and colour) in `docs/10_UI_PORT_ATLAS/gpuui_conversion/`. A panel is not "aligned"
   until its rect and colours match the measurement JSON within 1 px.
 - Any deviation from the documented geometry requires an entry in `DECISIONS_GPUI_PORT.md` with the
   reason; it is never silently accepted.
@@ -246,7 +246,7 @@ All of the following must be true:
    workspace suite pass with verbatim output recorded.
 8. An independent audit (a different session) inspects the actual source and screenshots, answers
    "what silent edit-loss or visual drift is still possible?", and signs off in
-   `docs/Version_control_subsystem/maintenance_documentation/` using the established
+   `docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/maintenance_documentation/` using the established
    verification-matrix pattern. Do not call a clean self-review evidence of anything.
 
 ## 9. Reporting format (every milestone)
