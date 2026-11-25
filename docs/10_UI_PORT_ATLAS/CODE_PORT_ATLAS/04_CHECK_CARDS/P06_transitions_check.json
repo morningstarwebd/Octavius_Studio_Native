@@ -1,0 +1,47 @@
+{
+  "element_id": "P06",
+  "name": "Transitions panel + timeline transition chips",
+  "class": "Wrong model — the 112-row browser renders and highlights, but ApplyTransition is sent with an empty outgoingClipId so the reducer declines; applied transitions and their chips are not rendered or selectable in GPUI",
+  "checked_at": "2026-11-26",
+  "react_source": [
+    "apps/editor-ui/src/features/editor/panels/adopted-transition-panel.tsx:111-172,185-318,328-368",
+    "apps/editor-ui/src/features/editor/engine/commands/part_03.ts:68-98,104-106",
+    "apps/editor-ui/src/features/editor/timeline/timeline.tsx:661-693",
+    "apps/editor-ui/src/features/editor/timeline/timeline-drop-helpers.ts:190-283",
+    "apps/editor-ui/src/features/editor/engine/engine-core/types/part_01.ts:285-335",
+    "apps/editor-ui/src/features/editor/engine/transition-overlap.ts:84-125",
+    "apps/editor-ui/src/features/editor/panels/transition-panel.tsx:354-410"
+  ],
+  "rust_truth": [
+    "rust/engine/crates/octavius-core/src/commands.rs:234-275 (caller-owned transitionId; RemoveTransition; UpdateTransition)",
+    "rust/engine/crates/octavius-core/src/reducer/transitions.rs:27-129 (visual target, duplicate, overlap, handle clamp)",
+    "rust/engine/crates/octavius-core/src/model.rs:350-442 (placement/alignment and transition_interval_ms)"
+  ],
+  "built_export_evidence": {
+    "capture": "verify/superimpose/react_transitions_panel.png",
+    "gpui_baseline": "verify/superimpose/gpui_transitions_panel.png",
+    "measurements": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/measurements/R18_transitions_compare.json",
+    "secondary_measurements": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/measurements/transitions_list_compare.json",
+    "react_rect": [1018, 95, 255, 460],
+    "gpui_rect": [1252, 173, 287, 460]
+  },
+  "react_control_model": {
+    "target": "resolveVisualTransitionTarget(activeClip, playheadClip); video/image only; no target -> toast 'Select a video clip'",
+    "outgoing": "targetClip.id; incoming = nearest same-track clip with display.from >= display.to - 1",
+    "placement": "incoming ? BETWEEN : OUT; passed explicitly to applyTransition",
+    "duration": "entry.defaultDurationMs ?? 500; unclamped at dispatch; reducer clamps via clampTransitionDuration",
+    "caller_owned_id": "applyTransition mints options.transitionId ?? nanoid(); both reducers adopt it so REMOVE_TRANSITION can find it",
+    "params": "panelDef ? defaultTransitionParams(panelDef) : {}",
+    "guards": "duplicate (out,in,placement) -> toast.info 'Transition already exists'; overlap -> toast.error 'Cannot apply transition' / 'This overlaps with an existing transition on the same clips.'; no handles -> 'This clip has no available handles.'; reducer decline -> 'The reducer did not store this transition.'; success -> 'Applied <name>' with '<n>s <placement> transition'",
+    "success_selection": "on verified stored transition, setSelection([storedTr.id])",
+    "chip": "timeline.tsx:661-693: absolute chip, visualWidth=max(durationMs*pixelsPerMs,8), left by alignment around cutPx, click selects transition id, two ew-resize handles dispatch updateTransition(id,{durationMs: max(100, start ± dx/pixelsPerMs)}) inside a batch"
+  },
+  "gpui_current": {
+    "render": "ui/transitions_panel.rs renders the 112-entry browser; ui/transitions_model.rs guards catalogue order",
+    "gap": "ui/panels.rs:794 sends ApplyTransition { outgoingClipId: String::new(), transitionId: None } — reducer always declines; no chips, no selection, no RemoveTransition/UpdateTransition path",
+    "grandfathered": "ui/panels.rs and timeline_view.rs must not grow; new typed modules own the logic"
+  },
+  "classification": "Wrong model: correct browser appearance, absent engine write path and absent applied-transition timeline surface.",
+  "quirk_to_preserve": "112-entry six-group browser and Morph Cut 'Soon' badge; no GPUI drag primitive — chip resize uses click/keyboard stepping as a documented approximation; pending-kernel rows stay unavailable",
+  "decision_note": "Injected docs/AGENTS.md is the audio-engine plan and is record-only for this editor-conversion mission (docs/STRUCTURE.md, 09_AUTONOMOUS_IMPLEMENTATION_PROMPT.md §2)."
+}
