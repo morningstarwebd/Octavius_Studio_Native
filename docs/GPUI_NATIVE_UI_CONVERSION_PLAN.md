@@ -2,7 +2,7 @@
 
 > **Status: PLAN ONLY — no implementation has started.**
 > Companion to `docs/REACT_CODEBASE_ANALYSIS.md` and
-> `docs/preview-performance/NATIVE_PREVIEW_SURFACE_AB_REPORT.md`.
+> `docs/30_PREVIEW_PERFORMANCE/preview-performance/NATIVE_PREVIEW_SURFACE_AB_REPORT.md`.
 > This document is the working plan for replacing the WebView2/React editor UI
 > with native GPU panels, using the same presentation pattern that was proven
 > on the preview monitor. Every phase stays `NOT STARTED / IN PROGRESS / DONE /

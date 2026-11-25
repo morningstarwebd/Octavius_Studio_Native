@@ -1,0 +1,790 @@
+{
+  "no": "02",
+  "id": "timeline_dataset",
+  "at": "2026-11-25T09:07:50.720Z",
+  "durationMs": 76,
+  "result": {
+    "ok": true,
+    "panel": {
+      "x": 404,
+      "y": 568.8,
+      "w": 871.2,
+      "h": 331.2
+    },
+    "bg": "rgba(0, 0, 0, 0)",
+    "buttons": [
+      {
+        "x": 643.6,
+        "y": 576.8,
+        "w": 32,
+        "h": 32,
+        "title": "Upload Media",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 683.6,
+        "y": 576.8,
+        "w": 32,
+        "h": 32,
+        "title": "Text",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 723.6,
+        "y": 576.8,
+        "w": 32,
+        "h": 32,
+        "title": "Videos",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 763.6,
+        "y": 576.8,
+        "w": 32,
+        "h": 32,
+        "title": "Captions",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 803.6,
+        "y": 576.8,
+        "w": 32,
+        "h": 32,
+        "title": "Images",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 843.6,
+        "y": 576.8,
+        "w": 32,
+        "h": 32,
+        "title": "Audio",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 883.6,
+        "y": 576.8,
+        "w": 32,
+        "h": 32,
+        "title": "Snapshot",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 923.6,
+        "y": 576.8,
+        "w": 32,
+        "h": 32,
+        "title": "Volume — select a video or audio clip",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 963.6,
+        "y": 576.8,
+        "w": 32,
+        "h": 32,
+        "title": "Waveform",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 1003.6,
+        "y": 576.8,
+        "w": 32,
+        "h": 32,
+        "title": "Keyframes",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 409.5,
+        "y": 625.8,
+        "w": 32,
+        "h": 27.6,
+        "title": "Selection Tool (V)",
+        "aria": "Selection Tool (V)",
+        "text": ""
+      },
+      {
+        "x": 409.5,
+        "y": 657.4,
+        "w": 32,
+        "h": 27.5,
+        "title": "Track Select Forward (A)",
+        "aria": "Track Select Forward (A)",
+        "text": ""
+      },
+      {
+        "x": 409.5,
+        "y": 688.9,
+        "w": 32,
+        "h": 27.6,
+        "title": "Ripple Edit Tool (B)",
+        "aria": "Ripple Edit Tool (B)",
+        "text": ""
+      },
+      {
+        "x": 409.5,
+        "y": 720.5,
+        "w": 32,
+        "h": 27.6,
+        "title": "Razor Tool (C)",
+        "aria": "Razor Tool (C)",
+        "text": ""
+      },
+      {
+        "x": 409.5,
+        "y": 760.9,
+        "w": 32,
+        "h": 27.6,
+        "title": "Pen Tool (P)",
+        "aria": "Pen Tool (P)",
+        "text": ""
+      },
+      {
+        "x": 409.5,
+        "y": 792.5,
+        "w": 32,
+        "h": 27.6,
+        "title": "Rectangle Tool (R)",
+        "aria": "Rectangle Tool (R)",
+        "text": ""
+      },
+      {
+        "x": 409.5,
+        "y": 832.9,
+        "w": 32,
+        "h": 27.6,
+        "title": "Hand Tool (H)",
+        "aria": "Hand Tool (H)",
+        "text": ""
+      },
+      {
+        "x": 409.5,
+        "y": 864.4,
+        "w": 32,
+        "h": 27.6,
+        "title": "Text Tool (T)",
+        "aria": "Text Tool (T)",
+        "text": ""
+      },
+      {
+        "x": 458,
+        "y": 628.8,
+        "w": 38,
+        "h": 28,
+        "title": "Clear timeline",
+        "aria": "Clear timeline",
+        "text": ""
+      },
+      {
+        "x": 498,
+        "y": 628.8,
+        "w": 38,
+        "h": 28,
+        "title": "Delete selected clip (Del)",
+        "aria": "",
+        "text": "Delete"
+      },
+      {
+        "x": 538,
+        "y": 628.8,
+        "w": 38,
+        "h": 28,
+        "title": "Split at Playhead (S)",
+        "aria": "",
+        "text": "Split at Playhead"
+      },
+      {
+        "x": 578,
+        "y": 628.8,
+        "w": 38,
+        "h": 28,
+        "title": "Duplicate selected clip",
+        "aria": "",
+        "text": "Duplicate"
+      },
+      {
+        "x": 618,
+        "y": 628.8,
+        "w": 38,
+        "h": 28,
+        "title": "Generate Captions",
+        "aria": "Generate Captions",
+        "text": "Generate Captions"
+      },
+      {
+        "x": 765.6,
+        "y": 628.8,
+        "w": 28,
+        "h": 28,
+        "title": "Previous Frame (Left Arrow)",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 797.6,
+        "y": 628.8,
+        "w": 28,
+        "h": 28,
+        "title": "Play (Space)",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 829.6,
+        "y": 628.8,
+        "w": 28,
+        "h": 28,
+        "title": "Next Frame (Right Arrow)",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 868.6,
+        "y": 628.8,
+        "w": 28,
+        "h": 28,
+        "title": "Mark In (I) - set the work-area start to the current playhead",
+        "aria": "",
+        "text": "["
+      },
+      {
+        "x": 898.6,
+        "y": 628.8,
+        "w": 28,
+        "h": 28,
+        "title": "Mark Out (O) - set the work-area end to the current playhead",
+        "aria": "",
+        "text": "]"
+      },
+      {
+        "x": 1126.2,
+        "y": 630.8,
+        "w": 24,
+        "h": 24,
+        "title": "Zoom Out",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 1214.2,
+        "y": 630.8,
+        "w": 24,
+        "h": 24,
+        "title": "Zoom In",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 1242.2,
+        "y": 630.8,
+        "w": 24,
+        "h": 24,
+        "title": "Fit",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 448,
+        "y": 669.3,
+        "w": 22,
+        "h": 22,
+        "title": "Snap Enabled",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 474,
+        "y": 669.3,
+        "w": 22,
+        "h": 22,
+        "title": "Add Marker",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 543,
+        "y": 730.3,
+        "w": 16,
+        "h": 16,
+        "title": "Hide track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 561,
+        "y": 730.3,
+        "w": 16,
+        "h": 16,
+        "title": "Lock track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 543,
+        "y": 766.3,
+        "w": 16,
+        "h": 16,
+        "title": "Hide track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 561,
+        "y": 766.3,
+        "w": 16,
+        "h": 16,
+        "title": "Lock track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 543,
+        "y": 806.3,
+        "w": 16,
+        "h": 16,
+        "title": "Hide track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 561,
+        "y": 806.3,
+        "w": 16,
+        "h": 16,
+        "title": "Lock track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 543,
+        "y": 842.3,
+        "w": 16,
+        "h": 16,
+        "title": "Hide track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 561,
+        "y": 842.3,
+        "w": 16,
+        "h": 16,
+        "title": "Lock track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 543,
+        "y": 878.3,
+        "w": 16,
+        "h": 16,
+        "title": "Hide track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 561,
+        "y": 878.3,
+        "w": 16,
+        "h": 16,
+        "title": "Lock track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 543,
+        "y": 914.3,
+        "w": 16,
+        "h": 16,
+        "title": "Hide track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 561,
+        "y": 914.3,
+        "w": 16,
+        "h": 16,
+        "title": "Lock track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 543,
+        "y": 950.3,
+        "w": 16,
+        "h": 16,
+        "title": "Hide track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 561,
+        "y": 950.3,
+        "w": 16,
+        "h": 16,
+        "title": "Lock track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 510.8,
+        "y": 990.3,
+        "w": 16,
+        "h": 16,
+        "title": "Disable track audio",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 528.8,
+        "y": 990.3,
+        "w": 16,
+        "h": 16,
+        "title": "Lock track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 546.8,
+        "y": 989.5,
+        "w": 16,
+        "h": 17.5,
+        "title": "Solo track",
+        "aria": "",
+        "text": "S"
+      },
+      {
+        "x": 564.8,
+        "y": 989.5,
+        "w": 12.2,
+        "h": 17.5,
+        "title": "Mute track",
+        "aria": "",
+        "text": "M"
+      },
+      {
+        "x": 510.8,
+        "y": 1026.3,
+        "w": 16,
+        "h": 16,
+        "title": "Disable track audio",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 528.8,
+        "y": 1026.3,
+        "w": 16,
+        "h": 16,
+        "title": "Lock track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 546.8,
+        "y": 1025.5,
+        "w": 16,
+        "h": 17.5,
+        "title": "Solo track",
+        "aria": "",
+        "text": "S"
+      },
+      {
+        "x": 564.8,
+        "y": 1025.5,
+        "w": 12.2,
+        "h": 17.5,
+        "title": "Mute track",
+        "aria": "",
+        "text": "M"
+      },
+      {
+        "x": 510.8,
+        "y": 1062.3,
+        "w": 16,
+        "h": 16,
+        "title": "Disable track audio",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 528.8,
+        "y": 1062.3,
+        "w": 16,
+        "h": 16,
+        "title": "Lock track",
+        "aria": "",
+        "text": ""
+      },
+      {
+        "x": 546.8,
+        "y": 1061.5,
+        "w": 16,
+        "h": 17.5,
+        "title": "Solo track",
+        "aria": "",
+        "text": "S"
+      },
+      {
+        "x": 564.8,
+        "y": 1061.5,
+        "w": 12.2,
+        "h": 17.5,
+        "title": "Mute track",
+        "aria": "",
+        "text": "M"
+      }
+    ],
+    "clips": [],
+    "lanes": [
+      {
+        "x": 588,
+        "y": 723.8,
+        "w": 18000,
+        "h": 36,
+        "id": "trackT_0002"
+      },
+      {
+        "x": 588,
+        "y": 759.8,
+        "w": 18000,
+        "h": 36,
+        "id": "trackT_0001"
+      },
+      {
+        "x": 588,
+        "y": 799.8,
+        "w": 18000,
+        "h": 36,
+        "id": "trackV_0005"
+      },
+      {
+        "x": 588,
+        "y": 835.8,
+        "w": 18000,
+        "h": 36,
+        "id": "trackV_0004"
+      },
+      {
+        "x": 588,
+        "y": 871.8,
+        "w": 18000,
+        "h": 36,
+        "id": "trackV_0003"
+      },
+      {
+        "x": 588,
+        "y": 907.8,
+        "w": 18000,
+        "h": 36,
+        "id": "trackV_0002"
+      },
+      {
+        "x": 588,
+        "y": 943.8,
+        "w": 18000,
+        "h": 36,
+        "id": "trackV_0001"
+      },
+      {
+        "x": 588,
+        "y": 983.8,
+        "w": 18000,
+        "h": 36,
+        "id": "trackA_0001"
+      },
+      {
+        "x": 588,
+        "y": 1019.8,
+        "w": 18000,
+        "h": 36,
+        "id": "trackA_0002"
+      },
+      {
+        "x": 588,
+        "y": 1055.8,
+        "w": 18000,
+        "h": 36,
+        "id": "trackA_0003"
+      }
+    ],
+    "markers": 0,
+    "text": "[\n]\n00:00:10:00\n00:00:10:00\nT2\nT1\nV5\nV4\nV3\nV2\nV1\nA1\nS\nM\nA2\nS\nM\nA3\nS\nM\nshot_1_01.mp4\nshot_2_01.mp4\nshot_3_01.mp4\nshot_4_01.mp4\nshot_5_01.mp4\ndialogue_1_01.wav\ndialogue_2_01.wav\ndialogue_3_01.wav\nCaption 1\nTitle 1\ndialogue_1_02.wav\ndialogue_2_02.wav\ndialogue_3_02.wav\nCaption 2\nTitle 2\nshot_1_02.mp4\nshot_2_02.mp4\nshot_3_02.mp4\nshot_4_02.mp4\nshot_5_02.mp4\ndialogue_1_03.wav\ndialogue_2_03.wav\ndialogue_3_03.wav\nCaption 3\nTitle 3\nshot_1_03.mp4\nshot_2_03.mp4\nshot_3_03.mp4\nshot_4_03.mp4\nshot_5_03.mp4\ndial"
+  },
+  "snapshot": {
+    "ts": 2684.0999999046326,
+    "url": "http://127.0.0.1:3000/",
+    "domNodes": 2063,
+    "panels": {
+      "left-sidebar": {
+        "x": 0,
+        "y": 56,
+        "w": 396,
+        "h": 844,
+        "cls": "",
+        "flight": null
+      },
+      "sourceMonitor": {
+        "x": 0,
+        "y": 56,
+        "w": 396,
+        "h": 486.2,
+        "cls": "min-h-0",
+        "flight": null
+      },
+      "projectPanel": {
+        "x": 0,
+        "y": 558.2,
+        "w": 396,
+        "h": 337.8,
+        "cls": "min-h-0",
+        "flight": null
+      },
+      "center-area": {
+        "x": 404,
+        "y": 56,
+        "w": 871.2,
+        "h": 844,
+        "cls": "",
+        "flight": null
+      },
+      "center-top": {
+        "x": 404,
+        "y": 56,
+        "w": 871.2,
+        "h": 496.8,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "preview": {
+        "x": 404,
+        "y": 56,
+        "w": 604.2,
+        "h": 496.8,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "keyframePanel": {
+        "x": 1016.2,
+        "y": 56,
+        "w": 259,
+        "h": 496.8,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "timeline": {
+        "x": 404,
+        "y": 568.8,
+        "w": 871.2,
+        "h": 331.2,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "effect-controls": {
+        "x": 1283.2,
+        "y": 56,
+        "w": 316.8,
+        "h": 844,
+        "cls": "",
+        "flight": null
+      }
+    },
+    "tabs": [
+      {
+        "t": "Transitions",
+        "r": {
+          "x": 1022.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "true"
+      },
+      {
+        "t": "Keyframes",
+        "r": {
+          "x": 1105.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Curve",
+        "r": {
+          "x": 1188.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Effect Controls",
+        "r": {
+          "x": 1287.2,
+          "y": 59,
+          "w": 89.1,
+          "h": 29
+        },
+        "sel": "true"
+      },
+      {
+        "t": "Text",
+        "r": {
+          "x": 1376.3,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Subtitle",
+        "r": {
+          "x": 1449.5,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Recording",
+        "r": {
+          "x": 1522.8,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      }
+    ],
+    "videos": [],
+    "animations": [],
+    "state": {
+      "selection": [
+        "25cc28d2493742549f640"
+      ],
+      "playheadTime": 10000,
+      "clips": 270,
+      "tracks": 10,
+      "markers": 30
+    },
+    "longTasks": 0,
+    "longTaskTail": [],
+    "memoryMB": 33.1,
+    "panelText": "[\n]\n00:00:10:00\n00:00:10:00\nT2\nT1\nV5\nV4\nV3\nV2\nV1\nA1\nS\nM\nA2\nS\nM\nA3\nS\nM\nshot_1_01.mp4\nshot_2_01.mp4\nshot_3_01.mp4\nshot_4_01.mp4\nshot_5_01.mp4\ndialogue_1_01.wav\ndialogue_2_01.wav\ndialogue_3_01.wav\nCaption 1\nTitle 1\ndialogue_1_02.wav\ndialogue_2_02.wav\ndialogue_3_02.wav\nCaption 2\nTitle 2\nshot_1_02.mp4\nsh"
+  }
+}

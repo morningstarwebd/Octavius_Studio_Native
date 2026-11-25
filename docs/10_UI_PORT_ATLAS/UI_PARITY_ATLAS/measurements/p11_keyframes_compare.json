@@ -1,0 +1,42 @@
+{
+  "surface": "P11 keyframes + curve — logic-only adoption (chrome unchanged)",
+  "react_rect": [
+    1018,
+    95,
+    255,
+    460
+  ],
+  "gpui_rect": [
+    1238,
+    148,
+    301,
+    460
+  ],
+  "gpui_crop_resampled": true,
+  "alignment_note": "Reused R19 keyframes / R20 curve manual landmark match. GPUI capture is window-client at a different scale from the 1600x900 React export, so MAE is indicative only.",
+  "metrics": {
+    "keyframes": {
+      "source": "UI_PARITY_ATLAS/measurements/R19_keyframes_compare.json",
+      "mae_0_255": 6.416,
+      "indicative_pixel_parity_percent": 97.48,
+      "dominant_color_delta": 1.22
+    },
+    "curve": {
+      "source": "UI_PARITY_ATLAS/measurements/R20_curve_compare.json",
+      "mae_0_255": 10.3,
+      "indicative_pixel_parity_percent": 95.96,
+      "dominant_color_delta": 2.0
+    }
+  },
+  "classification": "Indicative triage only — NOT a <=1 px geometry proof; no new screenshot pair was captured for P11.",
+  "behaviour_change": "Header glyphs, motion rows, TIMELINE drawer and curve footer now dispatch or explicitly no-op through typed actions built from engine truth. No chrome, glyph, colour, string or fixed geometry changed.",
+  "reused_measurement": [
+    "UI_PARITY_ATLAS/measurements/R19_keyframes_compare.json",
+    "UI_PARITY_ATLAS/measurements/R20_curve_compare.json"
+  ],
+  "evidence": {
+    "blend": "captures/superimpose/R19_keyframes_blend.png, captures/superimpose/R20_curve_blend.png",
+    "diff": "captures/diffmaps/R19_keyframes_diff.png, captures/diffmaps/R20_curve_diff.png"
+  },
+  "registered_at": "2026-11-25"
+}

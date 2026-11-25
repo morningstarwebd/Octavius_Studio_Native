@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "description": "Minute-change detectors for the dual-bag comparison. Each detector compares the web bag against the native bag for the same scripted sequence.",
+  "rules": [
+    {
+      "id": "D01-state-hash-mismatch",
+      "name": "Any state hash differs after a commit point",
+      "severity": "critical",
+      "method": "For each commitLabel present in both bags, compare stateHash. Any mismatch is divergent.",
+      "acceptIf": "Hashes equal, or the commit point is explicitly excluded with a decision citation.",
+      "evidenceRequired": ["bagB_web", "bagB_native", "canonicalRule"]
+    },
+    {
+      "id": "D02-command-payload-drift",
+      "name": "Same command type but different payload",
+      "severity": "critical",
+      "method": "Align command events by (category=command, kind). Compare data objects field by field after id normalisation.",
+      "acceptIf": "Every field equal; empty ids are never emitted (a regression guard reddens on empty-id reintroduction).",
+      "evidenceRequired": ["bagA_web", "bagA_native"]
+    },
+    {
+      "id": "D03-extra-or-missing-command",
+      "name": "A command appears on one side only",
+      "severity": "critical",
+      "method": "Multiset diff of command kinds between bags; report side and payload.",
+      "acceptIf": "Command present on both, or classified as deferred-native-surface with citation."
+    },
+    {
+      "id": "D04-ordering-change",
+      "name": "Same commands in different order",
+      "severity": "high",
+      "method": "Compare the subsequence of command events after filtering transport mirrors.",
+      "acceptIf": "Order identical."
+    },
+    {
+      "id": "D05-silent-decline",
+      "name": "Engine declined a command but no error/notice event followed",
+      "severity": "critical",
+      "method": "For every reducer event with applied=false, require an error:decline or notice event within 3 events.",
+      "acceptIf": "A visible error event exists."
+    },
+    {
+      "id": "D06-revision-stall",
+      "name": "Mutation command did not advance revision",
+      "severity": "high",
+      "method": "For every applied edit-mutation command, require revisionAfter > revisionBefore unless it is an undo-excluded transport/view-only command.",
+      "acceptIf": "Revision advanced or the command is in the undo-exclusion allowlist."
+    },
+    {
+      "id": "D07-transport-authority-drift",
+      "name": "Playhead progression differs beyond one frame",
+      "severity": "high",
+      "method": "Compare playheadMs sequences at matching commit points; tolerate <= 1000/fps ms plus recorded seek-origin differences.",
+      "acceptIf": "Within tolerance or difference explained by a recorded native-authority seek."
+    },
+    {
+      "id": "D08-panel-visibility-drift",
+      "name": "A panel/drawer opened or closed differently",
+      "severity": "medium",
+      "method": "Diff panel:visibility events by panel id.",
+      "acceptIf": "Identical open/closed state at every scripted step."
+    },
+    {
+      "id": "D09-animation-signature",
+      "name": "Animation phase/duration changed",
+      "severity": "medium",
+      "method": "Compare animation events by (kind, trigger). GPUI approximations are expected to differ in representation.",
+      "acceptIf": "Same trigger and intent; representation difference cited as documented-approximation."
+    },
+    {
+      "id": "D10-input-to-command-latency",
+      "name": "Minute timing change in input→command path",
+      "severity": "low",
+      "method": "Compare tMonoMs delta from input event to resulting command event; flag if absolute difference exceeds 16ms or the ratio exceeds 2x.",
+      "acceptIf": "Within tolerance or the scheduling difference is recorded."
+    },
+    {
+      "id": "D11-z-order-change",
+      "name": "Overlay z ladder changed",
+      "severity": "medium",
+      "method": "Compare the recorded z index for each overlay at a given frame state.",
+      "acceptIf": "Same relative order; absolute value may differ only where documented."
+    },
+    {
+      "id": "D12-quirk-removal",
+      "name": "A documented quirk disappeared",
+      "severity": "high",
+      "method": "Assert each quirk is still present: 16px vertical seams, 8px horizontal seams, off-viewport Rotoscope rect, ~50 stubs, non-blob details.src, mediaAssets array, text:// and caption://.",
+      "acceptIf": "Every quirk still observable."
+    }
+  ],
+  "verdicts": {
+    "exact": "No detector fired.",
+    "semantic": "Only representation-level detectors fired and all are cited documented approximations.",
+    "divergent": "Any critical/high detector fired without citation."
+  },
+  "mutationRequirement": "Every detector must be mutation-checked: inject a synthetic divergence, confirm the detector fires (RED), restore, confirm it clears (GREEN). A detector that never fires is a defect."
+}

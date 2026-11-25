@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0.0",
+  "provenance": "Derived by reading source files; not produced by executing Python. Expected values must be re-verified against the Python 'no API key' path before P3 acceptance.",
+  "fixtures": {
+    "power_golden_13_lines": {
+      "source": "tests/test_power_detector.py::TestDetectNoLLM::test_every_line_gets_power",
+      "intensity": "medium",
+      "rule": "skip _FILLERS; trimmed lowercase rstrip(',.!?;:'); sort by length descending with stable index tie-break; len<4 -> effective_max 1; medium divisor 2",
+      "cases": [
+        { "words": ["chaar", "businesses,", "phir"], "expected_indices": [1] },
+        { "words": ["bhi", "account", "khaali,"], "expected_indices": [1] },
+        { "words": ["turnover", "hai,", "revenue"], "expected_indices": [0] },
+        { "words": ["hai,", "lekin", "shayad"], "expected_indices": [1] },
+        { "words": ["margin", "nahi", "hai,"], "expected_indices": [0] },
+        { "words": ["isliye", "numbers", "bade"], "expected_indices": [1] },
+        { "words": ["dikhate", "hain,", "par"], "expected_indices": [0] },
+        { "words": ["paisa", "nahi", "hota,"], "expected_indices": [0] },
+        { "words": ["aaj", "hi", "apna"], "expected_indices": [2] },
+        { "words": ["margin", "check", "karo,"], "expected_indices": [0] },
+        { "words": ["kaise", "karna", "hai,"], "expected_indices": [1] },
+        { "words": ["kya", "action", "main"], "expected_indices": [1] },
+        { "words": ["hai,", "dekh", "lo"], "expected_indices": [1] }
+      ],
+      "assertion": "every segment has at least one is_power=true word"
+    },
+    "heuristic_unit_cases": {
+      "source": "tests/test_power_detector.py::TestHeuristicPick",
+      "cases": [
+        { "words": ["the", "margin", "is", "good"], "max_count": 1, "expected_indices": [1] },
+        { "words": ["margin", "revenue", "is"], "max_count": 1, "expected_indices": [1] },
+        { "words": ["margin", "revenue", "profit", "is"], "max_count": 2, "expected_count": 2 },
+        { "words": ["the", "a", "is", "basically"], "max_count": 1, "expected_indices": [3] },
+        { "words": [], "max_count": 1, "expected_indices": [0] }
+      ]
+    },
+    "sample_segment": {
+      "description": "Shape of the Segment/Word data handed to the editor caption-layer adapter (no SRT/VTT).",
+      "segment": {
+        "text": "Hello world how are you",
+        "start": 0.0,
+        "end": 2.5,
+        "words": [
+          { "word": "Hello", "start": 0.0, "end": 0.4, "score": 0.92, "is_power": false },
+          { "word": "world", "start": 0.45, "end": 0.85, "score": 0.88, "is_power": true },
+          { "word": "how", "start": 1.0, "end": 1.3, "score": 0.91, "is_power": false },
+          { "word": "are", "start": 1.35, "end": 1.55, "score": 0.87, "is_power": false },
+          { "word": "you", "start": 1.6, "end": 2.0, "score": 0.93, "is_power": true }
+        ]
+      }
+    },
+    "adaptive_threshold_cases": [
+      { "snr_db": 20.0, "speech_rate": 2.5, "expected": { "dual_score": 0.8, "align_avg": 0.65 } },
+      { "snr_db": 8.0, "speech_rate": 2.5, "expected": { "dual_score": 0.75, "align_avg": 0.6 } },
+      { "snr_db": 20.0, "speech_rate": 4.0, "expected": { "dual_score": 0.8, "align_avg": 0.62 } },
+      { "snr_db": 0.0, "speech_rate": 9.0, "expected": { "dual_score": 0.75, "align_avg": 0.57 } }
+    ],
+    "chunk_boundary_cases": [
+      { "duration_s": 75, "mode": "normal", "expected": [[0, 30], [28, 58], [56, 75]] },
+      { "duration_s": 40, "mode": "strict", "expected": [[0, 15], [12, 27], [24, 39], [36, 40]] },
+      { "duration_s": 5, "mode": "normal", "expected": [[0, 5]] },
+      { "duration_s": 0, "mode": "normal", "expected": [] }
+    ],
+    "audio_contract": {
+      "format": "PCM WAV, 16 kHz, mono, 16-bit",
+      "supplied_by": "editor adapter from timeline audio",
+      "notes": "No video input; no ffmpeg; crate rejects unsupported formats with INVALID_AUDIO"
+    }
+  }
+}

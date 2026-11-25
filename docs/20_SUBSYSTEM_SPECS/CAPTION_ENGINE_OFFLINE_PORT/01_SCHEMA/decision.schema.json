@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://octavius.local/schemas/caption-port/decision.schema.json",
+  "title": "Architecture Decision Record",
+  "type": "object",
+  "required": ["schema_version", "decisions"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "status", "decision", "rationale", "consequence"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[DO]-[0-9]{2}$" },
+          "title": { "type": "string" },
+          "status": { "type": "string", "enum": ["locked", "open", "superseded"] },
+          "decision": { "type": "string" },
+          "rationale": { "type": "string" },
+          "consequence": { "type": "string" },
+          "owner": { "type": "string" },
+          "needed_by": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

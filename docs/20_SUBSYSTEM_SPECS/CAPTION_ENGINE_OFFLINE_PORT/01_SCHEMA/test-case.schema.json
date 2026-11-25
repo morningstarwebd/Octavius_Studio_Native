@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://octavius.local/schemas/caption-port/test-case.schema.json",
+  "title": "Conversion Test Case",
+  "description": "Unit, contract, integration, E2E or parity test to be implemented.",
+  "type": "object",
+  "required": ["schema_version", "tests"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "tests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "level", "target_module", "assertion", "source_test"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^T-[0-9]{3}$" },
+          "name": { "type": "string" },
+          "level": { "type": "string", "enum": ["unit", "contract", "integration", "e2e", "parity"] },
+          "target_module": { "type": "string" },
+          "assertion": { "type": "string" },
+          "fixture": { "type": "string", "description": "Fixture id or inline data reference" },
+          "source_test": { "type": "string", "description": "Python test name or 'new'" },
+          "negative": { "type": "boolean", "default": false },
+          "phase": { "type": "string", "enum": ["P0", "P1", "P2", "P3", "P4"] }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

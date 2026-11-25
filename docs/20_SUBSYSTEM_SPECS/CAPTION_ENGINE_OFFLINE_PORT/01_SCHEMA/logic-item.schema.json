@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://octavius.local/schemas/caption-port/logic-item.schema.json",
+  "title": "Logic Preservation Item",
+  "description": "One atomic behavior that must survive the port. This is the 'never miss any logic' ledger.",
+  "type": "object",
+  "required": ["schema_version", "items"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "items": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/logicItem" }
+    }
+  },
+  "$defs": {
+    "logicItem": {
+      "type": "object",
+      "required": ["id", "source_file", "symbol", "category", "behavior", "decision", "target_module", "test_ids"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^L-[0-9]{3}$" },
+        "source_file": { "type": "string" },
+        "line_hint": { "type": "string", "description": "Line number or range in the source file" },
+        "symbol": { "type": "string", "description": "Function / constant / branch name" },
+        "category": {
+          "type": "string",
+          "enum": ["orchestration", "media", "inference", "text", "scoring", "alignment", "power", "render", "config", "observability", "transport", "bug_compat"]
+        },
+        "behavior": { "type": "string", "description": "Exact observable behavior to preserve" },
+        "parameters": { "type": "object", "description": "Key constants/defaults involved" },
+        "decision": { "type": "string", "enum": ["port", "replace", "drop", "preserve-fragment", "fix-behind-flag"] },
+        "target_module": { "type": "string" },
+        "test_ids": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^T-[0-9]{3}$" }
+        },
+        "parity_required": { "type": "boolean", "default": true },
+        "notes": { "type": "string" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

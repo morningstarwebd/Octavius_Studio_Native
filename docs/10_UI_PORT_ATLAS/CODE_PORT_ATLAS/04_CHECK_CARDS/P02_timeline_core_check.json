@@ -1,0 +1,58 @@
+{
+  "element_id": "P02",
+  "name": "Timeline core — selection-driven edit commands",
+  "class": "Wrong model — commands dispatched with empty ids, so the actions are no-ops",
+  "checked_at": "2026-11-24",
+  "react_source": [
+    "apps/editor-ui/src/features/editor/timeline/timeline.tsx",
+    "apps/editor-ui/src/features/editor/timeline/header.tsx",
+    "apps/editor-ui/src/features/editor/timeline/timeline-clip-interactions.ts",
+    "apps/editor-ui/src/features/editor/editing-toolbar.tsx"
+  ],
+  "built_export_evidence": {
+    "capture": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/react/S202_timeline_core_dataset.png",
+    "measurements": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/measurements/S202_timeline_core_dataset.json"
+  },
+  "measured_rect": {
+    "panel": { "x": 404, "y": 568.8, "w": 871.2, "h": 331.2 },
+    "lanes": [
+      { "x": 588, "y": 723.8, "w": 1000, "h": 36 },
+      { "x": 588, "y": 763.8, "w": 1000, "h": 36 },
+      { "x": 588, "y": 803.8, "w": 1000, "h": 36 }
+    ],
+    "toolbar_titles": [
+      "Upload Media", "Text", "Videos", "Captions", "Images", "Audio", "Snapshot",
+      "Volume 100% · Click for slider · Double-click to mute", "Waveform", "Keyframes"
+    ],
+    "quick_bar_titles": [
+      "Clear timeline", "Delete selected clip (Del)", "Split at Playhead (S)",
+      "Duplicate selected clip", "Generate Captions", "Previous Frame (Left Arrow)",
+      "Play (Space)", "Next Frame (Right Arrow)",
+      "Mark In (I) - set the work-area start to the current playhead",
+      "Mark Out (O) - set the work-area end to the current playhead", "Zoom Out", "Zoom In", "Fit"
+    ]
+  },
+  "control_model": {
+    "selection": "engine ui.selection: Vec<String>; exactly one id is required for Split/Clone, at least one for Delete",
+    "delete": "DELETE_CLIP with the actual selected clip ids (linked group expansion is engine-owned)",
+    "split": "SPLIT_CLIP with clipId = first selected clip and splitTimeMs = current playhead; strictly interior guard lives in the reducer",
+    "clone": "CLONE_CLIP with clipId = first selected clip",
+    "clear": "CLEAR_ALL (unconditional)",
+    "clip_click": "SET_SELECTION with the clicked clip id (already real in GPUI)"
+  },
+  "gpui_current": {
+    "source": "apps/native-gpui/src/timeline_view.rs",
+    "bar-1": "DeleteClip { clipIds: Vec::new() } — always declined",
+    "bar-2": "SplitClip { clipId: String::new(), splitTimeMs: playhead_ms } — always declined",
+    "bar-3": "CloneClip { clipId: String::new() } — always declined",
+    "bar-4": "SetSelection { clipIds: Vec::new() } — clears selection instead of generating captions (documented stub)"
+  },
+  "source_citations": [
+    "timeline/header.tsx: doActiveDelete -> deleteClips(selection); doActiveSplit -> guardedSplitClip(state.clips, clipId, getCurrentTime()); doClone -> cloneClip(clipId)",
+    "engine/clips.rs::split_clip rejects splitTimeMs <= display.from || >= display.to",
+    "reducer/clips.rs::delete_clips_linked expands link groups and cascades keyframes/transitions"
+  ],
+  "classification": "Wrong model: the buttons exist but target no clip, so they cannot mutate the project.",
+  "native_only": "Rendered preview frames, waveforms and real media decode remain Deferred.",
+  "quirk_to_preserve": "Generate Captions stays a stub (no-op with notice in React); disabled/stub toolbar entries stay present."
+}

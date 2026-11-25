@@ -1,0 +1,29 @@
+{
+  "element_id": "P15",
+  "name": "Chrome motion — expansion / FLIP / genie approximations",
+  "class": "Documented approximation — GPUI 0.2.2 has no FLIP, backdrop-blur or clip-path primitive; only exact expansion geometry and an instant state swap are possible",
+  "checked_at": "2026-11-26",
+  "react_source": [
+    "apps/editor-ui/src/features/editor/panels/panel-animation-layer.tsx",
+    "apps/editor-ui/src/features/editor/layout/use-panel-fullscreen-animation.ts",
+    "apps/editor-ui/src/features/editor/panels/genie-animation.ts"
+  ],
+  "rust_truth": [
+    "apps/native-gpui/src/ui/expansion_model.rs",
+    "apps/native-gpui/src/geometry.rs:32-39",
+    "apps/native-gpui/src/shell.rs:152-282 (expandable, expanded_overlay)"
+  ],
+  "dataset": {
+    "measurements": [
+      "UI_PARITY_ATLAS/measurements/R12_motion_compare.json",
+      "UI_PARITY_ATLAS/measurements/R21_expand_compare.json",
+      "UI_PARITY_ATLAS/measurements/S012_expand_timeline.json"
+    ]
+  },
+  "react_contract": {
+    "geometry": "EXPAND_MAX_W 800, timeline 1440, side margins 56/32, max height 700, vertical margin 120, navbar gap 12",
+    "motion": "FLIP transform, backdrop-blur and clip-path genie transition"
+  },
+  "native_decision": "Preserve the exact expansion geometry and state machine; swap the panel into the overlay instantly with a scrim. FLIP/blur/clip-path are documented approximations, never claimed as implemented animation.",
+  "preserve": "Double-click expansion, close button, scrim and measured overlay rects."
+}

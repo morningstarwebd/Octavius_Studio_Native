@@ -350,7 +350,7 @@ pub fn param_capability(effect_kind: &str, param: &str) -> ParamCap {
             // a pitch-shifter, and the mailbox has no jump+crossfade class
             // for distance params yet. Structural until the jump class lands
             // (the fallback-swap machinery is the future carrier — see
-            // row `delay.timeMs` in docs/system_INFO/audio/AUDIO_PARAM_CLASSIFICATION.md).
+            // row `delay.timeMs` in docs/40_ARCHITECTURE_SURVEYS/system_INFO/audio/AUDIO_PARAM_CLASSIFICATION.md).
             "feedbackPct" | "wetPct" | "dryPct" | "mixPct" | "lowCutHz" | "highCutHz" => {
                 ParamCap::Continuous
             }

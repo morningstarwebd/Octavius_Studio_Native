@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://octavius.local/schemas/caption-port/plan-graph.schema.json",
+  "title": "Machine-readable conversion plan graph",
+  "description": "Pre-visualization of work packages, their dependencies and gates.",
+  "type": "object",
+  "required": ["schema_version", "nodes", "edges", "gates"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "phase", "kind", "target_modules"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^WP-[0-9]{2}$" },
+          "label": { "type": "string" },
+          "phase": { "type": "string", "enum": ["P0", "P1", "P2", "P3", "P4"] },
+          "kind": { "type": "string", "enum": ["foundation", "port", "engine", "integration", "release"] },
+          "target_modules": { "type": "array", "items": { "type": "string" } },
+          "exit_gate": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "type"],
+        "properties": {
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "type": { "type": "string", "enum": ["depends-on", "produces", "verifies"] }
+        },
+        "additionalProperties": false
+      }
+    },
+    "gates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "criterion"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^G-[0-9]{2}$" },
+          "criterion": { "type": "string" },
+          "evidence": { "type": "string" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,115 @@
+P07 Source monitor — verbatim verification tails
+Commands run from D:\Octavius_Studio_Native; captured with PowerShell *> (stdout+stderr).
+
+=== BASELINE (post-implementation, before mutations) ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+test result: ok. 131 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+=== MUTATION A: timecode rollover `frame % fps` -> `frame` (EXPECT RED) ===
+failures:
+    ui::source_monitor_model::tests::frame_timecode_follows_react_padding_and_rollover
+    ui::source_monitor_model::tests::timecodes_and_counter_are_frame_derived
+
+test result: FAILED. 129 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== RESTORED A (GREEN) ===
+test result: ok. 131 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+=== MUTATION B: `out <= source_in` guard disabled (EXPECT RED) ===
+failures:
+    ui::source_monitor_model::tests::react_guard_strings_are_exact
+
+test result: FAILED. 130 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== RESTORED B (GREEN) ===
+test result: ok. 131 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+=== MUTATION C: `src.starts_with("blob:")` guard removed (EXPECT RED) ===
+failures:
+    ui::source_monitor::tests::blob_and_multi_selection_keep_empty_state
+
+test result: FAILED. 130 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== RESTORED C (GREEN) ===
+test result: ok. 131 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+=== MUTATION D: video-only extraction guard disabled (EXPECT RED) ===
+failures:
+    ui::source_monitor_model::tests::react_guard_strings_are_exact
+
+test result: FAILED. 130 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== RESTORED D (GREEN) ===
+test result: ok. 131 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+=== MUTATION E: audio insertion mapped to "video" (EXPECT RED) ===
+failures:
+    ui::source_monitor_model::tests::drop_intent_uses_react_range_and_no_target
+
+test result: FAILED. 130 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== RESTORED E (GREEN) ===
+test result: ok. 131 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+=== POST-AUDIT GUARD REFINEMENT ===
+React's audio button accepts video OR audio sources (source-control-panel.tsx:882); only the
+video button is video-only (:896). The guard was narrowed to `InsertKind::Video`, a regression
+test added, and the guard mutation-checked again against the refined code:
+
+=== MUTATION D2: refined video-only guard disabled (EXPECT RED) ===
+---- ui::source_monitor_model::tests::audio_source_can_insert_audio_only stdout ----
+failures:
+    ui::source_monitor_model::tests::audio_source_can_insert_audio_only
+    ui::source_monitor_model::tests::react_guard_strings_are_exact
+test result: FAILED. 130 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+=== RESTORED D2 (GREEN) ===
+test result: ok. 132 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+=== INDEPENDENT AUDIT: FAILED — 7 findings (3 high, 4 medium/low) ===
+Remediated before sign-off:
+- HIGH: `duration_ms` carried the window length, so `commit_external_drop` clamped Out and
+  silently dropped source frames. Now carries the full source duration; engine contract test added.
+- HIGH: marks were dispatched as global timeline marks. Now component-local source marks on
+  `InteractivePanel`, matching React's local media state.
+- MEDIUM: mute toggled project master volume. Now panel-local only, with a distinct muted glyph.
+- MEDIUM: audio insert accepted image/adjustment/colormatte sources. Now gated by `can_insert`.
+- MEDIUM: frames were absolute source time. Now zero-based from the media start.
+- MEDIUM: tests asserted the buggy duration and never called the engine. Fixed and added
+  `engine_keeps_the_full_requested_source_range` through `commit_external_drop`.
+- LOW: mute glyph identical in both states. Now `◖` / `◗`.
+
+=== MUTATION F: full source duration replaced by window length (EXPECT RED) ===
+test result: FAILED. 132 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+=== RESTORED F (GREEN) ===
+test result: ok. 134 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+=== MUTATION G: audio type gate removed (EXPECT RED) ===
+test result: FAILED. 133 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+=== RESTORED G (GREEN) ===
+test result: ok. 134 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+=== MUTATION H: absolute frames restored (EXPECT RED) ===
+test result: FAILED. 133 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+=== RESTORED H (GREEN) ===
+test result: ok. 134 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+=== FINAL FULL SUITE GATE ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+test result: ok. 133 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+=== FINAL BUILD GATE ===
+cargo build --manifest-path apps/native-gpui/Cargo.toml
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 32.26s
+
+Line counts: source_monitor_model.rs 243, source_monitor_model_tests.rs 168, source_monitor.rs 296 (all <=320).

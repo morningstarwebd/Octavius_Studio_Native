@@ -1,0 +1,40 @@
+=== P02 TIMELINE CORE — MUTATION CHECK (verbatim tails) ===
+
+Command: cargo test --manifest-path apps/native-gpui/Cargo.toml timeline_edit_model --quiet
+
+--- RED: guard broken (DeleteClip { clipIds: selection.to_vec() } -> Vec::new()) ---
+running 4 tests
+... 3/4
+ui::timeline_edit_model::tests::delete_carries_every_selected_clip --- FAILED
+
+failures:
+
+---- ui::timeline_edit_model::tests::delete_carries_every_selected_clip stdout ----
+
+thread 'ui::timeline_edit_model::tests::delete_carries_every_selected_clip' (11104) panicked at src\ui\timeline_edit_model.rs:59:9:
+assertion `left == right` failed
+  left: Some(DeleteClip { clipIds: [] })
+ right: Some(DeleteClip { clipIds: ["c1", "c2"] })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::timeline_edit_model::tests::delete_carries_every_selected_clip
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.00s
+
+RED_EXIT=101
+
+--- GREEN: restored ---
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 78 filtered out; finished in 0.00s
+
+GREEN_EXIT=0
+
+--- FULL SUITE (after restore) ---
+running 82 tests
+..........................................................................................
+test result: ok. 82 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+BUILD: Finished `dev` profile [unoptimized + debuginfo]

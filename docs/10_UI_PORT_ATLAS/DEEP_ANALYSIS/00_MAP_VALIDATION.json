@@ -1,0 +1,118 @@
+﻿{
+    "checkedAt":  "2026-11-24T20:28:30.543Z",
+    "maps":  [
+                 {
+                     "file":  "02_REACT_FRONTEND_MAP\\animation-map.json",
+                     "entries":  12,
+                     "issues":  [
+
+                                ],
+                     "verdict":  "PASS"
+                 },
+                 {
+                     "file":  "02_REACT_FRONTEND_MAP\\backend-bridge-map.json",
+                     "entries":  24,
+                     "issues":  [
+
+                                ],
+                     "verdict":  "PASS"
+                 },
+                 {
+                     "file":  "02_REACT_FRONTEND_MAP\\component-registry.json",
+                     "entries":  1279,
+                     "issues":  [
+
+                                ],
+                     "verdict":  "PASS"
+                 },
+                 {
+                     "file":  "02_REACT_FRONTEND_MAP\\element-geometry.json",
+                     "entries":  17,
+                     "issues":  [
+
+                                ],
+                     "verdict":  "PASS"
+                 },
+                 {
+                     "file":  "02_REACT_FRONTEND_MAP\\interaction-map.json",
+                     "entries":  21,
+                     "issues":  [
+
+                                ],
+                     "verdict":  "PASS"
+                 },
+                 {
+                     "file":  "02_REACT_FRONTEND_MAP\\state-ownership.json",
+                     "entries":  20,
+                     "issues":  [
+
+                                ],
+                     "verdict":  "PASS"
+                 },
+                 {
+                     "file":  "03_GPUI_FRONTEND_MAP\\component-inventory.json",
+                     "entries":  25,
+                     "issues":  [
+
+                                ],
+                     "verdict":  "PASS"
+                 },
+                 {
+                     "file":  "03_GPUI_FRONTEND_MAP\\dispatch-sites.json",
+                     "entries":  24,
+                     "issues":  [
+
+                                ],
+                     "verdict":  "PASS"
+                 },
+                 {
+                     "file":  "03_GPUI_FRONTEND_MAP\\stub-inventory.json",
+                     "entries":  18,
+                     "issues":  [
+
+                                ],
+                     "verdict":  "PASS"
+                 },
+                 {
+                     "file":  "03_GPUI_FRONTEND_MAP\\verify-state-map.json",
+                     "entries":  25,
+                     "issues":  [
+
+                                ],
+                     "verdict":  "PASS"
+                 },
+                 {
+                     "file":  "04_SUPERIMPOSITION\\compare-matrix.json",
+                     "entries":  12,
+                     "issues":  [
+
+                                ],
+                     "verdict":  "PASS"
+                 },
+                 {
+                     "file":  "04_SUPERIMPOSITION\\gap-register.json",
+                     "entries":  19,
+                     "issues":  [
+
+                                ],
+                     "verdict":  "PASS"
+                 },
+                 {
+                     "file":  "07_CAPTION_ENGINE_SYSTEM_LINK\\caption-system-map.json",
+                     "entries":  23,
+                     "issues":  [
+
+                                ],
+                     "verdict":  "PASS"
+                 },
+                 {
+                     "file":  "07_CAPTION_ENGINE_SYSTEM_LINK\\system-linkage.json",
+                     "entries":  8,
+                     "issues":  [
+
+                                ],
+                     "verdict":  "PASS"
+                 }
+             ],
+    "verdict":  "PASS"
+}

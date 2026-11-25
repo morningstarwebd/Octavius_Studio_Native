@@ -1,0 +1,31 @@
+{
+  "element_id": "P09",
+  "name": "Navbar + menu actions + shortcuts",
+  "class": "Partial — Undo/Redo, Window panel toggles, Agent X, Export and workspace pills are real; the eight other top-level menu labels and the shortcuts dialog are static",
+  "checked_at": "2026-11-26",
+  "react_source": [
+    "apps/editor-ui/src/features/editor/menu-bar.tsx:1-120 (menu headers, dropdown contract, hover/click open)",
+    "apps/editor-ui/src/features/editor/navbar.tsx (branding/history/workspace pills)",
+    "apps/editor-ui/src/features/editor/hooks/use-shortcuts.ts",
+    "apps/editor-ui/src/features/editor/layout/keyboard-shortcuts-dialog.tsx"
+  ],
+  "rust_truth": [
+    "apps/native-gpui/src/ui/navbar.rs (314 lines; 4 constant/order tests, Undo/Redo wired)",
+    "apps/native-gpui/src/shell.rs overlays :1115-1424 (window menu, export popover, static shortcuts dialog)",
+    "rust/engine/crates/octavius-core/src/commands.rs (Undo/Redo, CopySelection, PasteAtPlayhead, CutSelection, ClearAll, DeleteClip, SplitClip, SetTool, SetViewTimeline, SetLayout, SetExportState)"
+  ],
+  "measurements": [
+    "UI_PARITY_ATLAS/measurements/navbar_compare.json",
+    "UI_PARITY_ATLAS/measurements/R02_navbar_compare.json",
+    "UI_PARITY_ATLAS/measurements/R03_menu_compare.json",
+    "UI_PARITY_ATLAS/measurements/R04_menu_compare.json",
+    "UI_PARITY_ATLAS/measurements/R06_shortcuts_compare.json"
+  ],
+  "react_contract": {
+    "headers": ["File", "Edit", "Clip", "Sequence", "Markers", "Graphics & Titles", "View", "Window", "Help"],
+    "behaviour": "click or hover opens a dropdown; unavailable rows are greyed with a tooltip; rows dispatch typed engine commands or open dialogs",
+    "shortcuts": "useShortcut bindings for undo/redo, split, delete, copy/paste, play/pause, frame stepping and tool selection"
+  },
+  "native_decision": "GPUI's top-level menu headers must keep their exact neutral labels and geometry. Wire the command-backed rows through EngineBridge; keep the ~50 documented React stubs disabled. Any dropdown body without a GPUI primitive is a documented approximation/Deferred, not a silent no-op.",
+  "status_note": "Blocked on shell.rs write scope while P10 context-menu work is in progress; implementation to follow P10 completion."
+}

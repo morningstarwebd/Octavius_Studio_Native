@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://octavius.local/schemas/caption-port/target-module.schema.json",
+  "title": "Target Rust Module",
+  "description": "Planned module of the octavius-captions crate with responsibility and boundary.",
+  "type": "object",
+  "required": ["schema_version", "crate", "modules"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "crate": {
+      "type": "object",
+      "required": ["name", "path", "kind"],
+      "properties": {
+        "name": { "type": "string", "const": "octavius-captions" },
+        "path": { "type": "string" },
+        "kind": { "type": "string", "const": "lib" },
+        "max_lines_per_file": { "type": "integer", "const": 320 }
+      }
+    },
+    "modules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "path", "responsibility", "depends_on", "owns"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^M-[0-9]{2}$" },
+          "path": { "type": "string" },
+          "responsibility": { "type": "string" },
+          "depends_on": { "type": "array", "items": { "type": "string" } },
+          "owns": { "type": "array", "items": { "type": "string" }, "description": "Data properties this module owns (repo rule: one owner per property)" },
+          "public_api": { "type": "array", "items": { "type": "string" } },
+          "phase": { "type": "string", "enum": ["P0", "P1", "P2", "P3", "P4"] },
+          "notes": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://octavius.local/schemas/caption-port/power-word-rules.schema.json",
+  "title": "Power Word Rules (data-driven, mirrors caption_engine/config.py)",
+  "type": "object",
+  "required": ["schema_version", "source", "priority_weights", "categories", "fillers", "intensity", "short_segment_threshold"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "source": { "type": "string", "const": "caption_engine/config.py + caption_engine/power_detector.py" },
+    "priority_weights": {
+      "type": "object",
+      "required": ["number", "contrast", "problem", "adjective", "cta_verb", "business_noun", "urgency", "other"],
+      "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 100 }
+    },
+    "categories": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["en", "hi", "hinglish"],
+        "properties": {
+          "en": { "type": "array", "items": { "type": "string" } },
+          "hi": { "type": "array", "items": { "type": "string" } },
+          "hinglish": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "fillers": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+    "intensity": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["max_per_segment", "divisor"],
+        "properties": {
+          "max_per_segment": { "type": "integer", "minimum": 1 },
+          "divisor": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "short_segment_threshold": { "type": "integer", "const": 4 },
+    "number_detection": {
+      "type": "object",
+      "properties": {
+        "pattern": { "type": "string" },
+        "notes": { "type": "string" }
+      }
+    }
+  }
+}

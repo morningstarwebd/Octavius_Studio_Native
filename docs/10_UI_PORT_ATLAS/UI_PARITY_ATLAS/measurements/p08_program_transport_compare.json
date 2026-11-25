@@ -1,0 +1,20 @@
+{
+  "surface": "P08 program monitor transport — logic-only adoption",
+  "react_rect": [410, 82, 570, 340],
+  "gpui_rect": [506, 110, 730, 380],
+  "gpui_crop_resampled": true,
+  "alignment_note": "manual landmark match; GPUI client capture 1539x844 vs React 1600x900, so MAE is indicative only",
+  "metrics": {
+    "mae_0_255": 17.513,
+    "indicative_pixel_parity_percent": 93.13,
+    "dominant_color_delta": 17.61
+  },
+  "classification": "Indicative triage only — NOT a <=1 px geometry proof",
+  "behaviour_change": "Click-to-seek, frame-snapped stepping, engine-derived clip volume/mute and audible-target redirection added. No chrome, glyph, colour or fixed geometry changed; the progress fill remains the pre-P08 120px approximation.",
+  "prior_measurement": "UI_PARITY_ATLAS/measurements/program_content_compare.json",
+  "evidence": {
+    "blend": "captures/superimpose/program_content_blend.png",
+    "diff": "captures/diffmaps/program_content_diff.png"
+  },
+  "registered_at": "2026-11-26"
+}

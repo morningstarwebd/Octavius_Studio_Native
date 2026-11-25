@@ -1,0 +1,54 @@
+P13 Screen recording UI — verbatim verification tails
+Commands run from D:\Octavius_Studio_Native; captured with PowerShell *> (stdout+stderr).
+
+=== BASELINE ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+test result: ok. 140 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+=== MUTATION A: section_label always returns SECTIONS[0] (EXPECT RED) ===
+failures:
+    ui::recording_tab_model::tests::every_section_can_be_the_active_header
+test result: FAILED. 140 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+=== RESTORED A (GREEN) ===
+test result: ok. 141 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+=== INDEPENDENT AUDIT: FAILED — verification did not protect the render wiring ===
+The pure helper tests stayed green when the header/highlight/click call sites were reverted to the
+hardcoded Scene state. Added source-level structural guards that read the actual renderer via
+`include_str!` and assert `.child(active)`, `is_selected(index, selected)`, the presence of
+`.on_click(cx.listener`, and the absence of `.child(SECTIONS[0].0)` / `index == 0`.
+
+=== MUTATION B: header reverted to hardcoded SECTIONS[0].0 (EXPECT RED) ===
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 148 filtered out; finished in 0.00s
+=== RESTORED B (GREEN) ===
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 148 filtered out; finished in 0.00s
+
+=== MUTATION C: highlight reverted to index == 0 (EXPECT RED) ===
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 148 filtered out; finished in 0.00s
+=== RESTORED C (GREEN) ===
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 148 filtered out; finished in 0.00s
+
+=== FINAL FULL SUITE GATE ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+test result: ok. 151 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+=== SECOND AUDIT: FAILED — two unguarded wiring points ===
+1. `let active = SECTIONS[0].0;` kept every guard green while the header stayed Scene.
+2. `this.recording_section = 0;` in panels.rs made all tools inert while every guard stayed green.
+Both paths are now guarded: `section_label(selected)` in the header expression and
+`this.recording_section = index;` in the host callback (via `include_str!("panels.rs")`).
+
+=== MUTATION D: header expression hardcoded to SECTIONS[0].0 (EXPECT RED) ===
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 153 filtered out; finished in 0.00s
+=== RESTORED D (GREEN) ===
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 153 filtered out; finished in 0.00s
+
+=== MUTATION E: host callback writes recording_section = 0 (EXPECT RED) ===
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 153 filtered out; finished in 0.00s
+=== RESTORED E (GREEN) ===
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 153 filtered out; finished in 0.00s
+
+=== INDEPENDENT RE-AUDIT ===
+PASS — both previously unguarded wiring points are now guarded and live.
+
+Line counts: recording_tab.rs 118, recording_tab_model.rs 85 (both <=320).

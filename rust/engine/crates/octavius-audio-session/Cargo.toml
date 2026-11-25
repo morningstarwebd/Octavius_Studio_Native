@@ -1,6 +1,6 @@
 # Octavius own code, licensed MIT.
 # Gate 2 — canonical audio-session ownership layer. Not a playback engine, not a DSP home,
-# not a second project format. See docs/audio/session-architecture/*.md at the repository root.
+# not a second project format. See docs/20_SUBSYSTEM_SPECS/audio/session-architecture/*.md at the repository root.
 
 [package]
 name = "octavius-audio-session"

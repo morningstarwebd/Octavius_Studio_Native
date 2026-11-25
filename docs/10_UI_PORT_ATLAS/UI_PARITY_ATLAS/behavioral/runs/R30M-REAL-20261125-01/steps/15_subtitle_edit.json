@@ -1,0 +1,198 @@
+{
+  "no": "15",
+  "id": "subtitle_edit",
+  "at": "2026-11-25T09:08:04.079Z",
+  "durationMs": 315,
+  "result": {
+    "found": false,
+    "count": 0,
+    "before": null,
+    "after": null,
+    "state": {
+      "selection": [
+        "25cc28d2493742549f640"
+      ],
+      "playheadTime": 10000,
+      "clips": 270,
+      "tracks": 10,
+      "markers": 30
+    }
+  },
+  "snapshot": {
+    "ts": 16043,
+    "url": "http://127.0.0.1:3000/",
+    "domNodes": 2097,
+    "panels": {
+      "left-sidebar": {
+        "x": 0,
+        "y": 56,
+        "w": 396,
+        "h": 844,
+        "cls": "",
+        "flight": null
+      },
+      "sourceMonitor": {
+        "x": 0,
+        "y": 56,
+        "w": 396,
+        "h": 486.2,
+        "cls": "min-h-0",
+        "flight": null
+      },
+      "projectPanel": {
+        "x": 0,
+        "y": 558.2,
+        "w": 396,
+        "h": 337.8,
+        "cls": "min-h-0",
+        "flight": null
+      },
+      "center-area": {
+        "x": 404,
+        "y": 56,
+        "w": 871.2,
+        "h": 844,
+        "cls": "",
+        "flight": null
+      },
+      "center-top": {
+        "x": 404,
+        "y": 56,
+        "w": 871.2,
+        "h": 496.8,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "preview": {
+        "x": 404,
+        "y": 56,
+        "w": 604.2,
+        "h": 496.8,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "keyframePanel": {
+        "x": 1016.2,
+        "y": 56,
+        "w": 259,
+        "h": 496.8,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "timeline": {
+        "x": 404,
+        "y": 568.8,
+        "w": 871.2,
+        "h": 331.2,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "effect-controls": {
+        "x": 1283.2,
+        "y": 56,
+        "w": 316.8,
+        "h": 844,
+        "cls": "",
+        "flight": null
+      }
+    },
+    "tabs": [
+      {
+        "t": "Transitions",
+        "r": {
+          "x": 1022.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Keyframes",
+        "r": {
+          "x": 1105.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Curve",
+        "r": {
+          "x": 1188.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "true"
+      },
+      {
+        "t": "Effect Controls",
+        "r": {
+          "x": 1287.2,
+          "y": 59,
+          "w": 89.1,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Text",
+        "r": {
+          "x": 1376.3,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Subtitle",
+        "r": {
+          "x": 1449.5,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Recording",
+        "r": {
+          "x": 1522.8,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "true"
+      }
+    ],
+    "videos": [],
+    "animations": [],
+    "state": {
+      "selection": [
+        "25cc28d2493742549f640"
+      ],
+      "playheadTime": 10000,
+      "clips": 270,
+      "tracks": 10,
+      "markers": 30
+    },
+    "longTasks": 2,
+    "longTaskTail": [
+      {
+        "start": 13009.5,
+        "duration": 54,
+        "name": "self"
+      },
+      {
+        "start": 13068.9,
+        "duration": 71,
+        "name": "self"
+      }
+    ],
+    "memoryMB": 25.4,
+    "panelText": "[\n]\n00:00:10:00\n00:00:10:00\nT2\nT1\nV5\nV4\nV3\nV2\nV1\nA1\nS\nM\nA2\nS\nM\nA3\nS\nM\nshot_1_01.mp4\nshot_2_01.mp4\nshot_3_01.mp4\nshot_4_01.mp4\nshot_5_01.mp4\ndialogue_1_01.wav\ndialogue_2_01.wav\ndialogue_3_01.wav\nCaption 1\nTitle 1\ndialogue_1_02.wav\ndialogue_2_02.wav\ndialogue_3_02.wav\nCaption 2\nTitle 2\nshot_1_02.mp4\nsh"
+  }
+}

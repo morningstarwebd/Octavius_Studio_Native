@@ -1,0 +1,63 @@
+P08 Program monitor transport — verbatim verification tails
+Commands run from D:\Octavius_Studio_Native; captured with PowerShell *> (stdout+stderr).
+
+=== BASELINE (before code) ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+test result: ok. 133 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+=== MUTATION A: natural-end duration replaced by 10s fallback (EXPECT RED) ===
+failures:
+    ui::program_transport_model::tests::duration_resolution_follows_react_precedence
+test result: FAILED. 139 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+=== RESTORED A (GREEN) ===
+test result: ok. 140 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+=== MUTATION B: frame-snapping replaced by rounded seconds (EXPECT RED) ===
+FIRST ATTEMPT WAS VACUOUS GREEN (140 passed) — the original test used an exact
+1000ms boundary where both formulas agree. A discriminating 1500ms case was added:
+---- ui::program_transport_model::tests::seek_and_step_are_frame_exact stdout ----
+failures:
+    ui::program_transport_model::tests::seek_and_step_are_frame_exact
+test result: FAILED. 139 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+=== RESTORED B (GREEN) ===
+test result: ok. 140 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+=== MUTATION C: extracted-audio companion redirect disabled (EXPECT RED) ===
+failures:
+    ui::program_transport_model::tests::extraction_muted_video_redirects_to_audio_companion
+test result: FAILED. 139 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+=== RESTORED C (GREEN) ===
+test result: ok. 140 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+=== MUTATION D: volume wrap at 200 removed (EXPECT RED) ===
+failures:
+    ui::program_transport_model::tests::volume_is_clamped_and_wraps_like_react
+test result: FAILED. 139 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+=== RESTORED D (GREEN) ===
+test result: ok. 140 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+=== FINAL FULL SUITE GATE ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+test result: ok. 140 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+=== FINAL BUILD GATE ===
+cargo build --manifest-path apps/native-gpui/Cargo.toml
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 40.23s
+
+Line counts: transport.rs 275, program_transport_model.rs 222 (both <=320).
+
+=== INDEPENDENT AUDIT: FAILED — 3 findings, all remediated ===
+1. HIGH: `last_nonzero_volume` was a click-only cache; external volume changes and no-op clicks left
+   it stale, so unmute silently wrote the wrong percent. Now `remembered_volume(current, previous)`
+   refreshes it from engine truth on every render; `apply_volume` no longer mutates it.
+2. MEDIUM: click-to-seek divided window coordinates by a fixed 120px, leaving ~92% of the track as a
+   dead zone that always sought to the end. Replaced with 50 full-width flex segments (2% quantisation).
+3. LOW: the volume bar was a +20 wrap stepper, not React's absolute 0-200 slider. Replaced with 40
+   absolute segments via `volume_from_ratio` (5-unit quantisation).
+
+=== POST-AUDIT VERIFICATION ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+test result: ok. 151 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+Independent re-audit verdict: PASS (no remaining findings). Line counts after remediation:
+transport.rs 304, program_transport_model.rs 237 (both <=320).

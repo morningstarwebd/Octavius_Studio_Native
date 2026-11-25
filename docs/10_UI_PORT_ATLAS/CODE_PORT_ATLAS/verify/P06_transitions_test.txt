@@ -1,0 +1,108 @@
+﻿P06 Transitions + chips — verbatim verification tails (post-audit remediation)
+Commands run from D:\Octavius_Studio_Native; captured with PowerShell *> (stdout+stderr).
+
+=== BASELINE (before code) ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+test result: ok. 109 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+cargo build --manifest-path apps/native-gpui/Cargo.toml
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.03s
+
+=== MUTATION 1: ApplyTransition.outgoingClipId = String::new() (EXPECT RED) ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml transition_patch
+---- ui::transition_patch::tests::apply_plan_uses_real_ids_and_a_caller_owned_id stdout ----
+
+thread 'ui::transition_patch::tests::apply_plan_uses_real_ids_and_a_caller_owned_id' (6532) panicked at src\ui\transition_patch_tests.rs:25:5:
+assertion `left == right` failed
+  left: String("")
+ right: String("clip-video-interview-1")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::transition_patch::tests::apply_plan_uses_real_ids_and_a_caller_owned_id
+    ui::transition_patch::tests::typed_patch_mutates_the_authoritative_store
+
+test result: FAILED. 7 passed; 2 failed; 0 ignored; 0 measured; 112 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== MUTATION 2: transitionId = None (EXPECT RED) ===
+  left: Null
+ right: String("tr-clip-video-interview-1-clip-video-broll-2-cross_dissolve-BETWEEN")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::transition_patch::tests::apply_plan_uses_real_ids_and_a_caller_owned_id
+    ui::transition_patch::tests::typed_patch_mutates_the_authoritative_store
+
+test result: FAILED. 7 passed; 2 failed; 0 ignored; 0 measured; 112 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== MUTATION 3: chip center alignment = cut (EXPECT RED) ===
+ right: (475.0, 50.0, 21.6)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::transition_patch::tests::chip_geometry_matches_react_alignment_rules
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 112 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== AUDIT MUTATION 1: donor id used as hostKind (EXPECT RED) ===
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::transition_catalog::tests::every_available_catalogue_row_has_a_host_kind
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 123 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== AUDIT MUTATION 2: delete only first transition (EXPECT RED) ===
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::transition_patch::tests::delete_removes_every_selected_transition_and_keeps_clip_ids_separate
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 113 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== AUDIT MUTATION 3: visual-neighbour guard disabled (EXPECT RED) ===
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::transition_patch::tests::non_visual_neighbour_is_declined_before_dispatch
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 113 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== AUDIT MUTATION 4: params always {} (EXPECT RED; first attempt was VACUOUS GREEN and the guard was rebuilt) ===
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 113 filtered out; finished in 0.01s
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::transition_patch::tests::typed_default_params_follow_the_host_kind
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 123 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== FINAL FULL SUITE GATE ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+test result: ok. 124 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+=== FINAL BUILD GATE ===
+cargo build --manifest-path apps/native-gpui/Cargo.toml
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 49.48s

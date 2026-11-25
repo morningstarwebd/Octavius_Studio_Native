@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0.0",
+  "description": "Source dependency -> target decision. Used to prove no runtime dependency is accidentally retained.",
+  "dependencies": [
+    { "source": "numpy", "source_use": "quality_estimator, aligner", "target": "ndarray", "status": "replaced", "notes": "numeric arrays" },
+    { "source": "torch", "source_use": "aligner, alignment_models, dual_scorer", "target": "none", "status": "removed", "notes": "C++ engines own inference" },
+    { "source": "torchaudio", "source_use": "alignment", "target": "none", "status": "removed" },
+    { "source": "whisperx", "source_use": "aligner", "target": "whisper-rs (whisper.cpp)", "status": "replaced" },
+    { "source": "faster-whisper", "source_use": "transitive/unused", "target": "whisper-rs", "status": "replaced" },
+    { "source": "groq", "source_use": "transcriber, llm_judge, power_detector", "target": "llama-cpp-rs for refinement only", "status": "replaced", "notes": "power words become deterministic" },
+    { "source": "sentence-transformers", "source_use": "dual_scorer", "target": "keyword Jaccard (default)", "status": "replaced", "notes": "explicit ScoringMode, no silent fallback" },
+    { "source": "pyspellchecker", "source_use": "lm_check", "target": "dictionary + edit distance (O-04)", "status": "open" },
+    { "source": "librosa", "source_use": "quality_estimator, aligner", "target": "rustfft + ndarray", "status": "replaced" },
+    { "source": "soundfile", "source_use": "audio decode", "target": "hound / symphonia (feature)", "status": "replaced" },
+    { "source": "langdetect", "source_use": "declared, unused", "target": "none", "status": "removed" },
+    { "source": "pydub", "source_use": "audio.py chunking", "target": "in-memory sample slicing", "status": "replaced", "notes": "no ffmpeg, D-12" },
+    { "source": "fastapi", "source_use": "backend", "target": "none", "status": "removed", "notes": "D-02" },
+    { "source": "uvicorn", "source_use": "backend", "target": "none", "status": "removed" },
+    { "source": "aiosqlite", "source_use": "backend", "target": "none", "status": "removed" },
+    { "source": "python-multipart", "source_use": "backend upload", "target": "none", "status": "removed" },
+    { "source": "aiofiles", "source_use": "backend upload", "target": "none", "status": "removed" },
+    { "source": "python-dotenv", "source_use": "backend config", "target": "typed PipelineConfig", "status": "replaced" },
+    { "source": "websockets", "source_use": "backend progress", "target": "typed Progress callback", "status": "replaced" },
+    { "source": "ffmpeg", "source_use": "audio extraction + subtitle burn-in", "target": "none in core crate", "status": "removed", "notes": "D-11/D-12; editor owns export and media conversion" },
+    { "source": "Node.js / Next.js frontend", "source_use": "UI", "target": "none", "status": "removed", "notes": "editor UI replaces it" }
+  ],
+  "new_dependencies": [
+    { "crate": "whisper-rs", "why": "C whisper.cpp binding; offline transcription + word timestamps" },
+    { "crate": "llama-cpp-rs", "why": "C llama.cpp binding; offline LLM refinement" },
+    { "crate": "hound", "why": "pure-Rust PCM WAV decode; no external binary" },
+    { "crate": "symphonia", "why": "optional feature for compressed audio formats", "optional": true },
+    { "crate": "rustfft", "why": "STFT for audio quality metrics" },
+    { "crate": "ndarray", "why": "numeric buffers" },
+    { "crate": "regex", "why": "filler removal, normalization, number detection" },
+    { "crate": "serde / serde_json", "why": "typed data and config" },
+    { "crate": "thiserror / anyhow", "why": "domain errors" },
+    { "crate": "tracing", "why": "structured observability" },
+    { "crate": "reqwest or ureq", "why": "one-time model download only" },
+    { "crate": "sha2", "why": "model integrity verification" }
+  ]
+}

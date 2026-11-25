@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0.0",
+  "crate": {
+    "name": "octavius-captions",
+    "path": "rust/engine/crates/octavius-captions",
+    "kind": "lib",
+    "max_lines_per_file": 320
+  },
+  "modules": [
+    { "id": "M-01", "path": "src/types.rs", "responsibility": "Chunk, Word, Segment, TimedText, PipelineResult, PipelineOptions", "depends_on": [], "owns": ["Word.is_power? no - see M-18", "Segment text/start/end", "Word text/start/end/score"], "public_api": ["Word", "Segment", "PipelineResult"], "phase": "P0" },
+    { "id": "M-02", "path": "src/config.rs", "responsibility": "typed PipelineConfig with defaults and version", "depends_on": ["M-01"], "owns": ["all thresholds and constants"], "public_api": ["PipelineConfig::default()"], "phase": "P0" },
+    { "id": "M-03", "path": "src/pipeline.rs", "responsibility": "orchestrator, 16-step flow minus DROPPED steps", "depends_on": ["M-01", "M-02", "M-04", "M-05", "M-06", "M-07", "M-13", "M-14", "M-18", "M-21"], "owns": ["progress sequence", "pipeline ordering"], "public_api": ["run_pipeline"], "phase": "P3" },
+    { "id": "M-04", "path": "src/audio.rs", "responsibility": "PCM WAV decode, in-memory overlapping chunks, fade", "depends_on": ["M-01"], "owns": ["Chunk.samples", "Chunk.start_time/end_time"], "public_api": ["decode_wav", "overlap_chunk", "apply_fade"], "phase": "P1" },
+    { "id": "M-05", "path": "src/quality.rs", "responsibility": "SNR, speech rate, RMS; adaptive thresholds", "depends_on": ["M-01", "M-02"], "owns": ["AudioMetrics", "AdaptiveThresholds"], "public_api": ["measure_audio_quality", "adaptive_thresholds"], "phase": "P1" },
+    { "id": "M-06", "path": "src/transcription.rs", "responsibility": "whisper.cpp wrapper, transcription with retry", "depends_on": ["M-01", "M-20", "M-22"], "owns": ["raw transcript text"], "public_api": ["transcribe_chunk"], "phase": "P2" },
+    { "id": "M-07", "path": "src/alignment/engine.rs", "responsibility": "whisper.cpp word timestamps -> Segments", "depends_on": ["M-01", "M-20", "M-22"], "owns": ["Word.start/end/score"], "public_api": ["align_text"], "phase": "P2" },
+    { "id": "M-08", "path": "src/alignment/drift.rs", "responsibility": "minimum gap clamp", "depends_on": ["M-01", "M-02"], "owns": ["adjusted word timestamps"], "public_api": ["clamp_alignment_drift"], "phase": "P1" },
+    { "id": "M-09", "path": "src/alignment/validate.rs", "responsibility": "alignment quality validation", "depends_on": ["M-01", "M-02"], "owns": ["validation verdict"], "public_api": ["validate_alignment"], "phase": "P1" },
+    { "id": "M-10", "path": "src/language.rs", "responsibility": "Unicode-block language detection", "depends_on": [], "owns": ["Language"], "public_api": ["detect_language", "detect_language_majority"], "phase": "P1" },
+    { "id": "M-11", "path": "src/text/filler.rs", "responsibility": "filler removal", "depends_on": [], "owns": ["cleaned text"], "public_api": ["remove_fillers"], "phase": "P1" },
+    { "id": "M-12", "path": "src/text/normalize.rs", "responsibility": "numeral and text normalization", "depends_on": [], "owns": ["normalized text"], "public_api": ["normalize_for_scoring"], "phase": "P1" },
+    { "id": "M-13", "path": "src/text/sentences.rs", "responsibility": "punctuation + max-word sentence split", "depends_on": ["M-02"], "owns": ["sentence list"], "public_api": ["split_sentences_v2"], "phase": "P1" },
+    { "id": "M-14", "path": "src/text/merge.rs", "responsibility": "order-safe merge with overlap dedup", "depends_on": ["M-01", "M-02"], "owns": ["merged text and timed segments"], "public_api": ["merge_chunks"], "phase": "P1" },
+    { "id": "M-15", "path": "src/text/hallucination.rs", "responsibility": "word-count diff and repeated n-gram checks", "depends_on": ["M-02"], "owns": ["hallucination verdict"], "public_api": ["word_count_diff_check", "repeat_ngram_check"], "phase": "P1" },
+    { "id": "M-16", "path": "src/scoring/lm_check.rs", "responsibility": "spellcheck/ratio pre-check", "depends_on": [], "owns": ["lm score"], "public_api": ["lightweight_lm_check"], "phase": "P2" },
+    { "id": "M-17", "path": "src/scoring/dual.rs", "responsibility": "explicit keyword-only / optional embedding scoring", "depends_on": ["M-02", "M-12"], "owns": ["dual score"], "public_api": ["compute_dual_score"], "phase": "P2" },
+    { "id": "M-18", "path": "src/scoring/confidence.rs", "responsibility": "language-aware confidence threshold with compat flag", "depends_on": ["M-02", "M-10"], "owns": ["confidence threshold"], "public_api": ["determine_confidence_threshold"], "phase": "P2" },
+    { "id": "M-19", "path": "src/power/detect.rs", "responsibility": "deterministic power-word selection + guarantee", "depends_on": ["M-01", "M-02"], "owns": ["Word.is_power"], "public_api": ["detect_power_words"], "phase": "P2" },
+    { "id": "M-20", "path": "src/llm/refine.rs", "responsibility": "llama.cpp refinement + exact prompts", "depends_on": ["M-01", "M-21", "M-22"], "owns": ["refined text"], "public_api": ["refine_transcript"], "phase": "P2" },
+    { "id": "M-21", "path": "src/models/manager.rs", "responsibility": "model manifest, download, SHA-256 verify, local import, profile selection", "depends_on": ["M-01", "M-24"], "owns": ["installed model paths and state"], "public_api": ["ensure_installed", "import_local", "list_installed"], "phase": "P3" },
+    { "id": "M-22", "path": "src/util/retry.rs", "responsibility": "injectable exponential backoff", "depends_on": [], "owns": ["retry delays"], "public_api": ["retry_with_backoff"], "phase": "P0" },
+    { "id": "M-23", "path": "src/observability.rs", "responsibility": "typed metrics, tracing, optional JSONL", "depends_on": ["M-01", "M-02"], "owns": ["PipelineMetrics"], "public_api": ["PipelineLogger"], "phase": "P4" },
+    { "id": "M-24", "path": "src/error.rs", "responsibility": "CaptionError taxonomy, fail-closed conversions", "depends_on": [], "owns": ["error codes"], "public_api": ["CaptionError"], "phase": "P0" },
+    { "id": "M-25", "path": "src/lib.rs", "responsibility": "public crate API and module wiring", "depends_on": ["M-01", "M-03", "M-21", "M-24"], "owns": ["public API surface"], "public_api": ["run_pipeline", "CaptionOptions"], "phase": "P3" },
+    { "id": "M-26", "path": "adapter (editor side)", "responsibility": "map PipelineResult.segments to caption-layer data on the timeline; NOT part of core crate", "depends_on": ["M-25"], "owns": ["caption layer placement"], "public_api": ["apply_captions_to_timeline"], "phase": "P4", "notes": "No SRT/VTT, no export; D-11" },
+    { "id": "M-27", "path": "src/cache.rs", "responsibility": "optional unused-source cache", "depends_on": ["M-01"], "owns": ["cached results"], "public_api": ["ContentCache"], "phase": "P4", "notes": "Feature flag off by default (O-02)" }
+  ]
+}

@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "octavius://deep-analysis/analysis.schema.json",
+  "title": "Octavius editor map schema",
+  "description": "Canonical JSON contract for every map produced in docs/10_UI_PORT_ATLAS/DEEP_ANALYSIS. Each map file declares schemaVersion and entries that conform to one of the defined entry types.",
+  "schemaVersion": 1,
+  "type": "object",
+  "required": ["schemaVersion", "mapId", "generatedAt", "sourceOfTruth", "entries"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "mapId": { "type": "string", "description": "Stable id, e.g. react.component-registry" },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "sourceOfTruth": {
+      "type": "object",
+      "required": ["appearance", "behaviour", "correctness"],
+      "properties": {
+        "appearance": { "type": "string", "default": "apps/editor-ui/out built export" },
+        "behaviour": { "type": "string", "default": "apps/editor-ui/src/** TypeScript source" },
+        "correctness": { "type": "string", "default": "cargo test green + engine reducer" }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "description": "Read coverage for this map",
+      "properties": {
+        "filesTotal": { "type": "integer" },
+        "filesFullyRead": { "type": "integer" },
+        "filesSampled": { "type": "integer" },
+        "filesNotRead": { "type": "integer" },
+        "note": { "type": "string" }
+      }
+    },
+    "entries": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/mapEntry" }
+    }
+  },
+  "$defs": {
+    "evidenceRef": {
+      "type": "object",
+      "required": ["kind", "path"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["source", "measurement", "capture", "test", "decision", "doc"]
+        },
+        "path": { "type": "string", "description": "Repo-relative path" },
+        "detail": { "type": "string", "description": "Line, rect, or note that pins the claim" }
+      }
+    },
+    "rect": {
+      "type": "object",
+      "required": ["x", "y", "w", "h"],
+      "properties": {
+        "x": { "type": "number" }, "y": { "type": "number" },
+        "w": { "type": "number" }, "h": { "type": "number" },
+        "viewport": { "type": "string", "example": "1600x900@1" },
+        "z": { "type": ["integer", "string"] }
+      }
+    },
+    "timing": {
+      "type": "object",
+      "properties": {
+        "durationMs": { "type": "number" },
+        "easing": { "type": "string" },
+        "trigger": { "type": "string" }
+      }
+    },
+    "mapEntry": {
+      "type": "object",
+      "required": ["id", "kind", "name", "evidence"],
+      "properties": {
+        "id": { "type": "string", "description": "Stable unique id" },
+        "kind": {
+          "type": "string",
+          "enum": ["component", "element", "drawer", "panel", "interaction", "animation", "stateOwner", "bridgeCommand", "stub", "gap", "comparison", "detectionRule"]
+        },
+        "name": { "type": "string" },
+        "subsystem": { "type": "string" },
+        "file": { "type": "string", "description": "Primary source file" },
+        "role": { "type": "string", "description": "What it does, in evidence-backed terms" },
+        "rect": { "$ref": "#/$defs/rect" },
+        "children": { "type": "array", "items": { "type": "string" }, "description": "Ids of child entries" },
+        "interactions": { "type": "array", "items": { "type": "string" }, "description": "Ids of interaction entries" },
+        "animations": { "type": "array", "items": { "type": "string" }, "description": "Ids of animation entries" },
+        "stateOwner": { "type": "string" },
+        "backendCommands": { "type": "array", "items": { "type": "string" } },
+        "timing": { "$ref": "#/$defs/timing" },
+        "inferred": { "type": "boolean", "default": false, "description": "true only when not directly observed" },
+        "status": {
+          "type": "string",
+          "enum": ["present", "stub", "missing", "deferred", "approximation", "unknown"]
+        },
+        "notes": { "type": "string" },
+        "evidence": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/evidenceRef" },
+          "minItems": 1
+        }
+      }
+    }
+  }
+}

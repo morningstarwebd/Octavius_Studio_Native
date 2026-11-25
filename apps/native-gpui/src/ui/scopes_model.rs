@@ -17,6 +17,23 @@ pub const SCOPE_CARDS: [(&str, &str); 4] = [
 pub const GRID_GAP_PX: f32 = 6.0;
 pub const GRID_PAD_PX: f32 = 6.0;
 
+/// 2x2 card size inside the measured React scope window (`R27_scopes_compare.json`).
+pub fn card_size(window_width: f32, window_height: f32) -> (f32, f32) {
+    (
+        (window_width - GRID_PAD_PX * 2.0 - GRID_GAP_PX) / 2.0,
+        (window_height - GRID_PAD_PX * 2.0 - GRID_GAP_PX) / 2.0,
+    )
+}
+
+pub fn card_origin(index: usize, card_width: f32, card_height: f32) -> (f32, f32) {
+    let column = index % 2;
+    let row = index / 2;
+    (
+        GRID_PAD_PX + column as f32 * (card_width + GRID_GAP_PX),
+        GRID_PAD_PX + row as f32 * (card_height + GRID_GAP_PX),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -40,5 +57,15 @@ mod tests {
         );
         assert_eq!(GRID_GAP_PX, 6.0);
         assert_eq!(GRID_PAD_PX, 6.0);
+    }
+
+    #[test]
+    fn two_by_two_grid_matches_measured_window() {
+        let (width, height) = card_size(600.0, 500.0);
+        assert_eq!((width, height), (291.0, 241.0));
+        assert_eq!(card_origin(0, width, height), (6.0, 6.0));
+        assert_eq!(card_origin(1, width, height), (303.0, 6.0));
+        assert_eq!(card_origin(2, width, height), (6.0, 253.0));
+        assert_eq!(card_origin(3, width, height), (303.0, 253.0));
     }
 }

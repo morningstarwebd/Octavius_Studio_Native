@@ -129,6 +129,32 @@ impl TimelineView {
         self.dispatch(EditorCommand::SetPlayhead { timeMs: ms.max(0.0) }, cx);
     }
 
+    fn selected_clip_ids(&self, cx: &Context<Self>) -> Vec<String> {
+        self.bridge.read(cx).project_snapshot().ui.selection.clone()
+    }
+
+    fn delete_selection(&mut self, cx: &mut Context<Self>) {
+        let selection = self.selected_clip_ids(cx);
+        let project = self.bridge.read(cx).project_snapshot();
+        for command in crate::ui::timeline_transitions::delete_commands(&project, &selection) { self.dispatch(command, cx); }
+    }
+
+    fn split_selection(&mut self, playhead_ms: f64, cx: &mut Context<Self>) {
+        use crate::ui::timeline_edit_model::{edit_command, TimelineEditAction};
+        let selection = self.selected_clip_ids(cx);
+        if let Some(command) = edit_command(TimelineEditAction::Split, &selection, playhead_ms) {
+            self.dispatch(command, cx);
+        }
+    }
+
+    fn clone_selection(&mut self, cx: &mut Context<Self>) {
+        use crate::ui::timeline_edit_model::{edit_command, TimelineEditAction};
+        let selection = self.selected_clip_ids(cx);
+        if let Some(command) = edit_command(TimelineEditAction::Clone, &selection, 0.0) {
+            self.dispatch(command, cx);
+        }
+    }
+
     fn tool_button(
         &self,
         index: usize,
@@ -169,6 +195,41 @@ impl TimelineView {
                 this.dispatch(EditorCommand::SetTool { tool }, cx);
                 cx.notify();
             }))
+    }
+
+    /// Selection-driven toolbar button. The command is built at click time
+    /// from authoritative engine state, never from empty placeholder ids.
+    fn bar_button_action(
+        &self,
+        index: usize,
+        glyph: &'static str,
+        primary: bool,
+        action: impl Fn(&mut Self, &mut Context<Self>) + Copy + 'static,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .id(SharedString::from(format!("bar-{}", BAR_IDS[index])))
+            .w(px(28.0))
+            .h(px(28.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.0))
+            .bg(if primary {
+                design_tokens::primary()
+            } else {
+                design_tokens::input()
+            })
+            .border_1()
+            .border_color(design_tokens::border())
+            .text_size(px(12.0))
+            .text_color(if primary {
+                design_tokens::background()
+            } else {
+                design_tokens::muted_foreground()
+            })
+            .child(glyph)
+            .on_click(cx.listener(move |this, _event, _window, cx| action(this, cx)))
     }
 
     fn bar_button(
@@ -219,9 +280,9 @@ impl TimelineView {
             .border_b_1()
             .border_color(design_tokens::border())
             .child(self.bar_button(0, "⊗", "Clear", false, EditorCommand::ClearAll, cx))
-            .child(self.bar_button(1, "🗑", "Delete", false, EditorCommand::DeleteClip { clipIds: Vec::new() }, cx))
-            .child(self.bar_button(2, "✂", "Split", false, EditorCommand::SplitClip { clipId: String::new(), splitTimeMs: playhead_ms }, cx))
-            .child(self.bar_button(3, "⧉", "Duplicate", false, EditorCommand::CloneClip { clipId: String::new() }, cx))
+            .child(self.bar_button_action(1, "🗑", false, |this, cx| this.delete_selection(cx), cx))
+            .child(self.bar_button_action(2, "✂", false, move |this, cx| this.split_selection(playhead_ms, cx), cx))
+            .child(self.bar_button_action(3, "⧉", false, |this, cx| this.clone_selection(cx), cx))
             .child(self.bar_button(4, "CC", "Generate Captions", false, EditorCommand::SetSelection { clipIds: Vec::new() }, cx))
             .child(div().w(px(8.0)))
             .child(
@@ -545,7 +606,9 @@ impl TimelineView {
             }
         }
 
-        lane
+        lane.children(crate::ui::timeline_transitions::render_chips(
+            project, &track.id, pps, TRACK_HEIGHT, &self.bridge, cx,
+        ))
     }
 
 }

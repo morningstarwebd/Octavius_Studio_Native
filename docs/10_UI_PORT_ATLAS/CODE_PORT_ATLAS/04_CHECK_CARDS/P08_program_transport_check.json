@@ -1,0 +1,33 @@
+{
+  "element_id": "P08",
+  "name": "Program monitor transport — click-to-seek, frame stepping, volume",
+  "class": "Incomplete wiring — the transport chrome exists but the progress bar is not a seek control and volume/mute are stubbed or master-only",
+  "checked_at": "2026-11-26",
+  "react_source": [
+    "apps/editor-ui/src/features/editor/scene/preview-transport.tsx:73-357",
+    "apps/editor-ui/src/features/editor/engine/commands.ts (setPlayhead, setPlaying, setVolume)",
+    "apps/editor-ui/src/features/editor/engine/selectors.ts (selectDuration, selectNaturalEndMs, selectFps, selectAudibleVolumeTargets)"
+  ],
+  "rust_truth": [
+    "rust/engine/crates/octavius-core/src/commands.rs (EditorCommand variants)",
+    "apps/native-gpui/src/bridge.rs (EngineBridge dispatch and project_snapshot)"
+  ],
+  "dataset": {
+    "react_capture": "UI_PARITY_ATLAS/captures/react/S001_base.png",
+    "measurements": "UI_PARITY_ATLAS/measurements/S001_base.json",
+    "gpui_baseline": "UI_PARITY_ATLAS/captures/gpui/G000_base_1600x900.png"
+  },
+  "react_contract": {
+    "duration": "naturalEndMs > 0 ? naturalEndMs : duration > 0 ? duration : 10000",
+    "fps": "safeFps = fps > 0 ? fps : 30",
+    "seek": "pointer down/move on the 2px track: norm = clamp((clientX - rect.left)/rect.width, 0, 1); target = norm * totalMs; SetPlayhead(target). Native transport driver and native audio driver are Deferred in GPUI.",
+    "step": "frame = round((playheadMs/1000)*safeFps); next = max(0, frame + dir); SetPlayhead((next/safeFps)*1000) — frame-snapped, not a raw +/- step",
+    "volume": "selectAudibleVolumeTargets -> SetVolume(id, clamp(round(v), 0, 200)) for every target; empty target set displays 100",
+    "mute": "toggle between 0 and the last non-zero volume (remembered, not hardcoded 100)",
+    "timecode": "formatTimecode(playheadMs, safeFps) / formatTimecode(totalMs, safeFps), tabular 12px",
+    "chrome": "2px progress track, 6px playhead with 2px dark ring, step/play/step cluster, mute + 56px slider, timecode, display-mode/quality/guides/scale cluster"
+  },
+  "native_decision": "Use the authoritative engine snapshot for duration/fps/playhead and clip details.volume; no UI-owned playhead. Display-mode/guides/quality/scale controls keep their existing stub entry points (documented Deferred surfaces).",
+  "preserve": "Existing preview transport chrome and geometry must not change; this is a logic-only adoption.",
+  "deferred": "Native transport driver, native audio sink seek, real preview frames, screen capture."
+}

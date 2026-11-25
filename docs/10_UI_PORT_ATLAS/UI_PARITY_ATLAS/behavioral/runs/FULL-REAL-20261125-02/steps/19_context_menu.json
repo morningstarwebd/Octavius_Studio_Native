@@ -1,0 +1,411 @@
+{
+  "no": "19",
+  "id": "context_menu",
+  "at": "2026-11-25T09:27:45.337Z",
+  "durationMs": 656,
+  "result": {
+    "clip": {
+      "r": {
+        "x": 588,
+        "y": 759.8,
+        "w": 600,
+        "h": 35
+      },
+      "idx": 9,
+      "count": 330,
+      "style": "left: 0px; width: 600px; height: 35px; top: 36px; opacity: 1; border-radius: 3px; border-width: 1.5px; border-style: solid; border-color: rgba(230, 230, 236, 0.85); overflow: hidden; z-index: 5; box-shadow: rgba(255, 255, 255, 0.14) 0px 1px 0px inset; transition: opacity 0.15s, box-shadow 0.15s;"
+    },
+    "items": [],
+    "leafItems": [
+      {
+        "text": "Delete",
+        "r": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+        }
+      },
+      {
+        "text": "Duplicate",
+        "r": {
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+        }
+      },
+      {
+        "text": "Cut",
+        "r": {
+          "x": 661,
+          "y": 271,
+          "w": 20.2,
+          "h": 16
+        }
+      },
+      {
+        "text": "Copy",
+        "r": {
+          "x": 661,
+          "y": 295,
+          "w": 30.3,
+          "h": 16
+        }
+      },
+      {
+        "text": "Paste",
+        "r": {
+          "x": 661,
+          "y": 319,
+          "w": 32.7,
+          "h": 16
+        }
+      },
+      {
+        "text": "Ripple Delete",
+        "r": {
+          "x": 661,
+          "y": 424,
+          "w": 76.4,
+          "h": 16
+        }
+      },
+      {
+        "text": "Ungroup",
+        "r": {
+          "x": 661,
+          "y": 619,
+          "w": 50.2,
+          "h": 16
+        }
+      },
+      {
+        "text": "Select Track Clips",
+        "r": {
+          "x": 661,
+          "y": 652,
+          "w": 104.4,
+          "h": 16
+        }
+      },
+      {
+        "text": "Add Track...",
+        "r": {
+          "x": 661,
+          "y": 676,
+          "w": 69.5,
+          "h": 16
+        }
+      },
+      {
+        "text": "Synchronize",
+        "r": {
+          "x": 641,
+          "y": 709,
+          "w": 71.8,
+          "h": 16
+        }
+      },
+      {
+        "text": "Merge Clips...",
+        "r": {
+          "x": 661,
+          "y": 733,
+          "w": 79.3,
+          "h": 16
+        }
+      },
+      {
+        "text": "Unmerge",
+        "r": {
+          "x": 661,
+          "y": 757,
+          "w": 53,
+          "h": 16
+        }
+      },
+      {
+        "text": "Nest...",
+        "r": {
+          "x": 661,
+          "y": 781,
+          "w": 36.8,
+          "h": 16
+        }
+      },
+      {
+        "text": "Make Subsequence",
+        "r": {
+          "x": 641,
+          "y": 805,
+          "w": 114.5,
+          "h": 16
+        }
+      },
+      {
+        "text": "Label",
+        "r": {
+          "x": 641,
+          "y": 838,
+          "w": 32,
+          "h": 16
+        }
+      },
+      {
+        "text": "Speed/Duration...",
+        "r": {
+          "x": 661,
+          "y": 871,
+          "w": 101,
+          "h": 16
+        }
+      },
+      {
+        "text": "Scale to Frame Size",
+        "r": {
+          "x": 641,
+          "y": 904,
+          "w": 114.7,
+          "h": 16
+        }
+      },
+      {
+        "text": "Fit to Frame",
+        "r": {
+          "x": 641,
+          "y": 928,
+          "w": 68.7,
+          "h": 16
+        }
+      },
+      {
+        "text": "Fill Frame",
+        "r": {
+          "x": 641,
+          "y": 952,
+          "w": 56.1,
+          "h": 16
+        }
+      },
+      {
+        "text": "Adjustment Layer",
+        "r": {
+          "x": 641,
+          "y": 976,
+          "w": 101.7,
+          "h": 16
+        }
+      }
+    ],
+    "menus": 0,
+    "text": "Gradient\nBackground\nSpacing\nEffects\nText Shadow\nGlow\nStroke\nStarting the browser…\nTransition already exists\nA transition is already applied here.\nCut\nCopy\nPaste\nPaste Attributes...\nRemove Attributes...\nClear\nRipple Delete\nRender Previews In-to-Out\nAuto Cut Silence\nRotoscope Subject...\nEnable\nLink\nGroup\nUngroup\nSelect Track Clips\nAdd Track...\nSynchronize\nMerge Clips...\nUnmerge\nNest...\nMake Subsequence\nLabel\n▶\nSpeed/Duration...\nScale to Frame Size\nFit to Frame\nFill Frame\nAdjustment Layer\nRename..."
+  },
+  "snapshot": {
+    "ts": 23461.200000047684,
+    "url": "http://127.0.0.1:3000/",
+    "domNodes": 3233,
+    "panels": {
+      "left-sidebar": {
+        "x": 0,
+        "y": 56,
+        "w": 396,
+        "h": 844,
+        "cls": "",
+        "flight": null
+      },
+      "sourceMonitor": {
+        "x": 0,
+        "y": 56,
+        "w": 396,
+        "h": 486.2,
+        "cls": "min-h-0",
+        "flight": null
+      },
+      "projectPanel": {
+        "x": 0,
+        "y": 558.2,
+        "w": 396,
+        "h": 337.8,
+        "cls": "min-h-0",
+        "flight": null
+      },
+      "center-area": {
+        "x": 404,
+        "y": 56,
+        "w": 871.2,
+        "h": 844,
+        "cls": "",
+        "flight": null
+      },
+      "center-top": {
+        "x": 404,
+        "y": 56,
+        "w": 871.2,
+        "h": 496.8,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "preview": {
+        "x": 404,
+        "y": 56,
+        "w": 604.2,
+        "h": 496.8,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "keyframePanel": {
+        "x": 1016.2,
+        "y": 56,
+        "w": 259,
+        "h": 496.8,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "timeline": {
+        "x": 404,
+        "y": 568.8,
+        "w": 871.2,
+        "h": 331.2,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "effect-controls": {
+        "x": 1283.2,
+        "y": 56,
+        "w": 316.8,
+        "h": 844,
+        "cls": "",
+        "flight": null
+      }
+    },
+    "tabs": [
+      {
+        "t": "Transitions",
+        "r": {
+          "x": 1022.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "true"
+      },
+      {
+        "t": "Keyframes",
+        "r": {
+          "x": 1105.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Curve",
+        "r": {
+          "x": 1188.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Effect Controls",
+        "r": {
+          "x": 1287.2,
+          "y": 59,
+          "w": 89.1,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Text",
+        "r": {
+          "x": 1376.3,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Subtitle",
+        "r": {
+          "x": 1449.5,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "true"
+      },
+      {
+        "t": "Recording",
+        "r": {
+          "x": 1522.8,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Edit",
+        "r": {
+          "x": 1295.2,
+          "y": 103,
+          "w": 54,
+          "h": 36
+        },
+        "sel": "true"
+      },
+      {
+        "t": "Animations",
+        "r": {
+          "x": 1349.2,
+          "y": 103,
+          "w": 92.9,
+          "h": 36
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Presets",
+        "r": {
+          "x": 1442.1,
+          "y": 103,
+          "w": 73.5,
+          "h": 36
+        },
+        "sel": "false"
+      }
+    ],
+    "videos": [],
+    "animations": [],
+    "state": {
+      "selection": [
+        "clipT_001"
+      ],
+      "playheadTime": 10000,
+      "clips": 330,
+      "tracks": 13,
+      "markers": 30
+    },
+    "longTasks": 2,
+    "longTaskTail": [
+      {
+        "start": 12427.5,
+        "duration": 998,
+        "name": "self"
+      },
+      {
+        "start": 15582.8,
+        "duration": 1014,
+        "name": "self"
+      }
+    ],
+    "memoryMB": 143.2,
+    "panelText": "[\n]\n00:00:10:00\n00:00:10:00\nT2 titles\nT1 captions\nMATTE\nADJ\nV6 (stills)\nV5\nV4\nV3\nV2\nV1\nA1\nS\nM\nA2\nS\nM\nA3\nS\nM\nloop_a_60s_shot_01.mp4\nloop_b_60s_shot_01.mp4\nloop_a_60s_shot_01.mp4\nloop_b_60s_shot_01.mp4\nloop_a_60s_shot_01.mp4\nstill_banner_01.png\ntone_60s_01.wav\ntone_60s_01.wav\ntone_60s_01.wav\nCaption 1"
+  }
+}

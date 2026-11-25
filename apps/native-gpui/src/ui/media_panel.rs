@@ -60,9 +60,31 @@ pub fn render_media_tabs<T: 'static>(
 }
 
 pub fn render_media_toolbar<T: 'static>(
+    search: &str,
+    view: usize,
+    focus: &gpui::FocusHandle,
     cx: &mut Context<T>,
     on_import: impl Fn(&mut T, &mut Context<T>) + Copy + 'static,
+    on_view: impl Fn(&mut T, usize, &mut Context<T>) + Copy + 'static,
+    on_key: impl Fn(&mut T, &gpui::KeyDownEvent, &mut Context<T>) + Copy + 'static,
 ) -> AnyElement {
+    let show_placeholder = search.is_empty();
+    let border = gpui::rgba(0x34343EFF);
+    let list_active = view == 0;
+    let grid_active = view == 1;
+    let list_bg = if list_active {
+        gpui::rgba(0xFFFFFF1A)
+    } else {
+        gpui::rgba(0x00000000)
+    };
+    let grid_bg = if grid_active {
+        gpui::rgba(0xFFFFFF1A)
+    } else {
+        gpui::rgba(0x00000000)
+    };
+    let search_text = search.to_string();
+    let click_focus = focus.clone();
+
     div()
         .flex_shrink_0()
         .w_full()
@@ -75,6 +97,8 @@ pub fn render_media_toolbar<T: 'static>(
         .border_color(design_tokens::border())
         .child(
             div()
+                .id("media-search")
+                .track_focus(focus)
                 .flex_1()
                 .h(px(28.0))
                 .flex()
@@ -83,10 +107,19 @@ pub fn render_media_toolbar<T: 'static>(
                 .rounded(px(6.0))
                 .bg(gpui::rgba(0x202027FF))
                 .border_1()
-                .border_color(gpui::rgba(0x34343EFF))
-                .text_size(px(11.0))
-                .text_color(design_tokens::muted_dim())
-                .child("Search assets…"),
+                .border_color(border)
+                .text_size(px(12.0))
+                .text_color(if show_placeholder {
+                    design_tokens::muted_dim()
+                } else {
+                    design_tokens::foreground()
+                })
+                .on_click(move |_event, window, _cx| click_focus.focus(window))
+                .on_key_down(cx.listener(move |this: &mut T, event: &gpui::KeyDownEvent, _window, cx| {
+                    on_key(this, event, cx);
+                }))
+                .child(if show_placeholder { "Search assets..." } else { "" })
+                .child(search_text),
         )
         .child(
             div()
@@ -125,29 +158,43 @@ pub fn render_media_toolbar<T: 'static>(
         )
         .child(
             div()
+                .id("media-view-list")
                 .w(px(28.0))
                 .h(px(28.0))
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded(px(4.0))
+                .bg(list_bg)
                 .text_size(px(12.0))
-                .text_color(design_tokens::muted_foreground())
+                .text_color(if list_active {
+                    design_tokens::foreground()
+                } else {
+                    design_tokens::muted_dim()
+                })
                 .hover(|s| s.text_color(design_tokens::foreground()))
-                .child("▤"),
+                .child("▤")
+                .on_click(cx.listener(move |this, _e, _w, cx| on_view(this, 0, cx))),
         )
         .child(
             div()
+                .id("media-view-grid")
                 .w(px(28.0))
                 .h(px(28.0))
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded(px(4.0))
+                .bg(grid_bg)
                 .text_size(px(12.0))
-                .text_color(design_tokens::muted_foreground())
+                .text_color(if grid_active {
+                    design_tokens::foreground()
+                } else {
+                    design_tokens::muted_dim()
+                })
                 .hover(|s| s.text_color(design_tokens::foreground()))
-                .child("▦"),
+                .child("▦")
+                .on_click(cx.listener(move |this, _e, _w, cx| on_view(this, 1, cx))),
         )
         .into_any_element()
 }

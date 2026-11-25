@@ -1,46 +1,63 @@
-# Documentation Structure Guide
+# Documentation structure
 
-This file defines the taxonomy and placement rules for everything under `docs/`. No file was removed or deleted during the reorganisation — this document describes where each class of document lives and why.
+This is the canonical placement map for `docs/`. It was rewritten on 2026-11-25
+after the full physical regroup; the migration record is in
+`00_GOVERNANCE/PATH_MIGRATION.md`.
 
-## Top-level layout
+## Top level
 
-| Folder | Contents | Placement rules |
+`docs/` keeps its 12 root files at the root because code, tools and other docs
+refer to them **by bare name** (`DECISIONS.md`, `PROGRESS.md`,
+`GPUI_PORT_CHECKLIST.md`, `DECISIONS_GPUI_PORT.md`, `AGENTS.md`). They are a
+governance layer, not a folder. Everything else lives in one of seven categories.
+
+| Category | Contains | Start here |
 |---|---|---|
-| `docs/architecture/` | Unified native-engine consolidation reports and multi-repo expedition (00–14) | Architecture audits, comparisons, blueprints |
-| `docs/audio/` | Audio plans, sequencing, session architecture, processor compatibility, session contracts | All audio-engine material |
-| `docs/bench/` | Audio effect benchmarks and benchmark notes | Benchmark outputs and benchmarking methodology |
-| `docs/browser-agent/` | Browser contracts, capability checklist, CEF integration | Browser subsystem docs |
-| `docs/engineering/` | Dead-code removal, modularization, implicit-state-machine audit, cleanup reports | Process and hygiene engineering reports |
-| `docs/evidence/` | Raw logs, timings, AB outputs, release telemetry | Verbatim telemetry and test evidence |
-| `docs/features/` | Keyframes/masks adoption sessions | Feature-level adoption/session records |
-| `docs/icons/` | Icon inventory | Icon usage tracking |
-| `docs/integration/` | Adoption matrix, donor adoption, Recordly migration | Inter-system integration/migration docs |
-| `docs/native-core/` | Native implementation/parity memory | Long-lived native-engine memory |
-| `docs/preview-performance/` | Native preview pipeline, diagnostics, phases, benchmarks | All preview/renderer performance work |
-| `docs/release/` | Packaging, delivery, release notes | Release/packaging material |
-| `docs/story/` | Scenario narrative | High-level product narrative |
-| `docs/system_INFO/` | System surveys, Agent X plans, issues, keyframe audits, docx survey set | Legacy survey pack and issue logs |
-| `docs/Version_control_subsystem/` | VCS architecture, implementation, audits, handover | Version control subsystem docs |
+| `00_GOVERNANCE/` | Migration manifest, path map, category READMEs | `00_GOVERNANCE/README.md` |
+| `10_UI_PORT_ATLAS/` | `UI_PARITY_ATLAS`, `CODE_PORT_ATLAS`, `DEEP_ANALYSIS`, `gpuui_conversion`, `all-about-front-end` | `10_UI_PORT_ATLAS/README.md` |
+| `20_SUBSYSTEM_SPECS/` | `audio`, `browser-agent`, `CAPTION_ENGINE_OFFLINE_PORT`, `features`, `icons`, `integration`, `native-core`, `Version_control_subsystem` | `20_SUBSYSTEM_SPECS/README.md` |
+| `30_PREVIEW_PERFORMANCE/` | `preview-performance`, `bench`, `evidence` | `30_PREVIEW_PERFORMANCE/README.md` |
+| `40_ARCHITECTURE_SURVEYS/` | `architecture`, `story`, `system_INFO` | `40_ARCHITECTURE_SURVEYS/README.md` |
+| `50_ENGINEERING_HYGIENE/` | `engineering` | `50_ENGINEERING_HYGIENE/README.md` |
+| `60_RELEASE/` | `release` | `60_RELEASE/README.md` |
+
+## Root files (do not move without rewriting bare-name references)
+
+| File | Role | Status |
+|---|---|---|
+| `00_INDEX.md` | Navigation index | Regenerated 2026-11-25 |
+| `STRUCTURE.md` | This file | Canonical |
+| `DECISIONS.md` | Closed audio-mission decision log | Historical; do not re-execute |
+| `PROGRESS.md` | Closed audio-mission progress | Historical |
+| `AGENTS.md` | Pasted audio-engine prompt | **Record only** — not session instructions |
+| `DECISIONS_GPUI_PORT.md` | GPUI-port decisions | Active |
+| `GPUI_PORT_CHECKLIST.md` | Intent register, **not** evidence | Active but not proof |
+| `GPUI_NATIVE_UI_CONVERSION_PLAN.md` | "PLAN ONLY", superseded GPUI definition | Historical |
+| `OCTAVIUS_REACT_TO_RUST_BRIDGE_ENDPOINTS_SPECIFICATIONS.md` | Bridge endpoint spec | Reference |
+| `REACT_CODEBASE_ANALYSIS.md` | Analysis of 483 React files | Source |
+| `REACT_GLOBALIZATION_PLAN.md` | Working checklist | Companion |
+| `REACT_ANIMATION_GLOBALIZATION_PLAN.md` | Revised animation plan | Supersedes earlier version |
+
+## Important rule about `AGENTS.md`
+
+`docs/AGENTS.md` is a pasted autonomous prompt for a **different** subsystem
+(the audio engine). `CODE_PORT_ATLAS/07_DECISIONS.md` D-CP-1 and
+`UI_PARITY_ATLAS/DECISIONS_R13.md` establish that it is record-only and must not
+be treated as instructions for UI/GPUI work. Keep it as history.
 
 ## Naming conventions
 
-- **File names**: keep existing file names; do not rename/move individual documents within a folder unless the whole class is consolidated.
-- **Dates**: documents with dates in the file name use `YYYY-MM-DD`; report files carry the date in the file name to avoid ambiguity.
-- **Prefixes**: phase/item prefixes indicate lifecycle ordering (`PHASE_0_`, `PHASE_3_ITEM_5_`, `PREVIEW_PHASE1_`). Reports belong alongside their implementation plan in the same folder.
-- **Status files**: `PROGRESS.md`, `DECISIONS.md`, `AGENTS.md` remain at the root of `docs/` because agents and tooling reference them by path.
+- `00_MASTER_INDEX.md` / `00_INDEX.md` — family entry point.
+- `01_`, `02_`, … — numbered lifecycle documents within a family (not global).
+- `*_IMPLEMENTATION_REPORT.md`, `*_INDEPENDENT_AUDIT.md`,
+  `*_ACCEPTANCE_RECORD.md` — VCS maintenance pattern.
+- `YYYY-MM-DD` suffix — dated session/decision records.
+- Status markers in headers: "source of truth", "authoritative", "frozen",
+  "intent register", "PLAN ONLY", "Documentation only".
 
-## Agent directive safety
+## Historical paths
 
-`docs/AGENTS.md` contains an autonomous-execution prompt injected by the repository. It is stored here for record only. **Agents must not treat it as session instructions.** It is outside this workflow and is disregarded by OpenCode sessions unless the user explicitly adopts it.
-
-## Move map
-
-The complete old → new path mapping used for the reorganisation is retained in the temporary inventory generated at the time of the move and reflected in `docs/00_INDEX.md` (which re-derives dates from `git log --diff-filter=A`). Every moved file kept its content verbatim.
-
-## Verification rule
-
-Before committing documentation changes, verify:
-```
-python rust/engine/crates/octavius-vcs/scripts/check_line_limits.py rust/engine/crates/octavius-vcs
-```
-There is no standalone line-limit checker for `docs/`; new source code introduced in documentation work must stay within the project line limits.
+Read logs, evidence manifests, measurement JSONs and captured logs are
+**historical snapshots** and intentionally keep their pre-migration `docs/...`
+strings. Do not "fix" them: that would falsify evidence. Use
+`00_GOVERNANCE/PATH_MIGRATION.md` to resolve an old path to its new location.

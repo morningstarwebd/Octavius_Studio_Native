@@ -225,7 +225,7 @@ native/cef-host/Release/
 docs/.zwork/
 # Raw diagnostic evidence (release/dev logs and harness output) stays local;
 # aggregate numbers and verbatim excerpts are embedded in committed reports.
-/docs/evidence/
+/docs/30_PREVIEW_PERFORMANCE/evidence/
 # Local agent scratch logs.
 apps/desktop/src-tauri/fmt.log
 

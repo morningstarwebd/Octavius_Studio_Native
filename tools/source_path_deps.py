@@ -35,7 +35,7 @@ SKIP_DIRS = {"node_modules", "target", ".git", "filmcraft-main", ".split_backup_
              ".split_backups",
              "native", "verify", "dist", ".next", "out", "coverage", "build"}
 SKIP_FILES = {".split_report.json", "pocket-inline.json"}
-INFORMATIONAL_DIRS = ("docs/engineering/oversized-file-modularization",)
+INFORMATIONAL_DIRS = ("docs/50_ENGINEERING_HYGIENE/engineering/oversized-file-modularization",)
 
 FS_CALL_RE = re.compile(
     r"(readFileSync|readFile|readText|openSync|createReadStream|existsSync|statSync|"

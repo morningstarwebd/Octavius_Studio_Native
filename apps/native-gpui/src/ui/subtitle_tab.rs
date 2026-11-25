@@ -5,16 +5,24 @@ use gpui::*;
 
 use crate::design_tokens;
 use crate::ui::subtitle_catalog::{render_animation_grid, render_presets_grid};
+use crate::ui::subtitle_editable::{SubtitleEdit, render_toggle_row};
 use crate::ui::subtitle_tab_model::{
     SubtitlePanelDto, ALIGN_GLYPHS, CAPTION_PREVIEW_LABEL, CASE_LABEL, COLOR_ROWS,
     DECOR_GLYPHS, EFFECT_ROWS, MODE_BREAK, MODE_LABEL, MODE_STRAIGHT, STYLE_GLYPHS, SUB_TABS,
     TEXT_BOX_LABEL,
 };
-use crate::ui::text_tab_sections::{field_row, render_toggle_section, section_header};
+use crate::ui::text_tab_sections::{field_row, section_header};
 use octavius_core::model::Clip;
 
-fn glyph_button(glyph: &str) -> AnyElement {
+fn glyph_button<T: 'static>(
+    glyph: &'static str,
+    prefix: &'static str,
+    index: usize,
+    cx: &mut Context<T>,
+    on_edit: impl Fn(&mut T, SubtitleEdit, &mut Context<T>) + Copy + 'static,
+) -> AnyElement {
     div()
+        .id(SharedString::from(format!("sub-{prefix}-{index}")))
         .w(px(24.0))
         .h(px(24.0))
         .rounded(px(4.0))
@@ -23,6 +31,8 @@ fn glyph_button(glyph: &str) -> AnyElement {
         .items_center()
         .justify_center()
         .text_size(px(11.0))
+        .cursor(CursorStyle::PointingHand)
+        .on_click(cx.listener(move |this, _e, _w, cx| on_edit(this, SubtitleEdit::Format(index), cx)))
         .child(glyph.to_string())
         .into_any_element()
 }
@@ -99,7 +109,11 @@ fn render_caption_preview(dto: &SubtitlePanelDto) -> AnyElement {
         .into_any_element()
 }
 
-fn render_edit<T: 'static>(dto: SubtitlePanelDto, cx: &mut Context<T>) -> AnyElement {
+fn render_edit<T: 'static>(
+    dto: SubtitlePanelDto,
+    cx: &mut Context<T>,
+    on_edit: impl Fn(&mut T, SubtitleEdit, &mut Context<T>) + Copy + 'static,
+) -> AnyElement {
     let count = format!("{} characters", dto.char_count);
     let size_value = format!("{}", dto.font_size as u64);
 
@@ -167,13 +181,17 @@ fn render_edit<T: 'static>(dto: SubtitlePanelDto, cx: &mut Context<T>) -> AnyEle
                             .flex()
                             .items_center()
                             .gap(px(4.0))
-                            .child(div().text_size(px(10.0)).text_color(design_tokens::muted_dim()).child("−"))
+                            .child(div().id("sub-size-minus").cursor(CursorStyle::PointingHand)
+                                .on_click(cx.listener(move |this, _e, _w, cx| on_edit(this, SubtitleEdit::FontSize(dto.font_size - 1.0), cx)))
+                                .text_size(px(10.0)).text_color(design_tokens::muted_dim()).child("−"))
                             .child(div().h(px(22.0)).w(px(52.0)).px(px(6.0)).rounded(px(4.0))
                                 .bg(design_tokens::input()).border_1().border_color(design_tokens::border())
                                 .flex().items_center().text_size(px(10.0))
                                 .text_color(design_tokens::foreground()).child(size_value))
                             .child(div().text_size(px(9.0)).text_color(design_tokens::muted_dim()).child("px"))
-                            .child(div().text_size(px(10.0)).text_color(design_tokens::muted_dim()).child("+")),
+                            .child(div().id("sub-size-plus").cursor(CursorStyle::PointingHand)
+                                .on_click(cx.listener(move |this, _e, _w, cx| on_edit(this, SubtitleEdit::FontSize(dto.font_size + 1.0), cx)))
+                                .text_size(px(10.0)).text_color(design_tokens::muted_dim()).child("+")),
                     ),
             ),
     );
@@ -192,6 +210,9 @@ fn render_edit<T: 'static>(dto: SubtitlePanelDto, cx: &mut Context<T>) -> AnyEle
             .child(div().text_size(px(9.0)).text_color(design_tokens::muted_foreground()).child(MODE_LABEL))
             .child(
                 div()
+                    .id("sub-mode")
+                    .cursor(CursorStyle::PointingHand)
+                    .on_click(cx.listener(move |this, _e, _w, cx| on_edit(this, SubtitleEdit::Mode, cx)))
                     .h(px(22.0))
                     .px(px(8.0))
                     .rounded(px(4.0))
@@ -213,21 +234,30 @@ fn render_edit<T: 'static>(dto: SubtitlePanelDto, cx: &mut Context<T>) -> AnyEle
             .flex()
             .flex_col()
             .gap(px(3.0))
-            .child(div().flex().gap(px(6.0)).children(STYLE_GLYPHS.iter().map(|g| glyph_button(g))))
-            .child(div().flex().gap(px(6.0)).children(DECOR_GLYPHS.iter().map(|g| glyph_button(g))))
-            .child(div().flex().gap(px(6.0)).children(ALIGN_GLYPHS.iter().map(|g| glyph_button(g))))
+            .child(div().flex().gap(px(6.0)).children(STYLE_GLYPHS.iter().enumerate()
+                .map(|(index, g)| glyph_button(g, "style", index, cx, on_edit))))
+            .child(div().flex().gap(px(6.0)).children(DECOR_GLYPHS.iter().enumerate()
+                .map(|(index, g)| glyph_button(g, "decor", index + 2, cx, on_edit))))
+            .child(div().flex().gap(px(6.0)).children(ALIGN_GLYPHS.iter().enumerate()
+                .map(|(index, g)| glyph_button(g, "align", index + 4, cx, on_edit))))
             .child(div().flex().items_center().justify_between()
                 .child(div().text_size(px(9.0)).text_color(design_tokens::muted_foreground()).child("Case"))
-                .child(div().h(px(22.0)).px(px(8.0)).rounded(px(4.0)).bg(design_tokens::input())
+                .child(div().id("sub-case").cursor(CursorStyle::PointingHand)
+                    .on_click(cx.listener(move |this, _e, _w, cx| on_edit(this, SubtitleEdit::Format(7), cx)))
+                    .h(px(22.0)).px(px(8.0)).rounded(px(4.0)).bg(design_tokens::input())
                     .text_size(px(9.0)).text_color(design_tokens::foreground()).child(CASE_LABEL))),
     );
 
     body = body.child(section_header("Colors", true));
-    body = body.child(render_toggle_section(&COLOR_ROWS));
+    body = body.child(div().w_full().px(px(4.0)).children(
+        COLOR_ROWS.iter().map(|label| render_toggle_row(label, cx, on_edit)),
+    ));
     body = body.child(section_header("Background", false));
     body = body.child(section_header("Spacing", false));
     body = body.child(section_header("Effects", true));
-    body = body.child(render_toggle_section(&EFFECT_ROWS));
+    body = body.child(div().w_full().px(px(4.0)).children(
+        EFFECT_ROWS.iter().map(|label| render_toggle_row(label, cx, on_edit)),
+    ));
 
     body.into_any_element()
 }
@@ -258,13 +288,14 @@ pub fn render_subtitle_tab<T: 'static>(
     on_change_subtab: impl Fn(&mut T, usize, &mut Context<T>) + Copy + 'static,
     on_select_anim: impl Fn(&mut T, usize, &mut Context<T>) + Copy + 'static,
     on_select_preset: impl Fn(&mut T, usize, &mut Context<T>) + Copy + 'static,
+    on_edit: impl Fn(&mut T, SubtitleEdit, &mut Context<T>) + Copy + 'static,
 ) -> AnyElement {
     let content: AnyElement = if subtab == 1 {
         render_animation_grid(selected_anim, cx, on_select_anim)
     } else if subtab == 2 {
         render_presets_grid(selected_preset, cx, on_select_preset)
     } else {
-        render_edit(SubtitlePanelDto::from_clip(clip), cx)
+        render_edit(SubtitlePanelDto::from_clip(clip), cx, on_edit)
     };
 
     div()

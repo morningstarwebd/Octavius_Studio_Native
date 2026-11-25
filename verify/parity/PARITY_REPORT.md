@@ -97,7 +97,7 @@ not less:
 2. **The default is now ON** (`PreviewDefault::NativeOnly`, `PROOF_RECORDED = false`). The
    browser fallback is gone, so a default-OFF policy would show a dead monitor on every launch.
    The removal is recorded as a fact about the codebase; the **parity proof is still owed** and
-   is exactly what this gate records. See `docs/native-core/NATIVE_PARITY_MEMORY.md` §"Lock 6 preview
+   is exactly what this gate records. See `docs/20_SUBSYSTEM_SPECS/native-core/NATIVE_PARITY_MEMORY.md` §"Lock 6 preview
    default policy".
 
 What the automated tests **cannot** say, and therefore what the manual run is for:

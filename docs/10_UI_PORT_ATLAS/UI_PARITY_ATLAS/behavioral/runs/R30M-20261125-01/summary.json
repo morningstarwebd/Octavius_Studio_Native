@@ -1,0 +1,162 @@
+{
+  "run": "R30M-20261125-01",
+  "startedAt": "2026-11-25T09:02:42.313Z",
+  "finishedAt": "2026-11-25T09:02:58.946Z",
+  "elapsedMs": 16633,
+  "fixture": {
+    "durationMs": 1800000,
+    "tracks": 10,
+    "clips": 270,
+    "markers": 30,
+    "assets": 12,
+    "bytes": 420792,
+    "firstClipId": "clipV_0001",
+    "seqId": "cb18a7751cfc42b187018"
+  },
+  "stepIndex": [
+    {
+      "no": "01",
+      "id": "baseline",
+      "file": "steps/01_baseline.json",
+      "durationMs": 7
+    },
+    {
+      "no": "02",
+      "id": "timeline_dataset",
+      "file": "steps/02_timeline_dataset.json",
+      "durationMs": 74
+    },
+    {
+      "no": "03",
+      "id": "play_pause",
+      "file": "steps/03_play_pause.json",
+      "durationMs": 1059
+    },
+    {
+      "no": "04",
+      "id": "add_media",
+      "file": "steps/04_add_media.json",
+      "durationMs": 9032
+    },
+    {
+      "no": "05",
+      "id": "seek_75pct",
+      "file": "steps/05_seek_75pct.json",
+      "durationMs": 9490
+    },
+    {
+      "no": "06",
+      "id": "select_clip",
+      "file": "steps/06_select_clip.json",
+      "durationMs": 312
+    },
+    {
+      "no": "07",
+      "id": "expand_timeline",
+      "file": "steps/07_expand_timeline.json",
+      "durationMs": 988
+    },
+    {
+      "no": "08",
+      "id": "collapse_escape",
+      "file": "steps/08_collapse_escape.json",
+      "durationMs": 11196
+    },
+    {
+      "no": "09",
+      "id": "tab_tour",
+      "file": "steps/09_tab_tour.json",
+      "durationMs": 3374
+    },
+    {
+      "no": "10",
+      "id": "context_menu",
+      "file": "steps/10_context_menu.json",
+      "durationMs": 62
+    },
+    {
+      "no": "11",
+      "id": "dismiss_menu",
+      "file": "steps/11_dismiss_menu.json",
+      "durationMs": 15018
+    },
+    {
+      "no": "12",
+      "id": "effect_toggle",
+      "file": "steps/12_effect_toggle.json",
+      "durationMs": 257
+    },
+    {
+      "no": "13",
+      "id": "subtitle_edit",
+      "file": "steps/13_subtitle_edit.json",
+      "durationMs": 309
+    },
+    {
+      "no": "14",
+      "id": "transition_apply",
+      "file": "steps/14_transition_apply.json",
+      "durationMs": 364
+    },
+    {
+      "no": "15",
+      "id": "split_s",
+      "file": "steps/15_split_s.json",
+      "durationMs": 16274
+    },
+    {
+      "no": "16",
+      "id": "stress_40_seeks",
+      "file": "steps/16_stress_40_seeks.json",
+      "durationMs": 256
+    },
+    {
+      "no": "17",
+      "id": "final",
+      "file": "steps/17_final.json",
+      "durationMs": 71
+    }
+  ],
+  "readyMs": 819,
+  "perfDelta": {
+    "Timestamp": 16.385,
+    "AudioHandlers": 1,
+    "AudioWorkletProcessors": 0,
+    "Documents": 0,
+    "Frames": 1,
+    "JSEventListeners": 4628,
+    "LayoutObjects": 6529,
+    "MediaKeySessions": 0,
+    "MediaKeys": 0,
+    "Nodes": 11467,
+    "Resources": 797,
+    "ContextLifecycleStateObservers": 53,
+    "V8PerContextDatas": 0,
+    "WorkerGlobalScopes": 0,
+    "UACSSResources": 0,
+    "RTCPeerConnections": 0,
+    "ResourceFetchers": 0,
+    "AdSubframes": 0,
+    "DetachedScriptStates": 1,
+    "ArrayBufferContents": 8,
+    "LayoutCount": 41,
+    "RecalcStyleCount": 214,
+    "LayoutDuration": 0.252,
+    "RecalcStyleDuration": 0.24,
+    "DevToolsCommandDuration": 0.102,
+    "ScriptDuration": 0.66,
+    "V8CompileDuration": 0.007,
+    "TaskDuration": 2.542,
+    "TaskOtherDuration": 1.281,
+    "ThreadTime": 2.361,
+    "ProcessTime": 5.568,
+    "JSHeapUsedSize": 57431172,
+    "JSHeapTotalSize": 73969664,
+    "FirstMeaningfulPaint": 1148245.259,
+    "DomContentLoaded": 3.246,
+    "NavigationStart": 3.276
+  },
+  "cdpEvents": 608,
+  "consoleEvents": 25,
+  "exceptions": 0
+}

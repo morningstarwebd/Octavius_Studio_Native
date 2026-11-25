@@ -1,4 +1,4 @@
-// Generates docs/system_INFO/audio/AUDIO_IMPLEMENTATION_MATRIX.md from the two
+// Generates docs/40_ARCHITECTURE_SURVEYS/system_INFO/audio/AUDIO_IMPLEMENTATION_MATRIX.md from the two
 // sources of truth: the TS effect registry (data/audio-effects) and the
 // native rack's supported/live-safe kind lists (rust/export/crates/audio).
 import { readFileSync, writeFileSync } from "node:fs";
@@ -59,7 +59,7 @@ md += `- Native-supported kinds with no TS def: **${nativeOnly.length ? nativeOn
 md += `- Analysis tools (\`loudness-meter\`, \`spectrum-analyzer\`) and \`time-stretch\` are intentionally not chain-inserts (analysis panels / clip transform) — excluded from the rack by design.\n`;
 md += `- Per-stage signal-level verification lives in \`rust/export/crates/audio/tests/rack_pipeline_test.rs\`; determinism/export verification in the preflight export-capability parity tests.\n`;
 
-writeFileSync(fromRoot("docs/system_INFO/audio/AUDIO_IMPLEMENTATION_MATRIX.md"), md);
-console.log("written docs/system_INFO/audio/AUDIO_IMPLEMENTATION_MATRIX.md");
+writeFileSync(fromRoot("docs/40_ARCHITECTURE_SURVEYS/system_INFO/audio/AUDIO_IMPLEMENTATION_MATRIX.md"), md);
+console.log("written docs/40_ARCHITECTURE_SURVEYS/system_INFO/audio/AUDIO_IMPLEMENTATION_MATRIX.md");
 console.log("chainable missing from native:", chainableMissing);
 console.log("native-only:", nativeOnly);

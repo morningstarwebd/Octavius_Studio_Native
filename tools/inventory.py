@@ -29,7 +29,7 @@ vfx_arms = arm_ids(vfx)
 gpu_seg = gpufx[gpufx.find("GPU_EFFECTS"):gpufx.find("GPU_EFFECTS") + 4000] if "GPU_EFFECTS" in gpufx else ""
 gpu_ids = set(re.findall(r'"([a-z0-9_]+)"', gpu_seg))
 
-d = json.load(open(ROOT / "docs/integration/DONOR_MATRIX.json"))
+d = json.load(open(ROOT / "docs/20_SUBSYSTEM_SPECS/integration/DONOR_MATRIX.json"))
 print("=== MISSING EFFECTS x DONOR IMPL EVIDENCE ===")
 buckets = Counter()
 for r in d["effects"]:

@@ -1,0 +1,33 @@
+=== P01 MEDIA BIN — MUTATION CHECK (verbatim tails) ===
+
+Command: cargo test --manifest-path apps/native-gpui/Cargo.toml media_bin_model --quiet
+
+--- RED: guard broken (parts.join(" · ") -> parts.join(" - ")) ---
+running 5 tests
+.... 4/5
+ui::media_bin_model::tests::metadata_matches_react_capture_rows --- FAILED
+
+failures:
+
+---- ui::media_bin_model::tests::metadata_matches_react_capture_rows stdout ----
+
+thread 'ui::media_bin_model::tests::metadata_matches_react_capture_rows' (17108) panicked at src\ui\media_bin_model.rs:183:9:
+assertion `left == right` failed
+  left: "0:06 - 1280×720"
+ right: "0:06 · 1280×720"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::media_bin_model::tests::metadata_matches_react_capture_rows
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 73 filtered out; finished in 0.00s
+
+RED_EXIT=101
+
+--- GREEN: restored (parts.join(" · ")) ---
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 73 filtered out; finished in 0.00s
+
+GREEN_EXIT=0

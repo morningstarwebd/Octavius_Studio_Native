@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://octavius.local/schemas/caption-port/progress-event.schema.json",
+  "title": "Progress Event (in-process replacement for WebSocket broadcast)",
+  "type": "object",
+  "required": ["schema_version", "events"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["stage", "percent", "source_status"],
+        "properties": {
+          "stage": { "type": "string" },
+          "percent": { "type": "integer", "minimum": -1, "maximum": 100 },
+          "source_status": { "type": "string", "description": "Exact string emitted by the Python progress callback" },
+          "details": { "type": "string", "default": "" },
+          "phase": {
+            "type": "string",
+            "enum": ["init", "quality", "chunking", "chunk", "merge", "sentences", "align", "validate", "power", "complete", "failed"]
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

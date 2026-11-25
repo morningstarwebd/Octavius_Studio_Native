@@ -1,0 +1,13 @@
+P12 Video scopes — verbatim verification tails
+Commands run from D:\Octavius_Studio_Native; captured with PowerShell *> (stdout+stderr).
+
+=== MUTATION A: 2x2 card width replaced by window_width/2 (EXPECT RED) ===
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 155 filtered out; finished in 0.00s
+=== RESTORED A (GREEN) ===
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 155 filtered out; finished in 0.00s
+
+=== FULL SUITE GATE ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+test result: ok. 156 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+Line count: scopes_model.rs 71 (<=320). Analysis bodies are Deferred by user scope.

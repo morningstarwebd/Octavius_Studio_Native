@@ -1,0 +1,171 @@
+{
+  "schema_version": "1.0.0",
+  "decisions": [
+    {
+      "id": "D-01",
+      "title": "Full Rust rewrite",
+      "status": "locked",
+      "decision": "Replace the Python backend and caption engine with a Rust library; no Python runtime ships.",
+      "rationale": "User decision; repo engineering rules forbid Python implementation services.",
+      "consequence": "Every source file needs an explicit port/replace/drop decision."
+    },
+    {
+      "id": "D-02",
+      "title": "Embedded library, no transport layer",
+      "status": "locked",
+      "decision": "No REST, WebSocket, SQLite job table or frontend; in-process typed API.",
+      "rationale": "User decision: backend is part of the video editor.",
+      "consequence": "Progress becomes a callback/EventSink; job identity disappears."
+    },
+    {
+      "id": "D-03",
+      "title": "Offline inference with user-triggered model install",
+      "status": "locked",
+      "decision": "Model Manager downloads GGUF files on user action, verifies SHA-256, supports local-file import; inference never uses the network.",
+      "rationale": "Reconciles 'completely offline' with 'for everybody' and a small installer.",
+      "consequence": "Product claim: no cloud AI / no API key / no usage limits; offline after one-time download."
+    },
+    {
+      "id": "D-04",
+      "title": "whisper.cpp for transcription and word timestamps",
+      "status": "locked",
+      "decision": "Use whisper-rs + whisper-large-v3 GGUF Q5 (~1.2 GB).",
+      "rationale": "Same model as Groq used; word timestamps replace WhisperX.",
+      "consequence": "Alignment quality must be measured on golden samples."
+    },
+    {
+      "id": "D-05",
+      "title": "llama.cpp for LLM refinement",
+      "status": "locked",
+      "decision": "llama-cpp-rs; Quality profile Qwen3-8B Q4_K_M (~5 GB), Lite Qwen3-1.7B (~1 GB), thinking off by default.",
+      "rationale": "Best-supported C++ LLM runtime with Rust bindings; practical cross-platform quality/size point.",
+      "consequence": "Hinglish transliteration quality is the main residual gap."
+    },
+    {
+      "id": "D-06",
+      "title": "Power words are deterministic",
+      "status": "locked",
+      "decision": "No LLM call for power-word picking; use 7-tier word lists, number regex, heuristic and guarantee.",
+      "rationale": "Task is ranking ≤10 words; source already has proven no-API heuristics and 20 tests.",
+      "consequence": "Removes per-segment LLM calls and 1.5 s sleeps; output is reproducible."
+    },
+    {
+      "id": "D-07",
+      "title": "Quality-first with explicit Lite option",
+      "status": "locked",
+      "decision": "Quality profile is default; Lite is opt-in; never silently substitute a smaller model.",
+      "rationale": "User: quality non-negotiable, but software is for everybody.",
+      "consequence": "Model manager must surface profile, RAM/disk checks and explicit errors."
+    },
+    {
+      "id": "D-08",
+      "title": "Crate first, adapters later",
+      "status": "locked",
+      "decision": "Build octavius-captions first with a stable typed API; shell adapters follow.",
+      "rationale": "User choice; keeps core UI-agnostic.",
+      "consequence": "Adapter work is a separate phase with its own acceptance gate."
+    },
+    {
+      "id": "D-09",
+      "title": "Parity-gated conversion",
+      "status": "locked",
+      "decision": "Work packages close on golden-sample parity; source bugs preserved by default and fixed only behind flags.",
+      "rationale": "Repo rules on backward compatibility and verifiable tests.",
+      "consequence": "Every behavior needs a test id and a parity flag."
+    },
+    {
+      "id": "D-10",
+      "title": "Documentation before code",
+      "status": "locked",
+      "decision": "Produce this document set first; no implementation code yet.",
+      "rationale": "User request.",
+      "consequence": "All claims in this set are design, not implementation."
+    },
+    {
+      "id": "D-11",
+      "title": "Timeline audio in, caption-layer data out; no export",
+      "status": "locked",
+      "decision": "Input is the timeline audio file; output is typed segments with per-word timings and is_power flags. No SRT/VTT, no burn-in, no caption export.",
+      "rationale": "User: 'we just have to generate the captions using the audio file that will come from the timeline ... we have the exporting system ready'.",
+      "consequence": "renderer.py is dropped; PipelineResult has no srt/vtt fields; editor adapter maps segments to caption layers."
+    },
+    {
+      "id": "D-12",
+      "title": "No ffmpeg in the core crate",
+      "status": "locked",
+      "decision": "Caller supplies 16 kHz mono PCM WAV (or sample buffer); decode, chunk and fade in Rust.",
+      "rationale": "Removes an external binary from cross-platform offline distribution; makes core pure and testable.",
+      "consequence": "extract_audio dropped; chunking/fade operate on samples; no temp files."
+    },
+    {
+      "id": "O-01",
+      "title": "Exact GGUF repo/revision to host",
+      "status": "open",
+      "decision": "TBD — pin exact repo, revision and SHA-256 for Qwen3-8B and whisper-large-v3.",
+      "rationale": "Supply-chain and reproducibility requirement.",
+      "consequence": "Blocks model manager release.",
+      "owner": "Release engineering",
+      "needed_by": "P3"
+    },
+    {
+      "id": "O-02",
+      "title": "Keep ContentCache?",
+      "status": "open",
+      "decision": "TBD — source cache is unused; default to feature flag off.",
+      "rationale": "Avoid carrying dead code; keep an extension point.",
+      "consequence": "Minimal.",
+      "owner": "Caption engineering",
+      "needed_by": "P2"
+    },
+    {
+      "id": "O-03",
+      "title": "Fix confidence language bug?",
+      "status": "open",
+      "decision": "TBD — preserve by default; optional flag to use intended per-language thresholds.",
+      "rationale": "Backward compatibility vs correctness.",
+      "consequence": "Affects which chunks pass the confidence gate.",
+      "owner": "Product",
+      "needed_by": "P2"
+    },
+    {
+      "id": "O-04",
+      "title": "Implement lm_check spellcheck?",
+      "status": "open",
+      "decision": "TBD — bundled English dictionary + edit distance, or rely on LLM refinement.",
+      "rationale": "Affects score and fallback behavior for English chunks.",
+      "consequence": "Affects parity fixtures.",
+      "owner": "Caption engineering",
+      "needed_by": "P2"
+    },
+    {
+      "id": "O-05",
+      "title": "Keep JSONL pipeline logs?",
+      "status": "open",
+      "decision": "TBD — optional structured logging to editor app-data dir.",
+      "rationale": "Observability vs simplicity.",
+      "consequence": "Minimal.",
+      "owner": "Product",
+      "needed_by": "P4"
+    },
+    {
+      "id": "O-06",
+      "title": "First shell adapter",
+      "status": "open",
+      "decision": "TBD — Tauri assumed first; GPUI second.",
+      "rationale": "Both shells exist in repo.",
+      "consequence": "Adapter phase scope.",
+      "owner": "Product",
+      "needed_by": "P4"
+    },
+    {
+      "id": "O-07",
+      "title": "Enable 7-tier priority ranking?",
+      "status": "open",
+      "decision": "TBD — default to exact source heuristic (length-desc, stable tie-break); priority weights remain metadata behind an enable_priority_ranking flag.",
+      "rationale": "The source had no deterministic number/category ranking; enabling it would break exact power-word parity.",
+      "consequence": "Requires a new parity baseline and product approval.",
+      "owner": "Product + Caption engineering",
+      "needed_by": "P2"
+    }
+  ]
+}

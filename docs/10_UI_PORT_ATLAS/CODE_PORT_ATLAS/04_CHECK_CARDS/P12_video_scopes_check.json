@@ -1,0 +1,27 @@
+{
+  "element_id": "P12",
+  "name": "Video scopes — floating window chrome",
+  "class": "Deferred analysis — the exact React floating window chrome exists but its four card bodies are static placeholders",
+  "checked_at": "2026-11-26",
+  "react_source": [
+    "apps/editor-ui/src/features/editor/panels/video-scopes-panel/part_01.tsx",
+    "research/05_SCOPES.md:37-288"
+  ],
+  "rust_truth": [
+    "apps/native-gpui/src/ui/scopes_model.rs",
+    "apps/native-gpui/src/shell.rs:776-876 (scopes_overlay)",
+    "apps/native-gpui/src/geometry.rs:51-55 (SCOPES_X/Y/W/H = 80/80/600/500)"
+  ],
+  "dataset": {
+    "compare": "UI_PARITY_ATLAS/measurements/R27_scopes_compare.json",
+    "react": "UI_PARITY_ATLAS/captures/react/S084_video_scopes_window.png",
+    "react_rect": [80, 80, 600, 500]
+  },
+  "react_contract": {
+    "title": "Video Scopes",
+    "cards": [["Waveform", "Luma"], ["RGB Parade", ""], ["Vectorscope", "YUV"], ["Histogram", ""]],
+    "grid": "6px padding and gap, 2x2"
+  },
+  "native_decision": "Keep the measured chrome and type the 2x2 grid geometry. Native frame sampling/pixel analysis is Deferred by user scope; the four bodies stay clearly marked placeholders rather than pretending to analyse frames.",
+  "preserve": "Window title, card order/tags, geometry and z-order; no new command dispatch."
+}

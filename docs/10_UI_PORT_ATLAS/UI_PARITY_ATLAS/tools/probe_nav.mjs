@@ -1,0 +1,26 @@
+import fs from 'node:fs';
+const CDP='http://127.0.0.1:9222';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const list=await (await fetch(`${CDP}/json/list`)).json();
+console.log('targets', list.map(t=>({type:t.type,url:t.url,id:t.id})));
+let page=list.find(t=>t.type==='page');
+// create a brand-new tab to avoid stale state
+const made=await (await fetch(`${CDP}/json/new?about:blank`,{method:'PUT'})).json();
+console.log('new tab', made.id, made.url);
+page=made;
+const ws=new WebSocket(page.webSocketDebuggerUrl);
+await new Promise((res,rej)=>{ws.onopen=res;ws.onerror=rej;});
+let id=0;const pending=new Map();
+ws.onmessage=ev=>{const m=JSON.parse(ev.data);if(m.id&&pending.has(m.id)){pending.get(m.id)(m);pending.delete(m.id);}else if(m.method==='Network.loadingFailed'){console.log('LOADFAIL',JSON.stringify(m.params));}};
+const send=(method,params={})=>new Promise(res=>{const n=++id;pending.set(n,res);ws.send(JSON.stringify({id:n,method,params}));});
+const ev=async(expr,awaitP=true)=>{const r=await send('Runtime.evaluate',{expression:expr,awaitPromise:awaitP,returnByValue:true});if(r.result?.exceptionDetails)return 'EXC '+JSON.stringify(r.result.exceptionDetails);return r.result?.result?.value;};
+await send('Page.enable');await send('Runtime.enable');await send('Network.enable');
+await send('Emulation.setDeviceMetricsOverride',{width:1600,height:900,screenWidth:1600,screenHeight:900,deviceScaleFactor:1,mobile:false});
+console.log('navigate', JSON.stringify(await send('Page.navigate',{url:'http://127.0.0.1:3000/'})));
+await sleep(4000);
+console.log('title', await ev('document.title'));
+console.log('url', await ev('location.href'));
+console.log('bodylen', await ev('document.body.innerText.length'));
+console.log('bodyhead', (await ev('document.body.innerText')||'').slice(0,400));
+console.log('panels', await ev('document.querySelectorAll("[data-panel-id]").length'));
+ws.close();

@@ -1,0 +1,181 @@
+{
+  "run": "R30M-REAL-20261125-02",
+  "startedAt": "2026-11-25T09:17:47.234Z",
+  "finishedAt": "2026-11-25T09:18:08.737Z",
+  "elapsedMs": 21503,
+  "fixtureKind": "real",
+  "fixture": {
+    "durationMs": 1800000,
+    "tracks": 13,
+    "clips": 333,
+    "markers": 30,
+    "assets": 4,
+    "bytes": 457495,
+    "firstClipId": "clipV_001",
+    "seqId": "cb18a7751cfc42b187018",
+    "media": {
+      "videoA": "http://127.0.0.1:3000/__behavioral/media/loop_a_60s.mp4",
+      "videoB": "http://127.0.0.1:3000/__behavioral/media/loop_b_60s.mp4",
+      "audio": "http://127.0.0.1:3000/__behavioral/media/tone_60s.wav",
+      "still": "http://127.0.0.1:3000/__behavioral/media/still_banner.png"
+    }
+  },
+  "stepIndex": [
+    {
+      "no": "01",
+      "id": "baseline",
+      "file": "steps/01_baseline.json",
+      "durationMs": 8
+    },
+    {
+      "no": "02",
+      "id": "timeline_dataset",
+      "file": "steps/02_timeline_dataset.json",
+      "durationMs": 76
+    },
+    {
+      "no": "03",
+      "id": "play_pause",
+      "file": "steps/03_play_pause.json",
+      "durationMs": 1058
+    },
+    {
+      "no": "04",
+      "id": "add_media",
+      "file": "steps/04_add_media.json",
+      "durationMs": 9655
+    },
+    {
+      "no": "05",
+      "id": "add_audio",
+      "file": "steps/05_add_audio.json",
+      "durationMs": 11564
+    },
+    {
+      "no": "06",
+      "id": "add_still",
+      "file": "steps/06_add_still.json",
+      "durationMs": 13453
+    },
+    {
+      "no": "07",
+      "id": "seek_75pct",
+      "file": "steps/07_seek_75pct.json",
+      "durationMs": 13901
+    },
+    {
+      "no": "08",
+      "id": "select_clip",
+      "file": "steps/08_select_clip.json",
+      "durationMs": 320
+    },
+    {
+      "no": "09",
+      "id": "expand_timeline",
+      "file": "steps/09_expand_timeline.json",
+      "durationMs": 967
+    },
+    {
+      "no": "10",
+      "id": "collapse_escape",
+      "file": "steps/10_collapse_escape.json",
+      "durationMs": 15655
+    },
+    {
+      "no": "11",
+      "id": "tab_tour",
+      "file": "steps/11_tab_tour.json",
+      "durationMs": 3403
+    },
+    {
+      "no": "12",
+      "id": "context_menu",
+      "file": "steps/12_context_menu.json",
+      "durationMs": 437
+    },
+    {
+      "no": "13",
+      "id": "dismiss_menu",
+      "file": "steps/13_dismiss_menu.json",
+      "durationMs": 19942
+    },
+    {
+      "no": "14",
+      "id": "effect_toggle",
+      "file": "steps/14_effect_toggle.json",
+      "durationMs": 256
+    },
+    {
+      "no": "15",
+      "id": "subtitle_edit",
+      "file": "steps/15_subtitle_edit.json",
+      "durationMs": 310
+    },
+    {
+      "no": "16",
+      "id": "transition_apply",
+      "file": "steps/16_transition_apply.json",
+      "durationMs": 367
+    },
+    {
+      "no": "17",
+      "id": "split_s",
+      "file": "steps/17_split_s.json",
+      "durationMs": 21199
+    },
+    {
+      "no": "18",
+      "id": "stress_40_seeks",
+      "file": "steps/18_stress_40_seeks.json",
+      "durationMs": 210
+    },
+    {
+      "no": "19",
+      "id": "final",
+      "file": "steps/19_final.json",
+      "durationMs": 66
+    }
+  ],
+  "readyMs": 830,
+  "perfDelta": {
+    "Timestamp": 20.828,
+    "AudioHandlers": 1,
+    "AudioWorkletProcessors": 0,
+    "Documents": -1,
+    "Frames": 0,
+    "JSEventListeners": 3826,
+    "LayoutObjects": 7062,
+    "MediaKeySessions": 0,
+    "MediaKeys": 0,
+    "Nodes": 8127,
+    "Resources": 412,
+    "ContextLifecycleStateObservers": 25,
+    "V8PerContextDatas": 0,
+    "WorkerGlobalScopes": 0,
+    "UACSSResources": 0,
+    "RTCPeerConnections": 0,
+    "ResourceFetchers": -1,
+    "AdSubframes": 0,
+    "DetachedScriptStates": 0,
+    "ArrayBufferContents": 6,
+    "LayoutCount": 57,
+    "RecalcStyleCount": 255,
+    "LayoutDuration": 0.269,
+    "RecalcStyleDuration": 0.291,
+    "DevToolsCommandDuration": 0.145,
+    "ScriptDuration": 1.93,
+    "V8CompileDuration": 0.006,
+    "TaskDuration": 4.281,
+    "TaskOtherDuration": 1.64,
+    "ThreadTime": 4.012,
+    "ProcessTime": 10.675,
+    "JSHeapUsedSize": 102540932,
+    "JSHeapTotalSize": 178085888,
+    "FirstMeaningfulPaint": 1149150.807,
+    "DomContentLoaded": 3.878,
+    "NavigationStart": 3.896
+  },
+  "cdpEvents": 653,
+  "consoleEvents": 26,
+  "exceptions": 0
+}

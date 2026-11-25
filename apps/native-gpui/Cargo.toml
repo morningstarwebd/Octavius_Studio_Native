@@ -11,7 +11,7 @@ description = "GPUI native UI shell for Octavius Studio — Phase 1 foundation"
 
 [dependencies]
 # Official Zed GPUI crate from crates.io, pinned exactly (decision D1 in
-# docs/gpuui_conversion/03_GPUI_API_DEPENDENCY_VERIFICATION.md). Required to
+# docs/10_UI_PORT_ATLAS/gpuui_conversion/03_GPUI_API_DEPENDENCY_VERIFICATION.md). Required to
 # replace the WebView UI with a native Rust UI; no Rune dependency exists.
 gpui = "=0.2.2"
 
@@ -23,7 +23,11 @@ serde_json = "1"
 # Reuse the existing authoritative engine — never fork or duplicate it.
 octavius-app = { path = "../../rust/engine/crates/octavius-app" }
 octavius-core = { path = "../../rust/engine/crates/octavius-core" }
+octavius-media = { path = "../../rust/engine/crates/octavius-media" }
 ner-gpu = { path = "../../rust/export/crates/gpu" }
+# GPUI's RenderImage is backed by the `image` crate's Frame/RgbaImage; used to
+# present real decoded video stills in the Program Monitor.
+image = "0.25"
 parking_lot = "0.12"
 futures = "0.3"
 wgpu = "0.19"
