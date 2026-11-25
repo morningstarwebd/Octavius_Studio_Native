@@ -1,6 +1,6 @@
 //! Tests for the Label submenu.
 //! Ground truth: `clip-context-menu.tsx:210-228` and
-//! `docs/all-about-front-end/screenshots/timeline-label-submenu.png`.
+//! `docs/10_UI_PORT_ATLAS/all-about-front-end/screenshots/timeline-label-submenu.png`.
 
 #[cfg(test)]
 mod tests {

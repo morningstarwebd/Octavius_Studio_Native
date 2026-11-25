@@ -2,7 +2,7 @@
 //!
 //! Behavioural source: `apps/editor-ui/src/features/editor/panels/project-panel.tsx`
 //! (`formatAssetMeta`, `filtered`/`videos`/`images`/`audios`/`adjustments`/`colorMattes`,
-//! `AssetListItem`). Visual source: `docs/UI_PARITY_ATLAS/measurements/S201_media_bin_dataset.json`.
+//! `AssetListItem`). Visual source: `docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/measurements/S201_media_bin_dataset.json`.
 //!
 //! No string or order in this module is invented: every constant is pinned by a test
 //! against the React capture values.
