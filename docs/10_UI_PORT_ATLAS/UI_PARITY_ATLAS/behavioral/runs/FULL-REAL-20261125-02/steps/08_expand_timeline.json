@@ -1,0 +1,564 @@
+{
+  "no": "08",
+  "id": "expand_timeline",
+  "at": "2026-11-25T09:27:37.454Z",
+  "durationMs": 3294,
+  "result": {
+    "ok": true,
+    "target": ".studio-panel",
+    "clickCount": 2,
+    "samples": [
+      {
+        "label": "dispatch",
+        "t": 50,
+        "wrapper": {
+          "x": 404,
+          "y": 568.8,
+          "w": 871.2,
+          "h": 331.2
+        },
+        "wrapperCls": "relative group h-full min-h-0 overflow-hidden studio-panel rounded-lg",
+        "floating": null,
+        "floatingCls": null,
+        "scrim": null,
+        "scrimOpacity": null,
+        "scrimBlur": null,
+        "close": null,
+        "anims": [
+          {
+            "currentTime": 0,
+            "playState": "running",
+            "timing": {
+              "delay": 0,
+              "direction": "normal",
+              "duration": 150,
+              "easing": "cubic-bezier(0.4, 0, 0.2, 1)",
+              "endDelay": 0,
+              "fill": "backwards",
+              "iterationStart": 0,
+              "iterations": 1
+            },
+            "target": "DIV.absolute right-0 cursor-row-resize opacity-0 group-hover:opacity-100 transition-opacity z-10",
+            "keyframes": [
+              {
+                "offset": 0,
+                "easing": "linear",
+                "props": [
+                  "opacity"
+                ]
+              },
+              {
+                "offset": 1,
+                "easing": "linear",
+                "props": [
+                  "opacity"
+                ]
+              }
+            ]
+          },
+          {
+            "currentTime": 0,
+            "playState": "running",
+            "timing": {
+              "delay": 0,
+              "direction": "normal",
+              "duration": 150,
+              "easing": "cubic-bezier(0.4, 0, 0.2, 1)",
+              "endDelay": 0,
+              "fill": "backwards",
+              "iterationStart": 0,
+              "iterations": 1
+            },
+            "target": "DIV.absolute right-0 cursor-row-resize opacity-0 group-hover:opacity-100 transition-opacity z-10",
+            "keyframes": [
+              {
+                "offset": 0,
+                "easing": "linear",
+                "props": [
+                  "opacity"
+                ]
+              },
+              {
+                "offset": 1,
+                "easing": "linear",
+                "props": [
+                  "opacity"
+                ]
+              }
+            ]
+          },
+          {
+            "currentTime": 0,
+            "playState": "running",
+            "timing": {
+              "delay": 0,
+              "direction": "normal",
+              "duration": 150,
+              "easing": "cubic-bezier(0.4, 0, 0.2, 1)",
+              "endDelay": 0,
+              "fill": "backwards",
+              "iterationStart": 0,
+              "iterations": 1
+            },
+            "target": "DIV.absolute right-0 cursor-row-resize opacity-0 group-hover:opacity-100 transition-opacity z-10",
+            "keyframes": [
+              {
+                "offset": 0,
+                "easing": "linear",
+                "props": [
+                  "opacity"
+                ]
+              },
+              {
+                "offset": 1,
+                "easing": "linear",
+                "props": [
+                  "opacity"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "60ms",
+        "t": 131,
+        "wrapper": {
+          "x": 404,
+          "y": 568.8,
+          "w": 871.2,
+          "h": 331.2
+        },
+        "wrapperCls": "h-full min-h-0 w-full min-w-0 studio-panel rounded-lg",
+        "floating": {
+          "x": 80,
+          "y": 100,
+          "w": 1440,
+          "h": 700
+        },
+        "floatingCls": "group h-full min-h-0 fixed z-[9999] bg-[#18181D] border border-white/10 shadow-[0_0_0_1px_rgba(255,255,255,0.03),0_24px_64px_rgba(0,0,0,0.55),0_12px_28px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,25",
+        "scrim": {
+          "x": 0,
+          "y": 0,
+          "w": 1600,
+          "h": 900
+        },
+        "scrimOpacity": "0",
+        "scrimBlur": "blur(6px)",
+        "close": {
+          "x": 1487,
+          "y": 109,
+          "w": 24,
+          "h": 24
+        },
+        "anims": [
+          {
+            "currentTime": 1000,
+            "playState": "finished",
+            "timing": {
+              "delay": 0,
+              "direction": "normal",
+              "duration": 420,
+              "easing": "cubic-bezier(0.16, 1, 0.3, 1)",
+              "endDelay": 0,
+              "fill": "forwards",
+              "iterationStart": 0,
+              "iterations": 1
+            },
+            "target": "DIV.group h-full min-h-0 fixed z-[9999] bg-[#18181D] border border-white/10 shadow-[0_0_0_1px_rgba(255,2",
+            "keyframes": [
+              {
+                "offset": null,
+                "easing": "linear",
+                "props": [
+                  "width",
+                  "height",
+                  "left",
+                  "top"
+                ]
+              },
+              {
+                "offset": null,
+                "easing": "linear",
+                "props": [
+                  "width",
+                  "height",
+                  "left",
+                  "top"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "120ms",
+        "t": 1785,
+        "wrapper": {
+          "x": 404,
+          "y": 568.8,
+          "w": 871.2,
+          "h": 331.2
+        },
+        "wrapperCls": "h-full min-h-0 w-full min-w-0 studio-panel rounded-lg",
+        "floating": {
+          "x": 80,
+          "y": 100,
+          "w": 1440,
+          "h": 700
+        },
+        "floatingCls": "group h-full min-h-0 fixed z-[9999] bg-[#18181D] border border-white/10 shadow-[0_0_0_1px_rgba(255,255,255,0.03),0_24px_64px_rgba(0,0,0,0.55),0_12px_28px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,25",
+        "scrim": {
+          "x": 0,
+          "y": 0,
+          "w": 1600,
+          "h": 900
+        },
+        "scrimOpacity": "1",
+        "scrimBlur": "blur(6px)",
+        "close": {
+          "x": 1487,
+          "y": 109,
+          "w": 24,
+          "h": 24
+        },
+        "anims": []
+      },
+      {
+        "label": "260ms",
+        "t": 2209,
+        "wrapper": {
+          "x": 404,
+          "y": 568.8,
+          "w": 871.2,
+          "h": 331.2
+        },
+        "wrapperCls": "h-full min-h-0 w-full min-w-0 studio-panel rounded-lg",
+        "floating": {
+          "x": 80,
+          "y": 100,
+          "w": 1440,
+          "h": 700
+        },
+        "floatingCls": "group h-full min-h-0 fixed z-[9999] bg-[#18181D] border border-white/10 shadow-[0_0_0_1px_rgba(255,255,255,0.03),0_24px_64px_rgba(0,0,0,0.55),0_12px_28px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,25",
+        "scrim": {
+          "x": 0,
+          "y": 0,
+          "w": 1600,
+          "h": 900
+        },
+        "scrimOpacity": "1",
+        "scrimBlur": "blur(6px)",
+        "close": {
+          "x": 1487,
+          "y": 109,
+          "w": 24,
+          "h": 24
+        },
+        "anims": []
+      },
+      {
+        "label": "420ms",
+        "t": 2587,
+        "wrapper": {
+          "x": 404,
+          "y": 568.8,
+          "w": 871.2,
+          "h": 331.2
+        },
+        "wrapperCls": "h-full min-h-0 w-full min-w-0 studio-panel rounded-lg",
+        "floating": {
+          "x": 80,
+          "y": 100,
+          "w": 1440,
+          "h": 700
+        },
+        "floatingCls": "group h-full min-h-0 fixed z-[9999] bg-[#18181D] border border-white/10 shadow-[0_0_0_1px_rgba(255,255,255,0.03),0_24px_64px_rgba(0,0,0,0.55),0_12px_28px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,25",
+        "scrim": {
+          "x": 0,
+          "y": 0,
+          "w": 1600,
+          "h": 900
+        },
+        "scrimOpacity": "1",
+        "scrimBlur": "blur(6px)",
+        "close": {
+          "x": 1487,
+          "y": 109,
+          "w": 24,
+          "h": 24
+        },
+        "anims": [
+          {
+            "currentTime": 166.7,
+            "playState": "running",
+            "timing": {
+              "delay": 0,
+              "direction": "normal",
+              "duration": 400,
+              "easing": "ease",
+              "endDelay": 0,
+              "fill": "backwards",
+              "iterationStart": 0,
+              "iterations": 1
+            },
+            "target": "LI.",
+            "keyframes": [
+              {
+                "offset": 0,
+                "easing": "linear",
+                "props": [
+                  "opacity"
+                ]
+              },
+              {
+                "offset": 1,
+                "easing": "linear",
+                "props": [
+                  "opacity"
+                ]
+              }
+            ]
+          },
+          {
+            "currentTime": 166.7,
+            "playState": "running",
+            "timing": {
+              "delay": 0,
+              "direction": "normal",
+              "duration": 400,
+              "easing": "ease",
+              "endDelay": 0,
+              "fill": "backwards",
+              "iterationStart": 0,
+              "iterations": 1
+            },
+            "target": "LI.",
+            "keyframes": [
+              {
+                "offset": 0,
+                "easing": "linear",
+                "props": [
+                  "transform"
+                ]
+              },
+              {
+                "offset": 1,
+                "easing": "linear",
+                "props": [
+                  "transform"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "650ms",
+        "t": 3119,
+        "wrapper": {
+          "x": 404,
+          "y": 568.8,
+          "w": 871.2,
+          "h": 331.2
+        },
+        "wrapperCls": "h-full min-h-0 w-full min-w-0 studio-panel rounded-lg",
+        "floating": {
+          "x": 80,
+          "y": 100,
+          "w": 1440,
+          "h": 700
+        },
+        "floatingCls": "group h-full min-h-0 fixed z-[9999] bg-[#18181D] border border-white/10 shadow-[0_0_0_1px_rgba(255,255,255,0.03),0_24px_64px_rgba(0,0,0,0.55),0_12px_28px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,25",
+        "scrim": {
+          "x": 0,
+          "y": 0,
+          "w": 1600,
+          "h": 900
+        },
+        "scrimOpacity": "1",
+        "scrimBlur": "blur(6px)",
+        "close": {
+          "x": 1487,
+          "y": 109,
+          "w": 24,
+          "h": 24
+        },
+        "anims": []
+      }
+    ],
+    "waitedMs": 650
+  },
+  "snapshot": {
+    "ts": 15577.900000095367,
+    "url": "http://127.0.0.1:3000/",
+    "domNodes": 2748,
+    "panels": {
+      "left-sidebar": {
+        "x": 0,
+        "y": 56,
+        "w": 396,
+        "h": 844,
+        "cls": "",
+        "flight": null
+      },
+      "sourceMonitor": {
+        "x": 0,
+        "y": 56,
+        "w": 396,
+        "h": 486.2,
+        "cls": "min-h-0",
+        "flight": null
+      },
+      "projectPanel": {
+        "x": 0,
+        "y": 558.2,
+        "w": 396,
+        "h": 337.8,
+        "cls": "min-h-0",
+        "flight": null
+      },
+      "center-area": {
+        "x": 404,
+        "y": 56,
+        "w": 871.2,
+        "h": 844,
+        "cls": "",
+        "flight": null
+      },
+      "center-top": {
+        "x": 404,
+        "y": 56,
+        "w": 871.2,
+        "h": 496.8,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "preview": {
+        "x": 404,
+        "y": 56,
+        "w": 604.2,
+        "h": 496.8,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "keyframePanel": {
+        "x": 1016.2,
+        "y": 56,
+        "w": 259,
+        "h": 496.8,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "timeline": {
+        "x": 404,
+        "y": 568.8,
+        "w": 871.2,
+        "h": 331.2,
+        "cls": "min-h-0 min-w-0",
+        "flight": null
+      },
+      "effect-controls": {
+        "x": 1283.2,
+        "y": 56,
+        "w": 316.8,
+        "h": 844,
+        "cls": "",
+        "flight": null
+      }
+    },
+    "tabs": [
+      {
+        "t": "Transitions",
+        "r": {
+          "x": 1022.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "true"
+      },
+      {
+        "t": "Keyframes",
+        "r": {
+          "x": 1105.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Curve",
+        "r": {
+          "x": 1188.2,
+          "y": 59,
+          "w": 81,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Effect Controls",
+        "r": {
+          "x": 1287.2,
+          "y": 59,
+          "w": 89.1,
+          "h": 29
+        },
+        "sel": "true"
+      },
+      {
+        "t": "Text",
+        "r": {
+          "x": 1376.3,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Subtitle",
+        "r": {
+          "x": 1449.5,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      },
+      {
+        "t": "Recording",
+        "r": {
+          "x": 1522.8,
+          "y": 59,
+          "w": 73.2,
+          "h": 29
+        },
+        "sel": "false"
+      }
+    ],
+    "videos": [],
+    "animations": [],
+    "state": {
+      "selection": [
+        "clipT_001"
+      ],
+      "playheadTime": 10000,
+      "clips": 330,
+      "tracks": 13,
+      "markers": 30
+    },
+    "longTasks": 1,
+    "longTaskTail": [
+      {
+        "start": 12427.5,
+        "duration": 998,
+        "name": "self"
+      }
+    ],
+    "memoryMB": 187.4,
+    "panelText": ""
+  }
+}
