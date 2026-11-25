@@ -36,7 +36,7 @@ This log is maintained continuously to record the current panel under implementa
    Finished `dev` profile [unoptimized + debuginfo] target(s) in 24.01s
    BUILD_EXIT=0
    ```
-3. `python docs/gpuui_conversion/schema/validate.py`
+3. `python docs/10_UI_PORT_ATLAS/gpuui_conversion/schema/validate.py`
    ```
    PASS [structural fallback] — 19 panel specs + topology validated
    ```
@@ -93,7 +93,7 @@ This log is maintained continuously to record the current panel under implementa
    ```
    BUILD_EXIT=0
    ```
-3. `python docs/gpuui_conversion/schema/validate.py`
+3. `python docs/10_UI_PORT_ATLAS/gpuui_conversion/schema/validate.py`
    ```
    PASS [structural fallback] — 19 panel specs + topology validated
    ```
@@ -142,7 +142,7 @@ This log is maintained continuously to record the current panel under implementa
    ```
    BUILD_EXIT=0
    ```
-3. `python docs/gpuui_conversion/schema/validate.py`
+3. `python docs/10_UI_PORT_ATLAS/gpuui_conversion/schema/validate.py`
    ```
    PASS [structural fallback] — 19 panel specs + topology validated
    ```
@@ -228,7 +228,7 @@ self.video_surface.update(cx, |surface, _cx| {
    ```
    BUILD_EXIT=0 (no warnings from build.rs or active modules)
    ```
-3. `python docs/gpuui_conversion/schema/validate.py`
+3. `python docs/10_UI_PORT_ATLAS/gpuui_conversion/schema/validate.py`
    ```
    PASS [structural fallback] — 19 panel specs + topology validated
    ```
@@ -259,12 +259,12 @@ self.video_surface.update(cx, |surface, _cx| {
    - [apps/native-gpui/src/shell.rs](file:///d:/Octavius_Studio_Native/apps/native-gpui/src/shell.rs)
 
 4. **Architecture rules affected:**
-   - Strictly followed non-negotiable constraints: Zero Rune, pinned `gpui = "=0.2.2"`, zero git commits, exact layout numbers from `docs/all-about-front-end/measurements/layout-1600x900.json`.
+   - Strictly followed non-negotiable constraints: Zero Rune, pinned `gpui = "=0.2.2"`, zero git commits, exact layout numbers from `docs/10_UI_PORT_ATLAS/all-about-front-end/measurements/layout-1600x900.json`.
 
 5. **Tests executed:**
    - `cargo test --manifest-path apps/native-gpui/Cargo.toml geometry`
    - `cargo test --manifest-path apps/native-gpui/Cargo.toml`
-   - `python docs/gpuui_conversion/schema/validate.py`
+   - `python docs/10_UI_PORT_ATLAS/gpuui_conversion/schema/validate.py`
    - `cargo build --manifest-path apps/native-gpui/Cargo.toml`
 
 6. **Results with verbatim tails:**
@@ -305,11 +305,11 @@ self.video_surface.update(cx, |surface, _cx| {
    - [DECISIONS_GPUI_PORT.md](file:///d:/Octavius_Studio_Native/DECISIONS_GPUI_PORT.md)
 
 4. **Architecture rules affected:**
-   - Strictly followed non-negotiable constraints: Zero Rune, pinned `gpui = "=0.2.2"`, zero git commits, exact layout numbers from `docs/all-about-front-end/measurements/layout-1600x900.json`.
+   - Strictly followed non-negotiable constraints: Zero Rune, pinned `gpui = "=0.2.2"`, zero git commits, exact layout numbers from `docs/10_UI_PORT_ATLAS/all-about-front-end/measurements/layout-1600x900.json`.
 
 5. **Tests executed:**
    - `cargo test --manifest-path apps/native-gpui/Cargo.toml`
-   - `python docs/gpuui_conversion/schema/validate.py`
+   - `python docs/10_UI_PORT_ATLAS/gpuui_conversion/schema/validate.py`
    - `cargo build --manifest-path apps/native-gpui/Cargo.toml`
    - Capture regression verifications: `verify/gpui-shortcuts-check.png`, `verify/gpui-menu-check.png`.
 
