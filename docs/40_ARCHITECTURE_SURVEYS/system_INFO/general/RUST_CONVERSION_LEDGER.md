@@ -3,7 +3,7 @@
 > **Verification addendum — 2026-11-09 (audio engine re-audit).** Historical ledger (2026-09-17, read-only). Its audio verdicts are superseded or unverified as of this date:
 > - "fades consumed TS-only … or record gap" (audio-rack row, ~line 154) — **fades are implemented natively** (`apply_fades`/`apply_fades_block`, `rust/export/crates/audio/src/rack/automation_helpers.rs`); corrected inline.
 > - The live preview authority is the native `AudioSession`; "Web Audio mixer" statements in this ledger are dev/test-only history.
-> - "AUDIO_DSP_CONTRACT (binding) + CERTIFICATION_REPORT (5 certified effects)" remain binding for the TS mirror; the native rack conforms to the same contract (see `docs/system_INFO/audio/PREVIEW_EXPORT_PARITY.md` §5, re-verified 2026-11-09).
+> - "AUDIO_DSP_CONTRACT (binding) + CERTIFICATION_REPORT (5 certified effects)" remain binding for the TS mirror; the native rack conforms to the same contract (see `docs/40_ARCHITECTURE_SURVEYS/system_INFO/audio/PREVIEW_EXPORT_PARITY.md` §5, re-verified 2026-11-09).
 > - All performance figures in this ledger are single-capture logs with hardware unrecorded; nothing in this file should be read as measured audio CPU cost.
 > - Line numbers throughout are stale by construction; verify against the working tree before citing.
 

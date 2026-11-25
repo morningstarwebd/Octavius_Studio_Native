@@ -759,5 +759,5 @@ flowchart LR
   `playback_clock.rs`, `preview_diag.rs`, `rust/export/crates/{decoder,
   evaluation,renderer,gpu,audio}`, `rust/engine/crates/octavius-playback`,
   frontend `player/*`, `bridge/*`, `scene/*`, `engine/*`.
-- Related prior docs: `docs/system_INFO/native-engine/native-export-technology-gap-audit.md`,
-  `docs/system_INFO/general/PREVIEW_PLAYBACK_ARCHITECTURE_AUDIT.md`.
+- Related prior docs: `docs/40_ARCHITECTURE_SURVEYS/system_INFO/native-engine/native-export-technology-gap-audit.md`,
+  `docs/40_ARCHITECTURE_SURVEYS/system_INFO/general/PREVIEW_PLAYBACK_ARCHITECTURE_AUDIT.md`.
