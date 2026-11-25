@@ -1,0 +1,18 @@
+P15 Chrome motion — verbatim verification tails
+Commands run from D:\Octavius_Studio_Native; captured with PowerShell *> (stdout+stderr).
+
+=== MUTATION A: EXPAND_MAX_W 800 -> 900 (EXPECT RED) ===
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 170 filtered out; finished in 0.00s
+=== RESTORED A (GREEN) ===
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 170 filtered out; finished in 0.00s
+
+=== FULL SUITE GATE ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+test result: ok. 171 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+=== BUILD GATE ===
+cargo build --manifest-path apps/native-gpui/Cargo.toml
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 04s
+
+Line count: expansion_model.rs 21 (<=320). No new chrome; FLIP/blur/clip-path are documented
+approximations, not claimed implementations.
