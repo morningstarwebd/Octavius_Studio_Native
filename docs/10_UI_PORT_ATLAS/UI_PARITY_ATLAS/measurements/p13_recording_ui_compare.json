@@ -1,0 +1,14 @@
+{
+  "surface": "P13 screen recording UI — logic-only tool selection",
+  "react_rect": [1290, 108, 270, 180],
+  "gpui_rect": [1092, 166, 270, 180],
+  "metrics": {
+    "mae_0_255": 12.604,
+    "indicative_pixel_parity_percent": 95.06,
+    "dominant_color_delta": 3.66
+  },
+  "classification": "Indicative triage only — NOT a <=1 px geometry proof",
+  "behaviour_change": "Four rail tools now select the active section and update the header, matching React's component-local useState. Rail geometry, glyphs, adoption copy and button are unchanged.",
+  "prior_measurement": "UI_PARITY_ATLAS/measurements/R17_recording_compare.json",
+  "registered_at": "2026-11-26"
+}
