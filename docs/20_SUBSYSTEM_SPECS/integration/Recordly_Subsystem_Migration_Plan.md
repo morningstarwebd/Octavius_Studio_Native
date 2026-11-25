@@ -856,7 +856,7 @@ These are investigation items, not blockers to producing the architecture plan; 
 
 This rule overrides any later convenience, schedule pressure or partial-delivery instinct.
 
-1. **Complete inventory first.** Every Recordly feature, option, algorithm, keyframe behaviour, preset, default value and bundled asset must be inventoried in `docs/integration/recordly-feature-parity-matrix.md` before implementation work is declared done.
+1. **Complete inventory first.** Every Recordly feature, option, algorithm, keyframe behaviour, preset, default value and bundled asset must be inventoried in `docs/20_SUBSYSTEM_SPECS/integration/recordly-feature-parity-matrix.md` before implementation work is declared done.
 2. **No silent omission.** A feature may not be dropped, simplified, deferred or labelled "unsupported" without a row in the matrix naming the reason, the owner and the remaining work.
 3. **Reuse → adapt → reimplement.** In that order. A mechanism that does not fit Octavius is adapted to a native equivalent, not deleted.
 4. **Every feature is implemented, not excluded.** A capability is adapted to Octavius's architecture, never dropped.
