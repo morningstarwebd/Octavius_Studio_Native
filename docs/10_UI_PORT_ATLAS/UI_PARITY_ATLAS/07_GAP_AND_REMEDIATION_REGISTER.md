@@ -131,7 +131,7 @@ file import proves it. Excluded native-only surfaces stay out of scope.
 - Fresh GPUI build + captures at both viewports (done for this atlas: 30 captures, all OK).
 - Per-panel diff table in this atlas (done for six surfaces; extend to all 32 registry rows).
 - Correct `GPUI_PORT_CHECKLIST.md` statuses to match source; keep in tree, no commit.
-- Maintain `docs/all-about-front-end/PARITY_LEDGER.md` and the §5 table in registry 06.
+- Maintain `docs/10_UI_PORT_ATLAS/all-about-front-end/PARITY_LEDGER.md` and the §5 table in registry 06.
 - Independent audit sign-off.
 
 ---

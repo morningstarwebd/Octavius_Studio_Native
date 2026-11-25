@@ -1,6 +1,6 @@
 # 09 — Capture manifest
 
-Every image and measurement in the atlas, with its source, dimensions and scenario. Relative paths are from docs/UI_PARITY_ATLAS/.
+Every image and measurement in the atlas, with its source, dimensions and scenario. Relative paths are from docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/.
 
 ## React (CDP, deployed export) (16 files)
 

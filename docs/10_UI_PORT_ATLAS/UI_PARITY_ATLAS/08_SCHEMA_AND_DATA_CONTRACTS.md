@@ -11,12 +11,12 @@
 
 | Path | Purpose |
 |---|---|
-| `docs/gpuui_conversion/schema/panel-spec.schema.json` | JSON Schema (draft 2020-12) for one panel: geometry, tabs, recursive element tree, states, animations, commands, acceptance checks. |
-| `docs/gpuui_conversion/schema/editor-topology.schema.json` | Schema for the four workspaces, panel list and resizable split tree. |
-| `docs/gpuui_conversion/schema/editor-topology.json` | Concrete topology instance (Edit split `25/55/20`, 8 px handles). |
-| `docs/gpuui_conversion/schema/panels/*.json` | 19 concrete panel specs — the per-panel checklist. |
-| `docs/gpuui_conversion/schema/validate.py` | Validates all instances (`PASS [..] — 19 panel specs + topology validated`). |
-| `docs/UI_PARITY_ATLAS/measurements/*.json` | Fresh live DOM measurements and superimposition metrics for this atlas. |
+| `docs/10_UI_PORT_ATLAS/gpuui_conversion/schema/panel-spec.schema.json` | JSON Schema (draft 2020-12) for one panel: geometry, tabs, recursive element tree, states, animations, commands, acceptance checks. |
+| `docs/10_UI_PORT_ATLAS/gpuui_conversion/schema/editor-topology.schema.json` | Schema for the four workspaces, panel list and resizable split tree. |
+| `docs/10_UI_PORT_ATLAS/gpuui_conversion/schema/editor-topology.json` | Concrete topology instance (Edit split `25/55/20`, 8 px handles). |
+| `docs/10_UI_PORT_ATLAS/gpuui_conversion/schema/panels/*.json` | 19 concrete panel specs — the per-panel checklist. |
+| `docs/10_UI_PORT_ATLAS/gpuui_conversion/schema/validate.py` | Validates all instances (`PASS [..] — 19 panel specs + topology validated`). |
+| `docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/measurements/*.json` | Fresh live DOM measurements and superimposition metrics for this atlas. |
 
 19 panel specs: `navbar, window_menu, source_monitor, program_monitor, media_project,
 media_toolbar, editing_toolbar, timeline, effect_controls, text, subtitle, keyframe_panel,
@@ -26,7 +26,7 @@ agenting_workspace`.
 Validation command:
 
 ```bash
-python docs/gpuui_conversion/schema/validate.py
+python docs/10_UI_PORT_ATLAS/gpuui_conversion/schema/validate.py
 ```
 
 ---
@@ -64,8 +64,8 @@ exists but actions/animations/data are missing — it never implies pixel parity
 
 The synthetic project accepted by the built export has this shape (captured in
 `tools/react_capture.mjs` `INJECT`; corroborated by
-`docs/system_INFO/native-engine/media-storage-analysis.md` and
-`docs/Version_control_subsystem/Saving_mechanism/save.md`):
+`docs/40_ARCHITECTURE_SURVEYS/system_INFO/native-engine/media-storage-analysis.md` and
+`docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/Saving_mechanism/save.md`):
 
 ```
 Project
@@ -127,7 +127,7 @@ Rules:
 ## 5. Command / IPC surface
 
 The EditorCommand union and IPC channels are indexed in
-`docs/gpuui_conversion/research/09_BACKEND.md` (467 lines). The GPUI side mirrors them through
+`docs/10_UI_PORT_ATLAS/gpuui_conversion/research/09_BACKEND.md` (467 lines). The GPUI side mirrors them through
 `bridge.rs`. When adding a control to a GPUI panel, the corresponding command name must be
 recorded in the DTO's `actions` field and matched against the React handler — a button that
 renders but fires the wrong (or no) command is `Wrong model`, not `Implemented`.
