@@ -64,7 +64,7 @@ De-Click, DeReverb, Multiband Compressor, Scientific Filter, Standalone Filter, 
 ### Persistence / export parity
 - `audio_export.rs` + `persistence_ops.rs` tests: new effect kinds survive export snapshots and save/load round-trips.
 - `verify/parity/scene-cases.json`: **regenerated UUIDs only — zero semantic change.** Commit only if the scene was intentionally regenerated.
-- `docs/system_INFO/audio/PREVIEW_EXPORT_PARITY.md`: new parity doc for the work.
+- `docs/40_ARCHITECTURE_SURVEYS/system_INFO/audio/PREVIEW_EXPORT_PARITY.md`: new parity doc for the work.
 
 ### Test files
 - New: `audio-graphs.test.ts`, `audio-param-sync.test.ts`, `audio-persistence.test.ts`, `rack_block_parity_test.rs`, `rack_latency_test.rs`; modified `audio-readout-provenance.test.ts`, `rack_pipeline_test.rs`. Engine/export are the conformance bar (preview must match export).
