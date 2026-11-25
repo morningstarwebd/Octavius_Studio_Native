@@ -73,7 +73,7 @@ graph TD
 - **Purpose:** Integrated screen, window, and webcam capture with automated smart-zooming onto mouse clicks and cursor focus regions, tailored for tutorials and product demos.
 - **Implementation:**
   - **Shell Capture:** `apps/desktop/src-tauri/src/commands/recording.rs` implements native Windows screen capture, microphone device selection, and capture lifecycle states (`octavius_recording_*`).
-  - **Recordly Ingestion:** `docs/integration/Recordly_Subsystem_Migration_Plan.md` and `docs/integration/recordly-feature-parity-matrix.md` define telemetry ingestion (cursor position log, mouse click events) to drive automated pan-and-zoom camera moves.
+  - **Recordly Ingestion:** `docs/20_SUBSYSTEM_SPECS/integration/Recordly_Subsystem_Migration_Plan.md` and `docs/20_SUBSYSTEM_SPECS/integration/recordly-feature-parity-matrix.md` define telemetry ingestion (cursor position log, mouse click events) to drive automated pan-and-zoom camera moves.
 - **Dependencies:** Windows Media Foundation / DXGI Desktop Duplication API, Core Audio.
 - **Completeness:** **In Progress (Active Migration)**.
 - **FilmCraft Status:** **Completely Absent** (FilmCraft does not support screen or device capture).
