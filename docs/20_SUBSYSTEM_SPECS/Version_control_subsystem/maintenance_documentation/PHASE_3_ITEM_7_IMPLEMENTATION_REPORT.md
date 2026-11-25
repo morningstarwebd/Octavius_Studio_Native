@@ -28,7 +28,7 @@ Demarcation (explicit): `clip.details.transition` does NOT duplicate `project.tr
 | `src/adapter/transition.rs` | 253 | `TransitionAdapter` — adapter contract; `write_order = 10`; gate validator |
 | `src/merge/transitions.rs` | ~38 | `merge_transitions` (typed wrapper over `merge_keyed_map`) |
 | `tests/transition_adapter_test.rs` | ~115 | 9 tests: registry/contract/legacy read/validation (16 rules)/merge/write/restore/rollback |
-| `docs/Version_control_subsystem/maintenance_documentation/PHASE_3_ITEM_7_IMPLEMENTATION_REPORT.md` | 70+ | this document |
+| `docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/maintenance_documentation/PHASE_3_ITEM_7_IMPLEMENTATION_REPORT.md` | 70+ | this document |
 
 ### Modified files
 | File | Change |
