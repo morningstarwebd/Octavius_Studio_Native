@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://octavius.local/schemas/caption-port/file-inventory.schema.json",
+  "title": "Caption Engine File Inventory",
+  "description": "One record per source file: what it is, what decision was made, and where it goes in Rust.",
+  "type": "object",
+  "required": ["schema_version", "source_root", "files"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "source_root": { "type": "string" },
+    "files": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/fileRecord" }
+    }
+  },
+  "$defs": {
+    "fileRecord": {
+      "type": "object",
+      "required": ["id", "path", "area", "purpose", "action", "priority", "target_modules", "logic_ids"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^F-[0-9]{3}$" },
+        "path": { "type": "string", "description": "Path relative to source_root" },
+        "area": { "type": "string", "enum": ["caption_engine", "backend", "tests", "frontend", "support", "data"] },
+        "purpose": { "type": "string" },
+        "action": { "type": "string", "enum": ["port", "replace", "drop", "preserve-fragment", "defer"] },
+        "priority": { "type": "string", "enum": ["P0", "P1", "P2", "P3"] },
+        "target_modules": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Rust module IDs from target-modules.json"
+        },
+        "logic_ids": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^L-[0-9]{3}$" }
+        },
+        "preserved_fragment": { "type": "string", "description": "Behavior kept even when file is dropped" },
+        "notes": { "type": "string" }
+      },
+      "additionalProperties": false
+    }
+  }
+}
