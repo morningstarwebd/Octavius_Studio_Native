@@ -1,0 +1,56 @@
+{
+  "element_id": "P10",
+  "name": "Context menus — clip / track / Label submenu",
+  "class": "Incomplete wiring + missing per-row icons — R24/R26 gap register records absent Lucide glyphs; P10 remediates row dispatch and adds a two-step ripple gate",
+  "checked_at": "2026-11-25",
+  "react_source": [
+    "apps/editor-ui/src/features/editor/timeline/clip-context-menu.tsx:13-47,176-239,241-345",
+    "apps/editor-ui/src/features/editor/timeline/timeline-context-menu-manager.tsx:80-362",
+    "apps/editor-ui/src/features/editor/timeline/context-menu.tsx:66-109",
+    "apps/editor-ui/src/features/editor/timeline/track-headers/part_02.tsx:185-201,358-369",
+    "apps/editor-ui/src/features/editor/timeline/timeline.tsx:192-275"
+  ],
+  "rust_truth": [
+    "rust/engine/crates/octavius-core/src/commands.rs (EditorCommand: CutSelection, CopySelection, PasteAtPlayhead, DeleteClip, RippleDelete, UpdateClip, LinkClips, UnlinkClips, MergeClips, SetSelection, SetClipLabel, UpdateTrack)",
+    "rust/engine/crates/octavius-core/src/model.rs (Project.ui.selection, Clip.details/link_group_id/display, Track.clip_ids/type/hidden)",
+    "apps/native-gpui/src/bridge.rs (EngineBridge::dispatch, ::project_snapshot)",
+    "apps/native-gpui/src/ui/context_menus.rs (CLIP_CONTEXT_ROWS, LABEL_SWATCHES, TRACK_CONTEXT_ROWS)"
+  ],
+  "dataset": {
+    "react_capture": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/react/S011_clip_context.png, S015_track_context.png, timeline-label-submenu.png",
+    "measurements": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/measurements/timeline-clip-context-rich.json, timeline-label-submenu.json, timeline-track-context.json; R24/R25/R26 *_compare.json",
+    "gpui_baseline": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/gpui/G024_menu*.png, G025_submenu*.png, G026_menu*.png"
+  },
+  "row_coverage": {
+    "clip_non_separator": 28,
+    "label_swatches": 14,
+    "track_non_separator": 4,
+    "total": 46,
+    "note": "Task brief says '39 (28 clip, 14 label, 5 track)'; the measured arrays contain 46 non-separator rows (5 track rows include 1 separator). Expected coverage is encoded in expected_row_coverage()."
+  },
+  "geometry": {
+    "clip_menu": "220 x 624 px, z=10001 in React (DOM); GPUI absolute overlay",
+    "label_submenu": "140 x 355 px, React z=110; GPUI has no z-index so paint order (submenu appended last) emulates it; LABEL_SUBMENU_Z=110 documents the intent",
+    "track_menu": "160 x 115 px"
+  },
+  "react_contract": {
+    "Cut": "handleCut -> CutSelection / copy+delete using current selection",
+    "Copy": "handleCopy -> CopySelection",
+    "Paste": "handlePaste -> PasteAtPlayhead",
+    "Clear": "DELETE_CLIP { clipIds: [context clip] } — native uses the captured context id, falling back to project.ui.selection",
+    "Ripple Delete": "onRippleDelete captures ranges (marks, else selected clip ranges) -> doRipple -> RippleDeletePreviewPanel Confirm dispatches RIPPLE_DELETE (timeline-context-menu-manager.tsx:211-234,380-387): native two-step gate stages a typed preview and only dispatches on the second click",
+    "Enable": "UPDATE_CLIP details.enabled toggled for the context clip's link group only (never unrelated selected clips)",
+    "Link": "unlinkClips(selection) when the context clip has a linkGroupId, else linkClips(selection); Group always linkClips; Ungroup unlinkClips",
+    "Merge Clips...": "mergeClips(selection) when exactly two mergeable clips are selected",
+    "Label": "for each selected id setClipLabel(id, LABEL_NAME_TO_KEY[name] || undefined); 'None' sends empty string -> undefined",
+    "Select Track Clips": "SET_SELECTION { clipIds: track.clipIds }",
+    "Toggle Video/Audio Output": "updateTrack(track.id, { hidden: !track.hidden }) for all video|overlay / audio tracks",
+    "Scale/Fit": "applyScale(mode) computes cover=max(canvas/src) or contain=min(canvas/src) from clip details/upload/canvas and dispatches updateTransform(cid,{scaleX,scaleY,x:0,y:0}) — wired natively",
+    "Rotoscope": "SET_SELECTION {clipIds:[context clip]} followed by setRotoscopePanelOpen(true) — wired natively",
+    "stubs": "Disabled: Paste Attributes..., Remove Attributes..., Ungroup, Synchronize, Merge Clips..., Unmerge, Make Subsequence, Fill Frame, Adjustment Layer. Enabled-but-no-immediate-command: Render Previews (CustomEvent), Auto Cut Silence (panel), Add Track... (CustomEvent), Nest... (closes only), Label (submenu opener), Speed/Duration... (dialog), Rename... (dialog). Rotoscope and Scale/Fit are NOT stubs."
+  },
+  "native_decision": "Typed ContextAction::{Commands, PreviewRipple, Unsupported} maps every row from a Project snapshot. Clip-scoped rows prefer the captured context id from panel_48_menu_patch; Ripple Delete stages a typed preview on first click and dispatches RIPPLE_DELETE only on second click; disabled rows get no click handler.",
+  "preserve": "Exact labels, order, checked/disabled flags, rects, backdrop close and label-toggle behaviour. ~stub rows remain visibly nonfunctional and never dispatch.",
+  "glyphs": "Single Unicode approximations of the Lucide icons (✂ ⧉ × ⇥ ▶ ◉ ∞ ⊘ ▤ ＋ ⊕ ▣ ◈ ◷ ⤢ ✎ ♪; stubs ·). GPUI 0.2.2 has no icon font; documented approximation, not pixel parity.",
+  "deferred": "Native Add/Delete Tracks, Rename/Speed/AutoCut and Render dialogs, full RippleDeletePreviewPanel with Cancel/Confirm buttons (approximated by the two-step menu notice), clipboard preview renderer, notification toasts for Unsupported rows."
+}

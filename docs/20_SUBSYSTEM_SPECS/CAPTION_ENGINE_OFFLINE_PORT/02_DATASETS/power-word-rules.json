@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0.0",
+  "source": "caption_engine/config.py + caption_engine/power_detector.py",
+  "priority_weights": {
+    "number": 100,
+    "contrast": 95,
+    "problem": 90,
+    "adjective": 85,
+    "cta_verb": 80,
+    "business_noun": 75,
+    "urgency": 70,
+    "other": 1
+  },
+  "categories": {
+    "contrast": {
+      "en": ["but", "however", "still", "yet", "although", "though", "despite", "nevertheless", "otherwise", "instead", "rather", "meanwhile", "whereas", "nonetheless"],
+      "hi": ["लेकिन", "पर", "परंतु", "फिर भी", "इसके बावजूद", "वरना", "अन्यथा", "बल्कि", "दूसरी ओर", "जबकि", "तब भी", "फिर भी", "मगर"],
+      "hinglish": ["but", "however", "still", "yet", "although", "though", "despite", "nevertheless", "otherwise", "instead", "rather", "meanwhile", "whereas", "nonetheless", "लेकिन", "पर", "परंतु", "फिर भी", "इसके बावजूद", "वरना", "अन्यथा", "बल्कि", "दूसरी ओर", "जबकि", "तब भी", "फिर भी", "मगर"]
+    },
+    "problem": {
+      "en": ["loss", "empty", "zero", "fail", "failure", "problem", "struggle", "pain", "broke", "broken", "worst", "terrible", "horrible", "disaster", "crisis", "danger", "risk", "threat", "poverty", "debt", "bankrupt", "fired", "rejected"],
+      "hi": ["खाली", "नहीं", "समस्या", "हार", "हानि", "घाटा", "टूट", "बर्बाद", "तबाह", "संकट", "खतरा", "गरीबी", "कर्ज", "दिवालिया", "निकाला", "ठुकराया", "बुरा", "भयानक", "डर", "डूब", "खोया"],
+      "hinglish": ["loss", "empty", "zero", "fail", "failure", "problem", "struggle", "pain", "broke", "broken", "worst", "terrible", "horrible", "disaster", "crisis", "danger", "risk", "threat", "poverty", "debt", "bankrupt", "fired", "rejected", "खाली", "नहीं", "समस्या", "हार", "हानि", "घाटा", "टूट", "बर्बाद", "तबाह", "संकट", "खतरा", "गरीबी", "कर्ज", "दिवालिया", "निकाला", "ठुकराया", "बुरा", "भयानक", "डर", "डूब", "खोया"]
+    },
+    "adjective": {
+      "en": ["amazing", "incredible", "shocking", "devastating", "stunning", "powerful", "ultimate", "exclusive", "massive", "extreme", "revolutionary", "insane", "brutal", "terrifying", "mind-blowing", "unstoppable", "deadly", "savage", "legendary", "epic", "unbelievable", "crazy", "wild", "fierce", "cunning", "biggest", "best", "worst", "greatest", "fastest", "absolutely", "completely", "totally", "utterly"],
+      "hi": ["बड़ा", "सबसे", "शानदार", "जबरदस्त", "खतरनाक", "रहस्यमय", "अद्भुत", "चौंकाने वाला", "भयानक", "ताकतवर", "शक्तिशाली", "घातक", "अविश्वसनीय", "रोमांचक", "धमाकेदार", "तूफानी", "सबसे बड़ा", "सबसे अच्छा", "सबसे खराब", "बिल्कुल", "पूरी तरह"],
+      "hinglish": ["amazing", "incredible", "shocking", "devastating", "stunning", "powerful", "ultimate", "exclusive", "massive", "extreme", "revolutionary", "insane", "brutal", "terrifying", "mind-blowing", "unstoppable", "deadly", "savage", "legendary", "epic", "unbelievable", "crazy", "wild", "fierce", "cunning", "biggest", "best", "worst", "greatest", "fastest", "absolutely", "completely", "totally", "utterly", "बड़ा", "सबसे", "शानदार", "जबरदस्त", "खतरनाक", "रहस्यमय", "अद्भुत", "चौंकाने वाला", "भयानक", "ताकतवर", "शक्तिशाली", "घातक", "अविश्वसनीय", "रोमांचक", "धमाकेदार", "तूफानी", "सबसे बड़ा", "सबसे अच्छा", "सबसे खराब", "बिल्कुल", "पूरी तरह"]
+    },
+    "cta_verb": {
+      "en": ["start", "check", "do", "try", "grab", "get", "grab", "stop", "watch", "see", "click", "subscribe", "join", "download", "learn", "discover", "build", "create", "use", "apply", "implement", "execute", "launch", "begin"],
+      "hi": ["चेक करो", "देख लो", "करो", "जान लो", "शुरू करो", "रोको", "देखो", "सुनो", "समझो", "बनाओ", "सीखो", "पकड़ो", "ले लो", "डाउनलोड करो", "ज्वाइन करो", "सब्सक्राइब करो", "क्लिक करो", "ट्राई करो"],
+      "hinglish": ["start", "check", "do", "try", "grab", "get", "grab", "stop", "watch", "see", "click", "subscribe", "join", "download", "learn", "discover", "build", "create", "use", "apply", "implement", "execute", "launch", "begin", "चेक करो", "देख लो", "करो", "जान लो", "शुरू करो", "रोको", "देखो", "सुनो", "समझो", "बनाओ", "सीखो", "पकड़ो", "ले लो", "डाउनलोड करो", "ज्वाइन करो", "सब्सक्राइब करो", "क्लिक करो", "ट्राई करो"]
+    },
+    "business_noun": {
+      "en": ["revenue", "profit", "margin", "secret", "formula", "hack", "strategy", "method", "system", "blueprint", "framework", "millionaire", "billionaire", "income", "salary", "investment", "stock", "market", "brand", "startup", "growth", "scale", "algorithm", "funnel", "conversion", "roi", "leverage"],
+      "hi": ["मार्जिन", "टर्नओवर", "रेवेन्यू", "प्रॉफिट", "सीक्रेट", "फॉर्मूला", "हैक", "स्ट्रैटेजी", "सिस्टम", "ब्लूप्रिंट", "करोड़पति", "इनकम", "सैलरी", "निवेश", "शेयर", "मार्केट", "ब्रांड", "स्टार्टअप", "ग्रोथ"],
+      "hinglish": ["revenue", "profit", "margin", "secret", "formula", "hack", "strategy", "method", "system", "blueprint", "framework", "millionaire", "billionaire", "income", "salary", "investment", "stock", "market", "brand", "startup", "growth", "scale", "algorithm", "funnel", "conversion", "roi", "leverage", "मार्जिन", "टर्नओवर", "रेवेन्यू", "प्रॉफिट", "सीक्रेट", "फॉर्मूला", "हैक", "स्ट्रैटेजी", "सिस्टम", "ब्लूप्रिंट", "करोड़पति", "इनकम", "सैलरी", "निवेश", "शेयर", "मार्केट", "ब्रांड", "स्टार्टअप", "ग्रोथ"]
+    },
+    "urgency": {
+      "en": ["now", "today", "immediately", "instantly", "urgent", "hurry", "quick", "fast", "asap", "deadline", "limited", "last chance", "final", "ending", "before", "run out"],
+      "hi": ["अभी", "तुरंत", "फौरन", "आज", "जल्दी", "फटाफट", "आखिरी मौका", "सीमित", "खत्म", "पहले", "बचा लो"],
+      "hinglish": ["now", "today", "immediately", "instantly", "urgent", "hurry", "quick", "fast", "asap", "deadline", "limited", "last chance", "final", "ending", "before", "run out", "अभी", "तुरंत", "फौरन", "आज", "जल्दी", "फटाफट", "आखिरी मौका", "सीमित", "खत्म", "पहले", "बचा लो"]
+    }
+  },
+  "fillers": [
+    "the", "a", "an", "is", "are", "was", "were", "be", "been", "being",
+    "have", "has", "had", "do", "does", "did", "will", "would", "could",
+    "should", "may", "might", "can", "shall", "must",
+    "in", "on", "at", "to", "for", "of", "with", "by", "from", "as",
+    "into", "about", "between", "through", "after", "before",
+    "and", "or", "but", "nor", "so", "yet",
+    "i", "you", "he", "she", "it", "we", "they", "me", "him", "her",
+    "us", "them", "my", "your", "his", "its", "our", "their",
+    "this", "that", "these", "those", "here", "there",
+    "not", "no", "very", "just", "also", "too", "only", "even",
+    "hai", "hain", "tha", "thi", "ho", "hua", "hue",
+    "ka", "ki", "ke", "ko", "se", "me", "pe",
+    "aur", "ya", "jo", "wo", "yah", "vah",
+    "ek", "iss", "uss", "yeh", "woh",
+    "main", "mai", "tu", "tum", "aap", "ye",
+    "kya", "kaise", "kyun", "kab", "kaha",
+    "bhi", "hi", "toh", "to",
+    "isliye", "shayad", "phir"
+  ],
+  "intensity": {
+    "light": { "max_per_segment": 1, "divisor": 3 },
+    "medium": { "max_per_segment": 2, "divisor": 2 },
+    "aggressive": { "max_per_segment": 3, "divisor": 1 }
+  },
+  "short_segment_threshold": 4,
+  "number_detection": {
+    "pattern": "\\d+|[₹$]\\s?\\d+|\\d+%",
+    "notes": "The source had NO deterministic number regex: numbers were selected by the LLM or by the length-based heuristic. Default parity mode must use the exact heuristic (skip fillers, sort by trimmed length descending, stable index tie-break). Priority weights and this regex are metadata/future extension only and must not change golden outputs unless a separate 'enable_priority_ranking' flag is explicitly turned on."
+  }
+}
