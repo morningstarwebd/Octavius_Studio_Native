@@ -1,0 +1,64 @@
+{
+  "element_id": "P03",
+  "name": "Effect Controls — real property dispatch",
+  "class": "Wrong model — the inspector is fully rendered from a typed DTO but every control is inert: no row, BYPASS, effect row or mask control reaches the engine Store",
+  "checked_at": "2026-11-26",
+  "react_source": [
+    "apps/editor-ui/src/features/editor/panels/effect-controls/effect-controls-inner.tsx",
+    "apps/editor-ui/src/features/editor/panels/effect-controls/sections/motion-section.tsx",
+    "apps/editor-ui/src/features/editor/panels/effect-controls/sections/time-opacity-section.tsx",
+    "apps/editor-ui/src/features/editor/panels/effect-controls/sections/adjustments-crop-section.tsx",
+    "apps/editor-ui/src/features/editor/panels/effect-controls/sections/applied-effects-section.tsx"
+  ],
+  "built_export_evidence": {
+    "capture": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/react/S001_base.png",
+    "measurements": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/measurements/S001_base.json",
+    "gpui_baseline": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/gpui/G018_effect_controls_1600x900.png"
+  },
+  "measured_rect": {
+    "panel": { "x": 1283.2, "y": 56, "w": 316.8, "h": 844 },
+    "effect_controls_tab": { "x": 1287.2, "y": 59, "w": 89.1, "h": 29 }
+  },
+  "react_control_model": {
+    "dispatchEdit": "UPDATE_CLIP { clipId, details: { [property]: safeValue } }; safeValue = Number.isFinite(v) ? v : 0; applied to every selectedClipIds",
+    "dispatchTransform": "updateTransform(id, patch) -> UPDATE_CLIP { clipId, transform: patch }; RAF-throttled",
+    "handleVolumeChange": "clamp(v,0,200) -> UPDATE_CLIP { clipId, details: { volume: clamped } } + syncAudioClipVolume",
+    "handleAdjustment": "UPDATE_CLIP { clipId, details: { [key]: safe }, appliedEffects: syncAdjustmentEffects(...) }",
+    "motion": [
+      "Position X -> details.left = v ; transform.x = v",
+      "Position Y -> details.top = v ; transform.y = v",
+      "Scale -> details.scale = v ; transform.scaleX = scaleY = v/100",
+      "Rotation -> details.rotate = v ; transform.rotate = v",
+      "Anchor X -> details.anchorX = v/100 ; transform.anchorX = v/100",
+      "Anchor Y -> details.anchorY = v/100 ; transform.anchorY = v/100"
+    ],
+    "opacity": "v/100 clamped to 0..1 -> details.opacity + transform.opacity",
+    "crop": "Left/Right/Top/Bottom -> details.cropLeft / cropRight / cropTop / cropBottom",
+    "adjustments": "Blur/Brightness/Contrast/Saturation -> details.blur / brightness / contrast / saturation (+ appliedEffects sync)",
+    "applied_effects": "BYPASS -> UPDATE_CLIP appliedEffects with params.__muted = !allBypassed; remove -> appliedEffects splice; per-effect enable -> enabled=false; reorder -> appliedEffects array order"
+  },
+  "gpui_current": {
+    "render": "Panels::effect_controls builds EffectControlsDto::from_clip and renders every section; appearance matches the built export",
+    "gap": "effect_property_row is a static div: no on_click / on_key / on_drag, so no UpdateClip is ever issued",
+    "gap_applied": "BYPASS button and per-effect rows are static divs: no ToggleEffect / RemoveEffect / UpdateClip dispatched",
+    "present_helper": "Panels::dispatch(command, cx) already routes through EngineBridge -> Store (line 196)"
+  },
+  "command_shapes": {
+    "UpdateClip": "clipId + Option<details: Value> + Option<transform: TransformPatch> + Option<appliedEffects: Vec<AppliedEffect>>",
+    "TransformPatch": "x,y,scale_x,scale_y,rotate,opacity,flip_x,flip_y,anchor_x,anchor_y (all Option)",
+    "ToggleEffect": "clipId + effectId + enabled",
+    "RemoveEffect": "clipId + effectId",
+    "UpdateEffect": "clipId + effectId + params: Value (deep_merge in reducer)"
+  },
+  "source_citations": [
+    "effect-controls-inner.tsx:38-45 dispatchEdit -> UPDATE_CLIP details patch; :65-71 dispatchTransform -> UPDATE_CLIP transform patch; :73-88 handleAdjustment",
+    "motion-section.tsx:46-142 exact six row mappings and unit conversions",
+    "time-opacity-section.tsx:36-57 opacity normalization; :59-76 mask editor dispatchEdit('masks'|'blendMode')",
+    "adjustments-crop-section.tsx:24-70 adjustment keys; :81-92 volume clamp; :103-150 crop keys",
+    "applied-effects-section.tsx:124-145 bypass-all via appliedEffects params.__muted; :93-122 remove via appliedEffects splice",
+    "apps/native-gpui/src/bridge.rs:115-130 EngineBridge::dispatch -> store.dispatch + revision capture"
+  ],
+  "classification": "Wrong model: the panel has the right appearance and a typed read model, but the write path is absent. A clip selected in the timeline cannot be edited from the inspector.",
+  "native_only": "Real mask drawing on the preview, adjustment-effect sync (syncAdjustmentEffects) and audio device volume (syncAudioClipVolume) remain native-only/Deferred; typed detail and transform patches are the authority-owning approximation.",
+  "quirk_to_preserve": "Section order (MOTION, OPACITY, ADJUSTMENTS, AUDIO, CROP, APPLIED EFFECTS, CLIP INFO) with COLOR only for colormatte; Adjustments and Crop default closed; CLIP INFO default open; no Color row for a video clip."
+}
