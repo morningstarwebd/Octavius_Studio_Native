@@ -1,6 +1,6 @@
-﻿# Octavius Studio VCS — Master Implementation Plan & Execution Checklist
+# Octavius Studio VCS — Master Implementation Plan & Execution Checklist
 
-**Document Reference:** `docs/Version_control_subsystem/implementation/VCS_PRODUCTION_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` (v3.1 frozen architecture + Addendum v1.2)  
+**Document Reference:** `docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/implementation/VCS_PRODUCTION_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` (v3.1 frozen architecture + Addendum v1.2)  
 **System Target:** Production-grade, fail-closed, crash-safe, content-addressed native Version Control Subsystem (`octavius-vcs`, `octavius-core`, `octavius-format`, Tauri bridge, presentation layer).
 
 ---

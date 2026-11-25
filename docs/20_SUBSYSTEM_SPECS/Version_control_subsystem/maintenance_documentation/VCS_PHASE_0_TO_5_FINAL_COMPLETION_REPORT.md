@@ -61,7 +61,7 @@
 - **Working tree:** contains the full Phase 3–5 uncommitted stack (Rust changes, tests, maintenance documentation), all intentional; nothing deleted, nothing force-touched.
 - **No rebase, reset, clean, stash, branch, checkout, commit or push performed** in this directive.
 - `apps/desktop/src-tauri/src/tests/worker_clock_tests.rs` carries the one-line stale-field fix (`project_override: None`) — pre-existing broken test initializer, documented, unrelated to Phase 4 semantics.
-- Maintenance documentation (`docs/Version_control_subsystem/maintenance_documentation/`) remains intentionally uncommitted in the working tree per the standing prohibition on commits.
+- Maintenance documentation (`docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/maintenance_documentation/`) remains intentionally uncommitted in the working tree per the standing prohibition on commits.
 
 ## 7. What was NOT done (explicit)
 
