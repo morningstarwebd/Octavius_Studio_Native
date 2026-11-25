@@ -1,0 +1,33 @@
+P14 Workspaces — verbatim verification tails (post-audit)
+Commands run from D:\Octavius_Studio_Native; captured with PowerShell *> (stdout+stderr).
+
+=== INDEPENDENT AUDIT: FAILED — capitalized workspace labels ===
+The engine reducer accepts only lowercase tokens (helpers.rs:251-255). The first implementation
+dispatched capitalized pill labels, so SET_LAYOUT reported success while project.ui.workspace
+never changed. Fixed with `workspace_model::workspace_token` and an engine-level contract test.
+
+=== MUTATION A: workspace_patch emits empty object (EXPECT RED) ===
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 158 filtered out; finished in 0.00s
+=== RESTORED A (GREEN) ===
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 158 filtered out; finished in 0.00s
+
+=== MUTATION B: navbar dispatch replaced with set_active_menu_item (EXPECT RED) ===
+failures:
+    ui::workspace_model::tests::navbar_dispatches_the_workspace_patch
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 158 filtered out; finished in 0.00s
+
+=== MUTATION C: token mapping Color -> edit (EXPECT RED) ===
+test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 175 filtered out; finished in 0.00s
+=== RESTORED C (GREEN) ===
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 175 filtered out; finished in 0.00s
+
+=== MUTATION D: navbar dispatches raw pill label (EXPECT RED) ===
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 175 filtered out; finished in 0.00s
+=== RESTORED D (GREEN) ===
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 175 filtered out; finished in 0.00s
+
+=== FULL SUITE GATE ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+test result: ok. 161 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+Line counts: navbar.rs 318, workspace_model.rs 80 (both <=320).
