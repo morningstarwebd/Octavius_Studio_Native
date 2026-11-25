@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate every panel spec and the editor topology against their JSON Schemas.
 
-Usage: python docs/gpuui_conversion/schema/validate.py
+Usage: python docs/10_UI_PORT_ATLAS/gpuui_conversion/schema/validate.py
 
 If the optional `jsonschema` package is installed, full draft 2020-12 validation
 runs. Otherwise a built-in structural validator checks the same required fields,
