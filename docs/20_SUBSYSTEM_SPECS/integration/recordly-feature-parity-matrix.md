@@ -1,6 +1,6 @@
 # Recordly → Octavius Feature Parity Matrix
 
-**Purpose:** Enforce the Mandatory Scope-Preservation Rule (`docs/integration/Recordly_Subsystem_Migration_Plan.md` §16A).
+**Purpose:** Enforce the Mandatory Scope-Preservation Rule (`docs/20_SUBSYSTEM_SPECS/integration/Recordly_Subsystem_Migration_Plan.md` §16A).
 Every screen-recording capability of the reference product (Recordly 1.4.0) is listed with its destination in
 Octavius and its honest migration status. Nothing is silently omitted, simplified or deferred.
 
