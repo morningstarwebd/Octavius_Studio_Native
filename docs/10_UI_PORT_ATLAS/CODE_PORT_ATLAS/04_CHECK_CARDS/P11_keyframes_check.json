@@ -1,0 +1,38 @@
+{
+  "element_id": "P11",
+  "name": "Keyframes + curves + strip — real command wiring, unchanged chrome",
+  "class": "Incomplete wiring — keyframe/curve controls were present-but-inert; strip tools existed without command mapping",
+  "checked_at": "2026-11-25",
+  "react_source": [
+    "apps/editor-ui/src/features/editor/panels/keyframe-panel.tsx:58-73 (MOTION_PROPERTIES keys/ranges), 243-305 (nav/delete/add), 342-413 (header glyphs), 459-546 (TIMELINE drawer)",
+    "apps/editor-ui/src/features/editor/curves/graph/curve-tab.tsx:59-104 (effective property), 297-322 (empty state), 446-453 (Reset/Revert/Apply disabled without staged edits)",
+    "apps/editor-ui/src/features/editor/curves/use-curve-staging.ts:103-141 (batch + rAF preview), 233-274 (commit/revert/reset)",
+    "apps/editor-ui/src/features/editor/panels/keyframe-editor-strip.tsx:6-16,41-48 (hidden-by-default strip geometry)"
+  ],
+  "rust_truth": [
+    "rust/engine/crates/octavius-core/src/commands.rs:437-457 (SetKeyframeTrack(s), RemoveKeyframeTrack(s), ClearKeyframesForClip)",
+    "rust/engine/crates/octavius-core/src/commands.rs:537-575 (KeyframeAdd/Update/Remove/Move)",
+    "rust/engine/crates/octavius-core/src/reducer/reduce.rs:738-773,909-994 (authoritative mutations)",
+    "apps/native-gpui/src/bridge.rs:113-147 (EngineBridge::dispatch / project_snapshot)",
+    "apps/native-gpui/src/shell.rs:959-1068 (strip tool ids kf-prev/kf-add/kf-next/kf-delete/kf-zoom-out/kf-zoom-in/keyframe-strip-close)"
+  ],
+  "dataset": {
+    "react_capture": "captures/react/S009_keyframes.png, S010_curve.png",
+    "measurements": "UI_PARITY_ATLAS/measurements/R19_keyframes_compare.json, R20_curve_compare.json, R20_empty_compare.json",
+    "gpui_baseline": "captures/gpui/G000_base_1600x900.png"
+  },
+  "react_contract": {
+    "property": "Motion row click selects a path; add defaults to positionX when none selected; ids are camelCase positionX/positionY/scale/rotation/anchorX/anchorY/opacity",
+    "add": "handleAddKeyframe: local = max(0, Math.round(playhead - clipFrom)) in milliseconds — no frame quantisation and no upper clamp; value = getValue(clip, path, local); addKeyframe(clip, path, local, value); interpolation 'linear'",
+    "delete": "selected keyframes first (id must exist on the committed track), else nearest keyframe within kfEpsilon(fps) = max(8, 1000/fps/2) of local playhead (property-scoped when selected)",
+    "navigation": "‹/› jump to previous/next keyframe (> local+0.5 / < local-0.5) and seek to clipFrom + target time; with no property selected React scans EVERY property and selects the target property",
+    "curve_footer": "Reset/Revert/Apply are disabled unless useCurveStaging.hasStaged; Apply commits one batch as one history entry, Revert cancels it, Reset restores committed snapshot",
+    "strip": "Hidden by default; prev/add/next/delete edit keyframes, zoom/close are local view state only",
+    "value_ranges": "position ±4000 px, scale 1-500 %, rotation ±360°, anchors 0-100 %, opacity 0-100 %; non-finite values become 0",
+    "chrome": "7 motion rows, AUTO badge, glyph order ‹ › + ⧉ ⌫ ▤, TIMELINE drawer; curve clip row 40px, property row 48px, muted footer 46px"
+  },
+  "native_decision": "Build a typed KeyframeContext from the engine snapshot (clip id, playhead, clip display range, fps, committed track, all clip tracks) and derive every command in keyframes_actions.rs; dispatch only through EngineBridge. UI-only selection/drawer/focus and React DOM-event stubs (⧉ duplicate, strip zoom/close) build no command; ▤ expands the visible drawer (no native DOM CustomEvent bus). Curve drafts carry clip_id + property; Reset/Revert/Apply dispatch SetKeyframeTrack/SetKeyframeTracks only for a matching draft and are dropped on selection change. ClearClip emits one deduped RemoveKeyframeTracks batch.",
+  "preserve": "No string, glyph, colour, geometry or fixed height changed in either panel; chrome is byte-for-byte the pre-P11 tree with click handlers added.",
+  "verification": "docs/10_UI_PORT_ATLAS/CODE_PORT_ATLAS/verify/P11_keyframes_test.txt — 3 exact commands green plus mutation checks RED->GREEN (clip identity, kfEpsilon, ms rounding, dedup, wrong id, all-property navigation)",
+  "deferred": "shell.rs strip tool callbacks are BLOCKED by another agent's file ownership — strip command parity is NOT claimed. Also Deferred: graph/handle/preset staging UI (CurveGraph/PresetRail/CurveShapeControls), native DOM CustomEvent bridge for ▤, eased (bezier/preset) sampling — value_at is linear — live native transport/audio seek and real preview frames."
+}
