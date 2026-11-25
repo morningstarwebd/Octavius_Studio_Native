@@ -1,0 +1,16 @@
+{
+  "durationMs": 1800000,
+  "tracks": 13,
+  "clips": 333,
+  "markers": 30,
+  "assets": 4,
+  "bytes": 457178,
+  "firstClipId": "clipV_001",
+  "seqId": "cb18a7751cfc42b187018",
+  "media": {
+    "videoA": "http://127.0.0.1:3000/__behavioral/media/loop_a_60s.mp4",
+    "videoB": "http://127.0.0.1:3000/__behavioral/media/loop_b_60s.mp4",
+    "audio": "http://127.0.0.1:3000/__behavioral/media/tone_60s.wav",
+    "still": "http://127.0.0.1:3000/__behavioral/media/still_banner.png"
+  }
+}
