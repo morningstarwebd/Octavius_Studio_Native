@@ -14,9 +14,9 @@ Documentation only. No source files were modified. Every claim below carries a
 | `apps/editor-ui/src/features/editor/**/*.tsx` (grep-verified) | Inline colour/gradient overrides and `--peg-delay` styles |
 | `apps/native-gpui/src/design_tokens.rs` | GPUI-side token constants (verbatim CSS copies, per its header) |
 | `apps/native-gpui/src/geometry.rs` | Expansion geometry constants (mirrors motion source) |
-| `docs/gpuui_conversion/research/05_SCOPES.md`, `06_ANIMATIONS.md`, `07_CONTROLS.md`, `08_MENUS_TOOLBARS.md` | Source-derived per-component colour inventory |
-| `docs/all-about-front-end/ALL_ABOUT_FRONTEND.md` | Geometry/colour master; z-index map |
-| `docs/gpuui_conversion/19_FRONTEND_MIND_MAP.md`, `14_VISUAL_PARITY_PROGRESS.md`, `PROGRESS_LOG.md` | GPUI 0.2.2 traps and honest parity limits |
+| `docs/10_UI_PORT_ATLAS/gpuui_conversion/research/05_SCOPES.md`, `06_ANIMATIONS.md`, `07_CONTROLS.md`, `08_MENUS_TOOLBARS.md` | Source-derived per-component colour inventory |
+| `docs/10_UI_PORT_ATLAS/all-about-front-end/ALL_ABOUT_FRONTEND.md` | Geometry/colour master; z-index map |
+| `docs/10_UI_PORT_ATLAS/gpuui_conversion/19_FRONTEND_MIND_MAP.md`, `14_VISUAL_PARITY_PROGRESS.md`, `PROGRESS_LOG.md` | GPUI 0.2.2 traps and honest parity limits |
 
 No `tailwind.config.*` exists under `apps/editor-ui` (glob returned no files), and no
 compiled CSS exists under `apps/editor-ui/out/_next/static/css/` in this checkout.
@@ -253,7 +253,7 @@ picker (§3) — the comment applies to `.studio-shell` only.
 | Param stopwatch | `text-[#A78BFA] hover:text-[#C4B2FF] bg-[#A78BFA]/10 hover:bg-[#A78BFA]/15`; animated `#A78BFA/60`; off `white/25` | `07_CONTROLS.md:339-342` |
 | Rotary knob | radial body `#33343B → #232329 → #141419`, track `rgba(255,255,255,0.08)`, value arc `#A78BFA`, pointer `#E9E9EE`, hub `#0C0C0F`, animated dot `#34D399` | `07_CONTROLS.md:577-591` |
 | FX tokens | primary `#A78BFA`, dark `#7448D8`, soft `rgba(167,139,250,0.16)`, signal input `rgba(133,138,153,0.70)`, output `rgba(167,139,250,0.95)`, clipping `#F06C72`, active `#55D6A0`, eqBands `[#A58CFF,#8FA7D9,#9BAE8B,#B99E77,#A98FAE]` | `07_CONTROLS.md:743-757` |
-| Audio scope dry/wet | dry `rgba(148,163,184,0.55)`, wet `rgba(34,211,238,0.9)` (cyan — deliberately outside the violet family) | `04_AUDIO_GRAPHS.md:279` (indexed in `docs/gpuui_conversion/`) |
+| Audio scope dry/wet | dry `rgba(148,163,184,0.55)`, wet `rgba(34,211,238,0.9)` (cyan — deliberately outside the violet family) | `04_AUDIO_GRAPHS.md:279` (indexed in `docs/10_UI_PORT_ATLAS/gpuui_conversion/`) |
 | Scope colours | BG `rgb(13,14,16)`; waveform cloud `rgb(64,228,128)`; parade `rgb(238,82,82)/rgb(82,224,110)/rgb(86,150,244)`; histogram fills `rgba(238,82,82,0.48)`, `rgba(82,224,110,0.48)`, `rgba(86,150,244,0.48)`, `rgba(255,255,255,0.35)` | `05_SCOPES.md:374-396,404,454-457` |
 | Vectorscope targets | `#e08a8a`, `#8ad0a0`, `#8aa8e0`, `#66c9c9`, `#d08ad0`, `#d0c88a` | `05_SCOPES.md:428-433` |
 | Colour-workspace histogram | `rgba(239,68,68,0.65)/#ef4444`, `rgba(34,197,94,0.55)/#22c55e`, `rgba(37,99,235,0.65)/#3b82f6` | `05_SCOPES.md:559-561` |

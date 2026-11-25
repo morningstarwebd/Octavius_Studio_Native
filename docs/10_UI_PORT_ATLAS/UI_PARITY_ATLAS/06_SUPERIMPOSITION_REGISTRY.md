@@ -91,7 +91,7 @@ is unreliable on these dark, low-contrast panels; its numbers are not used.
 ## 4. Per-surface registry
 
 Legend: **Class** = `Missing | Placeholder | Wrong model | Wrong geometry | Near | Correct`
-(GPUI implementation classification). **Evidence** paths are relative to `docs/UI_PARITY_ATLAS/`.
+(GPUI implementation classification). **Evidence** paths are relative to `docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/`.
 
 ### 4.1 Shell and navigation
 

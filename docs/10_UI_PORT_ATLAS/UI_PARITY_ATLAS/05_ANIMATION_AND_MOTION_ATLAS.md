@@ -14,10 +14,10 @@ Documentation only. No source files were modified. Every claim below carries a
 | `apps/editor-ui/src/features/editor/layout/use-panel-fullscreen-animation.ts`, `resizable-panel-wrapper.tsx` | Phase state machine, scrim, selection ring, close chrome |
 | `apps/editor-ui/src/features/editor/player/animated/css-keyframes/gallery-keyframes.ts` | Injected `@keyframes` CSS for video-content previews |
 | TSX files named in tables below | Inline Tailwind `transition-*`/`animate-*` classes and `style={{ transition: … }}` |
-| `docs/gpuui_conversion/research/06_ANIMATIONS.md` (711 lines), `05_SCOPES.md`, `07_CONTROLS.md`, `08_MENUS_TOOLBARS.md` | Exhaustive source-derived timing/easing research |
-| `docs/all-about-front-end/ALL_ABOUT_FRONTEND.md` | Scroll sync, z-index, expansion formula |
+| `docs/10_UI_PORT_ATLAS/gpuui_conversion/research/06_ANIMATIONS.md` (711 lines), `05_SCOPES.md`, `07_CONTROLS.md`, `08_MENUS_TOOLBARS.md` | Exhaustive source-derived timing/easing research |
+| `docs/10_UI_PORT_ATLAS/all-about-front-end/ALL_ABOUT_FRONTEND.md` | Scroll sync, z-index, expansion formula |
 | `apps/native-gpui/src/geometry.rs`, `design_tokens.rs` | GPUI mirror constants |
-| `docs/gpuui_conversion/19_FRONTEND_MIND_MAP.md`, `14_VISUAL_PARITY_PROGRESS.md`, `PROGRESS_LOG.md` | GPUI 0.2.2 feasibility limits |
+| `docs/10_UI_PORT_ATLAS/gpuui_conversion/19_FRONTEND_MIND_MAP.md`, `14_VISUAL_PARITY_PROGRESS.md`, `PROGRESS_LOG.md` | GPUI 0.2.2 feasibility limits |
 
 **Two worlds** (`06_ANIMATIONS.md:28-39`): **A — UI chrome motion** (milliseconds, target is a
 panel/DOM element) must be recreated natively in GPUI; **B — video-content keyframe
@@ -262,7 +262,7 @@ animation engine in 0.2.2), timers are **implementable**.
 
 | Class | Animations | Closest achievable result |
 |---|---|---|
-| **Implementable** (explicit px/opacity/timer) | rect flight expand/collapse, timeline 3-stage collapse, ring opacity, content opacity + translateY, progress/meter width/height, all timers/debounces, reduced-motion fallback | Deterministic GPUI layout (`geometry.rs` mirrors) + `cx.notify()`/refresh ticker (`docs/gpuui_conversion/06_PERFORMANCE_AND_RENDERING_STRATEGY.md:22` verifies `Context::notify()` requests a re-render); exact px endpoints and durations preserved. |
+| **Implementable** (explicit px/opacity/timer) | rect flight expand/collapse, timeline 3-stage collapse, ring opacity, content opacity + translateY, progress/meter width/height, all timers/debounces, reduced-motion fallback | Deterministic GPUI layout (`geometry.rs` mirrors) + `cx.notify()`/refresh ticker (`docs/10_UI_PORT_ATLAS/gpuui_conversion/06_PERFORMANCE_AND_RENDERING_STRATEGY.md:22` verifies `Context::notify()` requests a re-render); exact px endpoints and durations preserved. |
 | **Approximation** (manual ticker needed; no CSS transition) | all hover/state colour transitions, tab underline state, pill/dock scale, spinner rotation, pulse opacity, menu fade/zoom, genie path (transform+opacity only) | Static `hover()` colours plus a small number of interpolated frames; keep timing/easing numbers verbatim; drop `filter`, `perspective`, `skew`, `box-shadow` interpolation. |
 | **Impossible-no-equivalent** | `clip-path: inset(...)`, `backdrop-filter: blur(6px)`, CSS `filter: blur`, `offset-path`/`offset-distance` border-beam, WebKit scrollbar styling, CSS `@keyframes` as a mechanism | Opaque overlay for clip; pre-blurred or static translucent scrim (`0x00000066`); static violet edge for beam; custom GPUI scrollbar with static hover colours. |
 
@@ -272,7 +272,7 @@ Additional 0.2.2 constraints: no CSS `z-index` (tree order instead,
 `04_COLOR_AND_GRADIENT_ATLAS.md §5`); gradients are approximated with solid tokens
 (`14_VISUAL_PARITY_PROGRESS.md:101-104`). The shipped GPUI port already maps genie motion
 to `shell::PanelMotion` with "hide 420/show 380ms, reduced-motion instant"
-(`docs/gpuui_conversion/02_COMPONENT_MIGRATION_INVENTORY.md:20`).
+(`docs/10_UI_PORT_ATLAS/gpuui_conversion/02_COMPONENT_MIGRATION_INVENTORY.md:20`).
 
 ---
 
