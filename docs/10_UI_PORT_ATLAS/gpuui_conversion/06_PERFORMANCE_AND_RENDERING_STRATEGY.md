@@ -53,7 +53,7 @@ GPUI. The child surface boundary exists to prevent that.
 
 ## 6.5 Measurement plan
 
-1. **[P]** Reuse `docs/bench/BENCHMARK_NOTES.md` conventions: n≥5, p50/p95,
+1. **[P]** Reuse `docs/30_PREVIEW_PERFORMANCE/bench/BENCHMARK_NOTES.md` conventions: n≥5, p50/p95,
    label debug vs release, label Defender state — never present a single shot
    as a table row.
 2. **[P]** Reuse `verify/gui-ab/capture.ps1` and `verify/capture-native.ps1`
@@ -66,7 +66,7 @@ GPUI. The child surface boundary exists to prevent that.
 
 ## 6.6 Existing measured reference (do not conflate)
 
-**[V]** `docs/preview-performance/NATIVE_PREVIEW_SURFACE_AB_REPORT.md` reports a
+**[V]** `docs/30_PREVIEW_PERFORMANCE/preview-performance/NATIVE_PREVIEW_SURFACE_AB_REPORT.md` reports a
 6–46% gain for the native preview surface over the WebView path. That number
 applies **only** to the preview monitor A/B, not to GPUI panels. It must not be
 quoted as expected GPUI UI performance.
