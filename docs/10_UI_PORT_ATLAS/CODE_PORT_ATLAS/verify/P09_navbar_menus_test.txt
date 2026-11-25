@@ -1,0 +1,81 @@
+P09 Navbar / menus / shortcuts — verbatim verification tails (post-audit)
+Commands run from D:\Octavius_Studio_Native; captured with PowerShell *> (stdout+stderr).
+
+=== INDEPENDENT AUDIT: FAILED — 3 critical/high wiring defects, all remediated ===
+1. CRITICAL: `window.on_key_event` ignored DispatchPhase, so GPUI invoked the handler in both
+   Capture and Bubble. Space resolved `SetPlaying{!playing}` twice (net no-op); Undo/Redo dispatched
+   twice per press. Fixed: early return unless `phase == DispatchPhase::Capture` plus
+   `app.stop_propagation()` after a handled combo.
+2. HIGH: the handler passed `None` as the split target, so `c` never produced `SplitClip`.
+   Fixed: build a real target from the single selected clip with the playhead strictly inside its
+   display range; `resolve` now emits `SplitClip{clipId, splitTimeMs: playhead}` and refuses
+   non-positive times.
+3. MEDIUM: `mod+alt+k` now composes correctly but remains a Deferred dialog opener. A second audit
+   found the missing text-input guard caused a silent wrong edit; it is now fixed with a focus check
+   that suppresses bare combos (Mutation F).
+
+=== MUTATION A: Space no longer toggles !playing (EXPECT RED) ===
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.00s
+=== RESTORED A (GREEN) ===
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.00s
+
+=== MUTATION B: phase guard removed (EXPECT RED) ===
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.00s
+=== RESTORED B (GREEN) ===
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.00s
+
+=== MUTATION C: stop_propagation removed (EXPECT RED) ===
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.00s
+=== RESTORED C (GREEN) ===
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.00s
+
+=== MUTATION D: handler passes None split target (EXPECT RED) ===
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.00s
+=== RESTORED D (GREEN) ===
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.00s
+
+=== MUTATION E: split time guard removed (EXPECT RED) ===
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.00s
+=== RESTORED E (GREEN) ===
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.00s
+
+=== SECOND AUDIT: FAILED — text-input guard missing ===
+Typing bare `c` in the media search dispatched `SplitClip` while also entering text — a silent
+wrong edit. React `use-shortcuts.ts:173-180` suppresses bare combos in text fields. Fixed:
+`shell.rs` returns early when `window.focused(app).is_some()` and the combo is bare (no modifier).
+
+=== MUTATION F: focus guard disabled (EXPECT RED) ===
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.01s
+=== RESTORED F (GREEN) ===
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.00s
+
+=== SCOPE / PARTIAL ADOPTION ===
+- Implemented: 8 typed React combos, window-scope Capture-phase handler, real split target,
+  Undo/Redo/SetPlaying/SplitClip from engine truth; source guards assert phase/stop/target.
+- Deferred: React portal dropdown menus (~50 stub rows), dialog-only combos, and the static
+  shortcuts-dialog rows. The text-input key guard IS implemented (Mutation F). No GPUI key-event E2E.
+
+=== RUNTIME CRASH FIX (user reported: 'this method can only be called during paint') ===
+
+The app panicked on startup at gpui window.rs:3448 because window.on_key_event was
+called directly from AppShell::Render::render (GPUI's request_layout phase). The same
+latent bug existed for window.on_mouse_event in the drag path. Both are now registered
+from a zero-size gpui::canvas element's paint callback, which GPUI invokes during
+DrawPhase::Paint. No render chrome or behaviour changed.
+
+=== MUTATION G: direct on_key_event moved back into Render::render (EXPECT RED) ===
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.00s
+=== RESTORED G (GREEN) ===
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.00s
+
+=== FINAL GATES (post crash fix) ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+test result: ok. 182 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+cargo build --manifest-path apps/native-gpui/Cargo.toml
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 39.61s
+
+=== RUNTIME SMOKE TEST ===
+Ran D:\\octavius-tauri-target\\debug\\octavius-gpui.exe for 10 seconds:
+STILL_RUNNING=True  PANIC=False  STDERR_BYTES=0 (no panic, no stderr)
+
+Line counts: shortcut_model.rs 146, navbar.rs 318, shell.rs 2247 (grandfathered).
