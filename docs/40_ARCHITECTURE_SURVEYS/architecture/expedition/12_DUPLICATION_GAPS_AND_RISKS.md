@@ -43,7 +43,7 @@ The multi-repository audit identified significant duplication, structural fragme
   - During rapid timeline scrubbing, dozens of `ffmpeg.exe` processes are spawned and killed (`kill_child_tree`), causing thread pool exhaustion, high CPU context switching, and visible preview stutter.
   - Requires bundling and distributing ~100MB of external FFmpeg binaries (`D:\Octavius_Archives\ffmpeg-9.0.2-essentials`).
 - **Affected Subsystems:** Preview playback, timeline scrubbing, memory usage, export startup.
-- **Evidence:** `docs/preview-performance/PREVIEW_DIAGNOSTICS.md` and `rust/export/crates/decoder/src/ffmpeg.rs:9-11` document child process throttling and bounded pools.
+- **Evidence:** `docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_DIAGNOSTICS.md` and `rust/export/crates/decoder/src/ffmpeg.rs:9-11` document child process throttling and bounded pools.
 - **Blocks Consolidation?** **NO**, but severely limits real-time scrubbing performance. Adopting FilmCraft's in-process container readers resolves this immediately.
 
 ---
@@ -82,7 +82,7 @@ The multi-repository audit identified significant duplication, structural fragme
   - Extracting and iterating over 2,073,600 pixels (1080p) in JavaScript on every playhead tick stalls the React main thread, causing dropped UI frames and sluggish slider response.
   - FilmCraft already has `filmcraft-scopes`, which computes identical scopes in native Rust using AVX2/NEON SIMD and GPU compute in <2 milliseconds.
 - **Affected Subsystems:** Color grading workspace, UI framerate, scrubbing smoothness.
-- **Evidence:** `docs/system_INFO/issues/WEBGL_EFFECT_PERFORMANCE_ROOT_CAUSE_ANALYSIS.md`.
+- **Evidence:** `docs/40_ARCHITECTURE_SURVEYS/system_INFO/issues/WEBGL_EFFECT_PERFORMANCE_ROOT_CAUSE_ANALYSIS.md`.
 - **Blocks Consolidation?** **NO**. Migration to `filmcraft-scopes` is a clean drop-in upgrade.
 
 ---
