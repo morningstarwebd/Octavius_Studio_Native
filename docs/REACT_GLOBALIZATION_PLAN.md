@@ -35,7 +35,7 @@ Concretely:
    - `apps/editor-ui/tests/native-preview-surface-contract.test.ts`
    - `apps/editor-ui/tests/webgpu-preview-contract.test.ts`
    - `rust/export/crates/gpu/src/surface.rs`
-   - `docs/preview-performance/NATIVE_PREVIEW_SURFACE_AB_REPORT.md`
+   - `docs/30_PREVIEW_PERFORMANCE/preview-performance/NATIVE_PREVIEW_SURFACE_AB_REPORT.md`
 2. **Leave `docs/REACT_CODEBASE_ANALYSIS.md` unchanged.**
 3. **No deletions until the user approves the deletion checkpoint (Phase 8).** Dead code is git-recoverable but still a data-integrity decision — require explicit sign-off.
 4. **Never move native-engine responsibility into TypeScript.** These are UI-only refactors.
