@@ -8,7 +8,7 @@
 |---|---|
 | Dev shell | PID 21376, unchanged from the 4K capture (started 2026-11-19 01:31:54) |
 | Frontend log | `apps/editor-ui/.next/dev/logs/next-development.log` — 1,565 lines, 312,956 bytes, 00:00:05.846 → 00:17:24.464 |
-| Local raw copy | `docs/evidence/DEV_2026-11-19_next-development_with-720p.log` (gitignored; `*.log`) |
+| Local raw copy | `docs/30_PREVIEW_PERFORMANCE/evidence/DEV_2026-11-19_next-development_with-720p.log` (gitignored; `*.log`) |
 | Browser session | `e8f77875` (same continuous dev session) |
 | New section analysed | 856 lines after 00:07:49.298 (the end of the previous capture) |
 | Levels in full log | 1,200 LOG, 309 WARN, 55 DEBUG, 1 INFO; **0 ERROR-level lines** |
@@ -70,5 +70,5 @@ Both requested panel states are present: **normal** (252×449, zoom ≈0.280) an
 
 ## 5. Raw evidence
 
-- `docs/evidence/DEV_2026-11-19_next-development_with-720p.log` — verbatim full log, local gitignored copy; canonical source `apps/editor-ui/.next/dev/logs/next-development.log` (mtime 2026-11-19 01:46:10).
+- `docs/30_PREVIEW_PERFORMANCE/evidence/DEV_2026-11-19_next-development_with-720p.log` — verbatim full log, local gitignored copy; canonical source `apps/editor-ui/.next/dev/logs/next-development.log` (mtime 2026-11-19 01:46:10).
 - All aggregate numbers and verbatim excerpts are embedded here, so the record is reproducible without the ignored raw file.

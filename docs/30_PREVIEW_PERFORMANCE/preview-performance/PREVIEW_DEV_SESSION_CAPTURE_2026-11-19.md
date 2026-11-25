@@ -7,8 +7,8 @@
 | Item | Value |
 |---|---|
 | Dev shell PID | 21376 (started 2026-11-19 01:31:54) |
-| Startup probe | `docs/evidence/DEV_2026-11-19_startup-21376.log`: IPC ready at t=28,724 ms, window shown at t=24,521 ms |
-| Frontend log | `docs/evidence/DEV_2026-11-19_next-development.log` — 709 JSON lines, 140,730 bytes, 00:00:05.846 → 00:07:49.298 |
+| Startup probe | `docs/30_PREVIEW_PERFORMANCE/evidence/DEV_2026-11-19_startup-21376.log`: IPC ready at t=28,724 ms, window shown at t=24,521 ms |
+| Frontend log | `docs/30_PREVIEW_PERFORMANCE/evidence/DEV_2026-11-19_next-development.log` — 709 JSON lines, 140,730 bytes, 00:00:05.846 → 00:07:49.298 |
 | Browser session id | `e8f77875` |
 | Levels | 648 LOG, 36 DEBUG, 24 WARN, 1 INFO; **0 ERROR** |
 | Imported media | `C:\Users\jishu\Downloads\303976.mp4` — verified 3840×2160, 25/1 fps, 43.8 s, 224,832,427 bytes (the same 4K source used previously) |
@@ -70,7 +70,7 @@ A separate live capture from the new telemetry code while the dev shell was runn
 
 ## 6. Raw evidence preserved
 
-- `docs/evidence/DEV_2026-11-19_next-development.log` (verbatim frontend/dev-server log) — local copy; `*.log` is gitignored, so it is **not committed**. Canonical source: `apps/editor-ui/.next/dev/logs/next-development.log` (mtime 2026-11-19 01:36:35).
-- `docs/evidence/DEV_2026-11-19_startup-21376.log` (verbatim startup probe) — local copy, also gitignored. Canonical source: `%TEMP%\octavius-startup-21376.log`.
+- `docs/30_PREVIEW_PERFORMANCE/evidence/DEV_2026-11-19_next-development.log` (verbatim frontend/dev-server log) — local copy; `*.log` is gitignored, so it is **not committed**. Canonical source: `apps/editor-ui/.next/dev/logs/next-development.log` (mtime 2026-11-19 01:36:35).
+- `docs/30_PREVIEW_PERFORMANCE/evidence/DEV_2026-11-19_startup-21376.log` (verbatim startup probe) — local copy, also gitignored. Canonical source: `%TEMP%\octavius-startup-21376.log`.
 
 All aggregate numbers and verbatim excerpts needed for the record are embedded in this committed report, so the analysis is reproducible without the ignored raw files.
