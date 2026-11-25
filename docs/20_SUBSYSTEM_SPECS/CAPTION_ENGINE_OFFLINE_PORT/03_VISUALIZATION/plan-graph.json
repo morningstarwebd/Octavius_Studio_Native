@@ -1,0 +1,40 @@
+{
+  "schema_version": "1.0.0",
+  "nodes": [
+    { "id": "WP-01", "label": "Foundation: types, config, errors, retry", "phase": "P0", "kind": "foundation", "target_modules": ["M-01", "M-02", "M-22", "M-24"], "exit_gate": "G-01" },
+    { "id": "WP-02", "label": "Port audio + pure text/scoring logic", "phase": "P1", "kind": "port", "target_modules": ["M-04", "M-05", "M-08", "M-09", "M-10", "M-11", "M-12", "M-13", "M-14", "M-15"], "exit_gate": "G-02" },
+    { "id": "WP-03", "label": "Replace inference: whisper.cpp, llama.cpp, deterministic power", "phase": "P2", "kind": "engine", "target_modules": ["M-06", "M-07", "M-16", "M-17", "M-18", "M-19", "M-20"], "exit_gate": "G-03" },
+    { "id": "WP-04", "label": "Model Manager: download, verify, import, profiles", "phase": "P3", "kind": "engine", "target_modules": ["M-21"], "exit_gate": "G-04" },
+    { "id": "WP-05", "label": "Pipeline orchestrator + public API", "phase": "P3", "kind": "integration", "target_modules": ["M-03", "M-25"], "exit_gate": "G-05" },
+    { "id": "WP-06", "label": "Observability, optional cache", "phase": "P4", "kind": "foundation", "target_modules": ["M-23", "M-27"], "exit_gate": "G-06" },
+    { "id": "WP-07", "label": "Golden parity suite and acceptance measurements", "phase": "P3", "kind": "release", "target_modules": ["M-19", "M-03", "M-10", "M-14", "M-05"], "exit_gate": "G-07" },
+    { "id": "WP-08", "label": "Editor adapter: segments to caption layers (no export)", "phase": "P4", "kind": "integration", "target_modules": ["M-26"], "exit_gate": "G-08" },
+    { "id": "WP-09", "label": "Cross-platform build matrix and one-time model installer", "phase": "P4", "kind": "release", "target_modules": ["M-21"], "exit_gate": "G-08" },
+    { "id": "WP-10", "label": "Acceptance, independent audit, handover", "phase": "P4", "kind": "release", "target_modules": [], "exit_gate": "G-08" }
+  ],
+  "edges": [
+    { "from": "WP-01", "to": "WP-02", "type": "depends-on" },
+    { "from": "WP-01", "to": "WP-03", "type": "depends-on" },
+    { "from": "WP-02", "to": "WP-03", "type": "depends-on" },
+    { "from": "WP-03", "to": "WP-04", "type": "depends-on" },
+    { "from": "WP-02", "to": "WP-05", "type": "depends-on" },
+    { "from": "WP-03", "to": "WP-05", "type": "depends-on" },
+    { "from": "WP-04", "to": "WP-05", "type": "depends-on" },
+    { "from": "WP-05", "to": "WP-07", "type": "verifies" },
+    { "from": "WP-03", "to": "WP-07", "type": "verifies" },
+    { "from": "WP-05", "to": "WP-08", "type": "depends-on" },
+    { "from": "WP-07", "to": "WP-09", "type": "depends-on" },
+    { "from": "WP-08", "to": "WP-10", "type": "depends-on" },
+    { "from": "WP-09", "to": "WP-10", "type": "depends-on" }
+  ],
+  "gates": [
+    { "id": "G-01", "criterion": "Typed config/result/error APIs compile; 156 test-case ids registered; config values byte-match source JSON", "evidence": "cargo check + T-001..T-005" },
+    { "id": "G-02", "criterion": "All P1 logic items ported with unit tests; no ffmpeg calls; no temp files", "evidence": "T-006..T-073, T-098..T-106, T-130" },
+    { "id": "G-03", "criterion": "whisper.cpp and llama.cpp wrappers load local models; power flags deterministic; prompts byte-exact", "evidence": "T-078..T-097, T-107..T-125" },
+    { "id": "G-04", "criterion": "Model state machine, SHA-256 verification, local import, no silent downgrade", "evidence": "T-133..T-138" },
+    { "id": "G-05", "criterion": "Pipeline emits segments only; progress sequence matches; cancellation works", "evidence": "T-126..T-132, T-156" },
+    { "id": "G-06", "criterion": "Metrics/logging best-effort; cache feature off by default", "evidence": "T-139..T-146" },
+    { "id": "G-07", "criterion": "Golden fixtures match within agreed tolerance; Hinglish quality measured and recorded", "evidence": "T-151..T-155" },
+    { "id": "G-08", "criterion": "Caption layers receive word timings and bold flags; no SRT/VTT emitted; cross-platform build green; independent audit passed", "evidence": "T-147..T-150 + audit report" }
+  ]
+}
