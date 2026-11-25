@@ -44,4 +44,4 @@ Unchanged: native VCS recovery snapshot mechanism (`octavius_vcs_current_state` 
 
 ## What writers will produce after Gate 2
 
-Byte-shape unchanged for the same project state. No new envelope keys are written by the native shell. The `docs/audio/session-architecture/` docs are documentation; they are not embedded into the project schema.
+Byte-shape unchanged for the same project state. No new envelope keys are written by the native shell. The `docs/20_SUBSYSTEM_SPECS/audio/session-architecture/` docs are documentation; they are not embedded into the project schema.
