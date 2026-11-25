@@ -1,0 +1,15 @@
+{
+  "surface": "P12 video scopes — chrome contract",
+  "react_rect": [80, 80, 600, 500],
+  "gpui_rect": [121, 111, 747, 632],
+  "gpui_crop_resampled": true,
+  "metrics": {
+    "mae_0_255": 6.057,
+    "indicative_pixel_parity_percent": 97.62,
+    "dominant_color_delta": 5.21
+  },
+  "classification": "Indicative triage only — NOT a <=1 px geometry proof",
+  "behaviour_change": "Typed the existing 2x2 grid geometry; chrome and placeholder bodies unchanged. Native scope analysis is Deferred by user scope.",
+  "prior_measurement": "UI_PARITY_ATLAS/measurements/R27_scopes_compare.json",
+  "registered_at": "2026-11-26"
+}
