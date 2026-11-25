@@ -9,13 +9,13 @@
     "apps/editor-ui/src/features/editor/bridge/native-asset-url.ts"
   ],
   "built_export_evidence": {
-    "capture": "docs/UI_PARITY_ATLAS/captures/react/S201_media_bin_dataset.png",
-    "measurements": "docs/UI_PARITY_ATLAS/measurements/S201_media_bin_dataset.json",
+    "capture": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/react/S201_media_bin_dataset.png",
+    "measurements": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/measurements/S201_media_bin_dataset.json",
     "server": "http://127.0.0.1:3000/apps/editor-ui/out",
     "viewport": "1600x900 DPR1"
   },
   "gpui_current_evidence": {
-    "capture": "docs/UI_PARITY_ATLAS/captures/gpui/G200_p01_media_base_1600x900.png",
+    "capture": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/gpui/G200_p01_media_base_1600x900.png",
     "client": "1539x844",
     "observed": "Media tab, search box, Import, Record, list/grid buttons and Create New footer render; asset list area is the empty state ('Import media to get started') because no uploads are bound."
   },
