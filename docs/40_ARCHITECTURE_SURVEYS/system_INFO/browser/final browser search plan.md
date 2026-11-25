@@ -941,7 +941,7 @@ Do not scatter CEF calls throughout the Tauri application.
 
 This is another critical point.
 
-CEF Chrome runtime uses its Views framework for the Chrome-style browser experience. The current CEF documentation states that Chrome runtime requires Views and provides Chrome UI/toolbars; Chrome runtime does not support off-screen rendering. [GitHub](https://github.com/chromiumembedded/cef/blob/master/docs/architecture.md?utm_source=chatgpt.com)
+CEF Chrome runtime uses its Views framework for the Chrome-style browser experience. The current CEF documentation states that Chrome runtime requires Views and provides Chrome UI/toolbars; Chrome runtime does not support off-screen rendering. [GitHub](https://github.com/chromiumembedded/cef/blob/master/docs/40_ARCHITECTURE_SURVEYS/architecture.md?utm_source=chatgpt.com)
 
 That means we should **not** try to make the browser a React canvas.
 
@@ -980,7 +980,7 @@ The POC must prove that.
 
 This is important.
 
-CEF supports OSR generally, but the **Chrome runtime does not support OSR** according to the current architecture documentation. [GitHub](https://github.com/chromiumembedded/cef/blob/master/docs/architecture.md?utm_source=chatgpt.com)
+CEF supports OSR generally, but the **Chrome runtime does not support OSR** according to the current architecture documentation. [GitHub](https://github.com/chromiumembedded/cef/blob/master/docs/40_ARCHITECTURE_SURVEYS/architecture.md?utm_source=chatgpt.com)
 
 And OSR would push us back toward:
 
@@ -2399,7 +2399,7 @@ The correct criterion is:
 
 > **It must provide a complete, familiar browser experience without us rebuilding the browser ourselves, while giving Octavius the application-level control we require.**
 
-CEF's current Chrome runtime is specifically designed around that goal and provides Chrome-style UI, browser controls, permissions/settings dialogs, and other browser functionality. [GitHub](https://github.com/chromiumembedded/cef/blob/master/docs/architecture.md?utm_source=chatgpt.com)
+CEF's current Chrome runtime is specifically designed around that goal and provides Chrome-style UI, browser controls, permissions/settings dialogs, and other browser functionality. [GitHub](https://github.com/chromiumembedded/cef/blob/master/docs/40_ARCHITECTURE_SURVEYS/architecture.md?utm_source=chatgpt.com)
 
 There will inevitably be Chromium/CEF-specific differences from Google's consumer Chrome product, and some Chrome ecosystem features are Google-specific. We should not recreate those merely for visual imitation.
 
