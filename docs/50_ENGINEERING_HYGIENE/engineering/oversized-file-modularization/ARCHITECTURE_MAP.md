@@ -104,4 +104,4 @@ points re-export only the original module surface — no wider public API.
 
 ## Not restructured
 
-`docs/engineering/splitFiles.md` (user working file, untouched). All frozen migration/audit tools (documented in EXCLUSIONS.md).
+`docs/50_ENGINEERING_HYGIENE/engineering/splitFiles.md` (user working file, untouched). All frozen migration/audit tools (documented in EXCLUSIONS.md).

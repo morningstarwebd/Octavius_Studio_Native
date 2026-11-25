@@ -10,7 +10,7 @@ Recorded **before** the three-file pilot (2026-11-09). All commands run on Windo
 - Parent vs `main`: this branch contains all `audio-effect-cleanup` work (VCS phase reports, split helper tool). `main` is untouched at `3ab38715fa5df5b9828336f0fd4585814cebe516`.
 - Working tree at branch creation (preserved, not discarded):
   - `M tools/split_oversized_files.py` (uncommitted splitter work from the current effort)
-  - `?? docs/engineering/splitFiles.md` (user's working inventory, untouched)
+  - `?? docs/50_ENGINEERING_HYGIENE/engineering/splitFiles.md` (user's working inventory, untouched)
   - `?? tools/ts_split_helper.mjs` (uncommitted split helper from the current effort)
 
 ## Eligibility and scope (measured from the live repo)
@@ -64,4 +64,4 @@ Selection criteria applied (user-authorized pilot): `.ts` only (no TSX), zero im
 
 ## Notes on the inventory
 
-`docs/engineering/oversized-file-modularization/FILE_INVENTORY.csv` was **generated programmatically** from the live repository (276 eligible `PENDING` rows + 250 watchlist 400–500-line rows). No file was manually enumerated; counts come from the tool's own scanner (`scanned=2689, already_ok=2326, to_split=276, skipped_data=8, skipped_tests=79`).
+`docs/50_ENGINEERING_HYGIENE/engineering/oversized-file-modularization/FILE_INVENTORY.csv` was **generated programmatically** from the live repository (276 eligible `PENDING` rows + 250 watchlist 400–500-line rows). No file was manually enumerated; counts come from the tool's own scanner (`scanned=2689, already_ok=2326, to_split=276, skipped_data=8, skipped_tests=79`).
