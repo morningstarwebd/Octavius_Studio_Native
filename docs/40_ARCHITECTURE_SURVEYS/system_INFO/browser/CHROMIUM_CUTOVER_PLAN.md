@@ -1,6 +1,6 @@
 # Octavius Browser — Real Chromium Cutover: Implementation Plan
 
-> Author: derived from `docs/system_INFO/browser/final_Browser_experience.md`. The doc
+> Author: derived from `docs/40_ARCHITECTURE_SURVEYS/system_INFO/browser/final_Browser_experience.md`. The doc
 > is correct in principle; the job is to finish what is already 90% there.
 >
 > Status of each section is taken from the doc's own "stage where you are" map.
@@ -1014,7 +1014,7 @@ ownership flips. Confirm by grep:
 **Order of operations (the doc is explicit on this)**
 
 1. First prove the Chromium production path passes the §43 acceptance
-   matrix. The screenshot goes in `docs/release/`.
+   matrix. The screenshot goes in `docs/60_RELEASE/release/`.
 2. Then delete. **NOT** the other way around — blind deletion is how a
    still-broken Chromium path ends up hiding inside a clean tree.
 
@@ -1119,7 +1119,7 @@ fn verify_browser_runtime() {
         .join("browser-runtime")
         .join("manifest.json");
     if !manifest_path.exists() {
-        println!("cargo:warning=browser-runtime/manifest.json is missing — see docs/system_INFO/browser/final_Browser_experience.md");
+        println!("cargo:warning=browser-runtime/manifest.json is missing — see docs/40_ARCHITECTURE_SURVEYS/system_INFO/browser/final_Browser_experience.md");
         std::process::exit(1);
     }
     let manifest_text = std::fs::read_to_string(&manifest_path).unwrap();
@@ -1223,7 +1223,7 @@ The key manual checks that today FAIL:
 **Verification**
 
 - Manual run of the §43 checklist with the populated runtime.
-- Screenshot saved to `docs/release/v0.2.0-browser-acceptance.png`.
+- Screenshot saved to `docs/60_RELEASE/release/v0.2.0-browser-acceptance.png`.
 
 ---
 
@@ -1261,7 +1261,7 @@ BROWSER -> CLEAN UP LEGACY PATHS -> PACKAGE."
 18. **E.4** Add the gated native smoke test.
 19. **D.1** (GATED) Only after the §43 acceptance matrix passes — delete
     `octavius_cef.cpp` and `native/cef-host/`. Document the decision in
-    `docs/release/CHROMIUM_CUTOVER_NOTES.md`.
+    `docs/60_RELEASE/release/CHROMIUM_CUTOVER_NOTES.md`.
 20. **E.5** Final manual acceptance. Capture the screenshot. Bump
     `apps/desktop/src-tauri/tauri.conf.json:4` to `0.2.0`. Run
     `packaging/scripts/build-release.ps1 -Version 0.2.0`.

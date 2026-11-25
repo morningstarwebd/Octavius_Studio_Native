@@ -180,7 +180,7 @@ above:
 - Typed native transport bridge (`bridge/native-audio-*.ts`) — including the new
   analysis client from M3.
 - Compatibility code (legacy keyframe shapes, `volume` percent semantics) — see
-  `docs/system_INFO/audio/AUDIO_DSP_CONTRACT.md`.
+  `docs/40_ARCHITECTURE_SURVEYS/system_INFO/audio/AUDIO_DSP_CONTRACT.md`.
 
 ## Proposed sequence (each step is independently reviewable)
 
