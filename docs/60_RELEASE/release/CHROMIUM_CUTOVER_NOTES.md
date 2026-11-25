@@ -213,12 +213,12 @@ $env:OCTAVIUS_BROWSER_SMOKE=1; cargo test --manifest-path apps/desktop/src-tauri
 
 Per the plan, **do not delete** `native/cef-host/`
 until the §43 manual acceptance checklist passes with the populated runtime
-and the screenshot is captured to `docs/release/`. Then:
+and the screenshot is captured to `docs/60_RELEASE/release/`. Then:
 
 1. Reproduce the §43 checklist (one window, one taskbar entry, real Chromium
    chrome, `Ctrl+T`, `Ctrl+L`, takeover/resume, auth persistence, download
    with a non-empty originating tab, restart, profile persistence).
-2. Save the screenshot as `docs/release/v0.2.0-browser-acceptance.png`.
+2. Save the screenshot as `docs/60_RELEASE/release/v0.2.0-browser-acceptance.png`.
 3. Delete `native/cef-host/`; confirm
    `rg -n 'octavius_cef|cef-host' apps/ native/` returns nothing.
 4. Bump `apps/desktop/src-tauri/tauri.conf.json` `version` to `0.2.0` and run

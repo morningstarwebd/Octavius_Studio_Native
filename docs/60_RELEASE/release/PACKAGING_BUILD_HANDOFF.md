@@ -93,4 +93,4 @@ until that evidence exists.
 - `apps/editor-ui/src/features/editor/player/presentation-trace.ts` — localStorage opt-in flag and
   DevTools dump handle. Verified: `npm run typecheck` clean; presentation-trace 5/5 tests green;
   rebuilt and re-launched successfully.
-- `docs/release/PACKAGING_DELIVERY_INVESTIGATION.md`, `docs/release/PACKAGING_BUILD_HANDOFF.md`.
+- `docs/60_RELEASE/release/PACKAGING_DELIVERY_INVESTIGATION.md`, `docs/60_RELEASE/release/PACKAGING_BUILD_HANDOFF.md`.
