@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://octavius.local/schemas/caption-port/pipeline-config.schema.json",
+  "title": "Pipeline Configuration (typed mirror of caption_engine/config.py)",
+  "type": "object",
+  "required": ["schema_version", "values", "source"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "source": { "type": "string", "const": "caption_engine/config.py" },
+    "values": {
+      "type": "object",
+      "required": ["dual_score_threshold", "align_avg_threshold", "confidence_reprocess", "semantic_weight", "keyword_weight", "chunk_size_normal", "chunk_overlap_normal", "chunk_size_strict", "chunk_overlap_strict", "sentence_max_words", "sentence_max_words_strict", "drift_min_gap", "min_score_fallback", "max_word_diff_ratio", "confidence_hindi", "confidence_english", "confidence_hinglish", "intensity_levels", "priority_weights"],
+      "properties": {
+        "dual_score_threshold": { "type": "number", "const": 0.8 },
+        "align_avg_threshold": { "type": "number", "const": 0.65 },
+        "confidence_reprocess": { "type": "number", "const": 0.5 },
+        "confidence_dim": { "type": "number", "const": 0.6 },
+        "confidence_micro_realign": { "type": "number", "const": 0.4 },
+        "noisy_snr_threshold": { "type": "number", "const": 10 },
+        "noisy_dual_delta": { "type": "number", "const": -0.05 },
+        "noisy_align_delta": { "type": "number", "const": -0.05 },
+        "fast_speech_threshold": { "type": "number", "const": 3.5 },
+        "fast_speech_align_delta": { "type": "number", "const": -0.03 },
+        "semantic_weight": { "type": "number", "const": 0.6 },
+        "keyword_weight": { "type": "number", "const": 0.4 },
+        "align_low_ratio_max": { "type": "number", "const": 0.3 },
+        "align_word_threshold": { "type": "number", "const": 0.5 },
+        "chunk_size_normal": { "type": "integer", "const": 30 },
+        "chunk_overlap_normal": { "type": "integer", "const": 2 },
+        "chunk_size_strict": { "type": "integer", "const": 15 },
+        "chunk_overlap_strict": { "type": "integer", "const": 3 },
+        "sentence_max_words": { "type": "integer", "const": 10 },
+        "sentence_max_words_strict": { "type": "integer", "const": 8 },
+        "prosody_pause_threshold": { "type": "number", "const": 0.4 },
+        "retry_groq": { "type": "integer", "const": 2 },
+        "retry_llm": { "type": "integer", "const": 1 },
+        "retry_align": { "type": "integer", "const": 2 },
+        "overlap_tolerance": { "type": "number", "const": 0.1 },
+        "drift_min_gap": { "type": "number", "const": 0.02 },
+        "micro_realign_window": { "type": "number", "const": 1 },
+        "embed_batch_size": { "type": "integer", "const": 16 },
+        "lm_check_min_score": { "type": "number", "const": 0.5 },
+        "min_score_fallback": { "type": "number", "const": 0.6 },
+        "confidence_hindi": { "type": "number", "const": 0.7 },
+        "confidence_english": { "type": "number", "const": 0.78 },
+        "confidence_hinglish": { "type": "number", "const": 0.72 },
+        "max_word_diff_ratio": { "type": "number", "const": 0.4 },
+        "short_segment_threshold": { "type": "integer", "const": 4 },
+        "default_intensity": { "type": "string", "const": "medium" },
+        "confidence_language_bug_compat": { "type": "boolean", "const": true },
+        "intensity_levels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["max_per_segment", "prompt_strength"],
+            "properties": {
+              "max_per_segment": { "type": "integer", "minimum": 1 },
+              "prompt_strength": { "type": "string", "enum": ["subtle", "moderate", "strong"] }
+            }
+          }
+        },
+        "priority_weights": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 100 }
+        },
+        "legacy": {
+          "type": "object",
+          "description": "Source-only constants not active behavior; retained for traceability",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
