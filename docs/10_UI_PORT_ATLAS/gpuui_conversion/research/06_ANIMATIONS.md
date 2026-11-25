@@ -21,7 +21,7 @@ Files read in full (14):
 | 14 | `features/editor/panels/components/animations-section/part_02.tsx` | VIDEO CONTENT — inspector word selector |
 
 Supporting files read for authoritative spec values (not part of the 14, referenced by them):
-`lib/animation/catalog.ts` (panel/clip specs), `lib/animation/drivers/waapi.ts` (WAAPI driver), `docs/gpuui_conversion/research/00_INDEX.md` (research rules).
+`lib/animation/catalog.ts` (panel/clip specs), `lib/animation/drivers/waapi.ts` (WAAPI driver), `docs/10_UI_PORT_ATLAS/gpuui_conversion/research/00_INDEX.md` (research rules).
 
 ---
 
