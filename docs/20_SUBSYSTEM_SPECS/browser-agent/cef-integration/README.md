@@ -1,6 +1,6 @@
 # Octavius Studio — CEF Browser Integration
 
-Companion to `docs/browser-agent/browser-architecture-contract.md`. That file remains the
+Companion to `docs/20_SUBSYSTEM_SPECS/browser-agent/browser-architecture-contract.md`. That file remains the
 **frozen product contract** (the twelve invariants it states are unchanged).
 This file records the **engine swap**: the same twelve invariants, same
 Agent X behaviour, same User/Agent takeover, same downloads, same media

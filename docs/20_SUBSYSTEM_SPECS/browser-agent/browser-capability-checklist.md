@@ -25,7 +25,7 @@ UI TESTS     pnpm --dir apps/editor-ui test
 
 ## PHASE 0 — Freeze the product contract
 
-- [x] **0.1** Write `docs/browser-agent/browser-architecture-contract.md` stating the twelve
+- [x] **0.1** Write `docs/20_SUBSYSTEM_SPECS/browser-agent/browser-architecture-contract.md` stating the twelve
       invariants from the plan, plus the layer-ownership split
       (substrate / host / Agent X / research / media).
       Verify: file exists and contains every invariant keyword.
