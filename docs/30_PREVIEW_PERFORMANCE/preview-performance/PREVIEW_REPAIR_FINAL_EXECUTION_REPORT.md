@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-19
 **Directive:** "AUTONOMOUS PREVIEW REPAIR, VERIFICATION & PERFORMANCE EXECUTION DIRECTIVE"
-**Technical specification:** `docs/preview-performance/PREVIEW_REPAIR_IMPLEMENTATION_PLAN.md` v13 (frozen, authoritative)
+**Technical specification:** `docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_REPAIR_IMPLEMENTATION_PLAN.md` v13 (frozen, authoritative)
 **Programme-level status:** `PARTIALLY_COMPLETED` — Phases 0–3 reached defensible terminal states with code/docs landed; Phases 4–5 are **designed but not implemented** (see §20). No GUI result is claimed; no optimisation was fabricated.
 
 ---
@@ -73,7 +73,7 @@ Windows 11, NVIDIA GTX 1650 (driver 610.91, Vulkan), 1536×864 monitor, cargo/ru
 
 ## 7. CPU / GPU / memory observations
 
-Packaged external capture: shell working set 133→175 MB, cumulative shell CPU 2.6→22.6 s, 2 ffmpeg children (3.2 s cumulative CPU), free physical RAM ~950–1,600 MB. The in-app PDH sampler ran (`[TELEMETRY] resource sampler started`), but export is a GUI-gated IPC command; external `GPU Engine(*)` returned no instance for the shell PID and blocked ~23 s, so **GPU utilisation is NOT established**. `docs/evidence/RELEASE_RESOURCE_EXTERNAL_2026-11-19.csv` holds the partial capture.
+Packaged external capture: shell working set 133→175 MB, cumulative shell CPU 2.6→22.6 s, 2 ffmpeg children (3.2 s cumulative CPU), free physical RAM ~950–1,600 MB. The in-app PDH sampler ran (`[TELEMETRY] resource sampler started`), but export is a GUI-gated IPC command; external `GPU Engine(*)` returned no instance for the shell PID and blocked ~23 s, so **GPU utilisation is NOT established**. `docs/30_PREVIEW_PERFORMANCE/evidence/RELEASE_RESOURCE_EXTERNAL_2026-11-19.csv` holds the partial capture.
 
 ## 8. Decoder throughput / coverage
 

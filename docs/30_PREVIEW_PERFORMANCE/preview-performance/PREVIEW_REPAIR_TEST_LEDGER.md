@@ -53,7 +53,7 @@ test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1102 filtered out; f
 
 The 1 filtered test is the known flake `preview_pipeline::tests::waker_wakes_parked_waiter`; it passed 3/3 in isolation. Targeted telemetry tests: 6 passed / 0 failed. Release harness: 1 passed / 0 failed / 1107 filtered, EXIT=0.
 
-External resource capture (second packaged run, PID 10476, ~12 s, `profile=release`): shell working set 133→175 MB, cumulative shell CPU 2.6→22.6 s, 2 ffmpeg children (3.2 s cumulative CPU, WS 1 MB, one transient 105 MB 4K decoder), available physical RAM ~950–1,600 MB. The external `GPU Engine(*)` counter returned **no instance** for the shell PID and the query itself blocked ~23 s, so external GPU utilisation is **not established**; the app-internal PDH telemetry remains the authoritative source but could not be exported without GUI. Artifacts: `docs/evidence/RELEASE_RESOURCE_EXTERNAL_2026-11-19.csv`, `RELEASE_RES_4K_2026-11-19.log`.
+External resource capture (second packaged run, PID 10476, ~12 s, `profile=release`): shell working set 133→175 MB, cumulative shell CPU 2.6→22.6 s, 2 ffmpeg children (3.2 s cumulative CPU, WS 1 MB, one transient 105 MB 4K decoder), available physical RAM ~950–1,600 MB. The external `GPU Engine(*)` counter returned **no instance** for the shell PID and the query itself blocked ~23 s, so external GPU utilisation is **not established**; the app-internal PDH telemetry remains the authoritative source but could not be exported without GUI. Artifacts: `docs/30_PREVIEW_PERFORMANCE/evidence/RELEASE_RESOURCE_EXTERNAL_2026-11-19.csv`, `RELEASE_RES_4K_2026-11-19.log`.
 
 ## 2026-11-19 — Phase 1 verification (restart-cause attribution)
 

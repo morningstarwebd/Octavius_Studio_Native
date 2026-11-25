@@ -288,7 +288,7 @@ For conditional phases this is explicit: Phase 3 may be `NOT JUSTIFIED` if relea
 - [ ] Export unified report with `octavius_preview_perf_export`.
 - [ ] Chrome/Edge Performance recording for 720p play/pause + resize; identify longest tasks and call stacks.
 
-Verified build commands (`docs/release/PACKAGING_BUILD_HANDOFF.md`):
+Verified build commands (`docs/60_RELEASE/release/PACKAGING_BUILD_HANDOFF.md`):
 
 ```powershell
 pnpm --dir apps/editor-ui build:tauri
