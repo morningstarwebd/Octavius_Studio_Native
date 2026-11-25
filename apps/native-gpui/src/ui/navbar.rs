@@ -71,6 +71,10 @@ impl Navbar {
     pub fn set_workspace(&mut self, label: impl Into<SharedString>) { self.workspace = label.into(); }
     fn set_workspace_to(&mut self, workspace: &'static str, cx: &mut Context<Self>) {
         self.workspace = workspace.into();
+        // React sends a lowercase token; the local SharedString is only a latch.
+        let token = crate::ui::workspace_model::workspace_token(workspace);
+        let command = octavius_core::commands::set_workspace(token);
+        self.bridge.update(cx, |bridge, cx| bridge.dispatch(command, cx));
         cx.notify();
     }
 
