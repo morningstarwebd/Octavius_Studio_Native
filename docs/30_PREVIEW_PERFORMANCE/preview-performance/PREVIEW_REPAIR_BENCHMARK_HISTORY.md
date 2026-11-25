@@ -24,7 +24,7 @@ No performance claim can be made until the released GUI matrix runs and produces
 
 ## 2026-11-19 — Release-profile 4K baseline (NEW: replaces the "no numbers" status)
 
-**Source:** `docs/evidence/AB4K_COLD_2026-11-19.out/.err` (`ab_4k_live_path`, 5 runs x 20 frames, exit 0, media `303976.mp4` 3840x2160@25/43.8s/224.8MB, edge=960) and `docs/evidence/RELEASE_CDP_4K_2026-11-19.log` (packaged PID 7256, `profile=release`, 43 s playback). All numbers below are release profile; debug-only figures above remain hypotheses only.
+**Source:** `docs/30_PREVIEW_PERFORMANCE/evidence/AB4K_COLD_2026-11-19.out/.err` (`ab_4k_live_path`, 5 runs x 20 frames, exit 0, media `303976.mp4` 3840x2160@25/43.8s/224.8MB, edge=960) and `docs/30_PREVIEW_PERFORMANCE/evidence/RELEASE_CDP_4K_2026-11-19.log` (packaged PID 7256, `profile=release`, 43 s playback). All numbers below are release profile; debug-only figures above remain hypotheses only.
 
 | Metric | n | p50 | p95 | max | Condition |
 |---|---:|---:|---:|---:|---|

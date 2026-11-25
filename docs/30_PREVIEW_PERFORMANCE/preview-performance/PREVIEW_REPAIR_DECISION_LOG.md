@@ -26,7 +26,7 @@ Append-only. Every autonomous technical decision records the problem, evidence, 
 
 ## 2026-11-19 — Dev-server session capture
 
-- **Decision:** preserve the user's dev-server session as debug-only evidence in `PREVIEW_DEV_SESSION_CAPTURE_2026-11-19.md` with verbatim raw logs under `docs/evidence/`, and keep Phase 0 blocked.
+- **Decision:** preserve the user's dev-server session as debug-only evidence in `PREVIEW_DEV_SESSION_CAPTURE_2026-11-19.md` with verbatim raw logs under `docs/30_PREVIEW_PERFORMANCE/evidence/`, and keep Phase 0 blocked.
 - **Evidence:** 709-line frontend log, 4K import of `303976.mp4`, 0.8–1.2 s still ages, 55 s total long-task blocked time in 34 windows, ORPV `arrived` frozen at 8 for ~41 s, 233 render requests / 23 completions, 0 ERROR lines. Native metrics were not captured to a file by `tauri dev`.
 - **Rejected:** treating this debug session as the release baseline; deriving numeric targets from it; starting Phase 1.
 - **Outcome:** evidence recorded; no behaviour change; packaged GUI matrix still required.
@@ -41,7 +41,7 @@ Append-only. Every autonomous technical decision records the problem, evidence, 
 ## 2026-11-19 — Packaged-release 4K root-cause diagnosis (completion directive)
 
 - **Decision:** treat the packaged-release native evidence as the release truth for the decoder path, and classify RC-1 (decoder window coverage failure → 202 media-not-ready, `hits=0`, misses 1→202, restarts 0→13, 34 held-underrun) and RC-2 (cold 4K seek/spawn/decode 0.74–2.5 s vs warm 737 µs) as confirmed root causes. CF-1 (4K Media texture upload 58 ms p50) is a contributing factor. Compositor, ORPV transport, readback, decoder errors, capacity deferral and supersession are rejected as causes.
-- **Evidence:** `docs/evidence/RELEASE_CDP_4K_2026-11-19.log` (packaged PID 7256, `profile=release`, 43 s 4K playback); `AB4K_COLD_2026-11-19.out/.err` release harness (5×20 frames, exit 0, 100/100 delivered); 3 fresh-process cold samples (1,974,919 / 849,278 / 734,984 µs); 12 packaged `prime_us` values (15 ms–2,504 ms). Exact source: `decoder/src/streaming/windows.rs:241-320,483-497`, `process.rs:173-187`, `gpu/src/executor/media.rs:194-212`, `streaming.rs:14-45`.
+- **Evidence:** `docs/30_PREVIEW_PERFORMANCE/evidence/RELEASE_CDP_4K_2026-11-19.log` (packaged PID 7256, `profile=release`, 43 s 4K playback); `AB4K_COLD_2026-11-19.out/.err` release harness (5×20 frames, exit 0, 100/100 delivered); 3 fresh-process cold samples (1,974,919 / 849,278 / 734,984 µs); 12 packaged `prime_us` values (15 ms–2,504 ms). Exact source: `decoder/src/streaming/windows.rs:241-320,483-497`, `process.rs:173-187`, `gpu/src/executor/media.rs:194-212`, `streaming.rs:14-45`.
 - **Rejected:** promoting the debug-only 720p/4K long-task clusters to release root causes; concluding "switch to NVDEC" (no 4K A/B timing — explicitly NOT MEASURED); claiming the interactive GUI matrix passed.
 - **CDP investigation:** `WEBVIEW2_ADDITIONAL_BROWSER_ARGS` probed twice (second time with a unique `--user-data-dir`) — no CDP endpoint exposed in the packaged binary; no AutoHotkey/nircmd/xdotool/UIAutomation installed; native file picker cannot be driven by CDP in any case. Interactive matrix remains a documented human-only gap, not a skipped test.
 - **Outcome:** `PREVIEW_DIAGNOSIS_FINAL_REPORT.md` written; no source change; no optimisation; Phase 1 remains blocked.

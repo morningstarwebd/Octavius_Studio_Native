@@ -1,6 +1,6 @@
 # Octavius Studio — Preview Repair Execution Tracker
 
-**Authoritative specification:** `docs/preview-performance/PREVIEW_REPAIR_IMPLEMENTATION_PLAN.md` (v13, frozen).
+**Authoritative specification:** `docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_REPAIR_IMPLEMENTATION_PLAN.md` (v13, frozen).
 **Programme directive:** autonomous preview repair execution (Phase 0 → 5 → final acceptance).
 **Tracker created:** 2026-11-19.
 
@@ -45,16 +45,16 @@ The recorded v13 baseline commit was `dc3a7de7c`; this was rechecked and is an a
 
 - `592b89ccb5c76a13288b7a0b4abfb45f98ccf757` — Phase 0 resource telemetry (instrumentation only). Files: `apps/desktop/src-tauri/src/resource_telemetry.rs`, `resource_telemetry_platform.rs`, `resource_telemetry_pdh.rs`, `lib.rs`, `app.rs`, `commands/system.rs`; docs: Phase 0 baseline, test ledger, decision log, benchmark history, this tracker. Verification: 6 targeted tests, 1107 shell lib tests (0 failed, 1 ignored), release build, release smoke. No preview behaviour change.
 - `cd8a1a19e` — telemetry SHA doc; `e534c4d31` / `b206ebd50` / `5e6082713` — dev-session evidence (4K, raw-log provenance, 720p). Documentation only.
-- *(pending)* — `docs/preview-performance/PREVIEW_DIAGNOSIS_FINAL_REPORT.md` plus tracker/decision-log/ledger/benchmark-history updates. Final diagnosis with packaged-release evidence; no source change, no optimisation.
+- *(pending)* — `docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_DIAGNOSIS_FINAL_REPORT.md` plus tracker/decision-log/ledger/benchmark-history updates. Final diagnosis with packaged-release evidence; no source change, no optimisation.
 
 ## 3a. Diagnostic evidence obtained (2026-11-19, release profile)
 
 | Artifact | Content |
 |---|---|
-| `docs/evidence/RELEASE_CDP_4K_2026-11-19.log` (336,852 B) | Packaged release PID 7256 `profile=release`, 43 s 4K playback: 202 `media-not-ready`, `hits=0`, `misses` 1→202, `restarts` 0→13, `deferrals=0`, `recycled=0`, `last_miss` buffer-empty×170 / stream-not-covering×32, one `silent_ms=752` stall, 34 `held-underrun` ticks (`render_us=0`), 12 `prime_us` 15 ms–2.504 s, GPU Media node p50 58 ms, `pause-at-end` at 43,800 ms |
-| `docs/evidence/AB4K_COLD_2026-11-19.out/.err` | `ab_4k_live_path` release harness, 5 runs × 20 frames, exit 0: cold decode 1.8–2.0 s/frame (≈5 frames), warm p50 737 µs, composite p50 4.2 ms, ORPV copy p50 124 µs, 100/100 delivered |
+| `docs/30_PREVIEW_PERFORMANCE/evidence/RELEASE_CDP_4K_2026-11-19.log` (336,852 B) | Packaged release PID 7256 `profile=release`, 43 s 4K playback: 202 `media-not-ready`, `hits=0`, `misses` 1→202, `restarts` 0→13, `deferrals=0`, `recycled=0`, `last_miss` buffer-empty×170 / stream-not-covering×32, one `silent_ms=752` stall, 34 `held-underrun` ticks (`render_us=0`), 12 `prime_us` 15 ms–2.504 s, GPU Media node p50 58 ms, `pause-at-end` at 43,800 ms |
+| `docs/30_PREVIEW_PERFORMANCE/evidence/AB4K_COLD_2026-11-19.out/.err` | `ab_4k_live_path` release harness, 5 runs × 20 frames, exit 0: cold decode 1.8–2.0 s/frame (≈5 frames), warm p50 737 µs, composite p50 4.2 ms, ORPV copy p50 124 µs, 100/100 delivered |
 | Fresh-process cold samples | 5 independent `OCTAVIUS_AB_FRAMES=1` samples: decode 1,974,919 / 849,278 / 734,984 / 2,297,961 / 2,133,033 µs (n=5 p50 1.97 s, p95/max 2.30 s; combined n=8) |
-| `docs/evidence/RELEASE_CDP_PROBE_2026-11-19.log` | Earlier packaged probe (GPU warm frame, first-use compile 33.5 ms) |
+| `docs/30_PREVIEW_PERFORMANCE/evidence/RELEASE_CDP_PROBE_2026-11-19.log` | Earlier packaged probe (GPU warm frame, first-use compile 33.5 ms) |
 
 **Confirmed root causes:** (1) decoder window coverage failure → continuous live misses + 13 kill/respawn restarts; (2) cold 4K seek/spawn/decode 0.74–2.5 s invalidating the 720p-derived software-decode policy. **Contributing:** 4K GPU Media upload 58 ms p50. **Rejected:** compositor, ORPV transport, readback, decoder errors, capacity deferral, supersession. Full classification in `PREVIEW_DIAGNOSIS_FINAL_REPORT.md`.
 
@@ -69,7 +69,7 @@ The recorded v13 baseline commit was `dc3a7de7c`; this was rechecked and is an a
 - **Authoritative full shell lib suite (isolated):** `1106 passed; 0 failed; 1 ignored; 1 filtered out; finished in 46.81s`, EXIT=0. The filtered test is the pre-existing load-sensitive `waker_wakes_parked_waiter` (passes 3/3 alone).
 - Two earlier runs were **void** and are not counted: V1 stalled in that flaky test under load; V2 produced 8 timing-test failures caused by the agent's own concurrent 4K playback + GPU-counter polling. Both are recorded in `PREVIEW_REPAIR_TEST_LEDGER.md`.
 - Release harness `ab_4k_live_path`: PASS (1 passed / 0 failed / 1107 filtered, exit 0).
-- Final report: `docs/preview-performance/PREVIEW_DIAGNOSIS_FINAL_REPORT.md`. No source changed; no optimisation; Phase 1 blocked pending the packaged interactive GUI matrix.
+- Final report: `docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_DIAGNOSIS_FINAL_REPORT.md`. No source changed; no optimisation; Phase 1 blocked pending the packaged interactive GUI matrix.
 
 ## 6. Phase 0 gate closure under the execution directive (2026-11-19)
 
@@ -121,10 +121,10 @@ These thresholds are provisional until the packaged GUI matrix (excluded) can co
 | Phase 1 | `IMPLEMENTED` | 493e394f1 |
 | Phase 2 | `IMPLEMENTED` | 48e38b527 |
 | Phase 3 | `NOT JUSTIFIED — INVESTIGATED, EVIDENCE RECORDED, IMPLEMENTATION SKIPPED` | decision log |
-| Phase 4 | `BLOCKED — DESIGN COMPLETE, IMPLEMENTATION DEFERRED` | docs/preview-performance/PREVIEW_PHASE4_CONCURRENCY_DESIGN.md |
+| Phase 4 | `BLOCKED — DESIGN COMPLETE, IMPLEMENTATION DEFERRED` | docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_PHASE4_CONCURRENCY_DESIGN.md |
 | Phase 5 | `NOT STARTED` | v13 design only |
 
-**Programme-level status:** `PARTIALLY_COMPLETED`. Final report: `docs/preview-performance/PREVIEW_REPAIR_FINAL_EXECUTION_REPORT.md`. Authoritative suite at final code HEAD `48e38b527`: 1108 passed / 0 failed / 1 ignored / 1 filtered, 42.51 s, EXIT=0. Packaged GUI acceptance `SKIPPED_BY_USER_AUTHORIZATION`. No push/PR/merge.
+**Programme-level status:** `PARTIALLY_COMPLETED`. Final report: `docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_REPAIR_FINAL_EXECUTION_REPORT.md`. Authoritative suite at final code HEAD `48e38b527`: 1108 passed / 0 failed / 1 ignored / 1 filtered, 42.51 s, EXIT=0. Packaged GUI acceptance `SKIPPED_BY_USER_AUTHORIZATION`. No push/PR/merge.
 
 ## 10. State reconciliation — new evidence reconciliation directive (2026-11-19)
 
