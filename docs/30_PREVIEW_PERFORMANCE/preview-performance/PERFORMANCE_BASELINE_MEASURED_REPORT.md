@@ -133,7 +133,7 @@ explicitly `BENCHMARK FURTHER` with the missing measurement named.
 Scenarios 1–10 (4K and 720×1280, cold/warm, ≥5 runs, ≥200 frames) were **not run**. Reasons, each
 independently sufficient:
 
-1. **No distributable release binary** — `docs/bench/BENCHMARK_NOTES.md` documents that
+1. **No distributable release binary** — `docs/30_PREVIEW_PERFORMANCE/bench/BENCHMARK_NOTES.md` documents that
    `tauri.conf.json` points `frontendDist` at a non-existent `../../editor-ui/out` (the UI is a Next
    server app, not a static export) and the Tauri CLI fails `cargo metadata`. Resolving this is an
    architecture decision (local Next server / static-export port / defer), explicitly out of scope.

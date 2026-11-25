@@ -43,7 +43,7 @@ Four independent problems plus one ingestion bottleneck. They compound but are n
 >
 > **Technical correction to the reviews' premise:** the cap is on the **decode edge** (`state/render.rs:236-241`, `full_edge = max(canvas).clamp(16, 1920)`), not on the raster scale. `still_raster_scale` (`state/core.rs:857-860`) still returns `1.0` for `manual`/`seek`/`transport`, so the full-canvas composite and ~33 MB readback **remain**. The cap changes decode/upload dimensions (~33 MB → ~8 MB for a 4K source), not the 4K raster/readback the plan investigates.
 >
-> One real gap remains: `docs/preview-performance/PREVIEW_RELIABILITY_WORKSTREAM_LEDGER.md` was not updated in that commit — add that record as a docs-only commit before Stage A.
+> One real gap remains: `docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_RELIABILITY_WORKSTREAM_LEDGER.md` was not updated in that commit — add that record as a docs-only commit before Stage A.
 
 ### 1.1 Record repository state
 
@@ -73,12 +73,12 @@ Expected files and purpose (verify each against `git show HEAD`):
 | `apps/desktop/src-tauri/src/media_providers/slots.rs` | Typed config stamped at provider open, before first decode |
 | `apps/desktop/src-tauri/src/media_providers/cache.rs` | Per-cache `decode_config` state, accessor, passed into provider open |
 | `apps/desktop/src-tauri/src/tests/worker_clock_tests.rs` | `typed_decode_config_is_applied_before_decode` regression test |
-| `docs/preview-performance/PREVIEW_RELIABILITY_WORKSTREAM_LEDGER.md` | Workstream ledger; needs final entry |
+| `docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_RELIABILITY_WORKSTREAM_LEDGER.md` | Workstream ledger; needs final entry |
 
 - [ ] Confirm each change matches its stated purpose in `git show HEAD` (all six files are in the committed diff).
 - [ ] Confirm no unrelated edits are present in the working tree.
 - [ ] Note that the 1920 still cap **changes rendering behaviour** — it is already committed in `BASELINE_COMMIT`, so it is part of the baseline, not instrumentation.
-- [ ] Add the missing final record to `docs/preview-performance/PREVIEW_RELIABILITY_WORKSTREAM_LEDGER.md` as a docs-only commit **before** Stage A.
+- [ ] Add the missing final record to `docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_RELIABILITY_WORKSTREAM_LEDGER.md` as a docs-only commit **before** Stage A.
 
 ### 1.3 Verify
 
