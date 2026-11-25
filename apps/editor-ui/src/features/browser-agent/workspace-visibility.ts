@@ -12,7 +12,7 @@
  * not hide a live native browser.** If visibility were local state, closing the
  * workspace would unmount the surface `<div>`, and the surface hook's cleanup
  * issues a native hide. That is the coupling this whole phase exists to remove —
- * `docs/browser-agent/browser-architecture-contract.md` §4: *BrowserHost lifetime ≠ React
+ * `docs/20_SUBSYSTEM_SPECS/browser-agent/browser-architecture-contract.md` §4: *BrowserHost lifetime ≠ React
  * component lifetime*. A module store lets the panel render `null` freely while
  * the store remembers that the user wants the browser open, and lets the native
  * hide be an explicit consequence of closing rather than of unmounting.
