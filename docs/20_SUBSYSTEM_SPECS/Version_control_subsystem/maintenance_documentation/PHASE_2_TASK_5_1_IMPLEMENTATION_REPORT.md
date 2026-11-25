@@ -1,7 +1,7 @@
 # Octavius Studio VCS — Phase 2, Task 5.1 Implementation & Verification Report
 
 **SubsystemAdapter Trait & Capability Composition**  
-**Normative Specification:** `docs/Version_control_subsystem/implementation/VCS_PRODUCTION_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` (v3.1 frozen architecture + Addendum v1.2, Appendix B §B lines 3228–3327).  
+**Normative Specification:** `docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/implementation/VCS_PRODUCTION_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` (v3.1 frozen architecture + Addendum v1.2, Appendix B §B lines 3228–3327).  
 **Status:** **COMPLETE & VERIFIED (T0/T1/T2 GATES PASSED)**  
 **Workspace Test Baseline:** **401 tests passed, 0 failed, 0 regressions** (187 `octavius-vcs`, 202 `octavius-core`, 12 `octavius-format`).
 
