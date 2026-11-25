@@ -1,6 +1,6 @@
 # Octavius Studio — Mask Intelligence Engine: Product & Architecture Specification
 
-**Document:** `docs/features/keyframes-masks/MASK_INTELLIGENCE_PRODUCT_SPEC.md`  
+**Document:** `docs/20_SUBSYSTEM_SPECS/features/keyframes-masks/MASK_INTELLIGENCE_PRODUCT_SPEC.md`  
 **Status:** Approved Architecture Specification  
 **Version:** 1.0.0  
 **Date:** October 31, 2026  
