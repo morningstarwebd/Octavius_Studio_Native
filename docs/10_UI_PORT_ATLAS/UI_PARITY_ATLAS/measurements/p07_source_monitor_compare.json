@@ -1,0 +1,29 @@
+{
+  "surface": "P07 source monitor — empty-state appearance",
+  "react_rect": [0, 56, 396, 486.2],
+  "react_source": "captures/react/S001_base.png",
+  "gpui_baseline": "captures/gpui/G000_base_1600x900.png",
+  "content_rect_pair": {
+    "react_rect": [8, 82, 390, 340],
+    "gpui_rect": [28, 110, 470, 380],
+    "gpui_crop_resampled": true,
+    "alignment_note": "manual landmark match of the same logical surface; GPUI is a window-client capture at a different scale, so MAE is indicative only"
+  },
+  "metrics": {
+    "mae_0_255": 1.459,
+    "indicative_pixel_parity_percent": 99.43,
+    "dominant_color_react": [10.5, 10.6, 13.7],
+    "dominant_color_gpui": [11.1, 11.1, 14.2],
+    "dominant_color_delta": 0.49
+  },
+  "classification": "Indicative triage only — NOT a <=1 px geometry proof. The GPUI client capture is 1539x844 for a 1600x900 request.",
+  "behaviour_change": "Logic-only for the React empty state: the header, media zone, timecodes, scrubber marker, frame row and transport glyphs are byte-for-byte the pre-P07 chrome. Loaded-source timecodes and insert actions are new but do not alter the empty-state render.",
+  "evidence": {
+    "prior_measurement": "UI_PARITY_ATLAS/measurements/source_content_compare.json",
+    "blend": "captures/superimpose/source_content_blend.png",
+    "diff": "captures/diffmaps/source_content_diff.png",
+    "react_crop": "captures/superimpose/source_content_react_crop.png",
+    "gpui_crop": "captures/superimpose/source_content_gpui_crop.png"
+  },
+  "registered_at": "2026-11-26"
+}

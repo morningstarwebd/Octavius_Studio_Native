@@ -1,0 +1,46 @@
+﻿P05 Subtitle tab — verbatim verification tails (post-audit remediation)
+Commands run from D:\Octavius_Studio_Native; captured with PowerShell *> (stdout+stderr).
+
+=== MUTATION: animation slideDown reverse true -> false (EXPECT RED) ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml subtitle_patch
+ right: String("reverse")
+
+
+failures:
+    ui::subtitle_patch::tests::animation_apply_writes_exact_react_payload
+    ui::subtitle_patch::tests::animation_table_matches_react_metadata
+
+test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 103 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== RESTORE (EXPECT GREEN) ===
+test ui::subtitle_patch::tests::typed_patch_mutates_the_authoritative_store ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 103 filtered out; finished in 0.00s
+
+
+=== MUTATION (audit): deep-glow colour -> card accent #FF00FF (EXPECT RED) ===
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::subtitle_patch::tests::preset_apply_uses_react_colors_text_not_card_accent
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 104 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== RESTORE (EXPECT GREEN) ===
+test ui::subtitle_patch::tests::typed_patch_mutates_the_authoritative_store ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 104 filtered out; finished in 0.00s
+
+
+=== FULL SUITE GATE ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+test result: ok. 109 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+=== BUILD GATE ===
+cargo build --manifest-path apps/native-gpui/Cargo.toml
+    Finished dev profile [unoptimized + debuginfo] target(s) in 30.59s
