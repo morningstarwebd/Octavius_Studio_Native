@@ -1,0 +1,38 @@
+{
+  "element_id": "P07",
+  "name": "Source monitor — source DTO, real timecodes, insert-to-timeline",
+  "class": "Wrong model — the panel renders React's exact empty strings and already dispatches transport commands, but has no source DTO, so timecodes/counter/header never reflect a source and there is no insert-to-timeline action",
+  "checked_at": "2026-11-26",
+  "react_source": [
+    "apps/editor-ui/src/features/editor/panels/source-control-panel.tsx:39,91-171,218-371,628-916",
+    "apps/editor-ui/src/lib/format/time.ts:39-49 (formatFrameTimecode)",
+    "apps/editor-ui/src/store/upload-store.ts:976-1016 (placeMediaDrop), 290-697 (addFileToTimeline)"
+  ],
+  "rust_truth": [
+    "rust/engine/crates/octavius-app/src/timeline_ops/drop.rs:95-163 (DropIntent, DropOutcome), 395 (commit_external_drop)",
+    "rust/engine/crates/octavius-core/src/model.rs:517-571 (UiState marks), 949-995 (Project)"
+  ],
+  "built_export_evidence": {
+    "capture": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/react/S001_base.png",
+    "gpui_baseline": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/gpui/G000_base_1600x900.png",
+    "measurements": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/measurements/R07_check.json",
+    "superimpose": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/measurements/source_content_compare.json",
+    "react_rect": [0, 56, 396, 486.2]
+  },
+  "react_control_model": {
+    "source_state": "component-local useState populated by drop; no engine selectors; selectedPanel only gates keyboard",
+    "empty_strings": "Source: No clip selected / Select a media asset to open in Source / --:--:--:-- / Frame -- / --",
+    "timecode": "formatFrameTimecode(frame, sourceFps): HH:MM:SS:FF from absolute frame, DEFAULT_FPS=30, pad2 each field",
+    "insert": "audio-only/video-only buttons -> extract -> placeMediaDrop({upload, range}); full source via pointer drag -> same store path",
+    "guard_strings": "Source Out must be after Source In. / Only video sources can be extracted as another media type. / Could not add source to timeline",
+    "store_path": "placeMediaDrop -> ADD_UPLOAD + ADD_TRACK + ADD_CLIP + SET_SELECTION + SET_PLAYHEAD (generic command mirror); the native commit_external_drop client exists but has zero TS call sites"
+  },
+  "gpui_current": {
+    "render": "ui/panels.rs:511-573 hardcodes every timecode and the empty header; transport buttons dispatch SetMarkIn/Out, SetPlayhead, SetPlaying, SetUploadModal, SetProjectMasterVolume",
+    "gap": "no source DTO, no real timecodes, no insert-to-timeline; marks are global ms, not source-relative",
+    "native_decision": "source binding from the single selected engine clip (engine truth); insert through EngineBridge::drop_media -> commit_external_drop (P01 decision); documented native-only mapping because React's source is drop-local"
+  },
+  "classification": "Wrong model: correct empty-state appearance and transport commands, no source data model or insert path.",
+  "quirk_to_preserve": "details.src stays non-blob; empty strings exact; frame counter 'Frame -- / --' when no source; 30 fps fallback",
+  "scope_note": "Real media probe/extraction (extractAudioOnly/extractVideoOnly) remains Deferred; audio/video buttons map to the existing asset type rather than performing extraction."
+}
