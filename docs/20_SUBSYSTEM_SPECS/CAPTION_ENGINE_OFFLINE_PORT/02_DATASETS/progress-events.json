@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0.0",
+  "events": [
+    { "stage": "Initializing via Audio Analyzer", "percent": 5, "source_status": "Initializing via Audio Analyzer", "phase": "init", "details": "" },
+    { "stage": "Estimating Audio Quality", "percent": 10, "source_status": "Estimating Audio Quality", "phase": "quality", "details": "" },
+    { "stage": "Chunking Audio", "percent": 15, "source_status": "Chunking Audio", "phase": "chunking", "details": "" },
+    { "stage": "Processing Chunk i+1/total", "percent": 15, "source_status": "Processing Chunk {i+1}/{total}", "phase": "chunk", "details": "representative value; actual = 15 + int(i/total*50)" },
+    { "stage": "Merging Timelines", "percent": 70, "source_status": "Merging Timelines", "phase": "merge", "details": "" },
+    { "stage": "Splitting Sentences", "percent": 80, "source_status": "Splitting Sentences", "phase": "sentences", "details": "" },
+    { "stage": "Word-Level Alignment", "percent": 85, "source_status": "Word-Level Alignment", "phase": "align", "details": "" },
+    { "stage": "Validating Alignments", "percent": 90, "source_status": "Validating Alignments", "phase": "validate", "details": "" },
+    { "stage": "Analyzing Power Words", "percent": 92, "source_status": "Analyzing Power Words", "phase": "power", "details": "" },
+    { "stage": "Completed", "percent": 100, "source_status": "Completed", "phase": "complete", "details": "" },
+    { "stage": "Failed", "percent": -1, "source_status": "Failed", "phase": "failed", "details": "error string" }
+  ],
+  "dropped_events": [
+    { "stage": "Generating Formats", "percent": 95, "reason": "D-11: no SRT/VTT generation" }
+  ],
+  "notes": "The per-chunk percent is computed at runtime; the listed 15 is a representative in-range value. Real emitted values are constrained to -1..100."
+}
