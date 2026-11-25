@@ -107,11 +107,11 @@ remainder is the native-only surfaces the user excluded.
 
 When any question arises, run this in order:
 1. This prompt.
-2. `docs/all-about-front-end/DEEP_UI_AUDIT_AND_GPUI_GAP.md` — especially §4 and §5.
+2. `docs/10_UI_PORT_ATLAS/all-about-front-end/DEEP_UI_AUDIT_AND_GPUI_GAP.md` — especially §4 and §5.
 3. The other volumes, then `measurements/*.json` (authoritative geometry) and the screenshots.
 4. The actual React source under `apps/editor-ui/src/` — final arbiter for behaviour.
 5. The GPUI source under `apps/native-gpui/src/` — what you are fixing.
-6. `docs/gpuui_conversion/` — prior art, but the capture set wins on any disagreement.
+6. `docs/10_UI_PORT_ATLAS/gpuui_conversion/` — prior art, but the capture set wins on any disagreement.
 7. Then decide conservatively: preserve data integrity, preserve the observed quirk, change the
    least — and record the decision.
 
@@ -124,18 +124,18 @@ There is no question that justifies stopping.
 
 | # | File | Why |
 |---:|---|---|
-| 1 | `docs/all-about-front-end/DEEP_UI_AUDIT_AND_GPUI_GAP.md` | the gap matrix and refinement backlog — your work order |
-| 2 | `docs/all-about-front-end/INDEX.md` | map of the whole evidence folder |
-| 3 | `docs/all-about-front-end/ALL_ABOUT_FRONTEND.md` | geometry master: rects, z-index, colours, control sizes |
-| 4 | `docs/all-about-front-end/IMAGE_ATLAS.md` | every screenshot/crop with its exact source rect |
-| 5 | `docs/all-about-front-end/UX_AND_INTERACTIONS.md` | menus, context menus, dialogs, animations, state graphs |
-| 6 | `docs/all-about-front-end/EFFECTS_CATALOG.md` | effect/transition/animation catalogues and custom panels |
-| 7 | `docs/all-about-front-end/CAPTIONS_RECORDING_AND_DIALOGS.md` | captions, Text/Subtitle/Recording tabs, dialogs |
-| 8 | `docs/all-about-front-end/MISSED_AND_STUBS.md` | stubs and quirks you must preserve |
+| 1 | `docs/10_UI_PORT_ATLAS/all-about-front-end/DEEP_UI_AUDIT_AND_GPUI_GAP.md` | the gap matrix and refinement backlog — your work order |
+| 2 | `docs/10_UI_PORT_ATLAS/all-about-front-end/INDEX.md` | map of the whole evidence folder |
+| 3 | `docs/10_UI_PORT_ATLAS/all-about-front-end/ALL_ABOUT_FRONTEND.md` | geometry master: rects, z-index, colours, control sizes |
+| 4 | `docs/10_UI_PORT_ATLAS/all-about-front-end/IMAGE_ATLAS.md` | every screenshot/crop with its exact source rect |
+| 5 | `docs/10_UI_PORT_ATLAS/all-about-front-end/UX_AND_INTERACTIONS.md` | menus, context menus, dialogs, animations, state graphs |
+| 6 | `docs/10_UI_PORT_ATLAS/all-about-front-end/EFFECTS_CATALOG.md` | effect/transition/animation catalogues and custom panels |
+| 7 | `docs/10_UI_PORT_ATLAS/all-about-front-end/CAPTIONS_RECORDING_AND_DIALOGS.md` | captions, Text/Subtitle/Recording tabs, dialogs |
+| 8 | `docs/10_UI_PORT_ATLAS/all-about-front-end/MISSED_AND_STUBS.md` | stubs and quirks you must preserve |
 | 9 | `measurements/layout-1600x900.json`, `layout-1536x864.json`, and all other `measurements/*.json` | machine-readable truth for geometry and counts |
 | 10 | `apps/editor-ui/src/features/editor/panels/` (right sidebar, media, timeline, effects) | exact strings, control sets and behaviour |
 | 11 | `apps/native-gpui/src/ui/panels.rs`, `navbar.rs`, `menu_rails.rs`, `timeline_view.rs`, `shell.rs`, `design_tokens.rs`, `geometry.rs` | the code you are correcting |
-| 12 | `docs/gpuui_conversion/` | prior contracts and GPUI traps |
+| 12 | `docs/10_UI_PORT_ATLAS/gpuui_conversion/` | prior contracts and GPUI traps |
 
 Load the repository skill **`octavius-studio-engineering`** before any code change. It is binding.
 
@@ -167,7 +167,7 @@ Load the repository skill **`octavius-studio-engineering`** before any code chan
 ## 5. The per-surface remediation loop (mandatory for every work package)
 
 For each surface you touch, execute this loop and record it in
-`docs/all-about-front-end/PARITY_LEDGER.md`:
+`docs/10_UI_PORT_ATLAS/all-about-front-end/PARITY_LEDGER.md`:
 
 1. **Observe** — open the volume section, the relevant `measurements/*.json`, and the screenshot
    crop. Write down: exact rect, z-index, every string, every control and its count, colours,
@@ -284,11 +284,11 @@ surfaces (VCS, real preview frames, export runner, screen capture) stay out of s
 - Build and run `apps/native-gpui` fresh; capture at both reference viewports, DPR 1.
 - If feasible, run the real Tauri shell with a real import and native preview; otherwise document
   precisely why not and keep the caveat in the ledger.
-- Per-panel diff table (x/y/w/h and colour) written to `docs/gpuui_conversion/`.
+- Per-panel diff table (x/y/w/h and colour) written to `docs/10_UI_PORT_ATLAS/gpuui_conversion/`.
 - Correct `GPUI_PORT_CHECKLIST.md` statuses to match actual source — replace unsupported
   `Implemented` marks with `Placeholder`, `Wrong model`, `Deferred` or `Not implemented` as
   appropriate. Keep the corrected file in the tree (no commit).
-- Maintain `docs/all-about-front-end/PARITY_LEDGER.md` and update the parity table from §1 with
+- Maintain `docs/10_UI_PORT_ATLAS/all-about-front-end/PARITY_LEDGER.md` and update the parity table from §1 with
   measured post-work numbers.
 
 ---
@@ -338,7 +338,7 @@ surfaces (VCS, real preview frames, export runner, screen capture) stay out of s
 5. Quirks are still reproduced; stubs still stubbed; source-only controls still absent.
 6. `cargo check`, targeted tests, affected crate tests and the final workspace suite pass with
    verbatim tails recorded; an independent session audits source and screenshots and signs off in
-   `docs/Version_control_subsystem/maintenance_documentation/` using the verification-matrix
+   `docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/maintenance_documentation/` using the verification-matrix
    pattern.
 
 ---
@@ -357,7 +357,7 @@ Classify every claim with one of:
 
 ## 11. Start now
 
-Create `docs/all-about-front-end/PARITY_LEDGER.md` with one row per surface from §1 and §6,
+Create `docs/10_UI_PORT_ATLAS/all-about-front-end/PARITY_LEDGER.md` with one row per surface from §1 and §6,
 copy the starting parity table into it, and record the first decision in
 `DECISIONS_GPUI_PORT.md`: that `GPUI_PORT_CHECKLIST.md` is an intent register, not evidence, and
 that this refinement works against `DEEP_UI_AUDIT_AND_GPUI_GAP.md §4` instead.
