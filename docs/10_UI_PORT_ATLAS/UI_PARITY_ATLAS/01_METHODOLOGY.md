@@ -12,8 +12,8 @@ for proof of pixel parity.
 |---|---|---|
 | `apps/editor-ui/out` (deployed static export) | **Visual source of truth** | It is what actually ships. It already differs from source: Keyboard Shortcuts `Change`/`Reset` and the AI model picker exist in TSX but not in the built export. |
 | `apps/editor-ui/src/**` | Behavioural / structural arbiter | Explains how a component is built, its classes, handlers, default state and connections. Never overrides the built export on appearance. |
-| `docs/all-about-front-end/measurements/*.json` | Authoritative geometry | 87 machine-readable DOM measurements captured from the live export. |
-| `docs/gpuui_conversion/research/*.md` | Deep source research | ~7,310 lines of verbatim Tailwind→px, strings, icons, commands; used to write volumes 02–05. |
+| `docs/10_UI_PORT_ATLAS/all-about-front-end/measurements/*.json` | Authoritative geometry | 87 machine-readable DOM measurements captured from the live export. |
+| `docs/10_UI_PORT_ATLAS/gpuui_conversion/research/*.md` | Deep source research | ~7,310 lines of verbatim Tailwind→px, strings, icons, commands; used to write volumes 02–05. |
 | `apps/native-gpui/src/**` | The implementation under test | What we are judging. |
 
 **Rule:** if a doc, a screenshot, and source disagree, re-derive from a clean built-export state.

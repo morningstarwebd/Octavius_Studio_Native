@@ -32,7 +32,7 @@ source text instead of summarizing it. Four conventions govern every claim below
    model and handler claim carries a `path:line` pointer. Two path forms are used:
    - `apps/editor-ui/src/...:NN` — the React/TypeScript source of truth.
    - `research/NN_NAME.md:NN` — shorthand for
-     `docs/gpuui_conversion/research/NN_NAME.md`; these files are themselves
+     `docs/10_UI_PORT_ATLAS/gpuui_conversion/research/NN_NAME.md`; these files are themselves
      complete source-grounded reads and are cited where a source line number was
      not directly re-verified. `apps/...` citations were re-verified against the
      working tree while producing this volume; where they disagree with a research
@@ -44,7 +44,7 @@ source text instead of summarizing it. Four conventions govern every claim below
 
 GPUI counterpart paths are taken from `apps/native-gpui/src/ui/` (module list at
 `apps/native-gpui/src/ui/mod.rs:1-12`) and the panel plan
-`docs/gpuui_conversion/21_PANEL_BY_PANEL_PLAN.md:36-57`. "not implemented" means
+`docs/10_UI_PORT_ATLAS/gpuui_conversion/21_PANEL_BY_PANEL_PLAN.md:36-57`. "not implemented" means
 no GPUI file currently owns that surface.
 
 ---
@@ -1182,7 +1182,7 @@ Native IPC literals: `octavius_dispatch`, `octavius_batch_begin/end/cancel`,
 
 The published crate is `gpui 0.2.2` (2025-10-22) with no public `Texture` type, no
 `wgpu` dependency, and no offscreen screenshot API
-(`docs/gpuui_conversion/03_GPUI_API_DEPENDENCY_VERIFICATION.md:10-44`). The
+(`docs/10_UI_PORT_ATLAS/gpuui_conversion/03_GPUI_API_DEPENDENCY_VERIFICATION.md:10-44`). The
 following React features have **no direct 0.2.2 equivalent** and must be
 re-expressed or consciously dropped — never silently approximated:
 

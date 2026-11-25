@@ -10,8 +10,8 @@
 > hook (if one exists), comparison dimensions, and verbatim source citations.
 >
 > **Capture convention:**
-> - React: `docs/UI_PARITY_ATLAS/captures/react/SNNN_<slug>.png`
-> - GPUI:  `docs/UI_PARITY_ATLAS/captures/gpui/SNNN_<slug>.png`
+> - React: `docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/react/SNNN_<slug>.png`
+> - GPUI:  `docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/gpui/SNNN_<slug>.png`
 > - All captures at **1600×900, DPR 1** (the audit baseline), after a reload at that size.
 > - React measurement pattern: `Runtime.evaluate` returning `getBoundingClientRect()`,
 >   `getComputedStyle()`, `textContent`, and a control census — never a stale golden image.
@@ -25,8 +25,8 @@
 Citations use `path:line`. Two kinds appear:
 
 1. **Primary research/audit volumes** (verbatim transcriptions of the React source, read in
-   full on 2026-11-23/24): `docs/gpuui_conversion/research/NN_*.md` and
-   `docs/all-about-front-end/*.md`. Their line numbers are stable and are the fastest way to
+   full on 2026-11-23/24): `docs/10_UI_PORT_ATLAS/gpuui_conversion/research/NN_*.md` and
+   `docs/10_UI_PORT_ATLAS/all-about-front-end/*.md`. Their line numbers are stable and are the fastest way to
    re-find a string.
 2. **Raw source** where a selector or string was directly confirmed:
    `apps/editor-ui/src/...:line`, `apps/native-gpui/src/...:line`.
@@ -125,7 +125,7 @@ A scenario lists the dimensions that discriminate a correct port; "all six" mean
 - **GPUI hook:** `manual/none`
 - **Compare:** G, S, C, Z, A, Col (all six)
 - **Status:** documented
-- **Sources:** `docs/all-about-front-end/DEEP_UI_AUDIT_AND_GPUI_GAP.md:29-38,118-127`;
+- **Sources:** `docs/10_UI_PORT_ATLAS/all-about-front-end/DEEP_UI_AUDIT_AND_GPUI_GAP.md:29-38,118-127`;
   `apps/editor-ui/src/features/editor/panels/project-panel.tsx:1004`
 
 ### S002 — Import an audio file
