@@ -16,7 +16,7 @@ cargo test --manifest-path rust/export/Cargo.toml -p ner-audio \
     --test effect_benchmark -- --nocapture
 ```
 
-The run prints the table below and rewrites `docs/bench/audio_effects_benchmark.json`
+The run prints the table below and rewrites `docs/30_PREVIEW_PERFORMANCE/bench/audio_effects_benchmark.json`
 (hardware, profile and Defender status are in the JSON). An ordinary
 `cargo test` also runs it — in that case the archive holds the DEBUG numbers;
 re-run with `--release` to refresh the archive for quoting.

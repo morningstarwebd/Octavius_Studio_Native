@@ -66,4 +66,4 @@ saved_file_is_a_bare_ts_shaped_project ... ok
 
 ## 5. Playback/UI/DSP/video confirmation
 
-No code changes to: `octavius-playback`, video engine code, the export pipeline's DSP, the React UI, the Tauri command surface. The only modified file anywhere in tracked trees for Gate 2 is `rust/engine/Cargo.toml` (workspace member list) and the new `rust/engine/crates/octavius-audio-session/` directory + new `docs/audio/session-architecture/` docs.
+No code changes to: `octavius-playback`, video engine code, the export pipeline's DSP, the React UI, the Tauri command surface. The only modified file anywhere in tracked trees for Gate 2 is `rust/engine/Cargo.toml` (workspace member list) and the new `rust/engine/crates/octavius-audio-session/` directory + new `docs/20_SUBSYSTEM_SPECS/audio/session-architecture/` docs.
