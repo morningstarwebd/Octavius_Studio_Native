@@ -4816,7 +4816,7 @@ mod tests {
         // 5/30/60 s clips — sub-linear in duration, n=1 per duration, no
         // warmup. Everything in the measured path (param_is_animated,
         // write_effect_param, mailbox.set) is O(1) in clip length, so the
-        // trend is not algorithmic; see docs/bench/BENCHMARK_NOTES.md.
+        // trend is not algorithmic; see docs/30_PREVIEW_PERFORMANCE/bench/BENCHMARK_NOTES.md.
         let _cache_lock = decode_cache_test_lock();
         let dir = temp_assets("benchmark-param-durations");
         for duration_secs in [5.0, 30.0, 60.0] {
