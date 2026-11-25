@@ -4,11 +4,11 @@
 > - "Phase 9 — Audio transport (DSP excluded)" describes the pre-`AudioSession` state: `audio_sink.rs` (cpal render-once, whole-project mix) and TS-transport-only. As of 2026-11-09 the live preview audio is the native `AudioSession` (`audio_session.rs`); the legacy `CpalSink` remains only for the playback clock's legacy drift-check path and its callback is not RT-safe (`audio_sink.rs:458, :511`).
 > - "filmstrip/waveform peaks MISSING natively -> port `octavius-media` peaks or keep TS viz (meters stay TS)" — waveforms remain Remotion-`@remotion/media-utils` SVG in the timeline (static, memoized, not GPU), meters stay TS-side (rAF, imperative DOM writes at ~60 Hz, or the 20 Hz native tap); no native peaks pyramid is shipped for the timeline; analysis-drawer pyramids are transient/never persisted.
 > - Line "document resampler/device constraint" — done in code: mix is fixed 48 kHz; device renegotiation falls back to device-min rate without resample (documented `audio_session.rs:1856-1864`).
-> - Nothing in this plan is authority on current code; use the source and `docs/system_INFO/audio/PREVIEW_EXPORT_PARITY.md` (re-verified 2026-11-09) instead.
+> - Nothing in this plan is authority on current code; use the source and `docs/40_ARCHITECTURE_SURVEYS/system_INFO/audio/PREVIEW_EXPORT_PARITY.md` (re-verified 2026-11-09) instead.
 
-> **Progress and live state:** [`docs/native-core/NATIVE_PARITY_MEMORY.md`](../../native-core/NATIVE_PARITY_MEMORY.md)
+> **Progress and live state:** [`docs/20_SUBSYSTEM_SPECS/native-core/NATIVE_PARITY_MEMORY.md`](../../../20_SUBSYSTEM_SPECS/native-core/NATIVE_PARITY_MEMORY.md)
 > (per-surface ownership, parked scopes, lock closures, gate results) and
-> [`docs/native-core/NATIVE_IMPLEMENTATION_MEMORY.md`](../../native-core/NATIVE_IMPLEMENTATION_MEMORY.md) (build notes).
+> [`docs/20_SUBSYSTEM_SPECS/native-core/NATIVE_IMPLEMENTATION_MEMORY.md`](../../../20_SUBSYSTEM_SPECS/native-core/NATIVE_IMPLEMENTATION_MEMORY.md) (build notes).
 > Read those first when resuming; this file is the plan, those are the ledger.
 >
 > Status: approved plan with 8 architectural locks. Supersedes the per-factory wiring in the earlier draft.
@@ -454,7 +454,7 @@ Acceptance: position/volume native; meters TS; zero rack DSP touched.
   ledger anchor; stale entries pruned.
 * Push-only, StrictMode-safe, `Send + Sync` asserted, actionable `UNSUPPORTED_*`/preflight errors.
 * Lock 6 exit: flip desktop default to native preview after proof; toggle becomes diagnostic/fallback.
-* Memory file (build-mode write, spec only here): create `docs/native-core/NATIVE_PARITY_MEMORY.md` with M1 blob-vs-native
+* Memory file (build-mode write, spec only here): create `docs/20_SUBSYSTEM_SPECS/native-core/NATIVE_PARITY_MEMORY.md` with M1 blob-vs-native
   OPEN decision, E1/E2/T1/X1 parked lists, 120-undo record, per-surface done-definitions; link from
   `Readme.md` or `agent.md`. Also note: user explicitly asked that the blob-vs-native choice never be forgotten.
 
@@ -582,4 +582,4 @@ Python + Next sidecar; web IDB/OPFS/localStorage/blob; Remotion fallback when na
   `crop-modal/*`, `media/*`, `audio/*` (transport shell), `render/shared/*` + `preview-cache/*`,
   `store/*`, `hooks/*`, `data/{fonts,caption-templates,language}.ts`.
 * Gates: `verify/bridge-wiring-gate.mjs`, `verify/bridge-wiring-allowlist.json`, `verify/capture-preview.mjs`.
-* Memory (build mode): `docs/native-core/NATIVE_PARITY_MEMORY.md`, link from `Readme.md` or `agent.md`.
+* Memory (build mode): `docs/20_SUBSYSTEM_SPECS/native-core/NATIVE_PARITY_MEMORY.md`, link from `Readme.md` or `agent.md`.
