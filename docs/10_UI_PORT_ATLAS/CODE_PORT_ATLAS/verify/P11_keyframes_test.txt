@@ -1,0 +1,185 @@
+P11 KEYFRAMES + CURVES + STRIP — VERIFICATION LOG (post-audit remediation)
+Date: 2026-11-25. All commands run from D:\Octavius_Studio_Native.
+Scope note: shell.rs, ui/mod.rs, context_menus.rs and context-menu docs are owned
+by concurrent agents and were not edited. Transient failures in P10/P12/P14
+files during this run were retried (never edited by this session) and are not
+counted. Only the final tails below are claimed. The independent audit that
+failed P11 is remediated here; re-audit is pending and not claimed.
+
+===============================================================================
+1. cargo check --manifest-path apps/native-gpui/Cargo.toml
+   exit 0 — verbatim tail:
+-------------------------------------------------------------------------------
+    |            ^^^^^^^^^
+
+warning: `octavius-gpui` (bin "octavius-gpui") generated 114 warnings (run `cargo fix --bin "octavius-gpui" -p 
+octavius-gpui` to apply 4 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 24.28s
+warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 
+v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report 
+future-incompatibilities --id 1`
+
+===============================================================================
+2. cargo test --manifest-path apps/native-gpui/Cargo.toml
+   exit 0 — verbatim tail:
+-------------------------------------------------------------------------------
+test video_frame::tests::zoom_scales_around_center ... ok
+test video_frame::tests::safe_margins_are_symmetric ... ok
+test video_surface::tests::fresh_host_is_fail_closed_and_inactive ... ok
+test video_frame::tests::native_is_one_to_one_and_centered ... ok
+test video_surface::tests::physical_rect_scales_logical_geometry ... ok
+test ui::transition_patch::tests::typed_patch_mutates_the_authoritative_store ... ok
+
+test result: ok. 181 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+===============================================================================
+3. cargo build --manifest-path apps/native-gpui/Cargo.toml
+   exit 0 — verbatim tail:
+-------------------------------------------------------------------------------
+    |            ^^^^^^^^^
+
+warning: `octavius-gpui` (bin "octavius-gpui") generated 114 warnings (run `cargo fix --bin "octavius-gpui" -p 
+octavius-gpui` to apply 4 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 31.11s
+warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 
+v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report 
+future-incompatibilities --id 1`
+
+===============================================================================
+4. MUTATION CHECKS — RED -> restore -> GREEN
+   Command form: cargo test --manifest-path apps/native-gpui/Cargo.toml <test>
+
+M1 DRAFT CLIP IDENTITY (audit HIGH) — removed the clip_id comparison in
+   draft_matches(). Guard: stale_ids_wrong_properties_and_wrong_clips_are_declined
+RED:
+ assertion failed: build_command(&c, &KeyframeControl::CurveApply).is_none()
+ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+ failures:
+     ui::keyframes_model::tests::stale_ids_wrong_properties_and_wrong_clips_are_declined
+
+ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 179 filtered out; finished in 0.00s
+
+ error: test failed, to rerun pass `--bin octavius-gpui`
+GREEN (restored):
+ running 1 test
+ test ui::keyframes_model::tests::stale_ids_wrong_properties_and_wrong_clips_are_declined ... ok
+
+ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 180 filtered out; finished in 0.00s
+
+M2 kfEPSILON — replaced `max(8, 1000/fps/2)` with a constant 0.5 in kf_epsilon().
+   Guard: delete_uses_kf_epsilon_and_navigation_scans_all_properties
+RED:
+ assertion failed: matches!(build_command(&c, &KeyframeControl::DeleteKeyframe),
+     Some(EditorCommand::KeyframeRemove { ref keyframeId, .. }) if keyframeId
+     == "k2")
+ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+ failures:
+     ui::keyframes_model::tests::delete_uses_kf_epsilon_and_navigation_scans_all_properties
+
+ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 180 filtered out; finished in 0.00s
+
+ error: test failed, to rerun pass `--bin octavius-gpui`
+GREEN (restored):
+ running 1 test
+ test ui::keyframes_model::tests::delete_uses_kf_epsilon_and_navigation_scans_all_properties ... ok
+
+ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 180 filtered out; finished in 0.00s
+
+M3 MILLISECOND ROUNDING — changed `local_ms.round()` to `.floor()`.
+   Guard: normalisation_matches_react_ms_rounding_epsilon_and_dedup
+RED:
+ assertion `left == right` failed
+   left: 1016.0
+  right: 1017.0
+ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+ failures:
+     ui::keyframes_model::tests::normalisation_matches_react_ms_rounding_epsilon_and_dedup
+
+ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 180 filtered out; finished in 0.00s
+
+ error: test failed, to rerun pass `--bin octavius-gpui`
+GREEN (restored):
+ running 1 test
+ test ui::keyframes_model::tests::normalisation_matches_react_ms_rounding_epsilon_and_dedup ... ok
+
+ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 180 filtered out; finished in 0.00s
+
+M4 PROPERTY DE-DUP (replaces the old vacuous M5) — made dedup_properties keep
+   duplicates. Guard: clear_clip_batches_deduped_properties_and_rejects_empty_bags
+RED:
+ assertion `left == right` failed
+   left: ["opacity", "opacity", "scale"]
+  right: ["opacity", "scale"]
+ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+ failures:
+     ui::keyframes_model::tests::clear_clip_batches_deduped_properties_and_rejects_empty_bags
+
+ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 180 filtered out; finished in 0.00s
+
+ error: test failed, to rerun pass `--bin octavius-gpui`
+GREEN (restored):
+ running 1 test
+ test ui::keyframes_model::tests::clear_clip_batches_deduped_properties_and_rejects_empty_bags ... ok
+
+ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 180 filtered out; finished in 0.00s
+
+M5 STALE KEYFRAME ID — accepted any selected id in DeleteKeyframe.
+   Guard: stale_ids_wrong_properties_and_wrong_clips_are_declined
+RED:
+ thread 'ui::keyframes_model::tests::stale_ids_wrong_properties_and_wrong_clips_are_declined' panicked at src\ui\keyframes_model.rs:198:9:
+ assertion failed: build_command(&stale, &KeyframeControl::DeleteKeyframe).is_none()
+ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+ failures:
+     ui::keyframes_model::tests::stale_ids_wrong_properties_and_wrong_clips_are_declined
+
+ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 180 filtered out; finished in 0.00s
+
+ error: test failed, to rerun pass `--bin octavius-gpui`
+GREEN (restored):
+ running 1 test
+ test ui::keyframes_model::tests::stale_ids_wrong_properties_and_wrong_clips_are_declined ... ok
+
+ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 180 filtered out; finished in 0.00s
+
+M6 ALL-PROPERTY NAVIGATION — forced the selected-property-only branch in
+   prev_next_target(). Guard: delete_uses_kf_epsilon_and_navigation_scans_all_properties
+RED:
+ assertion `left == right` failed
+   left: None
+  right: Some(("opacity", 3000.0))
+ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+ failures:
+     ui::keyframes_model::tests::delete_uses_kf_epsilon_and_navigation_scans_all_properties
+
+ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 180 filtered out; finished in 0.00s
+
+ error: test failed, to rerun pass `--bin octavius-gpui`
+GREEN (restored):
+ running 1 test
+ test ui::keyframes_model::tests::delete_uses_kf_epsilon_and_navigation_scans_all_properties ... ok
+
+ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 180 filtered out; finished in 0.00s
+
+===============================================================================
+5. DISCRIMINATING INVARIANTS (not vacuous)
+- CONTROL_MAP asserts every Command control builds a real EditorCommand from
+  engine truth while UiOnly/Stub controls (⧉ duplicate, ▤ strip toggle, Add
+  Keyframes focus, property select, drawer toggle) build none.
+- typed_keyframe_actions_mutate_the_authoritative_store dispatches Add -> Update
+  -> Move -> Remove through a real octavius_app::Store fixture and checks
+  keyframes_by_clip after each step (including ms rounding of Move to 1501).
+- curve_actions_dispatch_atomic_wire_commands asserts Apply emits one
+  SET_KEYFRAME_TRACKS with the staged property and Reset emits SET_KEYFRAME_TRACK.
+- clear_clip_batches_deduped_properties_and_rejects_empty_bags exercises the
+  real RemoveKeyframeTracks batch and the empty-bag guard.
+- strip_tools_map_to_typed_panel_controls asserts all seven shell tool ids map
+  and only the four editing tools produce commands; dispatch_strip_tool is a
+  public entry point for shell.rs (call sites still blocked by P10 ownership).
