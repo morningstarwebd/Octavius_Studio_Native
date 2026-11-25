@@ -25,7 +25,7 @@ exactly what "appropriate result" means.
 
 ## 1. Persisted state (the loop's memory)
 
-State lives in `docs/UI_PARITY_ATLAS/AUTONOMOUS_STATE.json` and is rewritten **after every
+State lives in `docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/AUTONOMOUS_STATE.json` and is rewritten **after every
 iteration** (atomic write: temp file + rename). It must survive an agent restart.
 
 ```json
@@ -192,7 +192,7 @@ The loop exits only when **all** of these are true:
 9. `cargo check`, targeted tests, affected-crate tests and final workspace suite pass with
    **verbatim tails** in `verify/`.
 10. An independent session audits source + screenshots and signs off in
-    `docs/Version_control_subsystem/maintenance_documentation/`.
+    `docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/maintenance_documentation/`.
 
 A number is never rounded up to meet a threshold. If parity is 84.6%, the gate fails and the loop
 continues.
@@ -271,13 +271,13 @@ agent using volume 10.
 
 ```bash
 # initialize state from the current evidence
-node docs/UI_PARITY_ATLAS/tools/autonomous_loop.mjs --init
+node docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/tools/autonomous_loop.mjs --init
 
 # after every element / every WP: re-measure and print the next element
-node docs/UI_PARITY_ATLAS/tools/autonomous_loop.mjs --step
+node docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/tools/autonomous_loop.mjs --step
 
 # check the acceptance gate without modifying state
-node docs/UI_PARITY_ATLAS/tools/autonomous_loop.mjs --gate
+node docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/tools/autonomous_loop.mjs --gate
 ```
 
 Exit codes: `0` = still looping (next element printed), `2` = `ACCEPTED`, `1` = driver error.

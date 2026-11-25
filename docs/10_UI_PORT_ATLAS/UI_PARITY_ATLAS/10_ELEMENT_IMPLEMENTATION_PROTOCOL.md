@@ -372,7 +372,7 @@ python -m http.server 3000 --bind 127.0.0.1 --directory apps/editor-ui/out
   --window-size=1600,900 --remote-debugging-port=9222 `
   --user-data-dir="$env:TEMP\atlas-chrome" about:blank
 # 3. React: run the scenario that exposes the element
-node docs/UI_PARITY_ATLAS/tools/react_capture.mjs <scenario> <Sxx_element> 1600 900
+node docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/tools/react_capture.mjs <scenario> <Sxx_element> 1600 900
 # 4. GPUI: rebuild fresh, then capture the matching verify state (or manual state)
 cargo build -p octavius-gpui
 & docs\UI_PARITY_ATLAS\tools\gpui_capture_all.ps1
@@ -387,9 +387,9 @@ Pick the element's rect on each side (from `measurements/*.json` and a visual la
 capture), then:
 
 ```bash
-python docs/UI_PARITY_ATLAS/tools/compare_manual.py \
-  docs/UI_PARITY_ATLAS/captures/react/<Sxx_element>.png \
-  docs/UI_PARITY_ATLAS/captures/gpui/<Gxx_element>_1600x900.png \
+python docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/tools/compare_manual.py \
+  docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/react/<Sxx_element>.png \
+  docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/gpui/<Gxx_element>_1600x900.png \
   <element_id> <rx> <ry> <rw> <rh> <gx> <gy> <gw> <gh> <element_id>
 ```
 
@@ -415,7 +415,7 @@ percentage is never the sole acceptance criterion. Reject any automatic phase-co
 
 ## 7. STAGE 5 — REGISTER
 
-Append/update one row in `docs/all-about-front-end/PARITY_LEDGER.md` and registry 06:
+Append/update one row in `docs/10_UI_PORT_ATLAS/all-about-front-end/PARITY_LEDGER.md` and registry 06:
 
 ```markdown
 | R13/E07 | Text tab · Font Size numeric input | CHECK: measurements/S004_text_tab.json + text.tsx:NN | IMPLEMENT: ui/text_tab.rs::render_numeric, NumericFieldDto{id:"text-size",label:"Size",value:80,min:1,max:500,step:1,unit:"px",decimals:0} | VERIFY: verify/text_fontsize_test.txt (green; mutation step→2 reddens; restored green) | SUPERIMPOSE: captures/react/S004_text_tab.png ↔ captures/gpui/G000_base_1600x900.png, rect (…)/(…), MAE …, parity …%, blend … | REGISTER: Implemented · Unit-tested · Contract-tested · Integration-tested | evidence: … |

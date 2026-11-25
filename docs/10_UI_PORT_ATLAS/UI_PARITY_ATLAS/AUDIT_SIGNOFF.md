@@ -4,7 +4,7 @@ Date: 2026-11-24
 
 ## 1. Driver gate (mechanical artifact completeness)
 
-`node docs/UI_PARITY_ATLAS/tools/autonomous_loop.mjs --step`
+`node docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/tools/autonomous_loop.mjs --step`
 
 ```
 === AUTONOMOUS LOOP STATUS ===
