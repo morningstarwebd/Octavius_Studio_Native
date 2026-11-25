@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "octavius://deep-analysis/behavioral-log.schema.json",
+  "title": "Octavius dual-bag behavioural log",
+  "schemaVersion": 1,
+  "description": "Schema for bag A (event stream) and bag B (state snapshot). Both web and native emit the same shape so they can be diffed.",
+  "bags": {
+    "A": {
+      "format": "JSONL, append-only, one event per line",
+      "file": "bagA_<side>_<sequence>.jsonl",
+      "event": {
+        "type": "object",
+        "required": ["seq", "tMonoMs", "tWallIso", "side", "category", "kind", "data"],
+        "properties": {
+          "seq": { "type": "integer", "description": "Monotonic sequence within the bag" },
+          "tMonoMs": { "type": "number", "description": "performance.now() / Instant elapsed, for ordering" },
+          "tWallIso": { "type": "string", "format": "date-time" },
+          "side": { "type": "string", "enum": ["web", "native"] },
+          "sessionId": { "type": "string" },
+          "category": {
+            "type": "string",
+            "enum": ["input", "command", "reducer", "revision", "transport", "state", "panel", "animation", "bridge", "notice", "error", "frame"]
+          },
+          "kind": { "type": "string", "description": "Stable event name, e.g. dispatch/DELETE_CLIP, tick, setPanelVisible" },
+          "target": { "type": "string", "description": "Element or entity id when applicable" },
+          "data": { "type": "object", "description": "Category-specific payload; exact command payloads go here" },
+          "stateHashBefore": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "stateHashAfter": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    },
+    "B": {
+      "format": "JSONL, one snapshot per commit point",
+      "file": "bagB_<side>_<sequence>.jsonl",
+      "snapshot": {
+        "type": "object",
+        "required": ["seq", "side", "commitLabel", "stateHash", "project"],
+        "properties": {
+          "seq": { "type": "integer" },
+          "side": { "type": "string", "enum": ["web", "native"] },
+          "tMonoMs": { "type": "number" },
+          "commitLabel": { "type": "string", "description": "e.g. after:DELETE_CLIP, gesture-end:MoveClip" },
+          "stateHash": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of canonicalised project JSON" },
+          "canonicalRule": { "type": "string", "description": "How ids were normalised before hashing" },
+          "project": { "type": "object", "description": "Canonical project JSON (ids replaced by path-stable placeholders)" },
+          "changedSlices": { "type": "array", "items": { "type": "string" } },
+          "revision": { "type": "integer" }
+        }
+      }
+    }
+  },
+  "canonicalisation": {
+    "rules": [
+      "Sort object keys lexicographically at every level.",
+      "Replace random ids (clip/upload/folder ids) with path-stable placeholders keyed by role and creation order.",
+      "Keep null distinct from missing; keep undefined out.",
+      "Keep numbers as-is; do not round ms or f64.",
+      "Normalise details.src asset URLs to the logical role (non-blob) so native asset-protocol URLs and web http URLs compare equal.",
+      "Exclude transport mirrors (SetPlayhead/SetPlaying/SetPlaybackRate) from state hash unless the snapshot is explicitly a transport checkpoint."
+    ]
+  },
+  "requiredCaptures": [
+    "input:pointerdown/pointerup/pointermove with clientX/clientY/target",
+    "input:keydown with key/modifiers and whether an input was focused",
+    "command:dispatch with exact type and payload including declined commands",
+    "reducer:applied with revisionBefore/revisionAfter/changedSlices",
+    "transport:tick with playheadMs/playing/rate/sequence",
+    "panel:visibility with panel id and open/closed",
+    "state:commit with bag B snapshot hash",
+    "error:decline with command type and engine error string"
+  ]
+}
