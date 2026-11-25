@@ -1,0 +1,41 @@
+﻿{
+    "schemaVersion":  1,
+    "checkedAt":  "2026-11-24T20:29:13.149Z",
+    "manifestTotal":  7423,
+    "logFiles":  [
+                     "reader_docs.jsonl",
+                     "reader_engine_core_app.jsonl",
+                     "reader_engine_deep_reread.jsonl",
+                     "reader_engine_rest.jsonl",
+                     "reader_filmcraft.jsonl",
+                     "reader_gpui.jsonl",
+                     "reader_react_components.jsonl",
+                     "reader_react_engine.jsonl",
+                     "reader_react_panels.jsonl",
+                     "reader_react_timeline.jsonl",
+                     "reader_sweep_apps.jsonl",
+                     "reader_sweep_desktop.jsonl",
+                     "reader_sweep_rest.jsonl",
+                     "reader_sweep_rest_clean.jsonl",
+                     "reader_sweep_rest_tail.jsonl",
+                     "reader_sweep_rest_v2.jsonl",
+                     "reader_sweep_vendor.jsonl",
+                     "reader_tauri.jsonl"
+                 ],
+    "logLines":  8087,
+    "uniquePathsLogged":  7738,
+    "presentInLogs":  7423,
+    "fullRead":  5898,
+    "coveragePercent":  100,
+    "levelCounts":  {
+                        "sampled":  435,
+                        "full":  6450,
+                        "header":  219,
+                        "none":  982
+                    },
+    "missingCount":  0,
+    "missingPaths":  [
+
+                     ],
+    "verdict":  "PASS"
+}
