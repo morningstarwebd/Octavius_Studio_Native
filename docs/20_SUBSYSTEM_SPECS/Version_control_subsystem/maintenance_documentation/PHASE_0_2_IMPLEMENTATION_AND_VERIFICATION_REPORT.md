@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-06  
 **Phase:** Phase 0-2 (Relationship Integrity — Final Acceptance Audit)  
-**Standard Reference:** `docs/Version_control_subsystem/implementation/VCS_PRODUCTION_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` (v3.1 + Addendum v1.2)  
+**Standard Reference:** `docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/implementation/VCS_PRODUCTION_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` (v3.1 + Addendum v1.2)  
 **Status:** FULLY REMEDIATED & ACCEPTED (79/79 tests passing across 9 test suites; 0 line limit violations)
 
 ---
