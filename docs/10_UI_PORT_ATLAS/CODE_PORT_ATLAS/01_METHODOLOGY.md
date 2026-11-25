@@ -21,7 +21,7 @@ Each panel passes five stages in order. A stage is never skipped.
 2. Chromium CDP on `127.0.0.1:9222`. `react_capture.mjs` now opens a **fresh tab** with
    `Network.setCacheDisabled(true)` — a stale tab produced `ERR_CACHE_READ_FAILURE` and a blank
    error page on 2026-11-24; cross-verified with `tools/_probe_nav.mjs`.
-3. `node docs/UI_PARITY_ATLAS/tools/react_capture.mjs <scenario> <outName> 1600 900` injects the
+3. `node docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/tools/react_capture.mjs <scenario> <outName> 1600 900` injects the
    realistic `acs_project_v1` fixture, reloads, runs the action, writes PNG + JSON.
 4. Capture GPUI with `verify/capture-native.ps1 -Exe D:\octavius-tauri-target\debug\octavius-gpui.exe
    -Width 1600 -Height 900 -Out … -Scenario <state>`. One verify state per run (no env leakage).
