@@ -17,7 +17,7 @@ delta. This tool:
   4. Writes JSON metrics to measurements/ and images to captures/.
 
 Usage:
-  python docs/UI_PARITY_ATLAS/tools/compare.py \
+  python docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/tools/compare.py \
       <react.png> <gpui.png> <cropName> <x> <y> <w> <h> [outPrefix]
 
 Nothing is guessed: the React rect must come from a measurement JSON.
