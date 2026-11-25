@@ -1,0 +1,63 @@
+﻿P04 Text tab — verbatim verification tails (post-audit remediation)
+Commands run from D:\Octavius_Studio_Native; captured with PowerShell *> (stdout+stderr).
+
+=== MUTATION 1: Subtitle preset color #aaaaaa -> #ffffff (EXPECT RED) ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml text_patch
+
+thread 'ui::text_patch::tests::typed_patch_mutates_the_authoritative_store' (13388) panicked at src\ui\text_patch_tests.rs:105:5:
+assertion `left == right` failed
+  left: String("#ffffff")
+ right: String("#aaaaaa")
+
+
+failures:
+    ui::text_patch::tests::typed_patch_mutates_the_authoritative_store
+    ui::text_patch::tests::typography_presets_carry_exact_react_keys
+
+test result: FAILED. 5 passed; 2 failed; 0 ignored; 0 measured; 92 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== RESTORE 1 (EXPECT GREEN) ===
+test ui::text_patch::tests::format_toggles_match_react_defaults_and_values ... ok
+test ui::text_patch::tests::effects_presets_merge_without_dropping_other_groups ... ok
+test ui::text_patch::tests::typed_patch_mutates_the_authoritative_store ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 92 filtered out; finished in 0.00s
+
+
+=== MUTATION 2 (audit): style glyph mapping Format(index,index) (EXPECT RED) ===
+assertion `left == right` failed: glyph 1
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::text_tab_editable::tests::style_glyphs_map_to_four_distinct_format_edits
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 100 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== MUTATION 3 (audit): effect toggle wipes layers (EXPECT RED) ===
+assertion `left == right` failed
+  left: Null
+ right: Number(12)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ui::text_patch::tests::effect_toggle_preserves_layers_and_creates_defaults
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 93 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--bin octavius-gpui`
+
+=== FULL SUITE GATE ===
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+test result: ok. 102 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+=== BUILD GATE ===
+cargo build --manifest-path apps/native-gpui/Cargo.toml
+    Finished dev profile [unoptimized + debuginfo] target(s) in 32.04s
