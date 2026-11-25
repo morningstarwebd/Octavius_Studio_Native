@@ -1,7 +1,10 @@
-//! Typed boundary between GPUI presentation and the authoritative engine.
+﻿//! Typed boundary between GPUI presentation and the authoritative engine.
 //! The Store remains the only owner of project state; this entity only holds a
 //! handle, issues typed commands and captures revision/change metadata.
 
+mod backend;
+
+use crate::backend::frames;
 use gpui::{Context, Entity};
 use octavius_app::dispatch::Store;
 use octavius_app::timeline_ops::drop::{commit_external_drop, DropIntent, DropOutcome};
@@ -32,6 +35,12 @@ pub struct EngineBridge {
     changed: Vec<String>,
     playhead_ms: f64,
     playing: bool,
+    /// Last backend outcome surfaced in the UI (import/save/load/decode errors
+    /// must never be swallowed into a silent no-op).
+    notice: Option<String>,
+    /// Cached still for the Program Monitor, decoded from the real media file.
+    preview_frame: Option<frames::PreviewFrame>,
+    preview_in_flight: bool,
 }
 
 /// Pure timecode conversion. `fps` comes from the project timebase; no frame
@@ -65,6 +74,9 @@ impl EngineBridge {
             changed: Vec::new(),
             playhead_ms: 0.0,
             playing: false,
+            notice: None,
+            preview_frame: None,
+            preview_in_flight: false,
         }
     }
 
@@ -87,7 +99,7 @@ impl EngineBridge {
 
     /// Place a media-bin asset on the timeline through the canonical engine
     /// drop operation (the same one the Tauri `octavius_drop_media` command
-    /// uses). Owns lane creation, selection, playhead and one history entry —
+    /// uses). Owns lane creation, selection, playhead and one history entry â€”
     /// no presentation code duplicates that logic.
     pub fn drop_media(&mut self, intent: DropIntent, cx: &mut Context<Self>) -> DropOutcome {
         let outcome = {
