@@ -1,6 +1,6 @@
 # Octavius Studio VCS — Phase 3, Item 4: Effects Adapter — Implementation Report
 
-**Document Reference:** `docs/Version_control_subsystem/implementation/VCS_PRODUCTION_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` (v3.1 frozen architecture + Addendum v1.2, Appendix B, §7, §C5)
+**Document Reference:** `docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/implementation/VCS_PRODUCTION_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` (v3.1 frozen architecture + Addendum v1.2, Appendix B, §7, §C5)
 
 **Date:** 2026-11-08
 
