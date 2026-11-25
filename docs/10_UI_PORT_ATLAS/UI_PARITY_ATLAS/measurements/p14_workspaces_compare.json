@@ -1,0 +1,10 @@
+{
+  "surface": "P14 workspaces — logic-only workspace state",
+  "classification": "Indicative only — NOT a <=1 px geometry proof",
+  "behaviour_change": "Workspace pill clicks now emit the exact SET_LAYOUT {workspace} patch to engine truth. Pill order, glyphs and the Deferred workspace bodies are unchanged.",
+  "prior_measurements": [
+    "UI_PARITY_ATLAS/measurements/R15_cards_compare.json",
+    "UI_PARITY_ATLAS/measurements/R16_cards_compare.json"
+  ],
+  "registered_at": "2026-11-26"
+}
