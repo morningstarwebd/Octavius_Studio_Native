@@ -113,7 +113,7 @@ These are **used at export time** (the Rust exporter consumes them):
 **The 6 failing tests are the pre-existing baseline failures, untouched by this work:**
 `tests/audio-presets.test.ts` (1), `tests/audio-visualization-contract.test.ts` (4), `tests/frontend-conventions.test.ts` (1 — Tailwind `transition-all` in history dialogs). Baseline before this branch: **3844 pass / 6 fail**. The delta (-135 passing tests) is fully accounted for by the 31 deleted test files + slimmed mixed tests.
 
-**Not run:** `tauri build` (heavy). **Nothing has been committed** — the branch contains this work plus pre-existing uncommitted files (`.gitignore`, `tools/*.py`, `docs/engineering/splitFiles.md`, and `docs/*.md` + `apps/desktop/MANUAL_TEST_CHECKLIST.md` which are being edited by **another concurrent agent — not this one**). Do not commit blindly; split the tree first.
+**Not run:** `tauri build` (heavy). **Nothing has been committed** — the branch contains this work plus pre-existing uncommitted files (`.gitignore`, `tools/*.py`, `docs/50_ENGINEERING_HYGIENE/engineering/splitFiles.md`, and `docs/*.md` + `apps/desktop/MANUAL_TEST_CHECKLIST.md` which are being edited by **another concurrent agent — not this one**). Do not commit blindly; split the tree first.
 
 ---
 
@@ -216,7 +216,7 @@ See `git status --short` on the branch for the authoritative list. `git diff --s
 1. **Never reintroduce a TS evaluation mirror.** Keyframe/mask/caption/zoom evaluation semantics belong in Rust (`ner-*`). TS mirrors may exist only as deliberate, app-unreachable parity evidence pinned by their own test — and their deletion means deleting the evidence suite (this S10), a separate, explicit decision for a future session.
 2. **`recordly/` island = retained parity evidence** (see 10.3). Its live consumers were re-pointed in 10.2 so the island no longer sits in the app bundle path; it remains importable by its tests. If removed later: same procedure — extract live helpers, re-point, delete island + `recordly-*.test.ts` together.
 3. **The committed goldens** (`rust/export/tests/fixtures/**`) are consumed by `canonical_parity_test.rs` — do not regenerate them with TS tooling (the TS generator was deleted by this change).
-4. **`docs/engineering/dead-code-removal/DEAD_CODE_REMOVAL_REPORT.md`** is the index; this S10 is the keyframe/mask/rotoscope counterpart of S2.
+4. **`docs/50_ENGINEERING_HYGIENE/engineering/dead-code-removal/DEAD_CODE_REMOVAL_REPORT.md`** is the index; this S10 is the keyframe/mask/rotoscope counterpart of S2.
 5. **Concurrent agent work is not part of this change** — the branch tip already carried the audio engine agent's commits; this cleanup leaves them untouched. Nothing here is committed; `git status` shows the full footprint (66 entries).
 6. **`.github/workflows/canonical-parity.yml` was edited** (S10.4) — CI for canonical parity is now Rust-only. If the TS parity gate is ever wanted back, the TS mirror must be resurrected too — it was removed on purpose.
 7. Line endings UTF-8 LF; no BOM (see S5.6).
