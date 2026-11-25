@@ -546,8 +546,8 @@ fixture, docs updated only when code lands (never claim, then implement).
 - `project_state.rs`: remove `#[allow(dead_code)]` on handle/preset fields **after** Phase 3 proves they're live.
 - VCS: the KeyframeAdapter's `FullySupported`/Opaque duplication and missing conflict-resolution scope are
   **out of scope for this plan** (tracked separately); do not touch here — noted so nobody thinks they were fixed.
-- Update `docs/system_INFO/keyframes-effects/KEYFRAME_CURVE_EDITOR_AUDIT_AND_PLAN.md` and
-  `docs/system_INFO/issues/keyframe_system_implementation.md` with a "2026-11-13 addendum: code corrected" block
+- Update `docs/40_ARCHITECTURE_SURVEYS/system_INFO/keyframes-effects/KEYFRAME_CURVE_EDITOR_AUDIT_AND_PLAN.md` and
+  `docs/40_ARCHITECTURE_SURVEYS/system_INFO/issues/keyframe_system_implementation.md` with a "2026-11-13 addendum: code corrected" block
   once Phases 1–3 land — **after** they land, not before.
 
 ### Phase 7 — Verification gates
@@ -628,4 +628,4 @@ Each phase ends with the parity fixture green and a one-page acceptance report �
 
 *Appendix A — verification artifacts to produce:* `specs/fixtures/easing-golden.json`, regenerated TS twin
 `apps/editor-ui/src/features/editor/curves/easing.generated.ts`, deleted `curve-evaluator.ts`,
-`docs/system_INFO/KEYFRAME_EASE_AUTHORITY_ADDENDUM_2026-11-XX.md` post-landing report.
+`docs/40_ARCHITECTURE_SURVEYS/system_INFO/KEYFRAME_EASE_AUTHORITY_ADDENDUM_2026-11-XX.md` post-landing report.

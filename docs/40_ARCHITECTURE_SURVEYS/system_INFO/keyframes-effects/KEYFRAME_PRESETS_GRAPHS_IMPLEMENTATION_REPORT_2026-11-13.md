@@ -6,7 +6,7 @@ the preset parameter system, the timeRemap speed-curve integration, and the Type
 **Status:** implemented. See "Verification" for exactly what ran and passed.
 
 This report is the single detailed record of what changed and why. It supersedes the stale claims in
-`docs/system_INFO/keyframes-effects/KEYFRAME_CURVE_EDITOR_AUDIT_AND_PLAN.md` and the keyframe implementation doc; both now
+`docs/40_ARCHITECTURE_SURVEYS/system_INFO/keyframes-effects/KEYFRAME_CURVE_EDITOR_AUDIT_AND_PLAN.md` and the keyframe implementation doc; both now
 carry short addenda pointing here. The audit findings are in `KEYFRAME_PRESETS_GRAPHS_AUDIT_AND_IMPLEMENTATION_PLAN.md`.
 
 ---
