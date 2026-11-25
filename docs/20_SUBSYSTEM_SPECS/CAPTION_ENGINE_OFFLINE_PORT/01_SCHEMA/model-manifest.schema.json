@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://octavius.local/schemas/caption-port/model-manifest.schema.json",
+  "title": "Model Manager Manifest and Install State",
+  "type": "object",
+  "required": ["schema_version", "profiles", "states"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "profiles": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["display_name", "engines", "min_ram_gb", "approx_download_bytes"],
+        "properties": {
+          "display_name": { "type": "string" },
+          "engines": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "object",
+              "required": ["role", "engine", "model_id", "quantization", "filename", "sha256", "url", "approx_bytes"],
+              "properties": {
+                "role": { "type": "string", "enum": ["transcription", "llm"] },
+                "engine": { "type": "string", "enum": ["whisper.cpp", "llama.cpp"] },
+                "model_id": { "type": "string" },
+                "quantization": { "type": "string" },
+                "filename": { "type": "string" },
+                "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+                "url": { "type": "string", "format": "uri" },
+                "approx_bytes": { "type": "integer", "minimum": 1 },
+                "revision": { "type": "string" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "min_ram_gb": { "type": "integer", "minimum": 2 },
+          "approx_download_bytes": { "type": "integer", "minimum": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "states": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["state", "transitions"],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["NotInstalled", "Downloading", "Verifying", "Installed", "Loaded", "Failed", "ImportingLocal"]
+          },
+          "transitions": { "type": "array", "items": { "type": "string" } },
+          "description": { "type": "string" }
+        }
+      }
+    }
+  }
+}
