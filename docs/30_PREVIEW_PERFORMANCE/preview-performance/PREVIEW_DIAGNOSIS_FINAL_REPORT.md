@@ -1,7 +1,7 @@
 # Preview Diagnosis — Final Report (Phase 0)
 
 **Date:** 2026-11-19
-**Specification:** `docs/preview-performance/PREVIEW_REPAIR_IMPLEMENTATION_PLAN.md` v13 (frozen, authoritative)
+**Specification:** `docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_REPAIR_IMPLEMENTATION_PLAN.md` v13 (frozen, authoritative)
 **Branch / HEAD:** `fix/preview-and-performance-issues` @ `5e6082713` (tree clean at start; this report adds documentation only)
 **Scope:** root-cause diagnosis of the 4K preview. No performance repair has been implemented.
 
@@ -141,7 +141,7 @@ All numbers are from release-profile binaries. `n` = sample count. Times are µs
 
 ## G. Remaining unknowns (genuinely unavailable or unproven)
 
-1. **Packaged interactive GUI matrix (primary residual gap).** Import-4K → add-to-timeline → initial frame → play → pause → resume → 5 fixed seek positions → ruler scrub → panel resize → repeat-after-resize → sustained session → historical-preview enter/exit → live recovery, with ≥5 repetitions and p50/p95/max per operation. **Why not autonomous:** GUI automation tooling is absent (no AutoHotkey, nircmd, xdotool or UIAutomation); CDP was probed twice in the packaged binary (`WEBVIEW2_ADDITIONAL_BROWSER_ARGS`, including a unique `--user-data-dir`) and no debugging endpoint was exposed; the gstack-browse skill can attach only to a Chromium instance with CDP, not to this WebView2. Even a config-level `additionalBrowserArgs` build would still face Tauri's native file-picker for import, which CDP cannot drive. Exact manual procedure: `docs/preview-performance/PREVIEW_PHASE_0_RELEASE_BASELINE.md §4`.
+1. **Packaged interactive GUI matrix (primary residual gap).** Import-4K → add-to-timeline → initial frame → play → pause → resume → 5 fixed seek positions → ruler scrub → panel resize → repeat-after-resize → sustained session → historical-preview enter/exit → live recovery, with ≥5 repetitions and p50/p95/max per operation. **Why not autonomous:** GUI automation tooling is absent (no AutoHotkey, nircmd, xdotool or UIAutomation); CDP was probed twice in the packaged binary (`WEBVIEW2_ADDITIONAL_BROWSER_ARGS`, including a unique `--user-data-dir`) and no debugging endpoint was exposed; the gstack-browse skill can attach only to a Chromium instance with CDP, not to this WebView2. Even a config-level `additionalBrowserArgs` build would still face Tauri's native file-picker for import, which CDP cannot drive. Exact manual procedure: `docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_PHASE_0_RELEASE_BASELINE.md §4`.
 2. **Release request→presentation age / rAF proxy** — requires in-page trace via CDP; unavailable as above. Do not conflate render completion with physical presentation.
 3. **Resource-telemetry export correlated to the 4K workload** — sampler ran, but export is a Tauri IPC command requiring GUI; no artifact exists.
 4. **Hardware vs software decode at 4K (A/B)** — not measured; cannot be inferred from the 720p-derived policy.
@@ -184,7 +184,7 @@ All numbers are from release-profile binaries. `n` = sample count. Times are µs
 | `5e6082713` | 720p dev-session capture (debug evidence) |
 | *(this report + tracker/ledger updates — pending commit)* | Final diagnosis, packaged-release evidence, explicit GUI gap |
 
-### New evidence artifacts (gitignored `docs/evidence/`, local only)
+### New evidence artifacts (gitignored `docs/30_PREVIEW_PERFORMANCE/evidence/`, local only)
 - `RELEASE_CDP_4K_2026-11-19.log` (336,852 bytes) / `.err` — packaged release PID 7256, `profile=release`, full 43 s 4K playback with the RC-1 counters.
 - `RELEASE_CDP_PROBE_2026-11-19.log` — earlier packaged probe (startup/GPU warm frame).
 - `AB4K_COLD_2026-11-19.out` / `.err` — release harness, 5 runs × 20 frames, exit 0.
@@ -194,9 +194,9 @@ All numbers are from release-profile binaries. `n` = sample count. Times are µs
 ### Verification
 - Release harness `ab_4k_live_path`: **PASS** (1 passed, 0 failed, 1107 filtered out; exit 0). Built in `release` profile (3m02s first build).
 - Full shell lib suite: **authoritative isolated run 1106 passed / 0 failed / 1 ignored / 1 filtered, EXIT=0, 46.81 s** (targeted telemetry 6 passed / 0 failed). The filtered test is the pre-existing load-sensitive `preview_pipeline::tests::waker_wakes_parked_waiter` (50 ms sleep + snapshot-before-notify race at `preview_pipeline/tests.rs:1739-1749` against an unbounded `waker.rs:67-72` wait); it passes 3/3 in isolation (0.05–0.06 s each). Two earlier runs are **void** and not counted: one stalled in that flake under load (`EXIT=-1`), and one produced 8 timing-test failures caused by the agent's own concurrent 4K playback + GPU-counter polling. Both are recorded in `PREVIEW_REPAIR_TEST_LEDGER.md`. No source changed at any point in this diagnosis.
-- External resource capture during a second packaged run (PID 10476, 4K decode confirmed, 0 `media-not-ready` in its shorter ~12 s window): shell working set 133→175 MB, shell CPU 2.6→22.6 s cumulative, 2 ffmpeg children, available RAM ~950–1,600 MB; external `GPU Engine(*)` returned no instance for the shell PID and blocked ~23 s, so **external GPU utilisation is not established**. Artifacts: `docs/evidence/RELEASE_RESOURCE_EXTERNAL_2026-11-19.csv`, `RELEASE_RES_4K_2026-11-19.log`.
+- External resource capture during a second packaged run (PID 10476, 4K decode confirmed, 0 `media-not-ready` in its shorter ~12 s window): shell working set 133→175 MB, shell CPU 2.6→22.6 s cumulative, 2 ffmpeg children, available RAM ~950–1,600 MB; external `GPU Engine(*)` returned no instance for the shell PID and blocked ~23 s, so **external GPU utilisation is not established**. Artifacts: `docs/30_PREVIEW_PERFORMANCE/evidence/RELEASE_RESOURCE_EXTERNAL_2026-11-19.csv`, `RELEASE_RES_4K_2026-11-19.log`.
 - Frontend `build:tauri` artifact exists at `apps/editor-ui/out`; packaged shell + MSI/NSIS bundles previously rebuilt successfully.
 - No source, build-script or configuration file was changed by this diagnosis. No optimisation was implemented.
 
 ### Remaining acceptance requirement
-Execute `docs/preview-performance/PREVIEW_PHASE_0_RELEASE_BASELINE.md §4` on the packaged release by an authorised human tester, then accept this report and decide Phase 1 entry.
+Execute `docs/30_PREVIEW_PERFORMANCE/preview-performance/PREVIEW_PHASE_0_RELEASE_BASELINE.md §4` on the packaged release by an authorised human tester, then accept this report and decide Phase 1 entry.
