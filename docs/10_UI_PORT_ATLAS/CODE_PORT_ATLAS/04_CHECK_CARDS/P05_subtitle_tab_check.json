@@ -1,0 +1,38 @@
+{
+  "element_id": "P05",
+  "name": "Subtitle tab — per-word batched dispatch, animations, presets",
+  "class": "Wrong model — galleries and edit controls change local selection only; no caption detail is written to the engine Store",
+  "checked_at": "2026-11-26",
+  "react_source": [
+    "apps/editor-ui/src/features/editor/panels/subtitle-edit-panel.tsx:54-72,151-228",
+    "apps/editor-ui/src/features/editor/panels/components/layout-section.tsx:36-52,74-83",
+    "apps/editor-ui/src/features/editor/panels/animation-gallery-panel/part_01.tsx:17-30",
+    "apps/editor-ui/src/features/editor/panels/animation-gallery-panel/part_02.tsx:70-113",
+    "apps/editor-ui/src/features/editor/panels/preset-gallery-panel.tsx:339-370",
+    "apps/editor-ui/src/features/editor/data/caption-template-apply.ts:28-117,218-237"
+  ],
+  "built_export_evidence": {
+    "capture": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/react/S005_subtitle_edit.png",
+    "measurements": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/measurements/S005_subtitle_edit.json",
+    "gpui_baseline": "docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/gpui/G016_subtitle_tab_1600x900.png"
+  },
+  "react_control_model": {
+    "broadcast": "dispatchToAll(patch) -> UPDATE_CLIP details patch for every selected caption id",
+    "mode": "details.wordBehavior = { ...current, layoutMode: 'break'|'straight', mode: same }",
+    "animation": "UPDATE_CLIP details { animations: in/out/loop, perWordStaggerMs, animDurationMs } from ANIMATIONS metadata; None clears to all-null",
+    "preset": "UPDATE_CLIP details { ...buildTemplateDetailsPatch, appliedTemplateId: template.id }; color from template.colors.text",
+    "format": "fontWeight/fontStyle, textDecoration, textAlign, textTransform via per-word or caption-level maps"
+  },
+  "gpui_current": {
+    "render": "subtitle_tab.rs + subtitle_catalog render Edit/Animations/Presets; selected_anim/selected_preset are local state only",
+    "gap": "No UpdateClip from any subtitle control; galleries only highlight a card",
+    "native_only": "Full caption-template expansion (word override maps, gradient/background) Deferred; per-word selection UI Deferred"
+  },
+  "source_citations": [
+    "layout-section.tsx:37-38 reads wordBehavior.layoutMode/mode (lowercase); wordLayoutMode does not exist in React source",
+    "animation-gallery-panel/part_01.tsx:17-30 exact 12-entry metadata; part_02.tsx:109-113 clear animation",
+    "caption-template-apply.ts:118 color = template.colors.text ?? '#FFFFFF'; card accent is a different value"
+  ],
+  "classification": "Wrong model: correct appearance and read model, no write path.",
+  "quirk_to_preserve": "13 cards (None + 12), None is a real clear action; 3 sub-tabs Edit/Animations/Presets; Fill/Gradient remain inert."
+}
