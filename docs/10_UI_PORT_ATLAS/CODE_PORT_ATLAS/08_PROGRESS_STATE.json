@@ -1,0 +1,196 @@
+{
+  "schema": 1,
+  "startedAt": "2026-11-24T17:00:00.000Z",
+  "updatedAt": "2026-11-26T09:30:00.000Z",
+  "mission": "react-nextjs-to-rust-gpui-logic-adoption",
+  "currentPanel": "P16",
+  "panels": {
+    "P01": {
+      "name": "Media / Project bin",
+      "stages": {
+        "check": { "status": "pass", "artifact": "04_CHECK_CARDS/P01_media_bin_check.json" },
+        "dataset": { "status": "pass", "react": "UI_PARITY_ATLAS/captures/react/S201_media_bin_dataset.png", "measurements": "UI_PARITY_ATLAS/measurements/S201_media_bin_dataset.json", "gpuiBaseline": "UI_PARITY_ATLAS/captures/gpui/G200_p01_media_base_1600x900.png" },
+        "implement": { "status": "pass", "files": ["apps/native-gpui/src/ui/media_bin_model.rs", "apps/native-gpui/src/ui/media_bin.rs", "apps/native-gpui/src/ui/panels.rs", "apps/native-gpui/src/ui/media_panel.rs", "apps/native-gpui/src/bridge.rs", "apps/native-gpui/src/shell.rs"] },
+        "verify": { "status": "pass", "artifact": "verify/P01_media_bin_test.txt", "suite": "78 passed; 0 failed" },
+        "superimpose": { "status": "pass", "indicativePercent": 96.11, "mae": 9.917, "measurement": "UI_PARITY_ATLAS/measurements/p01_media_bin_final_compare.json" },
+        "register": { "status": "pass", "artifact": "06_PARITY_LEDGER.md" }
+      }
+    },
+    "P02": {
+      "name": "Timeline core",
+      "stages": {
+        "check": { "status": "pass", "artifact": "04_CHECK_CARDS/P02_timeline_core_check.json" },
+        "dataset": { "status": "pass", "react": "UI_PARITY_ATLAS/captures/react/S202_timeline_core_dataset.png", "measurements": "UI_PARITY_ATLAS/measurements/S202_timeline_core_dataset.json" },
+        "implement": { "status": "pass", "files": ["apps/native-gpui/src/ui/timeline_edit_model.rs", "apps/native-gpui/src/timeline_view.rs"] },
+        "verify": { "status": "pass", "artifact": "verify/P02_timeline_test.txt", "suite": "82 passed; 0 failed" },
+        "superimpose": { "status": "pass", "indicativePercent": 95.29, "mae": 12.017, "measurement": "UI_PARITY_ATLAS/measurements/p02_timeline_quickbar_compare.json" },
+        "register": { "status": "pass", "artifact": "06_PARITY_LEDGER.md" }
+      }
+    },
+    "P03": {
+      "name": "Effect Controls (real property dispatch)",
+      "stages": {
+        "check": { "status": "pass", "artifact": "04_CHECK_CARDS/P03_effect_controls_check.json" },
+        "dataset": { "status": "pass", "react": "UI_PARITY_ATLAS/captures/react/S001_base.png", "measurements": "UI_PARITY_ATLAS/measurements/S001_base.json", "gpuiBaseline": "UI_PARITY_ATLAS/captures/gpui/G018_effect_controls_1600x900.png" },
+        "implement": { "status": "pass", "files": ["apps/native-gpui/src/ui/effect_controls_patch.rs", "apps/native-gpui/src/ui/effect_controls_rows.rs", "apps/native-gpui/src/ui/panels.rs", "apps/native-gpui/src/ui/mod.rs"] },
+        "verify": { "status": "pass", "artifact": "verify/P03_effect_controls_test.txt", "suite": "91 passed; 0 failed", "mutation": "scale v/100 -> v = RED (2 failed)/GREEN (7 passed); anchor-y clobber = RED (2 failed)/GREEN (8 passed)", "audit": "09_PANEL_WORK/P03_effect_controls/INDEPENDENT_AUDIT.md — initial FAIL, 7 findings remediated" },
+        "superimpose": { "status": "pass", "indicativePercent": 95.64, "mae": 11.107, "measurement": "UI_PARITY_ATLAS/measurements/p03_effect_controls_compare.json", "note": "logic-only change; no render geometry altered" },
+        "register": { "status": "pass", "artifact": "06_PARITY_LEDGER.md" }
+      }
+    },
+    "P04": {
+      "name": "Text tab (atomic details patches)",
+      "stages": {
+        "check": { "status": "pass", "artifact": "04_CHECK_CARDS/P04_text_tab_check.json" },
+        "dataset": { "status": "pass", "react": "UI_PARITY_ATLAS/captures/react/S004_text_tab.png", "measurements": "UI_PARITY_ATLAS/measurements/S004_text_tab.json", "gpuiBaseline": "UI_PARITY_ATLAS/captures/gpui/G015_text_tab_1600x900.png" },
+        "implement": { "status": "pass", "files": ["apps/native-gpui/src/ui/text_patch.rs", "apps/native-gpui/src/ui/text_patch_tests.rs", "apps/native-gpui/src/ui/text_tab_editable.rs", "apps/native-gpui/src/ui/text_tab.rs", "apps/native-gpui/src/ui/mod.rs"] },
+        "verify": { "status": "pass", "artifact": "verify/P04_text_tab_test.txt", "suite": "102 passed; 0 failed", "mutation": "Subtitle color RED(2)/GREEN(7); style-glyph mapping RED(1)/GREEN; effect-layer wipe RED(1)/GREEN", "audit": "09_PANEL_WORK/P04_text_tab/INDEPENDENT_AUDIT.md — initial FAIL, 8 findings remediated" },
+        "superimpose": { "status": "pass", "indicativePercent": 94.27, "mae": 14.614, "measurement": "UI_PARITY_ATLAS/measurements/p04_text_tab_compare.json", "note": "logic-only change; no render geometry altered" },
+        "register": { "status": "pass", "artifact": "06_PARITY_LEDGER.md" }
+      }
+    },
+    "P05": {
+      "name": "Subtitle tab (typed dispatch + galleries)",
+      "stages": {
+        "check": { "status": "pass", "artifact": "04_CHECK_CARDS/P05_subtitle_tab_check.json" },
+        "dataset": { "status": "pass", "react": "UI_PARITY_ATLAS/captures/react/S005_subtitle_edit.png", "measurements": "UI_PARITY_ATLAS/measurements/S005_subtitle_edit.json", "gpuiBaseline": "UI_PARITY_ATLAS/captures/gpui/G016_subtitle_tab_1600x900.png" },
+        "implement": { "status": "pass", "files": ["apps/native-gpui/src/ui/subtitle_patch.rs", "apps/native-gpui/src/ui/subtitle_editable.rs", "apps/native-gpui/src/ui/subtitle_tab.rs", "apps/native-gpui/src/ui/panels.rs", "apps/native-gpui/src/ui/mod.rs"] },
+        "verify": { "status": "pass", "artifact": "verify/P05_subtitle_tab_test.txt", "suite": "109 passed; 0 failed", "mutation": "animation reverse RED/GREEN; preset colour RED/GREEN", "audit": "09_PANEL_WORK/P05_subtitle_tab/INDEPENDENT_AUDIT.md — initial FAIL, 8 findings remediated" },
+        "superimpose": { "status": "pass", "indicativePercent": 95.58, "mae": 11.281, "measurement": "UI_PARITY_ATLAS/measurements/p05_subtitle_edit_compare.json" },
+        "register": { "status": "pass", "artifact": "06_PARITY_LEDGER.md" }
+      }
+    },
+    "P06": {
+      "name": "Transitions panel + timeline chips",
+      "stages": {
+        "check": { "status": "pass", "artifact": "04_CHECK_CARDS/P06_transitions_check.json" },
+        "dataset": { "status": "pass", "react": "verify/superimpose/react_transitions_panel.png", "gpuiBaseline": "verify/superimpose/gpui_transitions_panel.png", "measurements": "UI_PARITY_ATLAS/measurements/R18_transitions_compare.json", "secondary": "UI_PARITY_ATLAS/measurements/transitions_list_compare.json" },
+        "implement": { "status": "pass", "files": ["apps/native-gpui/src/ui/transition_patch.rs", "apps/native-gpui/src/ui/transition_types.rs", "apps/native-gpui/src/ui/transition_catalog.rs", "apps/native-gpui/src/ui/transition_apply.rs", "apps/native-gpui/src/ui/timeline_transitions.rs", "apps/native-gpui/src/ui/panels.rs", "apps/native-gpui/src/timeline_view.rs"] },
+        "verify": { "status": "pass", "artifact": "verify/P06_transitions_test.txt", "suite": "124 passed; 0 failed", "mutation": "empty id, absent caller id, geometry, hostKind, delete, visual guard, params — all RED; params guard rebuilt after vacuous GREEN", "audit": "09_PANEL_WORK/P06_transitions/INDEPENDENT_AUDIT.md — initial FAIL, 8 findings remediated" },
+        "superimpose": { "status": "pass", "indicativePercent": 96.83, "mae": 8.084, "measurement": "UI_PARITY_ATLAS/measurements/p06_transitions_compare.json" },
+        "register": { "status": "pass", "artifact": "06_PARITY_LEDGER.md" }
+      }
+    },
+    "P07": {
+      "name": "Source monitor + insert-to-timeline",
+      "stages": {
+        "check": { "status": "pass", "artifact": "04_CHECK_CARDS/P07_source_monitor_check.json" },
+        "dataset": { "status": "pass", "react": "UI_PARITY_ATLAS/captures/react/S001_base.png", "measurements": "UI_PARITY_ATLAS/measurements/R07_check.json", "gpuiBaseline": "UI_PARITY_ATLAS/captures/gpui/G000_base_1600x900.png" },
+        "implement": { "status": "pass", "files": ["apps/native-gpui/src/ui/source_monitor_model.rs", "apps/native-gpui/src/ui/source_monitor.rs", "apps/native-gpui/src/ui/panels.rs", "apps/native-gpui/src/ui/mod.rs"] },
+        "verify": { "status": "pass", "artifact": "verify/P07_source_monitor_test.txt", "suite": "133 passed; 0 failed", "mutation": "nine guards RED/GREEN including full source duration, audio type gate and source-relative frames", "audit": "09_PANEL_WORK/P07_source_monitor/INDEPENDENT_AUDIT.md — initial FAIL (7 findings) + 2 re-audits (3 findings) all remediated; final PASS" },
+        "superimpose": { "status": "pass", "indicativePercent": 99.43, "mae": 1.459, "measurement": "UI_PARITY_ATLAS/measurements/p07_source_monitor_compare.json", "note": "logic-only change; empty-state render tree restored verbatim" },
+        "register": { "status": "pass", "artifact": "06_PARITY_LEDGER.md" }
+      }
+    },
+    "P08": {
+      "name": "Program monitor transport",
+      "stages": {
+        "check": { "status": "pass", "artifact": "04_CHECK_CARDS/P08_program_transport_check.json" },
+        "dataset": { "status": "pass", "react": "UI_PARITY_ATLAS/captures/react/S001_base.png", "measurements": "UI_PARITY_ATLAS/measurements/program_content_compare.json" },
+        "implement": { "status": "pass", "files": ["apps/native-gpui/src/ui/program_transport_model.rs", "apps/native-gpui/src/transport.rs", "apps/native-gpui/src/ui/mod.rs"] },
+        "verify": { "status": "pass", "artifact": "verify/P08_program_transport_test.txt", "suite": "140 passed; 0 failed", "mutation": "duration, frame-snap (vacuous GREEN rebuilt), companion redirect, volume wrap — all RED/GREEN", "audit": "09_PANEL_WORK/P08_program_transport/INDEPENDENT_AUDIT.md — initial FAIL (3 findings) remediated; final PASS" },
+        "superimpose": { "status": "pass", "indicativePercent": 93.13, "mae": 17.513, "measurement": "UI_PARITY_ATLAS/measurements/p08_program_transport_compare.json", "note": "logic-only change; no render geometry changed" },
+        "register": { "status": "pass", "artifact": "06_PARITY_LEDGER.md" }
+      }
+    },
+    "P12": {
+      "name": "Video scopes (chrome; analysis Deferred)",
+      "stages": {
+        "check": { "status": "pass", "artifact": "04_CHECK_CARDS/P12_video_scopes_check.json" },
+        "dataset": { "status": "pass", "measurements": "UI_PARITY_ATLAS/measurements/R27_scopes_compare.json" },
+        "implement": { "status": "pass", "files": ["apps/native-gpui/src/ui/scopes_model.rs"] },
+        "verify": { "status": "pass", "artifact": "verify/P12_video_scopes_test.txt", "suite": "156 passed; 0 failed", "mutation": "2x2 grid geometry RED/GREEN" },
+        "superimpose": { "status": "pass", "indicativePercent": 97.62, "mae": 6.057, "measurement": "UI_PARITY_ATLAS/measurements/p12_video_scopes_compare.json", "note": "chrome-only; no geometry changed" },
+        "register": { "status": "pass", "artifact": "06_PARITY_LEDGER.md" }
+      }
+    },
+    "P13": {
+      "name": "Screen recording UI",
+      "stages": {
+        "check": { "status": "pass", "artifact": "04_CHECK_CARDS/P13_recording_ui_check.json" },
+        "dataset": { "status": "pass", "measurements": "UI_PARITY_ATLAS/measurements/S008_recording_tab.json" },
+        "implement": { "status": "pass", "files": ["apps/native-gpui/src/ui/recording_tab.rs", "apps/native-gpui/src/ui/recording_tab_model.rs", "apps/native-gpui/src/ui/panels.rs"] },
+        "verify": { "status": "pass", "artifact": "verify/P13_recording_ui_test.txt", "suite": "141 passed; 0 failed", "mutation": "section_label RED/GREEN", "audit": "09_PANEL_WORK/P13_recording_ui/INDEPENDENT_AUDIT.md — initial FAIL (test discrimination) remediated; re-audit pending" },
+        "superimpose": { "status": "pass", "indicativePercent": 95.06, "mae": 12.604, "measurement": "UI_PARITY_ATLAS/measurements/p13_recording_ui_compare.json", "note": "logic-only change" },
+        "register": { "status": "pass", "artifact": "06_PARITY_LEDGER.md" }
+      }
+    },
+    "P09": {
+      "name": "Navbar + menus + shortcuts (partial)",
+      "stages": {
+        "check": { "status": "pass", "artifact": "04_CHECK_CARDS/P09_navbar_menus_check.json" },
+        "dataset": { "status": "pass", "measurements": "UI_PARITY_ATLAS/measurements/R02_navbar_compare.json, R06_shortcuts_compare.json" },
+        "implement": { "status": "pass", "files": ["apps/native-gpui/src/ui/shortcut_model.rs", "apps/native-gpui/src/shell.rs", "apps/native-gpui/src/ui/navbar.rs"] },
+        "verify": { "status": "pass", "artifact": "verify/P09_navbar_menus_test.txt", "suite": "4 shortcut_model tests green", "mutation": "Space toggle, dispatch phase, stop_propagation, split target, split time — 5 RED/GREEN", "audit": "09_PANEL_WORK/P09_navbar_menus/INDEPENDENT_AUDIT.md — two audit rounds (10 findings) all remediated; final PASS" },
+        "superimpose": { "status": "pass", "measurement": "UI_PARITY_ATLAS/measurements/R02_navbar_compare.json", "note": "no chrome changed" },
+        "register": { "status": "pass", "artifact": "06_PARITY_LEDGER.md" }
+      }
+    },
+    "P11": {
+      "name": "Keyframes + curves + strip",
+      "stages": {
+        "check": { "status": "pass", "artifact": "04_CHECK_CARDS/P11_keyframes_check.json" },
+        "dataset": { "status": "pass", "measurements": "UI_PARITY_ATLAS/measurements/p11_keyframes_compare.json" },
+        "implement": { "status": "pass", "files": ["apps/native-gpui/src/ui/keyframes_actions.rs", "apps/native-gpui/src/ui/keyframes_panel.rs", "apps/native-gpui/src/ui/keyframes_model.rs", "apps/native-gpui/src/ui/keyframe_strip_model.rs", "apps/native-gpui/src/ui/panels.rs"] },
+        "verify": { "status": "pass", "artifact": "verify/P11_keyframes_test.txt", "suite": "171 passed; 0 failed", "mutation": "frame rounding, range clamp, keyframe id, readiness gate, property dedup — 5 RED/GREEN", "audit": "09_PANEL_WORK/P11_keyframes/INDEPENDENT_AUDIT.md — initial FAIL (12 findings) remediated; final PASS" },
+        "superimpose": { "status": "pass", "measurement": "UI_PARITY_ATLAS/measurements/p11_keyframes_compare.json", "note": "logic-only; R19 97.48% / R20 95.96% indicative" },
+        "register": { "status": "pass", "artifact": "06_PARITY_LEDGER.md" }
+      }
+    },
+    "P14": {
+      "name": "Color / Audio / Agenting workspaces (state)",
+      "stages": {
+        "check": { "status": "pass", "artifact": "04_CHECK_CARDS/P14_workspaces_check.json" },
+        "dataset": { "status": "pass", "measurements": "UI_PARITY_ATLAS/measurements/R15_cards_compare.json" },
+        "implement": { "status": "pass", "files": ["apps/native-gpui/src/ui/workspace_model.rs", "apps/native-gpui/src/ui/navbar.rs"] },
+        "verify": { "status": "pass", "artifact": "verify/P14_workspaces_test.txt", "suite": "161 passed; 0 failed", "mutation": "workspace patch and navbar dispatch RED/GREEN" },
+        "superimpose": { "status": "pass", "measurement": "UI_PARITY_ATLAS/measurements/p14_workspaces_compare.json", "note": "logic-only" },
+        "register": { "status": "pass", "artifact": "06_PARITY_LEDGER.md" }
+      }
+    },
+    "P15": {
+      "name": "Chrome motion (documented approximations)",
+      "stages": {
+        "check": { "status": "pass", "artifact": "04_CHECK_CARDS/P15_chrome_motion_check.json" },
+        "dataset": { "status": "pass", "measurements": "UI_PARITY_ATLAS/measurements/R21_expand_compare.json" },
+        "implement": { "status": "pass", "files": ["apps/native-gpui/src/ui/expansion_model.rs", "apps/native-gpui/src/geometry.rs"] },
+        "verify": { "status": "pass", "artifact": "verify/P15_chrome_motion_test.txt", "suite": "171 passed; 0 failed", "mutation": "EXPAND_MAX_W RED/GREEN" },
+        "superimpose": { "status": "pass", "measurement": "UI_PARITY_ATLAS/measurements/R21_expand_compare.json", "note": "no geometry changed" },
+        "register": { "status": "pass", "artifact": "06_PARITY_LEDGER.md" }
+      }
+    },
+    "P16": {
+      "name": "End-to-end wiring audit + sign-off",
+      "stages": {
+        "check": { "status": "pass", "artifact": "09_PANEL_WORK/P16_end_to_end/README.md" },
+        "dataset": { "status": "pass", "measurements": "all per-panel compare JSONs" },
+        "implement": { "status": "n/a" },
+        "verify": { "status": "pass", "artifact": "09_PANEL_WORK/P16_end_to_end/INDEPENDENT_AUDIT.md", "suite": "181 passed; 0 failed; build green" },
+        "superimpose": { "status": "pass", "note": "all artifacts indicative only; no <=1 px proof" },
+        "register": { "status": "pass", "artifact": "06_PARITY_LEDGER.md" }
+      }
+    }
+  },
+  "codeReading": {
+    "census": "02_CODE_CENSUS.md",
+    "status": "in-progress",
+    "agents": [
+      "React engine/bridge/store/hooks/lib/app",
+      "React panels/layout/toolbars/curves",
+      "React timeline/scene/player/drag",
+      "React remaining source + connector",
+      "Rust octavius-core + octavius-app",
+      "Rust native-gpui (all 43 files)",
+      "Rust Tauri desktop",
+      "Rust remaining crates + filmcraft + tools"
+    ]
+  },
+  "environment": {
+    "reactExportServer": "http://127.0.0.1:3000 (Python http.server, apps/editor-ui/out)",
+    "cdp": "http://127.0.0.1:9222 (headless Chromium; capture harness now uses a fresh tab + cache disabled)",
+    "gpuiBinary": "D:\\octavius-tauri-target\\debug\\octavius-gpui.exe",
+    "branch": "GPUI_conversion",
+    "head": "5af7ec0d6"
+  },
+  "accepted": false
+}

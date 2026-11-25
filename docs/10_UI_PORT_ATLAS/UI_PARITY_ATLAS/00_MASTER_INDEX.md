@@ -35,7 +35,7 @@ captures, the superimpositions and the gap list into one navigable structure.
 ## 2. Folder structure
 
 ```
-docs/UI_PARITY_ATLAS/
+docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/
 ├── 00_MASTER_INDEX.md                 ← you are here
 ├── 01_METHODOLOGY.md                  ← how we capture, align, measure, and classify
 ├── 02_SCENARIO_MATRIX.md              ← 126 real-world interaction scenarios (CDP click paths)
@@ -100,10 +100,10 @@ Anything less is stated honestly.
 
 ## 5. Relationship to the other documentation sets
 
-- `docs/all-about-front-end/` — the original capture set (99 full screenshots, 63 panel crops,
+- `docs/10_UI_PORT_ATLAS/all-about-front-end/` — the original capture set (99 full screenshots, 63 panel crops,
   87 DOM measurement JSONs, plus the deep audit and the two autonomous prompts). This atlas
   **ingests and cross-links** that evidence rather than duplicating the binaries.
-- `docs/gpuui_conversion/` — source-grounded research (`research/*.md`, ~7,310 lines), the panel
+- `docs/10_UI_PORT_ATLAS/gpuui_conversion/` — source-grounded research (`research/*.md`, ~7,310 lines), the panel
   schema specs (`schema/`), and phase progress logs. This atlas **synthesises** those into
   component profiles, colour/motion atlases, and the remediation register.
 - `GPUI_PORT_CHECKLIST.md` — an **intent register**, not evidence. Where it says "Implemented"
@@ -128,15 +128,15 @@ python -m http.server 3000 --bind 127.0.0.1 --directory apps/editor-ui/out
   --user-data-dir="$env:TEMP\atlas-chrome" about:blank
 
 # 3. capture a React scenario
-node docs/UI_PARITY_ATLAS/tools/react_capture.mjs file_menu S002_file_menu 1600 900
+node docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/tools/react_capture.mjs file_menu S002_file_menu 1600 900
 
 # 4. capture every GPUI verify state at both viewports
 & docs\UI_PARITY_ATLAS\tools\gpui_capture_all.ps1
 
 # 5. superimpose a surface (explicit rects, documented alignment)
-python docs/UI_PARITY_ATLAS/tools/compare_manual.py `
-  docs/UI_PARITY_ATLAS/captures/react/S001_base.png `
-  docs/UI_PARITY_ATLAS/captures/gpui/G000_base_1600x900.png `
+python docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/tools/compare_manual.py `
+  docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/react/S001_base.png `
+  docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/captures/gpui/G000_base_1600x900.png `
   source_content 8 82 390 340 28 110 470 380 source_content
 ```
 
