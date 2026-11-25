@@ -74,7 +74,7 @@ Status vocabulary: `Missing` | `Placeholder` | `Wrong model` | `Wrong geometry` 
 
 | Stage | Artifact | Result |
 |---|---|---|
-| CHECK | `docs/UI_PARITY_ATLAS/measurements/R13_check.json` | Class `Placeholder`; 9 concrete deltas vs `S004_text_tab.png` + `text-section.tsx`. |
+| CHECK | `docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/measurements/R13_check.json` | Class `Placeholder`; 9 concrete deltas vs `S004_text_tab.png` + `text-section.tsx`. |
 | IMPLEMENT | `ui/text_tab.rs`, `ui/text_tab_model.rs`, `ui/text_tab_sections.rs`, `design_tokens.rs` | Typed `TextPanelDto` derived from `Clip.details`; removes all hardcoded React-bound values; 3 modules each ≤320 lines; `cargo build` exit 0. |
 | VERIFY | `verify/R13_test.txt` | 4 tests green; mutation `fontSize 120→48` reddens `defaults_match_react_text_clip`; restore green. |
 | SUPERIMPOSE | `captures/react/S004_text_tab.png` ↔ `captures/gpui/G015_text_tab_1600x900.png`; `measurements/R13_textbox_compare.json`; `captures/superimpose/R13_textbox_blend.png` | 95.65% indicative crop parity on the text-box landmark; MAE 11.088; dominant-colour delta 1.43. **Indicative only** — GPUI client is 1539×844 at a different scale, so ≤1 px geometry is not proven by this number. |
