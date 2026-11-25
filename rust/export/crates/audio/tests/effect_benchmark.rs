@@ -14,9 +14,9 @@
 //!   cargo test --manifest-path rust/export/Cargo.toml -p ner-audio \
 //!       --test effect_benchmark -- --nocapture
 //!
-//! The run prints a table and writes `docs/bench/audio_effects_benchmark.json`
+//! The run prints a table and writes `docs/30_PREVIEW_PERFORMANCE/bench/audio_effects_benchmark.json`
 //! (hardware, profile and Defender status included — never quote these numbers
-//! as clean, see docs/bench/BENCHMARK_NOTES.md).
+//! as clean, see docs/30_PREVIEW_PERFORMANCE/bench/BENCHMARK_NOTES.md).
 //!
 //! Honest limits: whole-buffer render (NOT the 128-frame streaming path),
 //! default parameters, one deterministic fixture per probe. It measures DSP

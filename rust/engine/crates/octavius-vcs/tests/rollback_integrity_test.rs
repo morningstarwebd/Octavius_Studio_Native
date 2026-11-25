@@ -1,6 +1,6 @@
 //! Regression tests for the confirmed repository-integrity defects found during
 //! the 2026-11-11 architecture investigation (see
-//! `docs/Version_control_subsystem/VCS_ARCHITECTURE_DISCOVERY_REPORT_2026-11-11.md`
+//! `docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/VCS_ARCHITECTURE_DISCOVERY_REPORT_2026-11-11.md`
 //! and `BACKEND_READINESS_AND_INTEGRITY_REMEDIATION_PLAN_2026-11-11.md`).
 //!
 //! These tests are intentionally RED at HEAD `184ce970` (branch
