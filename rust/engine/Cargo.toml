@@ -19,6 +19,7 @@ members = [
     "crates/octavius-audio-session",
     "crates/octavius-audio-transit",
     "crates/octavius-plugins",
+    "crates/octavius-captions",
 ]
 # NOTE (2026-09-17): the Slint window shell (`apps/desktop` + `ui/*.slint`,
 # the old "rebuild the UI" road) was retired. The Tauri shell in
