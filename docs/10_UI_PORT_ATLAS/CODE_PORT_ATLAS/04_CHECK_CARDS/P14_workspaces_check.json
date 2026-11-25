@@ -1,0 +1,20 @@
+{
+  "element_id": "P14",
+  "name": "Color / Audio / Agenting workspaces — workspace state",
+  "class": "Partial — the four workspace pills switch a local SharedString but never emit the React SET_LAYOUT workspace patch; the three bodies are intentionally static Deferred chrome",
+  "checked_at": "2026-11-26",
+  "react_source": [
+    "apps/editor-ui/src/features/editor/navbar.tsx (workspace pills)",
+    "rust/engine/crates/octavius-core/src/commands.rs:1090-1114 (set_layout, set_workspace)"
+  ],
+  "rust_truth": [
+    "apps/native-gpui/src/ui/navbar.rs (WORKSPACE_PILLS, set_workspace_to)",
+    "apps/native-gpui/src/shell.rs:1426-1694 (color/audio/agenting static bodies), :2093-2098 (workspace switch)"
+  ],
+  "react_contract": {
+    "workspaces": ["Edit", "Agenting", "Color", "Audio"],
+    "command": "SET_LAYOUT patch {workspace: <name>} via setWorkspace factory"
+  },
+  "native_decision": "Keep the local SharedString as the immediate render latch but dispatch the exact SET_LAYOUT patch through EngineBridge so the authoritative Store follows the pill. Color/Audio/Agenting bodies remain Deferred per user scope; no fake grading controls.",
+  "preserve": "Pill order/glyphs, workspace body chrome and the documented Deferred state."
+}
