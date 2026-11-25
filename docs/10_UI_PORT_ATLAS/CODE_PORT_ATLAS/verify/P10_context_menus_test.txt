@@ -1,0 +1,75 @@
+P10 Context menus — verbatim verification tails (regenerated post-remediation)
+Commands run from D:\Octavius_Studio_Native; captured with PowerShell *> (stdout+stderr).
+
+=== FINAL GATES ===
+cargo check --manifest-path apps/native-gpui/Cargo.toml
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.30s
+cargo test --manifest-path apps/native-gpui/Cargo.toml
+test result: ok. 181 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+cargo build --manifest-path apps/native-gpui/Cargo.toml
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 30.85s
+
+=== P10 TEST NAMES OBSERVED (all ok) ===
+ui::context_menu_actions::context_menu_actions_tests::every_row_has_a_leading_glyph
+ui::context_menu_actions::context_menu_actions_tests::disabled_rows_never_produce_a_command
+ui::context_menu_actions::context_menu_actions_tests::clear_targets_context_clip
+ui::context_menu_actions::context_menu_actions_tests::every_enabled_row_outside_allowlist_dispatches_a_command
+ui::context_menu_actions::context_menu_actions_tests::cut_copy_paste_use_project_selection
+ui::context_menu_actions::context_menu_actions_tests::link_toggles_by_context_group_and_unlink_merge_stay_exact
+ui::context_menu_actions::context_menu_actions_tests::expected_row_coverage_is_exact
+ui::context_menu_actions::context_menu_actions_tests::ripple_row_stages_preview_instead_of_dispatching
+ui::context_menu_actions::context_menu_actions_tests::track_toggles_use_exact_update_track_shape
+ui::context_menu_actions::context_menu_actions_tests::scale_fit_and_rotoscope_rows_dispatch
+ui::context_menu_actions::context_menu_actions_tests::set_clip_label_uses_all_14_canonical_keys_or_none
+ui::context_menu_model::tests::clip_menu_has_all_react_rows_in_order
+ui::context_menu_model::tests::disabled_states_match_react_base_capture
+Plus 8 PANEL_48_menu_patch.rs tests (scale/fallback, link toggle, enable grouping, ripple gate).
+
+=== MUTATION CHECKS (RED -> restored -> GREEN) ===
+M1 wrong selection ids (WRONG-ID in `ids`) — RED:
+  left: [CutSelection { clipIds: ["WRONG-ID"] }]
+ right: [CutSelection { clipIds: ["clip-video-interview-1", "clip-video-broll-2"] }]
+test result: FAILED. 0 passed; 1 failed; ... finished in 0.00s
+GREEN: test result: ok. 1 passed; 0 failed; ... finished in 0.00s
+
+M2 wrong label payload (Some(key.to_uppercase())) — RED:
+  left: Some("AQUA") right: Some("aqua")
+test result: FAILED. 0 passed; 1 failed; ... finished in 0.00s
+GREEN: test result: ok. 1 passed; 0 failed; ... finished in 0.00s
+
+M3 disabled-row dispatch — RED:
+test result: FAILED. 0 passed; 1 failed; ... finished in 0.00s
+GREEN: test result: ok. 1 passed; 0 failed; ... finished in 0.00s
+
+M4 reversed cover/contain ratio (max <-> min) — RED (full suite):
+test result: FAILED. 179 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+GREEN:
+test result: ok. 181 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+M5 removed SetRotoscopePanelOpen — RED (full suite):
+test result: FAILED. 180 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+GREEN:
+test result: ok. 181 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+M6 forced link (unlink -> link) — RED:
+test result: FAILED. 12 passed; 1 failed; 0 ignored; 0 measured; 168 filtered out; finished in 0.00s
+GREEN:
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 168 filtered out; finished in 0.00s
+
+M7 immediate ripple (stage gate `==` -> `if true`) — RED (full suite):
+test result: FAILED. 180 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+GREEN:
+test result: ok. 181 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+Note: M4/M5/M7 were first attempted with a `context_menu` test filter that skipped the
+PANEL_48_menu_patch tests and produced vacuous GREEN results; they were re-run against the full
+suite and are genuinely discriminating.
+
+=== LINE COUNTS (non-empty; <=320 except grandfathered shell.rs) ===
+context_menu_actions.rs 164; context_menu_actions_tests.rs 171; PANEL_48_menu_patch.rs 296;
+context_menus.rs 273; mod.rs 56; shell.rs 2133 (grandfathered, net reduced).
+
+=== KNOWN LIMITATIONS ===
+Ripple confirmation is an in-menu notice, not React's separate modal (documented approximation).
+No clip right-click handler; the shell captures the context id from selection at menu open.
+Dialog/CustomEvent rows are explicit no-command stubs. No GPUI click-driver E2E.
