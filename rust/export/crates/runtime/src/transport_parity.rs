@@ -510,6 +510,7 @@ async fn run_new_side(
         snapshot,
         state,
         settings,
+        config: None,
         assets_dir: default_assets_dir(),
         output_path: output_path.clone(),
         diagnostic: false,
