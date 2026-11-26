@@ -1,0 +1,1742 @@
+[
+  {
+    "id": "motion-caption-250",
+    "name": "Motion Caption 247",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Luckiest Guy",
+      "fontWeight": 700,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#F0FC00"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#FCFCFC",
+      "highlightBackground": "#F0FC00"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": -8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-251",
+    "name": "Motion Caption 248",
+    "category": "neon",
+    "typography": {
+      "fontFamily": "Poppins",
+      "fontWeight": 700,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#940B10",
+      "highlight": "#6C0C0C"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#940B10",
+      "highlightBackground": "#6C0C0C"
+    },
+    "animation": {
+      "entry": "slideUp",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      },
+      "glow": {
+        "radius": 20,
+        "color": "#6C0C0C",
+        "intensity": 1.03
+      }
+    }
+  },
+  {
+    "id": "motion-caption-252",
+    "name": "Motion Caption 249",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#780CE4"
+    },
+    "wordBehavior": {
+      "mode": "keywordHighlight",
+      "activeWordColor": "#780CE4"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-253",
+    "name": "Motion Caption 250",
+    "category": "minimal",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 111,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FCFCFC"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "none",
+      "easing": "ease-out",
+      "durationMs": 120,
+      "perWordStaggerMs": 160
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-254",
+    "name": "Motion Caption 251",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#186CFC"
+    },
+    "wordBehavior": {
+      "mode": "keywordHighlight",
+      "activeWordColor": "#186CFC"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-255",
+    "name": "Motion Caption 252",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Bebas Neue",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1,
+      "textTransform": "uppercase"
+    },
+    "colors": {
+      "text": "#E3B51B",
+      "highlight": "#FCC000"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#E3B51B",
+      "highlightBackground": "#FCC000"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    }
+  },
+  {
+    "id": "motion-caption-256",
+    "name": "Motion Caption 253",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#F4343C",
+      "highlight": "#FC3030"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#F4343C",
+      "highlightBackground": "#FC3030"
+    },
+    "animation": {
+      "entry": "slideUp",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": -8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-257",
+    "name": "Motion Caption 254",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#A0364B",
+      "highlight": "#7818FC"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#A0364B",
+      "highlightBackground": "#7818FC"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": -8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-258",
+    "name": "Motion Caption 255",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Poppins",
+      "fontWeight": 700,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#8448FC"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#FCFCFC",
+      "highlightBackground": "#8448FC"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": -8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-259",
+    "name": "Motion Caption 256",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 114,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#E14146",
+      "highlight": "#FC3C48"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#E14146",
+      "highlightBackground": "#FC3C48"
+    },
+    "animation": {
+      "entry": "wordReveal",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 160
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": -8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-260",
+    "name": "Motion Caption 257",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Poppins",
+      "fontWeight": 700,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#9CA890",
+      "highlight": "#F0FC00"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#9CA890",
+      "highlightBackground": "#F0FC00"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-261",
+    "name": "Motion Caption 258",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Bebas Neue",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1,
+      "textTransform": "uppercase"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#9C5430"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#FCFCFC",
+      "highlightBackground": "#9C5430"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    }
+  },
+  {
+    "id": "motion-caption-262",
+    "name": "Motion Caption 259",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 114,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FCE400"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#FCFCFC",
+      "highlightBackground": "#FCE400"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": -8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-263",
+    "name": "Motion Caption 260",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 102,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FC3018"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#FCFCFC",
+      "highlightBackground": "#FC3018"
+    },
+    "animation": {
+      "entry": "wordReveal",
+      "easing": "ease-out",
+      "durationMs": 120,
+      "perWordStaggerMs": 160
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-264",
+    "name": "Motion Caption 261",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 102,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FCC00C"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#FCFCFC",
+      "highlightBackground": "#FCC00C"
+    },
+    "animation": {
+      "entry": "fadeIn",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-265",
+    "name": "Motion Caption 262",
+    "category": "minimal",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FCFCFC"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": -8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-266",
+    "name": "Motion Caption 263",
+    "category": "creator",
+    "typography": {
+      "fontFamily": "Luckiest Guy",
+      "fontWeight": 700,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#B4B4B4",
+      "highlight": "#30486C"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#B4B4B4",
+      "highlightBackground": "#30486C"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "glow": {
+        "radius": 17,
+        "color": "#30486C",
+        "intensity": 0.88
+      }
+    }
+  },
+  {
+    "id": "motion-caption-267",
+    "name": "Motion Caption 264",
+    "category": "minimal",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 108,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FCFCFC"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "fadeIn",
+      "easing": "ease-out",
+      "durationMs": 333,
+      "perWordStaggerMs": 160
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-268",
+    "name": "Motion Caption 265",
+    "category": "minimal",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 102,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FCFCFC"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "fadeIn",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-269",
+    "name": "Motion Caption 266",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#9C9084",
+      "highlight": "#E4A848"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#9C9084",
+      "highlightBackground": "#E4A848"
+    },
+    "animation": {
+      "entry": "wordReveal",
+      "easing": "ease-out",
+      "durationMs": 167,
+      "perWordStaggerMs": 160
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-270",
+    "name": "Motion Caption 267",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Bebas Neue",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1,
+      "textTransform": "uppercase"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#0C486C"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#FCFCFC",
+      "highlightBackground": "#0C486C"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    }
+  },
+  {
+    "id": "motion-caption-271",
+    "name": "Motion Caption 268",
+    "category": "bold",
+    "typography": {
+      "fontFamily": "Bebas Neue",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1,
+      "textTransform": "uppercase"
+    },
+    "colors": {
+      "text": "#D8F0FC",
+      "highlight": "#D8F0FC"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    }
+  },
+  {
+    "id": "motion-caption-272",
+    "name": "Motion Caption 269",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Luckiest Guy",
+      "fontWeight": 700,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#6C2C79",
+      "highlight": "#F00C6C"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#6C2C79",
+      "highlightBackground": "#F00C6C"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": -8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-273",
+    "name": "Motion Caption 270",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Poppins",
+      "fontWeight": 700,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FAB068",
+      "highlight": "#FCB478"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#FAB068",
+      "highlightBackground": "#FCB478"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": -8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-274",
+    "name": "Motion Caption 271",
+    "category": "minimal",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 114,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FCFCFC"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      },
+      "glow": {
+        "radius": 16,
+        "color": "#FCFCFC",
+        "intensity": 0.84
+      }
+    }
+  },
+  {
+    "id": "motion-caption-275",
+    "name": "Motion Caption 272",
+    "category": "creator",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 111,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#242424",
+      "highlight": "#242424",
+      "background": "#FCFCFC"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "none",
+      "easing": "ease-out",
+      "durationMs": 120,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center",
+      "containerPaddingX": 6,
+      "containerPaddingY": 6,
+      "borderRadius": 14,
+      "lineGap": 0.2
+    }
+  },
+  {
+    "id": "motion-caption-276",
+    "name": "Motion Caption 273",
+    "category": "creator",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 114,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FCFCFC"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "left"
+    }
+  },
+  {
+    "id": "motion-caption-277",
+    "name": "Motion Caption 274",
+    "category": "minimal",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FCFCFC"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "fadeIn",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": -8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-278",
+    "name": "Motion Caption 275",
+    "category": "creator",
+    "typography": {
+      "fontFamily": "Poppins",
+      "fontWeight": 700,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FCFCFC"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 417,
+      "perWordStaggerMs": 160
+    },
+    "layout": {
+      "align": "center"
+    }
+  },
+  {
+    "id": "motion-caption-279",
+    "name": "Motion Caption 276",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Bebas Neue",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1,
+      "textTransform": "uppercase"
+    },
+    "colors": {
+      "text": "#23841F",
+      "highlight": "#188424"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#23841F",
+      "highlightBackground": "#188424"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    }
+  },
+  {
+    "id": "motion-caption-280",
+    "name": "Motion Caption 277",
+    "category": "creator",
+    "typography": {
+      "fontFamily": "Luckiest Guy",
+      "fontWeight": 700,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#7D2FC1",
+      "highlight": "#60306C"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#7D2FC1",
+      "highlightBackground": "#60306C"
+    },
+    "animation": {
+      "entry": "wordReveal",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 160
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "glow": {
+        "radius": 16,
+        "color": "#60306C",
+        "intensity": 0.87
+      }
+    }
+  },
+  {
+    "id": "motion-caption-281",
+    "name": "Motion Caption 278",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Bebas Neue",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1,
+      "textTransform": "uppercase"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FCD800"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#FCFCFC",
+      "highlightBackground": "#FCD800"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    }
+  },
+  {
+    "id": "motion-caption-282",
+    "name": "Motion Caption 279",
+    "category": "minimal",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 108,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#F0F0F0",
+      "highlight": "#F0F0F0"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "slideUp",
+      "easing": "ease-out",
+      "durationMs": 167,
+      "perWordStaggerMs": 160
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-283",
+    "name": "Motion Caption 280",
+    "category": "creator",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FCFCFC"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-284",
+    "name": "Motion Caption 281",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Bebas Neue",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1,
+      "textTransform": "uppercase"
+    },
+    "colors": {
+      "text": "#CCCCCC",
+      "highlight": "#308400"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#CCCCCC",
+      "highlightBackground": "#308400"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    }
+  },
+  {
+    "id": "motion-caption-285",
+    "name": "Motion Caption 282",
+    "category": "bold",
+    "typography": {
+      "fontFamily": "Bebas Neue",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1,
+      "textTransform": "uppercase"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FCFCFC"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "fadeIn",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": -8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-286",
+    "name": "Motion Caption 283",
+    "category": "minimal",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FCFCFC"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "slideUp",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-287",
+    "name": "Motion Caption 284",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Luckiest Guy",
+      "fontWeight": 700,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#C0F0C0",
+      "highlight": "#FC9C84"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#C0F0C0",
+      "highlightBackground": "#FC9C84"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    }
+  },
+  {
+    "id": "motion-caption-288",
+    "name": "Motion Caption 285",
+    "category": "minimal",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 105,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#D89090"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#FCFCFC",
+      "highlightBackground": "#D89090"
+    },
+    "animation": {
+      "entry": "fadeIn",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-289",
+    "name": "Motion Caption 286",
+    "category": "bold",
+    "typography": {
+      "fontFamily": "Bebas Neue",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1,
+      "textTransform": "uppercase"
+    },
+    "colors": {
+      "text": "#E4F0FC",
+      "highlight": "#18486C"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#E4F0FC",
+      "highlightBackground": "#18486C"
+    },
+    "animation": {
+      "entry": "wordReveal",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 160
+    },
+    "layout": {
+      "align": "center"
+    }
+  },
+  {
+    "id": "motion-caption-290",
+    "name": "Motion Caption 287",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Bebas Neue",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1,
+      "textTransform": "uppercase"
+    },
+    "colors": {
+      "text": "#8E3D8E",
+      "highlight": "#8424E4"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#8E3D8E",
+      "highlightBackground": "#8424E4"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    }
+  },
+  {
+    "id": "motion-caption-291",
+    "name": "Motion Caption 288",
+    "category": "creator",
+    "typography": {
+      "fontFamily": "Luckiest Guy",
+      "fontWeight": 700,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#D8D8D8",
+      "highlight": "#D8D8D8"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "fadeIn",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    }
+  },
+  {
+    "id": "motion-caption-292",
+    "name": "Motion Caption 289",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Poppins",
+      "fontWeight": 700,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCF0",
+      "highlight": "#FC0000"
+    },
+    "wordBehavior": {
+      "mode": "keywordHighlight",
+      "activeWordColor": "#FC0000"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 160
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": -8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-293",
+    "name": "Motion Caption 290",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 114,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#18B448"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#FCFCFC",
+      "highlightBackground": "#18B448"
+    },
+    "animation": {
+      "entry": "fadeIn",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-294",
+    "name": "Motion Caption 291",
+    "category": "creator",
+    "typography": {
+      "fontFamily": "Poppins",
+      "fontWeight": 700,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FCFCFC"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "slideUp",
+      "easing": "ease-out",
+      "durationMs": 125,
+      "perWordStaggerMs": 160
+    },
+    "layout": {
+      "align": "center"
+    }
+  },
+  {
+    "id": "motion-caption-295",
+    "name": "Motion Caption 292",
+    "category": "creator",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 60,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#242424",
+      "highlight": "#242424",
+      "background": "#FCFCFC"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "none",
+      "easing": "ease-out",
+      "durationMs": 200,
+      "perWordStaggerMs": 40
+    },
+    "layout": {
+      "align": "center",
+      "containerPaddingX": 40,
+      "containerPaddingY": 6,
+      "borderRadius": 14,
+      "lineGap": 0.2
+    }
+  },
+  {
+    "id": "motion-caption-296",
+    "name": "Motion Caption 293",
+    "category": "minimal",
+    "typography": {
+      "fontFamily": "Poppins",
+      "fontWeight": 700,
+      "fontSize": 99,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#FCFCFC"
+    },
+    "wordBehavior": {
+      "mode": "plain"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 160
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": 8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      }
+    }
+  },
+  {
+    "id": "motion-caption-297",
+    "name": "Motion Caption 294",
+    "category": "neon",
+    "typography": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1.15,
+      "textTransform": "none"
+    },
+    "colors": {
+      "text": "#FCFCFC",
+      "highlight": "#00FC00"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#FCFCFC",
+      "highlightBackground": "#00FC00"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    },
+    "effects": {
+      "shadow": {
+        "x": -8,
+        "y": 12,
+        "blur": 7,
+        "color": "#000000"
+      },
+      "glow": {
+        "radius": 18,
+        "color": "#00FC00",
+        "intensity": 0.93
+      }
+    }
+  },
+  {
+    "id": "motion-caption-298",
+    "name": "Motion Caption 295",
+    "category": "viral",
+    "typography": {
+      "fontFamily": "Bebas Neue",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1,
+      "textTransform": "uppercase"
+    },
+    "colors": {
+      "text": "#9C9078",
+      "highlight": "#00FC00"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#9C9078",
+      "highlightBackground": "#00FC00"
+    },
+    "animation": {
+      "entry": "none",
+      "easing": "ease-out",
+      "durationMs": 120,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    }
+  },
+  {
+    "id": "motion-caption-299",
+    "name": "Motion Caption 296",
+    "category": "bold",
+    "typography": {
+      "fontFamily": "Bebas Neue",
+      "fontWeight": 400,
+      "fontSize": 120,
+      "lineHeight": 1,
+      "textTransform": "uppercase"
+    },
+    "colors": {
+      "text": "#789C84",
+      "highlight": "#6C243C"
+    },
+    "wordBehavior": {
+      "mode": "bubbleHighlight",
+      "activeWordColor": "#789C84",
+      "highlightBackground": "#6C243C"
+    },
+    "animation": {
+      "entry": "scalePop",
+      "easing": "ease-out",
+      "durationMs": 420,
+      "perWordStaggerMs": 20
+    },
+    "layout": {
+      "align": "center"
+    }
+  }
+]
