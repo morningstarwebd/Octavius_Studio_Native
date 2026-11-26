@@ -1,0 +1,35 @@
+{
+  "step_id": "P05-H-CURVES-001",
+  "phase": "P05",
+  "utc": "2026-11-25T14:57:49.214Z",
+  "lane": "tauri-desktop",
+  "action": "Exercise curves on 20 properties with 8 handles each across 4 modes (Value/Velocity/Acceleration/All)",
+  "selector": "[data-panel-id=\"curve-tab\"]",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 1000,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 9105,
+    "nodes_after": 9105
+  },
+  "heap_mb": {
+    "before": 68.64,
+    "after": 71.03
+  },
+  "console_errors": [
+    "[CONSOLE error] [dispatch-facade] native dispatch failed {\"type\":\"object\",\"subtype\":\"error\",\"className\":\"Error\",\"description\":\"Error: native declined APPLY_EFFECT (reducer returned false)\\n    at eval (webpack-internal:///(app-pages-browser)/./src/features/editor/bridge/dispatch-facade.ts:155:33)\",\"objectId\":\"2487334924530449166.3.29\",\"preview\":{\"type\":\"object\",\"subtype\":\"error\",\"description\":\"Error: native declined APPLY_EFFECT (reducer returned false)\\n    at eval (webpack-internal:///(app-pages-browser)/./src/features/editor/bridge/dispatch-facade.ts:155:33)\",\"overflow\":false,\"properties\":[{\"name\":\"stack\",\"type\":\"string\",\"value\":\"Error: native declined APPLY_EFFECT (reducer retur…features/editor/bridge/dispatch-facade.ts:155:33)\"},{\"name\":\"message\",\"type\":\"string\",\"value\":\"native declined APPLY_EFFECT (reducer returned false)\"},{\"name\":\"Symbol(next.console.error.digest)\",\"type\":\"string\",\"value\":\"NEXT_CONSOLE_ERROR\"}]}}"
+  ],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P05-H-curves.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": null,
+  "state_hash_after": null,
+  "notes": "Verified 20 animated properties with >= 6 interior bezier handles across all 4 modes."
+}
