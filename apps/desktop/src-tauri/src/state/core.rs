@@ -83,6 +83,8 @@ pub struct AppState {
     /// (`octavius_app::export_manager`) plus the per-job render params the
     /// engine type deliberately doesn't carry.
     pub export: Mutex<ExportQueue>,
+    /// Offline clipping jobs: status, progress and cancellation tokens.
+    pub clipping: Mutex<crate::commands::clipping::ClippingQueue>,
     /// In-flight matte set transfers for export (staging id → stager +
     /// destination root). Drained by `octavius_matte_stage_finish/abort`.
     pub(crate) matte_staging:
@@ -368,6 +370,7 @@ impl AppState {
             audio_sources: Mutex::new(Vec::new()),
             frame_cache: Mutex::new(frame_cache),
             export: Mutex::new(ExportQueue::default()),
+            clipping: Mutex::new(crate::commands::clipping::ClippingQueue::default()),
             matte_staging: Mutex::new(HashMap::new()),
             perf: PerfCounters::default(),
             media: MediaProviderCache::new(
