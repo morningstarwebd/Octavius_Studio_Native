@@ -35,6 +35,8 @@ const PresetCard: React.FC<PresetCardProps> = ({
 	const containerRef = useRef<HTMLDivElement>(null);
 	const [isHovered, setIsHovered] = useState(false);
 	const animFrameRef = useRef<number>(0);
+	const visibleRef = useRef(true);
+	const runningRef = useRef(false);
 
 		useEffect(() => {
 		const canvas = canvasRef.current;
@@ -262,14 +264,37 @@ const PresetCard: React.FC<PresetCardProps> = ({
 				startTime = now;
 			}
 
+			if (visibleRef.current) {
+				animFrameRef.current = requestAnimationFrame(draw);
+			} else {
+				runningRef.current = false;
+			}
+		};
+
+		const startLoop = () => {
+			if (runningRef.current) return;
+			runningRef.current = true;
+			startTime = performance.now();
 			animFrameRef.current = requestAnimationFrame(draw);
 		};
 
-		animFrameRef.current = requestAnimationFrame(draw);
+		// With the full 455-preset motion gallery mounted, an unconditional
+		// animation loop per card would keep hundreds of canvases redrawing.
+		// Only cards near the viewport animate.
+		const io = new IntersectionObserver(
+			(entries) => {
+				visibleRef.current = entries[0]?.isIntersecting ?? true;
+				if (visibleRef.current) startLoop();
+			},
+			{ rootMargin: "120px" },
+		);
+		io.observe(container);
+		startLoop();
 		return () => {
 			cancelAnimationFrame(rafId);
 			cancelAnimationFrame(animFrameRef.current);
 			ro.disconnect();
+			io.disconnect();
 		};
 	}, [template, isHovered, fontsLoaded]);
 
