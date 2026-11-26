@@ -221,6 +221,16 @@ fn validated_runtime() -> Result<&'static crate::ffmpeg::version::ValidatedBuild
     }
 }
 
+/// Probe the validated build's encoder/muxer/filter/hwaccel sets.
+///
+/// The canonical export capability source. Exported here so the muxer never
+/// re-implements its own `ffmpeg -encoders` parse.
+pub fn capabilities() -> anyhow::Result<std::sync::Arc<FfmpegCapabilities>> {
+    let build = validated_runtime()?;
+    capabilities::probe_capabilities(build)
+        .map_err(|e| anyhow::anyhow!("ffmpeg capability probe failed: {e}"))
+}
+
 pub(crate) async fn probe_video(path: &Path) -> Result<VideoInfo> {
     let ffmpeg = find_ffmpeg()?;
     let mut cmd = Command::new(&ffmpeg);
