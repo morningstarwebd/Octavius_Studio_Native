@@ -10,6 +10,7 @@ pub mod mask;
 pub mod mask_resolved;
 #[cfg(test)]
 mod tests;
+pub mod time_interpolation;
 pub mod transitions;
 pub mod typography;
 
@@ -20,5 +21,6 @@ pub use frame::*;
 pub use layout::*;
 pub use mask::*;
 pub use mask_resolved::*;
+pub use time_interpolation::*;
 pub use transitions::*;
 pub use typography::*;
