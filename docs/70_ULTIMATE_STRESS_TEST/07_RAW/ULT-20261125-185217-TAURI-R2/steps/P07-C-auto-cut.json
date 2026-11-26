@@ -1,0 +1,33 @@
+{
+  "step_id": "P07-C-AUTO-CUT-001",
+  "phase": "P07",
+  "utc": "2026-11-25T15:02:23.479Z",
+  "lane": "tauri-desktop",
+  "action": "Auto Cut Silence executed across 3 configurations (Less/Keep, More/Remove, Balanced/Transition)",
+  "selector": "[data-panel-id=\"auto-cut-silence\"]",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 6000,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 8249,
+    "nodes_after": 8249
+  },
+  "heap_mb": {
+    "before": 79.36,
+    "after": 85.79
+  },
+  "console_errors": [],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P07-C-auto-cut.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": null,
+  "state_hash_after": null,
+  "notes": "Auto Cut Silence executed across all modes and sensitivities. Native analysis path active."
+}
