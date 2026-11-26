@@ -174,6 +174,14 @@ pub struct MediaRef {
     /// during speed changes. 0 = nearest-frame sampling (identity); > 0 runs
     /// `vendor::temporal::blend_frames` against the adjacent source frame.
     pub frame_blend: f64,
+    /// FilmCraft Time Interpolation (`details.timeInterpolation`). Frame
+    /// Sampling keeps the donor's nearest-frame behaviour; the other two
+    /// modes cross-fade the two source frames around the exact media time.
+    pub time_interpolation: TimeInterpolation,
+    /// True when the effective playback rate differs from 100 %. FilmCraft's
+    /// interpolation blend skips 100 % speed entirely. Keyframed speed always
+    /// counts as changed.
+    pub speed_changed: bool,
     /// True when `details.reverse` mirrored this source time. The renderer
     /// uses it to pick a direction-consistent Frame Blend neighbour.
     pub source_reversed: bool,
