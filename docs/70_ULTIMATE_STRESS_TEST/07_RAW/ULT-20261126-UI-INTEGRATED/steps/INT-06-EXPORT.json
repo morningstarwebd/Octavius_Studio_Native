@@ -1,0 +1,39 @@
+{
+  "step_id": "INT-06-EXPORT",
+  "utc": "2026-11-26T11:50:48.633Z",
+  "lane": "tauri-desktop-integrated",
+  "action": "Export 10s work area through integrated octavius_export_start (Tauri IPC)",
+  "result": "Pass",
+  "observed": true,
+  "error_classification": {
+    "decode": 0,
+    "effectDecline": 0,
+    "audioExtract": 0,
+    "unclassified": 0
+  },
+  "console_errors": [],
+  "jobId": "af65993f-985a-46df-bf21-101d7e4c1836",
+  "output": "D:\\Octavius_Studio_Native\\docs\\70_ULTIMATE_STRESS_TEST\\07_RAW\\ULT-20261126-UI-INTEGRATED\\exports\\integrated_export.mp4",
+  "bytes": 6523701,
+  "sha256": "AA4134F9B5F72F67FC1CC4A55F30740B78E164C293ACADB9E7ED8F35D606DE15",
+  "ffprobe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 1280,
+        "height": 720,
+        "nb_frames": "300"
+      }
+    ],
+    "format": {
+      "duration": "10.000000",
+      "size": "6523701"
+    }
+  },
+  "shellLogTail": "2mner_renderer::pipeline\u001b[0m\u001b[2m:\u001b[0m [GRAPH_BUILT] nodes=[\"Media\", \"Transform\", \"Other\", \"SolidColor\", \"Composite\", \"Output\"] output=__node_6 media_inputs=1\r\n\u001b[2m2026-11-26T11:50:47.096787Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_gpu::executor::core\u001b[0m\u001b[2m:\u001b[0m [GRAPH_EXEC] nodes=[\"Other\", \"Transform\", \"Other\", \"SolidColor\", \"Composite\", \"Output\"] output=__node_6\r\n\u001b[2m2026-11-26T11:50:47.096904Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_gpu::executor::core\u001b[0m\u001b[2m:\u001b[0m [SOLID_COLOR] node=__node_4 rgba=[0.00,0.00,0.00,0.00] width=1280 height=720\r\n\u001b[2m2026-11-26T11:50:47.246501Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_renderer::pipeline\u001b[0m\u001b[2m:\u001b[0m [GRAPH_BUILT] nodes=[\"Media\", \"Transform\", \"Other\", \"SolidColor\", \"Composite\", \"Output\"] output=__node_6 media_inputs=1\r\n\u001b[2m2026-11-26T11:50:47.247454Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_gpu::executor::core\u001b[0m\u001b[2m:\u001b[0m [GRAPH_EXEC] nodes=[\"Other\", \"Transform\", \"Other\", \"SolidColor\", \"Composite\", \"Output\"] output=__node_6\r\n\u001b[2m2026-11-26T11:50:47.247711Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_gpu::executor::core\u001b[0m\u001b[2m:\u001b[0m [SOLID_COLOR] node=__node_4 rgba=[0.00,0.00,0.00,0.00] width=1280 height=720\r\n\u001b[2m2026-11-26T11:50:47.416906Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_renderer::pipeline\u001b[0m\u001b[2m:\u001b[0m [GRAPH_BUILT] nodes=[\"Media\", \"Transform\", \"Other\", \"SolidColor\", \"Composite\", \"Output\"] output=__node_6 media_inputs=1\r\n\u001b[2m2026-11-26T11:50:47.417071Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_gpu::executor::core\u001b[0m\u001b[2m:\u001b[0m [GRAPH_EXEC] nodes=[\"Other\", \"Transform\", \"Other\", \"SolidColor\", \"Composite\", \"Output\"] output=__node_6\r\n\u001b[2m2026-11-26T11:50:47.433415Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_gpu::executor::core\u001b[0m\u001b[2m:\u001b[0m [SOLID_COLOR] node=__node_4 rgba=[0.00,0.00,0.00,0.00] width=1280 height=720\r\n\u001b[2m2026-11-26T11:50:47.583621Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_renderer::pipeline\u001b[0m\u001b[2m:\u001b[0m [GRAPH_BUILT] nodes=[\"Media\", \"Transform\", \"Other\", \"SolidColor\", \"Composite\", \"Output\"] output=__node_6 media_inputs=1\r\n\u001b[2m2026-11-26T11:50:47.584215Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_gpu::executor::core\u001b[0m\u001b[2m:\u001b[0m [GRAPH_EXEC] nodes=[\"Other\", \"Transform\", \"Other\", \"SolidColor\", \"Composite\", \"Output\"] output=__node_6\r\n\u001b[2m2026-11-26T11:50:47.601991Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_gpu::executor::core\u001b[0m\u001b[2m:\u001b[0m [SOLID_COLOR] node=__node_4 rgba=[0.00,0.00,0.00,0.00] width=1280 height=720\r\n\u001b[2m2026-11-26T11:50:47.744224Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_renderer::pipeline\u001b[0m\u001b[2m:\u001b[0m [GRAPH_BUILT] nodes=[\"Media\", \"Transform\", \"Other\", \"SolidColor\", \"Composite\", \"Output\"] output=__node_6 media_inputs=1\r\n\u001b[2m2026-11-26T11:50:47.744370Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_gpu::executor::core\u001b[0m\u001b[2m:\u001b[0m [GRAPH_EXEC] nodes=[\"Other\", \"Transform\", \"Other\", \"SolidColor\", \"Composite\", \"Output\"] output=__node_6\r\n\u001b[2m2026-11-26T11:50:47.758053Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_gpu::executor::core\u001b[0m\u001b[2m:\u001b[0m [SOLID_COLOR] node=__node_4 rgba=[0.00,0.00,0.00,0.00] width=1280 height=720\r\n\u001b[2m2026-11-26T11:50:47.894949Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_renderer::pipeline\u001b[0m\u001b[2m:\u001b[0m [GRAPH_BUILT] nodes=[\"Media\", \"Transform\", \"Other\", \"SolidColor\", \"Composite\", \"Output\"] output=__node_6 media_inputs=1\r\n\u001b[2m2026-11-26T11:50:47.895138Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_gpu::executor::core\u001b[0m\u001b[2m:\u001b[0m [GRAPH_EXEC] nodes=[\"Other\", \"Transform\", \"Other\", \"SolidColor\", \"Composite\", \"Output\"] output=__node_6\r\n\u001b[2m2026-11-26T11:50:47.907450Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_gpu::executor::core\u001b[0m\u001b[2m:\u001b[0m [SOLID_COLOR] node=__node_4 rgba=[0.00,0.00,0.00,0.00] width=1280 height=720\r\n\u001b[2m2026-11-26T11:50:48.047850Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_renderer::pipeline\u001b[0m\u001b[2m:\u001b[0m [GRAPH_BUILT] nodes=[\"Media\", \"Transform\", \"Other\", \"SolidColor\", \"Composite\", \"Output\"] output=__node_6 media_inputs=1\r\n\u001b[2m2026-11-26T11:50:48.047987Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_gpu::executor::core\u001b[0m\u001b[2m:\u001b[0m [GRAPH_EXEC] nodes=[\"Other\", \"Transform\", \"Other\", \"SolidColor\", \"Composite\", \"Output\"] output=__node_6\r\n\u001b[2m2026-11-26T11:50:48.064657Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mner_gpu::executor::core\u001b[0m\u001b[2m:\u001b[0m [SOLID_COLOR] node=__node_4 rgba=[0.00,0.00,0.00,0.00] width=1280 height=720\r\n",
+  "screenshots": [
+    "07_RAW/ULT-20261126-UI-INTEGRATED/captures/INT-06-export.png"
+  ]
+}

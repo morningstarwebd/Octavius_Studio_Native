@@ -1,0 +1,22 @@
+{
+  "step_id": "INT-05-CURVE",
+  "utc": "2026-11-26T11:56:17.706Z",
+  "lane": "tauri-desktop-integrated",
+  "action": "Select Opacity and drag bezier handle via real UI",
+  "result": "Pass",
+  "observed": true,
+  "console_errors": [],
+  "opts": [
+    "Position X",
+    "Position Y",
+    "Opacity"
+  ],
+  "picked": "Opacity",
+  "handle": {
+    "x": 1096.697509765625,
+    "y": 416.9295959472656,
+    "label": "Out handle for opacity at 0ms"
+  },
+  "applyEnabled": true,
+  "screenshot": "07_RAW/ULT-20261126-UI-INTEGRATED/captures/INT-05-curve-final.png"
+}
