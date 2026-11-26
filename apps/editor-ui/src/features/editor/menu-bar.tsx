@@ -343,6 +343,9 @@ export function getMenuItems(
       { label: "Search Adobe Stock", disabled: true, tooltip: na },
       { label: "Export", submenu: [
         { label: "Media…", shortcut: "Ctrl+M", onClick: onExport },
+        // The full export workspace lives at its own route so the inspector,
+        // preview and queue fit a post-production layout instead of a popover.
+        { label: "Export Workspace…", onClick: () => window.location.assign("/export") },
         { label: "Send to Adobe Media Encoder", disabled: true, tooltip: na },
         { label: "Captions", disabled: true, tooltip: na },
         { label: "EDL", disabled: true, tooltip: na },
