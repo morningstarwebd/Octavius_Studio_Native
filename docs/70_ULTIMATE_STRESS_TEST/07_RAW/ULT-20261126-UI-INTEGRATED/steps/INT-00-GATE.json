@@ -1,0 +1,21 @@
+{
+  "step_id": "INT-00-GATE",
+  "utc": "2026-11-26T11:50:16.819Z",
+  "lane": "tauri-desktop-integrated",
+  "action": "Verify real Tauri shell + integrated transport",
+  "result": "Pass",
+  "observed": true,
+  "error_classification": {
+    "decode": 0,
+    "effectDecline": 0,
+    "audioExtract": 0,
+    "unclassified": 0
+  },
+  "console_errors": [],
+  "gate": {
+    "url": "http://localhost:3000/",
+    "native": true,
+    "backend": null,
+    "timeline": true
+  }
+}
