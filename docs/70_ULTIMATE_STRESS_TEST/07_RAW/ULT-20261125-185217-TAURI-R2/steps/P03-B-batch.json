@@ -1,0 +1,35 @@
+{
+  "step_id": "P03-B-BATCH-001",
+  "phase": "P03",
+  "utc": "2026-11-25T14:54:22.961Z",
+  "lane": "tauri-desktop",
+  "action": "48-file batch import (M01-M48) via DOM.setFileInputFiles",
+  "selector": "#file-input",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 30405,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 10233,
+    "nodes_after": 10233
+  },
+  "heap_mb": {
+    "before": 66.14,
+    "after": 100.52
+  },
+  "console_errors": [
+    "[CONSOLE error] [editor] native boot hydrate failed decode project value: File could not be parsed or is damaged: Bare project parse failed: missing field `placement`"
+  ],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P03-B-batch.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": null,
+  "state_hash_after": null,
+  "notes": "Batch imported 45 assets. Time to ready: 30405 ms. Heap: 100.52 MB (delta: 34.4 MB)."
+}
