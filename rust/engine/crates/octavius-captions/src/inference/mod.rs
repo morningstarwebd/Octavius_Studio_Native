@@ -1,9 +1,16 @@
 //! Inference boundary. Engines are traits; the crate defaults to fully offline,
 //! deterministic implementations. Real C/C++ backends are opt-in features.
 
+use std::path::Path;
+
 use crate::alignment::engine::align_text;
 use crate::error::{CaptionError, ErrorCode};
-use crate::types::{Segment, TimedText};
+use crate::models::manager::ensure_installed;
+use crate::models::manifest::ModelRole;
+use crate::types::{Language, Profile, Segment, TimedText};
+
+#[cfg(feature = "backend-whisper")]
+pub mod whisper;
 
 pub trait Transcriber: Send + Sync {
     fn transcribe(&self, samples: &[f32]) -> Result<String, CaptionError>;
@@ -91,6 +98,41 @@ impl EngineBundle {
             transcriber: Box::new(SuppliedTranscriber::new(texts)),
             aligner: Box::new(DeterministicAligner),
             refiner: Box::new(IdentityRefiner),
+        }
+    }
+
+    /// Build a real, offline engine bundle from a verified model install.
+    /// Fails closed when the model is missing, unverified, or the binary was
+    /// built without the native backend. No silent fallback to a smaller model
+    /// or to a different engine (D-07).
+    pub fn installed(
+        profile: Profile,
+        data_dir: &Path,
+        language: Language,
+    ) -> Result<Self, CaptionError> {
+        let installed = ensure_installed(profile, data_dir, &crate::config::PipelineConfig::default())?;
+        let model_path = installed.path(ModelRole::Transcription).ok_or_else(|| {
+            CaptionError::new(ErrorCode::ModelNotInstalled, "engine", "no transcription model")
+        })?;
+        #[cfg(feature = "backend-whisper")]
+        {
+            let transcriber = whisper::WhisperTranscriber::new(model_path, language)?;
+            return Ok(Self {
+                transcriber: Box::new(transcriber),
+                aligner: Box::new(DeterministicAligner),
+                // Grammar refinement is not part of the first shippable build.
+                // Identity is an explicit, honest behaviour — never a hidden
+                // claim that an LLM is running.
+                refiner: Box::new(IdentityRefiner),
+            });
+        }
+        #[cfg(not(feature = "backend-whisper"))]
+        {
+            let _ = (model_path, language);
+            Err(CaptionError::new(
+                ErrorCode::ModelNotInstalled, "engine",
+                "binary built without backend-whisper; install build required",
+            ))
         }
     }
 }
