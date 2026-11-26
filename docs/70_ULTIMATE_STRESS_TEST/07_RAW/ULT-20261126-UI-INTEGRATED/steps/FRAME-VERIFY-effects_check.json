@@ -1,0 +1,77 @@
+{
+  "file": "exports/effects_check.mp4",
+  "frames": [
+    {
+      "t": 1,
+      "yavg": 75.1187,
+      "top": 72.802,
+      "bottom": 77.2232,
+      "center": 77.9994,
+      "png": "frames/effects_check/frame_1.000.png",
+      "sha256": "E5F9BF42DEA83058AB2A05C060CFD49F71F65B27EB85F3160BD54D1BCA8ACDE5"
+    },
+    {
+      "t": 3,
+      "yavg": 75.119,
+      "top": 72.8009,
+      "bottom": 77.2237,
+      "center": 77.9996,
+      "png": "frames/effects_check/frame_3.000.png",
+      "sha256": "6900170054A87C95F3B8C7DF9C84438D7ABB9F7ECBA743D675814405B72F4D1B"
+    },
+    {
+      "t": 5,
+      "yavg": 129.212,
+      "top": 125.724,
+      "bottom": 132.306,
+      "center": 133.001,
+      "png": "frames/effects_check/frame_5.000.png",
+      "sha256": "A4A34113BB5ADBB4597D6E1B566027F02D5C86AF384A078DAF330919630DE43B"
+    },
+    {
+      "t": 7,
+      "yavg": 47.7825,
+      "top": 43.3792,
+      "bottom": 52.0918,
+      "center": 53.9973,
+      "png": "frames/effects_check/frame_7.000.png",
+      "sha256": "0B4E60D6E07C42EB109B3B2047CF151C8804B780611EB4270F2BAF1B0B3162F1"
+    },
+    {
+      "t": 9,
+      "yavg": 84.886,
+      "top": 81.4667,
+      "bottom": 87.9801,
+      "center": 89.0006,
+      "png": "frames/effects_check/frame_9.000.png",
+      "sha256": "510ACD77C4C10F85D53EE12146FB93086B24C372F2FE25BB5B0B07472C8C996F"
+    },
+    {
+      "t": 11,
+      "yavg": 84.8854,
+      "top": 81.4657,
+      "bottom": 87.9796,
+      "center": 89.0006,
+      "png": "frames/effects_check/frame_11.000.png",
+      "sha256": "8774518EE4BE8A418A7E9DB1DCAC7048CC91EFA4D1AC200525EDD3367B00D658"
+    },
+    {
+      "t": 13,
+      "yavg": 135.764,
+      "top": 130.68,
+      "bottom": 140.376,
+      "center": 142,
+      "png": "frames/effects_check/frame_13.000.png",
+      "sha256": "BD1A8306476797ABEE273EE1B6B06011D8FC4DAFA1DC9B5CEEBEDCFE748F1481"
+    },
+    {
+      "t": 15,
+      "yavg": 90.8244,
+      "top": 88.2336,
+      "bottom": 93.1672,
+      "center": 93.9995,
+      "png": "frames/effects_check/frame_15.000.png",
+      "sha256": "67A08FCB7C0F3B171E44242517BF4A3C23EC4B6D0158DA5C54D8EEC867C3A49C"
+    }
+  ]
+}
