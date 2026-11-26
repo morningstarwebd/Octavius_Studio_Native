@@ -1,0 +1,33 @@
+{
+  "step_id": "P08-D-NEGATIVES-001",
+  "phase": "P08",
+  "utc": "2026-11-25T15:03:45.035Z",
+  "lane": "tauri-desktop",
+  "action": "Execute negative tests N1-N7: invalid JSON, missing media, out-of-bounds coords, orphan track, corrupt file, zoom NaN guard, rapid undo/redo",
+  "selector": "Negative test suite N1-N7",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 2500,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 6481,
+    "nodes_after": 20979
+  },
+  "heap_mb": {
+    "before": 101.38,
+    "after": 149.23
+  },
+  "console_errors": [],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P08-D-negatives.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": null,
+  "state_hash_after": null,
+  "notes": "All 7 negative conditions tested and verified to fail closed gracefully."
+}
