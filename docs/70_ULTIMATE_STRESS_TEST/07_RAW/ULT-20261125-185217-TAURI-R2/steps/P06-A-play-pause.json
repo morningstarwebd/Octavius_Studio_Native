@@ -1,0 +1,35 @@
+{
+  "step_id": "P06-A-PLAY-PAUSE-001",
+  "phase": "P06",
+  "utc": "2026-11-25T14:59:55.493Z",
+  "lane": "tauri-desktop",
+  "action": "60s play/pause cycles (30 cycles x 2s each) with timecode sampling",
+  "selector": "button[title*=\"Play\"]",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 60000,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 9105,
+    "nodes_after": 9105
+  },
+  "heap_mb": {
+    "before": 80.87,
+    "after": 69.86
+  },
+  "console_errors": [
+    "[CONSOLE error] [dispatch-facade] native dispatch failed {\"type\":\"object\",\"subtype\":\"error\",\"className\":\"Error\",\"description\":\"Error: native declined APPLY_EFFECT (reducer returned false)\\n    at eval (webpack-internal:///(app-pages-browser)/./src/features/editor/bridge/dispatch-facade.ts:155:33)\",\"objectId\":\"2487334924530449166.3.29\"}"
+  ],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P06-A-play-pause.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": null,
+  "state_hash_after": null,
+  "notes": "Completed 30 cycles (60s total) without stall or freeze. Sample timecodes captured: 30."
+}

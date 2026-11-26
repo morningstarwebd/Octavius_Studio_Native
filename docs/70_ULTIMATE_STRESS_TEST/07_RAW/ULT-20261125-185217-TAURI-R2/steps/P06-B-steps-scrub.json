@@ -1,0 +1,35 @@
+{
+  "step_id": "P06-B-STEPS-SCRUB-001",
+  "phase": "P06",
+  "utc": "2026-11-25T15:00:28.528Z",
+  "lane": "tauri-desktop",
+  "action": "100 frame steps (50 fwd, 50 rev @ 120ms) and 40 ruler scrubs with snap toggles (@ 250ms)",
+  "selector": "[data-timeline-content], button[title*=\"Frame\"]",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 22000,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 9105,
+    "nodes_after": 9119
+  },
+  "heap_mb": {
+    "before": 69.86,
+    "after": 98.95
+  },
+  "console_errors": [
+    "[CONSOLE error] [dispatch-facade] native dispatch failed {\"type\":\"object\",\"subtype\":\"error\",\"className\":\"Error\",\"description\":\"Error: native declined APPLY_EFFECT (reducer returned false)\\n    at eval (webpack-internal:///(app-pages-browser)/./src/features/editor/bridge/dispatch-facade.ts:155:33)\",\"objectId\":\"2487334924530449166.3.29\"}"
+  ],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P06-B-steps-scrub.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": null,
+  "state_hash_after": null,
+  "notes": "100 steps and 40 scrubs executed smoothly without dropping transport synchronization."
+}
