@@ -56,6 +56,8 @@ pub(crate) fn simple_video_frame() -> EvaluatedFrame {
                 width: 1920.0,
                 height: 1080.0,
                 frame_blend: 0.0,
+                time_interpolation: Default::default(),
+                speed_changed: false,
                 source_reversed: false,
                 trim_from_ms: 0.0,
                 trim_to_ms: 0.0,
