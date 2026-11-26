@@ -307,6 +307,19 @@ fn cpu_only_transition_in_frame(evaluated: &EvaluatedFrame) -> bool {
     })
 }
 
+/// Time Interpolation blends two decoded source frames before compositing.
+/// The GPU media executor decodes one frame per media node, so any frame with
+/// a non-sampling mode routes to the CPU compositor — the same mechanism used
+/// for recordly and CPU-only transitions.
+fn time_interpolation_requires_cpu(evaluated: &EvaluatedFrame) -> bool {
+    evaluated.clips.iter().any(|clip| {
+        clip.visible
+            && clip.media.as_ref().is_some_and(|media| {
+                media.time_interpolation != ner_evaluation::types::TimeInterpolation::FrameSampling
+            })
+    })
+}
+
 /// RenderPipeline: GPU-first, CPU-fallback render orchestrator.
 ///
 /// At initialization, attempts to create a wgpu device. If successful,
@@ -906,13 +919,15 @@ impl RenderPipeline {
         // Two features are rasterised by the CPU compositor only: the
         // screen-recording overlay (see `recordly::cpu_owns_frame`) and a
         // transition with a donor CPU kernel but no WGSL shader
-        // (see `cpu_only_transition_in_frame`). Both route THIS frame there
-        // rather than to the executor, which would drop the cursor, the click
-        // effect and the backdrop, or substitute cross-dissolve. This is a
-        // routing decision, not a build failure: it must not reach the error
-        // log below.
-        let cpu_only_features =
-            crate::recordly::cpu_owns_frame(evaluated) || cpu_only_transition_in_frame(evaluated);
+        // (see `cpu_only_transition_in_frame`) and Time Interpolation (a
+        // two-frame blend the GPU executor cannot express). They route THIS
+        // frame there rather than to the executor, which would drop the
+        // cursor, the click effect and the backdrop, substitute cross-dissolve
+        // or ignore the blend. This is a routing decision, not a build
+        // failure: it must not reach the error log below.
+        let cpu_only_features = crate::recordly::cpu_owns_frame(evaluated)
+            || cpu_only_transition_in_frame(evaluated)
+            || time_interpolation_requires_cpu(evaluated);
         if let Some(gpu) = self
             .gpu
             .as_mut()
