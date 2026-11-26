@@ -18,6 +18,27 @@ pub const SECTION_CLIP_INFO: &str = "CLIP INFO";
 pub const SECTION_COLOR: &str = "COLOR"; // colormatte clips only
 pub const SECTION_TIME_REMAPPING: &str = "TIME REMAPPING";
 
+// Time Interpolation (React `time-opacity-section.tsx`, FilmCraft
+// `TimeInterpolation::ALL`): wire values, labels and order are the donor's.
+pub const ROW_TIME_INTERPOLATION: &str = "Time Interpolation";
+pub const TIME_INTERPOLATION_FRAME_SAMPLING: &str = "frameSampling";
+pub const TIME_INTERPOLATION_FRAME_BLENDING: &str = "frameBlending";
+pub const TIME_INTERPOLATION_OPTICAL_FLOW: &str = "opticalFlow";
+pub const TIME_INTERPOLATION_DEFAULT: &str = TIME_INTERPOLATION_FRAME_SAMPLING;
+/// FilmCraft deliberately renders Optical Flow as Frame Blending (no motion
+/// estimation); the native renderer reproduces that exact behaviour.
+pub const TIME_INTERPOLATION_OPTIONS: [(&str, &str); 3] = [
+    (TIME_INTERPOLATION_FRAME_SAMPLING, "Frame Sampling"),
+    (TIME_INTERPOLATION_FRAME_BLENDING, "Frame Blending"),
+    (TIME_INTERPOLATION_OPTICAL_FLOW, "Optical Flow"),
+];
+
+pub fn is_known_time_interpolation(value: &str) -> bool {
+    TIME_INTERPOLATION_OPTIONS
+        .iter()
+        .any(|(wire, _)| *wire == value)
+}
+
 /// Exact section order for a non-audio clip in the deployed build.
 /// COLOR is absent (it only renders for `colormatte`), CLIP INFO is last.
 pub const SECTION_ORDER: [&str; 7] = [
@@ -84,6 +105,7 @@ pub struct EffectControlsDto {
     pub opacity: f64,
     pub mask_count: usize,
     pub blend_mode: String,
+    pub time_interpolation: String,
     pub adjustments: Vec<PropertyRowDto>,
     pub volume: f64,
     pub crop: Vec<PropertyRowDto>,
@@ -140,6 +162,14 @@ impl EffectControlsDto {
             .map(|a| a.len())
             .unwrap_or(0);
         let blend_mode = str_field(details, "blendMode", BLEND_MODE_DEFAULT);
+        // Unknown wire values fail closed to the donor default instead of
+        // presenting a mode the renderer would never honour.
+        let stored_interpolation = str_field(details, "timeInterpolation", TIME_INTERPOLATION_DEFAULT);
+        let time_interpolation = if is_known_time_interpolation(&stored_interpolation) {
+            stored_interpolation
+        } else {
+            TIME_INTERPOLATION_DEFAULT.to_string()
+        };
 
         let adjustments = vec![
             PropertyRowDto { label: ROW_BLUR, value: num_field(details, "blur", 0.0), min: 0.0, max: 100.0, unit: "" },
@@ -176,6 +206,7 @@ impl EffectControlsDto {
             opacity,
             mask_count,
             blend_mode,
+            time_interpolation,
             adjustments,
             volume,
             crop,
@@ -253,5 +284,26 @@ mod tests {
         assert_eq!(dto.info[3], (INFO_TIMELINE_OUT.to_string(), "6.00s".to_string()));
         assert!(!dto.is_audio);
         assert!(!dto.is_colormatte);
+    }
+
+    #[test]
+    fn time_interpolation_defaults_and_rejects_unknown_wire_values() {
+        let dto = EffectControlsDto::from_clip(&base_clip());
+        assert_eq!(dto.time_interpolation, "frameSampling");
+        let mut clip = base_clip();
+        clip.details = json!({ "timeInterpolation": "opticalFlow" });
+        assert_eq!(
+            EffectControlsDto::from_clip(&clip).time_interpolation,
+            "opticalFlow"
+        );
+        clip.details = json!({ "timeInterpolation": "motionCompensated" });
+        assert_eq!(
+            EffectControlsDto::from_clip(&clip).time_interpolation,
+            "frameSampling"
+        );
+        assert_eq!(
+            TIME_INTERPOLATION_OPTIONS.map(|(wire, _)| wire),
+            ["frameSampling", "frameBlending", "opticalFlow"]
+        );
     }
 }
