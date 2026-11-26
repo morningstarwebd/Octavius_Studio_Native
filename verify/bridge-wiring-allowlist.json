@@ -10,6 +10,54 @@
     }
   },
   "wired": {
+    "octavius_clipping_start": {
+      "reason": "Starts the fully offline Trimora-port clipping job for the right-clicked timeline video clip. Returns a job id immediately; progress arrives on push events. Replaces the Python /api/process POST.",
+      "ledger": "Native clipping subsystem port — Tauri command in apps/desktop/src-tauri/src/commands/clipping.rs",
+      "contractTest": "apps/editor-ui/tests/native-clipping-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
+    "octavius_clipping_cancel": {
+      "reason": "Cancels a running clipping job at a checked boundary (caption chunks, pipeline stages, between renders). Replaces the Python /api/cancel POST.",
+      "ledger": "Native clipping subsystem port — cancellation token in ClippingQueue",
+      "contractTest": "apps/editor-ui/tests/native-clipping-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
+    "octavius_clipping_status": {
+      "reason": "Reads authoritative native job status for UI reconnect/fallback; the Python pipeline used 2.5s HTTP polling of /api/status.",
+      "ledger": "Native clipping subsystem port — typed ClippingStatusDto",
+      "contractTest": "apps/editor-ui/tests/native-clipping-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
+    "octavius_clipping_results": {
+      "reason": "Loads the persisted clip set so generated options remain until explicit delete. Replaces Python /api/preview and /api/result.",
+      "ledger": "Native clipping subsystem port — ClipSetStore atomic JSON persistence",
+      "contractTest": "apps/editor-ui/tests/native-clipping-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
+    "octavius_clipping_delete": {
+      "reason": "Explicit user deletion of a persisted clip set and its rendered MP4 files.",
+      "ledger": "Native clipping subsystem port — ClipSetStore::delete",
+      "contractTest": "apps/editor-ui/tests/native-clipping-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
+    "octavius_clipping_import": {
+      "reason": "Imports selected generated clips into the timeline in one undo batch, with revision stale guard and publication gate. Replaces the web download/export flow.",
+      "ledger": "Native clipping subsystem port — commit_external_drop inside a store batch",
+      "contractTest": "apps/editor-ui/tests/native-clipping-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
+    "octavius://clipping-progress": {
+      "reason": "Push progress (phase, stage, percent, counts) for the clipping progress window; no HTTP polling.",
+      "ledger": "Native clipping subsystem port — AppHandle::emit from the clipping worker",
+      "contractTest": "apps/editor-ui/tests/native-clipping-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
+    "octavius://clipping-done": {
+      "reason": "Terminal job outcome (ok / cancelled / error / preview count) for the clipping results window.",
+      "ledger": "Native clipping subsystem port — exactly-once done event",
+      "contractTest": "apps/editor-ui/tests/native-clipping-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
     "octavius_ping": {
       "reason": "Cold-start readiness ping. reportBootReady() (bridge/native-event-bridge.ts, called once from the editor boot block in editor.tsx) invokes it fire-and-forget to prove WebView → IPC end to end; the shell marks its ipc-ready startup stage and disarms the watchdog. Side-effect-free by construction (Rust returns a constant string); off-shell it is a silent no-op.",
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 10 (bridge hardening)",
@@ -376,6 +424,12 @@
       "contractTest": "apps/editor-ui/tests/native-export-driver-contract.test.ts",
       "wiredOn": "2026-09-21"
     },
+    "octavius_export_capabilities": {
+      "reason": "Export workspace: returns the validated FFmpeg build's real containers, encoders, muxers, hardware encoders (trial-encoded) and quality scales. The workspace filters every codec/format control from this report; nothing is a hardcoded availability claim.",
+      "ledger": "FORMAT-SUPPORT-AND-EXPORT.md §4 / export-capabilities.ts",
+      "contractTest": "apps/editor-ui/tests/export-workspace-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
     "octavius_export_cancel": {
       "reason": "Phase 8 / N13 export bridge cancel half: ask a queued or running export to stop at the next frame boundary (cancelTauriExport). Arg is camelCase jobId (Rust job_id). Off-shell resolves false and issues nothing.",
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8; NATIVE_IMPLEMENTATION_PLAN.md N13",
@@ -420,13 +474,13 @@
     },
     "octavius_browser_perceive": {
       "reason": "Typed perception surface. Returns a PageModel Rust has already validated, including the \"trust\" tag and the per-tab budget, so the panel cannot be handed a model the worker never checked. Kept separate from octavius_browser_command because the untyped passthrough silently drops those fields.",
-      "ledger": "agent_browser_work.md \u00a75.3 (PageModel v2)",
+      "ledger": "agent_browser_work.md §5.3 (PageModel v2)",
       "contractTest": "apps/editor-ui/tests/browser-client-model.test.ts",
       "wiredOn": "2026-10-02"
     },
     "octavius_browser_act": {
       "reason": "Typed action surface. Returns a BrowserCommandResult carrying the verification evidence for what the action actually did, plus the cursor report distinguishing a visible OS pointer move from a CDP fallback. A caller that cannot see that difference will describe a fallback as an interaction the user watched.",
-      "ledger": "agent_browser_work.md \u00a75.3 (PageModel v2)",
+      "ledger": "agent_browser_work.md §5.3 (PageModel v2)",
       "contractTest": "apps/editor-ui/tests/browser-client-model.test.ts",
       "wiredOn": "2026-10-02"
     },
@@ -610,7 +664,7 @@
       "contractTest": "apps/editor-ui/tests/ai-gateway-contract.test.ts",
       "wiredOn": "2026-09-28"
     },
-"octavius_ai_stream_probe": {
+    "octavius_ai_stream_probe": {
       "reason": "P0-B two-turn agent-path probe. gatewayAgentProbe runs the real agent contract server-side (streaming + tool-call emission + side-effect-free ping execution + tool-result round-trip + final text) and returns a per-step report; backs the settings agent-path probe that proves Agent X inference, not just reachability.",
       "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; AI Gateway P0-B (two-turn agent probe)",
       "contractTest": "apps/editor-ui/tests/ai-gateway-contract.test.ts",
@@ -951,6 +1005,60 @@
       "ledger": "Native preview surface experiment — review P0-3 (unify activation flags)",
       "contractTest": "apps/editor-ui/tests/native-preview-surface-contract.test.ts",
       "wiredOn": "2026-11-21"
+    },
+    "octavius_captions_probe": {
+      "reason": "Reads host RAM/disk facts and the two explicit caption model tiers so the editor can recommend a model that fits the machine.",
+      "ledger": "CAPTION_ENGINE_OFFLINE_PORT 01_CHARTER_AND_DECISIONS.md D-03/D-07; 05_TARGET_ARCHITECTURE.md",
+      "contractTest": "apps/editor-ui/tests/native-captions-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
+    "octavius_captions_status": {
+      "reason": "Reports per-role model state so generation is gated on a verified install.",
+      "ledger": "CAPTION_ENGINE_OFFLINE_PORT 05_TARGET_ARCHITECTURE.md (model manager state)",
+      "contractTest": "apps/editor-ui/tests/native-captions-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
+    "octavius_captions_download": {
+      "reason": "One-time user-triggered GGUF download inside the editor; streams, verifies SHA-256, publishes atomically. Not bundled in the installer.",
+      "ledger": "CAPTION_ENGINE_OFFLINE_PORT D-03; 06_CONVERSION_PLAN.md WP-09",
+      "contractTest": "apps/editor-ui/tests/native-captions-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
+    "octavius_captions_cancel_download": {
+      "reason": "Cooperative cancellation of an in-flight model download from the same dialog.",
+      "ledger": "CAPTION_ENGINE_OFFLINE_PORT 10_AUTONOMOUS_IMPLEMENTATION_PROMPT.md",
+      "contractTest": "apps/editor-ui/tests/native-captions-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
+    "octavius_captions_import": {
+      "reason": "Air-gapped local GGUF install with explicit hash verification, without leaving the editor.",
+      "ledger": "CAPTION_ENGINE_OFFLINE_PORT D-03",
+      "contractTest": "apps/editor-ui/tests/native-captions-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
+    "octavius_captions_generate": {
+      "reason": "Runs the offline whisper.cpp pipeline on timeline media and returns typed caption layers; replaces the Python HTTP job path.",
+      "ledger": "CAPTION_ENGINE_OFFLINE_PORT 05_TARGET_ARCHITECTURE.md; target-modules.json M-26",
+      "contractTest": "apps/editor-ui/tests/native-captions-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
+    "octavius_captions_cancel_generate": {
+      "reason": "User cancellation of a long transcription from the progress overlay.",
+      "ledger": "CAPTION_ENGINE_OFFLINE_PORT 10_AUTONOMOUS_IMPLEMENTATION_PROMPT.md",
+      "contractTest": "apps/editor-ui/tests/native-captions-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
+    "octavius://captions-model-event": {
+      "reason": "Push of download/import state (progress, percent, verified/failed) into the in-editor model setup.",
+      "ledger": "CAPTION_ENGINE_OFFLINE_PORT 05_TARGET_ARCHITECTURE.md",
+      "contractTest": "apps/editor-ui/tests/native-captions-contract.test.ts",
+      "wiredOn": "2026-11-26"
+    },
+    "octavius://captions-progress": {
+      "reason": "Push of native pipeline stage/percent into the generation overlay instead of polling a Python job.",
+      "ledger": "CAPTION_ENGINE_OFFLINE_PORT 01_SCHEMA/progress-event.schema.json",
+      "contractTest": "apps/editor-ui/tests/native-captions-contract.test.ts",
+      "wiredOn": "2026-11-26"
     }
   }
 }
