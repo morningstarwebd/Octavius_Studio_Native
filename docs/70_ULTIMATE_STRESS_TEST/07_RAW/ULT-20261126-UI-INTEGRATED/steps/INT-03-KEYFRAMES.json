@@ -1,0 +1,21 @@
+{
+  "step_id": "INT-03-KEYFRAMES",
+  "utc": "2026-11-26T11:56:13.132Z",
+  "lane": "tauri-desktop-integrated",
+  "action": "Create 3 Opacity keyframes via real UI stopwatch + Add button",
+  "result": "Pass",
+  "observed": true,
+  "console_errors": [],
+  "opacityTitle": "Opacity — 3 keyframes",
+  "kfTitles": [
+    "Position X — 1 keyframe",
+    "Position Y — 1 keyframe",
+    "Scale — not animated",
+    "Rotation — not animated",
+    "Anchor X — not animated",
+    "Anchor Y — not animated",
+    "Opacity — 3 keyframes"
+  ],
+  "diamonds": 0,
+  "screenshot": "07_RAW/ULT-20261126-UI-INTEGRATED/captures/INT-03-keyframes-final.png"
+}
