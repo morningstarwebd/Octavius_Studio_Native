@@ -1,0 +1,4533 @@
+{
+  "step_id": "FULL-CATALOG-FRAME-VERIFY",
+  "utc": "2026-11-26T15:01:27.796Z",
+  "file": "exports/full_catalog_export.mp4",
+  "featureCount": 640,
+  "elapsedMs": 151234,
+  "summary": {
+    "effect": {
+      "count": 128,
+      "distinctFrameHashes": 128,
+      "minYavg": 1.01845,
+      "maxYavg": 250.256,
+      "blackFrames": 0
+    },
+    "mask": {
+      "count": 3,
+      "distinctFrameHashes": 3,
+      "minYavg": 15.9411,
+      "maxYavg": 29.9385,
+      "blackFrames": 0
+    },
+    "animation": {
+      "count": 33,
+      "distinctFrameHashes": 13,
+      "minYavg": 127.569,
+      "maxYavg": 127.571,
+      "blackFrames": 0
+    },
+    "text": {
+      "count": 17,
+      "distinctFrameHashes": 17,
+      "minYavg": 1.63406,
+      "maxYavg": 1.76334,
+      "blackFrames": 0
+    },
+    "subtitle": {
+      "count": 455,
+      "distinctFrameHashes": 455,
+      "minYavg": 1.05816,
+      "maxYavg": 1.15164,
+      "blackFrames": 0
+    },
+    "audio": {
+      "count": 4,
+      "distinctFrameHashes": 1,
+      "minYavg": 0,
+      "maxYavg": 0,
+      "blackFrames": 4
+    }
+  },
+  "rows": [
+    {
+      "t": 0.1,
+      "feature": "effect:blur",
+      "clip": "mf_1",
+      "sha256": "14018AC391F3FD0126E6AF7204F49E8231112F6457053F1AE9FF6A7984DBDF2B",
+      "yavg": 127.573
+    },
+    {
+      "t": 0.3,
+      "feature": "effect:gaussian-blur",
+      "clip": "mf_2",
+      "sha256": "5BF6A163101842D26A0E1E26F1C58087118303999AE5907D8DFC4955C709C887",
+      "yavg": 127.572
+    },
+    {
+      "t": 0.5,
+      "feature": "effect:brightness",
+      "clip": "mf_3",
+      "sha256": "A4FC49C0449A055118BF1989E26140EB59148A15866A330A298B4DAF4E7DEA69",
+      "yavg": 131.026
+    },
+    {
+      "t": 0.7,
+      "feature": "effect:contrast",
+      "clip": "mf_4",
+      "sha256": "7E4E8128CE1CCBA35F3418AA75E5ED7EC09393B4C28F220F34AC5C9DCEECC014",
+      "yavg": 128.109
+    },
+    {
+      "t": 0.9,
+      "feature": "effect:saturate",
+      "clip": "mf_5",
+      "sha256": "1B9EE4A5561F1206C0784492DFC9EDD42391D1F0AE5F1B6324668479769C0FBA",
+      "yavg": 128.224
+    },
+    {
+      "t": 1.1,
+      "feature": "effect:saturation",
+      "clip": "mf_6",
+      "sha256": "11E6820F8B62A74732AEF66537BC4845A6277934522BFA676FD6CC39BE8EB5A6",
+      "yavg": 128.223
+    },
+    {
+      "t": 1.3,
+      "feature": "effect:hue-rotate",
+      "clip": "mf_7",
+      "sha256": "971E64FC1ABD7C0202D4356182C7A3E7A2ADCFB953D2DB19C0D197EF09E93314",
+      "yavg": 127.845
+    },
+    {
+      "t": 1.5,
+      "feature": "effect:sepia",
+      "clip": "mf_8",
+      "sha256": "50298EB5766E59DF28C4F812D37B4A0A08E6BA534C7FA43904F698F7CC3E8875",
+      "yavg": 152.197
+    },
+    {
+      "t": 1.7,
+      "feature": "effect:grayscale",
+      "clip": "mf_9",
+      "sha256": "2CA88909F22E517A1F0BDC164230107469A26D0C5BDBCA0CA62D9A3441B31A7D",
+      "yavg": 127.634
+    },
+    {
+      "t": 1.9,
+      "feature": "effect:invert",
+      "clip": "mf_10",
+      "sha256": "7A5557FAF2204A3726FF1665DD6A23AC4A25DFD80E1DD753C92A8BCE78A8CDE2",
+      "yavg": 127.431
+    },
+    {
+      "t": 2.1,
+      "feature": "effect:sharpen",
+      "clip": "mf_11",
+      "sha256": "F72377C4C67D861BD496996F28C1838FF7B256B396EDCA88CB8519A5A1E357E5",
+      "yavg": 127.841
+    },
+    {
+      "t": 2.3,
+      "feature": "effect:tint",
+      "clip": "mf_12",
+      "sha256": "CBC735C4BB4CF87B0D0A1FB06042BDE0B75D924A4654E701127C7B9F6E7FEB9C",
+      "yavg": 126.961
+    },
+    {
+      "t": 2.5,
+      "feature": "effect:color-balance",
+      "clip": "mf_13",
+      "sha256": "69087A70773D108812F797446E24A485105B24480B39AC1ABAA525E82BF80629",
+      "yavg": 127.571
+    },
+    {
+      "t": 2.7,
+      "feature": "effect:extract",
+      "clip": "mf_14",
+      "sha256": "B2F1B2404976963D04D9095A3D3E71E20595661D5272EA2C5E1B5934C1C7659F",
+      "yavg": 126.961
+    },
+    {
+      "t": 2.9,
+      "feature": "effect:lumetri-color",
+      "clip": "mf_15",
+      "sha256": "D6519C0238F468E3F0D5CEDEE716A1EDF0AD498D6D11CB75560CC919E59513C8",
+      "yavg": 128.374
+    },
+    {
+      "t": 3.1,
+      "feature": "effect:asc-cdl",
+      "clip": "mf_16",
+      "sha256": "F99859F20BB8B0F115CFA147E782411563A98F91CDB75C074A86AA4317923C0C",
+      "yavg": 128.324
+    },
+    {
+      "t": 3.3,
+      "feature": "effect:brightness-contrast",
+      "clip": "mf_17",
+      "sha256": "3D35A6268027ED1F67EDBD0A5DEC741BE87C9EAAC1A464186F651D89211124A6",
+      "yavg": 132.192
+    },
+    {
+      "t": 3.5,
+      "feature": "effect:levels",
+      "clip": "mf_18",
+      "sha256": "3B27BCC0CA2373ABC5F4E4DC4996BC9E39B5724E8CCB080A4702023FE7D07454",
+      "yavg": 127.571
+    },
+    {
+      "t": 3.7,
+      "feature": "effect:procamp",
+      "clip": "mf_19",
+      "sha256": "8F0F0E72B504D6A94832A63E3C1B507F5519C15A98CBD7D7AFFAEB00E964E99F",
+      "yavg": 132.153
+    },
+    {
+      "t": 3.9,
+      "feature": "effect:posterize",
+      "clip": "mf_20",
+      "sha256": "4BFC231A8E68F9D6FAF7FC4C6433C31E1D2124341D2594EA50F12AC4FE2FB01D",
+      "yavg": 128.09
+    },
+    {
+      "t": 4.1,
+      "feature": "effect:video-limiter",
+      "clip": "mf_21",
+      "sha256": "68485D8F55C96D2928F359DC7B3EBF777DD508850794CF955C6E0FBB55AE1DCB",
+      "yavg": 127.571
+    },
+    {
+      "t": 4.3,
+      "feature": "effect:lighting-effects",
+      "clip": "mf_22",
+      "sha256": "8D45C8B78F79E67173DA1AF15642FE775D13A2572F4E87C829650BB53D62B84B",
+      "yavg": 82.3758
+    },
+    {
+      "t": 4.5,
+      "feature": "effect:glow",
+      "clip": "mf_23",
+      "sha256": "2A9CEE606FE1A149D6ED008EE3BD4259AD6E389FF28EC848120D695FC49B94A6",
+      "yavg": 130.634
+    },
+    {
+      "t": 4.7,
+      "feature": "effect:camera-blur",
+      "clip": "mf_24",
+      "sha256": "B87ED16194DAC9BD776AE22AEB081AD7805DD78FF28003962B43BC926E606BEC",
+      "yavg": 127.571
+    },
+    {
+      "t": 4.9,
+      "feature": "effect:directional-blur",
+      "clip": "mf_25",
+      "sha256": "9958A44017D811E4BBB8A11BADA2B79CECF18E87B2E8819655EDD345EB3F609E",
+      "yavg": 127.582
+    },
+    {
+      "t": 5.1,
+      "feature": "effect:unsharp-mask",
+      "clip": "mf_26",
+      "sha256": "CD9D17FBC9A7AAAF913890B7EF858B4E9ED7679FC0599D737BFA015EEBED934C",
+      "yavg": 127.883
+    },
+    {
+      "t": 5.3,
+      "feature": "effect:reduce-interlace-flicker",
+      "clip": "mf_27",
+      "sha256": "2FE80C58D2087A6150CF79E9F6C35E0BA3490CAA2C4BFA11C80BE0CEDE7A04A5",
+      "yavg": 127.571
+    },
+    {
+      "t": 5.5,
+      "feature": "effect:bokeh-blur",
+      "clip": "mf_28",
+      "sha256": "60E3FB22008577FC2F58EED11274CCCD65FA358C479B2945CB37F2D4E81BB9ED",
+      "yavg": 127.612
+    },
+    {
+      "t": 5.7,
+      "feature": "effect:channel-blur",
+      "clip": "mf_29",
+      "sha256": "8D014994BA5A1BB4D16E47B857BE412AC6E33F6D8381298801D2042FA7B79921",
+      "yavg": 104.566
+    },
+    {
+      "t": 5.9,
+      "feature": "effect:compound-blur",
+      "clip": "mf_30",
+      "sha256": "526253D83485709E8B04B7CC2CC16E46F7181C298A8140BA1D58A0CC239A8CA2",
+      "yavg": 122.658
+    },
+    {
+      "t": 6.1,
+      "feature": "effect:focus-blur",
+      "clip": "mf_31",
+      "sha256": "9A2A1ACDD8B000970ADDE5F460AC59CD311E01E1305D7728219ADE01FCE3F781",
+      "yavg": 127.562
+    },
+    {
+      "t": 6.3,
+      "feature": "effect:ultra-key",
+      "clip": "mf_32",
+      "sha256": "6E7E9A0A229D088AA859C7D390F56AE2372D1C8843DE46ABEC887AE46F0DBEA6",
+      "yavg": 121.486
+    },
+    {
+      "t": 6.5,
+      "feature": "effect:color-key",
+      "clip": "mf_33",
+      "sha256": "2E4DFF08A50712786D328FC1EEF97DF211DBA134DB63CEFAC5204E83449464CF",
+      "yavg": 123.061
+    },
+    {
+      "t": 6.7,
+      "feature": "effect:luma-key",
+      "clip": "mf_34",
+      "sha256": "5C2EA6F0CE8B1B5A2FFFA48EED68A650465E4B8F32F91A883AAC55087A4ABFFC",
+      "yavg": 127.571
+    },
+    {
+      "t": 6.9,
+      "feature": "effect:black-white",
+      "clip": "mf_35",
+      "sha256": "B81F1405550F98110AFB8E29CEEE8A4F07A0689A36DE4B4B186F3E7BC737B530",
+      "yavg": 171.97
+    },
+    {
+      "t": 7.1,
+      "feature": "effect:color-pass",
+      "clip": "mf_36",
+      "sha256": "21D22ADEE8AB304EE0C987F39520F27DE5051A826C282893ECD73B298E8DC923",
+      "yavg": 163.966
+    },
+    {
+      "t": 7.3,
+      "feature": "effect:gamma-correction",
+      "clip": "mf_37",
+      "sha256": "7EF5D9F4BC8DD6771E56B1DFB9EE75AED8E61D54B0827BB637C57E04EAD3F2C0",
+      "yavg": 127.571
+    },
+    {
+      "t": 7.5,
+      "feature": "effect:channel-mix",
+      "clip": "mf_38",
+      "sha256": "5CEC07150E8C57CD1B6B70D14FB0C48CF5B3E3AB81EBE0E899E201092B653AE7",
+      "yavg": 127.571
+    },
+    {
+      "t": 7.7,
+      "feature": "effect:color-replace",
+      "clip": "mf_39",
+      "sha256": "6BD306C59DFAF42E914329BDDB6A69E1887258338BDFBF61B5EC601B8C8E782C",
+      "yavg": 120.043
+    },
+    {
+      "t": 7.9,
+      "feature": "effect:alpha-adjust",
+      "clip": "mf_40",
+      "sha256": "004317BFA50166D496D06BD358AD35A2D476FCA95CF019623B9DEBDB50C45014",
+      "yavg": 127.571
+    },
+    {
+      "t": 8.1,
+      "feature": "effect:horizontal-flip",
+      "clip": "mf_41",
+      "sha256": "F26492BA5BA728DE8C6EA26BC8F37E2933227F8A29038B83E6C3E4B46FA8CD9C",
+      "yavg": 127.571
+    },
+    {
+      "t": 8.3,
+      "feature": "effect:vertical-flip",
+      "clip": "mf_42",
+      "sha256": "C64CC0384FFC218BAC9A36EAFFC003E5BA9DC00A421960952D49266038789B9C",
+      "yavg": 127.567
+    },
+    {
+      "t": 8.5,
+      "feature": "effect:logo-cutout",
+      "clip": "mf_43",
+      "sha256": "6A39FDC35365FE3F84510983C0F9886AC72BD1127ACDDC8F8954DA62EA892388",
+      "yavg": 125.493
+    },
+    {
+      "t": 8.7,
+      "feature": "effect:vignette",
+      "clip": "mf_44",
+      "sha256": "A5637E08931AA4E13348A112A86CCF1371222310BA2B34992D67343066F40493",
+      "yavg": 202.462
+    },
+    {
+      "t": 8.9,
+      "feature": "effect:cineon-converter",
+      "clip": "mf_45",
+      "sha256": "466A8907D95C6178C865C86D90A96FAF5CB57D661B4205B9434F29AB0117706A",
+      "yavg": 128.26
+    },
+    {
+      "t": 9.1,
+      "feature": "effect:noise",
+      "clip": "mf_46",
+      "sha256": "0B7FCE14B67D4545699393522ED463F15208A3CF0C0284E4EA73EE83F5C4E74B",
+      "yavg": 127.654
+    },
+    {
+      "t": 9.3,
+      "feature": "effect:rounded-crop",
+      "clip": "mf_47",
+      "sha256": "54DB7E18FB30728D337FC804451A1C69CEA2F753C48F5978E7C30B6173801BA4",
+      "yavg": 127.552
+    },
+    {
+      "t": 9.5,
+      "feature": "effect:clone",
+      "clip": "mf_48",
+      "sha256": "C0DECB928F6F1BB42BAB82EB3846BC15697C5D2344E6F16BAABD59AD10F1BAC0",
+      "yavg": 63.8151
+    },
+    {
+      "t": 9.7,
+      "feature": "effect:auto-align",
+      "clip": "mf_49",
+      "sha256": "9B9077CFB3E3267BA5D7E67D4A9F5D8B4FB2B4B61830FC6ACE62B555DF2C305D",
+      "yavg": 127.569
+    },
+    {
+      "t": 9.9,
+      "feature": "effect:grid",
+      "clip": "mf_50",
+      "sha256": "9B6C3D427CA4921B5BD6D114E7CCC930F526ABAA635738B61860D615413F52ED",
+      "yavg": 137.767
+    },
+    {
+      "t": 10.1,
+      "feature": "effect:circle",
+      "clip": "mf_51",
+      "sha256": "64C78C92D55FAD05D5A6CBC57BDFA4BBC336570A5EC3C4A3CE7D111021D5AE3A",
+      "yavg": 127.636
+    },
+    {
+      "t": 10.3,
+      "feature": "effect:replicate",
+      "clip": "mf_52",
+      "sha256": "6B949CF8A4B2EFC430ACEC11E98AE39BAA0A264FA5FE1734B62F5502D58617BE",
+      "yavg": 127.597
+    },
+    {
+      "t": 10.5,
+      "feature": "effect:median",
+      "clip": "mf_53",
+      "sha256": "E993E02C0380A981A7D6F36AD1C2C7C9721FB5A0118A3FC4C984B8DB90807239",
+      "yavg": 127.34
+    },
+    {
+      "t": 10.7,
+      "feature": "effect:ramp",
+      "clip": "mf_54",
+      "sha256": "D9F4B8F55CE132B931506FEFC6FD21C1207EA2E38C597A870D4AC253E4D55371",
+      "yavg": 215.425
+    },
+    {
+      "t": 10.9,
+      "feature": "effect:crop",
+      "clip": "mf_55",
+      "sha256": "DCCCC7F21138627906C27624FA15DFA4310B94EB54F32F5E352D6D9ECE1BD41B",
+      "yavg": 127.569
+    },
+    {
+      "t": 11.1,
+      "feature": "effect:edge-feather",
+      "clip": "mf_56",
+      "sha256": "6AE6699D41083000425752F07AB1270FCA0EBCE9D94FBED2C708B994F9CEFCD5",
+      "yavg": 30.0808
+    },
+    {
+      "t": 11.3,
+      "feature": "effect:leave-color",
+      "clip": "mf_57",
+      "sha256": "4DAD51F42D73ED3B0C257A9AEFC29F670A479288C7B2030EE405B1299F3A4556",
+      "yavg": 164.335
+    },
+    {
+      "t": 11.5,
+      "feature": "effect:change-to-color",
+      "clip": "mf_58",
+      "sha256": "A9A026571B52E2CEC1541D8562AA800194F488019B27689B747D43363BD17765",
+      "yavg": 105.378
+    },
+    {
+      "t": 11.7,
+      "feature": "effect:transform",
+      "clip": "mf_59",
+      "sha256": "ED92CBBBD40ED55306B6C958AC57FA668D22A4F96C310D0B6536AB898D21E279",
+      "yavg": 127.571
+    },
+    {
+      "t": 11.9,
+      "feature": "effect:ellipse",
+      "clip": "mf_60",
+      "sha256": "A2008D749ED1912855519D958C437EB9426824B4BD3294A1C625CA8E2771EB6A",
+      "yavg": 1.01845
+    },
+    {
+      "t": 12.1,
+      "feature": "effect:checkerboard",
+      "clip": "mf_61",
+      "sha256": "A2DA6BDED4B856A59D6A4587BB879C7BC93DBB39FECB8E33227E73B24CB4A0B4",
+      "yavg": 127.492
+    },
+    {
+      "t": 12.3,
+      "feature": "effect:cell-pattern",
+      "clip": "mf_62",
+      "sha256": "49846147F93F1B5540E1F02F89B3E99B6F2A5D5E3B168194696B0139761B05A3",
+      "yavg": 93.7818
+    },
+    {
+      "t": 12.5,
+      "feature": "effect:paint-bucket",
+      "clip": "mf_63",
+      "sha256": "CA19ED8D3D5147E9818CD45C6B31E156B9F954CC725CBE15AFB83489AA9F5EE6",
+      "yavg": 134.813
+    },
+    {
+      "t": 12.7,
+      "feature": "effect:bevel-alpha",
+      "clip": "mf_64",
+      "sha256": "9A51D0FF129F1E6A6BED9CE86257D965C093052F17408819B801409134A2FAE9",
+      "yavg": 127.571
+    },
+    {
+      "t": 12.9,
+      "feature": "effect:alpha-glow",
+      "clip": "mf_65",
+      "sha256": "2982B918F9154327CC508D0D36B5F04C5A30923785D59622B9DADB3BF4CC419F",
+      "yavg": 127.571
+    },
+    {
+      "t": 13.1,
+      "feature": "effect:block-dissolve",
+      "clip": "mf_66",
+      "sha256": "21B1F883FF8187F2DCE166F210DE911ADFAF533AB7373EF64AC218709E2B2F71",
+      "yavg": 127.571
+    },
+    {
+      "t": 13.3,
+      "feature": "effect:simple-text",
+      "clip": "mf_67",
+      "sha256": "07B2C878E5514307222149FF9F1D90CD6E27413298E33ABF581716BC993686BC",
+      "yavg": 127.571
+    },
+    {
+      "t": 13.5,
+      "feature": "effect:timecode",
+      "clip": "mf_68",
+      "sha256": "935CA51825C444CD4BCD04C558D68006AC5FBBEB906B1A78F5AE5939F31E7D67",
+      "yavg": 126.893
+    },
+    {
+      "t": 13.7,
+      "feature": "effect:clip-name",
+      "clip": "mf_69",
+      "sha256": "2EE4D43E2889FDD58DD12476402DA3CB58EBDE223F31824BC2881D54CF676C97",
+      "yavg": 126.771
+    },
+    {
+      "t": 13.9,
+      "feature": "effect:metadata-burnin",
+      "clip": "mf_70",
+      "sha256": "8D2B6C8E6C9F979EC2D48544692BAC2CE3BA8743F4B258A3256AC9965989DBD3",
+      "yavg": 127.527
+    },
+    {
+      "t": 14.1,
+      "feature": "effect:lightning",
+      "clip": "mf_71",
+      "sha256": "FF89A4213B27DEAFF41F1A26053A835388D9616CBA8ADDBC4A91522F1A113CED",
+      "yavg": 129.399
+    },
+    {
+      "t": 14.3,
+      "feature": "effect:posterize-time",
+      "clip": "mf_72",
+      "sha256": "C34E85CF404575E8246902FA60B5B47F8F10804F81C86164AA830ECAAFADFB3B",
+      "yavg": 127.574
+    },
+    {
+      "t": 14.5,
+      "feature": "effect:echo",
+      "clip": "mf_73",
+      "sha256": "0E1BAA9981F36AD60E1D8F70960FA0541781333D8DCE5F6047A9BE739C2101C4",
+      "yavg": 131.288
+    },
+    {
+      "t": 14.7,
+      "feature": "effect:linear-wipe",
+      "clip": "mf_74",
+      "sha256": "0CE1B715050F7EDDC9415B73940B8F5BC12AE5CF28955EC14892CA840A47DF2E",
+      "yavg": 127.572
+    },
+    {
+      "t": 14.9,
+      "feature": "effect:brush-strokes",
+      "clip": "mf_75",
+      "sha256": "CEBCB4E6AB41DB50B87504087D523D1756FD33FE1B72383E9530CC3052D07217",
+      "yavg": 129.423
+    },
+    {
+      "t": 15.1,
+      "feature": "effect:color-emboss",
+      "clip": "mf_76",
+      "sha256": "7B1D66251036D15607EF62F29F78A94198CA2D7D7F361B50A3458D88AA591674",
+      "yavg": 128.111
+    },
+    {
+      "t": 15.3,
+      "feature": "effect:roughen-edges",
+      "clip": "mf_77",
+      "sha256": "0D5EAC677FC0E47DBEC515B73FF5AF6B9493E8C286F813B7C39CD91641088BD0",
+      "yavg": 127.571
+    },
+    {
+      "t": 15.5,
+      "feature": "effect:mosaic",
+      "clip": "mf_78",
+      "sha256": "CF5B559BB6D77FEEF5EAD928DBA90A12FDE4DB6FAA99EF6B0D0A7967CC11B6FF",
+      "yavg": 128.84
+    },
+    {
+      "t": 15.7,
+      "feature": "effect:find-edges",
+      "clip": "mf_79",
+      "sha256": "2E1FCE53DB5EAAFB04ED2A20BADBD13C9C61EF0CC185E3625BBF5206218D76DF",
+      "yavg": 250.256
+    },
+    {
+      "t": 15.9,
+      "feature": "effect:strobe",
+      "clip": "mf_80",
+      "sha256": "EC542883CE7AA2CDAC5759FFB8E94C477165C93EF672131CB2B462EBC3F643AD",
+      "yavg": 127.571
+    },
+    {
+      "t": 16.1,
+      "feature": "effect:stroke",
+      "clip": "mf_81",
+      "sha256": "F1CE4DEC5CDCAF6C9A7352C7F017150204A80436DDB1D65AEB9E3AC4793362F1",
+      "yavg": 127.571
+    },
+    {
+      "t": 16.3,
+      "feature": "effect:echo-glow",
+      "clip": "mf_82",
+      "sha256": "D017463556AFB4A6F741F6CBCD6F06694DACFFAE427405E487B772B0BF5F66DA",
+      "yavg": 171.163
+    },
+    {
+      "t": 16.5,
+      "feature": "effect:edge-glow",
+      "clip": "mf_83",
+      "sha256": "5E01B2B6E0AC36C02882C072A1F3BF22B126C6F662CFCBFEC0A6C588F8D3047A",
+      "yavg": 136.675
+    },
+    {
+      "t": 16.7,
+      "feature": "effect:glint",
+      "clip": "mf_84",
+      "sha256": "3B7688B194380EF3956E829AAFF9CD0857E39B3D19624D54A2E3CCA6CEF324D1",
+      "yavg": 141.546
+    },
+    {
+      "t": 16.9,
+      "feature": "effect:light-leaks",
+      "clip": "mf_85",
+      "sha256": "B3A83FAB23959632A2C3F86548A4700D2A6E65B1F19FA6C5B18099644122A4B9",
+      "yavg": 138.953
+    },
+    {
+      "t": 17.1,
+      "feature": "effect:rgb-split",
+      "clip": "mf_86",
+      "sha256": "6DAB3534FAE9618EAE6DF0C2553A365638BE8A44094F4D8AB921C936FEAE33AA",
+      "yavg": 135.638
+    },
+    {
+      "t": 17.3,
+      "feature": "effect:volumetric-rays",
+      "clip": "mf_87",
+      "sha256": "AF9E359E1A8907D03D0DD9D7ECCFC326C7876D3DBE809B31F2E3D6B2674D47B1",
+      "yavg": 162.318
+    },
+    {
+      "t": 17.5,
+      "feature": "effect:wonder-glow",
+      "clip": "mf_88",
+      "sha256": "BED1DF8124BA46692456E302711E94725787C633E18CA538D5C48E8ABD8B1C3C",
+      "yavg": 134.645
+    },
+    {
+      "t": 17.7,
+      "feature": "effect:lens-flare",
+      "clip": "mf_89",
+      "sha256": "806232E200D49D4FB95A30580619E4ED366AD2C74650522B04B0E1ABFA7D7443",
+      "yavg": 162.296
+    },
+    {
+      "t": 17.9,
+      "feature": "effect:gradient",
+      "clip": "mf_90",
+      "sha256": "3E754E25E570DB002A087BB624A808BA159985EBA5F7D7B73CBF956EEDF5B214",
+      "yavg": 127.499
+    },
+    {
+      "t": 18.1,
+      "feature": "effect:four-color-gradient",
+      "clip": "mf_91",
+      "sha256": "3C9D26951E41B21A020808A6ADD8E34EBD6AF8D524FC93DE7A4ABBA137010214",
+      "yavg": 127.504
+    },
+    {
+      "t": 18.3,
+      "feature": "effect:long-shadow",
+      "clip": "mf_92",
+      "sha256": "519BAFF3A39F05AECEF09AB215E0D0598EA22400299FCE9C9E50F962FF53E93A",
+      "yavg": 126.018
+    },
+    {
+      "t": 18.5,
+      "feature": "effect:drop-shadow",
+      "clip": "mf_93",
+      "sha256": "19680C044A4E23657E7ED854808A7AEDA03C0059553C76832187D99AED7ABFC2",
+      "yavg": 127.351
+    },
+    {
+      "t": 18.7,
+      "feature": "effect:basic-3d",
+      "clip": "mf_94",
+      "sha256": "12882340956E09E10FCF9876CB0E401B021509B1BE21E4ABE4804ED191BA2C69",
+      "yavg": 127.571
+    },
+    {
+      "t": 18.9,
+      "feature": "effect:grow",
+      "clip": "mf_95",
+      "sha256": "88E599302422D3551AE9520103296E332A3735A92D9A29094A95EC44B3200AB4",
+      "yavg": 128.323
+    },
+    {
+      "t": 19.1,
+      "feature": "effect:shrink",
+      "clip": "mf_96",
+      "sha256": "157D5D25754ACD3A2D7C1C6090D1D40CB3249E8ED49DEF68A37681FF38F8A5DB",
+      "yavg": 128.158
+    },
+    {
+      "t": 19.3,
+      "feature": "effect:move",
+      "clip": "mf_97",
+      "sha256": "A880355AEEE193D427A8FCC9B7D0234BDEA8C4158D4BB4D4DF3DAAD2442A040A",
+      "yavg": 125.949
+    },
+    {
+      "t": 19.5,
+      "feature": "effect:spin",
+      "clip": "mf_98",
+      "sha256": "8CA1EDE8BCDE64363C8BC5B9881D23CEBB82A75EBECFD66B27DCA0FDD3F43E85",
+      "yavg": 78.3168
+    },
+    {
+      "t": 19.7,
+      "feature": "effect:wiggle",
+      "clip": "mf_99",
+      "sha256": "F86807C86A54081E0BCCD4D2AA82E1D8FBFBD3D3B9C131ABEAB1C6735F8B08F3",
+      "yavg": 119.696
+    },
+    {
+      "t": 19.9,
+      "feature": "effect:camera-shake",
+      "clip": "mf_100",
+      "sha256": "6B279438C83A6837F58A259E68B6BE99E2B084F04FB85B284A8308B92F405F51",
+      "yavg": 121.39
+    },
+    {
+      "t": 20.1,
+      "feature": "effect:rotate-3d",
+      "clip": "mf_101",
+      "sha256": "6F2F5A35AB9EFF8EC78100415DBEDF087B5A80D8A51B090187FF6A8903155727",
+      "yavg": 127.571
+    },
+    {
+      "t": 20.3,
+      "feature": "effect:spacer",
+      "clip": "mf_102",
+      "sha256": "D919F20008F6309FAAB086DBD54C4FA9592EBA7A01DF7ED113764BE48A2B266C",
+      "yavg": 101.023
+    },
+    {
+      "t": 20.5,
+      "feature": "effect:twirl",
+      "clip": "mf_103",
+      "sha256": "D97F52F0BC39BB63275C7AA82CEF93FAA6F0C5D48B63E453E9B17363AC7C8DE0",
+      "yavg": 127.571
+    },
+    {
+      "t": 20.7,
+      "feature": "effect:lens-distortion",
+      "clip": "mf_104",
+      "sha256": "8351D5CF9B3FEC8E67427E50AF14FA6C0E8D40EA492C9988971406820C2A7035",
+      "yavg": 127.571
+    },
+    {
+      "t": 20.9,
+      "feature": "effect:magnify",
+      "clip": "mf_105",
+      "sha256": "6F862D400ED7B6BA658615109A7B21587EF52DBADC0525C50E208E6D28750EB3",
+      "yavg": 127.571
+    },
+    {
+      "t": 21.1,
+      "feature": "effect:mirror",
+      "clip": "mf_106",
+      "sha256": "F1926E66E9E6A410272A2EB192350F8C51BF9BF70296BE44BC56F512BAA40CE8",
+      "yavg": 149.461
+    },
+    {
+      "t": 21.3,
+      "feature": "effect:offset",
+      "clip": "mf_107",
+      "sha256": "A673014F22583B62EC35CA406ABEDE23B945AEAC76BCFCF5418A158C37A0E639",
+      "yavg": 127.569
+    },
+    {
+      "t": 21.5,
+      "feature": "effect:spherize",
+      "clip": "mf_108",
+      "sha256": "AB11A0650E615220FD3BE9712048E9C660E65930523974BB082002ED6C34C88D",
+      "yavg": 127.59
+    },
+    {
+      "t": 21.7,
+      "feature": "effect:turbulent-displace",
+      "clip": "mf_109",
+      "sha256": "5DBCFA721F7E5DAC19039515BB00A75B2CDFEE41AFC341E384CAB76EBA029591",
+      "yavg": 128.091
+    },
+    {
+      "t": 21.9,
+      "feature": "effect:wave-warp",
+      "clip": "mf_110",
+      "sha256": "F44205F0D09A9E1656C1A2818FB1C0279AD88BF1F41FAB1DE3AED598A94CDD38",
+      "yavg": 122.226
+    },
+    {
+      "t": 22.1,
+      "feature": "effect:corner-pin",
+      "clip": "mf_111",
+      "sha256": "839B60A7F10686D5889564992CF70424498656C509668661545C752DAEAB3237",
+      "yavg": 127.57
+    },
+    {
+      "t": 22.3,
+      "feature": "effect:fi-camera-shake-fx",
+      "clip": "mf_112",
+      "sha256": "138FFD4F4F56AB9BBDBB52DA0FE29F63F7A7D2BB6ED76C5D1C5C7956AC346872",
+      "yavg": 127.541
+    },
+    {
+      "t": 22.5,
+      "feature": "effect:fi-alpha-fx",
+      "clip": "mf_113",
+      "sha256": "E7B10E7221510CC117ABF596767B4AE0885E97895067E8CF9EC437245A5C8E4B",
+      "yavg": 127.571
+    },
+    {
+      "t": 22.7,
+      "feature": "effect:fi-blur-fx",
+      "clip": "mf_114",
+      "sha256": "ADB49B984B168EF0841C4BCAF8F90CBC475F2E5094557EB8599CE8DBCD3AD187",
+      "yavg": 127.566
+    },
+    {
+      "t": 22.9,
+      "feature": "effect:fi-vignette-fx",
+      "clip": "mf_115",
+      "sha256": "66410581B524CD6F8F7C464E9F1EC8D1343468F5D6690BB7E1E66E5F12859DCF",
+      "yavg": 100.403
+    },
+    {
+      "t": 23.1,
+      "feature": "effect:fi-mosaic-fx",
+      "clip": "mf_116",
+      "sha256": "FCFABE17AE360C0906332ED1AD4FD6BEA1EF9C191BCF1545244E65E0D82166E1",
+      "yavg": 127.814
+    },
+    {
+      "t": 23.3,
+      "feature": "effect:fi-rounded-crop-fx",
+      "clip": "mf_117",
+      "sha256": "9C024369712CB873208EB565F4AF22C6C3DECCB59F310C862E82465E8EDE0D9A",
+      "yavg": 126.084
+    },
+    {
+      "t": 23.5,
+      "feature": "effect:fi-stroke-fx",
+      "clip": "mf_118",
+      "sha256": "83C75F380F3252E91F1CCD5EE8E51532845980FC1FC939A83E9C63A90ED4645B",
+      "yavg": 129.806
+    },
+    {
+      "t": 23.7,
+      "feature": "effect:fi-long-shadow-fx",
+      "clip": "mf_119",
+      "sha256": "A6154E390774469A7985867C8D74D955AEB0BBD86AD791A817C4095D258E149D",
+      "yavg": 125.234
+    },
+    {
+      "t": 23.9,
+      "feature": "effect:fi-echo-glow-fx",
+      "clip": "mf_120",
+      "sha256": "F7E1CD965FBA5EBBB8F665DED8DA27133EDDE2CD7EFABCB1825D071D1A07DCEF",
+      "yavg": 171.163
+    },
+    {
+      "t": 24.1,
+      "feature": "effect:fi-edge-glow-fx",
+      "clip": "mf_121",
+      "sha256": "8D2888F84B7AD1EC67A60710C1ED910D7A98C5E356BD539EF5403E985F5D27C5",
+      "yavg": 95.4281
+    },
+    {
+      "t": 24.3,
+      "feature": "effect:fi-rgb-split-fx",
+      "clip": "mf_122",
+      "sha256": "ABC1A1A0C97BA1CB6665A6D461CA0F505253DA320E0674C0E6D41108BE8868D3",
+      "yavg": 127.971
+    },
+    {
+      "t": 24.5,
+      "feature": "effect:fi-bokeh-blur-fx",
+      "clip": "mf_123",
+      "sha256": "F624BA8B6B9B2AF52DE38997971F40DD103F72FD85AA63712B277055134107F6",
+      "yavg": 127.572
+    },
+    {
+      "t": 24.7,
+      "feature": "effect:fi-focus-blur-fx",
+      "clip": "mf_124",
+      "sha256": "31804360D8888358A1B9A482776174494B36EAA229A50951F4246A6FFE6D4176",
+      "yavg": 127.581
+    },
+    {
+      "t": 24.9,
+      "feature": "effect:fi-glint-fx",
+      "clip": "mf_125",
+      "sha256": "87D7B8AC51724779C523D2E6339874F59DBA8DD942A58413E3A1E7B1B9D4F9E0",
+      "yavg": 128.598
+    },
+    {
+      "t": 25.1,
+      "feature": "effect:fi-light-leaks-fx",
+      "clip": "mf_126",
+      "sha256": "1D23F773E14EC816D56C03B562EDA01E6315B9120A3D27007BA61CC64E336D7E",
+      "yavg": 128.787
+    },
+    {
+      "t": 25.3,
+      "feature": "effect:fi-volumetric-rays-fx",
+      "clip": "mf_127",
+      "sha256": "A527159D47986FFF3A5EAD9E1B0C78C5970B26942FDBB73A408D60074AE2106B",
+      "yavg": 129.057
+    },
+    {
+      "t": 25.5,
+      "feature": "effect:fi-wonder-glow-fx",
+      "clip": "mf_128",
+      "sha256": "88B5511FB1BAADEDB2CF247D8C2BBC669DF9CCF46AE94B8C6AF359038128CFCF",
+      "yavg": 129.026
+    },
+    {
+      "t": 25.7,
+      "feature": "mask:Oval",
+      "clip": "mf_129",
+      "sha256": "8662EBC257F3B0CBFB00ABE574B48B81E7DD4ABF4B3A4EB394CFE32D57EFD005",
+      "yavg": 23.4555
+    },
+    {
+      "t": 25.9,
+      "feature": "mask:Rectangle",
+      "clip": "mf_130",
+      "sha256": "24D19C1C8036DE8026FEFCD77A02042F7B73B4F451EDF3B12D48CA34B3796A88",
+      "yavg": 29.9385
+    },
+    {
+      "t": 26.1,
+      "feature": "mask:Polygon",
+      "clip": "mf_131",
+      "sha256": "361B4E0C11FD576CFF31CC741B1CF8F6061ABF9D22C25010CA6B6425704D0546",
+      "yavg": 15.9411
+    },
+    {
+      "t": 26.3,
+      "feature": "animation:fadeIn",
+      "clip": "mf_132",
+      "sha256": "9B9077CFB3E3267BA5D7E67D4A9F5D8B4FB2B4B61830FC6ACE62B555DF2C305D",
+      "yavg": 127.569
+    },
+    {
+      "t": 26.5,
+      "feature": "animation:fadeOut",
+      "clip": "mf_133",
+      "sha256": "78D468BE1E1CE245A82066E15561C90B6C4CA71BC180D249A16A6E8FA6656E6B",
+      "yavg": 127.571
+    },
+    {
+      "t": 26.7,
+      "feature": "animation:flip",
+      "clip": "mf_134",
+      "sha256": "7D843CAD03198DAABA0203EB1F54F640F91D0EEE591034AF2066AEA3A6F70C15",
+      "yavg": 127.571
+    },
+    {
+      "t": 26.9,
+      "feature": "animation:flipEntry",
+      "clip": "mf_135",
+      "sha256": "DC27BFEB2A1104DDFA06502C17EC30B76BFC4D88B2A56815A3CBAF0012E3C149",
+      "yavg": 127.571
+    },
+    {
+      "t": 27.1,
+      "feature": "animation:flipIn",
+      "clip": "mf_136",
+      "sha256": "31C70FDFC7F4799E90837B3DF89D613EE0D11635E23048B7D2EEC6F158D0B722",
+      "yavg": 127.571
+    },
+    {
+      "t": 27.3,
+      "feature": "animation:flipOut",
+      "clip": "mf_137",
+      "sha256": "1578E08AB02F4EE24F0D438A92B102964E501EF8FC3D944C75513654C991EEE4",
+      "yavg": 127.571
+    },
+    {
+      "t": 27.5,
+      "feature": "animation:popDown",
+      "clip": "mf_138",
+      "sha256": "421EC1ABBFC4ED9E6FA2D2343C416424C0413366448DD8968FA1169D7BBC8253",
+      "yavg": 127.571
+    },
+    {
+      "t": 27.7,
+      "feature": "animation:popIn",
+      "clip": "mf_139",
+      "sha256": "7AFF6CCC4942AA3EEE83B4861E8DBD3668A1AEFFBF2A421E095336D29B814266",
+      "yavg": 127.571
+    },
+    {
+      "t": 27.9,
+      "feature": "animation:popOut",
+      "clip": "mf_140",
+      "sha256": "632703F4E8D02B9FA68D6D0BD03AF94780D36BAEFCFEB9C73F943AB73FF8EBBB",
+      "yavg": 127.571
+    },
+    {
+      "t": 28.1,
+      "feature": "animation:popUp",
+      "clip": "mf_141",
+      "sha256": "96EA3B5377EB0FF43CBFA5807DBE4DFADCACB60C378EE7F8E67D0D2D40973BB2",
+      "yavg": 127.571
+    },
+    {
+      "t": 28.3,
+      "feature": "animation:rotateIn",
+      "clip": "mf_142",
+      "sha256": "28293E498A9019080D6D433A5BBA47352284E662613FD51F2A7CE9EF0758CD30",
+      "yavg": 127.571
+    },
+    {
+      "t": 28.5,
+      "feature": "animation:rotateOut",
+      "clip": "mf_143",
+      "sha256": "1951E03967B353DFEC457379756450C6DD1D3A2F3D575364F642E91B3C021A6B",
+      "yavg": 127.571
+    },
+    {
+      "t": 28.7,
+      "feature": "animation:rotation",
+      "clip": "mf_144",
+      "sha256": "C5F80120F93AC478DB180D7690C1ED4BE52C3F83D052EA76616A274C9DAD18F3",
+      "yavg": 127.571
+    },
+    {
+      "t": 28.9,
+      "feature": "animation:scaleIn",
+      "clip": "mf_145",
+      "sha256": "1951E03967B353DFEC457379756450C6DD1D3A2F3D575364F642E91B3C021A6B",
+      "yavg": 127.571
+    },
+    {
+      "t": 29.1,
+      "feature": "animation:scaleOut",
+      "clip": "mf_146",
+      "sha256": "C5F80120F93AC478DB180D7690C1ED4BE52C3F83D052EA76616A274C9DAD18F3",
+      "yavg": 127.571
+    },
+    {
+      "t": 29.3,
+      "feature": "animation:slideDown",
+      "clip": "mf_147",
+      "sha256": "1951E03967B353DFEC457379756450C6DD1D3A2F3D575364F642E91B3C021A6B",
+      "yavg": 127.571
+    },
+    {
+      "t": 29.5,
+      "feature": "animation:slideInBottom",
+      "clip": "mf_148",
+      "sha256": "C5F80120F93AC478DB180D7690C1ED4BE52C3F83D052EA76616A274C9DAD18F3",
+      "yavg": 127.571
+    },
+    {
+      "t": 29.7,
+      "feature": "animation:slideInLeft",
+      "clip": "mf_149",
+      "sha256": "1951E03967B353DFEC457379756450C6DD1D3A2F3D575364F642E91B3C021A6B",
+      "yavg": 127.571
+    },
+    {
+      "t": 29.9,
+      "feature": "animation:slideInRight",
+      "clip": "mf_150",
+      "sha256": "C5F80120F93AC478DB180D7690C1ED4BE52C3F83D052EA76616A274C9DAD18F3",
+      "yavg": 127.571
+    },
+    {
+      "t": 30.1,
+      "feature": "animation:slideInTop",
+      "clip": "mf_151",
+      "sha256": "1951E03967B353DFEC457379756450C6DD1D3A2F3D575364F642E91B3C021A6B",
+      "yavg": 127.571
+    },
+    {
+      "t": 30.3,
+      "feature": "animation:slideLeft",
+      "clip": "mf_152",
+      "sha256": "C5F80120F93AC478DB180D7690C1ED4BE52C3F83D052EA76616A274C9DAD18F3",
+      "yavg": 127.571
+    },
+    {
+      "t": 30.5,
+      "feature": "animation:slideOutBottom",
+      "clip": "mf_153",
+      "sha256": "1951E03967B353DFEC457379756450C6DD1D3A2F3D575364F642E91B3C021A6B",
+      "yavg": 127.571
+    },
+    {
+      "t": 30.7,
+      "feature": "animation:slideOutLeft",
+      "clip": "mf_154",
+      "sha256": "C5F80120F93AC478DB180D7690C1ED4BE52C3F83D052EA76616A274C9DAD18F3",
+      "yavg": 127.571
+    },
+    {
+      "t": 30.9,
+      "feature": "animation:slideOutRight",
+      "clip": "mf_155",
+      "sha256": "1951E03967B353DFEC457379756450C6DD1D3A2F3D575364F642E91B3C021A6B",
+      "yavg": 127.571
+    },
+    {
+      "t": 31.1,
+      "feature": "animation:slideOutTop",
+      "clip": "mf_156",
+      "sha256": "C5F80120F93AC478DB180D7690C1ED4BE52C3F83D052EA76616A274C9DAD18F3",
+      "yavg": 127.571
+    },
+    {
+      "t": 31.3,
+      "feature": "animation:slideRight",
+      "clip": "mf_157",
+      "sha256": "1951E03967B353DFEC457379756450C6DD1D3A2F3D575364F642E91B3C021A6B",
+      "yavg": 127.571
+    },
+    {
+      "t": 31.5,
+      "feature": "animation:slideUp",
+      "clip": "mf_158",
+      "sha256": "C5F80120F93AC478DB180D7690C1ED4BE52C3F83D052EA76616A274C9DAD18F3",
+      "yavg": 127.571
+    },
+    {
+      "t": 31.7,
+      "feature": "animation:spin",
+      "clip": "mf_159",
+      "sha256": "1951E03967B353DFEC457379756450C6DD1D3A2F3D575364F642E91B3C021A6B",
+      "yavg": 127.571
+    },
+    {
+      "t": 31.9,
+      "feature": "animation:typewriter",
+      "clip": "mf_160",
+      "sha256": "C5F80120F93AC478DB180D7690C1ED4BE52C3F83D052EA76616A274C9DAD18F3",
+      "yavg": 127.571
+    },
+    {
+      "t": 32.1,
+      "feature": "animation:typeWriterIn",
+      "clip": "mf_161",
+      "sha256": "1951E03967B353DFEC457379756450C6DD1D3A2F3D575364F642E91B3C021A6B",
+      "yavg": 127.571
+    },
+    {
+      "t": 32.3,
+      "feature": "animation:typeWriterOut",
+      "clip": "mf_162",
+      "sha256": "C5F80120F93AC478DB180D7690C1ED4BE52C3F83D052EA76616A274C9DAD18F3",
+      "yavg": 127.571
+    },
+    {
+      "t": 32.5,
+      "feature": "animation:zoomIn",
+      "clip": "mf_163",
+      "sha256": "1951E03967B353DFEC457379756450C6DD1D3A2F3D575364F642E91B3C021A6B",
+      "yavg": 127.571
+    },
+    {
+      "t": 32.7,
+      "feature": "animation:zoomOut",
+      "clip": "mf_164",
+      "sha256": "C5F80120F93AC478DB180D7690C1ED4BE52C3F83D052EA76616A274C9DAD18F3",
+      "yavg": 127.571
+    },
+    {
+      "t": 32.9,
+      "feature": "text:Text Preset 1",
+      "clip": "mf_165",
+      "sha256": "4605D09A7165EF5408F41515781F31077D7CF0D6F4CBB765E5A2171F0C710CBA",
+      "yavg": 1.63406
+    },
+    {
+      "t": 33.1,
+      "feature": "text:Text Preset 2",
+      "clip": "mf_166",
+      "sha256": "5FA7900A9BBB5B6174D62448992774792676D2BA8635A1BAAA5E5933304DCE6F",
+      "yavg": 1.67074
+    },
+    {
+      "t": 33.3,
+      "feature": "text:Text Preset 3",
+      "clip": "mf_167",
+      "sha256": "D486EA36481E7B6CCC3CE862D45BE26A678ABC9B8B1BAC5D3CEBEE6E85623543",
+      "yavg": 1.67684
+    },
+    {
+      "t": 33.5,
+      "feature": "text:Text Preset 4",
+      "clip": "mf_168",
+      "sha256": "048450297DEB8C6E3A1EEC6C9D2F7C3376777F8D23C056FEC3A505765765AF24",
+      "yavg": 1.68086
+    },
+    {
+      "t": 33.7,
+      "feature": "text:Text Preset 5",
+      "clip": "mf_169",
+      "sha256": "F4A7C0CD8A449EBDE621457B22DC8C1D17640FA66BF669C8884F1F9287AAF8EC",
+      "yavg": 1.68124
+    },
+    {
+      "t": 33.9,
+      "feature": "text:Text Preset 6",
+      "clip": "mf_170",
+      "sha256": "CE86D95CE1B960BBA309269674A0B51323951D74F02138949CF0CBF7C277CF69",
+      "yavg": 1.6999
+    },
+    {
+      "t": 34.1,
+      "feature": "text:Text Preset 7",
+      "clip": "mf_171",
+      "sha256": "9A96FE46966B9A66EC82F57047F446FB43C22A634859E009E64BBEF48F80730F",
+      "yavg": 1.64836
+    },
+    {
+      "t": 34.3,
+      "feature": "text:Text Preset 8",
+      "clip": "mf_172",
+      "sha256": "E6F8CE791B1E6AB5F1E258979EE5345184B6A2B8EA113D4A1C44C50F0FAD9EEA",
+      "yavg": 1.70334
+    },
+    {
+      "t": 34.5,
+      "feature": "text:Text Preset 9",
+      "clip": "mf_173",
+      "sha256": "7AABA370EB9EB8BBC8B8A11DCA94FBB903D3A696C0408CE1AAADE3A4C6C40707",
+      "yavg": 1.70025
+    },
+    {
+      "t": 34.7,
+      "feature": "text:Text Preset 10",
+      "clip": "mf_174",
+      "sha256": "EC96D989528490841BEE3238E253EBD309FBB4FE405AE9038C61C38D0C901BF7",
+      "yavg": 1.7542
+    },
+    {
+      "t": 34.9,
+      "feature": "text:Text Preset 11",
+      "clip": "mf_175",
+      "sha256": "6E24C07F3076554C547459590C41524452A316EA43B3C385BD23ED0AC5492F3C",
+      "yavg": 1.70022
+    },
+    {
+      "t": 35.1,
+      "feature": "text:Text Preset 12",
+      "clip": "mf_176",
+      "sha256": "78BBA9EE2AAE517F3A5FC1B7F011BF319CE1A9237078C058F2F7A8CF6E5C76A0",
+      "yavg": 1.73634
+    },
+    {
+      "t": 35.3,
+      "feature": "text:Text Preset 13",
+      "clip": "mf_177",
+      "sha256": "8A33B390734672C788F195286B2E13AAE9013A6EF94160586C8002DA7F60CD0F",
+      "yavg": 1.74197
+    },
+    {
+      "t": 35.5,
+      "feature": "text:Text Preset 14",
+      "clip": "mf_178",
+      "sha256": "7828AA23D8338C1865B22A70E74FD447535A74940A5AE9486A821789E146DE76",
+      "yavg": 1.74507
+    },
+    {
+      "t": 35.7,
+      "feature": "text:Text Preset 15",
+      "clip": "mf_179",
+      "sha256": "618A0E0E0F1B4C9514FB27532158519CB05B34FAB555BFA6816F287EFEF28494",
+      "yavg": 1.74605
+    },
+    {
+      "t": 35.9,
+      "feature": "text:Text Preset 16",
+      "clip": "mf_180",
+      "sha256": "15C03ED70ADFDB5FF798E7AF98AAC400ED0BC1DFB5E0FA851D85F555E5CF2DC9",
+      "yavg": 1.76334
+    },
+    {
+      "t": 36.1,
+      "feature": "text:Text Preset 17",
+      "clip": "mf_181",
+      "sha256": "9D1FAEFAB4C0E53ED75A68FB335F78AC1F4906586B20E35A6793B640D65B1212",
+      "yavg": 1.71236
+    },
+    {
+      "t": 36.3,
+      "feature": "subtitle:motion-caption-000",
+      "clip": "mf_182",
+      "sha256": "958C5ED045E3094ACCE57F85034818202A44A556587A540D5E4B985F4C1610E2",
+      "yavg": 1.1359
+    },
+    {
+      "t": 36.5,
+      "feature": "subtitle:motion-caption-001",
+      "clip": "mf_183",
+      "sha256": "5DC35D5516A0FF221B3EE6316705155DC2F456AC765C85E68BBE8D47D9DA9365",
+      "yavg": 1.10897
+    },
+    {
+      "t": 36.7,
+      "feature": "subtitle:motion-caption-002",
+      "clip": "mf_184",
+      "sha256": "A752F55266259EE39E9679C5CE22661460519990397199BC983C2A7A805165C3",
+      "yavg": 1.12852
+    },
+    {
+      "t": 36.9,
+      "feature": "subtitle:motion-caption-003",
+      "clip": "mf_185",
+      "sha256": "E56AD80E69E1D20C008EDD3E8B63BE02392263AE647AB6CB278E6B042FF74D8E",
+      "yavg": 1.13155
+    },
+    {
+      "t": 37.1,
+      "feature": "subtitle:motion-caption-004",
+      "clip": "mf_186",
+      "sha256": "9D7BA9B91C4754EF663B93DEBFCC2CDED4E5A9691CE1BBA3E6F08A34A89A043C",
+      "yavg": 1.13323
+    },
+    {
+      "t": 37.3,
+      "feature": "subtitle:motion-caption-005",
+      "clip": "mf_187",
+      "sha256": "92D554CD7CD1F64E2CE44B3AE6F2F73E1F3C0E89722E2FF81A37DAB976B16148",
+      "yavg": 1.13347
+    },
+    {
+      "t": 37.5,
+      "feature": "subtitle:motion-caption-006",
+      "clip": "mf_188",
+      "sha256": "824B6FC8A4485DD1D82FF27377A1B5C3D444169C0804027E65E3E8C978076968",
+      "yavg": 1.14292
+    },
+    {
+      "t": 37.7,
+      "feature": "subtitle:motion-caption-007",
+      "clip": "mf_189",
+      "sha256": "AD5E9E52255C4E697A75BD17512CC41E28B19E7A3E01DB5AA15EF7A8085D2F1E",
+      "yavg": 1.11751
+    },
+    {
+      "t": 37.9,
+      "feature": "subtitle:motion-caption-008",
+      "clip": "mf_190",
+      "sha256": "233D91B0F6B83DF62C9A75062A9A2355168E3D3A92A20C4EEFE0D5C471106CDA",
+      "yavg": 1.14468
+    },
+    {
+      "t": 38.1,
+      "feature": "subtitle:motion-caption-009",
+      "clip": "mf_191",
+      "sha256": "2ADB29951B184D9D81C4786D69D27755343997EFFA9754D2ECBAE49D3E6BEDFD",
+      "yavg": 1.14319
+    },
+    {
+      "t": 38.3,
+      "feature": "subtitle:motion-caption-010",
+      "clip": "mf_192",
+      "sha256": "BD3122E856B89A98C6436F054462E077B8FDAACE767EE1ABF3DB9701F4B76034",
+      "yavg": 1.10971
+    },
+    {
+      "t": 38.5,
+      "feature": "subtitle:motion-caption-011",
+      "clip": "mf_193",
+      "sha256": "F2880B08614D740FC92B308C19967ABA388C88F827CC7D5B7C9663EE7D3104B8",
+      "yavg": 1.08418
+    },
+    {
+      "t": 38.7,
+      "feature": "subtitle:motion-caption-012",
+      "clip": "mf_194",
+      "sha256": "38668E4B18F687AFE5376FD90003E85F3DB25A1DC8FCC43DAFDB3C9258F33C0E",
+      "yavg": 1.10203
+    },
+    {
+      "t": 38.9,
+      "feature": "subtitle:motion-caption-013",
+      "clip": "mf_195",
+      "sha256": "5E68F6BF9A1DE02F3FAC28D40347119EF0DC67E460CC358CAD14291E5F1108E2",
+      "yavg": 1.10575
+    },
+    {
+      "t": 39.1,
+      "feature": "subtitle:motion-caption-014",
+      "clip": "mf_196",
+      "sha256": "682B78095DFA1499DE40FF7D67C9BA2D8CE0C3F1A2E47F44A337C3427A620F21",
+      "yavg": 1.10638
+    },
+    {
+      "t": 39.3,
+      "feature": "subtitle:motion-caption-015",
+      "clip": "mf_197",
+      "sha256": "8C6028C73E9D6B7A39BFBBF58A4E982CC0F55ADA68D33DCA8B8C9093B81861FC",
+      "yavg": 1.10711
+    },
+    {
+      "t": 39.5,
+      "feature": "subtitle:motion-caption-016",
+      "clip": "mf_198",
+      "sha256": "200A400A8BF83733D8963826C5BD565C51F82B963BAF15F223056019079CB5AA",
+      "yavg": 1.11649
+    },
+    {
+      "t": 39.7,
+      "feature": "subtitle:motion-caption-017",
+      "clip": "mf_199",
+      "sha256": "D42A65471B79D5692B1DDBC94709E76366D22D23407D6D46DA96FF18EB678A0F",
+      "yavg": 1.09083
+    },
+    {
+      "t": 39.9,
+      "feature": "subtitle:motion-caption-018",
+      "clip": "mf_200",
+      "sha256": "E75128AE84F400CB2341824B7270645353361CCAA7C3A6A5BE281EBCC62FDD96",
+      "yavg": 1.11814
+    },
+    {
+      "t": 40.1,
+      "feature": "subtitle:motion-caption-019",
+      "clip": "mf_201",
+      "sha256": "0544CD6CCE9288C8C74294DA529531E5F9B39774A78C7F0C7CCC88B168A4D59E",
+      "yavg": 1.11667
+    },
+    {
+      "t": 40.3,
+      "feature": "subtitle:motion-caption-020",
+      "clip": "mf_202",
+      "sha256": "8875B9FABB7665ED7BA31C96E924BD943595D2F432AF9622ED3F35525CD3FA5D",
+      "yavg": 1.12821
+    },
+    {
+      "t": 40.5,
+      "feature": "subtitle:motion-caption-021",
+      "clip": "mf_203",
+      "sha256": "C02700B89D46A592F4F42BA054E21B1409EAA0026CD4C6BCCCDFC51EE0E257D9",
+      "yavg": 1.102
+    },
+    {
+      "t": 40.7,
+      "feature": "subtitle:motion-caption-022",
+      "clip": "mf_204",
+      "sha256": "F3EDA62768B001B577E0CC438FB140392266F3173738F434859B08C53FE72445",
+      "yavg": 1.1205
+    },
+    {
+      "t": 40.9,
+      "feature": "subtitle:motion-caption-026",
+      "clip": "mf_205",
+      "sha256": "5BDCE6578AF3720B616DE039A9BC28B6D2743B205356032F8F881A38025C8869",
+      "yavg": 1.13443
+    },
+    {
+      "t": 41.1,
+      "feature": "subtitle:motion-caption-027",
+      "clip": "mf_206",
+      "sha256": "2B77AD8B814D5B2D108596B05D7145F3C21D92F9B0E0DF1DE85960D0F2CF4311",
+      "yavg": 1.10862
+    },
+    {
+      "t": 41.3,
+      "feature": "subtitle:motion-caption-028",
+      "clip": "mf_207",
+      "sha256": "DFD41381B036FA549C0F1E4813D16CF72C2822CB1C25619AE4121FF9F429A30D",
+      "yavg": 1.13602
+    },
+    {
+      "t": 41.5,
+      "feature": "subtitle:motion-caption-029",
+      "clip": "mf_208",
+      "sha256": "927AC8E39ACABE9573852D4E67DD0F41CF21452185F50ADB7A372E80EBCB5C72",
+      "yavg": 1.13461
+    },
+    {
+      "t": 41.7,
+      "feature": "subtitle:motion-caption-030",
+      "clip": "mf_209",
+      "sha256": "9524324BA30AB9EDEB3FF689F7714BEFB7D902F1E19160D5A99456F57C37B50E",
+      "yavg": 1.1316
+    },
+    {
+      "t": 41.9,
+      "feature": "subtitle:motion-caption-031",
+      "clip": "mf_210",
+      "sha256": "AF118C655312E7FED3B99E2680FCCF65948E79289EE8AD4740204FC7459F251A",
+      "yavg": 1.10479
+    },
+    {
+      "t": 42.1,
+      "feature": "subtitle:motion-caption-032",
+      "clip": "mf_211",
+      "sha256": "2C485BE0F4366010F05BC012D8F715885C20EA70C818441F38BBB2CDFB309B37",
+      "yavg": 1.12334
+    },
+    {
+      "t": 42.3,
+      "feature": "subtitle:motion-caption-033",
+      "clip": "mf_212",
+      "sha256": "E5922D641F7EF9F4E167B5384BD86FE3BF0572E1B6C12C22DB2F93329E1244BF",
+      "yavg": 1.12593
+    },
+    {
+      "t": 42.5,
+      "feature": "subtitle:motion-caption-034",
+      "clip": "mf_213",
+      "sha256": "9877B90B1A24F5620A29561D37680E1FF117B9647221EDC77ABBEA86494A90EF",
+      "yavg": 1.12742
+    },
+    {
+      "t": 42.7,
+      "feature": "subtitle:motion-caption-035",
+      "clip": "mf_214",
+      "sha256": "9713940EBD73AF3DA3093EAF2ACB4A97730644E3D6C71934F6F97A868623ADC0",
+      "yavg": 1.12869
+    },
+    {
+      "t": 42.9,
+      "feature": "subtitle:motion-caption-036",
+      "clip": "mf_215",
+      "sha256": "9B3B06C32BA6E7617C36DD182315201CFB1DA112B3217788699251225432666B",
+      "yavg": 1.13707
+    },
+    {
+      "t": 43.1,
+      "feature": "subtitle:motion-caption-037",
+      "clip": "mf_216",
+      "sha256": "8E6AC69D180E34B9200407EDF5677A7EEDDFBA835CAD9A659B97AE6E58A81A78",
+      "yavg": 1.11076
+    },
+    {
+      "t": 43.3,
+      "feature": "subtitle:motion-caption-038",
+      "clip": "mf_217",
+      "sha256": "0E81A798C06B20EECAA0D4AEADBD2F58BD388019879C5560D4AB06BE60B9D331",
+      "yavg": 1.13934
+    },
+    {
+      "t": 43.5,
+      "feature": "subtitle:motion-caption-039",
+      "clip": "mf_218",
+      "sha256": "038199640B87CC09A9D0EF16A11E55AE2CD1F85E9B8DA0BEF9978366113629E4",
+      "yavg": 1.13798
+    },
+    {
+      "t": 43.7,
+      "feature": "subtitle:motion-caption-040",
+      "clip": "mf_219",
+      "sha256": "CBD60E1DBC712CB3236FFF297FB07857C3962030E35036FA214320710058A2DF",
+      "yavg": 1.13326
+    },
+    {
+      "t": 43.9,
+      "feature": "subtitle:motion-caption-041",
+      "clip": "mf_220",
+      "sha256": "5AF27FE4C147A6383F621CB34150C07658272701C305BC50E8D4CFD7D555185C",
+      "yavg": 1.10678
+    },
+    {
+      "t": 44.1,
+      "feature": "subtitle:motion-caption-042",
+      "clip": "mf_221",
+      "sha256": "EFD7C235D57B1E9760CAC193518EA6E7D5F715D6D94B8E1BF188EE8836D5FD67",
+      "yavg": 1.12549
+    },
+    {
+      "t": 44.3,
+      "feature": "subtitle:motion-caption-043",
+      "clip": "mf_222",
+      "sha256": "16515B6F367A0FDD11C9B826D743E0505814F85783FEB8C7C25E45C0BC4585A5",
+      "yavg": 1.12845
+    },
+    {
+      "t": 44.5,
+      "feature": "subtitle:motion-caption-044",
+      "clip": "mf_223",
+      "sha256": "14E25F3F7B673DEA9D31F5DD41B4F383C90A751CC22E2896B8EBECEDFF4AF5B9",
+      "yavg": 1.1298
+    },
+    {
+      "t": 44.7,
+      "feature": "subtitle:motion-caption-045",
+      "clip": "mf_224",
+      "sha256": "2DAC57B5249E7B071CFA559A420288A50F022255503EBC59457F5434335E3AD1",
+      "yavg": 1.1304
+    },
+    {
+      "t": 44.9,
+      "feature": "subtitle:motion-caption-046",
+      "clip": "mf_225",
+      "sha256": "9973F5CC0E094276CD030E6B66F142351B96D6A472E9520FAD556149877E08F6",
+      "yavg": 1.13962
+    },
+    {
+      "t": 45.1,
+      "feature": "subtitle:motion-caption-047",
+      "clip": "mf_226",
+      "sha256": "92B3A5D28578E55575D4932EA5C17FBA74767A45B2A305AE0E6AA65FC9B0B231",
+      "yavg": 1.11303
+    },
+    {
+      "t": 45.3,
+      "feature": "subtitle:motion-caption-048",
+      "clip": "mf_227",
+      "sha256": "C25A1760968611C3B3AE3BDCEFC833A57796EC2ACB1D6FEE2E9F197EF0E079F9",
+      "yavg": 1.1411
+    },
+    {
+      "t": 45.5,
+      "feature": "subtitle:motion-caption-049",
+      "clip": "mf_228",
+      "sha256": "A4DEA08D2695E161C88AAF254E0EB99B422ACD6B94BCB44E3D7770B9DA7C8364",
+      "yavg": 1.13952
+    },
+    {
+      "t": 45.7,
+      "feature": "subtitle:motion-caption-050",
+      "clip": "mf_229",
+      "sha256": "B4CB0BBEE9B37F8DBCAE831B3108F43DFA19374768C32D98A5317223B6435043",
+      "yavg": 1.13342
+    },
+    {
+      "t": 45.9,
+      "feature": "subtitle:motion-caption-051",
+      "clip": "mf_230",
+      "sha256": "C14ABD6FAB17D336153A944EA322215EB8A4391FC14E2547B5ACB428B3566CBB",
+      "yavg": 1.10692
+    },
+    {
+      "t": 46.1,
+      "feature": "subtitle:motion-caption-052",
+      "clip": "mf_231",
+      "sha256": "6F991AAD99645324D11C9245757226A62A88102502FE7FE51D4FBD3B137D4CAB",
+      "yavg": 1.12507
+    },
+    {
+      "t": 46.3,
+      "feature": "subtitle:motion-caption-053",
+      "clip": "mf_232",
+      "sha256": "E011BC8EA11C0B4E77A9B28C7FBF645C008A0F1EC395C4C04150A973979851AD",
+      "yavg": 1.1281
+    },
+    {
+      "t": 46.5,
+      "feature": "subtitle:motion-caption-054",
+      "clip": "mf_233",
+      "sha256": "7B364AD1C640923D5B21D437F288CDA67E5D68F6AE9A0653EE05E85651B3A965",
+      "yavg": 1.12984
+    },
+    {
+      "t": 46.7,
+      "feature": "subtitle:motion-caption-055",
+      "clip": "mf_234",
+      "sha256": "2F45838A55AC1391BDFB91B6598ABD39B02F05C28F0630135BE35D08C752DB7E",
+      "yavg": 1.13006
+    },
+    {
+      "t": 46.9,
+      "feature": "subtitle:motion-caption-056",
+      "clip": "mf_235",
+      "sha256": "9B1C4662F1E00C2D9B75EF95FAC52476CC89BF573042EE53333E9D1FD02D6136",
+      "yavg": 1.13917
+    },
+    {
+      "t": 47.1,
+      "feature": "subtitle:motion-caption-057",
+      "clip": "mf_236",
+      "sha256": "C57B5E51F8C9181C51FA40B0AC74C8FD0D5340881813576D8A7A08CF6A0E89E0",
+      "yavg": 1.1135
+    },
+    {
+      "t": 47.3,
+      "feature": "subtitle:motion-caption-058",
+      "clip": "mf_237",
+      "sha256": "0B5E8D4A9EFF71BD1E1CF6FAA5525F361952F1FEB86E16B84E6F8DE0C7A297F7",
+      "yavg": 1.14081
+    },
+    {
+      "t": 47.5,
+      "feature": "subtitle:motion-caption-059",
+      "clip": "mf_238",
+      "sha256": "B4B141602061B58635506F93AAA2D5BDA7DA5D05E41BAEE05938DAEAC53DD07A",
+      "yavg": 1.13939
+    },
+    {
+      "t": 47.7,
+      "feature": "subtitle:motion-caption-060",
+      "clip": "mf_239",
+      "sha256": "91FA6552A7332237754B65FDB2844E178484AB334016AC7647E42F4CDC4456AB",
+      "yavg": 1.14221
+    },
+    {
+      "t": 47.9,
+      "feature": "subtitle:motion-caption-061",
+      "clip": "mf_240",
+      "sha256": "987104DCDADF3D949EE81E9E391E66151D7110EDC32577AF90B55C2711718D48",
+      "yavg": 1.11595
+    },
+    {
+      "t": 48.1,
+      "feature": "subtitle:motion-caption-062",
+      "clip": "mf_241",
+      "sha256": "56FA47A9B2FA07271A3A3EDB64E27399AE550AB957A5D7FA372E82E2D6CF93BA",
+      "yavg": 1.13443
+    },
+    {
+      "t": 48.3,
+      "feature": "subtitle:motion-caption-063",
+      "clip": "mf_242",
+      "sha256": "BA1BC00EE73AF122253294D093CD3AB4C0C1E07F0F10E692D915EA14C85E1772",
+      "yavg": 1.13794
+    },
+    {
+      "t": 48.5,
+      "feature": "subtitle:motion-caption-064",
+      "clip": "mf_243",
+      "sha256": "829E3ACB19A18C854BCDE568B9533592B74C38824C6B66EBC5202FDAB9C0D10F",
+      "yavg": 1.13867
+    },
+    {
+      "t": 48.7,
+      "feature": "subtitle:motion-caption-065",
+      "clip": "mf_244",
+      "sha256": "0BB278C920B6A86EDF468E205CB6335FC26C82C33B98D22EA1F6DEFAD73A4E74",
+      "yavg": 1.13913
+    },
+    {
+      "t": 48.9,
+      "feature": "subtitle:motion-caption-066",
+      "clip": "mf_245",
+      "sha256": "54900C4560016D158F89E06C0B457077183EF4A2650B0DCC311CA69D4BCB6B9A",
+      "yavg": 1.14806
+    },
+    {
+      "t": 49.1,
+      "feature": "subtitle:motion-caption-067",
+      "clip": "mf_246",
+      "sha256": "288079EA3AF41FD113C1E9166C88EE8F6FF54966E3F3A98845925043A5CBEE5E",
+      "yavg": 1.12245
+    },
+    {
+      "t": 49.3,
+      "feature": "subtitle:motion-caption-068",
+      "clip": "mf_247",
+      "sha256": "367CA2BED1622092F1AA76013068F563AC49DFEFA9CF7E8B43153773A5FC5B37",
+      "yavg": 1.15049
+    },
+    {
+      "t": 49.5,
+      "feature": "subtitle:motion-caption-069",
+      "clip": "mf_248",
+      "sha256": "A4D582E4FFB62E57771E16F8109131052FBBD093CE4A7257F836F98D390D4D9C",
+      "yavg": 1.1484
+    },
+    {
+      "t": 49.7,
+      "feature": "subtitle:motion-caption-070",
+      "clip": "mf_249",
+      "sha256": "F02D7219EDAAF89783D3F48CA2ADEC84B6F9C4D1C4C0BEA9007801607A2C478F",
+      "yavg": 1.11559
+    },
+    {
+      "t": 49.9,
+      "feature": "subtitle:motion-caption-071",
+      "clip": "mf_250",
+      "sha256": "05E13D2DB7F401EEDBACA231285187B02EA23174CFC0D8E44903E9A57EE43790",
+      "yavg": 1.09126
+    },
+    {
+      "t": 50.1,
+      "feature": "subtitle:motion-caption-072",
+      "clip": "mf_251",
+      "sha256": "25A7397FF060BD4261EAD603B8B275444A703793E9027A0BDB724F948AD61777",
+      "yavg": 1.10852
+    },
+    {
+      "t": 50.3,
+      "feature": "subtitle:motion-caption-073",
+      "clip": "mf_252",
+      "sha256": "6785FF60A8BD8DE4FADD9EC0A200F910C0B661890AD14D05835E930D8C186984",
+      "yavg": 1.11134
+    },
+    {
+      "t": 50.5,
+      "feature": "subtitle:motion-caption-074",
+      "clip": "mf_253",
+      "sha256": "21B893E2312BDC2771E2F44C1E19A125F335EEB68A512EC943213A6B4B0D56A1",
+      "yavg": 1.11313
+    },
+    {
+      "t": 50.7,
+      "feature": "subtitle:motion-caption-075",
+      "clip": "mf_254",
+      "sha256": "B01BD4C9FA5189141508C78640D0D593446D916458ADC1DD57F0C82EC64697F7",
+      "yavg": 1.1146
+    },
+    {
+      "t": 50.9,
+      "feature": "subtitle:motion-caption-076",
+      "clip": "mf_255",
+      "sha256": "6AB154D29D28704CE5675BCC692304EE5DFA54E46B7FB52218D6BDD23125C133",
+      "yavg": 1.12349
+    },
+    {
+      "t": 51.1,
+      "feature": "subtitle:motion-caption-077",
+      "clip": "mf_256",
+      "sha256": "DF9DF557F73A5EC7BC8C4536DC456592F8F5E2044CDDB5BCC7B214D16141A9D4",
+      "yavg": 1.09779
+    },
+    {
+      "t": 51.3,
+      "feature": "subtitle:motion-caption-078",
+      "clip": "mf_257",
+      "sha256": "D1A751DE176EC55412125545D36FF8AEC5134069673466946569A6D0006CA907",
+      "yavg": 1.12508
+    },
+    {
+      "t": 51.5,
+      "feature": "subtitle:motion-caption-079",
+      "clip": "mf_258",
+      "sha256": "7DF9397810ED8E1A88FE12046895010AE6DA3919730605E37A164707EC054358",
+      "yavg": 1.12289
+    },
+    {
+      "t": 51.7,
+      "feature": "subtitle:motion-caption-080",
+      "clip": "mf_259",
+      "sha256": "A8389AFE1E35D1E3A0322CEF4CEB1D9EE01E61B2C866BFD277F053EBD760987C",
+      "yavg": 1.14404
+    },
+    {
+      "t": 51.9,
+      "feature": "subtitle:motion-caption-081",
+      "clip": "mf_260",
+      "sha256": "C4784F65E7156526D63694737884B25D6CB09F4631AA28EBBFECADD4167943A2",
+      "yavg": 1.11828
+    },
+    {
+      "t": 52.1,
+      "feature": "subtitle:motion-caption-082",
+      "clip": "mf_261",
+      "sha256": "B55B2BA89E3E48F7CDFF0B4D0657FCF149C3AE99E01878798659A93A2F0845BB",
+      "yavg": 1.13647
+    },
+    {
+      "t": 52.3,
+      "feature": "subtitle:motion-caption-083",
+      "clip": "mf_262",
+      "sha256": "41F9B08DFC2015063FA64E8766D85C009B7F95589AF305964C11503997050E98",
+      "yavg": 1.13916
+    },
+    {
+      "t": 52.5,
+      "feature": "subtitle:motion-caption-084",
+      "clip": "mf_263",
+      "sha256": "E9D124EE89BD4736DBFCE2672E8DEE3AC87951E97942D4F14B8973EE887E013E",
+      "yavg": 1.14097
+    },
+    {
+      "t": 52.7,
+      "feature": "subtitle:motion-caption-085",
+      "clip": "mf_264",
+      "sha256": "61976D8DC2E7801E150E57B61E099CC553F7F59028BE0808D702CABDD5879753",
+      "yavg": 1.1407
+    },
+    {
+      "t": 52.9,
+      "feature": "subtitle:motion-caption-086",
+      "clip": "mf_265",
+      "sha256": "A193C998C67023E2EE8F82DD9EB6C489348C3D0AFF74093D7FF5ECE545D6A0AC",
+      "yavg": 1.14997
+    },
+    {
+      "t": 53.1,
+      "feature": "subtitle:motion-caption-087",
+      "clip": "mf_266",
+      "sha256": "3545D6447DB853213105AEE8CE60238FF4DE8698E3D9CBED0A664300C253D191",
+      "yavg": 1.12424
+    },
+    {
+      "t": 53.3,
+      "feature": "subtitle:motion-caption-088",
+      "clip": "mf_267",
+      "sha256": "79F5C8C28F6AF336E48366AD9A8E8D551CB624F248DB348642323DD4ADE39981",
+      "yavg": 1.15164
+    },
+    {
+      "t": 53.5,
+      "feature": "subtitle:motion-caption-089",
+      "clip": "mf_268",
+      "sha256": "B55DB184FB2421C0B0B90A328B9B3FFB6E1E96F6BCEEF21E377D9790648A9052",
+      "yavg": 1.15027
+    },
+    {
+      "t": 53.7,
+      "feature": "subtitle:motion-caption-090",
+      "clip": "mf_269",
+      "sha256": "929E63E9FAF2AE34DA672038F1B6A009385DA38C961DDAF5F65A7A6D629DADD0",
+      "yavg": 1.14232
+    },
+    {
+      "t": 53.9,
+      "feature": "subtitle:motion-caption-091",
+      "clip": "mf_270",
+      "sha256": "F7916B62136F8FC1A42CC916DD0E36EA488EC1E544EAED5339E5F6D84F1D27DF",
+      "yavg": 1.11613
+    },
+    {
+      "t": 54.1,
+      "feature": "subtitle:motion-caption-092",
+      "clip": "mf_271",
+      "sha256": "87709EEF4A485CECC85C715923B11BB8FA500D5E404C80DE3708F5DA5A559B9B",
+      "yavg": 1.13452
+    },
+    {
+      "t": 54.3,
+      "feature": "subtitle:motion-caption-093",
+      "clip": "mf_272",
+      "sha256": "F3DC96E65EEFF03109052ECE7E557A3E911FEECBDA5ACD070DE6B6FC1F9DC353",
+      "yavg": 1.13749
+    },
+    {
+      "t": 54.5,
+      "feature": "subtitle:motion-caption-094",
+      "clip": "mf_273",
+      "sha256": "1B0ED7463577F3D89FBD0B9850A6DEAAF64D52BBC93D085092347B2F311EA24D",
+      "yavg": 1.13888
+    },
+    {
+      "t": 54.7,
+      "feature": "subtitle:motion-caption-095",
+      "clip": "mf_274",
+      "sha256": "158D8AB4948EC23AD76063B0007A484E2098DEC0A2A76196EB1E947018717ACB",
+      "yavg": 1.13936
+    },
+    {
+      "t": 54.9,
+      "feature": "subtitle:motion-caption-096",
+      "clip": "mf_275",
+      "sha256": "B3CBDA0B0F901F051C8645E365E9ECB81A1E5A9E44D16CD30AC642A884991E29",
+      "yavg": 1.14921
+    },
+    {
+      "t": 55.1,
+      "feature": "subtitle:motion-caption-097",
+      "clip": "mf_276",
+      "sha256": "01740EBA24FA250D9757E54BBE04AC0A5C5A3B39DE8C1E8ACE1B5EED276417CB",
+      "yavg": 1.12259
+    },
+    {
+      "t": 55.3,
+      "feature": "subtitle:motion-caption-098",
+      "clip": "mf_277",
+      "sha256": "1B6F736B2FBB66200FD10ACB1653CC971C37D940231193314F59A22B09D31408",
+      "yavg": 1.14994
+    },
+    {
+      "t": 55.5,
+      "feature": "subtitle:motion-caption-099",
+      "clip": "mf_278",
+      "sha256": "45F25F0F851F23AE261060170091265096A2DC8CA1BA8CA01FC5D9E16D8262A1",
+      "yavg": 1.14848
+    },
+    {
+      "t": 55.7,
+      "feature": "subtitle:motion-caption-100",
+      "clip": "mf_279",
+      "sha256": "8801FE20A53D62A5E511FBF40486FA925CB22C278CFEEA65E09DF06E5B3F2A17",
+      "yavg": 1.11068
+    },
+    {
+      "t": 55.9,
+      "feature": "subtitle:motion-caption-101",
+      "clip": "mf_280",
+      "sha256": "B2333D9C4A01EB2CEEBB6C5FD0FE025EC82CB7B28F4D19E1E2B9CF0FD8617ADA",
+      "yavg": 1.08433
+    },
+    {
+      "t": 56.1,
+      "feature": "subtitle:motion-caption-102",
+      "clip": "mf_281",
+      "sha256": "B2BC35EC6C2B812317A986F699610161A8A8A214739A7A3BCAD899AC4CF0ABA0",
+      "yavg": 1.10118
+    },
+    {
+      "t": 56.3,
+      "feature": "subtitle:motion-caption-103",
+      "clip": "mf_282",
+      "sha256": "6476A267C82842821A773E39CEC39ACC16C1B7F64494D54EF17B12E7A47E4EEC",
+      "yavg": 1.1041
+    },
+    {
+      "t": 56.5,
+      "feature": "subtitle:motion-caption-104",
+      "clip": "mf_283",
+      "sha256": "87EB1621D819E41D2C2E362540369DD71CB34B1E1BBF2CCA8A0EF76FE1A66978",
+      "yavg": 1.10705
+    },
+    {
+      "t": 56.7,
+      "feature": "subtitle:motion-caption-105",
+      "clip": "mf_284",
+      "sha256": "074190236C3482508CA95B52868B8E48A69CFD5BCC7B7A232DEC8DCD4CF5292D",
+      "yavg": 1.10758
+    },
+    {
+      "t": 56.9,
+      "feature": "subtitle:motion-caption-106",
+      "clip": "mf_285",
+      "sha256": "BC92DB57131CD04358A6D7BAD8F66D1250C95ACC0FCAC2655BC4884DC3078DC2",
+      "yavg": 1.11698
+    },
+    {
+      "t": 57.1,
+      "feature": "subtitle:motion-caption-107",
+      "clip": "mf_286",
+      "sha256": "B29A8A06FC2AFBEBE454984AA7AFE5FFB8C20C359A14492BD89D95B2281B22C7",
+      "yavg": 1.09042
+    },
+    {
+      "t": 57.3,
+      "feature": "subtitle:motion-caption-108",
+      "clip": "mf_287",
+      "sha256": "D74C45AE223271A0C0B945513847597944A80DB5B109088B4490B7159C49FEF8",
+      "yavg": 1.11853
+    },
+    {
+      "t": 57.5,
+      "feature": "subtitle:motion-caption-109",
+      "clip": "mf_288",
+      "sha256": "E07745DFB054878BDB62AFB268C76820302405FE7D87CA5D944ECF3A6CA8C1EF",
+      "yavg": 1.11688
+    },
+    {
+      "t": 57.7,
+      "feature": "subtitle:motion-caption-110",
+      "clip": "mf_289",
+      "sha256": "44D324F2258A9BE6FF002B8C2C06E4CA06ACBF6BBAD50126E46A9A8AD3BF126C",
+      "yavg": 1.08495
+    },
+    {
+      "t": 57.9,
+      "feature": "subtitle:motion-caption-111",
+      "clip": "mf_290",
+      "sha256": "8B619CBBD5189A3DA6A141F7D7C6C917C2011891AF03E5FF59B75C245BB82C25",
+      "yavg": 1.05816
+    },
+    {
+      "t": 58.1,
+      "feature": "subtitle:motion-caption-112",
+      "clip": "mf_291",
+      "sha256": "630F0ECDEBD18EF21DD46EF1D08265FA0838E7E662C8BDD0F4643BEFA7C2A9B8",
+      "yavg": 1.07595
+    },
+    {
+      "t": 58.3,
+      "feature": "subtitle:motion-caption-113",
+      "clip": "mf_292",
+      "sha256": "5229AD119B78A177C18A9EA2D993CF9F65B89FCA77E9DE9415BB40F5E1ED6032",
+      "yavg": 1.07874
+    },
+    {
+      "t": 58.5,
+      "feature": "subtitle:motion-caption-114",
+      "clip": "mf_293",
+      "sha256": "CE3266663BB0DACDB5EB3C294EA4BADB475EF8083962D7A44B13FE72C6E98895",
+      "yavg": 1.08084
+    },
+    {
+      "t": 58.7,
+      "feature": "subtitle:motion-caption-115",
+      "clip": "mf_294",
+      "sha256": "CDBE3F73046FD3BAA462B58BBCD812CD3C70525FDD18758C9DA176CA5F2A2EDD",
+      "yavg": 1.08107
+    },
+    {
+      "t": 58.9,
+      "feature": "subtitle:motion-caption-116",
+      "clip": "mf_295",
+      "sha256": "433CC605C53F5E535D9323B9A401DAD7085229077045C0E942A9D4D5EBBA7A86",
+      "yavg": 1.09021
+    },
+    {
+      "t": 59.1,
+      "feature": "subtitle:motion-caption-117",
+      "clip": "mf_296",
+      "sha256": "EBEE8469C11D612BA1036A6062DA2F4E5A051F8BE8FB0EA2734F377274D841DE",
+      "yavg": 1.0649
+    },
+    {
+      "t": 59.3,
+      "feature": "subtitle:motion-caption-118",
+      "clip": "mf_297",
+      "sha256": "0AF6BA323360DCD754D70396EEC9B9516EE0CBA647E567991AC691FAEA753DF3",
+      "yavg": 1.09209
+    },
+    {
+      "t": 59.5,
+      "feature": "subtitle:motion-caption-119",
+      "clip": "mf_298",
+      "sha256": "3A64A50592EEE1F1EE8A80A1F264A01EE115DE1FF983B3F7BA7BC1A247BAD4DB",
+      "yavg": 1.09053
+    },
+    {
+      "t": 59.7,
+      "feature": "subtitle:motion-caption-120",
+      "clip": "mf_299",
+      "sha256": "E31E2E8242D73D4BA34ECEBB8F36EB9A95F29F883593B3519327EC89601A61F4",
+      "yavg": 1.10219
+    },
+    {
+      "t": 59.9,
+      "feature": "subtitle:motion-caption-121",
+      "clip": "mf_300",
+      "sha256": "6A632901282658AD36EF9B6514D54A471A7A2173CFF9D535C497450DA4E256C0",
+      "yavg": 1.07658
+    },
+    {
+      "t": 60.1,
+      "feature": "subtitle:motion-caption-122",
+      "clip": "mf_301",
+      "sha256": "FDB124F0C2FA58B6678DD0502DFDCD393B55A3E93917124364F5AA990E09ECF9",
+      "yavg": 1.09457
+    },
+    {
+      "t": 60.3,
+      "feature": "subtitle:motion-caption-123",
+      "clip": "mf_302",
+      "sha256": "DBE9EB8DB0CB25C75CE3B8107D15E75BBED163C1774694A58020B9CCE02D84F3",
+      "yavg": 1.09751
+    },
+    {
+      "t": 60.5,
+      "feature": "subtitle:motion-caption-124",
+      "clip": "mf_303",
+      "sha256": "459C58C22D16B7AD1E92D2FA71680272D16AAF8B44F389449788B96E10D1B667",
+      "yavg": 1.09912
+    },
+    {
+      "t": 60.7,
+      "feature": "subtitle:motion-caption-125",
+      "clip": "mf_304",
+      "sha256": "666DDDDBB39685BD9505363CB7DD645FC7DD8952C1971F31D7F7F892DFF1DA44",
+      "yavg": 1.09932
+    },
+    {
+      "t": 60.9,
+      "feature": "subtitle:motion-caption-126",
+      "clip": "mf_305",
+      "sha256": "59F7F736D3682092CFEF434581835919C1A9C0588EED809FFAE801E3CE2517AC",
+      "yavg": 1.10847
+    },
+    {
+      "t": 61.1,
+      "feature": "subtitle:motion-caption-127",
+      "clip": "mf_306",
+      "sha256": "9C433918C06EE23D4B5A8CE4AD31844D8006BED2CAA34CA3976A90C160EF2807",
+      "yavg": 1.08288
+    },
+    {
+      "t": 61.3,
+      "feature": "subtitle:motion-caption-128",
+      "clip": "mf_307",
+      "sha256": "31BFB491F99A9425D0EBBC798E50D3C4D054F9DB042D11C88F7BA867457A8D15",
+      "yavg": 1.11008
+    },
+    {
+      "t": 61.5,
+      "feature": "subtitle:motion-caption-129",
+      "clip": "mf_308",
+      "sha256": "FBD60CE2DCAE0C3D6D4E7F0904B63F9A540D24C639F758F8DD751F2D9F09A64E",
+      "yavg": 1.10949
+    },
+    {
+      "t": 61.7,
+      "feature": "subtitle:motion-caption-130",
+      "clip": "mf_309",
+      "sha256": "8D6D556424138A0906AE2B1FD1BC245BA9E32203477B9D6C3D3C51D28E918EB6",
+      "yavg": 1.10488
+    },
+    {
+      "t": 61.9,
+      "feature": "subtitle:motion-caption-131",
+      "clip": "mf_310",
+      "sha256": "2FAE165A932A01192882DAF6438B152890D6AFAA0D07A13465D75D1130E35A7C",
+      "yavg": 1.0793
+    },
+    {
+      "t": 62.1,
+      "feature": "subtitle:motion-caption-132",
+      "clip": "mf_311",
+      "sha256": "DF92515C6F19753BEFBFBC8A75BD2F88929D896971BA84E4B5D0DB76A18621FA",
+      "yavg": 1.09732
+    },
+    {
+      "t": 62.3,
+      "feature": "subtitle:motion-caption-133",
+      "clip": "mf_312",
+      "sha256": "03D3896DE58ED5250895CAA8029AA58FBA6E90DE06A4E7F3083213716D70DE5F",
+      "yavg": 1.09985
+    },
+    {
+      "t": 62.5,
+      "feature": "subtitle:motion-caption-134",
+      "clip": "mf_313",
+      "sha256": "D014A212FCD608394402885168BCA931E47AE5F896C0A18AFBE7FE7516519B0B",
+      "yavg": 1.10169
+    },
+    {
+      "t": 62.7,
+      "feature": "subtitle:motion-caption-135",
+      "clip": "mf_314",
+      "sha256": "CBBEBC0D591D575985589F2D18B05095F60C6FC441C9CF9B80543688BD7C72B0",
+      "yavg": 1.10116
+    },
+    {
+      "t": 62.9,
+      "feature": "subtitle:motion-caption-136",
+      "clip": "mf_315",
+      "sha256": "F9CCDD16979AFBE6D491DCA275DB67D5A69B5AB12A8E523A667C11E4E915C158",
+      "yavg": 1.11025
+    },
+    {
+      "t": 63.1,
+      "feature": "subtitle:motion-caption-137",
+      "clip": "mf_316",
+      "sha256": "F5099D395489FDA6FF77041F7B88DE194C825887688B68D7A2C1E51FC707B574",
+      "yavg": 1.08617
+    },
+    {
+      "t": 63.3,
+      "feature": "subtitle:motion-caption-138",
+      "clip": "mf_317",
+      "sha256": "FC9D42A6B70AE1F526C37B81C33AE1440CC864A90AAB16D469FEBBFDDEC74953",
+      "yavg": 1.11363
+    },
+    {
+      "t": 63.5,
+      "feature": "subtitle:motion-caption-139",
+      "clip": "mf_318",
+      "sha256": "BD2FD096EFBFAF20A1A845D78CEBA3415C650878E35F61482073B6801A530CAB",
+      "yavg": 1.11226
+    },
+    {
+      "t": 63.7,
+      "feature": "subtitle:motion-caption-140",
+      "clip": "mf_319",
+      "sha256": "B5D3EA0C02801180DC198395FCCC1B053CE2F27C99B7B3F67660072D0B53941A",
+      "yavg": 1.10649
+    },
+    {
+      "t": 63.9,
+      "feature": "subtitle:motion-caption-141",
+      "clip": "mf_320",
+      "sha256": "40571CBFD78D7598D25F7E98EBE12484B78F8A5A449EADCCB18087FE611B3DBD",
+      "yavg": 1.08085
+    },
+    {
+      "t": 64.1,
+      "feature": "subtitle:motion-caption-142",
+      "clip": "mf_321",
+      "sha256": "65F07B1B47C224DF6B7CA593C0110C72F0C5381D042B4E458FA2BAD513BB58A9",
+      "yavg": 1.09965
+    },
+    {
+      "t": 64.3,
+      "feature": "subtitle:motion-caption-143",
+      "clip": "mf_322",
+      "sha256": "9B0857A022DF94C81E1C5CDE541C523CB9D9ADED824F1BAAF7F84075BEA68A2C",
+      "yavg": 1.10249
+    },
+    {
+      "t": 64.5,
+      "feature": "subtitle:motion-caption-144",
+      "clip": "mf_323",
+      "sha256": "FAA870424BD72C7CDB58C7798799B32FD6E3245EADEBC9B69E92D3B6BD3540D0",
+      "yavg": 1.10328
+    },
+    {
+      "t": 64.7,
+      "feature": "subtitle:motion-caption-145",
+      "clip": "mf_324",
+      "sha256": "9153CC1F8DD4059055D4030847FC90CD0A2560EF497CB58EF901A94FC2A35B24",
+      "yavg": 1.10367
+    },
+    {
+      "t": 64.9,
+      "feature": "subtitle:motion-caption-146",
+      "clip": "mf_325",
+      "sha256": "A64184BFAB645639A2A7671C7E83AD78362614DA954C49D2C442A8D5D945D063",
+      "yavg": 1.11273
+    },
+    {
+      "t": 65.1,
+      "feature": "subtitle:motion-caption-147",
+      "clip": "mf_326",
+      "sha256": "DBAE0D1CCFCD834C538AECAEF469E54C0835F4DD718EC00C6188A0605F5041BD",
+      "yavg": 1.08689
+    },
+    {
+      "t": 65.3,
+      "feature": "subtitle:motion-caption-148",
+      "clip": "mf_327",
+      "sha256": "23C6C3EEE1BF32509734FBF60571821CBE3E7AE65734A87B6248FD947C51FC74",
+      "yavg": 1.11439
+    },
+    {
+      "t": 65.5,
+      "feature": "subtitle:motion-caption-149",
+      "clip": "mf_328",
+      "sha256": "0035D0AF5D0BBA95586F9882A63D304DB4858E9B763D3A4654F2355CB9E1A378",
+      "yavg": 1.11293
+    },
+    {
+      "t": 65.7,
+      "feature": "subtitle:motion-caption-150",
+      "clip": "mf_329",
+      "sha256": "C80E59F6FCAA5764BC242585926EB41252A0299C97EE04040AE500EC3DEE7AAE",
+      "yavg": 1.10709
+    },
+    {
+      "t": 65.9,
+      "feature": "subtitle:motion-caption-151",
+      "clip": "mf_330",
+      "sha256": "2D29FBEF5D8FBAA7406409689BAB60898C7273A968638898EFE8A302EE30471A",
+      "yavg": 1.08159
+    },
+    {
+      "t": 66.1,
+      "feature": "subtitle:motion-caption-152",
+      "clip": "mf_331",
+      "sha256": "E3873F5E3FEC58067E0C35057AEF13CAC1064CBB63E6E42293890D76E19EA08B",
+      "yavg": 1.09931
+    },
+    {
+      "t": 66.3,
+      "feature": "subtitle:motion-caption-153",
+      "clip": "mf_332",
+      "sha256": "4B9DD0568AF2D87E7EC572BB7FD35642591F1D416CE16D6D3BF83DD9B7B60C9E",
+      "yavg": 1.10209
+    },
+    {
+      "t": 66.5,
+      "feature": "subtitle:motion-caption-154",
+      "clip": "mf_333",
+      "sha256": "B006057A8D3B7166503784E5CFA3488EEA63CB67DB787F1938E17AD641A60319",
+      "yavg": 1.10381
+    },
+    {
+      "t": 66.7,
+      "feature": "subtitle:motion-caption-155",
+      "clip": "mf_334",
+      "sha256": "0D257A595362C75D56939FCFF2B261FD1170F23D0F3EB6978E3EA959790A9091",
+      "yavg": 1.10436
+    },
+    {
+      "t": 66.9,
+      "feature": "subtitle:motion-caption-156",
+      "clip": "mf_335",
+      "sha256": "7B5DAC15AB1965CF1D70C88D054FEECAEDFCF0345357A7ABD65287BD9D2B773C",
+      "yavg": 1.1131
+    },
+    {
+      "t": 67.1,
+      "feature": "subtitle:motion-caption-157",
+      "clip": "mf_336",
+      "sha256": "8EB5B1A46D99ED6B151E908020A568E470AF03AD975DF2DA714492DA691848D6",
+      "yavg": 1.08768
+    },
+    {
+      "t": 67.3,
+      "feature": "subtitle:motion-caption-158",
+      "clip": "mf_337",
+      "sha256": "F6D69FBEBF99356D2CDD14BDB55421466B9FFC57B0F9BAFFE337D003C1686757",
+      "yavg": 1.11472
+    },
+    {
+      "t": 67.5,
+      "feature": "subtitle:motion-caption-159",
+      "clip": "mf_338",
+      "sha256": "BE14609337E84EDD0A4716F9CD07D5236F441DDB1ED282F503009918A3646F0C",
+      "yavg": 1.11329
+    },
+    {
+      "t": 67.7,
+      "feature": "subtitle:motion-caption-160",
+      "clip": "mf_339",
+      "sha256": "71857CEDD5E74B37B9FD0BCFDB7DDA3B69E9CFDCAA6DFAAB1C06374EDFA75E13",
+      "yavg": 1.11666
+    },
+    {
+      "t": 67.9,
+      "feature": "subtitle:motion-caption-161",
+      "clip": "mf_340",
+      "sha256": "2F779CD896B7A12D883168B49165C0CED8D62243D98FA75FC90B1CDF44B481A8",
+      "yavg": 1.09044
+    },
+    {
+      "t": 68.1,
+      "feature": "subtitle:motion-caption-162",
+      "clip": "mf_341",
+      "sha256": "59648D7E43E51A82B1BE3844CC7209E006420019B29969FFD0AAB2AB07991C35",
+      "yavg": 1.10943
+    },
+    {
+      "t": 68.3,
+      "feature": "subtitle:motion-caption-163",
+      "clip": "mf_342",
+      "sha256": "DA7A0C1A29D8D8CB9D775DA0E637660D133941A23F0974336B74BA208A72EA3E",
+      "yavg": 1.11117
+    },
+    {
+      "t": 68.5,
+      "feature": "subtitle:motion-caption-164",
+      "clip": "mf_343",
+      "sha256": "D0176A01F2D34ECDA858ED73414B12F3FDCC39479FBE035173347224519EF6A9",
+      "yavg": 1.11302
+    },
+    {
+      "t": 68.7,
+      "feature": "subtitle:motion-caption-165",
+      "clip": "mf_344",
+      "sha256": "9493726E267468A35D7A9D72FD2CAAFF6E2FD9593718912F46415CA4E26FF92A",
+      "yavg": 1.11312
+    },
+    {
+      "t": 68.9,
+      "feature": "subtitle:motion-caption-166",
+      "clip": "mf_345",
+      "sha256": "5751B663F13EDE441C7247ED710502AD9F60DC6ABF4924DC1ED0AF10FBA6EF0B",
+      "yavg": 1.12311
+    },
+    {
+      "t": 69.1,
+      "feature": "subtitle:motion-caption-167",
+      "clip": "mf_346",
+      "sha256": "6805914A2CF48A95E35F2C02DCB7D15F0AD7F02C398FA0B7A3AFC7E337D739F4",
+      "yavg": 1.09665
+    },
+    {
+      "t": 69.3,
+      "feature": "subtitle:motion-caption-168",
+      "clip": "mf_347",
+      "sha256": "2776048ADE545EBE22FBE762BF45C6BA9D1F4D000087B32E0568165094D62D7B",
+      "yavg": 1.12375
+    },
+    {
+      "t": 69.5,
+      "feature": "subtitle:motion-caption-169",
+      "clip": "mf_348",
+      "sha256": "2DA8F5C8C3E8CABA9BBCAC5B1D1C84AA86CB69E637C3E8D56FA7C7213CBC4095",
+      "yavg": 1.12235
+    },
+    {
+      "t": 69.7,
+      "feature": "subtitle:motion-caption-170",
+      "clip": "mf_349",
+      "sha256": "1A5E272AF2818FAFB6254CA454D5D21B324514E13EAAD09908AC67E0F6733B62",
+      "yavg": 1.09123
+    },
+    {
+      "t": 69.9,
+      "feature": "subtitle:motion-caption-171",
+      "clip": "mf_350",
+      "sha256": "1AC86ED6F3B83920CE42D44C18DD28E409DEB40E538121AD77FBDF777B87DB5A",
+      "yavg": 1.06479
+    },
+    {
+      "t": 70.1,
+      "feature": "subtitle:motion-caption-172",
+      "clip": "mf_351",
+      "sha256": "83DD280EA54D398BBE0E3B4128E9753A6BB237045B39C5A1193BCDDC8D4C9CF1",
+      "yavg": 1.08262
+    },
+    {
+      "t": 70.3,
+      "feature": "subtitle:motion-caption-173",
+      "clip": "mf_352",
+      "sha256": "B67F1DE1DC84312BF99BF89A81037C893867A7780B54480EABBE2C4F8A2D5752",
+      "yavg": 1.08548
+    },
+    {
+      "t": 70.5,
+      "feature": "subtitle:motion-caption-174",
+      "clip": "mf_353",
+      "sha256": "54581902F46D779CF8D28039AB29B20A35282F940606B90203D0B985A47AC51B",
+      "yavg": 1.08735
+    },
+    {
+      "t": 70.7,
+      "feature": "subtitle:motion-caption-175",
+      "clip": "mf_354",
+      "sha256": "FE0959F5838DAF89C827A2D52E35198081E80BCDBD9ACEB05306A96A111B0E2A",
+      "yavg": 1.08836
+    },
+    {
+      "t": 70.9,
+      "feature": "subtitle:motion-caption-176",
+      "clip": "mf_355",
+      "sha256": "039AD443D250A6FC00A832E89292A758F321992F929379EDF7C07F23AA3067D3",
+      "yavg": 1.09742
+    },
+    {
+      "t": 71.1,
+      "feature": "subtitle:motion-caption-177",
+      "clip": "mf_356",
+      "sha256": "9CBB5276AEC675F58439C3B158484BA94326A81F8D6F868560F565EC2EB88715",
+      "yavg": 1.07124
+    },
+    {
+      "t": 71.3,
+      "feature": "subtitle:motion-caption-178",
+      "clip": "mf_357",
+      "sha256": "CA45FCE64F67B52D225EF4069D01F2F75CC3DD869563B7DF82073A800856ABB6",
+      "yavg": 1.09807
+    },
+    {
+      "t": 71.5,
+      "feature": "subtitle:motion-caption-179",
+      "clip": "mf_358",
+      "sha256": "C868AB5991DDD89DA7FC8077285FD6A7D573BC7AFD2EE8453AD2BE316D5AE3FC",
+      "yavg": 1.09675
+    },
+    {
+      "t": 71.7,
+      "feature": "subtitle:motion-caption-180",
+      "clip": "mf_359",
+      "sha256": "17790D546A7B0A8C7C50B0C0659D47B68AFA3700E705325DAA3D255C4317A0B3",
+      "yavg": 1.11827
+    },
+    {
+      "t": 71.9,
+      "feature": "subtitle:motion-caption-181",
+      "clip": "mf_360",
+      "sha256": "1C517B5FA96E3C89902A4690EBC7A6CCD55AC049F1506463C29A254FD7B8B541",
+      "yavg": 1.09177
+    },
+    {
+      "t": 72.1,
+      "feature": "subtitle:motion-caption-182",
+      "clip": "mf_361",
+      "sha256": "C89AEF3D570127E807605DC4FFCE22F6B0D2B768B75DB5090B0D306807C3F104",
+      "yavg": 1.10983
+    },
+    {
+      "t": 72.3,
+      "feature": "subtitle:motion-caption-183",
+      "clip": "mf_362",
+      "sha256": "D988E6E7A5DB8E26F5F90B418B40E5143D99C001CA441AB76A21E0063258BA74",
+      "yavg": 1.11283
+    },
+    {
+      "t": 72.5,
+      "feature": "subtitle:motion-caption-184",
+      "clip": "mf_363",
+      "sha256": "338AD71BB6A07301160065AF4A61A438B078CD4AF7C013FAD499A6601A29C032",
+      "yavg": 1.11462
+    },
+    {
+      "t": 72.7,
+      "feature": "subtitle:motion-caption-185",
+      "clip": "mf_364",
+      "sha256": "894ECE4FC3CB52BC52FE8EE2CDCFD0BE5E1619CC7D458B0BFD5AED9EF853DE52",
+      "yavg": 1.11479
+    },
+    {
+      "t": 72.9,
+      "feature": "subtitle:motion-caption-186",
+      "clip": "mf_365",
+      "sha256": "C7A1FF6F8B77A59C192DE31725AA6ACAF24D472331BF1EE56EA9A24788A73D65",
+      "yavg": 1.12454
+    },
+    {
+      "t": 73.1,
+      "feature": "subtitle:motion-caption-187",
+      "clip": "mf_366",
+      "sha256": "7C8714822C283AFAAE6E5849184851FA9BA44D2930CAAB352E97493B37941EA8",
+      "yavg": 1.09851
+    },
+    {
+      "t": 73.3,
+      "feature": "subtitle:motion-caption-188",
+      "clip": "mf_367",
+      "sha256": "82EBCD9F5F848A1641D0BC792CC4D0683D9017193023F4D2DF45CAD7EB2D1F89",
+      "yavg": 1.12608
+    },
+    {
+      "t": 73.5,
+      "feature": "subtitle:motion-caption-189",
+      "clip": "mf_368",
+      "sha256": "49CDDEBAB06F891C043F248962EF32537332CE8814E1F01F2AF117D3CA1C05D7",
+      "yavg": 1.12472
+    },
+    {
+      "t": 73.7,
+      "feature": "subtitle:motion-caption-190",
+      "clip": "mf_369",
+      "sha256": "A35798AFB309803C3135ADABDD716BE0BC6CB143DF55437BA72D8B8F25681650",
+      "yavg": 1.11619
+    },
+    {
+      "t": 73.9,
+      "feature": "subtitle:motion-caption-191",
+      "clip": "mf_370",
+      "sha256": "B74F3540FE7F70C57107C623CD83F3CCD400C6C79B55E85B72D23C909EE9F1D3",
+      "yavg": 1.09057
+    },
+    {
+      "t": 74.1,
+      "feature": "subtitle:motion-caption-192",
+      "clip": "mf_371",
+      "sha256": "F55128E26AC49693590C19FFCAA20B90EAEE563513DDA0A58F32D755510F5A02",
+      "yavg": 1.10857
+    },
+    {
+      "t": 74.3,
+      "feature": "subtitle:motion-caption-193",
+      "clip": "mf_372",
+      "sha256": "135FCC8E42C4258C9118C080F3A06F7BF4A0EAA278E79396FBFEBAC00C33DA28",
+      "yavg": 1.11135
+    },
+    {
+      "t": 74.5,
+      "feature": "subtitle:motion-caption-194",
+      "clip": "mf_373",
+      "sha256": "8A14B195215576F87CE4A43275B8E7C70D2506B068A5249B50577A72703648B4",
+      "yavg": 1.11319
+    },
+    {
+      "t": 74.7,
+      "feature": "subtitle:motion-caption-195",
+      "clip": "mf_374",
+      "sha256": "24F489E59DF93C2C498FDAC4854C69FAF7A138E8559FFEAE73092A2EF7F2974A",
+      "yavg": 1.1141
+    },
+    {
+      "t": 74.9,
+      "feature": "subtitle:motion-caption-196",
+      "clip": "mf_375",
+      "sha256": "92403317A014EE61525090331B458DBA02229885FA2F8F161E268E2675DF4AC0",
+      "yavg": 1.12244
+    },
+    {
+      "t": 75.1,
+      "feature": "subtitle:motion-caption-197",
+      "clip": "mf_376",
+      "sha256": "E764E23ED1A3CCEF8D17A204641292C6E60BF52AE42E157D689FA480D7534A68",
+      "yavg": 1.09687
+    },
+    {
+      "t": 75.3,
+      "feature": "subtitle:motion-caption-198",
+      "clip": "mf_377",
+      "sha256": "CA0AF682B8704BB4E9A927F99865829AB57BFFF188B76726B2942D6702DD0EAB",
+      "yavg": 1.12404
+    },
+    {
+      "t": 75.5,
+      "feature": "subtitle:motion-caption-199",
+      "clip": "mf_378",
+      "sha256": "A16081C511126BFEE7E80634DB52FBB27D05A2EB47FED3C8F605841C51867FA7",
+      "yavg": 1.12339
+    },
+    {
+      "t": 75.7,
+      "feature": "subtitle:motion-caption-200",
+      "clip": "mf_379",
+      "sha256": "C6378CA97D69F806C84601FF0FABF80504FAC9E24AF814A600765C26A187DE95",
+      "yavg": 1.12872
+    },
+    {
+      "t": 75.9,
+      "feature": "subtitle:motion-caption-201",
+      "clip": "mf_380",
+      "sha256": "10D584FC8961376D1847133945A1FE00711018DADE6D73253DC2BD6DAD03F0A9",
+      "yavg": 1.10134
+    },
+    {
+      "t": 76.1,
+      "feature": "subtitle:motion-caption-202",
+      "clip": "mf_381",
+      "sha256": "271E3C06FAC6B8B04E2785EF5E136AE59C2E817BA085EF0AC152871033CD51DB",
+      "yavg": 1.11967
+    },
+    {
+      "t": 76.3,
+      "feature": "subtitle:motion-caption-203",
+      "clip": "mf_382",
+      "sha256": "6ACB6346EDD2FB3500CB3A92422668F8A921A044E03B0A9E2F17909EBFB7A6E5",
+      "yavg": 1.1239
+    },
+    {
+      "t": 76.5,
+      "feature": "subtitle:motion-caption-204",
+      "clip": "mf_383",
+      "sha256": "E8772063DA3CEBC81B20D49A1EF4DD6E634791F334CEB89FFB314723A6585344",
+      "yavg": 1.1248
+    },
+    {
+      "t": 76.7,
+      "feature": "subtitle:motion-caption-205",
+      "clip": "mf_384",
+      "sha256": "66A474DECA4E70B413C7EC9D3BDEB80FCE5620787DFABFC11E24B03886C0F84F",
+      "yavg": 1.12589
+    },
+    {
+      "t": 76.9,
+      "feature": "subtitle:motion-caption-207",
+      "clip": "mf_385",
+      "sha256": "D9AF86795DC361014635422110E6EC0B4398B3807A8647A07733C62C4127E68E",
+      "yavg": 1.10886
+    },
+    {
+      "t": 77.1,
+      "feature": "subtitle:motion-caption-208",
+      "clip": "mf_386",
+      "sha256": "B3A417165637DE6E88BC05E76577CAAE1A602DC83A4AD147C6C901D2FDD6F5B3",
+      "yavg": 1.13688
+    },
+    {
+      "t": 77.3,
+      "feature": "subtitle:motion-caption-209",
+      "clip": "mf_387",
+      "sha256": "F33B6B456A244DE581640E7A3135E993F9661021BDB04BE1A26E5BD9D519D4C4",
+      "yavg": 1.13536
+    },
+    {
+      "t": 77.5,
+      "feature": "subtitle:motion-caption-210",
+      "clip": "mf_388",
+      "sha256": "0DA58733CADC33F2382C63B806E57889AA2A6E28D183EE2B9A952F85D2818793",
+      "yavg": 1.10319
+    },
+    {
+      "t": 77.7,
+      "feature": "subtitle:motion-caption-211",
+      "clip": "mf_389",
+      "sha256": "FE60707F29436BE49CE23D70182767EFFB508CFE28621C972912621333D97449",
+      "yavg": 1.07658
+    },
+    {
+      "t": 77.9,
+      "feature": "subtitle:motion-caption-212",
+      "clip": "mf_390",
+      "sha256": "DD208F9908DA130F180072F7B1E5288521DA6323687089089CC62A9515CD7A13",
+      "yavg": 1.0944
+    },
+    {
+      "t": 78.1,
+      "feature": "subtitle:motion-caption-213",
+      "clip": "mf_391",
+      "sha256": "8D30AD16310CFFB67985C96C957E448627DC35B4E09ACF8937A5EF1435CE4141",
+      "yavg": 1.09706
+    },
+    {
+      "t": 78.3,
+      "feature": "subtitle:motion-caption-214",
+      "clip": "mf_392",
+      "sha256": "624B48BA4B929D17945A7FB7A55C5592178A40DA7A7C027B371CC610E651F019",
+      "yavg": 1.09874
+    },
+    {
+      "t": 78.5,
+      "feature": "subtitle:motion-caption-215",
+      "clip": "mf_393",
+      "sha256": "7DD0C1450FE737435882990CFD725E7D18CC40E15063D011EA5BF7F34B8B1157",
+      "yavg": 1.09935
+    },
+    {
+      "t": 78.7,
+      "feature": "subtitle:motion-caption-216",
+      "clip": "mf_394",
+      "sha256": "2E2E9BFF833ECBE3ED398D701EEB589D9580BABB015056871053175E299E659F",
+      "yavg": 1.10825
+    },
+    {
+      "t": 78.9,
+      "feature": "subtitle:motion-caption-217",
+      "clip": "mf_395",
+      "sha256": "DE28AEEF0C405A271680EBE3603D541F1E760E53001B409BC6FFA38888B806DB",
+      "yavg": 1.08288
+    },
+    {
+      "t": 79.1,
+      "feature": "subtitle:motion-caption-218",
+      "clip": "mf_396",
+      "sha256": "8490C7AAD06D4A9917E67C857DC9726FD248EB1F40B73A3C9965058564F0C580",
+      "yavg": 1.11006
+    },
+    {
+      "t": 79.3,
+      "feature": "subtitle:motion-caption-219",
+      "clip": "mf_397",
+      "sha256": "B968DD985886417FE54E8C3C69B64D700970336A9EE84699A002DFBFC0E4FFF4",
+      "yavg": 1.10864
+    },
+    {
+      "t": 79.5,
+      "feature": "subtitle:motion-caption-220",
+      "clip": "mf_398",
+      "sha256": "8AD4E26229E061E407BA5C44F6F2CF75F3845F87B2E6242D241E3C97A298A439",
+      "yavg": 1.12036
+    },
+    {
+      "t": 79.7,
+      "feature": "subtitle:motion-caption-221",
+      "clip": "mf_399",
+      "sha256": "BF676DE7BAA6D02B028B9809771FE8C95BFC5F054D14BDB61EE3F996B2ADA4CF",
+      "yavg": 1.09449
+    },
+    {
+      "t": 79.9,
+      "feature": "subtitle:motion-caption-222",
+      "clip": "mf_400",
+      "sha256": "0AAEC386FD693FC82D1D457F493C1E26DCF0A5FCF1228BEFBAEFB64F880A84BE",
+      "yavg": 1.11274
+    },
+    {
+      "t": 80.1,
+      "feature": "subtitle:motion-caption-223",
+      "clip": "mf_401",
+      "sha256": "C0F03E4C45C43C9C6BE0863929BD0276FB9AE537CEC4CDC04A10023B81E0F293",
+      "yavg": 1.11556
+    },
+    {
+      "t": 80.3,
+      "feature": "subtitle:motion-caption-224",
+      "clip": "mf_402",
+      "sha256": "D215EDC8F2955659E2D61674208D467292846B7041F1A98BE6829E32BDE6BC90",
+      "yavg": 1.11729
+    },
+    {
+      "t": 80.5,
+      "feature": "subtitle:motion-caption-225",
+      "clip": "mf_403",
+      "sha256": "E4350F1B06267D03A8B62003A5DB84415C0BBB0878B2079F9840D1BB8C9EC4CF",
+      "yavg": 1.11744
+    },
+    {
+      "t": 80.7,
+      "feature": "subtitle:motion-caption-226",
+      "clip": "mf_404",
+      "sha256": "EE522C23046A05DEB0FD8D1D228ABE310DE5ED4894C22DEF01B470CE1E1BB056",
+      "yavg": 1.12674
+    },
+    {
+      "t": 80.9,
+      "feature": "subtitle:motion-caption-227",
+      "clip": "mf_405",
+      "sha256": "7ED83205BFB26B980D304397296AB3AB0BA3DFAEDE5FDD31A681BA10CCC8CDE8",
+      "yavg": 1.10078
+    },
+    {
+      "t": 81.1,
+      "feature": "subtitle:motion-caption-228",
+      "clip": "mf_406",
+      "sha256": "AFB4FCC282F29E940502C0117389A4F4607183335AE18ABD608A07430CB46418",
+      "yavg": 1.12822
+    },
+    {
+      "t": 81.3,
+      "feature": "subtitle:motion-caption-229",
+      "clip": "mf_407",
+      "sha256": "3438B2DE7334BE710BA6653E45763F84B8646B0361EB3DC8793F11219A1EC10B",
+      "yavg": 1.12766
+    },
+    {
+      "t": 81.5,
+      "feature": "subtitle:motion-caption-230",
+      "clip": "mf_408",
+      "sha256": "B47512AA372008B37ACEE75E63BC8DD90AFBCBFF4CA95DBDB90CFCA19F26BDF7",
+      "yavg": 1.12313
+    },
+    {
+      "t": 81.7,
+      "feature": "subtitle:motion-caption-231",
+      "clip": "mf_409",
+      "sha256": "B1661B6349C8E3720D12E07CADD6DFA2F5877A70D83A9890DDB45C94284BA505",
+      "yavg": 1.09736
+    },
+    {
+      "t": 81.9,
+      "feature": "subtitle:motion-caption-232",
+      "clip": "mf_410",
+      "sha256": "1CE287A64B3FFF87F5D9A2FEED38EF0BFE23589975BD30D67B82766220940C60",
+      "yavg": 1.11534
+    },
+    {
+      "t": 82.1,
+      "feature": "subtitle:motion-caption-233",
+      "clip": "mf_411",
+      "sha256": "5A8434F51CE6572CEB157B0F6DE82CDD25ED3F2CF7B76C1E5DE94E702A35BF84",
+      "yavg": 1.11889
+    },
+    {
+      "t": 82.3,
+      "feature": "subtitle:motion-caption-234",
+      "clip": "mf_412",
+      "sha256": "476157A5B9375CED3165D2CFC252B89AB2B5FBA36811A4F5DA29D777D95F25EC",
+      "yavg": 1.11992
+    },
+    {
+      "t": 82.5,
+      "feature": "subtitle:motion-caption-235",
+      "clip": "mf_413",
+      "sha256": "E43E4C81D1ECE7EDAF7983C63BCA6E29A197E7FCC83F70FA96660AC6818474D9",
+      "yavg": 1.1196
+    },
+    {
+      "t": 82.7,
+      "feature": "subtitle:motion-caption-236",
+      "clip": "mf_414",
+      "sha256": "5BCB2526B1886E9D08C51174BBD60D10C9FF1A263A903D4E56EBA952049F6664",
+      "yavg": 1.12877
+    },
+    {
+      "t": 82.9,
+      "feature": "subtitle:motion-caption-237",
+      "clip": "mf_415",
+      "sha256": "A9B33CC083B2AF2AA5AB5BFC8C8F6782116C0E9916779B172A1E73A801D7105F",
+      "yavg": 1.10449
+    },
+    {
+      "t": 83.1,
+      "feature": "subtitle:motion-caption-238",
+      "clip": "mf_416",
+      "sha256": "5A3A43E3758E390C24D130202E2179668C6268C7CC6C62A21524785345E2C71F",
+      "yavg": 1.13166
+    },
+    {
+      "t": 83.3,
+      "feature": "subtitle:motion-caption-239",
+      "clip": "mf_417",
+      "sha256": "D2479741D9817D625CB39BC1B88622A8A756376BBC53BF6778FC2A88C1ADF1D1",
+      "yavg": 1.13037
+    },
+    {
+      "t": 83.5,
+      "feature": "subtitle:motion-caption-240",
+      "clip": "mf_418",
+      "sha256": "1E66699BCB022A68BB7A6C742140B1C519B33481D2677C86C01199E9C07B167A",
+      "yavg": 1.12549
+    },
+    {
+      "t": 83.7,
+      "feature": "subtitle:motion-caption-241",
+      "clip": "mf_419",
+      "sha256": "3753DFB2AB6A4954D88542B3D3D1DC295561EB0FE02873D9A9008AB99058B5E3",
+      "yavg": 1.09902
+    },
+    {
+      "t": 83.9,
+      "feature": "subtitle:motion-caption-242",
+      "clip": "mf_420",
+      "sha256": "7C9FE45C5175067A2E9C93E782FCF5A6E8C2E026489092A8D051746A74734009",
+      "yavg": 1.11803
+    },
+    {
+      "t": 84.1,
+      "feature": "subtitle:motion-caption-243",
+      "clip": "mf_421",
+      "sha256": "8E344061A85EE176D74044DCCA54553B476AC0230A6F62E2362CFE7AD422B78C",
+      "yavg": 1.12087
+    },
+    {
+      "t": 84.3,
+      "feature": "subtitle:motion-caption-244",
+      "clip": "mf_422",
+      "sha256": "21A6D332D85EA7D495853222E972949571FC482EB1157A582F7374031A1CB3E5",
+      "yavg": 1.12225
+    },
+    {
+      "t": 84.5,
+      "feature": "subtitle:motion-caption-245",
+      "clip": "mf_423",
+      "sha256": "92AB0C0F6A8708F9CEAB562568568AE14A09884702A8053F75C2EC714E0B6382",
+      "yavg": 1.12202
+    },
+    {
+      "t": 84.7,
+      "feature": "subtitle:motion-caption-246",
+      "clip": "mf_424",
+      "sha256": "6CC53FCBE42F93DDA8FC8A00231DF6C6BA1F813BEAC52422584044667D99DCFB",
+      "yavg": 1.13167
+    },
+    {
+      "t": 84.9,
+      "feature": "subtitle:motion-caption-247",
+      "clip": "mf_425",
+      "sha256": "8BF82559E387D9CEA029829EEB154B14157D7FB875631895FA7FEC2D4542BCD2",
+      "yavg": 1.10555
+    },
+    {
+      "t": 85.1,
+      "feature": "subtitle:motion-caption-248",
+      "clip": "mf_426",
+      "sha256": "21F6C4A1AE6984B6B65B014C67BF076FF31EA3567BF288139DA5E673509A9EDA",
+      "yavg": 1.13324
+    },
+    {
+      "t": 85.3,
+      "feature": "subtitle:motion-caption-249",
+      "clip": "mf_427",
+      "sha256": "217A7A29C55644F077FB30222115676B758FFD2BBD861691AB4161CCAB8D935E",
+      "yavg": 1.1318
+    },
+    {
+      "t": 85.5,
+      "feature": "subtitle:motion-caption-250",
+      "clip": "mf_428",
+      "sha256": "7EC9FDEC51B09F9E1B021315EF74F1016508FDED2CA5C80A1D2B4FE250D2AC2E",
+      "yavg": 1.12504
+    },
+    {
+      "t": 85.7,
+      "feature": "subtitle:motion-caption-251",
+      "clip": "mf_429",
+      "sha256": "0B749DF62D15355A055ED50AB9825F3016D8402D21FB994F63A505BEDAA0057E",
+      "yavg": 1.09935
+    },
+    {
+      "t": 85.9,
+      "feature": "subtitle:motion-caption-252",
+      "clip": "mf_430",
+      "sha256": "2149B1859B6FF412D3A8DC570FFD1CF0150842D257F397EF337B2FB835C2FBE0",
+      "yavg": 1.11748
+    },
+    {
+      "t": 86.1,
+      "feature": "subtitle:motion-caption-253",
+      "clip": "mf_431",
+      "sha256": "4A43971627EA0FEBD77DA8E8705D5F3F9E6294971DAEC9EC7F11BCFDBBEF2744",
+      "yavg": 1.12019
+    },
+    {
+      "t": 86.3,
+      "feature": "subtitle:motion-caption-254",
+      "clip": "mf_432",
+      "sha256": "FB725A3AFAF00B0A26B3DDD041F84B5E8E21F982E8748D4CF861B4C0DD6B0C1A",
+      "yavg": 1.12201
+    },
+    {
+      "t": 86.5,
+      "feature": "subtitle:motion-caption-255",
+      "clip": "mf_433",
+      "sha256": "0E2B961049C613EE3595FA4A19DE0BF643A848ED1017CA96C7029CB273132810",
+      "yavg": 1.12234
+    },
+    {
+      "t": 86.7,
+      "feature": "subtitle:motion-caption-256",
+      "clip": "mf_434",
+      "sha256": "D7ACE3C0142AD0058D7F5CD5A554682985CB2772AAE8405B9770E41C6F9AB15D",
+      "yavg": 1.13148
+    },
+    {
+      "t": 86.9,
+      "feature": "subtitle:motion-caption-257",
+      "clip": "mf_435",
+      "sha256": "13E3E504B58D5BBC898E61865D546537715199D056E8D498B5BA98665DE17965",
+      "yavg": 1.10566
+    },
+    {
+      "t": 87.1,
+      "feature": "subtitle:motion-caption-258",
+      "clip": "mf_436",
+      "sha256": "64A39C44467667404D8CB886D06F7ADF38A7390443B73A1FA5E79BC2B3FEF4A6",
+      "yavg": 1.13316
+    },
+    {
+      "t": 87.3,
+      "feature": "subtitle:motion-caption-259",
+      "clip": "mf_437",
+      "sha256": "CBCCDF1BD2FD71099526CF025BB1594B7CB263C572C77A023870D422D8F07A2B",
+      "yavg": 1.13154
+    },
+    {
+      "t": 87.5,
+      "feature": "subtitle:motion-caption-260",
+      "clip": "mf_438",
+      "sha256": "84357702AD49CDDD7A46D7E9E5A0EB084EE4F1F3B52D963710070F8CAEA31580",
+      "yavg": 1.13446
+    },
+    {
+      "t": 87.7,
+      "feature": "subtitle:motion-caption-261",
+      "clip": "mf_439",
+      "sha256": "97E465BA3E272ABB50DA6E40382113E2DD8D0B5D1A3C7867FDCF8D2238EBF2C8",
+      "yavg": 1.10842
+    },
+    {
+      "t": 87.9,
+      "feature": "subtitle:motion-caption-262",
+      "clip": "mf_440",
+      "sha256": "CA7A0F47847B481872C1E6AED5299326BC4B2D466DF6A2A96CBDE1B744524A0E",
+      "yavg": 1.12746
+    },
+    {
+      "t": 88.1,
+      "feature": "subtitle:motion-caption-263",
+      "clip": "mf_441",
+      "sha256": "A680C24D34E97BA91722B4CE35D8308A0897670345B26F803C1D5AF361583EDD",
+      "yavg": 1.12946
+    },
+    {
+      "t": 88.3,
+      "feature": "subtitle:motion-caption-264",
+      "clip": "mf_442",
+      "sha256": "FB1B17FA0440736BD80C15A6D925F68B9FE9AD811FB1EF9FD571F8D23860DA1D",
+      "yavg": 1.13114
+    },
+    {
+      "t": 88.5,
+      "feature": "subtitle:motion-caption-265",
+      "clip": "mf_443",
+      "sha256": "21A125F76F4535F9A10BBB4C52A855E023553042E176ED5B447868FD2C10C027",
+      "yavg": 1.13116
+    },
+    {
+      "t": 88.7,
+      "feature": "subtitle:motion-caption-266",
+      "clip": "mf_444",
+      "sha256": "3CE809249E32884DD684E970B8AE2919AB47420E40DACC0112D782AFB961A9A6",
+      "yavg": 1.14118
+    },
+    {
+      "t": 88.9,
+      "feature": "subtitle:motion-caption-267",
+      "clip": "mf_445",
+      "sha256": "4C1F40ECE0F2FE5ED6180F1F7B15D04F9762996DA72E11B60416B1141BB54353",
+      "yavg": 1.11501
+    },
+    {
+      "t": 89.1,
+      "feature": "subtitle:motion-caption-268",
+      "clip": "mf_446",
+      "sha256": "5BDC0F06C3F0DBCA31D114B2CD0E8CB9410674C5CA06DB0B65A5B6EF9EF3153C",
+      "yavg": 1.14218
+    },
+    {
+      "t": 89.3,
+      "feature": "subtitle:motion-caption-269",
+      "clip": "mf_447",
+      "sha256": "86574607A4F5B939569C9D00611303963CC6C13D6F1A8655025CD751F7B5CCB1",
+      "yavg": 1.14088
+    },
+    {
+      "t": 89.5,
+      "feature": "subtitle:motion-caption-270",
+      "clip": "mf_448",
+      "sha256": "1A9E1207BC0DFED87339627FA0D8827116CDD16368DCF9A0C287667C131F2338",
+      "yavg": 1.10913
+    },
+    {
+      "t": 89.7,
+      "feature": "subtitle:motion-caption-271",
+      "clip": "mf_449",
+      "sha256": "39EECBA3D526F400919910A1343DB248C29074BFB3D7D95615C9440BCC95E013",
+      "yavg": 1.08263
+    },
+    {
+      "t": 89.9,
+      "feature": "subtitle:motion-caption-272",
+      "clip": "mf_450",
+      "sha256": "8533E2136CDB301F8F45D1FA7535AE2DC771B7063B61B87BF732F6A285831CF8",
+      "yavg": 1.10118
+    },
+    {
+      "t": 90.1,
+      "feature": "subtitle:motion-caption-273",
+      "clip": "mf_451",
+      "sha256": "7E89BFAADE918B3FAFD9DF5822C18C4CDD8BFB961462FCB2A5F8E0BA87240D5A",
+      "yavg": 1.10392
+    },
+    {
+      "t": 90.3,
+      "feature": "subtitle:motion-caption-274",
+      "clip": "mf_452",
+      "sha256": "87441BC2656BE0607F416D3588D8B0CEA3CE1FDB339C25955B0A24329DB5D584",
+      "yavg": 1.10658
+    },
+    {
+      "t": 90.5,
+      "feature": "subtitle:motion-caption-275",
+      "clip": "mf_453",
+      "sha256": "0E48A88676E144F4D10E7B8C5D773EA09B6D77F914698F0DABB9287B75D03DA3",
+      "yavg": 1.1068
+    },
+    {
+      "t": 90.7,
+      "feature": "subtitle:motion-caption-276",
+      "clip": "mf_454",
+      "sha256": "DE77A96CFD03526F6FA0A396745AABDEA63D70B36B1C43A743D62673EEA1F827",
+      "yavg": 1.11605
+    },
+    {
+      "t": 90.9,
+      "feature": "subtitle:motion-caption-277",
+      "clip": "mf_455",
+      "sha256": "999C730C80B0481CD7C21706E3F5BCC289D87D30A829F02B252814D16CBF47FB",
+      "yavg": 1.0902
+    },
+    {
+      "t": 91.1,
+      "feature": "subtitle:motion-caption-278",
+      "clip": "mf_456",
+      "sha256": "B0DC07DE72D985B77D33677186D6722841FFD8CEF748823F3DBBE36AC11B9D4E",
+      "yavg": 1.11662
+    },
+    {
+      "t": 91.3,
+      "feature": "subtitle:motion-caption-279",
+      "clip": "mf_457",
+      "sha256": "A0A87480F169358882CF782EEDA8294DD6F2517641CD9812736C5A00D5AF06D6",
+      "yavg": 1.11543
+    },
+    {
+      "t": 91.5,
+      "feature": "subtitle:motion-caption-280",
+      "clip": "mf_458",
+      "sha256": "5C7EED33B66081FD835A0FB4CA40B79A7D2A1D6B090A3BD3345CD072865F2FE1",
+      "yavg": 1.13656
+    },
+    {
+      "t": 91.7,
+      "feature": "subtitle:motion-caption-281",
+      "clip": "mf_459",
+      "sha256": "47D060D3D6A6051D52EB71265764216513316B94DA98727951BC58D23341E60E",
+      "yavg": 1.11084
+    },
+    {
+      "t": 91.9,
+      "feature": "subtitle:motion-caption-282",
+      "clip": "mf_460",
+      "sha256": "CDE2F78585B675CFAEAD424554CE7BAFFB7CCA5646C53621E48F014866BFCF07",
+      "yavg": 1.12873
+    },
+    {
+      "t": 92.1,
+      "feature": "subtitle:motion-caption-283",
+      "clip": "mf_461",
+      "sha256": "4C833C0D2765E521ED882EE0C07A94F08C49004D5EC82703DD4C82CD79D71FE7",
+      "yavg": 1.13106
+    },
+    {
+      "t": 92.3,
+      "feature": "subtitle:motion-caption-284",
+      "clip": "mf_462",
+      "sha256": "A4D4A27DED5498FCF60C664655B838EBDD8FE3322F4282BF799FDC6D950DC399",
+      "yavg": 1.1327
+    },
+    {
+      "t": 92.5,
+      "feature": "subtitle:motion-caption-285",
+      "clip": "mf_463",
+      "sha256": "67D87F11F55DA9067347F4AB672ED689B8FE38350CED69C4FE97926AC1F9DB92",
+      "yavg": 1.13288
+    },
+    {
+      "t": 92.7,
+      "feature": "subtitle:motion-caption-286",
+      "clip": "mf_464",
+      "sha256": "19DA405639D88CC3FED2672DC24F4D470CC09835A53B68C6BB8215BFB250BF8E",
+      "yavg": 1.14217
+    },
+    {
+      "t": 92.9,
+      "feature": "subtitle:motion-caption-287",
+      "clip": "mf_465",
+      "sha256": "EABEDEEDE030BF81DF99A81E878CB3E5E56034203114BCF7BB6DE4BDE24DDEA9",
+      "yavg": 1.11648
+    },
+    {
+      "t": 93.1,
+      "feature": "subtitle:motion-caption-288",
+      "clip": "mf_466",
+      "sha256": "C466D9BE584EAAD7970A585C80326D3D64BB9688706A60FB26986A0E3BC773B6",
+      "yavg": 1.14375
+    },
+    {
+      "t": 93.3,
+      "feature": "subtitle:motion-caption-289",
+      "clip": "mf_467",
+      "sha256": "51E2ED43928FE7CA9812EF9DAA5459C25E83AB16F7B3EF4D96163A123FA9ED9A",
+      "yavg": 1.14238
+    },
+    {
+      "t": 93.5,
+      "feature": "subtitle:motion-caption-290",
+      "clip": "mf_468",
+      "sha256": "A7C500259D6A28564F7FE9C1FF87049D129CD5C8821BD9FD58B8F3F70FB94C3D",
+      "yavg": 1.13449
+    },
+    {
+      "t": 93.7,
+      "feature": "subtitle:motion-caption-291",
+      "clip": "mf_469",
+      "sha256": "1B841B283D7F324C46DD0CD44E060FFD0F2E0F6B2692AB7AB5ADADBC55349308",
+      "yavg": 1.1086
+    },
+    {
+      "t": 93.9,
+      "feature": "subtitle:motion-caption-292",
+      "clip": "mf_470",
+      "sha256": "1617BED4E934E51F30620BBCCD16A3D061602D2062B53E3DF95D1E2BE784FC40",
+      "yavg": 1.12658
+    },
+    {
+      "t": 94.1,
+      "feature": "subtitle:motion-caption-293",
+      "clip": "mf_471",
+      "sha256": "2A2390D140A7678895DCF06616D890A4203F748DEE071524B4ADA03B862BF6B8",
+      "yavg": 1.12953
+    },
+    {
+      "t": 94.3,
+      "feature": "subtitle:motion-caption-294",
+      "clip": "mf_472",
+      "sha256": "D22E1DA7F0A317046F4813E0CC0E9228263E698AD4C91757A60AFEB33EA62880",
+      "yavg": 1.13134
+    },
+    {
+      "t": 94.5,
+      "feature": "subtitle:motion-caption-295",
+      "clip": "mf_473",
+      "sha256": "AE628F2F2DF9B3074140DFE39892943949005ED7329C6BC482619693E3A8BABD",
+      "yavg": 1.13222
+    },
+    {
+      "t": 94.7,
+      "feature": "subtitle:motion-caption-296",
+      "clip": "mf_474",
+      "sha256": "9531B800BD65EF30938840B555DE4819D906106FB5157E0324718E783761AEB9",
+      "yavg": 1.14058
+    },
+    {
+      "t": 94.9,
+      "feature": "subtitle:motion-caption-297",
+      "clip": "mf_475",
+      "sha256": "4BEE7C485F9DBCAFC6080E1F02B82713DF18366AF2B7F3987D69B6F427C21982",
+      "yavg": 1.11514
+    },
+    {
+      "t": 95.1,
+      "feature": "subtitle:motion-caption-298",
+      "clip": "mf_476",
+      "sha256": "1F48EF2DDC94CB0E43066AFE0A864DE53C61B5471BD16616178C45C702416A1F",
+      "yavg": 1.14231
+    },
+    {
+      "t": 95.3,
+      "feature": "subtitle:motion-caption-299",
+      "clip": "mf_477",
+      "sha256": "75AF9BDA8E50413DF77D1D525452550E8FDF81B2C2C68654D728E8578C742870",
+      "yavg": 1.14154
+    },
+    {
+      "t": 95.5,
+      "feature": "subtitle:motion-caption-300",
+      "clip": "mf_478",
+      "sha256": "C8D24A5C175A3A0FCEDE67C32E29AFBDE6D24E785FBDB54CBA4C193E805EE4BB",
+      "yavg": 1.1313
+    },
+    {
+      "t": 95.7,
+      "feature": "subtitle:motion-caption-301",
+      "clip": "mf_479",
+      "sha256": "B460A4489ECF8446679850E14D9ACD4EE0E98E8C7FE943E79E2FE026FF1C7698",
+      "yavg": 1.10413
+    },
+    {
+      "t": 95.9,
+      "feature": "subtitle:motion-caption-302",
+      "clip": "mf_480",
+      "sha256": "6CA8FD2A64A9B54300BBF5824FF3076BA022DC2480059599B2F6C9BB2766BF49",
+      "yavg": 1.1225
+    },
+    {
+      "t": 96.1,
+      "feature": "subtitle:motion-caption-303",
+      "clip": "mf_481",
+      "sha256": "5F5F11E9C32CA9C4D56F45CD9457D17925B8D9F7EFB499401E890EB68718045A",
+      "yavg": 1.12659
+    },
+    {
+      "t": 96.3,
+      "feature": "subtitle:motion-caption-304",
+      "clip": "mf_482",
+      "sha256": "682A8DEE547AFFCEA90ECCDE4A50941F5A9962EBE72F0338DBFA063FD2F07655",
+      "yavg": 1.12767
+    },
+    {
+      "t": 96.5,
+      "feature": "subtitle:motion-caption-305",
+      "clip": "mf_483",
+      "sha256": "C10E5ADCDE288F122E602AF5B8D5A39CEDF0BC227B456F10152568F69EA1D47B",
+      "yavg": 1.12879
+    },
+    {
+      "t": 96.7,
+      "feature": "subtitle:motion-caption-306",
+      "clip": "mf_484",
+      "sha256": "559E828809669800A2E9D7713284D3452C913ECF25835C4945978ABFE76B63FA",
+      "yavg": 1.13785
+    },
+    {
+      "t": 96.9,
+      "feature": "subtitle:motion-caption-307",
+      "clip": "mf_485",
+      "sha256": "26B1D40EEF5A0880783D66EB4AE9F138431EECCB2120328C4E1C6E50DA622D8E",
+      "yavg": 1.11242
+    },
+    {
+      "t": 97.1,
+      "feature": "subtitle:motion-caption-308",
+      "clip": "mf_486",
+      "sha256": "E696B9BBA148092A695C493EA55DA537F34F3E8C154037B2F57A16618396F7D9",
+      "yavg": 1.13946
+    },
+    {
+      "t": 97.3,
+      "feature": "subtitle:motion-caption-309",
+      "clip": "mf_487",
+      "sha256": "BFBC821019D780A3EC96950AED57740E7607D5399BE71C1B65880A361D71E745",
+      "yavg": 1.13802
+    },
+    {
+      "t": 97.5,
+      "feature": "subtitle:motion-caption-310",
+      "clip": "mf_488",
+      "sha256": "E81A187D2478107F70A6D9BF42994FCF9E70A31FEAF215FD5E4B29A8D319C429",
+      "yavg": 1.10596
+    },
+    {
+      "t": 97.7,
+      "feature": "subtitle:motion-caption-311",
+      "clip": "mf_489",
+      "sha256": "3D868E0302266D8E0A3EBD894DD32F35EA17E24FB1B7DF2D6ED8C2B7011BC11E",
+      "yavg": 1.0788
+    },
+    {
+      "t": 97.9,
+      "feature": "subtitle:motion-caption-312",
+      "clip": "mf_490",
+      "sha256": "10174FA62237182E7699ED5931633098DA5A583FB1B67CA5EA3E61BF05644A55",
+      "yavg": 1.09706
+    },
+    {
+      "t": 98.1,
+      "feature": "subtitle:motion-caption-313",
+      "clip": "mf_491",
+      "sha256": "9795EAFA1B9573408390917E3DE6B3212BAC13C01ADC44BFBAFE2AFD088302CD",
+      "yavg": 1.09988
+    },
+    {
+      "t": 98.3,
+      "feature": "subtitle:motion-caption-314",
+      "clip": "mf_492",
+      "sha256": "ABFA061251405D10C47E0704988C7AC58A038DD8A3D8D089AF39E35FAB66938A",
+      "yavg": 1.10161
+    },
+    {
+      "t": 98.5,
+      "feature": "subtitle:motion-caption-315",
+      "clip": "mf_493",
+      "sha256": "B0B2D5917493B37D505BA01D29EC246037DBFFDEFE28878B1B08C31C2D9426C4",
+      "yavg": 1.10202
+    },
+    {
+      "t": 98.7,
+      "feature": "subtitle:motion-caption-316",
+      "clip": "mf_494",
+      "sha256": "6DA4D4766274E9DF5351EA068085F800AB1F4A971BE604B5C35DF46EC08AFEB8",
+      "yavg": 1.11123
+    },
+    {
+      "t": 98.9,
+      "feature": "subtitle:motion-caption-317",
+      "clip": "mf_495",
+      "sha256": "7515D0120228D09729295B5C75F239AC860785B08DF4B5925141661370FA6C69",
+      "yavg": 1.08584
+    },
+    {
+      "t": 99.1,
+      "feature": "subtitle:motion-caption-318",
+      "clip": "mf_496",
+      "sha256": "87B73299D32FE51465A75C6B51D0CA9492710C63A443D5044CB2D74BAFFF718A",
+      "yavg": 1.11283
+    },
+    {
+      "t": 99.3,
+      "feature": "subtitle:motion-caption-319",
+      "clip": "mf_497",
+      "sha256": "8FE7E671150034D9B22E5E6DC3997F77AD519D56D12DFD5E4C008A373D47CB9B",
+      "yavg": 1.11142
+    },
+    {
+      "t": 99.5,
+      "feature": "subtitle:motion-caption-320",
+      "clip": "mf_498",
+      "sha256": "63672C7BABCEF17B066CD3DBD24D56B23E8B0FCD24BDEFDC0D621C55FCF50355",
+      "yavg": 1.12339
+    },
+    {
+      "t": 99.7,
+      "feature": "subtitle:motion-caption-321",
+      "clip": "mf_499",
+      "sha256": "F85432BF96C3F5C705755294C8B62BA0F5DC9FC4774C093553E203343978CF0A",
+      "yavg": 1.09732
+    },
+    {
+      "t": 99.9,
+      "feature": "subtitle:motion-caption-322",
+      "clip": "mf_500",
+      "sha256": "74BD5F5009277F78F6A496194ADBF6279D58B2D03721725BBA50DB3E032C39F0",
+      "yavg": 1.11565
+    },
+    {
+      "t": 100.1,
+      "feature": "subtitle:motion-caption-323",
+      "clip": "mf_501",
+      "sha256": "4262FBB46721541A6859E81055FB580219186FBD28D391A67406C04E58341D9C",
+      "yavg": 1.11846
+    },
+    {
+      "t": 100.3,
+      "feature": "subtitle:motion-caption-324",
+      "clip": "mf_502",
+      "sha256": "4B7F34DAD84BDD1CD30066C753B8B26D08B6BE91FD3B0CE8C53B3392DB0F4A58",
+      "yavg": 1.12024
+    },
+    {
+      "t": 100.5,
+      "feature": "subtitle:motion-caption-325",
+      "clip": "mf_503",
+      "sha256": "595FACC1924059F89FDC2737A7F0CEB4A93BAE433E2B0F9E361026EDBB9F344C",
+      "yavg": 1.1203
+    },
+    {
+      "t": 100.7,
+      "feature": "subtitle:motion-caption-326",
+      "clip": "mf_504",
+      "sha256": "07E0F15165DCB7BFED547BAFAEBB2B68CE62F6953875449E4604F1BCF92F3B2D",
+      "yavg": 1.12959
+    },
+    {
+      "t": 100.9,
+      "feature": "subtitle:motion-caption-327",
+      "clip": "mf_505",
+      "sha256": "50274544ED69B36FE633E4C9FC195F55889E7F58CF7740E9C7ECA2B379F8571E",
+      "yavg": 1.10382
+    },
+    {
+      "t": 101.1,
+      "feature": "subtitle:motion-caption-328",
+      "clip": "mf_506",
+      "sha256": "A86D5EF7769788F17A773D8BF109693A67215D0BA27C616896220CEEFF1895B5",
+      "yavg": 1.13163
+    },
+    {
+      "t": 101.3,
+      "feature": "subtitle:motion-caption-329",
+      "clip": "mf_507",
+      "sha256": "C9E2388E034CCB898E0D42F3908FC2E51FE671FD6799608C47A7D4EC5016B592",
+      "yavg": 1.12958
+    },
+    {
+      "t": 101.5,
+      "feature": "subtitle:motion-caption-330",
+      "clip": "mf_508",
+      "sha256": "96CBA728BF2ED29AC30A2664E1A87987E01C28FA25B7B58DE0211EA32FD969CD",
+      "yavg": 1.12602
+    },
+    {
+      "t": 101.7,
+      "feature": "subtitle:motion-caption-331",
+      "clip": "mf_509",
+      "sha256": "19E139572A93B4225C03BBB40CB69FDD14925030E992907A3B62DF66306B6909",
+      "yavg": 1.10007
+    },
+    {
+      "t": 101.9,
+      "feature": "subtitle:motion-caption-332",
+      "clip": "mf_510",
+      "sha256": "5E6170B8200BC489B4AAD31E7BD000A851C9A536AA31CAD674CADE22E215562F",
+      "yavg": 1.1189
+    },
+    {
+      "t": 102.1,
+      "feature": "subtitle:motion-caption-333",
+      "clip": "mf_511",
+      "sha256": "E856E044DA01C52C1D37B201316D51878B601774E57AD03625CD3AEAFB410475",
+      "yavg": 1.12191
+    },
+    {
+      "t": 102.3,
+      "feature": "subtitle:motion-caption-334",
+      "clip": "mf_512",
+      "sha256": "8C2FE7BA350E0AFE0F70C83964CE3DFAF30034D651F366F0FB7D955585D1DDC2",
+      "yavg": 1.12186
+    },
+    {
+      "t": 102.5,
+      "feature": "subtitle:motion-caption-335",
+      "clip": "mf_513",
+      "sha256": "CA7E832637F55A42384D29B2A41A124BF3A970481F653E0315EF02A23552B76E",
+      "yavg": 1.12247
+    },
+    {
+      "t": 102.7,
+      "feature": "subtitle:motion-caption-336",
+      "clip": "mf_514",
+      "sha256": "616B79C9A902AFF904B2B99D6FC1D030D7A92DCBECBE42520503F461F44A8394",
+      "yavg": 1.13279
+    },
+    {
+      "t": 102.9,
+      "feature": "subtitle:motion-caption-337",
+      "clip": "mf_515",
+      "sha256": "4DD52BF19D019D23EC3912794DB588B154033EEA6C51B39168A61C3A78F681BF",
+      "yavg": 1.10685
+    },
+    {
+      "t": 103.1,
+      "feature": "subtitle:motion-caption-338",
+      "clip": "mf_516",
+      "sha256": "B61992130834ABEC660CFB2835AF9F79DEAE5BE955E3E643F32714046BC2D1F1",
+      "yavg": 1.13458
+    },
+    {
+      "t": 103.3,
+      "feature": "subtitle:motion-caption-339",
+      "clip": "mf_517",
+      "sha256": "34F7D6E55330C6AE0337EA46FA5B727B3D423D570D8EA3DDD48BC704CDC1F0E5",
+      "yavg": 1.13318
+    },
+    {
+      "t": 103.5,
+      "feature": "subtitle:motion-caption-340",
+      "clip": "mf_518",
+      "sha256": "3D3F67E77F88DB908AA0CA7C7C0C782088869AB475A7653D077BB666481858A7",
+      "yavg": 1.12837
+    },
+    {
+      "t": 103.7,
+      "feature": "subtitle:motion-caption-341",
+      "clip": "mf_519",
+      "sha256": "7ABE0C68ABAF53AEDA6E2331385380A16A22542C75632623112C89D5266637D5",
+      "yavg": 1.10269
+    },
+    {
+      "t": 103.9,
+      "feature": "subtitle:motion-caption-342",
+      "clip": "mf_520",
+      "sha256": "09E8DA93DE656E9A78352CBFE947AC4D62B595CDF06711FE64C9E623A1795AFB",
+      "yavg": 1.12068
+    },
+    {
+      "t": 104.1,
+      "feature": "subtitle:motion-caption-343",
+      "clip": "mf_521",
+      "sha256": "7E309D42DEDF73179646275AAD063B5D6AFA135C9D1CA8CE14FAEF14FB9D82BB",
+      "yavg": 1.12352
+    },
+    {
+      "t": 104.3,
+      "feature": "subtitle:motion-caption-344",
+      "clip": "mf_522",
+      "sha256": "1BF8C15CE6EC462F8E1241D3426DC0B1A03B3F0CDBF16358EE0388AD924A2BBE",
+      "yavg": 1.12459
+    },
+    {
+      "t": 104.5,
+      "feature": "subtitle:motion-caption-345",
+      "clip": "mf_523",
+      "sha256": "CE829330CD9D22D05C2B3FDC5A407C06832052D60FCCB44467197A3A0898A066",
+      "yavg": 1.12493
+    },
+    {
+      "t": 104.7,
+      "feature": "subtitle:motion-caption-346",
+      "clip": "mf_524",
+      "sha256": "6F970F0A5F2C4959B49CB7150B079D62EB284A2348819B625609661FF84F4DD5",
+      "yavg": 1.13454
+    },
+    {
+      "t": 104.9,
+      "feature": "subtitle:motion-caption-347",
+      "clip": "mf_525",
+      "sha256": "E9E4CCC2E886CCEE0657FE92AEDEBE90BF04736201FF132ACF7DCA5B7F4CD436",
+      "yavg": 1.10817
+    },
+    {
+      "t": 105.1,
+      "feature": "subtitle:motion-caption-348",
+      "clip": "mf_526",
+      "sha256": "16827844051725AD6B688825A218B97185AECD12E96FB0447F53825E9448D374",
+      "yavg": 1.13613
+    },
+    {
+      "t": 105.3,
+      "feature": "subtitle:motion-caption-349",
+      "clip": "mf_527",
+      "sha256": "800521D5BDCBAA5B4EE2D2D7634F8E7D645973A2518E12A1C2E9851FCB8A756E",
+      "yavg": 1.13447
+    },
+    {
+      "t": 105.5,
+      "feature": "subtitle:motion-caption-350",
+      "clip": "mf_528",
+      "sha256": "D453F2A82C4EDE3170355AFB448A22DF408315644A4054F101A4A71BB6486666",
+      "yavg": 1.12805
+    },
+    {
+      "t": 105.7,
+      "feature": "subtitle:motion-caption-351",
+      "clip": "mf_529",
+      "sha256": "8AF3E3ADFA97F8056ACB48EC0AD419AB1BAEFB7C38E267A0AC9AECCDE1C755DE",
+      "yavg": 1.10202
+    },
+    {
+      "t": 105.9,
+      "feature": "subtitle:motion-caption-352",
+      "clip": "mf_530",
+      "sha256": "1700472777C90600BD0FDF048EC68733A0B76586C30C4D412AC6F5578587D61E",
+      "yavg": 1.1202
+    },
+    {
+      "t": 106.1,
+      "feature": "subtitle:motion-caption-353",
+      "clip": "mf_531",
+      "sha256": "41824A5C1451BA7E94B76D2F60916A10C86B891E75883558982EB1F22516300E",
+      "yavg": 1.12315
+    },
+    {
+      "t": 106.3,
+      "feature": "subtitle:motion-caption-354",
+      "clip": "mf_532",
+      "sha256": "FE4C1B7A538E51C1E38499A1ECD5648EF410669E9E3504C13EA82B7685FD7D8A",
+      "yavg": 1.12508
+    },
+    {
+      "t": 106.5,
+      "feature": "subtitle:motion-caption-355",
+      "clip": "mf_533",
+      "sha256": "CB7FE193801D8DC3655FA72ECF7D66DF33DF4BD359D89A99C6DD8BDF0E7ACD4D",
+      "yavg": 1.12506
+    },
+    {
+      "t": 106.7,
+      "feature": "subtitle:motion-caption-356",
+      "clip": "mf_534",
+      "sha256": "3431084342586D4059FB3A47396B50C74D5A5D2136B5A265A69E1DC0BAAE5664",
+      "yavg": 1.13428
+    },
+    {
+      "t": 106.9,
+      "feature": "subtitle:motion-caption-357",
+      "clip": "mf_535",
+      "sha256": "C510CDED572FA3924F8A37DA5D3103979C763B3133CBE008D655CE9C5FCB0849",
+      "yavg": 1.10847
+    },
+    {
+      "t": 107.1,
+      "feature": "subtitle:motion-caption-358",
+      "clip": "mf_536",
+      "sha256": "5AF86234120A5DD2F2AF0031A956C032AA3D7E59B95AA292D3D91B761ED171D9",
+      "yavg": 1.136
+    },
+    {
+      "t": 107.3,
+      "feature": "subtitle:motion-caption-359",
+      "clip": "mf_537",
+      "sha256": "BBE2C578FC1E8C3C57A7E32F21B235C77840C741E55256369214D110A8119B57",
+      "yavg": 1.13433
+    },
+    {
+      "t": 107.5,
+      "feature": "subtitle:motion-caption-360",
+      "clip": "mf_538",
+      "sha256": "16EFED937B63AEA1F9F95E52104C0499B2B2A9B0496537E92487C4E2CCAFC701",
+      "yavg": 1.13746
+    },
+    {
+      "t": 107.7,
+      "feature": "subtitle:motion-caption-361",
+      "clip": "mf_539",
+      "sha256": "BB5A53981C81CE428C4F54CA75C2EB9E2383DDF08351EB6796E25145E3E0467E",
+      "yavg": 1.11208
+    },
+    {
+      "t": 107.9,
+      "feature": "subtitle:motion-caption-362",
+      "clip": "mf_540",
+      "sha256": "AB567963954833B393FA9D60BDF47D2C13DC3A22141A957B5898CA53306AA3D6",
+      "yavg": 1.12934
+    },
+    {
+      "t": 108.1,
+      "feature": "subtitle:motion-caption-363",
+      "clip": "mf_541",
+      "sha256": "EF16CFB5774CAEB3A299EB1DBD9CE16B97E9D4C1F64CE906CBC2D8713E0E675D",
+      "yavg": 1.13246
+    },
+    {
+      "t": 108.3,
+      "feature": "subtitle:motion-caption-364",
+      "clip": "mf_542",
+      "sha256": "73784B3389C0E54E7B24D5BA7C0D47EB44C9B9EBE98D9420E60D8DBF3FAE866B",
+      "yavg": 1.13394
+    },
+    {
+      "t": 108.5,
+      "feature": "subtitle:motion-caption-365",
+      "clip": "mf_543",
+      "sha256": "3A2E73D9F6DEC5BFE5229D7E96687AC7C6BA4EFE6AFFCB1D3F143BF300988D51",
+      "yavg": 1.13505
+    },
+    {
+      "t": 108.7,
+      "feature": "subtitle:motion-caption-366",
+      "clip": "mf_544",
+      "sha256": "99A88529C1BCD354BE23DF14CFB71686994EF1700042D62F0A297F53162D82F4",
+      "yavg": 1.14397
+    },
+    {
+      "t": 108.9,
+      "feature": "subtitle:motion-caption-367",
+      "clip": "mf_545",
+      "sha256": "68837A75C285566D63333148503BF64BE6F4270946A7F46460D71B44E51AD802",
+      "yavg": 1.117
+    },
+    {
+      "t": 109.1,
+      "feature": "subtitle:motion-caption-368",
+      "clip": "mf_546",
+      "sha256": "707708007D40DED879FACD791D12CA336C146582FF8D18CFE9B4EAAB0C85A98E",
+      "yavg": 1.14525
+    },
+    {
+      "t": 109.3,
+      "feature": "subtitle:motion-caption-369",
+      "clip": "mf_547",
+      "sha256": "3BF4151119472E49591FF78E14D6E99903E89CD8B0A590DE04F782FF69B4FB59",
+      "yavg": 1.14429
+    },
+    {
+      "t": 109.5,
+      "feature": "subtitle:motion-caption-370",
+      "clip": "mf_548",
+      "sha256": "6FA0515E99B61382EF8738C651E3A02DE4F4D2B286902B04D3BD7D525B5A853F",
+      "yavg": 1.11132
+    },
+    {
+      "t": 109.7,
+      "feature": "subtitle:motion-caption-371",
+      "clip": "mf_549",
+      "sha256": "D9246B4BA98C54CAF8D1E06D199A5D89495241E52462F1D336A9B4BA746FFC73",
+      "yavg": 1.08537
+    },
+    {
+      "t": 109.9,
+      "feature": "subtitle:motion-caption-372",
+      "clip": "mf_550",
+      "sha256": "B6A0E9AEA952348C11014EBE5E777CA1A0B00EE9E3F6094147DFEA85EEACE132",
+      "yavg": 1.10396
+    },
+    {
+      "t": 110.1,
+      "feature": "subtitle:motion-caption-373",
+      "clip": "mf_551",
+      "sha256": "4C578D2B6ED3BFE7C875AA0DD4E529CBC623EC77D3A9DEF7A91AD94FDDB0691F",
+      "yavg": 1.1077
+    },
+    {
+      "t": 110.3,
+      "feature": "subtitle:motion-caption-374",
+      "clip": "mf_552",
+      "sha256": "9F4F337AEDBA5B4F9527026ABAE03D07C359FC8059CE7EBDD5D12CCB61E58D98",
+      "yavg": 1.10931
+    },
+    {
+      "t": 110.5,
+      "feature": "subtitle:motion-caption-375",
+      "clip": "mf_553",
+      "sha256": "BC086B03F41C9E5D08D77CA87AF97AD8A8241B3454977F4CA496A01AD555D309",
+      "yavg": 1.11001
+    },
+    {
+      "t": 110.7,
+      "feature": "subtitle:motion-caption-376",
+      "clip": "mf_554",
+      "sha256": "72CAC0C6D0A910A63C77A1F6F25D845A080B936570AE4E8E36F9A783A1BDF84C",
+      "yavg": 1.11866
+    },
+    {
+      "t": 110.9,
+      "feature": "subtitle:motion-caption-377",
+      "clip": "mf_555",
+      "sha256": "2EEB7C340E4B4144BD51141569E2DBC9552064356C5489D963909B612A713996",
+      "yavg": 1.09215
+    },
+    {
+      "t": 111.1,
+      "feature": "subtitle:motion-caption-378",
+      "clip": "mf_556",
+      "sha256": "1E575CE5200DFB9BE870CE1B9720C8DB7AE12899280FA0833D8E068379A4C1CA",
+      "yavg": 1.12031
+    },
+    {
+      "t": 111.3,
+      "feature": "subtitle:motion-caption-379",
+      "clip": "mf_557",
+      "sha256": "985E7B765FD5911439A0D5C705CE8C57604E688DC7310C856867D65E2B6A2E63",
+      "yavg": 1.11794
+    },
+    {
+      "t": 111.5,
+      "feature": "subtitle:motion-caption-380",
+      "clip": "mf_558",
+      "sha256": "6D12B0925D6927AC89C678BE15A9277D329164149223B1EE855C84DDCB0391AC",
+      "yavg": 1.13933
+    },
+    {
+      "t": 111.7,
+      "feature": "subtitle:motion-caption-381",
+      "clip": "mf_559",
+      "sha256": "6BCA79CD61F9935A757AA0204328F16F2D6A2D88DDA46AD8BFE3468C84C83640",
+      "yavg": 1.11354
+    },
+    {
+      "t": 111.9,
+      "feature": "subtitle:motion-caption-382",
+      "clip": "mf_560",
+      "sha256": "47798EF27EC26151265E7E69175A901C29A07009B162793445B84C5AEF32056A",
+      "yavg": 1.13109
+    },
+    {
+      "t": 112.1,
+      "feature": "subtitle:motion-caption-383",
+      "clip": "mf_561",
+      "sha256": "4BA92DF6243769DEDB7EFA270632374F90592D2AC8145A7089DCD5D16775810E",
+      "yavg": 1.13407
+    },
+    {
+      "t": 112.3,
+      "feature": "subtitle:motion-caption-384",
+      "clip": "mf_562",
+      "sha256": "31212354397E619DFCE614798D1899CE427F154C27BBD9F58590BCC6EC446227",
+      "yavg": 1.13553
+    },
+    {
+      "t": 112.5,
+      "feature": "subtitle:motion-caption-385",
+      "clip": "mf_563",
+      "sha256": "EE701C7A7F578C1EE4E4DF8421CF7E94BD076050B3A5578C96C0BDD0C93BE760",
+      "yavg": 1.13582
+    },
+    {
+      "t": 112.7,
+      "feature": "subtitle:motion-caption-386",
+      "clip": "mf_564",
+      "sha256": "3CD90694E923531A5A37BE7465359E1C71CCA9741BCA30235E1F707F44D9544F",
+      "yavg": 1.14518
+    },
+    {
+      "t": 112.9,
+      "feature": "subtitle:motion-caption-387",
+      "clip": "mf_565",
+      "sha256": "70F9A5B60211D1D9003204E9F6E24366A8045EAEAB8FFE7706509DB4332F0B69",
+      "yavg": 1.11947
+    },
+    {
+      "t": 113.1,
+      "feature": "subtitle:motion-caption-388",
+      "clip": "mf_566",
+      "sha256": "A5618CA2D8DDAC919B53E6EFBA0E938284F69CF6B3EDEBBA745433464EA537D9",
+      "yavg": 1.14676
+    },
+    {
+      "t": 113.3,
+      "feature": "subtitle:motion-caption-389",
+      "clip": "mf_567",
+      "sha256": "E90847DA071E59E108AFAA1DA9056A70558DCE3E1D233AE3A1897A15405F9630",
+      "yavg": 1.14539
+    },
+    {
+      "t": 113.5,
+      "feature": "subtitle:motion-caption-390",
+      "clip": "mf_568",
+      "sha256": "D737747455B09C7F27376B036C978D58873106DBABC87C05DAFBA3E224915DB4",
+      "yavg": 1.13761
+    },
+    {
+      "t": 113.7,
+      "feature": "subtitle:motion-caption-391",
+      "clip": "mf_569",
+      "sha256": "67DED503CF6D365F29F8FCB3EB433D1042C68C09B4A8B2E71D6DC612FF2DE4BB",
+      "yavg": 1.11134
+    },
+    {
+      "t": 113.9,
+      "feature": "subtitle:motion-caption-392",
+      "clip": "mf_570",
+      "sha256": "6E5B919F378B34B802068139BEC945325220F62953E3EC93F5DCE0E907DA3602",
+      "yavg": 1.12947
+    },
+    {
+      "t": 114.1,
+      "feature": "subtitle:motion-caption-393",
+      "clip": "mf_571",
+      "sha256": "06034391B0821E0BFBB8476BB9A81DF70963F826BF48ECDC492B0DF9EC5CC323",
+      "yavg": 1.13252
+    },
+    {
+      "t": 114.3,
+      "feature": "subtitle:motion-caption-394",
+      "clip": "mf_572",
+      "sha256": "4281618B3B9D6D372A82603195CB72ACB3B18FCED28DCCDA56D901EA0D03C7D7",
+      "yavg": 1.13499
+    },
+    {
+      "t": 114.5,
+      "feature": "subtitle:motion-caption-395",
+      "clip": "mf_573",
+      "sha256": "EE0228B8CA9BD8E317E3E5166A31DDEF78A646B1A4FFB5DD96B35BF9474E1B74",
+      "yavg": 1.13431
+    },
+    {
+      "t": 114.7,
+      "feature": "subtitle:motion-caption-396",
+      "clip": "mf_574",
+      "sha256": "AAA6762CC57C3A6A9D70593F2D38EEA14B5FE1DB6A1C379171A2C04E821D26E4",
+      "yavg": 1.14374
+    },
+    {
+      "t": 114.9,
+      "feature": "subtitle:motion-caption-397",
+      "clip": "mf_575",
+      "sha256": "056B9152D04FF3FCBF86CBFCD336776AB7EDEF02D5A8E95BB478F39BE1F7781D",
+      "yavg": 1.11787
+    },
+    {
+      "t": 115.1,
+      "feature": "subtitle:motion-caption-398",
+      "clip": "mf_576",
+      "sha256": "8F1A158D078A601848C70DE21B9FDF341A4D871ACD010E3931A72B65BCE7B238",
+      "yavg": 1.14579
+    },
+    {
+      "t": 115.3,
+      "feature": "subtitle:motion-caption-399",
+      "clip": "mf_577",
+      "sha256": "4CA752EB828C167DE6FB89B63BCBAF2EDB7CE86EE640C7F39D3B6B26D0A63B91",
+      "yavg": 1.14448
+    },
+    {
+      "t": 115.5,
+      "feature": "subtitle:motion-caption-400",
+      "clip": "mf_578",
+      "sha256": "65EABEF74E921CE01F2C940D9AC3C173991C190A172C4502A886DA9FE07AB7E3",
+      "yavg": 1.1317
+    },
+    {
+      "t": 115.7,
+      "feature": "subtitle:motion-caption-402",
+      "clip": "mf_579",
+      "sha256": "9777884D090395D70423EA378AB74AEE134C1CA50D4F96F261509C7E940F4C36",
+      "yavg": 1.12387
+    },
+    {
+      "t": 115.9,
+      "feature": "subtitle:motion-caption-403",
+      "clip": "mf_580",
+      "sha256": "711AE35A3AD6D2FC49BE3ED1AB25ACF1A0BD094DFD8556ECD0999E989D12B703",
+      "yavg": 1.12834
+    },
+    {
+      "t": 116.1,
+      "feature": "subtitle:motion-caption-404",
+      "clip": "mf_581",
+      "sha256": "4925EBB67636BC75EF317FFA95EA7408123B1CA7D82B04264FB56FD33C86B158",
+      "yavg": 1.12903
+    },
+    {
+      "t": 116.3,
+      "feature": "subtitle:motion-caption-405",
+      "clip": "mf_582",
+      "sha256": "DE54FF7589014C570558E895C784D5CF02D0EC465E2F5052CAA6DCF765C20D4E",
+      "yavg": 1.12969
+    },
+    {
+      "t": 116.5,
+      "feature": "subtitle:motion-caption-406",
+      "clip": "mf_583",
+      "sha256": "CB07D84F67BCB0F095DAE141DD9046BED1D4EF65FDB320E4AF17005FF1337918",
+      "yavg": 1.13953
+    },
+    {
+      "t": 116.7,
+      "feature": "subtitle:motion-caption-407",
+      "clip": "mf_584",
+      "sha256": "FBEC73E4C707AF328E3FA6625262261C1990DAFA89ECA469AE38A92A04CB3B3D",
+      "yavg": 1.11383
+    },
+    {
+      "t": 116.9,
+      "feature": "subtitle:motion-caption-408",
+      "clip": "mf_585",
+      "sha256": "92E3BA920EFC8FE5A47FAB26F40100939FF701B64412FB5F570E888DEEB97D60",
+      "yavg": 1.14121
+    },
+    {
+      "t": 117.1,
+      "feature": "subtitle:motion-caption-411",
+      "clip": "mf_586",
+      "sha256": "FD23CC2D00454B2F35F7299C9F0712ED09C8901F841EBFC4065C030483B19F06",
+      "yavg": 1.08095
+    },
+    {
+      "t": 117.3,
+      "feature": "subtitle:motion-caption-412",
+      "clip": "mf_587",
+      "sha256": "4F8A6BBD883BC4F5FC837402804C6AE344748A542F82CF92BF11176CF511EB47",
+      "yavg": 1.0996
+    },
+    {
+      "t": 117.5,
+      "feature": "subtitle:motion-caption-413",
+      "clip": "mf_588",
+      "sha256": "A86A72AA53F806CE320ABE9D61C0EF33B7DAF8E248D3D92F4BED2E9C5016EAC2",
+      "yavg": 1.1015
+    },
+    {
+      "t": 117.7,
+      "feature": "subtitle:motion-caption-414",
+      "clip": "mf_589",
+      "sha256": "6776B37DE039136DEFF177189EBF57DA66D1402EECF8D3246D7CEC4B460ED685",
+      "yavg": 1.10331
+    },
+    {
+      "t": 117.9,
+      "feature": "subtitle:motion-caption-415",
+      "clip": "mf_590",
+      "sha256": "6A839B27617AE71620067886115A62A25E26D9DB5614EE62B9130038C9238F6C",
+      "yavg": 1.10367
+    },
+    {
+      "t": 118.1,
+      "feature": "subtitle:motion-caption-416",
+      "clip": "mf_591",
+      "sha256": "AC0A82B82DC7EE17A39467855262F732334A07E79FC9B77B9D5244429362025B",
+      "yavg": 1.11274
+    },
+    {
+      "t": 118.3,
+      "feature": "subtitle:motion-caption-418",
+      "clip": "mf_592",
+      "sha256": "C08599455414845E7FE2EA8A0D71005A51692533B4482975411BA422A11E748D",
+      "yavg": 1.11446
+    },
+    {
+      "t": 118.5,
+      "feature": "subtitle:motion-caption-419",
+      "clip": "mf_593",
+      "sha256": "A2C45E39287D2975C5FA770451C50B1A88FB38A3C4BAE3C8FC4D8CD8C739D128",
+      "yavg": 1.11298
+    },
+    {
+      "t": 118.7,
+      "feature": "subtitle:motion-caption-420",
+      "clip": "mf_594",
+      "sha256": "4B46E535A3632FD1B601556262F8CE5DAB677DE0F36AD1CA9450988966CCB0E0",
+      "yavg": 1.12485
+    },
+    {
+      "t": 118.9,
+      "feature": "subtitle:motion-caption-421",
+      "clip": "mf_595",
+      "sha256": "3D545D3F817615B0EA85D15E46D560314FDD7ED9A7D802C002DE99072B8757F5",
+      "yavg": 1.09888
+    },
+    {
+      "t": 119.1,
+      "feature": "subtitle:motion-caption-422",
+      "clip": "mf_596",
+      "sha256": "8D32B5C8189B5CE82E39C67B19F6D7DEF901F4285BF7DBF0919EC0582A0E2692",
+      "yavg": 1.11739
+    },
+    {
+      "t": 119.3,
+      "feature": "subtitle:motion-caption-423",
+      "clip": "mf_597",
+      "sha256": "529619AFAA179639D8C62A087CD3C4A4122508EFF8F4B31A9457207552A512F0",
+      "yavg": 1.12014
+    },
+    {
+      "t": 119.5,
+      "feature": "subtitle:motion-caption-424",
+      "clip": "mf_598",
+      "sha256": "EFD4C958368D2F6F63B1D0BAC2A1539790868F34B29777BFD8B807ABEC61A107",
+      "yavg": 1.12148
+    },
+    {
+      "t": 119.7,
+      "feature": "subtitle:motion-caption-425",
+      "clip": "mf_599",
+      "sha256": "464D136322033698B770E6E1FF8DC7717752BE57B8B902A130F7B5C8025131F7",
+      "yavg": 1.12215
+    },
+    {
+      "t": 119.9,
+      "feature": "subtitle:motion-caption-426",
+      "clip": "mf_600",
+      "sha256": "8A1DD7C2608C96921A1A6551F39B6A910DB39CB339C0E7114B708CF11CB9EC59",
+      "yavg": 1.13098
+    },
+    {
+      "t": 120.1,
+      "feature": "subtitle:motion-caption-427",
+      "clip": "mf_601",
+      "sha256": "CEA61D0F094ADCA842374BEC98A1623C9F2BA6D0630B3F9C087A30A5B6C7DE59",
+      "yavg": 1.10547
+    },
+    {
+      "t": 120.3,
+      "feature": "subtitle:motion-caption-428",
+      "clip": "mf_602",
+      "sha256": "E4FFEBDBE6EFAAB309C8713095E5E63ABC7609C0A9A3106B4A4B1E7F0A25562E",
+      "yavg": 1.13268
+    },
+    {
+      "t": 120.5,
+      "feature": "subtitle:motion-caption-429",
+      "clip": "mf_603",
+      "sha256": "3E26A9285BA9C1D6DCA49CF83574E98574A0FADF1780FBED54BCDCF5F240C721",
+      "yavg": 1.13128
+    },
+    {
+      "t": 120.7,
+      "feature": "subtitle:motion-caption-430",
+      "clip": "mf_604",
+      "sha256": "192BE0F064F70C033B53AB7F2501E1F5DDB7F40FF51CDE73CF68CE102CB51B6B",
+      "yavg": 1.1277
+    },
+    {
+      "t": 120.9,
+      "feature": "subtitle:motion-caption-431",
+      "clip": "mf_605",
+      "sha256": "A6E2CAD5339D5913799EAAA2306047E8882974BCCEC71F19CE6B285E49246D18",
+      "yavg": 1.10267
+    },
+    {
+      "t": 121.1,
+      "feature": "subtitle:motion-caption-432",
+      "clip": "mf_606",
+      "sha256": "AEAF18EA3B967F9848710D1B4F8761AA34276C396948183E215780A1C7A0F0A3",
+      "yavg": 1.11977
+    },
+    {
+      "t": 121.3,
+      "feature": "subtitle:motion-caption-433",
+      "clip": "mf_607",
+      "sha256": "B4DD30D293D1C049918109CD4791955FAF3ECB0F7EDD094468D34703C4CF2B5A",
+      "yavg": 1.12274
+    },
+    {
+      "t": 121.5,
+      "feature": "subtitle:motion-caption-434",
+      "clip": "mf_608",
+      "sha256": "DCC466DD32C160C0F6763B00FFAE4D34294FE0A313AFE1339E8F76C36BEB3E34",
+      "yavg": 1.1242
+    },
+    {
+      "t": 121.7,
+      "feature": "subtitle:motion-caption-435",
+      "clip": "mf_609",
+      "sha256": "B5F9F76FB1F5C3AD1821A91A603C29A7B761FC46D9F42AD352E42EAA1F53B82D",
+      "yavg": 1.12459
+    },
+    {
+      "t": 121.9,
+      "feature": "subtitle:motion-caption-436",
+      "clip": "mf_610",
+      "sha256": "156F643E28D0272B132308AD4333CA229C0422889D67BBF86892F5746926DB76",
+      "yavg": 1.13437
+    },
+    {
+      "t": 122.1,
+      "feature": "subtitle:motion-caption-437",
+      "clip": "mf_611",
+      "sha256": "95F5EBB990B149C4F6AC2076B3757A1D0A37FB5C7BEBCAA517A34091271788C2",
+      "yavg": 1.10768
+    },
+    {
+      "t": 122.3,
+      "feature": "subtitle:motion-caption-438",
+      "clip": "mf_612",
+      "sha256": "D9905AB2F5641A417894749C5EF72A26E2239EA584056042A1650011BC14B045",
+      "yavg": 1.13459
+    },
+    {
+      "t": 122.5,
+      "feature": "subtitle:motion-caption-439",
+      "clip": "mf_613",
+      "sha256": "910FEBCD84F24ABE5BEE1370830DD48CC3FEE763C9D81AD224A9D05F6EF21361",
+      "yavg": 1.13468
+    },
+    {
+      "t": 122.7,
+      "feature": "subtitle:motion-caption-440",
+      "clip": "mf_614",
+      "sha256": "7A3A790B6279303B53FBA8E8D4387C061B09FB0C53C12D70F0FAAA9C81D98E30",
+      "yavg": 1.12912
+    },
+    {
+      "t": 122.9,
+      "feature": "subtitle:motion-caption-441",
+      "clip": "mf_615",
+      "sha256": "AF5CB6F58041C185B323991DAB9233A60E0268ED731C59C70C5F2C7F77EFDE48",
+      "yavg": 1.10352
+    },
+    {
+      "t": 123.1,
+      "feature": "subtitle:motion-caption-442",
+      "clip": "mf_616",
+      "sha256": "310A92526DAD67A71E4B5035DCE15C9BA9B51B0BF08A2FB44D77D939A763EA8F",
+      "yavg": 1.12176
+    },
+    {
+      "t": 123.3,
+      "feature": "subtitle:motion-caption-443",
+      "clip": "mf_617",
+      "sha256": "E336FB7AADDD203DBFE189666A128F12C0319F25483DC85E339A6B55AFB63BD8",
+      "yavg": 1.12528
+    },
+    {
+      "t": 123.5,
+      "feature": "subtitle:motion-caption-444",
+      "clip": "mf_618",
+      "sha256": "CE4E4C1BBC99A00F36F289625EFD08833D2B434D4A625212F616CF2FED9D67EA",
+      "yavg": 1.12673
+    },
+    {
+      "t": 123.7,
+      "feature": "subtitle:motion-caption-445",
+      "clip": "mf_619",
+      "sha256": "CA244A59213E381682725BE8D814451126E6E8F11AC3B487996C8CC319F09882",
+      "yavg": 1.1273
+    },
+    {
+      "t": 123.9,
+      "feature": "subtitle:motion-caption-446",
+      "clip": "mf_620",
+      "sha256": "3385E45E5B8A037D94CB02E8EB657881F9FA549DB5CFDEB8CDF46ABE1FDE7666",
+      "yavg": 1.13606
+    },
+    {
+      "t": 124.1,
+      "feature": "subtitle:motion-caption-447",
+      "clip": "mf_621",
+      "sha256": "25E42343EE15F800AA0CBC76133180BAFD39075E175DD3FD32E070D48650FA0F",
+      "yavg": 1.11024
+    },
+    {
+      "t": 124.3,
+      "feature": "subtitle:motion-caption-448",
+      "clip": "mf_622",
+      "sha256": "C98A42C52FBB3B977610301022E55B09C5461C6C93F79D2D7B55AADF25D945D2",
+      "yavg": 1.13726
+    },
+    {
+      "t": 124.5,
+      "feature": "subtitle:motion-caption-449",
+      "clip": "mf_623",
+      "sha256": "81D3C6E757190C8EF325332A5393B5654D594A11AE06C61AF77DC5739AFD77A6",
+      "yavg": 1.13575
+    },
+    {
+      "t": 124.7,
+      "feature": "subtitle:motion-caption-450",
+      "clip": "mf_624",
+      "sha256": "A9302088A8994B528E462FABB01F6DC0DD97004D95AECA8F77424D9548D45A65",
+      "yavg": 1.13026
+    },
+    {
+      "t": 124.9,
+      "feature": "subtitle:motion-caption-451",
+      "clip": "mf_625",
+      "sha256": "DDFC64F094D3E658C70B0B8A5ACC912C61288E1CECB06E997CB2A6006C34DEEE",
+      "yavg": 1.10356
+    },
+    {
+      "t": 125.1,
+      "feature": "subtitle:motion-caption-452",
+      "clip": "mf_626",
+      "sha256": "D53ACD7C41B473DC5CA593435E5B0F3EA80871F529C3324FEF6DF0952D8BA931",
+      "yavg": 1.12208
+    },
+    {
+      "t": 125.3,
+      "feature": "subtitle:motion-caption-453",
+      "clip": "mf_627",
+      "sha256": "07FA7CF26E13634C9572B965E721486DA292C394C359EA7935028037D542CDA7",
+      "yavg": 1.12507
+    },
+    {
+      "t": 125.5,
+      "feature": "subtitle:motion-caption-454",
+      "clip": "mf_628",
+      "sha256": "0C41D6A4C2176B724B1A967C970DB69142A945BF23D230950B357375F0825E3E",
+      "yavg": 1.12642
+    },
+    {
+      "t": 125.7,
+      "feature": "subtitle:motion-caption-455",
+      "clip": "mf_629",
+      "sha256": "1F5F59B72FEAE6506689B753B74129216C35B18635553CF80B57474544E85FF1",
+      "yavg": 1.12696
+    },
+    {
+      "t": 125.9,
+      "feature": "subtitle:motion-caption-456",
+      "clip": "mf_630",
+      "sha256": "C3A7FF765F076D0EBBE92CBBAA1CB0D407EA696C65C5EE552FB10BFD3863F322",
+      "yavg": 1.13594
+    },
+    {
+      "t": 126.1,
+      "feature": "subtitle:motion-caption-458",
+      "clip": "mf_631",
+      "sha256": "E344CCC63FC89D9E7FB8F61907926F068DAA953B6E7FAF48C327F2059A42299B",
+      "yavg": 1.13783
+    },
+    {
+      "t": 126.3,
+      "feature": "subtitle:motion-caption-459",
+      "clip": "mf_632",
+      "sha256": "D0B93ADCA16E38E9585F3F5C97DA79632ABB73707724B3567A4490000D4DD5A5",
+      "yavg": 1.13622
+    },
+    {
+      "t": 126.5,
+      "feature": "subtitle:motion-caption-460",
+      "clip": "mf_633",
+      "sha256": "74374EB5731E4BD877EA5EB8344CF38D77F9949CF02423D1103914122CC86BD2",
+      "yavg": 1.13924
+    },
+    {
+      "t": 126.7,
+      "feature": "subtitle:motion-caption-462",
+      "clip": "mf_634",
+      "sha256": "F3B66BB2DED63B32A0222A5004768D9E5B5F875F867912818F9DE1AE28549D99",
+      "yavg": 1.13106
+    },
+    {
+      "t": 126.9,
+      "feature": "subtitle:motion-caption-463",
+      "clip": "mf_635",
+      "sha256": "64650D287CCB82023B73085EC27D144ABE86D1C2D61424D8791CF68D59DC1E75",
+      "yavg": 1.13386
+    },
+    {
+      "t": 127.1,
+      "feature": "subtitle:motion-caption-464",
+      "clip": "mf_636",
+      "sha256": "368BEDBF2F8E0E05CDB826A1DF74CFFFD2A3D6DC52458373EDB312039A75E5F1",
+      "yavg": 1.13551
+    },
+    {
+      "t": 127.3,
+      "feature": "audio:tone",
+      "clip": "mf_637",
+      "sha256": "D5DF0AD35D893EAA48E8BC74833EB45319ECD3C1D1183A03AA1788870269CB6A",
+      "yavg": 0
+    },
+    {
+      "t": 127.5,
+      "feature": "audio:silence",
+      "clip": "mf_638",
+      "sha256": "D5DF0AD35D893EAA48E8BC74833EB45319ECD3C1D1183A03AA1788870269CB6A",
+      "yavg": 0
+    },
+    {
+      "t": 127.7,
+      "feature": "audio:volume",
+      "clip": "mf_639",
+      "sha256": "D5DF0AD35D893EAA48E8BC74833EB45319ECD3C1D1183A03AA1788870269CB6A",
+      "yavg": 0
+    },
+    {
+      "t": 127.9,
+      "feature": "audio:pan",
+      "clip": "mf_640",
+      "sha256": "D5DF0AD35D893EAA48E8BC74833EB45319ECD3C1D1183A03AA1788870269CB6A",
+      "yavg": 0
+    }
+  ]
+}

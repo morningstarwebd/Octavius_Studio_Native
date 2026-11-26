@@ -1,0 +1,35 @@
+{
+  "step_id": "EXPORT-EVENT-FULL2",
+  "utc": "2026-11-26T14:00:35.894Z",
+  "job": "71ddf263-f5d4-43a2-9e3b-46caa3756c03",
+  "rangeOutMs": 668000,
+  "terminal": {
+    "job_id": "71ddf263-f5d4-43a2-9e3b-46caa3756c03",
+    "name": "full_catalog_export.mp4",
+    "ok": false,
+    "cancelled": false,
+    "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/full_catalog_export.mp4",
+    "error": "export stalled: no pipeline progress for 901s"
+  },
+  "terminalSeen": true,
+  "elapsedMs": 1451564,
+  "measuredFramesPerSec": 0.52,
+  "progressSamples": 482,
+  "first": {
+    "at": 1795700187345,
+    "frame": 0,
+    "total": 20039,
+    "stage": "decoding",
+    "message": "Decoding audio"
+  },
+  "last": {
+    "at": 1795701635892,
+    "frame": 750,
+    "total": 20039,
+    "stage": "preparing",
+    "message": "still working - no new frame in 841s (probing, audio mix, or validation)"
+  },
+  "bytes": 0,
+  "sha256": null,
+  "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/full_catalog_export.mp4"
+}

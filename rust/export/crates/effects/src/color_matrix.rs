@@ -711,36 +711,52 @@ pub fn apply_unsharp_mask(
     let original = pixels.to_vec();
     let sigma = radius.max(0.1);
     let kernel_size = (sigma * 3.0).ceil().clamp(1.0, 16.0) as i64;
-    let sample = |x: i64, y: i64, c: usize| -> f32 {
-        let sx = x.clamp(0, width as i64 - 1) as usize;
-        let sy = y.clamp(0, height as i64 - 1) as usize;
-        original[((sy * width as usize + sx) * 4) + c] as f32
-    };
-    // Precompute the blurred image once (Gaussian, sigma = radius).
-    let mut blurred = vec![0.0f32; (width as usize * height as usize) * 3];
-    for y in 0..height as i64 {
-        for x in 0..width as i64 {
-            let mut acc = [0.0f32; 3];
-            let mut wsum = 0.0f32;
-            let mut ky = -kernel_size;
-            while ky <= kernel_size {
-                let mut kx = -kernel_size;
-                while kx <= kernel_size {
-                    let dist2 = (kx * kx + ky * ky) as f32;
-                    let w = (-dist2 / (2.0 * sigma * sigma)).exp();
-                    for c in 0..3 {
-                        acc[c] += sample(x + kx, y + ky, c) * w;
-                    }
-                    wsum += w;
-                    kx += 1;
+    let w = width as i64;
+    let h = height as i64;
+    // The 2D Gaussian `exp(-(kx²+ky²)/(2σ²))` is SEPARABLE: it factors into
+    // two 1D passes. The old nested 2D loop cost O(w*h*(2k+1)²) — about a
+    // BILLION taps per 720p frame at the clamped k=16 — so one frame at the
+    // UI's allowed radius took over 100 s and stalled export. Two 1D passes
+    // cost O(w*h*(2k+1)) and produce the same edge-clamped blur.
+    let mut weights = Vec::with_capacity((2 * kernel_size + 1) as usize);
+    let mut wsum = 0.0f32;
+    for k in -kernel_size..=kernel_size {
+        let weight = (-(k * k) as f32 / (2.0 * sigma * sigma)).exp();
+        weights.push(weight);
+        wsum += weight;
+    }
+    let inv_wsum = 1.0 / wsum.max(0.001);
+    for weight in &mut weights {
+        *weight *= inv_wsum;
+    }
+    // Horizontal pass: source pixels -> temporary float plane.
+    let mut tmp = vec![0.0f32; (width as usize * height as usize) * 3];
+    for y in 0..h {
+        for x in 0..w {
+            let base = ((y * w + x) * 3) as usize;
+            for c in 0..3i64 {
+                let mut acc = 0.0f32;
+                for (ki, weight) in weights.iter().enumerate() {
+                    let sx = (x + ki as i64 - kernel_size).clamp(0, w - 1);
+                    acc += original[((y * w + sx) * 4 + c) as usize] as f32 * weight;
                 }
-                ky += 1;
+                tmp[base + c as usize] = acc;
             }
-            let base = ((y * width as i64 + x) * 3) as usize;
-            let inv = 1.0 / wsum.max(0.001);
-            blurred[base] = acc[0] * inv;
-            blurred[base + 1] = acc[1] * inv;
-            blurred[base + 2] = acc[2] * inv;
+        }
+    }
+    // Vertical pass: temporary plane -> blurred float plane.
+    let mut blurred = vec![0.0f32; (width as usize * height as usize) * 3];
+    for y in 0..h {
+        for x in 0..w {
+            let base = ((y * w + x) * 3) as usize;
+            for c in 0..3i64 {
+                let mut acc = 0.0f32;
+                for (ki, weight) in weights.iter().enumerate() {
+                    let sy = (y + ki as i64 - kernel_size).clamp(0, h - 1);
+                    acc += tmp[((sy * w + x) * 3 + c) as usize] * weight;
+                }
+                blurred[base + c as usize] = acc;
+            }
         }
     }
     // Output = original + (original - blurred) * amount * thresholdMask.
@@ -889,6 +905,38 @@ pub fn apply_reduce_interlace_flicker(pixels: &mut [u8], softness: f32, width: u
     let blurred = gaussian_blur_pixels(pixels, width, height, radius);
     for i in 0..pixels.len() {
         pixels[i] = (pixels[i] as f32 * 0.7 + blurred[i] as f32 * 0.3) as u8;
+    }
+}
+
+#[cfg(test)]
+mod unsharp_tests {
+    use super::apply_unsharp_mask;
+
+    #[test]
+    fn separable_kernel_leaves_a_uniform_frame_unchanged() {
+        let mut px = vec![100u8; 64 * 64 * 4];
+        apply_unsharp_mask(&mut px, 1.0, 12.0, 0.0, 64, 64);
+        assert!(px.iter().all(|v| *v == 100), "flat area must not be altered");
+    }
+
+    #[test]
+    fn separable_kernel_sharpen_an_edge() {
+        let w = 64usize;
+        let h = 64usize;
+        let mut px = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in w / 2..w {
+                let o = (y * w + x) * 4;
+                px[o] = 200;
+                px[o + 1] = 200;
+                px[o + 2] = 200;
+                px[o + 3] = 255;
+            }
+        }
+        apply_unsharp_mask(&mut px, 1.0, 4.0, 0.0, w as u32, h as u32);
+        let edge_changed = (0..h).any(|y| px[(y * w + w / 2) * 4] != 200);
+        let far_flat = px[0] == 0;
+        assert!(edge_changed && far_flat, "only the edge may change");
     }
 }
 

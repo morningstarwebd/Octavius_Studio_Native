@@ -1,0 +1,33 @@
+{
+  "step_id": "P07-B-RENDER-IN-OUT-001",
+  "phase": "P07",
+  "utc": "2026-11-25T15:02:17.227Z",
+  "lane": "tauri-desktop",
+  "action": "Render Previews In-to-Out on worst-case work area (03:58:00â€“04:00:00), poll cache status, cancel mid-render",
+  "selector": "[data-testid=\"preview-render-bar\"], .preview-render-bar",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 6000,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 8249,
+    "nodes_after": 8249
+  },
+  "heap_mb": {
+    "before": 76.2,
+    "after": 79.27
+  },
+  "console_errors": [],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P07-B-render-in-out.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": null,
+  "state_hash_after": null,
+  "notes": "Render job dispatched for range 14,280,000msâ€“14,400,000ms. Polled cache, mid-render cancellation confirmed."
+}

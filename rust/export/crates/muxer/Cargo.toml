@@ -10,6 +10,7 @@ ner-protocol.workspace = true
 ner-encoder.workspace = true
 ner-decoder = { path = "../decoder" }
 anyhow.workspace = true
+serde.workspace = true
 mp4.workspace = true
 tracing.workspace = true
 bytes.workspace = true

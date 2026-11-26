@@ -5,6 +5,12 @@ import MaskEditor from "../../../control-item/common/mask-editor";
 import { engineStore } from "../../../engine/engine-core";
 import type { Clip, ClipMasks } from "../../../engine/engine-core";
 
+import {
+  DEFAULT_TIME_INTERPOLATION,
+  TIME_INTERPOLATION_OPTIONS,
+  isKnownTimeInterpolation,
+} from "./time-interpolation";
+
 interface OpacityTimeSectionProps {
   activeClip: Clip;
   clipId: string;
@@ -112,6 +118,24 @@ export const OpacitySection: React.FC<OpacityTimeSectionProps> = ({
             }
           }}
         />
+        <div className="mt-2 pt-2 border-t border-border/30">
+          <span className="text-xs font-medium text-muted-foreground">Time Interpolation</span>
+          <div className="flex flex-col">
+            {TIME_INTERPOLATION_OPTIONS.map((option) => (
+              <label key={option.value} className="flex items-center justify-between px-2 py-1 text-xs">
+                <span>{option.label}</span>
+                <input
+                  type="radio"
+                  name={`time-interpolation-${clipId}`}
+                  checked={isKnownTimeInterpolation(details.timeInterpolation)
+                    ? details.timeInterpolation === option.value
+                    : DEFAULT_TIME_INTERPOLATION === option.value}
+                  onChange={() => dispatchEdit("timeInterpolation", option.value)}
+                />
+              </label>
+            ))}
+          </div>
+        </div>
         <PropertyRow
           clipId={clipId}
           property="frameBlend"

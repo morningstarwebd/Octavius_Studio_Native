@@ -1,0 +1,33 @@
+{
+  "step_id": "INT-07-EXPORT-FULL",
+  "utc": "2026-11-26T11:56:26.018Z",
+  "lane": "tauri-desktop-integrated",
+  "action": "Export 10s with keyframes + masks via integrated Tauri IPC",
+  "result": "Pass",
+  "observed": true,
+  "console_errors": [],
+  "job": "d547334f-c74e-44a2-9049-bbe72314c997",
+  "bytes": 6534456,
+  "sha256": "EEE83EFFB61687F39640B5839D7567FB1F028F23F3A9732B470BA5AEC8CF391A",
+  "ffprobe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 1280,
+        "height": 720,
+        "nb_frames": "300"
+      },
+      {
+        "codec_name": "aac",
+        "nb_frames": "470"
+      }
+    ],
+    "format": {
+      "duration": "10.000000",
+      "size": "6534456"
+    }
+  },
+  "screenshot": "07_RAW/ULT-20261126-UI-INTEGRATED/captures/INT-07-export-full.png"
+}

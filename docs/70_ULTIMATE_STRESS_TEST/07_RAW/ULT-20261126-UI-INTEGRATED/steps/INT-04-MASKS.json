@@ -1,0 +1,30 @@
+{
+  "step_id": "INT-04-MASKS",
+  "utc": "2026-11-26T11:56:13.264Z",
+  "lane": "tauri-desktop-integrated",
+  "action": "Oval + Rectangle + Polygon masks exist via real UI (no AI mask)",
+  "result": "Pass",
+  "observed": true,
+  "console_errors": [],
+  "masks": [
+    {
+      "name": "Oval (01)",
+      "type": "oval",
+      "shape": "ellipse",
+      "points": 0
+    },
+    {
+      "name": "Rectangle (02)",
+      "type": "rectangle",
+      "shape": "rect",
+      "points": 0
+    },
+    {
+      "name": "Pen (03)",
+      "type": "custom",
+      "shape": "polygon",
+      "points": 4
+    }
+  ],
+  "screenshot": "07_RAW/ULT-20261126-UI-INTEGRATED/captures/INT-04-masks-final.png"
+}

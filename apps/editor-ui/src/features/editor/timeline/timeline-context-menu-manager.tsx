@@ -20,6 +20,7 @@ import {
 } from "../engine/commands";
 import ClipContextMenu from "./clip-context-menu";
 import AutoCutSilencePanel from "./auto-cut-silence-panel";
+import ClipThisVideoPanel from "./clip-this-video-panel";
 import RippleDeletePreviewPanel from "../panels/ripple-delete-preview-panel";
 import type { RipplePlan } from "../engine/ripple-delete";
 import { RenameDialog, SpeedDialog } from "./timeline-dialogs";
@@ -68,6 +69,7 @@ export const TimelineContextMenuManager: React.FC<TimelineContextMenuManagerProp
   handleRippleConfirm,
 }) => {
   const [autoCutClipId, setAutoCutClipId] = useState<string | null>(null);
+  const [clipThisVideo, setClipThisVideo] = useState<{ clipId: string; clipName: string } | null>(null);
   const [renameTarget, setRenameTarget] = useState<{ clipId: string; name: string } | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [speedTarget, setSpeedTarget] = useState<{
@@ -290,6 +292,15 @@ export const TimelineContextMenuManager: React.FC<TimelineContextMenuManagerProp
             setAutoCutClipId(clipContextMenu.clipId);
             setClipContextMenu(null);
           }}
+          onClipThisVideo={() => {
+            const id = clipContextMenu.clipId;
+            const name = clipContextMenu.clipName;
+            setRenameTarget(null);
+            setSpeedTarget(null);
+            setAutoCutClipId(null);
+            setClipContextMenu(null);
+            if (id) setClipThisVideo({ clipId: id, clipName: name });
+          }}
           onSelectTrackClips={() => {
             const clip = clipById.get(clipContextMenu.clipId);
             if (!clip) return;
@@ -366,6 +377,14 @@ export const TimelineContextMenuManager: React.FC<TimelineContextMenuManagerProp
         <AutoCutSilencePanel
           clipId={autoCutClipId}
           onClose={() => setAutoCutClipId(null)}
+        />
+      )}
+
+      {clipThisVideo && (
+        <ClipThisVideoPanel
+          clipId={clipThisVideo.clipId}
+          clipName={clipThisVideo.clipName}
+          onClose={() => setClipThisVideo(null)}
         />
       )}
 

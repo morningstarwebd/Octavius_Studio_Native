@@ -1,0 +1,33 @@
+{
+  "step_id": "R2-P09-NATIVE-EXPORT",
+  "phase": "P09",
+  "utc": "2026-11-25T20:09:44.784Z",
+  "lane": "tauri-desktop",
+  "action": "octavius_export_start via real Tauri IPC (native renderer)",
+  "command": "octavius_export_start",
+  "payload": {
+    "outputPath": "D:\\\\Octavius_Studio_Native\\\\docs\\\\70_ULTIMATE_STRESS_TEST\\\\07_RAW\\\\ULT-20261125-185217-TAURI-R2\\\\exports\\\\R2_native_export.mp4",
+    "assetDir": "D:\\\\Octavius_Studio_Native\\\\docs\\\\70_ULTIMATE_STRESS_TEST\\\\07_RAW\\\\ULT-20261125-185217-TAURI-R2\\\\media",
+    "fps": 30,
+    "width": 1920,
+    "height": 1080,
+    "container": "",
+    "codec": "",
+    "audioCodec": "",
+    "quality": "",
+    "rangeInMs": 0,
+    "rangeOutMs": 120000,
+    "output_path": "07_RAW/ULT-20261125-185217-TAURI-R2/exports/R2_native_export.mp4"
+  },
+  "result": "Fail",
+  "timing_ms": {
+    "intent_to_native_ack_ms": 903943,
+    "native_ack_ms": 903943
+  },
+  "native_job_id": "8e0adf32-36da-496c-aa39-8b9e0855c271",
+  "output": "07_RAW/ULT-20261125-185217-TAURI-R2/exports/R2_native_export.mp4",
+  "bytes": 0,
+  "sha256": null,
+  "console_errors": [],
+  "notes": "job=\"8e0adf32-36da-496c-aa39-8b9e0855c271\"; native command returned string; output_size=0"
+}

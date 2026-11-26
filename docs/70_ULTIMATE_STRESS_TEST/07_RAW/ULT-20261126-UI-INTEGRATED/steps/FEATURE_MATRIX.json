@@ -1,0 +1,370 @@
+{
+  "effects": [],
+  "features": [
+    {
+      "t": 0.1,
+      "feature": "mask:Oval",
+      "clip": "mf_1"
+    },
+    {
+      "t": 0.3,
+      "feature": "mask:Rectangle",
+      "clip": "mf_2"
+    },
+    {
+      "t": 0.5,
+      "feature": "mask:Polygon",
+      "clip": "mf_3"
+    },
+    {
+      "t": 0.7,
+      "feature": "animation:fadeIn",
+      "clip": "mf_4"
+    },
+    {
+      "t": 0.9,
+      "feature": "animation:fadeOut",
+      "clip": "mf_5"
+    },
+    {
+      "t": 1.1,
+      "feature": "animation:flip",
+      "clip": "mf_6"
+    },
+    {
+      "t": 1.3,
+      "feature": "animation:flipEntry",
+      "clip": "mf_7"
+    },
+    {
+      "t": 1.5,
+      "feature": "animation:flipIn",
+      "clip": "mf_8"
+    },
+    {
+      "t": 1.7,
+      "feature": "animation:flipOut",
+      "clip": "mf_9"
+    },
+    {
+      "t": 1.9,
+      "feature": "animation:popDown",
+      "clip": "mf_10"
+    },
+    {
+      "t": 2.1,
+      "feature": "animation:popIn",
+      "clip": "mf_11"
+    },
+    {
+      "t": 2.3,
+      "feature": "animation:popOut",
+      "clip": "mf_12"
+    },
+    {
+      "t": 2.5,
+      "feature": "animation:popUp",
+      "clip": "mf_13"
+    },
+    {
+      "t": 2.7,
+      "feature": "animation:rotateIn",
+      "clip": "mf_14"
+    },
+    {
+      "t": 2.9,
+      "feature": "animation:rotateOut",
+      "clip": "mf_15"
+    },
+    {
+      "t": 3.1,
+      "feature": "animation:rotation",
+      "clip": "mf_16"
+    },
+    {
+      "t": 3.3,
+      "feature": "animation:scaleIn",
+      "clip": "mf_17"
+    },
+    {
+      "t": 3.5,
+      "feature": "animation:scaleOut",
+      "clip": "mf_18"
+    },
+    {
+      "t": 3.7,
+      "feature": "animation:slideDown",
+      "clip": "mf_19"
+    },
+    {
+      "t": 3.9,
+      "feature": "animation:slideInBottom",
+      "clip": "mf_20"
+    },
+    {
+      "t": 4.1,
+      "feature": "animation:slideInLeft",
+      "clip": "mf_21"
+    },
+    {
+      "t": 4.3,
+      "feature": "animation:slideInRight",
+      "clip": "mf_22"
+    },
+    {
+      "t": 4.5,
+      "feature": "animation:slideInTop",
+      "clip": "mf_23"
+    },
+    {
+      "t": 4.7,
+      "feature": "animation:slideLeft",
+      "clip": "mf_24"
+    },
+    {
+      "t": 4.9,
+      "feature": "animation:slideOutBottom",
+      "clip": "mf_25"
+    },
+    {
+      "t": 5.1,
+      "feature": "animation:slideOutLeft",
+      "clip": "mf_26"
+    },
+    {
+      "t": 5.3,
+      "feature": "animation:slideOutRight",
+      "clip": "mf_27"
+    },
+    {
+      "t": 5.5,
+      "feature": "animation:slideOutTop",
+      "clip": "mf_28"
+    },
+    {
+      "t": 5.7,
+      "feature": "animation:slideRight",
+      "clip": "mf_29"
+    },
+    {
+      "t": 5.9,
+      "feature": "animation:slideUp",
+      "clip": "mf_30"
+    },
+    {
+      "t": 6.1,
+      "feature": "animation:spin",
+      "clip": "mf_31"
+    },
+    {
+      "t": 6.3,
+      "feature": "animation:typewriter",
+      "clip": "mf_32"
+    },
+    {
+      "t": 6.5,
+      "feature": "animation:typeWriterIn",
+      "clip": "mf_33"
+    },
+    {
+      "t": 6.7,
+      "feature": "animation:typeWriterOut",
+      "clip": "mf_34"
+    },
+    {
+      "t": 6.9,
+      "feature": "animation:zoomIn",
+      "clip": "mf_35"
+    },
+    {
+      "t": 7.1,
+      "feature": "animation:zoomOut",
+      "clip": "mf_36"
+    },
+    {
+      "t": 7.3,
+      "feature": "text:Text Preset 1",
+      "clip": "mf_37"
+    },
+    {
+      "t": 7.5,
+      "feature": "text:Text Preset 2",
+      "clip": "mf_38"
+    },
+    {
+      "t": 7.7,
+      "feature": "text:Text Preset 3",
+      "clip": "mf_39"
+    },
+    {
+      "t": 7.9,
+      "feature": "text:Text Preset 4",
+      "clip": "mf_40"
+    },
+    {
+      "t": 8.1,
+      "feature": "text:Text Preset 5",
+      "clip": "mf_41"
+    },
+    {
+      "t": 8.3,
+      "feature": "text:Text Preset 6",
+      "clip": "mf_42"
+    },
+    {
+      "t": 8.5,
+      "feature": "text:Text Preset 7",
+      "clip": "mf_43"
+    },
+    {
+      "t": 8.7,
+      "feature": "text:Text Preset 8",
+      "clip": "mf_44"
+    },
+    {
+      "t": 8.9,
+      "feature": "text:Text Preset 9",
+      "clip": "mf_45"
+    },
+    {
+      "t": 9.1,
+      "feature": "text:Text Preset 10",
+      "clip": "mf_46"
+    },
+    {
+      "t": 9.3,
+      "feature": "text:Text Preset 11",
+      "clip": "mf_47"
+    },
+    {
+      "t": 9.5,
+      "feature": "text:Text Preset 12",
+      "clip": "mf_48"
+    },
+    {
+      "t": 9.7,
+      "feature": "text:Text Preset 13",
+      "clip": "mf_49"
+    },
+    {
+      "t": 9.9,
+      "feature": "text:Text Preset 14",
+      "clip": "mf_50"
+    },
+    {
+      "t": 10.1,
+      "feature": "text:Text Preset 15",
+      "clip": "mf_51"
+    },
+    {
+      "t": 10.3,
+      "feature": "text:Text Preset 16",
+      "clip": "mf_52"
+    },
+    {
+      "t": 10.5,
+      "feature": "text:Text Preset 17",
+      "clip": "mf_53"
+    },
+    {
+      "t": 10.7,
+      "feature": "text:Text Preset 18",
+      "clip": "mf_54"
+    },
+    {
+      "t": 10.9,
+      "feature": "text:Text Preset 19",
+      "clip": "mf_55"
+    },
+    {
+      "t": 11.1,
+      "feature": "text:Text Preset 20",
+      "clip": "mf_56"
+    },
+    {
+      "t": 11.3,
+      "feature": "text:Text Preset 21",
+      "clip": "mf_57"
+    },
+    {
+      "t": 11.5,
+      "feature": "text:Text Preset 22",
+      "clip": "mf_58"
+    },
+    {
+      "t": 11.7,
+      "feature": "text:Text Preset 23",
+      "clip": "mf_59"
+    },
+    {
+      "t": 11.9,
+      "feature": "text:Text Preset 24",
+      "clip": "mf_60"
+    },
+    {
+      "t": 12.1,
+      "feature": "text:Text Preset 25",
+      "clip": "mf_61"
+    },
+    {
+      "t": 12.3,
+      "feature": "text:Text Preset 26",
+      "clip": "mf_62"
+    },
+    {
+      "t": 12.5,
+      "feature": "text:Text Preset 27",
+      "clip": "mf_63"
+    },
+    {
+      "t": 12.7,
+      "feature": "text:Text Preset 28",
+      "clip": "mf_64"
+    },
+    {
+      "t": 12.9,
+      "feature": "text:Text Preset 29",
+      "clip": "mf_65"
+    },
+    {
+      "t": 13.1,
+      "feature": "text:Text Preset 30",
+      "clip": "mf_66"
+    },
+    {
+      "t": 13.3,
+      "feature": "text:Text Preset 31",
+      "clip": "mf_67"
+    },
+    {
+      "t": 13.5,
+      "feature": "text:Text Preset 32",
+      "clip": "mf_68"
+    },
+    {
+      "t": 13.7,
+      "feature": "text:Text Preset 33",
+      "clip": "mf_69"
+    },
+    {
+      "t": 13.9,
+      "feature": "audio:tone",
+      "clip": "mf_70"
+    },
+    {
+      "t": 14.1,
+      "feature": "audio:silence",
+      "clip": "mf_71"
+    },
+    {
+      "t": 14.3,
+      "feature": "audio:volume",
+      "clip": "mf_72"
+    },
+    {
+      "t": 14.5,
+      "feature": "audio:pan",
+      "clip": "mf_73"
+    }
+  ]
+}

@@ -1,15 +1,16 @@
 //! Model Manager: explicit install, SHA-256 verification before publish,
-//! local import for air-gapped installs, no silent downgrade (D-03/D-07).
+//! local-file import for air-gapped installs, no silent downgrade (D-03/D-07).
+//! Large GGUF files are streamed; no profile-sized buffer is ever held in RAM.
 
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
 use crate::config::PipelineConfig;
 use crate::error::{CaptionError, ErrorCode};
-use crate::models::manifest::{entry, ModelEntry, ModelRole, ProfileEntry};
+use crate::models::manifest::{entry, roles, ModelEntry, ModelRole, ProfileEntry};
 use crate::types::Profile;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,7 +81,7 @@ pub fn sha256_file(path: &Path) -> Result<String, CaptionError> {
         CaptionError::new(ErrorCode::IoError, "verify", e.to_string())
     })?;
     let mut h = Sha256::new();
-    let mut buf = [0u8; 64 * 1024];
+    let mut buf = [0u8; 256 * 1024];
     loop {
         let n = file.read(&mut buf).map_err(|e| {
             CaptionError::new(ErrorCode::IoError, "verify", e.to_string())
@@ -97,8 +98,55 @@ pub fn verify_and_publish(
     expected_sha256: &str,
     dest: &Path,
 ) -> Result<(), CaptionError> {
-    let actual = sha256_bytes(bytes);
+    let temp = write_part(bytes, dest)?;
+    publish_verified(&temp, expected_sha256, dest)
+}
+
+/// Stream a file into `<dest>.part`, verify its hash, then publish atomically.
+/// Used for multi-gigabyte GGUF files: memory stays bounded at 256 KiB.
+pub fn verify_and_publish_file(
+    source: &Path,
+    expected_sha256: &str,
+    dest: &Path,
+) -> Result<(), CaptionError> {
+    let mut input = std::fs::File::open(source).map_err(|e| {
+        CaptionError::new(ErrorCode::IoError, "import", e.to_string())
+    })?;
+    let temp = staging_path(dest);
+    if let Some(parent) = temp.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut output = std::fs::File::create(&temp)?;
+    let mut h = Sha256::new();
+    let mut buf = [0u8; 256 * 1024];
+    loop {
+        let n = input.read(&mut buf)?;
+        if n == 0 { break; }
+        h.update(&buf[..n]);
+        output.write_all(&buf[..n])?;
+    }
+    output.flush()?;
+    drop(output);
+    publish_verified(&temp, expected_sha256, dest)
+}
+
+pub(crate) fn staging_path(dest: &Path) -> PathBuf {
+    dest.with_extension("part")
+}
+
+fn write_part(bytes: &[u8], dest: &Path) -> Result<PathBuf, CaptionError> {
+    let temp = staging_path(dest);
+    if let Some(parent) = temp.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&temp, bytes)?;
+    Ok(temp)
+}
+
+fn publish_verified(temp: &Path, expected_sha256: &str, dest: &Path) -> Result<(), CaptionError> {
+    let actual = sha256_file(temp)?;
     if actual != expected_sha256 {
+        let _ = std::fs::remove_file(temp);
         return Err(CaptionError::new(
             ErrorCode::ModelChecksumMismatch, "verify",
             format!("expected {expected_sha256}, got {actual}"),
@@ -107,9 +155,9 @@ pub fn verify_and_publish(
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let temp = dest.with_extension("part");
-    std::fs::write(&temp, bytes)?;
-    std::fs::rename(&temp, dest)?;
+    // Atomic on the same filesystem. Never overwrite a verified install with
+    // bytes that have not passed verification.
+    std::fs::rename(temp, dest)?;
     Ok(())
 }
 
@@ -121,12 +169,12 @@ pub fn ensure_installed(
     _cfg: &PipelineConfig,
 ) -> Result<InstalledModels, CaptionError> {
     let mut paths = BTreeMap::new();
-    for role in ModelRole::both() {
+    for role in roles(profile) {
         let model = entry(profile, role);
         if !model.has_real_hash() {
             return Err(CaptionError::new(
                 ErrorCode::ModelNotInstalled, "models",
-                "manifest hash is an unverified placeholder (O-01); import a local model with an explicit SHA-256",
+                "manifest hash is not pinned; refusing unverified model",
             ));
         }
         let path = destination(data_dir, &model);
@@ -147,9 +195,7 @@ pub fn ensure_installed(
     Ok(InstalledModels { profile, paths })
 }
 
-/// Air-gapped install. With placeholder manifest hashes the caller must supply
-/// the expected hash explicitly; otherwise the source file's hash is recorded
-/// after verification against the caller's value.
+/// Air-gapped install. Streaming, hash-verified, published atomically.
 pub fn import_local(
     source: &Path,
     role: ModelRole,
@@ -159,26 +205,20 @@ pub fn import_local(
 ) -> Result<InstalledModels, CaptionError> {
     let model = entry(profile, role);
     let expected = expected_sha256.unwrap_or(&model.sha256);
-    if !model.has_real_hash() && expected_sha256.is_none() {
-        return Err(CaptionError::new(
-            ErrorCode::InvalidOptions, "import",
-            "O-01: manifest hash is a placeholder; provide expected_sha256 for local import",
-        ));
+    if !source.is_file() {
+        return Err(CaptionError::new(ErrorCode::IoError, "import", "source file not found"));
     }
-    let bytes = std::fs::read(source).map_err(|e| {
-        CaptionError::new(ErrorCode::IoError, "import", e.to_string())
-    })?;
     let dest = destination(data_dir, &model);
-    verify_and_publish(&bytes, expected, &dest)?;
+    verify_and_publish_file(source, expected, &dest)?;
     let mut paths = BTreeMap::new();
     paths.insert(role.as_str().to_string(), dest);
     Ok(InstalledModels { profile, paths })
 }
 
-/// Reported state of every role for a profile.
+/// Reported state of every installed role for a profile.
 pub fn list_installed(profile: Profile, data_dir: &Path) -> BTreeMap<String, ModelState> {
     let mut out = BTreeMap::new();
-    for role in ModelRole::both() {
+    for role in roles(profile) {
         let model = entry(profile, role);
         let path = destination(data_dir, &model);
         let state = if !path.exists() {
@@ -206,49 +246,4 @@ pub fn profile_summary(profile: Profile) -> ProfileEntry {
 }
 
 #[cfg(feature = "model-download")]
-pub fn download_model(
-    profile: Profile,
-    role: ModelRole,
-    data_dir: &Path,
-    progress: impl Fn(u64, u64),
-    cancel: impl Fn() -> bool,
-) -> Result<PathBuf, CaptionError> {
-    let model = entry(profile, role);
-    let dest = destination(data_dir, &model);
-    let partial = dest.with_extension("part");
-    let offset = resume_offset(&partial, model.approx_bytes);
-    let mut req = reqwest::blocking::Client::new()
-        .get(&model.url);
-    if offset > 0 {
-        req = req.header("Range", format!("bytes={offset}-"));
-    }
-    let mut response = req.send().map_err(|e| {
-        CaptionError::new(ErrorCode::IoError, "download", e.to_string())
-    })?;
-    if !response.status().is_success() {
-        return Err(CaptionError::new(
-            ErrorCode::IoError, "download", format!("HTTP {}", response.status()),
-        ));
-    }
-    let total = response.content_length().unwrap_or(model.approx_bytes) + offset;
-    let mut bytes = Vec::new();
-    if offset > 0 {
-        if let Ok(existing) = std::fs::read(&partial) { bytes.extend_from_slice(&existing); }
-    }
-    let mut buf = [0u8; 64 * 1024];
-    loop {
-        if cancel() {
-            let _ = std::fs::write(&partial, &bytes);
-            return Err(CaptionError::new(ErrorCode::Cancelled, "download", "cancelled by user"));
-        }
-        let n = response.read(&mut buf).map_err(|e| {
-            CaptionError::new(ErrorCode::IoError, "download", e.to_string())
-        })?;
-        if n == 0 { break; }
-        bytes.extend_from_slice(&buf[..n]);
-        progress(bytes.len() as u64, total);
-    }
-    verify_and_publish(&bytes, &model.sha256, &dest)?;
-    let _ = std::fs::remove_file(&partial);
-    Ok(dest)
-}
+pub use crate::models::download::download_model;

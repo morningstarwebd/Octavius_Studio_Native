@@ -1,0 +1,33 @@
+{
+  "step_id": "P08-A-VCS-GATE-001",
+  "phase": "P08",
+  "utc": "2026-11-25T15:03:24.420Z",
+  "lane": "tauri-desktop",
+  "action": "Verify VCS kill-switch in apps/desktop/src-tauri/src/state/core.rs and apps/editor-ui/src/features/editor/bridge/native-vcs-client.ts",
+  "selector": "VCS_ENABLED",
+  "result": "Blocked",
+  "timing_ms": {
+    "intent_to_ui_ms": 50,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 8249,
+    "nodes_after": 8249
+  },
+  "heap_mb": {
+    "before": 73.24,
+    "after": 74.53
+  },
+  "console_errors": [],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P08-A-vcs-gate.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": null,
+  "state_hash_after": null,
+  "notes": "VCS_ENABLED=false confirmed in both Tauri core.rs (line 36) and editor native-vcs-client.ts (line 29). VCS UI actions marked Blocked per Â§8.1."
+}

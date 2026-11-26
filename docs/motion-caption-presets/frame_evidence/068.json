@@ -1,0 +1,150 @@
+{
+ "index": 68,
+ "background": "#242424",
+ "panel": null,
+ "primaryFrame": 65,
+ "segments": [
+  [
+   0,
+   90
+  ]
+ ],
+ "bbox": [
+  44,
+  135,
+  456,
+  196
+ ],
+ "align": "center",
+ "lineCount": 2,
+ "lineHeights": [
+  23,
+  24
+ ],
+ "fillRatio": 0.575,
+ "uppercase": false,
+ "baseColor": "#EFEFEF",
+ "highlightColor": "#EFEFEF",
+ "highlight": {
+  "count": 0,
+  "pill": false,
+  "underline": false,
+  "coloredText": false
+ },
+ "lines": [
+  {
+   "band": [
+    135,
+    157
+   ],
+   "words": [
+    {
+     "box": [
+      97,
+      135,
+      222,
+      157
+     ],
+     "color": "#E7E7E7",
+     "saturation": 0.0,
+     "lightness": 0.812,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    },
+    {
+     "box": [
+      234,
+      135,
+      402,
+      157
+     ],
+     "color": "#F5F5F5",
+     "saturation": 0.0,
+     "lightness": 0.856,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    }
+   ]
+  },
+  {
+   "band": [
+    173,
+    196
+   ],
+   "words": [
+    {
+     "box": [
+      44,
+      173,
+      209,
+      196
+     ],
+     "color": "#EFEFEF",
+     "saturation": 0.0,
+     "lightness": 0.824,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    },
+    {
+     "box": [
+      219,
+      174,
+      305,
+      195
+     ],
+     "color": "#F8F8F8",
+     "saturation": 0.0,
+     "lightness": 0.87,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    },
+    {
+     "box": [
+      318,
+      174,
+      456,
+      196
+     ],
+     "color": "#E4E4E4",
+     "saturation": 0.0,
+     "lightness": 0.8,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    }
+   ]
+  }
+ ],
+ "effects": {
+  "haloRatio": 3.943,
+  "shadow": {
+   "x": -8,
+   "y": 12,
+   "overlapShare": 0.748
+  },
+  "edgeGradient": 57.078
+ },
+ "timing": [
+  {
+   "segment": [
+    0,
+    90
+   ],
+   "words": [
+    {
+     "first": 0,
+     "steady": 52,
+     "rampFrames": 52,
+     "dy": 2.27,
+     "widthGrowth": 1.086
+    },
+    {
+     "first": 9,
+     "steady": 51,
+     "rampFrames": 42,
+     "dy": 2.36,
+     "widthGrowth": 1.063
+    }
+   ]
+  }
+ ]
+}

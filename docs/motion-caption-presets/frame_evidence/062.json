@@ -1,0 +1,172 @@
+{
+ "index": 62,
+ "background": "#242424",
+ "panel": null,
+ "primaryFrame": 40,
+ "segments": [
+  [
+   8,
+   43
+  ],
+  [
+   67,
+   90
+  ]
+ ],
+ "bbox": [
+  33,
+  77,
+  469,
+  218
+ ],
+ "align": "center",
+ "lineCount": 3,
+ "lineHeights": [
+  65,
+  48,
+  22
+ ],
+ "fillRatio": 0.769,
+ "uppercase": true,
+ "baseColor": "#FCFCFC",
+ "highlightColor": "#FCFCFC",
+ "highlight": {
+  "count": 0,
+  "pill": false,
+  "underline": false,
+  "coloredText": false
+ },
+ "lines": [
+  {
+   "band": [
+    77,
+    141
+   ],
+   "words": [
+    {
+     "box": [
+      33,
+      77,
+      230,
+      141
+     ],
+     "color": "#FDFDFD",
+     "saturation": 0.0,
+     "lightness": 0.914,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    },
+    {
+     "box": [
+      251,
+      77,
+      469,
+      141
+     ],
+     "color": "#FDFDFD",
+     "saturation": 0.0,
+     "lightness": 0.915,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    }
+   ]
+  },
+  {
+   "band": [
+    146,
+    193
+   ],
+   "words": [
+    {
+     "box": [
+      33,
+      146,
+      315,
+      193
+     ],
+     "color": "#FBFBFB",
+     "saturation": 0.0,
+     "lightness": 0.881,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    }
+   ]
+  },
+  {
+   "band": [
+    197,
+    218
+   ],
+   "words": [
+    {
+     "box": [
+      33,
+      197,
+      193,
+      218
+     ],
+     "color": "#C4C4C4",
+     "saturation": 0.0,
+     "lightness": 0.745,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    }
+   ]
+  }
+ ],
+ "effects": {
+  "haloRatio": 0.164,
+  "shadow": {
+   "x": 8,
+   "y": 12,
+   "overlapShare": 0.532
+  },
+  "edgeGradient": 33.883
+ },
+ "timing": [
+  {
+   "segment": [
+    8,
+    43
+   ],
+   "words": [
+    {
+     "first": 8,
+     "steady": 20,
+     "rampFrames": 12,
+     "dy": -0.33,
+     "widthGrowth": 1.0
+    },
+    {
+     "first": 15,
+     "steady": 23,
+     "rampFrames": 8,
+     "dy": -0.28,
+     "widthGrowth": 1.0
+    }
+   ]
+  },
+  {
+   "segment": [
+    67,
+    90
+   ],
+   "words": [
+    {
+     "first": 67,
+     "steady": 83,
+     "rampFrames": 16,
+     "dy": -8.87,
+     "widthGrowth": 1.0
+    },
+    {
+     "first": 81,
+     "steady": 87,
+     "rampFrames": 6,
+     "dy": 0.26,
+     "widthGrowth": 1.0
+    }
+   ]
+  }
+ ]
+}

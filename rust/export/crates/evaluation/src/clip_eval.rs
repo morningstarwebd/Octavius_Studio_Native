@@ -359,6 +359,8 @@ pub fn evaluate_clip(
             width: project.width as f64,
             height: project.height as f64,
             frame_blend: 0.0,
+            time_interpolation: TimeInterpolation::FrameSampling,
+            speed_changed: false,
             source_reversed: false,
             trim_from_ms: 0.0,
             trim_to_ms: 0.0,
@@ -409,6 +411,13 @@ pub fn evaluate_clip(
                     .and_then(|v| v.as_f64())
                     .unwrap_or(0.0)
                     .clamp(0.0, 100.0),
+                time_interpolation: clip
+                    .details
+                    .get("timeInterpolation")
+                    .and_then(|v| v.as_str())
+                    .and_then(TimeInterpolation::from_name)
+                    .unwrap_or_default(),
+                speed_changed: source_time::speed_is_changed(clip, keyframe_data),
                 source_reversed: is_reversed,
                 trim_from_ms: trim_from,
                 trim_to_ms: clip.trim.to,

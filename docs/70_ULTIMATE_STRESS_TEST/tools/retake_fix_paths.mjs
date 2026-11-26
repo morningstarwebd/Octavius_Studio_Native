@@ -1,0 +1,13 @@
+const OLD='ULT-20261125-173600-TAURI', NEW='ULT-20261125-185217-TAURI-R2';
+const t=await (await fetch('http://127.0.0.1:9222/json')).json();
+const p=t.find(x=>x.type==='page'&&x.url.includes('3000'));
+const ws=new WebSocket(p.webSocketDebuggerUrl);
+await new Promise((o,b)=>{ws.onopen=o;ws.onerror=b});
+let i=0;const m=new Map();ws.onmessage=e=>{const x=JSON.parse(e.data);if(x.id&&m.has(x.id)){m.get(x.id)(x);m.delete(x.id)}};
+const send=(method,params={})=>new Promise(r=>{const n=++i;m.set(n,r);ws.send(JSON.stringify({id:n,method,params}))});
+const js=async e=>{const r=await send('Runtime.evaluate',{expression:e,returnByValue:true,awaitPromise:true});return r.result?.result?.value};
+await send('Runtime.enable');
+const before=await js(`(()=>{const s=localStorage.getItem('acs_project_v1')||'';return {len:s.length,old:(s.match(/ULT-20261125-173600-TAURI/g)||[]).length,new:(s.match(/ULT-20261125-185217-TAURI-R2/g)||[]).length}})()`);
+const after=await js(`(()=>{const k='acs_project_v1';const s=localStorage.getItem(k)||'';const n=s.split('ULT-20261125-173600-TAURI').join('ULT-20261125-185217-TAURI-R2');localStorage.setItem(k,n);return {len:n.length,old:(n.match(/ULT-20261125-173600-TAURI/g)||[]).length,new:(n.match(/ULT-20261125-185217-TAURI-R2/g)||[]).length}})()`);
+console.log(JSON.stringify({before,after},null,2));
+ws.close();

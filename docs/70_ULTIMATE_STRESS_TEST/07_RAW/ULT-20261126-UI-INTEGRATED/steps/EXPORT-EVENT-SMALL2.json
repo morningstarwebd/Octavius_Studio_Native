@@ -1,0 +1,35 @@
+{
+  "step_id": "EXPORT-EVENT-SMALL2",
+  "utc": "2026-11-26T13:17:59.160Z",
+  "job": "6c1858af-b4a4-46c2-bacf-c72838d09c5b",
+  "rangeOutMs": 54000,
+  "terminal": {
+    "job_id": "6c1858af-b4a4-46c2-bacf-c72838d09c5b",
+    "name": "matrix_small.mp4",
+    "ok": true,
+    "cancelled": false,
+    "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/matrix_small.mp4",
+    "error": null
+  },
+  "terminalSeen": true,
+  "elapsedMs": 60433,
+  "measuredFramesPerSec": 5.22,
+  "progressSamples": 20,
+  "first": {
+    "at": 1795699021697,
+    "frame": 0,
+    "total": 300,
+    "stage": "rendering",
+    "message": "Rendering timeline"
+  },
+  "last": {
+    "at": 1795699079119,
+    "frame": 300,
+    "total": 300,
+    "stage": "finalizing",
+    "message": "Export complete"
+  },
+  "bytes": 6534456,
+  "sha256": "EEE83EFFB61687F39640B5839D7567FB1F028F23F3A9732B470BA5AEC8CF391A",
+  "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/matrix_small.mp4"
+}

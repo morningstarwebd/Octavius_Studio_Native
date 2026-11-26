@@ -101,6 +101,20 @@ pub fn property_patch(clip_id: &str, label: &str, value: f64, min: f64, max: f64
     Some(PropertyPatch { clip_id: clip_id.to_string(), details, transform })
 }
 
+/// Time Interpolation is a static enum row, not a numeric `property_patch`.
+/// An unknown wire value is refused (fail closed) so the Store can never
+/// carry a mode the native renderer would silently ignore.
+pub fn time_interpolation_patch(clip_id: &str, mode: &str) -> Option<PropertyPatch> {
+    if clip_id.is_empty() || !model::is_known_time_interpolation(mode) {
+        return None;
+    }
+    Some(PropertyPatch {
+        clip_id: clip_id.to_string(),
+        details: json!({ "timeInterpolation": mode }),
+        transform: None,
+    })
+}
+
 /// React `handleToggleBypassAll`: the mute truth lives in every effect's
 /// `params.__muted`. One `UPDATE_CLIP` replaces the whole ordered stack.
 pub fn bypass_command(clip_id: &str, effects: &[AppliedEffect], all_bypassed: bool) -> Option<EditorCommand> {
@@ -301,5 +315,17 @@ mod tests {
         assert_eq!(mute["type"], json!("UPDATE_EFFECT"));
         assert_eq!(mute["payload"]["params"]["__muted"], json!(true));
         assert_eq!(serde_json::to_value(remove_effect_command("c1", "e1").unwrap()).unwrap()["type"], json!("REMOVE_EFFECT"));
+    }
+
+    #[test]
+    fn time_interpolation_patch_is_typed_and_fails_closed() {
+        let patch = time_interpolation_patch("c1", model::TIME_INTERPOLATION_OPTICAL_FLOW).unwrap();
+        assert_eq!(patch.details, json!({ "timeInterpolation": "opticalFlow" }));
+        assert!(patch.transform.is_none());
+        let wire = serde_json::to_value(patch.into_command()).unwrap();
+        assert_eq!(wire["type"], json!("UPDATE_CLIP"));
+        assert_eq!(wire["payload"]["details"]["timeInterpolation"], json!("opticalFlow"));
+        assert!(time_interpolation_patch("", model::TIME_INTERPOLATION_FRAME_BLENDING).is_none());
+        assert!(time_interpolation_patch("c1", "motionCompensated").is_none());
     }
 }

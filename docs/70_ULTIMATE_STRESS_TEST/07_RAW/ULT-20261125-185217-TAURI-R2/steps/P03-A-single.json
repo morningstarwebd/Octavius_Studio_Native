@@ -1,0 +1,35 @@
+{
+  "step_id": "P03-A-SINGLE-001",
+  "phase": "P03",
+  "utc": "2026-11-25T14:53:52.293Z",
+  "lane": "tauri-desktop",
+  "action": "Native picker import of one file (M04.mp4) via DOM.setFileInputFiles",
+  "selector": "#file-input",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 30556,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 10233,
+    "nodes_after": 10233
+  },
+  "heap_mb": {
+    "before": 53.44,
+    "after": 66.14
+  },
+  "console_errors": [
+    "[CONSOLE error] [editor] native boot hydrate failed decode project value: File could not be parsed or is damaged: Bare project parse failed: missing field `placement`"
+  ],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P03-A-single.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": null,
+  "state_hash_after": null,
+  "notes": "Imported M04.mp4. Ready in 30556 ms. Heap: 66.14 MB."
+}

@@ -131,6 +131,7 @@ pub struct InteractivePanel {
     pub sec_motion_open: bool,
     pub sec_opacity_open: bool,
     pub sec_adjustments_open: bool,
+    pub sec_time_remap_open: bool,
     pub sec_audio_open: bool,
     pub sec_crop_open: bool,
     pub sec_applied_open: bool,
@@ -205,6 +206,8 @@ impl InteractivePanel {
             sec_motion_open: true,
             sec_opacity_open: true,
             sec_adjustments_open: false,
+            // Time Remapping is a nested, collapsed section in React.
+            sec_time_remap_open: false,
             sec_audio_open: true,
             sec_crop_open: false,
             sec_applied_open: true,
@@ -1001,12 +1004,66 @@ impl InteractivePanel {
                             );
                         }
                         // Time Remapping is a nested EffectSection, collapsed by
-                        // default in React. No "Advanced" row exists there.
+                        // default in React. Expanding it exposes the donor's
+                        // three Time Interpolation options (same order).
                         inspector = inspector.child(
-                            div().child(Self::effect_section_header(
-                                "sec-hdr-time-remap", effect_model::SECTION_TIME_REMAPPING, false,
-                            )),
+                            div().child(
+                                Self::effect_section_header(
+                                    "sec-hdr-time-remap",
+                                    effect_model::SECTION_TIME_REMAPPING,
+                                    self.sec_time_remap_open,
+                                )
+                                .on_click(cx.listener(|this, _e, _w, cx| {
+                                    this.sec_time_remap_open = !this.sec_time_remap_open;
+                                    cx.notify();
+                                })),
+                            ),
                         );
+                        if self.sec_time_remap_open {
+                            inspector = inspector.child(
+                                div().w_full().px(px(8.0)).py(px(4.0))
+                                    .child(div().text_size(px(9.0)).font_weight(FontWeight::MEDIUM)
+                                        .text_color(design_tokens::muted_foreground())
+                                        .child(effect_model::ROW_TIME_INTERPOLATION)),
+                            );
+                            let selected = dto.time_interpolation.clone();
+                            for (wire, label) in effect_model::TIME_INTERPOLATION_OPTIONS {
+                                let active = selected == wire;
+                                inspector = inspector.child(
+                                    div()
+                                        .id(SharedString::from(format!("ec-time-interpolation-{wire}")))
+                                        .w_full().px(px(8.0)).py(px(4.0)).flex()
+                                        .items_center().justify_between()
+                                        .rounded(px(4.0))
+                                        .border_1()
+                                        .border_color(if active {
+                                            design_tokens::primary()
+                                        } else {
+                                            design_tokens::border()
+                                        })
+                                        .cursor(CursorStyle::PointingHand)
+                                        .child(div().text_size(px(10.0))
+                                            .text_color(design_tokens::foreground()).child(label))
+                                        .child(div().text_size(px(10.0))
+                                            .text_color(if active {
+                                                design_tokens::primary()
+                                            } else {
+                                                design_tokens::muted_dim()
+                                            })
+                                            .child(if active { "[x]" } else { "[ ]" }))
+                                        .on_click(cx.listener(move |this, _e, _w, cx| {
+                                            let ids = this.bridge.read(cx).project_snapshot().ui.selection.clone();
+                                            for clip_id in ids {
+                                                if let Some(patch) =
+                                                    effect_patch::time_interpolation_patch(&clip_id, wire)
+                                                {
+                                                    this.dispatch(patch.into_command(), cx);
+                                                }
+                                            }
+                                        })),
+                                );
+                            }
+                        }
                     }
                 }
 

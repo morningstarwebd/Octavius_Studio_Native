@@ -1,0 +1,161 @@
+{
+ "index": 83,
+ "background": "#242424",
+ "panel": null,
+ "primaryFrame": 65,
+ "segments": [
+  [
+   8,
+   18
+  ],
+  [
+   26,
+   42
+  ],
+  [
+   49,
+   66
+  ],
+  [
+   74,
+   90
+  ]
+ ],
+ "bbox": [
+  14,
+  111,
+  487,
+  177
+ ],
+ "align": "center",
+ "lineCount": 2,
+ "lineHeights": [
+  29,
+  30
+ ],
+ "fillRatio": 0.787,
+ "uppercase": true,
+ "baseColor": "#C2C2C2",
+ "highlightColor": "#A8080A",
+ "highlight": {
+  "count": 1,
+  "pill": true,
+  "underline": true,
+  "coloredText": true
+ },
+ "lines": [
+  {
+   "band": [
+    111,
+    139
+   ],
+   "words": [
+    {
+     "box": [
+      29,
+      111,
+      372,
+      139
+     ],
+     "color": "#C2C2C2",
+     "saturation": 0.006,
+     "lightness": 0.724,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.044
+    }
+   ]
+  },
+  {
+   "band": [
+    148,
+    177
+   ],
+   "words": [
+    {
+     "box": [
+      14,
+      148,
+      487,
+      177
+     ],
+     "color": "#A8080A",
+     "saturation": 0.945,
+     "lightness": 0.23,
+     "pillDensity": 1.0,
+     "underlineDensity": 0.983
+    }
+   ]
+  }
+ ],
+ "effects": {
+  "haloRatio": 1.065,
+  "shadow": {
+   "x": -8,
+   "y": 12,
+   "overlapShare": 0.226
+  },
+  "edgeGradient": 33.112
+ },
+ "timing": [
+  {
+   "segment": [
+    8,
+    18
+   ],
+   "words": [
+    {
+     "first": 8,
+     "steady": 17,
+     "rampFrames": 9,
+     "dy": 0.03,
+     "widthGrowth": 1.569
+    }
+   ]
+  },
+  {
+   "segment": [
+    26,
+    42
+   ],
+   "words": [
+    {
+     "first": 27,
+     "steady": 40,
+     "rampFrames": 13,
+     "dy": -0.05,
+     "widthGrowth": 2.062
+    }
+   ]
+  },
+  {
+   "segment": [
+    49,
+    66
+   ],
+   "words": [
+    {
+     "first": 50,
+     "steady": 64,
+     "rampFrames": 14,
+     "dy": 0.02,
+     "widthGrowth": 2.632
+    }
+   ]
+  },
+  {
+   "segment": [
+    74,
+    90
+   ],
+   "words": [
+    {
+     "first": 75,
+     "steady": 88,
+     "rampFrames": 13,
+     "dy": -0.26,
+     "widthGrowth": 2.088
+    }
+   ]
+  }
+ ]
+}

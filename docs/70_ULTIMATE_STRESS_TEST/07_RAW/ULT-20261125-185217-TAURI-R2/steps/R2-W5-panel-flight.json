@@ -1,0 +1,40 @@
+{
+  "step_id": "R2-W5-panel-flight",
+  "phase": "R2",
+  "utc": "2026-11-25T15:16:49.766Z",
+  "lane": "tauri-desktop",
+  "action": "15 panel expansions; WAAPI duration",
+  "metric": "panel_flight_ms",
+  "samples_ms": [
+    150,
+    150,
+    150,
+    150,
+    150,
+    150,
+    150,
+    150,
+    150,
+    150,
+    150,
+    150,
+    150,
+    150,
+    150
+  ],
+  "distribution": {
+    "n": 15,
+    "min": 150,
+    "p50": 150,
+    "p95": 150,
+    "p99": 150,
+    "max": 150,
+    "mean": 150
+  },
+  "result": "Pass",
+  "duplicate_screenshot": false,
+  "console_errors": [],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/R2-W5-panel-flight.png"
+  ]
+}

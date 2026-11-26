@@ -1,0 +1,302 @@
+{
+  "file": "exports/anim_test.mp4",
+  "frames": [
+    {
+      "t": 7.23,
+      "yavg": 0.25135,
+      "top": 1.13107,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_7.230.png",
+      "sha256": "A83FFCF3B2ACD7B9603A1A5F5FB73464B4E9E11DD62E17AE671CA6BFF9824488"
+    },
+    {
+      "t": 7.43,
+      "yavg": 0.255018,
+      "top": 1.14758,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_7.430.png",
+      "sha256": "B723BB341890E393AF8985EE8AFC988D31B3F6975DEB1438225C68889D1D9DF7"
+    },
+    {
+      "t": 7.63,
+      "yavg": 0.477068,
+      "top": 2.14681,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_7.630.png",
+      "sha256": "E3AE8454F03D085D83A4E8D4C902255C050E36732C3D9BE9B310B6DE4F9598EA"
+    },
+    {
+      "t": 7.83,
+      "yavg": 0.155305,
+      "top": 0.698872,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_7.830.png",
+      "sha256": "E708940334C8774157CCD8A43F418F43380E9454A9ED67ADFBAAFF3CC62B68C1"
+    },
+    {
+      "t": 8.03,
+      "yavg": 0.155621,
+      "top": 0.700293,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_8.030.png",
+      "sha256": "E253BB28DE718945D87F913422C9694305C1F3AF205C17D5479756759B86AE55"
+    },
+    {
+      "t": 8.23,
+      "yavg": 0.157071,
+      "top": 0.706821,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_8.230.png",
+      "sha256": "C357481C886F18DEDA1BED506FF8C158B4B656FD82081E7204DAB3B6E2256C88"
+    },
+    {
+      "t": 8.43,
+      "yavg": 0.292589,
+      "top": 1.31665,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_8.430.png",
+      "sha256": "6036256BF79D7457C93DB53355DBD256E763290A200580126F7C4F784F2DEB06"
+    },
+    {
+      "t": 8.63,
+      "yavg": 0.303619,
+      "top": 1.36628,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_8.630.png",
+      "sha256": "B399FABD7F8E0E26A47782CBE1E8F5A76F4F6C7C778FDF6D57EE1644C2C3FB4B"
+    },
+    {
+      "t": 8.83,
+      "yavg": 0.303513,
+      "top": 1.36581,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_8.830.png",
+      "sha256": "19E9C992E2903AAF2D86524D5B0AC12B27D6DC652E94B5925F3957AD95535511"
+    },
+    {
+      "t": 9.03,
+      "yavg": 0.314223,
+      "top": 1.414,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_9.030.png",
+      "sha256": "7645C00DB2F672BD7939985C60E781B6F08DB9EC5457DCDB5B92A92CC39D84B7"
+    },
+    {
+      "t": 9.23,
+      "yavg": 0.215391,
+      "top": 0.969258,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_9.230.png",
+      "sha256": "B82EDBD6277F42CA99544F6B12A9AB4097DC18F0D6E4332BB03DB60AB849D0C9"
+    },
+    {
+      "t": 9.43,
+      "yavg": 0.219909,
+      "top": 0.98959,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_9.430.png",
+      "sha256": "32E3A98F888B2A988F00C4F7FA14297240E99F9D29212CABDF78FE42530899FA"
+    },
+    {
+      "t": 9.63,
+      "yavg": 0.22107,
+      "top": 0.994814,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_9.630.png",
+      "sha256": "3CA2A5E673E533DBFE7D5E6E5C35BD394F4F76A993FA915C77170B980C4A7C5E"
+    },
+    {
+      "t": 9.83,
+      "yavg": 0.203011,
+      "top": 0.91355,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_9.830.png",
+      "sha256": "40B7970AEA170E239748045190EEF7FA4E24B6AF28753D62394F98DF66328F15"
+    },
+    {
+      "t": 10.03,
+      "yavg": 0.203175,
+      "top": 0.914287,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_10.030.png",
+      "sha256": "3F534D0533E6DED776DDA767E71FF3F7E79702653FCD0BED154B6909BF30ED90"
+    },
+    {
+      "t": 10.23,
+      "yavg": 1.6276,
+      "top": 7.32422,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_10.230.png",
+      "sha256": "88835E31E21BB2D6EF82DE4BA3452DCC800B4564E8E2A845E7FE2D427808304B"
+    },
+    {
+      "t": 10.43,
+      "yavg": 1.6276,
+      "top": 7.32422,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_10.430.png",
+      "sha256": "88835E31E21BB2D6EF82DE4BA3452DCC800B4564E8E2A845E7FE2D427808304B"
+    },
+    {
+      "t": 10.63,
+      "yavg": 1.6276,
+      "top": 7.32422,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_10.630.png",
+      "sha256": "88835E31E21BB2D6EF82DE4BA3452DCC800B4564E8E2A845E7FE2D427808304B"
+    },
+    {
+      "t": 10.83,
+      "yavg": 9.76563,
+      "top": 4.39453,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_10.830.png",
+      "sha256": "9B12D2FB7F6F49E05A6B83C07C866292E01B27AADEF3C5ACB0F8EBCDBC00EDE7"
+    },
+    {
+      "t": 11.03,
+      "yavg": 9.76563,
+      "top": 4.39453,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_11.030.png",
+      "sha256": "9B12D2FB7F6F49E05A6B83C07C866292E01B27AADEF3C5ACB0F8EBCDBC00EDE7"
+    },
+    {
+      "t": 11.23,
+      "yavg": 9.76563,
+      "top": 4.39453,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_11.230.png",
+      "sha256": "9B12D2FB7F6F49E05A6B83C07C866292E01B27AADEF3C5ACB0F8EBCDBC00EDE7"
+    },
+    {
+      "t": 11.43,
+      "yavg": 9.76563,
+      "top": 4.39453,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_11.430.png",
+      "sha256": "9B12D2FB7F6F49E05A6B83C07C866292E01B27AADEF3C5ACB0F8EBCDBC00EDE7"
+    },
+    {
+      "t": 11.63,
+      "yavg": 9.76563,
+      "top": 4.39453,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_11.630.png",
+      "sha256": "9B12D2FB7F6F49E05A6B83C07C866292E01B27AADEF3C5ACB0F8EBCDBC00EDE7"
+    },
+    {
+      "t": 11.83,
+      "yavg": 9.76563,
+      "top": 4.39453,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_11.830.png",
+      "sha256": "9B12D2FB7F6F49E05A6B83C07C866292E01B27AADEF3C5ACB0F8EBCDBC00EDE7"
+    },
+    {
+      "t": 12.03,
+      "yavg": 9.76563,
+      "top": 4.39453,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_12.030.png",
+      "sha256": "9B12D2FB7F6F49E05A6B83C07C866292E01B27AADEF3C5ACB0F8EBCDBC00EDE7"
+    },
+    {
+      "t": 12.23,
+      "yavg": 9.76563,
+      "top": 4.39453,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_12.230.png",
+      "sha256": "9B12D2FB7F6F49E05A6B83C07C866292E01B27AADEF3C5ACB0F8EBCDBC00EDE7"
+    },
+    {
+      "t": 12.43,
+      "yavg": 9.76563,
+      "top": 4.39453,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_12.430.png",
+      "sha256": "9B12D2FB7F6F49E05A6B83C07C866292E01B27AADEF3C5ACB0F8EBCDBC00EDE7"
+    },
+    {
+      "t": 12.63,
+      "yavg": 0.849013,
+      "top": 1.21234,
+      "bottom": 0,
+      "center": 2.31841,
+      "png": "frames/anim_test/frame_12.630.png",
+      "sha256": "615960C228EFD5B8C4B6261C2FE82DCECE2F9312D7B84B4B970896642C7CC864"
+    },
+    {
+      "t": 12.83,
+      "yavg": 0.372955,
+      "top": 1.6783,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_12.830.png",
+      "sha256": "2231289C99E35583164456DB551207BD4DB0FF41985324CE674767EC4111358D"
+    },
+    {
+      "t": 13.03,
+      "yavg": 0.366304,
+      "top": 1.64837,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_13.030.png",
+      "sha256": "41CA4F0F464B7D10B39F191D20947FCC4676E1CE00E14A95BCCCB3E02B6086A5"
+    },
+    {
+      "t": 13.23,
+      "yavg": 0.36813,
+      "top": 1.65659,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_13.230.png",
+      "sha256": "B82C63D96DCF13497E6779C10535354BF8CDB8F5A2B86D992DA939529C7F7EBB"
+    },
+    {
+      "t": 13.43,
+      "yavg": 0.207741,
+      "top": 0.934834,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_13.430.png",
+      "sha256": "3DCFA7204825D4A9D0933CA82A0F9C53ADB04C48C7C4429FBCF77E2A831E1F46"
+    },
+    {
+      "t": 13.63,
+      "yavg": 0.208721,
+      "top": 0.939243,
+      "bottom": 0,
+      "center": 0,
+      "png": "frames/anim_test/frame_13.630.png",
+      "sha256": "E99938A2550FBE3C336596EC39AB43CEF88C5DE9A25F0005A6CD30F749AED178"
+    }
+  ]
+}

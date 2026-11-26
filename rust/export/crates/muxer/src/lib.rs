@@ -10,9 +10,12 @@ use tracing::{debug, info};
 // FFmpeg/ffprobe resolution is centralized in `ner_decoder::resolve_tool`
 // (env override, bundled-next-to-exe, filesystem PATH scan, unix paths,
 // where/which) so decode, mux and the native app use ONE resolver (Rule A).
+pub mod capabilities;
 pub mod profiles;
+pub mod rate_control;
 
 pub use profiles::{AudioBitDepth, IncompatibleFormat, MuxProfile};
+pub use rate_control::{quality_scale, EncodeOptions, QualityScale, RateControlError};
 
 use ner_protocol::messages::{AudioCodec, Container, Quality, VideoCodec};
 
@@ -120,6 +123,57 @@ impl Mp4Muxer {
         let profile = MuxProfile::from_settings(settings)?;
         Ok(Self {
             color_range: settings.color_range,
+            profile,
+            ..self
+        })
+    }
+
+    /// Build the muxer from the canonical configuration. This is the only
+    /// production path for the new workspace: every setting is translated
+    /// here, and an unsupported option is refused before ffmpeg is spawned.
+    pub fn try_with_config(
+        self,
+        config: &ner_protocol::export_config::ExportConfiguration,
+    ) -> Result<Self> {
+        config.validate().context("invalid export configuration")?;
+        if !config.video.enabled {
+            anyhow::bail!("audio-only export is not supported by this pipeline");
+        }
+        let audio = if config.audio.enabled {
+            config.audio.codec
+        } else {
+            AudioCodec::None
+        };
+        let mut profile = MuxProfile::new(
+            config.container,
+            config.video.codec,
+            audio,
+            Quality::High,
+            ColorRange::Full,
+        )?;
+        let options = EncodeOptions {
+            rate_control: Some(config.video.rate_control),
+            target_bitrate_kbps: config.video.target_bitrate_kbps,
+            max_bitrate_kbps: config.video.max_bitrate_kbps,
+            buffer_size_kb: config.video.buffer_size_kb,
+            quality: config.video.quality,
+            profile: config.video.profile.clone(),
+            level: config.video.level.clone(),
+            gop_size: config.video.gop_size,
+            preset: config.video.preset.clone(),
+            accel: Some(config.video.accel),
+            pixel_format: config.video.pixel_format.clone(),
+            faststart: matches!(config.container, Container::Mp4 | Container::Mov),
+            color_space: config.processing.color_space.clone(),
+            color_primaries: config.processing.primaries.clone(),
+            color_transfer: config.processing.transfer.clone(),
+            audio_bitrate_kbps: config.audio.bitrate_kbps,
+            audio_sample_rate: Some(config.audio.sample_rate),
+            audio_channels: Some(if config.audio.channels == ner_protocol::export_config::ChannelLayout::Mono { 1 } else { 2 }),
+        };
+        profile = profile.with_options(options)?;
+        Ok(Self {
+            color_range: ColorRange::Full,
             profile,
             ..self
         })

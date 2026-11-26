@@ -1,0 +1,35 @@
+{
+  "step_id": "EXPORT-EVENT-FULLCOMPACT",
+  "utc": "2026-11-26T14:37:22.703Z",
+  "job": "0099f2be-3f87-464b-8801-40ec575be4b8",
+  "rangeOutMs": 133600,
+  "terminal": {
+    "job_id": "0099f2be-3f87-464b-8801-40ec575be4b8",
+    "name": "full_catalog_export.mp4",
+    "ok": true,
+    "cancelled": false,
+    "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/full_catalog_export.mp4",
+    "error": null
+  },
+  "terminalSeen": true,
+  "elapsedMs": 996972,
+  "measuredFramesPerSec": 4.03,
+  "progressSamples": 331,
+  "first": {
+    "at": 1795702848588,
+    "frame": 0,
+    "total": 4007,
+    "stage": "decoding",
+    "message": "Decoding audio"
+  },
+  "last": {
+    "at": 1795703842550,
+    "frame": 4007,
+    "total": 4007,
+    "stage": "finalizing",
+    "message": "Export complete"
+  },
+  "bytes": 44425417,
+  "sha256": "9E853A85C0F019BEE231ECFF177B4173D452385AF5BADDD894CCE3BD65D25C8B",
+  "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/full_catalog_export.mp4"
+}

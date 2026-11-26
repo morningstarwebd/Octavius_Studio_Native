@@ -82,6 +82,16 @@ Start: [`50_ENGINEERING_HYGIENE/README.md`](50_ENGINEERING_HYGIENE/README.md)
 Start: [`60_RELEASE/README.md`](60_RELEASE/README.md) — Chromium cutover,
 packaging, installer plans.
 
+## 70 — Ultimate editor stress test (planned, not executed)
+
+Start: [`70_ULTIMATE_STRESS_TEST/README.md`](70_ULTIMATE_STRESS_TEST/README.md)
+
+Full front-to-back test of the real editor: Tauri shell + Rust engine + native export
+runtime, 48 real media files, ~56 tracks / 4h30m timeline, every effect/transition/
+keyframe/curve/mask/text/subtitle option, crash/export benchmarks. Contains the charter,
+plan, media/timeline specs, 13 runbooks, coverage censuses, capture contract, benchmark
+method and budgets, and the `07_RAW/` evidence vault. **Nothing has been run yet.**
+
 ## Verification and caveats
 
 - Pre-move inventory: [`00_GOVERNANCE/MANIFEST_BEFORE.csv`](00_GOVERNANCE/MANIFEST_BEFORE.csv) (1,436 files, SHA-256 each).

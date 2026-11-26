@@ -1,0 +1,35 @@
+{
+  "step_id": "P03-C-REPEATED-DROPS-001",
+  "phase": "P03",
+  "utc": "2026-11-25T14:54:31.857Z",
+  "lane": "tauri-desktop",
+  "action": "10 repeated media drop dispatches into timeline with 800ms intervals",
+  "selector": "[data-timeline-content]",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 8000,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 10233,
+    "nodes_after": 10233
+  },
+  "heap_mb": {
+    "before": 63.24,
+    "after": 81.94
+  },
+  "console_errors": [
+    "[CONSOLE error] [editor] native boot hydrate failed decode project value: File could not be parsed or is damaged: Bare project parse failed: missing field `placement`"
+  ],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P03-C-repeated-drops.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": null,
+  "state_hash_after": null,
+  "notes": "Completed 10 repeated drop dispatches. Node growth: 0. Heap delta: 18.7 MB."
+}

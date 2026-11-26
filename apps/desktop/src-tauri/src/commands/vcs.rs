@@ -347,6 +347,9 @@ pub(crate) fn octavius_vcs_historical_export(
         audio_codec,
         quality,
         Some(snapshot_proj),
+        None,
+        None,
+        None,
     )
 }
 

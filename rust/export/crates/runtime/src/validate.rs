@@ -8,10 +8,11 @@
 //!
 //! What is checked:
 //! - the container opens and reports a decodable video stream with the
-//!   expected dimensions;
+//!   expected dimensions and a named codec;
 //! - at least one frame decodes to non-empty pixels of those dimensions;
 //! - when the job mixed audio, an audio stream is present;
-//! - the probed duration is within tolerance of the requested timeline.
+//! - container duration and probed frame count match the requested timeline
+//!   within one frame (a truncated file must never be published).
 //!
 //! Reuses `ner_decoder` (ffprobe discovery, provider decode). No new engine.
 
@@ -23,10 +24,11 @@ use crate::error::{ExportError, MuxError};
 pub(crate) struct ExportExpectation {
     pub width: u32,
     pub height: u32,
-    #[allow(dead_code)]
     pub fps: u32,
     /// Timeline length in ms the job rendered.
     pub total_ms: f64,
+    /// Number of frames the job actually rendered.
+    pub expected_frames: u64,
     /// True when the job mixed a non-empty audio track.
     pub expect_audio: bool,
 }
@@ -35,12 +37,19 @@ pub(crate) struct ExportExpectation {
 /// same-filesystem rename), unique per job (no cross-job collisions), and
 /// unmistakable in the output dir (never mistaken for a finished export).
 pub(crate) fn temp_output_path(final_path: &Path, job_id: &str) -> PathBuf {
+    temp_output_path_with_ext(final_path, job_id, "mp4")
+}
+
+/// Same atomic-sibling contract, with the extension from the selected
+/// container. The old `.tmp.mp4` name is kept for legacy callers only.
+pub(crate) fn temp_output_path_with_ext(final_path: &Path, job_id: &str, ext: &str) -> PathBuf {
     let file_name = final_path
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "export.mp4".to_string());
     let parent = final_path.parent().unwrap_or_else(|| Path::new("."));
-    parent.join(format!(".{file_name}.part-{job_id}.tmp.mp4"))
+    let ext = if ext.is_empty() { "bin" } else { ext };
+    parent.join(format!(".{file_name}.part-{job_id}.tmp.{ext}"))
 }
 
 /// Remove a temp file best-effort. Failure to clean is never itself an error.
@@ -97,14 +106,31 @@ pub(crate) async fn validate_export_output(
             path.display()
         )));
     }
-    if let Some(dur_ms) = probe.duration_ms {
-        let drift = (dur_ms - exp.total_ms).abs();
-        // Container rounding + encoder priming allowance: 1.5s or 15%.
-        let tolerance = (1500.0f64).max(exp.total_ms * 0.15);
-        if drift > tolerance {
+    if probe.video_codec.as_deref().unwrap_or("").is_empty() {
+        return Err(fail("output video stream has no codec name".to_string()));
+    }
+    // A missing/zero container duration is never acceptable: it is exactly
+    // how a truncated or still-being-written file looks. One frame of slack
+    // covers container timebase rounding without hiding a short export.
+    let dur_ms = probe.duration_ms.ok_or_else(|| {
+        fail("ffprobe reported no finite, positive output duration".to_string())
+    })?;
+    let frame_ms = 1000.0f64 / exp.fps.max(1) as f64;
+    let duration_tolerance = (2.0f64 * frame_ms).max(exp.total_ms * 0.01);
+    if (dur_ms - exp.total_ms).abs() > duration_tolerance {
+        return Err(fail(format!(
+            "probed duration {dur_ms:.0}ms drifts from requested {:.0}ms by more than {duration_tolerance:.0}ms",
+            exp.total_ms
+        )));
+    }
+    // The strongest truncation guard: a file can have a plausible container
+    // duration while missing most of its frames.
+    if let Some(frames) = probe.frame_count {
+        let allowed = exp.expected_frames.max(1);
+        let drift = (frames as i64 - allowed as i64).abs();
+        if drift > 1 {
             return Err(fail(format!(
-                "probed duration {dur_ms:.0}ms drifts too far from requested {:.0}ms",
-                exp.total_ms
+                "output has {frames} frames, expected {allowed} (drift {drift})"
             )));
         }
     }
@@ -126,6 +152,8 @@ struct ContainerProbe {
     has_audio: bool,
     video_width: u32,
     video_height: u32,
+    video_codec: Option<String>,
+    frame_count: Option<u64>,
     duration_ms: Option<f64>,
 }
 
@@ -136,7 +164,7 @@ fn probe_container(path: &Path) -> Result<ContainerProbe, String> {
         .arg("-v")
         .arg("error")
         .arg("-show_entries")
-        .arg("stream=codec_type,width,height")
+        .arg("stream=codec_type,codec_name,width,height,nb_frames")
         .arg("-show_entries")
         .arg("format=duration")
         .arg("-of")
@@ -157,6 +185,8 @@ fn probe_container(path: &Path) -> Result<ContainerProbe, String> {
         has_audio: false,
         video_width: 0,
         video_height: 0,
+        video_codec: None,
+        frame_count: None,
         duration_ms: None,
     };
     for stream in v
@@ -175,6 +205,15 @@ fn probe_container(path: &Path) -> Result<ContainerProbe, String> {
                         stream.get("width").and_then(|w| w.as_u64()).unwrap_or(0) as u32;
                     probe.video_height =
                         stream.get("height").and_then(|h| h.as_u64()).unwrap_or(0) as u32;
+                    probe.video_codec = stream
+                        .get("codec_name")
+                        .and_then(|c| c.as_str())
+                        .map(str::to_string);
+                    probe.frame_count = stream
+                        .get("nb_frames")
+                        .and_then(|n| n.as_str())
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .or_else(|| stream.get("nb_frames").and_then(|n| n.as_u64()));
                 }
             }
             Some("audio") => probe.has_audio = true,

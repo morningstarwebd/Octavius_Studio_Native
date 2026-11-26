@@ -1,0 +1,33 @@
+{
+  "step_id": "P08-C-CRASH-RECOVERY-001",
+  "phase": "P08",
+  "utc": "2026-11-25T15:03:33.079Z",
+  "lane": "tauri-desktop",
+  "action": "Simulate renderer crash / restart, verify complete storage rehydration and integrity (CK5 -> CK6)",
+  "selector": "Page.reload, [data-timeline-content]",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 7872,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 8249,
+    "nodes_after": 6360
+  },
+  "heap_mb": {
+    "before": 56.99,
+    "after": 100.26
+  },
+  "console_errors": [],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P08-C-crash-recovery.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": "6A7A83E352CB6495166BD3A160D285C8097248F6B2DB663C318ADC3D7FFDD22E",
+  "state_hash_after": "6A7A83E352CB6495166BD3A160D285C8097248F6B2DB663C318ADC3D7FFDD22E",
+  "notes": "CK5 SHA: 6A7A83E352CB6495166BD3A160D285C8097248F6B2DB663C318ADC3D7FFDD22E, CK6 SHA: 6A7A83E352CB6495166BD3A160D285C8097248F6B2DB663C318ADC3D7FFDD22E. Bit-identical rehydration confirmed. Track count: 57, Clip count: 1233."
+}

@@ -17,13 +17,16 @@ hound = "3"
 sha2 = "0.10"
 tracing = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"], optional = true }
+whisper-rs = { version = "0.14", optional = true }
 
 [features]
 default = []
 # One-time, user-triggered GGUF download. Inference itself never uses the network.
 model-download = ["dep:reqwest"]
-# Real C/C++ inference engines. Off by default so the crate builds without a C++ toolchain.
-backend-whisper = []
+# Real whisper.cpp transcription. Off by default so the core crate builds
+# without a C++ toolchain; the desktop shell enables both features.
+backend-whisper = ["dep:whisper-rs"]
+# Reserved for a future grammar-refinement engine. No code is linked today.
 backend-llama = []
 # Optional, unused-in-source cache (O-02).
 content-cache = []

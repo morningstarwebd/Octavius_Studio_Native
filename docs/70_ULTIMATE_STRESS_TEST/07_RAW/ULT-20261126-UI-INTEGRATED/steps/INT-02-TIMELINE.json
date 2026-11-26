@@ -1,0 +1,48 @@
+{
+  "step_id": "INT-02-TIMELINE",
+  "utc": "2026-11-26T11:50:25.722Z",
+  "lane": "tauri-desktop-integrated",
+  "action": "Place imported V1.mp4 on timeline via real UI double-click",
+  "result": "Pass",
+  "observed": true,
+  "error_classification": {
+    "decode": 0,
+    "effectDecline": 0,
+    "audioExtract": 0,
+    "unclassified": 0
+  },
+  "console_errors": [],
+  "before": {
+    "tracks": 2,
+    "clips": 0,
+    "uploads": 3,
+    "uploadNames": [
+      "V3.mp4",
+      "V2.mp4",
+      "V1.mp4"
+    ],
+    "clipSample": []
+  },
+  "after": {
+    "tracks": 2,
+    "clips": 1,
+    "uploads": 3,
+    "uploadNames": [
+      "V3.mp4",
+      "V2.mp4",
+      "V1.mp4"
+    ],
+    "clipSample": [
+      {
+        "id": "a929be11cd0243be99538",
+        "type": "video",
+        "src": "http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-d188f99e1d1a446ba9244%5Cassets%5C4aeda03a011d761c.mp4",
+        "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-d188f99e1d1a446ba9244\\assets\\4aeda03a011d761c.mp4",
+        "masks": []
+      }
+    ]
+  },
+  "screenshots": [
+    "07_RAW/ULT-20261126-UI-INTEGRATED/captures/INT-02-timeline.png"
+  ]
+}

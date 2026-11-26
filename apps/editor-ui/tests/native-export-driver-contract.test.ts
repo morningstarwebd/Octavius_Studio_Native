@@ -108,6 +108,8 @@ test("start invokes octavius_export_start with camelCase outputPath/assetDir", (
 	assert.match(src, /"octavius_export_start"/);
 	assert.match(src, /outputPath/);
 	assert.match(src, /assetDir/);
+	assert.match(src, /rangeInMs/);
+	assert.match(src, /rangeOutMs/);
 	assert.doesNotMatch(src, /output_path:\s*""|asset_dir:\s*""/);
 });
 

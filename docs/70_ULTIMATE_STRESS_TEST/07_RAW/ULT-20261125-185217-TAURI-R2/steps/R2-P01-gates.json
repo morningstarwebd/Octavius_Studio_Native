@@ -1,0 +1,21 @@
+{
+  "step_id": "R2-P01-GATES",
+  "phase": "P01",
+  "utc": "2026-11-25T13:29:48.372Z",
+  "lane": "tauri-desktop",
+  "action": "Verify native WebView2 shell gate, perf probe and editor readiness",
+  "result": "Pass",
+  "gates": {
+    "native": true,
+    "perfArmed": false,
+    "nodes": 8266,
+    "url": "http://localhost:3000/",
+    "title": "Octavius Studio"
+  },
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/R2-P01-editor-ready.png"
+  ],
+  "screenshot_sha256": "c7d9954ec2a7aceffad575cb3eadf7185d33fd339af3ca25d96973537dc99246",
+  "console_errors": [],
+  "notes": "CDP attached to real Tauri WebView2 on :9222"
+}

@@ -1,0 +1,149 @@
+{
+ "index": 329,
+ "background": "#242424",
+ "panel": null,
+ "primaryFrame": 62,
+ "segments": [
+  [
+   0,
+   42
+  ],
+  [
+   48,
+   90
+  ]
+ ],
+ "bbox": [
+  40,
+  111,
+  459,
+  196
+ ],
+ "align": "center",
+ "lineCount": 2,
+ "lineHeights": [
+  35,
+  30
+ ],
+ "fillRatio": 0.479,
+ "uppercase": false,
+ "baseColor": "#F9F9F9",
+ "highlightColor": "#F9F9F9",
+ "highlight": {
+  "count": 0,
+  "pill": false,
+  "underline": false,
+  "coloredText": false
+ },
+ "lines": [
+  {
+   "band": [
+    114,
+    148
+   ],
+   "words": [
+    {
+     "box": [
+      90,
+      114,
+      408,
+      148
+     ],
+     "color": "#FAFAFA",
+     "saturation": 0.0,
+     "lightness": 0.862,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    }
+   ]
+  },
+  {
+   "band": [
+    159,
+    188
+   ],
+   "words": [
+    {
+     "box": [
+      40,
+      159,
+      209,
+      188
+     ],
+     "color": "#F9F9F9",
+     "saturation": 0.0,
+     "lightness": 0.858,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    },
+    {
+     "box": [
+      222,
+      159,
+      309,
+      188
+     ],
+     "color": "#FAFAFA",
+     "saturation": 0.0,
+     "lightness": 0.894,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    },
+    {
+     "box": [
+      325,
+      160,
+      459,
+      188
+     ],
+     "color": "#F6F6F6",
+     "saturation": 0.0,
+     "lightness": 0.845,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    }
+   ]
+  }
+ ],
+ "effects": {
+  "haloRatio": 3.607,
+  "shadow": {
+   "x": 8,
+   "y": 12,
+   "overlapShare": 0.739
+  },
+  "edgeGradient": 54.156
+ },
+ "timing": [
+  {
+   "segment": [
+    0,
+    42
+   ],
+   "words": [
+    {
+     "first": 0,
+     "steady": 9,
+     "rampFrames": 9,
+     "dy": -0.48,
+     "widthGrowth": 2.235
+    }
+   ]
+  },
+  {
+   "segment": [
+    48,
+    90
+   ],
+   "words": [
+    {
+     "first": 48,
+     "steady": 48,
+     "rampFrames": 0,
+     "dy": 0.0,
+     "widthGrowth": 1.0
+    }
+   ]
+  }
+ ]
+}

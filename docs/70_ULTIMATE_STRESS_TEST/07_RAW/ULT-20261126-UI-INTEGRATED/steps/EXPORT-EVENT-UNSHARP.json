@@ -1,0 +1,35 @@
+{
+  "step_id": "EXPORT-EVENT-UNSHARP",
+  "utc": "2026-11-26T14:20:23.878Z",
+  "job": "4ffe3ae4-4577-4c93-aabd-7ccb7ea6ca71",
+  "rangeOutMs": 30000,
+  "terminal": {
+    "job_id": "4ffe3ae4-4577-4c93-aabd-7ccb7ea6ca71",
+    "name": "unsharp_fixed_check.mp4",
+    "ok": true,
+    "cancelled": false,
+    "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/unsharp_fixed_check.mp4",
+    "error": null
+  },
+  "terminalSeen": true,
+  "elapsedMs": 776921,
+  "measuredFramesPerSec": 1.16,
+  "progressSamples": 258,
+  "first": {
+    "at": 1795702049892,
+    "frame": 0,
+    "total": 900,
+    "stage": "decoding",
+    "message": "Decoding audio"
+  },
+  "last": {
+    "at": 1795702823807,
+    "frame": 900,
+    "total": 900,
+    "stage": "finalizing",
+    "message": "Export complete"
+  },
+  "bytes": 26204708,
+  "sha256": "D18B4259F70A94F020877ABD41116E8A59F93529809BA0915A9A2138B20200F6",
+  "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/unsharp_fixed_check.mp4"
+}

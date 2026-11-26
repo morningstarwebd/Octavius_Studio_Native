@@ -1,0 +1,15 @@
+{
+  "step_id": "HEAVY-03-EXPORT",
+  "utc": "2026-11-26T12:49:56.232Z",
+  "lane": "tauri-desktop-integrated",
+  "action": "Export 120s dense work area from 4h/1030-clip project via integrated Tauri IPC",
+  "result": "Fail",
+  "observed": false,
+  "console_errors": [],
+  "job": "be214dac-e1b7-4ba1-8612-04ad22a4ea43",
+  "bytes": null,
+  "sha256": null,
+  "ffprobe": null,
+  "elapsedMs": 902603,
+  "screenshot": "07_RAW/ULT-20261126-UI-INTEGRATED/captures/HEAVY-03-export.png"
+}

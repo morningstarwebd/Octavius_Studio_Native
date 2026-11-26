@@ -1,6 +1,7 @@
 import type { CaptionTemplate } from "./caption-template-types";
+import { motionCaptionTemplates } from "./caption-templates-motion";
 
-export const templates: CaptionTemplate[] = [
+export const baseTemplates: CaptionTemplate[] = [
 	// ────────────────────────────────────────────────────────────────────
 	// NEON
 	// ────────────────────────────────────────────────────────────────────
@@ -478,6 +479,12 @@ export const CATEGORY_ORDER = [
 	"retro",
 	"glass",
 ] as const;
+
+// The original 30 curated presets plus the 455 reconstructed motion presets.
+export const templates: CaptionTemplate[] = [
+	...baseTemplates,
+	...motionCaptionTemplates,
+];
 
 export const TEMPLATE_MAP: Record<string, CaptionTemplate> = Object.fromEntries(
 	templates.map((t) => [t.id, t]),

@@ -261,6 +261,8 @@ fn export_queue_starts_empty_and_round_trips_a_job() {
             ExportRequest {
                 output_path: "/tmp/out.mp4".to_string(),
                 asset_dir: PathBuf::from("/tmp"),
+                range_in_ms: None,
+                range_out_ms: None,
                 fps: 30,
                 width: 0,
                 height: 0,
@@ -273,6 +275,7 @@ fn export_queue_starts_empty_and_round_trips_a_job() {
                 // Pre-existing field added to ExportRequest after this test was
                 // written; this test is about queueing rather than formats.
                 project_override: None,
+                config: None,
             },
         );
         id
@@ -321,6 +324,7 @@ fn export_events_carry_job_identity_and_outcome() {
         stage: "rendering".to_string(),
         done_frames: 5,
         total_frames: 10,
+        message: "still working - audio mix".to_string(),
     })
     .unwrap();
     assert_eq!("j1", p["job_id"]);
@@ -328,6 +332,7 @@ fn export_events_carry_job_identity_and_outcome() {
     assert_eq!("rendering", p["stage"]);
     assert_eq!(5, p["done_frames"]);
     assert_eq!(10, p["total_frames"]);
+    assert_eq!("still working - audio mix", p["message"]);
 
     let d = serde_json::to_value(ExportDone {
         job_id: "j1".to_string(),

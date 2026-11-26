@@ -21,6 +21,34 @@ pub(crate) struct SourceTime {
     pub is_reversed: bool,
 }
 
+/// Whether a clip's playback differs from 100 %. FilmCraft's
+/// `interpolation_blend` skips its cross-fade at exactly 100 % speed; our
+/// equivalent rate is `timeRemap` percent × `playbackRate` (the same math as
+/// [`resolve_source_time`]). A keyframed speed track always counts as changed.
+pub(crate) fn speed_is_changed(
+    clip: &Clip,
+    keyframe_data: Option<&HashMap<String, KeyframeTrack>>,
+) -> bool {
+    if keyframe_data
+        .and_then(|kf| kf.get("timeRemap"))
+        .is_some_and(|t| t.keyframes.len() > 1)
+    {
+        return true;
+    }
+    let time_remap_pct = clip
+        .details
+        .get("timeRemap")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(100.0);
+    let playback_rate = clip
+        .details
+        .get("playbackRate")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(1.0);
+    let factor = ((time_remap_pct / 100.0) * playback_rate.max(0.0)).max(0.0625);
+    (factor - 1.0).abs() >= 1e-9
+}
+
 pub(crate) fn resolve_source_time(
     clip: &Clip,
     keyframe_data: Option<&HashMap<String, KeyframeTrack>>,

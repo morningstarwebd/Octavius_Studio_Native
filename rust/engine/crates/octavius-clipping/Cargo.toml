@@ -1,0 +1,17 @@
+[package]
+name = "octavius-clipping"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Offline clipping pipeline: transcript segments in, ranked short-clip candidates out"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# Byte-ex fidelity with Trimora's offline TF-IDF fallback, which uses hashlib.md5.
+# No network and no model download; this is a 32 KiB pure-Rust crate.
+md-5 = "0.7"
+
+[dev-dependencies]
+serde_json = { workspace = true }

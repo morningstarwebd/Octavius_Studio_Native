@@ -30,6 +30,8 @@ pub mod service;
 pub(crate) mod validate;
 
 #[cfg(test)]
+mod baseline_recovery_tests;
+#[cfg(test)]
 mod transport_parity;
 
 // Test-only inclusion of the legacy WS-coupled pipeline for the

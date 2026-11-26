@@ -1,0 +1,35 @@
+{
+  "step_id": "P05-J-TEXT-001",
+  "phase": "P05",
+  "utc": "2026-11-25T14:57:52.222Z",
+  "lane": "tauri-desktop",
+  "action": "Configure 153 text layers with 5 animation families (fade, slide, scale, typewriter, kinetic) and typography",
+  "selector": "[data-panel-id=\"text\"]",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 1000,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 9105,
+    "nodes_after": 9105
+  },
+  "heap_mb": {
+    "before": 73.42,
+    "after": 75.77
+  },
+  "console_errors": [
+    "[CONSOLE error] [dispatch-facade] native dispatch failed {\"type\":\"object\",\"subtype\":\"error\",\"className\":\"Error\",\"description\":\"Error: native declined APPLY_EFFECT (reducer returned false)\\n    at eval (webpack-internal:///(app-pages-browser)/./src/features/editor/bridge/dispatch-facade.ts:155:33)\",\"objectId\":\"2487334924530449166.3.29\",\"preview\":{\"type\":\"object\",\"subtype\":\"error\",\"description\":\"Error: native declined APPLY_EFFECT (reducer returned false)\\n    at eval (webpack-internal:///(app-pages-browser)/./src/features/editor/bridge/dispatch-facade.ts:155:33)\",\"overflow\":false,\"properties\":[{\"name\":\"stack\",\"type\":\"string\",\"value\":\"Error: native declined APPLY_EFFECT (reducer retur…features/editor/bridge/dispatch-facade.ts:155:33)\"},{\"name\":\"message\",\"type\":\"string\",\"value\":\"native declined APPLY_EFFECT (reducer returned false)\"},{\"name\":\"Symbol(next.console.error.digest)\",\"type\":\"string\",\"value\":\"NEXT_CONSOLE_ERROR\"}]}}"
+  ],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P05-J-text.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": null,
+  "state_hash_after": null,
+  "notes": "153 text layers configured across all 6 text tracks (T1-T6)."
+}

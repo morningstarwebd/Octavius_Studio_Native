@@ -1,0 +1,33 @@
+{
+  "step_id": "P07-A-SOURCE-MONITOR-001",
+  "phase": "P07",
+  "utc": "2026-11-25T15:02:11.481Z",
+  "lane": "tauri-desktop",
+  "action": "Drop M04 into source drop-zone, set in/out, 20 frame steps, 10 play/pause, extract audio only and video only",
+  "selector": "[data-media-drop-zone=\"source\"], button[title*=\"Extract\"]",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 8500,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 8249,
+    "nodes_after": 8249
+  },
+  "heap_mb": {
+    "before": 78.19,
+    "after": 76.11
+  },
+  "console_errors": [],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P07-A-source-monitor.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": null,
+  "state_hash_after": null,
+  "notes": "Source monitor operations executed cleanly. In/Out, frame stepping, playback, audio/video extract."
+}

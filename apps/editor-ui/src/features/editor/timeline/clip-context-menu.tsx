@@ -74,6 +74,7 @@ interface ClipContextMenuProps {
   // Phase 5: `onRender` / `onRestoreUnrendered` are gone with the WebM segment
   // cache — see the note at the menu item list below.
   onAutoCutSilence: () => void;
+  onClipThisVideo?: () => void;
   onScaleToFrame: () => void;
   onFitToFrame: () => void;
   onSelectTrackClips: () => void;
@@ -121,6 +122,7 @@ export default function ClipContextMenu({
   onNest,
   onLabel,
   onAutoCutSilence,
+  onClipThisVideo,
   onScaleToFrame,
   onFitToFrame,
   onSelectTrackClips,
@@ -186,6 +188,7 @@ export default function ClipContextMenu({
     { label: "Render Previews In-to-Out", onClick: onRenderInToOut },
     { separator: true },
     { label: "Auto Cut Silence", icon: Scissors, onClick: onAutoCutSilence, disabled: clipType === "text" || clipType === "image" || clipType === "caption" },
+    { label: "Clip this video", icon: Film, onClick: onClipThisVideo, disabled: clipType !== "video" || !onClipThisVideo },
     { label: "Rotoscope Subject...", icon: Scissors, onClick: onRotoscope, disabled: clipType !== "video" },
     { separator: true },
     { 

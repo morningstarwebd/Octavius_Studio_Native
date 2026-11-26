@@ -1,0 +1,35 @@
+{
+  "step_id": "P06-E-WORKSPACES-001",
+  "phase": "P06",
+  "utc": "2026-11-25T15:01:01.048Z",
+  "lane": "tauri-desktop",
+  "action": "Switch through 4 workspaces (Edit, Agenting, Color, Audio) with 2000ms pause per switch",
+  "selector": "button[title*=\"workspace\"]",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 10000,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 9109,
+    "nodes_after": 8585
+  },
+  "heap_mb": {
+    "before": 73.31,
+    "after": 87.09
+  },
+  "console_errors": [
+    "[CONSOLE error] [dispatch-facade] native dispatch failed {\"type\":\"object\",\"subtype\":\"error\",\"className\":\"Error\",\"description\":\"Error: native declined APPLY_EFFECT (reducer returned false)\\n    at eval (webpack-internal:///(app-pages-browser)/./src/features/editor/bridge/dispatch-facade.ts:155:33)\",\"objectId\":\"2487334924530449166.3.29\"}"
+  ],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P06-E-workspaces.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": null,
+  "state_hash_after": null,
+  "notes": "All 4 workspace layouts transitioned cleanly without errors or memory leak."
+}

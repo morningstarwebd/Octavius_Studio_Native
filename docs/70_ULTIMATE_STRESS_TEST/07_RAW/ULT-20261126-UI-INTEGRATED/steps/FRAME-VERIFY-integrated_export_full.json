@@ -1,0 +1,32 @@
+{
+  "file": "exports/integrated_export_full.mp4",
+  "frames": [
+    {
+      "t": 0.5,
+      "yavg": 45.878,
+      "top": 7.62351,
+      "bottom": 7.91953,
+      "center": 126.968,
+      "png": "frames/integrated_export_full/frame_0.500.png",
+      "sha256": "B34C101C6227DACB7183FCDE1804FD13A6262326643C87FDFE334785900F1E77"
+    },
+    {
+      "t": 2.5,
+      "yavg": 45.565,
+      "top": 7.61554,
+      "bottom": 7.89027,
+      "center": 125.926,
+      "png": "frames/integrated_export_full/frame_2.500.png",
+      "sha256": "4D1DB09090839B018B123F9CEB56228F6A16A2E3DF214C5FA56F86B7C7334E69"
+    },
+    {
+      "t": 5,
+      "yavg": 45.4873,
+      "top": 7.62852,
+      "bottom": 8.14943,
+      "center": 125.133,
+      "png": "frames/integrated_export_full/frame_5.000.png",
+      "sha256": "C5AA6AC41AB4D17E8719EDDE42D28FC8E3343C590193206B4B0A06D6D3CAE626"
+    }
+  ]
+}

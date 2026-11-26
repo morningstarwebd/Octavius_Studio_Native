@@ -1,6 +1,10 @@
-//! Model manifest. O-01: URLs are pinned references; SHA-256 values are
-//! explicitly marked UNVERIFIED placeholders until release engineering freezes
-//! the exact GGUF revisions. The manager fails closed on placeholders.
+//! Model manifest. O-01 RESOLVED: SHA-256 values are the pinned HuggingFace
+//! LFS OIDs for the exact revisions referenced below (verified 2026-11-25).
+//! The manager verifies before publish and never accepts an unverified file.
+//!
+//! Profiles differ by TRANSCRIPTION model size (the capability tier the user
+//! actually chooses on a low-RAM machine). LLM refinement is deliberately not
+//! part of the shippable pipeline; see DECISIONS.md in the repo root.
 
 use serde::{Deserialize, Serialize};
 
@@ -10,6 +14,7 @@ use crate::types::Profile;
 #[serde(rename_all = "lowercase")]
 pub enum ModelRole {
     Transcription,
+    /// Reserved for a future grammar-refinement engine. Not in the manifest.
     Llm,
 }
 
@@ -29,6 +34,13 @@ impl ModelRole {
     pub fn both() -> [Self; 2] { [ModelRole::Transcription, ModelRole::Llm] }
 }
 
+/// Roles that are actually installed for a profile. Never advertise a role
+/// that has no engine behind it (repo §7 capability rule).
+pub fn roles(profile: Profile) -> [ModelRole; 1] {
+    let _ = profile;
+    [ModelRole::Transcription]
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ModelEntry {
     pub role: ModelRole,
@@ -46,7 +58,7 @@ impl ModelEntry {
     pub fn has_real_hash(&self) -> bool {
         self.sha256.len() == 64
             && self.sha256.chars().all(|c| c.is_ascii_hexdigit())
-            && self.sha256 != "0".repeat(64)
+            && !self.sha256.chars().all(|c| c == '0')
     }
 }
 
@@ -59,7 +71,6 @@ pub struct ProfileEntry {
 }
 
 pub const SCHEMA_VERSION: &str = "1.0.0";
-const PLACEHOLDER_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 pub fn manifest() -> serde_json::Value {
     serde_json::json!({
@@ -70,40 +81,28 @@ pub fn manifest() -> serde_json::Value {
                 "engines": [
                     {
                         "role": "transcription", "engine": "whisper.cpp",
-                        "model_id": "whisper-large-v3", "quantization": "Q5",
-                        "filename": "ggml-large-v3-q5_0.bin", "sha256": PLACEHOLDER_HASH,
+                        "model_id": "whisper-large-v3", "quantization": "Q5_0",
+                        "filename": "ggml-large-v3-q5_0.bin",
+                        "sha256": "32b578ab5cbc39031ca85dac674cf364e9396a0c12b62d6fdd9c21c7df269400",
                         "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin",
-                        "approx_bytes": 1_200_000_000u64, "revision": "main"
-                    },
-                    {
-                        "role": "llm", "engine": "llama.cpp",
-                        "model_id": "Qwen3-8B", "quantization": "Q4_K_M",
-                        "filename": "Qwen3-8B-Q4_K_M.gguf", "sha256": PLACEHOLDER_HASH,
-                        "url": "https://huggingface.co/unsloth/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf",
-                        "approx_bytes": 5_000_000_000u64, "revision": "main"
+                        "approx_bytes": 1_081_140_203u64, "revision": "main"
                     }
                 ],
-                "min_ram_gb": 10, "approx_download_bytes": 6_200_000_000u64
+                "min_ram_gb": 4, "approx_download_bytes": 1_081_140_203u64
             },
             "lite": {
                 "display_name": "Lite",
                 "engines": [
                     {
                         "role": "transcription", "engine": "whisper.cpp",
-                        "model_id": "whisper-large-v3", "quantization": "Q5",
-                        "filename": "ggml-large-v3-q5_0.bin", "sha256": PLACEHOLDER_HASH,
-                        "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin",
-                        "approx_bytes": 1_200_000_000u64, "revision": "main"
-                    },
-                    {
-                        "role": "llm", "engine": "llama.cpp",
-                        "model_id": "Qwen3-1.7B", "quantization": "Q4_K_M",
-                        "filename": "Qwen3-1.7B-Q4_K_M.gguf", "sha256": PLACEHOLDER_HASH,
-                        "url": "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
-                        "approx_bytes": 1_000_000_000u64, "revision": "main"
+                        "model_id": "whisper-small", "quantization": "Q5_1",
+                        "filename": "ggml-small-q5_1.bin",
+                        "sha256": "f4a8c6ba84184c3af18f9f63ca9f777e27d39858c1435d27b8b9239092c16c15",
+                        "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
+                        "approx_bytes": 190_085_487u64, "revision": "main"
                     }
                 ],
-                "min_ram_gb": 4, "approx_download_bytes": 2_200_000_000u64
+                "min_ram_gb": 2, "approx_download_bytes": 190_085_487u64
             }
         },
         "states": [
@@ -122,7 +121,8 @@ pub fn entry(profile: Profile, role: ModelRole) -> ModelEntry {
     let v = manifest();
     let key = profile.as_str();
     let entries = v["profiles"][key]["engines"].as_array().expect("manifest engines");
-    let found = entries.iter().find(|e| e["role"].as_str() == Some(role.as_str())).expect("role present");
+    let found = entries.iter().find(|e| e["role"].as_str() == Some(role.as_str()))
+        .unwrap_or_else(|| panic!("manifest has no {} engine for {}", role.as_str(), key));
     serde_json::from_value(found.clone()).expect("valid entry")
 }
 
@@ -131,17 +131,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn manifest_has_two_profiles_with_two_engines_each() {
+    fn manifest_has_two_profiles_with_one_transcription_engine_each() {
         let v = manifest();
         assert_eq!(v["schema_version"], "1.0.0");
         for p in ["quality", "lite"] {
-            assert_eq!(v["profiles"][p]["engines"].as_array().unwrap().len(), 2);
+            assert_eq!(v["profiles"][p]["engines"].as_array().unwrap().len(), 1);
+            assert!(v["profiles"][p]["min_ram_gb"].as_u64().unwrap() >= 2);
         }
     }
 
     #[test]
-    fn placeholder_hashes_are_never_presented_as_real() {
-        assert!(!entry(Profile::Quality, ModelRole::Transcription).has_real_hash());
-        assert!(!entry(Profile::Quality, ModelRole::Llm).has_real_hash());
+    fn pinned_hashes_are_real() {
+        for p in [Profile::Quality, Profile::Lite] {
+            let m = entry(p, ModelRole::Transcription);
+            assert!(m.has_real_hash(), "{} hash must be a pinned LFS OID", p.as_str());
+            assert!(m.url.starts_with("https://huggingface.co/"));
+            assert!(m.approx_bytes > 0);
+        }
+    }
+
+    #[test]
+    fn profiles_are_genuinely_different_capability_tiers() {
+        let q = entry(Profile::Quality, ModelRole::Transcription);
+        let l = entry(Profile::Lite, ModelRole::Transcription);
+        assert!(q.approx_bytes > l.approx_bytes);
+        assert_ne!(q.filename, l.filename);
+        assert_ne!(q.sha256, l.sha256);
     }
 }

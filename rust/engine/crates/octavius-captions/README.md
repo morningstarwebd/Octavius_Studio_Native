@@ -30,19 +30,20 @@ octavius_captions::caption_layer::validate_layers(&layers)?;
 ```
 
 `EngineBundle::offline()` deliberately returns `MODEL_NOT_INSTALLED` from its
-transcriber: real speech recognition requires an installed GGUF model. The
-in-process inference boundary is three traits — `Transcriber`, `WordAligner`,
-`TextRefiner` — so the editor can supply its own ASR/LLM implementation without
-changing the pipeline. `SuppliedTranscriber` is provided for editor-side
-transcripts and for deterministic end-to-end tests.
+transcriber: real speech recognition requires an installed GGUF model.
+`EngineBundle::installed(profile, data_dir, language)` loads the verified model
+and builds a real whisper.cpp transcriber when the `backend-whisper` feature is
+on (the desktop shell enables it). `SuppliedTranscriber` is provided for
+deterministic end-to-end tests. Grammar refinement is intentionally the honest
+`IdentityRefiner`; no LLM is downloaded or advertised.
 
 ## Features
 
 | Feature | Default | Purpose |
 |---|---|---|
 | `model-download` | off | One-time, user-triggered GGUF download (`reqwest`, SHA-256 verified) |
-| `backend-whisper` | off | Reserved for the whisper.cpp binding |
-| `backend-llama` | off | Reserved for the llama.cpp binding |
+| `backend-whisper` | off | Real whisper.cpp transcription (`whisper-rs`); enabled by the desktop shell |
+| `backend-llama` | off | Reserved for a future grammar-refinement engine; no code linked |
 | `content-cache` | off | Optional unused-in-source cache |
 | `jsonl-logs` | off | Optional best-effort JSONL logs |
 
@@ -51,11 +52,21 @@ Inference never uses the network. Downloading is a separate explicit action via
 
 ## Model installation
 
-`models::manifest` pins two profiles (`quality`, `lite`) and two roles
-(transcription, llm). **O-01 is unresolved:** `sha256` values are marked
-placeholders and the manager fails closed with `MODEL_NOT_INSTALLED` until real
-hashes are pinned. For air-gapped installs use
+`models::manifest` pins two profiles: `quality` (`ggml-large-v3-q5_0.bin`,
+~1.08 GB, 4 GB RAM) and `lite` (`ggml-small-q5_1.bin`, ~190 MB, 2 GB RAM).
+**O-01 is resolved:** SHA-256 values are the real HuggingFace LFS OIDs for the
+pinned revisions; downloads are streamed and verified before atomic publish.
+For air-gapped installs use
 `models::manager::import_local(path, role, profile, Some(expected_sha256), data_dir)`.
+
+## Editor wiring
+
+The desktop shell exposes this crate to React through seven typed Tauri
+commands (`octavius_captions_*`) and two events. The model is never bundled in
+the installer: the editor offers an explicit capability-based choice, downloads
+with live progress/cancel, and verifies locally before use. All inference is
+offline; no Python service or port 8000 is involved. See
+`docs/20_SUBSYSTEM_SPECS/CAPTION_ENGINE_OFFLINE_PORT/12_WIRING_DECISION_AND_REPORT.md`.
 
 ## Verification
 

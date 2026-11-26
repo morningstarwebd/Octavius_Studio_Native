@@ -1,0 +1,22 @@
+{
+  "step_id": "HEAVY-01-BUILD",
+  "utc": "2026-11-26T12:34:33.511Z",
+  "lane": "tauri-desktop-integrated",
+  "action": "Hydrate 4h heavy timeline with real assets via native IPC",
+  "result": "Pass",
+  "observed": true,
+  "console_errors": [],
+  "built": {
+    "dur": 14400000,
+    "tracks": 50,
+    "clips": 1030,
+    "effects": 20,
+    "keyframes": 600,
+    "masks": 60,
+    "transitions": 12,
+    "media": 7,
+    "hydrated": true,
+    "projectName": "Heavy 4h Integrated Test"
+  },
+  "screenshot": "07_RAW/ULT-20261126-UI-INTEGRATED/captures/HEAVY-01-build.png"
+}

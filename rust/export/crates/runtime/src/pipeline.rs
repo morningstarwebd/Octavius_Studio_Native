@@ -47,6 +47,9 @@ pub struct PipelineInput {
     pub snapshot: ExportSnapshot,
     pub state: ProjectState,
     pub settings: ExportSettings,
+    /// The canonical config, when the caller is the new export workspace.
+    /// `None` keeps every legacy caller byte-compatible.
+    pub config: Option<ner_protocol::export_config::ExportConfiguration>,
     pub assets_dir: PathBuf,
     pub output_path: PathBuf,
     pub diagnostic: bool,
@@ -108,26 +111,28 @@ pub fn frame_time_ms(start_frame: u64, frame_idx: u64, fps: u32) -> f64 {
     ((start_frame + frame_idx) as f64 / f64::from(fps.max(1))) * 1000.0
 }
 
-/// G-A helper: slice an interleaved mix to the export window
-/// `[start_frame, end_frame)` at `fps`. A window that starts at frame 0 is a
-/// no-op so the mixer's tail-padded output (contract §16) is preserved
-/// verbatim; only an offset window (mark-in > 0) is trimmed, and then both
-/// ends are trimmed so the muxed audio matches the video exactly — no
-/// pre-mark content at the head, no post-mark-out content at the tail.
+/// Slice an interleaved mix to the export window `[start_frame, end_frame)`
+/// at `fps`. BOTH ends are trimmed, including when the window starts at 0:
+/// the mixer renders the whole timeline plus effect tails, so a work area
+/// whose mark-out is before the end otherwise produces an audio stream
+/// longer than the video and a container duration far beyond the requested
+/// range. Validation now rejects that mismatch, so a full-length audio bed
+/// could silently fail every bounded export.
 pub fn slice_audio_to_window(
     mixed: ner_audio::MixedAudio,
     start_frame: u64,
     end_frame: u64,
     fps: u32,
 ) -> ner_audio::MixedAudio {
-    if start_frame == 0 {
-        return mixed;
-    }
     let fps = f64::from(fps.max(1));
     let channels = usize::from(mixed.channels.max(1));
     let rate = f64::from(mixed.sample_rate.max(1));
-    let start_idx = ((start_frame as f64 / fps) * rate) as usize * channels;
-    let end_ms = (end_frame.max(start_frame) as f64 / fps) * 1000.0;
+    let start_idx = if start_frame > 0 {
+        ((start_frame as f64 / fps) * rate) as usize * channels
+    } else {
+        0
+    };
+    let end_ms = (end_frame.max(start_frame.max(1)) as f64 / fps) * 1000.0;
     let end_idx = ((end_ms / 1000.0) * rate) as usize * channels;
     let len = mixed.samples.len();
     let start_idx = start_idx.min(len);
@@ -158,6 +163,7 @@ pub async fn run_export_job(
         snapshot,
         state: project,
         settings,
+        config,
         assets_dir,
         output_path,
         diagnostic,
@@ -294,27 +300,52 @@ pub async fn run_export_job(
         total_frames,
         "Decoding audio",
     );
-    let mixed_audio = match AudioMixer::new(48000, 2).render_audio(&snapshot, &assets_dir) {
-        Ok(m) => m,
-        Err(e) => {
-            log(
-                sink,
-                &job_id,
-                None,
-                "audio",
-                Level::Error,
-                format!("mix failed: {e}"),
-            );
-            return Err(ExportError::AudioMix(e.to_string()));
+    // Sample rate and channel layout come from the canonical config when the
+    // new workspace submitted the job; legacy callers keep 48 kHz stereo.
+    let (audio_rate, audio_channels) = config
+        .as_ref()
+        .map(|c| {
+            (
+                c.audio.sample_rate,
+                if c.audio.channels == ner_protocol::export_config::ChannelLayout::Mono {
+                    1u16
+                } else {
+                    2u16
+                },
+            )
+        })
+        .unwrap_or((48_000, 2));
+    let mixed_audio = if config.as_ref().is_some_and(|c| !c.audio.enabled) {
+        ner_audio::MixedAudio {
+            sample_rate: audio_rate,
+            channels: audio_channels,
+            samples: Vec::new(),
+            duration_secs: 0.0,
+        }
+    } else {
+        match AudioMixer::new(audio_rate, audio_channels).render_audio(&snapshot, &assets_dir) {
+            Ok(m) => m,
+            Err(e) => {
+                log(
+                    sink,
+                    &job_id,
+                    None,
+                    "audio",
+                    Level::Error,
+                    format!("mix failed: {e}"),
+                );
+                return Err(ExportError::AudioMix(e.to_string()));
+            }
         }
     };
     // G-A: the mixer places clips at ABSOLUTE timeline times
     // (`clip.display.from / 1000`), so a marked window starting at
     // `start_frame` would otherwise mux audio that begins at timeline 0 —
     // pre-mark content leaking in and a duration longer than the video.
-    // Slice the interleaved mix to exactly the rendered window. The no-mark
-    // case (start_frame == 0) is passed through untouched so the mixer's
-    // contract §16 reverb tail keeps its current end-of-mix placement.
+    // Slice the interleaved mix to exactly the rendered window on BOTH ends.
+    // A window starting at 0 still needs its tail trimmed: the mixer renders
+    // the whole timeline, so a bounded work area would otherwise produce a
+    // longer audio stream and a container duration beyond the requested range.
     let mixed_audio =
         slice_audio_to_window(mixed_audio, start_frame, u64::from(snapshot.end_frame), fps);
     if cancel.is_cancelled() {
@@ -533,16 +564,26 @@ pub async fn run_export_job(
     // the user actually asked for are the ones used. The illegal-pairing
     // sentence surfaces as a Mux error naming both sides BEFORE the first
     // frame renders.
-    let muxer = Mp4Muxer::new(settings.width, settings.height, fps)
-        .try_with_settings(&settings)
-        .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))?;
+    let muxer_base = Mp4Muxer::new(settings.width, settings.height, fps);
+    let muxer = match &config {
+        Some(c) => muxer_base
+            .try_with_config(c)
+            .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))?,
+        None => muxer_base
+            .try_with_settings(&settings)
+            .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))?,
+    };
     tracing::info!("[EXPORT] encoding to {}", muxer.profile().describe());
 
     // ── Write target: TEMP, validated, then promoted ────────────────────
     // The final path is never written directly: a crash, cancel or corrupt
     // mux must not leave a half-file where the user expects a movie, and
     // must never destroy a previous good output.
-    let work_path = crate::validate::temp_output_path(&output_path, &job_id);
+    let work_path = crate::validate::temp_output_path_with_ext(
+        &output_path,
+        &job_id,
+        muxer.profile().extension(),
+    );
     let work_str = work_path.to_string_lossy().into_owned();
 
     // A container streams rendered frames straight into ffmpeg (constant
@@ -711,6 +752,7 @@ pub async fn run_export_job(
             height: settings.height,
             fps,
             total_ms,
+            expected_frames: total_frames as u64,
             expect_audio: !mixed_audio.samples.is_empty(),
         },
     )
@@ -984,6 +1026,7 @@ mod tests {
             snapshot,
             state,
             settings: tiny_settings(64, 36, 30),
+            config: None,
             assets_dir: dir.clone(),
             output_path: out.clone(),
             diagnostic: false,
@@ -1064,6 +1107,7 @@ mod tests {
             snapshot,
             state,
             settings: tiny_settings(64, 36, 30),
+            config: None,
             assets_dir: dir.clone(),
             output_path: out.clone(),
             diagnostic: false,
@@ -1187,6 +1231,7 @@ mod tests {
             snapshot,
             state,
             settings: tiny_settings(64, 64, 30),
+            config: None,
             assets_dir: dir.clone(),
             output_path: out.clone(),
             diagnostic: false,
@@ -1460,6 +1505,7 @@ mod tests {
             snapshot,
             state,
             settings: tiny_settings(64, 64, 30),
+            config: None,
             assets_dir: dir.clone(),
             output_path: out.clone(),
             diagnostic: false,
@@ -1529,6 +1575,7 @@ mod tests {
             snapshot,
             state,
             settings: tiny_settings(64, 64, 30),
+            config: None,
             assets_dir: dir.clone(),
             output_path: out.clone(),
             diagnostic: false,
@@ -1576,6 +1623,7 @@ mod tests {
             snapshot,
             state,
             settings: tiny_settings(64, 64, 30),
+            config: None,
             assets_dir: dir.clone(),
             output_path: out.clone(),
             diagnostic: false,
@@ -1635,6 +1683,7 @@ mod tests {
             snapshot,
             state,
             settings: tiny_settings(64, 64, 30),
+            config: None,
             assets_dir: dir.clone(),
             output_path: out.clone(),
             diagnostic: false,
@@ -1674,6 +1723,7 @@ mod tests {
             height: 64,
             fps: 30,
             total_ms: 1000.0,
+            expected_frames: 30,
             expect_audio: false,
         };
         // validate_export_output is async: drive it without a runtime dep.

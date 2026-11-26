@@ -1,0 +1,16 @@
+{
+  "step_id": "HEAVY-02-HYDRATE",
+  "utc": "2026-11-26T12:34:33.893Z",
+  "lane": "tauri-desktop-integrated",
+  "action": "Native store holds 4h heavy project",
+  "result": "Pass",
+  "observed": true,
+  "console_errors": [],
+  "native": {
+    "tracks": 50,
+    "clips": 1030,
+    "mediaAssets": 7,
+    "dur": 14400000
+  },
+  "screenshot": "07_RAW/ULT-20261126-UI-INTEGRATED/captures/HEAVY-02-hydrated.png"
+}

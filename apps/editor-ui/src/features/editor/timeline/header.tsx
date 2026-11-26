@@ -23,8 +23,15 @@ import { createPortal } from "react-dom";
 import AutoCaptionModal from "./auto-caption-modal";
 import { confirmEditor } from "../editor-notice";
 import type { AutoCaptionConfig } from "./auto-caption-modal";
-import { ensureBackendRunning } from "../utils/caption-backend";
-import { CAPTION_BACKEND } from "@/constants/api";
+import ModelSetupDialog from "../captions/model-setup-dialog";
+import {
+	cancelCaptionGeneration,
+	generateCaptionsNative,
+	isProfileInstalled,
+	listenCaptionProgress,
+	probeCaptions,
+	type CaptionProfileId,
+} from "../bridge/native-captions-client";
 
 const IconPlayerPlayFilled = ({ size }: { size: number }) => (
   <svg
@@ -116,6 +123,8 @@ const Header = () => {
   const markIn = useEngineSelector((s) => s.ui?.markIn ?? null);
   const markOut = useEngineSelector((s) => s.ui?.markOut ?? null);
   const [showAutoCaption, setShowAutoCaption] = useState(false);
+  const [showModelSetup, setShowModelSetup] = useState(false);
+  const [captionProfile, setCaptionProfile] = useState<CaptionProfileId | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationProgress, setGenerationProgress] = useState(0);
   const [generationStatus, setGenerationStatus] = useState("");
@@ -179,149 +188,75 @@ const Header = () => {
       return;
     }
 
-    // Get the file from engine store uploads — try multiple matching strategies
+    // Resolve the media on disk. The native engine needs a real path; a blob
+    // URL cannot be transcribed offline. `nativePath` is written by the shell
+    // on import and is the single authoritative source.
     const currentState = engineStore.getState();
     const uploads = currentState.uploads || [];
     const clipSrc = mediaClip.details?.src as string | undefined;
     const clipName = mediaClip.name as string | undefined;
-
-    // 1. Match by assetId (ideal path)
     let upload = uploads.find((u: any) => u.id === mediaClip.assetId);
+    if (!upload && clipSrc) upload = uploads.find((u: any) => u.objectUrl === clipSrc);
+    if (!upload && clipName) upload = uploads.find((u: any) => u.fileName === clipName);
 
-    // 2. Match by objectUrl (clip.details.src matches upload.objectUrl)
-    if (!upload && clipSrc) {
-      upload = uploads.find((u: any) => u.objectUrl === clipSrc);
-    }
-
-    // 3. Match by fileName (fallback for legacy clips)
-    if (!upload && clipName) {
-      upload = uploads.find((u: any) => u.fileName === clipName);
-    }
-
-    if (!upload) {
-      console.error("[auto-caption] Media upload not found in uploads");
+    const sourcePath: string | undefined =
+      upload?.nativePath || mediaClip.details?.nativePath || (upload?.file as any)?.path;
+    const sourceName: string = upload?.fileName || clipName || "media";
+    if (!sourcePath) {
+      setGenerationStatus("This media has no stored native path. Re-import it in the desktop app, then try again.");
+      setTimeout(() => setGenerationStatus(""), 5000);
       return;
     }
 
-    // Resolve the File object: use upload.file if available, otherwise fetch from objectUrl
-    let mediaFile: File;
-    if (upload.file) {
-      mediaFile = upload.file;
-    } else if (upload.objectUrl) {
-      try {
-        const response = await fetch(upload.objectUrl);
-        const blob = await response.blob();
-        mediaFile = new File([blob], upload.fileName, { type: blob.type || upload.contentType || "video/mp4" });
-      } catch {
-        console.error("Failed to fetch media file from object URL");
-        return;
-      }
-    } else {
-      console.error("Media file not available (no file or object URL)");
+    // Model readiness is an explicit in-editor step, never an automatic
+    // runtime install. If no verified profile is installed, open the chooser.
+    const probe = await probeCaptions();
+    if (!probe) {
+      setGenerationStatus("Offline captions need the Octavius desktop app. The browser build cannot run the native engine.");
+      setTimeout(() => setGenerationStatus(""), 5000);
       return;
     }
+    const readyProfile = probe.profiles.find((p) => isProfileInstalled(p));
+    if (!readyProfile) {
+      setShowModelSetup(true);
+      setGenerationStatus("Choose and download a caption model first.");
+      setTimeout(() => setGenerationStatus(""), 4000);
+      return;
+    }
+    const profile: CaptionProfileId = captionProfile ?? readyProfile.id;
+    setCaptionProfile(profile);
 
-    // Map powerLevel number to intensity string
-    const intensityMap: Record<number, string> = {
-      1: "light",
-      2: "medium",
-      3: "aggressive",
-    };
+    const intensityMap: Record<number, string> = { 1: "light", 2: "medium", 3: "aggressive" };
     const intensity = intensityMap[config.powerLevel] || "medium";
-
-    console.log("Auto Caption Config:", {
-      wordsPerLine: config.wordsPerSentence,
-      intensity: intensity,
-      language: config.language,
-      fileName: mediaFile.name,
-    });
 
     setIsGenerating(true);
     setGenerationProgress(0);
-    setGenerationStatus("Checking caption engine...");
-
-    // Ensure the Python caption backend is running before proceeding
-    try {
-      const backend = await ensureBackendRunning();
-      if (!backend.ready) {
-        setGenerationStatus(backend.message);
-        setTimeout(() => {
-          setIsGenerating(false);
-          setGenerationStatus("");
-        }, 4000);
-        return;
-      }
-    } catch (err) {
-      setGenerationStatus("Failed to check caption engine.");
-      setTimeout(() => {
-        setIsGenerating(false);
-        setGenerationStatus("");
-      }, 3000);
-      return;
-    }
-
-    setGenerationStatus("Uploading media...");
+    setGenerationStatus("Transcribing with the offline engine...");
+    const unlistenProgress = listenCaptionProgress((ev) => {
+      setGenerationStatus(ev.stage);
+      setGenerationProgress(Math.max(0, Math.min(100, ev.percent)));
+    });
 
     try {
-      const formData = new FormData();
-      formData.append("file", mediaFile);
-      formData.append("words_per_line", config.wordsPerSentence.toString());
-      formData.append("intensity", intensity);
-      formData.append("target_lang", config.language);
-
-      // 1. POST /api/jobs
-      const response = await fetch(`${CAPTION_BACKEND.BASE_URL}${CAPTION_BACKEND.JOBS}`, {
-        method: "POST",
-        body: formData,
+      const result = await generateCaptionsNative({
+        sourcePath,
+        language: config.language,
+        intensity,
+        profile,
+        wordsPerLine: config.wordsPerSentence,
       });
+      unlistenProgress?.();
+      if (!result) throw new Error("Native caption engine is unavailable.");
+      const allWords = result.layers.flatMap((layer) => layer.words.map((w) => ({
+        word: w.text,
+        start: w.startMs / 1000,
+        end: w.endMs / 1000,
+        is_keyword: false,
+        is_power: w.bold,
+      })));
+      if (allWords.length === 0) throw new Error("No words transcribed from the media file.");
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.detail || "Failed to start captioning job.");
-      }
-
-      const jobData = await response.json();
-      const jobId = jobData.id;
-
-      setGenerationStatus("Processing audio...");
-
-      // 2. Poll job status
-      let isCompleted = false;
-      const pollUrl = `${CAPTION_BACKEND.BASE_URL}/api/jobs/${jobId}`;
-
-      while (!isCompleted) {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-
-        const statusResponse = await fetch(pollUrl);
-        if (!statusResponse.ok) {
-          throw new Error("Failed to check job progress.");
-        }
-
-        const statusData = await statusResponse.json();
-        setGenerationProgress(statusData.progress || 0);
-
-        if (statusData.status === "completed") {
-          isCompleted = true;
-        } else if (statusData.status === "failed") {
-          throw new Error(statusData.error || "Captioning job failed.");
-        }
-      }
-
-      // 3. Fetch word-level segments
-      setGenerationStatus("Retrieving segments...");
-      const segmentsResponse = await fetch(`${CAPTION_BACKEND.BASE_URL}/api/jobs/${jobId}/segments`);
-      if (!segmentsResponse.ok) {
-        throw new Error("Failed to retrieve captions segments.");
-      }
-
-      const segmentsData = await segmentsResponse.json();
-      const allWords = (segmentsData.segments || []).flatMap((seg: any) => seg.words || []);
-
-      if (allWords.length === 0) {
-        throw new Error("No words transcribed from the media file.");
-      }
-
-      setGenerationStatus("Generating captions...");
+      setGenerationStatus("Building caption clips...");
 
       // 4. Split words into groups based on wordsPerSentence
       const wordsPerLine = config.wordsPerSentence;
@@ -383,7 +318,7 @@ const Header = () => {
             colors: { highlight: defaultHighlightColor },
           },
           metadata: {
-            sourceUrl: mediaFile.name,
+            sourceUrl: sourceName,
             words,
           },
         };
@@ -823,6 +758,14 @@ return (
         />
       )}
 
+      {showModelSetup && (
+        <ModelSetupDialog
+          open={showModelSetup}
+          onClose={() => setShowModelSetup(false)}
+          onReady={(profile) => setCaptionProfile(profile)}
+        />
+      )}
+
       {isGenerating &&
         createPortal(
           <div className="fixed inset-0 z-[10050] flex items-center justify-center bg-black/60">
@@ -853,6 +796,12 @@ return (
                   />
                 </div>
               </div>
+              <button
+                onClick={() => void cancelCaptionGeneration()}
+                className="w-full rounded-md px-3 py-2 text-[11px] text-muted-foreground hover:text-foreground border border-border/40 hover:bg-white/5 transition-colors"
+              >
+                Cancel generation
+              </button>
             </div>
           </div>
           </div>,
