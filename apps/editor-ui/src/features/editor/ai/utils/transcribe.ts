@@ -1,5 +1,9 @@
-import { CAPTION_BACKEND } from "@/constants/api";
 import { DEFAULT_CAPTION_SCALE } from "@/features/editor/constants/constants";
+import {
+	generateCaptionsNative,
+	isProfileInstalled,
+	probeCaptions,
+} from "@/features/editor/bridge/native-captions-client";
 import {
 	type Clip,
 	createTrack,
@@ -14,11 +18,9 @@ import {
 import type { EditorCommand } from "@/features/editor/engine/engine-core";
 import { dispatchEditorCommand, dispatchEditorCommands } from "@/features/editor/bridge/dispatch-facade";
 import { selectTracksByGroup } from "@/features/editor/engine/selectors";
-import { ensureBackendRunning } from "@/features/editor/utils/caption-backend";
 import { generateCaptions } from "@/features/editor/utils/captions";
 import { loadFonts } from "@/features/editor/utils/fonts";
 import { safeError } from "../security/credentials";
-import { getAIConnection } from "../store/ai-store";
 
 export interface TranscribeOptions {
 	wordsPerLine?: number;
@@ -33,19 +35,15 @@ export interface TranscribeResult {
 	wordCount?: number;
 	captionCount?: number;
 	error?: string;
-	/** Which engine produced the words: the user's agent provider or the caption backend. */
-	via?: "agent-provider" | "caption-backend";
+	/** Which engine produced the words. Only the local whisper.cpp engine is supported. */
+	via?: "native-whisper";
 	note?: string;
 }
 
 /**
- * Run the existing local caption/transcription backend on a media File and
- * (optionally) write the resulting captions onto the timeline.
- *
- * This intentionally reuses the existing captioning pipeline (use-auto-caption.ts)
- * without rewriting it. The backend is isolated here so it can later be replaced
- * with a browser-side transcription provider without touching the rest of the
- * agent layer.
+ * Transcribe a media File with the native, offline whisper.cpp engine and
+ * (optionally) write the resulting captions onto the timeline. No Python
+ * service, no API key, no cloud provider and no network call at inference.
  */
 export async function runTranscription(
 	file: File,
@@ -58,105 +56,46 @@ export async function runTranscription(
 		const language = opts.language ?? "en";
 		const displayFrom = opts.displayFrom ?? 0;
 
-		let allWords: {
-			word: string;
-			start: number;
-			end: number;
-			confidence?: number;
-			is_power?: boolean;
-			is_keyword?: boolean;
-		}[] = [];
-		let via: TranscribeResult["via"];
-		let fallbackNote: string | undefined;
-
-		// ── Route 1 (retired in Phase 5): the user's agent provider can no longer
-		// transcribe — its credential lives in the Rust vault and cannot leave it
-		// for a browser-side audio request. Transcription always uses the caption
-		// backend's own AI pipeline below.
-		const connection = getAIConnection();
-		if (connection?.baseUrl) {
-			fallbackNote =
-				"agent-provider transcription retired (vault credential cannot leave Rust)";
-		} else {
-			fallbackNote = "no agent provider configured";
+		const probe = await probeCaptions();
+		if (!probe) {
+			return {
+				ok: false,
+				error: "Offline transcription needs the Octavius desktop app. The browser build cannot run whisper.cpp.",
+			};
+		}
+		const ready = probe.profiles.find((p) => isProfileInstalled(p));
+		if (!ready) {
+			return {
+				ok: false,
+				error: "No verified whisper model is installed. Use the model setup from the caption button first.",
+			};
+		}
+		const sourcePath = (file as any).nativePath || (file as any).path;
+		if (!sourcePath) {
+			return {
+				ok: false,
+				error: "This media has no stored native path. Re-import it in the desktop app, then try again.",
+			};
 		}
 
-		// ── Route 2 (fallback): the caption backend's own AI pipeline ──────────
-		// (power-word backend keeps its Groq key as the safety net; also used
-		// when the user's provider has no audio endpoint).
-		if (!via) {
-			const backend = await ensureBackendRunning();
-			if (!backend.ready) {
-				return {
-					ok: false,
-					error: `Caption generation is unavailable. Last route tried: ${fallbackNote}. The caption backend is also not reachable (${backend.message || CAPTION_BACKEND.BASE_URL}). Connect a transcription-capable provider in agent settings, or start the caption backend.`,
-				};
-			}
-
-			const formData = new FormData();
-			formData.append("file", file);
-			formData.append("words_per_line", wordsPerLine.toString());
-			formData.append("intensity", intensity);
-			formData.append("target_lang", language);
-
-			const response = await fetch(
-				`${CAPTION_BACKEND.BASE_URL}${CAPTION_BACKEND.JOBS}`,
-				{ method: "POST", body: formData },
-			);
-			if (!response.ok) {
-				const errorData = await response.json().catch(() => ({}));
-				return {
-					ok: false,
-					error: errorData.detail || "Failed to start captioning job.",
-				};
-			}
-
-			const jobData = await response.json();
-			const jobId = jobData.id;
-			const pollUrl = `${CAPTION_BACKEND.BASE_URL}/api/jobs/${jobId}`;
-
-			// Poll until completed (bounded to avoid infinite loops).
-			let completed = false;
-			for (let i = 0; i < 200; i++) {
-				await new Promise((r) => setTimeout(r, 1500));
-				const statusResponse = await fetch(pollUrl);
-				if (!statusResponse.ok) {
-					return { ok: false, error: "Failed to check job progress." };
-				}
-				const statusData = await statusResponse.json();
-				if (statusData.status === "completed") {
-					completed = true;
-					break;
-				}
-				if (statusData.status === "failed") {
-					return {
-						ok: false,
-						error: statusData.error || "Captioning job failed.",
-					};
-				}
-			}
-			if (!completed) {
-				return { ok: false, error: "Captioning job timed out." };
-			}
-
-			const segmentsResponse = await fetch(
-				`${CAPTION_BACKEND.BASE_URL}/api/jobs/${jobId}/segments`,
-			);
-			if (!segmentsResponse.ok) {
-				return { ok: false, error: "Failed to retrieve captions segments." };
-			}
-			const segmentsData = await segmentsResponse.json();
-			allWords = (segmentsData.segments || []).flatMap(
-				(seg: any) => seg.words || [],
-			);
-			if (!allWords.length) {
-				return {
-					ok: false,
-					error: "No words transcribed from the media file.",
-				};
-			}
-			via = "caption-backend";
+		const result = await generateCaptionsNative({
+			sourcePath, language, intensity, profile: ready.id, wordsPerLine,
+		});
+		if (!result) {
+			return { ok: false, error: "Native caption engine is unavailable." };
 		}
+		const allWords = result.layers.flatMap((layer) => layer.words.map((w) => ({
+			word: w.text,
+			start: w.startMs / 1000,
+			end: w.endMs / 1000,
+			confidence: w.score,
+			is_keyword: w.bold,
+			is_power: w.bold,
+		})));
+		if (!allWords.length) {
+			return { ok: false, error: "No words transcribed from the media file." };
+		}
+		const via: TranscribeResult["via"] = "native-whisper";
 
 		const captionsInput = {
 			sourceUrl: file.name,
@@ -265,12 +204,7 @@ export async function runTranscription(
 			wordCount: allWords.length,
 			captionCount,
 			via,
-			note:
-				via === "agent-provider"
-					? undefined
-					: fallbackNote
-						? `Transcribed via the caption backend (agent provider unavailable: ${fallbackNote}).`
-						: undefined,
+			note: "Transcribed locally with whisper.cpp; no network call was made.",
 		};
 	} catch (err) {
 		safeError("transcription", err);
