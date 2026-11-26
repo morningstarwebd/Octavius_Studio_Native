@@ -1,0 +1,16 @@
+const t=await (await fetch('http://127.0.0.1:9222/json')).json();
+const p=t.find(x=>x.type==='page'&&x.url.includes('3000'));
+const ws=new WebSocket(p.webSocketDebuggerUrl);await new Promise((o,b)=>{ws.onopen=o;ws.onerror=b});
+let i=0;const m=new Map();ws.onmessage=e=>{const x=JSON.parse(e.data);if(x.id&&m.has(x.id)){m.get(x.id)(x);m.delete(x.id)}};
+const send=(method,params={})=>new Promise(r=>{const n=++i;m.set(n,r);ws.send(JSON.stringify({id:n,method,params}))});
+const js=async e=>{const r=await send('Runtime.evaluate',{expression:e,returnByValue:true});if(r.result?.exceptionDetails)throw new Error(JSON.stringify(r.result.exceptionDetails));return r.result?.result?.value};
+const out=await js(`(()=>{const k='acs_project_v1';const j=JSON.parse(localStorage.getItem(k)||'null');if(!j)return {error:'no project'};
+const before=Object.keys(j.clips||{}).length;const keep=[];
+for(const [id,c] of Object.entries(j.clips||{})) if(c.type==='video'||c.type==='audio') keep.push(id);
+for(const id of Object.keys(j.clips||{})) if(!keep.includes(id)) delete j.clips[id];
+for(const t of Object.values(j.tracks||{})) t.clipIds=(t.clipIds||[]).filter(id=>keep.includes(id));
+for(const s of Object.values(j.sequences||{})) s.trackIds=(s.trackIds||[]).filter(id=>!id.startsWith('track_t_')&&!id.startsWith('track_s_'));
+localStorage.setItem(k,JSON.stringify(j));
+return {before,after:keep.length}})()`);
+console.log(JSON.stringify(out));
+ws.close();
