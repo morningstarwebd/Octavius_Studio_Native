@@ -81,6 +81,10 @@ export const EffectsSubTab: React.FC<{ search: string }> = ({ search }) => {
   const activeIds = engineSelection.length > 0 ? engineSelection : legacyActiveIds;
   const allClips = useEngineSelector((p: any) => p.clips || {});
   const engineDispatch = useEngineDispatch();
+  const [applyError, setApplyError] = useState<string | null>(null);
+  const reportApplyError = useCallback((error: unknown) => {
+    setApplyError(error instanceof Error ? error.message : String(error));
+  }, []);
 
   const handleApplyEffect = useCallback(
     (effect: VideoEffectDef) => {
@@ -110,11 +114,11 @@ export const EffectsSubTab: React.FC<{ search: string }> = ({ search }) => {
             enabled: true,
           },
         },
-      });
+      }, { onNativeError: reportApplyError });
       // Select the real target so the Effect Control Panel shows it immediately.
       engineDispatch({ type: "SET_SELECTION", payload: { clipIds: [clipId] } });
     },
-    [activeIds, allClips, activeClip, engineDispatch]
+    [activeIds, allClips, activeClip, engineDispatch, reportApplyError]
   );
 
   const filteredByCategory = useMemo(() => {
@@ -166,12 +170,17 @@ export const EffectsSubTab: React.FC<{ search: string }> = ({ search }) => {
           enabled: true,
         },
       },
-    });
+    }, { onNativeError: reportApplyError });
     engineDispatch({ type: "SET_SELECTION", payload: { clipIds: [clipId] } });
-  }, [activeIds, allClips, activeClip, engineDispatch]);
+  }, [activeIds, allClips, activeClip, engineDispatch, reportApplyError]);
 
   return (
     <div>
+      {applyError && (
+        <div role="alert" className="mx-2.5 mb-2 mt-1 px-2.5 py-2 rounded bg-red-500/10 border border-red-500/30 text-[10px] text-red-300 leading-relaxed">
+          Could not apply effect: {applyError}
+        </div>
+      )}
       {filteredByCategory.length === 0 ? (
         <div className="flex items-center justify-center h-24 text-xs text-muted-foreground px-4 text-center">
           No effects match "{search}"
@@ -315,6 +324,10 @@ export const AudioSubTab: React.FC<{ search: string }> = ({ search }) => {
   const activeIds = engineSelection.length > 0 ? engineSelection : legacyActiveIds;
   const allClips = useEngineSelector((p: any) => p.clips || {});
   const engineDispatch = useEngineDispatch();
+  const [applyError, setApplyError] = useState<string | null>(null);
+  const reportApplyError = useCallback((error: unknown) => {
+    setApplyError(error instanceof Error ? error.message : String(error));
+  }, []);
 
   // Route audio effects to audio clips: preferred-type in selection, then the
   // clip under the playhead, then the selected clip. This fixes the bug where a
@@ -350,11 +363,11 @@ export const AudioSubTab: React.FC<{ search: string }> = ({ search }) => {
             enabled: true,
           },
         },
-      });
+      }, { onNativeError: reportApplyError });
       // Select the real target so the Effect Control Panel shows it immediately.
       engineDispatch({ type: "SET_SELECTION", payload: { clipIds: [clipId] } });
     },
-    [applyClipId, allClips, activeIds, engineDispatch]
+    [applyClipId, allClips, activeIds, engineDispatch, reportApplyError]
   );
 
   const filteredByCategory = useMemo(() => {
@@ -372,6 +385,11 @@ export const AudioSubTab: React.FC<{ search: string }> = ({ search }) => {
 
   return (
     <div>
+      {applyError && (
+        <div role="alert" className="mx-2.5 mb-2 mt-1 px-2.5 py-2 rounded bg-red-500/10 border border-red-500/30 text-[10px] text-red-300 leading-relaxed">
+          Could not apply effect: {applyError}
+        </div>
+      )}
       {filteredByCategory.length === 0 ? (
         <div className="flex items-center justify-center h-24 text-xs text-muted-foreground px-4 text-center">
           No audio effects match "{search}"
