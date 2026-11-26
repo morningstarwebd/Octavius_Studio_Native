@@ -1,0 +1,147 @@
+{
+ "index": 243,
+ "background": "#5B5957",
+ "panel": {
+  "color": "#484848",
+  "bbox": [
+   0,
+   0,
+   499,
+   309
+  ],
+  "fill": 0.987,
+  "share": 0.987
+ },
+ "primaryFrame": 57,
+ "segments": [
+  [
+   3,
+   90
+  ]
+ ],
+ "bbox": [
+  43,
+  111,
+  485,
+  197
+ ],
+ "align": "center",
+ "lineCount": 2,
+ "lineHeights": [
+  29,
+  31
+ ],
+ "fillRatio": 0.133,
+ "uppercase": false,
+ "baseColor": "#0A0806",
+ "highlightColor": "#0C0A08",
+ "highlight": {
+  "count": 1,
+  "pill": false,
+  "underline": false,
+  "coloredText": true
+ },
+ "lines": [
+  {
+   "band": [
+    118,
+    146
+   ],
+   "words": [
+    {
+     "box": [
+      44,
+      118,
+      171,
+      143
+     ],
+     "color": "#0A0806",
+     "saturation": 0.52,
+     "lightness": 0.035,
+     "pillDensity": 0.123,
+     "underlineDensity": 0.0
+    },
+    {
+     "box": [
+      251,
+      118,
+      431,
+      146
+     ],
+     "color": "#0B0907",
+     "saturation": 0.499,
+     "lightness": 0.038,
+     "pillDensity": 0.099,
+     "underlineDensity": 0.033
+    }
+   ]
+  },
+  {
+   "band": [
+    160,
+    190
+   ],
+   "words": [
+    {
+     "box": [
+      43,
+      160,
+      314,
+      190
+     ],
+     "color": "#090705",
+     "saturation": 0.548,
+     "lightness": 0.034,
+     "pillDensity": 0.101,
+     "underlineDensity": 0.007
+    },
+    {
+     "box": [
+      332,
+      160,
+      485,
+      190
+     ],
+     "color": "#0C0A08",
+     "saturation": 0.409,
+     "lightness": 0.225,
+     "pillDensity": 0.098,
+     "underlineDensity": 0.0
+    }
+   ]
+  }
+ ],
+ "effects": {
+  "haloRatio": 20.0,
+  "shadow": {
+   "x": 0,
+   "y": 4,
+   "overlapShare": 0.433
+  },
+  "edgeGradient": 281.489
+ },
+ "timing": [
+  {
+   "segment": [
+    3,
+    90
+   ],
+   "words": [
+    {
+     "first": 3,
+     "steady": 43,
+     "rampFrames": 40,
+     "dy": -1.7,
+     "widthGrowth": 1.68
+    },
+    {
+     "first": 9,
+     "steady": 60,
+     "rampFrames": 51,
+     "dy": 1.23,
+     "widthGrowth": 4.091
+    }
+   ]
+  }
+ ]
+}
