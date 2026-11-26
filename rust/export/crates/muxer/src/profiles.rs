@@ -32,6 +32,7 @@
 //! is a fixed ffmpeg `-profile:v`. That is why `Quality` has no effect on them
 //! and why they are not interchangeable with a CRF number.
 
+use crate::rate_control::{quality_scale, EncodeOptions, RateControlError};
 use ner_protocol::messages::{AudioCodec, ColorRange, Container, Quality, VideoCodec};
 use std::fmt;
 
@@ -39,13 +40,16 @@ use std::fmt;
 ///
 /// Build it with `MuxProfile::new` (which validates) rather than by
 /// constructing the fields, so an illegal combination cannot exist.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct MuxProfile {
     pub container: Container,
     pub video: VideoCodec,
     pub audio: AudioCodec,
     pub quality: Quality,
     pub color_range: ColorRange,
+    /// Advanced options from the canonical config. Default is the historical
+    /// behaviour, so every pre-existing constructor stays byte-compatible.
+    pub options: EncodeOptions,
 }
 
 /// Why a pairing was refused, in a form fit to show a user.
@@ -605,6 +609,24 @@ pub fn resolve_encoder(codec: VideoCodec) -> Option<&'static str> {
 
 // --- Audio ---
 
+/// The single audio-encoder table. Both `MuxProfile::audio_encoder` and the
+/// capability snapshot read it, so the menu can never name an encoder the
+/// writer does not use.
+pub fn audio_encoder_for(codec: AudioCodec) -> Option<&'static str> {
+    Some(match codec {
+        AudioCodec::None | AudioCodec::Unknown => return None,
+        AudioCodec::Aac => "aac",
+        AudioCodec::Mp3 => "libmp3lame",
+        AudioCodec::Pcm => "pcm_s16le",
+        AudioCodec::Flac => "flac",
+        AudioCodec::Opus => "libopus",
+        AudioCodec::Vorbis => "libvorbis",
+        AudioCodec::Ac3 => "ac3",
+        AudioCodec::Eac3 => "eac3",
+        AudioCodec::Alac => "alac",
+    })
+}
+
 /// The audio codecs a container accepts.
 ///
 /// The restrictions are the container's own, not ffmpeg's: WebM is defined to
@@ -1014,6 +1036,7 @@ impl MuxProfile {
             },
             quality,
             color_range,
+            options: EncodeOptions::default(),
         };
         profile.validate()?;
         Ok(profile)
@@ -1030,6 +1053,24 @@ impl MuxProfile {
             settings.quality,
             settings.color_range,
         )
+    }
+
+    /// Attach the advanced options from the canonical config and validate
+    /// them against the resolved encoder. An unsupported rate-control mode is
+    /// refused here, before any ffmpeg process starts.
+    pub fn with_options(
+        mut self,
+        options: EncodeOptions,
+    ) -> Result<Self, RateControlError> {
+        self.options = options;
+        self.validate_options()?;
+        Ok(self)
+    }
+
+    /// Check that every requested option can be honoured by this codec.
+    pub fn validate_options(&self) -> Result<(), RateControlError> {
+        let encoder = self.video_encoder().unwrap_or_default();
+        self.options.rate_args(self.video, encoder).map(|_| ())
     }
 
     /// Return the same profile with a different colour range.
@@ -1268,13 +1309,37 @@ impl MuxProfile {
             args.push(traits.pixel_format.into());
         }
 
-        if let Some(q) = self.quality_factor() {
-            args.push("-crf".into());
-            args.push(q.into());
+        // The canonical config may override the legacy CRF with its own
+        // 0..100 quality value, or replace it entirely with CBR/VBR.
+        if let Some(q) = self.options.crf(self.video, self.quality_factor().as_deref()) {
+            args.push(if quality_scale(self.video).is_some_and(|s| s.parameter == "q:v") {
+                "-q:v".into()
+            } else {
+                "-crf".into()
+            });
+            args.push(q);
         }
-        if let Some(preset) = self.speed_preset() {
+        if let Some(preset) = self
+            .options
+            .preset
+            .as_deref()
+            .or_else(|| self.speed_preset())
+        {
             args.push("-preset".into());
             args.push(preset.into());
+        }
+        if let Ok(rate) = self.options.rate_args(self.video, &encoder) {
+            args.extend(rate);
+        }
+        args.extend(self.options.gop_args());
+        if let Some(traits) = self.video_traits() {
+            args.extend(self.options.codec_args(traits.pixel_format));
+        }
+        if !self.is_sequence() {
+            args.extend(self.options.color_args());
+            if matches!(self.container, Container::Mp4 | Container::Mov) {
+                args.extend(self.options.faststart_args());
+            }
         }
 
         // Colour-range metadata is meaningless for a raw picture sequence and
@@ -1293,19 +1358,7 @@ impl MuxProfile {
 
     /// ffmpeg `-c:a` for the chosen audio codec.
     pub fn audio_encoder(&self) -> Option<&'static str> {
-        Some(match self.audio {
-            AudioCodec::None => return None,
-            AudioCodec::Aac => "aac",
-            AudioCodec::Mp3 => "libmp3lame",
-            AudioCodec::Pcm => "pcm_s16le",
-            AudioCodec::Flac => "flac",
-            AudioCodec::Opus => "libopus",
-            AudioCodec::Vorbis => "libvorbis",
-            AudioCodec::Ac3 => "ac3",
-            AudioCodec::Eac3 => "eac3",
-            AudioCodec::Alac => "alac",
-            AudioCodec::Unknown => return None,
-        })
+        audio_encoder_for(self.audio)
     }
 
     /// The audio bit depth this profile implies.
@@ -1343,7 +1396,7 @@ impl MuxProfile {
             args.push("-b:a".into());
             args.push(rate.into());
         }
-        args
+        self.options.audio_args(&args)
     }
 }
 
