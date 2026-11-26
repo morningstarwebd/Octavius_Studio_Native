@@ -1,0 +1,35 @@
+{
+  "step_id": "P06-C-RATE-QUALITY-001",
+  "phase": "P06",
+  "utc": "2026-11-25T15:00:36.772Z",
+  "lane": "tauri-desktop",
+  "action": "Cycle 4 preview quality tiers (Perf 960px, Balanced 1280px, Quality 1920px, Full 3840px) and 4 playback rates (0.5x, 1x, 2x, 4x)",
+  "selector": "button[title*=\"resolution\"], button[title*=\"Performance\"]",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 8000,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 9119,
+    "nodes_after": 9104
+  },
+  "heap_mb": {
+    "before": 98.95,
+    "after": 72.04
+  },
+  "console_errors": [
+    "[CONSOLE error] [dispatch-facade] native dispatch failed {\"type\":\"object\",\"subtype\":\"error\",\"className\":\"Error\",\"description\":\"Error: native declined APPLY_EFFECT (reducer returned false)\\n    at eval (webpack-internal:///(app-pages-browser)/./src/features/editor/bridge/dispatch-facade.ts:155:33)\",\"objectId\":\"2487334924530449166.3.29\"}"
+  ],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P06-C-rate-quality.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": null,
+  "state_hash_after": null,
+  "notes": "All 4 quality tiers and 4 playback rate multipliers exercised."
+}
