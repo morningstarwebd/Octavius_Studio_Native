@@ -43,11 +43,14 @@ function mapNativeState(state: string): string {
   switch (state) {
     case "queued": return "preparing";
     case "preparing": return "preparing";
+    case "preflighting": return "loading-fonts";
     case "decoding": return "loading-fonts";
     case "rendering": return "rendering-frames";
     case "readback": return "rendering-frames";
     case "encoding": return "rendering-frames";
     case "muxing": return "muxing-mp4";
+    case "validating": return "muxing-mp4";
+    case "finalizing": return "muxing-mp4";
     case "completed": return "done";
     default:
       // Unknown native stage: warn loudly (parity bugs hide here) instead of
@@ -171,6 +174,10 @@ export function useDownloadState() {
             displayProgressModal: true,
             exportProgress: 0,
             exportStage: "preparing",
+            // A previous successful export must never be shown as the result
+            // of a new run that has not finished (or that fails/cancels).
+            exportOutput: null,
+            exportDetail: "",
           }),
         );
 
@@ -213,6 +220,7 @@ export function useDownloadState() {
                 exportProgress: 0,
                 exportStage: "cancelled",
                 exportDetail: "Export cancelled",
+                exportOutput: null,
               }),
             );
           } else {
@@ -223,6 +231,7 @@ export function useDownloadState() {
                 exportProgress: 0,
                 exportStage: "error",
                 exportDetail: String(error?.message || error || "Unknown error"),
+                exportOutput: null,
               }),
             );
           }
@@ -264,6 +273,7 @@ export function useDownloadState() {
             exportProgress: 0,
             exportStage: "cancelled",
             exportDetail: "Export cancelled",
+            exportOutput: null,
           }),
         );
       },
