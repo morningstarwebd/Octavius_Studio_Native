@@ -34,12 +34,39 @@ impl TimelineRenderer {
             Some(m) => m,
             None => return Ok(()),
         };
-        // Frame Blend (Phase 6): when the clip carries details.frameBlend > 0,
-        // cross-fade the neighbouring source frame into the current one
-        // (vendor::temporal::blend_frames, donor linear-light blending).
-        // Runs before effects so the chain sees the blended frame. The
-        // neighbour is one source-frame step away (provider fps when known,
-        // otherwise 30 fps).
+        // Time Interpolation (FilmCraft parity): Frame Blending and Optical
+        // Flow cross-fade the two source frames around the exact media time.
+        // FilmCraft's Optical Flow is still this blend (no motion estimation);
+        // the weight comes from the fractional position of the media time in
+        // the source frame, never from a fixed percentage. Runs before the
+        // effect chain so effects see the blended frame. A failed optional
+        // neighbour leaves the primary untouched.
+        // A provider that does not report a rate falls back to 30 fps, the
+        // same convention the legacy Frame Blend neighbour uses just below.
+        let source_fps = providers
+            .get(&media.src)
+            .map(|p| p.fps())
+            .filter(|fps| *fps > 0.0)
+            .unwrap_or(30.0);
+        let mode_blend = vendor::temporal::interpolation_blend(
+            media.local_time_ms,
+            source_fps,
+            media.time_interpolation,
+            media.speed_changed,
+        );
+        if let Some((neighbour_time, weight)) = mode_blend {
+            if let Some(neighbour) = self.temporal_frame(providers, &media.src, neighbour_time) {
+                if neighbour.width == frame.width
+                    && neighbour.height == frame.height
+                    && neighbour.data.len() >= pixels.len()
+                {
+                    vendor::temporal::blend_frames(pixels, &neighbour.data[..pixels.len()], weight);
+                }
+            }
+        }
+        // Legacy Frame Blend % (Phase 6): a fixed cross-fade with the
+        // direction-aware neighbour. It only applies to Frame Sampling clips
+        // so a Time Interpolation mode can never blend twice.
         //
         // PREVIEW_FIX 5.2: neighbour selection is direction-aware. Reverse
         // playback looks *forward* in source time (the previously displayed
@@ -48,7 +75,9 @@ impl TimelineRenderer {
         // `[trim_from_ms, trim_to_ms)`; at a boundary with no valid neighbour
         // the primary frame is left untouched (an undecodable optional
         // neighbour must never blacken a valid frame).
-        if media.frame_blend > 0.0 {
+        else if media.time_interpolation == ner_evaluation::types::TimeInterpolation::FrameSampling
+            && media.frame_blend > 0.0
+        {
             let step_ms = {
                 let fps = providers.get(&media.src).map(|p| p.fps()).unwrap_or(0.0);
                 if fps > 0.0 {
