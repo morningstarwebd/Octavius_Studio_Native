@@ -360,8 +360,8 @@ test("native-authority mode: outside the shell the web build keeps real history"
 	// The web build must never lose its undo stack: it has no Rust writer, so
 	// the authority mode is irrelevant there and the local leg stays committed.
 	const localCalls: LocalCall[] = [];
-	// isShell false ⇒ getAuthorityMode() returns "mirror" in production. The
-	// facade cannot force authority without a shell, so model that here.
+	// No Tauri host ⇒ no Rust writer, so the local store keeps real history.
+	// The facade cannot claim authority without a shell; model that here.
 	const { deps } = makeDeps({ isShell: () => false, isAuthority: () => false });
 	const dispatch = createEditorDispatcher(makeLocal(localCalls), deps);
 
