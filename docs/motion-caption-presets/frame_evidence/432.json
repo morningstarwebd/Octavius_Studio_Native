@@ -1,0 +1,167 @@
+{
+ "index": 432,
+ "background": "#242424",
+ "panel": null,
+ "primaryFrame": 90,
+ "segments": [
+  [
+   10,
+   66
+  ],
+  [
+   72,
+   90
+  ]
+ ],
+ "bbox": [
+  70,
+  58,
+  399,
+  251
+ ],
+ "align": "center",
+ "lineCount": 4,
+ "lineHeights": [
+  38,
+  27,
+  69,
+  27
+ ],
+ "fillRatio": 0.648,
+ "uppercase": false,
+ "baseColor": "#FAFAFA",
+ "highlightColor": "#F82F53",
+ "highlight": {
+  "count": 1,
+  "pill": true,
+  "underline": false,
+  "coloredText": true
+ },
+ "lines": [
+  {
+   "band": [
+    58,
+    95
+   ],
+   "words": [
+    {
+     "box": [
+      70,
+      58,
+      375,
+      95
+     ],
+     "color": "#F82F53",
+     "saturation": 0.564,
+     "lightness": 0.526,
+     "pillDensity": 0.455,
+     "underlineDensity": 0.0
+    }
+   ]
+  },
+  {
+   "band": [
+    100,
+    126
+   ],
+   "words": [
+    {
+     "box": [
+      211,
+      100,
+      300,
+      126
+     ],
+     "color": "#FDFDFD",
+     "saturation": 0.0,
+     "lightness": 0.892,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    }
+   ]
+  },
+  {
+   "band": [
+    141,
+    209
+   ],
+   "words": [
+    {
+     "box": [
+      81,
+      141,
+      399,
+      209
+     ],
+     "color": "#FAFAFA",
+     "saturation": 0.0,
+     "lightness": 0.938,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    }
+   ]
+  },
+  {
+   "band": [
+    224,
+    250
+   ],
+   "words": [
+    {
+     "box": [
+      160,
+      224,
+      387,
+      250
+     ],
+     "color": "#B9B9B9",
+     "saturation": 0.0,
+     "lightness": 0.769,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    }
+   ]
+  }
+ ],
+ "effects": {
+  "haloRatio": 0.457,
+  "shadow": {
+   "x": -8,
+   "y": 12,
+   "overlapShare": 0.537
+  },
+  "edgeGradient": 29.259
+ },
+ "timing": [
+  {
+   "segment": [
+    10,
+    66
+   ],
+   "words": [
+    {
+     "first": 20,
+     "steady": 33,
+     "rampFrames": 13,
+     "dy": 1.03,
+     "widthGrowth": 1.353
+    }
+   ]
+  },
+  {
+   "segment": [
+    72,
+    90
+   ],
+   "words": [
+    {
+     "first": 72,
+     "steady": 82,
+     "rampFrames": 10,
+     "dy": 0.42,
+     "widthGrowth": 1.0
+    }
+   ]
+  }
+ ]
+}
