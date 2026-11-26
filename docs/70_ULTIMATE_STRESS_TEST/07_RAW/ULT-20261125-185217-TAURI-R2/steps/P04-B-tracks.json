@@ -1,0 +1,33 @@
+{
+  "step_id": "P04-B-TRACKS-001",
+  "phase": "P04",
+  "utc": "2026-11-25T19:32:22.385Z",
+  "lane": "tauri-desktop",
+  "action": "Add track via Add Track modal and verify track count >= 50",
+  "selector": "[role=\"dialog\"], [data-track-id]",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 1000,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 9279,
+    "nodes_after": 9319
+  },
+  "heap_mb": {
+    "before": 60.89,
+    "after": 64.18
+  },
+  "console_errors": [],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P04-B-tracks.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": "F173DB7D4310B7E7DC6BDC129B7B9D96563E45B25714361323F735FC92383861",
+  "state_hash_after": "F173DB7D4310B7E7DC6BDC129B7B9D96563E45B25714361323F735FC92383861",
+  "notes": "Track count verified: 56 tracks in DOM (>= 50 requirement satisfied)."
+}
