@@ -100,6 +100,8 @@ fn temporal_media_clip(
             width: 4.0,
             height: 4.0,
             frame_blend: 0.0,
+            time_interpolation: Default::default(),
+            speed_changed: false,
             source_reversed: false,
             trim_from_ms: 0.0,
             trim_to_ms: 0.0,
@@ -1411,6 +1413,80 @@ fn test_failed_optional_neighbour_leaves_the_primary_untouched() {
     // And the primary actually rendered (not a black canvas): bucket 5
     // decodes to a non-zero red channel.
     assert_ne!(blended[0], 0, "the primary frame must contain real pixels");
+}
+
+#[test]
+fn test_time_interpolation_modes_render_donor_parity() {
+    use ner_evaluation::types::TimeInterpolation as Mode;
+    // 2 fps: 750 ms sits halfway between source frames at 500 and 1000 ms.
+    struct HalfFrameProvider;
+    impl FrameProvider for HalfFrameProvider {
+        fn dimensions(&self) -> (u32, u32) {
+            (4, 4)
+        }
+        fn fps(&self) -> f64 {
+            2.0
+        }
+        fn get_frame(&self, time_ms: f64) -> Result<ner_decoder::VideoFrame> {
+            let c = if time_ms >= 1000.0 {
+                [200u8, 20, 20, 255] // later source frame: mostly red
+            } else {
+                [20u8, 20, 200, 255] // earlier source frame: mostly blue
+            };
+            let mut data = vec![0u8; 4 * 4 * 4];
+            for px in data.chunks_exact_mut(4) {
+                px.copy_from_slice(&c);
+            }
+            Ok(ner_decoder::VideoFrame {
+                width: 4,
+                height: 4,
+                data,
+                pts_ms: time_ms,
+                synthetic: false,
+            })
+        }
+    }
+
+    let src = "test://interpolation.mp4";
+    let render_with = |mode: Mode, speed_changed: bool| {
+        let renderer = TimelineRenderer::new(4, 4);
+        let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+        providers.insert(src.to_string(), Arc::new(HalfFrameProvider) as Arc<dyn FrameProvider>);
+        let mut clip = temporal_media_clip(src, 750.0, vec![]);
+        let media = clip.media.as_mut().expect("media clip");
+        media.time_interpolation = mode;
+        media.speed_changed = speed_changed;
+        let frame = EvaluatedFrame {
+            global_grading: Default::default(),
+            clips: vec![clip],
+            frame_index: 9,
+            time_ms: 750.0,
+            background_color: Some([0, 0, 0, 255]),
+        };
+        renderer
+            .render_frame_timed(&frame, &providers)
+            .expect("interpolation must not fail the render")
+            .0
+            .rgba
+    };
+
+    let sampled = render_with(Mode::FrameSampling, true);
+    let blended = render_with(Mode::FrameBlending, true);
+    assert!(blended[0] > sampled[0] + 20, "blend must mix in the later red frame");
+    assert!(blended[2] < sampled[2] - 20, "blend must reduce the earlier blue frame");
+    // FilmCraft's Optical Flow path is still frame blending: byte-for-byte
+    // identical pixels, not a separate motion-compensated algorithm.
+    assert_eq!(
+        render_with(Mode::OpticalFlow, true),
+        blended,
+        "Optical Flow must reproduce the donor's frame-blend output"
+    );
+    // At 100 % speed the donor skips interpolation entirely.
+    assert_eq!(
+        render_with(Mode::FrameBlending, false),
+        sampled,
+        "100 % speed must leave the sampled frame untouched"
+    );
 }
 
 // ─── C1: live decode outcome classification ──────────────────────────────
