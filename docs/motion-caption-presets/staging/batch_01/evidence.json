@@ -1,0 +1,1933 @@
+[
+  {
+    "id": "motion-caption-000",
+    "sourceVideo": "0.mp4",
+    "sourceFrame": 49,
+    "ordinal": 1,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFFFF",
+      "boxColor": "#181818",
+      "bbox": [
+        18,
+        65,
+        231,
+        94
+      ],
+      "lines": 2,
+      "fillRatio": 0.885,
+      "colourShare": 0.0,
+      "whiteShare": 0.759,
+      "haloRatio": 0.226,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        1536,
+        1536
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-001",
+    "sourceVideo": "1.mp4",
+    "sourceFrame": 16,
+    "ordinal": 2,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#288CB4",
+      "boxColor": "#181818",
+      "bbox": [
+        33,
+        62,
+        221,
+        88
+      ],
+      "lines": 1,
+      "fillRatio": 0.962,
+      "colourShare": 0.753,
+      "whiteShare": 0.207,
+      "haloRatio": 0.579,
+      "highlightSpan": [
+        120,
+        221,
+        0.148
+      ],
+      "underline": false,
+      "firstFrame": 2,
+      "rampAreas": [
+        39,
+        2504
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-002",
+    "sourceVideo": "2.mp4",
+    "sourceFrame": 65,
+    "ordinal": 3,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFF28",
+      "boxColor": "#181818",
+      "bbox": [
+        28,
+        50,
+        222,
+        103
+      ],
+      "lines": 2,
+      "fillRatio": 0.785,
+      "colourShare": 0.192,
+      "whiteShare": 0.695,
+      "haloRatio": 0.832,
+      "highlightSpan": [
+        159,
+        200,
+        0.085
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        1373,
+        1373
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": [
+      "display/rounded typeface approximated by Poppins or Luckiest Guy"
+    ]
+  },
+  {
+    "id": "motion-caption-003",
+    "sourceVideo": "3.mp4",
+    "sourceFrame": 12,
+    "ordinal": 4,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#3C008C",
+      "boxColor": "#000000",
+      "bbox": [
+        48,
+        63,
+        201,
+        86
+      ],
+      "lines": 1,
+      "fillRatio": 0.958,
+      "colourShare": 0.744,
+      "whiteShare": 0.204,
+      "haloRatio": 1.348,
+      "highlightSpan": [
+        122,
+        199,
+        0.109
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        3494,
+        3517
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-004",
+    "sourceVideo": "4.mp4",
+    "sourceFrame": 64,
+    "ordinal": 5,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#B478F0",
+      "boxColor": "#000000",
+      "bbox": [
+        23,
+        65,
+        230,
+        101
+      ],
+      "lines": 2,
+      "fillRatio": 0.882,
+      "colourShare": 0.207,
+      "whiteShare": 0.629,
+      "haloRatio": 1.743,
+      "highlightSpan": [
+        188,
+        205,
+        0.049
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        2178,
+        2178
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-005",
+    "sourceVideo": "5.mp4",
+    "sourceFrame": 10,
+    "ordinal": 6,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#283CB4",
+      "boxColor": "#181818",
+      "bbox": [
+        53,
+        61,
+        200,
+        85
+      ],
+      "lines": 1,
+      "fillRatio": 0.88,
+      "colourShare": 0.496,
+      "whiteShare": 0.397,
+      "haloRatio": 1.092,
+      "highlightSpan": [
+        120,
+        169,
+        0.07
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        2426,
+        2425
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-006",
+    "sourceVideo": "6.mp4",
+    "sourceFrame": 57,
+    "ordinal": 7,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#A0A0A0",
+      "highlightColor": "#A0A0A0",
+      "boxColor": "#181818",
+      "bbox": [
+        17,
+        54,
+        224,
+        94
+      ],
+      "lines": 3,
+      "fillRatio": 0.438,
+      "colourShare": 0.0,
+      "whiteShare": 0.536,
+      "haloRatio": 0.497,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        1034,
+        1034
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-007",
+    "sourceVideo": "7.mp4",
+    "sourceFrame": 64,
+    "ordinal": 8,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#3CFF3C",
+      "boxColor": "#181818",
+      "bbox": [
+        22,
+        59,
+        234,
+        105
+      ],
+      "lines": 2,
+      "fillRatio": 0.614,
+      "colourShare": 0.274,
+      "whiteShare": 0.577,
+      "haloRatio": 1.527,
+      "highlightSpan": [
+        180,
+        197,
+        0.066
+      ],
+      "underline": false,
+      "firstFrame": 1,
+      "rampAreas": [
+        615,
+        877
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": [
+      "display/rounded typeface approximated by Poppins or Luckiest Guy"
+    ]
+  },
+  {
+    "id": "motion-caption-008",
+    "sourceVideo": "8.mp4",
+    "sourceFrame": 45,
+    "ordinal": 9,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#F0DCF0",
+      "highlightColor": "#F0DCF0",
+      "boxColor": "#F0F0F0",
+      "bbox": [
+        14,
+        58,
+        235,
+        116
+      ],
+      "lines": 1,
+      "fillRatio": 1.0,
+      "colourShare": 0.0,
+      "whiteShare": 0.96,
+      "haloRatio": 0.028,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        5973,
+        5869
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-009",
+    "sourceVideo": "9.mp4",
+    "sourceFrame": 11,
+    "ordinal": 10,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#5078F0",
+      "boxColor": "#001830",
+      "bbox": [
+        46,
+        61,
+        206,
+        92
+      ],
+      "lines": 1,
+      "fillRatio": 0.938,
+      "colourShare": 0.685,
+      "whiteShare": 0.266,
+      "haloRatio": 1.165,
+      "highlightSpan": [
+        117,
+        205,
+        0.141
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        5226,
+        5223
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-010",
+    "sourceVideo": "10.mp4",
+    "sourceFrame": 63,
+    "ordinal": 11,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFFFF",
+      "boxColor": "#181818",
+      "bbox": [
+        19,
+        49,
+        234,
+        109
+      ],
+      "lines": 2,
+      "fillRatio": 0.764,
+      "colourShare": 0.0,
+      "whiteShare": 0.796,
+      "haloRatio": 0.274,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        2269,
+        2786
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": [
+      "display/rounded typeface approximated by Poppins or Luckiest Guy"
+    ]
+  },
+  {
+    "id": "motion-caption-011",
+    "sourceVideo": "11.mp4",
+    "sourceFrame": 50,
+    "ordinal": 12,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#00FF00",
+      "boxColor": "#181818",
+      "bbox": [
+        20,
+        54,
+        229,
+        98
+      ],
+      "lines": 2,
+      "fillRatio": 0.565,
+      "colourShare": 0.28,
+      "whiteShare": 0.567,
+      "haloRatio": 0.743,
+      "highlightSpan": [
+        200,
+        212,
+        0.073
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        1785,
+        1785
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-012",
+    "sourceVideo": "12.mp4",
+    "sourceFrame": 79,
+    "ordinal": 13,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#3CFF28",
+      "boxColor": "#181818",
+      "bbox": [
+        15,
+        63,
+        232,
+        107
+      ],
+      "lines": 1,
+      "fillRatio": 0.489,
+      "colourShare": 0.426,
+      "whiteShare": 0.443,
+      "haloRatio": 1.177,
+      "highlightSpan": [
+        58,
+        84,
+        0.069
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        2198,
+        2198
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": [
+      "display/rounded typeface approximated by Poppins or Luckiest Guy"
+    ]
+  },
+  {
+    "id": "motion-caption-013",
+    "sourceVideo": "13.mp4",
+    "sourceFrame": 49,
+    "ordinal": 14,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#64FFDC",
+      "boxColor": "#181818",
+      "bbox": [
+        25,
+        61,
+        225,
+        116
+      ],
+      "lines": 2,
+      "fillRatio": 0.745,
+      "colourShare": 0.432,
+      "whiteShare": 0.474,
+      "haloRatio": 0.772,
+      "highlightSpan": [
+        50,
+        61,
+        0.098
+      ],
+      "underline": false,
+      "firstFrame": 1,
+      "rampAreas": [
+        95,
+        2956
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": [
+      "display/rounded typeface approximated by Poppins or Luckiest Guy"
+    ]
+  },
+  {
+    "id": "motion-caption-014",
+    "sourceVideo": "14.mp4",
+    "sourceFrame": 54,
+    "ordinal": 15,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFFFF",
+      "boxColor": "#000000",
+      "bbox": [
+        17,
+        59,
+        233,
+        121
+      ],
+      "lines": 1,
+      "fillRatio": 0.968,
+      "colourShare": 0.0,
+      "whiteShare": 0.76,
+      "haloRatio": 4.758,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 1,
+      "rampAreas": [
+        1042,
+        5529
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-015",
+    "sourceVideo": "15.mp4",
+    "sourceFrame": 59,
+    "ordinal": 16,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#B4B4B4",
+      "highlightColor": "#B4B4B4",
+      "boxColor": "#181818",
+      "bbox": [
+        20,
+        54,
+        228,
+        100
+      ],
+      "lines": 2,
+      "fillRatio": 0.472,
+      "colourShare": 0.0,
+      "whiteShare": 0.626,
+      "haloRatio": 0.824,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 1,
+      "rampAreas": [
+        490,
+        1329
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-016",
+    "sourceVideo": "16.mp4",
+    "sourceFrame": 44,
+    "ordinal": 17,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#A08CB4",
+      "highlightColor": "#8C00F0",
+      "boxColor": "#A878C0",
+      "bbox": [
+        39,
+        41,
+        119,
+        79
+      ],
+      "lines": 1,
+      "fillRatio": 0.974,
+      "colourShare": 0.997,
+      "whiteShare": 0.0,
+      "haloRatio": 0.051,
+      "highlightSpan": [
+        40,
+        119,
+        0.233
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        3375,
+        3386
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-017",
+    "sourceVideo": "17.mp4",
+    "sourceFrame": 52,
+    "ordinal": 18,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#50FF64",
+      "boxColor": "#181818",
+      "bbox": [
+        22,
+        64,
+        229,
+        114
+      ],
+      "lines": 2,
+      "fillRatio": 0.799,
+      "colourShare": 0.484,
+      "whiteShare": 0.394,
+      "haloRatio": 0.803,
+      "highlightSpan": [
+        114,
+        204,
+        0.135
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        2813,
+        3136
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": [
+      "display/rounded typeface approximated by Poppins or Luckiest Guy"
+    ]
+  },
+  {
+    "id": "motion-caption-018",
+    "sourceVideo": "18.mp4",
+    "sourceFrame": 60,
+    "ordinal": 19,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFFFF",
+      "boxColor": "#000000",
+      "bbox": [
+        0,
+        56,
+        249,
+        122
+      ],
+      "lines": 1,
+      "fillRatio": 0.97,
+      "colourShare": 0.0,
+      "whiteShare": 0.726,
+      "haloRatio": 6.781,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        5165,
+        6659
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": [
+      "strong motion blur/bloom not representable exactly"
+    ]
+  },
+  {
+    "id": "motion-caption-019",
+    "sourceVideo": "19.mp4",
+    "sourceFrame": 86,
+    "ordinal": 20,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#3CFF3C",
+      "boxColor": "#181818",
+      "bbox": [
+        25,
+        54,
+        209,
+        101
+      ],
+      "lines": 2,
+      "fillRatio": 0.575,
+      "colourShare": 0.585,
+      "whiteShare": 0.338,
+      "haloRatio": 1.011,
+      "highlightSpan": [
+        99,
+        118,
+        0.05
+      ],
+      "underline": false,
+      "firstFrame": 1,
+      "rampAreas": [
+        306,
+        1450
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-020",
+    "sourceVideo": "20.mp4",
+    "sourceFrame": 80,
+    "ordinal": 21,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#28F028",
+      "highlightColor": "#28F028",
+      "boxColor": "#30F030",
+      "bbox": [
+        4,
+        55,
+        249,
+        94
+      ],
+      "lines": 1,
+      "fillRatio": 0.95,
+      "colourShare": 1.0,
+      "whiteShare": 0.0,
+      "haloRatio": 1.034,
+      "highlightSpan": [
+        147,
+        180,
+        0.146
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        4487,
+        4521
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-021",
+    "sourceVideo": "21.mp4",
+    "sourceFrame": 63,
+    "ordinal": 22,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#8C003C",
+      "highlightColor": "#8C003C",
+      "boxColor": "#181818",
+      "bbox": [
+        19,
+        64,
+        231,
+        108
+      ],
+      "lines": 2,
+      "fillRatio": 0.606,
+      "colourShare": 1.0,
+      "whiteShare": 0.0,
+      "haloRatio": 1.455,
+      "highlightSpan": [
+        175,
+        204,
+        0.101
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        816,
+        816
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-022",
+    "sourceVideo": "22.mp4",
+    "sourceFrame": 42,
+    "ordinal": 23,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFFFF",
+      "boxColor": "#181818",
+      "bbox": [
+        48,
+        53,
+        201,
+        94
+      ],
+      "lines": 2,
+      "fillRatio": 0.486,
+      "colourShare": 0.0,
+      "whiteShare": 0.759,
+      "haloRatio": 0.785,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 5,
+      "rampAreas": [
+        507,
+        1501
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-026",
+    "sourceVideo": "26.mp4",
+    "sourceFrame": 15,
+    "ordinal": 24,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFF00",
+      "boxColor": "#181818",
+      "bbox": [
+        48,
+        52,
+        206,
+        80
+      ],
+      "lines": 1,
+      "fillRatio": 0.931,
+      "colourShare": 0.441,
+      "whiteShare": 0.467,
+      "haloRatio": 0.246,
+      "highlightSpan": [
+        150,
+        169,
+        0.067
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        2959,
+        2959
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-027",
+    "sourceVideo": "27.mp4",
+    "sourceFrame": 64,
+    "ordinal": 25,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#14FF00",
+      "boxColor": "#181818",
+      "bbox": [
+        19,
+        56,
+        237,
+        112
+      ],
+      "lines": 2,
+      "fillRatio": 0.809,
+      "colourShare": 0.261,
+      "whiteShare": 0.597,
+      "haloRatio": 0.333,
+      "highlightSpan": [
+        191,
+        213,
+        0.113
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        2119,
+        2117
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-028",
+    "sourceVideo": "28.mp4",
+    "sourceFrame": 55,
+    "ordinal": 26,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#F0F0F0",
+      "highlightColor": "#F0F0F0",
+      "boxColor": "#303030",
+      "bbox": [
+        5,
+        46,
+        245,
+        117
+      ],
+      "lines": 2,
+      "fillRatio": 0.645,
+      "colourShare": 0.0,
+      "whiteShare": 0.311,
+      "haloRatio": 1.354,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 1,
+      "rampAreas": [
+        710,
+        3489
+      ]
+    },
+    "confidence": {
+      "colors": "medium",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": [
+      "display/rounded typeface approximated by Poppins or Luckiest Guy"
+    ]
+  },
+  {
+    "id": "motion-caption-029",
+    "sourceVideo": "29.mp4",
+    "sourceFrame": 7,
+    "ordinal": 27,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFFFF",
+      "boxColor": "#181818",
+      "bbox": [
+        60,
+        61,
+        189,
+        91
+      ],
+      "lines": 1,
+      "fillRatio": 0.581,
+      "colourShare": 0.0,
+      "whiteShare": 0.886,
+      "haloRatio": 0.179,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        5628,
+        2314
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": [
+      "display/rounded typeface approximated by Poppins or Luckiest Guy"
+    ]
+  },
+  {
+    "id": "motion-caption-030",
+    "sourceVideo": "30.mp4",
+    "sourceFrame": 76,
+    "ordinal": 28,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#3CFF3C",
+      "boxColor": "#181818",
+      "bbox": [
+        23,
+        62,
+        225,
+        108
+      ],
+      "lines": 2,
+      "fillRatio": 0.513,
+      "colourShare": 0.401,
+      "whiteShare": 0.482,
+      "haloRatio": 0.458,
+      "highlightSpan": [
+        114,
+        129,
+        0.069
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        1401,
+        1509
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-031",
+    "sourceVideo": "31.mp4",
+    "sourceFrame": 56,
+    "ordinal": 29,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#14508C",
+      "boxColor": "#184878",
+      "bbox": [
+        11,
+        42,
+        230,
+        112
+      ],
+      "lines": 1,
+      "fillRatio": 1.0,
+      "colourShare": 0.74,
+      "whiteShare": 0.223,
+      "haloRatio": 0.109,
+      "highlightSpan": [
+        12,
+        157,
+        0.372
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        2920,
+        4063
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": [
+      "full-width colour band may be a gradient, not a solid pill"
+    ]
+  },
+  {
+    "id": "motion-caption-032",
+    "sourceVideo": "32.mp4",
+    "sourceFrame": 45,
+    "ordinal": 30,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#F0FFF0",
+      "highlightColor": "#78C864",
+      "boxColor": "#78D860",
+      "bbox": [
+        0,
+        50,
+        249,
+        122
+      ],
+      "lines": 1,
+      "fillRatio": 1.0,
+      "colourShare": 0.976,
+      "whiteShare": 0.02,
+      "haloRatio": 0.024,
+      "highlightSpan": [
+        0,
+        249,
+        0.452
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        6270,
+        6269
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": [
+      "full-width colour band may be a gradient, not a solid pill"
+    ]
+  },
+  {
+    "id": "motion-caption-033",
+    "sourceVideo": "33.mp4",
+    "sourceFrame": 47,
+    "ordinal": 31,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#C8F0F0",
+      "highlightColor": "#000078",
+      "boxColor": "#000000",
+      "bbox": [
+        13,
+        48,
+        237,
+        112
+      ],
+      "lines": 1,
+      "fillRatio": 1.0,
+      "colourShare": 0.655,
+      "whiteShare": 0.289,
+      "haloRatio": 1.227,
+      "highlightSpan": [
+        14,
+        235,
+        0.149
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        956,
+        6785
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-034",
+    "sourceVideo": "34.mp4",
+    "sourceFrame": 12,
+    "ordinal": 32,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFFFF",
+      "boxColor": "#181818",
+      "bbox": [
+        43,
+        54,
+        207,
+        85
+      ],
+      "lines": 1,
+      "fillRatio": 0.682,
+      "colourShare": 0.0,
+      "whiteShare": 0.763,
+      "haloRatio": 2.436,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        6946,
+        2344
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-035",
+    "sourceVideo": "35.mp4",
+    "sourceFrame": 65,
+    "ordinal": 33,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#F0FF28",
+      "boxColor": "#181818",
+      "bbox": [
+        0,
+        56,
+        249,
+        117
+      ],
+      "lines": 1,
+      "fillRatio": 0.672,
+      "colourShare": 0.183,
+      "whiteShare": 0.69,
+      "haloRatio": 2.127,
+      "highlightSpan": [
+        198,
+        219,
+        0.075
+      ],
+      "underline": false,
+      "firstFrame": 2,
+      "rampAreas": [
+        38,
+        3186
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": [
+      "display/rounded typeface approximated by Poppins or Luckiest Guy"
+    ]
+  },
+  {
+    "id": "motion-caption-036",
+    "sourceVideo": "36.mp4",
+    "sourceFrame": 49,
+    "ordinal": 34,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFFFF",
+      "boxColor": "#303030",
+      "bbox": [
+        18,
+        55,
+        231,
+        111
+      ],
+      "lines": 1,
+      "fillRatio": 0.929,
+      "colourShare": 0.0,
+      "whiteShare": 0.631,
+      "haloRatio": 0.476,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        1786,
+        4481
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-037",
+    "sourceVideo": "37.mp4",
+    "sourceFrame": 65,
+    "ordinal": 35,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFFFF",
+      "boxColor": "#000000",
+      "bbox": [
+        18,
+        55,
+        231,
+        110
+      ],
+      "lines": 1,
+      "fillRatio": 0.964,
+      "colourShare": 0.0,
+      "whiteShare": 0.794,
+      "haloRatio": 3.936,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        5172,
+        5025
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-038",
+    "sourceVideo": "38.mp4",
+    "sourceFrame": 14,
+    "ordinal": 36,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#7800DC",
+      "boxColor": "#181818",
+      "bbox": [
+        50,
+        57,
+        205,
+        89
+      ],
+      "lines": 1,
+      "fillRatio": 0.97,
+      "colourShare": 0.693,
+      "whiteShare": 0.27,
+      "haloRatio": 0.531,
+      "highlightSpan": [
+        118,
+        203,
+        0.153
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        3406,
+        3837
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-039",
+    "sourceVideo": "39.mp4",
+    "sourceFrame": 48,
+    "ordinal": 37,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFF3C",
+      "boxColor": "#303030",
+      "bbox": [
+        16,
+        36,
+        231,
+        127
+      ],
+      "lines": 1,
+      "fillRatio": 0.967,
+      "colourShare": 0.537,
+      "whiteShare": 0.304,
+      "haloRatio": 1.836,
+      "highlightSpan": [
+        43,
+        207,
+        0.2
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        8804,
+        8788
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-040",
+    "sourceVideo": "40.mp4",
+    "sourceFrame": 66,
+    "ordinal": 38,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFF28",
+      "boxColor": "#000000",
+      "bbox": [
+        11,
+        56,
+        249,
+        102
+      ],
+      "lines": 1,
+      "fillRatio": 0.979,
+      "colourShare": 0.566,
+      "whiteShare": 0.36,
+      "haloRatio": 2.886,
+      "highlightSpan": [
+        120,
+        133,
+        0.06
+      ],
+      "underline": false,
+      "firstFrame": 1,
+      "rampAreas": [
+        862,
+        3870
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-041",
+    "sourceVideo": "41.mp4",
+    "sourceFrame": 65,
+    "ordinal": 39,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFFFF",
+      "boxColor": "#000000",
+      "bbox": [
+        34,
+        40,
+        248,
+        101
+      ],
+      "lines": 1,
+      "fillRatio": 0.968,
+      "colourShare": 0.0,
+      "whiteShare": 0.769,
+      "haloRatio": 5.035,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        412,
+        2898
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-042",
+    "sourceVideo": "42.mp4",
+    "sourceFrame": 51,
+    "ordinal": 40,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#14B428",
+      "boxColor": "#181818",
+      "bbox": [
+        22,
+        64,
+        228,
+        101
+      ],
+      "lines": 2,
+      "fillRatio": 0.923,
+      "colourShare": 0.233,
+      "whiteShare": 0.617,
+      "haloRatio": 0.516,
+      "highlightSpan": [
+        112,
+        205,
+        0.063
+      ],
+      "underline": false,
+      "firstFrame": 1,
+      "rampAreas": [
+        38,
+        2321
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-043",
+    "sourceVideo": "43.mp4",
+    "sourceFrame": 55,
+    "ordinal": 41,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#C85064",
+      "boxColor": "#181818",
+      "bbox": [
+        13,
+        52,
+        235,
+        108
+      ],
+      "lines": 1,
+      "fillRatio": 0.754,
+      "colourShare": 0.085,
+      "whiteShare": 0.786,
+      "haloRatio": 0.65,
+      "highlightSpan": [
+        14,
+        112,
+        0.032
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        3735,
+        4238
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": [
+      "display/rounded typeface approximated by Poppins or Luckiest Guy"
+    ]
+  },
+  {
+    "id": "motion-caption-044",
+    "sourceVideo": "44.mp4",
+    "sourceFrame": 45,
+    "ordinal": 42,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFF00",
+      "boxColor": "#181818",
+      "bbox": [
+        18,
+        51,
+        232,
+        104
+      ],
+      "lines": 2,
+      "fillRatio": 0.94,
+      "colourShare": 0.184,
+      "whiteShare": 0.673,
+      "haloRatio": 0.973,
+      "highlightSpan": [
+        59,
+        69,
+        0.123
+      ],
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        3353,
+        3354
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-045",
+    "sourceVideo": "45.mp4",
+    "sourceFrame": 46,
+    "ordinal": 43,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFFFF",
+      "boxColor": "#FFFFFF",
+      "bbox": [
+        10,
+        50,
+        239,
+        115
+      ],
+      "lines": 1,
+      "fillRatio": 0.97,
+      "colourShare": 0.0,
+      "whiteShare": 0.935,
+      "haloRatio": 0.128,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        6288,
+        6288
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-046",
+    "sourceVideo": "46.mp4",
+    "sourceFrame": 61,
+    "ordinal": 44,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFFFF",
+      "boxColor": "#181818",
+      "bbox": [
+        22,
+        64,
+        228,
+        96
+      ],
+      "lines": 2,
+      "fillRatio": 0.683,
+      "colourShare": 0.0,
+      "whiteShare": 0.615,
+      "haloRatio": 0.511,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        1157,
+        1157
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": []
+  },
+  {
+    "id": "motion-caption-047",
+    "sourceVideo": "47.mp4",
+    "sourceFrame": 50,
+    "ordinal": 45,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFFFF",
+      "boxColor": "#181818",
+      "bbox": [
+        0,
+        57,
+        249,
+        102
+      ],
+      "lines": 2,
+      "fillRatio": 0.793,
+      "colourShare": 0.0,
+      "whiteShare": 0.823,
+      "haloRatio": 0.579,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 1,
+      "rampAreas": [
+        1808,
+        1712
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": [
+      "display/rounded typeface approximated by Poppins or Luckiest Guy"
+    ]
+  },
+  {
+    "id": "motion-caption-048",
+    "sourceVideo": "48.mp4",
+    "sourceFrame": 15,
+    "ordinal": 46,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFFFF",
+      "boxColor": "#181818",
+      "bbox": [
+        54,
+        55,
+        196,
+        79
+      ],
+      "lines": 1,
+      "fillRatio": 0.8,
+      "colourShare": 0.0,
+      "whiteShare": 0.863,
+      "haloRatio": 6.602,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        2506,
+        2507
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": [
+      "strong motion blur/bloom not representable exactly",
+      "display/rounded typeface approximated by Poppins or Luckiest Guy"
+    ]
+  },
+  {
+    "id": "motion-caption-049",
+    "sourceVideo": "49.mp4",
+    "sourceFrame": 65,
+    "ordinal": 47,
+    "observed": {
+      "background": "#222222",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#FFFFFF",
+      "boxColor": "#181818",
+      "bbox": [
+        17,
+        67,
+        236,
+        105
+      ],
+      "lines": 2,
+      "fillRatio": 0.738,
+      "colourShare": 0.0,
+      "whiteShare": 0.78,
+      "haloRatio": 1.366,
+      "highlightSpan": null,
+      "underline": false,
+      "firstFrame": 0,
+      "rampAreas": [
+        2113,
+        2111
+      ]
+    },
+    "confidence": {
+      "colors": "high",
+      "fontFamily": "low",
+      "fontSize": "low (relative estimate from 500x310 preview)",
+      "entryAnimation": "medium",
+      "wordBehavior": "medium"
+    },
+    "limitations": [
+      "display/rounded typeface approximated by Poppins or Luckiest Guy"
+    ]
+  }
+]
