@@ -1,0 +1,1 @@
+﻿fadeIn,fadeOut,flip,flipEntry,flipIn,flipOut,popDown,popIn,popOut,popUp,rotateIn,rotateOut,rotation,scaleIn,scaleOut,slideDown,slideInBottom,slideInLeft,slideInRight,slideInTop,slideLeft,slideOutBottom,slideOutLeft,slideOutRight,slideOutTop,slideRight,slideUp,spin,typewriter,typeWriterIn,typeWriterOut,zoomIn,zoomOut
