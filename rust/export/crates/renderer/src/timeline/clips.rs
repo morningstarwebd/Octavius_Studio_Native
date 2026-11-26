@@ -251,9 +251,9 @@ impl TimelineRenderer {
             );
         }
 
-        // Effect-free fast path: with no effects and no frame blend, both
-        // pixel passes below are proven no-ops (they iterate `clip.effects`
-        // / gate on `frame_blend`), so composite samples the decoded frame
+        // Effect-free fast path: with no effects, no frame blend and nearest
+        // frame sampling, both pixel passes below are proven no-ops (they
+        // iterate `clip.effects` / gate on the blend modes), so composite samples the decoded frame
         // directly instead of a full-size scratch copy (one multi-MB memcpy
         // per media clip per frame at sequence resolution). A separate
         // branch (not a shared `&mut` alias) because the passes also take
@@ -261,7 +261,10 @@ impl TimelineRenderer {
         // borrow alongside it. Byte-identical: the skipped passes cannot
         // alter pixels they never touch, and every diagnostic below runs in
         // both branches.
-        if clip.effects.is_empty() && media.frame_blend <= 0.0 {
+        if clip.effects.is_empty()
+            && media.frame_blend <= 0.0
+            && media.time_interpolation == ner_evaluation::types::TimeInterpolation::FrameSampling
+        {
             let pixels = &frame.data[..expected_bytes];
             if self.is_cancelled() {
                 return self.cancelled();
@@ -1201,6 +1204,8 @@ impl TimelineRenderer {
                                     .and_then(|v| v.as_f64())
                                     .unwrap_or(0.0),
                                 frame_blend: 0.0,
+                                time_interpolation: Default::default(),
+                                speed_changed: false,
                                 source_reversed: false,
                                 trim_from_ms: 0.0,
                                 trim_to_ms: 0.0,
