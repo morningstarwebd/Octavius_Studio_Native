@@ -1,0 +1,181 @@
+{
+ "index": 49,
+ "background": "#242424",
+ "panel": null,
+ "primaryFrame": 63,
+ "segments": [
+  [
+   0,
+   90
+  ]
+ ],
+ "bbox": [
+  38,
+  137,
+  468,
+  208
+ ],
+ "align": "center",
+ "lineCount": 4,
+ "lineHeights": [
+  23,
+  5,
+  23,
+  5
+ ],
+ "fillRatio": 0.652,
+ "uppercase": false,
+ "baseColor": "#F8F8F8",
+ "highlightColor": "#F8F8F8",
+ "highlight": {
+  "count": 0,
+  "pill": false,
+  "underline": false,
+  "coloredText": false
+ },
+ "lines": [
+  {
+   "band": [
+    137,
+    159
+   ],
+   "words": [
+    {
+     "box": [
+      95,
+      137,
+      220,
+      159
+     ],
+     "color": "#FAFAFA",
+     "saturation": 0.0,
+     "lightness": 0.865,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    },
+    {
+     "box": [
+      237,
+      137,
+      404,
+      159
+     ],
+     "color": "#FBFBFB",
+     "saturation": 0.0,
+     "lightness": 0.87,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    }
+   ]
+  },
+  {
+   "band": [
+    170,
+    174
+   ],
+   "words": [
+    {
+     "box": [
+      317,
+      170,
+      466,
+      174
+     ],
+     "color": "#CECECE",
+     "saturation": 0.0,
+     "lightness": 0.628,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    }
+   ]
+  },
+  {
+   "band": [
+    178,
+    200
+   ],
+   "words": [
+    {
+     "box": [
+      38,
+      178,
+      204,
+      200
+     ],
+     "color": "#F9F9F9",
+     "saturation": 0.0,
+     "lightness": 0.854,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    },
+    {
+     "box": [
+      220,
+      178,
+      468,
+      200
+     ],
+     "color": "#F8F8F8",
+     "saturation": 0.0,
+     "lightness": 0.856,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    }
+   ]
+  },
+  {
+   "band": [
+    204,
+    208
+   ],
+   "words": [
+    {
+     "box": [
+      317,
+      204,
+      466,
+      208
+     ],
+     "color": "#C9C9C9",
+     "saturation": 0.0,
+     "lightness": 0.731,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    }
+   ]
+  }
+ ],
+ "effects": {
+  "haloRatio": 1.518,
+  "shadow": {
+   "x": -8,
+   "y": 12,
+   "overlapShare": 0.677
+  },
+  "edgeGradient": 53.947
+ },
+ "timing": [
+  {
+   "segment": [
+    0,
+    90
+   ],
+   "words": [
+    {
+     "first": 0,
+     "steady": 44,
+     "rampFrames": 44,
+     "dy": -0.2,
+     "widthGrowth": 1.016
+    },
+    {
+     "first": 0,
+     "steady": 48,
+     "rampFrames": 48,
+     "dy": -0.15,
+     "widthGrowth": 1.084
+    }
+   ]
+  }
+ ]
+}
