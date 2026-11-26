@@ -71,6 +71,8 @@ interface TauriExportProgressEvent {
   stage?: string;
   done_frames?: number;
   total_frames?: number;
+  /** Stage detail, or a watchdog heartbeat while a non-frame stage runs. */
+  message?: string;
 }
 
 interface TauriExportDoneEvent {
@@ -125,6 +127,10 @@ export async function tryTauriExport(
     codec: chosen.codec,
     audioCodec: chosen.audio,
     quality: chosen.quality,
+    // Bound the render to the computed work area (frames -> ms) so the shell
+    // no longer exports the whole 4h30m sequence by default.
+    rangeInMs: (snapshot.startFrame / Math.max(1, snapshot.fps)) * 1000,
+    rangeOutMs: (snapshot.endFrame / Math.max(1, snapshot.fps)) * 1000,
   });
   // Surfaced so the UI's Cancel action can reach `octavius_export_cancel`.
   onJobId?.(jobId);
@@ -148,7 +154,7 @@ export async function tryTauriExport(
           percent: Math.round(payload.progress_0_1 * 100),
           frameIndex: payload.done_frames ?? 0,
           totalFrames: payload.total_frames ?? 0,
-          message: payload.stage || "",
+          message: payload.message || payload.stage || "",
         });
       },
     );
