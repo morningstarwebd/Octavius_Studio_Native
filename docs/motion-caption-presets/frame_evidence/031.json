@@ -1,0 +1,78 @@
+{
+ "index": 31,
+ "background": "#222222",
+ "panel": null,
+ "primaryFrame": 63,
+ "segments": [
+  [
+   4,
+   90
+  ]
+ ],
+ "bbox": [
+  24,
+  86,
+  474,
+  224
+ ],
+ "align": "center",
+ "lineCount": 1,
+ "lineHeights": [
+  139
+ ],
+ "fillRatio": 0.978,
+ "uppercase": true,
+ "baseColor": "#1C3D6B",
+ "highlightColor": "#1C3D6B",
+ "highlight": {
+  "count": 1,
+  "pill": true,
+  "underline": true,
+  "coloredText": true
+ },
+ "lines": [
+  {
+   "band": [
+    86,
+    224
+   ],
+   "words": [
+    {
+     "box": [
+      24,
+      86,
+      474,
+      224
+     ],
+     "color": "#1C3D6B",
+     "saturation": 0.604,
+     "lightness": 0.338,
+     "pillDensity": 0.817,
+     "underlineDensity": 0.967
+    }
+   ]
+  }
+ ],
+ "effects": {
+  "haloRatio": 0.047,
+  "shadow": null,
+  "edgeGradient": 10.091
+ },
+ "timing": [
+  {
+   "segment": [
+    4,
+    90
+   ],
+   "words": [
+    {
+     "first": 9,
+     "steady": 63,
+     "rampFrames": 54,
+     "dy": 0.09,
+     "widthGrowth": 1.409
+    }
+   ]
+  }
+ ]
+}
