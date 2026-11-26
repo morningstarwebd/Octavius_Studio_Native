@@ -25,6 +25,9 @@ use crate::*;
 pub struct ExportRequest {
     pub output_path: String,
     pub asset_dir: PathBuf,
+    /// Explicit work-area range; `None` means use the project's in/out marks.
+    pub range_in_ms: Option<f64>,
+    pub range_out_ms: Option<f64>,
     pub fps: u32,
     pub width: u32,
     pub height: u32,
@@ -36,6 +39,9 @@ pub struct ExportRequest {
     pub audio_codec: ner_protocol::messages::AudioCodec,
     pub quality: ner_protocol::messages::Quality,
     pub project_override: Option<octavius_core::model::Project>,
+    /// The canonical config from the export workspace. When present it is
+    /// authoritative; the flat fields above remain for legacy callers.
+    pub config: Option<ner_protocol::export_config::ExportConfiguration>,
 }
 
 /// The export queue: engine-owned job state + shell-owned render params, under
@@ -44,6 +50,9 @@ pub struct ExportRequest {
 pub struct ExportQueue {
     pub manager: ExportManager,
     pub requests: HashMap<String, ExportRequest>,
+    /// Live pipeline cancellation tokens, so cancel works even when the job is
+    /// stuck between progress callbacks (e.g. in the audio mix).
+    pub cancel_tokens: HashMap<String, tokio_util::sync::CancellationToken>,
 }
 
 /// Emitted on `octavius://export-progress` as frames are encoded.
@@ -64,6 +73,10 @@ pub struct ExportProgress {
     /// Total frames for this job.
     #[serde(default)]
     pub total_frames: u32,
+    /// Stage detail from the pipeline, or a watchdog heartbeat while a long
+    /// non-frame stage (probe / audio mix / validation) is running.
+    #[serde(default)]
+    pub message: String,
 }
 
 /// Emitted on `octavius://export-done` when a job finishes, fails, or is
@@ -105,10 +118,16 @@ struct WorkerSink {
     job_id: String,
     job_name: String,
     cancel: tokio_util::sync::CancellationToken,
+    watchdog: super::export_watchdog::ExportWatchdog,
 }
 
 impl ner_runtime::EventSink for WorkerSink {
     fn on_progress(&self, p: ner_runtime::Progress) {
+        // A progress event is the liveness signal for the watchdog. Stages
+        // without frame progress (provider probing, audio mix, validation)
+        // get heartbeats from the watchdog, so silence means a real stall.
+        self.watchdog
+            .note_progress(p.frame_index, p.total_frames);
         // Relay shell cancel ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ pipeline token (checked at frame boundaries).
         // `false` from the old bool-callback is now this token.
         let cancelled = {
@@ -143,6 +162,7 @@ impl ner_runtime::EventSink for WorkerSink {
                 stage: stage_name(p.stage).to_string(),
                 done_frames: p.frame_index.min(u32::MAX as u64) as u32,
                 total_frames: p.total_frames.min(u32::MAX as u64) as u32,
+                message: p.message,
             },
         );
     }
@@ -181,6 +201,9 @@ pub(crate) fn octavius_export_start(
     codec: Option<String>,
     audio_codec: Option<String>,
     quality: Option<String>,
+    range_in_ms: Option<f64>,
+    range_out_ms: Option<f64>,
+    config: Option<ner_protocol::export_config::ExportConfiguration>,
 ) -> Result<String, String> {
     queue_native_export(
         app,
@@ -195,6 +218,9 @@ pub(crate) fn octavius_export_start(
         audio_codec,
         quality,
         None,
+        range_in_ms,
+        range_out_ms,
+        config,
     )
 }
 
@@ -211,6 +237,9 @@ pub(crate) fn queue_native_export(
     audio_codec: Option<String>,
     quality: Option<String>,
     project_override: Option<octavius_core::model::Project>,
+    range_in_ms: Option<f64>,
+    range_out_ms: Option<f64>,
+    config: Option<ner_protocol::export_config::ExportConfiguration>,
 ) -> Result<String, String> {
     // The export target. Empty, absent or unrecognised means "what we have
     // always done": H.264 in MP4 with AAC. That keeps every existing client,
@@ -296,10 +325,68 @@ pub(crate) fn queue_native_export(
         Some(other) => return Err(format!("unknown export quality '{other}'")),
     };
 
-    let chosen_container = parse_container(&container)?;
-    let chosen_codec = parse_codec(&codec)?;
-    let chosen_audio = parse_audio(&audio_codec)?;
-    let chosen_quality = parse_quality(&quality)?;
+    let mut chosen_container = parse_container(&container)?;
+    let mut chosen_codec = parse_codec(&codec)?;
+    let mut chosen_audio = parse_audio(&audio_codec)?;
+    let mut chosen_quality = parse_quality(&quality)?;
+    let mut effective_fps = fps.max(1);
+    let mut effective_width = width;
+    let mut effective_height = height;
+
+    // The canonical config, when supplied, is authoritative. Its flat mirror
+    // above is rewritten so every downstream consumer agrees with the workspace.
+    if let Some(c) = &config {
+        c.validate().map_err(|e| e.to_string())?;
+        chosen_container = c.container;
+        chosen_codec = c.video.codec;
+        chosen_audio = if c.audio.enabled {
+            c.audio.codec
+        } else {
+            ner_protocol::messages::AudioCodec::None
+        };
+        chosen_quality = c.to_settings().quality;
+        effective_fps = c.video.frame_rate.round().max(1.0) as u32;
+        effective_width = c.video.width;
+        effective_height = c.video.height;
+    }
+
+    // Honour the configured output destination; an empty one keeps Rust's
+    // owned working directory and the UI's save-dialog flow.
+    let output_path = if output_path.is_empty() {
+        if let Some(c) = &config {
+            if c.output.directory.is_empty() {
+                output_path
+            } else {
+                let ext = ner_muxer::MuxProfile::new(
+                    chosen_container,
+                    chosen_codec,
+                    chosen_audio,
+                    chosen_quality,
+                    ner_protocol::messages::ColorRange::Full,
+                )
+                .map(|p| p.extension().to_string())
+                .unwrap_or_else(|_| "mp4".to_string());
+                let stem = if c.output.filename.is_empty() {
+                    "export".to_string()
+                } else {
+                    c.output.filename.clone()
+                };
+                let file = if stem.contains('.') {
+                    stem
+                } else {
+                    format!("{stem}.{ext}")
+                };
+                Path::new(&c.output.directory)
+                    .join(file)
+                    .to_string_lossy()
+                    .into_owned()
+            }
+        } else {
+            output_path
+        }
+    } else {
+        output_path
+    };
 
     // Validate the pairing HERE, at the command boundary, so an impossible
     // request is refused before a single frame renders rather than after a
@@ -325,20 +412,23 @@ pub(crate) fn queue_native_export(
         } else {
             PathBuf::from(&asset_dir)
         },
-        fps: fps.max(1),
-        width,
-        height,
+        range_in_ms,
+        range_out_ms,
+        fps: effective_fps,
+        width: effective_width,
+        height: effective_height,
         codec: chosen_codec,
         container: chosen_container,
         audio_codec: chosen_audio,
         quality: chosen_quality,
         project_override,
+        config,
     };
 
     // Submit under one lock, and learn whether a worker is already draining.
     let job_id = {
         let mut q = state.export.lock();
-        let id = q.manager.submit(&name);
+        let id = q.manager.submit_range(&name, range_in_ms, range_out_ms);
         q.manager.set_output(&id, &output_path);
         q.requests.insert(id.clone(), request);
         id
@@ -434,8 +524,15 @@ fn spawn_export_worker(app: tauri::AppHandle) {
         } else {
             state.duration_ms
         };
-        let start_ms = project.ui.mark_in.unwrap_or(0.0);
-        let end_ms = project.ui.mark_out.unwrap_or(window_end_ms);
+        // An explicit work-area range from the caller wins over the project's
+        // stored marks; both are clamped below so a stale mark cannot expand it.
+        let start_ms = job.range_in_ms.or(project.ui.mark_in).unwrap_or(0.0);
+        let end_ms = job
+            .range_out_ms
+            .or(project.ui.mark_out)
+            .unwrap_or(window_end_ms);
+        let start_ms = start_ms.max(0.0).min(window_end_ms);
+        let end_ms = end_ms.max(start_ms).min(window_end_ms);
         let start_frame = ((start_ms / 1000.0) * f64::from(fps))
             .floor()
             .max(0.0)
@@ -475,11 +572,25 @@ fn spawn_export_worker(app: tauri::AppHandle) {
             crate::commands::mattes::provider_for_project(&base, &project)
         };
         let cancel = tokio_util::sync::CancellationToken::new();
+        {
+            let st = app.state::<AppState>();
+            let mut q = st.export.lock();
+            q.cancel_tokens.insert(job_id.clone(), cancel.clone());
+        }
+        let watchdog = super::export_watchdog::ExportWatchdog::new();
+        watchdog.spawn(
+            app.clone(),
+            job_id.clone(),
+            job_name.clone(),
+            output.clone(),
+            cancel.clone(),
+        );
         let sink = WorkerSink {
             app: app.clone(),
             job_id: job_id.clone(),
             job_name: job_name.clone(),
             cancel: cancel.clone(),
+            watchdog: watchdog.clone(),
         };
         // The worker thread owns the queue; the pipeline owns execution.
         // `block_on` enters Tauri's runtime without blocking IPC handling.
@@ -490,6 +601,7 @@ fn spawn_export_worker(app: tauri::AppHandle) {
                     snapshot,
                     state,
                     settings,
+                    config: req.config.clone(),
                     assets_dir: req.asset_dir.clone(),
                     output_path: PathBuf::from(&output),
                     diagnostic: false,
@@ -507,6 +619,7 @@ fn spawn_export_worker(app: tauri::AppHandle) {
         let mut q = st.export.lock();
         let cancelled = q.manager.is_cancel_requested(&job_id);
         q.requests.remove(&job_id);
+        q.cancel_tokens.remove(&job_id);
         let done = match summary {
             Ok(s) => {
                 let path = s.output_path.to_string_lossy().to_string();
@@ -522,9 +635,11 @@ fn spawn_export_worker(app: tauri::AppHandle) {
             }
             Err(err) => {
                 let msg = format!("{err:#}");
-                // A cancelled/failed job owns no output: remove any partial
-                // file so the UI can never present it as a result.
-                ner_runtime::cleanup_output(&PathBuf::from(&output));
+                // Never remove the final path here. The pipeline renders and
+                // validates into a job-unique temp and only promotes it after
+                // it passes (with a backup-swap that restores the previous
+                // file on failure). Deleting `output` on an error/cancel
+                // destroys the last good export the user still had.
                 if cancelled {
                     q.manager.cancel(&job_id);
                 } else {
@@ -541,15 +656,42 @@ fn spawn_export_worker(app: tauri::AppHandle) {
             }
         };
         drop(q);
-        let _ = app.emit("octavius://export-done", done);
+        // The watchdog may already have declared this job stalled and emitted
+        // the terminal event. Claim the same flag here so a late worker result
+        // can never produce a second `export-done`.
+        if !watchdog
+            .done_emitted
+            .swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            let _ = app.emit("octavius://export-done", done);
+        }
     });
+}
+
+/// Capabilities of the actual pinned FFmpeg build. The workspace uses this to
+/// filter containers, codecs, audio, quality scales and hardware encoders —
+/// nothing here is a hardcoded menu.
+#[tauri::command]
+pub(crate) fn octavius_export_capabilities(
+) -> Result<ner_muxer::capabilities::CapabilitiesSnapshot, String> {
+    ner_muxer::capabilities::snapshot().map_err(|e| e.to_string())
 }
 
 /// Ask a queued or running export to stop. A queued job never starts; a running
 /// one stops at the next frame boundary.
 #[tauri::command]
 pub(crate) fn octavius_export_cancel(state: State<'_, AppState>, job_id: String) -> bool {
-    state.export.lock().manager.request_cancel(&job_id)
+    let (accepted, token) = {
+        let mut q = state.export.lock();
+        let accepted = q.manager.request_cancel(&job_id);
+        (accepted, q.cancel_tokens.get(&job_id).cloned())
+    };
+    // Cancel the pipeline directly: a job stuck in the audio mix or mux wait
+    // produces no progress callback, so flag-only cancellation never reached it.
+    if let Some(token) = token {
+        token.cancel();
+    }
+    accepted
 }
 
 /// All export jobs, oldest first (render-queue panel rows).
