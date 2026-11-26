@@ -1,0 +1,35 @@
+{
+  "step_id": "EXPORT-EVENT-DIAG",
+  "utc": "2026-11-26T12:56:06.131Z",
+  "job": "e332dbad-8ea7-4dfd-a8a2-7d7b358f3d79",
+  "rangeOutMs": 2000,
+  "terminal": {
+    "job_id": "e332dbad-8ea7-4dfd-a8a2-7d7b358f3d79",
+    "name": "event_diag.mp4",
+    "ok": false,
+    "cancelled": false,
+    "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/event_diag.mp4",
+    "error": "preflight blocked export: [UNSUPPORTED] clip=c_v_161 operation=effect:color-correction family=effect: Effect 'color-correction' (id=fx_8) is not supported by the native renderer; [UNSUPPORTED] clip=c_v_201 operation=effect:film-grain family=effect: Effect 'film-grain' (id=fx_10) is not supported by the native renderer; [UNSUPPORTED] clip=c_v_281 operation=effect:color-correction family=effect: Effect 'color-correction' (id=fx_14) is not supported by the native renderer; [UNSUPPORTED] clip=c_v_321 operation=effect:film-grain family=effect: Effect 'film-grain' (id=fx_16) is not supported by the native renderer; [UNSUPPORTED] clip=c_v_41 operation=effect:color-correction family=effect: Effect 'color-correction' (id=fx_2) is not supported by the native renderer; [UNSUPPORTED] clip=c_v_81 operation=effect:film-grain family=effect: Effect 'film-grain' (id=fx_4) is not supported by the native renderer; [UNSUPPORTED] clip=c_v_161 operation=effect:color-correction family=effect: Effect 'color-correction' is not supported by the native renderer; [UNSUPPORTED] clip=c_v_201 operation=effect:film-grain family=effect: Effect 'film-grain' is not supported by the native renderer; [UNSUPPORTED] clip=c_v_281 operation=effect:color-correction family=effect: Effect 'color-correction' is not supported by the native renderer; [UNSUPPORTED] clip=c_v_321 operation=effect:film-grain family=effect: Effect 'film-grain' is not supported by the native renderer; [UNSUPPORTED] clip=c_v_41 operation=effect:color-correction family=effect: Effect 'color-correction' is not supported by the native renderer; [UNSUPPORTED] clip=c_v_81 operation=effect:film-grain family=effect: Effect 'film-grain' is not supported by the native renderer"
+  },
+  "terminalSeen": true,
+  "elapsedMs": 3018,
+  "measuredFramesPerSec": null,
+  "progressSamples": 1,
+  "first": {
+    "at": 1795697766130,
+    "frame": 0,
+    "total": 60,
+    "stage": "preflighting",
+    "message": "Preflight checks"
+  },
+  "last": {
+    "at": 1795697766130,
+    "frame": 0,
+    "total": 60,
+    "stage": "preflighting",
+    "message": "Preflight checks"
+  },
+  "bytes": 0,
+  "sha256": null,
+  "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/event_diag.mp4"
+}
