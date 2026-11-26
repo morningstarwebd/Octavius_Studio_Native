@@ -1,0 +1,161 @@
+{
+ "index": 103,
+ "background": "#242424",
+ "panel": null,
+ "primaryFrame": 48,
+ "segments": [
+  [
+   3,
+   16
+  ],
+  [
+   22,
+   40
+  ],
+  [
+   46,
+   64
+  ],
+  [
+   70,
+   88
+  ]
+ ],
+ "bbox": [
+  74,
+  106,
+  498,
+  219
+ ],
+ "align": "right",
+ "lineCount": 2,
+ "lineHeights": [
+  103,
+  8
+ ],
+ "fillRatio": 0.624,
+ "uppercase": false,
+ "baseColor": "#52707A",
+ "highlightColor": "#658A97",
+ "highlight": {
+  "count": 2,
+  "pill": true,
+  "underline": true,
+  "coloredText": true
+ },
+ "lines": [
+  {
+   "band": [
+    106,
+    208
+   ],
+   "words": [
+    {
+     "box": [
+      74,
+      106,
+      498,
+      208
+     ],
+     "color": "#658A97",
+     "saturation": 0.319,
+     "lightness": 0.494,
+     "pillDensity": 0.494,
+     "underlineDensity": 0.967
+    }
+   ]
+  },
+  {
+   "band": [
+    212,
+    219
+   ],
+   "words": [
+    {
+     "box": [
+      85,
+      212,
+      497,
+      219
+     ],
+     "color": "#3F565D",
+     "saturation": 0.323,
+     "lightness": 0.313,
+     "pillDensity": 0.534,
+     "underlineDensity": 0.022
+    }
+   ]
+  }
+ ],
+ "effects": {
+  "haloRatio": 0.652,
+  "shadow": {
+   "x": -8,
+   "y": 12,
+   "overlapShare": 0.189
+  },
+  "edgeGradient": 16.128
+ },
+ "timing": [
+  {
+   "segment": [
+    3,
+    16
+   ],
+   "words": [
+    {
+     "first": 3,
+     "steady": 14,
+     "rampFrames": 11,
+     "dy": 0.15,
+     "widthGrowth": 1.748
+    }
+   ]
+  },
+  {
+   "segment": [
+    22,
+    40
+   ],
+   "words": [
+    {
+     "first": 22,
+     "steady": 24,
+     "rampFrames": 2,
+     "dy": 0.78,
+     "widthGrowth": 2.239
+    }
+   ]
+  },
+  {
+   "segment": [
+    46,
+    64
+   ],
+   "words": [
+    {
+     "first": 46,
+     "steady": 48,
+     "rampFrames": 2,
+     "dy": 0.37,
+     "widthGrowth": 2.179
+    }
+   ]
+  },
+  {
+   "segment": [
+    70,
+    88
+   ],
+   "words": [
+    {
+     "first": 70,
+     "steady": 72,
+     "rampFrames": 2,
+     "dy": 0.12,
+     "widthGrowth": 2.227
+    }
+   ]
+  }
+ ]
+}
