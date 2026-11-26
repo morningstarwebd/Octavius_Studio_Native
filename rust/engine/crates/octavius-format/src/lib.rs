@@ -1,4 +1,4 @@
-//! Octavius persistence format, schema management, and atomic persistence.
+﻿//! Octavius persistence format, schema management, and atomic persistence.
 //!
 //! Enforces the compatibility guarantee:
 //! - Primary `.octavius` project files are encoded in bare Project JSON.
@@ -138,7 +138,7 @@ pub fn encode_enveloped(
 /// 2. Legacy envelope (`schemaVersion: 1`, `project: {...}`)
 /// 3. Bare TS-compatible Project JSON
 pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
-    let raw_val: Value = serde_json::from_slice(bytes)
+    let mut raw_val: Value = serde_json::from_slice(bytes)
         .map_err(|e| FormatError::Corrupt(format!("Invalid JSON syntax: {e}")))?;
 
     // Case 1: Versioned envelope with format and schema_version
@@ -199,6 +199,7 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
     }
 
     // Case 3: Bare Project JSON
+    migrate_legacy_transition_placement(&mut raw_val);
     let project: Project = serde_json::from_value(raw_val)
         .map_err(|e| FormatError::Corrupt(format!("Bare project parse failed: {e}")))?;
 
@@ -208,6 +209,34 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
         format: None,
         generator: None,
     })
+}
+
+/// Older projects were written before `Transition.placement` became mandatory.
+/// Derive the value from the same rule the reducer uses: a transition with an
+/// incoming clip is BETWEEN, otherwise OUT. This keeps old projects readable
+/// without guessing a disruptive default (the enum's `Default` is IN).
+fn migrate_legacy_transition_placement(value: &mut Value) {
+    let Some(transitions) = value
+        .get_mut("transitions")
+        .and_then(|v| v.as_object_mut())
+    else {
+        return;
+    };
+    for transition in transitions.values_mut() {
+        let Some(obj) = transition.as_object_mut() else {
+            continue;
+        };
+        if obj.contains_key("placement") {
+            continue;
+        }
+        let has_incoming = obj
+            .get("incomingClipId")
+            .and_then(|v| v.as_str())
+            .map(|id| !id.is_empty())
+            .unwrap_or(false);
+        let placement = if has_incoming { "BETWEEN" } else { "OUT" };
+        obj.insert("placement".to_string(), Value::String(placement.to_string()));
+    }
 }
 
 #[cfg(test)]
@@ -226,6 +255,25 @@ mod tests {
         assert_eq!(loaded.project.clips.len(), proj.clips.len());
         assert_eq!(loaded.project.transitions.len(), proj.transitions.len());
         assert_eq!(loaded.schema_version, CURRENT_SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn legacy_transition_without_placement_loads_and_keeps_semantics() {
+        let proj = create_test_project("Legacy Placement Test");
+        let mut raw = serde_json::to_value(&proj).expect("serialize");
+        let transitions = raw
+            .get_mut("transitions")
+            .and_then(|v| v.as_object_mut())
+            .expect("transitions");
+        let first = transitions.values_mut().next().expect("one transition");
+        first.as_object_mut().expect("object").remove("placement");
+
+        let loaded = decode(&serde_json::to_vec(&raw).expect("bytes")).expect("decode legacy transition");
+        let transition = loaded.project.transitions.values().next().expect("transition");
+        assert_eq!(
+            transition.placement,
+            octavius_core::model::TransitionPlacement::Between
+        );
     }
 
     #[test]
@@ -274,3 +322,4 @@ mod tests {
         }
     }
 }
+
