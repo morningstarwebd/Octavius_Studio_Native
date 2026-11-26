@@ -2112,6 +2112,7 @@ dependencies = [
  "ner-decoder",
  "ner-encoder",
  "ner-protocol",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio-util",
