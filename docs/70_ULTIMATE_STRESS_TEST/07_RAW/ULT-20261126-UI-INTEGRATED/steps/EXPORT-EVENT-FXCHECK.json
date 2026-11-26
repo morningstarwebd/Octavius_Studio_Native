@@ -1,0 +1,35 @@
+{
+  "step_id": "EXPORT-EVENT-FXCHECK",
+  "utc": "2026-11-26T13:26:39.842Z",
+  "job": "886bc3ca-720a-4c0e-9f70-43bf019c787c",
+  "rangeOutMs": 18000,
+  "terminal": {
+    "job_id": "886bc3ca-720a-4c0e-9f70-43bf019c787c",
+    "name": "effects_check.mp4",
+    "ok": false,
+    "cancelled": false,
+    "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/effects_check.mp4",
+    "error": "mux failed: export validation failed: probed duration 53950ms drifts from requested 18000ms by more than 180ms (temp output removed, previous output preserved)"
+  },
+  "terminalSeen": true,
+  "elapsedMs": 72337,
+  "measuredFramesPerSec": 7.79,
+  "progressSamples": 24,
+  "first": {
+    "at": 1795699530517,
+    "frame": 0,
+    "total": 540,
+    "stage": "rendering",
+    "message": "Rendering timeline"
+  },
+  "last": {
+    "at": 1795699599842,
+    "frame": 540,
+    "total": 540,
+    "stage": "muxing",
+    "message": "Creating MP4"
+  },
+  "bytes": 0,
+  "sha256": null,
+  "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/effects_check.mp4"
+}
