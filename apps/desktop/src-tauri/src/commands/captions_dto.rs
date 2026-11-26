@@ -1,0 +1,91 @@
+//! Wire DTOs and parsing helpers for the caption bridge. Kept separate from
+//! the command implementations for the repository's 320-line file limit.
+
+use octavius_captions::models::manifest::ModelRole;
+use octavius_captions::Profile;
+use serde::Serialize;
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ModelInfo {
+    pub(crate) role: String,
+    pub(crate) state: String,
+    pub(crate) filename: String,
+    pub(crate) bytes: u64,
+    pub(crate) sha256: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Capabilities {
+    pub(crate) total_ram_gb: u64,
+    pub(crate) available_ram_gb: u64,
+    pub(crate) available_disk_gb: u64,
+    pub(crate) recommended_profile: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ModelEvent {
+    pub(crate) profile: String,
+    pub(crate) role: String,
+    pub(crate) state: String,
+    pub(crate) downloaded: u64,
+    pub(crate) total: u64,
+    pub(crate) percent: i32,
+    pub(crate) message: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GenerateProgress {
+    pub(crate) stage: String,
+    pub(crate) percent: i32,
+    pub(crate) phase: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CaptionWordDto {
+    pub(crate) text: String,
+    pub(crate) start_ms: i64,
+    pub(crate) end_ms: i64,
+    pub(crate) score: f64,
+    pub(crate) bold: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CaptionLayerDto {
+    pub(crate) text: String,
+    pub(crate) start_ms: i64,
+    pub(crate) end_ms: i64,
+    pub(crate) words: Vec<CaptionWordDto>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerateResult {
+    pub(crate) layers: Vec<CaptionLayerDto>,
+    pub(crate) audio_duration_s: f64,
+    pub(crate) total_chunks: usize,
+    pub(crate) accepted: usize,
+    pub(crate) rejected: usize,
+    pub(crate) avg_score: f64,
+}
+
+pub(crate) fn parse_profile(s: &str) -> Result<Profile, String> {
+    match s {
+        "quality" => Ok(Profile::Quality),
+        "lite" => Ok(Profile::Lite),
+        other => Err(format!("unknown caption profile: {other}")),
+    }
+}
+
+pub(crate) fn parse_role(s: &str) -> Result<ModelRole, String> {
+    ModelRole::parse(s).ok_or_else(|| format!("unknown model role: {s}"))
+}
+
+pub(crate) fn err(e: octavius_captions::CaptionError) -> String {
+    format!("{}: {}", e.code.as_str(), e.message)
+}
