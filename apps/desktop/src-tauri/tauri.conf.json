@@ -26,6 +26,7 @@
         "scope": [
           "$APPDATA/Octavius/**",
           "$APPDATA/projects/**",
+          "$APPDATA/studio.octavius.editor/**",
           "$TEMP/native-export/**",
           "$HOME/Videos/**",
           "$HOME/Pictures/**",
