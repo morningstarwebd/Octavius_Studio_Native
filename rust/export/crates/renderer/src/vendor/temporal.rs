@@ -222,6 +222,31 @@ fn load_linear_premult(pixels: &[u8]) -> Vec<f32> {
     out
 }
 
+/// FilmCraft Time Interpolation (`filmcraft-main/crates/render/src/lib.rs:583-603`),
+/// expressed in milliseconds. Returns the later source-frame time and its
+/// cross-fade weight, or `None` for nearest-frame sampling, an exact source
+/// frame, 100 % speed, or an unknown source rate. The two non-sampling modes
+/// share this path: the donor's Optical Flow is still a frame blend.
+pub fn interpolation_blend(
+    local_time_ms: f64,
+    fps: f64,
+    mode: ner_evaluation::types::TimeInterpolation,
+    speed_changed: bool,
+) -> Option<(f64, f32)> {
+    use ner_evaluation::types::TimeInterpolation as Mode;
+    if mode == Mode::FrameSampling || !speed_changed || fps <= 0.0 {
+        return None;
+    }
+    let frame_ms = 1000.0 / fps;
+    let frame_index = (local_time_ms / frame_ms).floor();
+    let frame_start = frame_index * frame_ms;
+    let frac = (local_time_ms - frame_start) / frame_ms;
+    if frac <= 1e-6 {
+        return None;
+    }
+    Some((frame_start + frame_ms, frac.clamp(0.0, 1.0) as f32))
+}
+
 fn store_linear_premult(pixels: &mut [u8], buf: &[f32]) {
     for (px, p) in pixels.chunks_exact_mut(4).zip(buf.chunks_exact(4)) {
         let a = p[3].clamp(0.0, 1.0);
@@ -410,5 +435,27 @@ mod tests {
         let mut out = a.clone();
         blend_frames(&mut out, &b, 0.5);
         assert!(out[0] > 40 && out[0] < 220 && out[2] > 40 && out[2] < 220);
+    }
+
+    #[test]
+    fn interpolation_blend_matches_donor_half_frame_and_skips() {
+        use ner_evaluation::types::TimeInterpolation as Mode;
+        // 24 fps, 50 % speed: an odd timeline frame lands halfway between
+        // source frames 15 and 16 — the donor test's exact scenario.
+        let (next, w) = interpolation_blend(15.5 * (1000.0 / 24.0), 24.0, Mode::FrameBlending, true)
+            .expect("half a source frame must blend");
+        assert!((w - 0.5).abs() < 1e-6, "weight = {w}");
+        assert!((next - 16.0 * (1000.0 / 24.0)).abs() < 1e-6, "next = {next}");
+        // Optical Flow is donor parity: the same blend as Frame Blending.
+        assert_eq!(
+            interpolation_blend(15.5 * (1000.0 / 24.0), 24.0, Mode::OpticalFlow, true),
+            Some((next, w))
+        );
+        // Sampling, 100 % speed, an exact source frame and an unknown rate
+        // all leave the decoded frame untouched.
+        assert!(interpolation_blend(15.5 * (1000.0 / 24.0), 24.0, Mode::FrameSampling, true).is_none());
+        assert!(interpolation_blend(15.5 * (1000.0 / 24.0), 24.0, Mode::FrameBlending, false).is_none());
+        assert!(interpolation_blend(16.0 * (1000.0 / 24.0), 24.0, Mode::FrameBlending, true).is_none());
+        assert!(interpolation_blend(15.5 * (1000.0 / 24.0), 0.0, Mode::FrameBlending, true).is_none());
     }
 }
