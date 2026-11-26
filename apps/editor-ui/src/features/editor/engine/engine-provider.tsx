@@ -169,7 +169,10 @@ export function useEngineDispatch() {
   // promise never rejects (native failures resolve null via reporter), so
   // `void` here cannot produce an unhandled rejection. Callers that NEED the
   // native outcome import the facade (or mirror helper) directly.
-  return useCallback((command: EditorCommand, opts?: { skipHistory?: boolean }) => {
+  return useCallback((
+    command: EditorCommand,
+    opts?: { skipHistory?: boolean; onNativeError?: (error: unknown) => void },
+  ) => {
     if (!dispatchThroughFacade) return;
     void dispatchThroughFacade(command, opts);
   }, [dispatchThroughFacade]);
