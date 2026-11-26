@@ -1,0 +1,10 @@
+const JOB=process.argv[2]||'1606591a-c4cb-460d-a080-b93b4d5fffad';
+const t=await (await fetch('http://127.0.0.1:9222/json')).json();
+const p=t.find(x=>x.type==='page'&&x.url.includes('3000'));
+const ws=new WebSocket(p.webSocketDebuggerUrl);await new Promise((o,b)=>{ws.onopen=o;ws.onerror=b});
+let i=0;const m=new Map();ws.onmessage=e=>{const x=JSON.parse(e.data);if(x.id&&m.has(x.id)){m.get(x.id)(x);m.delete(x.id)}};
+const send=(method,params={})=>new Promise(r=>{const n=++i;m.set(n,r);ws.send(JSON.stringify({id:n,method,params}))});
+const js=async e=>{const r=await send('Runtime.evaluate',{expression:e,awaitPromise:true,returnByValue:true});return r.result?.result?.value??r.result?.exceptionDetails?.text};
+const out=await js(`window.__TAURI_INTERNALS__.invoke('octavius_export_cancel',{jobId:${JSON.stringify(JOB)}})`);
+console.log('CANCEL_RESULT',JSON.stringify(out));
+ws.close();
