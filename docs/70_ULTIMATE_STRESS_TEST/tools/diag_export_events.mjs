@@ -1,0 +1,10 @@
+// Subscribe to real Tauri export events, start a short export, capture progression.
+const t=await(await fetch('http://127.0.0.1:9222/json')).json();const p=t.find(x=>x.type==='page'&&/3000/.test(x.url));const ws=new WebSocket(p.webSocketDebuggerUrl);await new Promise(o=>ws.onopen=o);let i=0;const m=new Map();ws.onmessage=e=>{const x=JSON.parse(e.data);if(x.id&&m.has(x.id)){m.get(x.id)(x);m.delete(x.id)}};const send=(method,params={})=>new Promise(r=>{const n=++i;m.set(n,r);ws.send(JSON.stringify({id:n,method,params}))});const js=async(e)=>{const r=await send('Runtime.evaluate',{expression:e,awaitPromise:true,returnByValue:true});return r.result?.result?.value};const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+await js(`(async()=>{const I=window.__TAURI_INTERNALS__;window.__EV__=[];const sub=async(ev)=>{const cb=I.transformCallback(d=>window.__EV__.push({ev,payload:d&&d.payload}));await I.invoke('plugin:event|listen',{event:ev,target:{kind:'Any'},handler:cb})};await sub('octavius://export-progress');await sub('octavius://export-done');return true})()`);
+const out='D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/diag_short.mp4';
+const job=await js(`(async()=>{const inv=window.__TAURI_INTERNALS__.invoke;return await inv('octavius_export_start',{outputPath:${JSON.stringify(out)},assetDir:'',fps:30,width:1280,height:720,container:'',codec:'',audioCodec:'',quality:'',rangeInMs:0,rangeOutMs:2000,config:null})})()`);
+console.log('JOB',job);
+for(let k=0;k<90;k++){await sleep(2000);const ev=await js(`window.__EV__.slice(-400)`);if(ev&&ev.length){const done=ev.filter(x=>x.ev.includes('done'));console.log('TICK',k,'events',ev.length,'last',JSON.stringify(ev.slice(-2)).slice(0,500));if(done.length){console.log('DONE',JSON.stringify(done.slice(-1)));break}}else if(k%10===0)console.log('TICK',k,'no events')}
+const all=await js(`window.__EV__`);console.log('ALL_SUMMARY',JSON.stringify({n:all.length,first:all.slice(0,3),last:all.slice(-5)},null,2).slice(0,3000));
+ws.close();
