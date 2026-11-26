@@ -32,7 +32,11 @@ fn t115_model_cache_reuse() {
 #[test]
 fn t116_model_fallback_to_english() {
     assert_eq!(entry(Profile::Lite, ModelRole::Transcription).engine, "whisper.cpp");
-    assert_eq!(entry(Profile::Quality, ModelRole::Llm).engine, "llama.cpp");
+    assert_eq!(entry(Profile::Quality, ModelRole::Transcription).engine, "whisper.cpp");
+    assert_ne!(
+        entry(Profile::Lite, ModelRole::Transcription).filename,
+        entry(Profile::Quality, ModelRole::Transcription).filename,
+    );
     let states = list_installed(Profile::Quality, &dir("states"));
     assert_eq!(states.get("transcription"), Some(&ModelState::NotInstalled));
 }
@@ -76,12 +80,13 @@ fn t135_model_import_local_file() {
     let src = d.join("source.gguf");
     std::fs::write(&src, b"gguf bytes").unwrap();
     let hash = sha256_bytes(b"gguf bytes");
-    let installed = import_local(&src, ModelRole::Llm, Profile::Quality, Some(&hash), &d).unwrap();
-    let path = installed.path(ModelRole::Llm).unwrap();
+    let installed = import_local(&src, ModelRole::Transcription, Profile::Lite, Some(&hash), &d).unwrap();
+    let path = installed.path(ModelRole::Transcription).unwrap();
     assert!(path.exists());
     assert_eq!(sha256_file(path).unwrap(), hash);
-    // Empty hint also fails closed while hashes are placeholders.
-    assert!(import_local(&src, ModelRole::Llm, Profile::Quality, None, &dir("import_nohash")).is_err());
+    // Without an explicit hash the pinned manifest hash applies: arbitrary
+    // local bytes must fail verification rather than be published.
+    assert!(import_local(&src, ModelRole::Transcription, Profile::Lite, None, &dir("import_nohash")).is_err());
 }
 
 #[test]
