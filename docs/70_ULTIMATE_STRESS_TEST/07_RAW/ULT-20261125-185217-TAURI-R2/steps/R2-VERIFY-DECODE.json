@@ -1,0 +1,10 @@
+{
+  "step_id": "R2-VERIFY-DECODE",
+  "utc": "2026-11-25T19:34:15.610Z",
+  "lane": "tauri-desktop",
+  "action": "40 frame steps after corrected fixture; verify no native preview DecodeError",
+  "result": "Pass",
+  "console_errors": [],
+  "decode_errors": [],
+  "samples": 40
+}
