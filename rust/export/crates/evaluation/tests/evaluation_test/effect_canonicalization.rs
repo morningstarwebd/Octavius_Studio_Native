@@ -317,3 +317,40 @@ fn test_evaluate_effect_lighting_hex_color_and_type() {
     assert_eq!(result.params.lighting_light_type, 2, "omni = 2");
     assert_eq!(result.params.lighting_light_color, [16.0, 32.0, 48.0]);
 }
+
+#[test]
+fn test_time_interpolation_mode_and_speed_flag_reach_media_ref() {
+    use ner_evaluation::clip_eval::evaluate_clip;
+    use ner_evaluation::types::TimeInterpolation as Mode;
+
+    let mut clip = make_clip_with_handle("clip-interp", 0.0, 2000.0, 0.0, 2000.0);
+    clip.details
+        .insert("src".to_string(), serde_json::json!("media.mp4"));
+    clip.details
+        .insert("timeRemap".to_string(), serde_json::json!(50.0));
+    clip.details
+        .insert("timeInterpolation".to_string(), serde_json::json!("opticalFlow"));
+    let project = minimal_video_project(clip.clone());
+    let ctx = make_frame_context(500.0);
+    let media = evaluate_clip(&project, &clip, &ctx, 1, false)
+        .expect("clip should evaluate")
+        .media
+        .expect("video clip should produce media");
+    assert_eq!(media.time_interpolation, Mode::OpticalFlow);
+    assert!(media.speed_changed, "50 % speed must enable interpolation");
+
+    // Unknown values fail closed to the donor default; 100 % skips blending.
+    clip.details.insert(
+        "timeInterpolation".to_string(),
+        serde_json::json!("motionCompensated"),
+    );
+    clip.details
+        .insert("timeRemap".to_string(), serde_json::json!(100.0));
+    let project = minimal_video_project(clip.clone());
+    let media = evaluate_clip(&project, &clip, &ctx, 2, false)
+        .expect("clip should evaluate")
+        .media
+        .expect("video clip should produce media");
+    assert_eq!(media.time_interpolation, Mode::FrameSampling);
+    assert!(!media.speed_changed, "100 % speed must skip interpolation");
+}
