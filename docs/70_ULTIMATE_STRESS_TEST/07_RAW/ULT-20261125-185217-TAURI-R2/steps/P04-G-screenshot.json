@@ -1,0 +1,33 @@
+{
+  "step_id": "P04-G-SCREENSHOT-001",
+  "phase": "P04",
+  "utc": "2026-11-25T19:32:51.872Z",
+  "lane": "tauri-desktop",
+  "action": "Full-timeline beyond-viewport screenshot via CDP Page.captureScreenshot + CK2 snapshot",
+  "selector": "[data-timeline-content]",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 1200,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 14636,
+    "nodes_after": 9379
+  },
+  "heap_mb": {
+    "before": 171.62,
+    "after": 56.61
+  },
+  "console_errors": [],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P04-timeline-full.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": "F173DB7D4310B7E7DC6BDC129B7B9D96563E45B25714361323F735FC92383861",
+  "state_hash_after": "8AA7094871D0E1399A69E785B3CD1834503E7228CE1B9AD93590F2E223075C48",
+  "notes": "Full beyond-viewport timeline screenshot captured. CK2 snapshot stored (SHA-256: 8AA7094871D0E1399A69E785B3CD1834503E7228CE1B9AD93590F2E223075C48)."
+}
