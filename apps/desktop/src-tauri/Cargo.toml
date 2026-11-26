@@ -101,6 +101,13 @@ ner-runtime = { path = "../../../rust/export/crates/runtime" }
 # Transit DAW integration adapter (Octavius-owned, MIT): builds a Transit session from
 # the Octavius project and renders offline. In-process library; not a bridge.
 octavius-audio-transit = { path = "../../../rust/engine/crates/octavius-audio-transit" }
+# Native, offline caption engine. Real whisper.cpp transcription + one-time
+# user-triggered model download; no Python service and no network at inference.
+octavius-captions = { path = "../../../rust/engine/crates/octavius-captions", features = ["backend-whisper", "model-download"] }
+# Offline clipping pipeline (Trimora port). Pure Rust, no Python/HTTP/network.
+octavius-clipping = { path = "../../../rust/engine/crates/octavius-clipping" }
+# Host RAM/disk facts for the capability-based model chooser in the editor.
+sysinfo = "0.40"
 transit-audio-backend = { path = "../../../rust/engine/vendor/transit/crates/transit-audio-backend" }
 transit-audio-wasapi = { path = "../../../rust/engine/vendor/transit/crates/transit-audio-wasapi" }
 
