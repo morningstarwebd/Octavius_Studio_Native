@@ -1,0 +1,35 @@
+{
+  "step_id": "EXPORT-EVENT-ANIM",
+  "utc": "2026-11-26T15:03:15.274Z",
+  "job": "26e0242d-281f-40c3-a39a-ad40e170c7fc",
+  "rangeOutMs": 14600,
+  "terminal": {
+    "job_id": "26e0242d-281f-40c3-a39a-ad40e170c7fc",
+    "name": "anim_test.mp4",
+    "ok": true,
+    "cancelled": false,
+    "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/anim_test.mp4",
+    "error": null
+  },
+  "terminalSeen": true,
+  "elapsedMs": 69339,
+  "measuredFramesPerSec": 6.59,
+  "progressSamples": 23,
+  "first": {
+    "at": 1795705328917,
+    "frame": 0,
+    "total": 437,
+    "stage": "rendering",
+    "message": "Rendering timeline"
+  },
+  "last": {
+    "at": 1795705395251,
+    "frame": 437,
+    "total": 437,
+    "stage": "finalizing",
+    "message": "Export complete"
+  },
+  "bytes": 7199674,
+  "sha256": "71203185723EFDAA40BEFAC580D883E0363078BB1F7D03252132D89F2D0AD7F5",
+  "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/anim_test.mp4"
+}

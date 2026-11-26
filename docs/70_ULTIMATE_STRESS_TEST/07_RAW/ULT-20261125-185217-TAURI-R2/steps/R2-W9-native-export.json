@@ -1,0 +1,29 @@
+{
+  "step_id": "R2-W9-native-export",
+  "phase": "R2",
+  "utc": "2026-11-25T15:31:50.945Z",
+  "lane": "tauri-desktop",
+  "action": "Native export via octavius_export_start Tauri IPC",
+  "metric": "native_export_elapsed_ms",
+  "samples_ms": [
+    901016
+  ],
+  "distribution": {
+    "n": 1,
+    "min": 901016,
+    "p50": 901016,
+    "p95": 901016,
+    "p99": 901016,
+    "max": 901016,
+    "mean": 901016
+  },
+  "result": "Pass",
+  "duplicate_screenshot": false,
+  "console_errors": [],
+  "job_id": "ERR:Error: {\"exceptionId\":1,\"text\":\"Uncaught (in promise)\",\"lineNumber\":0,\"columnNumber\":0,\"exception\":{\"type\":\"string\",\"value\":\"invalid args `outputPath` for command `octavius_export_start`: command octavius_export_start missing required key outputPath\"}}",
+  "output_path": "07_RAW/ULT-20261125-185217-TAURI-R2/exports/R2_native_export.mp4",
+  "bytes": 0,
+  "sha256": null,
+  "progress_events": [],
+  "notes": "jobId=ERR:Error: {\"exceptionId\":1,\"text\":\"Uncaught (in promise)\",\"lineNumber\":0,\"columnNumber\":0,\"exception\":{\"type\":\"string\",\"value\":\"invalid args `outputPath` for command `octavius_export_start`: command octavius_export_start missing required key outputPath\"}}; file_exists=false"
+}
