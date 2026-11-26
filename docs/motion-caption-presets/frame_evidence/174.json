@@ -1,0 +1,147 @@
+{
+ "index": 174,
+ "background": "#242424",
+ "panel": {
+  "color": "#000000",
+  "bbox": [
+   21,
+   93,
+   478,
+   217
+  ],
+  "fill": 0.793,
+  "share": 0.293
+ },
+ "primaryFrame": 42,
+ "segments": [
+  [
+   0,
+   90
+  ]
+ ],
+ "bbox": [
+  38,
+  110,
+  461,
+  199
+ ],
+ "align": "center",
+ "lineCount": 2,
+ "lineHeights": [
+  40,
+  33
+ ],
+ "fillRatio": 0.483,
+ "uppercase": false,
+ "baseColor": "#FCFCFC",
+ "highlightColor": "#FCFCFC",
+ "highlight": {
+  "count": 0,
+  "pill": false,
+  "underline": false,
+  "coloredText": false
+ },
+ "lines": [
+  {
+   "band": [
+    111,
+    150
+   ],
+   "words": [
+    {
+     "box": [
+      89,
+      111,
+      219,
+      141
+     ],
+     "color": "#FBFBFB",
+     "saturation": 0.0,
+     "lightness": 0.837,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    },
+    {
+     "box": [
+      234,
+      111,
+      412,
+      150
+     ],
+     "color": "#FCFCFC",
+     "saturation": 0.0,
+     "lightness": 0.838,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    }
+   ]
+  },
+  {
+   "band": [
+    158,
+    190
+   ],
+   "words": [
+    {
+     "box": [
+      38,
+      159,
+      310,
+      190
+     ],
+     "color": "#FCFCFC",
+     "saturation": 0.0,
+     "lightness": 0.845,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    },
+    {
+     "box": [
+      326,
+      158,
+      461,
+      190
+     ],
+     "color": "#FCFCFC",
+     "saturation": 0.0,
+     "lightness": 0.834,
+     "pillDensity": 0.0,
+     "underlineDensity": 0.0
+    }
+   ]
+  }
+ ],
+ "effects": {
+  "haloRatio": 9.727,
+  "shadow": {
+   "x": -8,
+   "y": 12,
+   "overlapShare": 0.759
+  },
+  "edgeGradient": 50.76
+ },
+ "timing": [
+  {
+   "segment": [
+    0,
+    90
+   ],
+   "words": [
+    {
+     "first": 0,
+     "steady": 0,
+     "rampFrames": 0,
+     "dy": 0.0,
+     "widthGrowth": 1.0
+    },
+    {
+     "first": 0,
+     "steady": 42,
+     "rampFrames": 42,
+     "dy": -0.83,
+     "widthGrowth": 1.047
+    }
+   ]
+  }
+ ]
+}
