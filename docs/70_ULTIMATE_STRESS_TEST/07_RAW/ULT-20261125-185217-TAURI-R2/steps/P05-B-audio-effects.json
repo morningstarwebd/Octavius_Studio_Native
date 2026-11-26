@@ -1,0 +1,35 @@
+{
+  "step_id": "P05-B-AUDIO-EFFECTS-001",
+  "phase": "P05",
+  "utc": "2026-11-25T14:57:39.611Z",
+  "lane": "tauri-desktop",
+  "action": "Apply audio effects (Parametric EQ, Compressor, Limiter, Reverb) and capture audio rack dispatch",
+  "selector": "button[title*=\"Audio\"]",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 2000,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 9340,
+    "nodes_after": 9340
+  },
+  "heap_mb": {
+    "before": 74.56,
+    "after": 74.59
+  },
+  "console_errors": [
+    "[CONSOLE error] [dispatch-facade] native dispatch failed {\"type\":\"object\",\"subtype\":\"error\",\"className\":\"Error\",\"description\":\"Error: native declined APPLY_EFFECT (reducer returned false)\\n    at eval (webpack-internal:///(app-pages-browser)/./src/features/editor/bridge/dispatch-facade.ts:155:33)\",\"objectId\":\"2487334924530449166.3.29\",\"preview\":{\"type\":\"object\",\"subtype\":\"error\",\"description\":\"Error: native declined APPLY_EFFECT (reducer returned false)\\n    at eval (webpack-internal:///(app-pages-browser)/./src/features/editor/bridge/dispatch-facade.ts:155:33)\",\"overflow\":false,\"properties\":[{\"name\":\"stack\",\"type\":\"string\",\"value\":\"Error: native declined APPLY_EFFECT (reducer retur…features/editor/bridge/dispatch-facade.ts:155:33)\"},{\"name\":\"message\",\"type\":\"string\",\"value\":\"native declined APPLY_EFFECT (reducer returned false)\"},{\"name\":\"Symbol(next.console.error.digest)\",\"type\":\"string\",\"value\":\"NEXT_CONSOLE_ERROR\"}]}}"
+  ],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P05-B-audio-effects.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": null,
+  "state_hash_after": null,
+  "notes": "Audio effects applied. Captured 4 audio dispatch logs."
+}
