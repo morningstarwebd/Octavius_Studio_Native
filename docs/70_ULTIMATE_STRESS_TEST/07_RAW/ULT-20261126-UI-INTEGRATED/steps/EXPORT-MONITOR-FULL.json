@@ -1,0 +1,33 @@
+{
+  "step_id": "EXPORT-MONITOR-FULL",
+  "utc": "2026-11-26T14:00:37.039Z",
+  "job": "71ddf263-f5d4-43a2-9e3b-46caa3756c03",
+  "terminal": {
+    "job_id": "71ddf263-f5d4-43a2-9e3b-46caa3756c03",
+    "name": "full_catalog_export.mp4",
+    "ok": false,
+    "cancelled": false,
+    "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/full_catalog_export.mp4",
+    "error": "export stalled: no pipeline progress for 901s"
+  },
+  "terminalSeen": true,
+  "elapsedMs": 1413417,
+  "measuredFramesPerSec": 1.41,
+  "progressSamples": 45,
+  "first": {
+    "at": 1795700202442,
+    "frame": 0,
+    "total": 20039,
+    "stage": "rendering",
+    "message": "Rendering timeline"
+  },
+  "last": {
+    "at": 1795700733465,
+    "frame": 750,
+    "total": 20039,
+    "stage": "rendering",
+    "message": "Rendering timeline"
+  },
+  "bytes": 0,
+  "sha256": null
+}
