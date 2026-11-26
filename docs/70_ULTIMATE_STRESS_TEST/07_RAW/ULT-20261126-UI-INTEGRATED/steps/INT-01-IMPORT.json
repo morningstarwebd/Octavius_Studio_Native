@@ -1,0 +1,34 @@
+{
+  "step_id": "INT-01-IMPORT",
+  "utc": "2026-11-26T11:50:23.216Z",
+  "lane": "tauri-desktop-integrated",
+  "action": "Import 3 real 10s H.264 videos with audio via real UI",
+  "result": "Pass",
+  "observed": true,
+  "error_classification": {
+    "decode": 0,
+    "effectDecline": 0,
+    "audioExtract": 0,
+    "unclassified": 0
+  },
+  "console_errors": [],
+  "state": {
+    "tracks": 2,
+    "clips": 0,
+    "uploads": 3,
+    "uploadNames": [
+      "V3.mp4",
+      "V2.mp4",
+      "V1.mp4"
+    ],
+    "clipSample": []
+  },
+  "screenshots": [
+    "07_RAW/ULT-20261126-UI-INTEGRATED/captures/INT-01-import.png"
+  ],
+  "files": [
+    "D:\\Octavius_Studio_Native\\docs\\70_ULTIMATE_STRESS_TEST\\07_RAW\\ULT-20261126-UI-INTEGRATED\\media\\V1.mp4",
+    "D:\\Octavius_Studio_Native\\docs\\70_ULTIMATE_STRESS_TEST\\07_RAW\\ULT-20261126-UI-INTEGRATED\\media\\V2.mp4",
+    "D:\\Octavius_Studio_Native\\docs\\70_ULTIMATE_STRESS_TEST\\07_RAW\\ULT-20261126-UI-INTEGRATED\\media\\V3.mp4"
+  ]
+}
