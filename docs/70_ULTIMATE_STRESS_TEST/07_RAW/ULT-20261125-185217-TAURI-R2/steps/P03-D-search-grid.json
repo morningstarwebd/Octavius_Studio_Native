@@ -1,0 +1,35 @@
+{
+  "step_id": "P03-D-SEARCH-GRID-001",
+  "phase": "P03",
+  "utc": "2026-11-25T14:54:33.986Z",
+  "lane": "tauri-desktop",
+  "action": "Filter assets by search string, toggle List view and Grid view",
+  "selector": "input[placeholder=\"Search assets...\"], button[title=\"List view\"], button[title=\"Grid view\"]",
+  "result": "Pass",
+  "timing_ms": {
+    "intent_to_ui_ms": 1500,
+    "native_ack_ms": null
+  },
+  "dom": {
+    "nodes_before": 10233,
+    "nodes_after": 17351
+  },
+  "heap_mb": {
+    "before": 81.94,
+    "after": 98.36
+  },
+  "console_errors": [
+    "[CONSOLE error] [editor] native boot hydrate failed decode project value: File could not be parsed or is damaged: Bare project parse failed: missing field `placement`"
+  ],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/P03-D-search-grid.png"
+  ],
+  "log_offsets": {
+    "renderer": 0,
+    "tauri_stderr": 0,
+    "runtime": 0
+  },
+  "state_hash_before": null,
+  "state_hash_after": null,
+  "notes": "Search and list/grid toggle executed. DOM nodes: 17351, Heap: 98.36 MB."
+}
