@@ -1,0 +1,243 @@
+//! Tauri adapter for the native, offline caption engine.
+//!
+//! Every command here is a thin typed bridge to `octavius-captions`. No Python
+//! service, no port 8000, no runtime package install, no network at inference.
+//! Heavy work runs in `spawn_blocking` so the webview never freezes.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use octavius_captions::caption_layer::{segments_to_caption_layers, validate_layers};
+use octavius_captions::models::manager::{
+    download_model, import_local, list_installed, models_dir, profile_summary,
+};
+use octavius_captions::models::manifest::{roles, ModelRole, ProfileEntry};
+use octavius_captions::{
+    run_pipeline, CaptionOptions, EngineBundle, Intensity, Language, PipelineConfig, Profile,
+};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::AppState;
+
+static DOWNLOAD_CANCEL: AtomicBool = AtomicBool::new(false);
+static GENERATE_CANCEL: AtomicBool = AtomicBool::new(false);
+
+const MODEL_EVENT: &str = "octavius://captions-model-event";
+const PROGRESS_EVENT: &str = "octavius://captions-progress";
+
+use super::captions_dto::{
+    parse_profile, parse_role, err, Capabilities, CaptionLayerDto, CaptionWordDto, GenerateProgress,
+    GenerateResult, ModelEvent, ModelInfo,
+};
+
+fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_data_dir().map_err(|e| format!("app data dir unavailable: {e}"))
+}
+
+fn model_infos(profile: Profile, dir: &Path) -> Vec<ModelInfo> {
+    let states = list_installed(profile, dir);
+    roles(profile).iter().map(|role| {
+        let m = octavius_captions::models::manifest::entry(profile, *role);
+        ModelInfo {
+            role: role.as_str().to_string(),
+            state: states.get(role.as_str()).map(|s| s.as_str().to_string())
+                .unwrap_or_else(|| "NotInstalled".to_string()),
+            filename: m.filename.clone(),
+            bytes: m.approx_bytes,
+            sha256: m.sha256.clone(),
+        }
+    }).collect()
+}
+
+fn emit_model(app: &AppHandle, profile: Profile, role: ModelRole, state: &str,
+              downloaded: u64, total: u64, message: &str) {
+    let _ = app.emit(MODEL_EVENT, ModelEvent {
+        profile: profile.as_str().to_string(), role: role.as_str().to_string(),
+        state: state.to_string(), downloaded, total,
+        percent: if total == 0 { 0 } else { ((downloaded as f64 / total as f64) * 100.0) as i32 },
+        message: message.to_string(),
+    });
+}
+
+/// Capability facts + the two explicit tiers. The editor uses this to present
+/// a real choice instead of silently picking a model for the user.
+#[tauri::command]
+pub(crate) fn octavius_captions_probe(app: AppHandle) -> Result<serde_json::Value, String> {
+    let dir = data_dir(&app)?;
+    let mut sys = sysinfo::System::new().map_err(|e| format!("system info unavailable: {e}"))?;
+    sys.refresh_memory();
+    let gib = 1024u64 * 1024 * 1024;
+    let total_ram_gb = sys.total_memory() / gib;
+    let available_ram_gb = sys.available_memory() / gib;
+    let disks = sysinfo::Disks::new_with_refreshed_list()
+        .map_err(|e| format!("disk info unavailable: {e}"))?;
+    let available_disk_gb = disks.iter()
+        .find(|d| dir.starts_with(d.mount_point()))
+        .map(|d| d.available_space() / gib)
+        .unwrap_or(0);
+    let q: ProfileEntry = profile_summary(Profile::Quality);
+    let recommend = if total_ram_gb >= q.min_ram_gb as u64
+        && available_disk_gb >= q.approx_download_bytes / gib + 1 {
+        "quality"
+    } else {
+        "lite"
+    };
+    let profiles = [Profile::Quality, Profile::Lite].iter().map(|p| {
+        let s = profile_summary(*p);
+        serde_json::json!({
+            "id": p.as_str(),
+            "displayName": s.display_name,
+            "minRamGb": s.min_ram_gb,
+            "approxDownloadBytes": s.approx_download_bytes,
+            "models": model_infos(*p, &dir),
+        })
+    }).collect::<Vec<_>>();
+    Ok(serde_json::json!({
+        "capabilities": Capabilities {
+            total_ram_gb, available_ram_gb, available_disk_gb,
+            recommended_profile: recommend.to_string(),
+        },
+        "profiles": profiles,
+    }))
+}
+
+#[tauri::command]
+pub(crate) fn octavius_captions_status(app: AppHandle, profile: String) -> Result<serde_json::Value, String> {
+    let p = parse_profile(&profile)?;
+    Ok(serde_json::json!(model_infos(p, &data_dir(&app)?)))
+}
+
+/// One-time, explicit download. Streams to `.part`, verifies SHA-256, then
+/// publishes atomically. Progress and cancellation are live over Tauri events.
+#[tauri::command]
+pub(crate) async fn octavius_captions_download(app: AppHandle, profile: String) -> Result<serde_json::Value, String> {
+    let p = parse_profile(&profile)?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<serde_json::Value, String> {
+        DOWNLOAD_CANCEL.store(false, Ordering::SeqCst);
+        let dir = data_dir(&app)?;
+        let _ = std::fs::create_dir_all(models_dir(&dir));
+        for role in roles(p) {
+            let model = octavius_captions::models::manifest::entry(p, role);
+            emit_model(&app, p, role, "Downloading", 0, model.approx_bytes, "");
+            let a = app.clone();
+            let result = download_model(p, role, &dir,
+                |done, total| emit_model(&a, p, role, "Downloading", done, total, ""),
+                || DOWNLOAD_CANCEL.load(Ordering::SeqCst));
+            match result {
+                Ok(_) => emit_model(&app, p, role, "Installed", model.approx_bytes,
+                                    model.approx_bytes, "verified and installed"),
+                Err(e) => {
+                    emit_model(&app, p, role, "Failed", 0, 0, &err(e.clone()));
+                    return Err(err(e));
+                }
+            }
+        }
+        Ok(serde_json::json!(model_infos(p, &dir)))
+    }).await.map_err(|e| format!("caption download worker failed: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) fn octavius_captions_cancel_download() -> Result<(), String> {
+    DOWNLOAD_CANCEL.store(true, Ordering::SeqCst);
+    Ok(())
+}
+
+/// Air-gapped install of a verified local GGUF file.
+#[tauri::command]
+pub(crate) async fn octavius_captions_import(
+    app: AppHandle, profile: String, role: String, path: String,
+) -> Result<serde_json::Value, String> {
+    let p = parse_profile(&profile)?;
+    let r = parse_role(&role)?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<serde_json::Value, String> {
+        let dir = data_dir(&app)?;
+        emit_model(&app, p, r, "ImportingLocal", 0, 0, "");
+        import_local(Path::new(&path), r, p, None, &dir).map_err(err)?;
+        emit_model(&app, p, r, "Installed", 0, 0, "local model verified and installed");
+        Ok(serde_json::json!(model_infos(p, &dir)))
+    }).await.map_err(|e| format!("caption import worker failed: {e}"))?
+}
+
+/// Generate caption layers from a media file. The native side performs the
+/// 16 kHz mono PCM conversion so the crate's typed contract is exact.
+#[tauri::command]
+pub(crate) async fn octavius_captions_generate(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    source_path: String,
+    language: String,
+    intensity: String,
+    profile: String,
+    words_per_line: usize,
+) -> Result<GenerateResult, String> {
+    let _ = &state;
+    let p = parse_profile(&profile)?;
+    let lang = Language::parse(&language).ok_or_else(|| format!("unknown language: {language}"))?;
+    let intensity = match intensity.as_str() {
+        "light" => Intensity::Light, "aggressive" => Intensity::Aggressive, _ => Intensity::Medium,
+    };
+    tauri::async_runtime::spawn_blocking(move || -> Result<GenerateResult, String> {
+        GENERATE_CANCEL.store(false, Ordering::SeqCst);
+        let dir = data_dir(&app)?;
+        let ffmpeg = ner_decoder::find_ffmpeg().map_err(|e| format!("ffmpeg unavailable: {e:#}"))?;
+        let tmp = std::env::temp_dir().join(format!("octavius-captions-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+        let wav = tmp.join("audio.wav");
+        let mut cmd = std::process::Command::new(&ffmpeg);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let status = cmd.arg("-hide_banner").arg("-loglevel").arg("error").arg("-y")
+            .arg("-i").arg(&source_path).arg("-vn")
+            .arg("-c:a").arg("pcm_s16le").arg("-ar").arg("16000").arg("-ac").arg("1")
+            .arg(&wav).status().map_err(|e| format!("ffmpeg spawn failed: {e}"))?;
+        if !status.success() {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return Err("audio conversion failed".to_string());
+        }
+        let engines = EngineBundle::installed(p, &dir, lang).map_err(err)?;
+        let mut cfg = PipelineConfig::default();
+        let words = words_per_line.clamp(1, 8);
+        cfg.values.sentence_max_words = words;
+        cfg.values.sentence_max_words_strict = words;
+        let options = CaptionOptions {
+            target_lang: lang, intensity, profile: p,
+            source_lang_override: None, data_dir: Some(dir),
+            scoring_mode: octavius_captions::ScoringMode::KeywordOnly,
+        };
+        let a = app.clone();
+        let result = run_pipeline(&wav, &options, &engines, &cfg,
+            |ev| {
+                let _ = a.emit(PROGRESS_EVENT, GenerateProgress {
+                    stage: ev.stage, percent: ev.percent, phase: ev.phase.as_str().to_string(),
+                });
+            },
+            || GENERATE_CANCEL.load(Ordering::SeqCst),
+        ).map_err(err)?;
+        let _ = std::fs::remove_dir_all(&tmp);
+        let layers = segments_to_caption_layers(&result);
+        validate_layers(&layers).map_err(err)?;
+        Ok(GenerateResult {
+            layers: layers.into_iter().map(|l| CaptionLayerDto {
+                text: l.text, start_ms: (l.start * 1000.0) as i64,
+                end_ms: (l.end * 1000.0) as i64,
+                words: l.words.into_iter().map(|w| CaptionWordDto {
+                    text: w.text, start_ms: (w.start * 1000.0) as i64,
+                    end_ms: (w.end * 1000.0) as i64, score: w.score, bold: w.bold,
+                }).collect(),
+            }).collect(),
+            audio_duration_s: result.audio_duration_s,
+            total_chunks: result.metrics.total_chunks, accepted: result.metrics.accepted,
+            rejected: result.metrics.rejected, avg_score: result.metrics.avg_score,
+        })
+    }).await.map_err(|e| format!("caption generation worker failed: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) fn octavius_captions_cancel_generate() -> Result<(), String> {
+    GENERATE_CANCEL.store(true, Ordering::SeqCst);
+    Ok(())
+}
