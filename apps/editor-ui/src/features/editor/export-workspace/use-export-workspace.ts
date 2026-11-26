@@ -1,0 +1,303 @@
+/**
+ * export-workspace/use-export-workspace.ts — single controller for the page.
+ *
+ * Owns the canonical config, capability report, source facts, live job queue
+ * and the real native frame request. Components receive this controller and
+ * never keep a second copy of an export setting.
+ */
+
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  invokeNative,
+  isNativeShell,
+  listenNativeEvent,
+} from "../bridge/native-event-bridge";
+import { coerceConfig, defaultConfig, type ExportConfiguration } from "../render/export/export-config";
+import { emptyCapabilities, type ExportCapabilities } from "../render/export/export-capabilities";
+import { applyPreset, presetById } from "../render/export/export-presets";
+import {
+  cancelExport,
+  fetchCapabilities,
+  fetchExportStatus,
+  renderPreviewFrame,
+  startArgsFromConfig,
+  startExport,
+  type ExportDoneWire,
+  type ExportJobWire,
+  type ExportProgressWire,
+} from "./export-client";
+import { readSourceMetadata, type SourceMetadata } from "./source-metadata";
+import { loadSavedPresets, persistSavedPresets, type SavedPreset } from "./saved-presets";
+import { mergeProgress, mergeStatus, type JobMeta } from "./job-tracking";
+
+export type { SavedPreset } from "./saved-presets";
+export type { JobMeta } from "./job-tracking";
+
+interface PlaybackTick {
+  playhead_ms?: number;
+  playing?: boolean;
+}
+
+export interface WorkspaceController {
+  config: ExportConfiguration;
+  capabilities: ExportCapabilities | null;
+  source: SourceMetadata;
+  jobs: ExportJobWire[];
+  jobMeta: Record<string, JobMeta>;
+  activePreset: string;
+  savedPresets: SavedPreset[];
+  native: boolean;
+  busy: boolean;
+  error: string | null;
+  queueOpen: boolean;
+  setQueueOpen: (open: boolean) => void;
+  currentTimeMs: number;
+  playing: boolean;
+  preview: { dataUrl: string; width: number; height: number } | null;
+  frameError: string | null;
+  update: (patch: Partial<ExportConfiguration> | ((c: ExportConfiguration) => ExportConfiguration)) => void;
+  choosePreset: (id: string) => void;
+  chooseSavedPreset: (index: number) => void;
+  savePreset: () => void;
+  start: (kind: "export" | "queue") => Promise<void>;
+  cancel: (jobId: string) => Promise<void>;
+  refreshJobs: () => Promise<void>;
+  seek: (ms: number) => void;
+  togglePlay: () => void;
+  toggleMute: () => void;
+}
+
+export function useExportWorkspace(): WorkspaceController {
+  const [source] = useState<SourceMetadata>(() => readSourceMetadata());
+  const [config, setConfig] = useState<ExportConfiguration>(() =>
+    coerceConfig(defaultConfig(readSourceMetadata())),
+  );
+  const [capabilities, setCapabilities] = useState<ExportCapabilities | null>(null);
+  const [jobs, setJobs] = useState<ExportJobWire[]>([]);
+  const [jobMeta, setJobMeta] = useState<Record<string, JobMeta>>({});
+  const [activePreset, setActivePreset] = useState("custom");
+  const [savedPresets, setSavedPresets] = useState<SavedPreset[]>(() => loadSavedPresets());
+  const [native] = useState(() => (typeof window !== "undefined" ? isNativeShell() : false));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [currentTimeMs, setCurrentTimeMs] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [preview, setPreview] = useState<WorkspaceController["preview"]>(null);
+  const [frameError, setFrameError] = useState<string | null>(null);
+  const metaRef = useRef<Record<string, JobMeta>>({});
+  const configRef = useRef(config);
+  configRef.current = config;
+
+  const update = useCallback(
+    (patch: Partial<ExportConfiguration> | ((c: ExportConfiguration) => ExportConfiguration)) => {
+      setConfig((current) =>
+        typeof patch === "function"
+          ? patch(current)
+          : { ...current, ...patch },
+      );
+      setActivePreset("custom");
+    },
+    [],
+  );
+
+  const refreshJobs = useCallback(async () => {
+    const next = await fetchExportStatus();
+    setJobs(next);
+    setJobMeta((previous) => {
+      const merged = mergeStatus(previous, next, configRef.current);
+      metaRef.current = merged;
+      return merged;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!native) return;
+    void fetchCapabilities().then((caps) => {
+      const resolved = caps ?? emptyCapabilities();
+      setCapabilities(resolved);
+      // A capability report can arrive after the user picked a codec: re-check
+      // the canonical config so no unsupported value survives the round-trip.
+      setConfig((current) => coerceConfig(current, resolved));
+    });
+    void refreshJobs();
+    const unprogress = listenNativeEvent<ExportProgressWire>("octavius://export-progress", (payload) => {
+      metaRef.current = mergeProgress(metaRef.current, payload, configRef.current);
+      void refreshJobs();
+    });
+    const undone = listenNativeEvent<ExportDoneWire>("octavius://export-done", () => {
+      void refreshJobs();
+    });
+    const untick = listenNativeEvent<PlaybackTick>("octavius://playback-tick", (payload) => {
+      if (typeof payload.playhead_ms === "number") setCurrentTimeMs(payload.playhead_ms);
+      if (typeof payload.playing === "boolean") setPlaying(payload.playing);
+    });
+    const timer = setInterval(() => void refreshJobs(), 1500);
+    return () => {
+      unprogress?.();
+      undone?.();
+      untick?.();
+      clearInterval(timer);
+    };
+  }, [native, refreshJobs]);
+
+  useEffect(() => {
+    if (!native || !source.width || !source.height) return;
+    const longest = Math.max(source.width, source.height);
+    const scale = Math.min(1, 720 / longest);
+    const width = Math.max(16, Math.round(source.width * scale));
+    const height = Math.max(16, Math.round(source.height * scale));
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void renderPreviewFrame(Math.max(0, currentTimeMs), width, height)
+        .then((frame) => {
+          if (cancelled || !frame) return;
+          setPreview({
+            dataUrl: `data:image/png;base64,${frame.pngBase64}`,
+            width: frame.width,
+            height: frame.height,
+          });
+          setFrameError(null);
+        })
+        .catch((reason: unknown) => {
+          if (!cancelled) setFrameError(reason instanceof Error ? reason.message : String(reason));
+        });
+    }, 140);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [native, currentTimeMs, source.width, source.height]);
+
+  const choosePreset = useCallback(
+    (id: string) => {
+      const preset = presetById(id);
+      if (!preset) return;
+      const availability = preset.availability(capabilities);
+      if (!availability.available) {
+        setError(availability.reason ?? "This preset is not supported by the current shell.");
+        return;
+      }
+      setConfig(applyPreset(id, config, capabilities));
+      setActivePreset(id);
+      setError(null);
+    },
+    [capabilities, config],
+  );
+
+  const savePreset = useCallback(() => {
+    setSavedPresets((previous) => {
+      const next = [
+        ...previous,
+        {
+          name: `Preset ${previous.length + 1} · ${config.container.toUpperCase()}`,
+          config: coerceConfig(config, capabilities),
+        },
+      ];
+      persistSavedPresets(next);
+      return next;
+    });
+  }, [config, capabilities]);
+
+  const chooseSavedPreset = useCallback(
+    (index: number) => {
+      const saved = savedPresets[index];
+      if (!saved) return;
+      setConfig(coerceConfig(saved.config, capabilities));
+      setActivePreset("custom");
+    },
+    [savedPresets, capabilities],
+  );
+
+  const start = useCallback(
+    async (kind: "export" | "queue") => {
+      if (!native) {
+        setError("Export requires the native desktop shell.");
+        setQueueOpen(true);
+        return;
+      }
+      setBusy(true);
+      setError(null);
+      const chosen = coerceConfig(config, capabilities);
+      const meta: JobMeta = {
+        startedAt: Date.now(),
+        lastProgressAt: Date.now(),
+        progress: 0,
+        config: chosen,
+      };
+      try {
+        const args = startArgsFromConfig(chosen, source, capabilities);
+        const jobId = await startExport(args);
+        if (!jobId) throw new Error("The shell did not return an export job id.");
+        metaRef.current = { ...metaRef.current, [jobId]: meta };
+        setJobMeta((previous) => ({ ...previous, [jobId]: meta }));
+        setQueueOpen(kind === "queue");
+        await refreshJobs();
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [native, config, capabilities, source, refreshJobs],
+  );
+
+  const cancel = useCallback(async (jobId: string) => {
+    try {
+      await cancelExport(jobId);
+      await refreshJobs();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }, [refreshJobs]);
+
+  const seek = useCallback(
+    (ms: number) => {
+      const total = Math.max(0, source.durationMs ?? 0);
+      const next = Math.min(total, Math.max(0, ms));
+      setCurrentTimeMs(next);
+      if (native) void invokeNative("octavius_playback_seek", { timeMs: next });
+    },
+    [native, source.durationMs],
+  );
+
+  const togglePlay = useCallback(() => {
+    if (!native) return;
+    void invokeNative(playing ? "octavius_playback_pause" : "octavius_playback_play");
+  }, [native, playing]);
+
+  const toggleMute = useCallback(() => {
+    update((current) => ({ ...current, audio: { ...current.audio, enabled: !current.audio.enabled } }));
+  }, [update]);
+
+  return {
+    config,
+    capabilities,
+    source,
+    jobs,
+    jobMeta,
+    activePreset,
+    savedPresets,
+    native,
+    busy,
+    error,
+    queueOpen,
+    setQueueOpen,
+    currentTimeMs,
+    playing,
+    preview,
+    frameError,
+    update,
+    choosePreset,
+    chooseSavedPreset,
+    savePreset,
+    start,
+    cancel,
+    refreshJobs,
+    seek,
+    togglePlay,
+    toggleMute,
+  };
+}
