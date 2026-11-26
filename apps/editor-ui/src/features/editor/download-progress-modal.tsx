@@ -8,6 +8,7 @@ import { download } from "@/utils/download";
 import { formatTime, formatFrame } from "./render/export/progress";
 import { getRuntimeBuildLabel } from "./render/native-export-adapter";
 import { invokeNative } from "./bridge/native-event-bridge";
+import { useState } from "react";
 
 const STAGE_LABELS: Record<string, string> = {
   preparing: "Preparing export...",
@@ -37,8 +38,8 @@ const DownloadProgressModal = () => {
   // inferring from `progress === 100` (progress can reach 100 with stage
   // still "rendering-frames" mid-encode, and 10-frame exports land at
   // progress 100 with no output ready).
-  const isCompleted =
-    exportStage === "done" || (progress === 100 && !!output?.url && exportStage !== "error");
+  const isCompleted = exportStage === "done" && !!output?.url;
+  const [saveStatus, setSaveStatus] = useState<{ error?: string; path?: string } | null>(null);
 
   const handleDownload = async () => {
     if (!output) {
@@ -55,15 +56,24 @@ const DownloadProgressModal = () => {
         // The dialog waits on the user; the invoke timeout must not.
         { timeoutMs: 0 },
       );
+      setSaveStatus(null);
       if (pending) {
         try {
           const saved = await pending;
-          console.log(
-            saved ? `[Download] Saved to ${saved}` : "[Download] Save cancelled",
-          );
+          if (saved) {
+            setSaveStatus({ path: saved });
+            console.log(`[Download] Saved to ${saved}`);
+          } else {
+            setSaveStatus({ error: "Save cancelled." });
+          }
           return;
         } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          setSaveStatus({ error: `Could not save the file: ${message}` });
           console.error("[Download] Native save failed:", error);
+          // Do not silently fall back to the asset URL: a custom output
+          // directory is outside the webview asset scope and would 403.
+          return;
         }
       }
     }
@@ -100,6 +110,12 @@ const DownloadProgressModal = () => {
               </div>
             </div>
             <Button onClick={handleDownload}>Download</Button>
+            {saveStatus?.error && (
+              <div role="alert" className="text-xs text-red-400">{saveStatus.error}</div>
+            )}
+            {saveStatus?.path && (
+              <div className="text-xs text-emerald-400">Saved to {saveStatus.path}</div>
+            )}
           </div>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-4">
