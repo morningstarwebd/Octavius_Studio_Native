@@ -1,0 +1,16 @@
+{
+  "step_id": "R2-W6-effect-apply",
+  "phase": "R2",
+  "utc": "2026-11-25T15:16:49.916Z",
+  "lane": "tauri-desktop",
+  "action": "0 real Apply clicks",
+  "metric": "effect_apply_ms",
+  "samples_ms": [],
+  "distribution": null,
+  "result": "Fail",
+  "duplicate_screenshot": true,
+  "console_errors": [],
+  "screenshots": [
+    "07_RAW/ULT-20261125-185217-TAURI-R2/captures/R2-W6-effect-apply-dupe.png"
+  ]
+}
