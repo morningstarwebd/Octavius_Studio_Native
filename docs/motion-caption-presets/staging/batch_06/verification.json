@@ -1,0 +1,997 @@
+{
+ "batch": 6,
+ "count": 50,
+ "pass": 50,
+ "review": 0,
+ "results": [
+  {
+   "id": "motion-caption-250",
+   "sourceVideo": "250.mp4",
+   "sourceFrame": 86,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 2989,
+    "_highlightPixels": 2989,
+    "shadowSignature": true,
+    "_saturatedSpan": 0,
+    "_lightShare": 0.855,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "scalePop"
+  },
+  {
+   "id": "motion-caption-251",
+   "sourceVideo": "251.mp4",
+   "sourceFrame": 46,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 5604,
+    "_highlightPixels": 5604,
+    "glowSignature": true,
+    "_haloRatio": 1.916,
+    "_saturatedSpan": 205,
+    "_lightShare": 0.0,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-252",
+   "sourceVideo": "252.mp4",
+   "sourceFrame": 11,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 806,
+    "_highlightPixels": 1583,
+    "shadowSignature": true,
+    "_saturatedSpan": 91,
+    "_lightShare": 0.311,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-253",
+   "sourceVideo": "253.mp4",
+   "sourceFrame": 63,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 2008,
+    "_highlightPixels": 2008,
+    "shadowSignature": true,
+    "_saturatedSpan": 0,
+    "_lightShare": 0.817,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-254",
+   "sourceVideo": "254.mp4",
+   "sourceFrame": 17,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 806,
+    "_highlightPixels": 1149,
+    "shadowSignature": true,
+    "_saturatedSpan": 78,
+    "_lightShare": 0.363,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "wordReveal"
+  },
+  {
+   "id": "motion-caption-255",
+   "sourceVideo": "255.mp4",
+   "sourceFrame": 53,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 15509,
+    "_highlightPixels": 7266,
+    "_saturatedSpan": 241,
+    "_lightShare": 0.0,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-256",
+   "sourceVideo": "256.mp4",
+   "sourceFrame": 57,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 791,
+    "_highlightPixels": 3655,
+    "_saturatedSpan": 139,
+    "_lightShare": 0.005,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "wordReveal"
+  },
+  {
+   "id": "motion-caption-257",
+   "sourceVideo": "257.mp4",
+   "sourceFrame": 51,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1570,
+    "_highlightPixels": 1570,
+    "_saturatedSpan": 178,
+    "_lightShare": 0.0,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "wordReveal"
+  },
+  {
+   "id": "motion-caption-258",
+   "sourceVideo": "258.mp4",
+   "sourceFrame": 66,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 849,
+    "_highlightPixels": 1356,
+    "shadowSignature": true,
+    "_saturatedSpan": 202,
+    "_lightShare": 0.238,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "wordReveal"
+  },
+  {
+   "id": "motion-caption-259",
+   "sourceVideo": "259.mp4",
+   "sourceFrame": 66,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1865,
+    "_highlightPixels": 1865,
+    "_saturatedSpan": 180,
+    "_lightShare": 0.0,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "scalePop"
+  },
+  {
+   "id": "motion-caption-260",
+   "sourceVideo": "260.mp4",
+   "sourceFrame": 83,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 115,
+    "_highlightPixels": 2515,
+    "_saturatedSpan": 218,
+    "_lightShare": 0.022,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "wordReveal"
+  },
+  {
+   "id": "motion-caption-261",
+   "sourceVideo": "261.mp4",
+   "sourceFrame": 66,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1910,
+    "_highlightPixels": 2676,
+    "_saturatedSpan": 246,
+    "_lightShare": 0.21,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "scalePop"
+  },
+  {
+   "id": "motion-caption-262",
+   "sourceVideo": "262.mp4",
+   "sourceFrame": 65,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 817,
+    "_highlightPixels": 880,
+    "shadowSignature": true,
+    "_saturatedSpan": 190,
+    "_lightShare": 0.29,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "keywordHighlight",
+   "entry": "wordReveal"
+  },
+  {
+   "id": "motion-caption-263",
+   "sourceVideo": "263.mp4",
+   "sourceFrame": 36,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1574,
+    "_highlightPixels": 1574,
+    "shadowSignature": true,
+    "_saturatedSpan": 0,
+    "_lightShare": 0.793,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-264",
+   "sourceVideo": "264.mp4",
+   "sourceFrame": 60,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1639,
+    "_highlightPixels": 244,
+    "shadowSignature": true,
+    "_saturatedSpan": 35,
+    "_lightShare": 0.743,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "keywordHighlight",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-265",
+   "sourceVideo": "265.mp4",
+   "sourceFrame": 82,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 2511,
+    "_highlightPixels": 2215,
+    "shadowSignature": true,
+    "_saturatedSpan": 115,
+    "_lightShare": 0.471,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-266",
+   "sourceVideo": "266.mp4",
+   "sourceFrame": 80,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 2559,
+    "_highlightPixels": 5561,
+    "glowSignature": true,
+    "_haloRatio": 1.392,
+    "_saturatedSpan": 227,
+    "_lightShare": 0.445,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-267",
+   "sourceVideo": "267.mp4",
+   "sourceFrame": 66,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1924,
+    "_highlightPixels": 1924,
+    "shadowSignature": true,
+    "_saturatedSpan": 0,
+    "_lightShare": 0.801,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "scalePop"
+  },
+  {
+   "id": "motion-caption-268",
+   "sourceVideo": "268.mp4",
+   "sourceFrame": 63,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1938,
+    "_highlightPixels": 1938,
+    "shadowSignature": true,
+    "_saturatedSpan": 0,
+    "_lightShare": 0.821,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-269",
+   "sourceVideo": "269.mp4",
+   "sourceFrame": 64,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1687,
+    "_highlightPixels": 1889,
+    "_saturatedSpan": 182,
+    "_lightShare": 0.025,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "scalePop"
+  },
+  {
+   "id": "motion-caption-270",
+   "sourceVideo": "270.mp4",
+   "sourceFrame": 80,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 2927,
+    "_highlightPixels": 2579,
+    "_saturatedSpan": 248,
+    "_lightShare": 0.221,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-271",
+   "sourceVideo": "271.mp4",
+   "sourceFrame": 80,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 3621,
+    "_highlightPixels": 14852,
+    "_saturatedSpan": 225,
+    "_lightShare": 0.23,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-272",
+   "sourceVideo": "272.mp4",
+   "sourceFrame": 79,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 3015,
+    "_highlightPixels": 3015,
+    "_saturatedSpan": 218,
+    "_lightShare": 0.0,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-273",
+   "sourceVideo": "273.mp4",
+   "sourceFrame": 83,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 219,
+    "_highlightPixels": 2780,
+    "_saturatedSpan": 211,
+    "_lightShare": 0.007,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "wordReveal"
+  },
+  {
+   "id": "motion-caption-274",
+   "sourceVideo": "274.mp4",
+   "sourceFrame": 66,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 2078,
+    "_highlightPixels": 2078,
+    "shadowSignature": true,
+    "_saturatedSpan": 0,
+    "_lightShare": 0.842,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "fadeIn"
+  },
+  {
+   "id": "motion-caption-275",
+   "sourceVideo": "275.mp4",
+   "sourceFrame": 20,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 14532,
+    "_highlightPixels": 14532,
+    "panelVisible": true,
+    "_panelPixels": 14530,
+    "_saturatedSpan": 0,
+    "_lightShare": 0.986,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-276",
+   "sourceVideo": "276.mp4",
+   "sourceFrame": 27,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 857,
+    "_highlightPixels": 857,
+    "_saturatedSpan": 0,
+    "_lightShare": 0.627,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "scalePop"
+  },
+  {
+   "id": "motion-caption-277",
+   "sourceVideo": "277.mp4",
+   "sourceFrame": 23,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1803,
+    "_highlightPixels": 1803,
+    "shadowSignature": true,
+    "_saturatedSpan": 0,
+    "_lightShare": 0.777,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "fadeIn"
+  },
+  {
+   "id": "motion-caption-278",
+   "sourceVideo": "278.mp4",
+   "sourceFrame": 63,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1897,
+    "_highlightPixels": 1897,
+    "_saturatedSpan": 0,
+    "_lightShare": 0.659,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "scalePop"
+  },
+  {
+   "id": "motion-caption-279",
+   "sourceVideo": "279.mp4",
+   "sourceFrame": 59,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 10081,
+    "_highlightPixels": 10081,
+    "_saturatedSpan": 232,
+    "_lightShare": 0.0,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-280",
+   "sourceVideo": "280.mp4",
+   "sourceFrame": 66,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 3078,
+    "_highlightPixels": 3078,
+    "glowSignature": true,
+    "_haloRatio": 1.505,
+    "_saturatedSpan": 210,
+    "_lightShare": 0.0,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "scalePop"
+  },
+  {
+   "id": "motion-caption-281",
+   "sourceVideo": "281.mp4",
+   "sourceFrame": 60,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 26318,
+    "_highlightPixels": 7808,
+    "_saturatedSpan": 221,
+    "_lightShare": 0.141,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-282",
+   "sourceVideo": "282.mp4",
+   "sourceFrame": 66,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 2025,
+    "_highlightPixels": 2025,
+    "shadowSignature": true,
+    "_saturatedSpan": 0,
+    "_lightShare": 0.808,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "slideUp"
+  },
+  {
+   "id": "motion-caption-283",
+   "sourceVideo": "283.mp4",
+   "sourceFrame": 80,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1428,
+    "_highlightPixels": 664,
+    "shadowSignature": true,
+    "_saturatedSpan": 91,
+    "_lightShare": 0.36,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "keywordHighlight",
+   "entry": "fadeIn"
+  },
+  {
+   "id": "motion-caption-284",
+   "sourceVideo": "284.mp4",
+   "sourceFrame": 61,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1735,
+    "_highlightPixels": 8430,
+    "panelVisible": true,
+    "_panelPixels": 7708,
+    "_saturatedSpan": 224,
+    "_lightShare": 0.176,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-285",
+   "sourceVideo": "285.mp4",
+   "sourceFrame": 46,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 3085,
+    "_highlightPixels": 3085,
+    "shadowSignature": true,
+    "_saturatedSpan": 0,
+    "_lightShare": 0.758,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-286",
+   "sourceVideo": "286.mp4",
+   "sourceFrame": 64,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 2451,
+    "_highlightPixels": 2451,
+    "shadowSignature": true,
+    "_saturatedSpan": 0,
+    "_lightShare": 0.749,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "slideUp"
+  },
+  {
+   "id": "motion-caption-287",
+   "sourceVideo": "287.mp4",
+   "sourceFrame": 50,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1884,
+    "_highlightPixels": 1713,
+    "_saturatedSpan": 217,
+    "_lightShare": 0.103,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "scalePop"
+  },
+  {
+   "id": "motion-caption-288",
+   "sourceVideo": "288.mp4",
+   "sourceFrame": 43,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1599,
+    "_highlightPixels": 297,
+    "shadowSignature": true,
+    "_saturatedSpan": 47,
+    "_lightShare": 0.698,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "keywordHighlight",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-289",
+   "sourceVideo": "289.mp4",
+   "sourceFrame": 66,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 2764,
+    "_highlightPixels": 4583,
+    "shadowSignature": true,
+    "_saturatedSpan": 226,
+    "_lightShare": 0.471,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "slideUp"
+  },
+  {
+   "id": "motion-caption-290",
+   "sourceVideo": "290.mp4",
+   "sourceFrame": 52,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 6336,
+    "_highlightPixels": 6336,
+    "_saturatedSpan": 220,
+    "_lightShare": 0.0,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-291",
+   "sourceVideo": "291.mp4",
+   "sourceFrame": 44,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 3637,
+    "_highlightPixels": 3637,
+    "_saturatedSpan": 0,
+    "_lightShare": 0.739,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-292",
+   "sourceVideo": "292.mp4",
+   "sourceFrame": 65,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1734,
+    "_highlightPixels": 1301,
+    "shadowSignature": true,
+    "_saturatedSpan": 193,
+    "_lightShare": 0.298,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-293",
+   "sourceVideo": "293.mp4",
+   "sourceFrame": 61,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1303,
+    "_highlightPixels": 201,
+    "shadowSignature": true,
+    "_saturatedSpan": 23,
+    "_lightShare": 0.702,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-294",
+   "sourceVideo": "294.mp4",
+   "sourceFrame": 51,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1978,
+    "_highlightPixels": 1978,
+    "shadowSignature": true,
+    "_saturatedSpan": 13,
+    "_lightShare": 0.55,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "slideUp"
+  },
+  {
+   "id": "motion-caption-295",
+   "sourceVideo": "295.mp4",
+   "sourceFrame": 65,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 4715,
+    "_highlightPixels": 4715,
+    "panelVisible": true,
+    "_panelPixels": 4715,
+    "_saturatedSpan": 0,
+    "_lightShare": 0.916,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "scalePop"
+  },
+  {
+   "id": "motion-caption-296",
+   "sourceVideo": "296.mp4",
+   "sourceFrame": 66,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1819,
+    "_highlightPixels": 1819,
+    "shadowSignature": true,
+    "_saturatedSpan": 0,
+    "_lightShare": 0.834,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "plain",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-297",
+   "sourceVideo": "297.mp4",
+   "sourceFrame": 62,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 242,
+    "_highlightPixels": 2197,
+    "panelVisible": true,
+    "_panelPixels": 34828,
+    "glowSignature": true,
+    "_haloRatio": 1.65,
+    "_saturatedSpan": 186,
+    "_lightShare": 0.079,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "scalePop"
+  },
+  {
+   "id": "motion-caption-298",
+   "sourceVideo": "298.mp4",
+   "sourceFrame": 40,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1611,
+    "_highlightPixels": 953,
+    "_saturatedSpan": 180,
+    "_lightShare": 0.027,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "none"
+  },
+  {
+   "id": "motion-caption-299",
+   "sourceVideo": "299.mp4",
+   "sourceFrame": 44,
+   "verdict": "PASS",
+   "score": 1.0,
+   "checks": {
+    "textColorVisible": true,
+    "highlightColorVisible": true,
+    "_textPixels": 1191,
+    "_highlightPixels": 6918,
+    "_saturatedSpan": 248,
+    "_lightShare": 0.001,
+    "wordBehaviorSignature": true,
+    "entrySignature": true
+   },
+   "mode": "bubbleHighlight",
+   "entry": "none"
+  }
+ ]
+}
