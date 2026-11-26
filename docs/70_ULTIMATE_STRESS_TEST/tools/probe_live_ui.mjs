@@ -1,0 +1,12 @@
+const t=await (await fetch('http://127.0.0.1:9222/json')).json();const p=t.find(x=>x.type==='page'&&/3000|octavius/.test(x.url))||t.find(x=>x.type==='page');const ws=new WebSocket(p.webSocketDebuggerUrl);await new Promise(o=>ws.onopen=o);let i=0;const m=new Map();ws.onmessage=e=>{const x=JSON.parse(e.data);if(x.id&&m.has(x.id)){m.get(x.id)(x);m.delete(x.id)}};const send=(method,params={})=>new Promise(r=>{const n=++i;m.set(n,r);ws.send(JSON.stringify({id:n,method,params}))});const js=async(e)=>{const r=await send('Runtime.evaluate',{expression:e,awaitPromise:true,returnByValue:true});return r.result?.result?.value};
+console.log('BUTTON TEXTS:',JSON.stringify(await js(`[...document.querySelectorAll('button')].map(b=>b.textContent.trim()).filter(Boolean).slice(0,80)`)));
+console.log('TABS:',JSON.stringify(await js(`[...document.querySelectorAll('[role="tab"],[data-slot="tabs-trigger"]')].map(b=>({t:b.textContent.trim(),state:b.getAttribute('data-state')}))`)));
+console.log('KF ROWS:',JSON.stringify(await js(`[...document.querySelectorAll('[data-kf-row]')].map(b=>({p:b.getAttribute('data-kf-row'),t:b.title}))`)));
+console.log('KF DIAMONDS:',JSON.stringify(await js(`document.querySelectorAll('[data-kf-diamond]').length`)));
+console.log('PANELS:',JSON.stringify(await js(`[...document.querySelectorAll('[data-genie-panel]')].map(e=>e.getAttribute('data-genie-panel'))`)));
+console.log('MASKS TEXT:',JSON.stringify(await js(`(()=>{const t=document.body.innerText;return t.split('\\n').filter(l=>/mask|Mask|oval|Oval|rectangle|Rectangle|Poly|Pen/i.test(l)).slice(0,30)})()`)));
+console.log('MASK BUTTONS:',JSON.stringify(await js(`[...document.querySelectorAll('button')].filter(b=>/mask|oval|rectangle|pen/i.test(b.title||'')).map(b=>({title:b.title,txt:b.textContent.trim()}))`)));
+console.log('SVG:',JSON.stringify(await js(`[...document.querySelectorAll('svg')].map(s=>({da:s.getAttribute('data-mask-overlay'),dp:s.getAttribute('data-preview-drawing'),cls:s.className.baseVal||s.className||''})).filter(x=>x.da||x.dp||/mask/i.test(x.cls))`)));
+console.log('CLIPS DOM:',JSON.stringify(await js(`[...document.querySelectorAll('[data-track-id]')].length`)));
+console.log('ACTIVE CLIP:',JSON.stringify(await js(`(()=>{const p=JSON.parse(localStorage.getItem('acs_project_v1')||'{}');const c=Object.values(p.clips||{});return c.map(x=>({id:x.id,type:x.type,masks:x.details&&x.details.masks,effectMasks:x.details&&x.details.effectMasks}))})()`)));
+ws.close();
