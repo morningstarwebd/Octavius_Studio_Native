@@ -156,6 +156,38 @@ pub struct KeyframeTrack {
     pub property: String,
     pub keyframes: Vec<Keyframe>,
     pub default_value: f64,
+    /// Value domain hint from the writer ("number" | "color" | "boolean" |
+    /// "enum"). Kept verbatim from the protocol; never normalized or dropped.
+    pub value_type_name: Option<String>,
+}
+
+/// Single protocol → runtime conversion for one keyframe track. Exposed so
+/// serialization tests can verify payload propagation independently of the
+/// publication gate (which intentionally rejects non-numeric typed domains on
+/// numeric properties).
+pub fn keyframe_track_from_protocol(kt: ner_protocol::snapshot::ExportKeyframeTrack) -> KeyframeTrack {
+    KeyframeTrack {
+        property: kt.property,
+        keyframes: kt
+            .keyframes
+            .into_iter()
+            .map(|k| Keyframe {
+                time: k.time,
+                value: k.value,
+                interpolation: k
+                    .outgoing_interpolation
+                    .clone()
+                    .unwrap_or(k.interpolation.clone()),
+                out_handle: k.out_handle,
+                in_handle: k.in_handle,
+                preset_id: k.preset_id,
+                preset_params: k.preset_params,
+                typed_value: k.typed_value,
+            })
+            .collect(),
+        default_value: kt.default_value,
+        value_type_name: kt.value_type_name,
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -171,6 +203,8 @@ pub struct Keyframe {
     pub preset_id: Option<String>,
     /// Preset params (`amount` / `amplitude` / `frequency` / `damping` / ...).
     pub preset_params: Option<std::collections::HashMap<String, f64>>,
+    /// Typed payload, authoritative over `value` when present (ADR D-003).
+    pub typed_value: Option<ner_protocol::snapshot::TypedKeyValue>,
 }
 
 impl ProjectState {
@@ -315,34 +349,7 @@ impl ProjectState {
             .map(|(clip_id, tracks)| {
                 let parsed = tracks
                     .into_iter()
-                    .map(|(prop, kt)| {
-                        (
-                            prop,
-                            KeyframeTrack {
-                                property: kt.property,
-                                keyframes: kt
-                                    .keyframes
-                                    .into_iter()
-                                    .map(|k| Keyframe {
-                                        time: k.time,
-                                        value: k.value,
-                                        // Per-segment semantics (spec §Phase 7):
-                                        // the OUTGOING interpolation of the
-                                        // left keyframe governs the segment.
-                                        interpolation: k
-                                            .outgoing_interpolation
-                                            .clone()
-                                            .unwrap_or(k.interpolation.clone()),
-                                        out_handle: k.out_handle,
-                                        in_handle: k.in_handle,
-                                        preset_id: k.preset_id,
-                                        preset_params: k.preset_params,
-                                    })
-                                    .collect(),
-                                default_value: kt.default_value,
-                            },
-                        )
-                    })
+                    .map(|(prop, kt)| (prop, keyframe_track_from_protocol(kt)))
                     .collect();
                 (clip_id, parsed)
             })
