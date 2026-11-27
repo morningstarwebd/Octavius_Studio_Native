@@ -22,7 +22,12 @@ pub const SCHEMA_VERSION: u32 = 1;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMessage {
-    Hello,
+    Hello {
+        /// Optional shared secret. Backward compatible: an older client that
+        /// sends `{"type":"hello"}` is deserialized with `token: None`.
+        #[serde(default)]
+        token: Option<String>,
+    },
     ExportSubmit(Box<ExportSubmit>),
     ExportCancel { job_id: String },
     // ── Connector (standalone link interface, stable public API) ──────
