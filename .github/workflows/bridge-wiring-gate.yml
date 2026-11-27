@@ -40,6 +40,14 @@ jobs:
       - name: Prove the tripwire fires (negative tests)
         run: node verify/bridge-wiring-gate.test.mjs
 
+      # P0-1: historical autonomous-prompt language must not reappear in an
+      # active agent-instruction file. The guard's own positive/negative tests
+      # run before the real scan.
+      - name: Historical instruction guard (tests + real files)
+        run: |
+          node verify/historical-instruction-guard.test.mjs
+          node verify/historical-instruction-guard.mjs
+
       # Then the real invariant + the §11 recount.
       - name: Bridge wiring gate + §11 recount
         run: node verify/bridge-wiring-gate.mjs
