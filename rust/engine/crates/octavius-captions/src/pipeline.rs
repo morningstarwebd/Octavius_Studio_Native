@@ -4,6 +4,9 @@
 use std::path::Path;
 
 use crate::alignment::drift::clamp_alignment_drift;
+use crate::alignment::evidence::{
+    align_with_evidence, dedupe_and_make_monotonic, reconstruct_words, WordEvidence,
+};
 use crate::alignment::validate::validate_alignment;
 use crate::audio::{apply_fade, decode_wav, overlap_chunk};
 use crate::config::PipelineConfig;
@@ -13,6 +16,7 @@ use crate::language::detect_language;
 use crate::llm::refine::refine_transcript;
 use crate::observability::{ChunkLog, PipelineLogger};
 use crate::power::detect::detect_power_words;
+use crate::quality_validate::{validate_chunk, QualityInput};
 use crate::quality::{adaptive_thresholds, measure_audio_quality_safe};
 use crate::scoring::confidence::determine_confidence_threshold;
 use crate::scoring::dual::compute_dual_score;
@@ -74,6 +78,9 @@ pub fn run_pipeline(
     emit!(ProgressPhase::Chunking, "Chunking Audio", 15);
     let mut chunks = overlap_chunk(&audio, is_strict);
     let total = chunks.len();
+    // Acoustic evidence collected per chunk, in source-media time.
+    let mut word_evidence: Vec<WordEvidence> = Vec::new();
+    let mut previous_final_text: Option<String> = None;
 
     for (i, chunk) in chunks.iter_mut().enumerate() {
         if cancel() {
@@ -84,10 +91,20 @@ pub fn run_pipeline(
 
         if let Err(e) = apply_fade(&mut chunk.samples, audio.sample_rate, 50) { fail!(e); }
 
-        let raw_text = match engines.transcriber.transcribe(&chunk.samples) {
-            Ok(t) => t.trim().to_string(),
+        let timed = match engines.transcriber.transcribe_timed(&chunk.samples, chunk.start_time) {
+            Ok(t) => t,
             Err(e) => fail!(e),
         };
+        // Token times are already in source-media time; reconstruct BPE pieces
+        // into words within this chunk's source window.
+        let evidence = dedupe_and_make_monotonic(reconstruct_words(
+            &timed.tokens,
+            0.0,
+            chunk.start_time,
+            chunk.end_time,
+        ));
+        word_evidence.extend(evidence.iter().cloned());
+        let raw_text = timed.text.trim().to_string();
         chunk.raw_text = Some(raw_text.clone());
         if raw_text.trim().is_empty() {
             // B-13: empty transcript chunks are appended but never logged.
@@ -116,7 +133,21 @@ pub fn run_pipeline(
             refined = clean.clone();
         }
 
-        let (score, final_text) = if options.target_lang == Language::Hinglish {
+        // Evidence-based gate: unlike the old constant-score gate this can
+        // actually reject a chunk. Missing evidence is a warning, not a pass.
+        let quality = validate_chunk(&QualityInput {
+            raw_text: &raw_text,
+            final_text: &refined,
+            evidence: &evidence,
+            chunk_start: chunk.start_time,
+            chunk_end: chunk.end_time,
+            detected,
+            target: options.target_lang,
+            previous_final_text: previous_final_text.as_deref(),
+        });
+        let (score, final_text) = if quality.is_rejected() {
+            (0.0f64, String::new())
+        } else if options.target_lang == Language::Hinglish {
             (1.0f64, refined.clone())
         } else {
             let lm = lightweight_lm_check(&refined, Some(detected.detected_name()));
@@ -137,6 +168,7 @@ pub fn run_pipeline(
         };
         chunk.score = score;
         chunk.final_text = Some(final_text.clone());
+        previous_final_text = Some(final_text.clone());
 
         logger.log_chunk(ChunkLog {
             index: i,
@@ -174,9 +206,15 @@ pub fn run_pipeline(
     }
 
     emit!(ProgressPhase::Align, "Word-Level Alignment", 85);
-    let mut segments = match engines.aligner.align(&timed, audio_duration_s) {
-        Ok(s) => s,
-        Err(e) => fail!(e),
+    let mut segments = if word_evidence.is_empty() {
+        // No acoustic evidence: the existing aligner produces explicitly
+        // interpolated words. Never label them as measured.
+        match engines.aligner.align(&timed, audio_duration_s) {
+            Ok(s) => s,
+            Err(e) => fail!(e),
+        }
+    } else {
+        align_with_evidence(&timed, &dedupe_and_make_monotonic(word_evidence))
     };
     for seg in segments.iter_mut() {
         seg.words = clamp_alignment_drift(&seg.words, cfg.values.drift_min_gap);
@@ -189,6 +227,9 @@ pub fn run_pipeline(
     detect_power_words(&mut segments, options.intensity, cfg);
 
     emit!(ProgressPhase::Complete, "Completed", 100);
+    // End the run on success as well as on failure: without this the duration
+    // metric is always 0 and JSONL logging never runs for a successful job.
+    logger.end_run(None);
     let summary = logger.summary();
     let result = PipelineResult::success(segments, summary, audio_duration_s);
     debug_assert!(result.has_no_export_fields());
