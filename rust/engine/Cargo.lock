@@ -2087,6 +2087,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ner-bitstream"
+version = "0.1.0"
+
+[[package]]
+name = "ner-color"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "ner-curves"
 version = "0.1.0"
 dependencies = [
@@ -2123,6 +2134,7 @@ dependencies = [
  "anyhow",
  "bytes",
  "ner-protocol",
+ "serde",
  "tracing",
 ]
 
@@ -2132,6 +2144,7 @@ version = "0.1.0"
 dependencies = [
  "ab_glyph",
  "hex",
+ "ner-color",
  "ner-curves",
  "ner-effects",
  "ner-forensic",
@@ -2176,6 +2189,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "ner-h264-backend"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ner-encoder",
+ "ner-h264enc",
+]
+
+[[package]]
+name = "ner-h264enc"
+version = "0.1.0"
+dependencies = [
+ "ner-bitstream",
+ "rayon",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "ner-mask-intel"
 version = "0.1.0"
 dependencies = [
@@ -2197,6 +2228,7 @@ dependencies = [
  "mp4",
  "ner-decoder",
  "ner-encoder",
+ "ner-h264-backend",
  "ner-protocol",
  "serde",
  "tempfile",
@@ -2235,6 +2267,7 @@ dependencies = [
  "ab_glyph",
  "anyhow",
  "image",
+ "ner-color",
  "ner-decoder",
  "ner-effects",
  "ner-evaluation",
@@ -2568,6 +2601,7 @@ name = "octavius-clipping"
 version = "0.1.0"
 dependencies = [
  "md-5",
+ "octavius-core",
  "serde",
  "serde_json",
  "thiserror 1.0.69",
