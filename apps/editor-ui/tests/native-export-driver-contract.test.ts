@@ -119,6 +119,16 @@ test("cancel invokes octavius_export_cancel with camelCase jobId", () => {
 	assert.match(src, /jobId/);
 });
 
+test("save invokes octavius_export_save with a job id, never a path", () => {
+	const src = readFileSync(
+		new URL("../src/features/editor/download-progress-modal.tsx", import.meta.url),
+		"utf8",
+	);
+	assert.match(src, /"octavius_export_save"/);
+	assert.match(src, /jobId:\s*output\.jobId/);
+	assert.doesNotMatch(src, /"octavius_export_save"[\s\S]{0,200}output:\s*output\.path/);
+});
+
 test("progress and done subscribe on the shell export events", () => {
 	const src = readAdapterSource();
 	assert.match(src, /"octavius:\/\/export-progress"/);
@@ -132,6 +142,7 @@ test("gate sees every export wire literal in this contract file", () => {
 	for (const literal of [
 		"octavius_export_start",
 		"octavius_export_cancel",
+		"octavius_export_save",
 		"octavius://export-progress",
 		"octavius://export-done",
 	]) {
