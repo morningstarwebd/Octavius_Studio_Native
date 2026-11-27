@@ -336,6 +336,8 @@ fn automation_lane_matches_direct_stage_bitwise() {
 
     // A gain lane that ramps 0 dB -> +12 dB across the block segment under test.
     let kf = |id: &str, time: f64, value: f64| ner_protocol::snapshot::Keyframe {
+        extra: Default::default(),
+        typed_value: None,
         id: id.into(),
         time,
         value,
