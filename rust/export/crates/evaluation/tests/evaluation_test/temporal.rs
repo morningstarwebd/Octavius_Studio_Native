@@ -136,9 +136,11 @@ fn test_time_remap_drives_media_local_time_ms() {
     // Browser seekTime = (trim.from / 1000) + sourceTimeSec, and the native
     // mirror computes local_time_ms = trim.from + source_time_at(display_relative).
     let track = KeyframeTrack {
+        value_type_name: None,
         property: "timeRemap".to_string(),
         keyframes: vec![
             Keyframe {
+                typed_value: None,
                 time: 0.0,
                 value: 100.0,
                 interpolation: "linear".to_string(),
@@ -148,6 +150,7 @@ fn test_time_remap_drives_media_local_time_ms() {
                 preset_params: None,
             },
             Keyframe {
+                typed_value: None,
                 time: 2000.0,
                 value: 200.0,
                 interpolation: "linear".to_string(),
@@ -405,9 +408,11 @@ fn test_time_remap_ease_in_out() {
 
     // ease-in-out between 100% and 200%
     let track = KeyframeTrack {
+        value_type_name: None,
         property: "timeRemap".to_string(),
         keyframes: vec![
             Keyframe {
+                typed_value: None,
                 time: 0.0,
                 value: 100.0,
                 interpolation: "ease-in-out".to_string(),
@@ -417,6 +422,7 @@ fn test_time_remap_ease_in_out() {
                 preset_params: None,
             },
             Keyframe {
+                typed_value: None,
                 time: 2000.0,
                 value: 200.0,
                 interpolation: "ease-in-out".to_string(),
@@ -495,9 +501,11 @@ fn test_time_remap_hold_interpolation() {
 
     // Hold: constant 100% speed throughout
     let track = KeyframeTrack {
+        value_type_name: None,
         property: "timeRemap".to_string(),
         keyframes: vec![
             Keyframe {
+                typed_value: None,
                 time: 0.0,
                 value: 100.0,
                 interpolation: "hold".to_string(),
@@ -507,6 +515,7 @@ fn test_time_remap_hold_interpolation() {
                 preset_params: None,
             },
             Keyframe {
+                typed_value: None,
                 time: 2000.0,
                 value: 200.0,
                 interpolation: "hold".to_string(),
@@ -582,8 +591,10 @@ fn test_time_remap_single_keyframe_no_remap() {
 
     // Single keyframe ? no speed remapping (falls through to linear trim+display)
     let track = KeyframeTrack {
+        value_type_name: None,
         property: "timeRemap".to_string(),
         keyframes: vec![Keyframe {
+            typed_value: None,
             time: 0.0,
             value: 150.0,
             interpolation: "linear".to_string(),
@@ -667,9 +678,11 @@ fn test_keyframe_domain_is_display_relative_not_trim_relative() {
 
     // x: 0ms -> 0, 1000ms -> 100 (linear ramp).
     let track = KeyframeTrack {
+        value_type_name: None,
         property: "x".to_string(),
         keyframes: vec![
             Keyframe {
+                typed_value: None,
                 time: 0.0,
                 value: 0.0,
                 interpolation: "linear".to_string(),
@@ -679,6 +692,7 @@ fn test_keyframe_domain_is_display_relative_not_trim_relative() {
                 preset_params: None,
             },
             Keyframe {
+                typed_value: None,
                 time: 1000.0,
                 value: 100.0,
                 interpolation: "linear".to_string(),
