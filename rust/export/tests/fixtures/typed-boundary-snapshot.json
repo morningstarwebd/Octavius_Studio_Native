@@ -1,0 +1,72 @@
+{
+  "version": 2,
+  "evaluator_version": 1,
+  "scene_revision": 1,
+  "id": "typed-conformance",
+  "name": "Typed conformance",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "duration_ms": 2000,
+  "start_frame": 0,
+  "end_frame": 60,
+  "total_frames": 60,
+  "background": { "type": "color", "value": "#000000" },
+  "tracks": [
+    {
+      "id": "track-1",
+      "type": "video",
+      "group": "video",
+      "name": "V1",
+      "order": 0,
+      "locked": false,
+      "muted": false,
+      "hidden": false,
+      "clip_ids": ["clip-1"],
+      "solo": false
+    }
+  ],
+  "clips": [
+    {
+      "id": "clip-1",
+      "type": "video",
+      "track_id": "track-1",
+      "name": "C",
+      "display": { "from": 10000, "to": 12000 },
+      "trim": { "from": 0, "to": 2000 },
+      "transform": {
+        "x": 0, "y": 0, "scale_x": 1, "scale_y": 1, "rotate": 0,
+        "opacity": 1, "flip_x": false, "flip_y": false,
+        "anchor_x": 0.5, "anchor_y": 0.5
+      },
+      "details": {},
+      "applied_effects": [],
+      "keyframe_ids": ["n1", "n2", "b1", "b2"]
+    }
+  ],
+  "transitions": [],
+  "keyframes_by_clip": {
+    "clip-1": {
+      "x": {
+        "property": "x",
+        "default_value": 0,
+        "keyframes": [
+          { "id": "n1", "time": 0, "value": 0, "interpolation": "linear", "typedValue": { "type": "number", "data": 100 } },
+          { "id": "n2", "time": 1000, "value": 0, "interpolation": "linear", "typedValue": { "type": "number", "data": 300 } }
+        ]
+      },
+      "opacity": {
+        "property": "opacity",
+        "default_value": 0,
+        "valueTypeName": "boolean",
+        "keyframes": [
+          { "id": "b1", "time": 0, "value": 0, "interpolation": "linear", "typedValue": { "type": "bool", "data": false } },
+          { "id": "b2", "time": 1000, "value": 0, "interpolation": "linear", "typedValue": { "type": "bool", "data": true } }
+        ]
+      }
+    }
+  },
+  "fonts": [],
+  "global_grading": { "enabled": false, "params": {} },
+  "master_volume": 1
+}
