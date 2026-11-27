@@ -27,12 +27,84 @@
  * both stores resolve the drop identically.
  */
 
-import { nanoid, type Clip, type EditorCommand, type Project } from "../engine/engine-core";
-import { addClip, deleteClips, updateClipProperties } from "../engine/commands";
+import {
+	nanoid,
+	type Clip,
+	type EditorCommand,
+	type KeyframeTrack,
+	type Project,
+} from "../engine/engine-core";
+import {
+	addClip,
+	clearKeyframesForClip,
+	deleteClips,
+	setKeyframeTracks,
+	updateClipProperties,
+} from "../engine/commands";
 
 const EPSILON_MS = 0.5;
 
 type TrimRange = { from: number; to: number };
+type KeyframeBag = Record<string, KeyframeTrack>;
+
+/**
+ * Single TS mirror of Rust `partition_keyframes_around_overwrite` (A-01).
+ * Keyframe times are clip-local ms from `display.from` (ADR D-001): keys at or
+ * before `headEnd` stay put, keys at or after `tailStart` are rebased by
+ * `-tailStart`, and keys strictly inside the overwritten interval are dropped.
+ * Malformed authored data rejects the gesture instead of silently discarding it.
+ */
+function partitionKeyframeBag(
+	bag: KeyframeBag | undefined,
+	headEnd: number,
+	tailStart: number,
+): { head: KeyframeBag; tail: KeyframeBag } {
+	const head: KeyframeBag = {};
+	const tail: KeyframeBag = {};
+	if (!bag) return { head, tail };
+	for (const [property, track] of Object.entries(bag)) {
+		const keys = (track as { keyframes?: unknown })?.keyframes;
+		if (!Array.isArray(keys)) {
+			throw new Error(`Malformed keyframe track '${property}': keyframes is not an array; edit rejected`);
+		}
+		const left: KeyframeTrack["keyframes"] = [];
+		const right: KeyframeTrack["keyframes"] = [];
+		for (const key of keys as KeyframeTrack["keyframes"]) {
+			if (typeof key?.time !== "number" || !Number.isFinite(key.time)) {
+				throw new Error(`Malformed keyframe in track '${property}': time is not finite; edit rejected`);
+			}
+			if (key.time <= headEnd) left.push(key);
+			else if (key.time >= tailStart) right.push({ ...key, time: key.time - tailStart });
+		}
+		if (left.length === 0 && right.length === 0) {
+			// Preserve track metadata on both possible survivors.
+			head[property] = track;
+			tail[property] = track;
+			continue;
+		}
+		if (left.length) head[property] = { ...track, keyframes: left };
+		if (right.length) tail[property] = { ...track, keyframes: right };
+	}
+	return { head, tail };
+}
+
+/** Legacy keyframeIds projection must name only the keys this piece owns. */
+function idsOfBag(bag: KeyframeBag): string[] {
+	const ids: string[] = [];
+	for (const track of Object.values(bag)) {
+		for (const key of track.keyframes ?? []) {
+			if (typeof key?.id === "string") ids.push(key.id);
+		}
+	}
+	return ids;
+}
+
+/** Replace a clip's whole bag with the partitioned one (SET merges, so clear first). */
+function bagCommands(clipId: string, bag: KeyframeBag): EditorCommand[] {
+	const commands: EditorCommand[] = [clearKeyframesForClip(clipId)];
+	if (Object.keys(bag).length) commands.push(setKeyframeTracks(clipId, bag));
+	return commands;
+}
 
 function trimOf(clip: Clip): TrimRange {
 	return clip.trim ?? { from: 0, to: clip.display.to - clip.display.from };
@@ -123,14 +195,24 @@ export function planOverwriteCommands(
 				// new clips so the remainder stays linked as a pair.
 				const rightGroupId = nanoid();
 				for (const member of group) {
+					const { head, tail } = partitionKeyframeBag(
+						state.keyframesByClip?.[member.id],
+						laneStart - member.display.from,
+						laneEnd - member.display.from,
+					);
 					if (laneStart - member.display.from > EPSILON_MS) {
 						commands.push(trimCommand(member, { from: member.display.from, to: laneStart }));
+						commands.push(updateClipProperties(member.id, { keyframeIds: idsOfBag(head) }));
+						commands.push(...bagCommands(member.id, head));
 					} else {
 						commands.push(deleteClips([member.id]));
 					}
 					if (member.display.to - laneEnd > EPSILON_MS) {
 						const link = member.linkGroupId ? rightGroupId : undefined;
-						commands.push(addClip(tailPiece(member, laneEnd, link), member.trackId));
+						const piece = tailPiece(member, laneEnd, link);
+						piece.keyframeIds = idsOfBag(tail);
+						commands.push(addClip(piece, member.trackId));
+						commands.push(...bagCommands(piece.id, tail));
 					}
 				}
 				continue;
@@ -138,14 +220,28 @@ export function planOverwriteCommands(
 
 			if (coversHead) {
 				for (const member of group) {
+					const { head } = partitionKeyframeBag(
+						state.keyframesByClip?.[member.id],
+						laneStart - member.display.from,
+						Number.POSITIVE_INFINITY,
+					);
 					commands.push(trimCommand(member, { from: member.display.from, to: laneStart }));
+					commands.push(updateClipProperties(member.id, { keyframeIds: idsOfBag(head) }));
+					commands.push(...bagCommands(member.id, head));
 				}
 				continue;
 			}
 
 			if (coversTail) {
 				for (const member of group) {
+					const { tail } = partitionKeyframeBag(
+						state.keyframesByClip?.[member.id],
+						Number.NEGATIVE_INFINITY,
+						laneEnd - member.display.from,
+					);
 					commands.push(trimCommand(member, { from: laneEnd, to: member.display.to }));
+					commands.push(updateClipProperties(member.id, { keyframeIds: idsOfBag(tail) }));
+					commands.push(...bagCommands(member.id, tail));
 				}
 			}
 		}
