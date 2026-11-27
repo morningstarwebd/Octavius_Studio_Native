@@ -8,22 +8,7 @@ use serde::{Deserialize, Serialize};
 pub const SCHEMA_VERSION: &str = "1.0.0";
 pub const AUDIO_SAMPLE_RATE: u32 = 16_000;
 
-/// A single caption word with its timing.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Word {
-    pub word: String,
-    pub start: f64,
-    pub end: f64,
-    pub score: f64,
-    #[serde(default)]
-    pub is_power: bool,
-}
-
-impl Word {
-    pub fn new(word: impl Into<String>, start: f64, end: f64, score: f64) -> Self {
-        Self { word: word.into(), start, end, score, is_power: false }
-    }
-}
+pub use crate::word::{AlignmentMethod, Word};
 
 /// A caption segment containing timed words.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
