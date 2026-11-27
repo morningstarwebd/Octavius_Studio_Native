@@ -1,9 +1,19 @@
 //! Effect processing subsystem, WGSL shader generation, and parameter packing.
 
+pub mod coverage;
+pub mod coverage_shaders;
 pub mod params;
 pub mod shader;
 
+pub use coverage::supports_shader_kind;
+
 use super::*;
+
+/// True when the GPU executor can produce a fragment shader for the kind.
+#[must_use]
+pub fn has_shader_for(kind: &str) -> bool {
+    shader::LEGACY_SHADER_KINDS.contains(&kind) || supports_shader_kind(kind)
+}
 
 impl RenderGraphExecutor {
     /// Effect stack: runs each effect as a separate fullscreen pass.
