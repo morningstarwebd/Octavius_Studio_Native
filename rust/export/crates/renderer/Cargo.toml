@@ -10,6 +10,7 @@ ner-protocol.workspace = true
 ner-decoder.workspace = true
 ner-evaluation.workspace = true
 ner-effects.workspace = true
+ner-color.workspace = true
 ner-snapshot.workspace = true
 ner-render-graph = { path = "../render-graph" }
 ner-gpu.workspace = true
