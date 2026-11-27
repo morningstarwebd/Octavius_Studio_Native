@@ -333,8 +333,12 @@ pub fn scan_recovery_candidates(
             }
         }
 
-        // Clean stale empty session directory
-        let _ = fs::remove_dir_all(&dir);
+        // Only a genuinely empty session directory is safe to remove. A scan
+        // must never destroy recoverable bytes: unreadable metadata and a
+        // `clean_exit` flag are not evidence that the snapshot is disposable.
+        if !snapshot_path.exists() && !meta_path.exists() {
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 
     // Sort newest first
