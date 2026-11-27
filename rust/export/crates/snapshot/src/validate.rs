@@ -44,6 +44,9 @@ pub enum ValidationError {
 
     #[error("Invalid shape data in clip '{0}': {1}")]
     InvalidShape(String, String),
+
+    #[error("Non-numeric typed keyframe payload on numeric property '{0}' (clip '{1}') — refusing to coerce or zero it")]
+    NonNumericTypedPayload(String, String),
 }
 
 #[derive(Debug)]
@@ -159,6 +162,18 @@ pub fn validate_snapshot(snapshot: &ExportSnapshot) -> ValidationResult {
             // never block (forward-compat for projects authored in a newer
             // build).
             for kf in &track.keyframes {
+                // A-02: typed values are authoritative. If a typed payload is
+                // non-numeric on a numeric property, reject the publication
+                // instead of silently sampling a zero/default projection.
+                if let Some(typed) = &kf.typed_value {
+                    use ner_protocol::snapshot::TypedKeyValue as T;
+                    if !matches!(typed, T::Number(_) | T::Bool(_) | T::Choice(_)) {
+                        errors.push(ValidationError::NonNumericTypedPayload(
+                            prop_name.clone(),
+                            clip_id.clone(),
+                        ));
+                    }
+                }
                 if kf.interpolation != "preset" {
                     continue;
                 }
