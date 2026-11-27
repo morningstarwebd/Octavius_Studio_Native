@@ -4,7 +4,7 @@
 use serde::Serialize;
 
 use crate::error::{CaptionError, ErrorCode};
-use crate::types::{PipelineResult, Segment};
+use crate::types::{AlignmentMethod, PipelineResult, Segment};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CaptionLayerWord {
@@ -13,6 +13,9 @@ pub struct CaptionLayerWord {
     pub end: f64,
     pub score: f64,
     pub bold: bool,
+    /// Downstream must know whether these boundaries were measured.
+    pub alignment: AlignmentMethod,
+    pub timing_confidence: Option<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -35,6 +38,8 @@ impl From<&Segment> for CaptionLayer {
                 end: w.end,
                 score: w.score,
                 bold: w.is_power,
+                alignment: w.alignment,
+                timing_confidence: w.timing_confidence,
             }).collect(),
         }
     }
@@ -76,7 +81,10 @@ mod tests {
                 text: "Hello world".into(), start: 0.0, end: 2.0,
                 words: vec![
                     Word::new("Hello", 0.0, 1.0, 0.9),
-                    Word { word: "world".into(), start: 1.1, end: 2.0, score: 0.8, is_power: true },
+                    Word {
+                        word: "world".into(), start: 1.1, end: 2.0, score: 0.8, is_power: true,
+                        alignment: AlignmentMethod::WhisperToken, timing_confidence: Some(0.94),
+                    },
                 ],
             }],
             PipelineMetrics::default(), 2.0,
