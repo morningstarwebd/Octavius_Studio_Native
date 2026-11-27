@@ -1,5 +1,5 @@
 {
-  "source": "video-editor/src/features/editor/engine/lumetri-types.ts",
+  "source": "apps/editor-ui/src/features/editor/engine/lumetri-types/model.ts",
   "moduleCount": 7,
   "modules": [
     "mask",
@@ -10,10 +10,10 @@
     "hslSecondary",
     "vignette"
   ],
-  "inputLutOptionCount": 12,
+  "inputLutOptionCount": 10,
   "creativeLookOptionCount": 11,
   "colorSpaceOptionCount": 5,
-  "clampCount": 38,
+  "clampCount": 39,
   "defaults": {
     "mask": {
       "enabled": false,
@@ -154,7 +154,8 @@
       },
       "refine": {
         "denoise": 0,
-        "blur": 0
+        "blur": 0,
+        "feather": 2
       },
       "correction": {
         "enabled": true,
@@ -196,12 +197,12 @@
       "value": "arri-logc2-rec709"
     },
     {
-      "label": "Sony S-Log",
-      "value": "sony-slog"
+      "label": "ARRI LogC4",
+      "value": "arri-logc4"
     },
     {
-      "label": "Sony S-Log2",
-      "value": "sony-slog2"
+      "label": "Sony S-Log",
+      "value": "sony-slog"
     },
     {
       "label": "Canon C-Log",
@@ -212,70 +213,73 @@
       "value": "canon-clog3"
     },
     {
-      "label": "RED Log",
-      "value": "red-log"
-    },
-    {
-      "label": "RED Log3G",
-      "value": "red-log3g"
-    },
-    {
       "label": "Panasonic V-Log",
       "value": "panasonic-vlog"
     },
     {
-      "label": "Fuji F-Log",
-      "value": "fuji-flog"
-    },
-    {
       "label": "DJI D-Log",
       "value": "dji-dlog"
+    },
+    {
+      "label": "Apple Log",
+      "value": "apple-log"
     }
   ],
   "creativeLookOptions": [
     {
       "label": "None",
-      "value": "none"
+      "value": "none",
+      "donor": "none"
     },
     {
       "label": "Cinematic",
-      "value": "cinematic"
+      "value": "cinematic",
+      "donor": null
     },
     {
       "label": "Vintage",
-      "value": "vintage"
+      "value": "vintage",
+      "donor": null
     },
     {
       "label": "B&W",
-      "value": "bw"
+      "value": "bw",
+      "donor": "monochrome"
     },
     {
       "label": "Vibrant",
-      "value": "vibrant"
+      "value": "vibrant",
+      "donor": null
     },
     {
       "label": "Muted",
-      "value": "muted"
+      "value": "muted",
+      "donor": null
     },
     {
       "label": "Film",
-      "value": "film"
+      "value": "film",
+      "donor": "warm_film"
     },
     {
       "label": "Warm",
-      "value": "warm"
+      "value": "warm",
+      "donor": "golden_hour"
     },
     {
       "label": "Cool",
-      "value": "cool"
+      "value": "cool",
+      "donor": "cool_blue"
     },
     {
       "label": "High Contrast",
-      "value": "high-contrast"
+      "value": "high-contrast",
+      "donor": null
     },
     {
       "label": "Faded",
-      "value": "faded"
+      "value": "faded",
+      "donor": "faded_matte"
     }
   ],
   "colorSpaceOptions": [
@@ -443,6 +447,11 @@
     },
     {
       "path": "hslSecondary.refine.blur",
+      "min": 0,
+      "max": 100
+    },
+    {
+      "path": "hslSecondary.refine.feather",
       "min": 0,
       "max": 100
     },
