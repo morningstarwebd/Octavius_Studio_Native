@@ -70,21 +70,27 @@ pub(super) fn merge_track_map(
     out
 }
 
-/// Loose, legacy-tolerant track check. The frozen spec treats keyframes as
-/// time-sorted with legal duplicate timestamps; entries may lack ids. Rejects only
-/// structural garbage: non-object track, missing/typed-wrong `keyframes`, non-finite
-/// or missing `time` in an entry.
-pub(crate) fn parse_track_loose(prop: &str, val: &Value) -> Option<Vec<f64>> {
+/// Loose, legacy-tolerant track check. Legacy projects may contain duplicate
+/// timestamps and entries without ids; those are preserved verbatim and warned
+/// on, never silently deduplicated. Current writers never create duplicates:
+/// `octavius-core::keyframes::add_keyframe` replaces at the same time.
+/// Rejects only structural garbage: non-object track, missing/typed-wrong
+/// `keyframes`, non-finite or missing `time` in an entry.
+pub(crate) fn parse_track_loose(prop: &str, val: &Value) -> Option<(Vec<f64>, Vec<String>)> {
     let _ = prop;
     let obj = val.as_object()?;
     let kfs = obj.get("keyframes")?.as_array()?;
     let mut times = Vec::with_capacity(kfs.len());
+    let mut modes = Vec::new();
     for kf in kfs {
         let time = kf.get("time")?.as_f64()?;
         if !time.is_finite() { return None; }
         times.push(time);
+        if let Some(mode) = kf.get("interpolation").and_then(|v| v.as_str()) {
+            modes.push(mode.to_string());
+        }
     }
-    Some(times)
+    Some((times, modes))
 }
 
 pub(super) fn validate_track(clip_id: &str, prop: &str, val: &Value, violations: &mut Vec<Violation>) {
@@ -94,7 +100,7 @@ pub(super) fn validate_track(clip_id: &str, prop: &str, val: &Value, violations:
             format!("Clip '{}' keyframe track '{}' must be a JSON object with a 'keyframes' array of finite-time entries", clip_id, prop),
             ViolationSeverity::Error,
         )),
-        Some(mut times) => {
+        Some((mut times, modes)) => {
             times.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
             let mut i = 1;
             while i < times.len() {
@@ -107,6 +113,63 @@ pub(super) fn validate_track(clip_id: &str, prop: &str, val: &Value, violations:
                 }
                 i += 1;
             }
+            let mut reported = BTreeSet::new();
+            for mode in modes {
+                if !octavius_core::keyframes::is_known_interpolation(&mode)
+                    && reported.insert(mode.clone())
+                {
+                    violations.push(vcode(
+                        "UNKNOWN_KEYFRAME_INTERPOLATION", &format!("project.keyframes_by_clip.{}.{}", clip_id, prop),
+                        format!("Clip '{}' track '{}' carries unknown interpolation '{}'; legacy data keeps a linear fallback", clip_id, prop, mode),
+                        ViolationSeverity::Warning,
+                    ));
+                }
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn phase0_duplicate_time_is_a_warning_not_an_error() {
+        let track = serde_json::json!({
+            "property": "opacity",
+            "keyframes": [
+                { "time": 0.0, "value": 0.0 },
+                { "time": 0.0, "value": 1.0 }
+            ]
+        });
+        let mut violations = Vec::new();
+        validate_track("c1", "opacity", &track, &mut violations);
+        assert!(
+            violations.iter().any(|v| v.code == "DUPLICATE_KEYFRAME_TIME"),
+            "duplicate time must currently be reported"
+        );
+        assert!(
+            violations
+                .iter()
+                .all(|v| !matches!(v.severity, ViolationSeverity::Error)),
+            "VCS currently warns rather than blocking duplicate timestamps"
+        );
+    }
+
+    #[test]
+    fn phase1_unknown_interpolation_is_a_publication_warning() {
+        let track = serde_json::json!({
+            "property": "opacity",
+            "keyframes": [
+                { "time": 0.0, "value": 0.0, "interpolation": "mystery-mode" }
+            ]
+        });
+        let mut violations = Vec::new();
+        validate_track("c1", "opacity", &track, &mut violations);
+        let found = violations
+            .iter()
+            .find(|v| v.code == "UNKNOWN_KEYFRAME_INTERPOLATION")
+            .expect("unknown interpolation must be reported");
+        assert!(matches!(found.severity, ViolationSeverity::Warning));
     }
 }
