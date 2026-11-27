@@ -31,6 +31,9 @@ pub const PREROLL_MAX_WAIT: std::time::Duration = std::time::Duration::from_mill
 /// history is created, reopened or recorded. The UI bridge mirrors this switch
 /// so VCS calls become silent no-ops instead of surfacing errors.
 /// Set to `true` to restore normal VCS behavior.
+#[cfg(all(test, feature = "vcs-test"))]
+pub const VCS_ENABLED: bool = true;
+#[cfg(not(all(test, feature = "vcs-test")))]
 pub const VCS_ENABLED: bool = false;
 
 /// The one authoritative native project lives here.
@@ -85,6 +88,8 @@ pub struct AppState {
     pub export: Mutex<ExportQueue>,
     /// Offline clipping jobs: status, progress and cancellation tokens.
     pub clipping: Mutex<crate::commands::clipping::ClippingQueue>,
+    /// Offline caption jobs: per-job cancellation tokens (never global flags).
+    pub(crate) caption_jobs: Mutex<crate::commands::captions::CaptionJobs>,
     /// In-flight matte set transfers for export (staging id → stager +
     /// destination root). Drained by `octavius_matte_stage_finish/abort`.
     pub(crate) matte_staging:
@@ -293,6 +298,9 @@ pub browser: Mutex<browser::runtime::BrowserRuntimeManager>,
     pub playback_preroll: Mutex<Option<PlaybackPreroll>>,
     /// Active file path for the authoritative project on disk.
     pub current_project_path: Mutex<Option<PathBuf>>,
+    /// P0-7: single-use capabilities issued by native project dialogs. The
+    /// renderer presents a token; it never supplies a save/load path.
+    pub project_io_caps: Mutex<crate::state::ProjectIoCapabilities>,
     /// Native Version Control System (VCS) engine instance.
     pub vcs_engine: Mutex<Option<octavius_vcs::VcsEngine>>,
     /// Revision number when the project was last permanently saved.
@@ -371,6 +379,7 @@ impl AppState {
             frame_cache: Mutex::new(frame_cache),
             export: Mutex::new(ExportQueue::default()),
             clipping: Mutex::new(crate::commands::clipping::ClippingQueue::default()),
+            caption_jobs: Mutex::new(crate::commands::captions::CaptionJobs::default()),
             matte_staging: Mutex::new(HashMap::new()),
             perf: PerfCounters::default(),
             media: MediaProviderCache::new(
@@ -427,6 +436,7 @@ impl AppState {
             preview_render: preview_render::PreviewRenderHolder::new(),
             historical_preview: Mutex::new(None),
             current_project_path: Mutex::new(None),
+            project_io_caps: Mutex::new(crate::state::ProjectIoCapabilities::new()),
             vcs_engine: Mutex::new(None),
             saved_revision: AtomicU64::new(0),
             last_recovery_save: Mutex::new(None),

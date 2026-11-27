@@ -256,23 +256,29 @@
       "contractTest": "apps/editor-ui/tests/native-media-client-contract.test.ts",
       "wiredOn": "2026-09-20"
     },
-    "octavius_pick_project_file": {
-      "reason": "Phase 8 persistence: native save/open dialog (rfd, project filters). kind save|open; unknown kind errors loudly. Router-ready; File menu wired.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
+    "octavius_project_io_begin": {
+      "reason": "P0-7 dialog consent: Rust opens the native save/open dialog, retains the selected path and returns an opaque single-use capability token. The renderer never receives a filesystem path.",
+      "ledger": "docs/Code cleanup/P0-7-capability-design.md; IMPLEMENTATION_PROGRESS.md §13d",
       "contractTest": "apps/editor-ui/tests/native-persistence-contract.test.ts",
-      "wiredOn": "2026-09-20"
+      "wiredOn": "2026-11-27"
     },
     "octavius_project_save": {
-      "reason": "Phase 8 persistence: File Save/Save As persist the NATIVE store (the authority) via persistence_ops. Returns bytes written.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
+      "reason": "Phase 8 persistence: File Save/Save As persist the NATIVE store (the authority) via persistence_ops. P0-7: consumes a dialog capability token, never a renderer path. Returns bytes written.",
+      "ledger": "docs/Code cleanup/P0-7-capability-design.md; RUST_CONVERSION_LEDGER.md §10.5 / App. H.11",
       "contractTest": "apps/editor-ui/tests/native-persistence-contract.test.ts",
-      "wiredOn": "2026-09-20"
+      "wiredOn": "2026-11-27"
+    },
+    "octavius_project_save_current": {
+      "reason": "P0-7 repeat-save: persists to the Rust-retained path from the previous dialog-backed save/open, so no renderer path is needed and no second dialog is forced.",
+      "ledger": "docs/Code cleanup/P0-7-capability-design.md; IMPLEMENTATION_PROGRESS.md §13d",
+      "contractTest": "apps/editor-ui/tests/native-persistence-contract.test.ts",
+      "wiredOn": "2026-11-27"
     },
     "octavius_project_load": {
-      "reason": "Phase 8 persistence: File Open loads into the native store and returns the project; TS hydrates LOCALLY via LOAD_PROJECT (Rust rejects LoadProject by design).",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
+      "reason": "Phase 8 persistence: File Open loads into the native store and returns the project. P0-7: consumes a dialog capability token. TS hydrates LOCALLY via LOAD_PROJECT (Rust rejects LoadProject by design).",
+      "ledger": "docs/Code cleanup/P0-7-capability-design.md; RUST_CONVERSION_LEDGER.md §10.5 / App. H.11",
       "contractTest": "apps/editor-ui/tests/native-persistence-contract.test.ts",
-      "wiredOn": "2026-09-20"
+      "wiredOn": "2026-11-27"
     },
     "octavius_new_project": {
       "reason": "Phase 8 persistence API: reset to a fresh native project. Router-ready.",
@@ -435,6 +441,12 @@
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8; NATIVE_IMPLEMENTATION_PLAN.md N13",
       "contractTest": "apps/editor-ui/tests/native-export-driver-contract.test.ts",
       "wiredOn": "2026-09-21"
+    },
+    "octavius_export_save": {
+      "reason": "P0-7 export final-save: the renderer supplies only a job id; Rust resolves the completed artifact inside its own work root, the native dialog authorizes the destination, and promotion is a same-directory temp + atomic rename. Cancel writes nothing.",
+      "ledger": "docs/Code cleanup/P0-7-capability-design.md; IMPLEMENTATION_PROGRESS.md §13d",
+      "contractTest": "apps/editor-ui/tests/native-export-driver-contract.test.ts",
+      "wiredOn": "2026-11-27"
     },
     "octavius://export-progress": {
       "reason": "Phase 8 / N13 export progress event: the shell WorkerSink emits ExportProgress { job_id, name, progress_0_1, stage, done_frames, total_frames } as frames encode. The UI subscribes READ-ONLY to mirror percent/stage/frame counts; it never writes project state.",

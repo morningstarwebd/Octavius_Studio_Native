@@ -6,11 +6,13 @@
  * decision until native autosave-to-file is explicitly enabled).
  *
  * THE CONTRACT:
- *   - the persistence client exposes pickProjectPath/saveProject/loadProject/
- *     newProject/getProject/hydrateProject issuing the literals
- *     `octavius_pick_project_file`, `octavius_project_save`,
+ *   - the persistence client exposes beginProjectIo/saveProject/
+ *     saveCurrentProject/loadProject/newProject/getProject/hydrateProject
+ *     issuing the literals `octavius_project_io_begin`,
+ *     `octavius_project_save`, `octavius_project_save_current`,
  *     `octavius_project_load`, `octavius_new_project`, `octavius_get_project`,
- *     `octavius_project_hydrate` with camelCase args;
+ *     `octavius_project_hydrate`. P0-7: save/load carry an opaque token, never
+ *     a filesystem path;
  *   - Save persists the NATIVE store (the authority); unmirrored TS-only edits
  *     are tracked migration debt, not silently merged — see memory log;
  *   - Open hydrates the TS store LOCALLY via LOAD_PROJECT (the Rust reducer
@@ -56,35 +58,41 @@ function recordingInvoke(calls: Call[], result: unknown = null): NativeInvoke {
 	};
 }
 
-test("pickProjectPath issues the literal with the dialog kind", async () => {
+test("beginProjectIo issues the literal with the dialog operation and returns a token", async () => {
 	const calls: Call[] = [];
-	const client = createNativePersistenceClient(recordingInvoke(calls, "/v/p.octavius"));
+	const begun = { token: "opaque-token", display: "p.octavius" };
+	const client = createNativePersistenceClient(recordingInvoke(calls, begun));
 
-	assert.equal(await client.pickProjectPath("save"), "/v/p.octavius");
-	assert.deepEqual(calls, [{ command: "octavius_pick_project_file", args: { kind: "save" } }]);
+	assert.deepEqual(await client.beginProjectIo("save"), begun);
+	assert.deepEqual(calls, [{ command: "octavius_project_io_begin", args: { operation: "save" } }]);
 });
 
-test("saveProject sends camelCase path and returns bytes written", async () => {
+test("saveProject and loadProject send opaque tokens, never paths", async () => {
 	const calls: Call[] = [];
 	const client = createNativePersistenceClient(recordingInvoke(calls, { path: "/v/p", bytes: 42 }));
 
-	assert.deepEqual(await client.saveProject("/v/p"), { path: "/v/p", bytes: 42 });
-	assert.deepEqual(calls, [{ command: "octavius_project_save", args: { path: "/v/p" } }]);
+	assert.deepEqual(await client.saveProject("opaque-token"), { path: "/v/p", bytes: 42 });
+	await client.loadProject("opaque-token");
+
+	assert.deepEqual(calls, [
+		{ command: "octavius_project_save", args: { token: "opaque-token" } },
+		{ command: "octavius_project_load", args: { token: "opaque-token" } },
+	]);
 });
 
-test("loadProject/newProject/getProject issue their literals", async () => {
+test("saveCurrentProject/newProject/getProject issue their literals", async () => {
 	const calls: Call[] = [];
 	const client = createNativePersistenceClient(recordingInvoke(calls, {}));
 
-	await client.loadProject("/v/p");
+	await client.saveCurrentProject();
 	await client.newProject("Untitled");
 	await client.getProject();
 
 	assert.deepEqual(
 		calls.map((c) => c.command),
-		["octavius_project_load", "octavius_new_project", "octavius_get_project"],
+		["octavius_project_save_current", "octavius_new_project", "octavius_get_project"],
 	);
-	assert.deepEqual(calls[0].args, { path: "/v/p" });
+	assert.equal(calls[0].args, undefined);
 	assert.deepEqual(calls[1].args, { name: "Untitled" });
 	assert.equal(calls[2].args, undefined);
 });
@@ -93,9 +101,10 @@ test("off-shell every leg resolves null and issues nothing", async () => {
 	const calls: Call[] = [];
 	const client = createNativePersistenceClient(() => null);
 
-	assert.equal(await client.pickProjectPath("open"), null);
-	assert.equal(await client.saveProject("/v/p"), null);
-	assert.equal(await client.loadProject("/v/p"), null);
+	assert.equal(await client.beginProjectIo("open"), null);
+	assert.equal(await client.saveProject("opaque-token"), null);
+	assert.equal(await client.saveCurrentProject(), null);
+	assert.equal(await client.loadProject("opaque-token"), null);
 	assert.equal(await client.newProject(), null);
 	assert.equal(await client.getProject(), null);
 	assert.equal(await client.hydrateProject({ clips: {} }), null);

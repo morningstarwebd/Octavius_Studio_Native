@@ -683,7 +683,16 @@ pub(crate) async fn octavius_extract_thumbnail(
             .clone()
             .ok_or_else(|| format!("asset '{asset_id}' has no native path"))?
     };
-    let out_png = Path::new(&out_dir).join(format!("{asset_id}_{time_ms:.0}.png"));
+    let safe_dir = {
+        let state = app.state::<AppState>();
+        let base = state.assets_base.lock().clone();
+        crate::commands::path_guard::contained_existing_dir(&base, Path::new(&out_dir))?
+    };
+    let out_png = safe_dir.join(format!(
+        "{}_{:.0}.png",
+        crate::commands::path_guard::safe_stem(&asset_id),
+        time_ms
+    ));
     tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
         let state = app.state::<AppState>();
         let _slot = state.import_slot.lock();

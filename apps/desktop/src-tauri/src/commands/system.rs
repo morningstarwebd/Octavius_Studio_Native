@@ -89,10 +89,10 @@ pub(crate) fn octavius_resource_telemetry_export(
         .unwrap_or_else(|_| std::env::temp_dir())
         .join("resource-reports");
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create resource report dir: {e}"))?;
-    let name = file_name.unwrap_or_else(|| {
-        format!("resource-{}.json", ner_protocol::perf::now_ms())
+    let supplied = file_name.unwrap_or_else(|| {
+        format!("resource-{}", ner_protocol::perf::now_ms())
     });
-    let path = dir.join(name);
+    let path = dir.join(crate::commands::path_guard::safe_report_name(&supplied));
     let payload = serde_json::json!({
         "schema": "octavius.resource-telemetry/1",
         "captured_at_ms": ner_protocol::perf::now_ms(),
