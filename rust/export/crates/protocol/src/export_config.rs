@@ -83,6 +83,11 @@ pub struct VideoConfig {
     pub accel: AccelMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gpu: Option<String>,
+    /// Backend selection. `None` and `"ffmpeg"` keep the historical path;
+    /// `"native-h264"` opts into the clean-room encoder. Unknown values are
+    /// refused, never silently downgraded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -147,6 +152,8 @@ pub enum ConfigError {
     InvalidSampleRate,
     InvalidQuality,
     HdrUnsupported,
+    UnknownBackend(String),
+    NativeBackendNeedsMp4H264,
 }
 
 impl std::fmt::Display for ConfigError {
@@ -163,6 +170,10 @@ impl std::fmt::Display for ConfigError {
             Self::InvalidSampleRate => write!(f, "sample rate must be 44100 or 48000 Hz"),
             Self::InvalidQuality => write!(f, "quality must be between 0 and 100"),
             Self::HdrUnsupported => write!(f, "HDR output is not supported by this encoder"),
+            Self::UnknownBackend(b) => write!(f, "unknown video backend '{b}'"),
+            Self::NativeBackendNeedsMp4H264 => {
+                write!(f, "the native backend requires MP4 with H.264")
+            }
         }
     }
 }
@@ -217,6 +228,15 @@ impl ExportConfiguration {
         if self.processing.hdr {
             return Err(ConfigError::HdrUnsupported);
         }
+        match self.video.backend.as_deref() {
+            None | Some("ffmpeg") => {}
+            Some("native-h264") => {
+                if self.container != Container::Mp4 || self.video.codec != VideoCodec::H264 {
+                    return Err(ConfigError::NativeBackendNeedsMp4H264);
+                }
+            }
+            Some(other) => return Err(ConfigError::UnknownBackend(other.to_string())),
+        }
         Ok(())
     }
 
@@ -251,6 +271,7 @@ impl ExportConfiguration {
                 preset: None,
                 accel: AccelMode::Auto,
                 gpu: None,
+                backend: None,
             },
             audio: AudioConfig {
                 enabled: settings.audio != AudioCodec::None,
@@ -335,6 +356,19 @@ mod tests {
         let mut c = config();
         c.processing.hdr = true;
         assert_eq!(c.validate(), Err(ConfigError::HdrUnsupported));
+    }
+
+    #[test]
+    #[test]
+    fn backend_selection_is_validated_not_guessed() {
+        let mut c = config();
+        c.video.backend = Some("native-h264".into());
+        assert!(c.validate().is_ok());
+        c.video.backend = Some("magic".into());
+        assert_eq!(c.validate(), Err(ConfigError::UnknownBackend("magic".into())));
+        c.video.backend = Some("native-h264".into());
+        c.container = Container::Webm;
+        assert_eq!(c.validate(), Err(ConfigError::NativeBackendNeedsMp4H264));
     }
 
     #[test]
