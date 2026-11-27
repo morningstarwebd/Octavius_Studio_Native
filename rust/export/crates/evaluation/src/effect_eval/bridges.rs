@@ -119,6 +119,62 @@ pub fn prepare_effect_params(
         // Nested values win over legacy flat keys (old flat saves keep
         // working).
         flatten_lumetri_params(&effect.params, &mut params);
+
+        // The Input LUT is a string select; `from_browser` only sees f64.
+        // Map it through ner-color's single owning table. Unsupported legacy
+        // values keep their stable nonzero slot, whose ColorSpace is None —
+        // i.e. identity — never an approximation of another curve.
+        let nested_lut = effect
+            .params
+            .get("basicCorrection")
+            .and_then(|v| v.get("inputLut"))
+            .and_then(|v| v.as_str());
+        let wire = nested_lut.or_else(|| effect.params.get("inputLut").and_then(|v| v.as_str()));
+        if let Some(wire) = wire {
+            params.insert(
+                "__lumetri_input_lut".to_string(),
+                ner_color::builtin::input_lut_index(wire) as f64,
+            );
+        }
+
+        // Creative Look: the semantic string is the wire contract. The
+        // internal numeric selector is derived once by ner-color and is never
+        // used as an identity. Policy: absent controls keep the canonical
+        // defaults (enabled=true, intensity=100); a present but malformed
+        // control is invalid configuration and fails closed to identity.
+        let creative = effect.params.get("creative").and_then(|v| v.as_object());
+        let look_wire = creative
+            .and_then(|c| c.get("look"))
+            .and_then(|v| v.as_str())
+            .or_else(|| effect.params.get("look").and_then(|v| v.as_str()));
+        let creative_enabled = match creative.and_then(|c| c.get("enabled")) {
+            Some(v) => v.as_bool().unwrap_or(false),
+            None => true,
+        };
+        if let Some(wire) = look_wire {
+            let look_code = if creative_enabled {
+                ner_color::look::code(wire)
+            } else {
+                0
+            };
+            params.insert("__lumetri_creative_look".to_string(), look_code as f64);
+        } else if !creative_enabled {
+            params.insert("__lumetri_creative_look".to_string(), 0.0);
+        }
+        let intensity_value = creative
+            .and_then(|c| c.get("intensity"))
+            .or_else(|| effect.params.get("creativeIntensity"));
+        if let Some(value) = intensity_value {
+            // Present-but-invalid means identity (0); out-of-range numeric
+            // values are clamped to the approved 0..100 contract. Absence
+            // leaves the canonical 100 default in `from_browser`.
+            let resolved = value
+                .as_f64()
+                .filter(|v| v.is_finite())
+                .map(|v| v.clamp(0.0, 100.0))
+                .unwrap_or(0.0);
+            params.insert("__lumetri_creative_look_intensity".to_string(), resolved);
+        }
     }
 
     // Sample keyframes for effect parameters
