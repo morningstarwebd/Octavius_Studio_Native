@@ -78,4 +78,25 @@ describe("bake-helpers — isolation", () => {
     const okGroup: BakeGroup = { ...group, clipIds: ["TX1"] };
     assert.equal(validateBakeIsolation(s, okGroup), null);
   });
+
+  it("rebases keyframe times into the bake window", () => {
+    const s = snap();
+    s.keyframesByClip.TX1 = {
+      opacity: {
+        property: "opacity",
+        defaultValue: 100,
+        keyframes: [
+          { id: "k1", time: 1200, value: 0, interpolation: "linear" },
+          { id: "k2", time: 2600, value: 100, interpolation: "preset", presetId: "easeOut" },
+        ],
+      },
+    };
+    const group: BakeGroup = { id: "R-007", bakeType: "CLIP_BAKE", clipIds: ["TX1"], transitionIds: [], windowMs: [1000, 3000], handles: 0, alpha: true, reasons: [] };
+    const pruned = buildPrunedSnapshot(s, group);
+    const keys = pruned.keyframesByClip.TX1.opacity.keyframes;
+    // A-04: keyframe times are clip-local; display rebasing already shifted
+    // the domain, so the keys must keep their original local times.
+    assert.deepEqual(keys.map((k) => k.time), [1200, 2600]);
+    assert.equal(keys[1].presetId, "easeOut");
+  });
 });
