@@ -2,6 +2,22 @@
 
 use super::super::*;
 
+/// Kinds with a shader arm in this file. Single source of truth for the WGSL
+/// validation test and the public `has_shader_for` coverage query.
+pub const LEGACY_SHADER_KINDS: &[&str] = &[
+    "brightness", "contrast", "saturate", "saturation", "hue-rotate", "sepia",
+    "grayscale", "invert", "tint", "blur", "gaussian-blur", "sharpen", "color-balance",
+    "extract", "lumetri-color", "asc-cdl", "brightness-contrast", "levels", "procamp",
+    "posterize", "video-limiter", "lighting-effects", "glow", "camera-blur",
+    "directional-blur", "unsharp-mask", "reduce-interlace-flicker", "lens-distortion",
+    "magnify", "mirror", "offset", "spherize", "turbulent-displace", "twirl",
+    "wave-warp", "fi-camera-shake-fx", "fi-alpha-fx", "fi-blur-fx", "fi-vignette-fx",
+    "fi-mosaic-fx", "fi-rounded-crop-fx", "fi-stroke-fx", "fi-long-shadow-fx",
+    "fi-echo-glow-fx", "fi-edge-glow-fx", "fi-rgb-split-fx", "fi-bokeh-blur-fx",
+    "fi-focus-blur-fx", "fi-glint-fx", "fi-light-leaks-fx", "fi-volumetric-rays-fx",
+    "fi-wonder-glow-fx",
+];
+
 impl RenderGraphExecutor {
     pub(crate) fn effect_fragment_shader(effect: &EffectOp) -> Result<String> {
         let header = r"
@@ -274,8 +290,8 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
                 r"
     // ═══ Lumetri Color — full per-clip pipeline (preview order) ═══
     // Ported 1:1 from gpu-video-wrapper.tsx: temp → tint → exposure →
-    // contrast → saturation → RGB curves → hue/sat curves → creative
-    // sharpen → color wheels → tonal (blacks/shadows/highlights/whites) →
+    // contrast → saturation → RGB curves → hue/sat curves → creative look →
+    // creative sharpen → color wheels → tonal (blacks/shadows/highlights/whites) →
     // creative → HSL secondary → vignette. `lum0` is the luma captured
     // BEFORE grading; the preview uses it for the saturation mixes and all
     // tonal/tint masks.
@@ -302,7 +318,7 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
     // ── Basic: saturation (mix against pre-grading luma) ──
     rgb = vec3<f32>(lum0) + (rgb - vec3<f32>(lum0)) * params.p6;
 
-    // ── RGB curves (TRUE per-channel piecewise-linear) ──
+    // ── RGB curves (monotone cubic, adopted from ner_color) ──
     if (params.l_rgb_counts.x > 0.5) {
         rgb.r = lc_rgb_curve(params.l_rgb_pts[0], params.l_rgb_pts[1], params.l_rgb_pts[2], params.l_rgb_pts[3], params.l_rgb_counts.x, rgb.r);
         rgb.g = lc_rgb_curve(params.l_rgb_pts[0], params.l_rgb_pts[1], params.l_rgb_pts[2], params.l_rgb_pts[3], params.l_rgb_counts.x, rgb.g);
@@ -370,6 +386,12 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
             }
             rgb = clamp(lc_hsl2rgb(vec3<f32>(hue_out, sat_in, luma_h)), vec3<f32>(0.0), vec3<f32>(1.0));
         }
+    }
+
+    // ── Creative Look (after curves, before the remaining creative passes) ──
+    // Selector and intensity occupy l_hsl_d.z / l_hsl_d.w (params 70/71).
+    if (params.l_hsl_d.z > 0.5) {
+        rgb = lc_apply_look(params.l_hsl_d.z, params.l_hsl_d.w, rgb);
     }
 
     // ── Creative: sharpen (2-texel Laplacian, amount × 0.1) ──
@@ -605,7 +627,7 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
      let r = clamp(pow(max((c.r - input_black) / range, 0.0), gamma_inv) * (output_white - output_black) + output_black, 0.0, 1.0);
      let g = clamp(pow(max((c.g - input_black) / range, 0.0), gamma_inv) * (output_white - output_black) + output_black, 0.0, 1.0);
      let b = clamp(pow(max((c.b - input_black) / range, 0.0), gamma_inv) * (output_white - output_black) + output_black, 0.0, 1.0);
-     return emit_byte(vec3(r, g, b), c.a);
+     return emit_byte(clamp(vec3(r, g, b), vec3<f32>(0.0), vec3<f32>(1.0)), c.a);
  "
             }
             "procamp" => {
@@ -642,11 +664,11 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
                 r"
      let c = sample_byte(input.uv);
      let levels = max(params.p0, 2.0);
-     let step = 255.0 / (levels - 1.0);
+     let step = 1.0 / (levels - 1.0); // sample_byte is normalised 0..1, not 0..255
      let r = floor(c.r / step + 0.5) * step;
      let g = floor(c.g / step + 0.5) * step;
      let b = floor(c.b / step + 0.5) * step;
-     return emit_byte(vec3(r, g, b), c.a);
+     return emit_byte(clamp(vec3(r, g, b), vec3<f32>(0.0), vec3<f32>(1.0)), c.a);
  "
             }
             "video-limiter" => {
@@ -655,7 +677,7 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
      let max_luma = clamp(params.p0 / 100.0, 0.0, 1.09);
      let min_luma = clamp(params.p1 / 100.0, -0.07, 0.075);
      let lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-     let target_lum = clamp(lum, min_luma * 255.0, max_luma * 255.0);
+     let target_lum = clamp(lum, min_luma, max_luma); // luma is normalised 0..1
      let scale = select(1.0, target_lum / max(lum, 0.001), lum > 0.0);
      return emit_byte(clamp(c.rgb * scale, vec3(0.0), vec3(1.0)), c.a);
  "
@@ -857,7 +879,24 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
             | "fi-glint-fx"
             | "fi-light-leaks-fx"
             | "fi-volumetric-rays-fx"
-            | "fi-wonder-glow-fx" => {
+            | "fi-wonder-glow-fx"
+            // Plain aliases of the same CSS-FX kernel (Phase 1).
+            | "edge-glow"
+            | "wonder-glow"
+            | "bokeh-blur"
+            | "focus-blur"
+            | "glint"
+            | "light-leaks"
+            | "rgb-split"
+            | "volumetric-rays"
+            | "echo-glow"
+            | "camera-shake"
+            | "long-shadow"
+            | "mosaic"
+            | "stroke"
+            | "rounded-crop"
+            | "vignette"
+            | "alpha-glow" => {
                 r"
     let tex = vec2<f32>(textureDimensions(input_texture));
     var uv = input.uv;
@@ -963,9 +1002,10 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
     return emit_byte(clamp(c_rgb, vec3<f32>(0.0), vec3<f32>(1.0)), c_a);
 "
             }
-            other_kind => {
-                bail!("[GPU] Unsupported effect '{}'. Preflight bug.", other_kind)
-            }
+            other_kind => match super::coverage::extra_shader_body(other_kind) {
+                Some(body) => body,
+                None => bail!("[GPU] Unsupported effect '{}'. Preflight bug.", other_kind),
+            },
         };
 
         // Lumetri Phase B helper functions — emitted ONLY for the lumetri arm
@@ -973,6 +1013,41 @@ fn fs_effect(input: VertexOutput) -> @location(0) vec4<f32> {
         let lumetri_helpers = if effect.kind == "lumetri-color" {
             r"
 // ── Lumetri Phase B helpers (port of gpu-video-wrapper.tsx per-clip math) ──
+
+// ── Octavius-owned Creative Look helpers. Mirrors ner_color::look exactly:
+// display-encoded RGB, CSS filter order, clamp after every operation. ──
+fn lc_clamp3(c: vec3<f32>) -> vec3<f32> { return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)); }
+fn lc_brightness(k: f32, c: vec3<f32>) -> vec3<f32> { return lc_clamp3(c * k); }
+fn lc_contrast(k: f32, c: vec3<f32>) -> vec3<f32> { return lc_clamp3((c - vec3<f32>(0.5)) * k + vec3<f32>(0.5)); }
+fn lc_mat3(r0: vec3<f32>, r1: vec3<f32>, r2: vec3<f32>, c: vec3<f32>) -> vec3<f32> {
+    return lc_clamp3(vec3<f32>(dot(r0, c), dot(r1, c), dot(r2, c)));
+}
+fn lc_saturate(k: f32, c: vec3<f32>) -> vec3<f32> {
+    return lc_mat3(
+        vec3<f32>(0.213 + 0.787 * k, 0.715 - 0.715 * k, 0.072 - 0.072 * k),
+        vec3<f32>(0.213 - 0.213 * k, 0.715 + 0.285 * k, 0.072 - 0.072 * k),
+        vec3<f32>(0.213 - 0.213 * k, 0.715 - 0.715 * k, 0.072 + 0.928 * k), c);
+}
+fn lc_sepia(k: f32, c: vec3<f32>) -> vec3<f32> {
+    let identity = vec3<f32>(1.0, 0.0, 0.0);
+    return lc_mat3(
+        mix(identity, vec3<f32>(0.393, 0.769, 0.189), k),
+        mix(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.349, 0.686, 0.168), k),
+        mix(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.272, 0.534, 0.131), k), c);
+}
+fn lc_look_full(code: f32, c: vec3<f32>) -> vec3<f32> {
+    if (code < 1.5) { return lc_sepia(0.12, lc_saturate(0.85, lc_contrast(1.15, c))); }
+    if (code < 2.5) { return lc_brightness(1.05, lc_saturate(0.8, lc_contrast(0.9, lc_sepia(0.5, c)))); }
+    if (code < 3.5) { return lc_contrast(1.15, lc_saturate(1.5, c)); }
+    if (code < 4.5) { return lc_contrast(1.1, lc_saturate(0.6, c)); }
+    return lc_brightness(1.1, lc_contrast(1.4, c));
+}
+fn lc_apply_look(code: f32, intensity: f32, c: vec3<f32>) -> vec3<f32> {
+    if (code < 0.5 || intensity != intensity) { return lc_clamp3(c); }
+    let k = clamp(intensity / 100.0, 0.0, 1.0);
+    if (k <= 0.0) { return lc_clamp3(c); }
+    return lc_clamp3(c + (lc_look_full(code, c) - c) * k);
+}
 
 fn lc_hue2rgb(tIn: f32, p: f32, q: f32) -> f32 {
     var t = tIn;
@@ -1018,31 +1093,81 @@ fn lc_rgb2hsl(cIn: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(h, s, l);
 }
 
-// TRUE per-channel RGB curve: piecewise-linear through up to 8 sorted
-// control points (normalized 0..1), clamped at the ends. count 0 = identity.
-// Each vec4 holds two points: (x0, y0, x1, y1).
+// Per-channel RGB curve: monotone cubic (Fritsch–Carlson), the GPU twin of
+// ner_color::curve::curve_lut used by the CPU renderer. Up to 8 sorted
+// control points (normalized 0..1), anchored at (0,0)/(1,1).
+// Each vec4 holds two points: (x0, y0, x1, y1). count 0 = identity.
 fn lc_rgb_curve(c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, c3: vec4<f32>, count: f32, x: f32) -> f32 {
-    // Anchored at (0,0) and (1,1) — a point on the diagonal keeps the curve diagonal.
     if (count < 0.5) { return x; }
+    let n = min(i32(count), 8);
     var px = array<f32, 8>(c0.x, c0.z, c1.x, c1.z, c2.x, c2.z, c3.x, c3.z);
     var py = array<f32, 8>(c0.y, c0.w, c1.y, c1.w, c2.y, c2.w, c3.y, c3.w);
-    let n = i32(count);
     var ex = array<f32, 10>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     var ey = array<f32, 10>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    ex[0]=0.0; ey[0]=0.0;
-    for (var k: i32 = 0; k < 8; k++) { if (k < n) { ex[k+1]=px[k]; ey[k+1]=py[k]; } }
-    ex[n+1]=1.0; ey[n+1]=1.0;
-    let m = n + 2;
-    let xc = clamp(x, 0.0, 1.0);
-    for (var i: i32 = 0; i < 9; i++) {
-        if (i >= m - 1) { break; }
-        if (xc >= ex[i] && xc <= ex[i+1]) {
-            let dx = ex[i+1] - ex[i];
-            var t = select(0.0, (xc - ex[i]) / dx, dx > 1e-6);
-            return mix(ey[i], ey[i+1], t);
+    // Same canonicalization as the CPU `rgb_curve_lut`: drop endpoint
+    // duplicates and near-duplicate x so both backends use identical points.
+    var last_x: f32 = 0.0;
+    var slot: i32 = 1;
+    for (var k: i32 = 0; k < 8; k++) {
+        if (k >= n) { break; }
+        let x = px[k];
+        if (x <= 1e-6 || x >= 1.0 - 1e-6 || abs(x - last_x) < 1e-6) { continue; }
+        ex[slot] = x;
+        ey[slot] = py[k];
+        last_x = x;
+        slot = slot + 1;
+    }
+    let m = slot + 1;
+    ex[m-1] = 1.0;
+    ey[m-1] = 1.0;
+
+    // Secant slopes between adjacent anchors and control points.
+    var d = array<f32, 9>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    for (var i: i32 = 0; i < m - 1; i++) {
+        let dx = max(ex[i+1] - ex[i], 1e-6);
+        d[i] = (ey[i+1] - ey[i]) / dx;
+    }
+
+    // Fritsch–Carlson tangents: zero at sign changes, limited so the cubic
+    // cannot overshoot its control points.
+    var t = array<f32, 10>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    t[0] = d[0];
+    t[m-1] = d[m-2];
+    for (var i: i32 = 1; i < m - 1; i++) {
+        if (d[i-1] * d[i] <= 0.0) { t[i] = 0.0; } else { t[i] = (d[i-1] + d[i]) * 0.5; }
+    }
+    for (var i: i32 = 0; i < m - 1; i++) {
+        if (abs(d[i]) < 1e-9) {
+            t[i] = 0.0;
+            t[i+1] = 0.0;
+            continue;
+        }
+        let a = t[i] / d[i];
+        let b = t[i+1] / d[i];
+        let h = a*a + b*b;
+        if (h > 9.0) {
+            let k = 3.0 / sqrt(h);
+            t[i] = k * a * d[i];
+            t[i+1] = k * b * d[i];
         }
     }
-    return clamp(x, 0.0, 1.0);
+
+    let xc = clamp(x, 0.0, 1.0);
+    if (xc <= ex[0]) { return ey[0]; }
+    if (xc >= ex[m-1]) { return ey[m-1]; }
+    var seg: i32 = 0;
+    for (var i: i32 = 0; i < m - 1; i++) {
+        if (ex[i] <= xc && xc <= ex[i+1]) { seg = i; break; }
+    }
+    let hh = ex[seg+1] - ex[seg];
+    let u = (xc - ex[seg]) / max(hh, 1e-6);
+    let u2 = u * u;
+    let u3 = u2 * u;
+    let h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
+    let h10 = u3 - 2.0 * u2 + u;
+    let h01 = -2.0 * u3 + 3.0 * u2;
+    let h11 = u3 - u2;
+    return h00 * ey[seg] + h10 * hh * t[seg] + h01 * ey[seg+1] + h11 * hh * t[seg+1];
 }
 
 // Hue/sat curve: linear (non-circular) interpolation — port of the preview's
