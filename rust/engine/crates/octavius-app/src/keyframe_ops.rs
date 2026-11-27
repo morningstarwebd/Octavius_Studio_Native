@@ -173,7 +173,7 @@ pub fn move_keyframe_in_track(
 ) -> bool {
     // Read the current track projection, mutate, dispatch.
     let proj = read_track(store, clip_id, property);
-    let new_kf = Keyframe {
+    let mut new_kf = Keyframe {
         id: nanoid_like(time_ms),
         time: new_time_ms,
         value: json!(new_value),
@@ -187,6 +187,9 @@ pub fn move_keyframe_in_track(
     };
     let mut keys = proj.keyframes.clone();
     let inserted = if let Some(idx) = keys.iter().position(|k| (k.time - time_ms).abs() < 1e-9) {
+        // Invariant: moving an existing keyframe must never change its id.
+        // Only a genuinely new key gets an id derived from its time.
+        new_kf.id = keys[idx].id.clone();
         keys[idx] = new_kf;
         true
     } else {
@@ -378,5 +381,44 @@ mod tests {
         let stored = read_track(&s, "c1", "opacity").keyframes[0].time;
         assert_ne!(2500.0, stored, "timeline ms must NOT be stored verbatim");
         assert_eq!(500.0, stored);
+    }
+
+    #[test]
+    fn phase1_move_helper_preserves_existing_id() {
+        let mut s = store_with_clip();
+        let applied = s.dispatch(octavius_core::commands::EditorCommand::KeyframeAdd {
+            clipId: "c1".into(),
+            property: "opacity".into(),
+            timeMs: 0.0,
+            value: serde_json::json!(0.0),
+            interpolation: Some("linear".into()),
+            keyframeId: Some("agent-generated-id".into()),
+        });
+        assert!(applied, "KeyframeAdd with explicit id should be accepted");
+        let before = read_track(&s, "c1", "opacity").keyframes[0].clone();
+        assert_eq!(before.id, "agent-generated-id");
+        assert!(move_keyframe_in_track(
+            &mut s, "c1", "opacity", 0.0, 500.0, 1.0, "linear"
+        ));
+        let after = read_track(&s, "c1", "opacity").keyframes[0].clone();
+        assert_eq!(before.id, after.id, "moving a keyframe must never change its id");
+        assert_eq!(500.0, after.time);
+    }
+
+    #[test]
+    fn phase0_shipping_keymove_preserves_keyframe_id() {
+        let mut s = store_with_clip();
+        assert!(add_builtin_keyframe(&mut s, "c1", "opacity", 0.0, 0.0, "linear"));
+        let before = read_track(&s, "c1", "opacity").keyframes[0].id.clone();
+        let applied = s.dispatch(octavius_core::commands::EditorCommand::KeyframeMove {
+            clipId: "c1".into(),
+            property: "opacity".into(),
+            keyframeId: before.clone(),
+            timeMs: 500.0,
+        });
+        assert!(applied, "shipping KeyframeMove should be accepted");
+        let moved = read_track(&s, "c1", "opacity").keyframes[0].clone();
+        assert_eq!(before, moved.id, "shipping KeyframeMove must keep identity");
+        assert_eq!(500.0, moved.time);
     }
 }

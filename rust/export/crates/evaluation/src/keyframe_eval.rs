@@ -20,7 +20,7 @@
 /// cheap enough to call once per property per frame in the playback hot path.
 /// Handles `preset_id`/`preset_params`, custom bezier handles, and per-segment
 /// `outgoing_interpolation`.
-pub fn sample_track(track: &ner_snapshot::KeyframeTrack, time_ms: f64) -> f64 {
+fn sample_scalar_track(track: &ner_snapshot::KeyframeTrack, time_ms: f64) -> f64 {
     let kfs = &track.keyframes;
     if kfs.is_empty() {
         return track.default_value;
@@ -41,6 +41,42 @@ pub fn sample_track(track: &ner_snapshot::KeyframeTrack, time_ms: f64) -> f64 {
     let u = (time_ms - a.time) / span;
     let y = segment_progress_snapshot(a, b, u);
     a.value + (b.value - a.value) * y
+}
+
+/// Production sampler (ADR D-003 / A-02). When any key carries a typed payload
+/// it is authoritative: the same `sample_typed_track` resolver is used and the
+/// typed result is projected to the numeric domain the render/audio stages
+/// expect. Legacy scalar tracks keep the exact previous scalar path.
+pub fn sample_track_checked(
+    track: &ner_snapshot::KeyframeTrack,
+    time_ms: f64,
+) -> Result<f64, TypedSampleError> {
+    if !track.keyframes.iter().any(|k| k.typed_value.is_some()) {
+        return Ok(sample_scalar_track(track, time_ms));
+    }
+    match sample_typed_track(track, time_ms)? {
+        Typed::Number(v) => Ok(v),
+        Typed::Bool(b) => Ok(if b { 1.0 } else { 0.0 }),
+        Typed::Choice(c) => Ok(c as f64),
+        other => Err(TypedSampleError::NonNumericDomain(other)),
+    }
+}
+
+/// Backward-compatible entry point used by every production property path.
+/// An unsupported typed domain is a data error; validation rejects such a
+/// snapshot before evaluation, so this branch logs loudly and never fabricates
+/// a plausible numeric value.
+pub fn sample_track(track: &ner_snapshot::KeyframeTrack, time_ms: f64) -> f64 {
+    match sample_track_checked(track, time_ms) {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::error!(
+                property = %track.property,
+                "typed keyframe evaluation rejected: {error}"
+            );
+            track.default_value
+        }
+    }
 }
 
 /// Evaluate the easing curve for segment `a`→`b` at `u ∈ [0,1]`, honoring the
@@ -65,6 +101,149 @@ fn segment_progress_snapshot(a: &ner_snapshot::Keyframe, b: &ner_snapshot::Keyfr
         preset_params: b.preset_params.clone(),
     };
     ner_curves::segment_progress(&kf_a, &kf_b, u)
+}
+
+// ─── Typed value sampling (ADR D-003) ────────────────────────────────────────
+//
+// `sample_track` above is the scalar-only entry point and remains unchanged
+// for numeric properties. Typed properties (color, vector, bool, choice,
+// text, curve, path) MUST use `sample_typed_track`: it applies the SAME easing
+// authority (`segment_progress_snapshot`) component-wise and holds discrete
+// domains. Unsupported or mismatched payloads are an explicit error — never
+// zero, never an empty object, never a default interpolation.
+
+use ner_snapshot::TypedKeyValue as Typed;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TypedSampleError {
+    /// A track has no typed value and no numeric domain default to fall back to.
+    NoTypedDefault(String),
+    /// The two keys cannot be interpolated together without inventing data.
+    IncompatiblePayloads,
+    /// A structured payload this evaluator does not understand was preserved;
+    /// it is returned to the caller rather than silently coerced.
+    Unsupported(Typed),
+    /// A non-numeric typed domain reached a numeric property. Validation
+    /// rejects this before evaluation; here it is an explicit invariant break.
+    NonNumericDomain(Typed),
+}
+
+impl std::fmt::Display for TypedSampleError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoTypedDefault(property) => {
+                write!(f, "typed track '{property}' has no keys and no typed default")
+            }
+            Self::IncompatiblePayloads => {
+                write!(f, "incompatible typed keyframe payloads in one segment")
+            }
+            Self::Unsupported(value) => write!(f, "unsupported typed keyframe payload: {value:?}"),
+            Self::NonNumericDomain(value) => {
+                write!(f, "non-numeric typed payload on a numeric property: {value:?}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for TypedSampleError {}
+
+fn typed_or_legacy(key: &ner_snapshot::Keyframe) -> Typed {
+    key.typed_value.clone().unwrap_or(Typed::Number(key.value))
+}
+
+fn lerp_typed(a: &Typed, b: &Typed, progress: f64) -> Result<Typed, TypedSampleError> {
+    let mix = |x: f64, y: f64| x + (y - x) * progress;
+    Ok(match (a, b) {
+        (Typed::Number(x), Typed::Number(y)) => Typed::Number(mix(*x, *y)),
+        (Typed::Vec2(x), Typed::Vec2(y)) => Typed::Vec2([
+            mix(x[0], y[0]),
+            mix(x[1], y[1]),
+        ]),
+        (Typed::Vec3(x), Typed::Vec3(y)) => Typed::Vec3([
+            mix(x[0], y[0]),
+            mix(x[1], y[1]),
+            mix(x[2], y[2]),
+        ]),
+        (Typed::Color(x), Typed::Color(y)) => Typed::Color([
+            mix(x[0], y[0]),
+            mix(x[1], y[1]),
+            mix(x[2], y[2]),
+            mix(x[3], y[3]),
+        ]),
+        (Typed::Curve(x), Typed::Curve(y)) if x.len() == y.len() => Typed::Curve(
+            x.iter()
+                .zip(y.iter())
+                .map(|(p, q)| [mix(p[0], q[0]), mix(p[1], q[1])])
+                .collect(),
+        ),
+        (Typed::Path(x), Typed::Path(y)) if x.len() == y.len() => {
+            let mut points = Vec::with_capacity(x.len());
+            for (p, q) in x.iter().zip(y.iter()) {
+                points.push(ner_snapshot::TypedPathPoint {
+                    x: mix(p.x, q.x),
+                    y: mix(p.y, q.y),
+                    in_handle: if p.in_handle.is_some() && q.in_handle.is_some() {
+                        let (pi, qi) = (p.in_handle.unwrap(), q.in_handle.unwrap());
+                        Some([mix(pi[0], qi[0]), mix(pi[1], qi[1])])
+                    } else {
+                        None
+                    },
+                    out_handle: if p.out_handle.is_some() && q.out_handle.is_some() {
+                        let (po, qo) = (p.out_handle.unwrap(), q.out_handle.unwrap());
+                        Some([mix(po[0], qo[0]), mix(po[1], qo[1])])
+                    } else {
+                        None
+                    },
+                });
+            }
+            Typed::Path(points)
+        }
+        // Discrete domains hold. Unknown is preserved, never interpreted.
+        (Typed::Bool(_), Typed::Bool(_))
+        | (Typed::Choice(_), Typed::Choice(_))
+        | (Typed::Text(_), Typed::Text(_)) => a.clone(),
+        (Typed::Unknown(value), _) => {
+            return Err(TypedSampleError::Unsupported(Typed::Unknown(value.clone())))
+        }
+        (_, Typed::Unknown(value)) => {
+            return Err(TypedSampleError::Unsupported(Typed::Unknown(value.clone())))
+        }
+        _ => return Err(TypedSampleError::IncompatiblePayloads),
+    })
+}
+
+/// Sample a typed keyframe track at clip-local `time_ms` (ADR D-001).
+///
+/// Old scalar payloads remain readable through `typed_or_legacy`; new typed
+/// payloads are authoritative. Easing progress comes from the single
+/// `ner_curves` authority, so Rust and WASM numeric behavior stays identical.
+pub fn sample_typed_track(
+    track: &ner_snapshot::KeyframeTrack,
+    time_ms: f64,
+) -> Result<Typed, TypedSampleError> {
+    let kfs = &track.keyframes;
+    if kfs.is_empty() {
+        return match track.value_type_name.as_deref() {
+            Some("number") | None => Ok(Typed::Number(track.default_value)),
+            Some(domain) => Err(TypedSampleError::NoTypedDefault(domain.to_string())),
+        };
+    }
+    if time_ms <= kfs[0].time {
+        return Ok(typed_or_legacy(&kfs[0]));
+    }
+    if time_ms >= kfs[kfs.len() - 1].time {
+        return Ok(typed_or_legacy(kfs.last().unwrap()));
+    }
+    let idx = kfs.partition_point(|k| k.time <= time_ms);
+    let a = &kfs[idx - 1];
+    let b = &kfs[idx];
+    let span = b.time - a.time;
+    if span <= 0.0 {
+        return Ok(typed_or_legacy(b));
+    }
+    let u = (time_ms - a.time) / span;
+    let progress = segment_progress_snapshot(a, b, u);
+    lerp_typed(&typed_or_legacy(a), &typed_or_legacy(b), progress)
 }
 
 pub fn interpolate_keyframes(
@@ -486,10 +665,12 @@ mod tests {
     /// Two keyframes, same endpoints, with a preset on the outgoing segment.
     fn preset_track(preset_id: &str) -> ner_snapshot::KeyframeTrack {
         ner_snapshot::KeyframeTrack {
+            value_type_name: None,
             property: "effect.e1.amount".to_string(),
             default_value: 0.0,
             keyframes: vec![
                 ner_snapshot::Keyframe {
+                    typed_value: None,
                     time: 0.0,
                     value: 0.0,
                     interpolation: "preset".to_string(),
@@ -499,6 +680,7 @@ mod tests {
                     preset_params: None,
                 },
                 ner_snapshot::Keyframe {
+                    typed_value: None,
                     time: 1000.0,
                     value: 100.0,
                     interpolation: "preset".to_string(),
@@ -543,6 +725,47 @@ mod tests {
     }
 
     #[test]
+    fn phase0_legacy_tuple_uses_next_key_interpolation() {
+        let tuples = vec![
+            kf(0.0, 0.0, "linear"),
+            kf(500.0, 50.0, "hold"),
+            kf(1000.0, 100.0, "linear"),
+        ];
+        let legacy = interpolate_keyframes(&tuples, 0.0, 250.0);
+        assert_eq!(legacy, 0.0, "legacy segment uses the NEXT key's hold");
+
+        let mk = |time: f64, value: f64, interp: &str| ner_snapshot::Keyframe {
+            typed_value: None,
+            time,
+            value,
+            interpolation: interp.to_string(),
+            out_handle: None,
+            in_handle: None,
+            preset_id: None,
+            preset_params: None,
+        };
+        let track = ner_snapshot::KeyframeTrack {
+            value_type_name: None,
+            property: "opacity".into(),
+            keyframes: vec![
+                mk(0.0, 0.0, "linear"),
+                mk(500.0, 50.0, "hold"),
+                mk(1000.0, 100.0, "linear"),
+            ],
+            default_value: 0.0,
+        };
+        let structured = sample_track(&track, 250.0);
+        assert!(
+            (structured - 25.0).abs() < 1e-9,
+            "structured path uses outgoing interpolation of the left key; got {structured}"
+        );
+        assert!(
+            (structured - legacy).abs() > 1e-6,
+            "documented divergence between legacy and authoritative sampling"
+        );
+    }
+
+    #[test]
     fn sample_track_endpoints_and_clamp_match_the_tuple_api() {
         // Contract preservation: outside the authored range both samplers hold
         // the nearest authored value; inside it they agree at the endpoints.
@@ -566,10 +789,12 @@ mod tests {
         // the preset-aware sampler did not CHANGE the value for a segment that
         // carries no preset, which 1e-5 establishes with margin.
         let linear = ner_snapshot::KeyframeTrack {
+            value_type_name: None,
             property: "effect.e1.amount".to_string(),
             default_value: 0.0,
             keyframes: vec![
                 ner_snapshot::Keyframe {
+                    typed_value: None,
                     time: 0.0,
                     value: 0.0,
                     interpolation: "ease-in-out".to_string(),
@@ -579,6 +804,7 @@ mod tests {
                     preset_params: None,
                 },
                 ner_snapshot::Keyframe {
+                    typed_value: None,
                     time: 1000.0,
                     value: 100.0,
                     interpolation: "ease-in-out".to_string(),
@@ -607,10 +833,12 @@ mod tests {
     fn sample_track_degenerate_segment_does_not_divide_by_zero() {
         // Two keyframes at the same time: must not produce NaN/inf.
         let track = ner_snapshot::KeyframeTrack {
+            value_type_name: None,
             property: "x".to_string(),
             default_value: 0.0,
             keyframes: vec![
                 ner_snapshot::Keyframe {
+                    typed_value: None,
                     time: 0.0,
                     value: 10.0,
                     interpolation: "linear".to_string(),
@@ -620,6 +848,7 @@ mod tests {
                     preset_params: None,
                 },
                 ner_snapshot::Keyframe {
+                    typed_value: None,
                     time: 0.0,
                     value: 20.0,
                     interpolation: "linear".to_string(),
@@ -629,6 +858,7 @@ mod tests {
                     preset_params: None,
                 },
                 ner_snapshot::Keyframe {
+                    typed_value: None,
                     time: 1000.0,
                     value: 30.0,
                     interpolation: "linear".to_string(),
@@ -817,10 +1047,12 @@ mod tests {
             let mut params = std::collections::HashMap::new();
             params.insert("amount".to_string(), amount);
             ner_snapshot::KeyframeTrack {
+                value_type_name: None,
                 property: "effect.e1.amount".to_string(),
                 default_value: 0.0,
                 keyframes: vec![
                     ner_snapshot::Keyframe {
+                        typed_value: None,
                         time: 0.0,
                         value: 0.0,
                         interpolation: "preset".to_string(),
@@ -830,6 +1062,7 @@ mod tests {
                         preset_params: Some(params),
                     },
                     ner_snapshot::Keyframe {
+                        typed_value: None,
                         time: 1000.0,
                         value: 100.0,
                         interpolation: "preset".to_string(),
@@ -872,10 +1105,12 @@ mod tests {
             let mut params = std::collections::HashMap::new();
             params.insert(key.to_string(), 3.0);
             ner_snapshot::KeyframeTrack {
+                value_type_name: None,
                 property: "effect.e1.amount".to_string(),
                 default_value: 0.0,
                 keyframes: vec![
                     ner_snapshot::Keyframe {
+                        typed_value: None,
                         time: 0.0,
                         value: 0.0,
                         interpolation: "preset".to_string(),
@@ -885,6 +1120,7 @@ mod tests {
                         preset_params: Some(params),
                     },
                     ner_snapshot::Keyframe {
+                        typed_value: None,
                         time: 1000.0,
                         value: 100.0,
                         interpolation: "preset".to_string(),
