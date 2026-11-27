@@ -80,6 +80,7 @@ export function SceneInteractions({
 	const engineSelection = useEngineSelector((p) => p.ui?.selection ?? []);
 	const engineClips = useEngineSelector(selectAllClips);
 	const activeTool = useEngineSelector((s) => s.ui?.activeTool ?? "select");
+	const snapToGuides = useEngineSelector((s) => !!s.ui?.guides?.snapToGuides);
 
 	// Build clips map for lookups (replaces legacy trackItemsMap)
 	const clipsMap = useMemo(() => {
@@ -761,7 +762,7 @@ export function SceneInteractions({
 			target={isMaskDragging || activeTool === "hand" ? [] : selectionInfo.targets}
 			zoom={1 / zoom}
 			className="designcombo-scene-moveable"
-			snappable={shiftHeld}
+			snappable={shiftHeld || snapToGuides}
 			elementGuidelines={elementGuidelines}
 			elementSnapDirections={snapDirectionsEdgeOnly}
 			snapDirections={snapDirectionsEdgeOnly}
