@@ -7,6 +7,7 @@
  */
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { useTimelineSnap } from "../menu-adoption/timeline-snap";
 import PreviewRenderBar from "./preview-render-bar";
 import Ruler from "./ruler";
 import Playhead from "./playhead";
@@ -110,7 +111,7 @@ const Timeline: React.FC<TimelineProps> = ({ audioOnly = false }) => {
   // audio-editor-store.snapEnabled, which both the range-select gesture and
   // clip dragging read. Video mode keeps its own local snap flag.
   const audioSnapEnabled = useAudioEditorSnapEnabled();
-  const [localSnapEnabled, setLocalSnapEnabled] = useState(true);
+  const [localSnapEnabled, setLocalSnapEnabled] = useTimelineSnap();
   const snapEnabled = audioOnly ? audioSnapEnabled : localSnapEnabled;
   const setSnapEnabled = audioOnly
     ? (v: boolean | ((prev: boolean) => boolean)) =>
