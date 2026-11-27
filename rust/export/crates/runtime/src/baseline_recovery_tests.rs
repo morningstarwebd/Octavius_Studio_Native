@@ -1,8 +1,8 @@
-//! Phase 0 baseline: a real timeline must become a real, inspectable media file.
+﻿//! Phase 0 baseline: a real timeline must become a real, inspectable media file.
 //!
 //! This is not a muxer-only test. It runs the canonical `run_export_job`
-//! pipeline — preflight, provider map, audio mix, per-frame render, encode,
-//! mux, ffprobe validation and atomic promotion — over a timeline that has
+//! pipeline â€” preflight, provider map, audio mix, per-frame render, encode,
+//! mux, ffprobe validation and atomic promotion â€” over a timeline that has
 //! picture, sound and a caption. The assertion is on the FILE on disk, probed
 //! independently with ffprobe, not on a returned `Ok`.
 //!
@@ -16,26 +16,28 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use ner_decoder::FrameProvider;
+use ner_decoder::{FrameProvider, VideoProvider};
+use ner_evaluation::{CancellationToken as EvalCancellation, EvaluationEngine, FrameContext};
+use ner_renderer::{Backend, RenderPipeline};
 use ner_protocol::export_config::ExportConfiguration;
 use ner_protocol::messages::{
     AudioCodec, ColorRange, Container, ExportSettings, Quality, VideoCodec,
 };
 use ner_protocol::snapshot::{
-    ExportClip, ExportSnapshot, ExportTrack, ExportTransition, TimeRange, Transform,
+    Effect, ExportClip, ExportSnapshot, ExportTrack, ExportTransition, TimeRange, Transform,
     SNAPSHOT_VERSION,
 };
 use ner_snapshot::ProjectState;
 use tokio_util::sync::CancellationToken;
 
-use crate::{run_export_job, EventSink, PipelineInput, RecordingSink};
+use crate::{run_export_job, EventSink, ExportError, PipelineInput, RecordingSink};
 
-const W: u32 = 320;
-const H: u32 = 180;
+pub(crate) const W: u32 = 320;
+pub(crate) const H: u32 = 180;
 const FPS: u32 = 30;
 const FRAMES: u32 = 30;
 
-fn ffmpeg() -> PathBuf {
+pub(crate) fn ffmpeg() -> PathBuf {
     ner_decoder::find_ffmpeg()
         .expect("ffmpeg is required for the baseline export gate")
         .into()
@@ -57,7 +59,7 @@ fn run(_dir: &Path, args: &[&str]) {
     assert!(status.success(), "ffmpeg fixture generation failed: {args:?}");
 }
 
-fn fixtures(dir: &Path) -> (PathBuf, PathBuf) {
+pub(crate) fn fixtures(dir: &Path) -> (PathBuf, PathBuf) {
     let video = dir.join("baseline-video.mp4");
     let audio = dir.join("baseline-audio.wav");
     run(
@@ -129,7 +131,7 @@ fn clip(id: &str, kind: &str, track: &str, details: HashMap<String, serde_json::
     }
 }
 
-fn src_clip(id: &str, kind: &str, track: &str, src: &Path) -> ExportClip {
+pub(crate) fn src_clip(id: &str, kind: &str, track: &str, src: &Path) -> ExportClip {
     let mut details = HashMap::new();
     details.insert(
         "src".into(),
@@ -172,7 +174,7 @@ fn tracks() -> Vec<ExportTrack> {
     }]
 }
 
-fn snapshot(clips: Vec<ExportClip>) -> ExportSnapshot {
+pub(crate) fn snapshot(clips: Vec<ExportClip>) -> ExportSnapshot {
     ExportSnapshot {
         version: SNAPSHOT_VERSION,
         evaluator_version: 2,
@@ -197,7 +199,7 @@ fn snapshot(clips: Vec<ExportClip>) -> ExportSnapshot {
     }
 }
 
-fn probe(path: &Path) -> String {
+pub(crate) fn probe(path: &Path) -> String {
     let out = Command::new(ffprobe())
         .args([
             "-v",
@@ -227,11 +229,11 @@ async fn export(dir: &Path, clips: Vec<ExportClip>, name: &str) -> PathBuf {
     export_snapshot(dir, snapshot(clips), name).await
 }
 
-async fn export_snapshot(dir: &Path, snap: ExportSnapshot, name: &str) -> PathBuf {
+pub(crate) async fn export_snapshot(dir: &Path, snap: ExportSnapshot, name: &str) -> PathBuf {
     export_with_config(dir, snap, name, None).await
 }
 
-async fn export_with_config(
+pub(crate) async fn export_with_config(
     dir: &Path,
     snap: ExportSnapshot,
     name: &str,
@@ -368,13 +370,14 @@ async fn phase5_canonical_config_reaches_the_encoded_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+
 fn channel_mean(rgba: &[u8], channel: usize) -> f64 {
     rgba.iter().skip(channel).step_by(4).map(|v| u32::from(*v)).sum::<u32>() as f64
         / rgba.len().div_ceil(4) as f64
 }
 
 /// A transition between two real picture clips must survive the whole export
-/// and be visible in the decoded file — not just in an unrendered snapshot.
+/// and be visible in the decoded file â€” not just in an unrendered snapshot.
 #[tokio::test]
 async fn phase0_transition_between_two_clips_reaches_the_exported_file() {
     let dir = std::env::temp_dir().join("octavius-phase0-transition");
@@ -449,4 +452,184 @@ async fn phase0_transition_between_two_clips_reaches_the_exported_file() {
     );
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Application-level colour smoke test: a real snapshot with a recognized
+/// Input LUT and a Lumetri RGB curve goes through the canonical export job,
+/// and the decoded first frame is compared against the live preview frame.
+#[tokio::test]
+async fn color_lut_and_curve_export_matches_preview_and_forces_cpu() {
+    let dir = tempfile::tempdir().unwrap();
+    let (video, _audio) = fixtures(dir.path());
+    let mut clip = src_clip("video", "video", "v1", &video);
+    clip.applied_effects.push(Effect {
+        id: "color-fx".into(),
+        kind: "lumetri-color".into(),
+        params: serde_json::from_value(serde_json::json!({
+            "basicCorrection": { "inputLut": "sony-slog" },
+            "curves": { "rgbCurves": {
+                "master": { "points": [ { "x": 64, "y": 40 }, { "x": 192, "y": 220 } ] }
+            } }
+        })).unwrap(),
+        enabled: true,
+    });
+    let snap = snapshot(vec![clip]);
+
+    // Normal export workflow (preflight → render → encode → mux → promote).
+    let out = export_snapshot(dir.path(), snap.clone(), "color-lut-export.mp4").await;
+    let bytes = std::fs::metadata(&out).unwrap().len();
+    eprintln!("[COLOR-E2E] exported {} bytes -> {}", bytes, out.display());
+    assert!(bytes > 1024, "export must produce a real file");
+
+    // Decode frame 0 from the exported file.
+    let png = dir.path().join("exported-frame-0.png");
+    let status = Command::new(ffmpeg())
+        .args(["-y", "-i", out.to_string_lossy().as_ref(), "-frames:v", "1", png.to_string_lossy().as_ref()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "decoding the exported frame failed");
+
+    // Render the same frame through the live preview entry point.
+    let project = ProjectState::from_snapshot(snap.clone()).unwrap();
+    let eval = EvaluationEngine::new();
+    let ctx = FrameContext {
+        frame_index: 0,
+        time_ms: 0.0,
+        fps: snap.fps,
+        width: W,
+        height: H,
+        cancellation: EvalCancellation::new(),
+        measurer: None,
+    };
+    let evaluated = eval.evaluate(&project, &ctx);
+    let mut pipeline = RenderPipeline::with_backend_blocking(W, H, Some(Backend::Gpu));
+    // Preview needs the same decoded source the export pipeline uses;
+    // otherwise it correctly renders only the transparent background.
+    let source = VideoProvider::open_blocking(&video).unwrap();
+    let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+    providers.insert(video.to_string_lossy().into_owned(), Arc::new(source));
+    let preview = pipeline.render_frame(&evaluated, &providers).unwrap().rgba;
+    // The active Input LUT must force the CPU compositor even when GPU was requested.
+    assert_eq!(pipeline.last_backend(), Backend::Cpu, "Input LUT must route preview to CPU");
+
+    let exported = image::open(&png).unwrap().to_rgba8();
+    assert_eq!(preview.len(), exported.len());
+    let mut sum = 0.0f64;
+    for i in 0..preview.len() / 4 {
+        for c in 0..3 {
+            let d = (preview[i * 4 + c] as i32 - exported.as_raw()[i * 4 + c] as i32).abs();
+            sum += d as f64;
+        }
+    }
+    let mean = sum / ((preview.len() / 4) as f64 * 3.0);
+    let samples: Vec<(u8, u8)> = (0..6)
+        .map(|i| {
+            let p = i * 3559 + 17;
+            (preview[p * 4], exported.as_raw()[p * 4])
+        })
+        .collect();
+    eprintln!("[COLOR-E2E] mean preview-vs-export byte difference: {:.3} samples={:?}", mean, samples);
+    assert!(mean < 20.0, "export diverged from preview: mean {mean}");
+}
+
+/// Native Creative Look integration: the semantic look must change pixels in
+/// BOTH the live preview renderer and the normal export job, and the decoded
+/// exported frame must match the preview. No CSS filter participates in either
+/// path (see audit 11's consumer trace).
+#[tokio::test]
+async fn creative_look_export_matches_preview_and_changes_pixels() {
+    let dir = tempfile::tempdir().unwrap();
+    let (video, _audio) = fixtures(dir.path());
+
+    let look_clip = |look: &str, intensity: f32, enabled: bool| {
+        let mut clip = src_clip("video", "video", "v1", &video);
+        clip.applied_effects.push(Effect {
+            id: "look-fx".into(),
+            kind: "lumetri-color".into(),
+            params: serde_json::from_value(serde_json::json!({
+                "curves": { "rgbCurves": {
+                    "master": { "points": [ { "x": 64, "y": 40 }, { "x": 192, "y": 220 } ] }
+                } },
+                "creative": { "look": look, "intensity": intensity, "enabled": enabled }
+            })).unwrap(),
+            enabled: true,
+        });
+        snapshot(vec![clip])
+    };
+
+    // Disabled look must be byte-identical to "none"; an active look must not be.
+    let source = VideoProvider::open_blocking(&video).unwrap();
+    let mut providers: HashMap<String, Arc<dyn FrameProvider>> = HashMap::new();
+    providers.insert(video.to_string_lossy().into_owned(), Arc::new(source));
+    let render = |snap: &ner_protocol::snapshot::ExportSnapshot| {
+        let project = ProjectState::from_snapshot(snap.clone()).unwrap();
+        let eval = EvaluationEngine::new();
+        let ctx = FrameContext {
+            frame_index: 0, time_ms: 0.0, fps: snap.fps, width: W, height: H,
+            cancellation: EvalCancellation::new(), measurer: None,
+        };
+        let evaluated = eval.evaluate(&project, &ctx);
+        let mut pipeline = RenderPipeline::with_backend_blocking(W, H, Some(Backend::Gpu));
+        let rgba = pipeline.render_frame(&evaluated, &providers).unwrap().rgba;
+        (rgba, pipeline.last_backend())
+    };
+    let (disabled, _) = render(&look_clip("cinematic", 100.0, false));
+    let (none, _) = render(&look_clip("none", 100.0, true));
+    let (enabled, _) = render(&look_clip("cinematic", 100.0, true));
+    assert_eq!(disabled, none, "disabled Creative Look must be identity");
+    assert_ne!(enabled, none, "active Creative Look must change preview pixels");
+
+    // Normal export workflow with the active look.
+    let snap = look_clip("cinematic", 100.0, true);
+    let out = export_snapshot(dir.path(), snap, "creative-look-export.mp4").await;
+    let bytes = std::fs::metadata(&out).unwrap().len();
+    assert!(bytes > 1024, "export must produce a real file");
+    let png = dir.path().join("look-frame-0.png");
+    let status = Command::new(ffmpeg())
+        .args(["-y", "-i", out.to_string_lossy().as_ref(), "-frames:v", "1", png.to_string_lossy().as_ref()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "decoding the exported frame failed");
+    let exported = image::open(&png).unwrap().to_rgba8();
+    assert_eq!(enabled.len(), exported.len());
+    let mut sum = 0.0f64;
+    for i in 0..enabled.len() / 4 {
+        for c in 0..3 {
+            let d = (enabled[i * 4 + c] as i32 - exported.as_raw()[i * 4 + c] as i32).abs();
+            sum += d as f64;
+        }
+    }
+    let mean = sum / ((enabled.len() / 4) as f64 * 3.0);
+    eprintln!("[LOOK-E2E] exported {bytes} bytes; mean preview-vs-export difference {mean:.3}");
+    assert!(mean < 20.0, "creative look export diverged from preview: mean {mean}");
+
+    // A second, mid-intensity look proves the 0..100 value itself survives
+    // the project-to-export path, not just the look identity.
+    let snap25 = look_clip("vintage", 25.0, true);
+    let (preview25, _) = render(&snap25);
+    let out25 = export_snapshot(dir.path(), snap25, "creative-look-25-export.mp4").await;
+    let png25 = dir.path().join("look25-frame-0.png");
+    let status = Command::new(ffmpeg())
+        .args(["-y", "-i", out25.to_string_lossy().as_ref(), "-frames:v", "1", png25.to_string_lossy().as_ref()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "decoding the mid-intensity exported frame failed");
+    let exported25 = image::open(&png25).unwrap().to_rgba8();
+    assert_eq!(preview25.len(), exported25.len());
+    let mut sum25 = 0.0f64;
+    for i in 0..preview25.len() / 4 {
+        for c in 0..3 {
+            let d = (preview25[i * 4 + c] as i32 - exported25.as_raw()[i * 4 + c] as i32).abs();
+            sum25 += d as f64;
+        }
+    }
+    let mean25 = sum25 / ((preview25.len() / 4) as f64 * 3.0);
+    eprintln!("[LOOK-E2E] vintage@25 mean preview-vs-export difference {mean25:.3}");
+    assert!(mean25 < 20.0, "mid-intensity look export diverged: mean {mean25}");
 }
