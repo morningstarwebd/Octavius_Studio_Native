@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use octavius_clipping::timebase::SourceMapping;
 use octavius_clipping::{ClipSetStore, ClippingError, ClippingStatus, Phase, ProgressEvent};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -52,11 +53,30 @@ pub struct ClippingQueue {
     pub(crate) cancels: HashMap<String, Arc<AtomicBool>>,
 }
 
-pub(crate) fn data_root(app: &AppHandle) -> PathBuf {
+/// The one canonical application-data root. Models and clipping results live
+/// under this root; model resolution is owned by
+/// `octavius_captions::models::resolver`.
+pub(crate) fn app_data_dir(app: &AppHandle) -> PathBuf {
     app.path()
         .app_data_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("octavius-clipping"))
-        .join("clipping")
+}
+
+/// Model root passed to the worker — derived from the caption crate's single
+/// canonical resolver, so the two subsystems cannot drift apart again.
+pub(crate) fn model_data_dir(app_data: &Path) -> PathBuf {
+    octavius_captions::models::resolver::canonical_models_dir(app_data)
+        .parent()
+        .unwrap_or(app_data)
+        .to_path_buf()
+}
+
+pub(crate) fn results_root(app_data: &Path) -> PathBuf {
+    app_data.join("clipping")
+}
+
+pub(crate) fn data_root(app: &AppHandle) -> PathBuf {
+    results_root(&app_data_dir(app))
 }
 
 pub(crate) fn set_store(app: &AppHandle) -> ClipSetStore {
@@ -68,7 +88,9 @@ pub(crate) fn update_job(queue: &mut ClippingQueue, job_id: &str, event: &Progre
         job.status = ClippingStatus::Running;
         job.phase = event.phase;
         job.stage = event.stage.clone();
-        job.percent = event.percent;
+        // Monotonic contract: a phase may restart, but reported progress never
+        // moves backwards.
+        job.percent = job.percent.max(event.percent);
     }
 }
 
@@ -77,7 +99,9 @@ pub(crate) fn finish_job(queue: &mut ClippingQueue, job_id: &str, status: Clippi
         job.status = status;
         job.error = error;
         job.preview_count = count;
-        job.percent = if status == ClippingStatus::Complete { 100 } else { 0 };
+        if status == ClippingStatus::Complete {
+            job.percent = 100;
+        }
     }
 }
 
@@ -93,7 +117,7 @@ pub(crate) fn octavius_clipping_start(
     let ffmpeg = PathBuf::from(
         ner_decoder::find_ffmpeg().map_err(|e| format!("ffmpeg unavailable: {e:#}"))?,
     );
-    let (source, source_name, duration_ms) = {
+    let (source, source_name, mapping) = {
         let store = state.store.lock();
         let clip = store
             .project
@@ -113,11 +137,16 @@ pub(crate) fn octavius_clipping_start(
         if !Path::new(&src).is_file() {
             return Err(format!("clip source file is missing: {src}"));
         }
-        (
-            PathBuf::from(src),
-            clip.name.clone(),
-            clip.display.to - clip.display.from,
-        )
+        // ASR sees the WHOLE media file. Candidate timebase is source media
+        // time; the timeline only exposes clip.trim of it. Both are typed and
+        // validated before any job starts.
+        let media_duration_ms = octavius_media::media_probe::probe_file(Path::new(&src))
+            .map_err(|e| format!("source media probe failed: {e:#}"))?
+            .duration_ms
+            .ok_or_else(|| "source media duration is unavailable".to_string())?;
+        let mapping = SourceMapping::new(media_duration_ms, clip.display, clip.trim)
+            .map_err(|e| error_text(&e))?;
+        (PathBuf::from(src), clip.name.clone(), mapping)
     };
 
     {
@@ -140,7 +169,7 @@ pub(crate) fn octavius_clipping_start(
     let worker_app = app.clone();
     let worker_state_clip = clip_id.clone();
     let worker_job = job_id.clone();
-    let worker_root = data_root(&app);
+    let worker_app_data = model_data_dir(&app_data_dir(&app));
     std::thread::Builder::new()
         .name("octavius-clipping".to_string())
         .spawn(move || {
@@ -152,9 +181,9 @@ pub(crate) fn octavius_clipping_start(
                 &worker_state_clip,
                 &source,
                 &source_name,
-                duration_ms,
+                mapping,
                 &ffmpeg,
-                &worker_root,
+                &worker_app_data,
                 language.as_deref().unwrap_or("en"),
                 &cancel,
             );
@@ -186,8 +215,21 @@ pub(crate) fn octavius_clipping_start(
                     });
                 }
             }
-            queue.jobs.remove(&worker_job); // terminal outcome is on the event
+            // Keep a bounded terminal record so `octavius_clipping_status`
+            // remains useful after the dialog is closed or reloaded.
             queue.cancels.remove(&worker_job);
+            if queue.jobs.len() > 64 {
+                let mut terminal: Vec<String> = queue
+                    .jobs
+                    .iter()
+                    .filter(|(_, job)| !matches!(job.status, ClippingStatus::Queued | ClippingStatus::Running))
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                terminal.sort();
+                for id in terminal.into_iter().take(queue.jobs.len().saturating_sub(64)) {
+                    queue.jobs.remove(&id);
+                }
+            }
         })
         .map_err(|e| format!("failed to spawn clipping worker: {e}"))?;
 
@@ -263,6 +305,15 @@ pub(crate) fn set_is_referenced(project: &octavius_core::model::Project, set_dir
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipping_and_captions_share_one_model_root() {
+        let app_data = Path::new("C:/appdata/octavius");
+        let canonical = octavius_captions::models::resolver::canonical_models_dir(app_data);
+        assert_eq!(model_data_dir(app_data), canonical.parent().unwrap());
+        assert_eq!(results_root(app_data), app_data.join("clipping"));
+        assert_ne!(results_root(app_data), canonical);
+    }
 
     #[test]
     fn referenced_result_media_blocks_deletion() {
