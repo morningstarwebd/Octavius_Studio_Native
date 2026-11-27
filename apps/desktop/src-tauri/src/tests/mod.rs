@@ -11,7 +11,10 @@ mod matte_staging_tests;
 mod monitor_presentation_integration_tests;
 mod presentation_instrumentation_tests;
 mod preview_matte_tests;
+mod ipc_boundary_tests;
 mod project_drift_tests;
+mod project_io_capability_tests;
+mod recovery_ipc_tests;
 mod preview_pipeline_tests;
 mod preview_render_tests;
 mod snap_session_tests;
@@ -19,4 +22,7 @@ mod state_cache_tests;
 mod still_acquisition_tests;
 mod storage_readback_tests;
 mod transport_tests;
+#[cfg(feature = "vcs-test")]
+mod vcs_command_path_tests;
+mod vcs_write_failure_tests;
 mod worker_clock_tests;
