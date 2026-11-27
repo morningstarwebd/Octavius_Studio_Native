@@ -7,6 +7,7 @@ pub mod shaders;
 pub mod surface;
 
 pub use device::{device_loss_event_count, mark_shutdown, GpuDevice};
+pub use executor::effects::{has_shader_for, supports_shader_kind};
 pub use executor::{GpuFetchFailure, GpuFetchFailureReason, RenderGraphExecutor};
 pub use readback_ring::{ReadbackRing, READBACK_RING_CAPACITY};
 pub use resource_budget::{GPU_LAST_GOOD_MEDIA_MAX_ENTRIES, GPU_MEDIA_TEXTURE_BUDGET_BYTES};
