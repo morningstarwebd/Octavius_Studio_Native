@@ -1,10 +1,53 @@
 // Part 2 of the split module (mechanical; logic unchanged).
 import type { ExportSubmitMsg, HelloMsg, HelloOkMsg, ServerMessage } from "./part_01";
 import { CONNECT_TIMEOUT_MS, HANDSHAKE_TIMEOUT_MS, SCHEMA_VERSION, computeFileHash, convertClip, getRuntimeWsUrl, isStagableSource, replaceBlobUrls, setRuntimeBuildLabel, uploadAllAssets } from "./part_01";
-import type { ExportSnapshot } from "../export/types";
+import type {
+	ExportKeyframe,
+	ExportKeyframeTrack,
+	ExportSnapshot,
+} from "../export/types";
 import { encodeTransitionParams } from "../../transitions/params";
 import { getTransitionDef } from "../../data/video-transitions";
 
+
+/**
+ * A-03: the Rust protocol requires `value: f64` and reads `value_type_name`.
+ * The editor writer may emit raw string/boolean values and camelCase hints.
+ * Normalize at this boundary while carrying `typedValue` verbatim — it stays
+ * authoritative. Non-numeric typed domains are rejected by Rust validation.
+ */
+function nativeTrack(track: ExportKeyframeTrack): Record<string, unknown> {
+	const numericValue = (k: ExportKeyframe): number => {
+		// A-02/A-03: typedValue is authoritative even when `value` is a valid
+		// number — the editor writer emits 0 as a projection for typed tracks.
+		const typed = k.typedValue;
+		if (typed) {
+			switch (typed.type) {
+				case "number": return typed.data;
+				case "bool": return typed.data ? 1 : 0;
+				case "choice": return typed.data;
+				case "color":
+				case "vec2":
+				case "vec3": return typed.data[0] ?? 0;
+				default: break; // text/curve/path/unknown: Rust validation rejects
+			}
+		}
+		if (typeof k.value === "number" && Number.isFinite(k.value)) return k.value;
+		if (typeof k.value === "boolean") return k.value ? 1 : 0;
+		const parsed = Number(k.value);
+		return Number.isFinite(parsed) ? parsed : 0;
+	};
+	return {
+		property: track.property,
+		default_value: track.defaultValue,
+		...(track.valueTypeName ? { value_type_name: track.valueTypeName } : {}),
+		keyframes: track.keyframes.map((k) => ({
+			...k,
+			value: numericValue(k),
+			typedValue: k.typedValue,
+		})),
+	};
+}
 
 /** camelCase ExportSnapshot → snake_case native wire format.
  *  Exported for the certification harness (scripts/cert) so tests exercise
@@ -63,7 +106,14 @@ export function convertSnapshot(snapshot: ExportSnapshot): unknown {
       reverse: t.reverse,
       placement: t.placement ?? (t.incomingClipId ? "BETWEEN" : "OUT"),
     })),
-    keyframes_by_clip: snapshot.keyframesByClip,
+    keyframes_by_clip: Object.fromEntries(
+      Object.entries(snapshot.keyframesByClip ?? {}).map(([clipId, tracks]) => [
+        clipId,
+        Object.fromEntries(
+          Object.entries(tracks ?? {}).map(([property, track]) => [property, nativeTrack(track)]),
+        ),
+      ]),
+    ),
     fonts: snapshot.fonts,
     global_grading: snapshot.globalGrading,
     master_volume: snapshot.master_volume ?? 1,
@@ -89,6 +139,8 @@ export interface NativeExportResult {
    * path instead of fetching a URL the asset protocol may refuse.
    */
   localPath?: string;
+  /** Export job id — Rust resolves the artifact from this, never from a path. */
+  jobId?: string;
 }
 
 /**
