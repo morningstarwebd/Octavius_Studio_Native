@@ -110,6 +110,8 @@ fn temp_dir() -> PathBuf {
 
 fn kf(time_ms: f64, value: f64) -> Keyframe {
     Keyframe {
+        extra: Default::default(),
+        typed_value: None,
         id: String::new(),
         time: time_ms,
         value,

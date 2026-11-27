@@ -325,7 +325,7 @@ pub fn keyframe_track_from_json(
     raw: &serde_json::Value,
     fallback_default: f64,
 ) -> Option<ner_protocol::snapshot::ExportKeyframeTrack> {
-    use ner_protocol::snapshot::{ExportKeyframeTrack, Keyframe};
+    use ner_protocol::snapshot::{ExportKeyframeTrack, Keyframe, TypedKeyValue};
 
     let (list, default_value, value_type_name) = match raw {
         serde_json::Value::Array(list) => (list.as_slice(), fallback_default, None),
@@ -352,7 +352,25 @@ pub fn keyframe_track_from_json(
             continue;
         }
         let time = k.get("time").and_then(|v| v.as_f64()).unwrap_or(0.0);
-        let value = k.get("value").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        // A-06: preserve the additive typed payload and derive the scalar
+        // projection from it. Never zero a non-scalar value silently.
+        let typed_value = k
+            .get("typedValue")
+            .or_else(|| k.get("typed_value"))
+            .cloned()
+            .map(TypedKeyValue::from_wire_value);
+        let value = match &typed_value {
+            Some(TypedKeyValue::Number(v)) => *v,
+            Some(TypedKeyValue::Bool(b)) => {
+                if *b {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            Some(TypedKeyValue::Choice(c)) => *c as f64,
+            _ => k.get("value").and_then(|v| v.as_f64()).unwrap_or(0.0),
+        };
         let interpolation = k
             .get("interpolation")
             .and_then(|v| v.as_str())
@@ -392,6 +410,8 @@ pub fn keyframe_track_from_json(
         let preset_params = json_preset_params(k.get("presetParams"))
             .or_else(|| preset_ref.and_then(|r| json_preset_params(r.get("params"))));
         keys.push(Keyframe {
+            extra: Default::default(),
+            typed_value,
             id,
             time,
             value,
@@ -496,6 +516,30 @@ mod tests {
         TrackType as SrcTrackType, Transform as SrcTransform,
     };
     use serde_json::json;
+
+    #[test]
+    fn remediation_a06_audio_export_preserves_typed_payload() {
+        let raw = json!({
+            "keyframes": [
+                { "id": "n1", "time": 0, "value": 0, "interpolation": "linear",
+                  "typedValue": { "type": "number", "data": 10 } },
+                { "id": "n2", "time": 1000, "value": 0, "interpolation": "linear",
+                  "typed_value": { "type": "number", "data": 30 } }
+            ],
+            "defaultValue": 0
+        });
+        let track = keyframe_track_from_json("a1", "volume", &raw, 0.0).unwrap();
+        assert_eq!(track.keyframes[0].value, 10.0);
+        assert_eq!(
+            track.keyframes[0].typed_value,
+            Some(ner_protocol::snapshot::TypedKeyValue::Number(10.0))
+        );
+        assert_eq!(
+            track.keyframes[1].typed_value,
+            Some(ner_protocol::snapshot::TypedKeyValue::Number(30.0)),
+            "both wire spellings must be accepted"
+        );
+    }
 
     fn project_with_track_and_clip() -> Project {
         let mut p = create_empty_project("n10");

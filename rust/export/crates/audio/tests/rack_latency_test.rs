@@ -185,6 +185,8 @@ fn seek_window_covers_ir_and_uses_max_across_chain() {
 
 fn kf(time_ms: f64, value: f64) -> Keyframe {
     Keyframe {
+        extra: Default::default(),
+        typed_value: None,
         id: String::new(),
         time: time_ms,
         value,
