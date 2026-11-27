@@ -10,6 +10,7 @@ use super::clipping_dto::{error_text, ClippingImportResult};
 use crate::models::{emit_project_changed, revision_and_changed};
 use crate::AppState;
 
+use octavius_clipping::timebase::range_inside_window;
 use octavius_app::media_ops::import_media_file_with_provenance;
 use octavius_app::timeline_ops::drop::{commit_external_drop, DropIntent};
 
@@ -55,12 +56,29 @@ pub(crate) fn octavius_clipping_import(
                 return Err("PROJECT_REVISION_STALE".to_string());
             }
         }
-        let insert_at = store
+        let source_clip = store
             .project
             .clips
             .get(&clip_id)
-            .map(|clip| clip.display.to)
-            .unwrap_or(0.0);
+            .ok_or_else(|| format!("source clip not found: {clip_id}"))?;
+        let insert_at = source_clip.display.to;
+        // Verify every accepted candidate against the original source window
+        // before any project mutation. Never import a clip whose source ranges
+        // fall outside the visible part of the media.
+        let trim_from = source_clip.trim.from.round() as i64;
+        let trim_to = source_clip.trim.to.round() as i64;
+        for (_, candidate) in &selected {
+            for range in candidate.ranges() {
+                let start_ms = (range.0 * 1000.0).round() as i64;
+                let end_ms = (range.1 * 1000.0).round() as i64;
+                if !range_inside_window(trim_from, trim_to, start_ms, end_ms) {
+                    return Err(format!(
+                        "CLIPPING_RANGE_OUTSIDE_SOURCE: candidate {} uses {start_ms}..{end_ms} ms, source window is {trim_from}..{trim_to} ms",
+                        candidate.id
+                    ));
+                }
+            }
+        }
         let before = store.revision();
         store.begin_batch();
         let mut clip_ids = Vec::new();
