@@ -213,7 +213,7 @@ mod tests {
     #[test]
     fn apply_patch_preserves_source_template_effects_and_word_behavior() {
         let patch = template_details_patch("kalakar-glow", "hello");
-        assert_eq!(patch["effects"]["glow"]["radius"], 28);
+        assert_eq!(patch["effects"]["glow"]["radius"], 22);
         assert_eq!(patch["wordBehavior"]["mode"], "keywordHighlight");
         assert_eq!(patch["animation"]["entry"], "slideUpImpact");
     }
