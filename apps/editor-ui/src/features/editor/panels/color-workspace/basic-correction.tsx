@@ -27,7 +27,7 @@ export function BasicCorrection({ params, onUpdate }: BasicCorrectionProps) {
         <select
           className="flex-1 h-5 text-[9px] bg-background border border-border/50 rounded px-1"
           value={(params.inputLUT as string) || "none"}
-          onChange={(e) => onUpdate("inputLUT", e.target.value === "none" ? undefined : e.target.value)}
+          onChange={(e) => onUpdate("inputLUT", e.target.value)}
         >
           <option value="none">None</option>
           {INPUT_LUT_OPTIONS.map((lut) => (
