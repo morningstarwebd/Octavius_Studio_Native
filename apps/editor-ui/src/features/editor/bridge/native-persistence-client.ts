@@ -8,8 +8,11 @@
  * ------------
  * Injectable client over the EXISTING project endpoints
  * (`octavius_project_save/load`, `octavius_new_project`, `octavius_get_project`)
- * plus the picker (`octavius_pick_project_file`, kind "save"|"open") and the
- * boot hydrate (`octavius_project_hydrate`).
+ * plus the dialog capability (`octavius_project_io_begin`, kind "save"|"open")
+ * and the boot hydrate (`octavius_project_hydrate`).
+ *
+ * P0-7: the renderer never supplies a filesystem path. Rust opens the native
+ * dialog and returns an opaque, single-use token; save/load present that token.
  *
  * AUTHORITY RULE (read before wiring callers):
  * - Save persists the NATIVE store — the migration authority. TS-only edits
@@ -53,6 +56,12 @@ export type NativeProjectJson = Record<string, unknown>;
 /** Picker dialog kind. */
 export type ProjectPickerKind = "save" | "open";
 
+/** Opaque dialog capability. `display` is a UI label, never a path. */
+export interface ProjectIoBegin {
+	token: string;
+	display: string;
+}
+
 /**
  * Routes persistence intents to the native engine.
  *
@@ -60,12 +69,15 @@ export type ProjectPickerKind = "save" | "open";
  * caller's job.
  */
 export interface NativePersistenceClient {
-	/** Native save/open dialog; null when cancelled or off-shell. */
-	pickProjectPath(kind: ProjectPickerKind): Promise<string | null>;
-	/** Persist the NATIVE store to `path`. */
-	saveProject(path: string): Promise<NativeProjectIo | null>;
-	/** Load `path` into the native store; returns the project for hydration. */
-	loadProject(path: string): Promise<Record<string, unknown> | null>;
+	/** Native save/open dialog; null when cancelled or off-shell. Rust keeps
+	 * the selected path and returns only a single-use token. */
+	beginProjectIo(kind: ProjectPickerKind): Promise<ProjectIoBegin | null>;
+	/** Persist the NATIVE store using a dialog-issued capability token. */
+	saveProject(token: string): Promise<NativeProjectIo | null>;
+	/** Repeat-save to the path Rust retained; null when no file is open. */
+	saveCurrentProject(): Promise<NativeProjectIo | null>;
+	/** Load a dialog-selected file via its capability token. */
+	loadProject(token: string): Promise<Record<string, unknown> | null>;
 	/** Reset to a fresh project in the native store; returns it for hydration. */
 	newProject(name?: string): Promise<Record<string, unknown> | null>;
 	/** Read the native project (verification / hydration source). */
@@ -90,14 +102,17 @@ export function createNativePersistenceClient(invoke: NativeInvoke): NativePersi
 		pending ?? Promise.resolve(null);
 
 	return {
-		pickProjectPath: (kind: ProjectPickerKind) =>
-			settle(invoke<string | null>("octavius_pick_project_file", { kind })),
+		beginProjectIo: (kind: ProjectPickerKind) =>
+			settle(invoke<ProjectIoBegin | null>("octavius_project_io_begin", { operation: kind })),
 
-		saveProject: (path: string) =>
-			settle(invoke<NativeProjectIo>("octavius_project_save", { path })),
+		saveProject: (token: string) =>
+			settle(invoke<NativeProjectIo>("octavius_project_save", { token })),
 
-		loadProject: (path: string) =>
-			settle(invoke<NativeProjectJson>("octavius_project_load", { path })),
+		saveCurrentProject: () =>
+			settle(invoke<NativeProjectIo | null>("octavius_project_save_current")),
+
+		loadProject: (token: string) =>
+			settle(invoke<NativeProjectJson>("octavius_project_load", { token })),
 
 		newProject: (name?: string) =>
 			settle(
