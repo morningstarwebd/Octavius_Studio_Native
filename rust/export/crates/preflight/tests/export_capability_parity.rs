@@ -505,3 +505,48 @@ fn stage_aware_capabilities_split_audio_and_video() {
     assert!(!cpu.is_video_pixel_effect_supported("not-a-real-effect"));
     assert!(!cpu.is_audio_effect_supported("not-a-real-effect"));
 }
+
+// -- Full GPU coverage guards (Phase 4) ----------------------------------
+
+/// Every CPU-renderable kind must either have a GPU fragment shader or be in
+/// the small, explicitly justified CPU-only list. A new effect kind without
+/// either is a backend hole: mixed projects get pushed onto the CPU backend.
+#[test]
+fn every_renderable_kind_has_gpu_shader_or_is_pinned_cpu_only() {
+    let mut neither: Vec<&str> = Vec::new();
+    let mut both: Vec<&str> = Vec::new();
+    for &kind in CPU_EFFECT_KINDS {
+        let shader = ner_gpu::has_shader_for(kind);
+        let cpu_only = ner_protocol::effect_backends::is_gpu_unsupported_effect(kind);
+        match (shader, cpu_only) {
+            (false, false) => neither.push(kind),
+            (true, true) => both.push(kind),
+            _ => {}
+        }
+    }
+    assert!(neither.is_empty(), "kinds with no GPU path and no CPU-only entry: {neither:?}");
+    assert!(both.is_empty(), "CPU-only kinds that also claim a GPU shader: {both:?}");
+}
+
+/// The GPU capability registry must match the shader generator exactly: a
+/// registry entry without a shader aborts at frame 0, a shader without a
+/// registry entry silently forces whole-session CPU.
+#[test]
+fn gpu_registry_matches_shader_generator() {
+    let gpu = CapabilityRegistry::gpu_supported();
+    let mut missing_registry: Vec<&str> = Vec::new();
+    let mut missing_shader: Vec<&str> = Vec::new();
+    for &kind in CPU_EFFECT_KINDS {
+        let has_shader = ner_gpu::has_shader_for(kind);
+        let in_registry = EffectKind::from_str(kind).is_some()
+            && gpu.is_effect_supported(kind);
+        if has_shader && !in_registry {
+            missing_registry.push(kind);
+        }
+        if in_registry && !has_shader {
+            missing_shader.push(kind);
+        }
+    }
+    assert!(missing_registry.is_empty(), "shader kinds absent from gpu_supported(): {missing_registry:?}");
+    assert!(missing_shader.is_empty(), "gpu_supported() kinds with no shader: {missing_shader:?}");
+}

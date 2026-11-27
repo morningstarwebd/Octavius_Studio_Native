@@ -307,6 +307,21 @@ fn cpu_only_transition_in_frame(evaluated: &EvaluatedFrame) -> bool {
     })
 }
 
+/// A CPU-only effect (temporal or text burn-in) is visible on this frame.
+///
+/// The GPU executor has no single-sample shader for these kinds. Routing just
+/// their frames through the CPU compositor keeps the rest of a mixed project
+/// on the GPU; forcing whole-session CPU would cost every frame.
+fn cpu_only_effect_in_frame(evaluated: &EvaluatedFrame) -> bool {
+    evaluated.clips.iter().any(|clip| {
+        clip.visible
+            && clip
+                .effects
+                .iter()
+                .any(|fx| ner_protocol::effect_backends::is_gpu_unsupported_effect(&fx.kind))
+    })
+}
+
 /// Time Interpolation blends two decoded source frames before compositing.
 /// The GPU media executor decodes one frame per media node, so any frame with
 /// a non-sampling mode routes to the CPU compositor — the same mechanism used
@@ -316,6 +331,24 @@ fn time_interpolation_requires_cpu(evaluated: &EvaluatedFrame) -> bool {
         clip.visible
             && clip.media.as_ref().is_some_and(|media| {
                 media.time_interpolation != ner_evaluation::types::TimeInterpolation::FrameSampling
+            })
+    })
+}
+
+/// The adopted FilmCraft Input LUT transform exists only in the CPU Lumetri
+/// path: the WGSL executor has no LUT stage and would silently ignore it. Route
+/// frames with an active Input LUT to the CPU compositor instead of letting
+/// GPU and CPU exports disagree. Unsupported legacy slots resolve to identity
+/// in `ner_color::builtin`, so they do not force a CPU frame.
+fn input_lut_requires_cpu(evaluated: &EvaluatedFrame) -> bool {
+    evaluated.clips.iter().any(|clip| {
+        clip.visible
+            && clip.effects.iter().any(|fx| {
+                fx.params.lumetri_input_lut > 0.5
+                    && ner_color::builtin::input_lut_color_space(
+                        fx.params.lumetri_input_lut as u32,
+                    )
+                    .is_some()
             })
     })
 }
@@ -919,15 +952,18 @@ impl RenderPipeline {
         // Two features are rasterised by the CPU compositor only: the
         // screen-recording overlay (see `recordly::cpu_owns_frame`) and a
         // transition with a donor CPU kernel but no WGSL shader
-        // (see `cpu_only_transition_in_frame`) and Time Interpolation (a
-        // two-frame blend the GPU executor cannot express). They route THIS
+        // (see `cpu_only_transition_in_frame`), Time Interpolation (a
+        // two-frame blend the GPU executor cannot express) and the FilmCraft
+        // Input LUT (no WGSL LUT stage). They route THIS
         // frame there rather than to the executor, which would drop the
         // cursor, the click effect and the backdrop, substitute cross-dissolve
         // or ignore the blend. This is a routing decision, not a build
         // failure: it must not reach the error log below.
         let cpu_only_features = crate::recordly::cpu_owns_frame(evaluated)
             || cpu_only_transition_in_frame(evaluated)
-            || time_interpolation_requires_cpu(evaluated);
+            || cpu_only_effect_in_frame(evaluated)
+            || time_interpolation_requires_cpu(evaluated)
+            || input_lut_requires_cpu(evaluated);
         if let Some(gpu) = self
             .gpu
             .as_mut()

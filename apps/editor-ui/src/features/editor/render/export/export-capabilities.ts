@@ -18,6 +18,26 @@ export interface QualityScale {
   label: string;
 }
 
+/** One row of the Rust `EncoderCapability` registry (serde camelCase). */
+export interface EncoderCapabilityWire {
+  codec: string;
+  backend: string;
+  /** compiled | installed | detected | verified — never conflated. */
+  evidence: string;
+  profiles: string[];
+  pixelFormats: string[];
+  bitDepths: number[];
+  chromaFormats: string[];
+  rateControls: string[];
+  multipass: boolean;
+  alpha: boolean;
+  hdr: boolean;
+  maxWidth: number;
+  maxHeight: number;
+  maxFpsNum: number;
+  maxFpsDen: number;
+}
+
 export interface ExportCapabilities extends EncoderCapabilities {
   ffmpegVersion: string;
   containers: string[];
@@ -26,6 +46,8 @@ export interface ExportCapabilities extends EncoderCapabilities {
   hw: { detected: string[]; verified: string[] };
   qualityScales: Record<string, QualityScale>;
   presets: string[];
+  /** Unified encoder registry; absent means an older shell (no native backend). */
+  encoders?: EncoderCapabilityWire[];
   /** Optional declarations from newer shells; absent means unsupported. */
   hdrCodecs?: string[];
   bFrameCodecs?: string[];
@@ -69,6 +91,34 @@ function stringMap(value: unknown): Record<string, string> {
   return out;
 }
 
+function encoderCapabilities(value: unknown): EncoderCapabilityWire[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((row): EncoderCapabilityWire[] => {
+    if (!isRecord(row) || typeof row.codec !== "string" || typeof row.backend !== "string") return [];
+    const numberList = (v: unknown): number[] =>
+      Array.isArray(v)
+        ? v.filter((n): n is number => typeof n === "number" && Number.isFinite(n))
+        : [];
+    return [{
+      codec: row.codec,
+      backend: row.backend,
+      evidence: typeof row.evidence === "string" ? row.evidence : "compiled",
+      profiles: strings(row.profiles),
+      pixelFormats: strings(row.pixelFormats),
+      bitDepths: numberList(row.bitDepths),
+      chromaFormats: strings(row.chromaFormats),
+      rateControls: strings(row.rateControls),
+      multipass: row.multipass === true,
+      alpha: row.alpha === true,
+      hdr: row.hdr === true,
+      maxWidth: typeof row.maxWidth === "number" ? row.maxWidth : 0,
+      maxHeight: typeof row.maxHeight === "number" ? row.maxHeight : 0,
+      maxFpsNum: typeof row.maxFpsNum === "number" ? row.maxFpsNum : 0,
+      maxFpsDen: typeof row.maxFpsDen === "number" ? row.maxFpsDen : 1,
+    }];
+  });
+}
+
 /** Defensive read of the shell payload; unknown fields stay unknown. */
 export function coerceCapabilities(raw: unknown): ExportCapabilities {
   const root = isRecord(raw) ? raw : {};
@@ -108,6 +158,7 @@ export function coerceCapabilities(raw: unknown): ExportCapabilities {
     hw: { detected: strings(hw.detected), verified: strings(hw.verified) },
     qualityScales: scales,
     presets: strings(root.presets),
+    ...(root.encoders !== undefined ? { encoders: encoderCapabilities(root.encoders) } : {}),
     ...(root.hdrCodecs !== undefined ? { hdrCodecs: strings(root.hdrCodecs) } : {}),
     ...(root.bFrameCodecs !== undefined ? { bFrameCodecs: strings(root.bFrameCodecs) } : {}),
     ...(root.faststartContainers !== undefined

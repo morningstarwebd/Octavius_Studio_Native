@@ -213,10 +213,12 @@ fn keyframed_speed_lut_integrates_like_the_player() {
     );
     let mut project = project(vec![clip.clone()]);
     let track = KeyframeTrack {
+        value_type_name: None,
         property: "timeRemap".to_string(),
         default_value: 200.0,
         keyframes: vec![
             Keyframe {
+                typed_value: None,
                 time: 0.0,
                 value: 200.0,
                 interpolation: "linear".to_string(),
@@ -226,6 +228,7 @@ fn keyframed_speed_lut_integrates_like_the_player() {
                 preset_params: None,
             },
             Keyframe {
+                typed_value: None,
                 time: 1000.0,
                 value: 200.0,
                 interpolation: "linear".to_string(),
@@ -284,6 +287,7 @@ fn speed_track_from_golden(value: &serde_json::Value) -> Option<KeyframeTrack> {
         .as_array()?
         .iter()
         .map(|k| Keyframe {
+            typed_value: None,
             time: k["time"].as_f64().unwrap_or(0.0),
             value: k["value"].as_f64().unwrap_or(0.0),
             interpolation: k["interpolation"].as_str().unwrap_or("linear").to_string(),
@@ -294,6 +298,7 @@ fn speed_track_from_golden(value: &serde_json::Value) -> Option<KeyframeTrack> {
         })
         .collect();
     Some(KeyframeTrack {
+        value_type_name: None,
         property: obj
             .get("property")
             .and_then(|p| p.as_str())

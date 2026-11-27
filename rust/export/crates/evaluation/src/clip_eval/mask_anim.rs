@@ -271,10 +271,12 @@ mod tests {
         tracks.insert(
             "mask.m1.feather".to_string(),
             KeyframeTrack {
+                value_type_name: None,
                 property: "mask.m1.feather".to_string(),
                 default_value: 0.0,
                 keyframes: vec![
                     Keyframe {
+                        typed_value: None,
                         time: 0.0,
                         value: 0.0,
                         interpolation: "linear".into(),
@@ -284,6 +286,7 @@ mod tests {
                         preset_params: None,
                     },
                     Keyframe {
+                        typed_value: None,
                         time: 1000.0,
                         value: 0.5,
                         interpolation: "linear".into(),
@@ -300,10 +303,12 @@ mod tests {
         tracks.insert(
             "mask.m1.positionX".to_string(),
             KeyframeTrack {
+                value_type_name: None,
                 property: "mask.m1.positionX".to_string(),
                 default_value: 0.5,
                 keyframes: vec![
                     Keyframe {
+                        typed_value: None,
                         time: 0.0,
                         value: 0.2,
                         interpolation: "linear".into(),
@@ -313,6 +318,7 @@ mod tests {
                         preset_params: None,
                     },
                     Keyframe {
+                        typed_value: None,
                         time: 1000.0,
                         value: 0.8,
                         interpolation: "linear".into(),

@@ -16,6 +16,8 @@ pub mod text_render_ir;
 pub mod text_renderer;
 pub mod transition_catalog;
 pub mod transition_eval;
+#[cfg(test)]
+mod typed_keyframe_tests;
 pub mod types;
 pub mod typography;
 pub mod typography_eval;

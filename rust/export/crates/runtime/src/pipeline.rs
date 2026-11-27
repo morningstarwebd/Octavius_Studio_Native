@@ -24,7 +24,10 @@ use std::collections::HashMap;
 
 use ner_audio::AudioMixer;
 use ner_decoder::AssetStore;
+use ner_encoder::backend::{ColorRequest, EncoderRequest, PacketFormat, RateControlMode, VideoEncoderBackend};
+use ner_encoder::convert::{rgba_to_yuv420, MatrixCoefficients, Range as SampleRange};
 use ner_encoder::VideoEncoder;
+use ner_h264_backend::NativeH264Backend;
 use ner_evaluation::{CancellationToken as EvalCancellationToken, EvaluationEngine, FrameContext};
 use ner_muxer::Mp4Muxer;
 use ner_preflight::{analyze_project_requirements, CapabilityRegistry, PreflightChecker};
@@ -173,6 +176,7 @@ pub async fn run_export_job(
     // Unconditional set (not set-true-if-diag): a previous diagnostic job must
     // not leak process-global diag mode into this job.
     crate::export_diag::set_diagnostic_per_job(diagnostic);
+    let _pipeline_timer = crate::profile::StageGuard::new("pipeline_total");
 
     // Matte staging is verified before any output is created: a job whose
     // matte data is missing or incomplete fails loudly here instead of writing
@@ -315,26 +319,29 @@ pub async fn run_export_job(
             )
         })
         .unwrap_or((48_000, 2));
-    let mixed_audio = if config.as_ref().is_some_and(|c| !c.audio.enabled) {
-        ner_audio::MixedAudio {
-            sample_rate: audio_rate,
-            channels: audio_channels,
-            samples: Vec::new(),
-            duration_secs: 0.0,
-        }
-    } else {
-        match AudioMixer::new(audio_rate, audio_channels).render_audio(&snapshot, &assets_dir) {
-            Ok(m) => m,
-            Err(e) => {
-                log(
-                    sink,
-                    &job_id,
-                    None,
-                    "audio",
-                    Level::Error,
-                    format!("mix failed: {e}"),
-                );
-                return Err(ExportError::AudioMix(e.to_string()));
+    let mixed_audio = {
+        let _timer = crate::profile::StageGuard::new("audio_mix");
+        if config.as_ref().is_some_and(|c| !c.audio.enabled) {
+            ner_audio::MixedAudio {
+                sample_rate: audio_rate,
+                channels: audio_channels,
+                samples: Vec::new(),
+                duration_secs: 0.0,
+            }
+        } else {
+            match AudioMixer::new(audio_rate, audio_channels).render_audio(&snapshot, &assets_dir) {
+                Ok(m) => m,
+                Err(e) => {
+                    log(
+                        sink,
+                        &job_id,
+                        None,
+                        "audio",
+                        Level::Error,
+                        format!("mix failed: {e}"),
+                    );
+                    return Err(ExportError::AudioMix(e.to_string()));
+                }
             }
         }
     };
@@ -413,7 +420,7 @@ pub async fn run_export_job(
     let report = analyze_project_requirements(&snapshot, &gpu_registry, &cpu_registry);
     let prefer_backend = match report.preferred_backend() {
         Some("gpu") => None,
-        Some("cpu") if report.gpu_gaps_are_per_frame_cpu_transitions() => {
+        Some("cpu") if report.gpu_gaps_are_per_frame_cpu_capabilities() => {
             log(
                 sink,
                 &job_id,
@@ -421,8 +428,8 @@ pub async fn run_export_job(
                 "backend",
                 Level::Info,
                 format!(
-                    "[BACKEND] adopted transitions have no GPU shader — hybrid: GPU session, \
-                     CPU frames only inside the transition windows. Gaps: {}",
+                    "[BACKEND] CPU-only transitions/effects — hybrid: GPU session, CPU frames \
+                     only where those kinds are visible. Gaps: {}",
                     report.gpu_reasons.join("; ")
                 ),
             );
@@ -608,6 +615,65 @@ pub async fn run_export_job(
         None
     };
 
+    // ── Optional native encoder ────────────────────────────────────────
+    // Opt-in only. The canonical config validates that this means MP4/H.264;
+    // an unknown backend name is rejected before any frame is rendered.
+    let native_request = config.as_ref().and_then(|c| {
+        (c.video.backend.as_deref() == Some("native-h264")).then(|| EncoderRequest {
+            width: settings.width,
+            height: settings.height,
+            fps_num: (fps as f64 * 1000.0).round().max(1.0) as u32,
+            fps_den: 1000,
+            profile: c.video.profile.clone(),
+            level: c.video.level.clone(),
+            rate_control: match c.video.rate_control {
+                ner_protocol::export_config::RateControl::Cbr => RateControlMode::Cbr,
+                ner_protocol::export_config::RateControl::Vbr => RateControlMode::Vbr,
+                ner_protocol::export_config::RateControl::Cq => RateControlMode::Cq,
+            },
+            target_kbps: c.video.target_bitrate_kbps,
+            max_kbps: c.video.max_bitrate_kbps,
+            buffer_kb: c.video.buffer_size_kb,
+            quality: c.video.quality.map(|q| q as f32),
+            gop: c.video.gop_size,
+            bframes: None,
+            preset: c.video.preset.clone(),
+            pixel_format: c
+                .video
+                .pixel_format
+                .clone()
+                .unwrap_or_else(|| "yuv420p".into()),
+            color: ColorRequest {
+                primaries: None,
+                transfer: None,
+                matrix: None,
+                full_range: None,
+            },
+            threads: 0,
+            multipass: false,
+        })
+    });
+    let mut native_backend = match native_request {
+        Some(request) => {
+            // Annex-B carries SPS/PPS in-band on each keyframe, which is what
+            // the raw-elementary-stream muxer needs. AVCC/LengthPrefixed keeps
+            // parameter sets in avcC extradata and would produce a stream with
+            // no decodable parameter sets here.
+            let mut backend = NativeH264Backend::new(PacketFormat::AnnexB);
+            backend
+                .open(&request)
+                .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))?;
+            Some(backend)
+        }
+        None => None,
+    };
+    let mut native_packets = Vec::new();
+    let conversion_matrix = config
+        .as_ref()
+        .and_then(|c| c.processing.matrix.as_deref())
+        .and_then(MatrixCoefficients::parse)
+        .unwrap_or(MatrixCoefficients::Bt709);
+
     // ── Frame loop: evaluate → render → encode ──────────────────────────
     for frame_idx in 0..total_frames {
         if cancel.is_cancelled() {
@@ -640,7 +706,10 @@ pub async fn run_export_job(
             cancellation: EvalCancellationToken::new(),
             measurer: Some(font_store.clone()),
         };
-        let evaluated = eval_engine.evaluate(&project, &ctx);
+        let evaluated = {
+            let _timer = crate::profile::StageGuard::new("graph_eval");
+            eval_engine.evaluate(&project, &ctx)
+        };
         if crate::export_diag::diag_enabled() && (frame_idx == 0 || frame_idx % 15 == 0) {
             if let Ok(diag_graph) = pipeline.graph_for(&evaluated) {
                 crate::export_diag::log_typography_property_trace(
@@ -653,19 +722,67 @@ pub async fn run_export_job(
                 .await;
             }
         }
-        let rendered = pipeline
-            .render_frame(&evaluated, &providers)
-            .map_err(|source| ExportError::Render {
-                frame: frame_idx,
-                source,
-            })?;
-        let written = match stream.as_mut() {
-            Some(handle) => handle
-                .write_frame(&rendered.rgba)
-                .map_err(|e| format!("{e:#}")),
-            None => encoder
-                .encode_frame(&rendered.rgba, frame_idx)
-                .map_err(|e| format!("{e}")),
+        // `render_frame_timed` is the SAME renderer call as `render_frame`; it
+        // additionally returns the raster sub-stage microsecond counters the
+        // renderer already measures. Export profiling used to discard them,
+        // which is why `render_eval` looked like one opaque 72 s stage.
+        let (rendered, raster, actual_backend) = {
+            let _timer = crate::profile::StageGuard::new("render_eval");
+            pipeline
+                .render_frame_timed(&evaluated, &providers)
+                .map_err(|source| ExportError::Render {
+                    frame: frame_idx,
+                    source,
+                })?
+        };
+        crate::profile::record_us("raster.media_fetch", raster.media_fetch_us);
+        crate::profile::record_us("raster.effects", raster.effects_us);
+        crate::profile::record_us("raster.composite", raster.composite_us);
+        crate::profile::record_us("raster.grading", raster.grading_us);
+        crate::profile::record_us("raster.transition", raster.transition_us);
+        crate::profile::record_us("raster.readback", raster.readback_us);
+        crate::profile::record_us("raster.other_and_graph", raster.other_us);
+        crate::profile::record_count(
+            if matches!(actual_backend, Backend::Gpu) {
+                "backend.gpu_frames"
+            } else {
+                "backend.cpu_frames"
+            },
+            1,
+        );
+        crate::profile::record_count("frame.readback_bytes", rendered.rgba.len() as u64);
+        let written = {
+            let _timer = crate::profile::StageGuard::new("frame_encode_write");
+            if let Some(backend) = native_backend.as_mut() {
+                match rgba_to_yuv420(
+                    &rendered.rgba,
+                    settings.width,
+                    settings.height,
+                    conversion_matrix,
+                    SampleRange::Limited,
+                ) {
+                    Ok(yuv) => {
+                        let pts_ns = (time_ms * 1_000_000.0) as i64;
+                        match backend.submit(&yuv.as_planar(), pts_ns) {
+                            Ok(packets) => {
+                                native_packets.extend(packets);
+                                Ok(())
+                            }
+                            Err(e) => Err(e.to_string()),
+                        }
+                    }
+                    Err(e) => Err(e.to_string()),
+                }
+            } else {
+                match stream.as_mut() {
+                    Some(handle) => handle
+                        .write_frame(&rendered.rgba)
+                        .map_err(|e| format!("{e:#}")),
+                    None => encoder
+                        .encode_frame(&rendered.rgba, frame_idx)
+                        .map_err(|e| format!("{e}")),
+                }
+            }
         };
         written.map_err(|message| ExportError::Render {
             frame: frame_idx,
@@ -705,16 +822,18 @@ pub async fn run_export_job(
         total_frames,
         "Creating MP4",
     );
-    let mux_result = match stream.take() {
-        Some(handle) => handle
-            .finish()
-            .map(|_| ())
-            .map_err(|e| ExportError::Mux(MuxError::Backend(format!("{e:#}")))),
-        None => {
-            let frames = encoder.take_frames();
+    if let Some(backend) = native_backend.as_mut() {
+        let flushed = backend.flush().map_err(|e| {
+            ExportError::Mux(MuxError::Backend(e.to_string()))
+        })?;
+        native_packets.extend(flushed);
+    }
+    let mux_result = {
+        let _timer = crate::profile::StageGuard::new("mux_and_encode");
+        if native_backend.is_some() {
             muxer
-                .mux(
-                    &frames,
+                .mux_preencoded(
+                    &native_packets,
                     Some(&mixed_audio.samples),
                     mixed_audio.sample_rate,
                     mixed_audio.channels,
@@ -722,6 +841,26 @@ pub async fn run_export_job(
                     Some(cancel),
                 )
                 .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))
+        } else {
+        match stream.take() {
+            Some(handle) => handle
+                .finish()
+                .map(|_| ())
+                .map_err(|e| ExportError::Mux(MuxError::Backend(format!("{e:#}")))),
+            None => {
+                let frames = encoder.take_frames();
+                muxer
+                    .mux(
+                        &frames,
+                        Some(&mixed_audio.samples),
+                        mixed_audio.sample_rate,
+                        mixed_audio.channels,
+                        &work_str,
+                        Some(cancel),
+                    )
+                    .map_err(|e| ExportError::Mux(MuxError::Backend(e.to_string())))
+            }
+        }
         }
     };
     // Any error below removes the temp file and leaves the destination
@@ -745,19 +884,25 @@ pub async fn run_export_job(
     // Reopen with the native decoding stack and prove picture + sound before
     // the file is allowed to become the job's output.
     let total_ms = (total_frames as f64 / fps as f64) * 1000.0;
-    crate::validate::validate_export_output(
-        &work_path,
-        &crate::validate::ExportExpectation {
-            width: settings.width,
-            height: settings.height,
-            fps,
-            total_ms,
-            expected_frames: total_frames as u64,
-            expect_audio: !mixed_audio.samples.is_empty(),
-        },
-    )
-    .await?;
-    crate::validate::promote_output(&work_path, &output_path)?;
+    {
+        let _timer = crate::profile::StageGuard::new("ffprobe_validate");
+        crate::validate::validate_export_output(
+            &work_path,
+            &crate::validate::ExportExpectation {
+                width: settings.width,
+                height: settings.height,
+                fps,
+                total_ms,
+                expected_frames: total_frames as u64,
+                expect_audio: !mixed_audio.samples.is_empty(),
+            },
+        )
+        .await?;
+    }
+    {
+        let _timer = crate::profile::StageGuard::new("atomic_promotion");
+        crate::validate::promote_output(&work_path, &output_path)?;
+    }
 
     log(
         sink,

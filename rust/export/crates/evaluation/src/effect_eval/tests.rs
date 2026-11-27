@@ -17,6 +17,7 @@ fn kf(
     preset_id: Option<&str>,
 ) -> ner_snapshot::Keyframe {
     ner_snapshot::Keyframe {
+        typed_value: None,
         time,
         value,
         interpolation: interpolation.to_string(),
@@ -33,6 +34,7 @@ fn track(
     keyframes: Vec<ner_snapshot::Keyframe>,
 ) -> KeyframeTrack {
     KeyframeTrack {
+        value_type_name: None,
         property: property.to_string(),
         default_value,
         keyframes,

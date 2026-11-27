@@ -102,4 +102,59 @@ impl CapabilityReport {
                 .iter()
                 .all(|u| matches!(&u.feature, Capability::Transition(_)))
     }
+
+    /// True when every GPU gap can be rendered by the CPU compositor on the
+    /// frame that carries it: adopted transitions and the six pinned CPU-only
+    /// effects (temporal / glyph rasterisation). This keeps the GPU session
+    /// alive and prevents one CPU-only clip from forcing the whole export to
+    /// the CPU backend. Any other gap still forces whole-session CPU.
+    pub fn gpu_gaps_are_per_frame_cpu_capabilities(&self) -> bool {
+        !self.gpu_unsupported.is_empty()
+            && self.gpu_unsupported.iter().all(|u| match &u.feature {
+                Capability::Transition(_) => true,
+                Capability::Effect(kind) => {
+                    ner_protocol::effect_backends::is_gpu_unsupported_effect(kind.as_str())
+                }
+                _ => false,
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report_with_gaps(gaps: Vec<Capability>) -> CapabilityReport {
+        CapabilityReport {
+            gpu_supported: false,
+            cpu_supported: true,
+            gpu_unsupported: gaps
+                .into_iter()
+                .map(|feature| UnsupportedFeature {
+                    feature,
+                    source: FeatureSource::Project,
+                    reason: "test gap".to_string(),
+                })
+                .collect(),
+            cpu_unsupported: Vec::new(),
+            requirements: Vec::new(),
+            gpu_reasons: Vec::new(),
+            cpu_reasons: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn hybrid_predicate_accepts_pinned_cpu_only_effects_and_transitions() {
+        let report = report_with_gaps(vec![
+            Capability::Effect(EffectKind::TemporalEcho),
+            Capability::Effect(EffectKind::SimpleText),
+        ]);
+        assert!(report.gpu_gaps_are_per_frame_cpu_capabilities());
+    }
+
+    #[test]
+    fn hybrid_predicate_rejects_an_unpinned_effect_gap() {
+        let report = report_with_gaps(vec![Capability::Effect(EffectKind::Brightness)]);
+        assert!(!report.gpu_gaps_are_per_frame_cpu_capabilities());
+    }
 }

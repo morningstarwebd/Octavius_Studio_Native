@@ -9,6 +9,7 @@ authors.workspace = true
 ner-protocol.workspace = true
 ner-snapshot.workspace = true
 ner-evaluation.workspace = true
+ner-color.workspace = true
 ner-preflight.workspace = true
 ner-renderer.workspace = true
 ner-encoder.workspace = true

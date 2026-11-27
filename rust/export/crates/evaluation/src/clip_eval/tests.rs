@@ -184,10 +184,12 @@ fn evaluate_masks_applies_tracked_affine() {
         (
             prop.to_string(),
             ner_snapshot::KeyframeTrack {
+                value_type_name: None,
                 property: prop.to_string(),
                 default_value: from,
                 keyframes: vec![
                     ner_snapshot::Keyframe {
+                        typed_value: None,
                         time: 0.0,
                         value: from,
                         interpolation: "linear".to_string(),
@@ -197,6 +199,7 @@ fn evaluate_masks_applies_tracked_affine() {
                         preset_params: None,
                     },
                     ner_snapshot::Keyframe {
+                        typed_value: None,
                         time: 1000.0,
                         value: to,
                         interpolation: "linear".to_string(),
@@ -1052,6 +1055,7 @@ fn kf(
     preset_id: Option<&str>,
 ) -> ner_snapshot::Keyframe {
     ner_snapshot::Keyframe {
+        typed_value: None,
         time,
         value,
         interpolation: interpolation.to_string(),
@@ -1065,6 +1069,7 @@ fn kf(
 /// A `x` track with the given preset on the outgoing segment.
 fn x_track(preset_id: &str) -> KeyframeTrack {
     KeyframeTrack {
+        value_type_name: None,
         property: "x".to_string(),
         default_value: 0.0,
         keyframes: vec![
@@ -1077,6 +1082,7 @@ fn x_track(preset_id: &str) -> KeyframeTrack {
 /// The same track with `hold` on the outgoing segment.
 fn x_track_with_hold() -> KeyframeTrack {
     KeyframeTrack {
+        value_type_name: None,
         property: "x".to_string(),
         default_value: 0.0,
         keyframes: vec![kf(0.0, 0.0, "hold", None), kf(1000.0, 100.0, "hold", None)],

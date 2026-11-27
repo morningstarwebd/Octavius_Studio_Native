@@ -86,6 +86,24 @@ export function createExportSnapshot(projectOverride?: Project): ExportSnapshot 
     }));
 
   // Copy clips (full details preserved)
+  // Projects hydrated from disk (or authored by tooling) may omit the
+  // `keyframeIds` projection entirely. Spreading it threw a TypeError and
+  // aborted export before the native runtime was reached. A missing field is
+  // a legacy-compatible empty list; a present but malformed value is a real
+  // data-integrity defect and fails closed with a named clip.
+  const safeKeyframeIds = (value: unknown, clipId: string): string[] => {
+    if (value === undefined || value === null) return [];
+    if (!Array.isArray(value)) {
+      throw new Error(`Export snapshot: clip ${clipId} has non-array keyframeIds`);
+    }
+    return value.map((id, index) => {
+      if (typeof id !== "string") {
+        throw new Error(`Export snapshot: clip ${clipId} keyframeIds[${index}] is not a string`);
+      }
+      return id;
+    });
+  };
+
   const safeTrim = (clip: {
     trim: { from: number; to: number };
     sourceDuration?: number;
@@ -121,7 +139,7 @@ export function createExportSnapshot(projectOverride?: Project): ExportSnapshot 
       params: canonicalizeEffectMasks({ ...e.params }, width, height),
       enabled: e.enabled,
     })),
-    keyframeIds: [...c.keyframeIds],
+    keyframeIds: safeKeyframeIds(c.keyframeIds, c.id),
     sourceFps: c.sourceFps,
     sourceDuration: c.sourceDuration,
     isMerged: c.isMerged,
@@ -140,7 +158,7 @@ export function createExportSnapshot(projectOverride?: Project): ExportSnapshot 
         params: canonicalizeEffectMasks({ ...e.params }, width, height),
         enabled: e.enabled,
       })),
-      keyframeIds: [...child.keyframeIds],
+      keyframeIds: safeKeyframeIds(child.keyframeIds, child.id),
       sourceFps: child.sourceFps,
       sourceDuration: child.sourceDuration,
       isMerged: child.isMerged,
@@ -159,7 +177,7 @@ export function createExportSnapshot(projectOverride?: Project): ExportSnapshot 
           params: canonicalizeEffectMasks({ ...e.params }, width, height),
           enabled: e.enabled,
         })),
-        keyframeIds: [...grandchild.keyframeIds],
+        keyframeIds: safeKeyframeIds(grandchild.keyframeIds, grandchild.id),
         sourceFps: grandchild.sourceFps,
         sourceDuration: grandchild.sourceDuration,
       })),

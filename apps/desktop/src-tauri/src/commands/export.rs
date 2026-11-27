@@ -2,6 +2,161 @@
 
 use crate::*;
 
+/// Resolves the ONLY location an export worker may write to.
+///
+/// The caller's path is deliberately ignored: the final destination is chosen
+/// by the user in `octavius_export_save`'s native dialog and copied afterwards.
+/// Keeping this as a pure function makes the "renderer cannot choose a write
+/// location" invariant testable without starting a render.
+pub(crate) fn export_work_output(_caller_output_path: &str, job_id: &str) -> std::path::PathBuf {
+    ner_runtime::NativeDirs::standard().output_for(job_id)
+}
+
+/// Resolve a finished export artifact from a job id. The renderer supplies an
+/// identifier, never a path; Rust derives the artifact location from its own
+/// work root. `ExportJob.output` is deliberately not trusted here.
+pub(crate) fn export_artifact_for_job(
+    state: &AppState,
+    job_id: &str,
+) -> Result<std::path::PathBuf, String> {
+    let job = state
+        .export
+        .lock()
+        .manager
+        .get(job_id)
+        .cloned()
+        .ok_or_else(|| format!("unknown export job: {job_id}"))?;
+    if job.status != octavius_app::export_manager::ExportStatus::Done {
+        return Err(format!(
+            "export job {job_id} is not complete (status: {:?})",
+            job.status
+        ));
+    }
+    let artifact = export_work_output("", job_id);
+    Ok(artifact)
+}
+
+/// Promote a staged artifact to a user-chosen destination.
+///
+/// Staging lives in `%TEMP%` and the destination can be on any filesystem, so
+/// a direct copy is not atomic. Copy into a sibling temp in the destination's
+/// own directory, then rename within that directory — atomic on the same
+/// filesystem. Any failure removes the sibling temp and leaves the previous
+/// destination file intact.
+pub(crate) fn promote_export_file(
+    source: &std::path::Path,
+    destination: &std::path::Path,
+) -> Result<(), String> {
+    if !source.is_file() {
+        return Err(format!("export artifact not found: {}", source.display()));
+    }
+    let parent = destination
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| "destination has no parent directory".to_string())?;
+    if !parent.is_dir() {
+        return Err(format!("destination parent is not a directory: {}", parent.display()));
+    }
+    let temp = octavius_format::temp_path(destination);
+    std::fs::copy(source, &temp).map_err(|e| {
+        let _ = std::fs::remove_file(&temp);
+        format!("could not stage export to {}: {e}", temp.display())
+    })?;
+    std::fs::rename(&temp, destination).map_err(|e| {
+        let _ = std::fs::remove_file(&temp);
+        format!("could not promote export to {}: {e}", destination.display())
+    })?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn renderer_paths_cannot_choose_the_export_write_location() {
+        let expected = ner_runtime::NativeDirs::standard().output_for("job-1");
+        for hostile in [
+            "C:\\Windows\\System32\\evil.mp4",
+            "\\\\server\\share\\evil.mp4",
+            "..\\..\\evil.mp4",
+            "",
+        ] {
+            let actual = export_work_output(hostile, "job-1");
+            assert_eq!(actual, expected, "hostile path {hostile} changed the output");
+            assert!(!actual.to_string_lossy().contains("evil"));
+        }
+    }
+
+    #[test]
+    fn job_id_is_the_only_input_that_selects_the_output_file() {
+        let a = export_work_output("ignored", "job-a");
+        let b = export_work_output("ignored", "job-b");
+        assert_ne!(a, b);
+        assert_eq!(a.file_name(), Some(std::ffi::OsStr::new("job-a.mp4")));
+    }
+
+    #[test]
+    fn artifact_resolution_requires_a_completed_job_and_ignores_recorded_path() {
+        let state = AppState::new();
+        assert!(export_artifact_for_job(&state, "does-not-exist").is_err());
+        let id = state.export.lock().manager.submit("test-job");
+        let err = export_artifact_for_job(&state, &id).unwrap_err();
+        assert!(err.contains("not complete"), "{err}");
+
+        // Even after finish records a renderer-supplied path, resolution must
+        // use the Rust-owned work root.
+        state
+            .export
+            .lock()
+            .manager
+            .finish(&id, "C:\\evil\\renderer-chosen.mp4");
+        let artifact = export_artifact_for_job(&state, &id).expect("completed job");
+        assert_eq!(artifact, export_work_output("", &id));
+        assert!(!artifact.to_string_lossy().contains("evil"));
+    }
+
+    #[test]
+    fn promotion_replaces_existing_destination_and_removes_sibling_temp() {
+        let root = std::env::temp_dir().join(format!("octavius-export-promote-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("temp root");
+        let source = root.join("staged.mp4");
+        std::fs::write(&source, b"new-video").expect("staged artifact");
+        let destination = root.join("final.mp4");
+        std::fs::write(&destination, b"old-video").expect("existing destination");
+
+        promote_export_file(&source, &destination).expect("promotion");
+        assert_eq!(std::fs::read(&destination).expect("final file"), b"new-video");
+        let leftovers: Vec<_> = std::fs::read_dir(&root)
+            .expect("read dir")
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "no sibling temp may remain");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn failed_promotion_leaves_no_partial_destination_or_temp() {
+        let root = std::env::temp_dir().join(format!("octavius-export-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("temp root");
+        let source = root.join("staged.mp4");
+        std::fs::write(&source, b"video").expect("staged artifact");
+        let missing_parent = root.join("no-such-dir").join("final.mp4");
+        assert!(promote_export_file(&source, &missing_parent).is_err());
+        assert!(!missing_parent.exists(), "no partial destination");
+        let leftovers: Vec<_> = std::fs::read_dir(&root)
+            .expect("read dir")
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "failed promotion must clean up temp");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Direct native export ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â Phase 12, with the Phase 13 JobManager queue.
 //
@@ -472,22 +627,14 @@ fn spawn_export_worker(app: tauri::AppHandle) {
 
         let job_id = job.id.clone();
         let job_name = job.name.clone();
-        // Rust owns the working output: a frontend path is honored only when
-        // its parent exists; otherwise the job renders to the Rust-owned
-        // work root (`%TEMP%/native-export/{job_id}.mp4`). The UI copies the
-        // result to the user destination via the save dialog afterwards.
-        let requested = job
-            .output
-            .clone()
-            .unwrap_or_else(|| req.output_path.clone());
-        let output = PathBuf::from(&requested);
-        let output = match output.parent() {
-            Some(parent) if !parent.as_os_str().is_empty() && parent.is_dir() => requested,
-            _ => ner_runtime::NativeDirs::standard()
-                .output_for(&job_id)
-                .to_string_lossy()
-                .into_owned(),
-        };
+        // The renderer never chooses where bytes are written. Every job renders
+        // to the Rust-owned work root (`%TEMP%/native-export/{job_id}.mp4`);
+        // `octavius_export_save` then copies it to a user-chosen destination
+        // through the native save dialog. A renderer-supplied path can only
+        // influence the suggested file name, never the write location.
+        let output = export_work_output(&req.output_path, &job_id)
+            .to_string_lossy()
+            .into_owned();
 
         // Canonical pipeline inputs. `state` is the render source of truth
         // (full transitions via the scene bridge ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the audio-snapshot writer
@@ -718,12 +865,15 @@ pub(crate) fn octavius_export_clear(state: State<'_, AppState>) {
 /// `Ok(None)` means the dialog was cancelled; nothing is written.
 #[tauri::command]
 pub(crate) fn octavius_export_save(
-    output: String,
+    state: State<'_, AppState>,
+    job_id: String,
     suggested_name: String,
 ) -> Result<Option<String>, String> {
-    let source = PathBuf::from(&output);
+    // The renderer supplies only a job id. Rust resolves the artifact inside
+    // its own work root; a renderer-chosen path cannot redirect the source.
+    let source = export_artifact_for_job(&state, &job_id)?;
     if !source.is_file() {
-        return Err(format!("export output not found: {output}"));
+        return Err(format!("export artifact not found: {}", source.display()));
     }
     let extension = source
         .extension()
@@ -743,13 +893,7 @@ pub(crate) fn octavius_export_save(
     else {
         return Ok(None);
     };
-    std::fs::copy(&source, &destination).map_err(|e| {
-        format!(
-            "could not save {} to {}: {e}",
-            source.display(),
-            destination.display()
-        )
-    })?;
+    promote_export_file(&source, &destination)?;
     Ok(Some(destination.display().to_string()))
 }
 

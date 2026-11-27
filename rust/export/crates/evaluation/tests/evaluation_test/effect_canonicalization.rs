@@ -278,6 +278,156 @@ fn test_evaluate_effect_lumetri_nested_params_flattened() {
 }
 
 #[test]
+fn test_evaluate_effect_lumetri_input_lut_string_select_reaches_params() {
+    // The Input LUT is a string select and `from_browser` only sees f64. The
+    // bridge must encode it through ner-color's owning table; unsupported
+    // legacy values fail closed to identity (index 0).
+    let mut p = HashMap::new();
+    p.insert(
+        "basicCorrection".to_string(),
+        serde_json::json!({ "inputLut": "sony-slog" }),
+    );
+    let effect = Effect {
+        id: "e-lut".to_string(),
+        kind: "lumetri-color".to_string(),
+        params: p,
+        enabled: true,
+    };
+    let result = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+    assert_eq!(
+        result.params.lumetri_input_lut,
+        ner_color::builtin::input_lut_index("sony-slog") as f32,
+        "nested inputLut must reach the renderer"
+    );
+
+    let mut legacy = HashMap::new();
+    legacy.insert("inputLut".to_string(), serde_json::json!("red-log"));
+    let effect = Effect {
+        id: "e-legacy".to_string(),
+        kind: "lumetri-color".to_string(),
+        params: legacy,
+        enabled: true,
+    };
+    let result = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+    // The legacy wire value keeps its stable slot, but that slot has no donor
+    // colour space behind it, so the renderer resolves it to identity.
+    assert_eq!(
+        result.params.lumetri_input_lut,
+        ner_color::builtin::input_lut_index("red-log") as f32
+    );
+    assert_eq!(
+        ner_color::builtin::input_lut_color_space(result.params.lumetri_input_lut as u32),
+        None,
+        "unsupported legacy LUT must have no transform"
+    );
+}
+
+#[test]
+fn test_evaluate_effect_creative_look_semantic_id_and_intensity_reach_params() {
+    let effect = |creative: serde_json::Value| Effect {
+        id: "e-look".to_string(),
+        kind: "lumetri-color".to_string(),
+        params: HashMap::from([("creative".to_string(), creative)]),
+        enabled: true,
+    };
+
+    let result = evaluate_effect(
+        &effect(serde_json::json!({
+            "look": "cinematic", "intensity": 50.0, "enabled": true
+        })),
+        0, None, 0.0, "clip-1", 0, false,
+    );
+    assert_eq!(result.params.lumetri_creative_look, ner_color::look::code("cinematic"));
+    assert_eq!(result.params.lumetri_creative_look_intensity, 50.0);
+
+    // Unknown ids, disabled sections and out-of-range intensity fail closed.
+    let unknown = evaluate_effect(
+        &effect(serde_json::json!({ "look": "invented", "intensity": 100.0 })),
+        0, None, 0.0, "clip-1", 0, false,
+    );
+    assert_eq!(unknown.params.lumetri_creative_look, 0);
+    let disabled = evaluate_effect(
+        &effect(serde_json::json!({
+            "look": "cinematic", "intensity": 100.0, "enabled": false
+        })),
+        0, None, 0.0, "clip-1", 0, false,
+    );
+    assert_eq!(disabled.params.lumetri_creative_look, 0, "disabled look must be identity");
+    let clamped = evaluate_effect(
+        &effect(serde_json::json!({ "look": "vibrant", "intensity": 200.0 })),
+        0, None, 0.0, "clip-1", 0, false,
+    );
+    assert_eq!(clamped.params.lumetri_creative_look_intensity, 100.0);
+}
+
+#[test]
+fn test_creative_look_parameter_contract_matrix() {
+    let evaluate = |creative: serde_json::Value| {
+        let effect = Effect {
+            id: "e-contract".to_string(),
+            kind: "lumetri-color".to_string(),
+            params: HashMap::from([("creative".to_string(), creative)]),
+            enabled: true,
+        };
+        evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false)
+    };
+
+    // All five implemented semantic IDs, including the full intensity scale.
+    let expected: [(&str, u8); 5] = [
+        ("cinematic", 1),
+        ("vintage", 2),
+        ("vibrant", 3),
+        ("muted", 4),
+        ("high-contrast", 5),
+    ];
+    for (id, code) in expected {
+        for intensity in [0.0, 25.0, 50.0, 75.0, 100.0] {
+            let r = evaluate(serde_json::json!({
+                "look": id, "intensity": intensity, "enabled": true
+            }));
+            assert_eq!(r.params.lumetri_creative_look, code, "{id}");
+            assert_eq!(r.params.lumetri_creative_look_intensity, intensity, "{id}");
+        }
+    }
+
+    // Missing parameters keep canonical defaults; unknown id is identity.
+    let empty = evaluate(serde_json::json!({}));
+    assert_eq!(empty.params.lumetri_creative_look, 0);
+    assert_eq!(empty.params.lumetri_creative_look_intensity, 100.0);
+    let unknown = evaluate(serde_json::json!({ "look": "invented", "intensity": 100.0 }));
+    assert_eq!(unknown.params.lumetri_creative_look, 0);
+
+    // Invalid configuration fails closed to identity; out-of-range numbers
+    // are clamped to the documented 0..100 contract.
+    let bad_enabled = evaluate(serde_json::json!({
+        "look": "cinematic", "intensity": 100.0, "enabled": "yes"
+    }));
+    assert_eq!(bad_enabled.params.lumetri_creative_look, 0);
+    let bad_intensity = evaluate(serde_json::json!({
+        "look": "cinematic", "intensity": "loud"
+    }));
+    assert_eq!(bad_intensity.params.lumetri_creative_look_intensity, 0.0);
+    let negative = evaluate(serde_json::json!({
+        "look": "cinematic", "intensity": -10.0
+    }));
+    assert_eq!(negative.params.lumetri_creative_look_intensity, 0.0);
+
+    // Legacy flat values still resolve through the same mapping.
+    let effect = Effect {
+        id: "e-legacy-look".to_string(),
+        kind: "lumetri-color".to_string(),
+        params: HashMap::from([
+            ("look".to_string(), serde_json::json!("muted")),
+            ("creativeIntensity".to_string(), serde_json::json!(75.0)),
+        ]),
+        enabled: true,
+    };
+    let legacy = evaluate_effect(&effect, 0, None, 0.0, "clip-1", 0, false);
+    assert_eq!(legacy.params.lumetri_creative_look, 4);
+    assert_eq!(legacy.params.lumetri_creative_look_intensity, 75.0);
+}
+
+#[test]
 fn test_evaluate_effect_gaussian_dimensions_and_repeat_edge() {
     let mut p = HashMap::new();
     p.insert("bluriness".to_string(), serde_json::json!(20.0));

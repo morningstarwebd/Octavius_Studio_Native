@@ -44,6 +44,8 @@ export interface ExportConfiguration {
     preset?: string;
     accel: AccelMode;
     gpu?: string;
+    /** `ffmpeg` (default) or `native-h264`. Unknown values are rejected by Rust. */
+    backend?: string;
   };
   audio: {
     enabled: boolean;
@@ -276,6 +278,7 @@ export function coerceConfig(raw: unknown, caps?: EncoderCapabilities | null): E
       ...(typeof v.preset === "string" && v.preset.trim() ? { preset: v.preset } : {}),
       accel: v.accel === "hardware" || v.accel === "software" ? v.accel : "auto",
       ...(typeof v.gpu === "string" && v.gpu.trim() ? { gpu: v.gpu } : {}),
+      ...(v.backend === "native-h264" || v.backend === "ffmpeg" ? { backend: v.backend } : {}),
     },
     audio: {
       enabled: typeof a.enabled === "boolean" ? a.enabled : base.audio.enabled,

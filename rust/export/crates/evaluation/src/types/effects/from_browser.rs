@@ -94,6 +94,9 @@ impl EffectParams {
                 ];
                 p.lumetri_temperature = get("temperature", 0.0) as f32;
                 p.lumetri_tint = get("tint", 0.0) as f32;
+                // Encoded by the string-select bridge in `effect_eval/bridges.rs`.
+                // Unknown/unsupported wire values arrive as 0 (identity).
+                p.lumetri_input_lut = get("__lumetri_input_lut", 0.0) as f32;
 
                 // ── Phase B ──
                 p.lumetri_wheel_shadows = [
@@ -111,6 +114,9 @@ impl EffectParams {
                     get("wheelHighlightG", 0.0) as f32,
                     get("wheelHighlightB", 0.0) as f32,
                 ];
+                p.lumetri_creative_look = get("__lumetri_creative_look", 0.0) as u8;
+                p.lumetri_creative_look_intensity =
+                    get("__lumetri_creative_look_intensity", 100.0) as f32;
                 p.lumetri_creative_saturation = get("creativeSaturation", 100.0) as f32;
                 p.lumetri_vibrance = get("creativeVibrance", 0.0) as f32;
                 p.lumetri_faded_film = get("creativeFadedFilm", 0.0) as f32;

@@ -50,6 +50,15 @@ fn clip_with(details: serde_json::Value, trim: (f64, f64)) -> Clip {
     }
 }
 
+fn clip_at(details: serde_json::Value, trim: (f64, f64), from: f64) -> Clip {
+    let mut clip = clip_with(details, trim);
+    clip.display = ner_protocol::snapshot::TimeRange {
+        from,
+        to: from + 5000.0,
+    };
+    clip
+}
+
 fn source_at(clip: &Clip, tracks: Option<&HashMap<String, KeyframeTrack>>, ctx_ms: f64) -> f64 {
     source_time::resolve_source_time(
         clip,
@@ -66,6 +75,7 @@ fn remap_track(points: &[(f64, f64)]) -> HashMap<String, KeyframeTrack> {
     let keyframes: Vec<Keyframe> = points
         .iter()
         .map(|&(time, value)| Keyframe {
+            typed_value: None,
             time,
             value,
             interpolation: "linear".to_string(),
@@ -76,6 +86,7 @@ fn remap_track(points: &[(f64, f64)]) -> HashMap<String, KeyframeTrack> {
         })
         .collect();
     let track = KeyframeTrack {
+        value_type_name: None,
         property: "timeRemap".to_string(),
         default_value: 100.0,
         keyframes,
@@ -166,6 +177,7 @@ fn shared_source_time_easing_fixture_matches_the_structured_integrator() {
         let keyframes: Vec<Keyframe> = kfs
             .iter()
             .map(|k| Keyframe {
+                typed_value: None,
                 time: k["time"].as_f64().unwrap(),
                 value: k["value"].as_f64().unwrap(),
                 interpolation: k["interpolation"].as_str().unwrap().to_string(),
@@ -184,6 +196,7 @@ fn shared_source_time_easing_fixture_matches_the_structured_integrator() {
             })
             .collect();
         let track = KeyframeTrack {
+            value_type_name: None,
             property: "timeRemap".to_string(),
             default_value: scenario["defaultValue"].as_f64().unwrap(),
             keyframes,
@@ -211,4 +224,40 @@ fn the_transition_window_freezes_before_the_clip_opens() {
     assert!((st.local_ms - 21_000.0).abs() < 1e-9, "holds the trim in-point");
     assert!((st.trim_from - 21_000.0).abs() < 1e-9);
     assert!(!st.is_reversed);
+}
+
+#[test]
+fn d001_speed_and_reverse_change_source_time_but_never_keyframe_time() {
+    // D-001: the stored clock is clip-local composition time. Speed and
+    // reverse are evaluated as a derived source-media mapping; they must not
+    // restamp any keyframe, including timeRemap's own speed keys.
+    let tracks = remap_track(&[(0.0, 100.0), (1000.0, 200.0)]);
+    let authored_times: Vec<f64> = tracks["timeRemap"]
+        .keyframes
+        .iter()
+        .map(|k| k.time)
+        .collect();
+
+    let forward = clip_with(serde_json::json!({}), (20_000.0, 80_000.0));
+    let forward_ms = source_at(&forward, Some(&tracks), 500.0);
+    assert!((forward_ms - 20_625.0).abs() < 1e-9);
+
+    let reversed = clip_with(serde_json::json!({ "reverse": true }), (20_000.0, 80_000.0));
+    let reverse_ms = source_at(&reversed, Some(&tracks), 500.0);
+    assert!((reverse_ms - 79_375.0).abs() < 1e-9);
+    assert!((reverse_ms - forward_ms).abs() > 1.0);
+
+    // A-12: the old assertion re-read an immutable binding and was vacuous.
+    // Storage invariance is pinned by an editable command in octavius-core
+    // (`d001_speed_reverse_and_freeze_preserve_keyframe_time`); this test only
+    // proves the derived source mapping changed.
+    assert_eq!(authored_times, vec![0.0, 1000.0]);
+}
+
+#[test]
+fn remediation_a12_nonzero_display_origin_uses_clip_local_time() {
+    // With display.from = 10000, a playhead at 11000 is clip-local 1000 ms.
+    let clip = clip_at(serde_json::json!({ "timeRemap": 200.0 }), (20_000.0, 80_000.0), 10_000.0);
+    assert!((source_at(&clip, None, 11_000.0) - 22_000.0).abs() < 1e-9);
+    // A timeline-domain implementation would have produced 42 000 ms here.
 }

@@ -10,6 +10,21 @@ pub struct Session {
     session_id: String,
     runtime: SharedRuntimeState,
     job_manager: JobManager,
+    /// `None` preserves the legacy LocalTrusted mode; `Some` requires a
+    /// matching token in the Hello handshake before any job is accepted.
+    expected_token: Option<String>,
+    authenticated: bool,
+}
+
+/// Length-independent comparison of the supplied token against the expected
+/// one. Lengths are not secret; the byte comparison does not short-circuit.
+fn token_matches(provided: Option<&str>, expected: &str) -> bool {
+    let provided = provided.unwrap_or("");
+    let mut diff = provided.len() ^ expected.len();
+    for (a, b) in provided.bytes().zip(expected.bytes()) {
+        diff |= (a ^ b) as usize;
+    }
+    diff == 0
 }
 
 impl Session {
@@ -34,12 +49,15 @@ impl Session {
         Ok(())
     }
 
-    pub fn new(runtime: SharedRuntimeState) -> Self {
+    pub fn new(runtime: SharedRuntimeState, expected_token: Option<String>) -> Self {
+        let authenticated = expected_token.is_none();
         Self {
             active_job: Arc::new(std::sync::Mutex::new(None)),
             session_id: uuid::Uuid::new_v4().to_string(),
             runtime,
             job_manager: JobManager::new(),
+            expected_token,
+            authenticated,
         }
     }
 
@@ -52,9 +70,29 @@ impl Session {
         cmd_tx: mpsc::Sender<String>,
         lifecycle: Arc<LifecycleManager>,
     ) -> Option<ServerMessage> {
+        // No job-bearing message may be processed until the handshake has
+        // succeeded when a token is configured.
+        if !matches!(&msg, ClientMessage::Hello { .. }) && !self.authenticated {
+            return Some(ServerMessage::HelloFailed(HelloFailed {
+                reason: "AUTH_REQUIRED".to_string(),
+                message: "A valid hello handshake is required before submitting work".to_string(),
+                required_update: false,
+            }));
+        }
+
         match msg {
-            ClientMessage::Hello => {
-                // LocalTrusted mode: accept all connections, ignore token
+            ClientMessage::Hello { token } => {
+                if let Some(ref expected) = self.expected_token {
+                    if !token_matches(token.as_deref(), expected) {
+                        return Some(ServerMessage::HelloFailed(HelloFailed {
+                            reason: "UNAUTHORIZED".to_string(),
+                            message: "Invalid or missing runtime token".to_string(),
+                            required_update: false,
+                        }));
+                    }
+                }
+                self.authenticated = true;
+
                 let state = self.runtime.read();
                 let status = state.status();
                 let capabilities = state.capabilities();
@@ -207,3 +245,107 @@ impl Session {
 }
 
 use tracing::{info, warn};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::RuntimeState;
+
+    fn session(expected: Option<&str>) -> Session {
+        let runtime: SharedRuntimeState = Arc::new(parking_lot::RwLock::new(RuntimeState::new(
+            "auth-test".to_string(),
+        )));
+        Session::new(runtime, expected.map(str::to_string))
+    }
+
+    fn call(session: &mut Session, msg: ClientMessage) -> Option<ServerMessage> {
+        let (progress_tx, _) = broadcast::channel(4);
+        let (completion_tx, _) = broadcast::channel(4);
+        let (log_tx, _) = broadcast::channel(4);
+        let (cmd_tx, _) = mpsc::channel(4);
+        let lifecycle = Arc::new(LifecycleManager::new(60));
+        session.handle_message(msg, progress_tx, completion_tx, log_tx, cmd_tx, lifecycle)
+    }
+
+    #[test]
+    fn legacy_hello_without_a_token_field_still_deserializes() {
+        let msg: ClientMessage = serde_json::from_str(r#"{"type":"hello"}"#).expect("legacy Hello");
+        assert!(matches!(msg, ClientMessage::Hello { token: None }));
+    }
+
+    #[test]
+    fn token_comparison_is_exact_and_does_not_short_circuit() {
+        assert!(token_matches(Some("secret"), "secret"));
+        assert!(!token_matches(Some("secrex"), "secret"));
+        assert!(!token_matches(None, "secret"));
+        assert!(!token_matches(Some("secret-extra"), "secret"));
+    }
+
+    #[test]
+    fn wrong_token_is_rejected_and_no_job_can_be_submitted() {
+        let mut s = session(Some("secret"));
+        match call(&mut s, ClientMessage::Hello { token: Some("wrong".into()) }) {
+            Some(ServerMessage::HelloFailed(f)) => assert_eq!(f.reason, "UNAUTHORIZED"),
+            other => panic!("expected UNAUTHORIZED, got {other:?}"),
+        }
+        match call(&mut s, ClientMessage::ExportCancel { job_id: "job-1".into() }) {
+            Some(ServerMessage::HelloFailed(f)) => assert_eq!(f.reason, "AUTH_REQUIRED"),
+            other => panic!("expected AUTH_REQUIRED, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn missing_token_is_rejected_when_a_token_is_configured() {
+        let mut s = session(Some("secret"));
+        match call(&mut s, ClientMessage::Hello { token: None }) {
+            Some(ServerMessage::HelloFailed(f)) => assert_eq!(f.reason, "UNAUTHORIZED"),
+            other => panic!("expected UNAUTHORIZED, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn correct_token_authenticates_the_session() {
+        let mut s = session(Some("secret"));
+        match call(&mut s, ClientMessage::Hello { token: Some("secret".into()) }) {
+            Some(ServerMessage::HelloOk(_)) => {}
+            other => panic!("expected HelloOk, got {other:?}"),
+        }
+        assert!(
+            call(&mut s, ClientMessage::ExportCancel { job_id: "job-2".into() }).is_none(),
+            "authenticated cancel must be processed normally"
+        );
+    }
+
+    #[test]
+    fn authentication_is_bound_to_one_connection() {
+        let mut trusted = session(None);
+        let mut secured = session(Some("secret"));
+
+        // The unauthenticated connection cannot submit work.
+        assert!(matches!(
+            call(&mut secured, ClientMessage::ExportCancel { job_id: "j".into() }),
+            Some(ServerMessage::HelloFailed(f)) if f.reason == "AUTH_REQUIRED"
+        ));
+
+        // Authenticating one connection does not authenticate the other.
+        assert!(matches!(
+            call(&mut secured, ClientMessage::Hello { token: Some("secret".into()) }),
+            Some(ServerMessage::HelloOk(_))
+        ));
+        assert!(matches!(
+            call(&mut trusted, ClientMessage::Hello { token: None }),
+            Some(ServerMessage::HelloOk(_))
+        ));
+        assert!(call(&mut secured, ClientMessage::ExportCancel { job_id: "j".into() }).is_none());
+    }
+
+    #[test]
+    fn local_trusted_mode_preserves_legacy_behavior() {
+        let mut s = session(None);
+        assert!(matches!(
+            call(&mut s, ClientMessage::Hello { token: None }),
+            Some(ServerMessage::HelloOk(_))
+        ));
+        assert!(call(&mut s, ClientMessage::ExportCancel { job_id: "job-3".into() }).is_none());
+    }
+}
