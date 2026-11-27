@@ -1646,24 +1646,21 @@ mod tests {
     ///
     /// The donor blesses a 4x4 grid of mean 8-bit RGB values per kind at
     /// p = 0.25 / 0.5 / 0.75 on its own two procedural test frames
-    /// (`filmcraft-main/crates/render/src/transitions/goldens.txt`), and its
-    /// own test compares them with a tolerance of 4 per byte. This is the
-    /// strongest faithfulness check there is: it compares the WHOLE frame,
-    /// not a property of it.
+    /// (`tests/fixtures/transition_goldens.txt`, an attributed local copy of
+    /// donor commit d38586847), and its own test compares them with a tolerance
+    /// of 4 per byte. This is the strongest faithfulness check there is: it
+    /// compares the WHOLE frame, not a property of it.
     ///
-    /// The test SKIPS when the donor tree is not next to this repository (it
-    /// is a local reference, not a build dependency). The residual Δ is the
-    /// 8-bit sRGB round-trip of the test frames: the donor's frames are
-    /// exact linear floats, ours travel through Octavius's sRGB buffers.
+    /// The golden data is now owned by Octavius: no build or test step reads the
+    /// donor repository. The residual Δ is the 8-bit sRGB round-trip of the test
+    /// frames: the donor's frames are exact linear floats, ours travel through
+    /// Octavius's sRGB buffers.
     #[test]
     fn the_donor_golden_fingerprints_match() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
-            "../../../../filmcraft-main/filmcraft-main/crates/render/src/transitions/goldens.txt",
-        );
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            eprintln!("[motion] the donor golden file is not present here - skipping");
-            return;
-        };
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/transition_goldens.txt");
+        let text = std::fs::read_to_string(&path)
+            .expect("the local attributed golden fixture must be present");
         let mut want: std::collections::HashMap<(String, String), String> =
             std::collections::HashMap::new();
         for l in text.lines() {
