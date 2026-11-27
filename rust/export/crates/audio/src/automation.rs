@@ -15,7 +15,7 @@
 //! Values are UI-domain (dB, Hz, ms, %); each DSP stage converts per the
 //! contract's parameter-domain table. Times are clip-local milliseconds.
 
-use ner_protocol::snapshot::{ExportKeyframeTrack, Keyframe};
+use ner_protocol::snapshot::{ExportKeyframeTrack, Keyframe, TypedKeyValue};
 
 /// Resolved parameter stream for one (effect, param): static value + optional
 /// keyframe track. `value_at(t)` is the single read API used by every stage.
@@ -80,11 +80,11 @@ impl ParamAutomation {
             return self.static_value;
         }
         if t_ms <= kfs[0].time {
-            return kfs[0].value;
+            return numeric(&kfs[0]);
         }
         let last = &kfs[kfs.len() - 1];
         if t_ms >= last.time {
-            return last.value;
+            return numeric(last);
         }
         for i in 0..kfs.len() - 1 {
             let a = &kfs[i];
@@ -95,7 +95,25 @@ impl ParamAutomation {
                 return interp_segment(a, b, u, freq);
             }
         }
-        last.value
+        numeric(last)
+    }
+}
+
+/// A-06: numeric projection of the authoritative typed payload. Unsupported
+/// domains are rejected by snapshot validation before evaluation; here the
+/// scalar projection is used only as a documented compatibility fallback.
+fn numeric(k: &Keyframe) -> f64 {
+    match &k.typed_value {
+        Some(TypedKeyValue::Number(v)) => *v,
+        Some(TypedKeyValue::Bool(b)) => {
+            if *b {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        Some(TypedKeyValue::Choice(c)) => *c as f64,
+        _ => k.value,
     }
 }
 
@@ -110,13 +128,13 @@ fn interp_segment(a: &Keyframe, b: &Keyframe, u: f64, freq: bool) -> f64 {
     let mode = outgoing_interp(a);
     // A held point never ramps, in either domain.
     if mode == "hold" {
-        return a.value;
+        return numeric(a);
     }
     // The editor's audio runner turns EVERY non-held segment on a frequency
     // binding into an exponential ramp in Hz, so easing modes do not survive
     // there. Match that rather than play a curve the editor never renders.
     if freq {
-        return exp_between(a.value, b.value, u);
+        return exp_between(numeric(a), numeric(b), u);
     }
     match mode.as_str() {
         "bezier" => {
@@ -127,8 +145,8 @@ fn interp_segment(a: &Keyframe, b: &Keyframe, u: f64, freq: bool) -> f64 {
             // evaluator ignores it today), so native playback cannot diverge
             // from what the panel previews.
             let h = a.out_handle.unwrap_or([0.42, 0.42]);
-            a.value
-                + (b.value - a.value) * cubic_bezier_y(u, h[0], h[1], 1.0 - h[0], 1.0 - h[1])
+            numeric(a)
+                + (numeric(b) - numeric(a)) * cubic_bezier_y(u, h[0], h[1], 1.0 - h[0], 1.0 - h[1])
         }
         "preset" => {
             // 2026-11-13: presets now go through the shared easing authority
@@ -138,14 +156,14 @@ fn interp_segment(a: &Keyframe, b: &Keyframe, u: f64, freq: bool) -> f64 {
             // linear. (Freq-domain params above remain exponential in Hz.)
             let pid = a.preset_id.as_deref().unwrap_or("linear");
             let prog = ner_curves::easing::evaluate_preset(pid, a.preset_params.as_ref(), u);
-            a.value + (b.value - a.value) * prog
+            numeric(a) + (numeric(b) - numeric(a)) * prog
         }
-        "ease-in" => a.value + (b.value - a.value) * cubic_bezier_y(u, 0.42, 0.0, 1.0, 1.0),
-        "ease-out" => a.value + (b.value - a.value) * cubic_bezier_y(u, 0.0, 0.0, 0.58, 1.0),
-        "ease-in-out" => a.value + (b.value - a.value) * cubic_bezier_y(u, 0.42, 0.0, 0.58, 1.0),
+        "ease-in" => numeric(a) + (numeric(b) - numeric(a)) * cubic_bezier_y(u, 0.42, 0.0, 1.0, 1.0),
+        "ease-out" => numeric(a) + (numeric(b) - numeric(a)) * cubic_bezier_y(u, 0.0, 0.0, 0.58, 1.0),
+        "ease-in-out" => numeric(a) + (numeric(b) - numeric(a)) * cubic_bezier_y(u, 0.42, 0.0, 0.58, 1.0),
         // Anything the editor's lane resolver does not recognise ("step",
         // "ease", legacy spellings) resolves to linear there, so it does here.
-        _ => a.value + (b.value - a.value) * u,
+        _ => numeric(a) + (numeric(b) - numeric(a)) * u,
     }
 }
 
@@ -294,6 +312,8 @@ mod tests {
 
     fn kf(t: f64, v: f64, interp: &str) -> Keyframe {
         Keyframe {
+            extra: Default::default(),
+            typed_value: None,
             id: String::new(),
             time: t,
             value: v,
@@ -306,6 +326,22 @@ mod tests {
             preset_id: None,
             preset_params: None,
         }
+    }
+
+    #[test]
+    fn remediation_a02_audio_automation_prefers_typed_values() {
+        let mut a = kf(0.0, 0.0, "linear");
+        a.typed_value = Some(TypedKeyValue::Number(10.0));
+        let mut b = kf(1000.0, 0.0, "linear");
+        b.typed_value = Some(TypedKeyValue::Number(30.0));
+        let track = ExportKeyframeTrack {
+            property: "volume".into(),
+            keyframes: vec![a, b],
+            default_value: 0.0,
+            value_type_name: None,
+        };
+        let automation = ParamAutomation::from_track(Some(&track), 0.0);
+        assert!((automation.value_at(500.0) - 20.0).abs() < 1e-9);
     }
 
     #[test]
