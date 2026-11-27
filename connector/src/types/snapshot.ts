@@ -104,27 +104,57 @@ export type ExportKeyframeInterpolation =
   | "linear"
   | "bezier"
   | "hold"
+  | "step"
   | "ease-in"
   | "ease-out"
   | "ease-in-out"
   | "ease"
-  | "step";
+  | "preset"
+  | "auto"
+  | "auto-bezier"
+  | "continuous"
+  | "continuous-bezier";
 
 export interface ExportKeyframeHandle {
   in: [number, number];
   out: [number, number];
 }
 
+/** Mirror of Rust `TypedKeyValue` (ADR D-003); authoritative when present. */
+export type ExportTypedKeyValue =
+  | { type: "number"; data: number }
+  | { type: "vec2"; data: [number, number] }
+  | { type: "vec3"; data: [number, number, number] }
+  | { type: "color"; data: [number, number, number, number] }
+  | { type: "bool"; data: boolean }
+  | { type: "choice"; data: number }
+  | { type: "text"; data: string }
+  | { type: "curve"; data: Array<[number, number]> }
+  | { type: "path"; data: ExportTypedPathPoint[] }
+  | { type: "unknown"; data: unknown };
+
+export interface ExportTypedPathPoint {
+  x: number;
+  y: number;
+  inHandle?: [number, number];
+  outHandle?: [number, number];
+}
+
 export interface ExportKeyframe {
   id: string;
+  /** Clip-local composition ms from clip.display.from (ADR D-001). */
   time: number;
   value: ExportKeyValue;
   interpolation: ExportKeyframeInterpolation;
+  /** Typed payload; authoritative over `value` when present (ADR D-003). */
+  typedValue?: ExportTypedKeyValue;
   handles?: ExportKeyframeHandle;
   outgoingInterpolation?: ExportKeyframeInterpolation;
   incomingInterpolation?: ExportKeyframeInterpolation;
   outHandle?: [number, number];
   inHandle?: [number, number];
+  presetId?: string;
+  presetParams?: Record<string, number>;
 }
 
 export interface ExportKeyframeTrack {
