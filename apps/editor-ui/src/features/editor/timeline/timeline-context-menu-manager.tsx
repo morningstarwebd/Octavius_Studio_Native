@@ -25,6 +25,7 @@ import RippleDeletePreviewPanel from "../panels/ripple-delete-preview-panel";
 import type { RipplePlan } from "../engine/ripple-delete";
 import { RenameDialog, SpeedDialog } from "./timeline-dialogs";
 import { PREVIEW_RENDER_IN_TO_OUT_EVENT } from "../hooks/use-preview-render-status";
+import { useClipAdoptionActions } from "./useClipAdoptionActions";
 
 interface ClipContextMenuState {
   x: number;
@@ -78,6 +79,11 @@ export const TimelineContextMenuManager: React.FC<TimelineContextMenuManagerProp
     durationMs: number;
   } | null>(null);
   const [speedValue, setSpeedValue] = useState(1);
+  const { adopted, dialogs: adoptionDialogs } = useClipAdoptionActions(
+    clipContextMenu,
+    () => setClipContextMenu(null),
+    dispatch,
+  );
 
   const handleGroup = useCallback(() => {
     setClipContextMenu(null);
@@ -327,6 +333,7 @@ export const TimelineContextMenuManager: React.FC<TimelineContextMenuManagerProp
           onGroup={handleGroup}
           onUngroup={handleUngroup}
           onRenderInToOut={handleRenderInToOut}
+          adopted={adopted}
           isGrouped={(() => {
             const ids = (selection ?? []) as string[];
             if (ids.length < 2) return false;
@@ -412,6 +419,7 @@ export const TimelineContextMenuManager: React.FC<TimelineContextMenuManagerProp
         setSpeedValue={setSpeedValue}
         confirmSpeed={confirmSpeed}
       />
+      {adoptionDialogs}
     </>
   );
 };
