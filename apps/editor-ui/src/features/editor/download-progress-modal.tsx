@@ -47,12 +47,12 @@ const DownloadProgressModal = () => {
       return;
     }
     // The native pipeline writes to Rust-owned storage, which the webview's
-    // asset protocol refuses to load. When the result carries a local path,
-    // ask the shell for a save dialog and let Rust copy the file.
-    if (output.path) {
+    // asset protocol refuses to load. The renderer supplies only the job id;
+    // Rust resolves the artifact and copies it to a dialog-chosen destination.
+    if (output.jobId) {
       const pending = invokeNative<string | null>(
         "octavius_export_save",
-        { output: output.path, suggestedName: "exported-video.mp4" },
+        { jobId: output.jobId, suggestedName: "exported-video.mp4" },
         // The dialog waits on the user; the invoke timeout must not.
         { timeoutMs: 0 },
       );

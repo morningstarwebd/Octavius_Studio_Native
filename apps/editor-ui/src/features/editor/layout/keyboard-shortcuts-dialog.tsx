@@ -8,10 +8,12 @@
  * "Change"; every edit is persisted by `setShortcutBinding`.
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { comboFromKeyEvent, formatCombo } from "../hooks/shortcut-bindings";
+import { comboFromKeyEvent, formatCombo, normalizeCombo } from "../hooks/shortcut-bindings";
+import { download } from "../../../utils/download";
 import {
+	getShortcutOverrides,
 	getRegisteredShortcuts,
 	setShortcutBinding,
 	subscribeShortcuts,
@@ -60,6 +62,45 @@ export function KeyboardShortcutsDialog({
 		);
 	};
 
+	const fileRef = useRef<HTMLInputElement>(null);
+
+	const exportPreset = () => {
+		const payload = JSON.stringify({ version: 1, overrides: getShortcutOverrides() }, null, 2);
+		const url = URL.createObjectURL(new Blob([payload], { type: "application/json" }));
+		download(url, "octavius-shortcuts.json");
+		requestAnimationFrame(() => URL.revokeObjectURL(url));
+	};
+
+	const importPreset = async (file: File | undefined) => {
+		if (!file) return;
+		try {
+			const parsed = JSON.parse(await file.text());
+			const values: Record<string, unknown> = parsed?.overrides ?? parsed;
+			if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("Invalid preset");
+			const token = /^(mod|ctrl|alt|shift|meta|[a-z0-9]|f\d{1,2}|arrow(up|down|left|right)|space|escape|enter|backspace|delete|tab|home|end)$/;
+			let applied = 0;
+			const problems: string[] = [];
+			for (const shortcut of getRegisteredShortcuts()) {
+				const raw = values[shortcut.id];
+				if (raw === undefined) continue; // absent ids keep their current binding
+				const combo = raw === null ? null : normalizeCombo(String(raw));
+				if (combo && !combo.split("+").every((t) => token.test(t))) {
+					problems.push(`${shortcut.id}: invalid combo "${combo}"`);
+					continue;
+				}
+				const result = setShortcutBinding(shortcut.id, combo);
+				if (result.ok) applied += 1;
+				else problems.push(result.conflict ? `${shortcut.id}: already used by ${result.conflict.description}` : `${shortcut.id}: could not bind`);
+			}
+			setError([
+				applied ? `Imported ${applied} shortcut binding${applied === 1 ? "" : "s"}.` : "No bindings were imported.",
+				...problems,
+			].join(" "));
+		} catch (e) {
+			setError(e instanceof Error ? e.message : "Could not read that preset.");
+		}
+	};
+
 	if (!open || typeof document === "undefined") return null;
 
 	const shortcuts = getRegisteredShortcuts();
@@ -73,8 +114,13 @@ export function KeyboardShortcutsDialog({
 				className="bg-popover border border-border rounded-lg shadow-2xl w-[420px] max-h-[70vh] flex flex-col"
 				onClick={(e) => e.stopPropagation()}
 			>
-				<div className="text-xs font-medium px-4 pt-4 pb-2">
-					Keyboard Shortcuts
+				<div className="flex items-center justify-between px-4 pt-4 pb-2">
+					<div className="text-xs font-medium">Keyboard Shortcuts</div>
+					<div className="flex items-center gap-1">
+						<button onClick={exportPreset} className="text-[10px] px-2 py-1 rounded border border-border hover:bg-white/10">Export…</button>
+						<button onClick={() => fileRef.current?.click()} className="text-[10px] px-2 py-1 rounded border border-border hover:bg-white/10">Import…</button>
+						<input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={(e) => { void importPreset(e.target.files?.[0]); e.target.value = ""; }} />
+					</div>
 				</div>
 				<div className="flex-1 overflow-y-auto px-4 pb-2">
 					{shortcuts.map((shortcut) => (

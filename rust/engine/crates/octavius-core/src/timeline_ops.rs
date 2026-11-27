@@ -4,6 +4,7 @@
 //! with handle validation, linked-partner preservation, and sub-frame precision.
 
 use crate::model::{Clip, Project, TimeRange};
+use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
@@ -33,6 +34,105 @@ pub fn source_at_ms(clip: &Clip, display_ms: f64) -> f64 {
     clip.trim.from + rel
 }
 
+/// Partition an authoritative keyframe bag around an overwritten interval.
+///
+/// `head_end` and `tail_start` are clip-local milliseconds measured from the
+/// ORIGINAL clip's `display.from` (ADR D-001). Keys at or before `head_end`
+/// stay on the head piece with unchanged time and unchanged id; keys at or
+/// after `tail_start` move to the generated tail piece, keeping their id but
+/// rebasing time by `-tail_start` (the tail has a new local origin). Keys
+/// strictly inside `(head_end, tail_start)` belong to the replaced media and
+/// are dropped. `±INFINITY` disables one side (head-only / tail-only trim).
+///
+/// This is the single ownership rule for overwrite edits. `keyframes_by_clip`
+/// is keyed by clip id, so a generated tail MUST receive an explicit copy —
+/// cloning the `Clip` struct does not copy its animation bag.
+fn partition_keyframes_around_overwrite(
+    bag: Option<&Value>,
+    head_end: f64,
+    tail_start: f64,
+) -> Result<(Option<Value>, Option<Value>), String> {
+    let Some(obj) = bag.and_then(Value::as_object) else {
+        return Ok((None, None));
+    };
+    let mut head = Map::new();
+    let mut tail = Map::new();
+    for (prop, track) in obj {
+        let track_obj = track.as_object().ok_or_else(|| {
+            format!("malformed keyframe track '{prop}': expected an object; edit rejected")
+        })?;
+        let keys = track_obj
+            .get("keyframes")
+            .and_then(Value::as_array)
+            .ok_or_else(|| {
+                format!("malformed keyframe track '{prop}': keyframes is not an array; edit rejected")
+            })?;
+        let mut head_keys = Vec::new();
+        let mut tail_keys = Vec::new();
+        for key in keys {
+            let time = key
+                .get("time")
+                .and_then(Value::as_f64)
+                .filter(|t| t.is_finite())
+                .ok_or_else(|| {
+                    format!("malformed keyframe in track '{prop}': time is not a finite number; edit rejected")
+                })?;
+            if time <= head_end {
+                head_keys.push(key.clone());
+            } else if time >= tail_start {
+                let mut moved = key.clone();
+                if let Some(o) = moved.as_object_mut() {
+                    o.insert("time".to_string(), Value::from(time - tail_start));
+                }
+                tail_keys.push(moved);
+            }
+            // Otherwise the key lies in the overwritten interval and is
+            // intentionally discarded together with the replaced media.
+        }
+        // Preserve track metadata even when no key survives on a side: a bag
+        // with an empty key list still owns its domain/default definition.
+        if head_keys.is_empty() && tail_keys.is_empty() {
+            head.insert(prop.clone(), Value::Object(track_obj.clone()));
+            tail.insert(prop.clone(), Value::Object(track_obj.clone()));
+            continue;
+        }
+        if !head_keys.is_empty() {
+            let mut next = track_obj.clone();
+            next.insert("keyframes".to_string(), Value::Array(head_keys));
+            head.insert(prop.clone(), Value::Object(next));
+        }
+        if !tail_keys.is_empty() {
+            let mut next = track_obj.clone();
+            next.insert("keyframes".to_string(), Value::Array(tail_keys));
+            tail.insert(prop.clone(), Value::Object(next));
+        }
+    }
+    Ok((
+        (!head.is_empty()).then(|| Value::Object(head)),
+        (!tail.is_empty()).then(|| Value::Object(tail)),
+    ))
+}
+
+/// Key ids actually owned by a keyframe bag. `Clip.keyframe_ids` is a legacy
+/// projection; after a partition it must name only the keys the piece owns.
+fn key_ids_in_bag(bag: Option<&Value>) -> Vec<String> {
+    let Some(obj) = bag.and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut ids = Vec::new();
+    for track in obj.values() {
+        let Some(keys) = track.get("keyframes").and_then(Value::as_array) else {
+            continue;
+        };
+        for key in keys {
+            if let Some(id) = key.get("id").and_then(Value::as_str) {
+                ids.push(id.to_string());
+            }
+        }
+    }
+    ids
+}
+
 /// Overwrite edit: replaces whatever is under `clip.display` on `target_track_id`.
 ///
 /// Implements standard NLE overwrite semantics:
@@ -59,11 +159,25 @@ pub fn overwrite_clip(
     if (lane_end - lane_start) <= EPSILON_MS {
         return Err("Clip duration is too small for overwrite".to_string());
     }
+    // A-15: an id collision would leave the old clip's authoritative keyframe
+    // bag attached to the replacement. Reject instead of inheriting animation.
+    if project.clips.contains_key(&clip.id) {
+        return Err(format!(
+            "Overwrite clip id '{}' already exists — id reuse is not allowed",
+            clip.id
+        ));
+    }
 
     let mut affected_ids = Vec::new();
     let mut to_delete = HashSet::new();
     let mut to_update: HashMap<String, (TimeRange, TimeRange)> = HashMap::new();
     let mut to_add: Vec<Clip> = Vec::new();
+    // A-13: a linked group on the same track must be edited once. Without
+    // this guard the peer's tail is generated twice, duplicating key ids.
+    let mut handled: HashSet<String> = HashSet::new();
+    // Planned keyframe-bag ownership changes, keyed by the clip id that will
+    // own the bag after the edit. `None` removes a now-empty bag.
+    let mut kf_plan: HashMap<String, Option<Value>> = HashMap::new();
 
     let existing_clips: Vec<Clip> = project
         .clips
@@ -73,6 +187,9 @@ pub fn overwrite_clip(
         .collect();
 
     for neighbor in existing_clips {
+        if handled.contains(&neighbor.id) {
+            continue;
+        }
         let n_start = neighbor.display.from;
         let n_end = neighbor.display.to;
 
@@ -96,6 +213,10 @@ pub fn overwrite_clip(
         } else {
             Vec::new()
         };
+        handled.insert(neighbor.id.clone());
+        for peer in &link_peers {
+            handled.insert(peer.id.clone());
+        }
 
         let covers_head = lane_start <= n_start + EPSILON_MS;
         let covers_tail = lane_end >= n_end - EPSILON_MS;
@@ -117,6 +238,12 @@ pub fn overwrite_clip(
             };
             to_update.insert(neighbor.id.clone(), (new_disp, new_trim));
             affected_ids.push(neighbor.id.clone());
+            let (_, kept) = partition_keyframes_around_overwrite(
+                project.keyframes_by_clip.get(&neighbor.id),
+                f64::NEG_INFINITY,
+                lane_end - n_start,
+            )?;
+            kf_plan.insert(neighbor.id.clone(), kept);
             for peer in link_peers {
                 let p_trim = TimeRange {
                     from: source_at_ms(&peer, lane_end),
@@ -124,6 +251,12 @@ pub fn overwrite_clip(
                 };
                 to_update.insert(peer.id.clone(), (new_disp, p_trim));
                 affected_ids.push(peer.id.clone());
+                let (_, p_kept) = partition_keyframes_around_overwrite(
+                    project.keyframes_by_clip.get(&peer.id),
+                    f64::NEG_INFINITY,
+                    lane_end - peer.display.from,
+                )?;
+                kf_plan.insert(peer.id.clone(), p_kept);
             }
         } else if covers_tail {
             // Overlap on tail: shorten neighbor's end
@@ -134,6 +267,12 @@ pub fn overwrite_clip(
             };
             to_update.insert(neighbor.id.clone(), (new_disp, new_trim));
             affected_ids.push(neighbor.id.clone());
+            let (kept, _) = partition_keyframes_around_overwrite(
+                project.keyframes_by_clip.get(&neighbor.id),
+                lane_start - n_start,
+                f64::INFINITY,
+            )?;
+            kf_plan.insert(neighbor.id.clone(), kept);
             for peer in link_peers {
                 let p_trim = TimeRange {
                     from: peer.trim.from,
@@ -141,6 +280,12 @@ pub fn overwrite_clip(
                 };
                 to_update.insert(peer.id.clone(), (new_disp, p_trim));
                 affected_ids.push(peer.id.clone());
+                let (p_kept, _) = partition_keyframes_around_overwrite(
+                    project.keyframes_by_clip.get(&peer.id),
+                    lane_start - peer.display.from,
+                    f64::INFINITY,
+                )?;
+                kf_plan.insert(peer.id.clone(), p_kept);
             }
         } else {
             // Dropped clip sits strictly inside neighbor: split in two
@@ -151,6 +296,12 @@ pub fn overwrite_clip(
             };
             to_update.insert(neighbor.id.clone(), (head_disp, head_trim));
             affected_ids.push(neighbor.id.clone());
+            let (head_kf, tail_kf) = partition_keyframes_around_overwrite(
+                project.keyframes_by_clip.get(&neighbor.id),
+                lane_start - n_start,
+                lane_end - n_start,
+            )?;
+            kf_plan.insert(neighbor.id.clone(), head_kf);
 
             let tail_disp = TimeRange { from: lane_end, to: n_end };
             let tail_trim = TimeRange {
@@ -162,6 +313,8 @@ pub fn overwrite_clip(
             tail_piece.display = tail_disp;
             tail_piece.trim = tail_trim;
             affected_ids.push(tail_piece.id.clone());
+            // The tail is a NEW clip id: copy and rebase its keyframe bag.
+            kf_plan.insert(tail_piece.id.clone(), tail_kf);
             to_add.push(tail_piece);
 
             for peer in link_peers {
@@ -171,6 +324,12 @@ pub fn overwrite_clip(
                 };
                 to_update.insert(peer.id.clone(), (head_disp, p_head_trim));
                 affected_ids.push(peer.id.clone());
+                let (p_head_kf, p_tail_kf) = partition_keyframes_around_overwrite(
+                    project.keyframes_by_clip.get(&peer.id),
+                    lane_start - peer.display.from,
+                    lane_end - peer.display.from,
+                )?;
+                kf_plan.insert(peer.id.clone(), p_head_kf);
 
                 let p_tail_trim = TimeRange {
                     from: source_at_ms(&peer, lane_end),
@@ -181,6 +340,7 @@ pub fn overwrite_clip(
                 p_tail.display = tail_disp;
                 p_tail.trim = p_tail_trim;
                 affected_ids.push(p_tail.id.clone());
+                kf_plan.insert(p_tail.id.clone(), p_tail_kf);
                 to_add.push(p_tail);
             }
         }
@@ -217,6 +377,26 @@ pub fn overwrite_clip(
         project.clips.insert(cid.clone(), tail);
         if let Some(t) = project.tracks.get_mut(&tid) {
             t.clip_ids.push(cid);
+        }
+    }
+
+    // Apply authoritative keyframe ownership. This runs after clip creation so
+    // the generated tail id is already a real clip in the candidate project
+    // before it receives an animation bag.
+    for (id, bag) in kf_plan {
+        // A-14: the legacy projection must name only the keys this piece owns
+        // after partitioning. Clips whose bag was not touched keep theirs.
+        let ids = key_ids_in_bag(bag.as_ref());
+        if let Some(c) = project.clips.get_mut(&id) {
+            c.keyframe_ids = ids;
+        }
+        match bag {
+            Some(v) => {
+                project.keyframes_by_clip.insert(id, v);
+            }
+            None => {
+                project.keyframes_by_clip.remove(&id);
+            }
         }
     }
 
@@ -270,6 +450,10 @@ pub fn resolve_overwrite_clips(
     let mut to_delete: HashSet<String> = HashSet::new();
     let mut to_update: HashMap<String, (TimeRange, TimeRange)> = HashMap::new();
     let mut to_add: Vec<Clip> = Vec::new();
+    // A-01: the drag-release path owns the same authoritative keyframe bags
+    // as `overwrite_clip`. Generated tails are new ids and need an explicit
+    // copy; surviving pieces must not keep keys from the overwritten region.
+    let mut kf_plan: HashMap<String, Option<Value>> = HashMap::new();
 
     for moved_id in moved_ids {
         let Some(moving) = project.clips.get(moved_id).cloned() else {
@@ -348,6 +532,11 @@ pub fn resolve_overwrite_clips(
                 // as new pieces so the remainder stays linked as a pair.
                 let right_group = format!("link-{}", Uuid::new_v4());
                 for member in &group {
+                    let (head_bag, tail_bag) = partition_keyframes_around_overwrite(
+                        project.keyframes_by_clip.get(&member.id),
+                        lane_start - member.display.from,
+                        lane_end - member.display.from,
+                    )?;
                     if lane_start - member.display.from > eps {
                         let new_disp = TimeRange {
                             from: member.display.from,
@@ -359,7 +548,10 @@ pub fn resolve_overwrite_clips(
                         };
                         to_update.insert(member.id.clone(), (new_disp, new_trim));
                         affected.push(member.id.clone());
+                        kf_plan.insert(member.id.clone(), head_bag);
                     } else {
+                        // The head remnant is gone; its bag is cascaded with
+                        // the deleted clip. The tail still takes `tail_bag`.
                         to_delete.insert(member.id.clone());
                         affected.push(member.id.clone());
                     }
@@ -379,6 +571,7 @@ pub fn resolve_overwrite_clips(
                         } else {
                             None
                         };
+                        kf_plan.insert(tail_piece.id.clone(), tail_bag);
                         to_add.push(tail_piece.clone());
                         affected.push(tail_piece.id.clone());
                     }
@@ -388,6 +581,11 @@ pub fn resolve_overwrite_clips(
 
             if covers_head {
                 for member in &group {
+                    let (kept, _) = partition_keyframes_around_overwrite(
+                        project.keyframes_by_clip.get(&member.id),
+                        lane_start - member.display.from,
+                        f64::INFINITY,
+                    )?;
                     let new_disp = TimeRange {
                         from: member.display.from,
                         to: lane_start,
@@ -398,12 +596,18 @@ pub fn resolve_overwrite_clips(
                     };
                     to_update.insert(member.id.clone(), (new_disp, new_trim));
                     affected.push(member.id.clone());
+                    kf_plan.insert(member.id.clone(), kept);
                 }
                 continue;
             }
 
             if covers_tail {
                 for member in &group {
+                    let (_, kept) = partition_keyframes_around_overwrite(
+                        project.keyframes_by_clip.get(&member.id),
+                        f64::NEG_INFINITY,
+                        lane_end - member.display.from,
+                    )?;
                     let new_disp = TimeRange {
                         from: lane_end,
                         to: member.display.to,
@@ -414,6 +618,7 @@ pub fn resolve_overwrite_clips(
                     };
                     to_update.insert(member.id.clone(), (new_disp, new_trim));
                     affected.push(member.id.clone());
+                    kf_plan.insert(member.id.clone(), kept);
                 }
             }
         }
@@ -450,6 +655,22 @@ pub fn resolve_overwrite_clips(
         project.clips.insert(cid.clone(), tail);
         if let Some(t) = project.tracks.get_mut(&tid) {
             t.clip_ids.push(cid);
+        }
+    }
+
+    // Apply the same authoritative bag ownership rule as `overwrite_clip`.
+    for (id, bag) in kf_plan {
+        let ids = key_ids_in_bag(bag.as_ref());
+        if let Some(c) = project.clips.get_mut(&id) {
+            c.keyframe_ids = ids;
+        }
+        match bag {
+            Some(v) => {
+                project.keyframes_by_clip.insert(id, v);
+            }
+            None => {
+                project.keyframes_by_clip.remove(&id);
+            }
         }
     }
 

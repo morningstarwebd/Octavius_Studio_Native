@@ -24,7 +24,7 @@ export function buildAITools() {
   return {
     transcribe_media: tool({
       description:
-        "Transcribe a media asset into word-level captions using the LOCAL CAPTION BACKEND (it is started automatically; the audio never leaves this machine and the agent provider is NOT used for transcription). Identify the asset by fileId or fileName. Set applyToTimeline=true to write the captions onto the subtitle track. language: pass it when the user states one; otherwise omit and the backend auto-detects, asking only if detection is not confident. May take a while for long files.",
+        "Transcribe a media asset into word-level captions using the editor's built-in offline native engine (whisper.cpp; audio never leaves this machine and no Python service is started). Identify the asset by fileId or fileName. Set applyToTimeline=true to write the captions onto the subtitle track. language: pass it when the user states one; otherwise omit and the engine auto-detects. A verified local model must already be installed; long files may take a while.",
       inputSchema: zodSchema(
         z.object({
           fileId: z.string().optional(),

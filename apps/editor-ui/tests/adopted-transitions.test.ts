@@ -31,7 +31,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -85,21 +85,20 @@ const CPU_ONLY = rustList(TYPES, "CPU_ONLY_TRANSITION_KINDS");
 const GPU_SUPPORTED = rustList(TYPES, "SUPPORTED_TRANSITION_KINDS");
 const VERIFIED = rustList(TYPES, "VERIFIED_TRANSITION_KINDS");
 
-/** The donor's own transition ids. */
+/**
+ * The donor's transition ids, transferred into Octavius as an attributed local
+ * fixture. The test suite must never read the donor repository: FilmCraft is a
+ * temporary source, not a build or test dependency.
+ */
 function donorIds(): Set<string> {
-  const rel = "filmcraft-main/filmcraft-main/crates/project/src/vtransition.rs";
-  const full = join(ROOT, rel);
-  if (!existsSync(full)) {
-    // When the external donor repository is not checked out,
-    // trust the catalog's own donorId inventory.
-    return new Set(ADOPTED_TRANSITIONS.map((r) => r.donorId));
-  }
+  const full = join(ROOT, "apps/editor-ui/tests/fixtures/donor-transition-ids.txt");
   const src = readFileSync(full, "utf8");
-  const ids = new Set<string>();
-  const re = /tr\(\s*"([A-Za-z0-9_]+)"/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(src)) !== null) ids.add(m[1]);
-  return ids;
+  return new Set(
+    src
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith("#")),
+  );
 }
 
 const DONOR_IDS = donorIds();

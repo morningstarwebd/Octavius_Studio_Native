@@ -45,6 +45,8 @@ import { preferredMediaSrc } from "../bridge/native-asset-url";
 import { MAX_NATIVE_BLOB_BYTES } from "../bridge/native-ingest";
 import { isNativeShell } from "../bridge/native-event-bridge";
 import { RecordScreenDialog } from "../recordly/ui/record-screen-dialog";
+import { promptEditorText } from "../editor-notice";
+import { formatMeta, matchesQuery, sortAssets, type MetadataFields, type SortState } from "./project-panel-menu-model";
 
 const ADD_VIDEO = "ADD_VIDEO";
 const ADD_IMAGE = "ADD_IMAGE";
@@ -60,16 +62,9 @@ const generateId = () => {
 
 /** Compact, honest metadata line for list rows: duration · resolution · fps.
  *  Falls back to file size when no timing/dimension metadata exists. */
-function formatAssetMeta(file: UploadedFile): string {
-  const parts: string[] = [];
-  if (typeof file.duration === "number" && Number.isFinite(file.duration)) {
-    const s = Math.max(0, Math.floor(file.duration));
-    parts.push(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
-  }
-  if (file.width && file.height) parts.push(`${file.width}×${file.height}`);
-  if (file.fps && Number.isFinite(file.fps)) parts.push(`${Math.round(file.fps)}fps`);
-  if (parts.length === 0) return formatFileSize(file.fileSize);
-  return parts.join(" · ");
+function formatAssetMeta(file: UploadedFile, fields?: MetadataFields): string {
+  const f: MetadataFields = fields ?? { duration: true, dimensions: true, fps: true, size: true };
+  return formatMeta(file, f, formatFileSize);
 }
 
 const TYPE_ICONS: Record<string, React.ReactNode> = {
@@ -93,6 +88,7 @@ interface ContextMenuItem {
   label: string;
   icon?: React.ReactNode;
   danger?: boolean;
+  checked?: boolean;
   onClick: () => void;
 }
 
@@ -151,6 +147,7 @@ const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, onClose, items }) => {
           )}
         >
           {item.icon && <span className="w-3.5 h-3.5 shrink-0">{item.icon}</span>}
+          <span className="w-3">{item.checked ? "✓" : ""}</span>
           {item.label}
         </button>
       ))}
@@ -394,7 +391,8 @@ const AssetListItem: React.FC<{
   onSelect: () => void;
   folders: ProjectFolder[];
   onShowFolderPicker: (x: number, y: number, fileId: string) => void;
-}> = ({ file, onAdd, onDelete, onMoveToFolder, selected, onSelect, folders, onShowFolderPicker }) => {
+  metadata?: MetadataFields;
+}> = ({ file, onAdd, onDelete, onMoveToFolder, selected, onSelect, folders, onShowFolderPicker, metadata }) => {
   const [showMenu, setShowMenu] = useState(false);
   const [menuPos, setMenuPos] = useState({ x: 0, y: 0 });
 
@@ -447,7 +445,7 @@ const AssetListItem: React.FC<{
         )}
         {file.type !== "colormatte" && file.type !== "adjustment" && (
           <span className="w-[112px] shrink-0 text-right tabular-nums text-[10px] text-muted-foreground/80" title={`${file.fileName} - ${formatFileSize(file.fileSize)}`}>
-            {formatAssetMeta(file)}
+            {formatAssetMeta(file, metadata)}
           </span>
         )}
         <div className="relative flex-none">
@@ -488,7 +486,8 @@ const AssetGridItem: React.FC<{
   onSelect: () => void;
   folders: ProjectFolder[];
   onShowFolderPicker: (x: number, y: number, fileId: string) => void;
-}> = ({ file, onAdd, onDelete, onMoveToFolder, selected, onSelect, folders, onShowFolderPicker }) => {
+  metadata?: MetadataFields;
+}> = ({ file, onAdd, onDelete, onMoveToFolder, selected, onSelect, folders, onShowFolderPicker, metadata }) => {
   const [showMenu, setShowMenu] = useState(false);
   const [menuPos, setMenuPos] = useState({ x: 0, y: 0 });
 
@@ -568,6 +567,7 @@ const AssetGridItem: React.FC<{
         </div>
         <div className="px-1.5 py-1 text-[10px] truncate text-muted-foreground bg-card">
           {file.fileName}
+          {metadata && <div className="text-[9px] opacity-70">{formatAssetMeta(file, metadata)}</div>}
         </div>
       </div>
 
@@ -603,7 +603,8 @@ const FolderItem: React.FC<{
   view: "list" | "grid";
   folders: ProjectFolder[];
   onShowFolderPicker: (x: number, y: number, fileId: string) => void;
-}> = ({ folder, files, onAdd, onDelete, onMoveToFolder, onRename, onDeleteFolder, selectedId, onSelect, view, folders, onShowFolderPicker }) => {
+  metadata?: MetadataFields;
+}> = ({ folder, files, onAdd, onDelete, onMoveToFolder, onRename, onDeleteFolder, selectedId, onSelect, view, folders, onShowFolderPicker, metadata }) => {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(folder.name);
@@ -675,6 +676,7 @@ const FolderItem: React.FC<{
                 onSelect={() => onSelect(f.id)}
                 folders={folders}
                 onShowFolderPicker={onShowFolderPicker}
+                metadata={metadata}
               />
             ))
           ) : (
@@ -725,6 +727,12 @@ const ProjectPanel: React.FC = () => {
   const [createMenu, setCreateMenu] = useState<{ x: number; y: number } | null>(null);
   const [panelTab, setPanelTab] = useState<"media" | "effects">("media");
   const [recorderOpen, setRecorderOpen] = useState(false);
+  const [panelMenu, setPanelMenu] = useState<{ x: number; y: number } | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [sort, setSort] = useState<SortState>({ field: "name", desc: false });
+  const [metadata, setMetadata] = useState<MetadataFields>({ duration: true, dimensions: true, fps: true, size: true });
+  const [bins, setBins] = useState<{ id: string; name: string; query: string }[]>([]);
+  const [activeBin, setActiveBin] = useState<string | null>(null);
 
   // ── M1 one-surface opt-in (plan V2 Phase 7) ──────────────────────────
   // Native pick → probe → import behind an explicit toggle. Shell-only UI;
@@ -732,9 +740,8 @@ const ProjectPanel: React.FC = () => {
   //
   // The row is a COMPLETE asset record: real fileSize and contentType from the
   // native probe/import, and `objectUrl` set to the asset-protocol URL for the
-  const filtered = uploads.filter((f) =>
-    f.fileName.toLowerCase().includes(search.toLowerCase())
-  );
+  const activeQuery = activeBin ? (bins.find((b) => b.id === activeBin)?.query ?? "") : search;
+  const filtered = sortAssets(uploads.filter((f) => matchesQuery(f, activeQuery)), sort);
 
   const unfiled = filtered.filter((f) => !f.folderId);
   const videos = unfiled.filter((f) => f.type === "video");
@@ -930,6 +937,7 @@ const ProjectPanel: React.FC = () => {
                 onSelect={() => setSelectedId(f.id)}
                 folders={folders}
                 onShowFolderPicker={handleShowFolderPicker}
+                metadata={metadata}
               />
             ))}
           </div>
@@ -946,6 +954,7 @@ const ProjectPanel: React.FC = () => {
                 onSelect={() => setSelectedId(f.id)}
                 folders={folders}
                 onShowFolderPicker={handleShowFolderPicker}
+                metadata={metadata}
               />
             ))}
           </div>
@@ -992,6 +1001,7 @@ const ProjectPanel: React.FC = () => {
             <div className="relative flex-1 min-w-0">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#6E6E79]" />
               <Input
+                ref={searchRef}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search assets..."
@@ -1014,6 +1024,11 @@ const ProjectPanel: React.FC = () => {
               <Monitor className="w-3 h-3 shrink-0" />
               <span className="hidden xl:inline">Record</span>
             </button>
+            <button
+              onClick={(e) => setPanelMenu({ x: e.currentTarget.getBoundingClientRect().right - 170, y: e.currentTarget.getBoundingClientRect().bottom + 4 })}
+              className="shrink-0 w-8 h-8 flex items-center justify-center rounded-md border border-border/40 bg-black/20 hover:bg-white/5 text-[13px]"
+              title="Project panel menu"
+            >≡</button>
             <div className="shrink-0 flex rounded-md overflow-hidden border border-border/40 bg-black/20">
               <button onClick={() => setView("list")} className={cn("w-8 h-7 flex items-center justify-center transition-colors", view === "list" ? "bg-white/10 text-foreground" : "text-muted-foreground/60 hover:text-foreground hover:bg-white/5")} title="List view">
                 <List className="w-3.5 h-3.5" />
@@ -1042,7 +1057,7 @@ const ProjectPanel: React.FC = () => {
               </div>
             ) : filtered.length === 0 ? (
               <div className="flex items-center justify-center h-24 text-xs text-muted-foreground">
-                No assets match "{search}"
+                No assets match "{activeQuery}"
               </div>
             ) : (
               <div className="py-1">
@@ -1063,6 +1078,7 @@ const ProjectPanel: React.FC = () => {
                       view={view}
                       folders={folders}
                       onShowFolderPicker={handleShowFolderPicker}
+                      metadata={metadata}
                     />
                   );
                 })}
@@ -1089,6 +1105,39 @@ const ProjectPanel: React.FC = () => {
               Create New
             </button>
           </div>
+
+          {/* Project panel ≡ menu — real filter, search bins, sort and metadata toggles */}
+          {panelMenu && (
+            <ContextMenu
+              x={panelMenu.x}
+              y={panelMenu.y}
+              onClose={() => setPanelMenu(null)}
+              items={[
+                { label: "Find…", icon: <Search className="w-3.5 h-3.5" />, onClick: () => searchRef.current?.focus() },
+                { label: "New Search Bin…", icon: <FolderPlus className="w-3.5 h-3.5" />, onClick: () => {
+                  void promptEditorText("Search bin name", "New Search Bin").then((name) => {
+                    if (!name?.trim()) return;
+                    void promptEditorText("Search query", "").then((query) => {
+                      const id = generateId();
+                      setBins((prev) => [...prev, { id, name: name.trim(), query: query ?? "" }]);
+                      setActiveBin(id);
+                    });
+                  });
+                }},
+                ...bins.map((b) => ({ label: `Bin: ${b.name}`, icon: <FolderOpen className="w-3 h-3" />, checked: activeBin === b.id, onClick: () => setActiveBin(activeBin === b.id ? null : b.id) })),
+                { label: "Clear Search Bin", checked: activeBin === null, onClick: () => setActiveBin(null) },
+                { label: "Sort: Name", checked: sort.field === "name", onClick: () => setSort({ ...sort, field: "name" }) },
+                { label: "Sort: Media Type", checked: sort.field === "mediaType", onClick: () => setSort({ ...sort, field: "mediaType" }) },
+                { label: "Sort: Duration", checked: sort.field === "duration", onClick: () => setSort({ ...sort, field: "duration" }) },
+                { label: "Sort: Size", checked: sort.field === "size", onClick: () => setSort({ ...sort, field: "size" }) },
+                { label: "Descending", checked: sort.desc, onClick: () => setSort({ ...sort, desc: !sort.desc }) },
+                { label: "Metadata: Duration", checked: metadata.duration, onClick: () => setMetadata({ ...metadata, duration: !metadata.duration }) },
+                { label: "Metadata: Dimensions", checked: metadata.dimensions, onClick: () => setMetadata({ ...metadata, dimensions: !metadata.dimensions }) },
+                { label: "Metadata: Frame Rate", checked: metadata.fps, onClick: () => setMetadata({ ...metadata, fps: !metadata.fps }) },
+                { label: "Metadata: Size", checked: metadata.size, onClick: () => setMetadata({ ...metadata, size: !metadata.size }) },
+              ]}
+            />
+          )}
 
           {/* Create context menu */}
           {createMenu && (

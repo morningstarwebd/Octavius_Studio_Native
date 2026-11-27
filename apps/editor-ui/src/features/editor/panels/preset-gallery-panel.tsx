@@ -35,8 +35,6 @@ const PresetCard: React.FC<PresetCardProps> = ({
 	const containerRef = useRef<HTMLDivElement>(null);
 	const [isHovered, setIsHovered] = useState(false);
 	const animFrameRef = useRef<number>(0);
-	const visibleRef = useRef(true);
-	const runningRef = useRef(false);
 
 		useEffect(() => {
 		const canvas = canvasRef.current;
@@ -60,21 +58,21 @@ const PresetCard: React.FC<PresetCardProps> = ({
 		const resize = () => {
 			const rect = canvas.getBoundingClientRect();
 			const nextW = (rect.width > 0 ? rect.width : container.clientWidth) || 200;
-			if (Math.abs(nextW - w) < 0.5) return;
-			w = nextW;
-			// Internal bitmap resolution (sharp on HiDPI displays).
-			canvas.width = Math.round(w * dpr);
-			canvas.height = Math.round(h * dpr);
-			// CSS display size. We set this on the first resize to make
-			// the canvas actually occupy `w` pixels in the flex column
-			// even before any CSS rule applies. After the canvas has
-			// been laid out, the inline style is cleared so the
-			// className="w-full" CSS (width:100%) takes over and the
-			// canvas can grow with the parent without us needing to
-			// re-write the style on every resize tick.
-			canvas.style.width = `${w}px`;
-			canvas.style.height = `${h}px`;
-			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+			if (Math.abs(nextW - w) >= 0.5) {
+				w = nextW;
+				canvas.style.width = `${w}px`;
+				canvas.style.height = `${h}px`;
+			}
+			// Always verify the bitmap itself: a canvas measured correctly on
+			// first paint keeps its default 300x150 bitmap when only the CSS
+			// width changed, which clips drawing and can leave blank cards.
+			const bitmapW = Math.round(w * dpr);
+			const bitmapH = Math.round(h * dpr);
+			if (canvas.width !== bitmapW || canvas.height !== bitmapH) {
+				canvas.width = bitmapW;
+				canvas.height = bitmapH;
+				ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+			}
 		};
 
 		// Initial size
@@ -138,14 +136,23 @@ const PresetCard: React.FC<PresetCardProps> = ({
 			ctx.textAlign = "center";
 			ctx.textBaseline = "middle";
 
-			const baseFontSize = 24;
-			ctx.font = `${template.typography.fontWeight ?? 400} ${baseFontSize}px ${template.typography.fontFamily}, sans-serif`;
-
+			let baseFontSize = Math.max(14, Math.min(30,
+				Math.round((template.typography.fontSize ?? 96) * 0.26)));
+			const setFont = () => {
+				ctx.font = `${template.typography.fontWeight ?? 400} ${baseFontSize}px ${template.typography.fontFamily}, sans-serif`;
+			};
+			setFont();
 			const spacing = 8;
-			const totalWidth = words.reduce(
+			const measure = () => words.reduce(
 				(acc, word) => acc + ctx.measureText(word).width + spacing,
 				-spacing,
 			);
+			let totalWidth = measure();
+			if (totalWidth > w - 16 && w > 16) {
+				baseFontSize = Math.max(10, Math.floor(baseFontSize * (w - 16) / totalWidth));
+				setFont();
+				totalWidth = measure();
+			}
 			let xPos = (w - totalWidth) / 2;
 
 			words.forEach((word, i) => {
@@ -264,37 +271,20 @@ const PresetCard: React.FC<PresetCardProps> = ({
 				startTime = now;
 			}
 
-			if (visibleRef.current) {
-				animFrameRef.current = requestAnimationFrame(draw);
-			} else {
-				runningRef.current = false;
-			}
-		};
-
-		const startLoop = () => {
-			if (runningRef.current) return;
-			runningRef.current = true;
-			startTime = performance.now();
+			// There are only 30 curated cards. An unconditional loop is
+			// cheaper and more reliable than visibility gating, which left
+			// cards blank when the scroll container reported no intersection.
 			animFrameRef.current = requestAnimationFrame(draw);
 		};
 
-		// With the full 455-preset motion gallery mounted, an unconditional
-		// animation loop per card would keep hundreds of canvases redrawing.
-		// Only cards near the viewport animate.
-		const io = new IntersectionObserver(
-			(entries) => {
-				visibleRef.current = entries[0]?.isIntersecting ?? true;
-				if (visibleRef.current) startLoop();
-			},
-			{ rootMargin: "120px" },
-		);
-		io.observe(container);
-		startLoop();
+		// Draw once immediately at full opacity so a card never stays blank
+		// while the entry animation waits for its first frame.
+		draw(performance.now() + 10000);
+		animFrameRef.current = requestAnimationFrame(draw);
 		return () => {
 			cancelAnimationFrame(rafId);
 			cancelAnimationFrame(animFrameRef.current);
 			ro.disconnect();
-			io.disconnect();
 		};
 	}, [template, isHovered, fontsLoaded]);
 
