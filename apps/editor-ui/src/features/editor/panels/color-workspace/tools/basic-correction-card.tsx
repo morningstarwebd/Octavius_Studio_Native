@@ -2,6 +2,7 @@
 
 import React from "react";
 import { RotateCcw, Maximize2 } from "lucide-react";
+import { INPUT_LUT_OPTIONS } from "../../../engine/lumetri-types/model";
 
 interface BasicCorrectionCardProps {
   params: Record<string, unknown>;
@@ -51,9 +52,9 @@ export function BasicCorrectionCard({ params, onUpdate, onResetAll }: BasicCorre
       <div className="flex items-center justify-between pt-1 pb-0.5">
         <span className="text-zinc-400">Input LUT</span>
         <select className="h-4 bg-[#191a24] border border-[#2b2e3c] rounded px-1 text-[8px] text-zinc-300 outline-none">
-          <option>None</option>
-          <option>Rec.709 to Log</option>
-          <option>Film Print 2383</option>
+          {INPUT_LUT_OPTIONS.map((lut) => (
+            <option key={lut.value}>{lut.label}</option>
+          ))}
         </select>
       </div>
 

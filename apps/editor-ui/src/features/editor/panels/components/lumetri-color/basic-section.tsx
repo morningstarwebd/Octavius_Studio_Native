@@ -3,6 +3,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { RotateCcw } from "lucide-react";
 import { ControlRow } from "../color-controls";
 import type { SectionProps } from "./types";
+import { INPUT_LUT_OPTIONS } from "../../../engine/lumetri-types/model";
 
 export interface BasicSectionProps extends SectionProps {
   resetBasicCorrection: () => void;
@@ -14,6 +15,8 @@ export const BasicSection: React.FC<BasicSectionProps> = ({
   setRefreshKey,
   resetBasicCorrection,
 }) => {
+  const storedLut = String(getParam("basicCorrection.inputLut", "none") ?? "none");
+  const knownLut = storedLut === "none" || INPUT_LUT_OPTIONS.some((o) => o.value === storedLut);
   return (
     <div className="border-b border-border/20">
       <div className="flex items-center gap-2 px-2 py-1.5">
@@ -33,22 +36,20 @@ export const BasicSection: React.FC<BasicSectionProps> = ({
           <div className="flex items-center gap-2">
             <span className="text-[9px] text-muted-foreground w-16">Input LUT</span>
             <select
-              value={getParam("basicCorrection.inputLut", "none")}
+              value={storedLut}
               onChange={(e) => updateParam("basicCorrection.inputLut", e.target.value)}
               className="flex-1 text-[9px] bg-background border border-border/40 rounded px-1 py-0.5"
+              title={knownLut ? undefined : "Legacy Input LUT: no native transform available"}
             >
               <option value="none">None</option>
-              <option value="arri-logc">ARRI LogC</option>
-              <option value="arri-logc2-rec709">ARRI LogC2 Rec.709</option>
-              <option value="sony-slog">Sony S-Log</option>
-              <option value="sony-slog2">Sony S-Log2</option>
-              <option value="canon-clog">Canon C-Log</option>
-              <option value="canon-clog3">Canon C-Log3</option>
-              <option value="red-log">RED Log</option>
-              <option value="red-log3g">RED Log3G</option>
-              <option value="panasonic-vlog">Panasonic V-Log</option>
-              <option value="fuji-flog">Fuji F-Log</option>
-              <option value="dji-dlog">DJI D-Log</option>
+              {INPUT_LUT_OPTIONS.map((lut) => (
+                <option key={lut.value} value={lut.value}>{lut.label}</option>
+              ))}
+              {!knownLut && (
+                <option value={storedLut} disabled>
+                  Legacy: {storedLut} (identity)
+                </option>
+              )}
             </select>
           </div>
           

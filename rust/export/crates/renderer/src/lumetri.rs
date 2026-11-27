@@ -85,33 +85,35 @@ fn rgb2hsl(c_in: [f32; 3]) -> [f32; 3] {
     [h, s, l]
 }
 
-/// TRUE per-channel RGB curve: anchored at black (0,0) and white (1,1),
-/// straight segments through points. A point added on the diagonal keeps
-/// the curve diagonal — you bend it by moving points.
-fn eval_rgb_curve(pts: &[f32], count: usize, x: f32) -> f32 {
-    if count == 0 {
-        return x;
+/// Build a monotone-cubic curve LUT from Octavius's flat (x,y) point store.
+/// Anchored at black (0,0) and white (1,1) as the previous linear evaluator
+/// was; the adopted Fritsch–Carlson math removes kinks and overshoot.
+fn rgb_curve_lut(pts: &[f32], count: usize) -> Vec<f32> {
+    // `count` originates in a f64 map and is clamped by `from_browser`, but a
+    // manually constructed EffectParams must not be able to index past the
+    // 64-float point store.
+    let n = count.min(8);
+    if n == 0 {
+        return Vec::new();
     }
-    let mut ex = [0.0f32; 10];
-    let mut ey = [0.0f32; 10];
-    ex[0] = 0.0;
-    ey[0] = 0.0;
-    for i in 0..count {
-        ex[i + 1] = pts[i * 2];
-        ey[i + 1] = pts[i * 2 + 1];
-    }
-    ex[count + 1] = 1.0;
-    ey[count + 1] = 1.0;
-    let m = count + 2;
-    let xc = x.clamp(0.0, 1.0);
-    for i in 0..(m - 1) {
-        if xc >= ex[i] && xc <= ex[i + 1] {
-            let dx = ex[i + 1] - ex[i];
-            let t = if dx > 1e-6 { (xc - ex[i]) / dx } else { 0.0 };
-            return ey[i] + (ey[i + 1] - ey[i]) * t;
+    let mut points = Vec::with_capacity(n + 2);
+    points.push([0.0, 0.0]);
+    // Canonicalization shared with the WGSL curve (`lc_rgb_curve`): skip
+    // endpoint duplicates and near-duplicate x values. Without this the CPU
+    // dedups them (inside `curve_lut`) while the GPU kept a zero-width
+    // segment, which changed the tangents and diverged by >10 LSB.
+    let mut last_x = 0.0f32;
+    for i in 0..n {
+        let x = pts[i * 2];
+        let y = pts[i * 2 + 1];
+        if x <= 1e-6 || x >= 1.0 - 1e-6 || (x - last_x).abs() < 1e-6 {
+            continue;
         }
+        points.push([x, y]);
+        last_x = x;
     }
-    x
+    points.push([1.0, 1.0]);
+    ner_color::curve::curve_lut(&points, 1024)
 }
 
 /// Hue/sat curve: linear (non-circular) interpolation — port of the preview's
@@ -297,6 +299,31 @@ pub fn apply_lumetri_full(pixels: &mut [u8], width: u32, height: u32, p: &Effect
         return;
     }
 
+    // ── Input LUT (adopted FilmCraft colour science) ──
+    // Log footage is converted to display Rec.709 through the donor's
+    // InputTransform (per-channel decode table + gamut matrix + BT.2390 tone
+    // map + out-of-gamut compression). The transform is built once per frame,
+    // never per pixel. Unsupported/legacy wire values are identity, not an
+    // approximation of a different camera curve.
+    let input_lut = ner_color::builtin::input_lut_color_space(p.lumetri_input_lut as u32).map(|cs| {
+        ner_color::InputTransform::new(
+            cs,
+            ner_color::Range::Limited,
+            &ner_color::ColorPipeline::REC709,
+            None,
+        )
+    });
+
+    // ── Tone curves (adopted monotone-cubic math) ──
+    // Built once per frame; an empty LUT means the section is inactive.
+    let master_curve =
+        rgb_curve_lut(&p.lumetri_rgb_curves[..16], p.lumetri_rgb_curve_counts[0] as usize);
+    let channel_curves = [
+        rgb_curve_lut(&p.lumetri_rgb_curves[16..32], p.lumetri_rgb_curve_counts[1] as usize),
+        rgb_curve_lut(&p.lumetri_rgb_curves[32..48], p.lumetri_rgb_curve_counts[2] as usize),
+        rgb_curve_lut(&p.lumetri_rgb_curves[48..64], p.lumetri_rgb_curve_counts[3] as usize),
+    ];
+
     // ── Pre-pass: HSL secondary key mask from the ORIGINAL pixels ──
     // (the preview samples the source texture for mask evaluation)
     let hsl_mask: Option<Vec<f32>> = if p.lumetri_hsl_enabled {
@@ -350,6 +377,16 @@ pub fn apply_lumetri_full(pixels: &mut [u8], width: u32, height: u32, p: &Effect
             let mut g = pixels[idx + 1] as f32 / 255.0;
             let mut b = pixels[idx + 2] as f32 / 255.0;
 
+            // Input LUT: sRGB signal → scene-linear → display Rec.709.
+            // This is the donor's `log_to_rec709`, hoisted out of the loop as
+            // a precomputed transform.
+            if let Some(t) = &input_lut {
+                let lin = t.convert([r, g, b]);
+                r = ner_color::linear_to_srgb(lin[0].clamp(0.0, 1.0));
+                g = ner_color::linear_to_srgb(lin[1].clamp(0.0, 1.0));
+                b = ner_color::linear_to_srgb(lin[2].clamp(0.0, 1.0));
+            }
+
             // Luma captured before any correction.
             let lum0 = 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
@@ -383,24 +420,17 @@ pub fn apply_lumetri_full(pixels: &mut [u8], width: u32, height: u32, p: &Effect
             g = lum0 + (g - lum0) * sat;
             b = lum0 + (b - lum0) * sat;
 
-            // ── RGB curves (true piecewise-linear; master first, then
+            // ── RGB curves (adopted monotone-cubic; master first, then
             // per-channel — preview order) ──
             let mut rgb = [r, g, b];
-            let master_count = p.lumetri_rgb_curve_counts[0] as usize;
-            if master_count > 0 {
-                let mpts = &p.lumetri_rgb_curves[0..16];
-                rgb[0] = eval_rgb_curve(mpts, master_count, rgb[0]);
-                rgb[1] = eval_rgb_curve(mpts, master_count, rgb[1]);
-                rgb[2] = eval_rgb_curve(mpts, master_count, rgb[2]);
+            if !master_curve.is_empty() {
+                for v in &mut rgb {
+                    *v = ner_color::curve::sample_lut(&master_curve, *v);
+                }
             }
             for ch in 0..3usize {
-                let count = p.lumetri_rgb_curve_counts[ch + 1] as usize;
-                if count > 0 {
-                    rgb[ch] = eval_rgb_curve(
-                        &p.lumetri_rgb_curves[(ch + 1) * 16..(ch + 1) * 16 + 16],
-                        count,
-                        rgb[ch],
-                    );
+                if !channel_curves[ch].is_empty() {
+                    rgb[ch] = ner_color::curve::sample_lut(&channel_curves[ch], rgb[ch]);
                 }
             }
             r = rgb[0];
@@ -464,6 +494,19 @@ pub fn apply_lumetri_full(pixels: &mut [u8], width: u32, height: u32, p: &Effect
                     g = out[1].clamp(0.0, 1.0);
                     b = out[2].clamp(0.0, 1.0);
                 }
+            }
+
+            // ── Creative Look (Octavius-owned, after curves, before the
+            // remaining creative controls) ──
+            if p.lumetri_creative_look != 0 {
+                let looked = ner_color::look::apply_code(
+                    p.lumetri_creative_look,
+                    p.lumetri_creative_look_intensity,
+                    [r, g, b],
+                );
+                r = looked[0];
+                g = looked[1];
+                b = looked[2];
             }
 
             // ── Creative: sharpen (2-texel Laplacian vs ORIGINAL neighbors) ──

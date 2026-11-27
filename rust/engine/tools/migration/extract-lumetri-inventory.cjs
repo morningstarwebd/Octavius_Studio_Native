@@ -1,22 +1,28 @@
 // extract-lumetri-inventory.cjs — N9 source-exact Lumetri model extraction.
 //
-// Frozen authority: video-editor/src/features/editor/engine/lumetri-types.ts
-// Emits docs/native/LUMETRI_INVENTORY.json and generated Rust raw-JSON registry.
-// Counts and defaults come from source object literals and clamp calls, not
-// from old prose.
+// Frozen authority: apps/editor-ui/src/features/editor/engine/lumetri-types/model.ts
+// (defaults and option lists) and .../lumetri-types/validation-helpers.ts
+// (clamp bounds). Emits docs/native/LUMETRI_INVENTORY.json and the generated
+// Rust raw-JSON registry. Counts and defaults come from source literals and
+// clamp calls, not from old prose.
 const fs = require("fs");
 const path = require("path");
 
 const SRC = path.resolve(
   __dirname,
-  "../../../video-editor/src/features/editor/engine/lumetri-types.ts"
+  "../../../../apps/editor-ui/src/features/editor/engine/lumetri-types/model.ts"
 );
 const OUT_JSON = path.resolve(__dirname, "../../docs/native/LUMETRI_INVENTORY.json");
 const OUT_RS = path.resolve(
   __dirname,
   "../../crates/octavius-core/src/lumetri_registry.rs"
 );
+const CLAMPS_SRC = path.resolve(
+  __dirname,
+  "../../../../apps/editor-ui/src/features/editor/engine/lumetri-types/validation-helpers.ts"
+);
 const src = stripComments(fs.readFileSync(SRC, "utf8"));
+const clampSrc = stripComments(fs.readFileSync(CLAMPS_SRC, "utf8"));
 
 function stripComments(text) {
   let out = "";
@@ -167,12 +173,12 @@ const defaults = parseLiteral(/export const LUMETRI_DEFAULTS\s*:\s*LumetriColorP
 const inputLuts = parseLiteral(/export const INPUT_LUT_OPTIONS\s*=\s*/);
 const looks = parseLiteral(/export const CREATIVE_LOOK_OPTIONS\s*=\s*/);
 const spaces = parseLiteral(/export const COLOR_SPACE_OPTIONS\s*=\s*/);
-const clamps = [...src.matchAll(
+const clamps = [...clampSrc.matchAll(
   /result\.([A-Za-z0-9_.\[\]]+)\s*=\s*clampLumetriValue\([^,]+,\s*(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)\)/g
 )].map((m) => ({ path: m[1], min: Number(m[2]), max: Number(m[3]) }));
 
 const inventory = {
-  source: "video-editor/src/features/editor/engine/lumetri-types.ts",
+  source: "apps/editor-ui/src/features/editor/engine/lumetri-types/model.ts",
   moduleCount: Object.keys(defaults).length,
   modules: Object.keys(defaults),
   inputLutOptionCount: inputLuts.length,

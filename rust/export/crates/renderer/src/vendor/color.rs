@@ -30,28 +30,11 @@
 //! `noise` hashes grain-cell coordinates per frame, so the frame index is a
 //! resolved input (donor `cx.seconds * 30`), never wall-clock.
 
-/// sRGB EOTF (donor `filmcraft_color::srgb_to_linear`).
-pub fn srgb_to_linear(v: f32) -> f32 {
-    if v <= 0.04045 {
-        v / 12.92
-    } else {
-        ((v + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-/// Inverse EOTF (donor `filmcraft_color::linear_to_srgb`).
-pub fn linear_to_srgb(v: f32) -> f32 {
-    if v <= 0.003_130_8 {
-        v * 12.92
-    } else {
-        1.055 * v.powf(1.0 / 2.4) - 0.055
-    }
-}
-
-/// Rec.709 luma (donor `filmcraft_color::luma709`).
-pub fn luma709(r: f32, g: f32, b: f32) -> f32 {
-    0.2126 * r + 0.7152 * g + 0.0722 * b
-}
+/// sRGB EOTF, Rec.709 luma and inverse EOTF now come from the adopted
+/// `ner-color` crate (a direct port of FilmCraft's colour crate). They are
+/// re-exported so existing vendor callers keep their paths while there is a
+/// single colour-science authority in the engine.
+pub use ner_color::{linear_to_srgb, luma709, srgb_to_linear};
 
 /// Donor-faithful gray for BlackWhite / ColorPass fallback: linear luma
 /// re-encoded to sRGB (`gpufx.rs:497-500,553-554`).
