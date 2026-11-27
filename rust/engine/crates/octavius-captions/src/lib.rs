@@ -19,17 +19,19 @@ pub mod observability;
 pub mod pipeline;
 pub mod power;
 pub mod quality;
+pub mod quality_validate;
 pub mod scoring;
 pub mod text;
 pub mod types;
 pub mod util;
+pub mod word;
 
 pub use config::{PipelineConfig, PowerWordRules};
 pub use error::{CaptionError, ErrorCode};
-pub use inference::{EngineBundle, TextRefiner, Transcriber, WordAligner};
+pub use inference::{EngineBundle, TextRefiner, TimedTranscript, Transcriber, WordAligner};
 pub use pipeline::run_pipeline;
 pub use types::{
-    AdaptiveThresholds, AudioMetrics, CaptionOptions, Chunk, Intensity, Language, LlmMode,
+    AdaptiveThresholds, AlignmentMethod, AudioMetrics, CaptionOptions, Chunk, Intensity, Language, LlmMode,
     PipelineMetrics, PipelineResult, ProgressEvent, ProgressPhase, Profile, ScoringMode,
     Segment, TimedText, Word,
 };

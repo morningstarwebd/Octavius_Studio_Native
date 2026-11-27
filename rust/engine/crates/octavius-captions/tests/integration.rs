@@ -156,6 +156,18 @@ fn t156_parity_progress_sequence() {
 }
 
 #[test]
+fn successful_pipeline_records_duration() {
+    let p = wav(1);
+    let r = run_pipeline(&p, &default_opts(), &default_engines(), &PipelineConfig::default(),
+        |_| {}, || false).unwrap();
+    assert!(
+        r.metrics.duration_s > 0.0,
+        "success path must end the logger run before reading metrics"
+    );
+    assert!(r.metrics.error.is_none());
+}
+
+#[test]
 fn cancellation_stops_pipeline() {
     let p = wav(1);
     let e = run_pipeline(&p, &default_opts(), &default_engines(), &PipelineConfig::default(),

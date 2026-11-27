@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://octavius.local/schemas/caption-template.schema.json",
+  "title": "CaptionTemplate",
+  "description": "Exact authoring schema of a curated caption preset. Mirrors apps/editor-ui/src/features/editor/data/caption-template-types.ts. Additional properties are rejected so new parameters must be added to the TS type, the apply patch and the native evaluator together.",
+  "type": "object",
+  "required": ["id", "name", "category", "typography", "colors", "animation"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+    "name": { "type": "string", "minLength": 1 },
+    "category": { "$ref": "#/$defs/templateCategory" },
+    "typography": { "$ref": "#/$defs/typography" },
+    "layout": { "$ref": "#/$defs/layout" },
+    "colors": { "$ref": "#/$defs/colors" },
+    "effects": { "$ref": "#/$defs/effects" },
+    "wordBehavior": { "$ref": "#/$defs/wordBehavior" },
+    "animation": { "$ref": "#/$defs/animation" }
+  },
+  "$defs": {
+    "templateCategory": {
+      "type": "string",
+      "enum": ["neon", "bold", "minimal", "cinematic", "viral", "creator", "retro", "glass"]
+    },
+    "animationEntry": {
+      "type": "string",
+      "enum": ["none", "fadeIn", "slideUp", "scalePop", "bounce", "pulseGlow", "wordReveal", "karaoke", "typeIn", "slideUpImpact", "staggeredLineReveal"]
+    },
+    "wordBehaviorMode": {
+      "type": "string",
+      "enum": ["plain", "keywordHighlight", "currentWord", "bubbleHighlight", "blurInactive", "splitBlocks", "doubleLine", "singleWordPunch", "retroPixel", "glass", "travellingPill", "stackedLines"]
+    },
+    "color": {
+      "type": "string",
+      "description": "CSS colour. The curated set uses #RRGGBB and rgba(...).",
+      "pattern": "^(#[0-9A-Fa-f]{6}|#[0-9A-Fa-f]{8}|rgba?\\()"
+    },
+    "typography": {
+      "type": "object",
+      "required": ["fontFamily"],
+      "additionalProperties": false,
+      "properties": {
+        "fontFamily": { "type": "string", "minLength": 1 },
+        "fontWeight": { "oneOf": [{ "type": "integer" }, { "type": "string" }] },
+        "fontSize": { "type": "number", "exclusiveMinimum": 0 },
+        "lineHeight": { "type": "number", "exclusiveMinimum": 0 },
+        "letterSpacing": { "type": "number" },
+        "textTransform": { "type": "string", "enum": ["none", "uppercase", "lowercase"] },
+        "fontStyle": { "type": "string", "enum": ["normal", "italic"] }
+      }
+    },
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "align": { "type": "string", "enum": ["left", "center", "right"] },
+        "containerPaddingX": { "type": "number", "minimum": 0 },
+        "containerPaddingY": { "type": "number", "minimum": 0 },
+        "borderRadius": { "type": "number", "minimum": 0 },
+        "maxWidth": { "type": "string" },
+        "lineGap": { "type": "number" }
+      }
+    },
+    "colors": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": { "$ref": "#/$defs/color" },
+        "background": { "$ref": "#/$defs/color" },
+        "highlight": { "$ref": "#/$defs/color" },
+        "secondary": { "$ref": "#/$defs/color" },
+        "muted": { "$ref": "#/$defs/color" },
+        "glow": { "$ref": "#/$defs/color" }
+      }
+    },
+    "effects": {
+      "type": "object",
+      "description": "Multiple effects can be embedded in one preset; they are applied as independent layers by buildTemplateDetailsPatch.",
+      "additionalProperties": false,
+      "properties": {
+        "shadow": {
+          "type": "object", "required": ["x", "y", "color"], "additionalProperties": false,
+          "properties": {
+            "x": { "type": "number" }, "y": { "type": "number" },
+            "blur": { "type": "number", "minimum": 0 }, "color": { "$ref": "#/$defs/color" }
+          }
+        },
+        "glow": {
+          "type": "object", "required": ["radius", "color"], "additionalProperties": false,
+          "properties": {
+            "radius": { "type": "number", "minimum": 0 }, "color": { "$ref": "#/$defs/color" },
+            "intensity": { "type": "number", "minimum": 0 }
+          }
+        },
+        "stroke": {
+          "type": "object", "required": ["width", "color"], "additionalProperties": false,
+          "properties": {
+            "width": { "type": "number", "exclusiveMinimum": 0, "description": "Values < 1 are a fraction of typography.fontSize." },
+            "color": { "$ref": "#/$defs/color" }
+          }
+        },
+        "blur": {
+          "type": "object", "required": ["amount"], "additionalProperties": false,
+          "properties": {
+            "amount": { "type": "number", "minimum": 0 },
+            "activeWordOnly": { "type": "boolean" }
+          }
+        },
+        "backdropBlur": { "type": "number", "minimum": 0 }
+      }
+    },
+    "activeTypography": {
+      "type": "object",
+      "description": "Per-word override for keyword/power words. fontSize is a multiplier of typography.fontSize.",
+      "additionalProperties": false,
+      "properties": {
+        "fontFamily": { "type": "string" },
+        "fontWeight": { "oneOf": [{ "type": "integer" }, { "type": "string" }] },
+        "fontSize": { "type": "number", "exclusiveMinimum": 0 },
+        "fontStyle": { "type": "string", "enum": ["normal", "italic"] }
+      }
+    },
+    "wordBehavior": {
+      "type": "object", "required": ["mode"], "additionalProperties": false,
+      "properties": {
+        "mode": { "$ref": "#/$defs/wordBehaviorMode" },
+        "activeWordColor": { "$ref": "#/$defs/color" },
+        "inactiveWordOpacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "highlightBackground": { "$ref": "#/$defs/color" },
+        "layoutMode": { "type": "string", "enum": ["straight", "break"] },
+        "breakMode": { "type": "string", "enum": ["splash", "centre"] },
+        "breakRowScale": { "type": "number", "exclusiveMinimum": 0 },
+        "isolatePower": { "type": "boolean" },
+        "balance": { "type": "boolean" },
+        "activeTypography": { "$ref": "#/$defs/activeTypography" }
+      }
+    },
+    "animation": {
+      "type": "object", "required": ["entry"], "additionalProperties": false,
+      "properties": {
+        "entry": { "$ref": "#/$defs/animationEntry" },
+        "easing": { "type": "string", "description": "Declared in the TS type but not consumed by the apply patch or native evaluator." },
+        "durationMs": { "type": "integer", "minimum": 0 },
+        "perWordStaggerMs": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

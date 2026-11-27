@@ -66,6 +66,8 @@ export interface CaptionLayerDto {
 		endMs: number;
 		score: number;
 		bold: boolean;
+		alignment: "whisper_token" | "forced_alignment" | "interpolated";
+		timingConfidence: number | null;
 	}>;
 }
 
@@ -76,6 +78,20 @@ export interface NativeCaptionResult {
 	accepted: number;
 	rejected: number;
 	avgScore: number;
+}
+
+/** Job ids are generated per invocation so cancelling one job cannot cancel another. */
+let lastGenerateJobId: string | null = null;
+let lastDownloadJobId: string | null = null;
+
+function newJobId(prefix: string): string {
+	const uuid = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto?.randomUUID?.();
+	return `${prefix}-${uuid ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+}
+
+/** The most recent generation job id; callers may also pass an explicit id. */
+export function currentCaptionGenerateJobId(): string | null {
+	return lastGenerateJobId;
 }
 
 /** Read host capability facts and the two explicit model tiers. */
@@ -90,12 +106,17 @@ export function captionModels(profile: CaptionProfileId): Promise<CaptionModelIn
 
 /** One-time explicit download; progress arrives on `octavius://captions-model-event`. */
 export function downloadCaptionModels(profile: CaptionProfileId): Promise<CaptionModelInfo[] | null> {
-	return invokeNative<CaptionModelInfo[]>("octavius_captions_download", { profile })
+	const jobId = newJobId("caption-download");
+	lastDownloadJobId = jobId;
+	return invokeNative<CaptionModelInfo[]>("octavius_captions_download", { profile, jobId })
 		?? Promise.resolve(null);
 }
 
-export function cancelCaptionDownload(): Promise<void | null> {
-	return invokeNative<void>("octavius_captions_cancel_download") ?? Promise.resolve(null);
+export function cancelCaptionDownload(jobId?: string): Promise<void | null> {
+	const id = jobId ?? lastDownloadJobId;
+	if (!id) return Promise.resolve(null);
+	return invokeNative<void>("octavius_captions_cancel_download", { jobId: id })
+		?? Promise.resolve(null);
 }
 
 export function importCaptionModel(
@@ -113,18 +134,25 @@ export function generateCaptionsNative(args: {
 	intensity: string;
 	profile: CaptionProfileId;
 	wordsPerLine: number;
+	jobId?: string;
 }): Promise<NativeCaptionResult | null> {
+	const jobId = args.jobId ?? newJobId("caption-generate");
+	lastGenerateJobId = jobId;
 	return invokeNative<NativeCaptionResult>("octavius_captions_generate", {
 		sourcePath: args.sourcePath,
 		language: args.language,
 		intensity: args.intensity,
 		profile: args.profile,
 		wordsPerLine: args.wordsPerLine,
+		jobId,
 	}, { timeoutMs: 0 }) ?? Promise.resolve(null);
 }
 
-export function cancelCaptionGeneration(): Promise<void | null> {
-	return invokeNative<void>("octavius_captions_cancel_generate") ?? Promise.resolve(null);
+export function cancelCaptionGeneration(jobId?: string): Promise<void | null> {
+	const id = jobId ?? lastGenerateJobId;
+	if (!id) return Promise.resolve(null);
+	return invokeNative<void>("octavius_captions_cancel_generate", { jobId: id })
+		?? Promise.resolve(null);
 }
 
 export function listenCaptionModelEvents(

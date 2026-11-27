@@ -20,6 +20,7 @@ pub mod segment;
 pub mod semantic;
 pub mod store;
 pub mod story;
+pub mod timebase;
 pub mod types;
 pub mod v101;
 

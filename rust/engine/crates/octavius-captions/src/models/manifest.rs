@@ -8,6 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::{CaptionError, ErrorCode};
 use crate::types::Profile;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -117,13 +118,32 @@ pub fn manifest() -> serde_json::Value {
     })
 }
 
-pub fn entry(profile: Profile, role: ModelRole) -> ModelEntry {
+/// Non-panicking manifest lookup for values that may originate at a trust
+/// boundary. A reserved/absent role is a typed error, never a process panic.
+pub fn try_entry(profile: Profile, role: ModelRole) -> Result<ModelEntry, CaptionError> {
     let v = manifest();
     let key = profile.as_str();
-    let entries = v["profiles"][key]["engines"].as_array().expect("manifest engines");
-    let found = entries.iter().find(|e| e["role"].as_str() == Some(role.as_str()))
-        .unwrap_or_else(|| panic!("manifest has no {} engine for {}", role.as_str(), key));
-    serde_json::from_value(found.clone()).expect("valid entry")
+    let entries = v["profiles"][key]["engines"].as_array().ok_or_else(|| {
+        CaptionError::new(ErrorCode::ModelNotInstalled, "models", "manifest profile entry missing")
+    })?;
+    let found = entries
+        .iter()
+        .find(|e| e["role"].as_str() == Some(role.as_str()))
+        .ok_or_else(|| {
+            CaptionError::new(
+                ErrorCode::ModelNotInstalled,
+                "models",
+                format!("manifest has no {} engine for {}", role.as_str(), key),
+            )
+        })?;
+    serde_json::from_value(found.clone()).map_err(|e| {
+        CaptionError::new(ErrorCode::ModelNotInstalled, "models", e.to_string())
+    })
+}
+
+/// Internal helper for roles known to be present in the manifest.
+pub fn entry(profile: Profile, role: ModelRole) -> ModelEntry {
+    try_entry(profile, role).expect("valid manifest entry")
 }
 
 #[cfg(test)]

@@ -9,6 +9,8 @@ description = "Offline clipping pipeline: transcript segments in, ranked short-c
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+# Typed timeline/source time windows come from the canonical core model.
+octavius-core = { path = "../octavius-core" }
 # Byte-ex fidelity with Trimora's offline TF-IDF fallback, which uses hashlib.md5.
 # No network and no model download; this is a 32 KiB pure-Rust crate.
 md-5 = "0.7"

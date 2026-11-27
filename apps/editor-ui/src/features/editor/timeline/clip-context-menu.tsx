@@ -84,13 +84,17 @@ interface ClipContextMenuProps {
   onUngroup?: () => void;
   isGrouped?: boolean;
   onRenderInToOut?: () => void;
+  adopted?: AdoptedClipMenuItem[];
 }
+
+import type { AdoptedClipMenuItem } from "./clip-context-adoption";
 
 interface MenuItem {
   label?: string;
   icon?: any;
   onClick?: () => void;
   disabled?: boolean;
+  tooltip?: string;
   checked?: boolean;
   separator?: boolean;
   submenu?: MenuItem[];
@@ -132,6 +136,7 @@ export default function ClipContextMenu({
   onUngroup,
   isGrouped,
   onRenderInToOut,
+  adopted,
 }: ClipContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const submenuRef = useRef<HTMLDivElement>(null);
@@ -175,15 +180,22 @@ export default function ClipContextMenu({
     });
   }, [x, y]);
 
+  const adoptedRow = (label: string): MenuItem | undefined => adopted?.find((row) => row.label === label);
+  const orDisabled = (label: string, tooltip: string): MenuItem =>
+    adoptedRow(label) ?? { label, disabled: true, tooltip };
+
   const menuItems: MenuItem[] = [
     { label: "Cut", icon: Scissors, onClick: onCut },
     { label: "Copy", icon: Copy, onClick: onCopy },
     { label: "Paste", icon: Clipboard, onClick: onPaste },
-    { label: "Paste Attributes...", icon: Clipboard, disabled: true },
+    orDisabled("Paste Attributes...", "Copy a clip first, then choose which attributes to paste"),
     { separator: true },
-    { label: "Remove Attributes...", disabled: true },
+    orDisabled("Remove Attributes...", "Select a clip first"),
     { label: "Clear", icon: Trash2, onClick: onClear },
     { label: "Ripple Delete", icon: Move, onClick: onRippleDelete },
+    ...(["Edit Original", "Join Through Edits", "Reveal in Project"] as const)
+      .map((label) => adoptedRow(label))
+      .filter((row): row is MenuItem => !!row),
     { separator: true },
     { label: "Render Previews In-to-Out", onClick: onRenderInToOut },
     { separator: true },
@@ -204,11 +216,11 @@ export default function ClipContextMenu({
     { label: "Select Track Clips", icon: Layers, onClick: onSelectTrackClips },
     { label: "Add Track...", icon: Plus, onClick: onAddTrack },
     { separator: true },
-    { label: "Synchronize", disabled: true },
+    orDisabled("Synchronize", "Sync across multiple camera angles is not available in this build"),
     { label: "Merge Clips...", icon: Merge, onClick: onMerge, disabled: !isMergeable },
     { label: "Unmerge", icon: Merge, onClick: onUnmerge, disabled: !isUnmergeable },
-    { label: "Nest...", icon: Layers2, onClick: onNest },
-    { label: "Make Subsequence", disabled: true },
+    orDisabled("Nest...", "Nesting requires a nested-sequence entity; this editor has one sequence"),
+    orDisabled("Make Subsequence", "Subsequences are unavailable in this single-sequence editor"),
     { separator: true },
     { 
       label: "Label", 
@@ -232,10 +244,12 @@ export default function ClipContextMenu({
     },
     { separator: true },
     { label: "Speed/Duration...", icon: Clock, onClick: onSpeedDuration },
+    ...(adoptedRow("Time Interpolation") ? [adoptedRow("Time Interpolation") as MenuItem] : []),
     { separator: true },
     { label: "Scale to Frame Size", onClick: onScaleToFrame },
     { label: "Fit to Frame", onClick: onFitToFrame },
-    { label: "Fill Frame", disabled: true },
+    orDisabled("Fill Frame", "Select a clip first"),
+    orDisabled("Frame Hold Options...", "Frame holds need a source-frame lock that this build does not store"),
     { label: "Adjustment Layer", disabled: true },
     { separator: true },
     { label: "Rename...", onClick: onRename },
@@ -254,6 +268,7 @@ export default function ClipContextMenu({
       <div key={item.label ?? `item-${index}`} className="relative">
         <button
           onMouseDown={(e) => e.stopPropagation()}
+          title={item.tooltip}
           onClick={(e) => {
             e.stopPropagation();
             e.nativeEvent.stopImmediatePropagation();

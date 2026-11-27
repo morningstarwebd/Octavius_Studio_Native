@@ -5,17 +5,18 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use octavius_captions::models::resolver::resolve_profile;
 use octavius_captions::{
-    run_pipeline, CaptionOptions, EngineBundle, Intensity, Language, PipelineConfig, Profile,
-    ScoringMode,
+    run_pipeline, CaptionOptions, EngineBundle, Intensity, Language, PipelineConfig, ScoringMode,
 };
+use octavius_clipping::timebase::SourceMapping;
 use octavius_clipping::{
     finalize, render_all, run as run_pipeline_stages, ClippingError, Phase, PipelineInput,
     TimedSentence, TimedWord,
 };
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::clipping::{set_store, update_job};
+use super::clipping::{data_root, set_store, update_job};
 use super::clipping_dto::ClippingProgress;
 use crate::AppState;
 
@@ -29,14 +30,16 @@ pub(crate) fn run(
     clip_id: &str,
     source: &Path,
     source_name: &str,
-    duration_ms: f64,
+    mapping: SourceMapping,
     ffmpeg: &Path,
-    root: &Path,
+    app_data: &Path,
     language: &str,
     cancel: &AtomicBool,
 ) -> std::result::Result<usize, ClippingError> {
     let lang = Language::parse(language).unwrap_or(Language::En);
-    let profile = Profile::Lite;
+    // One canonical resolver, one verified manifest, no silent Lite downgrade.
+    let profile = resolve_profile(app_data, None)
+        .map_err(|e| ClippingError::ModelMissing(e.to_string()))?;
     let tmp = std::env::temp_dir().join(format!("octavius-clipping-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&tmp).map_err(|e| ClippingError::MediaIo(e.to_string()))?;
     let wav = tmp.join("audio.wav");
@@ -57,7 +60,7 @@ pub(crate) fn run(
             return Err(ClippingError::MediaIo("audio conversion failed".to_string()));
         }
 
-        let engines = EngineBundle::installed(profile, &root.join("models"), lang)
+        let engines = EngineBundle::installed(profile, app_data, lang)
             .map_err(|e| ClippingError::ModelMissing(e.to_string()))?;
         let mut cfg = PipelineConfig::default();
         cfg.values.sentence_max_words = 8;
@@ -67,7 +70,7 @@ pub(crate) fn run(
             intensity: Intensity::Medium,
             profile,
             source_lang_override: None,
-            data_dir: Some(root.join("models")),
+            data_dir: Some(app_data.to_path_buf()),
             scoring_mode: ScoringMode::KeywordOnly,
         };
         let job = job_id.to_string();
@@ -114,13 +117,23 @@ pub(crate) fn run(
                 .map_err(|e| ClippingError::MediaIo(format!("{e:#}")))?,
             source_name: source_name.to_string(),
             sentences,
-            audio_duration_s: (duration_ms / 1000.0).max(0.0),
+            // Full media duration: candidate times are source-media times, so
+            // they cannot be derived from the trimmed display length.
+            audio_duration_s: mapping.audio_duration_seconds(),
         };
 
         let job = job_id.to_string();
         let worker_app = app.clone();
         let state_for_progress = app.state::<AppState>();
-        let outcome = run_pipeline_stages(input, &job, |event| {
+        // Single monotonic progress contract at the producer: an internal
+        // phase may restart, but emitted percentages never decrease.
+        let last_percent = std::sync::Mutex::new(0u32);
+        let mut outcome = run_pipeline_stages(input, &job, |mut event| {
+            {
+                let mut last = last_percent.lock().unwrap();
+                event.percent = last.max(event.percent);
+                *last = event.percent;
+            }
             let mut queue = state_for_progress.clipping.lock();
             update_job(&mut queue, &job, &event);
             drop(queue);
@@ -134,10 +147,32 @@ pub(crate) fn run(
             });
         }, &|| cancel.load(Ordering::SeqCst))?;
 
+        // Reject candidates that reference source media outside the visible
+        // timeline clip. This is a typed source-time check, not a timing guess.
+        let before = outcome.clip_set.candidates.len();
+        outcome.clip_set.candidates.retain(|candidate| {
+            mapping.candidate_is_visible(candidate.hook_start, candidate.ending_end)
+                && candidate.ranges().iter().all(|range| {
+                    mapping
+                        .validate_render_range(
+                            (range.0 * 1000.0).round() as i64,
+                            (range.1 * 1000.0).round() as i64,
+                        )
+                        .is_ok()
+                })
+        });
+        if outcome.clip_set.candidates.is_empty() {
+            return Err(ClippingError::NoCandidates);
+        }
+        if outcome.clip_set.candidates.len() < before {
+            // Keep ranking bookkeeping consistent with what will be rendered.
+            outcome.ranking.ranked.truncate(outcome.clip_set.candidates.len());
+        }
+
         // Stage into a job-private directory and publish with job-unique file
         // names. A cancel/failure can never partially overwrite media that a
         // previously imported set still references.
-        let final_dir = root.join("sets").join(clip_id);
+        let final_dir = data_root(app).join("sets").join(clip_id);
         let job_tag: String = job_id
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })

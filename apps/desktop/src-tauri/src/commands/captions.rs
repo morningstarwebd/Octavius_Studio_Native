@@ -4,8 +4,10 @@
 //! service, no port 8000, no runtime package install, no network at inference.
 //! Heavy work runs in `spawn_blocking` so the webview never freezes.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use octavius_captions::caption_layer::{segments_to_caption_layers, validate_layers};
 use octavius_captions::models::manager::{
@@ -15,13 +17,44 @@ use octavius_captions::models::manifest::{roles, ModelRole, ProfileEntry};
 use octavius_captions::{
     run_pipeline, CaptionOptions, EngineBundle, Intensity, Language, PipelineConfig, Profile,
 };
-use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::AppState;
 
-static DOWNLOAD_CANCEL: AtomicBool = AtomicBool::new(false);
-static GENERATE_CANCEL: AtomicBool = AtomicBool::new(false);
+/// Per-job cancellation tokens. Two concurrent jobs can never share a flag.
+#[derive(Default)]
+pub struct CaptionJobs {
+    pub(crate) generation: HashMap<String, Arc<AtomicBool>>,
+    pub(crate) downloads: HashMap<String, Arc<AtomicBool>>,
+}
+
+/// Guarantees a token is removed even on panic/cancel inside the worker.
+struct TokenGuard {
+    app: AppHandle,
+    job_id: String,
+    generation: bool,
+}
+
+impl Drop for TokenGuard {
+    fn drop(&mut self) {
+        let state = self.app.state::<AppState>();
+        let mut jobs = state.caption_jobs.lock();
+        if self.generation {
+            jobs.generation.remove(&self.job_id);
+        } else {
+            jobs.downloads.remove(&self.job_id);
+        }
+    }
+}
+
+/// Guaranteed cleanup of the ffmpeg WAV scratch directory.
+struct TempWavDir(PathBuf);
+
+impl Drop for TempWavDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 const MODEL_EVENT: &str = "octavius://captions-model-event";
 const PROGRESS_EVENT: &str = "octavius://captions-progress";
@@ -111,10 +144,23 @@ pub(crate) fn octavius_captions_status(app: AppHandle, profile: String) -> Resul
 /// One-time, explicit download. Streams to `.part`, verifies SHA-256, then
 /// publishes atomically. Progress and cancellation are live over Tauri events.
 #[tauri::command]
-pub(crate) async fn octavius_captions_download(app: AppHandle, profile: String) -> Result<serde_json::Value, String> {
+pub(crate) async fn octavius_captions_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    profile: String,
+    job_id: String,
+) -> Result<serde_json::Value, String> {
     let p = parse_profile(&profile)?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut jobs = state.caption_jobs.lock();
+        if jobs.downloads.contains_key(&job_id) {
+            return Err("CAPTION_JOB_ALREADY_RUNNING".to_string());
+        }
+        jobs.downloads.insert(job_id.clone(), Arc::clone(&cancel));
+    }
     tauri::async_runtime::spawn_blocking(move || -> Result<serde_json::Value, String> {
-        DOWNLOAD_CANCEL.store(false, Ordering::SeqCst);
+        let _guard = TokenGuard { app: app.clone(), job_id: job_id.clone(), generation: false };
         let dir = data_dir(&app)?;
         let _ = std::fs::create_dir_all(models_dir(&dir));
         for role in roles(p) {
@@ -123,7 +169,7 @@ pub(crate) async fn octavius_captions_download(app: AppHandle, profile: String) 
             let a = app.clone();
             let result = download_model(p, role, &dir,
                 |done, total| emit_model(&a, p, role, "Downloading", done, total, ""),
-                || DOWNLOAD_CANCEL.load(Ordering::SeqCst));
+                || cancel.load(Ordering::SeqCst));
             match result {
                 Ok(_) => emit_model(&app, p, role, "Installed", model.approx_bytes,
                                     model.approx_bytes, "verified and installed"),
@@ -138,8 +184,16 @@ pub(crate) async fn octavius_captions_download(app: AppHandle, profile: String) 
 }
 
 #[tauri::command]
-pub(crate) fn octavius_captions_cancel_download() -> Result<(), String> {
-    DOWNLOAD_CANCEL.store(true, Ordering::SeqCst);
+pub(crate) fn octavius_captions_cancel_download(
+    state: State<'_, AppState>,
+    job_id: String,
+) -> Result<(), String> {
+    let jobs = state.caption_jobs.lock();
+    let token = jobs
+        .downloads
+        .get(&job_id)
+        .ok_or_else(|| format!("unknown caption download job: {job_id}"))?;
+    token.store(true, Ordering::SeqCst);
     Ok(())
 }
 
@@ -164,26 +218,36 @@ pub(crate) async fn octavius_captions_import(
 #[tauri::command]
 pub(crate) async fn octavius_captions_generate(
     app: AppHandle,
-    state: tauri::State<'_, AppState>,
+    state: State<'_, AppState>,
     source_path: String,
     language: String,
     intensity: String,
     profile: String,
     words_per_line: usize,
+    job_id: String,
 ) -> Result<GenerateResult, String> {
-    let _ = &state;
     let p = parse_profile(&profile)?;
     let lang = Language::parse(&language).ok_or_else(|| format!("unknown language: {language}"))?;
     let intensity = match intensity.as_str() {
         "light" => Intensity::Light, "aggressive" => Intensity::Aggressive, _ => Intensity::Medium,
     };
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut jobs = state.caption_jobs.lock();
+        if jobs.generation.contains_key(&job_id) {
+            return Err("CAPTION_JOB_ALREADY_RUNNING".to_string());
+        }
+        jobs.generation.insert(job_id.clone(), Arc::clone(&cancel));
+    }
     tauri::async_runtime::spawn_blocking(move || -> Result<GenerateResult, String> {
-        GENERATE_CANCEL.store(false, Ordering::SeqCst);
+        let _token = TokenGuard { app: app.clone(), job_id: job_id.clone(), generation: true };
         let dir = data_dir(&app)?;
         let ffmpeg = ner_decoder::find_ffmpeg().map_err(|e| format!("ffmpeg unavailable: {e:#}"))?;
-        let tmp = std::env::temp_dir().join(format!("octavius-captions-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
-        let wav = tmp.join("audio.wav");
+        let tmp = TempWavDir(
+            std::env::temp_dir().join(format!("octavius-captions-{}", uuid::Uuid::new_v4())),
+        );
+        std::fs::create_dir_all(&tmp.0).map_err(|e| e.to_string())?;
+        let wav = tmp.0.join("audio.wav");
         let mut cmd = std::process::Command::new(&ffmpeg);
         #[cfg(windows)]
         {
@@ -195,10 +259,13 @@ pub(crate) async fn octavius_captions_generate(
             .arg("-c:a").arg("pcm_s16le").arg("-ar").arg("16000").arg("-ac").arg("1")
             .arg(&wav).status().map_err(|e| format!("ffmpeg spawn failed: {e}"))?;
         if !status.success() {
-            let _ = std::fs::remove_dir_all(&tmp);
             return Err("audio conversion failed".to_string());
         }
-        let engines = EngineBundle::installed(p, &dir, lang).map_err(err)?;
+        // One canonical resolver: the editor's explicit profile is honoured
+        // only if it is verified-installed in the shared model root.
+        let resolved = octavius_captions::models::resolver::resolve_profile(&dir, Some(p))
+            .map_err(err)?;
+        let engines = EngineBundle::installed(resolved, &dir, lang).map_err(err)?;
         let mut cfg = PipelineConfig::default();
         let words = words_per_line.clamp(1, 8);
         cfg.values.sentence_max_words = words;
@@ -215,9 +282,8 @@ pub(crate) async fn octavius_captions_generate(
                     stage: ev.stage, percent: ev.percent, phase: ev.phase.as_str().to_string(),
                 });
             },
-            || GENERATE_CANCEL.load(Ordering::SeqCst),
+            || cancel.load(Ordering::SeqCst),
         ).map_err(err)?;
-        let _ = std::fs::remove_dir_all(&tmp);
         let layers = segments_to_caption_layers(&result);
         validate_layers(&layers).map_err(err)?;
         Ok(GenerateResult {
@@ -227,6 +293,8 @@ pub(crate) async fn octavius_captions_generate(
                 words: l.words.into_iter().map(|w| CaptionWordDto {
                     text: w.text, start_ms: (w.start * 1000.0) as i64,
                     end_ms: (w.end * 1000.0) as i64, score: w.score, bold: w.bold,
+                    alignment: w.alignment.as_str().to_string(),
+                    timing_confidence: w.timing_confidence,
                 }).collect(),
             }).collect(),
             audio_duration_s: result.audio_duration_s,
@@ -237,7 +305,15 @@ pub(crate) async fn octavius_captions_generate(
 }
 
 #[tauri::command]
-pub(crate) fn octavius_captions_cancel_generate() -> Result<(), String> {
-    GENERATE_CANCEL.store(true, Ordering::SeqCst);
+pub(crate) fn octavius_captions_cancel_generate(
+    state: State<'_, AppState>,
+    job_id: String,
+) -> Result<(), String> {
+    let jobs = state.caption_jobs.lock();
+    let token = jobs
+        .generation
+        .get(&job_id)
+        .ok_or_else(|| format!("unknown caption generation job: {job_id}"))?;
+    token.store(true, Ordering::SeqCst);
     Ok(())
 }
