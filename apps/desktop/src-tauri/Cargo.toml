@@ -139,6 +139,20 @@ webview2-com = "=0.38.2"
 # into the Octavius browser workspace and resizes it.
 windows = { version = "=0.61.3", features = ["Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation"] }
 
+# Gate A (P0-2/P0-7): Tauri's headless IPC test harness (`tauri::test::*`).
+# Cargo unifies this feature into the normal `tauri` dependency for test builds
+# only. The production dependency at the top of this file is unchanged, and the
+# `test` feature itself is empty, so release behaviour and transitive deps do not
+# change. See docs/Code cleanup/GATE_A_IPC_CLOSURE_DESIGN.md.
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+
+# Gate B (P0-4): test-only activation of the six VCS durable-write command
+# paths. Because the activation is gated on `test`, enabling this feature in a
+# release build cannot enable VCS — `VCS_ENABLED` stays false outside tests.
+[features]
+vcs-test = []
+
 [patch.crates-io]
 # Same reviewed cpal fork the vendored Transit workspace uses (ADR 0046). Cargo's patch
 # tables are workspace-scoped, so the Tauri shell declares the identical patch here.
