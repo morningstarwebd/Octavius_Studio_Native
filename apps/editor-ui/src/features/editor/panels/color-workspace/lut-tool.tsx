@@ -49,7 +49,6 @@ export function LUTTool({ params, onUpdate }: LUTToolProps) {
             value={(lut.creative as string) || "none"}
             onChange={(e) => onUpdate("lut.creative", e.target.value === "none" ? undefined : e.target.value)}
           >
-            <option value="none">None</option>
             {CREATIVE_LOOK_OPTIONS.map((l) => (
               <option key={l.value} value={l.value}>{l.label}</option>
             ))}
