@@ -4,6 +4,7 @@
 //! `octavius-vcs` and `octavius-format`.
 
 use crate::*;
+use crate::commands::recovery_paths::validate_recovery_candidate;
 use octavius_format::{
     atomic_write, decode, encode_project_file, scan_recovery_candidates, RecoveryCandidate,
     RecoverySession,
@@ -70,6 +71,24 @@ fn hydrate_and_broadcast(
 
     let store = state.store.lock();
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
+}
+
+/// Durable write of the authoritative project file.
+///
+/// This is the single choke point for all six VCS publication paths. It
+/// returns `Err` BEFORE the caller hydrates the store, advances
+/// `saved_revision` or emits a success event, so a failed write can never be
+/// reported as a successful restore/merge/revert.
+pub(crate) fn persist_project_file(
+    state: &AppState,
+    project: &octavius_core::model::Project,
+) -> Result<(), String> {
+    let proj_path = state.current_project_path.lock().clone();
+    if let Some(ref path) = proj_path {
+        let bytes = encode_project_file(project).map_err(|e| format!("{e:#}"))?;
+        atomic_write(path, &bytes).map_err(|e| format!("{e:#}"))?;
+    }
+    Ok(())
 }
 
 /// Returns the current branch, HEAD version, and revision dirty state.
@@ -267,14 +286,10 @@ pub(crate) fn octavius_vcs_restore_version(
         .restore_version(&commit_id, create_new_version)
         .map_err(|e| format!("{e:#}"))?;
 
-    let json = hydrate_and_broadcast(&app, &state, restored.clone())?;
+    // Synchronize the authoritative file BEFORE mutating live state.
+    persist_project_file(&state, &restored)?;
 
-    // Synchronize to file
-    let proj_path = state.current_project_path.lock().clone();
-    if let Some(ref path) = proj_path {
-        let bytes = encode_project_file(&restored).map_err(|e| format!("{e:#}"))?;
-        let _ = atomic_write(path, &bytes);
-    }
+    let json = hydrate_and_broadcast(&app, &state, restored)?;
 
     let rev = state.store.lock().revision();
     state.saved_revision.store(rev, Ordering::SeqCst);
@@ -376,13 +391,9 @@ pub(crate) fn octavius_vcs_combine_branches(
             commit_id,
             merged_project,
         } => {
-            let json = hydrate_and_broadcast(&app, &state, merged_project.clone())?;
+            persist_project_file(&state, &merged_project)?;
 
-            let proj_path = state.current_project_path.lock().clone();
-            if let Some(ref path) = proj_path {
-                let bytes = encode_project_file(&merged_project).map_err(|e| format!("{e:#}"))?;
-                let _ = atomic_write(path, &bytes);
-            }
+            let json = hydrate_and_broadcast(&app, &state, merged_project)?;
 
             let rev = state.store.lock().revision();
             state.saved_revision.store(rev, Ordering::SeqCst);
@@ -450,13 +461,9 @@ pub(crate) fn octavius_vcs_rollback_branch(
         .rollback_branch(&branch_id, &target_commit_id)
         .map_err(|e| format!("{e:#}"))?;
 
-    let json = hydrate_and_broadcast(&app, &state, rolled.clone())?;
+    persist_project_file(&state, &rolled)?;
 
-    let proj_path = state.current_project_path.lock().clone();
-    if let Some(ref path) = proj_path {
-        let bytes = encode_project_file(&rolled).map_err(|e| format!("{e:#}"))?;
-        let _ = atomic_write(path, &bytes);
-    }
+    let json = hydrate_and_broadcast(&app, &state, rolled)?;
 
     let rev = state.store.lock().revision();
     state.saved_revision.store(rev, Ordering::SeqCst);
@@ -484,38 +491,26 @@ pub(crate) fn octavius_vcs_recover_candidate(
     state: State<'_, AppState>,
     candidate_path: String,
 ) -> Result<serde_json::Value, String> {
-    tracing::info!(target: "octavius_vcs", "[RECOVERY] Recover candidate requested for: {}", candidate_path);
-    let path = Path::new(&candidate_path);
-    if !path.exists() {
-        return Err(format!("Candidate snapshot file not found at: {}", candidate_path));
-    }
-    let bytes = std::fs::read(path).map_err(|e| format!("Failed to read snapshot file {}: {e:#}", path.display()))?;
+    // The caller-supplied path is untrusted: derive the only legal root from
+    // server state and delete ONLY the validated session directory.
+    let base_dir = state.assets_base.lock().clone();
+    let (path, session_dir) = validate_recovery_candidate(&base_dir, &candidate_path)?;
+    tracing::info!(target: "octavius_vcs", "[RECOVERY] Recover candidate requested for: {}", path.display());
+    let bytes = std::fs::read(&path).map_err(|e| format!("Failed to read snapshot file {}: {e:#}", path.display()))?;
     let loaded = decode(&bytes).map_err(|e| format!("Failed to decode project snapshot: {e:#}"))?;
     let project = loaded.project;
 
-    let json = hydrate_and_broadcast(&app, &state, project.clone())?;
+    // Persist before mutating live state: never report success on a failed write.
+    persist_project_file(&state, &project)?;
 
-    let proj_path = state.current_project_path.lock().clone();
-    if let Some(ref p) = proj_path {
-        let bare = encode_project_file(&project).map_err(|e| format!("{e:#}"))?;
-        let _ = atomic_write(p, &bare);
-    }
+    let json = hydrate_and_broadcast(&app, &state, project)?;
 
     let rev = state.store.lock().revision();
     state.saved_revision.store(rev, Ordering::SeqCst);
 
-    // Clean up recovered candidate file and session directory so user is not prompted again
-    let _ = std::fs::remove_file(path);
-    if let Some(parent) = path.parent() {
-        if parent.exists() {
-            if let Ok(entries) = std::fs::read_dir(parent) {
-                for entry in entries.filter_map(|e| e.ok()) {
-                    let _ = std::fs::remove_file(entry.path());
-                }
-            }
-            let _ = std::fs::remove_dir_all(parent);
-        }
-    }
+    std::fs::remove_dir_all(&session_dir).map_err(|e| {
+        format!("Failed to clean recovered session directory {}: {e:#}", session_dir.display())
+    })?;
 
     tracing::info!(target: "octavius_vcs", "[RECOVERY] Candidate successfully recovered and directory cleaned up");
     let _ = app.emit("octavius://vcs-changed", ());
@@ -526,23 +521,15 @@ pub(crate) fn octavius_vcs_recover_candidate(
 /// Discards a crash recovery candidate without recovering it.
 #[tauri::command]
 pub(crate) fn octavius_vcs_discard_recovery_candidate(
+    state: State<'_, AppState>,
     candidate_path: String,
 ) -> Result<bool, String> {
-    tracing::info!(target: "octavius_vcs", "[RECOVERY] Discard candidate requested for: {}", candidate_path);
-    let path = Path::new(&candidate_path);
-    if path.exists() {
-        let _ = std::fs::remove_file(path);
-    }
-    if let Some(parent) = path.parent() {
-        if parent.exists() {
-            if let Ok(entries) = std::fs::read_dir(parent) {
-                for entry in entries.filter_map(|e| e.ok()) {
-                    let _ = std::fs::remove_file(entry.path());
-                }
-            }
-            let _ = std::fs::remove_dir_all(parent);
-        }
-    }
+    // Tauri injects `State`, so the renderer's call shape is unchanged.
+    let base_dir = state.assets_base.lock().clone();
+    let (_path, session_dir) = validate_recovery_candidate(&base_dir, &candidate_path)?;
+    std::fs::remove_dir_all(&session_dir).map_err(|e| {
+        format!("Failed to clean discarded session directory {}: {e:#}", session_dir.display())
+    })?;
     tracing::info!(target: "octavius_vcs", "[RECOVERY] Candidate discarded and directory cleaned up");
     Ok(true)
 }
@@ -704,15 +691,12 @@ fn apply_delta_response(
 ) -> Result<VcsDeltaResponse, VcsCommandError> {
     match outcome {
         DeltaResult::Reverted { commit_id, revert_of, project } => {
+            // Synchronize the authoritative project file BEFORE mutating live state.
+            persist_project_file(state, &project).map_err(|m| VcsCommandError {
+                category: "internal".into(),
+                message: m,
+            })?;
             let json = hydrate_and_broadcast(app, state, project).map_err(|m| VcsCommandError { category: "internal".into(), message: m })?;
-            // Synchronize the authoritative project file like restore/rollback do.
-            let proj_path = state.current_project_path.lock().clone();
-            if let Some(ref path) = proj_path {
-                let store = state.store.lock();
-                if let Ok(bytes) = encode_project_file(&store.project) {
-                    let _ = atomic_write(path, &bytes);
-                }
-            }
             let rev = state.store.lock().revision();
             state.saved_revision.store(rev, Ordering::SeqCst);
             let _ = app.emit("octavius://vcs-changed", ());
@@ -723,14 +707,11 @@ fn apply_delta_response(
             })
         }
         DeltaResult::CherryPicked { commit_id, source_commit_id, project } => {
+            persist_project_file(state, &project).map_err(|m| VcsCommandError {
+                category: "internal".into(),
+                message: m,
+            })?;
             let json = hydrate_and_broadcast(app, state, project).map_err(|m| VcsCommandError { category: "internal".into(), message: m })?;
-            let proj_path = state.current_project_path.lock().clone();
-            if let Some(ref path) = proj_path {
-                let store = state.store.lock();
-                if let Ok(bytes) = encode_project_file(&store.project) {
-                    let _ = atomic_write(path, &bytes);
-                }
-            }
             let rev = state.store.lock().revision();
             state.saved_revision.store(rev, Ordering::SeqCst);
             let _ = app.emit("octavius://vcs-changed", ());
