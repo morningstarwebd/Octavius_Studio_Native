@@ -21,9 +21,6 @@ const TYPES_TS = path.join(
   ROOT,
   "apps/editor-ui/src/features/editor/data/caption-template-types.ts"
 );
-const MOTION_STAGE = path.resolve(
-  __dirname, "../../../../docs/motion-caption-presets/staging_v2"
-);
 const OUT_JSON = path.resolve(
   __dirname,
   "../../docs/native/CAPTION_TEMPLATE_INVENTORY.json"
@@ -220,20 +217,10 @@ function parseUnionLiterals(src, marker) {
   return [...body.matchAll(/"([^"]+)"/g)].map((x) => x[1]);
 }
 
-let templates = parseArrayAfter(
+const templates = parseArrayAfter(
   templateSrc,
-  /export const baseTemplates\s*:\s*CaptionTemplate\[\]\s*=\s*/
+  /export const templates\s*:\s*CaptionTemplate\[\]\s*=\s*/
 );
-// Reconstructed motion presets are staged as JSON; append in numeric batch
-// order so the native registry mirrors the editor's compiled array exactly.
-for (let b = 1; b <= 10; b++) {
-  const file = path.join(MOTION_STAGE, `batch_${String(b).padStart(2, "0")}`, "presets.json");
-  if (!fs.existsSync(file)) throw new Error(`missing motion preset batch: ${file}`);
-  templates = templates.concat(JSON.parse(fs.readFileSync(file, "utf8")));
-}
-if (new Set(templates.map((t) => t.id)).size !== templates.length) {
-  throw new Error("duplicate caption template id");
-}
 const defaultTemplateId = /export const DEFAULT_TEMPLATE_ID\s*=\s*"([^"]+)"/.exec(
   templateSrc
 )[1];
@@ -270,7 +257,7 @@ fs.writeFileSync(
   OUT_JSON,
   JSON.stringify(
     {
-      source: "apps/editor-ui/src/features/editor/data/caption-templates.ts + docs/motion-caption-presets/staging/batch_*/presets.json",
+      source: "video-editor/src/features/editor/data/caption-templates.ts",
       count: templates.length,
       defaultTemplateId,
       categoryLabels,
@@ -341,22 +328,13 @@ pub const CAPTION_TEMPLATE_COUNT: usize = ${templates.length};
 
 pub const CAPTION_TEMPLATE_IDS: [&str; ${templates.length}] = [
 `;
-for (let i = 0; i < templates.length; i += 8) {
-  const row = templates.slice(i, i + 8).map((t) => `"${esc(t.id)}",`).join(" ");
-  rs += `    ${row}\n`;
-}
+for (const t of templates) rs += `    "${esc(t.id)}",\n`;
 rs += `];
 
 pub const CAPTION_TEMPLATES_JSON: [&str; ${templates.length}] = [
 `;
-// Pack four payloads per source line: 485 one-per-line entries would exceed
-// the repository's 400-line module limit.
-for (let i = 0; i < templates.length; i += 4) {
-  const row = templates
-    .slice(i, i + 4)
-    .map((t) => `r##"${JSON.stringify(t)}"##,`)
-    .join(" ");
-  rs += `    ${row}\n`;
+for (const t of templates) {
+  rs += `    r##"${JSON.stringify(t)}"##,\n`;
 }
 rs += `];
 `;
