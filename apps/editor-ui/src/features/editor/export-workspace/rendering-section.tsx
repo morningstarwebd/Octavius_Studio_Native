@@ -25,12 +25,46 @@ export function RenderingSection({ controller }: { controller: WorkspaceControll
   const pixelFormats = caps?.pixelFormats?.[v.codec] ?? [];
   const bitDepths = caps?.bitDepths?.[v.codec] ?? [];
   const gpuOptions = caps?.hw.verified ?? [];
+  const nativeEncoder = caps?.encoders?.find(
+    (entry) => entry.backend === "ner-h264enc" && entry.codec === "h264",
+  );
+  const backendReason = !hasCapabilities(caps)
+    ? "This shell did not report an encoder registry."
+    : !caps!.encoders
+      ? "This shell is too old to report encoder backends."
+      : v.codec !== "h264"
+        ? "The native backend implements H.264 only."
+        : config.container !== "mp4"
+          ? "The native backend currently requires an MP4 container."
+          : nativeEncoder?.evidence !== "verified"
+            ? "The native encoder did not pass its trial encode in this build."
+            : undefined;
 
   return (
     <div>
       <section className="border-b border-[#26262E] px-5 py-4">
         <div className="mb-3 text-[13px] font-semibold text-[#EEEef4]">Rendering</div>
         <div className="flex flex-col gap-2.5">
+          <Field label="Encoder backend" reason={backendReason}>
+            <Select
+              ariaLabel="Encoder backend"
+              value={v.backend ?? "ffmpeg"}
+              options={[
+                { value: "ffmpeg", label: "FFmpeg (baseline)" },
+                {
+                  value: "native-h264",
+                  label: "Native H.264",
+                  disabled: backendReason !== undefined,
+                  reason: backendReason,
+                },
+              ]}
+              onChange={(backend) =>
+                patchVideo(controller, {
+                  backend: backend === "native-h264" ? "native-h264" : undefined,
+                })
+              }
+            />
+          </Field>
           <Field
             label="Acceleration"
             reason={
