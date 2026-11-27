@@ -11,9 +11,11 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 mod color_lut_tests;
+mod curve_adoption_tests;
 mod effects_shadows_tests;
 mod effects_tests;
 mod gpu_device_loss_tests;
+mod input_lut_tests;
 mod matte_mask_tests;
 mod matte_refine_tests;
 mod recordly_backdrop_tests;
