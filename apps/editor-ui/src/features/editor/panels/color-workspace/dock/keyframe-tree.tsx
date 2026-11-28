@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { ChevronRight, Diamond, Eye, EyeOff } from "lucide-react";
+import { ChevronRight, Diamond, Eye, EyeOff } from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 
 interface TrackNode {
