@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
-import { AlertTriangle, Clock, RefreshCw, X, ShieldAlert } from "lucide-react";
+import { AlertTriangle, Clock, RefreshCw, X, ShieldAlert } from "@/components/shared/premium-lucide";
 import { Button } from "@/components/ui/button";
 import {
   RecoveryCandidate,
