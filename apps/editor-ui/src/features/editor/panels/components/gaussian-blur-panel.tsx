@@ -5,7 +5,7 @@ import { Slider } from "@/components/ui/slider";
 import { Input } from "@/components/ui/input";
 import {
   ChevronDown, ChevronRight, RotateCcw, Trash2, MoreHorizontal,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 import type { AppliedEffect } from "../../data/video-effects";
 import { getEffectDef, GAUSSIAN_BLUR_REPEAT_EDGE_DEFAULT } from "../../data/video-effects";
