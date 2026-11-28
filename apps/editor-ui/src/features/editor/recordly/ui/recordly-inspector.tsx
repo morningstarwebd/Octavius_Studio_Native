@@ -10,7 +10,7 @@
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { Frame, MousePointer2, PenLine, Sparkles } from "lucide-react";
+import { Frame, MotionSectionIcon, MousePointer2, PenLine } from "@/components/shared/premium-lucide";
 import React, { useState } from "react";
 import { AnnotationSection } from "./annotation-section";
 import { AppearanceSection } from "./appearance-section";
@@ -27,7 +27,7 @@ const SECTIONS: Array<{
 	icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
 }> = [
 	{ id: "scene", label: "Scene", icon: Frame },
-	{ id: "motion", label: "Motion", icon: Sparkles },
+	{ id: "motion", label: "Motion", icon: MotionSectionIcon },
 	{ id: "cursor", label: "Cursor", icon: MousePointer2 },
 	{ id: "annotations", label: "Annotations", icon: PenLine },
 ];
