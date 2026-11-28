@@ -6,7 +6,7 @@
 "use client";
 
 import React, { useState, useCallback, useRef, useEffect } from "react";
-import { ChevronDown, Star, Upload, Trash2, Plus } from "lucide-react";
+import { ChevronDown, Star, Upload, Trash2, Plus } from "@/components/shared/premium-lucide";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { usePresetStore, EffectPreset } from "../../store/use-preset-store";

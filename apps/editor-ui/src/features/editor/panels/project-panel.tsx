@@ -34,7 +34,7 @@ import {
   FolderInput,
   Folder,
   Monitor,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import { Input } from "@/components/ui/input";
 import { StudioAssetRow } from "@/components/ui/studio";
 import { useUploadStoreWithActions, addFileToTimeline, addVideoWithAudioExtraction, UploadedFile, handleFileUpload, ProjectFolder } from "@/store/upload-store";
@@ -428,7 +428,7 @@ const AssetListItem: React.FC<{
         onPointerCancel={handlePointerCancel}
         style={{ touchAction: "none" }}
         className={cn(
-          "flex items-center gap-2 px-3 py-[7px] cursor-grab text-[11px] group transition-colors active:cursor-grabbing border-l-2",
+          "flex items-center gap-2 px-3 py-[7px] cursor-grab select-none text-[11px] group transition-colors active:cursor-grabbing border-l-2",
           selected ? "bg-[rgba(167,139,250,0.10)] border-[#A78BFA]" : "border-transparent hover:bg-white/[0.03]"
         )}
       >
@@ -523,7 +523,7 @@ const AssetGridItem: React.FC<{
         onPointerCancel={handlePointerCancel}
         style={{ touchAction: "none" }}
         className={cn(
-          "rounded-md overflow-hidden cursor-grab group relative border transition-[border-color,box-shadow] active:cursor-grabbing",
+          "rounded-md overflow-hidden cursor-grab select-none group relative border transition-[border-color,box-shadow] active:cursor-grabbing",
           selected ? "border-primary ring-1 ring-primary" : "border-border/40 hover:border-border"
         )}
       >

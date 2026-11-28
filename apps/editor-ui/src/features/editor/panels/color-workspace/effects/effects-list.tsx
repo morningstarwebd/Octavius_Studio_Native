@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Eye, EyeOff, Trash2, RotateCcw, Search, Sparkles } from "lucide-react";
+import { Eye, EyeOff, Trash2, RotateCcw, Search, Sparkles } from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 import { useEngineSelector } from "../../../engine/engine-provider";
 import { selectActiveClip, selectSelection } from "../../../engine/selectors";

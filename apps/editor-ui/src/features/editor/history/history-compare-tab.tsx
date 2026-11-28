@@ -18,7 +18,7 @@ import {
   ChevronDown,
   ChevronRight,
   CheckCircle2,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import { Button } from "@/components/ui/button";
 
 interface HistoryCompareTabProps {

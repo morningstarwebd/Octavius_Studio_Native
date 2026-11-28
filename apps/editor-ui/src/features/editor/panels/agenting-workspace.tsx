@@ -52,7 +52,7 @@ import {
   SquareDashed,
   Layers,
   Settings,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 
 import { useEngineDispatch, useEngineSelector } from "../engine/engine-provider";
 import {

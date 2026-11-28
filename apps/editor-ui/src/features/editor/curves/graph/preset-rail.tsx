@@ -15,7 +15,7 @@
  */
 
 import React, { useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { Search } from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 import { EASING_PRESETS, type EasingPreset } from "../easing-catalog";
 import { evaluatePreset } from "../easing-wasm";

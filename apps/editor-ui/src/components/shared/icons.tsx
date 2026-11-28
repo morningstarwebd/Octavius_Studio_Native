@@ -55,7 +55,7 @@ import {
   Volume2,
   ShapesIcon,
   AudioWaveform,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 
 export type Icon = LucideIcon;
 

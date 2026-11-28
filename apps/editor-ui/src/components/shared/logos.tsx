@@ -5,7 +5,7 @@ import {
   User,
   VideoIcon,
   Edit3
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 
 export type Icon = LucideIcon;
 

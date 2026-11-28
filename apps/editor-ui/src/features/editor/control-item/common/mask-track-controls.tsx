@@ -17,7 +17,7 @@ import {
 	Settings,
 	SkipBack,
 	SkipForward,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import {
 	hasMaskTrack,
 	seekToMaskKeyframe,

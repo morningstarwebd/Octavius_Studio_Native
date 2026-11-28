@@ -16,7 +16,7 @@ import {
   Sparkles,
   ProportionsIcon,
   ShareIcon
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import { Label } from "@/components/ui/label";
 
 import { useDownloadState } from "./store/use-download-state";

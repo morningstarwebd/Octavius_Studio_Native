@@ -10,9 +10,12 @@ import {
   ChevronRight,
   Star,
   Timer,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import {
   TAB_GLYPHS,
+  EFFECT_CATEGORY_GLYPHS,
+  AUDIO_CATEGORY_GLYPHS,
+  OCTAVIUS_ICON_SIZE,
 } from "@/components/shared/octavius-icons";
 import {
   ADOPTED_TRANSITIONS,
@@ -49,7 +52,7 @@ export const CategorySection: React.FC<{
   count: number;
   defaultOpen?: boolean;
   children: React.ReactNode;
-}> = ({ label, count, defaultOpen = false, children }) => {
+}> = ({ label, icon, count, defaultOpen = false, children }) => {
   const [open, setOpen] = useState(defaultOpen);
 
   if (count === 0) return null;
@@ -63,6 +66,11 @@ export const CategorySection: React.FC<{
         <span className="shrink-0 text-muted-foreground/50 group-hover:text-foreground/70 transition-colors">
           {open ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronRight className="w-2.5 h-2.5" />}
         </span>
+        {icon && (
+          <span className="shrink-0 flex items-center text-muted-foreground/55 group-hover:text-foreground/85 transition-colors">
+            {icon}
+          </span>
+        )}
         <span className="min-w-0 flex-1 truncate text-[10px] font-light tracking-[0.14em] text-muted-foreground/70 group-hover:text-foreground/80 transition-colors uppercase text-left">
           {label}
         </span>
@@ -234,18 +242,22 @@ export const EffectsSubTab: React.FC<{ search: string }> = ({ search }) => {
         </div>
       )}
 
-      {filteredByCategory.map(({ cat, effects }) => (
-        <CategorySection
-          key={cat}
-          label={EFFECT_CATEGORY_LABELS[cat]}
-          count={effects.length}
-          defaultOpen={search.length > 0 || ["adjust", "color-correction", "blur-sharpen"].includes(cat)}
-        >
-          {effects.map((effect) => (
-            <EffectCard key={effect.id} effect={effect} onApply={handleApplyEffect} disabled={isEffectDisabled(effect.kind)} />
-          ))}
-        </CategorySection>
-      ))}
+      {filteredByCategory.map(({ cat, effects }) => {
+        const CategoryGlyph = EFFECT_CATEGORY_GLYPHS[cat];
+        return (
+          <CategorySection
+            key={cat}
+            label={EFFECT_CATEGORY_LABELS[cat]}
+            icon={CategoryGlyph ? <CategoryGlyph size={OCTAVIUS_ICON_SIZE.category} /> : undefined}
+            count={effects.length}
+            defaultOpen={search.length > 0 || ["adjust", "color-correction", "blur-sharpen"].includes(cat)}
+          >
+            {effects.map((effect) => (
+              <EffectCard key={effect.id} effect={effect} onApply={handleApplyEffect} disabled={isEffectDisabled(effect.kind)} />
+            ))}
+          </CategorySection>
+        );
+      })}
       </>
       )}
     </div>
@@ -395,18 +407,22 @@ export const AudioSubTab: React.FC<{ search: string }> = ({ search }) => {
           No audio effects match "{search}"
         </div>
       ) : (
-        filteredByCategory.map(({ cat, effects }) => (
-          <CategorySection
-            key={cat}
-            label={AUDIO_CATEGORY_LABELS[cat]}
-            count={effects.length}
-            defaultOpen={search.length > 0 || ["volume", "eq", "dynamics"].includes(cat)}
-          >
-            {effects.map((def) => (
-              <AudioEffectCard key={def.kind} def={def} onApply={handleApplyEffect} />
-            ))}
-          </CategorySection>
-        ))
+        filteredByCategory.map(({ cat, effects }) => {
+          const CategoryGlyph = AUDIO_CATEGORY_GLYPHS[cat];
+          return (
+            <CategorySection
+              key={cat}
+              label={AUDIO_CATEGORY_LABELS[cat]}
+              icon={CategoryGlyph ? <CategoryGlyph size={OCTAVIUS_ICON_SIZE.category} /> : undefined}
+              count={effects.length}
+              defaultOpen={search.length > 0 || ["volume", "eq", "dynamics"].includes(cat)}
+            >
+              {effects.map((def) => (
+                <AudioEffectCard key={def.kind} def={def} onApply={handleApplyEffect} />
+              ))}
+            </CategorySection>
+          );
+        })
       )}
     </div>
   );

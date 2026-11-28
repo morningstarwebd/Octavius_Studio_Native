@@ -34,7 +34,7 @@ import {
   Diamond,
   MessageSquare,
   ChevronDown,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import { Button } from "@/components/ui/button";
 import {
   nativeVcsClient,

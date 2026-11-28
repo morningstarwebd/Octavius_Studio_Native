@@ -13,7 +13,7 @@
  *
  * instead of the old behavior (audio disappears, user has no idea why).
  */
-import { TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "@/components/shared/premium-lucide";
 import React from "react";
 import { onDspHealth, recentDspHealth, type DspHealthEvent } from "../../audio/diagnostics";
 import { getAudioEffectDef } from "../../data/audio-effects";

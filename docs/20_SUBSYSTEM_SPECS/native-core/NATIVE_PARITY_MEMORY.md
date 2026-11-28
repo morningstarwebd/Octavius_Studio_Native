@@ -66,7 +66,7 @@ Surface statuses as of Phase 10 hardening:
   is recorded; the toggle already adopts the shell's answer on mount, so the flip
   itself is one reviewable line. See §"Lock 6 preview default policy" below.
 - **Still needed before `NativeAuthoritative`**: run GATE 2 — the manual
-  `apps/desktop/MANUAL_TEST_CHECKLIST.md` §E run against the real Tauri shell
+  `docs/20_SUBSYSTEM_SPECS/integration/MANUAL_TEST_CHECKLIST.md` §E run against the real Tauri shell
   (WebView + GPU + audio device + pointer input) — and record PASS, then set
   `PROOF_RECORDED = true`.
   - **Correction (2026-09-26):** this entry previously named
@@ -87,7 +87,7 @@ Deliberately reviewed and confirmed by the user, not left pending by omission:
   ahead of the GATE 2 evidence.
 - **Why**: Lock 6 requires the flip be "an explicit Phase 4/10 exit condition, not a
   silent default change". §E's result columns in
-  `apps/desktop/MANUAL_TEST_CHECKLIST.md` are still EMPTY, and §E18 states plainly
+  `docs/20_SUBSYSTEM_SPECS/integration/MANUAL_TEST_CHECKLIST.md` are still EMPTY, and §E18 states plainly
   that "an empty table must never be read as a success". Flipping now would mean
   claiming a proof that does not exist.
 - **The guard is live**: flipping `PREVIEW_DEFAULT` without setting
@@ -162,7 +162,7 @@ the command variant alone:
   place that answers "does the native preview default ON in this build?".
 - Current state: `PreviewDefault::NativeOnly` (preview **ON** by default), with
   `PROOF_RECORDED = false`. The proof gate — the manual
-  `apps/desktop/MANUAL_TEST_CHECKLIST.md` §E run over a real WebView + GPU — is
+  `docs/20_SUBSYSTEM_SPECS/integration/MANUAL_TEST_CHECKLIST.md` §E run over a real WebView + GPU — is
   protocol-ready but **NOT RUN**; see `verify/parity/PARITY_REPORT.md` §GATE 2.
 - **Why the state changed from `Migration`.** `Migration` was *defined* as
   "Remotion is the normal preview, native is opt-in". Phase 5 deleted the

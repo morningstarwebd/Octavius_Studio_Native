@@ -9,7 +9,7 @@ import {
   Sparkles,
   Maximize2,
   Sliders,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 import { setWorkspace } from "../../engine/commands";
 import { useEngineSelector } from "../../engine/engine-provider";

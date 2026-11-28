@@ -1,5 +1,9 @@
-//! Model manifest. O-01 RESOLVED: SHA-256 values are the pinned HuggingFace
-//! LFS OIDs for the exact revisions referenced below (verified 2026-11-25).
+//! Model manifest. O-01 RESOLVED: SHA-256 values are the real digest of the
+//! downloaded GGUF bytes for the exact revisions referenced below (verified
+//! against downloaded files 2026-11-29). Pin the file's own SHA-256 — i.e.
+//! HuggingFace's `X-Linked-ETag` / LFS OID — NOT the CDN `ETag` returned after
+//! the `resolve/` redirect: those are different values, and pinning the latter
+//! makes every verified download fail with `MODEL_CHECKSUM_MISMATCH`.
 //! The manager verifies before publish and never accepts an unverified file.
 //!
 //! Profiles differ by TRANSCRIPTION model size (the capability tier the user
@@ -84,7 +88,7 @@ pub fn manifest() -> serde_json::Value {
                         "role": "transcription", "engine": "whisper.cpp",
                         "model_id": "whisper-large-v3", "quantization": "Q5_0",
                         "filename": "ggml-large-v3-q5_0.bin",
-                        "sha256": "32b578ab5cbc39031ca85dac674cf364e9396a0c12b62d6fdd9c21c7df269400",
+                        "sha256": "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
                         "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin",
                         "approx_bytes": 1_081_140_203u64, "revision": "main"
                     }
@@ -98,7 +102,7 @@ pub fn manifest() -> serde_json::Value {
                         "role": "transcription", "engine": "whisper.cpp",
                         "model_id": "whisper-small", "quantization": "Q5_1",
                         "filename": "ggml-small-q5_1.bin",
-                        "sha256": "f4a8c6ba84184c3af18f9f63ca9f777e27d39858c1435d27b8b9239092c16c15",
+                        "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
                         "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
                         "approx_bytes": 190_085_487u64, "revision": "main"
                     }

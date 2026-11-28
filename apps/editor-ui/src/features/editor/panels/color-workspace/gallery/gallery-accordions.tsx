@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Camera, ChevronRight, MoreHorizontal } from "lucide-react";
+import { Camera, ChevronRight, MoreHorizontal } from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 import { CameraProfileCards, CAMERA_PROFILES } from "./camera-profile-cards";
 

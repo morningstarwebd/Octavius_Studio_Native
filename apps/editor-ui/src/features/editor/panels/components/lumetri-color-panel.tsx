@@ -6,7 +6,7 @@ import {
   ChevronRight,
   Trash2,
   MoreHorizontal,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 import { useEngineDispatch, useEngineSelector } from "../../engine/engine-provider";
 import { selectCanvasSize } from "../../engine/selectors";

@@ -1,6 +1,6 @@
 import Draggable from "@/components/shared/draggable";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Loader2, Music2, Search } from "lucide-react";
+import { Loader2, Music2, Search } from "@/components/shared/premium-lucide";
 import React, { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

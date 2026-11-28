@@ -15,7 +15,7 @@
 
 import React, { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
-import { Search, Sliders, Volume2, Activity, Music, ChevronDown, ChevronRight, AudioWaveform } from "lucide-react";
+import { Search, Sliders, Volume2, Activity, Music, ChevronDown, ChevronRight, AudioWaveform } from "@/components/shared/premium-lucide";
 import { MediaTab } from "./audio-browser-media";
 import { useEngineDispatch, useEngineSelector } from "../../engine/engine-provider";
 import { selectActiveClip, selectSelection, selectAllClips } from "../../engine/selectors";

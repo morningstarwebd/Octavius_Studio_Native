@@ -6,7 +6,7 @@
  */
 
 import React from "react";
-import { Star } from "lucide-react";
+import { Star } from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 import type { AudioEffectDef } from "../../data/audio-effects";
 import { useAudioEditor } from "./audio-editor-store";

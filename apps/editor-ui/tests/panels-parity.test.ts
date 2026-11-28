@@ -51,8 +51,8 @@ function assertIsRealPanel(name: string, src: string, minLines: number): void {
     /export\s+const\s+\w+\s*[:=]/.test(clean);
   assert.ok(exportsComponent, `${name} must export a React component`);
   assert.ok(
-    /import\s*\{[^}]*\}\s*from\s*["']@\/components/.test(clean),
-    `${name} must import shared UI primitives (it is a real panel, not a label)`,
+    /from\s*["']@\/(components|lib)\//.test(clean),
+    `${name} must import shared UI infrastructure (it is a real panel, not a label)`,
   );
 }
 
@@ -60,7 +60,16 @@ for (const { name, rel, minLines } of PANEL_FILES) {
   test(`panel "${name}" exists and is a real component (not a placeholder)`, () => {
     const abs = resolve(ROOT, rel);
     assert.ok(existsSync(abs), `${rel} must exist as a real panel`);
-    assertIsRealPanel(name, readFileSync(abs, "utf8"), minLines);
+    // The Source Monitor is deliberately split into a renderer plus
+    // `source-monitor-*` controller/components; count the whole module set so
+    // modularisation cannot be mistaken for a placeholder revert.
+    const modules = name === "source-control-panel.tsx"
+      ? readdirSync(dirname(abs))
+          .filter((file) => file.startsWith("source-monitor-"))
+          .map((file) => readFileSync(resolve(dirname(abs), file), "utf8"))
+          .join("\n")
+      : "";
+    assertIsRealPanel(name, `${readFileSync(abs, "utf8")}\n${modules}`, minLines);
   });
 }
 

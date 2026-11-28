@@ -13,7 +13,7 @@ import { selectActiveClip, selectSelection } from "../../engine/selectors";
 import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
 import { applyEffect, updateEffectParams } from "../../engine/commands";
 import { createLumetriColorParams } from "../../engine/lumetri-types";
-import { Eye, Plus, Blend } from "lucide-react";
+import { Eye, Plus, Blend } from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 import type { Clip } from "../../engine/engine-core";
 import { BLEND_MODE_GROUPS, BLEND_MODE_DETAIL_KEY } from "./blend-modes";

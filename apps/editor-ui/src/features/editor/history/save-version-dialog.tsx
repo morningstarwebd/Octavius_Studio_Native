@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { X, Plus, Sparkles, Check } from "lucide-react";
+import { X, Plus, Sparkles, Check } from "@/components/shared/premium-lucide";
 import { Button } from "@/components/ui/button";
 import { nativeVcsClient } from "../bridge/native-vcs-client";
 import { showEditorNotice } from "../editor-notice";

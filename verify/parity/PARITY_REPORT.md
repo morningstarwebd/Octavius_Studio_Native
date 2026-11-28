@@ -66,7 +66,7 @@ A missing Edge makes `capture-scene.mjs` print `SKIP` and exit 0.
 
 GATE 1 wired two native surfaces into the shell. **Nothing in this report covers them**, and
 none of it can be scored from here — they need a WebView, a GPU, a real audio device and real
-pointer input. The protocol is `apps/desktop/MANUAL_TEST_CHECKLIST.md` §E. Status:
+pointer input. The protocol is `docs/20_SUBSYSTEM_SPECS/integration/MANUAL_TEST_CHECKLIST.md` §E. Status:
 | Surface | Automated evidence | Manual status |
 |---|---|---|
 | Native transport — Rust clock owns the playhead | 41 contract tests (transport + driver): wiring, single-writer latch, no polling, camelCase args | **NOT RUN** |

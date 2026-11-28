@@ -17,7 +17,7 @@
  */
 
 import React, { useCallback, useMemo, useState } from "react";
-import { Diamond, Copy, ClipboardPaste, RotateCcw, Check, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
+import { Diamond, Copy, ClipboardPaste, RotateCcw, Check, ChevronLeft, ChevronRight, ChevronDown } from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";

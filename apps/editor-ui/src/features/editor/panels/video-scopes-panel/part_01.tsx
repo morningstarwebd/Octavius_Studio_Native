@@ -1,7 +1,7 @@
 "use client";
 // Part 1 of the split module (mechanical; logic unchanged).
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { X, Settings, Move } from "lucide-react";
+import { X, Settings, Move } from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { setShowVideoScopes } from "../../engine/commands";

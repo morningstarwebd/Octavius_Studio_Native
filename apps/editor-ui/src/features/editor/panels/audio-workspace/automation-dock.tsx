@@ -35,7 +35,7 @@ import { getAudioEffectDef } from "../../data/audio-effects";
 import { getClipRangeEffects } from "../../engine/range-effects";
 import { resolveWorkspaceTrack, trackOwnerKey } from "../../engine/audio-track-ops";
 import type { AppliedEffect } from "../../data/video-effects";
-import { Plus, Diamond } from "lucide-react";
+import { Plus, Diamond } from "@/components/shared/premium-lucide";
 import {
   AutomationLaneList,
   LaneSearchPopup,

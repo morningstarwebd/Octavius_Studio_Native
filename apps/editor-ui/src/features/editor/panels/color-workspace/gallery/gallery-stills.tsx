@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Camera, Grid, Maximize2, Search } from "lucide-react";
+import { Camera, Grid, Maximize2, Search } from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 import { captureFrameForScopes } from "../../video-scopes/compute-scopes";
 import { useScopeCapture } from "@/hooks/animation/use-scope-capture";

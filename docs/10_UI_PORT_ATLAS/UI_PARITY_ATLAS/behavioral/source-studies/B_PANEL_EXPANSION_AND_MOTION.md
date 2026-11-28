@@ -10,7 +10,7 @@ React: `apps/editor-ui/src/features/editor/layout/resizable-panel-wrapper.tsx`,
 `layout/use-panel-fullscreen-animation.ts`, `layout/genie-panel.tsx`,
 `layout/editor-context.tsx`, `panels/panel-expand-animation.ts`,
 `panels/panel-animation-layer.tsx`, `panels/genie-animation.ts`,
-`app/globals.css`, `INTERACTION.md`, `panel-visibility-context.tsx`,
+`app/globals.css`, `docs/20_SUBSYSTEM_SPECS/frontend/INTERACTION.md`, `panel-visibility-context.tsx`,
 `lib/animation/{catalog.ts,drivers/waapi.ts}`.
 Docs: `docs/10_UI_PORT_ATLAS/UI_PARITY_ATLAS/05_ANIMATION_AND_MOTION_ATLAS.md` (§1.3, §2.2),
 `docs/10_UI_PORT_ATLAS/all-about-front-end/UX_AND_INTERACTIONS.md` (§1).
@@ -119,7 +119,7 @@ live capture in `UX_AND_INTERACTIONS.md:35-37`. GPUI mirrors every constant in
 | FLIP neighbours | `[{transform:translate(dx,dy) scale(sx,sy)},{transform:"none"}]`; skips a panel containing `[data-expand-flight="active"]` | `{duration,easing,fill:"forwards"}`; cleanup at `duration+80 ms` | `panel-animation-layer.tsx:535-597` |
 
 The flight deliberately animates layout rects (not `transform`) so children reflow at natural
-scale — documented exception to `INTERACTION.md:20-24`. Scrim, ring and content hide are **CSS transitions**, not WAAPI: scrim 480 ms / emphasized easing on `background-color,backdrop-filter`
+scale — documented exception to `docs/20_SUBSYSTEM_SPECS/frontend/INTERACTION.md:20-24`. Scrim, ring and content hide are **CSS transitions**, not WAAPI: scrim 480 ms / emphasized easing on `background-color,backdrop-filter`
 plus inline `opacity`; ring 300 ms opacity; `.panel-expand-group` 180 ms opacity + 180 ms
 `translateY(-8px)` + 200 ms `clip-path`, all `cubic-bezier(0.16,1,0.3,1)` with `--peg-delay`
 (`resizable-panel-wrapper.tsx:83,113-120`; `genie-panel.tsx:27-44`).

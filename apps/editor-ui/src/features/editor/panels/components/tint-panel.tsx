@@ -10,7 +10,7 @@ import {
   Trash2,
   Pipette,
   MoreHorizontal,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 import type { AppliedEffect } from "../../data/video-effects";
 import { getEffectDef } from "../../data/video-effects";

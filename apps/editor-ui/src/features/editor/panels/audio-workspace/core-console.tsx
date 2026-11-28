@@ -22,7 +22,7 @@
 
 import React, { useMemo } from "react";
 import { TabStrip } from "@/components/ui/tab-strip";
-import { ChevronDown, Sliders, Diamond, Activity, Gauge, LayoutGrid } from "lucide-react";
+import { ChevronDown, Sliders, Diamond, Activity, Gauge, LayoutGrid } from "@/components/shared/premium-lucide";
 import { useEngineDispatch, useEngineSelector } from "../../engine/engine-provider";
 import { selectSelection } from "../../engine/selectors";
 import { useAudioEditor, type AudioConsoleTab } from "./audio-editor-store";

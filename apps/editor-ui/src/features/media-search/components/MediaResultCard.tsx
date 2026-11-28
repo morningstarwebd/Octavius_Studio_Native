@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { ExternalLink, Download, Play, Pause, Loader2, AlertCircle } from "lucide-react";
+import { ExternalLink, Download, Play, Pause, Loader2, AlertCircle } from "@/components/shared/premium-lucide";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import type { MediaResult } from "@/lib/media-search/types";

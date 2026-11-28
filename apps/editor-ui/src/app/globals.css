@@ -8,6 +8,35 @@
    Inspired by professional NLE applications (Premiere, Resolve, FCP).
    ============================================================ */
 
+/* ── Application chrome: dragging must never select text ─────────────────
+   Octavius is an editor, not a document. A pointer/HTML5 drag over a media
+   row, clip, effect or keyframe was producing browser text-selection
+   highlights (blue blocks) all over the UI. Disable selection on the shell
+   and opt it back in only where text is genuinely edited or read. */
+html,
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+input,
+textarea,
+select,
+[contenteditable="true"],
+[data-text-selectable] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Draggable items opt out explicitly too, independent of the shell rule. */
+[data-no-panel-toggle],
+[data-timeline],
+[data-track-id] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 @theme inline {
   --font-sans: var(--font-inter), "Inter", "SF Pro Text", "Segoe UI Variable", system-ui, sans-serif;
   --color-background: var(--background);
