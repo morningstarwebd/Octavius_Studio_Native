@@ -41,6 +41,63 @@ fn wire_command_type(command: &serde_json::Value) -> String {
         .unwrap_or_else(|| "<unknown>".to_string())
 }
 
+/// Validate settings-bearing wire commands before they reach the store.
+/// Invalid input is rejected with an actionable error; nothing is clamped.
+fn validate_settings_wire(
+    command: &serde_json::Value,
+    wire_type: &str,
+) -> Result<(), String> {
+    use octavius_core::settings_validation::{
+        validate_sequence_settings, MAX_CANVAS_SIDE, MAX_CANVAS_PIXELS, MAX_FPS,
+    };
+
+    let payload = command.get("payload");
+    let u32_field = |name: &str| -> Result<u32, String> {
+        let value = payload
+            .and_then(|p| p.get(name))
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| format!("{wire_type}: `{name}` must be a positive whole number"))?;
+        u32::try_from(value)
+            .map_err(|_| format!("{wire_type}: `{name}` is too large for the engine"))
+    };
+
+    match wire_type {
+        "SET_SEQUENCE_SETTINGS" => validate_sequence_settings(
+            u32_field("width")?,
+            u32_field("height")?,
+            u32_field("fpsNum")?,
+            u32_field("fpsDen")?,
+            u32_field("parNum")?,
+            u32_field("parDen")?,
+        ),
+        "SET_CANVAS" => {
+            let (width, height) = (u32_field("width")?, u32_field("height")?);
+            if width == 0 || height == 0 || width > MAX_CANVAS_SIDE || height > MAX_CANVAS_SIDE {
+                return Err(format!(
+                    "{wire_type}: canvas sides must be between 1 and {MAX_CANVAS_SIDE}"
+                ));
+            }
+            if u64::from(width) * u64::from(height) > MAX_CANVAS_PIXELS {
+                return Err(format!(
+                    "{wire_type}: canvas area must not exceed {MAX_CANVAS_PIXELS} pixels"
+                ));
+            }
+            Ok(())
+        }
+        "SET_FPS" => {
+            let fps = payload
+                .and_then(|p| p.get("fps"))
+                .and_then(|v| v.as_f64())
+                .ok_or_else(|| format!("{wire_type}: `fps` must be a number"))?;
+            if !fps.is_finite() || fps <= 0.0 || fps > MAX_FPS {
+                return Err(format!("{wire_type}: frame rate must be between 0 and {MAX_FPS}"));
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Best-effort command type string for a parsed command. Borrows only.
 pub(crate) fn command_type_name(cmd: &EditorCommand) -> String {
     serde_json::to_value(cmd)
@@ -122,6 +179,7 @@ pub(crate) fn octavius_dispatch(
         tracing::info!(target: "native_preview", "[HISTORICAL-PREVIEW] declined {wire_type}: read-only preview active");
         return Ok(false);
     }
+    validate_settings_wire(&command, &wire_type)?;
     let cmd: EditorCommand =
         serde_json::from_value(command).map_err(|e| format!("invalid command: {e:#}"))?;
     // Phase 11: transport mirrors don't change content, so they must NOT
