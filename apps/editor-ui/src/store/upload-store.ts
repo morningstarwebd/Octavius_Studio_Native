@@ -291,7 +291,8 @@ export async function addFileToTimeline(
   upload: UploadedFile,
   targetTrackId?: string,
   dropTimeMs?: number,
-  range?: MediaInsertionRange
+  range?: MediaInsertionRange,
+  placementMode: "gapFit" | "exact" = "gapFit"
 ): Promise<{ success: boolean; error: string | null; clipId?: string }> {
   // Unknown probe values pass through untouched — covers Pexels,
   // research-download, and direct imports. Fabricating duration/fps/dimensions
@@ -439,7 +440,12 @@ export async function addFileToTimeline(
       c => c && c.trackId === targetTrackId
     ) as Clip[];
 
-    if (dropTimeMs !== undefined) {
+    if (dropTimeMs !== undefined && placementMode === "exact") {
+      // Source Monitor Insert/Overwrite: the edit point is authoritative.
+      // Never gap-fit here — the caller resolves overlaps explicitly with a
+      // typed RESOLVE_OVERWRITE command, or ripples followers with MOVE_CLIP.
+      startMs = Math.max(0, dropTimeMs);
+    } else if (dropTimeMs !== undefined) {
       // Place at the exact drop position, clamped to available gaps
       const sortedClips = trackClips
         .slice()
@@ -521,14 +527,20 @@ export async function addFileToTimeline(
     }
     
     track = bestTrack;
-    const trackClips = Object.values(state.clips).filter(
-      c => c && c.trackId === track!.id
-    );
-    if (trackClips.length > 0) {
-      const finiteEnds = trackClips.map(c => c.display.to).filter((v): v is number => Number.isFinite(v));
-      startMs = finiteEnds.length > 0 ? Math.max(...finiteEnds) : 0;
+    if (placementMode === "exact" && dropTimeMs !== undefined) {
+      // Source Monitor edit: the playhead is authoritative even without an
+      // explicit lane. Do not append to the lane end here.
+      startMs = Math.max(0, dropTimeMs);
     } else {
-      startMs = 0;
+      const trackClips = Object.values(state.clips).filter(
+        c => c && c.trackId === track!.id
+      );
+      if (trackClips.length > 0) {
+        const finiteEnds = trackClips.map(c => c.display.to).filter((v): v is number => Number.isFinite(v));
+        startMs = finiteEnds.length > 0 ? Math.max(...finiteEnds) : 0;
+      } else {
+        startMs = 0;
+      }
     }
   } else {
     // Create new track with proper name and order
@@ -540,7 +552,7 @@ export async function addFileToTimeline(
     });
     createdNewTrack = true;
     console.log("[addFileToTimeline] creating new track:", newTrackName, track.id.slice(0,6), "for", upload.fileName);
-    startMs = 0;
+    startMs = placementMode === "exact" && dropTimeMs !== undefined ? Math.max(0, dropTimeMs) : 0;
   }
 
   // Final invariant: never insert non-finite display
@@ -706,7 +718,10 @@ export async function addVideoWithAudioExtraction(
   upload: UploadedFile,
   targetTrackId?: string,
   dropTimeMs?: number,
-  range?: MediaInsertionRange
+  range?: MediaInsertionRange,
+  placementMode: "gapFit" | "exact" = "gapFit",
+  /** Called once every clip of this gesture (video + optional companion) is placed. */
+  afterPlacement?: (clipIds: readonly string[]) => Promise<void> | void
 ): Promise<{
   success: boolean;
   error: string | null;
@@ -766,11 +781,12 @@ export async function addVideoWithAudioExtraction(
   // companion (mute, paired track, wav ingest, linked clip) is dispatched as
   // soon as the extraction finishes. Selection is not re-stolen after the
   // user has already moved on.
-  const result = await addFileToTimeline(resolvedUpload, targetTrackId, dropTimeMs, range);
+  const result = await addFileToTimeline(resolvedUpload, targetTrackId, dropTimeMs, range, placementMode);
   if (!result.success) {
     return { success: false, error: result.error, videoClipId: null, audioClipId: null };
   }
   const videoClipId = result.clipId ?? null;
+  const placedClipIds: string[] = videoClipId ? [videoClipId] : [];
 
   void (async () => {
     let extractedAudioUrl: string | undefined;
@@ -961,7 +977,13 @@ export async function addVideoWithAudioExtraction(
     void dispatchEditorCommand(addClip(audioClip, audioTrack.id));
     // Link the video clip to its audio companion via linkGroupId
     void dispatchEditorCommand(linkClips([videoClip.id, audioClipId]));
-  })();
+    placedClipIds.push(audioClipId);
+  })().finally(() => {
+    if (!afterPlacement) return;
+    void Promise.resolve(afterPlacement(placedClipIds)).catch((error: unknown) => {
+      console.error("[source-monitor] post-placement edit failed", error);
+    });
+  });
 
   return { success: true, error: null, videoClipId, audioClipId: null };
 }
@@ -971,6 +993,10 @@ export interface MediaDropPlacement {
   targetTrackId?: string;
   dropTimeMs?: number;
   range?: MediaInsertionRange;
+  /** "exact" places at dropTimeMs verbatim for source Insert/Overwrite edits. */
+  placementMode?: "gapFit" | "exact";
+  /** Runs after the gesture's last clip lands (video audio companion included). */
+  afterPlacement?: (clipIds: readonly string[]) => Promise<void> | void;
 }
 
 export async function placeMediaDrop({
@@ -978,7 +1004,15 @@ export async function placeMediaDrop({
   targetTrackId,
   dropTimeMs,
   range,
-}: MediaDropPlacement): Promise<{ success: boolean; error: string | null }> {
+  placementMode = "gapFit",
+  afterPlacement,
+}: MediaDropPlacement): Promise<{
+  success: boolean;
+  error: string | null;
+  clipId?: string | null;
+  videoClipId?: string | null;
+  audioClipId?: string | null;
+}> {
   // [media-debug] timeline diagnosis: every placement enters here.
   console.debug("[media-debug] placeMediaDrop enter", {
     id: upload.id,
@@ -1001,8 +1035,13 @@ export async function placeMediaDrop({
     void dispatchEditorCommand(addUploadCmd(upload));
   }
   const result = upload.type === "video"
-    ? await addVideoWithAudioExtraction(upload, targetTrackId, dropTimeMs, range)
-    : await addFileToTimeline(upload, targetTrackId, dropTimeMs, range);
+    ? await addVideoWithAudioExtraction(upload, targetTrackId, dropTimeMs, range, placementMode, afterPlacement)
+    : await addFileToTimeline(upload, targetTrackId, dropTimeMs, range, placementMode).then(async (single) => {
+        if (single.success && afterPlacement && single.clipId) {
+          await afterPlacement([single.clipId]);
+        }
+        return single;
+      });
   console.debug("[media-debug] placeMediaDrop result", {
     id: upload.id,
     fileName: upload.fileName,
