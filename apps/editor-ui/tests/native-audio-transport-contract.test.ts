@@ -30,6 +30,7 @@ import {
 	type NativeSessionTap,
 	type NativeClipPreview,
 	type NativeEffectPayload,
+	type NativeTrackTap,
 } from "../src/features/editor/bridge/native-audio-transport";
 import {
 	NativeAudioUnsupportedError,
@@ -103,9 +104,12 @@ test("session lifecycle issues its literals with camelCase args", async () => {
 	assert.deepEqual(calls, [
 		{
 			command: "octavius_audio_session_create",
-			args: { assetsDir: "/v/assets" },
+			args: { assetsDir: "/v/assets", followTransport: undefined },
 		},
-		{ command: "octavius_audio_session_play", args: undefined },
+		{
+			command: "octavius_audio_session_play",
+			args: { followTransport: undefined },
+		},
 		{ command: "octavius_audio_session_pause", args: undefined },
 		{ command: "octavius_audio_session_seek", args: { timeMs: 1500 } },
 		{
@@ -192,6 +196,63 @@ test("off-shell session effect param resolves null", async () => {
 	);
 });
 
+test("session clip pan issues its literal with camelCase args", async () => {
+	const calls: Call[] = [];
+	const client = createNativeAudioTransport(recordingInvoke(calls));
+
+	await client.sessionSetClipPan("c-pan", -0.4);
+
+	assert.deepEqual(calls, [
+		{
+			command: "octavius_audio_session_set_clip_pan",
+			args: { clipId: "c-pan", pan: -0.4 },
+		},
+	]);
+});
+
+test("session track effect param issues its literal with camelCase args", async () => {
+	const calls: Call[] = [];
+	const client = createNativeAudioTransport(recordingInvoke(calls));
+
+	await client.sessionSetTrackEffectParam("t-1", "ef-2", "cutoffHz", 880);
+
+	assert.deepEqual(calls, [
+		{
+			command: "octavius_audio_session_set_track_effect_param",
+			args: {
+				trackId: "t-1",
+				effectId: "ef-2",
+				param: "cutoffHz",
+				value: 880,
+			},
+		},
+	]);
+});
+
+test("session clip range effects issues its literal with camelCase args", async () => {
+	const calls: Call[] = [];
+	const client = createNativeAudioTransport(recordingInvoke(calls));
+
+	const rangeEffects = [
+		{
+			id: "re-1",
+			kind: "compressor",
+			startMs: 100,
+			endMs: 500,
+			params: { thresholdDb: -12 },
+			enabled: true,
+		},
+	];
+	await client.sessionSetClipRangeEffects("c-range", rangeEffects);
+
+	assert.deepEqual(calls, [
+		{
+			command: "octavius_audio_session_set_clip_range_effects",
+			args: { clipId: "c-range", rangeEffects },
+		},
+	]);
+});
+
 /*────────────────────────────────────────────────────────────────────────────
  * Session measurement tap
  *────────────────────────────────────────────────────────────────────────────*/
@@ -243,6 +304,49 @@ test("session tap measures the mix at the cursor with signal", async () => {
 test("off-shell session tap with zero columns resolves null", async () => {
 	const client = createNativeAudioTransport(recordingInvoke([], null));
 	assert.equal(await client.sessionTap({ columns: 0 }), null);
+});
+
+test("session track tap issues its literal with camelCase args and passes the tap through", async () => {
+	const calls: Call[] = [];
+	const trackTap: NativeTrackTap = {
+		sampleRate: 48000,
+		positionMs: 320,
+		playing: true,
+		leftPeakDb: -9,
+		rightPeakDb: -8,
+		leftRmsDb: -20,
+		rightRmsDb: -21,
+		correlation: 0.8,
+		stereoWidth: 0.3,
+		balance: 0.05,
+		hasSignal: true,
+		gr: [["comp", -3.5]],
+	};
+	const client = createNativeAudioTransport(recordingInvoke(calls, trackTap));
+
+	const result = await client.sessionTrackTap("t-7");
+
+	assert.deepEqual(calls, [
+		{
+			command: "octavius_audio_session_track_tap",
+			args: { trackId: "t-7" },
+		},
+	]);
+	assert.deepEqual(result, trackTap);
+});
+
+test("session tap issues its literal with camelCase args", async () => {
+	const calls: Call[] = [];
+	const client = createNativeAudioTransport(recordingInvoke(calls));
+
+	await client.sessionTap({ frames: 512, columns: 80, fftSize: 2048 });
+
+	assert.deepEqual(calls, [
+		{
+			command: "octavius_audio_session_tap",
+			args: { frames: 512, columns: 80, fftSize: 2048 },
+		},
+	]);
 });
 
 test("off-shell session stats resolves null without a session", async () => {
@@ -304,6 +408,49 @@ test("session clip preview renders one effect and measures source and output", a
 	assert.ok(Number.isFinite(preview!.outputLufs));
 	assert.ok((preview!.outputPeakDb ?? -Infinity) > (preview!.sourcePeakDb ?? Infinity)); // +6 dB from gain
 	assert.deepEqual(preview!.peaks.length, 64);
+});
+
+test("effect curve issues its literal with camelCase args and passes points through", async () => {
+	const calls: Call[] = [];
+	const points: [number, number][] = [[20, 0], [1000, 3], [20000, -1]];
+	const client = createNativeAudioTransport(recordingInvoke(calls, points));
+	const params = { gainDb: 3, q: 0.7 };
+
+	const result = await client.effectCurve("eq", params, 20, 20000, 3);
+
+	assert.deepEqual(calls, [
+		{
+			command: "octavius_audio_effect_curve",
+			args: {
+				kind: "eq",
+				params,
+				xMin: 20,
+				xMax: 20000,
+				points: 3,
+			},
+		},
+	]);
+	assert.deepEqual(result, points);
+});
+
+test("session clip preview issues its literal with camelCase args", async () => {
+	const calls: Call[] = [];
+	const client = createNativeAudioTransport(recordingInvoke(calls));
+
+	const boost: NativeEffectPayload = {
+		id: "boost",
+		kind: "amplify-gain",
+		params: { gainDb: 6 },
+		enabled: true,
+	};
+	await client.sessionClipPreview("c-preview", boost, 128);
+
+	assert.deepEqual(calls, [
+		{
+			command: "octavius_audio_session_clip_preview",
+			args: { clipId: "c-preview", effect: boost, columns: 128 },
+		},
+	]);
 });
 
 test("off-shell session clip preview with unknown clip resolves null", async () => {
