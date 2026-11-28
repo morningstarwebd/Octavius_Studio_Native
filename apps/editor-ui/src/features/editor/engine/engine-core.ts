@@ -99,6 +99,18 @@ export type EditorCommand =
   // Canvas
   | { type: "SET_CANVAS"; payload: { width: number; height: number } }
   | { type: "SET_FPS"; payload: { fps: number } }
+  | {
+      type: "SET_SEQUENCE_SETTINGS";
+      payload: {
+        width: number;
+        height: number;
+        fpsNum: number;
+        fpsDen: number;
+        parNum: number;
+        parDen: number;
+      };
+    }
+  | { type: "SET_PROJECT_NAME"; payload: { name: string } }
 
   // History
   | { type: "UNDO" }
