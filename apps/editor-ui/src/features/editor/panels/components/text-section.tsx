@@ -19,7 +19,7 @@ import {
 	Search,
 	Star,
 	Check,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import React, { useMemo, useState } from "react";
 import { FONT_CATEGORIES, FONT_DEFINITIONS } from "../../data/font-definitions";
 import { retokenizeCaptionText } from "../utils/caption-text";

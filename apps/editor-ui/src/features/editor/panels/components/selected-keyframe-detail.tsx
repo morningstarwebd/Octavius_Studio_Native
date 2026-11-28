@@ -23,7 +23,7 @@ import React, { useCallback, useState } from "react";
 import { NumericField } from "@/components/ui/numeric-field";
 import { cn } from "@/lib/utils";
 import { kfEpsilon } from "@/lib/numeric";
-import { Diamond, RotateCcw, Zap } from "lucide-react";
+import { AutoKeyframeIcon, Diamond, RotateCcw } from "@/components/shared/premium-lucide";
 import { StudioSlider, StudioNumericInput } from "@/components/ui/studio";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { selectPlayheadTime, selectFps } from "../../engine/selectors";
@@ -194,7 +194,7 @@ export const SelectedKeyframeDetail: React.FC<{ clipId: string; clipFromMs: numb
             autoKeyframe ? "bg-primary/15 text-primary" : "text-muted-foreground/50 hover:text-foreground",
           )}
         >
-          <Zap className="h-3 w-3" strokeWidth={2} fill={autoKeyframe ? "currentColor" : "none"} />
+          <AutoKeyframeIcon className="h-3 w-3" />
           Auto
         </button>
       </div>
