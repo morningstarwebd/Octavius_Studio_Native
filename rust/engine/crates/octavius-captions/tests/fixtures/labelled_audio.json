@@ -1,0 +1,34 @@
+{
+  "schema_version": "1.0",
+  "purpose": "Reference transcripts and word boundaries for caption accuracy evaluation.",
+  "status": "REFERENCE_ONLY",
+  "warning": "Text and timings in this file are authored references, NOT measurements of a real recording. No accuracy claim may be made until real speech fixtures are recorded and this file is updated with measured references. The ignored harness tests/eval_real_audio.rs computes WER, CER and word-boundary error when a verified GGUF model and a real WAV are supplied.",
+  "cases": [
+    {
+      "id": "short_en_01",
+      "language": "en",
+      "audio": "",
+      "reference_text": "The future belongs to creators",
+      "words": [
+        { "text": "The", "start": 0.12, "end": 0.26 },
+        { "text": "future", "start": 0.26, "end": 0.72 },
+        { "text": "belongs", "start": 0.72, "end": 1.12 },
+        { "text": "to", "start": 1.12, "end": 1.24 },
+        { "text": "creators", "start": 1.24, "end": 1.85 }
+      ]
+    },
+    {
+      "id": "short_en_02",
+      "language": "en",
+      "audio": "",
+      "reference_text": "Precision matters more than automation",
+      "words": [
+        { "text": "Precision", "start": 0.10, "end": 0.55 },
+        { "text": "matters", "start": 0.55, "end": 0.95 },
+        { "text": "more", "start": 0.95, "end": 1.20 },
+        { "text": "than", "start": 1.20, "end": 1.35 },
+        { "text": "automation", "start": 1.35, "end": 2.10 }
+      ]
+    }
+  ]
+}
