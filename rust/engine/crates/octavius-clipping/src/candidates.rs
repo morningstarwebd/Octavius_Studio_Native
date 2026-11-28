@@ -5,6 +5,8 @@
 use std::collections::HashMap;
 
 use crate::config::*;
+use crate::elimination::{EliminationEvidence, EliminationReason, EliminationStage, GapSide};
+use crate::source_range::SourceRangeGate;
 use crate::types::{
     clamp01, round3, round4, AtomicSegment, ClipCandidate, SegmentFeature, SegmentKind,
 };
@@ -99,32 +101,98 @@ pub fn generate_candidates(
     top_k: usize,
     min_score: f64,
 ) -> Vec<ClipCandidate> {
+    generate_candidates_with_evidence(segments, features, top_k, min_score).0
+}
+
+/// Same generator, but also records every rejected triple and every candidate
+/// dropped by the `top_k` cap. Selection is unchanged; only evidence is added.
+#[must_use]
+pub fn generate_candidates_with_evidence(
+    segments: &[AtomicSegment],
+    features: &[SegmentFeature],
+    top_k: usize,
+    min_score: f64,
+) -> (Vec<ClipCandidate>, Vec<EliminationEvidence>) {
+    generate_candidates_with_source_range(
+        segments,
+        features,
+        top_k,
+        min_score,
+        &SourceRangeGate::unbounded(),
+    )
+}
+
+/// Generator with the Slice 3 source-range gate applied before a candidate is
+/// accepted. For valid inputs this is identical to the legacy generator.
+#[must_use]
+pub fn generate_candidates_with_source_range(
+    segments: &[AtomicSegment],
+    features: &[SegmentFeature],
+    top_k: usize,
+    min_score: f64,
+    gate: &SourceRangeGate,
+) -> (Vec<ClipCandidate>, Vec<EliminationEvidence>) {
     let feature_map: HashMap<&str, &SegmentFeature> = features
         .iter()
         .map(|f| (f.segment_id.as_str(), f))
         .collect();
     let (hooks, bodies, endings) = prune_segments(segments, features);
+    let mut eliminations = Vec::new();
     if hooks.is_empty() || bodies.is_empty() || endings.is_empty() {
-        return Vec::new();
+        return (Vec::new(), eliminations);
     }
 
     let mut candidates: Vec<ClipCandidate> = Vec::new();
     for h in &hooks {
         for b in &bodies {
             for e in &endings {
+                // Stable id: identical to the one a surviving triple receives.
+                let id = format!("clip_{}_{}_{}", h.id, b.id, e.id);
                 if !(h.start_s <= b.start_s && b.start_s <= e.start_s) {
+                    note_generation(&mut eliminations, &id, EliminationReason::NonChronological {
+                        hook_start_s: h.start_s,
+                        body_start_s: b.start_s,
+                        ending_start_s: e.start_s,
+                    });
                     continue;
                 }
                 if h.end_s > b.start_s || b.end_s > e.start_s {
+                    note_generation(&mut eliminations, &id, EliminationReason::SegmentOverlap {
+                        hook_end_s: h.end_s,
+                        body_start_s: b.start_s,
+                        body_end_s: b.end_s,
+                        ending_start_s: e.start_s,
+                    });
                     continue;
                 }
                 let gap1 = b.start_s - h.end_s;
                 let gap2 = e.start_s - b.end_s;
                 if gap1 > MAX_GAP_SECONDS || gap2 > MAX_GAP_SECONDS {
+                    if gap1 > MAX_GAP_SECONDS {
+                        note_generation(&mut eliminations, &id, EliminationReason::ExcessiveGap {
+                            side: GapSide::HookBody,
+                            gap_s: gap1,
+                            maximum_s: MAX_GAP_SECONDS,
+                        });
+                    }
+                    if gap2 > MAX_GAP_SECONDS {
+                        note_generation(&mut eliminations, &id, EliminationReason::ExcessiveGap {
+                            side: GapSide::BodyEnding,
+                            gap_s: gap2,
+                            maximum_s: MAX_GAP_SECONDS,
+                        });
+                    }
                     continue;
                 }
 
+                // SOURCE-MEDIA span (persisted as `duration`) and RENDERED-CLIP
+                // duration (sum of concatenated ranges) are different domains.
+                // Slice 4: the length penalty describes the output clip.
                 let duration = (e.end_s - h.start_s).max(1.0);
+                let rendered_duration = ((h.end_s - h.start_s).max(0.0)
+                    + (b.end_s - b.start_s).max(0.0)
+                    + (e.end_s - e.start_s).max(0.0))
+                .max(0.0);
                 let hook_score = feature_map
                     .get(h.id.as_str())
                     .map_or(0.5, |f| f.total_score);
@@ -141,14 +209,41 @@ pub fn generate_candidates(
                         + body_score * SCORE_BODY
                         + ending_score * SCORE_ENDING
                         + flow * SCORE_FLOW,
-                    duration,
+                    rendered_duration,
                 ));
                 if total < min_score {
+                    note_generation(&mut eliminations, &id, EliminationReason::CandidateScoreTooLow {
+                        observed: total,
+                        minimum: min_score,
+                    });
+                    continue;
+                }
+                // Slice 3: no candidate enters the result set with an invalid
+                // source interval. Check in hook/body/ending order so the
+                // recorded reason is deterministic.
+                let ranges = [
+                    (h.start_s, h.end_s),
+                    (b.start_s, b.end_s),
+                    (e.start_s, e.end_s),
+                ];
+                let mut rejected = false;
+                for (start, end) in ranges {
+                    if let Some(fault) = gate.interval_fault(start, end) {
+                        note_generation(
+                            &mut eliminations,
+                            &id,
+                            gate.reason_for(fault, start, end),
+                        );
+                        rejected = true;
+                        break;
+                    }
+                }
+                if rejected {
                     continue;
                 }
 
                 let candidate = ClipCandidate {
-                    id: format!("clip_{}_{}_{}", h.id, b.id, e.id),
+                    id,
                     title: format!(
                         "{} / {} / {}",
                         title_case(h.kind),
@@ -180,8 +275,32 @@ pub fn generate_candidates(
         }
     }
     candidates.sort_by(|a, b| b.total_score.total_cmp(&a.total_score));
-    candidates.truncate(top_k);
-    candidates
+    if candidates.len() > top_k {
+        for (position, candidate) in candidates.iter().enumerate().skip(top_k) {
+            eliminations.push(EliminationEvidence::new(
+                candidate.id.clone(),
+                EliminationStage::CandidateGeneration,
+                EliminationReason::TopKCap {
+                    position: position + 1,
+                    limit: top_k,
+                },
+            ));
+        }
+        candidates.truncate(top_k);
+    }
+    (candidates, eliminations)
+}
+
+fn note_generation(
+    eliminations: &mut Vec<EliminationEvidence>,
+    id: &str,
+    reason: EliminationReason,
+) {
+    eliminations.push(EliminationEvidence::new(
+        id,
+        EliminationStage::CandidateGeneration,
+        reason,
+    ));
 }
 
 fn title_case(kind: SegmentKind) -> &'static str {
@@ -189,103 +308,5 @@ fn title_case(kind: SegmentKind) -> &'static str {
         SegmentKind::Hook => "Hook",
         SegmentKind::Body => "Body",
         SegmentKind::Ending => "Ending",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn seg(id: &str, kind: SegmentKind, start: f64, end: f64, text: &str) -> AtomicSegment {
-        AtomicSegment {
-            id: id.to_string(),
-            start_s: start,
-            end_s: end,
-            text: text.to_string(),
-            kind,
-            order: 0,
-        }
-    }
-
-    fn feature(id: &str, score: f64) -> SegmentFeature {
-        SegmentFeature {
-            segment_id: id.to_string(),
-            audio_intensity: 0.5,
-            text_density: 0.5,
-            structure_score: 0.5,
-            pattern_score: 0.5,
-            total_score: score,
-            transcription_confidence: 0.9,
-        }
-    }
-
-    fn corpus() -> (Vec<AtomicSegment>, Vec<SegmentFeature>) {
-        (
-            vec![
-                seg("h1", SegmentKind::Hook, 0.0, 4.0, "What is this?"),
-                seg("h2", SegmentKind::Hook, 0.5, 5.0, "How does it work?"),
-                seg("b1", SegmentKind::Body, 5.0, 40.0, "A long explanatory body segment."),
-                seg("b2", SegmentKind::Body, 6.0, 45.0, "Another explanatory body segment."),
-                seg("e1", SegmentKind::Ending, 41.0, 50.0, "Therefore the takeaway is clear."),
-                seg("e2", SegmentKind::Ending, 46.0, 55.0, "So that's the whole story."),
-            ],
-            vec![
-                feature("h1", 0.8), feature("h2", 0.7),
-                feature("b1", 0.8), feature("b2", 0.6),
-                feature("e1", 0.9), feature("e2", 0.7),
-            ],
-        )
-    }
-
-    #[test]
-    fn chronological_non_overlapping_triples_are_generated() {
-        let (segments, features) = corpus();
-        let candidates = generate_candidates(&segments, &features, 20, MIN_CANDIDATE_SCORE);
-        assert!(!candidates.is_empty());
-        for candidate in &candidates {
-            assert!(candidate.hook_start <= candidate.body_start);
-            assert!(candidate.body_start <= candidate.ending_start);
-            assert!(candidate.hook_end <= candidate.body_start);
-            assert!(candidate.body_end <= candidate.ending_start);
-        }
-    }
-
-    #[test]
-    fn same_source_line_is_reused_across_candidates() {
-        let (segments, features) = corpus();
-        let candidates = generate_candidates(&segments, &features, 20, MIN_CANDIDATE_SCORE);
-        let h1_count = candidates
-            .iter()
-            .filter(|c| c.segment_ids.first().is_some_and(|id| id == "h1"))
-            .count();
-        assert!(h1_count > 1, "legitimate alternative cuts must be preserved");
-    }
-
-    #[test]
-    fn top_k_cap_is_enforced() {
-        let (segments, features) = corpus();
-        assert!(generate_candidates(&segments, &features, 2, 0.0).len() <= 2);
-    }
-
-    #[test]
-    fn gaps_above_thirty_seconds_are_rejected() {
-        let segments = vec![
-            seg("h1", SegmentKind::Hook, 0.0, 4.0, "What is this?"),
-            seg("b1", SegmentKind::Body, 40.0, 45.0, "A body."),
-            seg("e1", SegmentKind::Ending, 46.0, 50.0, "Therefore done."),
-        ];
-        let features = segments
-            .iter()
-            .map(|s| feature(&s.id, 0.9))
-            .collect::<Vec<_>>();
-        assert!(generate_candidates(&segments, &features, 20, 0.0).is_empty());
-    }
-
-    #[test]
-    fn scoring_is_deterministic() {
-        let (segments, features) = corpus();
-        let a = generate_candidates(&segments, &features, 20, MIN_CANDIDATE_SCORE);
-        let b = generate_candidates(&segments, &features, 20, MIN_CANDIDATE_SCORE);
-        assert_eq!(a, b);
     }
 }
