@@ -48,10 +48,8 @@ import {
 	selectFps,
 	selectNaturalEndMs,
 } from "../engine/selectors";
-import ScaleControl from "./scale-control";
+import MonitorViewMenu from "./monitor-view-menu";
 import GuidesPopover from "./guides/GuidesPopover";
-import DisplayModeControl from "./display-mode-control";
-import PreviewQualityControl from "./preview-quality-control";
 import type { DisplayMode } from "../player/preview-geometry";
 import { notePreviewTransport } from "../player/preview-transport-proof";
 import {
@@ -254,10 +252,11 @@ const PreviewTransport: React.FC<{
 					</div>
 				</div>
 
-				{/* Control row: transport+volume → time → grid+zoom (spec §11) */}
-				<div className="flex h-8 items-center gap-2">
-					{/* Transport cluster */}
-					<div className="flex flex-none items-center gap-1">
+				{/* Control row: three explicit zones, no competing flex spacers */}
+				<div className="grid h-8 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
+					{/* LEFT — transport + volume, one grouped cluster */}
+					<div className="flex min-w-0 items-center gap-2">
+						<div className="flex flex-none items-center gap-1">
 						<button
 							type="button"
 							onClick={() => stepFrame(-1)}
@@ -330,24 +329,24 @@ const PreviewTransport: React.FC<{
 						</div>
 					</div>
 
-					<div className="flex-1" />
-
-					{/* Timecode — current slightly stronger than total (spec §8) */}
-					<div className="flex-none text-[12px] font-semibold tabular-nums tracking-tight">
-						<span style={{ color: TEXT_PRIMARY }}>{formatTimecode(playheadMs, safeFps)}</span>
-						<span style={{ color: TEXT_SECONDARY, fontWeight: 400 }}> / {formatTimecode(totalMs, safeFps)}</span>
 					</div>
 
-					<div className="flex-1" />
+					{/* CENTER — timecode, optically centred between transport and view */}
+					<div className="flex min-w-0 items-center justify-center">
+						<div className="text-[12px] font-semibold tabular-nums tracking-tight">
+							<span style={{ color: TEXT_PRIMARY }}>{formatTimecode(playheadMs, safeFps)}</span>
+							<span style={{ color: TEXT_SECONDARY, fontWeight: 400 }}> / {formatTimecode(totalMs, safeFps)}</span>
+						</div>
+					</div>
 
-					{/* VIEW zone: display mode, guides, clip-scale */}
-					<DisplayModeControl
-						mode={displayMode}
-						onChange={onDisplayModeChange ?? (() => {})}
-					/>
-					<PreviewQualityControl />
-					<GuidesPopover />
-					<ScaleControl />
+					{/* RIGHT — only two compact triggers; view settings moved into View */}
+					<div className="flex min-w-0 items-center justify-end gap-1.5">
+						<GuidesPopover />
+						<MonitorViewMenu
+							mode={displayMode}
+							onModeChange={onDisplayModeChange ?? (() => {})}
+						/>
+					</div>
 				</div>
 			</div>
 		</div>
