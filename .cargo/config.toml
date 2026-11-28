@@ -1,3 +1,12 @@
+[build]
+# This box has 8 GB RAM and very little headroom. `tauri dev` runs the
+# memory-hungry Next.js dev server alongside cargo. Parallel rustc jobs
+# crash the final link with "memory allocation ... failed" /
+# STATUS_STACK_BUFFER_OVERRUN (0xc0000409). One job is the known-good
+# recipe recorded in docs/NATIVE_RUNTIME_RECOVERY_REPORT.md.
+# Override with CARGO_BUILD_JOBS if needed.
+jobs = 1
+
 [alias]
 # Fast workspace checks
 check-export = "check --manifest-path rust/export/Cargo.toml --all-targets"
