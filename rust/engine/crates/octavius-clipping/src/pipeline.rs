@@ -2,7 +2,9 @@
 //! semantic/story/V10.1 branches. Media I/O and rendering stay in the shell;
 //! this module is deterministic and testable without ffmpeg or a GPU.
 
-use crate::candidates::generate_candidates;
+use crate::candidates::generate_candidates_with_source_range;
+use crate::source_range::{filter_accepted_candidates, SourceRangeGate};
+use crate::timebase::SourceMapping;
 use crate::composer::compose;
 use crate::config::{MIN_CANDIDATE_SCORE, PREVIEW_TOP_K};
 use crate::features::compute_features_for_all;
@@ -35,40 +37,7 @@ pub struct ClippingOutcome {
     pub v101: Vec<EvaluationRecord>,
 }
 
-/// Minimal UTC timestamp (no chrono dependency, no locale dependence).
-#[must_use]
-pub fn now_rfc3339() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64;
-    let days = secs.div_euclid(86_400);
-    let remainder = secs.rem_euclid(86_400);
-    let (year, month, day) = civil_from_days(days);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        remainder / 3_600,
-        (remainder % 3_600) / 60,
-        remainder % 60
-    )
-}
-
-/// Howard Hinnant's civil-from-days algorithm; valid for all modern dates.
-fn civil_from_days(days_since_epoch: i64) -> (i64, i64, i64) {
-    let z = days_since_epoch + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let mut year = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    if month <= 2 {
-        year += 1;
-    }
-    (year, month, day)
-}
+pub use crate::timestamp::now_rfc3339;
 
 fn percent(phase: Phase) -> u32 {
     match phase {
@@ -102,6 +71,19 @@ fn check_cancel(job_id: &str, cancelled: &dyn Fn() -> bool) -> Result<()> {
 pub fn run(
     input: PipelineInput,
     job_id: &str,
+    progress: impl FnMut(ProgressEvent),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<ClippingOutcome> {
+    run_with_mapping(input, job_id, None, progress, cancelled)
+}
+
+/// Same pipeline with the Phase 1 typed source mapping supplied. The gate is
+/// derived from that mapping, so the visible window is enforced in the engine
+/// before a candidate enters the accepted result set.
+pub fn run_with_mapping(
+    input: PipelineInput,
+    job_id: &str,
+    mapping: Option<SourceMapping>,
     mut progress: impl FnMut(ProgressEvent),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<ClippingOutcome> {
@@ -117,11 +99,27 @@ pub fn run(
     };
 
     emit(Phase::Preflight, "Validating source", 0, 1, &mut progress);
-    if input.sentences.is_empty() || input.audio_duration_s <= 0.0 {
+    if input.sentences.is_empty()
+        || !input.audio_duration_s.is_finite()
+        || input.audio_duration_s <= 0.0
+    {
         return Err(ClippingError::InvalidInput(
-            "no transcript sentences or zero-duration audio".to_string(),
+            "no transcript sentences or invalid audio duration".to_string(),
         ));
     }
+    let gate = match mapping {
+        Some(m) => {
+            let mapped = m.audio_duration_seconds();
+            if !mapped.is_finite() || (mapped - input.audio_duration_s).abs() > 0.001 {
+                return Err(ClippingError::InvalidInput(format!(
+                    "source duration {mapped}s does not match pipeline input {}s",
+                    input.audio_duration_s
+                )));
+            }
+            SourceRangeGate::from_mapping(m)
+        }
+        None => SourceRangeGate::from_media(input.audio_duration_s)?,
+    };
     check_cancel(job_id, cancelled)?;
 
     emit(Phase::Chunking, "Building chunk plan", 0, 1, &mut progress);
@@ -164,13 +162,31 @@ pub fn run(
     check_cancel(job_id, cancelled)?;
 
     emit(Phase::Scoring, "Generating candidates", 0, 1, &mut progress);
-    let candidates = generate_candidates(&segments, &features, PREVIEW_TOP_K, MIN_CANDIDATE_SCORE);
+    let (candidates, mut eliminations) = generate_candidates_with_source_range(
+        &segments,
+        &features,
+        PREVIEW_TOP_K,
+        MIN_CANDIDATE_SCORE,
+        &gate,
+    );
     if candidates.is_empty() {
         return Err(ClippingError::NoCandidates);
     }
 
     emit(Phase::Ranking, "Ranking candidates", 0, 1, &mut progress);
-    let ranking = rank(candidates.clone(), PREVIEW_TOP_K);
+    let mut ranking = rank(candidates.clone(), PREVIEW_TOP_K);
+    eliminations.extend(ranking.elimination_evidence.iter().cloned());
+
+    // Authoritative engine boundary: no invalid candidate enters the set.
+    filter_accepted_candidates(
+        &gate,
+        &mut ranking.ranked,
+        &mut ranking.ranking_evidence,
+        &mut eliminations,
+    );
+    if ranking.ranked.is_empty() {
+        return Err(ClippingError::NoCandidates);
+    }
 
     // V10.1 artifact branch: metadata only, never feeds the preview manifest.
     let (portfolio, evaluations) = run_v101(&candidates);
@@ -182,6 +198,8 @@ pub fn run(
         asset_fingerprint: input.asset_fingerprint.clone(),
         source_name: input.source_name.clone(),
         candidates: ranking.ranked.clone(),
+        ranking_evidence: ranking.ranking_evidence.clone(),
+        eliminations,
         render_outputs: Vec::new(),
         summary,
         stories,
