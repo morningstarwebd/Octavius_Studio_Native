@@ -50,6 +50,9 @@ Created 2026-11-24. All paths are relative to `D:\Octavius_Studio_Native` unless
   complete; see `09_PANEL_WORK/P06_transitions/README.md`.
 - P07 Source monitor (typed source DTO, frame-derived timecodes, insert-to-timeline): five stages
   complete; see `09_PANEL_WORK/P07_source_monitor/README.md`.
+- P07b FilmCraft Source Monitor behaviour adoption (React only): donor transport/editing + view
+  tools adopted, 13 implementation modules, two high-severity audit findings remediated;
+  see `13_SOURCE_MONITOR_FILMCRAFT_ADOPTION.md`. GPUI parity and browser E2E remain Deferred.
 - P08 Program transport (click-to-seek, frame-snapped stepping, clip volume targets): five stages
   complete; see `09_PANEL_WORK/P08_program_transport/README.md`.
 - P13 Screen recording UI (four-tool local selection): five stages complete; see
