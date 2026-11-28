@@ -6,7 +6,7 @@
   "scripts": {
     "dev:web": "pnpm --dir ../editor-ui dev",
     "tauri": "tauri",
-		"dev": "tauri dev",
+		"dev": "node scripts/dev.mjs",
 		"build": "tauri build"
   },
   "devDependencies": {
