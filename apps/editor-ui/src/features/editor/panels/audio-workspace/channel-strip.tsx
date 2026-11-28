@@ -23,7 +23,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
-import { Volume2, VolumeX, Lock, Unlock, ArrowRight, AlertCircle } from "lucide-react";
+import { Volume2, VolumeX, Lock, Unlock, ArrowRight, AlertCircle } from "@/components/shared/premium-lucide";
 import { Slider } from "@/components/ui/slider";
 import { useEngineDispatch, useEngineSelector } from "../../engine/engine-provider";
 import { selectAllClips } from "../../engine/selectors";
