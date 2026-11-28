@@ -47,6 +47,7 @@ Start: [`20_SUBSYSTEM_SPECS/README.md`](20_SUBSYSTEM_SPECS/README.md)
 | [`browser-agent/`](20_SUBSYSTEM_SPECS/browser-agent/) | Frozen browser architecture contract. |
 | [`CAPTION_ENGINE_OFFLINE_PORT/`](20_SUBSYSTEM_SPECS/CAPTION_ENGINE_OFFLINE_PORT/) | Caption-engine port; `11_IMPLEMENTATION_REPORT.md` is newer than its master index. |
 | [`features/`](20_SUBSYSTEM_SPECS/features/) | Keyframe/mask/FilmCraft sessions. |
+| [`frontend/`](20_SUBSYSTEM_SPECS/frontend/) | Editor-UI interaction standards, rendering pipeline, cut-telemetry handoff. |
 | [`icons/`](20_SUBSYSTEM_SPECS/icons/) | Icon inventory. |
 | [`integration/`](20_SUBSYSTEM_SPECS/integration/) | Donor/adoption matrices, Recordly migration. |
 | [`native-core/`](20_SUBSYSTEM_SPECS/native-core/) | Native implementation/parity memory. |
