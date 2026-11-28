@@ -60,9 +60,14 @@ test("generation call sites use whisper.cpp, not the Python backend", () => {
 			`${file} must not call the Python caption backend`);
 		assert.ok(!src.includes("/api/jobs"),
 			`${file} must not submit Python caption jobs`);
+		assert.ok(!src.includes("/api/transcribe"),
+			`${file} must not call the retired Python transcribe endpoint`);
 	}
 	const header = read(sites[0]);
 	assert.ok(header.includes("ModelSetupDialog"), "caption button must open the in-editor model setup");
+	const legacy = read("apps/editor-ui/src/features/editor/menu-item/captions.tsx");
+	assert.ok(!legacy.includes('fetch("/api/transcribe"'),
+		"the legacy menu panel must not call the Python transcribe endpoint");
 });
 
 test("the Rust shell defines and registers every caption command", () => {
@@ -75,6 +80,39 @@ test("the Rust shell defines and registers every caption command", () => {
 	const cargo = read("apps/desktop/src-tauri/Cargo.toml");
 	assert.ok(cargo.includes("features = [\"backend-whisper\", \"model-download\"]"),
 		"the shell must enable the real whisper.cpp backend and model download");
+});
+
+test("cancellation is scoped to individual caption jobs", () => {
+	const client = read(CLIENT);
+	const impl = read("apps/desktop/src-tauri/src/commands/captions.rs");
+	assert.ok(client.includes("newJobId"), "the client must mint a job id per invocation");
+	assert.ok(client.includes("{ jobId: id }"), "cancel must address a specific job");
+	assert.ok(impl.includes("caption_jobs"), "native state must hold per-job tokens");
+	assert.ok(!impl.includes("static GENERATE_CANCEL"), "no global generation cancel flag");
+	assert.ok(!impl.includes("static DOWNLOAD_CANCEL"), "no global download cancel flag");
+});
+
+test("both subsystems use the one canonical model resolver", () => {
+	const captionImpl = read("apps/desktop/src-tauri/src/commands/captions.rs");
+	const clippingWorker = read("apps/desktop/src-tauri/src/commands/clipping_worker.rs");
+	assert.ok(captionImpl.includes("resolve_profile"), "caption generation must use the resolver");
+	assert.ok(clippingWorker.includes("resolve_profile"), "clipping must use the resolver");
+	assert.ok(!clippingWorker.includes("Profile::Lite"), "clipping must not force a profile");
+	assert.ok(!clippingWorker.includes('root.join("models")'), "clipping must not invent a second model root");
+});
+
+test("timing provenance crosses the native bridge", () => {
+	const client = read(CLIENT);
+	const dto = read("apps/desktop/src-tauri/src/commands/captions_dto.rs");
+	const shell = read("apps/desktop/src-tauri/src/commands/captions.rs");
+	const engine = read("rust/engine/crates/octavius-captions/src/pipeline.rs");
+	const whisper = read("rust/engine/crates/octavius-captions/src/inference/whisper.rs");
+	assert.ok(client.includes("timingConfidence"), "TS result must expose timing confidence");
+	assert.ok(client.includes('"whisper_token"'), "TS result must expose provenance values");
+	assert.ok(dto.includes("timing_confidence"), "DTO must carry provenance");
+	assert.ok(shell.includes("w.alignment.as_str()"), "shell must map provenance into the DTO");
+	assert.ok(whisper.includes("set_token_timestamps(true)"), "whisper must request token timestamps");
+	assert.ok(engine.includes("validate_chunk"), "pipeline must run the evidence-based validator");
 });
 
 test("the model manifest pins real SHA-256 hashes", () => {
