@@ -85,6 +85,8 @@ pub struct AppState {
     pub export: Mutex<ExportQueue>,
     /// Offline clipping jobs: status, progress and cancellation tokens.
     pub clipping: Mutex<crate::commands::clipping::ClippingQueue>,
+    /// Offline caption jobs: per-job cancellation tokens (never global flags).
+    pub(crate) caption_jobs: Mutex<crate::commands::captions::CaptionJobs>,
     /// In-flight matte set transfers for export (staging id → stager +
     /// destination root). Drained by `octavius_matte_stage_finish/abort`.
     pub(crate) matte_staging:
@@ -371,6 +373,7 @@ impl AppState {
             frame_cache: Mutex::new(frame_cache),
             export: Mutex::new(ExportQueue::default()),
             clipping: Mutex::new(crate::commands::clipping::ClippingQueue::default()),
+            caption_jobs: Mutex::new(crate::commands::captions::CaptionJobs::default()),
             matte_staging: Mutex::new(HashMap::new()),
             perf: PerfCounters::default(),
             media: MediaProviderCache::new(
