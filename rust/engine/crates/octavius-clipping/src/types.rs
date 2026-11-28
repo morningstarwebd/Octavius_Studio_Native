@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::elimination::EliminationEvidence;
+
 /// Round to three decimals, matching Python's `round(x, 3)`.
 #[must_use]
 pub fn round3(v: f64) -> f64 {
@@ -108,7 +110,9 @@ pub struct ClipCandidate {
     pub body_end: f64,
     pub ending_start: f64,
     pub ending_end: f64,
-    /// Span from hook start to ending end, including dropped gaps.
+    /// SOURCE-MEDIA domain: span from hook start to ending end, INCLUDING the
+    /// gaps dropped by rendering. Kept verbatim for persisted-input parity;
+    /// use `rendered_duration_s()` for anything describing the output clip.
     pub duration: f64,
     pub hook_score: f64,
     pub body_score: f64,
@@ -128,6 +132,13 @@ pub struct ClipCandidate {
 }
 
 impl ClipCandidate {
+    /// Source-media span (gaps included). Explicit name for the persisted
+    /// `duration` field; ranking evidence reports it as `duration_span_s`.
+    #[must_use]
+    pub fn source_span_s(&self) -> f64 {
+        self.duration
+    }
+
     /// Source ranges in the order ffmpeg must concatenate them.
     #[must_use]
     pub fn ranges(&self) -> [(f64, f64); 3] {
@@ -138,7 +149,8 @@ impl ClipCandidate {
         ]
     }
 
-    /// Timeline duration after the inter-segment gaps are dropped.
+    /// RENDERED-CLIP domain: sum of the three concatenated ranges, with the
+    /// inter-segment gaps dropped. This is the actual output/timeline length.
     #[must_use]
     pub fn rendered_duration_s(&self) -> f64 {
         self.ranges()
@@ -166,6 +178,38 @@ pub struct StorySummary {
     pub quality_score: f64,
 }
 
+/// Serialized evidence for one ranked candidate.
+///
+/// Every value computed by the ranking stage chain is preserved so the editor
+/// can explain a decision. This is additive: older persisted sets simply have
+/// an empty evidence vector.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RankEvidence {
+    pub candidate_id: String,
+    pub rank: usize,
+    /// SOURCE-MEDIA span (includes dropped gaps).
+    pub duration_span_s: f64,
+    /// RENDERED-CLIP duration (gaps dropped). Additive with a default so older
+    /// Slice 1 evidence still deserializes.
+    #[serde(default)]
+    pub rendered_duration_s: f64,
+    pub raw_score: f64,
+    pub hook_quality_score: f64,
+    pub hook_quality_confidence: f64,
+    pub narrative_score: f64,
+    pub narrative_confidence: f64,
+    pub context_score: f64,
+    pub context_confidence: f64,
+    pub density_score: f64,
+    pub density_confidence: f64,
+    pub retention_score: f64,
+    pub retention_confidence: f64,
+    pub novelty_score: f64,
+    pub novelty_confidence: f64,
+    pub final_score: f64,
+    pub overall_confidence: f64,
+}
+
 /// The persisted result of one "Clip this video" run.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ClipSet {
@@ -176,6 +220,12 @@ pub struct ClipSet {
     pub asset_fingerprint: String,
     pub source_name: String,
     pub candidates: Vec<ClipCandidate>,
+    /// Ranking evidence, index-aligned with `candidates` where available.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ranking_evidence: Vec<RankEvidence>,
+    /// Every rejection recorded at its real decision point, in stage order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub eliminations: Vec<EliminationEvidence>,
     /// Rendered MP4 file names, index-aligned with `candidates`.
     #[serde(default)]
     pub render_outputs: Vec<String>,
@@ -259,26 +309,4 @@ pub struct ProgressEvent {
     pub total: u32,
 }
 
-/// Typed failures. No silent defaults, no swallowed errors.
-#[derive(Debug, thiserror::Error)]
-pub enum ClippingError {
-    #[error("invalid clipping input: {0}")]
-    InvalidInput(String),
-    #[error("clipping cancelled")]
-    Cancelled,
-    #[error("offline whisper model is not installed: {0}")]
-    ModelMissing(String),
-    #[error("ffmpeg is unavailable: {0}")]
-    FfmpegUnavailable(String),
-    #[error("media I/O failed: {0}")]
-    MediaIo(String),
-    #[error("persistence failed: {0}")]
-    Persistence(String),
-    #[error("project revision is stale")]
-    StaleRevision,
-    #[error("no clips could be generated from this source")]
-    NoCandidates,
-}
-
-/// Result type used throughout the crate.
-pub type Result<T> = std::result::Result<T, ClippingError>;
+pub use crate::errors::{ClippingError, Result};
