@@ -19,6 +19,8 @@ export function createEmptyProject(overrides?: Partial<Project>): Project {
     canvas: { width: 1080, height: 1920 },
     trackIds: [videoTrack.id, audioTrack.id], // Video above, Audio at bottom
     background: { type: "color", value: "#000000" },
+    timebase: { num: 30, den: 1 },
+    pixelAspect: { num: 1, den: 1 },
   };
   
   return {
