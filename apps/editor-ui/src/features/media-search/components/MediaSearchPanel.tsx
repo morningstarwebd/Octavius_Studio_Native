@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Search, Loader2, Check, AlertTriangle, Image as ImageIcon, ExternalLink } from "lucide-react";
+import { Search, Loader2, Check, AlertTriangle, Image as ImageIcon, ExternalLink } from "@/components/shared/premium-lucide";
 import { useMediaSearchStore } from "../state/media-search-store";
 import { MediaResultCard } from "./MediaResultCard";
 
