@@ -16,7 +16,7 @@ import {
   Plus,
   Filter,
   Download,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import { Button } from "@/components/ui/button";
 import { showEditorNotice } from "../editor-notice";
 
