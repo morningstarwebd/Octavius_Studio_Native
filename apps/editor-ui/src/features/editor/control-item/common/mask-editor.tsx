@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Circle, Layers, Pen, Sparkles, Square, X } from "lucide-react";
+import { Circle, Layers, ObjectSelectionIcon, Pen, Square, X } from "@/components/shared/premium-lucide";
 import type { ClipMasks, Mask, MaskPoint, MaskType } from "../../engine/engine-core";
 import { engineStore, nanoid } from "../../engine/engine-core";
 import { BLEND_MODE_GROUPS } from "../../panels/color-workspace/blend-modes";
@@ -257,10 +257,10 @@ const MaskEditor: React.FC<MaskEditorProps> = ({
             </button>
             <button
               onClick={() => addMask("object-selection")}
-              className="p-1 hover:bg-muted/30 rounded text-amber-400 hover:text-amber-300"
+              className="p-1 hover:bg-muted/30 rounded text-primary/80 hover:text-primary"
               title="Add Object Selection mask (AI Prompt Segmentation)"
             >
-              <Sparkles className="w-3 h-3" />
+              <ObjectSelectionIcon className="w-3 h-3" />
             </button>
             {currentMasks.length > 0 && (
               <button

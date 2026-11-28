@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useState } from "react";
-import { Sparkles, Plus, Minus, RefreshCw, BookmarkCheck } from "lucide-react";
+import { IntelligentMaskIcon, Plus, Minus, RefreshCw, BookmarkCheck } from "@/components/shared/premium-lucide";
 import type { Mask } from "../../engine/engine-core";
 import { invokeNative } from "../../bridge/native-invoke";
 
@@ -141,7 +141,7 @@ export const MaskIntelligentControls: React.FC<MaskIntelligentControlsProps> = (
     <div className="space-y-1.5 pt-1 border-t border-border/20 text-[9px]">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1 font-medium text-foreground">
-          <Sparkles className="w-2.5 h-2.5 text-primary" />
+          <IntelligentMaskIcon className="w-2.5 h-2.5 text-primary" />
           <span>Intelligent Selection</span>
         </div>
         <button
