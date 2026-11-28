@@ -28,7 +28,7 @@ import {
   X,
   Magnet,
   Bookmark,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 import { useEngineDispatch, useEnginePlayhead, useEngineSelector } from "../../engine";
 import { selectActiveClip, selectSelection, selectAllClips, selectFps } from "../../engine/selectors";

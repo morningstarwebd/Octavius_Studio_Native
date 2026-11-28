@@ -19,12 +19,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { TabStrip } from "@/components/ui/tab-strip";
 import {
-  Zap,
+  ProcessedEffectIcon,
   ClipboardList,
   SlidersHorizontal,
   Plus,
   Info,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import { useEngineDispatch, useEngineSelector } from "../../engine/engine-provider";
 import { selectActiveClip, selectSelection, selectAllClips } from "../../engine/selectors";
 import { removeEffect } from "../../engine/commands";
@@ -116,7 +116,7 @@ export function AudioInspector() {
       : "Audio";
 
   const tabs: Array<{ id: InspectorTab; label: string; icon: React.ReactNode }> = [
-    { id: "effect", label: "Effect", icon: <Zap className="w-3 h-3" /> },
+    { id: "effect", label: "Effect", icon: <ProcessedEffectIcon className="w-3 h-3" /> },
     { id: "clip", label: "Clip", icon: <ClipboardList className="w-3 h-3" /> },
     { id: "channel", label: "Channel", icon: <SlidersHorizontal className="w-3 h-3" /> },
     { id: "project", label: "Project", icon: <Info className="w-3 h-3" /> },
