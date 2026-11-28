@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Draggable from "react-draggable";
-import { X, GripVertical, Activity } from "lucide-react";
+import { X, GripVertical, Activity } from "@/components/shared/premium-lucide";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
