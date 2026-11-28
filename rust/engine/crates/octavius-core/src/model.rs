@@ -294,6 +294,17 @@ pub struct Sequence {
     pub background: Background,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timebase: Option<SequenceTimebase>,
+    /// Pixel aspect ratio. Absent in legacy projects; square pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixel_aspect: Option<PixelAspect>,
+}
+
+/// Exact pixel aspect ratio (width : height of one sample).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PixelAspect {
+    pub num: u32,
+    pub den: u32,
 }
 
 impl Sequence {
@@ -1065,6 +1076,7 @@ pub fn create_empty_project(name: &str) -> Project {
             value: "#000000".to_string(),
         },
         timebase: Some(SequenceTimebase { num: 30, den: 1 }),
+        pixel_aspect: Some(PixelAspect { num: 1, den: 1 }),
     };
 
     Project {
