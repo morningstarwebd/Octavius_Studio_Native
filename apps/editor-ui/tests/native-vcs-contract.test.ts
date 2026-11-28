@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { nativeVcsClient } from "../src/features/editor/bridge/native-vcs-client";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const VCS_CLIENT = join(HERE, "../src/features/editor/bridge/native-vcs-client.ts");
 
 test("VCS bridge client contracts", async (t) => {
   await t.test("off-shell methods return safe defaults or null without throwing", async () => {
@@ -67,4 +73,27 @@ test("VCS bridge client contracts", async (t) => {
     const remaining = mockCandidates.filter((c) => !sessionDismissed.has(c.sessionId));
     assert.equal(remaining.length, 0);
   });
+});
+
+test("the VCS client subscribes to the exact native changed event and re-emits it to the DOM", () => {
+  // The subscription runs once at module load behind `typeof window`, so it
+  // cannot be injected into a recording listener in Node. Prove the wiring in
+  // the real source instead, with comments stripped so prose cannot count.
+  const src = readFileSync(VCS_CLIENT, "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/(^|[^:])\/\/.*$/gm, "$1 ");
+
+  assert.ok(
+    src.includes('listenNativeEvent("octavius://vcs-changed", () => {'),
+    "the client must subscribe to the exact octavius://vcs-changed shell event",
+  );
+  assert.ok(
+    src.includes('typeof window !== "undefined"'),
+    "the module-level subscription must be browser-gated",
+  );
+  assert.ok(
+    src.indexOf('listenNativeEvent("octavius://vcs-changed"') <
+      src.indexOf('CustomEvent("octavius-vcs-changed")'),
+    "the native event handler must dispatch the octavius-vcs-changed DOM event",
+  );
 });
