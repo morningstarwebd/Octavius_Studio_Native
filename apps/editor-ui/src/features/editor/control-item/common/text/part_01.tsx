@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import useDataState from "../../../store/use-data-state";
-import { ChevronDown, Search, Strikethrough, Underline, X } from "lucide-react";
+import { ChevronDown, Search, Strikethrough, Underline, X } from "@/components/shared/premium-lucide";
 import { useEffect, useState } from "react";
 import Opacity from "../opacity";
 import { Input } from "@/components/ui/input";
