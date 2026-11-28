@@ -4,7 +4,7 @@ import { useState, useCallback } from "react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/progress-bar";
-import { CircleCheckIcon, XIcon, Loader2, Package, Film, FileText } from "lucide-react";
+import { CircleCheckIcon, XIcon, Loader2, Package, Film, FileText } from "@/components/shared/premium-lucide";
 import { runConnectorExport, downloadConnectorPackage, type ConnectorExportResult } from "./interchange/adapter";
 
 type ExportState = "idle" | "analyzing" | "staging" | "baking" | "packaging" | "done" | "error";
