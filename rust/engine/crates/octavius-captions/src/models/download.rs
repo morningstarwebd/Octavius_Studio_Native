@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{CaptionError, ErrorCode};
 use crate::models::manager::{destination, resume_offset, staging_path};
-use crate::models::manifest::entry;
+use crate::models::manifest::try_entry;
 use crate::models::manifest::ModelRole;
 use crate::types::Profile;
 
@@ -20,7 +20,7 @@ pub fn download_model(
     progress: impl Fn(u64, u64),
     cancel: impl Fn() -> bool,
 ) -> Result<PathBuf, CaptionError> {
-    let model = entry(profile, role);
+    let model = try_entry(profile, role)?;
     if !model.has_real_hash() {
         return Err(CaptionError::new(ErrorCode::ModelNotInstalled, "download", "hash not pinned"));
     }
