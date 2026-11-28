@@ -56,6 +56,7 @@ fn test_sequence_adapter_and_rational_timebase() {
         duration: 5000.0, fps: 29.97, canvas: Default::default(),
         track_ids: vec!["trk_v1".to_string()], background: Default::default(),
         timebase: Some(SequenceTimebase { num: 30000, den: 1001 }),
+        pixel_aspect: None,
     });
 
     let state = adapter.read(&p).unwrap();
