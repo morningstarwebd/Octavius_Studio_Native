@@ -1,11 +1,9 @@
-import React, { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import React, { type ReactNode, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
-import { useFullscreen, usePanelSelection, FLOATING_PANEL_IDS, getPanelExpansionLayer } from "./editor-context";
+import { useFullscreen, FLOATING_PANEL_IDS, getPanelExpansionLayer } from "./editor-context";
 import { usePanelFullscreenAnimation } from "./use-panel-fullscreen-animation";
 import { computeExpandedRect } from "../panels/panel-expand-animation";
-import { usePanelVisibility, type PanelVisibility } from "../panel-visibility-context";
-import { SimpleMenu } from "../menu-adoption/panel-menu";
 
 export interface ResizablePanelWrapperProps {
 	id: string;
@@ -21,13 +19,6 @@ export function ResizablePanelWrapper({
 	rounded,
 }: ResizablePanelWrapperProps) {
 	const { fullscreenPanel, setFullscreenPanel } = useFullscreen();
-	const { setSelectedPanel } = usePanelSelection();
-	const { setPanelVisible } = usePanelVisibility();
-	const [panelMenu, setPanelMenu] = useState<{ x: number; y: number } | null>(null);
-	const panelKey: keyof PanelVisibility | null = ({
-		source: "sourceMonitor", project: "projectPanel", scene: "preview",
-		sidepanel: "effectControls", timeline: "timeline", aiChat: "aiChat",
-	} as Record<string, keyof PanelVisibility>)[id] ?? null;
 	const {
 		isFullscreen,
 		isAnyFullscreen,
@@ -97,6 +88,9 @@ export function ResizablePanelWrapper({
 					onDoubleClick={(e) => e.stopPropagation()}
 				/>
 			)}
+			{/* Right-click on an empty panel does nothing: the global
+			    "Focus / Maximize / Hide panel" menu was unwanted and fired
+			    everywhere. Child context menus still handle their own. */}
 			<div
 				ref={wrapperRef}
 				data-expand-flight={isFloatingActive ? "active" : undefined}
@@ -111,7 +105,7 @@ export function ResizablePanelWrapper({
 				style={phase === "expanding" || phase === "expanded" ? floatingInline : undefined}
 				onDoubleClick={toggle}
 				onClick={handleClick}
-				onContextMenu={(e) => { e.preventDefault(); setPanelMenu({ x: e.clientX, y: e.clientY }); }}
+				onContextMenu={(e) => e.preventDefault()}
 			>
 				{isFloating && !isMonitor && id !== "sidepanel" ? (
 					<div className="panel-expand-group h-full w-full min-h-0 flex flex-col" style={{ ["--peg-delay" as string]: "0ms" }}>
@@ -147,18 +141,6 @@ export function ResizablePanelWrapper({
 					</div>
 				)}
 			</div>
-			{panelMenu && (
-				<SimpleMenu
-					x={panelMenu.x}
-					y={panelMenu.y}
-					onClose={() => setPanelMenu(null)}
-					items={[
-						{ label: "Focus panel", onClick: () => setSelectedPanel(id) },
-						{ label: isFullscreen ? "Restore panel" : "Maximize panel", onClick: toggle },
-						{ label: panelKey ? "Hide panel" : "No visibility control", disabled: !panelKey, onClick: () => { if (panelKey) setPanelVisible(panelKey, false); } },
-					]}
-				/>
-			)}
 		</>
 	);
 
