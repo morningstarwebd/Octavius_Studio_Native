@@ -133,6 +133,10 @@ export interface Sequence {
   canvas: { width: number; height: number };
   trackIds: string[];
   background: { type: "color" | "image"; value: string };
+  /** Exact rational timebase. Absent in legacy projects; derive from `fps`. */
+  timebase?: { num: number; den: number };
+  /** Pixel aspect ratio. Absent in legacy projects; square pixels. */
+  pixelAspect?: { num: number; den: number };
 }
 
 export interface Track {
