@@ -35,6 +35,7 @@ fn build_lifecycle_project(proj_id: &str) -> Project {
         track_ids: vec!["trk-v1".to_string(), "trk-v2".to_string(), "trk-a1".to_string()],
         background: Default::default(),
         timebase: Some(SequenceTimebase { num: 24000, den: 1001 }),
+        pixel_aspect: None,
     });
 
     let trk_v1 = Track {
