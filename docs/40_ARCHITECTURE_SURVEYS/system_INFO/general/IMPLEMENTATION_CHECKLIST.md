@@ -693,7 +693,7 @@ automated ≠ manual proof).
 
 ## GATE 2 — MANUAL PARITY GATE (I.10.3)
 
-- [ ] **2.1** Run `apps/desktop/MANUAL_TEST_CHECKLIST.md` protocol end-to-end (human + hardware).
+- [ ] **2.1** Run `docs/20_SUBSYSTEM_SPECS/integration/MANUAL_TEST_CHECKLIST.md` protocol end-to-end (human + hardware).
       **PROTOCOL EXTENDED 2026-09-18; NOT YET RUN.** §E is new and covers the GATE 1 surfaces, which
       the original A–D sections predate:
       - **The framing had to be corrected first.** The *transport* is native in the shell
