@@ -549,8 +549,30 @@ impl RenderGraphExecutor {
         let w = width.max(1);
         let h = height.max(1);
         let (texture, _view) = self.create_render_target(w, h, "blank");
-        let black = vec![0u8; (w * h * 4) as usize];
-        self.write_texture_aligned(&texture, &black, w, h, "blank");
+
+        // Decode failure already put the system under memory pressure. An
+        // RGBA buffer here is w*h*4 bytes (3.5 MiB at 720x1280) and a single
+        // allocation failure aborts the whole process (STATUS_STACK_BUFFER_OVERRUN)
+        // instead of returning a typed decode error. Clear on the GPU instead:
+        // the render target already has COPY_DST, and this path allocates no
+        // full-frame CPU buffer.
+        let mut encoder = self
+            .device
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("blank-texture-clear"),
+            });
+        encoder.clear_texture(
+            &texture,
+            &wgpu::ImageSubresourceRange {
+                aspect: wgpu::TextureAspect::All,
+                base_mip_level: 0,
+                mip_level_count: None,
+                base_array_layer: 0,
+                array_layer_count: None,
+            },
+        );
+        self.device.queue.submit(Some(encoder.finish()));
         Ok(Arc::new(texture))
     }
 

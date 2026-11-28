@@ -11,6 +11,41 @@ use std::sync::Weak;
 use std::time::{Duration, Instant};
 use tracing::{debug, info, warn};
 
+/// CPU fallback must never ask ffmpeg for "all cores" (`-threads 0`). On a
+/// memory-constrained desktop that spawns enough decoder threads to exhaust
+/// the process heap, and the OOM handler aborts the editor with
+/// STATUS_STACK_BUFFER_OVERRUN instead of returning a typed decode error.
+/// Two threads keep preview decoding bounded; an explicit env value is capped
+/// so a misconfiguration cannot reintroduce the crash.
+const DEFAULT_CPU_DECODE_THREADS: u32 = 2;
+const MAX_CPU_DECODE_THREADS: u32 = 4;
+static CPU_DECODE_THREADS: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+pub(crate) fn cpu_decode_threads() -> u32 {
+    *CPU_DECODE_THREADS.get_or_init(|| {
+        std::env::var("OCTAVIUS_CPU_DECODE_THREADS")
+            .ok()
+            .and_then(|raw| raw.trim().parse::<u32>().ok())
+            .filter(|threads| *threads > 0 && *threads <= MAX_CPU_DECODE_THREADS)
+            .unwrap_or(DEFAULT_CPU_DECODE_THREADS)
+    })
+}
+
+#[cfg(test)]
+mod cpu_decode_threads_tests {
+    use super::*;
+
+    #[test]
+    fn cpu_decode_threads_is_bounded() {
+        let threads = cpu_decode_threads();
+        assert!(threads > 0, "CPU decode must use at least one thread");
+        assert!(
+            threads <= MAX_CPU_DECODE_THREADS,
+            "CPU decode must never expand to all cores"
+        );
+    }
+}
+
 // ─── VideoProvider (ffmpeg CLI) ──────────────────────────────────────────────
 
 pub struct VideoProvider {
@@ -465,7 +500,9 @@ impl VideoProvider {
             if let Some(hw) = use_hw {
                 cmd.arg("-hwaccel").arg(hw);
             } else {
-                cmd.arg("-threads").arg("0");
+                // Bounded CPU fallback: `-threads 0` lets ffmpeg pick every
+                // core and exhausts memory on constrained machines.
+                cmd.arg("-threads").arg(cpu_decode_threads().to_string());
             }
 
             if *offset == 0.0 {
