@@ -8,7 +8,7 @@ import {
   CheckCircle2,
   ArrowRight,
   GitBranch,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import { Button } from "@/components/ui/button";
 import {
   BranchRef,
