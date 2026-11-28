@@ -21,7 +21,7 @@ import {
 	Undo2,
 	Redo2,
 	ImageDown,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import {
