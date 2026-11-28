@@ -1336,6 +1336,31 @@ export function reducer(state: Project, command: EditorCommand): Project {
       };
     }
 
+    case "SET_SEQUENCE_SETTINGS": {
+      const seq = state.sequences[state.rootSequenceId];
+      if (!seq) return state;
+      const { width, height, fpsNum, fpsDen, parNum, parDen } = command.payload;
+      return {
+        ...state,
+        sequences: {
+          ...state.sequences,
+          [state.rootSequenceId]: {
+            ...seq,
+            canvas: { width, height },
+            fps: fpsDen > 0 ? fpsNum / fpsDen : seq.fps,
+            timebase: { num: fpsNum, den: fpsDen },
+            pixelAspect: { num: parNum, den: parDen },
+          },
+        },
+      };
+    }
+
+    case "SET_PROJECT_NAME": {
+      const name = command.payload.name.trim();
+      if (!name) return state;
+      return { ...state, name };
+    }
+
     // ── History (handled by store, not reducer) ─────────────────────────────────
     case "UNDO":
     case "REDO":
