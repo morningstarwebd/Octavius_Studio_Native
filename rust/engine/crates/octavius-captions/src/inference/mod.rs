@@ -4,16 +4,49 @@
 use std::path::Path;
 
 use crate::alignment::engine::align_text;
+use crate::alignment::evidence::RawToken;
 use crate::error::{CaptionError, ErrorCode};
 use crate::models::manager::ensure_installed;
 use crate::models::manifest::ModelRole;
-use crate::types::{Language, Profile, Segment, TimedText};
+use crate::types::{Language, Profile, Segment, TimedText, AUDIO_SAMPLE_RATE};
 
 #[cfg(feature = "backend-whisper")]
 pub mod whisper;
 
+/// Transcript plus the raw timing evidence that came with it. `tokens` being
+/// empty means no acoustic timing was available; the engine will then label
+/// word boundaries as interpolated rather than measured.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TimedTranscript {
+    pub text: String,
+    pub tokens: Vec<RawToken>,
+    pub start_s: f64,
+    pub end_s: f64,
+}
+
+impl TimedTranscript {
+    pub fn from_text(text: String, start_s: f64, end_s: f64) -> Self {
+        Self { text, tokens: Vec::new(), start_s, end_s }
+    }
+}
+
 pub trait Transcriber: Send + Sync {
     fn transcribe(&self, samples: &[f32]) -> Result<String, CaptionError>;
+
+    /// Preferred entry point. The default is honest: it produces text only,
+    /// with no fabricated timing evidence.
+    fn transcribe_timed(
+        &self,
+        samples: &[f32],
+        offset_s: f64,
+    ) -> Result<TimedTranscript, CaptionError> {
+        let text = self.transcribe(samples)?;
+        Ok(TimedTranscript::from_text(
+            text,
+            offset_s,
+            offset_s + samples.len() as f64 / AUDIO_SAMPLE_RATE as f64,
+        ))
+    }
 }
 
 pub trait WordAligner: Send + Sync {
