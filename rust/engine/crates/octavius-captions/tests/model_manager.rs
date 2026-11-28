@@ -116,3 +116,20 @@ fn t138_model_download_resume() {
     assert_eq!(resume_offset(&partial, 64), 64);
     assert_eq!(resume_offset(&d.join("none.part"), 64), 0);
 }
+
+#[test]
+fn t139_manifest_pins_gguf_sha256_not_cdn_etag() {
+    // These are the SHA-256 digests of the actual bytes served by the pinned
+    // `resolve/main/...` URLs (HuggingFace `X-Linked-ETag` / LFS OID), verified
+    // against downloaded files 2026-11-29. The CDN `ETag` after the redirect is
+    // a *different* value; pinning that makes every download/import fail with
+    // MODEL_CHECKSUM_MISMATCH. Do not "correct" these to the CDN ETag.
+    assert_eq!(
+        entry(Profile::Lite, ModelRole::Transcription).sha256,
+        "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
+    );
+    assert_eq!(
+        entry(Profile::Quality, ModelRole::Transcription).sha256,
+        "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1"
+    );
+}
