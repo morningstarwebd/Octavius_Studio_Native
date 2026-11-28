@@ -226,7 +226,7 @@ export const LUMETRI_DEFAULTS: LumetriColorParams = {
   creative: {
     enabled: true,
     look: "none",
-    colorSpace: "Rec.709",
+    colorSpace: "rec709",
     intensity: 100,
     adjustments: {
       fadedFilm: 0,

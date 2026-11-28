@@ -300,6 +300,21 @@ pub enum EditorCommand {
     SetCanvas { width: u32, height: u32 },
     #[serde(rename = "SET_FPS")]
     SetFps { fps: f64 },
+    #[serde(rename = "SET_SEQUENCE_SETTINGS")]
+    SetSequenceSettings {
+        width: u32,
+        height: u32,
+        #[serde(rename = "fpsNum")]
+        fps_num: u32,
+        #[serde(rename = "fpsDen")]
+        fps_den: u32,
+        #[serde(rename = "parNum")]
+        par_num: u32,
+        #[serde(rename = "parDen")]
+        par_den: u32,
+    },
+    #[serde(rename = "SET_PROJECT_NAME")]
+    SetProjectName { name: String },
     #[serde(rename = "UNDO")]
     Undo,
     #[serde(rename = "REDO")]
@@ -980,6 +995,31 @@ pub fn set_canvas(width: u32, height: u32) -> EditorCommand {
 pub fn set_fps(fps: f64) -> EditorCommand {
     EditorCommand::SetFps {
         fps: fps.max(1.0).min(120.0),
+    }
+}
+/// TS: `setSequenceSettings(values)` — validated at both boundaries.
+#[allow(clippy::too_many_arguments)]
+pub fn set_sequence_settings(
+    width: u32,
+    height: u32,
+    fps_num: u32,
+    fps_den: u32,
+    par_num: u32,
+    par_den: u32,
+) -> EditorCommand {
+    EditorCommand::SetSequenceSettings {
+        width,
+        height,
+        fps_num,
+        fps_den,
+        par_num,
+        par_den,
+    }
+}
+/// TS: `setProjectName(name)`.
+pub fn set_project_name(name: &str) -> EditorCommand {
+    EditorCommand::SetProjectName {
+        name: name.to_string(),
     }
 }
 /// TS: `cloneClip(clipId)`.

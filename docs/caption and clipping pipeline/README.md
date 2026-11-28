@@ -70,6 +70,13 @@ A green unit suite is **not** evidence of production integration. Every status i
 | [`07_GLOSSARY_FOR_BEGINNERS.md`](07_GLOSSARY_FOR_BEGINNERS.md) | Plain-language explanations of ASR, alignment, power words, embeddings, ranking, MMR, Tauri, DTO, publication gate, and the rest. |
 | [`08_PHASE1_REMEDIATION.md`](08_PHASE1_REMEDIATION.md) | What Phase 1 actually changed, the exact verification evidence, and what remains. |
 | [`09_PHASE2_CAPTION_ACCURACY.md`](09_PHASE2_CAPTION_ACCURACY.md) | whisper.cpp capability investigation, genuine word timing, provenance contracts, the evidence-based quality validator, and honest accuracy limitations. |
+| [`10_WORKSPACE_RECOVERY_AND_PHASE3_AUDIT.md`](10_WORKSPACE_RECOVERY_AND_PHASE3_AUDIT.md) | Workspace reset investigation, recovery from `work/captions-clipping`, fresh verification, and the Phase 3 audit-only findings (no ranking changes yet). |
+| [`11_PHASE3_SLICE1_RANKING_EVIDENCE.md`](11_PHASE3_SLICE1_RANKING_EVIDENCE.md) | Phase 3 Slice 1: typed ranking evidence preserved from `rank()` through `ClipSet`, DTO, bridge and UI, with full verification evidence. |
+| [`12_PHASE3_SLICE2_ELIMINATION_REASONS.md`](12_PHASE3_SLICE2_ELIMINATION_REASONS.md) | Phase 3 Slice 2: typed, evidence-bearing elimination reasons at every rejection gate, carried through DTO and bridge; coverage, compatibility and unclassified paths. |
+| [`13_PHASE3_SLICE3_SOURCE_RANGE_ENFORCEMENT.md`](13_PHASE3_SLICE3_SOURCE_RANGE_ENFORCEMENT.md) | Phase 3 Slice 3: one source-range invariant enforced at generation, engine acceptance, shell and import by extending Phase 1 primitives; audit, boundary tests and verification. |
+| [`14_PHASE3_SLICE4_DURATION_DOMAIN.md`](14_PHASE3_SLICE4_DURATION_DOMAIN.md) | Phase 3 Slice 4: duration-domain audit and correction (source span vs rendered clip) across generation, ranking, evidence and bridge. |
+| [`15_PHASE3_SLICE5_MMR_AND_BOUNDARIES.md`](15_PHASE3_SLICE5_MMR_AND_BOUNDARIES.md) | Phase 3 Slice 5: MMR audit and boundary verification under corrected duration semantics, legacy-evidence default assessment. Final approved slice. |
+| [`16_PHASE3_CLOSURE_REVIEW.md`](16_PHASE3_CLOSURE_REVIEW.md) | Phase 3 closure: consolidated final contracts, verification evidence, architectural findings to preserve, outstanding limitations and the scope decision required for any further work. |
 
 ---
 

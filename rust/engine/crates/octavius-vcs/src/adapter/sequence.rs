@@ -270,6 +270,7 @@ impl SubsystemAdapter for SequenceAdapter {
                             track_ids: track_ids.unwrap_or_default(),
                             background: octavius_core::model::Background { bg_type: "color".to_string(), value: "#000000".to_string() },
                             timebase: timebase.flatten(),
+                            pixel_aspect: None,
                         },
                     );
                 }

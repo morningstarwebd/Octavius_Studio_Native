@@ -223,9 +223,10 @@ pub fn changed_slices(cmd: &EditorCommand) -> Vec<String> {
         | EditorCommand::ClearCrop => &[SLICE_UI],
 
         // ── Canvas / fps (root sequence geometry) ─────────────────────────
-        EditorCommand::SetCanvas { .. } | EditorCommand::SetFps { .. } => {
-            &[SLICE_SEQUENCES, SLICE_UI]
-        }
+        EditorCommand::SetCanvas { .. }
+        | EditorCommand::SetFps { .. }
+        | EditorCommand::SetSequenceSettings { .. } => &[SLICE_SEQUENCES, SLICE_UI],
+        EditorCommand::SetProjectName { .. } => &[SLICE_PROJECT],
 
         // ── Media library ─────────────────────────────────────────────────
         EditorCommand::AddMediaAsset { .. } => &[SLICE_MEDIA_ASSETS],

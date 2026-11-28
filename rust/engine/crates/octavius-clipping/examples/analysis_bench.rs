@@ -7,7 +7,7 @@
 //! Measures `pipeline::run` only: no ffmpeg, no model, no network, no disk I/O.
 //! Warmup 3 iterations, then n = 7 measured iterations; reports full distribution.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use octavius_clipping::{run, PipelineInput, TimedSentence, TimedWord, PREVIEW_TOP_K};
 
@@ -100,8 +100,9 @@ fn main() {
 }
 
 fn profile_name() -> &'static str {
-    if cfg!(debug_assertions) { "debug" } else { "release" }
+    if cfg!(debug_assertions) {
+        "debug"
+    } else {
+        "release"
+    }
 }
-
-#[allow(dead_code)]
-fn _assert_duration_type(_: Duration) {}

@@ -1,0 +1,67 @@
+{
+  "schema_version": "1.0",
+  "purpose": "Deterministic ranking baseline for Phase 3. Values are hand-authored test inputs, not quality targets or measured media.",
+  "top_k": 20,
+  "candidates": [
+    {
+      "id": "valid_a",
+      "hook_start": 0.0, "hook_end": 3.0,
+      "body_start": 6.0, "body_end": 21.0,
+      "ending_start": 24.0, "ending_end": 30.0,
+      "duration": 30.0,
+      "total_score": 0.80,
+      "hook_text": "What is the secret to better focus?",
+      "body_text": "The process starts with a simple timer and a quiet room.",
+      "ending_text": "Therefore the takeaway is that focus can be trained.",
+      "expected_reason": null
+    },
+    {
+      "id": "valid_b_overlap_candidate",
+      "hook_start": 40.0, "hook_end": 43.0,
+      "body_start": 46.0, "body_end": 61.0,
+      "ending_start": 64.0, "ending_end": 72.0,
+      "duration": 32.0,
+      "total_score": 0.70,
+      "hook_text": "How do you build a habit that lasts?",
+      "body_text": "Small repeated actions compound into a stable routine over time.",
+      "ending_text": "So that is why consistency beats intensity.",
+      "expected_reason": null
+    },
+    {
+      "id": "short",
+      "hook_start": 100.0, "hook_end": 102.0,
+      "body_start": 104.0, "body_end": 108.0,
+      "ending_start": 110.0, "ending_end": 112.0,
+      "duration": 12.0,
+      "total_score": 0.60,
+      "hook_text": "Why does this fail?",
+      "body_text": "Because the timing window is too small for a real clip.",
+      "ending_text": "Therefore it must be rejected.",
+      "expected_reason": "duration_too_short"
+    },
+    {
+      "id": "silence_gap",
+      "hook_start": 200.0, "hook_end": 202.0,
+      "body_start": 240.0, "body_end": 250.0,
+      "ending_start": 290.0, "ending_end": 300.0,
+      "duration": 100.0,
+      "total_score": 0.65,
+      "hook_text": "What happens across a long silent section?",
+      "body_text": "The gap between the two spoken parts is far too long.",
+      "ending_text": "Therefore this candidate must be eliminated.",
+      "expected_reason": "excessive_gap"
+    },
+    {
+      "id": "segment_overlap",
+      "hook_start": 400.0, "hook_end": 410.0,
+      "body_start": 405.0, "body_end": 420.0,
+      "ending_start": 425.0, "ending_end": 435.0,
+      "duration": 35.0,
+      "total_score": 0.60,
+      "hook_text": "How can segments overlap here?",
+      "body_text": "The body starts before the hook has finished.",
+      "ending_text": "So this range is invalid.",
+      "expected_reason": "segment_overlap"
+    }
+  ]
+}

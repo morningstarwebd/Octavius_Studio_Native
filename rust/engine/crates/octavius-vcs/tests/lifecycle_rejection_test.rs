@@ -31,6 +31,7 @@ fn build_valid_project(proj_id: &str) -> Project {
         track_ids: vec!["trk-1".to_string(), "trk-2".to_string()],
         background: Background::default(),
         timebase: Some(SequenceTimebase { num: 30, den: 1 }),
+        pixel_aspect: None,
     });
 
     p.tracks.insert("trk-1".to_string(), Track {

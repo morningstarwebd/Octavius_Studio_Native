@@ -11,8 +11,8 @@ use octavius_captions::{
 };
 use octavius_clipping::timebase::SourceMapping;
 use octavius_clipping::{
-    finalize, render_all, run as run_pipeline_stages, ClippingError, Phase, PipelineInput,
-    TimedSentence, TimedWord,
+    finalize, render_all, run_with_mapping, ClippingError, EliminationEvidence, EliminationReason,
+    EliminationStage, Phase, PipelineInput, TimedSentence, TimedWord,
 };
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -128,7 +128,7 @@ pub(crate) fn run(
         // Single monotonic progress contract at the producer: an internal
         // phase may restart, but emitted percentages never decrease.
         let last_percent = std::sync::Mutex::new(0u32);
-        let mut outcome = run_pipeline_stages(input, &job, |mut event| {
+        let mut outcome = run_with_mapping(input, &job, Some(mapping), |mut event| {
             {
                 let mut last = last_percent.lock().unwrap();
                 event.percent = last.max(event.percent);
@@ -150,17 +150,54 @@ pub(crate) fn run(
         // Reject candidates that reference source media outside the visible
         // timeline clip. This is a typed source-time check, not a timing guess.
         let before = outcome.clip_set.candidates.len();
-        outcome.clip_set.candidates.retain(|candidate| {
-            mapping.candidate_is_visible(candidate.hook_start, candidate.ending_end)
-                && candidate.ranges().iter().all(|range| {
+        let mut range_eliminations = Vec::new();
+        let candidates = std::mem::take(&mut outcome.clip_set.candidates);
+        let mut kept = Vec::with_capacity(candidates.len());
+        for candidate in candidates {
+            if !mapping.candidate_is_visible(candidate.hook_start, candidate.ending_end) {
+                range_eliminations.push(EliminationEvidence::new(
+                    candidate.id.clone(),
+                    EliminationStage::SourceRangeValidation,
+                    EliminationReason::SourceRangeNotVisible {
+                        hook_start_s: candidate.hook_start,
+                        ending_end_s: candidate.ending_end,
+                    },
+                ));
+                continue;
+            }
+            let ranges_ok = candidate.ranges().iter().all(|range| {
+                mapping
+                    .validate_render_range(
+                        (range.0 * 1000.0).round() as i64,
+                        (range.1 * 1000.0).round() as i64,
+                    )
+                    .is_ok()
+            });
+            if !ranges_ok {
+                // Deterministic: record the first range that failed validation.
+                if let Some(bad) = candidate.ranges().into_iter().find(|range| {
                     mapping
                         .validate_render_range(
                             (range.0 * 1000.0).round() as i64,
                             (range.1 * 1000.0).round() as i64,
                         )
-                        .is_ok()
-                })
-        });
+                        .is_err()
+                }) {
+                    range_eliminations.push(EliminationEvidence::new(
+                        candidate.id.clone(),
+                        EliminationStage::SourceRangeValidation,
+                        EliminationReason::RenderRangeInvalid {
+                            start_s: bad.0,
+                            end_s: bad.1,
+                        },
+                    ));
+                }
+                continue;
+            }
+            kept.push(candidate);
+        }
+        outcome.clip_set.candidates = kept;
+        outcome.clip_set.eliminations.extend(range_eliminations);
         if outcome.clip_set.candidates.is_empty() {
             return Err(ClippingError::NoCandidates);
         }

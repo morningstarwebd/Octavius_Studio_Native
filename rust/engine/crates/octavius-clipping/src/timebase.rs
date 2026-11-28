@@ -146,6 +146,13 @@ impl SourceMapping {
         self.visible_to.as_ms()
     }
 
+    /// Duration of the VISIBLE SOURCE WINDOW, not of the full media and not
+    /// of the timeline clip. Explicit so callers cannot conflate the domains.
+    #[must_use]
+    pub fn visible_duration_ms(self) -> i64 {
+        self.visible_to.as_ms() - self.visible_from.as_ms()
+    }
+
     #[must_use]
     pub fn display_from_ms(self) -> i64 {
         self.display_from.as_ms()

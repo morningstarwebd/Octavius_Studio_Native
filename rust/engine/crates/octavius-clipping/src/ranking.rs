@@ -4,16 +4,22 @@
 //! No stage, penalty, confidence signal or threshold is omitted.
 
 use crate::config::*;
+use crate::elimination::{EliminationEvidence, EliminationReason, EliminationStage, GapSide};
 use crate::embed::{cosine, embed_corpus};
-use crate::types::{round4, ClipCandidate};
-use crate::ranking_stage::{context, density, hook_quality, mean, narrative, novelty, retention};
+use crate::types::{round4, ClipCandidate, RankEvidence};
+use crate::ranking_stage::{context, density, hook_quality, narrative, novelty, retention};
 use crate::PREVIEW_TOP_K;
+
+/// Kept at its original path for callers; implementation lives in `confidence`.
+pub use crate::confidence::compute_confidence;
 
 /// Port of `ranking/models.py:Candidate` + `RankedClip` (flattened).
 #[derive(Clone, Debug)]
 pub(crate) struct Ranked {
     pub(crate) clip: ClipCandidate,
-    /// `ranking.Candidate.duration` = sum of the three ranges, NOT the span.
+    /// RENDERED-CLIP duration = sum of the three ranges (gaps dropped).
+    /// Slice 4 correction: the duration gates describe the output clip, so
+    /// they must not consume the source span. See report 14.
     pub(crate) duration: f64,
     pub(crate) raw_score: f64,
     pub(crate) hook_quality_score: f64,
@@ -33,6 +39,32 @@ pub(crate) struct Ranked {
     pub(crate) rank: usize,
 }
 
+impl From<&Ranked> for RankEvidence {
+    fn from(r: &Ranked) -> Self {
+        Self {
+            candidate_id: r.clip.id.clone(),
+            rank: r.rank,
+            duration_span_s: r.clip.source_span_s(),
+            rendered_duration_s: r.duration,
+            raw_score: r.raw_score,
+            hook_quality_score: r.hook_quality_score,
+            hook_quality_confidence: r.hook_quality_confidence,
+            narrative_score: r.narrative_score,
+            narrative_confidence: r.narrative_confidence,
+            context_score: r.context_score,
+            context_confidence: r.context_confidence,
+            density_score: r.density_score,
+            density_confidence: r.density_confidence,
+            retention_score: r.retention_score,
+            retention_confidence: r.retention_confidence,
+            novelty_score: r.novelty_score,
+            novelty_confidence: r.novelty_confidence,
+            final_score: r.final_score,
+            overall_confidence: r.overall_confidence,
+        }
+    }
+}
+
 /// Elimination record from `RankingResult.eliminated_clips`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EliminatedClip {
@@ -43,10 +75,14 @@ pub struct EliminatedClip {
 }
 
 /// Final output of the ranking stage.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RankingResult {
     pub ranked: Vec<ClipCandidate>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ranking_evidence: Vec<RankEvidence>,
     pub eliminated: Vec<EliminatedClip>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elimination_evidence: Vec<EliminationEvidence>,
     pub total_candidates: usize,
     pub after_hard_constraints: usize,
     pub after_global_optimization: usize,
@@ -54,34 +90,55 @@ pub struct RankingResult {
 
 
 /// `stage_hard_constraints` (`ranking/hard_constraints.py:12-42`).
-fn hard_constraints(input: Vec<ClipCandidate>) -> (Vec<Ranked>, Vec<EliminatedClip>) {
+fn hard_constraints(
+    input: Vec<ClipCandidate>,
+) -> (Vec<Ranked>, Vec<EliminatedClip>, Vec<EliminationEvidence>) {
     let mut passed = Vec::new();
     let mut eliminated = Vec::new();
+    let mut evidence = Vec::new();
     for clip in input {
-        // Trimora passes `ClipCandidate.duration` (span INCLUDING dropped
-        // gaps) into ranking.Candidate; its sum-of-segments `__post_init__`
-        // fallback never fires. Keep that exact production behavior.
-        let duration = clip.duration;
+        // Slice 4 domain correction: the 15..90 s gate describes the clip the
+        // viewer sees, so it consumes the concatenated (gap-free) duration.
+        // The source span remains on the persisted candidate and in evidence.
+        let duration = clip.rendered_duration_s();
         let raw_score = clip_total_score(&clip);
         let mut reasons = Vec::new();
+        let mut note = |reason: EliminationReason| {
+            evidence.push(EliminationEvidence::new(
+                clip.id.clone(),
+                EliminationStage::HardConstraints,
+                reason,
+            ));
+        };
         if duration < MIN_DURATION_SECONDS {
             reasons.push("duration_too_short".to_string());
+            note(EliminationReason::duration_short(duration, MIN_DURATION_SECONDS));
         } else if duration > MAX_DURATION_SECONDS {
             reasons.push("duration_too_long".to_string());
+            note(EliminationReason::duration_long(duration, MAX_DURATION_SECONDS));
         }
         if !(clip.hook_start <= clip.body_start && clip.body_start <= clip.ending_start) {
             reasons.push("non_chronological".to_string());
+            note(EliminationReason::non_chronological(clip.hook_start, clip.body_start, clip.ending_start));
         }
         if clip.hook_end > clip.body_start || clip.body_end > clip.ending_start {
             reasons.push("segment_overlap".to_string());
+            note(EliminationReason::overlap(clip.hook_end, clip.body_start, clip.body_end, clip.ending_start));
         }
         let gap1 = clip.body_start - clip.hook_end;
         let gap2 = clip.ending_start - clip.body_end;
         if gap1 > MAX_GAP_SECONDS || gap2 > MAX_GAP_SECONDS {
             reasons.push("excessive_gap".to_string());
+            if gap1 > MAX_GAP_SECONDS {
+                note(EliminationReason::gap(GapSide::HookBody, gap1, MAX_GAP_SECONDS));
+            }
+            if gap2 > MAX_GAP_SECONDS {
+                note(EliminationReason::gap(GapSide::BodyEnding, gap2, MAX_GAP_SECONDS));
+            }
         }
         if clip.total_score < MIN_RAW_SCORE {
             reasons.push("score_too_low".to_string());
+            note(EliminationReason::raw_score(clip.total_score, MIN_RAW_SCORE));
         }
         if !reasons.is_empty() {
             eliminated.push(EliminatedClip {
@@ -113,23 +170,12 @@ fn hard_constraints(input: Vec<ClipCandidate>) -> (Vec<Ranked>, Vec<EliminatedCl
             });
         }
     }
-    (passed, eliminated)
+    (passed, eliminated, evidence)
 }
 
 fn clip_total_score(clip: &ClipCandidate) -> f64 {
     clip.total_score
 }
-
-pub(crate) const STOP_WORDS: &[&str] = &[
-    "the", "a", "an", "is", "are", "was", "were", "in", "on", "at", "to", "for", "of", "and",
-    "or", "but", "it", "that", "this", "with", "as", "by", "from", "be", "been", "being", "have",
-    "has", "had", "do", "does", "did", "will", "would", "can", "could", "may", "might", "shall",
-    "should", "not", "no", "nor", "so", "if", "then", "than", "too", "very", "just", "about",
-    "also", "more", "some", "any", "each", "every", "all", "both", "few", "most", "other", "into",
-    "over", "such", "only", "own", "same",
-];
-pub(crate) const PRONOUNS: &[&str] = &["he", "she", "it", "they", "him", "her", "his", "their"];
-
 
 /// `_compute_final_ranking` (`ranking/pipeline.py:31-89`).
 fn finish_ranking(candidates: &mut [Ranked]) {
@@ -182,7 +228,11 @@ fn break_ties(ranked: &mut [Ranked]) {
 }
 
 /// `stage_global_optimization` (`ranking/optimizer.py:15-73`).
-fn global_optimization(candidates: &mut Vec<Ranked>, top_k: usize) {
+fn global_optimization(
+    candidates: &mut Vec<Ranked>,
+    top_k: usize,
+    evidence: &mut Vec<EliminationEvidence>,
+) {
     if candidates.len() <= top_k {
         for (i, r) in candidates.iter_mut().enumerate() {
             r.rank = i + 1;
@@ -214,6 +264,14 @@ fn global_optimization(candidates: &mut Vec<Ranked>, top_k: usize) {
         selected.push(idx);
         remaining.retain(|&i| i != idx);
     }
+    // MMR drops are rejections too; record them without changing selection.
+    for &idx in &remaining {
+        evidence.push(EliminationEvidence::new(
+            candidates[idx].clip.id.clone(),
+            EliminationStage::GlobalOptimization,
+            EliminationReason::top_k(idx + 1, top_k),
+        ));
+    }
     let mut result: Vec<Ranked> = selected.into_iter().map(|i| candidates[i].clone()).collect();
     result.sort_by(|a, b| b.final_score.total_cmp(&a.final_score));
     for (i, r) in result.iter_mut().enumerate() {
@@ -226,7 +284,7 @@ fn global_optimization(candidates: &mut Vec<Ranked>, top_k: usize) {
 #[must_use]
 pub fn rank(input: Vec<ClipCandidate>, top_k: usize) -> RankingResult {
     let total = input.len();
-    let (mut candidates, eliminated) = hard_constraints(input);
+    let (mut candidates, eliminated, mut elimination_evidence) = hard_constraints(input);
     let after_hard = candidates.len();
     narrative(&mut candidates);
     context(&mut candidates);
@@ -235,37 +293,20 @@ pub fn rank(input: Vec<ClipCandidate>, top_k: usize) -> RankingResult {
     retention(&mut candidates);
     novelty(&mut candidates);
     finish_ranking(&mut candidates);
-    global_optimization(&mut candidates, top_k);
+    global_optimization(&mut candidates, top_k, &mut elimination_evidence);
     let after_global_optimization = candidates.len();
+    // Preserve every computed score before the candidate list is flattened.
+    let ranking_evidence: Vec<RankEvidence> = candidates.iter().map(RankEvidence::from).collect();
 
     RankingResult {
         ranked: candidates.into_iter().map(|r| r.clip).collect(),
+        ranking_evidence,
         eliminated,
+        elimination_evidence,
         total_candidates: total,
         after_hard_constraints: after_hard,
         after_global_optimization,
     }
-}
-
-/// `confidence.py:14-42` — kept as part of the stage vocabulary.
-#[must_use]
-pub fn compute_confidence(
-    audio_energy_source: &str,
-    non_fallback_count: u32,
-    transcription_confidence: f64,
-    duration_seconds: f64,
-) -> f64 {
-    let mut signals = vec![if audio_energy_source == "real" { 0.95 } else { 0.45 }];
-    signals.push(f64::from(non_fallback_count) / 4.0);
-    signals.push(transcription_confidence);
-    signals.push(if (2.0..=30.0).contains(&duration_seconds) {
-        0.9
-    } else if (1.0..=60.0).contains(&duration_seconds) {
-        0.7
-    } else {
-        0.4
-    });
-    round4(mean(&signals))
 }
 
 /// Convenience: rank with the production cap (`PREVIEW_TOP_K`).

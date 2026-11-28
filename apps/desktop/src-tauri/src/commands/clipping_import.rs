@@ -10,7 +10,8 @@ use super::clipping_dto::{error_text, ClippingImportResult};
 use crate::models::{emit_project_changed, revision_and_changed};
 use crate::AppState;
 
-use octavius_clipping::timebase::range_inside_window;
+use octavius_clipping::source_range::SourceRangeGate;
+use octavius_clipping::{EliminationEvidence, EliminationStage};
 use octavius_app::media_ops::import_media_file_with_provenance;
 use octavius_app::timeline_ops::drop::{commit_external_drop, DropIntent};
 
@@ -49,7 +50,7 @@ pub(crate) fn octavius_clipping_import(
         }
     }
 
-    let (before, after, changed, clip_ids, error) = {
+    let (before, after, changed, clip_ids, error, rejections) = {
         let mut store = state.store.lock();
         if let Some(expected) = expected_revision {
             if store.revision() != expected {
@@ -67,15 +68,31 @@ pub(crate) fn octavius_clipping_import(
         // fall outside the visible part of the media.
         let trim_from = source_clip.trim.from.round() as i64;
         let trim_to = source_clip.trim.to.round() as i64;
+        let gate = SourceRangeGate::for_window(trim_from, trim_to)
+            .map_err(|e| format!("CLIPPING_RANGE_OUTSIDE_SOURCE: {e}"))?;
+        let mut rejections = Vec::new();
+        // Revalidate against the CURRENT project trim, never an earlier run's
+        // verdict. Every rejected candidate gets a typed evidence record.
         for (_, candidate) in &selected {
-            for range in candidate.ranges() {
-                let start_ms = (range.0 * 1000.0).round() as i64;
-                let end_ms = (range.1 * 1000.0).round() as i64;
-                if !range_inside_window(trim_from, trim_to, start_ms, end_ms) {
-                    return Err(format!(
-                        "CLIPPING_RANGE_OUTSIDE_SOURCE: candidate {} uses {start_ms}..{end_ms} ms, source window is {trim_from}..{trim_to} ms",
-                        candidate.id
+            for (start, end) in candidate.ranges() {
+                let start_ms = (start * 1000.0).round() as i64;
+                let end_ms = (end * 1000.0).round() as i64;
+                if let Some(fault) = gate.interval_fault(start, end) {
+                    rejections.push(EliminationEvidence::new(
+                        candidate.id.clone(),
+                        EliminationStage::SourceRangeValidation,
+                        gate.reason_for(fault, start, end),
                     ));
+                    return Ok(ClippingImportResult {
+                        success: false,
+                        error: Some(format!(
+                            "CLIPPING_RANGE_OUTSIDE_SOURCE: candidate {} uses {start_ms}..{end_ms} ms, source window is {trim_from}..{trim_to} ms",
+                            candidate.id
+                        )),
+                        clip_ids: Vec::new(),
+                        project: serde_json::Value::Null,
+                        rejections,
+                    });
                 }
             }
         }
@@ -131,7 +148,7 @@ pub(crate) fn octavius_clipping_import(
             store.end_batch();
         }
         let (after, changed) = revision_and_changed(&store);
-        (before, after, changed, clip_ids, failure)
+        (before, after, changed, clip_ids, failure, rejections)
     };
 
     if let Some(message) = error {
@@ -145,6 +162,7 @@ pub(crate) fn octavius_clipping_import(
             error: Some(message),
             clip_ids,
             project: serde_json::Value::Null,
+            rejections,
         });
     }
     state.invalidate_render_caches();
@@ -160,5 +178,6 @@ pub(crate) fn octavius_clipping_import(
         error: None,
         clip_ids,
         project,
+        rejections,
     })
 }

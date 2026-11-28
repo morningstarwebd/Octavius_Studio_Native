@@ -4,10 +4,12 @@
  * Native media client contract (plan V2 Phase 7: native ingest API surface).
  *
  * THE CONTRACT:
- *   - pickMedia/probeMedia/importMedia/getMedia/extractThumbnail issue the
- *     literals `octavius_pick_media`, `octavius_probe_media`,
- *     `octavius_import_media`, `octavius_get_media`, `octavius_extract_thumbnail`
- *     with camelCase args (path/assetId/timeMs/outDir);
+ *   - pickMedia/probeMedia/importMedia/getMedia/extractThumbnail/cancelImport/
+ *     extractAudio issue the literals `octavius_pick_media`,
+ *     `octavius_probe_media`, `octavius_import_media`, `octavius_get_media`,
+ *     `octavius_extract_thumbnail`, `octavius_cancel_import`,
+ *     `octavius_extract_audio` with camelCase args
+ *     (path/assetId/timeMs/outDir/inMs/outMs);
  *   - probe failures arrive as data (ProbeResult.error), not throws — a
  *     corrupt file is a product outcome, not an IPC fault;
  *   - off-shell every leg resolves null and issues nothing.
@@ -92,6 +94,33 @@ test("extractThumbnail sends camelCase assetId/timeMs/outDir", async () => {
 	]);
 });
 
+test("cancelImport issues the literal with no arguments and resolves undefined", async () => {
+	const calls: Call[] = [];
+	const client = createNativeMediaClient(recordingInvoke(calls));
+
+	assert.equal(await client.cancelImport(), undefined);
+	assert.deepEqual(calls, [{ command: "octavius_cancel_import", args: undefined }]);
+});
+
+test("extractAudio sends camelCase path/inMs/outMs and returns the wire result verbatim", async () => {
+	const calls: Call[] = [];
+	const extracted = { id: "a1", name: "audio.wav", kind: "audio" };
+	const client = createNativeMediaClient(recordingInvoke(calls, extracted));
+
+	assert.deepEqual(await client.extractAudio("/v/clip.mp4", 1000, 5000), extracted);
+	assert.deepEqual(calls, [
+		{
+			command: "octavius_extract_audio",
+			args: { path: "/v/clip.mp4", inMs: 1000, outMs: 5000 },
+		},
+	]);
+	assert.deepEqual(Object.keys(calls[0].args ?? {}), ["path", "inMs", "outMs"]);
+	assert.ok(
+		!("in_ms" in (calls[0].args ?? {})) && !("out_ms" in (calls[0].args ?? {})),
+		"snake_case would be dropped by Tauri's argument binding",
+	);
+});
+
 test("off-shell every leg resolves null and issues nothing", async () => {
 	const calls: Call[] = [];
 	const client = createNativeMediaClient(() => null);
@@ -101,5 +130,7 @@ test("off-shell every leg resolves null and issues nothing", async () => {
 	assert.equal(await client.importMedia("/v/x.mp4"), null);
 	assert.equal(await client.getMedia(), null);
 	assert.equal(await client.extractThumbnail("a", 0, "/tmp"), null);
+	assert.equal(await client.cancelImport(), undefined);
+	assert.equal(await client.extractAudio("/v/x.mp4", 0, 100), null);
 	assert.equal(calls.length, 0);
 });

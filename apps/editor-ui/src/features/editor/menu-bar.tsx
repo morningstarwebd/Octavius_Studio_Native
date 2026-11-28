@@ -17,6 +17,11 @@ import { EditorNoticeHost, showEditorNotice, promptEditorText } from "./editor-n
 import { useShortcut } from "./hooks/use-shortcuts";
 import { KeyboardShortcutsDialog } from "./layout/keyboard-shortcuts-dialog";
 import {
+  PreferencesDialog,
+  ProjectSettingsDialog,
+  SequenceSettingsDialog,
+} from "./settings";
+import {
   closeBrowserWorkspace,
   isBrowserWorkspaceVisible,
   restoreBrowserWorkspace,
@@ -306,6 +311,9 @@ export function getMenuItems(
   openShortcutsDialog?: () => void,
   onShowAudio?: () => void,
   onShowAgenting?: () => void,
+  onSequenceSettings?: () => void,
+  onProjectSettings?: () => void,
+  onPreferences?: (category?: string) => void,
 ): Record<string, MenuItem[]> {
   return {
     File: [
@@ -359,7 +367,8 @@ export function getMenuItems(
       ]},
       { separator: true },
       { label: "Get Media File Properties", disabled: true, tooltip: na },
-      { label: "Project Settings", disabled: true, tooltip: na },
+      { label: "Sequence Settings…", onClick: onSequenceSettings },
+      { label: "Project Settings…", onClick: onProjectSettings },
       { label: "Production Settings", disabled: true, tooltip: na },
       { label: "Project Manager", disabled: true, tooltip: na },
       { separator: true },
@@ -444,16 +453,16 @@ export function getMenuItems(
       { separator: true },
       { label: "Find", shortcut: "Ctrl+F", onClick: editActions?.onFind },
       { label: "Preferences", submenu: [
-        { label: "General", disabled: true, tooltip: na },
-        { label: "Audio", disabled: true, tooltip: na },
-        { label: "Auto Save", disabled: true, tooltip: na },
-        { label: "Captions", disabled: true, tooltip: na },
-        { label: "Labels", disabled: true, tooltip: na },
-        { label: "Media", disabled: true, tooltip: na },
-        { label: "Memory", disabled: true, tooltip: na },
-        { label: "Playback", disabled: true, tooltip: na },
-        { label: "Timeline", disabled: true, tooltip: na },
-        { label: "Trim", disabled: true, tooltip: na },
+        { label: "General…", onClick: () => onPreferences?.("General") },
+        { label: "Appearance…", onClick: () => onPreferences?.("Appearance") },
+        { label: "Audio…", onClick: () => onPreferences?.("Audio") },
+        { label: "Playback…", onClick: () => onPreferences?.("Playback") },
+        { label: "Timeline…", onClick: () => onPreferences?.("Timeline") },
+        { label: "Media…", onClick: () => onPreferences?.("Media") },
+        { label: "Memory…", onClick: () => onPreferences?.("Memory") },
+        { label: "Graphics…", onClick: () => onPreferences?.("Graphics") },
+        { label: "Keyboard…", onClick: () => onPreferences?.("Keyboard") },
+        { label: "Labels…", onClick: () => onPreferences?.("Labels") },
       ]},
     ],
     Clip: [
@@ -514,7 +523,7 @@ export function getMenuItems(
       },
     ],
     Sequence: [
-      { label: "Sequence Settings…", disabled: true, tooltip: na },
+      { label: "Sequence Settings…", onClick: onSequenceSettings },
       { separator: true },
       {
         label: "Add Tracks…",
@@ -688,6 +697,9 @@ export default function MenuBar({
   onSave,
   onSaveAs,
   onOpen,
+  onSequenceSettings,
+  onProjectSettings,
+  onPreferences,
   projectName,
   onProjectNameChange,
 }: {
@@ -702,6 +714,9 @@ export default function MenuBar({
   onSave?: () => void;
   onSaveAs?: () => void;
   onOpen?: () => void;
+  onSequenceSettings?: () => void;
+  onProjectSettings?: () => void;
+  onPreferences?: (category?: string) => void;
   projectName?: string;
   onProjectNameChange?: (name: string) => void;
   fileInputRef?: React.RefObject<HTMLInputElement | null>;
@@ -721,6 +736,10 @@ export default function MenuBar({
   const [findIndex, setFindIndex] = useState(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [, setShortcutsTick] = useState(0);
+  const [sequenceSettingsOpen, setSequenceSettingsOpen] = useState(false);
+  const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [preferencesCategory, setPreferencesCategory] = useState<string | undefined>();
   // Store-wide tick so gates derived from getState() (e.g. Delete Tracks)
   // cannot stay stale after an edit that does not change the selection.
   const [, tickStore] = useState(0);
@@ -1130,6 +1149,12 @@ export default function MenuBar({
     },
     onShowAudio,
     onShowAgenting,
+    onSequenceSettings ?? (() => setSequenceSettingsOpen(true)),
+    onProjectSettings ?? (() => setProjectSettingsOpen(true)),
+    onPreferences ?? ((category?: string) => {
+      setPreferencesCategory(category);
+      setPreferencesOpen(true);
+    }),
   );
 
   // FilmCraft menu adoption: typed rows replace dead labels, with real
@@ -1202,6 +1227,17 @@ export default function MenuBar({
       <KeyboardShortcutsDialog
         open={shortcutsOpen}
         onOpenChange={setShortcutsOpen}
+      />
+      <SequenceSettingsDialog open={sequenceSettingsOpen} onOpenChange={setSequenceSettingsOpen} />
+      <ProjectSettingsDialog open={projectSettingsOpen} onOpenChange={setProjectSettingsOpen} />
+      <PreferencesDialog
+        open={preferencesOpen}
+        onOpenChange={setPreferencesOpen}
+        initialCategory={preferencesCategory}
+        onOpenShortcuts={() => {
+          setShortcutsTick((t) => t + 1);
+          setShortcutsOpen(true);
+        }}
       />
       {dialogs}
       <EditorNoticeHost />

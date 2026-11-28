@@ -41,6 +41,8 @@ export {
 	selectDuration,
 	selectFps,
 	selectCanvasSize,
+	selectTimebase,
+	selectPixelAspect,
 	selectSelection,
 	selectPlayheadTime,
 	selectZoom,

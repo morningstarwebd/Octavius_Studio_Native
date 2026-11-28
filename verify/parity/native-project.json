@@ -24,6 +24,10 @@
       "timebase": {
         "num": 30,
         "den": 1
+      },
+      "pixelAspect": {
+        "num": 1,
+        "den": 1
       }
     }
   },
@@ -97,6 +101,39 @@
       "id": "240baf47-dc38-4a1b-822a-d1727e96e43b",
       "type": "video",
       "trackId": "27ed471f-8ba2-4cc7-8d59-bc9efa90f6cb",
+      "name": "Clip A (1)",
+      "display": {
+        "from": 0.0,
+        "to": 800.0
+      },
+      "trim": {
+        "from": 0.0,
+        "to": 800.0
+      },
+      "transform": {
+        "x": 0.0,
+        "y": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "rotate": 0.0,
+        "opacity": 1.0,
+        "flipX": false,
+        "flipY": false,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      },
+      "details": {},
+      "appliedEffects": [],
+      "effectIds": [],
+      "keyframeIds": [],
+      "label": "aqua",
+      "sourceFps": 30.0,
+      "sourceDuration": 30.0
+    },
+    "4e53ebde-7687-452d-b5b3-f53742fe0bf0": {
+      "id": "4e53ebde-7687-452d-b5b3-f53742fe0bf0",
+      "type": "video",
+      "trackId": "e9f30d4d-bf42-485e-8e85-d331f2594c7c",
       "name": "Clip A (1)",
       "display": {
         "from": 0.0,

@@ -73,6 +73,8 @@ export {
 	setTrackEffects,
 	setCanvas,
 	setFps,
+	setSequenceSettings,
+	setProjectName,
 	undo,
 	redo,
 	splitClip,

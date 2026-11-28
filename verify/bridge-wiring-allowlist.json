@@ -298,48 +298,6 @@
       "contractTest": "apps/editor-ui/tests/native-persistence-contract.test.ts",
       "wiredOn": "2026-09-21"
     },
-    "octavius_audio_load": {
-      "reason": "Phase 9 audio shell: point the cpal sink at an assets directory. Router-ready; output routing (mixer/device winner) waits for on-device proof.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
-      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
-      "wiredOn": "2026-09-20"
-    },
-    "octavius_audio_play": {
-      "reason": "Phase 9 audio shell: start the sink. Router-ready; see load.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
-      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
-      "wiredOn": "2026-09-20"
-    },
-    "octavius_audio_pause": {
-      "reason": "Phase 9 audio shell: pause the sink. Router-ready; see load.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
-      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
-      "wiredOn": "2026-09-20"
-    },
-    "octavius_audio_seek": {
-      "reason": "Phase 9 audio shell: seek the sink (timeMs camelCase). Router-ready; see load.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
-      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
-      "wiredOn": "2026-09-20"
-    },
-    "octavius_audio_set_volume": {
-      "reason": "Phase 9 audio shell: master sink volume (volume01 camelCase for volume_0_1). Router-ready; see load.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
-      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
-      "wiredOn": "2026-09-20"
-    },
-    "octavius_audio_playhead": {
-      "reason": "Phase 9 audio shell: read sink playhead. Router-ready.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
-      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
-      "wiredOn": "2026-09-20"
-    },
-    "octavius_audio_is_active": {
-      "reason": "Phase 9 audio shell: sink active flag. Router-ready.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
-      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
-      "wiredOn": "2026-09-20"
-    },
     "octavius_cache_stats": {
       "reason": "Phase 8 cache diagnostics: read native FIFO stats. Router-ready; the TS bake bar stays the visible cache UI.",
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 8",
@@ -404,12 +362,6 @@
       "reason": "Phase 2 paste authority: Rust performs the paste from its clipboard at the explicit playheadMs (fresh uuids, internal selection, ONE undo entry). TS hydrates via octavius_get_project + LOAD_PROJECT instead of constructing clips. False = empty native clipboard (no-op); null = off-shell (web keeps local construction).",
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 2",
       "contractTest": "apps/editor-ui/tests/native-paste-contract.test.ts",
-      "wiredOn": "2026-09-20"
-    },
-    "octavius_audio_set_fade": {
-      "reason": "Phase 9 transport gain: linear fade-in/out ramps (ms) applied per frame on the native pull — the native side of the TS export linearRamp preview fades. Per-clip values ride the load()-time snapshot; this leg is explicit master control.",
-      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
-      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
       "wiredOn": "2026-09-20"
     },
     "octavius://project-changed": {
@@ -1071,6 +1023,240 @@
       "ledger": "CAPTION_ENGINE_OFFLINE_PORT 01_SCHEMA/progress-event.schema.json",
       "contractTest": "apps/editor-ui/tests/native-captions-contract.test.ts",
       "wiredOn": "2026-11-26"
+    },
+    "octavius_audio_analyze": {
+      "reason": "Native feature analysis of a project-stored audio file (nativePath plus bounded options), backing the audio-analysis workspace. Replaces browser decoding of asset-protocol URLs the shell refuses; returns a typed AudioAnalysisReport.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/TRANSIT_INTEGRATION.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-analysis-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_create": {
+      "reason": "Creates the authoritative native audio session over project-owned assets (assetsDir, followTransport). The legacy cpal sink legs were retired; playback authority lives in this session, which is a zero-copy view of the project. Off-shell resolves null; there is deliberately no TypeScript DSP fallback.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md; docs/DECISIONS.md R13",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_play": {
+      "reason": "Starts or resumes the native audio session. followTransport keeps it aligned with the Rust playback clock, so no second clock is created; transport-only, no project revision.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_pause": {
+      "reason": "Pauses the native audio session. Deliberately a transport mirror: it never publishes a project revision or undo entry, which is the R13 fix for pause/resume restarting playback at zero.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/DECISIONS.md R13",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_seek": {
+      "reason": "Seeks the native session in milliseconds (timeMs camelCase for time_ms). Used by scrub/seek and by fresh-buffer recreation at the authoritative store playhead.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_playhead": {
+      "reason": "Reads the native session playhead in milliseconds for readouts and master drift correction. Read-only; it never writes the playhead.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/DECISIONS.md R13",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_is_active": {
+      "reason": "Reports whether a native audio session currently exists (sink installed) so the UI can reuse it instead of creating a second one.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_is_playing": {
+      "reason": "Reports the session own playing flag, distinct from is_active, so a paused session cannot be mistaken for a missing one.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_set_effect_param": {
+      "reason": "Updates one effect parameter on one clip (clipId, effectId, param, value) in the native session; only the touched clip is re-rendered.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_set_clip_volume": {
+      "reason": "Sets per-clip volume percent (volumePct) on the native session without touching authoritative project state.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_set_volume": {
+      "reason": "Sets master session volume (volume01 camelCase for volume_0_1); the native mixer remains the single authority for gain.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_set_clip_keyframes": {
+      "reason": "Replaces one clip parameter keyframe tracks (clipId, tracks) on the native session; only that clip is re-rendered, preserving exact keyframe identity and interpolation.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_set_clip_pan": {
+      "reason": "Sets per-clip stereo pan (clipId, pan) on the native audio session; camelCase wire args, no frontend DSP fallback.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_set_track_effect_param": {
+      "reason": "Updates one effect parameter on a whole track (trackId, effectId, param, value); track-level rack authority stays in the native session.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_track_tap": {
+      "reason": "Reads a bounded native tap for one track (trackId) to drive meters and scopes; read-only and never mutates project state.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_set_clip_range_effects": {
+      "reason": "Replaces a clip range-effect stack (clipId, rangeEffects) in the native session; the ordered, identity-keyed effect stack stays authoritative in Rust.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_tap": {
+      "reason": "Reads the native session tap (frames, columns, fftSize) for waveform and spectral readouts; off-shell it resolves null and issues nothing.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_effect_curve": {
+      "reason": "Requests a native effect response curve (kind, params, xMin, xMax, points) for the curve editor; a read-only computation, never an edit to project state.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_clip_preview": {
+      "reason": "Renders a native preview of one clip with an optional effect payload (clipId, effect, columns) for the audio workspace; a read-only preview, never hydrated into live stores.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_stats": {
+      "reason": "Reads native session counters for diagnostics; read-only and bounded so a diagnostic cannot block the IPC thread.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_audio_session_dispose": {
+      "reason": "Explicit teardown of the native audio session when the shell no longer needs it; an off-shell no-op that never touches project state.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/20_SUBSYSTEM_SPECS/audio/session-architecture/ownership-map.md",
+      "contractTest": "apps/editor-ui/tests/native-audio-transport-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_track_mask": {
+      "reason": "Runs the native mask-tracking pass over a clip. The command signature is (state, payload: Value), so the request arrives under a payload key rather than a flat argument object; progress is pushed on the mask-track-progress event.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/OCTAVIUS_REACT_TO_RUST_BRIDGE_ENDPOINTS_SPECIFICATIONS.md (mask tracker)",
+      "contractTest": "apps/editor-ui/tests/native-mask-tracking-payload.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_mask_segment_frame": {
+      "reason": "Native intelligent-mask segmentation of a single frame (boundsNorm, contourPoints) behind the mask controls; the UI contributes no segmentation logic and surfaces native errors rather than faking a result.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; rotoscope mask controls",
+      "contractTest": "apps/editor-ui/tests/native-mask-segment-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius://mask-track-progress": {
+      "reason": "Progress stream emitted while the native tracker decodes and tracks frames (requestId, done, total). The UI subscribes READ-ONLY to drive the progress bar; it never writes tracking state.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/OCTAVIUS_REACT_TO_RUST_BRIDGE_ENDPOINTS_SPECIFICATIONS.md (mask tracker progress event)",
+      "contractTest": "apps/editor-ui/tests/native-mask-tracking-payload.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_cancel_import": {
+      "reason": "Cancels an in-flight native media import at a checked boundary; off-shell it resolves void and issues nothing, so a browser build cannot cancel a job that never existed.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 7",
+      "contractTest": "apps/editor-ui/tests/native-media-client-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_extract_audio": {
+      "reason": "Extracts a bounded audio range from a native-stored media file (path, inMs, outMs) through the shared validated import tail, so a cut never bypasses hashing and dedup.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 7",
+      "contractTest": "apps/editor-ui/tests/native-media-client-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_export_save": {
+      "reason": "Copies a finished native export from Rust-owned storage to a user-picked path via the shell save dialog. The webview asset protocol refuses to load that storage directly; the dialog waits on the user so its invoke must not be timeout-bound.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_IMPLEMENTATION_PLAN.md N13",
+      "contractTest": "apps/editor-ui/tests/native-export-save-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_export_status": {
+      "reason": "Reads authoritative native export job status for export-workspace reconnect and fallback; replaces polling a dev HTTP endpoint and never mutates project state.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_IMPLEMENTATION_PLAN.md N13",
+      "contractTest": "apps/editor-ui/tests/export-workspace-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_track_forward_selection": {
+      "reason": "Resolves forward selection natively (anchorClipId, originMs, allTracks) so keyboard navigation agrees with the authoritative timeline; returns the selected clip ids instead of letting the UI guess them.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 3",
+      "contractTest": "apps/editor-ui/tests/native-track-forward-selection-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_compute_scopes": {
+      "reason": "Read-only in-memory scopes evaluation (clipId) from octavius-core::scopes. The invoke is bounded to 500 ms so a slow evaluation can never hang the UI.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; docs/OCTAVIUS_REACT_TO_RUST_BRIDGE_ENDPOINTS_SPECIFICATIONS.md (compute scopes)",
+      "contractTest": "apps/editor-ui/tests/native-scopes-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_preview_attach_stream": {
+      "reason": "Attaches a Tauri Channel callback to the native preview frame stream using the __CHANNEL__ binding; the only way the WebGPU canvas receives native frames. The callback is unregistered on teardown.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_PARITY_MEMORY.md Phase 1",
+      "contractTest": "apps/editor-ui/tests/webgpu-preview-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_preview_ack": {
+      "reason": "Acknowledges a presented frame with the exact context_id and sequence pair, written only after a successful GPU upload. Duplicate or expired acks are harmless natively; the UI never claims presentation it did not perform.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_PARITY_MEMORY.md Phase 1",
+      "contractTest": "apps/editor-ui/tests/webgpu-preview-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_preview_detach_stream": {
+      "reason": "Detaches the frame-stream callback on unmount so native stops delivering frames to a webview that no longer listens; paired with attach to prevent a leaked callback id.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_PARITY_MEMORY.md Phase 1",
+      "contractTest": "apps/editor-ui/tests/webgpu-preview-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_matte_stage_begin": {
+      "reason": "Opens a native matte-staging session for a set/version/size and returns the staging_id used by append, finish and abort. Replaces browser-side alpha assembly that could publish an unmasked export.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; rotoscope matte staging pipeline",
+      "contractTest": "apps/editor-ui/tests/native-matte-staging-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_matte_stage_append": {
+      "reason": "Appends one R8 alpha frame (stagingId, ptsUs, dataBase64) to a staging session. A missing or unready frame fails loudly because continuing would export an unmasked video.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; rotoscope matte staging pipeline",
+      "contractTest": "apps/editor-ui/tests/native-matte-staging-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_matte_stage_finish": {
+      "reason": "Closes a matte-staging session and publishes the assembled matte set; called only after every requested frame has been appended successfully.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; rotoscope matte staging pipeline",
+      "contractTest": "apps/editor-ui/tests/native-matte-staging-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_matte_stage_abort": {
+      "reason": "Aborts a staging session by stagingId on unmount or cancellation so a partially assembled matte set is never published.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; rotoscope matte staging pipeline",
+      "contractTest": "apps/editor-ui/tests/native-matte-staging-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius_matte_preview_sync": {
+      "reason": "Synchronizes the native matte preview with the current staging plan (force). A read-only refresh that never hydrates historical state into live stores.",
+      "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; rotoscope matte staging pipeline",
+      "contractTest": "apps/editor-ui/tests/native-matte-staging-contract.test.ts",
+      "wiredOn": "2026-11-28"
+    },
+    "octavius://vcs-changed": {
+      "reason": "Shell broadcast after every published native VCS mutation. The bridge re-dispatches a DOM octavius-vcs-changed event so branch, history, graph and milestone stores refresh from native truth; the UI subscribes READ-ONLY.",
+      "ledger": "docs/20_SUBSYSTEM_SPECS/Version_control_subsystem/VCS_ARCHITECTURE_DISCOVERY_REPORT_2026-11-11.md §hydration; PHASE_6_BACKEND_INTEGRATION_CONTRACT_2026-11-12.md §Event Subscriptions",
+      "contractTest": "apps/editor-ui/tests/native-vcs-contract.test.ts",
+      "wiredOn": "2026-11-28"
     }
   }
 }

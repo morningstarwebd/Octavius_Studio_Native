@@ -174,6 +174,26 @@ export function setFps(fps: number): EditorCommand {
   return { type: "SET_FPS", payload: { fps: Math.max(1, Math.min(120, fps)) } };
 }
 
+/**
+ * Canonical sequence-settings write. Values must already have passed
+ * `validateSequenceSettings`; the native boundary validates again. The rational
+ * timebase is authoritative — `fps` is derived from it for legacy readers.
+ */
+export function setSequenceSettings(values: {
+  width: number;
+  height: number;
+  fpsNum: number;
+  fpsDen: number;
+  parNum: number;
+  parDen: number;
+}): EditorCommand {
+  return { type: "SET_SEQUENCE_SETTINGS", payload: values };
+}
+
+export function setProjectName(name: string): EditorCommand {
+  return { type: "SET_PROJECT_NAME", payload: { name } };
+}
+
 // ─── History commands ─────────────────────────────────────────────────────────
 
 export function undo(): EditorCommand {

@@ -4,6 +4,7 @@ mod keyframe_batch_tests;
 mod keyframe_cascade_tests;
 mod keyframe_mask_tests;
 mod matte_revision_tests;
+mod settings_tests;
 mod state_tests;
 mod transition_retarget_tests;
 mod transition_tests;

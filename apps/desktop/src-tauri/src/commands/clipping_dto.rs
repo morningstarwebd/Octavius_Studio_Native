@@ -1,7 +1,10 @@
 //! Wire DTOs for the offline clipping subsystem. All types are explicit and
 //! serde-typed; no untyped JSON crosses the native boundary.
 
-use octavius_clipping::{ClipCandidate, ClipSet, ClippingError, ClippingStatus, Phase};
+use octavius_clipping::{
+    ClipCandidate, ClipSet, ClippingError, ClippingStatus, EliminationEvidence, EliminationReason,
+    EliminationStage, Phase, RankEvidence,
+};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -57,6 +60,76 @@ pub(crate) struct ClipCandidateDto {
     pub output_path: String,
 }
 
+/// Additive ranking evidence DTO — snake_case matches the rest of this bridge.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct RankEvidenceDto {
+    pub candidate_id: String,
+    pub rank: usize,
+    pub duration_span_s: f64,
+    /// Additive: rendered (gap-free) duration for the same candidate.
+    pub rendered_duration_s: f64,
+    pub raw_score: f64,
+    pub hook_quality_score: f64,
+    pub hook_quality_confidence: f64,
+    pub narrative_score: f64,
+    pub narrative_confidence: f64,
+    pub context_score: f64,
+    pub context_confidence: f64,
+    pub density_score: f64,
+    pub density_confidence: f64,
+    pub retention_score: f64,
+    pub retention_confidence: f64,
+    pub novelty_score: f64,
+    pub novelty_confidence: f64,
+    pub final_score: f64,
+    pub overall_confidence: f64,
+}
+
+impl From<&RankEvidence> for RankEvidenceDto {
+    fn from(e: &RankEvidence) -> Self {
+        Self {
+            candidate_id: e.candidate_id.clone(),
+            rank: e.rank,
+            duration_span_s: e.duration_span_s,
+            rendered_duration_s: e.rendered_duration_s,
+            raw_score: e.raw_score,
+            hook_quality_score: e.hook_quality_score,
+            hook_quality_confidence: e.hook_quality_confidence,
+            narrative_score: e.narrative_score,
+            narrative_confidence: e.narrative_confidence,
+            context_score: e.context_score,
+            context_confidence: e.context_confidence,
+            density_score: e.density_score,
+            density_confidence: e.density_confidence,
+            retention_score: e.retention_score,
+            retention_confidence: e.retention_confidence,
+            novelty_score: e.novelty_score,
+            novelty_confidence: e.novelty_confidence,
+            final_score: e.final_score,
+            overall_confidence: e.overall_confidence,
+        }
+    }
+}
+
+/// One typed rejection on the wire. The nested enums keep the reason and the
+/// evidence that triggered it together; no stringly-typed reason is emitted.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct EliminationEvidenceDto {
+    pub candidate_id: String,
+    pub stage: EliminationStage,
+    pub reason: EliminationReason,
+}
+
+impl From<&EliminationEvidence> for EliminationEvidenceDto {
+    fn from(e: &EliminationEvidence) -> Self {
+        Self {
+            candidate_id: e.candidate_id.clone(),
+            stage: e.stage,
+            reason: e.reason.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct ClipSetDto {
     pub clip_id: String,
@@ -64,6 +137,10 @@ pub(crate) struct ClipSetDto {
     pub source_name: String,
     pub main_topic: String,
     pub candidates: Vec<ClipCandidateDto>,
+    /// Additive: older persisted sets simply produce an empty vector.
+    pub ranking_evidence: Vec<RankEvidenceDto>,
+    /// Additive: older persisted sets simply produce an empty vector.
+    pub eliminations: Vec<EliminationEvidenceDto>,
     pub stories: Vec<String>,
     pub created_at: String,
     pub updated_at: String,
@@ -75,6 +152,9 @@ pub(crate) struct ClippingImportResult {
     pub error: Option<String>,
     pub clip_ids: Vec<String>,
     pub project: serde_json::Value,
+    /// Additive typed evidence for candidates rejected by import-time
+    /// source-range revalidation.
+    pub rejections: Vec<EliminationEvidence>,
 }
 
 impl ClippingStatusDto {
@@ -112,6 +192,8 @@ pub(crate) fn clip_set_dto(set: &ClipSet, root: &std::path::Path) -> ClipSetDto 
         source_name: set.source_name.clone(),
         main_topic: set.summary.main_topic.clone(),
         candidates,
+        ranking_evidence: set.ranking_evidence.iter().map(RankEvidenceDto::from).collect(),
+        eliminations: set.eliminations.iter().map(EliminationEvidenceDto::from).collect(),
         stories: set.stories.iter().map(|story| story.name.clone()).collect(),
         created_at: set.created_at.clone(),
         updated_at: set.updated_at.clone(),

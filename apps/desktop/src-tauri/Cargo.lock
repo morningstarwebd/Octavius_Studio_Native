@@ -3927,6 +3927,7 @@ dependencies = [
  "dirs 5.0.1",
  "futures",
  "hex",
+ "image",
  "multer",
  "ner-audio",
  "ner-decoder",
@@ -4489,6 +4490,7 @@ name = "octavius-clipping"
 version = "0.1.0"
 dependencies = [
  "md-5",
+ "octavius-core",
  "serde",
  "serde_json",
  "thiserror 1.0.69",

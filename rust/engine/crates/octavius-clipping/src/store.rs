@@ -196,6 +196,8 @@ mod tests {
             asset_fingerprint: "abc".to_string(),
             source_name: "video.mp4".to_string(),
             candidates: Vec::new(),
+            ranking_evidence: Vec::new(),
+            eliminations: Vec::new(),
             render_outputs: Vec::new(),
             summary: SemanticSummary::default(),
             stories: Vec::new(),

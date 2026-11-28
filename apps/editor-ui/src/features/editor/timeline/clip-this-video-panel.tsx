@@ -268,6 +268,7 @@ const ClipThisVideoPanel: React.FC<ClipThisVideoPanelProps> = ({
             <div className="grid flex-1 grid-cols-1 gap-3 overflow-y-auto py-3 md:grid-cols-2 lg:grid-cols-3">
               {set.candidates.map((candidate) => {
                 const isSelected = selected.includes(candidate.id);
+                const evidence = set.ranking_evidence.find((item) => item.candidate_id === candidate.id);
                 return (
                   <button
                     type="button"
@@ -292,6 +293,9 @@ const ClipThisVideoPanel: React.FC<ClipThisVideoPanelProps> = ({
                       </div>
                       <div className="text-xs text-muted-foreground">
                         score {candidate.total_score.toFixed(3)}
+                        {evidence
+                          ? ` · final ${evidence.final_score.toFixed(3)} · rank #${evidence.rank}`
+                          : ""}
                         {candidate.story_name ? ` · ${candidate.story_name}` : ""}
                       </div>
                       <p className="line-clamp-2 text-xs">{candidate.transcript_snippet}</p>
