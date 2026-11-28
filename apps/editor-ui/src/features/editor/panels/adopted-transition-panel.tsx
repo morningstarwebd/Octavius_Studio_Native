@@ -16,7 +16,7 @@
  */
 
 import React, { useState, useCallback, useMemo } from "react";
-import { Search } from "lucide-react";
+import { Search } from "@/components/shared/premium-lucide";
 
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
