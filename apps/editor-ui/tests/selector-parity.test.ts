@@ -134,14 +134,14 @@ test("duration: empty project falls back to sequence duration, then 10000", () =
 	assert.equal(selectDuration(p), 10000);
 });
 
-test("canvas: sequence canvas when present, 1920x1080 fallback otherwise", () => {
+test("canvas: sequence canvas when present, portrait 1080x1920 fallback otherwise", () => {
 	const p = fixture();
 	(p.sequences as Record<string, unknown>)["root"] = {
 		id: "root",
-		canvas: { width: 1080, height: 1920 },
+		canvas: { width: 1920, height: 1080 },
 	};
-	assert.deepEqual(selectCanvasSize(p), { width: 1080, height: 1920 });
+	assert.deepEqual(selectCanvasSize(p), { width: 1920, height: 1080 });
 	const q = fixture();
 	delete (q.sequences as Record<string, unknown>)["root"];
-	assert.deepEqual(selectCanvasSize(q), { width: 1920, height: 1080 });
+	assert.deepEqual(selectCanvasSize(q), { width: 1080, height: 1920 });
 });
