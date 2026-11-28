@@ -254,3 +254,53 @@ test("native-preview mirror keeps its single writer contract", () => {
 		"shared-path shims stay stubbed",
 	);
 });
+
+test("the canvas wires all three preview-stream bridge commands with their argument contract", () => {
+	const src = code(CANVAS_SRC);
+	for (const command of [
+		"octavius_preview_attach_stream",
+		"octavius_preview_ack",
+		"octavius_preview_detach_stream",
+	]) {
+		assert.ok(
+			src.includes(`"${command}"`),
+			`canvas must invoke "${command}" as a quoted literal`,
+		);
+	}
+
+	// Attach subscribes the transform-callback channel before asking the shell
+	// to bind it; the response is the only active-context authority.
+	assert.match(
+		src,
+		/"octavius_preview_attach_stream",\s*\{\s*channel:\s*`__CHANNEL__:\$\{callbackId\}`\s*\}/,
+		"attach must carry the channel id returned by transformCallback",
+	);
+	assert.ok(
+		src.indexOf("internals.transformCallback(onFrame)") <
+			src.indexOf('"octavius_preview_attach_stream"'),
+		"the channel must be registered before the attach is issued",
+	);
+	assert.ok(
+		src.includes("setActiveBinding(binding)"),
+		"the attach response must become the active binding",
+	);
+
+	// Ack carries the exact identity of the frame that was uploaded, and is
+	// issued only after a successful presentation.
+	assert.match(
+		src,
+		/"octavius_preview_ack",\s*\{\s*contextId:\s*frame\.identity\.context_id,\s*sequence:\s*frame\.identity\.sequence,\s*\}/,
+		"ack must carry (contextId, sequence) from the admitted frame",
+	);
+	assert.ok(
+		src.indexOf("r.upload(") < src.indexOf('"octavius_preview_ack"'),
+		"ack must follow a successful upload",
+	);
+
+	// Detach is installed as the cleanup handler for the same stream.
+	assert.match(
+		src,
+		/detachHandler\.current\s*=\s*\(\)\s*=>\s*\{\s*void internals\.invoke\("octavius_preview_detach_stream",\s*\{\}\);/,
+		"detach must be the cleanup handler and send an empty payload",
+	);
+});
