@@ -17,7 +17,7 @@
  */
 
 import React, { useCallback, useRef, useEffect } from "react";
-import { Diamond } from "lucide-react";
+import { Diamond } from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 import { kfEpsilon } from "@/lib/numeric";
 import {
