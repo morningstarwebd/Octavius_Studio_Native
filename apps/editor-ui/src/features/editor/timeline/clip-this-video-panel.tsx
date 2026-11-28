@@ -10,7 +10,7 @@
  */
 
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { ProgressBar } from "@/components/ui/progress-bar";
@@ -54,6 +54,9 @@ const ClipThisVideoPanel: React.FC<ClipThisVideoPanelProps> = ({
 }) => {
   const [view, setView] = useState<View>("checking");
   const [jobId, setJobId] = useState<string | null>(null);
+  // Ref is updated synchronously when a job starts; React state alone can
+  // lag behind the first progress events emitted by the native worker.
+  const jobIdRef = useRef<string | null>(null);
   const [progress, setProgress] = useState(0);
   const [stage, setStage] = useState("");
   const [set, setResult] = useState<ClipSetDto | null>(null);
@@ -87,13 +90,17 @@ const ClipThisVideoPanel: React.FC<ClipThisVideoPanelProps> = ({
   }, [clipId]);
 
   const onProgress = useCallback((event: ClippingProgressDto) => {
-    if (jobId && event.job_id !== jobId) return;
-    setProgress(event.percent);
+    // Ignore events until this panel owns a job, and never accept another
+    // job's events. Percent never moves backwards (monotonic UI contract).
+    const expected = jobIdRef.current;
+    if (!expected || event.job_id !== expected) return;
+    setProgress((current) => Math.max(current, Math.max(0, Math.min(100, event.percent))));
     setStage(event.stage || event.phase);
-  }, [jobId]);
+  }, []);
 
   const onDone = useCallback((event: ClippingDoneDto) => {
-    if (jobId && event.job_id !== jobId) return;
+    const expected = jobIdRef.current;
+    if (!expected || event.job_id !== expected) return;
     if (!event.ok) {
       setError(event.error ?? (event.cancelled ? "Clipping cancelled" : "Clipping failed"));
       setView("error");
@@ -114,7 +121,7 @@ const ClipThisVideoPanel: React.FC<ClipThisVideoPanelProps> = ({
         setError(reason instanceof Error ? reason.message : String(reason));
         setView("error");
       });
-  }, [clipId, jobId]);
+  }, [clipId]);
 
   useEffect(() => {
     const offProgress = listenClippingProgress(onProgress);
@@ -133,6 +140,7 @@ const ClipThisVideoPanel: React.FC<ClipThisVideoPanelProps> = ({
     setView("working");
     try {
       const started = await startClipping(clipId);
+      jobIdRef.current = started.job_id;
       setJobId(started.job_id);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -260,6 +268,7 @@ const ClipThisVideoPanel: React.FC<ClipThisVideoPanelProps> = ({
             <div className="grid flex-1 grid-cols-1 gap-3 overflow-y-auto py-3 md:grid-cols-2 lg:grid-cols-3">
               {set.candidates.map((candidate) => {
                 const isSelected = selected.includes(candidate.id);
+                const evidence = set.ranking_evidence.find((item) => item.candidate_id === candidate.id);
                 return (
                   <button
                     type="button"
@@ -284,6 +293,9 @@ const ClipThisVideoPanel: React.FC<ClipThisVideoPanelProps> = ({
                       </div>
                       <div className="text-xs text-muted-foreground">
                         score {candidate.total_score.toFixed(3)}
+                        {evidence
+                          ? ` · final ${evidence.final_score.toFixed(3)} · rank #${evidence.rank}`
+                          : ""}
                         {candidate.story_name ? ` · ${candidate.story_name}` : ""}
                       </div>
                       <p className="line-clamp-2 text-xs">{candidate.transcript_snippet}</p>
