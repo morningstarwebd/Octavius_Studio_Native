@@ -474,6 +474,38 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             }
             true
         }
+        EditorCommand::SetSequenceSettings {
+            width,
+            height,
+            fps_num,
+            fps_den,
+            par_num,
+            par_den,
+        } => {
+            let Some(seq) = project.sequences.get_mut(&project.root_sequence_id) else {
+                return false;
+            };
+            seq.canvas.width = width;
+            seq.canvas.height = height;
+            seq.fps = fps_num as f64 / fps_den as f64;
+            seq.timebase = Some(crate::timebase::SequenceTimebase {
+                num: fps_num,
+                den: fps_den,
+            });
+            seq.pixel_aspect = Some(crate::model::PixelAspect {
+                num: par_num,
+                den: par_den,
+            });
+            true
+        }
+        EditorCommand::SetProjectName { name } => {
+            let name = name.trim();
+            if name.is_empty() {
+                return false;
+            }
+            project.name = name.to_string();
+            true
+        }
         EditorCommand::SetClipLabel { clipId, label } => {
             let Some(c) = project.clips.get_mut(&clipId) else {
                 return false;
