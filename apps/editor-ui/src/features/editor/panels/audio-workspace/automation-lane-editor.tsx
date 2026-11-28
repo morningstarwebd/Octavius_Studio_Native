@@ -7,7 +7,7 @@
  */
 
 import React from "react";
-import { Copy, ClipboardPaste, Diamond } from "lucide-react";
+import { Copy, ClipboardPaste, Diamond } from "@/components/shared/premium-lucide";
 import KeyframeTimelineLane from "../components/keyframe-timeline-lane";
 import { useEngineDispatch, useEnginePlayhead } from "../../engine";
 import { selectFps } from "../../engine/selectors";
