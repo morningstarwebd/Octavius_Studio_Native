@@ -11,7 +11,8 @@
  */
 
 import React, { useState, useCallback, useMemo, useSyncExternalStore } from "react";
-import { ChevronLeft, ChevronDown, Blend, ArrowRight, Check, Trash2, Film, MoreHorizontal, Undo2 } from "lucide-react";
+import { ChevronLeft, ChevronDown, ArrowRight, Check, Trash2, Film, MoreHorizontal, Undo2 } from "@/components/shared/premium-lucide";
+import { OctaviusCompose, OCTAVIUS_ICON_SIZE } from "@/components/shared/octavius-icons";
 
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -373,7 +374,7 @@ const TransitionEditView: React.FC<{ transition: Transition }> = ({
           aria-hidden="true"
           className="flex h-8 w-8 flex-none items-center justify-center rounded-md border border-[#A78BFA]/25 bg-[#A78BFA]/10"
         >
-          <Blend className="h-4 w-4 text-[#A78BFA]" strokeWidth={1.8} />
+          <OctaviusCompose size={OCTAVIUS_ICON_SIZE.panel} className="text-[#A78BFA]" />
         </span>
         <div className="min-w-0 flex-1">
           <div className="truncate text-[11px] font-medium leading-tight text-foreground" title={displayName}>
