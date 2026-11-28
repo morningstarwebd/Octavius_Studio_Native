@@ -11,8 +11,8 @@ import {
   Maximize2,
   PenTool,
   Repeat,
-  Sparkles,
-} from "lucide-react";
+  SmoothCurveIcon,
+} from "@/components/shared/premium-lucide";
 
 export function SplineGraphCanvas() {
   const [playheadX, setPlayheadX] = useState(85);
@@ -25,7 +25,7 @@ export function SplineGraphCanvas() {
           <button className="p-0.5 text-purple-400 hover:text-purple-300" title="Pen Tool"><PenTool className="w-2.5 h-2.5" /></button>
           <button className="p-0.5 hover:text-zinc-200" title="Linear"><Activity className="w-2.5 h-2.5" /></button>
           <button className="p-0.5 hover:text-zinc-200" title="Bezier"><Anchor className="w-2.5 h-2.5" /></button>
-          <button className="p-0.5 hover:text-zinc-200" title="Smooth"><Sparkles className="w-2.5 h-2.5" /></button>
+          <button className="p-0.5 hover:text-zinc-200" title="Smooth"><SmoothCurveIcon className="w-2.5 h-2.5" /></button>
           <button className="p-0.5 hover:text-zinc-200" title="Add Keyframe"><GitCommit className="w-2.5 h-2.5" /></button>
         </div>
 
