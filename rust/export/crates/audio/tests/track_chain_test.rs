@@ -271,6 +271,8 @@ fn track_chain_automation_param_evaluates_at_absolute_time() {
             property: "effect.te-auto.gainDb".into(),
             keyframes: vec![
                 Keyframe {
+                    typed_value: None,
+                    extra: Default::default(),
                     id: "k1".into(),
                     time: 0.0,
                     value: 0.0,
@@ -284,6 +286,8 @@ fn track_chain_automation_param_evaluates_at_absolute_time() {
                     preset_params: None,
                 },
                 Keyframe {
+                    typed_value: None,
+                    extra: Default::default(),
                     id: "k2".into(),
                     time: 400.0,
                     value: 20.0,

@@ -3,6 +3,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { RotateCcw } from "lucide-react";
 import { ControlRow, ColorWheel } from "../color-controls";
 import type { SectionProps } from "./types";
+import { CREATIVE_LOOK_OPTIONS } from "../../../engine/lumetri-types/model";
 
 export interface CreativeSectionProps extends SectionProps {
   resetCreative: () => void;
@@ -37,17 +38,9 @@ export const CreativeSection: React.FC<CreativeSectionProps> = ({
               onChange={(e) => updateParam("creative.look", e.target.value)}
               className="flex-1 text-[9px] bg-background border border-border/40 rounded px-1 py-0.5"
             >
-              <option value="none">None</option>
-              <option value="cinematic">Cinematic</option>
-              <option value="vintage">Vintage</option>
-              <option value="bw">B&W</option>
-              <option value="vibrant">Vibrant</option>
-              <option value="muted">Muted</option>
-              <option value="film">Film</option>
-              <option value="warm">Warm</option>
-              <option value="cool">Cool</option>
-              <option value="high-contrast">High Contrast</option>
-              <option value="faded">Faded</option>
+              {CREATIVE_LOOK_OPTIONS.map((look) => (
+                <option key={look.value} value={look.value}>{look.label}</option>
+              ))}
             </select>
           </div>
           

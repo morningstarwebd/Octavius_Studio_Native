@@ -173,9 +173,9 @@ export default function Navbar({
 
   const handleSaveAs = useCallback(async () => {
     try {
-      const path = await nativePersistenceClient.pickProjectPath("save");
-      if (!path) return; // cancelled (or off-shell: null)
-      const saved = await nativePersistenceClient.saveProject(path);
+      const begun = await nativePersistenceClient.beginProjectIo("save");
+      if (!begun) return; // cancelled (or off-shell: null)
+      const saved = await nativePersistenceClient.saveProject(begun.token);
       if (!saved) {
         showEditorNotice("Save is unavailable outside the desktop app.");
         return;
@@ -190,9 +190,17 @@ export default function Navbar({
 
   const handleSave = useCallback(async () => {
     try {
-      const path = lastSavePathRef.current ?? (await nativePersistenceClient.pickProjectPath("save"));
-      if (!path) return;
-      const saved = await nativePersistenceClient.saveProject(path);
+      // Repeat-save uses the path Rust retained from the last dialog; the
+      // renderer never supplies a path. If none is open, open Save As.
+      const current = await nativePersistenceClient.saveCurrentProject();
+      if (current) {
+        lastSavePathRef.current = current.path;
+        showEditorNotice(`Project saved (${current.bytes} bytes).`);
+        return;
+      }
+      const begun = await nativePersistenceClient.beginProjectIo("save");
+      if (!begun) return;
+      const saved = await nativePersistenceClient.saveProject(begun.token);
       if (!saved) {
         showEditorNotice("Save is unavailable outside the desktop app.");
         return;
@@ -207,9 +215,9 @@ export default function Navbar({
 
   const handleOpen = useCallback(async () => {
     try {
-      const path = await nativePersistenceClient.pickProjectPath("open");
-      if (!path) return;
-      const project = await nativePersistenceClient.loadProject(path);
+      const begun = await nativePersistenceClient.beginProjectIo("open");
+      if (!begun) return;
+      const project = await nativePersistenceClient.loadProject(begun.token);
       if (!project) {
         showEditorNotice("Open is unavailable outside the desktop app.");
         return;
@@ -220,8 +228,8 @@ export default function Navbar({
       // pointless IPC returning false. Shared helper: skipHistory (Open is
       // not undoable) + resetHistory + keyframe mirror + clock/audio/history.
       await hydrateFromNativeProject(project);
-      lastSavePathRef.current = path;
-      showEditorNotice("Project opened.");
+      // The path stays in Rust; only a display label crosses the boundary.
+      showEditorNotice(`Project opened (${begun.display}).`);
     } catch (error) {
       console.error("[navbar] project open failed", error);
       showEditorNotice(`Open failed: ${error instanceof Error ? error.message : error}`);
@@ -386,6 +394,8 @@ export default function Navbar({
           onSave={handleSave}
           onSaveAs={handleSaveAs}
           onOpen={handleOpen}
+          projectName={projectName}
+          onProjectNameChange={setProjectName}
           onShowScopes={handleShowScopes}
           onShowColor={handleShowColor}
           onShowEdit={handleShowEdit}
@@ -394,6 +404,7 @@ export default function Navbar({
           fileInputRef={importFileRef}
           panelVisibility={panelVisibility}
           togglePanel={togglePanelAnimated}
+          setPanelVisible={(panel, visible) => setPanelVisible(panel as any, visible)}
           activeWorkspace={workspace}
           onCreateTrack={() => {
             window.dispatchEvent(new CustomEvent("opentrackmodal"));

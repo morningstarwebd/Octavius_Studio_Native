@@ -1,0 +1,31 @@
+{
+  "step_id": "EXPORT-STATUS-GPUV3",
+  "utc": "2026-11-26T20:11:46.406Z",
+  "job": "fc72228e-a524-41ee-abbf-87c9598d029f",
+  "rangeOutMs": 128000,
+  "terminal": {
+    "ok": true,
+    "error": null,
+    "status": "Done",
+    "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/gpu_full_export_v3.mp4"
+  },
+  "terminalSeen": true,
+  "elapsedMs": 554454,
+  "measuredFramesPerSec": 0.18,
+  "progressSamples": 171,
+  "first": {
+    "at": 1795723354818,
+    "frame": 0,
+    "stage": "Running",
+    "message": "Running"
+  },
+  "last": {
+    "at": 1795723906256,
+    "frame": 1000,
+    "stage": "Done",
+    "message": "Done"
+  },
+  "bytes": 41418384,
+  "sha256": "0AE7032930D409BFBD53916E94568777AF028673786F939CC61BBC692F355077",
+  "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/gpu_full_export_v3.mp4"
+}

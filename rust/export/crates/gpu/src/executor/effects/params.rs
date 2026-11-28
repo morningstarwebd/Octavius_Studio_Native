@@ -83,6 +83,11 @@ impl RenderGraphExecutor {
                 params[28] = p.lumetri_wheel_highlights[0];
                 params[29] = p.lumetri_wheel_highlights[1];
                 params[30] = p.lumetri_wheel_highlights[2];
+                // Creative Look: internal selector + static 0..100 intensity
+                // live in the padding of l_hsl_d (slots 70/71); the uniform
+                // layout does not grow.
+                params[70] = p.lumetri_creative_look as f32;
+                params[71] = p.lumetri_creative_look_intensity;
                 params[32] = p.lumetri_creative_saturation;
                 params[33] = p.lumetri_vibrance;
                 params[34] = p.lumetri_faded_film;
@@ -226,7 +231,24 @@ impl RenderGraphExecutor {
             | "fi-glint-fx"
             | "fi-light-leaks-fx"
             | "fi-volumetric-rays-fx"
-            | "fi-wonder-glow-fx" => {
+            | "fi-wonder-glow-fx"
+            // Plain aliases of the same CSS-FX kernel (Phase 1).
+            | "edge-glow"
+            | "wonder-glow"
+            | "bokeh-blur"
+            | "focus-blur"
+            | "glint"
+            | "light-leaks"
+            | "rgb-split"
+            | "volumetric-rays"
+            | "echo-glow"
+            | "camera-shake"
+            | "long-shadow"
+            | "mosaic"
+            | "stroke"
+            | "rounded-crop"
+            | "vignette"
+            | "alpha-glow" => {
                 params[0] = p.fx_opacity;
                 params[1] = p.fx_scale;
                 params[2] = if p.fx_flip_x { 1.0 } else { 0.0 };
@@ -246,7 +268,9 @@ impl RenderGraphExecutor {
                 params[17] = p.fx_ring_color[1];
                 params[18] = p.fx_ring_color[2];
             }
-            _ => {}
+            other_kind => {
+                let _ = super::coverage::pack_extra_params(other_kind, p, &mut params);
+            }
         }
         bytemuck::cast_slice(&params[..]).to_vec()
     }

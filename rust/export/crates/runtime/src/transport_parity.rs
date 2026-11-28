@@ -329,6 +329,8 @@ fn keyframed_snapshot() -> ExportSnapshot {
             property: "opacity".into(),
             keyframes: vec![
                 Keyframe {
+                    typed_value: None,
+                    extra: Default::default(),
                     id: "k1".into(),
                     time: 0.0,
                     value: 1.0,
@@ -342,6 +344,8 @@ fn keyframed_snapshot() -> ExportSnapshot {
                     preset_params: None,
                 },
                 Keyframe {
+                    extra: Default::default(),
+                    typed_value: None,
                     id: "k2".into(),
                     time: 66.0,
                     value: 0.0,
@@ -355,6 +359,8 @@ fn keyframed_snapshot() -> ExportSnapshot {
                     preset_params: None,
                 },
                 Keyframe {
+                    typed_value: None,
+                    extra: Default::default(),
                     id: "k3".into(),
                     time: 133.0,
                     value: 1.0,

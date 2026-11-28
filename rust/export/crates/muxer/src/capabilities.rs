@@ -1,8 +1,8 @@
-//! Runtime export capabilities, derived from the validated FFmpeg build.
+﻿//! Runtime export capabilities, derived from the validated FFmpeg build.
 //!
 //! A codec is offered only when the actual binary can encode it AND this
 //! build can mux it into the selected container. A hardware encoder is only
-//! called "verified" after a tiny real encode succeeds — being listed by
+//! called "verified" after a tiny real encode succeeds - being listed by
 //! `-encoders` is not evidence the hardware exists.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use crate::profiles::{audio_allowed_in, audio_encoder_for, container_traits, containers_for};
 use crate::rate_control::{quality_scale, QualityScale};
+mod native;
 
 const CONTAINERS: &[Container] = &[
     Container::Mp4,
@@ -115,6 +116,9 @@ pub struct CapabilitiesSnapshot {
     pub hw: HwCapabilities,
     pub quality_scales: BTreeMap<String, QualityScaleView>,
     pub presets: Vec<String>,
+    /// The unified encoder capability model consumed by UI, preflight and
+    /// backend selection. Kept in the same report so they cannot drift.
+    pub encoders: Vec<ner_encoder::capability::EncoderCapability>,
 }
 
 fn wire_container(c: Container) -> String {
@@ -200,6 +204,7 @@ fn verify_hw_encoder(ffmpeg: &str, encoder: &str) -> bool {
     matches!(status, Ok(s) if s.success())
 }
 
+
 /// Probe the build and build a UI-facing capability snapshot.
 pub fn snapshot() -> anyhow::Result<CapabilitiesSnapshot> {
     let caps = ner_decoder::ffmpeg::capabilities()?;
@@ -230,7 +235,10 @@ pub fn snapshot() -> anyhow::Result<CapabilitiesSnapshot> {
             "broadcast".into(),
             "archive".into(),
         ],
+        encoders: Vec::new(),
     };
+
+    native::register_backends(&mut out);
 
     for codec in CODECS {
         if let Some(encoder) = crate::profiles::resolve_encoder(*codec) {
@@ -302,28 +310,4 @@ fn containers_for_codes(container: Container) -> Vec<VideoCodec> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn snapshot_uses_the_real_pinned_build() {
-        let s = snapshot().expect("the pinned ffmpeg build must probe");
-        assert!(!s.ffmpeg_version.is_empty(), "version must be real");
-        assert!(s.containers.iter().any(|c| c == "mp4"), "mp4 muxer missing: {s:?}");
-        assert_eq!(s.video_encoders.get("h264").map(String::as_str), Some("libx264"));
-        assert!(s.audio_encoders.get("aac").is_some(), "aac encoder missing");
-        assert!(s.quality_scales.contains_key("h264"));
-        // An encoder present in -encoders but not trial-verified must never be
-        // advertised as verified hardware.
-        for hw in &s.hw.verified {
-            assert!(s.video_encoders.values().any(|e| e == hw.rsplit(':').next().unwrap_or(hw)));
-        }
-    }
-
-    #[test]
-    fn wire_names_match_the_protocol_enums() {
-        assert_eq!(wire_codec(VideoCodec::Prores4444Xq), "prores4444_xq");
-        assert_eq!(wire_container(Container::MpegTs), "mpegts");
-        assert_eq!(wire_audio(AudioCodec::None), "none");
-    }
-}
+mod tests;

@@ -47,7 +47,7 @@ No ASR engine was replaced. whisper.cpp remains the only backend.
 | `cargo check ... --examples` | exit 0 |
 | `pnpm --dir apps/editor-ui typecheck` | clean, exit 0 |
 | Caption + clipping contract tests | **11 passed, 0 failed** (added "timing provenance crosses the native bridge") |
-| `node verify/bridge-wiring-gate.mjs` | At the time of the original Phase 2 run: **FAIL — 374 problems** caused by an external concurrent edit to `app.rs` (conditional-compilation attributes inside `generate_handler!`). After the workspace recovery documented in `10_WORKSPACE_RECOVERY_AND_PHASE3_AUDIT.md`, the fresh run is **FAIL — 57 pre-existing problems, none caption/clipping-related**. |
+| `node verify/bridge-wiring-gate.mjs` | At the time of the original Phase 2 run: **FAIL — 374 problems**. The regression is external to Phase 2: `apps/desktop/src-tauri/src/app.rs` was modified by another process at 16:04 (after Phase 1 verification at 56 problems) and now places `#[cfg(not(test))]` attributes between entries in `generate_handler!`, which the unchanged gate parser cannot read. The Phase 2 edits never touched `app.rs`; the shell compiles and the contract tests pass. After the workspace recovery documented in `10_WORKSPACE_RECOVERY_AND_PHASE3_AUDIT.md`, a fresh run is **FAIL — 57 pre-existing problems, none caption/clipping-related**. |
 
 Line limits: `types.rs` was split into `types.rs` (266) + `word.rs` (90); all new files are under 320 lines.
 

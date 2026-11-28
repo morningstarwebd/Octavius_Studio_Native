@@ -162,4 +162,55 @@ mod tests {
         assert_eq!(sample_track(&track, 0.0, 499.0), 5.0);
         assert_eq!(sample_track(&track, 0.0, 1000.0), 15.0);
     }
+
+    #[test]
+    fn phase0_production_sampler_uses_right_key_in_handle() {
+        let track = vec![
+            CurveKeyframe {
+                time: 0.0,
+                value: 0.0,
+                interpolation: "bezier".into(),
+                out_handle: Some([0.42, 0.0]),
+                ..Default::default()
+            },
+            CurveKeyframe {
+                time: 1000.0,
+                value: 100.0,
+                interpolation: "linear".into(),
+                in_handle: Some([0.1, 0.1]),
+                ..Default::default()
+            },
+        ];
+        let got = sample_track(&track, 0.0, 500.0);
+        let expected = 100.0 * crate::curves::solve_cubic_bezier(0.42, 0.0, 0.1, 0.1, 0.5);
+        let wrong_owner = 100.0 * crate::curves::solve_cubic_bezier(0.42, 0.0, 0.58, 1.0, 0.5);
+        assert!((got - expected).abs() < 1e-9, "got {got}");
+        assert!(
+            (got - wrong_owner).abs() > 1e-6,
+            "got {got} unexpectedly matches a default/left-owner handle"
+        );
+    }
+
+    #[test]
+    fn phase0_unknown_interpolation_currently_falls_back_to_linear() {
+        let track = vec![
+            CurveKeyframe {
+                time: 0.0,
+                value: 0.0,
+                interpolation: "not-a-mode".into(),
+                ..Default::default()
+            },
+            CurveKeyframe {
+                time: 1000.0,
+                value: 100.0,
+                interpolation: "linear".into(),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            segment_progress(&track[0], &track[1], 0.5),
+            0.5,
+            "live sampler silently degrades an unknown mode to linear"
+        );
+    }
 }

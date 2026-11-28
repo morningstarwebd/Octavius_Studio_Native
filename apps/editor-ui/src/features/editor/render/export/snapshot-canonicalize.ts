@@ -20,7 +20,67 @@
 import { ADJUSTMENT_DEFS, findOwnedAdjustment } from "../../engine/adjustment-effects";
 import type { KeyframeTrack } from "../../engine/engine-core";
 import { KEYFRAME_PROPERTY_ALIASES, EFFECT_PARAM_KEY_PREFIX, MASK_TRACK_KEY_PREFIX } from "./types";
-import type { ExportClip, ExportKeyframeTrack, ExportKeyframe } from "./types";
+import type {
+  ExportClip,
+  ExportKeyframeTrack,
+  ExportKeyframe,
+  ExportTypedKeyValue,
+} from "./types";
+
+// ─── Additive typed keyframe payload (ADR D-003) ─────────────────────────────
+
+/** Mirrors Rust `is_decimal_number_string`: plain decimal, no hex/NaN/infinity. */
+const DECIMAL_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+function hexToRgba(value: string): [number, number, number, number] | null {
+  const raw = value.startsWith("#") ? value.slice(1) : value;
+  const chars = raw.length === 3 ? raw.split("").flatMap((c) => [c, c]) : raw.split("");
+  if (chars.length !== 6 || !chars.every((c) => /^[0-9a-f]$/i.test(c))) return null;
+  const byte = (i: number) => parseInt(chars[i] + chars[i + 1], 16) / 255;
+  return [byte(0), byte(2), byte(4), 1];
+}
+
+/**
+ * Build the additive typed payload with the same shape as Rust
+ * `TypedKeyValue`. Unsupported shapes are returned as `unknown` with the
+ * original value preserved — never coerced to zero or an empty object.
+ */
+function toTypedKeyValue(
+  value: unknown,
+  valueTypeName: string | undefined,
+  scale: number,
+): ExportTypedKeyValue {
+  if (typeof value === "boolean") return { type: "bool", data: value };
+  if (typeof value === "number") {
+    return { type: "number", data: scale === 1 ? value : value * scale };
+  }
+  if (typeof value === "string") {
+    const color = hexToRgba(value);
+    if (color && (valueTypeName === "color" || value.startsWith("#"))) {
+      return { type: "color", data: color };
+    }
+    if (valueTypeName === "boolean") return { type: "bool", data: value === "true" };
+    // ADR D-003 / A-08: same plain-decimal grammar as Rust
+    // `is_decimal_number_string` — no whitespace, hex, NaN or infinity.
+    if (DECIMAL_NUMBER.test(value)) {
+      const n = Number(value);
+      if (Number.isFinite(n)) return { type: "number", data: scale === 1 ? n : n * scale };
+    }
+    return { type: "text", data: value };
+  }
+  if (
+    Array.isArray(value) &&
+    value.length >= 2 &&
+    value.every((v) => typeof v === "number")
+  ) {
+    if (value.length === 2) return { type: "vec2", data: [value[0], value[1]] };
+    if (value.length === 3) return { type: "vec3", data: [value[0], value[1], value[2]] };
+    if (value.length === 4) {
+      return { type: "color", data: [value[0], value[1], value[2], value[3]] };
+    }
+  }
+  return { type: "unknown", data: value };
+}
 
 // ─── Canonical keyframe canonicalization ─────────────────────────────────────
 
@@ -108,6 +168,9 @@ export function canonicalizeClipKeyframes(
         time: k.time,
         value: scale === 1 ? k.value : toNumber(k.value) * scale,
         interpolation: (k.outgoingInterpolation ?? k.interpolation) as unknown as ExportKeyframe["interpolation"],
+        // Additive typed payload: authoritative over `value` for readers that
+        // understand it; `value` above stays the legacy scalar projection.
+        typedValue: toTypedKeyValue(k.value, track.valueTypeName, scale),
         // Bezier handles, per-segment interpolation, and preset refs are
         // preserved end-to-end (never silently discard handles/presets).
         ...(k.handles ? { handles: k.handles } : {}),

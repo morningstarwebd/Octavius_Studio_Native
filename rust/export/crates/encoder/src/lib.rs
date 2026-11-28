@@ -1,3 +1,14 @@
+//! Video encoding primitives for the native export runtime.
+//!
+//! [`backend`] is the backend-neutral encoder seam; [`capability`] is the one
+//! capability model shared by UI, preflight and selection; [`convert`] makes
+//! the RGBA→YUV stage explicit and measurable. The legacy
+//! [`VideoEncoder`](struct.VideoEncoder.html) below is deliberately unchanged.
+
+pub mod backend;
+pub mod capability;
+pub mod convert;
+
 use anyhow::Result;
 use tracing::debug;
 

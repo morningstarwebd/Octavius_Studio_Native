@@ -1,0 +1,8 @@
+[package]
+name = "ner-bitstream"
+description = "Clean-room bit-level reader/writer and RBSP/NAL helpers for H.264/HEVC-style bitstreams"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

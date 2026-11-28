@@ -1066,3 +1066,217 @@ fn golden_lumetri_phase_b_cpu_gpu_parity() {
     assert!(mean <= 1.0, "mean diff {:.3} > 1 LSB", mean);
     assert!(max_diff <= 7, "max diff {} > 7 LSB", max_diff);
 }
+
+fn assert_curve_parity(label: &str, rgb_curves: serde_json::Value) {
+    // Phase 4 gate: the adopted monotone-cubic curve must render the same on
+    // both backends. The CPU samples a 1,024-entry LUT; the GPU evaluates the
+    // same Fritsch–Carlson cubic analytically, so agreement is asserted with
+    // the existing 1 LSB mean / 7 LSB max tolerance rather than bit equality.
+    let mut snapshot = snapshot_lumetri_phase_b();
+    snapshot.clips[0].applied_effects[0].params = serde_json::from_value(serde_json::json!({
+        "curves": { "rgbCurves": rgb_curves }
+    }))
+    .unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let cpu = rt.block_on(render_frame(&snapshot, Backend::Cpu, 0, 128, 128));
+    let gpu = rt.block_on(render_frame(&snapshot, Backend::Gpu, 0, 128, 128));
+
+    let mut sum = 0.0f64;
+    let mut max_diff = 0i32;
+    let mut worst = 0usize;
+    let mut worst_c = 0usize;
+    let count = cpu.len() / 4;
+    for i in 0..count {
+        for c in 0..3 {
+            let d = (cpu[i * 4 + c] as i32 - gpu[i * 4 + c] as i32).abs();
+            sum += d as f64;
+            if d > max_diff {
+                max_diff = d;
+                worst = i;
+                worst_c = c;
+            }
+        }
+    }
+    let mean = sum / (count as f64 * 3.0);
+    println!(
+        "[GOLDEN] rgb-curve parity [{label}]: mean={:.3} max={} worst_cpu={} worst_gpu={} at ({},{}) ch{}",
+        mean, max_diff, cpu[worst * 4 + worst_c], gpu[worst * 4 + worst_c],
+        worst % 128, worst / 128, worst_c
+    );
+    assert!(mean <= 1.0, "{label}: mean curve diff {:.3} > 1 LSB", mean);
+    assert!(max_diff <= 7, "{label}: max curve diff {} > 7 LSB", max_diff);
+}
+
+#[test]
+#[test]
+fn golden_lumetri_rgb_curve_cpu_gpu_parity() {
+    // Interior control points: the golden frame's value (128/255) sits between
+    // them, so this samples the cubic rather than a control node.
+    assert_curve_parity(
+        "interior",
+        serde_json::json!({
+            "master": { "points": [ { "x": 64, "y": 40 }, { "x": 192, "y": 220 } ] }
+        }),
+    );
+    // Endpoint points plus an interior point: both canonicalizations must drop
+    // the endpoint duplicates rather than creating a zero-width segment.
+    assert_curve_parity(
+        "endpoints",
+        serde_json::json!({
+            "master": { "points": [
+                { "x": 0, "y": 0 }, { "x": 64, "y": 40 }, { "x": 255, "y": 255 }
+            ] }
+        }),
+    );
+    // Duplicate X: the flattener sorts, CPU dedups and WGSL's epsilon filter
+    // skips the duplicate; tangents must still agree.
+    assert_curve_parity(
+        "duplicate-x",
+        serde_json::json!({
+            "master": { "points": [
+                { "x": 64, "y": 40 }, { "x": 64, "y": 200 }, { "x": 192, "y": 220 }
+            ] }
+        }),
+    );
+    // Degenerate: only endpoint points, so every supplied point is rejected
+    // and both paths fall back to the identity curve.
+    assert_curve_parity(
+        "all-filtered",
+        serde_json::json!({
+            "master": { "points": [ { "x": 0, "y": 0 }, { "x": 255, "y": 255 } ] }
+        }),
+    );
+    // Per-channel curve, not just master.
+    assert_curve_parity(
+        "per-channel",
+        serde_json::json!({
+            "master": { "points": [ { "x": 64, "y": 40 }, { "x": 192, "y": 220 } ] },
+            "red": { "points": [ { "x": 80, "y": 200 }, { "x": 200, "y": 60 } ] }
+        }),
+    );
+    // More than 8 points: the flattener caps at 8 on both paths.
+    let many_points: Vec<serde_json::Value> = [10, 30, 50, 70, 90, 110, 130, 150, 170, 190, 210, 230]
+        .into_iter()
+        .enumerate()
+        .map(|(i, x)| serde_json::json!({ "x": x, "y": if i % 2 == 0 { x + 20 } else { x - 20 } }))
+        .collect();
+    assert_curve_parity(
+        "over-eight",
+        serde_json::json!({
+            "master": { "points": many_points }
+        }),
+    );
+    // Empty curve: count 0 must be identity on both paths.
+    assert_curve_parity(
+        "empty",
+        serde_json::json!({ "master": { "points": [] } }),
+    );
+}
+
+/// Snapshot with an Octavius-owned Creative Look. Starts from the full
+/// Phase B snapshot so the look is exercised AFTER curves and wheels, at the
+/// approved pipeline position.
+fn snapshot_creative_look(look: &str, intensity: f32, enabled: bool, color: &str) -> ExportSnapshot {
+    let mut snapshot = snapshot_lumetri_phase_b();
+    snapshot.clips[0].details.insert(
+        "color".into(),
+        serde_json::Value::String(color.to_string()),
+    );
+    // Minimal effect stack: one curve plus the Creative Look. The existing
+    // full-Phase-B gate uses an equally minimal snapshot because its sharpest
+    // stages are resolution/quantization sensitive; this gate measures the
+    // look itself, not an unrelated stacked effect.
+    snapshot.clips[0].applied_effects[0].params = serde_json::from_value(serde_json::json!({
+        "curves": {
+            "rgbCurves": {
+                "master": { "points": [ { "x": 0, "y": 0 }, { "x": 128, "y": 150 }, { "x": 255, "y": 255 } ] }
+            }
+        },
+        "creative": {
+            "enabled": enabled,
+            "look": look,
+            "intensity": intensity
+        }
+    }))
+    .unwrap();
+    snapshot
+}
+
+fn assert_look_parity(label: &str, look: &str, intensity: f32, color: &str) {
+    // 128x128 matches the existing full-Lumetri parity gate. The Phase B
+    // snapshot still contains the 2-texel sharpen stage, which is resolution
+    // sensitive; using the same size keeps the comparison meaningful.
+    let size = 128u32;
+    let snapshot = snapshot_creative_look(look, intensity, true, color);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let cpu = rt.block_on(render_frame(&snapshot, Backend::Cpu, 0, size, size));
+    let gpu = rt.block_on(render_frame(&snapshot, Backend::Gpu, 0, size, size));
+    let mut sum = 0.0f64;
+    let mut max_diff = 0i32;
+    for i in 0..cpu.len() / 4 {
+        for c in 0..3 {
+            let d = (cpu[i * 4 + c] as i32 - gpu[i * 4 + c] as i32).abs();
+            sum += d as f64;
+            max_diff = max_diff.max(d);
+        }
+    }
+    let mean = sum / ((cpu.len() / 4) as f64 * 3.0);
+    let mut worst = 0usize;
+    let mut worst_c = 0usize;
+    for i in 0..cpu.len() / 4 {
+        for c in 0..3 {
+            if (cpu[i * 4 + c] as i32 - gpu[i * 4 + c] as i32).abs() == max_diff {
+                worst = i;
+                worst_c = c;
+            }
+        }
+    }
+    println!(
+        "[GOLDEN] look [{label}]: mean={:.3} max={} cpu={} gpu={} at ({},{}) ch{}",
+        mean, max_diff, cpu[worst * 4 + worst_c], gpu[worst * 4 + worst_c],
+        worst % 128, worst / 128, worst_c
+    );
+    // Same policy as the curve gate: f32 math vs texture quantization only.
+    assert!(mean <= 1.0, "{label}: mean look diff {:.3} > 1 LSB", mean);
+    assert!(max_diff <= 7, "{label}: max look diff {} > 7 LSB", max_diff);
+}
+
+#[test]
+fn golden_creative_look_cpu_gpu_parity() {
+    assert_look_parity("none@100", "none", 100.0, "#808080");
+    let looks = ["cinematic", "vintage", "vibrant", "muted", "high-contrast"];
+    // Intensity contract on a neutral sample.
+    for look in looks {
+        for intensity in [0.0, 25.0, 50.0, 75.0, 100.0] {
+            assert_look_parity(
+                &format!("{look}@{intensity:.0}"),
+                look,
+                intensity,
+                "#808080",
+            );
+        }
+    }
+    // Required sample classes at full strength.
+    let samples = [
+        ("saturated", "#ff0000"),
+        ("shadow", "#1a1a1a"),
+        ("midtone", "#666666"),
+        ("highlight", "#e6e6e6"),
+        ("skin", "#c68642"),
+    ];
+    for look in looks {
+        for (name, color) in samples {
+            assert_look_parity(&format!("{look}/{name}"), look, 100.0, color);
+        }
+    }
+
+    // Disabled look must be byte-identical to no look on both backends.
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let disabled = snapshot_creative_look("cinematic", 100.0, false, "#808080");
+    let none = snapshot_creative_look("none", 100.0, true, "#808080");
+    for backend in [Backend::Cpu, Backend::Gpu] {
+        let a = rt.block_on(render_frame(&disabled, backend, 0, 128, 128));
+        let b = rt.block_on(render_frame(&none, backend, 0, 128, 128));
+        assert_eq!(a, b, "disabled creative look must be identity on {backend:?}");
+    }
+}

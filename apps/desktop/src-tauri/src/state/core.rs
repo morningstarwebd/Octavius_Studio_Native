@@ -31,6 +31,9 @@ pub const PREROLL_MAX_WAIT: std::time::Duration = std::time::Duration::from_mill
 /// history is created, reopened or recorded. The UI bridge mirrors this switch
 /// so VCS calls become silent no-ops instead of surfacing errors.
 /// Set to `true` to restore normal VCS behavior.
+#[cfg(all(test, feature = "vcs-test"))]
+pub const VCS_ENABLED: bool = true;
+#[cfg(not(all(test, feature = "vcs-test")))]
 pub const VCS_ENABLED: bool = false;
 
 /// The one authoritative native project lives here.
@@ -295,6 +298,9 @@ pub browser: Mutex<browser::runtime::BrowserRuntimeManager>,
     pub playback_preroll: Mutex<Option<PlaybackPreroll>>,
     /// Active file path for the authoritative project on disk.
     pub current_project_path: Mutex<Option<PathBuf>>,
+    /// P0-7: single-use capabilities issued by native project dialogs. The
+    /// renderer presents a token; it never supplies a save/load path.
+    pub project_io_caps: Mutex<crate::state::ProjectIoCapabilities>,
     /// Native Version Control System (VCS) engine instance.
     pub vcs_engine: Mutex<Option<octavius_vcs::VcsEngine>>,
     /// Revision number when the project was last permanently saved.
@@ -430,6 +436,7 @@ impl AppState {
             preview_render: preview_render::PreviewRenderHolder::new(),
             historical_preview: Mutex::new(None),
             current_project_path: Mutex::new(None),
+            project_io_caps: Mutex::new(crate::state::ProjectIoCapabilities::new()),
             vcs_engine: Mutex::new(None),
             saved_revision: AtomicU64::new(0),
             last_recovery_save: Mutex::new(None),

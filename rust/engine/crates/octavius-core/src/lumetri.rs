@@ -364,11 +364,17 @@ mod tests {
         assert_eq!(LUMETRI_MODULE_COUNT, 7);
         assert_eq!(
             LUMETRI_INPUT_LUT_OPTIONS_JSON.matches("\"value\"").count(),
-            12
+            LUMETRI_INPUT_LUT_OPTION_COUNT
         );
-        assert_eq!(LUMETRI_CREATIVE_LOOK_OPTION_COUNT, 11);
+        assert_eq!(
+            LUMETRI_CREATIVE_LOOK_OPTIONS_JSON.matches("\"value\"").count(),
+            LUMETRI_CREATIVE_LOOK_OPTION_COUNT
+        );
         assert_eq!(LUMETRI_COLOR_SPACE_OPTION_COUNT, 5);
-        assert_eq!(LUMETRI_CLAMP_COUNT, 38);
+        // The generated count must agree with the generated clamp data. A
+        // literal here silently went stale when the bounds moved to
+        // validation-helpers.ts, so derive it from the data instead.
+        assert_eq!(LUMETRI_CLAMP_COUNT, parse_array(LUMETRI_CLAMPS_JSON).len());
     }
 
     #[test]

@@ -315,6 +315,122 @@ impl Mp4Muxer {
         }
     }
 
+    /// Mux packets produced by a native encoder without re-encoding video.
+    ///
+    /// This is the first integration rung: FFmpeg remains the muxer and the
+    /// validation oracle, but it no longer performs the video encode. Keeping
+    /// the two stages separate means an encoder defect cannot be confused with
+    /// a container defect.
+    pub fn mux_preencoded(
+        &self,
+        packets: &[ner_encoder::backend::EncodedPacket],
+        audio_samples: Option<&[f32]>,
+        audio_sample_rate: u32,
+        audio_channels: u16,
+        output_path: &str,
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<()> {
+        use ner_encoder::backend::PacketFormat;
+        use std::io::Write as _;
+
+        anyhow::ensure!(
+            matches!(self.profile.container, Container::Mp4 | Container::Mov),
+            "the pre-encoded path currently supports MP4/MOV only"
+        );
+        anyhow::ensure!(!packets.is_empty(), "native encoder produced no packets");
+        if let Some(c) = cancellation {
+            if c.is_cancelled() {
+                anyhow::bail!("Export cancelled");
+            }
+        }
+        let output = Path::new(output_path);
+        if let Some(parent) = output.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let tmp_path = output.with_extension(format!("{}.tmp", self.profile.extension()));
+        let elementary = output.with_extension("native.h264");
+        let mut file = fs::File::create(&elementary)?;
+        for packet in packets {
+            match packet.format {
+                PacketFormat::AnnexB | PacketFormat::RawRgba => {
+                    file.write_all(&packet.data)?;
+                }
+                PacketFormat::LengthPrefixed => {
+                    let mut rest = packet.data.as_slice();
+                    while rest.len() >= 4 {
+                        let len = u32::from_be_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
+                        rest = &rest[4..];
+                        let take = len.min(rest.len());
+                        if take == 0 {
+                            break;
+                        }
+                        file.write_all(&[0, 0, 0, 1])?;
+                        file.write_all(&rest[..take])?;
+                        rest = &rest[take..];
+                    }
+                }
+            }
+        }
+        drop(file);
+
+        let audio_file = if let Some(samples) = audio_samples {
+            if samples.is_empty() {
+                None
+            } else {
+                let wav_path = output.with_extension("native.wav");
+                write_wav(&wav_path, samples, audio_sample_rate, audio_channels)?;
+                Some(wav_path)
+            }
+        } else {
+            None
+        };
+
+        let ffmpeg_path = find_ffmpeg().context("ffmpeg not found for native muxing")?;
+        let mut cmd = Command::new(&ffmpeg_path);
+        cmd.arg("-y")
+            .arg("-f")
+            .arg("h264")
+            .arg("-framerate")
+            .arg(self.fps.to_string())
+            .arg("-i")
+            .arg(&elementary);
+        if let Some(wav) = &audio_file {
+            cmd.arg("-i").arg(wav);
+        }
+        cmd.arg("-c:v").arg("copy");
+        if let Some(encoder) = self.profile.audio_encoder() {
+            cmd.arg("-c:a").arg(encoder);
+            if let Some(rate) = self.profile.audio_bitrate() {
+                cmd.arg("-b:a").arg(rate);
+            }
+            cmd.arg("-ar").arg(audio_sample_rate.to_string());
+            cmd.arg("-ac").arg(audio_channels.to_string());
+        } else {
+            cmd.arg("-an");
+        }
+        if matches!(self.profile.container, Container::Mp4 | Container::Mov) {
+            cmd.arg("-movflags").arg("+faststart");
+        }
+        if let Some(format) = self.profile.ffmpeg_format() {
+            cmd.arg("-f").arg(format);
+        }
+        cmd.arg(&tmp_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        let result = cmd.output().context("spawn ffmpeg native mux")?;
+        let _ = fs::remove_file(&elementary);
+        cleanup_temp(&audio_file);
+        anyhow::ensure!(
+            result.status.success(),
+            "ffmpeg native mux failed: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        fs::rename(&tmp_path, output).context("Failed to promote native mux output")?;
+        info!("Native-encoded video muxed: {}", output.display());
+        Ok(())
+    }
+
     /// Write a run of numbered picture files — no audio, no container, no rename.
     ///
     /// The output pattern must contain a printf-style frame index (`%06d`),

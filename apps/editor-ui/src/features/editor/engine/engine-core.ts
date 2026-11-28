@@ -54,6 +54,7 @@ export type EditorCommand =
         trim?: { from?: number; to?: number };
         name?: string;
         appliedEffects?: AppliedEffect[];
+        keyframeIds?: string[];
       };
     }
 
@@ -171,7 +172,7 @@ export type EditorCommand =
       exporting?: boolean;
       exportType?: "json" | "mp4";
       exportProgress?: number;
-      exportOutput?: { url: string; type: string; path?: string } | null;
+      exportOutput?: { url: string; type: string; path?: string; jobId?: string } | null;
       displayProgressModal?: boolean;
       exportStage?: string;
       exportDetail?: string;
@@ -230,7 +231,7 @@ export type EditorCommand =
   | { type: "INVALIDATE_SEGMENT_CACHE"; payload: { clipIds: string[] } }
 
   // ── Preview Guide Overlays (UI-only, never in export) ──────────────────
-  | { type: "SET_GUIDES"; payload: { visible?: boolean; composition?: Partial<PreviewGuideState["composition"]>; aspectRatio?: Partial<PreviewGuideState["aspectRatio"]>; safeZone?: { enabled?: boolean; presetId?: string | null; visibleKinds?: Partial<Record<import("../scene/guides/types").SafeZoneKind, boolean>>; opacity?: number }; customOverlay?: Partial<PreviewGuideState["customOverlay"]> } }
+  | { type: "SET_GUIDES"; payload: { visible?: boolean; snapToGuides?: boolean; composition?: Partial<PreviewGuideState["composition"]>; aspectRatio?: Partial<PreviewGuideState["aspectRatio"]>; safeZone?: { enabled?: boolean; presetId?: string | null; visibleKinds?: Partial<Record<import("../scene/guides/types").SafeZoneKind, boolean>>; opacity?: number }; customOverlay?: Partial<PreviewGuideState["customOverlay"]> } }
 
   // ── Ripple Delete (canonical timeline primitive) ───────────────────────
   | { type: "RIPPLE_DELETE"; payload: { regions: { from: number; to: number }[]; scope: { mode: "all-unlocked" } | { mode: "selected-tracks"; trackIds: string[] }; preserveLinkedSync?: boolean } }

@@ -1,15 +1,15 @@
 {
   "step_id": "FULL-CATALOG-FRAME-VERIFY",
-  "utc": "2026-11-26T15:01:27.796Z",
-  "file": "exports/full_catalog_export.mp4",
+  "utc": "2026-11-26T20:15:18.449Z",
+  "file": "exports/gpu_full_export_v3.mp4",
   "featureCount": 640,
-  "elapsedMs": 151234,
+  "elapsedMs": 177058,
   "summary": {
     "effect": {
       "count": 128,
-      "distinctFrameHashes": 128,
-      "minYavg": 1.01845,
-      "maxYavg": 250.256,
+      "distinctFrameHashes": 127,
+      "minYavg": 1.81355,
+      "maxYavg": 180.575,
       "blackFrames": 0
     },
     "mask": {
@@ -29,15 +29,15 @@
     "text": {
       "count": 17,
       "distinctFrameHashes": 17,
-      "minYavg": 1.63406,
-      "maxYavg": 1.76334,
+      "minYavg": 1.8553,
+      "maxYavg": 2.00592,
       "blackFrames": 0
     },
     "subtitle": {
       "count": 455,
       "distinctFrameHashes": 455,
-      "minYavg": 1.05816,
-      "maxYavg": 1.15164,
+      "minYavg": 1.23603,
+      "maxYavg": 1.37181,
       "blackFrames": 0
     },
     "audio": {
@@ -53,280 +53,280 @@
       "t": 0.1,
       "feature": "effect:blur",
       "clip": "mf_1",
-      "sha256": "14018AC391F3FD0126E6AF7204F49E8231112F6457053F1AE9FF6A7984DBDF2B",
-      "yavg": 127.573
+      "sha256": "E2A84B12F88C0D0325B074BDD349EB82186F81297B2C5AE34DE76E2BA874923A",
+      "yavg": 127.838
     },
     {
       "t": 0.3,
       "feature": "effect:gaussian-blur",
       "clip": "mf_2",
-      "sha256": "5BF6A163101842D26A0E1E26F1C58087118303999AE5907D8DFC4955C709C887",
-      "yavg": 127.572
+      "sha256": "17E361FEBEE375987939E00A02C9EDB0A71F7BE2E950D4B36C7FBF2A1DCFCA11",
+      "yavg": 127.843
     },
     {
       "t": 0.5,
       "feature": "effect:brightness",
       "clip": "mf_3",
-      "sha256": "A4FC49C0449A055118BF1989E26140EB59148A15866A330A298B4DAF4E7DEA69",
-      "yavg": 131.026
+      "sha256": "52F0D10ABE0034C1E7570824D9171794D1226FB87BC37356B39892E3E4C6F0C6",
+      "yavg": 131.042
     },
     {
       "t": 0.7,
       "feature": "effect:contrast",
       "clip": "mf_4",
-      "sha256": "7E4E8128CE1CCBA35F3418AA75E5ED7EC09393B4C28F220F34AC5C9DCEECC014",
-      "yavg": 128.109
+      "sha256": "B070684EA06A7ECDD6017AFB6BECA3018E77A7D3261DFD88B3060312C846C6BC",
+      "yavg": 128.132
     },
     {
       "t": 0.9,
       "feature": "effect:saturate",
       "clip": "mf_5",
-      "sha256": "1B9EE4A5561F1206C0784492DFC9EDD42391D1F0AE5F1B6324668479769C0FBA",
-      "yavg": 128.224
+      "sha256": "AF5B244B51513CCD4767F9DDDD73BFF5F3E07D8745D4364E5F0B36C30D901B21",
+      "yavg": 128.238
     },
     {
       "t": 1.1,
       "feature": "effect:saturation",
       "clip": "mf_6",
-      "sha256": "11E6820F8B62A74732AEF66537BC4845A6277934522BFA676FD6CC39BE8EB5A6",
-      "yavg": 128.223
+      "sha256": "BECD55D8B1F6E7DCC5B25E00A9D1E140032DC84E484113630744EAC43EB39D72",
+      "yavg": 128.239
     },
     {
       "t": 1.3,
       "feature": "effect:hue-rotate",
       "clip": "mf_7",
-      "sha256": "971E64FC1ABD7C0202D4356182C7A3E7A2ADCFB953D2DB19C0D197EF09E93314",
-      "yavg": 127.845
+      "sha256": "01DD38A58E0EE577E19A0AD06867B31BF636F9BAE279CFD47870EF7A939929DF",
+      "yavg": 180.575
     },
     {
       "t": 1.5,
       "feature": "effect:sepia",
       "clip": "mf_8",
-      "sha256": "50298EB5766E59DF28C4F812D37B4A0A08E6BA534C7FA43904F698F7CC3E8875",
-      "yavg": 152.197
+      "sha256": "179868E442BC3BEE41BE49450D37D9BFB1270B0E6A0C99130968F864E33584E8",
+      "yavg": 152.365
     },
     {
       "t": 1.7,
       "feature": "effect:grayscale",
       "clip": "mf_9",
-      "sha256": "2CA88909F22E517A1F0BDC164230107469A26D0C5BDBCA0CA62D9A3441B31A7D",
-      "yavg": 127.634
+      "sha256": "9E49225812DE636B40F42E0DF80EF9D39A2CF836517579158A62DD92BF7F7254",
+      "yavg": 128.312
     },
     {
       "t": 1.9,
       "feature": "effect:invert",
       "clip": "mf_10",
-      "sha256": "7A5557FAF2204A3726FF1665DD6A23AC4A25DFD80E1DD753C92A8BCE78A8CDE2",
-      "yavg": 127.431
+      "sha256": "632A835E4BAEFB8827D5BD2C885DF67CE154E9D1F39EA0C3FEF88213BE6337F5",
+      "yavg": 127.434
     },
     {
       "t": 2.1,
       "feature": "effect:sharpen",
       "clip": "mf_11",
-      "sha256": "F72377C4C67D861BD496996F28C1838FF7B256B396EDCA88CB8519A5A1E357E5",
-      "yavg": 127.841
+      "sha256": "F072F8D1C6F8D0E6BBC8B69AA0935EED2B92FA0EE8BD538408623E9A3E771A76",
+      "yavg": 127.856
     },
     {
       "t": 2.3,
       "feature": "effect:tint",
       "clip": "mf_12",
-      "sha256": "CBC735C4BB4CF87B0D0A1FB06042BDE0B75D924A4654E701127C7B9F6E7FEB9C",
-      "yavg": 126.961
+      "sha256": "DC9AA4AACED472880F81EE08F25190AC1CB87ABAA2A2420E017374F3D75CD914",
+      "yavg": 127.577
     },
     {
       "t": 2.5,
       "feature": "effect:color-balance",
       "clip": "mf_13",
-      "sha256": "69087A70773D108812F797446E24A485105B24480B39AC1ABAA525E82BF80629",
+      "sha256": "1556B1116E5A2367D0FBDA4C4E2F296F0D382C9FD0511616A6B9D0F067C4A03A",
       "yavg": 127.571
     },
     {
       "t": 2.7,
       "feature": "effect:extract",
       "clip": "mf_14",
-      "sha256": "B2F1B2404976963D04D9095A3D3E71E20595661D5272EA2C5E1B5934C1C7659F",
-      "yavg": 126.961
+      "sha256": "6FF333866B402DA804703AA3E21EC7AB2C3B4B0390397D545413EAE4A688F137",
+      "yavg": 127.574
     },
     {
       "t": 2.9,
       "feature": "effect:lumetri-color",
       "clip": "mf_15",
-      "sha256": "D6519C0238F468E3F0D5CEDEE716A1EDF0AD498D6D11CB75560CC919E59513C8",
-      "yavg": 128.374
+      "sha256": "F87FEA2C5411EDEFB1E11C5E5F22D80BA632558C81A674FFA28986E0022FF8BA",
+      "yavg": 128.373
     },
     {
       "t": 3.1,
       "feature": "effect:asc-cdl",
       "clip": "mf_16",
-      "sha256": "F99859F20BB8B0F115CFA147E782411563A98F91CDB75C074A86AA4317923C0C",
-      "yavg": 128.324
+      "sha256": "6C1F72750F9AE753BE331DCA7708FDB5FDF777E6110E9F8AEF5C5AD6A0CF31D9",
+      "yavg": 128.323
     },
     {
       "t": 3.3,
       "feature": "effect:brightness-contrast",
       "clip": "mf_17",
-      "sha256": "3D35A6268027ED1F67EDBD0A5DEC741BE87C9EAAC1A464186F651D89211124A6",
-      "yavg": 132.192
+      "sha256": "BFB8C763A106A312E4359EC791704F48DAB9B7F91601DC4F20FDDBA9BC76908D",
+      "yavg": 132.198
     },
     {
       "t": 3.5,
       "feature": "effect:levels",
       "clip": "mf_18",
-      "sha256": "3B27BCC0CA2373ABC5F4E4DC4996BC9E39B5724E8CCB080A4702023FE7D07454",
+      "sha256": "0611725AA7268714DD5D40832AA8C8FE687FAC311BC23B70B2F635EA1CCD350A",
       "yavg": 127.571
     },
     {
       "t": 3.7,
       "feature": "effect:procamp",
       "clip": "mf_19",
-      "sha256": "8F0F0E72B504D6A94832A63E3C1B507F5519C15A98CBD7D7AFFAEB00E964E99F",
-      "yavg": 132.153
+      "sha256": "C525C8B05437BDC36E4B98FC5BD47168BEB8D69D2832493E7C160FFB168C9D55",
+      "yavg": 131.964
     },
     {
       "t": 3.9,
       "feature": "effect:posterize",
       "clip": "mf_20",
-      "sha256": "4BFC231A8E68F9D6FAF7FC4C6433C31E1D2124341D2594EA50F12AC4FE2FB01D",
-      "yavg": 128.09
+      "sha256": "1301752FBBD494FEB64E1EAC9FFAADB242B40301F95E203D3B5FBFF6BD6FD92E",
+      "yavg": 128.089
     },
     {
       "t": 4.1,
       "feature": "effect:video-limiter",
       "clip": "mf_21",
-      "sha256": "68485D8F55C96D2928F359DC7B3EBF777DD508850794CF955C6E0FBB55AE1DCB",
+      "sha256": "A3E5931BE0590011561DB40FE5E4F8EA5B8054758DEE06216834C6838C48293A",
       "yavg": 127.571
     },
     {
       "t": 4.3,
       "feature": "effect:lighting-effects",
       "clip": "mf_22",
-      "sha256": "8D45C8B78F79E67173DA1AF15642FE775D13A2572F4E87C829650BB53D62B84B",
-      "yavg": 82.3758
+      "sha256": "E2F320C7F5D67C6388ED1D7A2A9C01552A09D777AC49972E0981159D7A752A1E",
+      "yavg": 82.6715
     },
     {
       "t": 4.5,
       "feature": "effect:glow",
       "clip": "mf_23",
-      "sha256": "2A9CEE606FE1A149D6ED008EE3BD4259AD6E389FF28EC848120D695FC49B94A6",
-      "yavg": 130.634
+      "sha256": "2E3AF91A759C4E04F7100B36D4BD64BE7FF5AA57B4E995AA14B48DDE1BF94AF6",
+      "yavg": 131.743
     },
     {
       "t": 4.7,
       "feature": "effect:camera-blur",
       "clip": "mf_24",
-      "sha256": "B87ED16194DAC9BD776AE22AEB081AD7805DD78FF28003962B43BC926E606BEC",
+      "sha256": "898EB1F67C14952B36E713EBD64F6C3DCCAFE4477E486EA5333AFE77C1C5E043",
       "yavg": 127.571
     },
     {
       "t": 4.9,
       "feature": "effect:directional-blur",
       "clip": "mf_25",
-      "sha256": "9958A44017D811E4BBB8A11BADA2B79CECF18E87B2E8819655EDD345EB3F609E",
-      "yavg": 127.582
+      "sha256": "619539343D03FA0841FCCF27783E7E77AA08123B6EF55466DD0E2879FDDEA721",
+      "yavg": 127.721
     },
     {
       "t": 5.1,
       "feature": "effect:unsharp-mask",
       "clip": "mf_26",
-      "sha256": "CD9D17FBC9A7AAAF913890B7EF858B4E9ED7679FC0599D737BFA015EEBED934C",
-      "yavg": 127.883
+      "sha256": "DDC63CE4C3E269AD5C6D9F757DD48ECC3E02FD3D21C92B755797A98C82814F41",
+      "yavg": 128.257
     },
     {
       "t": 5.3,
       "feature": "effect:reduce-interlace-flicker",
       "clip": "mf_27",
-      "sha256": "2FE80C58D2087A6150CF79E9F6C35E0BA3490CAA2C4BFA11C80BE0CEDE7A04A5",
+      "sha256": "B05604DDBFEFEAC4DC3B7AFA403D06697E828895477808A6A917E3511676D5D2",
       "yavg": 127.571
     },
     {
       "t": 5.5,
       "feature": "effect:bokeh-blur",
       "clip": "mf_28",
-      "sha256": "60E3FB22008577FC2F58EED11274CCCD65FA358C479B2945CB37F2D4E81BB9ED",
-      "yavg": 127.612
+      "sha256": "86AE596DADCFB68B0757F9EAD17B6BB51F7D2F2261FC12D0BE6548C4BE7BA747",
+      "yavg": 127.572
     },
     {
       "t": 5.7,
       "feature": "effect:channel-blur",
       "clip": "mf_29",
-      "sha256": "8D014994BA5A1BB4D16E47B857BE412AC6E33F6D8381298801D2042FA7B79921",
-      "yavg": 104.566
+      "sha256": "9BFF8B95EF73FB60EE85A96C06F9BCCF0B80E85F3C5729C5A70C01EF6959602E",
+      "yavg": 127.571
     },
     {
       "t": 5.9,
       "feature": "effect:compound-blur",
       "clip": "mf_30",
-      "sha256": "526253D83485709E8B04B7CC2CC16E46F7181C298A8140BA1D58A0CC239A8CA2",
-      "yavg": 122.658
+      "sha256": "EE9053765C10BBC54D8D3036CE99E4C7EF74B5E051DBA136F288C04D0686A8AD",
+      "yavg": 127.61
     },
     {
       "t": 6.1,
       "feature": "effect:focus-blur",
       "clip": "mf_31",
-      "sha256": "9A2A1ACDD8B000970ADDE5F460AC59CD311E01E1305D7728219ADE01FCE3F781",
-      "yavg": 127.562
+      "sha256": "9C83A12760284B9659C03A5D6A9BF66076F629F14CE5DB94C63ACE24E735B8E0",
+      "yavg": 127.569
     },
     {
       "t": 6.3,
       "feature": "effect:ultra-key",
       "clip": "mf_32",
-      "sha256": "6E7E9A0A229D088AA859C7D390F56AE2372D1C8843DE46ABEC887AE46F0DBEA6",
-      "yavg": 121.486
+      "sha256": "DA444738635621B3626CE971111DBA25C159194F3D3EF153D7765FEFAF0C6329",
+      "yavg": 127.569
     },
     {
       "t": 6.5,
       "feature": "effect:color-key",
       "clip": "mf_33",
-      "sha256": "2E4DFF08A50712786D328FC1EEF97DF211DBA134DB63CEFAC5204E83449464CF",
-      "yavg": 123.061
+      "sha256": "43FBF309DFB02D0C9BDFFD222242FA9A3F52EE3435DB8AB65B1CEE8043F4C02E",
+      "yavg": 127.528
     },
     {
       "t": 6.7,
       "feature": "effect:luma-key",
       "clip": "mf_34",
-      "sha256": "5C2EA6F0CE8B1B5A2FFFA48EED68A650465E4B8F32F91A883AAC55087A4ABFFC",
+      "sha256": "732D2A055986A8A631970ED74A9FE2DAB55D4C9C787EBD17810688958EBD821A",
       "yavg": 127.571
     },
     {
       "t": 6.9,
       "feature": "effect:black-white",
       "clip": "mf_35",
-      "sha256": "B81F1405550F98110AFB8E29CEEE8A4F07A0689A36DE4B4B186F3E7BC737B530",
-      "yavg": 171.97
+      "sha256": "37916E6CC5401A5BD162E63EB36F31B341002C2D6D5120F9682F3F416F63C043",
+      "yavg": 128.312
     },
     {
       "t": 7.1,
       "feature": "effect:color-pass",
       "clip": "mf_36",
-      "sha256": "21D22ADEE8AB304EE0C987F39520F27DE5051A826C282893ECD73B298E8DC923",
-      "yavg": 163.966
+      "sha256": "F1A716DE18BE278F6A0780D2E2FB8C5032C71D135E4D67421AD60D28DE675E9C",
+      "yavg": 127.571
     },
     {
       "t": 7.3,
       "feature": "effect:gamma-correction",
       "clip": "mf_37",
-      "sha256": "7EF5D9F4BC8DD6771E56B1DFB9EE75AED8E61D54B0827BB637C57E04EAD3F2C0",
-      "yavg": 127.571
+      "sha256": "A6CD93D3FEE6D780FAB225B851F0257633154E7CBC33CF37BBB63A5F4EA39A96",
+      "yavg": 128.074
     },
     {
       "t": 7.5,
       "feature": "effect:channel-mix",
       "clip": "mf_38",
-      "sha256": "5CEC07150E8C57CD1B6B70D14FB0C48CF5B3E3AB81EBE0E899E201092B653AE7",
+      "sha256": "0B0332BB8AD90337F5C3B67341A01C9AFDC2A281FF66E42BD41AA112F8D514B7",
       "yavg": 127.571
     },
     {
       "t": 7.7,
       "feature": "effect:color-replace",
       "clip": "mf_39",
-      "sha256": "6BD306C59DFAF42E914329BDDB6A69E1887258338BDFBF61B5EC601B8C8E782C",
-      "yavg": 120.043
+      "sha256": "21741332A9EE662586DB2288F93EBAF5A1E700B22DB8FFFE9603AA6A606F2BA3",
+      "yavg": 127.567
     },
     {
       "t": 7.9,
       "feature": "effect:alpha-adjust",
       "clip": "mf_40",
-      "sha256": "004317BFA50166D496D06BD358AD35A2D476FCA95CF019623B9DEBDB50C45014",
+      "sha256": "62DB0E0B58FD8E2C5FDEC42114AC2C333D5EF13832D0A2075939B55AA9113FA6",
       "yavg": 127.571
     },
     {
@@ -347,210 +347,210 @@
       "t": 8.5,
       "feature": "effect:logo-cutout",
       "clip": "mf_43",
-      "sha256": "6A39FDC35365FE3F84510983C0F9886AC72BD1127ACDDC8F8954DA62EA892388",
-      "yavg": 125.493
+      "sha256": "36727BE0CEEEC331058DCB5C474005D0381B5F70E5E066E962863FBB81CFD0F2",
+      "yavg": 127.571
     },
     {
       "t": 8.7,
       "feature": "effect:vignette",
       "clip": "mf_44",
-      "sha256": "A5637E08931AA4E13348A112A86CCF1371222310BA2B34992D67343066F40493",
-      "yavg": 202.462
+      "sha256": "A263A628FC9BB18086D1398F0FFBEE049EE8E0674043873C4310C9CAA07E9802",
+      "yavg": 127.571
     },
     {
       "t": 8.9,
       "feature": "effect:cineon-converter",
       "clip": "mf_45",
-      "sha256": "466A8907D95C6178C865C86D90A96FAF5CB57D661B4205B9434F29AB0117706A",
-      "yavg": 128.26
+      "sha256": "A1D46CA3FB2489A11CECA4A7F709EFD51B1C502A429C8EF4BA0504BA613C4CE4",
+      "yavg": 127.571
     },
     {
       "t": 9.1,
       "feature": "effect:noise",
       "clip": "mf_46",
-      "sha256": "0B7FCE14B67D4545699393522ED463F15208A3CF0C0284E4EA73EE83F5C4E74B",
-      "yavg": 127.654
+      "sha256": "6133288BA6FA565B54ED4338CCCBAA6B2C55B181B9B7178BFF18BE3525498B63",
+      "yavg": 127.729
     },
     {
       "t": 9.3,
       "feature": "effect:rounded-crop",
       "clip": "mf_47",
-      "sha256": "54DB7E18FB30728D337FC804451A1C69CEA2F753C48F5978E7C30B6173801BA4",
-      "yavg": 127.552
+      "sha256": "A1F22BA36294B5BECC61FF34CA30CD560728238F7EAABE506AC3B36C46800039",
+      "yavg": 127.568
     },
     {
       "t": 9.5,
       "feature": "effect:clone",
       "clip": "mf_48",
-      "sha256": "C0DECB928F6F1BB42BAB82EB3846BC15697C5D2344E6F16BAABD59AD10F1BAC0",
-      "yavg": 63.8151
+      "sha256": "7EA5ED0AC48251686F056B35A5B0C9F720C7E7517CACA9F861853F19F5C0E457",
+      "yavg": 127.026
     },
     {
       "t": 9.7,
       "feature": "effect:auto-align",
       "clip": "mf_49",
-      "sha256": "9B9077CFB3E3267BA5D7E67D4A9F5D8B4FB2B4B61830FC6ACE62B555DF2C305D",
-      "yavg": 127.569
+      "sha256": "769B67B87D058BF6161067D2E9B1140F4DE1F870A59D796385FECD942A7703A8",
+      "yavg": 127.571
     },
     {
       "t": 9.9,
       "feature": "effect:grid",
       "clip": "mf_50",
-      "sha256": "9B6C3D427CA4921B5BD6D114E7CCC930F526ABAA635738B61860D615413F52ED",
-      "yavg": 137.767
+      "sha256": "347546E06A4B6FB2BA146A7A94C098DB95B87B0456A2B67AB6165917116C3501",
+      "yavg": 127.571
     },
     {
       "t": 10.1,
       "feature": "effect:circle",
       "clip": "mf_51",
-      "sha256": "64C78C92D55FAD05D5A6CBC57BDFA4BBC336570A5EC3C4A3CE7D111021D5AE3A",
-      "yavg": 127.636
+      "sha256": "31026D1A311B049CD0FE912D2B8FD01A058E266D45EF7498BB2D534DABE098D8",
+      "yavg": 127.571
     },
     {
       "t": 10.3,
       "feature": "effect:replicate",
       "clip": "mf_52",
-      "sha256": "6B949CF8A4B2EFC430ACEC11E98AE39BAA0A264FA5FE1734B62F5502D58617BE",
-      "yavg": 127.597
+      "sha256": "ECF2832A3D23DD21B637F8FE68A3B30AACCD7F5304E1F7229F6C08FAB3606E2C",
+      "yavg": 127.571
     },
     {
       "t": 10.5,
       "feature": "effect:median",
       "clip": "mf_53",
-      "sha256": "E993E02C0380A981A7D6F36AD1C2C7C9721FB5A0118A3FC4C984B8DB90807239",
-      "yavg": 127.34
+      "sha256": "B1FEB0485242CEAF4583C5CE575A9DD33F5430F58478651DE165652CD8A920CA",
+      "yavg": 127.571
     },
     {
       "t": 10.7,
       "feature": "effect:ramp",
       "clip": "mf_54",
-      "sha256": "D9F4B8F55CE132B931506FEFC6FD21C1207EA2E38C597A870D4AC253E4D55371",
-      "yavg": 215.425
+      "sha256": "A9ADF69C8685A8947D8B7879D9E708A37F2E364E2ED19B9B81D28A8115A3B0C3",
+      "yavg": 127.571
     },
     {
       "t": 10.9,
       "feature": "effect:crop",
       "clip": "mf_55",
-      "sha256": "DCCCC7F21138627906C27624FA15DFA4310B94EB54F32F5E352D6D9ECE1BD41B",
-      "yavg": 127.569
+      "sha256": "1951E03967B353DFEC457379756450C6DD1D3A2F3D575364F642E91B3C021A6B",
+      "yavg": 127.571
     },
     {
       "t": 11.1,
       "feature": "effect:edge-feather",
       "clip": "mf_56",
-      "sha256": "6AE6699D41083000425752F07AB1270FCA0EBCE9D94FBED2C708B994F9CEFCD5",
-      "yavg": 30.0808
+      "sha256": "C6620602F46E376530B76B391A9986FFE2B1E7E6C47789A29387B39267665E64",
+      "yavg": 102.417
     },
     {
       "t": 11.3,
       "feature": "effect:leave-color",
       "clip": "mf_57",
-      "sha256": "4DAD51F42D73ED3B0C257A9AEFC29F670A479288C7B2030EE405B1299F3A4556",
-      "yavg": 164.335
+      "sha256": "6EFBFE3A50B459A046E066DE70ECD341720B68DFD173F9F4EE7CD9D71C445471",
+      "yavg": 127.572
     },
     {
       "t": 11.5,
       "feature": "effect:change-to-color",
       "clip": "mf_58",
-      "sha256": "A9A026571B52E2CEC1541D8562AA800194F488019B27689B747D43363BD17765",
-      "yavg": 105.378
+      "sha256": "24CB940B647E7E49B14EC8F137BB779E0FAB3C19D31196D620BBD0B65E0EF47D",
+      "yavg": 127.567
     },
     {
       "t": 11.7,
       "feature": "effect:transform",
       "clip": "mf_59",
-      "sha256": "ED92CBBBD40ED55306B6C958AC57FA668D22A4F96C310D0B6536AB898D21E279",
-      "yavg": 127.571
+      "sha256": "AE1F6CD8EEE3A24CF01194B98E84A275AE93C2883C89BC87D5CD0AB43AA9515F",
+      "yavg": 26.6739
     },
     {
       "t": 11.9,
       "feature": "effect:ellipse",
       "clip": "mf_60",
-      "sha256": "A2008D749ED1912855519D958C437EB9426824B4BD3294A1C625CA8E2771EB6A",
-      "yavg": 1.01845
+      "sha256": "46ECEC23E1C2088EE783F67BDB42F95925E1E15D7930F9C87AA9C36B8281B14D",
+      "yavg": 127.569
     },
     {
       "t": 12.1,
       "feature": "effect:checkerboard",
       "clip": "mf_61",
-      "sha256": "A2DA6BDED4B856A59D6A4587BB879C7BC93DBB39FECB8E33227E73B24CB4A0B4",
-      "yavg": 127.492
+      "sha256": "EC20FB6E31CADB65C5812B1105A803B1EA900950A098924BB329B861F95D53A4",
+      "yavg": 129.391
     },
     {
       "t": 12.3,
       "feature": "effect:cell-pattern",
       "clip": "mf_62",
-      "sha256": "49846147F93F1B5540E1F02F89B3E99B6F2A5D5E3B168194696B0139761B05A3",
-      "yavg": 93.7818
+      "sha256": "337C900F4124F028774787B36946F023AC51C9973A867835D477B54AAA74E8E7",
+      "yavg": 127.571
     },
     {
       "t": 12.5,
       "feature": "effect:paint-bucket",
       "clip": "mf_63",
-      "sha256": "CA19ED8D3D5147E9818CD45C6B31E156B9F954CC725CBE15AFB83489AA9F5EE6",
-      "yavg": 134.813
+      "sha256": "7661500B1038529130ED783277536B1EE239D96ECFB6790BE7F134B2E1FF31FE",
+      "yavg": 127.571
     },
     {
       "t": 12.7,
       "feature": "effect:bevel-alpha",
       "clip": "mf_64",
-      "sha256": "9A51D0FF129F1E6A6BED9CE86257D965C093052F17408819B801409134A2FAE9",
-      "yavg": 127.571
+      "sha256": "CC3E3975878E97FB1E2035229D8EA9C2C5434CAB77CD62387F9C1FEA699282A9",
+      "yavg": 118.202
     },
     {
       "t": 12.9,
       "feature": "effect:alpha-glow",
       "clip": "mf_65",
-      "sha256": "2982B918F9154327CC508D0D36B5F04C5A30923785D59622B9DADB3BF4CC419F",
+      "sha256": "971143F67231E1B30CE75D6AE763AE1B6107CBD70B9CA11A8895768B6D504E83",
       "yavg": 127.571
     },
     {
       "t": 13.1,
       "feature": "effect:block-dissolve",
       "clip": "mf_66",
-      "sha256": "21B1F883FF8187F2DCE166F210DE911ADFAF533AB7373EF64AC218709E2B2F71",
+      "sha256": "F630114BAF639C2347673B426A614ECA4F4A8166EEC6FE89A1460B8BF19CB985",
       "yavg": 127.571
     },
     {
       "t": 13.3,
       "feature": "effect:simple-text",
       "clip": "mf_67",
-      "sha256": "07B2C878E5514307222149FF9F1D90CD6E27413298E33ABF581716BC993686BC",
+      "sha256": "67779C31B010CC622534A4B2F203CA2E86A24BA4A03CD70F4003822985140C85",
       "yavg": 127.571
     },
     {
       "t": 13.5,
       "feature": "effect:timecode",
       "clip": "mf_68",
-      "sha256": "935CA51825C444CD4BCD04C558D68006AC5FBBEB906B1A78F5AE5939F31E7D67",
+      "sha256": "4E9646DF82D891E2E12E759930D6716EAA1BD1769D1C662FDD03AC6FEF65D3E8",
       "yavg": 126.893
     },
     {
       "t": 13.7,
       "feature": "effect:clip-name",
       "clip": "mf_69",
-      "sha256": "2EE4D43E2889FDD58DD12476402DA3CB58EBDE223F31824BC2881D54CF676C97",
+      "sha256": "53ABF40C93132B66B3B1E3F6C5770134AE60AA0746DF18530A9F572BF137C72B",
       "yavg": 126.771
     },
     {
       "t": 13.9,
       "feature": "effect:metadata-burnin",
       "clip": "mf_70",
-      "sha256": "8D2B6C8E6C9F979EC2D48544692BAC2CE3BA8743F4B258A3256AC9965989DBD3",
+      "sha256": "1E335EBBC33D07E330DE5760632BD2350E4DFE2D45EBD2BB743A50D4221138B9",
       "yavg": 127.527
     },
     {
       "t": 14.1,
       "feature": "effect:lightning",
       "clip": "mf_71",
-      "sha256": "FF89A4213B27DEAFF41F1A26053A835388D9616CBA8ADDBC4A91522F1A113CED",
-      "yavg": 129.399
+      "sha256": "4333176826E7712F4B1F3C85BE5ED2815D3D6E8A1E92BF4C3B4FC1182BDFDF6E",
+      "yavg": 128.426
     },
     {
       "t": 14.3,
       "feature": "effect:posterize-time",
       "clip": "mf_72",
-      "sha256": "C34E85CF404575E8246902FA60B5B47F8F10804F81C86164AA830ECAAFADFB3B",
+      "sha256": "CFCDF8CB82735C29309DD71DEEA28038EAB4EF491B950453D41DE20165D30774",
       "yavg": 127.574
     },
     {
@@ -571,302 +571,302 @@
       "t": 14.9,
       "feature": "effect:brush-strokes",
       "clip": "mf_75",
-      "sha256": "CEBCB4E6AB41DB50B87504087D523D1756FD33FE1B72383E9530CC3052D07217",
-      "yavg": 129.423
+      "sha256": "2BF58D0992A17D2575A0F19E7715EAF5C5C528553FDF61301740362784A60AB1",
+      "yavg": 128.305
     },
     {
       "t": 15.1,
       "feature": "effect:color-emboss",
       "clip": "mf_76",
-      "sha256": "7B1D66251036D15607EF62F29F78A94198CA2D7D7F361B50A3458D88AA591674",
-      "yavg": 128.111
+      "sha256": "EC1A21B9A5A7AC6E3E978C94CF06D23CA81D0DBCB9CD11EF1795FFE1EC79B817",
+      "yavg": 127.588
     },
     {
       "t": 15.3,
       "feature": "effect:roughen-edges",
       "clip": "mf_77",
-      "sha256": "0D5EAC677FC0E47DBEC515B73FF5AF6B9493E8C286F813B7C39CD91641088BD0",
-      "yavg": 127.571
+      "sha256": "5CC53F6ADAE03CBA1C823AB035FAAFC41FEB96362FF272997F374846970D7F8E",
+      "yavg": 123.147
     },
     {
       "t": 15.5,
       "feature": "effect:mosaic",
       "clip": "mf_78",
-      "sha256": "CF5B559BB6D77FEEF5EAD928DBA90A12FDE4DB6FAA99EF6B0D0A7967CC11B6FF",
-      "yavg": 128.84
+      "sha256": "9B9077CFB3E3267BA5D7E67D4A9F5D8B4FB2B4B61830FC6ACE62B555DF2C305D",
+      "yavg": 127.569
     },
     {
       "t": 15.7,
       "feature": "effect:find-edges",
       "clip": "mf_79",
-      "sha256": "2E1FCE53DB5EAAFB04ED2A20BADBD13C9C61EF0CC185E3625BBF5206218D76DF",
-      "yavg": 250.256
+      "sha256": "78D468BE1E1CE245A82066E15561C90B6C4CA71BC180D249A16A6E8FA6656E6B",
+      "yavg": 127.571
     },
     {
       "t": 15.9,
       "feature": "effect:strobe",
       "clip": "mf_80",
-      "sha256": "EC542883CE7AA2CDAC5759FFB8E94C477165C93EF672131CB2B462EBC3F643AD",
+      "sha256": "7D843CAD03198DAABA0203EB1F54F640F91D0EEE591034AF2066AEA3A6F70C15",
       "yavg": 127.571
     },
     {
       "t": 16.1,
       "feature": "effect:stroke",
       "clip": "mf_81",
-      "sha256": "F1CE4DEC5CDCAF6C9A7352C7F017150204A80436DDB1D65AEB9E3AC4793362F1",
+      "sha256": "DC27BFEB2A1104DDFA06502C17EC30B76BFC4D88B2A56815A3CBAF0012E3C149",
       "yavg": 127.571
     },
     {
       "t": 16.3,
       "feature": "effect:echo-glow",
       "clip": "mf_82",
-      "sha256": "D017463556AFB4A6F741F6CBCD6F06694DACFFAE427405E487B772B0BF5F66DA",
-      "yavg": 171.163
+      "sha256": "31C70FDFC7F4799E90837B3DF89D613EE0D11635E23048B7D2EEC6F158D0B722",
+      "yavg": 127.571
     },
     {
       "t": 16.5,
       "feature": "effect:edge-glow",
       "clip": "mf_83",
-      "sha256": "5E01B2B6E0AC36C02882C072A1F3BF22B126C6F662CFCBFEC0A6C588F8D3047A",
-      "yavg": 136.675
+      "sha256": "1578E08AB02F4EE24F0D438A92B102964E501EF8FC3D944C75513654C991EEE4",
+      "yavg": 127.571
     },
     {
       "t": 16.7,
       "feature": "effect:glint",
       "clip": "mf_84",
-      "sha256": "3B7688B194380EF3956E829AAFF9CD0857E39B3D19624D54A2E3CCA6CEF324D1",
-      "yavg": 141.546
+      "sha256": "6D6294138FEE71A60DE1DC406DA158E7AFB4967CFDB1F9E7AFB94E5C5D84145A",
+      "yavg": 127.574
     },
     {
       "t": 16.9,
       "feature": "effect:light-leaks",
       "clip": "mf_85",
-      "sha256": "B3A83FAB23959632A2C3F86548A4700D2A6E65B1F19FA6C5B18099644122A4B9",
-      "yavg": 138.953
+      "sha256": "AAB8FE2DF5722AC29BF69DB572ADBEFC44DB9BD3C4B6F5F417362E1176787403",
+      "yavg": 127.571
     },
     {
       "t": 17.1,
       "feature": "effect:rgb-split",
       "clip": "mf_86",
-      "sha256": "6DAB3534FAE9618EAE6DF0C2553A365638BE8A44094F4D8AB921C936FEAE33AA",
-      "yavg": 135.638
+      "sha256": "163BCB2E1E2DEC8005DA21E4186C77BA19D8A1CDF00CBF5DAEDA41D6FCA8E9E9",
+      "yavg": 127.571
     },
     {
       "t": 17.3,
       "feature": "effect:volumetric-rays",
       "clip": "mf_87",
-      "sha256": "AF9E359E1A8907D03D0DD9D7ECCFC326C7876D3DBE809B31F2E3D6B2674D47B1",
-      "yavg": 162.318
+      "sha256": "6309FA4D57BA7CD7CAAC44AE648CCBDF30BAA68C213F03F19126DC5287F6FD01",
+      "yavg": 127.571
     },
     {
       "t": 17.5,
       "feature": "effect:wonder-glow",
       "clip": "mf_88",
-      "sha256": "BED1DF8124BA46692456E302711E94725787C633E18CA538D5C48E8ABD8B1C3C",
-      "yavg": 134.645
+      "sha256": "79FE6712B8DF65EE07AFE65DD0976D334332AA5877A33EBDAB6E36A1779F4C59",
+      "yavg": 127.571
     },
     {
       "t": 17.7,
       "feature": "effect:lens-flare",
       "clip": "mf_89",
-      "sha256": "806232E200D49D4FB95A30580619E4ED366AD2C74650522B04B0E1ABFA7D7443",
-      "yavg": 162.296
+      "sha256": "3281473068C45FE6B8FC611BA2558339C87807CA789174CDB1ABD494F72A70C4",
+      "yavg": 123.343
     },
     {
       "t": 17.9,
       "feature": "effect:gradient",
       "clip": "mf_90",
-      "sha256": "3E754E25E570DB002A087BB624A808BA159985EBA5F7D7B73CBF956EEDF5B214",
-      "yavg": 127.499
+      "sha256": "97010E5EE5742C39275A09FE60FB6F4BE9F22298137948F202C87C2CEA15A4FB",
+      "yavg": 128.654
     },
     {
       "t": 18.1,
       "feature": "effect:four-color-gradient",
       "clip": "mf_91",
-      "sha256": "3C9D26951E41B21A020808A6ADD8E34EBD6AF8D524FC93DE7A4ABBA137010214",
-      "yavg": 127.504
+      "sha256": "9D4186939A99860439BC216DDCE9238DC0E0A45013216CDB5B6C9BFD46AB363A",
+      "yavg": 128.653
     },
     {
       "t": 18.3,
       "feature": "effect:long-shadow",
       "clip": "mf_92",
-      "sha256": "519BAFF3A39F05AECEF09AB215E0D0598EA22400299FCE9C9E50F962FF53E93A",
-      "yavg": 126.018
+      "sha256": "9993EF520939649847BE094B8486C0FEB2783A8B54C1933187774A2133E53139",
+      "yavg": 127.571
     },
     {
       "t": 18.5,
       "feature": "effect:drop-shadow",
       "clip": "mf_93",
-      "sha256": "19680C044A4E23657E7ED854808A7AEDA03C0059553C76832187D99AED7ABFC2",
-      "yavg": 127.351
+      "sha256": "4CC4B14684ABC29EBB4F88F960865D03D4F5283F47D881562E67E0917FFFE89F",
+      "yavg": 1.81355
     },
     {
       "t": 18.7,
       "feature": "effect:basic-3d",
       "clip": "mf_94",
-      "sha256": "12882340956E09E10FCF9876CB0E401B021509B1BE21E4ABE4804ED191BA2C69",
-      "yavg": 127.571
+      "sha256": "4D353DE5C5812B65F9C5ECDB620AE10744B69C757D5927A14BEAF710BB1649DD",
+      "yavg": 127.569
     },
     {
       "t": 18.9,
       "feature": "effect:grow",
       "clip": "mf_95",
-      "sha256": "88E599302422D3551AE9520103296E332A3735A92D9A29094A95EC44B3200AB4",
-      "yavg": 128.323
+      "sha256": "FB3F6B61CA392345A47AA846EA5ED5876106BC7017BA8B626217D564F2924D8C",
+      "yavg": 128.329
     },
     {
       "t": 19.1,
       "feature": "effect:shrink",
       "clip": "mf_96",
-      "sha256": "157D5D25754ACD3A2D7C1C6090D1D40CB3249E8ED49DEF68A37681FF38F8A5DB",
-      "yavg": 128.158
+      "sha256": "D3CA199C86EDB58C232F5B7F984C00FCE9547CA51607D4A8C83C5ED83A6A01F7",
+      "yavg": 111.351
     },
     {
       "t": 19.3,
       "feature": "effect:move",
       "clip": "mf_97",
-      "sha256": "A880355AEEE193D427A8FCC9B7D0234BDEA8C4158D4BB4D4DF3DAAD2442A040A",
-      "yavg": 125.949
+      "sha256": "DBA5943FE8B29333B363A2063CCF81C8C4030B15B02E57367A9A9061459A18CD",
+      "yavg": 123.251
     },
     {
       "t": 19.5,
       "feature": "effect:spin",
       "clip": "mf_98",
-      "sha256": "8CA1EDE8BCDE64363C8BC5B9881D23CEBB82A75EBECFD66B27DCA0FDD3F43E85",
-      "yavg": 78.3168
+      "sha256": "DC444E033A5673A69FA6987405FFDB82C2F64E60B895D8D08A09D2AEC4097B32",
+      "yavg": 110.602
     },
     {
       "t": 19.7,
       "feature": "effect:wiggle",
       "clip": "mf_99",
-      "sha256": "F86807C86A54081E0BCCD4D2AA82E1D8FBFBD3D3B9C131ABEAB1C6735F8B08F3",
-      "yavg": 119.696
+      "sha256": "7CE835E23D27609CB4EDFFCD73D88B889B0D52DFCCB0288C2562B1A9466D0176",
+      "yavg": 127.57
     },
     {
       "t": 19.9,
       "feature": "effect:camera-shake",
       "clip": "mf_100",
-      "sha256": "6B279438C83A6837F58A259E68B6BE99E2B084F04FB85B284A8308B92F405F51",
-      "yavg": 121.39
+      "sha256": "34F11C57FA1711B02100F0D78CE075C1DC8CDD3780AEFD89948E7DF513A5B02A",
+      "yavg": 127.571
     },
     {
       "t": 20.1,
       "feature": "effect:rotate-3d",
       "clip": "mf_101",
-      "sha256": "6F2F5A35AB9EFF8EC78100415DBEDF087B5A80D8A51B090187FF6A8903155727",
+      "sha256": "A98DC6600448177DC6D714E48E67B4F129F099856D6485D9FBB89B9FE9948B1C",
       "yavg": 127.571
     },
     {
       "t": 20.3,
       "feature": "effect:spacer",
       "clip": "mf_102",
-      "sha256": "D919F20008F6309FAAB086DBD54C4FA9592EBA7A01DF7ED113764BE48A2B266C",
-      "yavg": 101.023
+      "sha256": "ADBB4E065A5BEBC3B68A6C700CFA3598A838AA08AD1570A7968866F466358C97",
+      "yavg": 127.571
     },
     {
       "t": 20.5,
       "feature": "effect:twirl",
       "clip": "mf_103",
-      "sha256": "D97F52F0BC39BB63275C7AA82CEF93FAA6F0C5D48B63E453E9B17363AC7C8DE0",
+      "sha256": "EA8F9335061F5FE7238879EAEC448F3BA196FE7AB15E7038449149618DFE9645",
       "yavg": 127.571
     },
     {
       "t": 20.7,
       "feature": "effect:lens-distortion",
       "clip": "mf_104",
-      "sha256": "8351D5CF9B3FEC8E67427E50AF14FA6C0E8D40EA492C9988971406820C2A7035",
+      "sha256": "90D2FC0C4466CBC743E4D76024DA23C3AF59240D42E095C70935D3912720A2E0",
       "yavg": 127.571
     },
     {
       "t": 20.9,
       "feature": "effect:magnify",
       "clip": "mf_105",
-      "sha256": "6F862D400ED7B6BA658615109A7B21587EF52DBADC0525C50E208E6D28750EB3",
+      "sha256": "1A11D6737C9E5D8D46BC79005B00D8993F35173C3CA679C8B0065B6062F6A536",
       "yavg": 127.571
     },
     {
       "t": 21.1,
       "feature": "effect:mirror",
       "clip": "mf_106",
-      "sha256": "F1926E66E9E6A410272A2EB192350F8C51BF9BF70296BE44BC56F512BAA40CE8",
-      "yavg": 149.461
+      "sha256": "987812B700959F58A5487CFFF2A59C0553CF862D33898822F7EADA001FF4952A",
+      "yavg": 127.571
     },
     {
       "t": 21.3,
       "feature": "effect:offset",
       "clip": "mf_107",
-      "sha256": "A673014F22583B62EC35CA406ABEDE23B945AEAC76BCFCF5418A158C37A0E639",
-      "yavg": 127.569
+      "sha256": "EA8F9335061F5FE7238879EAEC448F3BA196FE7AB15E7038449149618DFE9645",
+      "yavg": 127.571
     },
     {
       "t": 21.5,
       "feature": "effect:spherize",
       "clip": "mf_108",
-      "sha256": "AB11A0650E615220FD3BE9712048E9C660E65930523974BB082002ED6C34C88D",
-      "yavg": 127.59
+      "sha256": "78FF21E15DA444AD65BC567E220730F133D107E410A79D90DECD4D44E5ADCAE7",
+      "yavg": 127.664
     },
     {
       "t": 21.7,
       "feature": "effect:turbulent-displace",
       "clip": "mf_109",
-      "sha256": "5DBCFA721F7E5DAC19039515BB00A75B2CDFEE41AFC341E384CAB76EBA029591",
-      "yavg": 128.091
+      "sha256": "91F92A51393FB48A89C5FEF172C57077123CE0F8373554B2A77DA0977DF773E6",
+      "yavg": 127.584
     },
     {
       "t": 21.9,
       "feature": "effect:wave-warp",
       "clip": "mf_110",
-      "sha256": "F44205F0D09A9E1656C1A2818FB1C0279AD88BF1F41FAB1DE3AED598A94CDD38",
-      "yavg": 122.226
+      "sha256": "FC043E1F41AD773CCCE32E764AE66A8B24BC09A0F3013DBB7E42E72A0D45C3FB",
+      "yavg": 127.757
     },
     {
       "t": 22.1,
       "feature": "effect:corner-pin",
       "clip": "mf_111",
-      "sha256": "839B60A7F10686D5889564992CF70424498656C509668661545C752DAEAB3237",
-      "yavg": 127.57
+      "sha256": "0C99C6F2D7AE13608FE174B87A74863CEE6A8EB7635C308C9E09550ACA76AE77",
+      "yavg": 75.1147
     },
     {
       "t": 22.3,
       "feature": "effect:fi-camera-shake-fx",
       "clip": "mf_112",
-      "sha256": "138FFD4F4F56AB9BBDBB52DA0FE29F63F7A7D2BB6ED76C5D1C5C7956AC346872",
-      "yavg": 127.541
+      "sha256": "9AF3007DA00D047C5B3B1C079FED71F9945FF1A83BCC81E8644AF685CA2982E4",
+      "yavg": 127.954
     },
     {
       "t": 22.5,
       "feature": "effect:fi-alpha-fx",
       "clip": "mf_113",
-      "sha256": "E7B10E7221510CC117ABF596767B4AE0885E97895067E8CF9EC437245A5C8E4B",
+      "sha256": "564DEE1CD83A2D2BD5BF46E8E7D432697712F6A408F866C735836CC361776E57",
       "yavg": 127.571
     },
     {
       "t": 22.7,
       "feature": "effect:fi-blur-fx",
       "clip": "mf_114",
-      "sha256": "ADB49B984B168EF0841C4BCAF8F90CBC475F2E5094557EB8599CE8DBCD3AD187",
-      "yavg": 127.566
+      "sha256": "89D6B2F67A22F38D5F68B4B25C2B08D2E55741E7433D81AE37913C1882C168D0",
+      "yavg": 127.631
     },
     {
       "t": 22.9,
       "feature": "effect:fi-vignette-fx",
       "clip": "mf_115",
-      "sha256": "66410581B524CD6F8F7C464E9F1EC8D1343468F5D6690BB7E1E66E5F12859DCF",
-      "yavg": 100.403
+      "sha256": "77C1C6499F426B8318C2B40099DE805F825E45394739680E67923E55698BD295",
+      "yavg": 100.415
     },
     {
       "t": 23.1,
       "feature": "effect:fi-mosaic-fx",
       "clip": "mf_116",
-      "sha256": "FCFABE17AE360C0906332ED1AD4FD6BEA1EF9C191BCF1545244E65E0D82166E1",
-      "yavg": 127.814
+      "sha256": "7F9377BA631200B01FCBA8067E2CFA8FFB25E0C3F75F00EE758DEDA2169729ED",
+      "yavg": 128.39
     },
     {
       "t": 23.3,
       "feature": "effect:fi-rounded-crop-fx",
       "clip": "mf_117",
-      "sha256": "9C024369712CB873208EB565F4AF22C6C3DECCB59F310C862E82465E8EDE0D9A",
-      "yavg": 126.084
+      "sha256": "A575D0E2F2E0BD1EAE03DFEBC75729E2D1E073FFAAACEDE166024E4E338D94B0",
+      "yavg": 126.079
     },
     {
       "t": 23.5,
@@ -879,71 +879,71 @@
       "t": 23.7,
       "feature": "effect:fi-long-shadow-fx",
       "clip": "mf_119",
-      "sha256": "A6154E390774469A7985867C8D74D955AEB0BBD86AD791A817C4095D258E149D",
-      "yavg": 125.234
+      "sha256": "660BD60EBE4CF3BCFC96B1A26079BF92A0C53F51FC18986B105ABEDF24C03B8E",
+      "yavg": 127.571
     },
     {
       "t": 23.9,
       "feature": "effect:fi-echo-glow-fx",
       "clip": "mf_120",
-      "sha256": "F7E1CD965FBA5EBBB8F665DED8DA27133EDDE2CD7EFABCB1825D071D1A07DCEF",
-      "yavg": 171.163
+      "sha256": "FED22E2C27E7485C4411DE6E5B03DB31E8A84EA2557BCE36B3CE9792B5E0030D",
+      "yavg": 127.571
     },
     {
       "t": 24.1,
       "feature": "effect:fi-edge-glow-fx",
       "clip": "mf_121",
-      "sha256": "8D2888F84B7AD1EC67A60710C1ED910D7A98C5E356BD539EF5403E985F5D27C5",
-      "yavg": 95.4281
+      "sha256": "49FDD58F8405C55C2986AFFEB83C76DDE7A25B08D03862430600D669C56F4B54",
+      "yavg": 112.322
     },
     {
       "t": 24.3,
       "feature": "effect:fi-rgb-split-fx",
       "clip": "mf_122",
-      "sha256": "ABC1A1A0C97BA1CB6665A6D461CA0F505253DA320E0674C0E6D41108BE8868D3",
-      "yavg": 127.971
+      "sha256": "5A6239375298252999969EFA4ECC6A62C708E88CBE0C94DDC1F769C00B4C05B9",
+      "yavg": 127.118
     },
     {
       "t": 24.5,
       "feature": "effect:fi-bokeh-blur-fx",
       "clip": "mf_123",
-      "sha256": "F624BA8B6B9B2AF52DE38997971F40DD103F72FD85AA63712B277055134107F6",
-      "yavg": 127.572
+      "sha256": "16E48D12FD7C0A563EC8F04D391DF36135B176430A33E8D10075A653B4B4A7AA",
+      "yavg": 127.626
     },
     {
       "t": 24.7,
       "feature": "effect:fi-focus-blur-fx",
       "clip": "mf_124",
-      "sha256": "31804360D8888358A1B9A482776174494B36EAA229A50951F4246A6FFE6D4176",
-      "yavg": 127.581
+      "sha256": "4EEC01353063010997EC475D8AEC6FE07A843282BB8865B1E1A80D30A8EB86DE",
+      "yavg": 127.596
     },
     {
       "t": 24.9,
       "feature": "effect:fi-glint-fx",
       "clip": "mf_125",
-      "sha256": "87D7B8AC51724779C523D2E6339874F59DBA8DD942A58413E3A1E7B1B9D4F9E0",
-      "yavg": 128.598
+      "sha256": "3F28CC92017A1A4526F0F25BD4F29668BBC1A6996D5823AA84AD0003EAD25CA1",
+      "yavg": 128.621
     },
     {
       "t": 25.1,
       "feature": "effect:fi-light-leaks-fx",
       "clip": "mf_126",
-      "sha256": "1D23F773E14EC816D56C03B562EDA01E6315B9120A3D27007BA61CC64E336D7E",
-      "yavg": 128.787
+      "sha256": "A87761C67932FDA4A05170424CCAF826950A7134BFF1EDA5FA3014724A607D90",
+      "yavg": 128.823
     },
     {
       "t": 25.3,
       "feature": "effect:fi-volumetric-rays-fx",
       "clip": "mf_127",
-      "sha256": "A527159D47986FFF3A5EAD9E1B0C78C5970B26942FDBB73A408D60074AE2106B",
-      "yavg": 129.057
+      "sha256": "9C21B997C10B9C953FD661D16CBE3D171F021EA155CD1DCE8E2D004F838E1D7B",
+      "yavg": 129.549
     },
     {
       "t": 25.5,
       "feature": "effect:fi-wonder-glow-fx",
       "clip": "mf_128",
-      "sha256": "88B5511FB1BAADEDB2CF247D8C2BBC669DF9CCF46AE94B8C6AF359038128CFCF",
-      "yavg": 129.026
+      "sha256": "76382E7CA6A81CB5081EF270AE5043C0FB36C9983385BFD6A97653D25CFD9892",
+      "yavg": 129.931
     },
     {
       "t": 25.7,
@@ -1201,3332 +1201,3332 @@
       "t": 32.9,
       "feature": "text:Text Preset 1",
       "clip": "mf_165",
-      "sha256": "4605D09A7165EF5408F41515781F31077D7CF0D6F4CBB765E5A2171F0C710CBA",
-      "yavg": 1.63406
+      "sha256": "93CF700D90FB62CF0B1E065D2CB7E27C1A6D49FBBEAD616CAD62703A561931B6",
+      "yavg": 1.87999
     },
     {
       "t": 33.1,
       "feature": "text:Text Preset 2",
       "clip": "mf_166",
-      "sha256": "5FA7900A9BBB5B6174D62448992774792676D2BA8635A1BAAA5E5933304DCE6F",
-      "yavg": 1.67074
+      "sha256": "F29F5AEA1BDE4DC22F1F2E5686ECA41F1051C0A0AE17BEB9A454023B04F6A886",
+      "yavg": 1.89669
     },
     {
       "t": 33.3,
       "feature": "text:Text Preset 3",
       "clip": "mf_167",
-      "sha256": "D486EA36481E7B6CCC3CE862D45BE26A678ABC9B8B1BAC5D3CEBEE6E85623543",
-      "yavg": 1.67684
+      "sha256": "A7B91B6B8F8A850F52A930FAF81EECC75D566EC746B33B861064115DD1E56B9C",
+      "yavg": 1.92005
     },
     {
       "t": 33.5,
       "feature": "text:Text Preset 4",
       "clip": "mf_168",
-      "sha256": "048450297DEB8C6E3A1EEC6C9D2F7C3376777F8D23C056FEC3A505765765AF24",
-      "yavg": 1.68086
+      "sha256": "2C8B988137016D268D5BAFA9815AA6AE6E9F85B063FDC719B0DC348D226C7205",
+      "yavg": 1.90154
     },
     {
       "t": 33.7,
       "feature": "text:Text Preset 5",
       "clip": "mf_169",
-      "sha256": "F4A7C0CD8A449EBDE621457B22DC8C1D17640FA66BF669C8884F1F9287AAF8EC",
-      "yavg": 1.68124
+      "sha256": "9DF4ABCB71865303C78E92AC54677E36D812642931977F32458A2BC42771E75D",
+      "yavg": 1.94129
     },
     {
       "t": 33.9,
       "feature": "text:Text Preset 6",
       "clip": "mf_170",
-      "sha256": "CE86D95CE1B960BBA309269674A0B51323951D74F02138949CF0CBF7C277CF69",
-      "yavg": 1.6999
+      "sha256": "2626962CC9A14EA65C187F2E30642F6C7960E3EF1D504F148665F58A3487C25E",
+      "yavg": 1.9475
     },
     {
       "t": 34.1,
       "feature": "text:Text Preset 7",
       "clip": "mf_171",
-      "sha256": "9A96FE46966B9A66EC82F57047F446FB43C22A634859E009E64BBEF48F80730F",
-      "yavg": 1.64836
+      "sha256": "8C4F5E1029D7C159363746EBCD0A614EAA8CC4BC139655FF28CF42E2A35FCC4E",
+      "yavg": 1.8553
     },
     {
       "t": 34.3,
       "feature": "text:Text Preset 8",
       "clip": "mf_172",
-      "sha256": "E6F8CE791B1E6AB5F1E258979EE5345184B6A2B8EA113D4A1C44C50F0FAD9EEA",
-      "yavg": 1.70334
+      "sha256": "133BCBE87C91A82B7F54A1F1D375F11F740D857E2D257C38218D1C748540449C",
+      "yavg": 1.94907
     },
     {
       "t": 34.5,
       "feature": "text:Text Preset 9",
       "clip": "mf_173",
-      "sha256": "7AABA370EB9EB8BBC8B8A11DCA94FBB903D3A696C0408CE1AAADE3A4C6C40707",
-      "yavg": 1.70025
+      "sha256": "D1644CC2D0096DC356425B8127B8E2655B44062C320837C12553B250955C32CE",
+      "yavg": 1.94693
     },
     {
       "t": 34.7,
       "feature": "text:Text Preset 10",
       "clip": "mf_174",
-      "sha256": "EC96D989528490841BEE3238E253EBD309FBB4FE405AE9038C61C38D0C901BF7",
-      "yavg": 1.7542
+      "sha256": "E2C1B44C080E7D6AA098FB609689BAB25B23EABA606B1D9961E9E4A5003EAE4C",
+      "yavg": 2.00592
     },
     {
       "t": 34.9,
       "feature": "text:Text Preset 11",
       "clip": "mf_175",
-      "sha256": "6E24C07F3076554C547459590C41524452A316EA43B3C385BD23ED0AC5492F3C",
-      "yavg": 1.70022
+      "sha256": "CCFAC6B8D9C56E37E49049563570D36A28B076594FA38F79C518861241E232B0",
+      "yavg": 1.9547
     },
     {
       "t": 35.1,
       "feature": "text:Text Preset 12",
       "clip": "mf_176",
-      "sha256": "78BBA9EE2AAE517F3A5FC1B7F011BF319CE1A9237078C058F2F7A8CF6E5C76A0",
-      "yavg": 1.73634
+      "sha256": "C34BFF81A58E210649C660F0D0F03508F395493985639449880CB35ABF19EF44",
+      "yavg": 1.99718
     },
     {
       "t": 35.3,
       "feature": "text:Text Preset 13",
       "clip": "mf_177",
-      "sha256": "8A33B390734672C788F195286B2E13AAE9013A6EF94160586C8002DA7F60CD0F",
-      "yavg": 1.74197
+      "sha256": "0D93ABCC000A9971A4C54CD7FFBD4E6531B9AFCE824FD0C219652FBE2A5EE8F9",
+      "yavg": 1.97342
     },
     {
       "t": 35.5,
       "feature": "text:Text Preset 14",
       "clip": "mf_178",
-      "sha256": "7828AA23D8338C1865B22A70E74FD447535A74940A5AE9486A821789E146DE76",
-      "yavg": 1.74507
+      "sha256": "D74AC3BD0686E7E4D9A9A783C13C8C0B7178E1E8FBBCFDE259FE21BC5DC77720",
+      "yavg": 2.00361
     },
     {
       "t": 35.7,
       "feature": "text:Text Preset 15",
       "clip": "mf_179",
-      "sha256": "618A0E0E0F1B4C9514FB27532158519CB05B34FAB555BFA6816F287EFEF28494",
-      "yavg": 1.74605
+      "sha256": "08A0CDB0A2BC1E311BE5CF6FA4809E6F502EB35EBFAC209A486B27A3DD401F3C",
+      "yavg": 1.99873
     },
     {
       "t": 35.9,
       "feature": "text:Text Preset 16",
       "clip": "mf_180",
-      "sha256": "15C03ED70ADFDB5FF798E7AF98AAC400ED0BC1DFB5E0FA851D85F555E5CF2DC9",
-      "yavg": 1.76334
+      "sha256": "1902AB65F11ECADAB166C2687E7661410B9B93318E4D04A4ED2E2919E6FD7498",
+      "yavg": 2.00221
     },
     {
       "t": 36.1,
       "feature": "text:Text Preset 17",
       "clip": "mf_181",
-      "sha256": "9D1FAEFAB4C0E53ED75A68FB335F78AC1F4906586B20E35A6793B640D65B1212",
-      "yavg": 1.71236
+      "sha256": "3EAE84E5409B7FE98BA813F7F06767AA462E384F19F93470A16E603062FBF652",
+      "yavg": 1.97136
     },
     {
       "t": 36.3,
       "feature": "subtitle:motion-caption-000",
       "clip": "mf_182",
-      "sha256": "958C5ED045E3094ACCE57F85034818202A44A556587A540D5E4B985F4C1610E2",
-      "yavg": 1.1359
+      "sha256": "4557F8B89D60BFB6D8EBFDC81654EA49CF75D9BD74B97586BE4828A05826BE45",
+      "yavg": 1.36004
     },
     {
       "t": 36.5,
       "feature": "subtitle:motion-caption-001",
       "clip": "mf_183",
-      "sha256": "5DC35D5516A0FF221B3EE6316705155DC2F456AC765C85E68BBE8D47D9DA9365",
-      "yavg": 1.10897
+      "sha256": "A535569AA2D790F8E17317FB9F57E4D2E7BFFDC23506A60BD81211636D55788F",
+      "yavg": 1.29519
     },
     {
       "t": 36.7,
       "feature": "subtitle:motion-caption-002",
       "clip": "mf_184",
-      "sha256": "A752F55266259EE39E9679C5CE22661460519990397199BC983C2A7A805165C3",
-      "yavg": 1.12852
+      "sha256": "5CE42D962EE79DDAD3DB2580A9FA96599B8B7A659A253196FA61E5BBE01C574B",
+      "yavg": 1.32438
     },
     {
       "t": 36.9,
       "feature": "subtitle:motion-caption-003",
       "clip": "mf_185",
-      "sha256": "E56AD80E69E1D20C008EDD3E8B63BE02392263AE647AB6CB278E6B042FF74D8E",
-      "yavg": 1.13155
+      "sha256": "6D6504D241E517178F1EF1268B38123862A7C845A6A6954677C4A54DA310B3F6",
+      "yavg": 1.33761
     },
     {
       "t": 37.1,
       "feature": "subtitle:motion-caption-004",
       "clip": "mf_186",
-      "sha256": "9D7BA9B91C4754EF663B93DEBFCC2CDED4E5A9691CE1BBA3E6F08A34A89A043C",
-      "yavg": 1.13323
+      "sha256": "211EA6AF81F1FBA87E2E3B4AC135BF712191A3FBEDEB48E67E4DE81225E0E121",
+      "yavg": 1.35109
     },
     {
       "t": 37.3,
       "feature": "subtitle:motion-caption-005",
       "clip": "mf_187",
-      "sha256": "92D554CD7CD1F64E2CE44B3AE6F2F73E1F3C0E89722E2FF81A37DAB976B16148",
-      "yavg": 1.13347
+      "sha256": "880C1090BD26C7E630BA171B94AEE09B09C0035698E0E0B79A6E9CF967587AC6",
+      "yavg": 1.35296
     },
     {
       "t": 37.5,
       "feature": "subtitle:motion-caption-006",
       "clip": "mf_188",
-      "sha256": "824B6FC8A4485DD1D82FF27377A1B5C3D444169C0804027E65E3E8C978076968",
-      "yavg": 1.14292
+      "sha256": "3391E8992E1C5272FD09C60AE12CBD958DEBBC0EDB08FFE47946097B80B65078",
+      "yavg": 1.35284
     },
     {
       "t": 37.7,
       "feature": "subtitle:motion-caption-007",
       "clip": "mf_189",
-      "sha256": "AD5E9E52255C4E697A75BD17512CC41E28B19E7A3E01DB5AA15EF7A8085D2F1E",
-      "yavg": 1.11751
+      "sha256": "767A8223284011F274ECD77004B5ED61D958E54CDBEF06CD0CF23F5C389B8B70",
+      "yavg": 1.31611
     },
     {
       "t": 37.9,
       "feature": "subtitle:motion-caption-008",
       "clip": "mf_190",
-      "sha256": "233D91B0F6B83DF62C9A75062A9A2355168E3D3A92A20C4EEFE0D5C471106CDA",
-      "yavg": 1.14468
+      "sha256": "D8367C29AAD3BAE1DFAD7F34D06EF7B65F91791AEE9B7664E464E189D7C0F8C0",
+      "yavg": 1.35366
     },
     {
       "t": 38.1,
       "feature": "subtitle:motion-caption-009",
       "clip": "mf_191",
-      "sha256": "2ADB29951B184D9D81C4786D69D27755343997EFFA9754D2ECBAE49D3E6BEDFD",
-      "yavg": 1.14319
+      "sha256": "4C77E07FF31D621D1F70084662B2AFB296C3925D6BF0D5D64FA00DB648DAC262",
+      "yavg": 1.35316
     },
     {
       "t": 38.3,
       "feature": "subtitle:motion-caption-010",
       "clip": "mf_192",
-      "sha256": "BD3122E856B89A98C6436F054462E077B8FDAACE767EE1ABF3DB9701F4B76034",
-      "yavg": 1.10971
+      "sha256": "8892BEB8C2761216B0047CFB649B072776A8C7F40C837D9371B63D94AC82A9E0",
+      "yavg": 1.29615
     },
     {
       "t": 38.5,
       "feature": "subtitle:motion-caption-011",
       "clip": "mf_193",
-      "sha256": "F2880B08614D740FC92B308C19967ABA388C88F827CC7D5B7C9663EE7D3104B8",
-      "yavg": 1.08418
+      "sha256": "5E992B1D3E9410A67D1DA3D55B7A0629770364BFA51B9250A42A010291A18DA4",
+      "yavg": 1.29145
     },
     {
       "t": 38.7,
       "feature": "subtitle:motion-caption-012",
       "clip": "mf_194",
-      "sha256": "38668E4B18F687AFE5376FD90003E85F3DB25A1DC8FCC43DAFDB3C9258F33C0E",
-      "yavg": 1.10203
+      "sha256": "6C0243E2A369125DF8EC46E61B64EC0F04CD47DA6C7BAF986C4440BCB6D87E8F",
+      "yavg": 1.31578
     },
     {
       "t": 38.9,
       "feature": "subtitle:motion-caption-013",
       "clip": "mf_195",
-      "sha256": "5E68F6BF9A1DE02F3FAC28D40347119EF0DC67E460CC358CAD14291E5F1108E2",
-      "yavg": 1.10575
+      "sha256": "EF57D1C01AD977E8EDCD5FEE06A93C1BEB178C4B6BF194A7FAD220B6E49AD15E",
+      "yavg": 1.31717
     },
     {
       "t": 39.1,
       "feature": "subtitle:motion-caption-014",
       "clip": "mf_196",
-      "sha256": "682B78095DFA1499DE40FF7D67C9BA2D8CE0C3F1A2E47F44A337C3427A620F21",
-      "yavg": 1.10638
+      "sha256": "9A41E0E4076C1A97642A731E2E1A48AE31C877E64DC39AF50692DA9E2AEC8D7A",
+      "yavg": 1.30786
     },
     {
       "t": 39.3,
       "feature": "subtitle:motion-caption-015",
       "clip": "mf_197",
-      "sha256": "8C6028C73E9D6B7A39BFBBF58A4E982CC0F55ADA68D33DCA8B8C9093B81861FC",
-      "yavg": 1.10711
+      "sha256": "D6EA96C7D61D08CAF5B7B0739155DD217A1EC03ECF53B25840885A3EAA20D0C4",
+      "yavg": 1.30707
     },
     {
       "t": 39.5,
       "feature": "subtitle:motion-caption-016",
       "clip": "mf_198",
-      "sha256": "200A400A8BF83733D8963826C5BD565C51F82B963BAF15F223056019079CB5AA",
-      "yavg": 1.11649
+      "sha256": "E132DEB465C41EF189D7F41BA58BB64CBFB247A4C94AF00716B66762C827C0ED",
+      "yavg": 1.32806
     },
     {
       "t": 39.7,
       "feature": "subtitle:motion-caption-017",
       "clip": "mf_199",
-      "sha256": "D42A65471B79D5692B1DDBC94709E76366D22D23407D6D46DA96FF18EB678A0F",
-      "yavg": 1.09083
+      "sha256": "61E078E48E17DC30D518662A776EDC0C6C49C4BD401FA4EBDB9613715E5A55B5",
+      "yavg": 1.29819
     },
     {
       "t": 39.9,
       "feature": "subtitle:motion-caption-018",
       "clip": "mf_200",
-      "sha256": "E75128AE84F400CB2341824B7270645353361CCAA7C3A6A5BE281EBCC62FDD96",
-      "yavg": 1.11814
+      "sha256": "4288D16BA1D7B1DD1B580E4A7F36E77E77CE63D9AB342D3647EDDE383466A4FA",
+      "yavg": 1.33143
     },
     {
       "t": 40.1,
       "feature": "subtitle:motion-caption-019",
       "clip": "mf_201",
-      "sha256": "0544CD6CCE9288C8C74294DA529531E5F9B39774A78C7F0C7CCC88B168A4D59E",
-      "yavg": 1.11667
+      "sha256": "067924B944A5588AC5B3146F27BE1777084A4E2B143DD6E0FB1802A3B9E0A9D5",
+      "yavg": 1.32846
     },
     {
       "t": 40.3,
       "feature": "subtitle:motion-caption-020",
       "clip": "mf_202",
-      "sha256": "8875B9FABB7665ED7BA31C96E924BD943595D2F432AF9622ED3F35525CD3FA5D",
-      "yavg": 1.12821
+      "sha256": "B5786E487E06113AA4347A26F1DD59AF5BBA6D08D4DD242AF0852B3D70BC0523",
+      "yavg": 1.3243
     },
     {
       "t": 40.5,
       "feature": "subtitle:motion-caption-021",
       "clip": "mf_203",
-      "sha256": "C02700B89D46A592F4F42BA054E21B1409EAA0026CD4C6BCCCDFC51EE0E257D9",
-      "yavg": 1.102
+      "sha256": "C5687CD7D3BE7ACAAF72F7F20A2513C962C885EC917AA9FC37864D774CDE4723",
+      "yavg": 1.3159
     },
     {
       "t": 40.7,
       "feature": "subtitle:motion-caption-022",
       "clip": "mf_204",
-      "sha256": "F3EDA62768B001B577E0CC438FB140392266F3173738F434859B08C53FE72445",
-      "yavg": 1.1205
+      "sha256": "571BBD46E9EDC51EF162BF06ED449F6DB6C6892EB1311191341DBF0B2B5D6A2F",
+      "yavg": 1.34101
     },
     {
       "t": 40.9,
       "feature": "subtitle:motion-caption-026",
       "clip": "mf_205",
-      "sha256": "5BDCE6578AF3720B616DE039A9BC28B6D2743B205356032F8F881A38025C8869",
-      "yavg": 1.13443
+      "sha256": "653B9CC857E56F346705565AF2747652BF74291FBCEB2988195F704ACAFDF2E8",
+      "yavg": 1.35176
     },
     {
       "t": 41.1,
       "feature": "subtitle:motion-caption-027",
       "clip": "mf_206",
-      "sha256": "2B77AD8B814D5B2D108596B05D7145F3C21D92F9B0E0DF1DE85960D0F2CF4311",
-      "yavg": 1.10862
+      "sha256": "B40670726532CB9ECEDD69F4DA18A5B9BE4DC72AFE9872909A8AD45212B25CC0",
+      "yavg": 1.32226
     },
     {
       "t": 41.3,
       "feature": "subtitle:motion-caption-028",
       "clip": "mf_207",
-      "sha256": "DFD41381B036FA549C0F1E4813D16CF72C2822CB1C25619AE4121FF9F429A30D",
-      "yavg": 1.13602
+      "sha256": "E78945C730565EA07F60801A4A191DFCD12E7DBF9CA90E63ED9D67B59FF160EA",
+      "yavg": 1.35547
     },
     {
       "t": 41.5,
       "feature": "subtitle:motion-caption-029",
       "clip": "mf_208",
-      "sha256": "927AC8E39ACABE9573852D4E67DD0F41CF21452185F50ADB7A372E80EBCB5C72",
-      "yavg": 1.13461
+      "sha256": "D1E6DC25A15B667D1B76AD4D9A1FC4BCCAB38997368D398A642E31CF83BF3578",
+      "yavg": 1.35221
     },
     {
       "t": 41.7,
       "feature": "subtitle:motion-caption-030",
       "clip": "mf_209",
-      "sha256": "9524324BA30AB9EDEB3FF689F7714BEFB7D902F1E19160D5A99456F57C37B50E",
-      "yavg": 1.1316
+      "sha256": "15254CD1E9C8D350F75DC2B353C1A5F79B6B4C5E62BAC0A4BE9D86F9A32ADE78",
+      "yavg": 1.33784
     },
     {
       "t": 41.9,
       "feature": "subtitle:motion-caption-031",
       "clip": "mf_210",
-      "sha256": "AF118C655312E7FED3B99E2680FCCF65948E79289EE8AD4740204FC7459F251A",
-      "yavg": 1.10479
+      "sha256": "CA459D77604FA87A7574010A97AE12A83CD59BC5D516928DBD18D5D361C6CCF4",
+      "yavg": 1.3165
     },
     {
       "t": 42.1,
       "feature": "subtitle:motion-caption-032",
       "clip": "mf_211",
-      "sha256": "2C485BE0F4366010F05BC012D8F715885C20EA70C818441F38BBB2CDFB309B37",
-      "yavg": 1.12334
+      "sha256": "AB939F10C8562E3861C9A2E5555EE9063E4ABA22E01F5747D4847075B468D0A9",
+      "yavg": 1.34086
     },
     {
       "t": 42.3,
       "feature": "subtitle:motion-caption-033",
       "clip": "mf_212",
-      "sha256": "E5922D641F7EF9F4E167B5384BD86FE3BF0572E1B6C12C22DB2F93329E1244BF",
-      "yavg": 1.12593
+      "sha256": "57A7A0D83744CAB3E715E3A4D50A7A7334482A86915C6A84F333DC636FFA4DD5",
+      "yavg": 1.31311
     },
     {
       "t": 42.5,
       "feature": "subtitle:motion-caption-034",
       "clip": "mf_213",
-      "sha256": "9877B90B1A24F5620A29561D37680E1FF117B9647221EDC77ABBEA86494A90EF",
-      "yavg": 1.12742
+      "sha256": "73F7C42D4143A0F1EE82304C65747F59286C8DD69564255FBC92B5431935F5C3",
+      "yavg": 1.35002
     },
     {
       "t": 42.7,
       "feature": "subtitle:motion-caption-035",
       "clip": "mf_214",
-      "sha256": "9713940EBD73AF3DA3093EAF2ACB4A97730644E3D6C71934F6F97A868623ADC0",
-      "yavg": 1.12869
+      "sha256": "DD6C4C4C2E8483D949E65286EBAB9CB7A45715AFA7AFAC8957F8266A8A3CAA4B",
+      "yavg": 1.35195
     },
     {
       "t": 42.9,
       "feature": "subtitle:motion-caption-036",
       "clip": "mf_215",
-      "sha256": "9B3B06C32BA6E7617C36DD182315201CFB1DA112B3217788699251225432666B",
-      "yavg": 1.13707
+      "sha256": "75A48C6D42DD46BEE7C68E3585133FE1402FD55C096342D077FE190759877861",
+      "yavg": 1.32951
     },
     {
       "t": 43.1,
       "feature": "subtitle:motion-caption-037",
       "clip": "mf_216",
-      "sha256": "8E6AC69D180E34B9200407EDF5677A7EEDDFBA835CAD9A659B97AE6E58A81A78",
-      "yavg": 1.11076
+      "sha256": "9B61548E841E626B08B158F099E5E92577BDB18517B06DEF9E3E37F4ACD6A235",
+      "yavg": 1.28972
     },
     {
       "t": 43.3,
       "feature": "subtitle:motion-caption-038",
       "clip": "mf_217",
-      "sha256": "0E81A798C06B20EECAA0D4AEADBD2F58BD388019879C5560D4AB06BE60B9D331",
-      "yavg": 1.13934
+      "sha256": "A1F3CF201C7AE85A0E5B0DB2562997DA1B9A48E63C9DEFEA67C4C644998BC826",
+      "yavg": 1.33018
     },
     {
       "t": 43.5,
       "feature": "subtitle:motion-caption-039",
       "clip": "mf_218",
-      "sha256": "038199640B87CC09A9D0EF16A11E55AE2CD1F85E9B8DA0BEF9978366113629E4",
-      "yavg": 1.13798
+      "sha256": "361838E0BBC87A7F3B2A3B5D5ABB3A2C232E1856EE6A9A5CD0924712FC5F26D0",
+      "yavg": 1.33178
     },
     {
       "t": 43.7,
       "feature": "subtitle:motion-caption-040",
       "clip": "mf_219",
-      "sha256": "CBD60E1DBC712CB3236FFF297FB07857C3962030E35036FA214320710058A2DF",
-      "yavg": 1.13326
+      "sha256": "B809C72FB4EEC5B315D533FFCE8691162A161397C2BF102E518C5C96454E86FC",
+      "yavg": 1.35049
     },
     {
       "t": 43.9,
       "feature": "subtitle:motion-caption-041",
       "clip": "mf_220",
-      "sha256": "5AF27FE4C147A6383F621CB34150C07658272701C305BC50E8D4CFD7D555185C",
-      "yavg": 1.10678
+      "sha256": "8ABD0F0227CA229D19639FE3E2EDD977D60EEEB13F589DEA854231372A4AB89B",
+      "yavg": 1.30834
     },
     {
       "t": 44.1,
       "feature": "subtitle:motion-caption-042",
       "clip": "mf_221",
-      "sha256": "EFD7C235D57B1E9760CAC193518EA6E7D5F715D6D94B8E1BF188EE8836D5FD67",
-      "yavg": 1.12549
+      "sha256": "AECE403804A08519EB72CB54068E8D7BCCF9A23F381DEA2B1AB23DA9A056736B",
+      "yavg": 1.33389
     },
     {
       "t": 44.3,
       "feature": "subtitle:motion-caption-043",
       "clip": "mf_222",
-      "sha256": "16515B6F367A0FDD11C9B826D743E0505814F85783FEB8C7C25E45C0BC4585A5",
-      "yavg": 1.12845
+      "sha256": "9D4576BC48843229521E4676CD31026C1A37AC04F077CD5F5E0331EFC45A9C62",
+      "yavg": 1.35043
     },
     {
       "t": 44.5,
       "feature": "subtitle:motion-caption-044",
       "clip": "mf_223",
-      "sha256": "14E25F3F7B673DEA9D31F5DD41B4F383C90A751CC22E2896B8EBECEDFF4AF5B9",
-      "yavg": 1.1298
+      "sha256": "F6840EF1A80C53A061144F6730FFF25546B0039262ED8425ED045A667E009D2A",
+      "yavg": 1.32393
     },
     {
       "t": 44.7,
       "feature": "subtitle:motion-caption-045",
       "clip": "mf_224",
-      "sha256": "2DAC57B5249E7B071CFA559A420288A50F022255503EBC59457F5434335E3AD1",
-      "yavg": 1.1304
+      "sha256": "71D7AE6A077A1C7FE8BE97968D7913483A68EFBE655749D0F99E4B32E98D7117",
+      "yavg": 1.32196
     },
     {
       "t": 44.9,
       "feature": "subtitle:motion-caption-046",
       "clip": "mf_225",
-      "sha256": "9973F5CC0E094276CD030E6B66F142351B96D6A472E9520FAD556149877E08F6",
-      "yavg": 1.13962
+      "sha256": "001894D00D7988316395394D126FDB4D7B2B16984E2436A6DC48F4CB732B091E",
+      "yavg": 1.36242
     },
     {
       "t": 45.1,
       "feature": "subtitle:motion-caption-047",
       "clip": "mf_226",
-      "sha256": "92B3A5D28578E55575D4932EA5C17FBA74767A45B2A305AE0E6AA65FC9B0B231",
-      "yavg": 1.11303
+      "sha256": "28E02376331309155CE924699B1E8775EAF5AF63C004A9FE4EEFE3B014563E2E",
+      "yavg": 1.33048
     },
     {
       "t": 45.3,
       "feature": "subtitle:motion-caption-048",
       "clip": "mf_227",
-      "sha256": "C25A1760968611C3B3AE3BDCEFC833A57796EC2ACB1D6FEE2E9F197EF0E079F9",
-      "yavg": 1.1411
+      "sha256": "B52287FE11F9B7D37524D3E90A729056F19A7313FB9E5B4E09480E2F079BDE97",
+      "yavg": 1.36474
     },
     {
       "t": 45.5,
       "feature": "subtitle:motion-caption-049",
       "clip": "mf_228",
-      "sha256": "A4DEA08D2695E161C88AAF254E0EB99B422ACD6B94BCB44E3D7770B9DA7C8364",
-      "yavg": 1.13952
+      "sha256": "986132F8D5B3AAE2AD0467C0EC5ED74E5CA0BAC8DE20EDC13C03318E577F9723",
+      "yavg": 1.36309
     },
     {
       "t": 45.7,
       "feature": "subtitle:motion-caption-050",
       "clip": "mf_229",
-      "sha256": "B4CB0BBEE9B37F8DBCAE831B3108F43DFA19374768C32D98A5317223B6435043",
-      "yavg": 1.13342
+      "sha256": "FC7BD097E19A2B5B77A14F6EC372E2C8841E2299FADD45B28291E89D68A1981D",
+      "yavg": 1.35327
     },
     {
       "t": 45.9,
       "feature": "subtitle:motion-caption-051",
       "clip": "mf_230",
-      "sha256": "C14ABD6FAB17D336153A944EA322215EB8A4391FC14E2547B5ACB428B3566CBB",
-      "yavg": 1.10692
+      "sha256": "E1CDFB6D59CD86E73E79C93996697668EE208AD70FD92017E259997B92BFD181",
+      "yavg": 1.30707
     },
     {
       "t": 46.1,
       "feature": "subtitle:motion-caption-052",
       "clip": "mf_231",
-      "sha256": "6F991AAD99645324D11C9245757226A62A88102502FE7FE51D4FBD3B137D4CAB",
-      "yavg": 1.12507
+      "sha256": "56074CA08A3ED8191B5E95F06673ECF3960A557391DBF847AD2F25B058112E15",
+      "yavg": 1.33311
     },
     {
       "t": 46.3,
       "feature": "subtitle:motion-caption-053",
       "clip": "mf_232",
-      "sha256": "E011BC8EA11C0B4E77A9B28C7FBF645C008A0F1EC395C4C04150A973979851AD",
-      "yavg": 1.1281
+      "sha256": "6EF27D2459967AFE7D6274FCF6DBFCF1099290A69CAFFE5193DC02AB13F3C3C6",
+      "yavg": 1.35174
     },
     {
       "t": 46.5,
       "feature": "subtitle:motion-caption-054",
       "clip": "mf_233",
-      "sha256": "7B364AD1C640923D5B21D437F288CDA67E5D68F6AE9A0653EE05E85651B3A965",
-      "yavg": 1.12984
+      "sha256": "246AF9E435023B5E65DC89B0BA69ECB422E73C56D73AA5FD3B0493902F0376DE",
+      "yavg": 1.32165
     },
     {
       "t": 46.7,
       "feature": "subtitle:motion-caption-055",
       "clip": "mf_234",
-      "sha256": "2F45838A55AC1391BDFB91B6598ABD39B02F05C28F0630135BE35D08C752DB7E",
-      "yavg": 1.13006
+      "sha256": "DCD36489B01D7D2DF9DA2B1F54471280D0D42ECAE121204F1665BBD722927426",
+      "yavg": 1.31891
     },
     {
       "t": 46.9,
       "feature": "subtitle:motion-caption-056",
       "clip": "mf_235",
-      "sha256": "9B1C4662F1E00C2D9B75EF95FAC52476CC89BF573042EE53333E9D1FD02D6136",
-      "yavg": 1.13917
+      "sha256": "78D9EC98611A29D810C40468994FF8CDA559E0D4D2B6C626F7FDBDDD8B678095",
+      "yavg": 1.36392
     },
     {
       "t": 47.1,
       "feature": "subtitle:motion-caption-057",
       "clip": "mf_236",
-      "sha256": "C57B5E51F8C9181C51FA40B0AC74C8FD0D5340881813576D8A7A08CF6A0E89E0",
-      "yavg": 1.1135
+      "sha256": "35B0D56EC2416543600A62E1D54D967E97C896A1FEE3CFCCED806DD4983982B0",
+      "yavg": 1.3316
     },
     {
       "t": 47.3,
       "feature": "subtitle:motion-caption-058",
       "clip": "mf_237",
-      "sha256": "0B5E8D4A9EFF71BD1E1CF6FAA5525F361952F1FEB86E16B84E6F8DE0C7A297F7",
-      "yavg": 1.14081
+      "sha256": "A92F38475A7DD921E317D1EB90C67CAC2007E4A69DF2A25FC02050B58B06A7A1",
+      "yavg": 1.36679
     },
     {
       "t": 47.5,
       "feature": "subtitle:motion-caption-059",
       "clip": "mf_238",
-      "sha256": "B4B141602061B58635506F93AAA2D5BDA7DA5D05E41BAEE05938DAEAC53DD07A",
-      "yavg": 1.13939
+      "sha256": "357EAEC293BF31C6F0D478109F293D61F13432298324275005EE14F507E0B6DB",
+      "yavg": 1.36447
     },
     {
       "t": 47.7,
       "feature": "subtitle:motion-caption-060",
       "clip": "mf_239",
-      "sha256": "91FA6552A7332237754B65FDB2844E178484AB334016AC7647E42F4CDC4456AB",
-      "yavg": 1.14221
+      "sha256": "D02B0B4E6B65E539A36F44DBBB27E389276024D467BB438A255BF0D0C3279FF9",
+      "yavg": 1.35284
     },
     {
       "t": 47.9,
       "feature": "subtitle:motion-caption-061",
       "clip": "mf_240",
-      "sha256": "987104DCDADF3D949EE81E9E391E66151D7110EDC32577AF90B55C2711718D48",
-      "yavg": 1.11595
+      "sha256": "9AFAE3E25E8AA0B5EEE3B13B60CC2D2CA9B3A9DB863B7D1D8B27045D0E5B1976",
+      "yavg": 1.32814
     },
     {
       "t": 48.1,
       "feature": "subtitle:motion-caption-062",
       "clip": "mf_241",
-      "sha256": "56FA47A9B2FA07271A3A3EDB64E27399AE550AB957A5D7FA372E82E2D6CF93BA",
-      "yavg": 1.13443
+      "sha256": "C9987C68B7B2B0B72BEF99A3108129639C0E443B6B70DCF785003D0382AD61C2",
+      "yavg": 1.35174
     },
     {
       "t": 48.3,
       "feature": "subtitle:motion-caption-063",
       "clip": "mf_242",
-      "sha256": "BA1BC00EE73AF122253294D093CD3AB4C0C1E07F0F10E692D915EA14C85E1772",
-      "yavg": 1.13794
+      "sha256": "801C3B5634A1C72A95EE007F0E8AA31455EDF76F9E2D53C900A5296FFA4300B5",
+      "yavg": 1.33147
     },
     {
       "t": 48.5,
       "feature": "subtitle:motion-caption-064",
       "clip": "mf_243",
-      "sha256": "829E3ACB19A18C854BCDE568B9533592B74C38824C6B66EBC5202FDAB9C0D10F",
-      "yavg": 1.13867
+      "sha256": "CD97124854494C8CF71106BBE157AD4898DDF008DE85169DEDB67D2E5F29D880",
+      "yavg": 1.3626
     },
     {
       "t": 48.7,
       "feature": "subtitle:motion-caption-065",
       "clip": "mf_244",
-      "sha256": "0BB278C920B6A86EDF468E205CB6335FC26C82C33B98D22EA1F6DEFAD73A4E74",
-      "yavg": 1.13913
+      "sha256": "F5614F5FE348848E552FFA2E7E0C6EDCF11CCFD1F321C95789549312F1ADF07F",
+      "yavg": 1.36371
     },
     {
       "t": 48.9,
       "feature": "subtitle:motion-caption-066",
       "clip": "mf_245",
-      "sha256": "54900C4560016D158F89E06C0B457077183EF4A2650B0DCC311CA69D4BCB6B9A",
-      "yavg": 1.14806
+      "sha256": "A48486CAE7DEEAEEA657647125D6FD90E32912B9F288DC1C64F89F52E5491B1B",
+      "yavg": 1.34768
     },
     {
       "t": 49.1,
       "feature": "subtitle:motion-caption-067",
       "clip": "mf_246",
-      "sha256": "288079EA3AF41FD113C1E9166C88EE8F6FF54966E3F3A98845925043A5CBEE5E",
-      "yavg": 1.12245
+      "sha256": "E400EB55086EBBD0E00E32CA1D4EC15E84181FA72F721102E59DE140EDA42D51",
+      "yavg": 1.30851
     },
     {
       "t": 49.3,
       "feature": "subtitle:motion-caption-068",
       "clip": "mf_247",
-      "sha256": "367CA2BED1622092F1AA76013068F563AC49DFEFA9CF7E8B43153773A5FC5B37",
-      "yavg": 1.15049
+      "sha256": "FCCD7C91EB4ECAE0D8F26E40D321BED941546A09AFDABC3A89E8607D6F592F41",
+      "yavg": 1.34752
     },
     {
       "t": 49.5,
       "feature": "subtitle:motion-caption-069",
       "clip": "mf_248",
-      "sha256": "A4D582E4FFB62E57771E16F8109131052FBBD093CE4A7257F836F98D390D4D9C",
-      "yavg": 1.1484
+      "sha256": "9E735B524308786C4C1A7A8A319379A9368A16BE13B83CB11688704ED47EA33A",
+      "yavg": 1.34683
     },
     {
       "t": 49.7,
       "feature": "subtitle:motion-caption-070",
       "clip": "mf_249",
-      "sha256": "F02D7219EDAAF89783D3F48CA2ADEC84B6F9C4D1C4C0BEA9007801607A2C478F",
-      "yavg": 1.11559
+      "sha256": "25CE31D0851833EF5C6A0005747C40E71C84596D3E7ADB23246D4F1C1C8B555C",
+      "yavg": 1.3152
     },
     {
       "t": 49.9,
       "feature": "subtitle:motion-caption-071",
       "clip": "mf_250",
-      "sha256": "05E13D2DB7F401EEDBACA231285187B02EA23174CFC0D8E44903E9A57EE43790",
-      "yavg": 1.09126
+      "sha256": "334878FAB91EED2CE025418F4AA4B09090930E905DCE9D83EA7B49E8DDCDDB3C",
+      "yavg": 1.29831
     },
     {
       "t": 50.1,
       "feature": "subtitle:motion-caption-072",
       "clip": "mf_251",
-      "sha256": "25A7397FF060BD4261EAD603B8B275444A703793E9027A0BDB724F948AD61777",
-      "yavg": 1.10852
+      "sha256": "A6529168BE19B90022344AE68A866685123DDA7D1A8B8334AA1F799BC1717C24",
+      "yavg": 1.32257
     },
     {
       "t": 50.3,
       "feature": "subtitle:motion-caption-073",
       "clip": "mf_252",
-      "sha256": "6785FF60A8BD8DE4FADD9EC0A200F910C0B661890AD14D05835E930D8C186984",
-      "yavg": 1.11134
+      "sha256": "14DC12EFEDC0ABB3D765BC258E24329576B72F05219141377A19F801953E9325",
+      "yavg": 1.29106
     },
     {
       "t": 50.5,
       "feature": "subtitle:motion-caption-074",
       "clip": "mf_253",
-      "sha256": "21B893E2312BDC2771E2F44C1E19A125F335EEB68A512EC943213A6B4B0D56A1",
-      "yavg": 1.11313
+      "sha256": "6D14C183D0AB89955A89A39D88ACC2CE5FBF6A006FF6958545AB28E0949A4950",
+      "yavg": 1.33094
     },
     {
       "t": 50.7,
       "feature": "subtitle:motion-caption-075",
       "clip": "mf_254",
-      "sha256": "B01BD4C9FA5189141508C78640D0D593446D916458ADC1DD57F0C82EC64697F7",
-      "yavg": 1.1146
+      "sha256": "6228ECD429B567A1CC7BD47F7D3442AD5AB0FDB1FA996308C53AA487F06E99D9",
+      "yavg": 1.33176
     },
     {
       "t": 50.9,
       "feature": "subtitle:motion-caption-076",
       "clip": "mf_255",
-      "sha256": "6AB154D29D28704CE5675BCC692304EE5DFA54E46B7FB52218D6BDD23125C133",
-      "yavg": 1.12349
+      "sha256": "7DB85CACD14836760B609917C7847ED3F09305298D08FAF002566B2483038E68",
+      "yavg": 1.30928
     },
     {
       "t": 51.1,
       "feature": "subtitle:motion-caption-077",
       "clip": "mf_256",
-      "sha256": "DF9DF557F73A5EC7BC8C4536DC456592F8F5E2044CDDB5BCC7B214D16141A9D4",
-      "yavg": 1.09779
+      "sha256": "75EC7E0B6A26DE8610D3714D4C07458929CB926D9DE50567F3C4724749AA4BA8",
+      "yavg": 1.26842
     },
     {
       "t": 51.3,
       "feature": "subtitle:motion-caption-078",
       "clip": "mf_257",
-      "sha256": "D1A751DE176EC55412125545D36FF8AEC5134069673466946569A6D0006CA907",
-      "yavg": 1.12508
+      "sha256": "B5ABD1FE2D7DF73D7C5B0272323918573D43B21148AA139BEFA37B3D0DC249D9",
+      "yavg": 1.30767
     },
     {
       "t": 51.5,
       "feature": "subtitle:motion-caption-079",
       "clip": "mf_258",
-      "sha256": "7DF9397810ED8E1A88FE12046895010AE6DA3919730605E37A164707EC054358",
-      "yavg": 1.12289
+      "sha256": "BE8CB6847337B72CD60D155137CC4A2F95FB8A83F2A6457447D5657EE45CC2F0",
+      "yavg": 1.30938
     },
     {
       "t": 51.7,
       "feature": "subtitle:motion-caption-080",
       "clip": "mf_259",
-      "sha256": "A8389AFE1E35D1E3A0322CEF4CEB1D9EE01E61B2C866BFD277F053EBD760987C",
-      "yavg": 1.14404
+      "sha256": "87FC3F3C552C85B670F058D103769BD7CC4BDCB237D0466EEF0BA6A48AB50DC9",
+      "yavg": 1.35275
     },
     {
       "t": 51.9,
       "feature": "subtitle:motion-caption-081",
       "clip": "mf_260",
-      "sha256": "C4784F65E7156526D63694737884B25D6CB09F4631AA28EBBFECADD4167943A2",
-      "yavg": 1.11828
+      "sha256": "D76C6140475D3BCA6E02F3374C1EEC6006DCC7C0F6A27FDADA4BFF126B50CA47",
+      "yavg": 1.33094
     },
     {
       "t": 52.1,
       "feature": "subtitle:motion-caption-082",
       "clip": "mf_261",
-      "sha256": "B55B2BA89E3E48F7CDFF0B4D0657FCF149C3AE99E01878798659A93A2F0845BB",
-      "yavg": 1.13647
+      "sha256": "9F27C0837C35DA19C55A5F935454B423CE08ECD68399FF249E6B82E316E94F26",
+      "yavg": 1.35483
     },
     {
       "t": 52.3,
       "feature": "subtitle:motion-caption-083",
       "clip": "mf_262",
-      "sha256": "41F9B08DFC2015063FA64E8766D85C009B7F95589AF305964C11503997050E98",
-      "yavg": 1.13916
+      "sha256": "027100DFBE4A697079F6BACC6BB50E948E20253B283FB0AFAD3DB83673230E21",
+      "yavg": 1.32981
     },
     {
       "t": 52.5,
       "feature": "subtitle:motion-caption-084",
       "clip": "mf_263",
-      "sha256": "E9D124EE89BD4736DBFCE2672E8DEE3AC87951E97942D4F14B8973EE887E013E",
-      "yavg": 1.14097
+      "sha256": "44FB95FD76B530494B46DF2248988ABBFF8833EDE47E7FA69329DA745A5A7454",
+      "yavg": 1.36581
     },
     {
       "t": 52.7,
       "feature": "subtitle:motion-caption-085",
       "clip": "mf_264",
-      "sha256": "61976D8DC2E7801E150E57B61E099CC553F7F59028BE0808D702CABDD5879753",
-      "yavg": 1.1407
+      "sha256": "BF0073E6713B640489A671C32A8343BEB3B245A55B949890ECBFEAE2BCE84E58",
+      "yavg": 1.36684
     },
     {
       "t": 52.9,
       "feature": "subtitle:motion-caption-086",
       "clip": "mf_265",
-      "sha256": "A193C998C67023E2EE8F82DD9EB6C489348C3D0AFF74093D7FF5ECE545D6A0AC",
-      "yavg": 1.14997
+      "sha256": "F1D2C4BB7328C22CB03F2D027F48680E2F364E659FAFF69240D2231A1578A626",
+      "yavg": 1.34766
     },
     {
       "t": 53.1,
       "feature": "subtitle:motion-caption-087",
       "clip": "mf_266",
-      "sha256": "3545D6447DB853213105AEE8CE60238FF4DE8698E3D9CBED0A664300C253D191",
-      "yavg": 1.12424
+      "sha256": "344D03E8F66759888F396296123CDBEFC403FC7B034539CFB688E54BD7783766",
+      "yavg": 1.30781
     },
     {
       "t": 53.3,
       "feature": "subtitle:motion-caption-088",
       "clip": "mf_267",
-      "sha256": "79F5C8C28F6AF336E48366AD9A8E8D551CB624F248DB348642323DD4ADE39981",
-      "yavg": 1.15164
+      "sha256": "37E07CAABE2B2B9E430D4EDE2F9BF7BAD82949BC6C2DEE3E5644790D2218DB46",
+      "yavg": 1.34664
     },
     {
       "t": 53.5,
       "feature": "subtitle:motion-caption-089",
       "clip": "mf_268",
-      "sha256": "B55DB184FB2421C0B0B90A328B9B3FFB6E1E96F6BCEEF21E377D9790648A9052",
-      "yavg": 1.15027
+      "sha256": "25F3C60C755F661C66E9B7ECBE442C302200527F4B618318104A7BD233898033",
+      "yavg": 1.3482
     },
     {
       "t": 53.7,
       "feature": "subtitle:motion-caption-090",
       "clip": "mf_269",
-      "sha256": "929E63E9FAF2AE34DA672038F1B6A009385DA38C961DDAF5F65A7A6D629DADD0",
-      "yavg": 1.14232
+      "sha256": "370B1511568595EC2790B4F02C324C02EAB1ECD6236E4D8F24D6E7D118F22DFC",
+      "yavg": 1.35345
     },
     {
       "t": 53.9,
       "feature": "subtitle:motion-caption-091",
       "clip": "mf_270",
-      "sha256": "F7916B62136F8FC1A42CC916DD0E36EA488EC1E544EAED5339E5F6D84F1D27DF",
-      "yavg": 1.11613
+      "sha256": "E5EFC37D367474F16415E377D870FE306865EBD02AD3E1B1AF6870D2D7360324",
+      "yavg": 1.32866
     },
     {
       "t": 54.1,
       "feature": "subtitle:motion-caption-092",
       "clip": "mf_271",
-      "sha256": "87709EEF4A485CECC85C715923B11BB8FA500D5E404C80DE3708F5DA5A559B9B",
-      "yavg": 1.13452
+      "sha256": "51B3E95D0DCE814E051EB4CE514BC3286D3D5FF9AF87CE3EBE752B6493A54EA4",
+      "yavg": 1.35232
     },
     {
       "t": 54.3,
       "feature": "subtitle:motion-caption-093",
       "clip": "mf_272",
-      "sha256": "F3DC96E65EEFF03109052ECE7E557A3E911FEECBDA5ACD070DE6B6FC1F9DC353",
-      "yavg": 1.13749
+      "sha256": "E9B03B0CA7F7D2454030AB8C542DCF8B20A93A9C7AE7DFCEEC8B0A95D73A1CC8",
+      "yavg": 1.33163
     },
     {
       "t": 54.5,
       "feature": "subtitle:motion-caption-094",
       "clip": "mf_273",
-      "sha256": "1B0ED7463577F3D89FBD0B9850A6DEAAF64D52BBC93D085092347B2F311EA24D",
-      "yavg": 1.13888
+      "sha256": "90FCFD5867E0CCFED9D08EF312F55B68F9771456F2D6C8234397B80DB94E4BB5",
+      "yavg": 1.36367
     },
     {
       "t": 54.7,
       "feature": "subtitle:motion-caption-095",
       "clip": "mf_274",
-      "sha256": "158D8AB4948EC23AD76063B0007A484E2098DEC0A2A76196EB1E947018717ACB",
-      "yavg": 1.13936
+      "sha256": "69AF60BB1B32EA5EF113F3E4AA37EB883515985DB9B4B7D00735B93A31698CE2",
+      "yavg": 1.36444
     },
     {
       "t": 54.9,
       "feature": "subtitle:motion-caption-096",
       "clip": "mf_275",
-      "sha256": "B3CBDA0B0F901F051C8645E365E9ECB81A1E5A9E44D16CD30AC642A884991E29",
-      "yavg": 1.14921
+      "sha256": "2A4B596BC42F26598A8D44907A153CDACCEA0FA6673ABB14C279F2756CCA06AC",
+      "yavg": 1.34822
     },
     {
       "t": 55.1,
       "feature": "subtitle:motion-caption-097",
       "clip": "mf_276",
-      "sha256": "01740EBA24FA250D9757E54BBE04AC0A5C5A3B39DE8C1E8ACE1B5EED276417CB",
-      "yavg": 1.12259
+      "sha256": "D8182B59BB317C7F3A6256742951185974EE168B331D468F16A1D42A8E535512",
+      "yavg": 1.30882
     },
     {
       "t": 55.3,
       "feature": "subtitle:motion-caption-098",
       "clip": "mf_277",
-      "sha256": "1B6F736B2FBB66200FD10ACB1653CC971C37D940231193314F59A22B09D31408",
-      "yavg": 1.14994
+      "sha256": "DC22A279D269A6853BB0CAD116A25E1D6E8AA77AC53680109AA1CF03894E0FA8",
+      "yavg": 1.34745
     },
     {
       "t": 55.5,
       "feature": "subtitle:motion-caption-099",
       "clip": "mf_278",
-      "sha256": "45F25F0F851F23AE261060170091265096A2DC8CA1BA8CA01FC5D9E16D8262A1",
-      "yavg": 1.14848
+      "sha256": "0CF33456BE4FE2B8E1E18EBFFF95B6062EC7F22C2764365AB04597656C5913AF",
+      "yavg": 1.34862
     },
     {
       "t": 55.7,
       "feature": "subtitle:motion-caption-100",
       "clip": "mf_279",
-      "sha256": "8801FE20A53D62A5E511FBF40486FA925CB22C278CFEEA65E09DF06E5B3F2A17",
-      "yavg": 1.11068
+      "sha256": "01A6027727BE898AF7312BEA3F99FEF23E0DD92C943A472235E27EB5152DB56D",
+      "yavg": 1.29646
     },
     {
       "t": 55.9,
       "feature": "subtitle:motion-caption-101",
       "clip": "mf_280",
-      "sha256": "B2333D9C4A01EB2CEEBB6C5FD0FE025EC82CB7B28F4D19E1E2B9CF0FD8617ADA",
-      "yavg": 1.08433
+      "sha256": "C0B496B5CE9472A955EF3F5D4CA24E834424F5D901DCB6E1260A292BFCA52D9E",
+      "yavg": 1.29151
     },
     {
       "t": 56.1,
       "feature": "subtitle:motion-caption-102",
       "clip": "mf_281",
-      "sha256": "B2BC35EC6C2B812317A986F699610161A8A8A214739A7A3BCAD899AC4CF0ABA0",
-      "yavg": 1.10118
+      "sha256": "F31BD568A1AD8650B47CA0ED1763E722DDE2F715BD648C9DE44370ADB33F13FA",
+      "yavg": 1.31522
     },
     {
       "t": 56.3,
       "feature": "subtitle:motion-caption-103",
       "clip": "mf_282",
-      "sha256": "6476A267C82842821A773E39CEC39ACC16C1B7F64494D54EF17B12E7A47E4EEC",
-      "yavg": 1.1041
+      "sha256": "4D7E8DB1839FECB470732A13B9F7A4E716EFEE44B2367DC4100EAFD433991852",
+      "yavg": 1.31601
     },
     {
       "t": 56.5,
       "feature": "subtitle:motion-caption-104",
       "clip": "mf_283",
-      "sha256": "87EB1621D819E41D2C2E362540369DD71CB34B1E1BBF2CCA8A0EF76FE1A66978",
-      "yavg": 1.10705
+      "sha256": "13DBE0957B3544804FE53FDFE8F5A5120D9533961FBDD5C86C14C6477340C578",
+      "yavg": 1.30802
     },
     {
       "t": 56.7,
       "feature": "subtitle:motion-caption-105",
       "clip": "mf_284",
-      "sha256": "074190236C3482508CA95B52868B8E48A69CFD5BCC7B7A232DEC8DCD4CF5292D",
-      "yavg": 1.10758
+      "sha256": "CD478E61A49B5D52B7934A03AA2B829711BE228EB1ACFB78AB05563391EFC121",
+      "yavg": 1.30715
     },
     {
       "t": 56.9,
       "feature": "subtitle:motion-caption-106",
       "clip": "mf_285",
-      "sha256": "BC92DB57131CD04358A6D7BAD8F66D1250C95ACC0FCAC2655BC4884DC3078DC2",
-      "yavg": 1.11698
+      "sha256": "7F95EB292EB5F9F95ABEC54D392484FE39716A8A125ABB2D8ED27656E12D497A",
+      "yavg": 1.32811
     },
     {
       "t": 57.1,
       "feature": "subtitle:motion-caption-107",
       "clip": "mf_286",
-      "sha256": "B29A8A06FC2AFBEBE454984AA7AFE5FFB8C20C359A14492BD89D95B2281B22C7",
-      "yavg": 1.09042
+      "sha256": "08A628907012102AA37C1EA8E4643797C2C0E78FA7C8EFB2C5F08F0848FAD6CC",
+      "yavg": 1.29852
     },
     {
       "t": 57.3,
       "feature": "subtitle:motion-caption-108",
       "clip": "mf_287",
-      "sha256": "D74C45AE223271A0C0B945513847597944A80DB5B109088B4490B7159C49FEF8",
-      "yavg": 1.11853
+      "sha256": "10A1E7DB2AF8A55707D1F6E35B243728EDE377904F394D1196D0BBAA35C3B09A",
+      "yavg": 1.33097
     },
     {
       "t": 57.5,
       "feature": "subtitle:motion-caption-109",
       "clip": "mf_288",
-      "sha256": "E07745DFB054878BDB62AFB268C76820302405FE7D87CA5D944ECF3A6CA8C1EF",
-      "yavg": 1.11688
+      "sha256": "21EFF5D2CB8170EF373CCF55D2ACB03CDB7F3384285C1B30C749DF3E1C8C394D",
+      "yavg": 1.32876
     },
     {
       "t": 57.7,
       "feature": "subtitle:motion-caption-110",
       "clip": "mf_289",
-      "sha256": "44D324F2258A9BE6FF002B8C2C06E4CA06ACBF6BBAD50126E46A9A8AD3BF126C",
-      "yavg": 1.08495
+      "sha256": "EAD9F4412263F35376B9242E7AFEBBD0596B506A9406D1610B80626C9BBE835B",
+      "yavg": 1.29177
     },
     {
       "t": 57.9,
       "feature": "subtitle:motion-caption-111",
       "clip": "mf_290",
-      "sha256": "8B619CBBD5189A3DA6A141F7D7C6C917C2011891AF03E5FF59B75C245BB82C25",
-      "yavg": 1.05816
+      "sha256": "5BAEEE0817E985173252B46AFD825322EC11620F74543B10FC270202602842C5",
+      "yavg": 1.23603
     },
     {
       "t": 58.1,
       "feature": "subtitle:motion-caption-112",
       "clip": "mf_291",
-      "sha256": "630F0ECDEBD18EF21DD46EF1D08265FA0838E7E662C8BDD0F4643BEFA7C2A9B8",
-      "yavg": 1.07595
+      "sha256": "6AA6501CAC2593CE68A29C79A8676D4799DC83086B914C7275BC79387C31B1D5",
+      "yavg": 1.26251
     },
     {
       "t": 58.3,
       "feature": "subtitle:motion-caption-113",
       "clip": "mf_292",
-      "sha256": "5229AD119B78A177C18A9EA2D993CF9F65B89FCA77E9DE9415BB40F5E1ED6032",
-      "yavg": 1.07874
+      "sha256": "5D7E33CF9F52BFC94CF2A99BEA68683CFD9531357FDB001801F36477CCA808E1",
+      "yavg": 1.27308
     },
     {
       "t": 58.5,
       "feature": "subtitle:motion-caption-114",
       "clip": "mf_293",
-      "sha256": "CE3266663BB0DACDB5EB3C294EA4BADB475EF8083962D7A44B13FE72C6E98895",
-      "yavg": 1.08084
+      "sha256": "E7A9FF8607B16AD62A5867AA1B17871A1C519863944C3A9595C6C19BAEA49450",
+      "yavg": 1.24437
     },
     {
       "t": 58.7,
       "feature": "subtitle:motion-caption-115",
       "clip": "mf_294",
-      "sha256": "CDBE3F73046FD3BAA462B58BBCD812CD3C70525FDD18758C9DA176CA5F2A2EDD",
-      "yavg": 1.08107
+      "sha256": "E74C46C7D623132C82DAB18B3290EA88F882020DEC8495283E4A9F6D50B48BF1",
+      "yavg": 1.28171
     },
     {
       "t": 58.9,
       "feature": "subtitle:motion-caption-116",
       "clip": "mf_295",
-      "sha256": "433CC605C53F5E535D9323B9A401DAD7085229077045C0E942A9D4D5EBBA7A86",
-      "yavg": 1.09021
+      "sha256": "8994B783DC2556B58D48BFED3540B0A1B74C985D4F49BED1572FBB2DE82EC6EE",
+      "yavg": 1.28772
     },
     {
       "t": 59.1,
       "feature": "subtitle:motion-caption-117",
       "clip": "mf_296",
-      "sha256": "EBEE8469C11D612BA1036A6062DA2F4E5A051F8BE8FB0EA2734F377274D841DE",
-      "yavg": 1.0649
+      "sha256": "F25BF4F298FB0A2D7E2A15D24133D2E19A2258A4DDA282DC462CBEE9FE3A17B6",
+      "yavg": 1.25254
     },
     {
       "t": 59.3,
       "feature": "subtitle:motion-caption-118",
       "clip": "mf_297",
-      "sha256": "0AF6BA323360DCD754D70396EEC9B9516EE0CBA647E567991AC691FAEA753DF3",
-      "yavg": 1.09209
+      "sha256": "B908AED16BEC587BF3363E3B4E31C82BF66816549919A51B460AB0035B8146C0",
+      "yavg": 1.28911
     },
     {
       "t": 59.5,
       "feature": "subtitle:motion-caption-119",
       "clip": "mf_298",
-      "sha256": "3A64A50592EEE1F1EE8A80A1F264A01EE115DE1FF983B3F7BA7BC1A247BAD4DB",
-      "yavg": 1.09053
+      "sha256": "105F877B5CC5EF29E1F0C8F1260D6F1C0AF381F67EBC4B1E44BBDC48C8E46306",
+      "yavg": 1.28852
     },
     {
       "t": 59.7,
       "feature": "subtitle:motion-caption-120",
       "clip": "mf_299",
-      "sha256": "E31E2E8242D73D4BA34ECEBB8F36EB9A95F29F883593B3519327EC89601A61F4",
-      "yavg": 1.10219
+      "sha256": "098194770D0918DFCE2347517405F37DC245583E05D07E923DBDE105630504E6",
+      "yavg": 1.31599
     },
     {
       "t": 59.9,
       "feature": "subtitle:motion-caption-121",
       "clip": "mf_300",
-      "sha256": "6A632901282658AD36EF9B6514D54A471A7A2173CFF9D535C497450DA4E256C0",
-      "yavg": 1.07658
+      "sha256": "1D2F97618B70B79BE447A8F54394AC97265A9FABBE2B0810D398866417E791D8",
+      "yavg": 1.26241
     },
     {
       "t": 60.1,
       "feature": "subtitle:motion-caption-122",
       "clip": "mf_301",
-      "sha256": "FDB124F0C2FA58B6678DD0502DFDCD393B55A3E93917124364F5AA990E09ECF9",
-      "yavg": 1.09457
+      "sha256": "4060C12B7C64462C87961FE3835F0681E32FBAFBE4CD644874FB4B1020F45248",
+      "yavg": 1.28904
     },
     {
       "t": 60.3,
       "feature": "subtitle:motion-caption-123",
       "clip": "mf_302",
-      "sha256": "DBE9EB8DB0CB25C75CE3B8107D15E75BBED163C1774694A58020B9CCE02D84F3",
-      "yavg": 1.09751
+      "sha256": "0D42A09C261F372AAF7EBBC13BF19B10ADB5009C0475988EFDBCDD41B992B9EA",
+      "yavg": 1.29966
     },
     {
       "t": 60.5,
       "feature": "subtitle:motion-caption-124",
       "clip": "mf_303",
-      "sha256": "459C58C22D16B7AD1E92D2FA71680272D16AAF8B44F389449788B96E10D1B667",
-      "yavg": 1.09912
+      "sha256": "247F617C78C3DFD1E8A53B860433244C2EBE7CE06CFA4C3B3346DDB8CE95EB3D",
+      "yavg": 1.27116
     },
     {
       "t": 60.7,
       "feature": "subtitle:motion-caption-125",
       "clip": "mf_304",
-      "sha256": "666DDDDBB39685BD9505363CB7DD645FC7DD8952C1971F31D7F7F892DFF1DA44",
-      "yavg": 1.09932
+      "sha256": "9FFCA28F92CFA6DDF7C40EC1B3F6F128EAC3648B330FCEB1769087099D42F91F",
+      "yavg": 1.30577
     },
     {
       "t": 60.9,
       "feature": "subtitle:motion-caption-126",
       "clip": "mf_305",
-      "sha256": "59F7F736D3682092CFEF434581835919C1A9C0588EED809FFAE801E3CE2517AC",
-      "yavg": 1.10847
+      "sha256": "E715A7998C6D272E2EB3900CFED81E291E13D522DAA34790E19AC6D8451D1C88",
+      "yavg": 1.32424
     },
     {
       "t": 61.1,
       "feature": "subtitle:motion-caption-127",
       "clip": "mf_306",
-      "sha256": "9C433918C06EE23D4B5A8CE4AD31844D8006BED2CAA34CA3976A90C160EF2807",
-      "yavg": 1.08288
+      "sha256": "BDB502098127C9F04CAE60B2FEB37C415DD1E8276F3995D0AB9C863E275DADE9",
+      "yavg": 1.27844
     },
     {
       "t": 61.3,
       "feature": "subtitle:motion-caption-128",
       "clip": "mf_307",
-      "sha256": "31BFB491F99A9425D0EBBC798E50D3C4D054F9DB042D11C88F7BA867457A8D15",
-      "yavg": 1.11008
+      "sha256": "A208A2E31EED54492BB3EF54CFBFBFF0C041FBBBBC814B5409D6DF3C501D9615",
+      "yavg": 1.31529
     },
     {
       "t": 61.5,
       "feature": "subtitle:motion-caption-129",
       "clip": "mf_308",
-      "sha256": "FBD60CE2DCAE0C3D6D4E7F0904B63F9A540D24C639F758F8DD751F2D9F09A64E",
-      "yavg": 1.10949
+      "sha256": "DD2C704552B7585E7505AB252B62D53747D42347997C7A83CEE74B0995726FA5",
+      "yavg": 1.32548
     },
     {
       "t": 61.7,
       "feature": "subtitle:motion-caption-130",
       "clip": "mf_309",
-      "sha256": "8D6D556424138A0906AE2B1FD1BC245BA9E32203477B9D6C3D3C51D28E918EB6",
-      "yavg": 1.10488
+      "sha256": "B5FC618CCCC3984E8B800E341C8206E01E707EE2D447237B153701ED6C679E02",
+      "yavg": 1.31635
     },
     {
       "t": 61.9,
       "feature": "subtitle:motion-caption-131",
       "clip": "mf_310",
-      "sha256": "2FAE165A932A01192882DAF6438B152890D6AFAA0D07A13465D75D1130E35A7C",
-      "yavg": 1.0793
+      "sha256": "31FFF4933699840D73B12AF5360161CE9561E12A6C80D5BF63D02E88FA251E5F",
+      "yavg": 1.27276
     },
     {
       "t": 62.1,
       "feature": "subtitle:motion-caption-132",
       "clip": "mf_311",
-      "sha256": "DF92515C6F19753BEFBFBC8A75BD2F88929D896971BA84E4B5D0DB76A18621FA",
-      "yavg": 1.09732
+      "sha256": "20D985FD06CB2663F90C8F469D5A59BAAD8D88266FAE3158112C26E210EFF381",
+      "yavg": 1.29881
     },
     {
       "t": 62.3,
       "feature": "subtitle:motion-caption-133",
       "clip": "mf_312",
-      "sha256": "03D3896DE58ED5250895CAA8029AA58FBA6E90DE06A4E7F3083213716D70DE5F",
-      "yavg": 1.09985
+      "sha256": "8085382C37C0D47B57906E398CE88706097BC3C7ABB2DFCA4268222F650C976D",
+      "yavg": 1.31593
     },
     {
       "t": 62.5,
       "feature": "subtitle:motion-caption-134",
       "clip": "mf_313",
-      "sha256": "D014A212FCD608394402885168BCA931E47AE5F896C0A18AFBE7FE7516519B0B",
-      "yavg": 1.10169
+      "sha256": "BC8093705CBB3AE80C9D2E5845EB250B2692474DEEEFAB8B49E301A4E5A529D3",
+      "yavg": 1.28971
     },
     {
       "t": 62.7,
       "feature": "subtitle:motion-caption-135",
       "clip": "mf_314",
-      "sha256": "CBBEBC0D591D575985589F2D18B05095F60C6FC441C9CF9B80543688BD7C72B0",
-      "yavg": 1.10116
+      "sha256": "737290C7C08B537F97AE5B4FD91AC3EFA1362BBA044495DBA621203B582DDEF1",
+      "yavg": 1.2862
     },
     {
       "t": 62.9,
       "feature": "subtitle:motion-caption-136",
       "clip": "mf_315",
-      "sha256": "F9CCDD16979AFBE6D491DCA275DB67D5A69B5AB12A8E523A667C11E4E915C158",
-      "yavg": 1.11025
+      "sha256": "ABCAF8D72CEA78C17C048EC4A9177520C72F931BF7605EC7DB634A049356D543",
+      "yavg": 1.32726
     },
     {
       "t": 63.1,
       "feature": "subtitle:motion-caption-137",
       "clip": "mf_316",
-      "sha256": "F5099D395489FDA6FF77041F7B88DE194C825887688B68D7A2C1E51FC707B574",
-      "yavg": 1.08617
+      "sha256": "9E75286438231B0046F3542E315A22BB102F08F599029C3C8AEACF89C43EC9CD",
+      "yavg": 1.29676
     },
     {
       "t": 63.3,
       "feature": "subtitle:motion-caption-138",
       "clip": "mf_317",
-      "sha256": "FC9D42A6B70AE1F526C37B81C33AE1440CC864A90AAB16D469FEBBFDDEC74953",
-      "yavg": 1.11363
+      "sha256": "97D6FF15A35481F0D8712B2A82AF2BAFD3EE9B55ED990434F96460E48A2680D8",
+      "yavg": 1.33087
     },
     {
       "t": 63.5,
       "feature": "subtitle:motion-caption-139",
       "clip": "mf_318",
-      "sha256": "BD2FD096EFBFAF20A1A845D78CEBA3415C650878E35F61482073B6801A530CAB",
-      "yavg": 1.11226
+      "sha256": "C938CDCBC3D0640F5AB9F29345809757357438C42DCC31C5E974FA7D2727F58A",
+      "yavg": 1.32917
     },
     {
       "t": 63.7,
       "feature": "subtitle:motion-caption-140",
       "clip": "mf_319",
-      "sha256": "B5D3EA0C02801180DC198395FCCC1B053CE2F27C99B7B3F67660072D0B53941A",
-      "yavg": 1.10649
+      "sha256": "E97F2DD803D7ECF400F536FCF25F710B572A0C17B3C15C8D23EF68E70A2FD123",
+      "yavg": 1.30817
     },
     {
       "t": 63.9,
       "feature": "subtitle:motion-caption-141",
       "clip": "mf_320",
-      "sha256": "40571CBFD78D7598D25F7E98EBE12484B78F8A5A449EADCCB18087FE611B3DBD",
-      "yavg": 1.08085
+      "sha256": "9735BF6B1BDF18BDCC42D508884B0C8E587A2BA22B5E23CE5C1A31660ED3A7FA",
+      "yavg": 1.24512
     },
     {
       "t": 64.1,
       "feature": "subtitle:motion-caption-142",
       "clip": "mf_321",
-      "sha256": "65F07B1B47C224DF6B7CA593C0110C72F0C5381D042B4E458FA2BAD513BB58A9",
-      "yavg": 1.09965
+      "sha256": "AAB438979F7899486ECD64FAE0C31337B1BD996F35A82C5731F4E8B25018B39E",
+      "yavg": 1.27184
     },
     {
       "t": 64.3,
       "feature": "subtitle:motion-caption-143",
       "clip": "mf_322",
-      "sha256": "9B0857A022DF94C81E1C5CDE541C523CB9D9ADED824F1BAAF7F84075BEA68A2C",
-      "yavg": 1.10249
+      "sha256": "E0DE2331C7E324A4529EEB8D64FCFBB33F6B60EAD28313239C6B2EDF51C175C8",
+      "yavg": 1.28952
     },
     {
       "t": 64.5,
       "feature": "subtitle:motion-caption-144",
       "clip": "mf_323",
-      "sha256": "FAA870424BD72C7CDB58C7798799B32FD6E3245EADEBC9B69E92D3B6BD3540D0",
-      "yavg": 1.10328
+      "sha256": "1A46DC126C50BA822F01A4DA572DEAD366909F0A6A8AC173273DC299FB29FB87",
+      "yavg": 1.31461
     },
     {
       "t": 64.7,
       "feature": "subtitle:motion-caption-145",
       "clip": "mf_324",
-      "sha256": "9153CC1F8DD4059055D4030847FC90CD0A2560EF497CB58EF901A94FC2A35B24",
-      "yavg": 1.10367
+      "sha256": "7F3005EC4EC94B9C83A588FC0DC3B0842E0A5C78E9781038D3B1B604EFA7CE58",
+      "yavg": 1.31595
     },
     {
       "t": 64.9,
       "feature": "subtitle:motion-caption-146",
       "clip": "mf_325",
-      "sha256": "A64184BFAB645639A2A7671C7E83AD78362614DA954C49D2C442A8D5D945D063",
-      "yavg": 1.11273
+      "sha256": "3AE505A441C1B4F1AAC482A8D21AFC509916ABD11CD8856D3C671D208AF71721",
+      "yavg": 1.305
     },
     {
       "t": 65.1,
       "feature": "subtitle:motion-caption-147",
       "clip": "mf_326",
-      "sha256": "DBAE0D1CCFCD834C538AECAEF469E54C0835F4DD718EC00C6188A0605F5041BD",
-      "yavg": 1.08689
+      "sha256": "806B9468D52C8B017C7B844E88596A8577F20FDD94C19EC0CE83ED4D45EF6804",
+      "yavg": 1.26779
     },
     {
       "t": 65.3,
       "feature": "subtitle:motion-caption-148",
       "clip": "mf_327",
-      "sha256": "23C6C3EEE1BF32509734FBF60571821CBE3E7AE65734A87B6248FD947C51FC74",
-      "yavg": 1.11439
+      "sha256": "056BBC268F5FEA5D583166D84677E9A81679E2A697C5499BB5D028675671C261",
+      "yavg": 1.30591
     },
     {
       "t": 65.5,
       "feature": "subtitle:motion-caption-149",
       "clip": "mf_328",
-      "sha256": "0035D0AF5D0BBA95586F9882A63D304DB4858E9B763D3A4654F2355CB9E1A378",
-      "yavg": 1.11293
+      "sha256": "C5B10D54B6CED46567BA1A85E07BEDB4B012C9D2B61041DBF22A424228708B9E",
+      "yavg": 1.30572
     },
     {
       "t": 65.7,
       "feature": "subtitle:motion-caption-150",
       "clip": "mf_329",
-      "sha256": "C80E59F6FCAA5764BC242585926EB41252A0299C97EE04040AE500EC3DEE7AAE",
-      "yavg": 1.10709
+      "sha256": "6470E02AAF36C89FCAE902222840FB1FB4E8CC8701A3FF26C688BB0622DC5B36",
+      "yavg": 1.30708
     },
     {
       "t": 65.9,
       "feature": "subtitle:motion-caption-151",
       "clip": "mf_330",
-      "sha256": "2D29FBEF5D8FBAA7406409689BAB60898C7273A968638898EFE8A302EE30471A",
-      "yavg": 1.08159
+      "sha256": "F3FCCE1B792E4AC3A94D250013E364555BEDC42DDC6E09340BAC20A3F637A1B4",
+      "yavg": 1.28183
     },
     {
       "t": 66.1,
       "feature": "subtitle:motion-caption-152",
       "clip": "mf_331",
-      "sha256": "E3873F5E3FEC58067E0C35057AEF13CAC1064CBB63E6E42293890D76E19EA08B",
-      "yavg": 1.09931
+      "sha256": "196E9F7A865A75035815925D89D022FF515A1DC60875E229F093582FE1904D3C",
+      "yavg": 1.30577
     },
     {
       "t": 66.3,
       "feature": "subtitle:motion-caption-153",
       "clip": "mf_332",
-      "sha256": "4B9DD0568AF2D87E7EC572BB7FD35642591F1D416CE16D6D3BF83DD9B7B60C9E",
-      "yavg": 1.10209
+      "sha256": "581F4AA6796EEFCE651D2112259BC39371B3B04343C5AF81FBB4F0209F7CD8C2",
+      "yavg": 1.28748
     },
     {
       "t": 66.5,
       "feature": "subtitle:motion-caption-154",
       "clip": "mf_333",
-      "sha256": "B006057A8D3B7166503784E5CFA3488EEA63CB67DB787F1938E17AD641A60319",
-      "yavg": 1.10381
+      "sha256": "D8E34C4C9B0CA345E36919BF7732626590C04E471B9C16729418139231F2BA99",
+      "yavg": 1.31607
     },
     {
       "t": 66.7,
       "feature": "subtitle:motion-caption-155",
       "clip": "mf_334",
-      "sha256": "0D257A595362C75D56939FCFF2B261FD1170F23D0F3EB6978E3EA959790A9091",
-      "yavg": 1.10436
+      "sha256": "3D63CCC97E427F4406F378A26052902E561D6CF141C9A29BFB12A3112FEECA89",
+      "yavg": 1.3181
     },
     {
       "t": 66.9,
       "feature": "subtitle:motion-caption-156",
       "clip": "mf_335",
-      "sha256": "7B5DAC15AB1965CF1D70C88D054FEECAEDFCF0345357A7ABD65287BD9D2B773C",
-      "yavg": 1.1131
+      "sha256": "FC064489477F73BDF10272D506BF56BBB07CF5D97134F43B16D0F534CEDDAD68",
+      "yavg": 1.30371
     },
     {
       "t": 67.1,
       "feature": "subtitle:motion-caption-157",
       "clip": "mf_336",
-      "sha256": "8EB5B1A46D99ED6B151E908020A568E470AF03AD975DF2DA714492DA691848D6",
-      "yavg": 1.08768
+      "sha256": "15CD72A9A06899DCDCE2635F20D34AE4DCCEA45A234953941EAED4AD588B6849",
+      "yavg": 1.26573
     },
     {
       "t": 67.3,
       "feature": "subtitle:motion-caption-158",
       "clip": "mf_337",
-      "sha256": "F6D69FBEBF99356D2CDD14BDB55421466B9FFC57B0F9BAFFE337D003C1686757",
-      "yavg": 1.11472
+      "sha256": "B68CB1F04DD792576B6F99E87222EBD0706EDF19450713A1ACB38F861F21329D",
+      "yavg": 1.30352
     },
     {
       "t": 67.5,
       "feature": "subtitle:motion-caption-159",
       "clip": "mf_338",
-      "sha256": "BE14609337E84EDD0A4716F9CD07D5236F441DDB1ED282F503009918A3646F0C",
-      "yavg": 1.11329
+      "sha256": "F45AA62B8C0F8A61CF2F9DFE80941715BB7B7C63AD9A1F4A8E8348DEEA13F269",
+      "yavg": 1.3042
     },
     {
       "t": 67.7,
       "feature": "subtitle:motion-caption-160",
       "clip": "mf_339",
-      "sha256": "71857CEDD5E74B37B9FD0BCFDB7DDA3B69E9CFDCAA6DFAAB1C06374EDFA75E13",
-      "yavg": 1.11666
+      "sha256": "2B04C24E4994AC5717257CA8ABD8EC68CA6C2C10AA2FDA9635F30E0756068C31",
+      "yavg": 1.32776
     },
     {
       "t": 67.9,
       "feature": "subtitle:motion-caption-161",
       "clip": "mf_340",
-      "sha256": "2F779CD896B7A12D883168B49165C0CED8D62243D98FA75FC90B1CDF44B481A8",
-      "yavg": 1.09044
+      "sha256": "92C8CD1EA242501B868EBC548D09B927AB698B4E61C2ECB0A4B0A45C8997EC48",
+      "yavg": 1.28825
     },
     {
       "t": 68.1,
       "feature": "subtitle:motion-caption-162",
       "clip": "mf_341",
-      "sha256": "59648D7E43E51A82B1BE3844CC7209E006420019B29969FFD0AAB2AB07991C35",
-      "yavg": 1.10943
+      "sha256": "B6A2E4E0DFA583B87C456B1B582C755A00BD09DB7FF02CF4C5D88934190F603B",
+      "yavg": 1.32517
     },
     {
       "t": 68.3,
       "feature": "subtitle:motion-caption-163",
       "clip": "mf_342",
-      "sha256": "DA7A0C1A29D8D8CB9D775DA0E637660D133941A23F0974336B74BA208A72EA3E",
-      "yavg": 1.11117
+      "sha256": "CC522D9938990E16BEB5C61F587F207DFE7D2414AFF240BA0E33087C0456DB8B",
+      "yavg": 1.32758
     },
     {
       "t": 68.5,
       "feature": "subtitle:motion-caption-164",
       "clip": "mf_343",
-      "sha256": "D0176A01F2D34ECDA858ED73414B12F3FDCC39479FBE035173347224519EF6A9",
-      "yavg": 1.11302
+      "sha256": "00E946FD611567FC55A247C757658BA22A730B7A074A38E30AE049ECF92C015D",
+      "yavg": 1.30455
     },
     {
       "t": 68.7,
       "feature": "subtitle:motion-caption-165",
       "clip": "mf_344",
-      "sha256": "9493726E267468A35D7A9D72FD2CAAFF6E2FD9593718912F46415CA4E26FF92A",
-      "yavg": 1.11312
+      "sha256": "1E306CDF606D625A961B29DBB5B951D9E080918B65C5B09E20B905D218231382",
+      "yavg": 1.30322
     },
     {
       "t": 68.9,
       "feature": "subtitle:motion-caption-166",
       "clip": "mf_345",
-      "sha256": "5751B663F13EDE441C7247ED710502AD9F60DC6ABF4924DC1ED0AF10FBA6EF0B",
-      "yavg": 1.12311
+      "sha256": "B04A23E620ED9808AF04EF2B2E51CAAC439025D86B5154C208FAC79B6822F5FF",
+      "yavg": 1.34052
     },
     {
       "t": 69.1,
       "feature": "subtitle:motion-caption-167",
       "clip": "mf_346",
-      "sha256": "6805914A2CF48A95E35F2C02DCB7D15F0AD7F02C398FA0B7A3AFC7E337D739F4",
-      "yavg": 1.09665
+      "sha256": "C63F3D0237E1059B954A2BF681350E02A532FA2ED2FC69AD9CA1D842CD2C0C82",
+      "yavg": 1.30863
     },
     {
       "t": 69.3,
       "feature": "subtitle:motion-caption-168",
       "clip": "mf_347",
-      "sha256": "2776048ADE545EBE22FBE762BF45C6BA9D1F4D000087B32E0568165094D62D7B",
-      "yavg": 1.12375
+      "sha256": "47789CEE0AA5464C885613B26C194BDC371952373F49F34BDDC46EAF1B2538FD",
+      "yavg": 1.34203
     },
     {
       "t": 69.5,
       "feature": "subtitle:motion-caption-169",
       "clip": "mf_348",
-      "sha256": "2DA8F5C8C3E8CABA9BBCAC5B1D1C84AA86CB69E637C3E8D56FA7C7213CBC4095",
-      "yavg": 1.12235
+      "sha256": "0246C18D55499C8D37202C8322E5B94E6DE63F54501E489C3815995444BE6D63",
+      "yavg": 1.33999
     },
     {
       "t": 69.7,
       "feature": "subtitle:motion-caption-170",
       "clip": "mf_349",
-      "sha256": "1A5E272AF2818FAFB6254CA454D5D21B324514E13EAAD09908AC67E0F6733B62",
-      "yavg": 1.09123
+      "sha256": "7F390CE2C51987C3663A3BEAD11EC1FB8AB6A19A55764D39287BA96FA731A727",
+      "yavg": 1.29809
     },
     {
       "t": 69.9,
       "feature": "subtitle:motion-caption-171",
       "clip": "mf_350",
-      "sha256": "1AC86ED6F3B83920CE42D44C18DD28E409DEB40E538121AD77FBDF777B87DB5A",
-      "yavg": 1.06479
+      "sha256": "2418A7034D34460188B8F20EDDFC9DD4C61124B0538AECE912A7C6D03452DF6D",
+      "yavg": 1.25261
     },
     {
       "t": 70.1,
       "feature": "subtitle:motion-caption-172",
       "clip": "mf_351",
-      "sha256": "83DD280EA54D398BBE0E3B4128E9753A6BB237045B39C5A1193BCDDC8D4C9CF1",
-      "yavg": 1.08262
+      "sha256": "94DDA83D067BEA069258C32E11CC8AE099DED2AB39694C6CC872BD4D59FB2CD2",
+      "yavg": 1.27874
     },
     {
       "t": 70.3,
       "feature": "subtitle:motion-caption-173",
       "clip": "mf_352",
-      "sha256": "B67F1DE1DC84312BF99BF89A81037C893867A7780B54480EABBE2C4F8A2D5752",
-      "yavg": 1.08548
+      "sha256": "E1B0EF6934AE3F3A9BC94E84A288B8201A0EF1EE4CCA053FCA0EE6044CF6E645",
+      "yavg": 1.29627
     },
     {
       "t": 70.5,
       "feature": "subtitle:motion-caption-174",
       "clip": "mf_353",
-      "sha256": "54581902F46D779CF8D28039AB29B20A35282F940606B90203D0B985A47AC51B",
-      "yavg": 1.08735
+      "sha256": "B57523F6757C35CE124F1D145044CE44A12A7AC152E818B36B7B05B083813BA6",
+      "yavg": 1.26815
     },
     {
       "t": 70.7,
       "feature": "subtitle:motion-caption-175",
       "clip": "mf_354",
-      "sha256": "FE0959F5838DAF89C827A2D52E35198081E80BCDBD9ACEB05306A96A111B0E2A",
-      "yavg": 1.08836
+      "sha256": "112B259375E7F507BB3BD563F7E946F552D6D81264C69C6849F437370AFB9233",
+      "yavg": 1.26613
     },
     {
       "t": 70.9,
       "feature": "subtitle:motion-caption-176",
       "clip": "mf_355",
-      "sha256": "039AD443D250A6FC00A832E89292A758F321992F929379EDF7C07F23AA3067D3",
-      "yavg": 1.09742
+      "sha256": "9BC2A904112C8686D1390E40C68E58BCA66BC2558ECB062DE495D92B7C3F8DD2",
+      "yavg": 1.30871
     },
     {
       "t": 71.1,
       "feature": "subtitle:motion-caption-177",
       "clip": "mf_356",
-      "sha256": "9CBB5276AEC675F58439C3B158484BA94326A81F8D6F868560F565EC2EB88715",
-      "yavg": 1.07124
+      "sha256": "1C13C7ECF008811143D354375FA8E2272D6B0EF1B06C7621C5D38B1C0DB21D04",
+      "yavg": 1.27652
     },
     {
       "t": 71.3,
       "feature": "subtitle:motion-caption-178",
       "clip": "mf_357",
-      "sha256": "CA45FCE64F67B52D225EF4069D01F2F75CC3DD869563B7DF82073A800856ABB6",
-      "yavg": 1.09807
+      "sha256": "FE22CDDBD4E6F6EAF318556D609110CDE992FED6890E348D74C206E8AF484F2A",
+      "yavg": 1.31108
     },
     {
       "t": 71.5,
       "feature": "subtitle:motion-caption-179",
       "clip": "mf_358",
-      "sha256": "C868AB5991DDD89DA7FC8077285FD6A7D573BC7AFD2EE8453AD2BE316D5AE3FC",
-      "yavg": 1.09675
+      "sha256": "EBB9FDC915FA0F2001CEAAB47199CC7E49C2C8C8AF0405A06C427E1912595FA7",
+      "yavg": 1.30888
     },
     {
       "t": 71.7,
       "feature": "subtitle:motion-caption-180",
       "clip": "mf_359",
-      "sha256": "17790D546A7B0A8C7C50B0C0659D47B68AFA3700E705325DAA3D255C4317A0B3",
-      "yavg": 1.11827
+      "sha256": "F9D9F6BA8812AF08C32674D70508DB088B0DF87E6B8D5D8F4F381A3CE173047B",
+      "yavg": 1.3308
     },
     {
       "t": 71.9,
       "feature": "subtitle:motion-caption-181",
       "clip": "mf_360",
-      "sha256": "1C517B5FA96E3C89902A4690EBC7A6CCD55AC049F1506463C29A254FD7B8B541",
-      "yavg": 1.09177
+      "sha256": "478B89A56B369B3A9A7B1586E532D9CEDF2339621A7B680CCB5899E77A3ADCF9",
+      "yavg": 1.28864
     },
     {
       "t": 72.1,
       "feature": "subtitle:motion-caption-182",
       "clip": "mf_361",
-      "sha256": "C89AEF3D570127E807605DC4FFCE22F6B0D2B768B75DB5090B0D306807C3F104",
-      "yavg": 1.10983
+      "sha256": "FB5A1BF625122205293C3E12305903B8659F194100044E3A7EEC24413C86B1E7",
+      "yavg": 1.31497
     },
     {
       "t": 72.3,
       "feature": "subtitle:motion-caption-183",
       "clip": "mf_362",
-      "sha256": "D988E6E7A5DB8E26F5F90B418B40E5143D99C001CA441AB76A21E0063258BA74",
-      "yavg": 1.11283
+      "sha256": "DB8CB714BA3274C56E44C7B51696784BB22D733233813382DB666816B179F538",
+      "yavg": 1.33067
     },
     {
       "t": 72.5,
       "feature": "subtitle:motion-caption-184",
       "clip": "mf_363",
-      "sha256": "338AD71BB6A07301160065AF4A61A438B078CD4AF7C013FAD499A6601A29C032",
-      "yavg": 1.11462
+      "sha256": "1F7DD10E004F9296A7EBECAB849450BA855541FEF00F0E8F5C6202BAE8741B63",
+      "yavg": 1.30562
     },
     {
       "t": 72.7,
       "feature": "subtitle:motion-caption-185",
       "clip": "mf_364",
-      "sha256": "894ECE4FC3CB52BC52FE8EE2CDCFD0BE5E1619CC7D458B0BFD5AED9EF853DE52",
-      "yavg": 1.11479
+      "sha256": "9C1A44604534982365E7CF8CA1F3A4DD482D9CA57C94411C9276A2669A1808B1",
+      "yavg": 1.3034
     },
     {
       "t": 72.9,
       "feature": "subtitle:motion-caption-186",
       "clip": "mf_365",
-      "sha256": "C7A1FF6F8B77A59C192DE31725AA6ACAF24D472331BF1EE56EA9A24788A73D65",
-      "yavg": 1.12454
+      "sha256": "E99C529FF2F2DC380DC588E91909AD3035C0AD73DBF27D3EC780CC82C0FC2F95",
+      "yavg": 1.34316
     },
     {
       "t": 73.1,
       "feature": "subtitle:motion-caption-187",
       "clip": "mf_366",
-      "sha256": "7C8714822C283AFAAE6E5849184851FA9BA44D2930CAAB352E97493B37941EA8",
-      "yavg": 1.09851
+      "sha256": "60C905EDEA5EAC33F1E73851B3E989EBC81DB0AA6992CFB20BA7862CA9801B7B",
+      "yavg": 1.31163
     },
     {
       "t": 73.3,
       "feature": "subtitle:motion-caption-188",
       "clip": "mf_367",
-      "sha256": "82EBCD9F5F848A1641D0BC792CC4D0683D9017193023F4D2DF45CAD7EB2D1F89",
-      "yavg": 1.12608
+      "sha256": "F5B47E49D2C16F5FFB3965DA8A1A4574F1D951F4B6B2F4ACE7272C68F92A5839",
+      "yavg": 1.34562
     },
     {
       "t": 73.5,
       "feature": "subtitle:motion-caption-189",
       "clip": "mf_368",
-      "sha256": "49CDDEBAB06F891C043F248962EF32537332CE8814E1F01F2AF117D3CA1C05D7",
-      "yavg": 1.12472
+      "sha256": "EBD089A4021E0FDEA60AD295033FA224B508BC867AF53084866D578781AB347F",
+      "yavg": 1.34365
     },
     {
       "t": 73.7,
       "feature": "subtitle:motion-caption-190",
       "clip": "mf_369",
-      "sha256": "A35798AFB309803C3135ADABDD716BE0BC6CB143DF55437BA72D8B8F25681650",
-      "yavg": 1.11619
+      "sha256": "6E7D238BB8C7460C60FA6E8317D30BAD28712CD3149CA5876D887109150A0731",
+      "yavg": 1.32835
     },
     {
       "t": 73.9,
       "feature": "subtitle:motion-caption-191",
       "clip": "mf_370",
-      "sha256": "B74F3540FE7F70C57107C623CD83F3CCD400C6C79B55E85B72D23C909EE9F1D3",
-      "yavg": 1.09057
+      "sha256": "26E9A09B63B5AFABBC1D25785BD31909B661DD8E3AFE364E7428468170F3A5DB",
+      "yavg": 1.2887
     },
     {
       "t": 74.1,
       "feature": "subtitle:motion-caption-192",
       "clip": "mf_371",
-      "sha256": "F55128E26AC49693590C19FFCAA20B90EAEE563513DDA0A58F32D755510F5A02",
-      "yavg": 1.10857
+      "sha256": "62737C376B6F0FE06F482827703E604F420E4B294D0580866930707D5EB18C8E",
+      "yavg": 1.32475
     },
     {
       "t": 74.3,
       "feature": "subtitle:motion-caption-193",
       "clip": "mf_372",
-      "sha256": "135FCC8E42C4258C9118C080F3A06F7BF4A0EAA278E79396FBFEBAC00C33DA28",
-      "yavg": 1.11135
+      "sha256": "FF4E53CB85207C7957D5ABCF0F3699E0AB7391C615BE0A661CBDFD90B4B6028B",
+      "yavg": 1.32876
     },
     {
       "t": 74.5,
       "feature": "subtitle:motion-caption-194",
       "clip": "mf_373",
-      "sha256": "8A14B195215576F87CE4A43275B8E7C70D2506B068A5249B50577A72703648B4",
-      "yavg": 1.11319
+      "sha256": "57A1EA855CAEBAAA317255AEB5618AC1ACCBD102A8125B25AC1E8C484438DC5E",
+      "yavg": 1.30559
     },
     {
       "t": 74.7,
       "feature": "subtitle:motion-caption-195",
       "clip": "mf_374",
-      "sha256": "24F489E59DF93C2C498FDAC4854C69FAF7A138E8559FFEAE73092A2EF7F2974A",
-      "yavg": 1.1141
+      "sha256": "74BABCF6FDAE83E4EA8FDFCFB73368710814E693CA0F5BA4AAD4621F6B6F86FB",
+      "yavg": 1.30432
     },
     {
       "t": 74.9,
       "feature": "subtitle:motion-caption-196",
       "clip": "mf_375",
-      "sha256": "92403317A014EE61525090331B458DBA02229885FA2F8F161E268E2675DF4AC0",
-      "yavg": 1.12244
+      "sha256": "7047B7300D56F1A3A2A07F2D59B9EBE78B5255AFC7031DDB85B5AE22F49BC6EF",
+      "yavg": 1.34063
     },
     {
       "t": 75.1,
       "feature": "subtitle:motion-caption-197",
       "clip": "mf_376",
-      "sha256": "E764E23ED1A3CCEF8D17A204641292C6E60BF52AE42E157D689FA480D7534A68",
-      "yavg": 1.09687
+      "sha256": "D7089D730145702878165242991BFBDF7CF47B31F501724B4F0FBBAF141E29B1",
+      "yavg": 1.30906
     },
     {
       "t": 75.3,
       "feature": "subtitle:motion-caption-198",
       "clip": "mf_377",
-      "sha256": "CA0AF682B8704BB4E9A927F99865829AB57BFFF188B76726B2942D6702DD0EAB",
-      "yavg": 1.12404
+      "sha256": "9545543A0D507987BDC526CDE79E6C4C32AB9B425E6104B53524D442369C4799",
+      "yavg": 1.34321
     },
     {
       "t": 75.5,
       "feature": "subtitle:motion-caption-199",
       "clip": "mf_378",
-      "sha256": "A16081C511126BFEE7E80634DB52FBB27D05A2EB47FED3C8F605841C51867FA7",
-      "yavg": 1.12339
+      "sha256": "16468DE9DD92C52FCB09280248A7EE5314556B0C47CBBF5BC4DA0B06BA40AA13",
+      "yavg": 1.34184
     },
     {
       "t": 75.7,
       "feature": "subtitle:motion-caption-200",
       "clip": "mf_379",
-      "sha256": "C6378CA97D69F806C84601FF0FABF80504FAC9E24AF814A600765C26A187DE95",
-      "yavg": 1.12872
+      "sha256": "D2AD46ACFC9F388FCE108971476067B79D4A9A042039B4009595932DCC8429AC",
+      "yavg": 1.32369
     },
     {
       "t": 75.9,
       "feature": "subtitle:motion-caption-201",
       "clip": "mf_380",
-      "sha256": "10D584FC8961376D1847133945A1FE00711018DADE6D73253DC2BD6DAD03F0A9",
-      "yavg": 1.10134
+      "sha256": "365572B3535B10DAE2F14244C751BEA7DFA0679E328A32FF767093057FB25ED8",
+      "yavg": 1.31523
     },
     {
       "t": 76.1,
       "feature": "subtitle:motion-caption-202",
       "clip": "mf_381",
-      "sha256": "271E3C06FAC6B8B04E2785EF5E136AE59C2E817BA085EF0AC152871033CD51DB",
-      "yavg": 1.11967
+      "sha256": "16D89DD68DFE0E6735ADDD751DBACD8EC497CCCBC908F048E103900AEDBC3E9E",
+      "yavg": 1.34033
     },
     {
       "t": 76.3,
       "feature": "subtitle:motion-caption-203",
       "clip": "mf_382",
-      "sha256": "6ACB6346EDD2FB3500CB3A92422668F8A921A044E03B0A9E2F17909EBFB7A6E5",
-      "yavg": 1.1239
+      "sha256": "5894EF6F3D3DCF96B6666E33A41D73776762F2BBAD698D0B7CCA006BB5F767D5",
+      "yavg": 1.3414
     },
     {
       "t": 76.5,
       "feature": "subtitle:motion-caption-204",
       "clip": "mf_383",
-      "sha256": "E8772063DA3CEBC81B20D49A1EF4DD6E634791F334CEB89FFB314723A6585344",
-      "yavg": 1.1248
+      "sha256": "380A2E54E5393408967AB16D9F33EB93F70642353D4B5508CAAC63F8EFBF21AB",
+      "yavg": 1.33363
     },
     {
       "t": 76.7,
       "feature": "subtitle:motion-caption-205",
       "clip": "mf_384",
-      "sha256": "66A474DECA4E70B413C7EC9D3BDEB80FCE5620787DFABFC11E24B03886C0F84F",
-      "yavg": 1.12589
+      "sha256": "9EE9A0EDDE0D36E1F437192621810C3E9651FFA0D9789F563EBB60DE1C527C09",
+      "yavg": 1.33321
     },
     {
       "t": 76.9,
       "feature": "subtitle:motion-caption-207",
       "clip": "mf_385",
-      "sha256": "D9AF86795DC361014635422110E6EC0B4398B3807A8647A07733C62C4127E68E",
-      "yavg": 1.10886
+      "sha256": "5C3BC30333CAA8928CB1266DBC8DB0B09B920DE637984AC180DA55069C826CF1",
+      "yavg": 1.3224
     },
     {
       "t": 77.1,
       "feature": "subtitle:motion-caption-208",
       "clip": "mf_386",
-      "sha256": "B3A417165637DE6E88BC05E76577CAAE1A602DC83A4AD147C6C901D2FDD6F5B3",
-      "yavg": 1.13688
+      "sha256": "398DAF1EE6E9800600C980C70152C4BC46E7F1EDD9F2222B78848915DDD0A882",
+      "yavg": 1.35495
     },
     {
       "t": 77.3,
       "feature": "subtitle:motion-caption-209",
       "clip": "mf_387",
-      "sha256": "F33B6B456A244DE581640E7A3135E993F9661021BDB04BE1A26E5BD9D519D4C4",
-      "yavg": 1.13536
+      "sha256": "4981E82C9D52DBD15A606744F4CCC05E26F56C24C045DAB9D83DD0A816E54200",
+      "yavg": 1.35216
     },
     {
       "t": 77.5,
       "feature": "subtitle:motion-caption-210",
       "clip": "mf_388",
-      "sha256": "0DA58733CADC33F2382C63B806E57889AA2A6E28D183EE2B9A952F85D2818793",
-      "yavg": 1.10319
+      "sha256": "D2CF99FF966514039D47889EEC61A8B66F113924B0D66F40973ADA2336CB4E0A",
+      "yavg": 1.31596
     },
     {
       "t": 77.7,
       "feature": "subtitle:motion-caption-211",
       "clip": "mf_389",
-      "sha256": "FE60707F29436BE49CE23D70182767EFFB508CFE28621C972912621333D97449",
-      "yavg": 1.07658
+      "sha256": "E2BFD67A6E6A88E1EC108AF45B6F6519B9540B867B3AE07FF15D7709E964A977",
+      "yavg": 1.2628
     },
     {
       "t": 77.9,
       "feature": "subtitle:motion-caption-212",
       "clip": "mf_390",
-      "sha256": "DD208F9908DA130F180072F7B1E5288521DA6323687089089CC62A9515CD7A13",
-      "yavg": 1.0944
+      "sha256": "B50224B94FBDC5CC06421C792EA3F2079108AD5206E8C502ADDF020B42FCC06B",
+      "yavg": 1.28867
     },
     {
       "t": 78.1,
       "feature": "subtitle:motion-caption-213",
       "clip": "mf_391",
-      "sha256": "8D30AD16310CFFB67985C96C957E448627DC35B4E09ACF8937A5EF1435CE4141",
-      "yavg": 1.09706
+      "sha256": "BC6AC57E08BACD6C21728896CAEA0BEF92F9A2BFBC8350BE2B7B107024EAC81C",
+      "yavg": 1.2993
     },
     {
       "t": 78.3,
       "feature": "subtitle:motion-caption-214",
       "clip": "mf_392",
-      "sha256": "624B48BA4B929D17945A7FB7A55C5592178A40DA7A7C027B371CC610E651F019",
-      "yavg": 1.09874
+      "sha256": "372BAC63CF5EF6FAF0E43B8B61081754C8E348F8C18EE97E95F8095F2FFF35E7",
+      "yavg": 1.27125
     },
     {
       "t": 78.5,
       "feature": "subtitle:motion-caption-215",
       "clip": "mf_393",
-      "sha256": "7DD0C1450FE737435882990CFD725E7D18CC40E15063D011EA5BF7F34B8B1157",
-      "yavg": 1.09935
+      "sha256": "C87B0CC31F885CEAC982B2424C31AFB6B79AE6B9585650E4934852E14237E475",
+      "yavg": 1.3056
     },
     {
       "t": 78.7,
       "feature": "subtitle:motion-caption-216",
       "clip": "mf_394",
-      "sha256": "2E2E9BFF833ECBE3ED398D701EEB589D9580BABB015056871053175E299E659F",
-      "yavg": 1.10825
+      "sha256": "D9AC5DF15531E291F1757AE0AE5DAA94DBE309132DD194D6BC39C463B3B16FEA",
+      "yavg": 1.32454
     },
     {
       "t": 78.9,
       "feature": "subtitle:motion-caption-217",
       "clip": "mf_395",
-      "sha256": "DE28AEEF0C405A271680EBE3603D541F1E760E53001B409BC6FFA38888B806DB",
-      "yavg": 1.08288
+      "sha256": "BF852F461CFB82E81D97710C726AF9E1B1FBFD1E7790F51A7B495CBFC66B2F65",
+      "yavg": 1.27837
     },
     {
       "t": 79.1,
       "feature": "subtitle:motion-caption-218",
       "clip": "mf_396",
-      "sha256": "8490C7AAD06D4A9917E67C857DC9726FD248EB1F40B73A3C9965058564F0C580",
-      "yavg": 1.11006
+      "sha256": "65660D796BC42DA8233AA328A2C9D2D01E365B737B61D899B173D6914D98D3E4",
+      "yavg": 1.31531
     },
     {
       "t": 79.3,
       "feature": "subtitle:motion-caption-219",
       "clip": "mf_397",
-      "sha256": "B968DD985886417FE54E8C3C69B64D700970336A9EE84699A002DFBFC0E4FFF4",
-      "yavg": 1.10864
+      "sha256": "84C6A39E0F9657778D8E45EB71C9B78138589E63E463367932F113EFF5A21747",
+      "yavg": 1.32482
     },
     {
       "t": 79.5,
       "feature": "subtitle:motion-caption-220",
       "clip": "mf_398",
-      "sha256": "8AD4E26229E061E407BA5C44F6F2CF75F3845F87B2E6242D241E3C97A298A439",
-      "yavg": 1.12036
+      "sha256": "C26896736123D0D513C8ADB8E54C3E59D6F05A72FAD14960F3E5E1DBD8D16CEB",
+      "yavg": 1.34085
     },
     {
       "t": 79.7,
       "feature": "subtitle:motion-caption-221",
       "clip": "mf_399",
-      "sha256": "BF676DE7BAA6D02B028B9809771FE8C95BFC5F054D14BDB61EE3F996B2ADA4CF",
-      "yavg": 1.09449
+      "sha256": "E6DB8272D92157FC3EEE17446B780943EFC548618931A989E1C31B8E9C554DCF",
+      "yavg": 1.28914
     },
     {
       "t": 79.9,
       "feature": "subtitle:motion-caption-222",
       "clip": "mf_400",
-      "sha256": "0AAEC386FD693FC82D1D457F493C1E26DCF0A5FCF1228BEFBAEFB64F880A84BE",
-      "yavg": 1.11274
+      "sha256": "44876E3D1E30B242B13D17235698D3231FAAAC3FC0F14946D23864D7E03C158F",
+      "yavg": 1.31522
     },
     {
       "t": 80.1,
       "feature": "subtitle:motion-caption-223",
       "clip": "mf_401",
-      "sha256": "C0F03E4C45C43C9C6BE0863929BD0276FB9AE537CEC4CDC04A10023B81E0F293",
-      "yavg": 1.11556
+      "sha256": "EB21FD23637AE1334B87B650D340CD1E850C36AB106C6B84AE15B72669FC423A",
+      "yavg": 1.3377
     },
     {
       "t": 80.3,
       "feature": "subtitle:motion-caption-224",
       "clip": "mf_402",
-      "sha256": "D215EDC8F2955659E2D61674208D467292846B7041F1A98BE6829E32BDE6BC90",
-      "yavg": 1.11729
+      "sha256": "986C6B8BB3F081532F72D4DFF75DD8BE3686F55EB74D9F94A6128DAEB7302F31",
+      "yavg": 1.29935
     },
     {
       "t": 80.5,
       "feature": "subtitle:motion-caption-225",
       "clip": "mf_403",
-      "sha256": "E4350F1B06267D03A8B62003A5DB84415C0BBB0878B2079F9840D1BB8C9EC4CF",
-      "yavg": 1.11744
+      "sha256": "02053C323B7D482F09E6CE39868168003F34E03E5EA541CD3095D80141DC0A98",
+      "yavg": 1.29435
     },
     {
       "t": 80.7,
       "feature": "subtitle:motion-caption-226",
       "clip": "mf_404",
-      "sha256": "EE522C23046A05DEB0FD8D1D228ABE310DE5ED4894C22DEF01B470CE1E1BB056",
-      "yavg": 1.12674
+      "sha256": "ABF1B95DE45F3F2F5A8A36245394C493074E31044535981898C3C3BF2B884A87",
+      "yavg": 1.35033
     },
     {
       "t": 80.9,
       "feature": "subtitle:motion-caption-227",
       "clip": "mf_405",
-      "sha256": "7ED83205BFB26B980D304397296AB3AB0BA3DFAEDE5FDD31A681BA10CCC8CDE8",
-      "yavg": 1.10078
+      "sha256": "A74887A07017DCD8D07854B38452B345E313527B2F4FC4EB3FE81AD62558C6A4",
+      "yavg": 1.30435
     },
     {
       "t": 81.1,
       "feature": "subtitle:motion-caption-228",
       "clip": "mf_406",
-      "sha256": "AFB4FCC282F29E940502C0117389A4F4607183335AE18ABD608A07430CB46418",
-      "yavg": 1.12822
+      "sha256": "A5FEC5F4B1C0615C75227346BD3F98B833E876C04E8C489F0C72C641F47E0A24",
+      "yavg": 1.35254
     },
     {
       "t": 81.3,
       "feature": "subtitle:motion-caption-229",
       "clip": "mf_407",
-      "sha256": "3438B2DE7334BE710BA6653E45763F84B8646B0361EB3DC8793F11219A1EC10B",
-      "yavg": 1.12766
+      "sha256": "380D53F2A0BD291FBA3FBD8D0D69FF0E0A52F14F1CAF11AB3201A89D6CE7F28A",
+      "yavg": 1.35123
     },
     {
       "t": 81.5,
       "feature": "subtitle:motion-caption-230",
       "clip": "mf_408",
-      "sha256": "B47512AA372008B37ACEE75E63BC8DD90AFBCBFF4CA95DBDB90CFCA19F26BDF7",
-      "yavg": 1.12313
+      "sha256": "C3523B4D4F47B0E0EFB33250996DBE049DFC76450296339F5BD7A93E1B42DE26",
+      "yavg": 1.34063
     },
     {
       "t": 81.7,
       "feature": "subtitle:motion-caption-231",
       "clip": "mf_409",
-      "sha256": "B1661B6349C8E3720D12E07CADD6DFA2F5877A70D83A9890DDB45C94284BA505",
-      "yavg": 1.09736
+      "sha256": "A068BC25BD1D2D92DA73EEF5613D6E8F1FE46CA1C738675B1CAC8851678DD638",
+      "yavg": 1.29899
     },
     {
       "t": 81.9,
       "feature": "subtitle:motion-caption-232",
       "clip": "mf_410",
-      "sha256": "1CE287A64B3FFF87F5D9A2FEED38EF0BFE23589975BD30D67B82766220940C60",
-      "yavg": 1.11534
+      "sha256": "B14FF714CDF04E08E64ED56A3BB13FC6BFF79497D508A943FD863DDBA7F00CFE",
+      "yavg": 1.33679
     },
     {
       "t": 82.1,
       "feature": "subtitle:motion-caption-233",
       "clip": "mf_411",
-      "sha256": "5A8434F51CE6572CEB157B0F6DE82CDD25ED3F2CF7B76C1E5DE94E702A35BF84",
-      "yavg": 1.11889
+      "sha256": "5DE4661FD103D81D505A6F7BD9A44D7C9A8FAC8828FEDE16E4D5EA7D1786FCC2",
+      "yavg": 1.34079
     },
     {
       "t": 82.3,
       "feature": "subtitle:motion-caption-234",
       "clip": "mf_412",
-      "sha256": "476157A5B9375CED3165D2CFC252B89AB2B5FBA36811A4F5DA29D777D95F25EC",
-      "yavg": 1.11992
+      "sha256": "8B1AE9910B5F71A54806129EC6ECD5E08CE7C771561D3A7BDE7F782379E1A7F2",
+      "yavg": 1.31667
     },
     {
       "t": 82.5,
       "feature": "subtitle:motion-caption-235",
       "clip": "mf_413",
-      "sha256": "E43E4C81D1ECE7EDAF7983C63BCA6E29A197E7FCC83F70FA96660AC6818474D9",
-      "yavg": 1.1196
+      "sha256": "5AC160863AA0FC31F55E17EC877B4DE9AB7EA09F750B5426B1B93666F4C2B2F1",
+      "yavg": 1.31359
     },
     {
       "t": 82.7,
       "feature": "subtitle:motion-caption-236",
       "clip": "mf_414",
-      "sha256": "5BCB2526B1886E9D08C51174BBD60D10C9FF1A263A903D4E56EBA952049F6664",
-      "yavg": 1.12877
+      "sha256": "494C03A33AF435BC398CF9CDD019A76EEE7F225333027AC41B26E428F45FF04E",
+      "yavg": 1.35239
     },
     {
       "t": 82.9,
       "feature": "subtitle:motion-caption-237",
       "clip": "mf_415",
-      "sha256": "A9B33CC083B2AF2AA5AB5BFC8C8F6782116C0E9916779B172A1E73A801D7105F",
-      "yavg": 1.10449
+      "sha256": "96444C8A6518430703066770C4427931B5FF08CA9E9B674DC611577594689122",
+      "yavg": 1.32127
     },
     {
       "t": 83.1,
       "feature": "subtitle:motion-caption-238",
       "clip": "mf_416",
-      "sha256": "5A3A43E3758E390C24D130202E2179668C6268C7CC6C62A21524785345E2C71F",
-      "yavg": 1.13166
+      "sha256": "95D4BA7D86B92A04B703F70FCD4F89E75434BD883F01ABF2FAF49B1DD22B3C9A",
+      "yavg": 1.35573
     },
     {
       "t": 83.3,
       "feature": "subtitle:motion-caption-239",
       "clip": "mf_417",
-      "sha256": "D2479741D9817D625CB39BC1B88622A8A756376BBC53BF6778FC2A88C1ADF1D1",
-      "yavg": 1.13037
+      "sha256": "465CF44F8512EF5A994981F2CD1A56381A0E21D768645C3C0A067F1BA34781B8",
+      "yavg": 1.35359
     },
     {
       "t": 83.5,
       "feature": "subtitle:motion-caption-240",
       "clip": "mf_418",
-      "sha256": "1E66699BCB022A68BB7A6C742140B1C519B33481D2677C86C01199E9C07B167A",
-      "yavg": 1.12549
+      "sha256": "F44D711A20C1B992C14171C7033312E7493045D2EF0D1EEFE2D4BA22825D36C0",
+      "yavg": 1.33372
     },
     {
       "t": 83.7,
       "feature": "subtitle:motion-caption-241",
       "clip": "mf_419",
-      "sha256": "3753DFB2AB6A4954D88542B3D3D1DC295561EB0FE02873D9A9008AB99058B5E3",
-      "yavg": 1.09902
+      "sha256": "51F7F02B84B246257AD42AA95D2ECE47E93CBCE6A4E3E6D5E1B2275AAFF00234",
+      "yavg": 1.27204
     },
     {
       "t": 83.9,
       "feature": "subtitle:motion-caption-242",
       "clip": "mf_420",
-      "sha256": "7C9FE45C5175067A2E9C93E782FCF5A6E8C2E026489092A8D051746A74734009",
-      "yavg": 1.11803
+      "sha256": "4EE7A8ADFFAE689AAD58ED97A7155D1415DABC5EB9CA430CBEF0743D12FC8FFC",
+      "yavg": 1.29942
     },
     {
       "t": 84.1,
       "feature": "subtitle:motion-caption-243",
       "clip": "mf_421",
-      "sha256": "8E344061A85EE176D74044DCCA54553B476AC0230A6F62E2362CFE7AD422B78C",
-      "yavg": 1.12087
+      "sha256": "69D9EE62F6A1ADBC8625687A17259D8D838C2703DB61DB3D7D1E01621CBF6831",
+      "yavg": 1.31651
     },
     {
       "t": 84.3,
       "feature": "subtitle:motion-caption-244",
       "clip": "mf_422",
-      "sha256": "21A6D332D85EA7D495853222E972949571FC482EB1157A582F7374031A1CB3E5",
-      "yavg": 1.12225
+      "sha256": "47A4C3B71E4263C8E4E601D1449173F619C1CB829357BA0A7D1A8D94184A9480",
+      "yavg": 1.33924
     },
     {
       "t": 84.5,
       "feature": "subtitle:motion-caption-245",
       "clip": "mf_423",
-      "sha256": "92AB0C0F6A8708F9CEAB562568568AE14A09884702A8053F75C2EC714E0B6382",
-      "yavg": 1.12202
+      "sha256": "8E2485AFE4A0892CA9E8A3742C29BE8825F46E68FEC573EC436F8A1D50CCFA0E",
+      "yavg": 1.34106
     },
     {
       "t": 84.7,
       "feature": "subtitle:motion-caption-246",
       "clip": "mf_424",
-      "sha256": "6CC53FCBE42F93DDA8FC8A00231DF6C6BA1F813BEAC52422584044667D99DCFB",
-      "yavg": 1.13167
+      "sha256": "803F59983AFAD1CE55ECBB4A5B4268A73A3257377DF8AEDC23F3456CFC832A19",
+      "yavg": 1.33185
     },
     {
       "t": 84.9,
       "feature": "subtitle:motion-caption-247",
       "clip": "mf_425",
-      "sha256": "8BF82559E387D9CEA029829EEB154B14157D7FB875631895FA7FEC2D4542BCD2",
-      "yavg": 1.10555
+      "sha256": "F19A885482D14409F4027A5D3CC88703FC913DD563B583684B276EB764549D1A",
+      "yavg": 1.29477
     },
     {
       "t": 85.1,
       "feature": "subtitle:motion-caption-248",
       "clip": "mf_426",
-      "sha256": "21F6C4A1AE6984B6B65B014C67BF076FF31EA3567BF288139DA5E673509A9EDA",
-      "yavg": 1.13324
+      "sha256": "C941CD72EF43EFCB5D82FA1F7B4041F4A1E6009588743E10B431DA6A8B58936F",
+      "yavg": 1.33285
     },
     {
       "t": 85.3,
       "feature": "subtitle:motion-caption-249",
       "clip": "mf_427",
-      "sha256": "217A7A29C55644F077FB30222115676B758FFD2BBD861691AB4161CCAB8D935E",
-      "yavg": 1.1318
+      "sha256": "BDD634E7B276D6778E5C4958446C27594D77D959754DEF1CA246CF8A8491CAF7",
+      "yavg": 1.3334
     },
     {
       "t": 85.5,
       "feature": "subtitle:motion-caption-250",
       "clip": "mf_428",
-      "sha256": "7EC9FDEC51B09F9E1B021315EF74F1016508FDED2CA5C80A1D2B4FE250D2AC2E",
-      "yavg": 1.12504
+      "sha256": "D2B3D3898DC4B44724E13E6C2B6261B4FD2CC79820F9D1C532B87161477B74A0",
+      "yavg": 1.33333
     },
     {
       "t": 85.7,
       "feature": "subtitle:motion-caption-251",
       "clip": "mf_429",
-      "sha256": "0B749DF62D15355A055ED50AB9825F3016D8402D21FB994F63A505BEDAA0057E",
-      "yavg": 1.09935
+      "sha256": "86A88073247D74C1C644507EE8C22760D4BDCAF6F1C23F8F564FE88E7E8584B8",
+      "yavg": 1.30592
     },
     {
       "t": 85.9,
       "feature": "subtitle:motion-caption-252",
       "clip": "mf_430",
-      "sha256": "2149B1859B6FF412D3A8DC570FFD1CF0150842D257F397EF337B2FB835C2FBE0",
-      "yavg": 1.11748
+      "sha256": "326DCEB27DFA774851CE3CEAAC62A95A3D3A83AAE333C2DA2F39BC184477687B",
+      "yavg": 1.29448
     },
     {
       "t": 86.1,
       "feature": "subtitle:motion-caption-253",
       "clip": "mf_431",
-      "sha256": "4A43971627EA0FEBD77DA8E8705D5F3F9E6294971DAEC9EC7F11BCFDBBEF2744",
-      "yavg": 1.12019
+      "sha256": "5954EC45B77707240C67489060E7D51B7232FD6E69D65CE61B4E2C39D0889B5F",
+      "yavg": 1.31433
     },
     {
       "t": 86.3,
       "feature": "subtitle:motion-caption-254",
       "clip": "mf_432",
-      "sha256": "FB725A3AFAF00B0A26B3DDD041F84B5E8E21F982E8748D4CF861B4C0DD6B0C1A",
-      "yavg": 1.12201
+      "sha256": "13EBF93473B4B5C2D5B3C25E37613F06AEC3569B43C5648E823D6344DB69F95D",
+      "yavg": 1.34113
     },
     {
       "t": 86.5,
       "feature": "subtitle:motion-caption-255",
       "clip": "mf_433",
-      "sha256": "0E2B961049C613EE3595FA4A19DE0BF643A848ED1017CA96C7029CB273132810",
-      "yavg": 1.12234
+      "sha256": "39BC9543685BA6FB9504C1FA147F8EE3153753490ACC92137F07EB1CB742D145",
+      "yavg": 1.34258
     },
     {
       "t": 86.7,
       "feature": "subtitle:motion-caption-256",
       "clip": "mf_434",
-      "sha256": "D7ACE3C0142AD0058D7F5CD5A554682985CB2772AAE8405B9770E41C6F9AB15D",
-      "yavg": 1.13148
+      "sha256": "CA6D07ED8F7DC34BCAA8233082674302BF340653D31773E7086A68B88516D144",
+      "yavg": 1.33051
     },
     {
       "t": 86.9,
       "feature": "subtitle:motion-caption-257",
       "clip": "mf_435",
-      "sha256": "13E3E504B58D5BBC898E61865D546537715199D056E8D498B5BA98665DE17965",
-      "yavg": 1.10566
+      "sha256": "F685F648ADEB43966A4F65095731139A6FD5510286B8A67A0ABDAD64DE638AA7",
+      "yavg": 1.29244
     },
     {
       "t": 87.1,
       "feature": "subtitle:motion-caption-258",
       "clip": "mf_436",
-      "sha256": "64A39C44467667404D8CB886D06F7ADF38A7390443B73A1FA5E79BC2B3FEF4A6",
-      "yavg": 1.13316
+      "sha256": "C603A84647879CCFEE6C9C0517C13F025B3FC2050DA7D19B08FA0EA5FFD1D37F",
+      "yavg": 1.33013
     },
     {
       "t": 87.3,
       "feature": "subtitle:motion-caption-259",
       "clip": "mf_437",
-      "sha256": "CBCCDF1BD2FD71099526CF025BB1594B7CB263C572C77A023870D422D8F07A2B",
-      "yavg": 1.13154
+      "sha256": "BC0F31088A5B25465C48F218524594F96AA8010F99D3267FBEC952B519D5AB70",
+      "yavg": 1.33101
     },
     {
       "t": 87.5,
       "feature": "subtitle:motion-caption-260",
       "clip": "mf_438",
-      "sha256": "84357702AD49CDDD7A46D7E9E5A0EB084EE4F1F3B52D963710070F8CAEA31580",
-      "yavg": 1.13446
+      "sha256": "0935084C1C4241325CBE33AA3204429FCA848BB087310CA3DDA59077F4DDD1CA",
+      "yavg": 1.35155
     },
     {
       "t": 87.7,
       "feature": "subtitle:motion-caption-261",
       "clip": "mf_439",
-      "sha256": "97E465BA3E272ABB50DA6E40382113E2DD8D0B5D1A3C7867FDCF8D2238EBF2C8",
-      "yavg": 1.10842
+      "sha256": "88A5CC7283DEFEFDDD0892A214E654F45243C719B9913A2709BA4B37ABE9DCC4",
+      "yavg": 1.32434
     },
     {
       "t": 87.9,
       "feature": "subtitle:motion-caption-262",
       "clip": "mf_440",
-      "sha256": "CA7A0F47847B481872C1E6AED5299326BC4B2D466DF6A2A96CBDE1B744524A0E",
-      "yavg": 1.12746
+      "sha256": "8F4D75479CCB61CF3C29C0A1848994C5515D471AA4C901B5619BB56620A50165",
+      "yavg": 1.35067
     },
     {
       "t": 88.1,
       "feature": "subtitle:motion-caption-263",
       "clip": "mf_441",
-      "sha256": "A680C24D34E97BA91722B4CE35D8308A0897670345B26F803C1D5AF361583EDD",
-      "yavg": 1.12946
+      "sha256": "D161A1DAF9D55DB6DA488EB5B6048D6AA124FB68AAF47C69798BDE0A2C0E559C",
+      "yavg": 1.35278
     },
     {
       "t": 88.3,
       "feature": "subtitle:motion-caption-264",
       "clip": "mf_442",
-      "sha256": "FB1B17FA0440736BD80C15A6D925F68B9FE9AD811FB1EF9FD571F8D23860DA1D",
-      "yavg": 1.13114
+      "sha256": "80E41201CF6E4E14BCFAD83B95428867029E2B7359F681A76FFC7E50F245FD51",
+      "yavg": 1.33151
     },
     {
       "t": 88.5,
       "feature": "subtitle:motion-caption-265",
       "clip": "mf_443",
-      "sha256": "21A125F76F4535F9A10BBB4C52A855E023553042E176ED5B447868FD2C10C027",
-      "yavg": 1.13116
+      "sha256": "4C2D8FC720B6F645C10102F43633453369559AB786DF426D106F9BFC571925D1",
+      "yavg": 1.32982
     },
     {
       "t": 88.7,
       "feature": "subtitle:motion-caption-266",
       "clip": "mf_444",
-      "sha256": "3CE809249E32884DD684E970B8AE2919AB47420E40DACC0112D782AFB961A9A6",
-      "yavg": 1.14118
+      "sha256": "819274DE48BB409A653C0E9802C7613C530994B5A55419DEDB9DCA9A7FD6D1A5",
+      "yavg": 1.36528
     },
     {
       "t": 88.9,
       "feature": "subtitle:motion-caption-267",
       "clip": "mf_445",
-      "sha256": "4C1F40ECE0F2FE5ED6180F1F7B15D04F9762996DA72E11B60416B1141BB54353",
-      "yavg": 1.11501
+      "sha256": "4671E85B69D2B2A9E546E08A9B38160408492B72FDFDBB02B62C29E723E1FBAF",
+      "yavg": 1.33364
     },
     {
       "t": 89.1,
       "feature": "subtitle:motion-caption-268",
       "clip": "mf_446",
-      "sha256": "5BDC0F06C3F0DBCA31D114B2CD0E8CB9410674C5CA06DB0B65A5B6EF9EF3153C",
-      "yavg": 1.14218
+      "sha256": "EDAC69B4CB2297084C949DB8AEB795D4D64F29C8BAA76770E87A4565DAE8D7B6",
+      "yavg": 1.36707
     },
     {
       "t": 89.3,
       "feature": "subtitle:motion-caption-269",
       "clip": "mf_447",
-      "sha256": "86574607A4F5B939569C9D00611303963CC6C13D6F1A8655025CD751F7B5CCB1",
-      "yavg": 1.14088
+      "sha256": "19EAF9FBE85C3095DFA5FB605EBDBCDE4A9B3C9244D1DC32DC4E5478A82CA9AD",
+      "yavg": 1.36512
     },
     {
       "t": 89.5,
       "feature": "subtitle:motion-caption-270",
       "clip": "mf_448",
-      "sha256": "1A9E1207BC0DFED87339627FA0D8827116CDD16368DCF9A0C287667C131F2338",
-      "yavg": 1.10913
+      "sha256": "3370DB658211BF57B9043E1A2FD9B208F941BA0ACAB244FAD1912316C1E5253E",
+      "yavg": 1.3225
     },
     {
       "t": 89.7,
       "feature": "subtitle:motion-caption-271",
       "clip": "mf_449",
-      "sha256": "39EECBA3D526F400919910A1343DB248C29074BFB3D7D95615C9440BCC95E013",
-      "yavg": 1.08263
+      "sha256": "A2AE5A6F8D4D744C230839E8B387E86C1D6731B40071556C2B0618F6D0348208",
+      "yavg": 1.27892
     },
     {
       "t": 89.9,
       "feature": "subtitle:motion-caption-272",
       "clip": "mf_450",
-      "sha256": "8533E2136CDB301F8F45D1FA7535AE2DC771B7063B61B87BF732F6A285831CF8",
-      "yavg": 1.10118
+      "sha256": "E87E86F3DF8898C9470BC9448B19A05A44A19C801061DC684FAB46795CA528FC",
+      "yavg": 1.30508
     },
     {
       "t": 90.1,
       "feature": "subtitle:motion-caption-273",
       "clip": "mf_451",
-      "sha256": "7E89BFAADE918B3FAFD9DF5822C18C4CDD8BFB961462FCB2A5F8E0BA87240D5A",
-      "yavg": 1.10392
+      "sha256": "C23F43FFC17E49B385623C5E029BCE919E0BD18077EB1F58695DA8E4AA212C91",
+      "yavg": 1.32145
     },
     {
       "t": 90.3,
       "feature": "subtitle:motion-caption-274",
       "clip": "mf_452",
-      "sha256": "87441BC2656BE0607F416D3588D8B0CEA3CE1FDB339C25955B0A24329DB5D584",
-      "yavg": 1.10658
+      "sha256": "105060DF6F844943571AB547C2BD5B16A6FAACB52EEA8E17029BDAF3B6BE2BBF",
+      "yavg": 1.29476
     },
     {
       "t": 90.5,
       "feature": "subtitle:motion-caption-275",
       "clip": "mf_453",
-      "sha256": "0E48A88676E144F4D10E7B8C5D773EA09B6D77F914698F0DABB9287B75D03DA3",
-      "yavg": 1.1068
+      "sha256": "DD76394029ADB419540CE05455E421FB6C43C63A2101A1CAD1F69CC18DAEDF70",
+      "yavg": 1.29308
     },
     {
       "t": 90.7,
       "feature": "subtitle:motion-caption-276",
       "clip": "mf_454",
-      "sha256": "DE77A96CFD03526F6FA0A396745AABDEA63D70B36B1C43A743D62673EEA1F827",
-      "yavg": 1.11605
+      "sha256": "CFEEA46957E7D90DD5B5BE2C68B37BEA99CD7AD18D7EC16186CEB908EF561F2E",
+      "yavg": 1.33328
     },
     {
       "t": 90.9,
       "feature": "subtitle:motion-caption-277",
       "clip": "mf_455",
-      "sha256": "999C730C80B0481CD7C21706E3F5BCC289D87D30A829F02B252814D16CBF47FB",
-      "yavg": 1.0902
+      "sha256": "B766390879E10F94E05BD370946900BE5FA0FF9131A6D50F7D9F28F1D0BCB631",
+      "yavg": 1.30159
     },
     {
       "t": 91.1,
       "feature": "subtitle:motion-caption-278",
       "clip": "mf_456",
-      "sha256": "B0DC07DE72D985B77D33677186D6722841FFD8CEF748823F3DBBE36AC11B9D4E",
-      "yavg": 1.11662
+      "sha256": "78E6E62003B023110939466C5C8CE0BC34D1569D2117755CC9300438104D8983",
+      "yavg": 1.33609
     },
     {
       "t": 91.3,
       "feature": "subtitle:motion-caption-279",
       "clip": "mf_457",
-      "sha256": "A0A87480F169358882CF782EEDA8294DD6F2517641CD9812736C5A00D5AF06D6",
-      "yavg": 1.11543
+      "sha256": "BF0F89A72A9425E2F1D5D9DF7DC5F6EC438A1723B799D56DFD85FB54C5FA70B8",
+      "yavg": 1.3341
     },
     {
       "t": 91.5,
       "feature": "subtitle:motion-caption-280",
       "clip": "mf_458",
-      "sha256": "5C7EED33B66081FD835A0FB4CA40B79A7D2A1D6B090A3BD3345CD072865F2FE1",
-      "yavg": 1.13656
+      "sha256": "81438C9CF0B454FC2DAB4ECC5D7FA409891A3FB9495D0ECE0B9B3D81D648DE91",
+      "yavg": 1.35482
     },
     {
       "t": 91.7,
       "feature": "subtitle:motion-caption-281",
       "clip": "mf_459",
-      "sha256": "47D060D3D6A6051D52EB71265764216513316B94DA98727951BC58D23341E60E",
-      "yavg": 1.11084
+      "sha256": "1B86F1DB41C527EB9DBC620C05B7A45619D4A5D13BC618FC92B77A75C7A66E35",
+      "yavg": 1.31488
     },
     {
       "t": 91.9,
       "feature": "subtitle:motion-caption-282",
       "clip": "mf_460",
-      "sha256": "CDE2F78585B675CFAEAD424554CE7BAFFB7CCA5646C53621E48F014866BFCF07",
-      "yavg": 1.12873
+      "sha256": "098DBEA7B19A9D8DBE2835F6B735552EE5E20DD6A2C635DEA588E1A517762EF1",
+      "yavg": 1.35219
     },
     {
       "t": 92.1,
       "feature": "subtitle:motion-caption-283",
       "clip": "mf_461",
-      "sha256": "4C833C0D2765E521ED882EE0C07A94F08C49004D5EC82703DD4C82CD79D71FE7",
-      "yavg": 1.13106
+      "sha256": "323303743C728746B3868E45575F33CB2D2EE22EF1A8B62779B43FFB4D00890D",
+      "yavg": 1.35572
     },
     {
       "t": 92.3,
       "feature": "subtitle:motion-caption-284",
       "clip": "mf_462",
-      "sha256": "A4D4A27DED5498FCF60C664655B838EBDD8FE3322F4282BF799FDC6D950DC399",
-      "yavg": 1.1327
+      "sha256": "7962E11608A6FE0964E1D92FD3650FF6DF973FB49DBD48986057421BCAEE758B",
+      "yavg": 1.33271
     },
     {
       "t": 92.5,
       "feature": "subtitle:motion-caption-285",
       "clip": "mf_463",
-      "sha256": "67D87F11F55DA9067347F4AB672ED689B8FE38350CED69C4FE97926AC1F9DB92",
-      "yavg": 1.13288
+      "sha256": "177581CA901F212059E40B341CE42CFA924B32DE14B4329C988DC2151FD6250A",
+      "yavg": 1.33011
     },
     {
       "t": 92.7,
       "feature": "subtitle:motion-caption-286",
       "clip": "mf_464",
-      "sha256": "19DA405639D88CC3FED2672DC24F4D470CC09835A53B68C6BB8215BFB250BF8E",
-      "yavg": 1.14217
+      "sha256": "EB9E3631ECE9C08CABAD0002F8B3BF6D27458FE92E38FD50B1038975A39BB4F7",
+      "yavg": 1.36848
     },
     {
       "t": 92.9,
       "feature": "subtitle:motion-caption-287",
       "clip": "mf_465",
-      "sha256": "EABEDEEDE030BF81DF99A81E878CB3E5E56034203114BCF7BB6DE4BDE24DDEA9",
-      "yavg": 1.11648
+      "sha256": "E084E10342B0EFA69405C9CD350ACE8E9D11C0D23C594AB4399C3796422DB04C",
+      "yavg": 1.33618
     },
     {
       "t": 93.1,
       "feature": "subtitle:motion-caption-288",
       "clip": "mf_466",
-      "sha256": "C466D9BE584EAAD7970A585C80326D3D64BB9688706A60FB26986A0E3BC773B6",
-      "yavg": 1.14375
+      "sha256": "4F4211E4A2327F092ED4F27C76866A0A6AE40F17982F766032F7372243CB5C9C",
+      "yavg": 1.37078
     },
     {
       "t": 93.3,
       "feature": "subtitle:motion-caption-289",
       "clip": "mf_467",
-      "sha256": "51E2ED43928FE7CA9812EF9DAA5459C25E83AB16F7B3EF4D96163A123FA9ED9A",
-      "yavg": 1.14238
+      "sha256": "E4125D79FF57562934DBEB7CE1F4E23B6D91ACB7EBA18AA8317A8D90D093E1D7",
+      "yavg": 1.36912
     },
     {
       "t": 93.5,
       "feature": "subtitle:motion-caption-290",
       "clip": "mf_468",
-      "sha256": "A7C500259D6A28564F7FE9C1FF87049D129CD5C8821BD9FD58B8F3F70FB94C3D",
-      "yavg": 1.13449
+      "sha256": "4E1C9C1731178533BB0115B956313A5F15410372D3C929F838E147B1CADCA83C",
+      "yavg": 1.3522
     },
     {
       "t": 93.7,
       "feature": "subtitle:motion-caption-291",
       "clip": "mf_469",
-      "sha256": "1B841B283D7F324C46DD0CD44E060FFD0F2E0F6B2692AB7AB5ADADBC55349308",
-      "yavg": 1.1086
+      "sha256": "C8066A4FE04B1BB79A891FE875D098E430C2C7854F79CF47566BFD58E7ABD412",
+      "yavg": 1.32493
     },
     {
       "t": 93.9,
       "feature": "subtitle:motion-caption-292",
       "clip": "mf_470",
-      "sha256": "1617BED4E934E51F30620BBCCD16A3D061602D2062B53E3DF95D1E2BE784FC40",
-      "yavg": 1.12658
+      "sha256": "F91B07F8DD98B4B4462B86B26B792FFBE2FFF37B70725E7289333FE8F7F118B3",
+      "yavg": 1.35091
     },
     {
       "t": 94.1,
       "feature": "subtitle:motion-caption-293",
       "clip": "mf_471",
-      "sha256": "2A2390D140A7678895DCF06616D890A4203F748DEE071524B4ADA03B862BF6B8",
-      "yavg": 1.12953
+      "sha256": "52942A385E106DCC14837A6C68648D9F73C03F0F7A16A923AE84BAC358B6084C",
+      "yavg": 1.35403
     },
     {
       "t": 94.3,
       "feature": "subtitle:motion-caption-294",
       "clip": "mf_472",
-      "sha256": "D22E1DA7F0A317046F4813E0CC0E9228263E698AD4C91757A60AFEB33EA62880",
-      "yavg": 1.13134
+      "sha256": "E6F13695C6140B3C949525FEF6C8FC18826FFCF3E7317DEF85E9B252C7FD5F0C",
+      "yavg": 1.33313
     },
     {
       "t": 94.5,
       "feature": "subtitle:motion-caption-295",
       "clip": "mf_473",
-      "sha256": "AE628F2F2DF9B3074140DFE39892943949005ED7329C6BC482619693E3A8BABD",
-      "yavg": 1.13222
+      "sha256": "29BE638F38E1B01C7A09DA3F55121B32D5A7C313CD2CE5836F87BE7933813CFC",
+      "yavg": 1.33158
     },
     {
       "t": 94.7,
       "feature": "subtitle:motion-caption-296",
       "clip": "mf_474",
-      "sha256": "9531B800BD65EF30938840B555DE4819D906106FB5157E0324718E783761AEB9",
-      "yavg": 1.14058
+      "sha256": "8C9A70EA6BCBD9158AA13E13FA1C90DC5F4CE88299DE73E81F4E3942C4D6AA50",
+      "yavg": 1.3652
     },
     {
       "t": 94.9,
       "feature": "subtitle:motion-caption-297",
       "clip": "mf_475",
-      "sha256": "4BEE7C485F9DBCAFC6080E1F02B82713DF18366AF2B7F3987D69B6F427C21982",
-      "yavg": 1.11514
+      "sha256": "6DB33AF0ACB9009A8E059C5E400DDD1ED0AE25915964DA471E8CE674C4BBB9ED",
+      "yavg": 1.3338
     },
     {
       "t": 95.1,
       "feature": "subtitle:motion-caption-298",
       "clip": "mf_476",
-      "sha256": "1F48EF2DDC94CB0E43066AFE0A864DE53C61B5471BD16616178C45C702416A1F",
-      "yavg": 1.14231
+      "sha256": "D1EE23C7505EF08259FAA9491BA35A8D232570247D6648D4CF99CFF845A46495",
+      "yavg": 1.3681
     },
     {
       "t": 95.3,
       "feature": "subtitle:motion-caption-299",
       "clip": "mf_477",
-      "sha256": "75AF9BDA8E50413DF77D1D525452550E8FDF81B2C2C68654D728E8578C742870",
-      "yavg": 1.14154
+      "sha256": "EC3A198555575C6018B06A0057567E78161BD3A34F96EC4B35081ED770CA8ADD",
+      "yavg": 1.36654
     },
     {
       "t": 95.5,
       "feature": "subtitle:motion-caption-300",
       "clip": "mf_478",
-      "sha256": "C8D24A5C175A3A0FCEDE67C32E29AFBDE6D24E785FBDB54CBA4C193E805EE4BB",
-      "yavg": 1.1313
+      "sha256": "9F00527359980411DF8C7420C65454B3E319550935B75EA7D32CAFCA5E510ECF",
+      "yavg": 1.33738
     },
     {
       "t": 95.7,
       "feature": "subtitle:motion-caption-301",
       "clip": "mf_479",
-      "sha256": "B460A4489ECF8446679850E14D9ACD4EE0E98E8C7FE943E79E2FE026FF1C7698",
-      "yavg": 1.10413
+      "sha256": "5D5CC42A37ED757A120B05514A481115F2C16FB28A08F48C5776947CC57D5EC8",
+      "yavg": 1.31601
     },
     {
       "t": 95.9,
       "feature": "subtitle:motion-caption-302",
       "clip": "mf_480",
-      "sha256": "6CA8FD2A64A9B54300BBF5824FF3076BA022DC2480059599B2F6C9BB2766BF49",
-      "yavg": 1.1225
+      "sha256": "D228A99CC2BD7C1EAF22576FBF4AAB8E0952629B194F4D5BCDEE06546D712B18",
+      "yavg": 1.34022
     },
     {
       "t": 96.1,
       "feature": "subtitle:motion-caption-303",
       "clip": "mf_481",
-      "sha256": "5F5F11E9C32CA9C4D56F45CD9457D17925B8D9F7EFB499401E890EB68718045A",
-      "yavg": 1.12659
+      "sha256": "4554797345A15114BB4FB7DCE15719F83F9EB4E69B7BB1DD2B8919F70A4BF9BB",
+      "yavg": 1.3136
     },
     {
       "t": 96.3,
       "feature": "subtitle:motion-caption-304",
       "clip": "mf_482",
-      "sha256": "682A8DEE547AFFCEA90ECCDE4A50941F5A9962EBE72F0338DBFA063FD2F07655",
-      "yavg": 1.12767
+      "sha256": "24897D1548291F9986E3AC81CF5D1A90E1E8CDFB71979917F96DB2533194FC23",
+      "yavg": 1.35009
     },
     {
       "t": 96.5,
       "feature": "subtitle:motion-caption-305",
       "clip": "mf_483",
-      "sha256": "C10E5ADCDE288F122E602AF5B8D5A39CEDF0BC227B456F10152568F69EA1D47B",
-      "yavg": 1.12879
+      "sha256": "B69B3B2273CE361D51B78DF6809883F2A66BB411C0F0B50B28620E7A266F9011",
+      "yavg": 1.35134
     },
     {
       "t": 96.7,
       "feature": "subtitle:motion-caption-306",
       "clip": "mf_484",
-      "sha256": "559E828809669800A2E9D7713284D3452C913ECF25835C4945978ABFE76B63FA",
-      "yavg": 1.13785
+      "sha256": "063BBD8CFF80D6422CF3D3FCA7D4A747A84918B4D44E9DAD10098067C6CEE3B6",
+      "yavg": 1.33119
     },
     {
       "t": 96.9,
       "feature": "subtitle:motion-caption-307",
       "clip": "mf_485",
-      "sha256": "26B1D40EEF5A0880783D66EB4AE9F138431EECCB2120328C4E1C6E50DA622D8E",
-      "yavg": 1.11242
+      "sha256": "FD72E8477B3EF051BF6577DA3C7833B2FD489DF367F62B398764EE0FB953B93A",
+      "yavg": 1.29126
     },
     {
       "t": 97.1,
       "feature": "subtitle:motion-caption-308",
       "clip": "mf_486",
-      "sha256": "E696B9BBA148092A695C493EA55DA537F34F3E8C154037B2F57A16618396F7D9",
-      "yavg": 1.13946
+      "sha256": "D032DD87919F80BBADEDFDCE20E436D05194B0022F05B164304A27ADA9EACE26",
+      "yavg": 1.33034
     },
     {
       "t": 97.3,
       "feature": "subtitle:motion-caption-309",
       "clip": "mf_487",
-      "sha256": "BFBC821019D780A3EC96950AED57740E7607D5399BE71C1B65880A361D71E745",
-      "yavg": 1.13802
+      "sha256": "FACC7A5E3DC1A6F8FA2F2C283C7A0124F9797887BB278EDB38DC2D7A570C212D",
+      "yavg": 1.33205
     },
     {
       "t": 97.5,
       "feature": "subtitle:motion-caption-310",
       "clip": "mf_488",
-      "sha256": "E81A187D2478107F70A6D9BF42994FCF9E70A31FEAF215FD5E4B29A8D319C429",
-      "yavg": 1.10596
+      "sha256": "D87C095CB9B324FD3ED1B49BFB7A8E8556B0C7308A5DC7C36D48A2414C57D699",
+      "yavg": 1.31698
     },
     {
       "t": 97.7,
       "feature": "subtitle:motion-caption-311",
       "clip": "mf_489",
-      "sha256": "3D868E0302266D8E0A3EBD894DD32F35EA17E24FB1B7DF2D6ED8C2B7011BC11E",
-      "yavg": 1.0788
+      "sha256": "B446292C06EC01F886575359D2622E167FAEFBE1D4251261165AC9D7F7C26E1A",
+      "yavg": 1.27309
     },
     {
       "t": 97.9,
       "feature": "subtitle:motion-caption-312",
       "clip": "mf_490",
-      "sha256": "10174FA62237182E7699ED5931633098DA5A583FB1B67CA5EA3E61BF05644A55",
-      "yavg": 1.09706
+      "sha256": "9B7C0314AF5A76C22227C911613AA307C809BC5CB3B7445AC9EFDA05FF36F3C6",
+      "yavg": 1.29915
     },
     {
       "t": 98.1,
       "feature": "subtitle:motion-caption-313",
       "clip": "mf_491",
-      "sha256": "9795EAFA1B9573408390917E3DE6B3212BAC13C01ADC44BFBAFE2AFD088302CD",
-      "yavg": 1.09988
+      "sha256": "88AA80D8791E9B44842B0EF04B205D83F6D59E7F731559BED6842A5438F3FED2",
+      "yavg": 1.31583
     },
     {
       "t": 98.3,
       "feature": "subtitle:motion-caption-314",
       "clip": "mf_492",
-      "sha256": "ABFA061251405D10C47E0704988C7AC58A038DD8A3D8D089AF39E35FAB66938A",
-      "yavg": 1.10161
+      "sha256": "104EEB529EEC42CBFEB664D5F27D3742D836E33AB62F9A2E268F7EECFD975AAA",
+      "yavg": 1.28958
     },
     {
       "t": 98.5,
       "feature": "subtitle:motion-caption-315",
       "clip": "mf_493",
-      "sha256": "B0B2D5917493B37D505BA01D29EC246037DBFFDEFE28878B1B08C31C2D9426C4",
-      "yavg": 1.10202
+      "sha256": "937003D36D409B55D2C6CB00990958AE96DEFB660486121A35E78E84081ECEE8",
+      "yavg": 1.28757
     },
     {
       "t": 98.7,
       "feature": "subtitle:motion-caption-316",
       "clip": "mf_494",
-      "sha256": "6DA4D4766274E9DF5351EA068085F800AB1F4A971BE604B5C35DF46EC08AFEB8",
-      "yavg": 1.11123
+      "sha256": "B27650B896EDF870B1FDBB90C1DB0416E16E9BAF43767E35B840A8F16D29C4BC",
+      "yavg": 1.32812
     },
     {
       "t": 98.9,
       "feature": "subtitle:motion-caption-317",
       "clip": "mf_495",
-      "sha256": "7515D0120228D09729295B5C75F239AC860785B08DF4B5925141661370FA6C69",
-      "yavg": 1.08584
+      "sha256": "759A4673ECF9DEFCD42452FCDD8D47F834790A2D93F15765F3F19E344357FA19",
+      "yavg": 1.29705
     },
     {
       "t": 99.1,
       "feature": "subtitle:motion-caption-318",
       "clip": "mf_496",
-      "sha256": "87B73299D32FE51465A75C6B51D0CA9492710C63A443D5044CB2D74BAFFF718A",
-      "yavg": 1.11283
+      "sha256": "CEF832C27CEFB3404B0712503E0D6360B5218044C0B2FECFBD88B37F01EF2A65",
+      "yavg": 1.33048
     },
     {
       "t": 99.3,
       "feature": "subtitle:motion-caption-319",
       "clip": "mf_497",
-      "sha256": "8FE7E671150034D9B22E5E6DC3997F77AD519D56D12DFD5E4C008A373D47CB9B",
-      "yavg": 1.11142
+      "sha256": "472F7CD3AC5FEC7F5EEDEF98010840610284E5015D244D49A3F378DE7E910085",
+      "yavg": 1.32866
     },
     {
       "t": 99.5,
       "feature": "subtitle:motion-caption-320",
       "clip": "mf_498",
-      "sha256": "63672C7BABCEF17B066CD3DBD24D56B23E8B0FCD24BDEFDC0D621C55FCF50355",
-      "yavg": 1.12339
+      "sha256": "590B2EBFBFE2BAB6F7C4252B6066A2C70B333AF79C19F87C5E56D6D1A9FA5C07",
+      "yavg": 1.34108
     },
     {
       "t": 99.7,
       "feature": "subtitle:motion-caption-321",
       "clip": "mf_499",
-      "sha256": "F85432BF96C3F5C705755294C8B62BA0F5DC9FC4774C093553E203343978CF0A",
-      "yavg": 1.09732
+      "sha256": "D65B9D48A671AA88BDF7C5BA9A3EE97A2D9A59151AE5AA1F19EA4D7DFA33F9F3",
+      "yavg": 1.29962
     },
     {
       "t": 99.9,
       "feature": "subtitle:motion-caption-322",
       "clip": "mf_500",
-      "sha256": "74BD5F5009277F78F6A496194ADBF6279D58B2D03721725BBA50DB3E032C39F0",
-      "yavg": 1.11565
+      "sha256": "1C5463C73BE490E44E685CF071C96B50B1B6D9083003B5026445E7A7554CC811",
+      "yavg": 1.33774
     },
     {
       "t": 100.1,
       "feature": "subtitle:motion-caption-323",
       "clip": "mf_501",
-      "sha256": "4262FBB46721541A6859E81055FB580219186FBD28D391A67406C04E58341D9C",
-      "yavg": 1.11846
+      "sha256": "427C1FF55BFFEC22D4F0FDCDF15EBA3728D687EEC2EF9F2EE2FCF9166CF8F9BC",
+      "yavg": 1.34069
     },
     {
       "t": 100.3,
       "feature": "subtitle:motion-caption-324",
       "clip": "mf_502",
-      "sha256": "4B7F34DAD84BDD1CD30066C753B8B26D08B6BE91FD3B0CE8C53B3392DB0F4A58",
-      "yavg": 1.12024
+      "sha256": "BD1B4E7E5E13D3C1EA04D1A6CC46A5E7E57AE588234C31A5AC263BF1614868B9",
+      "yavg": 1.31663
     },
     {
       "t": 100.5,
       "feature": "subtitle:motion-caption-325",
       "clip": "mf_503",
-      "sha256": "595FACC1924059F89FDC2737A7F0CEB4A93BAE433E2B0F9E361026EDBB9F344C",
-      "yavg": 1.1203
+      "sha256": "E95883586C5E76D3059BB301A54F10C9D051F56B1DCE8C83F3DBFE4F91F556FB",
+      "yavg": 1.31432
     },
     {
       "t": 100.7,
       "feature": "subtitle:motion-caption-326",
       "clip": "mf_504",
-      "sha256": "07E0F15165DCB7BFED547BAFAEBB2B68CE62F6953875449E4604F1BCF92F3B2D",
-      "yavg": 1.12959
+      "sha256": "1D0F2FF00CCDF02E626567797FC0D55B9D22B860AD3DD4F6426717E52F2E5572",
+      "yavg": 1.35338
     },
     {
       "t": 100.9,
       "feature": "subtitle:motion-caption-327",
       "clip": "mf_505",
-      "sha256": "50274544ED69B36FE633E4C9FC195F55889E7F58CF7740E9C7ECA2B379F8571E",
-      "yavg": 1.10382
+      "sha256": "914D059D35A00CF2EECE143CEDE607397098218A35C5E3B83029E805755689D3",
+      "yavg": 1.32091
     },
     {
       "t": 101.1,
       "feature": "subtitle:motion-caption-328",
       "clip": "mf_506",
-      "sha256": "A86D5EF7769788F17A773D8BF109693A67215D0BA27C616896220CEEFF1895B5",
-      "yavg": 1.13163
+      "sha256": "54B00A43AA8E08621B0A57F9BB6A760304F6D4DAFF73BBF18582264BA2175163",
+      "yavg": 1.35631
     },
     {
       "t": 101.3,
       "feature": "subtitle:motion-caption-329",
       "clip": "mf_507",
-      "sha256": "C9E2388E034CCB898E0D42F3908FC2E51FE671FD6799608C47A7D4EC5016B592",
-      "yavg": 1.12958
+      "sha256": "553EA4BFD6F1798CEF977B67A70895F5D382BAB568387BD4C2DC3BA4472A2CC3",
+      "yavg": 1.35336
     },
     {
       "t": 101.5,
       "feature": "subtitle:motion-caption-330",
       "clip": "mf_508",
-      "sha256": "96CBA728BF2ED29AC30A2664E1A87987E01C28FA25B7B58DE0211EA32FD969CD",
-      "yavg": 1.12602
+      "sha256": "45D441EEB0B6E463BC3E289C18C17D1F3023D9F9F361B6F12149C7FD8CE72CAC",
+      "yavg": 1.31302
     },
     {
       "t": 101.7,
       "feature": "subtitle:motion-caption-331",
       "clip": "mf_509",
-      "sha256": "19E139572A93B4225C03BBB40CB69FDD14925030E992907A3B62DF66306B6909",
-      "yavg": 1.10007
+      "sha256": "C84738254FEF71875FC50AC645074E6AAF14346B576086CA0D689A3621316E8E",
+      "yavg": 1.3154
     },
     {
       "t": 101.9,
       "feature": "subtitle:motion-caption-332",
       "clip": "mf_510",
-      "sha256": "5E6170B8200BC489B4AAD31E7BD000A851C9A536AA31CAD674CADE22E215562F",
-      "yavg": 1.1189
+      "sha256": "C2ED9D62BE1481AE383168026E881F59E2C269B490D87D58B20B00A284929AF7",
+      "yavg": 1.34064
     },
     {
       "t": 102.1,
       "feature": "subtitle:motion-caption-333",
       "clip": "mf_511",
-      "sha256": "E856E044DA01C52C1D37B201316D51878B601774E57AD03625CD3AEAFB410475",
-      "yavg": 1.12191
+      "sha256": "7A86A07C9A9E698CFEE5F4E8C85C2CE2B18C5E300CAEF0CD390F74E8E2E42779",
+      "yavg": 1.34231
     },
     {
       "t": 102.3,
       "feature": "subtitle:motion-caption-334",
       "clip": "mf_512",
-      "sha256": "8C2FE7BA350E0AFE0F70C83964CE3DFAF30034D651F366F0FB7D955585D1DDC2",
-      "yavg": 1.12186
+      "sha256": "8163B39FDE5A97DEA969C0A39C1F0BD53295D506C94873D007CE2BA02C29B7F7",
+      "yavg": 1.32777
     },
     {
       "t": 102.5,
       "feature": "subtitle:motion-caption-335",
       "clip": "mf_513",
-      "sha256": "CA7E832637F55A42384D29B2A41A124BF3A970481F653E0315EF02A23552B76E",
-      "yavg": 1.12247
+      "sha256": "9FE9AEEFACE465C0E2D9E90F744CABECBA75EEC3B81BDFAF4C933641586431B6",
+      "yavg": 1.32692
     },
     {
       "t": 102.7,
       "feature": "subtitle:motion-caption-336",
       "clip": "mf_514",
-      "sha256": "616B79C9A902AFF904B2B99D6FC1D030D7A92DCBECBE42520503F461F44A8394",
-      "yavg": 1.13279
+      "sha256": "2A0F726A057106466DDE62B6E741903DD62F82E01727BC3D10CCEDB34448521B",
+      "yavg": 1.35472
     },
     {
       "t": 102.9,
       "feature": "subtitle:motion-caption-337",
       "clip": "mf_515",
-      "sha256": "4DD52BF19D019D23EC3912794DB588B154033EEA6C51B39168A61C3A78F681BF",
-      "yavg": 1.10685
+      "sha256": "23A9375EC0E79650DEF697E54F015FD1F7696A2913DE1E70F4DC41559A8CCC16",
+      "yavg": 1.32389
     },
     {
       "t": 103.1,
       "feature": "subtitle:motion-caption-338",
       "clip": "mf_516",
-      "sha256": "B61992130834ABEC660CFB2835AF9F79DEAE5BE955E3E643F32714046BC2D1F1",
-      "yavg": 1.13458
+      "sha256": "2CCA783DAD38A3E156717BA74C0D2A36197DBCBBC76259AA4C88C6315DD1430F",
+      "yavg": 1.35706
     },
     {
       "t": 103.3,
       "feature": "subtitle:motion-caption-339",
       "clip": "mf_517",
-      "sha256": "34F7D6E55330C6AE0337EA46FA5B727B3D423D570D8EA3DDD48BC704CDC1F0E5",
-      "yavg": 1.13318
+      "sha256": "8CF5A57AF3227744F83B3EBEB04ED4E984376F6383AB54297E5066ED988A0AFC",
+      "yavg": 1.35494
     },
     {
       "t": 103.5,
       "feature": "subtitle:motion-caption-340",
       "clip": "mf_518",
-      "sha256": "3D3F67E77F88DB908AA0CA7C7C0C782088869AB475A7653D077BB666481858A7",
-      "yavg": 1.12837
+      "sha256": "9FDCF60D7D6DB1F09FFAF88A01D269EC3225AA312314B8DDAC40BEDB7885813D",
+      "yavg": 1.35035
     },
     {
       "t": 103.7,
       "feature": "subtitle:motion-caption-341",
       "clip": "mf_519",
-      "sha256": "7ABE0C68ABAF53AEDA6E2331385380A16A22542C75632623112C89D5266637D5",
-      "yavg": 1.10269
+      "sha256": "EF106E0F7452FA9A7DD1512B2F5814B5FDDEA17FA57669D24B52F0F65102B867",
+      "yavg": 1.28997
     },
     {
       "t": 103.9,
       "feature": "subtitle:motion-caption-342",
       "clip": "mf_520",
-      "sha256": "09E8DA93DE656E9A78352CBFE947AC4D62B595CDF06711FE64C9E623A1795AFB",
-      "yavg": 1.12068
+      "sha256": "144673E036AB7141B984334F6D63BE45AC7715AAF49366CDCF92320D6EBAB348",
+      "yavg": 1.31667
     },
     {
       "t": 104.1,
       "feature": "subtitle:motion-caption-343",
       "clip": "mf_521",
-      "sha256": "7E309D42DEDF73179646275AAD063B5D6AFA135C9D1CA8CE14FAEF14FB9D82BB",
-      "yavg": 1.12352
+      "sha256": "E43A453DBEF34A8D61A6A8BE197110E28AB605D30D3513F96ED0343C986689A3",
+      "yavg": 1.32905
     },
     {
       "t": 104.3,
       "feature": "subtitle:motion-caption-344",
       "clip": "mf_522",
-      "sha256": "1BF8C15CE6EC462F8E1241D3426DC0B1A03B3F0CDBF16358EE0388AD924A2BBE",
-      "yavg": 1.12459
+      "sha256": "1952699505AA235615517E561C787BEAF1539A5ED4388C58921B3FBE0923DE8D",
+      "yavg": 1.33939
     },
     {
       "t": 104.5,
       "feature": "subtitle:motion-caption-345",
       "clip": "mf_523",
-      "sha256": "CE829330CD9D22D05C2B3FDC5A407C06832052D60FCCB44467197A3A0898A066",
-      "yavg": 1.12493
+      "sha256": "22EF9E7370152446A31D8C08775CD1611039935DB658068273918C8243FE4147",
+      "yavg": 1.34162
     },
     {
       "t": 104.7,
       "feature": "subtitle:motion-caption-346",
       "clip": "mf_524",
-      "sha256": "6F970F0A5F2C4959B49CB7150B079D62EB284A2348819B625609661FF84F4DD5",
-      "yavg": 1.13454
+      "sha256": "E94E06BC331DF2924C5B76FC21BC321ACC6137F3B42F3FB8824857C32A85C4C7",
+      "yavg": 1.34343
     },
     {
       "t": 104.9,
       "feature": "subtitle:motion-caption-347",
       "clip": "mf_525",
-      "sha256": "E9E4CCC2E886CCEE0657FE92AEDEBE90BF04736201FF132ACF7DCA5B7F4CD436",
-      "yavg": 1.10817
+      "sha256": "1ECDA4621840EA1117049684FCC585705BF37C209AB3CEA48D1125B416413F21",
+      "yavg": 1.3081
     },
     {
       "t": 105.1,
       "feature": "subtitle:motion-caption-348",
       "clip": "mf_526",
-      "sha256": "16827844051725AD6B688825A218B97185AECD12E96FB0447F53825E9448D374",
-      "yavg": 1.13613
+      "sha256": "9EF30B974493550A74505F96E96DBE485451B39065914F7FF0DD03E0F9115BEC",
+      "yavg": 1.34474
     },
     {
       "t": 105.3,
       "feature": "subtitle:motion-caption-349",
       "clip": "mf_527",
-      "sha256": "800521D5BDCBAA5B4EE2D2D7634F8E7D645973A2518E12A1C2E9851FCB8A756E",
-      "yavg": 1.13447
+      "sha256": "77CA44FDB6649A6CAFF579B4956A840A099739EAAD4BCCF616FDB488F68223ED",
+      "yavg": 1.34442
     },
     {
       "t": 105.5,
       "feature": "subtitle:motion-caption-350",
       "clip": "mf_528",
-      "sha256": "D453F2A82C4EDE3170355AFB448A22DF408315644A4054F101A4A71BB6486666",
-      "yavg": 1.12805
+      "sha256": "AD5CC7C91A6B789DCFFD73353B0D360F583DDD3B6C18333EF82481ABB4F1EA63",
+      "yavg": 1.35161
     },
     {
       "t": 105.7,
       "feature": "subtitle:motion-caption-351",
       "clip": "mf_529",
-      "sha256": "8AF3E3ADFA97F8056ACB48EC0AD419AB1BAEFB7C38E267A0AC9AECCDE1C755DE",
-      "yavg": 1.10202
+      "sha256": "C588CA15D64C597BCBD92F6DBA18109F0D28BF30D95DD0305FE9A27FB7C2B4F9",
+      "yavg": 1.28739
     },
     {
       "t": 105.9,
       "feature": "subtitle:motion-caption-352",
       "clip": "mf_530",
-      "sha256": "1700472777C90600BD0FDF048EC68733A0B76586C30C4D412AC6F5578587D61E",
-      "yavg": 1.1202
+      "sha256": "D1071A2EBEF2C6CE36091D5A8AC7C809C1E013C6FE6B260622FAA0860A992734",
+      "yavg": 1.31428
     },
     {
       "t": 106.1,
       "feature": "subtitle:motion-caption-353",
       "clip": "mf_531",
-      "sha256": "41824A5C1451BA7E94B76D2F60916A10C86B891E75883558982EB1F22516300E",
-      "yavg": 1.12315
+      "sha256": "41AD94683BE777261A207440BF1697F71CEF28D2FFD1F33F7576A80F44101B44",
+      "yavg": 1.32775
     },
     {
       "t": 106.3,
       "feature": "subtitle:motion-caption-354",
       "clip": "mf_532",
-      "sha256": "FE4C1B7A538E51C1E38499A1ECD5648EF410669E9E3504C13EA82B7685FD7D8A",
-      "yavg": 1.12508
+      "sha256": "510880992044F1827C9D898289EAE689FA672B351E3AD5F33CDCAE7BBBAA94F6",
+      "yavg": 1.3422
     },
     {
       "t": 106.5,
       "feature": "subtitle:motion-caption-355",
       "clip": "mf_533",
-      "sha256": "CB7FE193801D8DC3655FA72ECF7D66DF33DF4BD359D89A99C6DD8BDF0E7ACD4D",
-      "yavg": 1.12506
+      "sha256": "C9F01FBD34939CA8DD9AA387B7690BD9F80354C3319B655D5E8F4B6FCDE843B6",
+      "yavg": 1.34413
     },
     {
       "t": 106.7,
       "feature": "subtitle:motion-caption-356",
       "clip": "mf_534",
-      "sha256": "3431084342586D4059FB3A47396B50C74D5A5D2136B5A265A69E1DC0BAAE5664",
-      "yavg": 1.13428
+      "sha256": "A16ED466D0D7613EF76551DCA4F1B9B838B66763505F302F30098131A4D286EF",
+      "yavg": 1.34285
     },
     {
       "t": 106.9,
       "feature": "subtitle:motion-caption-357",
       "clip": "mf_535",
-      "sha256": "C510CDED572FA3924F8A37DA5D3103979C763B3133CBE008D655CE9C5FCB0849",
-      "yavg": 1.10847
+      "sha256": "B7CC8BBCAA0D15DD6E4B6894822EAE9241E57E8B6316851F7F9259F27871A578",
+      "yavg": 1.30643
     },
     {
       "t": 107.1,
       "feature": "subtitle:motion-caption-358",
       "clip": "mf_536",
-      "sha256": "5AF86234120A5DD2F2AF0031A956C032AA3D7E59B95AA292D3D91B761ED171D9",
-      "yavg": 1.136
+      "sha256": "FA31E3F464086989ECF194471D7BB5E54C3CEF49D59B5B6169BD812EC1C76FF9",
+      "yavg": 1.34371
     },
     {
       "t": 107.3,
       "feature": "subtitle:motion-caption-359",
       "clip": "mf_537",
-      "sha256": "BBE2C578FC1E8C3C57A7E32F21B235C77840C741E55256369214D110A8119B57",
-      "yavg": 1.13433
+      "sha256": "EBD0C93E4CF25A4110D210DC1CD7F3FEE62AAE59831F02EB8FE2AD4E63416210",
+      "yavg": 1.3434
     },
     {
       "t": 107.5,
       "feature": "subtitle:motion-caption-360",
       "clip": "mf_538",
-      "sha256": "16EFED937B63AEA1F9F95E52104C0499B2B2A9B0496537E92487C4E2CCAFC701",
-      "yavg": 1.13746
+      "sha256": "AF6306C292FBEF9D185A7D495F9A82CECC493B47B4549DA6F68FB57380F7A572",
+      "yavg": 1.33106
     },
     {
       "t": 107.7,
       "feature": "subtitle:motion-caption-361",
       "clip": "mf_539",
-      "sha256": "BB5A53981C81CE428C4F54CA75C2EB9E2383DDF08351EB6796E25145E3E0467E",
-      "yavg": 1.11208
+      "sha256": "95D1A2FC9A65C7E82463895A8FEB2CA285F039840A05749A214D909D7ACB98A3",
+      "yavg": 1.32886
     },
     {
       "t": 107.9,
       "feature": "subtitle:motion-caption-362",
       "clip": "mf_540",
-      "sha256": "AB567963954833B393FA9D60BDF47D2C13DC3A22141A957B5898CA53306AA3D6",
-      "yavg": 1.12934
+      "sha256": "47ABCD1721352B3FBB583E428FD73E60F72DDA6B6AD2F2F7AF98C08D539BAF5C",
+      "yavg": 1.35287
     },
     {
       "t": 108.1,
       "feature": "subtitle:motion-caption-363",
       "clip": "mf_541",
-      "sha256": "EF16CFB5774CAEB3A299EB1DBD9CE16B97E9D4C1F64CE906CBC2D8713E0E675D",
-      "yavg": 1.13246
+      "sha256": "13E5985C927A3AC6579356C1B8FE8FC041F17A3150014DD62380E0F4464A4F73",
+      "yavg": 1.35424
     },
     {
       "t": 108.3,
       "feature": "subtitle:motion-caption-364",
       "clip": "mf_542",
-      "sha256": "73784B3389C0E54E7B24D5BA7C0D47EB44C9B9EBE98D9420E60D8DBF3FAE866B",
-      "yavg": 1.13394
+      "sha256": "89A70F5D3168A7C8411777C2D2F95884D8E29A69FF68DE0D3D03F8A10100910A",
+      "yavg": 1.34288
     },
     {
       "t": 108.5,
       "feature": "subtitle:motion-caption-365",
       "clip": "mf_543",
-      "sha256": "3A2E73D9F6DEC5BFE5229D7E96687AC7C6BA4EFE6AFFCB1D3F143BF300988D51",
-      "yavg": 1.13505
+      "sha256": "9BBC3DCB7BBCD676452D91432529FED2F98A037973618BD33D070D3A5FB5C361",
+      "yavg": 1.343
     },
     {
       "t": 108.7,
       "feature": "subtitle:motion-caption-366",
       "clip": "mf_544",
-      "sha256": "99A88529C1BCD354BE23DF14CFB71686994EF1700042D62F0A297F53162D82F4",
-      "yavg": 1.14397
+      "sha256": "8706094184542CA5BF3C7497B960BDB49A357BBC99F0BFA1D8656FF08893A3F0",
+      "yavg": 1.36577
     },
     {
       "t": 108.9,
       "feature": "subtitle:motion-caption-367",
       "clip": "mf_545",
-      "sha256": "68837A75C285566D63333148503BF64BE6F4270946A7F46460D71B44E51AD802",
-      "yavg": 1.117
+      "sha256": "398B25EE073F367C582613CE2702056F87375267E1CA2D0FC20900BEC1CED935",
+      "yavg": 1.33457
     },
     {
       "t": 109.1,
       "feature": "subtitle:motion-caption-368",
       "clip": "mf_546",
-      "sha256": "707708007D40DED879FACD791D12CA336C146582FF8D18CFE9B4EAAB0C85A98E",
-      "yavg": 1.14525
+      "sha256": "E3D2D76AB29F964CD12BDE25A1DAE8BD45ABF568E4A6C605644B7BF99C5BDBBC",
+      "yavg": 1.36773
     },
     {
       "t": 109.3,
       "feature": "subtitle:motion-caption-369",
       "clip": "mf_547",
-      "sha256": "3BF4151119472E49591FF78E14D6E99903E89CD8B0A590DE04F782FF69B4FB59",
-      "yavg": 1.14429
+      "sha256": "46E71D3C929E25E7278A7A998B6B2D4BD2AF48284D5C92A34C71627CCBD79D05",
+      "yavg": 1.36634
     },
     {
       "t": 109.5,
       "feature": "subtitle:motion-caption-370",
       "clip": "mf_548",
-      "sha256": "6FA0515E99B61382EF8738C651E3A02DE4F4D2B286902B04D3BD7D525B5A853F",
-      "yavg": 1.11132
+      "sha256": "C6C9CF999D79BE598CF3798CF5B14DA4A64C175B72D79A7D86DD0AD8A0FD7332",
+      "yavg": 1.29128
     },
     {
       "t": 109.7,
       "feature": "subtitle:motion-caption-371",
       "clip": "mf_549",
-      "sha256": "D9246B4BA98C54CAF8D1E06D199A5D89495241E52462F1D336A9B4BA746FFC73",
-      "yavg": 1.08537
+      "sha256": "19CBD65E07AE4615DD55FA64628700C82701493094FC3E7A350AE43F3C4EB3AD",
+      "yavg": 1.29636
     },
     {
       "t": 109.9,
       "feature": "subtitle:motion-caption-372",
       "clip": "mf_550",
-      "sha256": "B6A0E9AEA952348C11014EBE5E777CA1A0B00EE9E3F6094147DFEA85EEACE132",
-      "yavg": 1.10396
+      "sha256": "FE545E3ED992D61C5B5B7068D5602E7B1915255E2CBB75CD0270E7E1CCBA7B89",
+      "yavg": 1.32132
     },
     {
       "t": 110.1,
       "feature": "subtitle:motion-caption-373",
       "clip": "mf_551",
-      "sha256": "4C578D2B6ED3BFE7C875AA0DD4E529CBC623EC77D3A9DEF7A91AD94FDDB0691F",
-      "yavg": 1.1077
+      "sha256": "8EABA73100987F2E0624ADD2B9A6432B540F958CB347AAD3D895E2CF55446D76",
+      "yavg": 1.32393
     },
     {
       "t": 110.3,
       "feature": "subtitle:motion-caption-374",
       "clip": "mf_552",
-      "sha256": "9F4F337AEDBA5B4F9527026ABAE03D07C359FC8059CE7EBDD5D12CCB61E58D98",
-      "yavg": 1.10931
+      "sha256": "F06C6C042ADC5E0FE9C4D099C1DFC6688F0A6CCE97F74B76F44E58DF2C420FC3",
+      "yavg": 1.30778
     },
     {
       "t": 110.5,
       "feature": "subtitle:motion-caption-375",
       "clip": "mf_553",
-      "sha256": "BC086B03F41C9E5D08D77CA87AF97AD8A8241B3454977F4CA496A01AD555D309",
-      "yavg": 1.11001
+      "sha256": "7D2952FAF7CDD0DCEDC46B55283CD5E212FB9D040EEAA827E3A6ADB758804443",
+      "yavg": 1.30698
     },
     {
       "t": 110.7,
       "feature": "subtitle:motion-caption-376",
       "clip": "mf_554",
-      "sha256": "72CAC0C6D0A910A63C77A1F6F25D845A080B936570AE4E8E36F9A783A1BDF84C",
-      "yavg": 1.11866
+      "sha256": "E94389ABF4383919FF62D3C6EE05BB988B8E156150DC32B4A652732781524532",
+      "yavg": 1.33581
     },
     {
       "t": 110.9,
       "feature": "subtitle:motion-caption-377",
       "clip": "mf_555",
-      "sha256": "2EEB7C340E4B4144BD51141569E2DBC9552064356C5489D963909B612A713996",
-      "yavg": 1.09215
+      "sha256": "8587D3A24CA37844D0DC828D9D8DF50DF2D4B765DFEB997A7A517BD26630F1C7",
+      "yavg": 1.30417
     },
     {
       "t": 111.1,
       "feature": "subtitle:motion-caption-378",
       "clip": "mf_556",
-      "sha256": "1E575CE5200DFB9BE870CE1B9720C8DB7AE12899280FA0833D8E068379A4C1CA",
-      "yavg": 1.12031
+      "sha256": "67E08087D14FF4D762011C7A0F5B87EFD20AB8CE2E479845E3BD32340A407838",
+      "yavg": 1.33848
     },
     {
       "t": 111.3,
       "feature": "subtitle:motion-caption-379",
       "clip": "mf_557",
-      "sha256": "985E7B765FD5911439A0D5C705CE8C57604E688DC7310C856867D65E2B6A2E63",
-      "yavg": 1.11794
+      "sha256": "76BF07E34FD9841B33D67056D91FC371A9B89B51508BA6FFDA13FC15FE54035C",
+      "yavg": 1.33591
     },
     {
       "t": 111.5,
       "feature": "subtitle:motion-caption-380",
       "clip": "mf_558",
-      "sha256": "6D12B0925D6927AC89C678BE15A9277D329164149223B1EE855C84DDCB0391AC",
-      "yavg": 1.13933
+      "sha256": "7E6E6ADCF2F31A84A7157418D4E10C077114D21351E8F5CDD4E7800E1B58AE4E",
+      "yavg": 1.3298
     },
     {
       "t": 111.7,
       "feature": "subtitle:motion-caption-381",
       "clip": "mf_559",
-      "sha256": "6BCA79CD61F9935A757AA0204328F16F2D6A2D88DDA46AD8BFE3468C84C83640",
-      "yavg": 1.11354
+      "sha256": "9C3D3B071E3A3E01365B7CA3E56FD42E2C8A31D950EF35FDA191F145F8C93AFC",
+      "yavg": 1.33058
     },
     {
       "t": 111.9,
       "feature": "subtitle:motion-caption-382",
       "clip": "mf_560",
-      "sha256": "47798EF27EC26151265E7E69175A901C29A07009B162793445B84C5AEF32056A",
-      "yavg": 1.13109
+      "sha256": "0AEFC897E7B4D5954DF649953FE860E8ACCABCE73A8358385C5D838304A90D5B",
+      "yavg": 1.3557
     },
     {
       "t": 112.1,
       "feature": "subtitle:motion-caption-383",
       "clip": "mf_561",
-      "sha256": "4BA92DF6243769DEDB7EFA270632374F90592D2AC8145A7089DCD5D16775810E",
-      "yavg": 1.13407
+      "sha256": "97C9235BF51922DD94630C02B403B39381320DC73955351972FC16BE1464E4D7",
+      "yavg": 1.35761
     },
     {
       "t": 112.3,
       "feature": "subtitle:motion-caption-384",
       "clip": "mf_562",
-      "sha256": "31212354397E619DFCE614798D1899CE427F154C27BBD9F58590BCC6EC446227",
-      "yavg": 1.13553
+      "sha256": "AA0FC7DF40220AE8DD3BC8ED96431FA5B860189F7718DB4062E28EABE13E4B46",
+      "yavg": 1.34477
     },
     {
       "t": 112.5,
       "feature": "subtitle:motion-caption-385",
       "clip": "mf_563",
-      "sha256": "EE701C7A7F578C1EE4E4DF8421CF7E94BD076050B3A5578C96C0BDD0C93BE760",
-      "yavg": 1.13582
+      "sha256": "068E4774073F5F2A6DD6C4980FD82CCF04F5DC6FD9A20AAA8E17066588BC0072",
+      "yavg": 1.3437
     },
     {
       "t": 112.7,
       "feature": "subtitle:motion-caption-386",
       "clip": "mf_564",
-      "sha256": "3CD90694E923531A5A37BE7465359E1C71CCA9741BCA30235E1F707F44D9544F",
-      "yavg": 1.14518
+      "sha256": "6F747F05D49FE1E42B0BAF3723E830BA679E35A420B67F129A338846A57702A0",
+      "yavg": 1.36927
     },
     {
       "t": 112.9,
       "feature": "subtitle:motion-caption-387",
       "clip": "mf_565",
-      "sha256": "70F9A5B60211D1D9003204E9F6E24366A8045EAEAB8FFE7706509DB4332F0B69",
-      "yavg": 1.11947
+      "sha256": "51A9C50A441DECFF1F091EF4DF78BD769203D306D9AC417F09C3DAA05F3DCBE3",
+      "yavg": 1.33893
     },
     {
       "t": 113.1,
       "feature": "subtitle:motion-caption-388",
       "clip": "mf_566",
-      "sha256": "A5618CA2D8DDAC919B53E6EFBA0E938284F69CF6B3EDEBBA745433464EA537D9",
-      "yavg": 1.14676
+      "sha256": "F84D4446A891A8008906DEEEFD39C442C89941AF35DAB2859E85554110BDA38C",
+      "yavg": 1.37181
     },
     {
       "t": 113.3,
       "feature": "subtitle:motion-caption-389",
       "clip": "mf_567",
-      "sha256": "E90847DA071E59E108AFAA1DA9056A70558DCE3E1D233AE3A1897A15405F9630",
-      "yavg": 1.14539
+      "sha256": "DF7B027798798AE92D82A8002D1DE6859EAD77332EED1E49BD5115048A43330A",
+      "yavg": 1.36983
     },
     {
       "t": 113.5,
       "feature": "subtitle:motion-caption-390",
       "clip": "mf_568",
-      "sha256": "D737747455B09C7F27376B036C978D58873106DBABC87C05DAFBA3E224915DB4",
-      "yavg": 1.13761
+      "sha256": "7DC02648C297EF277C6FFC94211C19AB8B352A767B8EE67D0D24F19372B392CB",
+      "yavg": 1.33163
     },
     {
       "t": 113.7,
       "feature": "subtitle:motion-caption-391",
       "clip": "mf_569",
-      "sha256": "67DED503CF6D365F29F8FCB3EB433D1042C68C09B4A8B2E71D6DC612FF2DE4BB",
-      "yavg": 1.11134
+      "sha256": "3600D53024990934572A3999A617A6CEC9BCE878AF15BDE8A8E04518D20CA325",
+      "yavg": 1.32862
     },
     {
       "t": 113.9,
       "feature": "subtitle:motion-caption-392",
       "clip": "mf_570",
-      "sha256": "6E5B919F378B34B802068139BEC945325220F62953E3EC93F5DCE0E907DA3602",
-      "yavg": 1.12947
+      "sha256": "E0F2FB4DC1E446869ACD4B72DF6A9E063ED7A21A327EE63E3DCAC3AE3BF822B9",
+      "yavg": 1.35399
     },
     {
       "t": 114.1,
       "feature": "subtitle:motion-caption-393",
       "clip": "mf_571",
-      "sha256": "06034391B0821E0BFBB8476BB9A81DF70963F826BF48ECDC492B0DF9EC5CC323",
-      "yavg": 1.13252
+      "sha256": "55BADEAC2073107A74E106D8CD5FEE99FA356825BD6F3C9ED0AAEEB25A879310",
+      "yavg": 1.3553
     },
     {
       "t": 114.3,
       "feature": "subtitle:motion-caption-394",
       "clip": "mf_572",
-      "sha256": "4281618B3B9D6D372A82603195CB72ACB3B18FCED28DCCDA56D901EA0D03C7D7",
-      "yavg": 1.13499
+      "sha256": "3DACD01C4A1E1E75645E56A400D234C58B421E57B8091A78C63C81D21000F92E",
+      "yavg": 1.34414
     },
     {
       "t": 114.5,
       "feature": "subtitle:motion-caption-395",
       "clip": "mf_573",
-      "sha256": "EE0228B8CA9BD8E317E3E5166A31DDEF78A646B1A4FFB5DD96B35BF9474E1B74",
-      "yavg": 1.13431
+      "sha256": "61D150C3DD01CF06255EBEDF8EA8703EEB2D23210BBA2969AE0D31FA2162E92B",
+      "yavg": 1.34279
     },
     {
       "t": 114.7,
       "feature": "subtitle:motion-caption-396",
       "clip": "mf_574",
-      "sha256": "AAA6762CC57C3A6A9D70593F2D38EEA14B5FE1DB6A1C379171A2C04E821D26E4",
-      "yavg": 1.14374
+      "sha256": "EE661EA9CD5F7A608248582B6E08D2ADA679301012948EE902920077E00BAE6F",
+      "yavg": 1.36546
     },
     {
       "t": 114.9,
       "feature": "subtitle:motion-caption-397",
       "clip": "mf_575",
-      "sha256": "056B9152D04FF3FCBF86CBFCD336776AB7EDEF02D5A8E95BB478F39BE1F7781D",
-      "yavg": 1.11787
+      "sha256": "B32015111902FDC7BFB3C4413339F5C661229762CA8A17E9C18156A831F7410F",
+      "yavg": 1.33552
     },
     {
       "t": 115.1,
       "feature": "subtitle:motion-caption-398",
       "clip": "mf_576",
-      "sha256": "8F1A158D078A601848C70DE21B9FDF341A4D871ACD010E3931A72B65BCE7B238",
-      "yavg": 1.14579
+      "sha256": "0054CEE3879EDC850E4260B788674A5F99042AF8B64A79055A7525DFB11CF02D",
+      "yavg": 1.36903
     },
     {
       "t": 115.3,
       "feature": "subtitle:motion-caption-399",
       "clip": "mf_577",
-      "sha256": "4CA752EB828C167DE6FB89B63BCBAF2EDB7CE86EE640C7F39D3B6B26D0A63B91",
-      "yavg": 1.14448
+      "sha256": "E9F8E5497E24AC61C5BE0928F5B3B482091F390F0D7FF6E1D0C3526E1D6F1442",
+      "yavg": 1.36685
     },
     {
       "t": 115.5,
       "feature": "subtitle:motion-caption-400",
       "clip": "mf_578",
-      "sha256": "65EABEF74E921CE01F2C940D9AC3C173991C190A172C4502A886DA9FE07AB7E3",
-      "yavg": 1.1317
+      "sha256": "371BC7A50C21DCDC7C94010CD98A6BC314A7C9B51828D449DD70030E8656BB22",
+      "yavg": 1.34909
     },
     {
       "t": 115.7,
       "feature": "subtitle:motion-caption-402",
       "clip": "mf_579",
-      "sha256": "9777884D090395D70423EA378AB74AEE134C1CA50D4F96F261509C7E940F4C36",
-      "yavg": 1.12387
+      "sha256": "35285F6F42A5E6DB47DF3E0BAB9E11571350CE4B457891D4DAECCEC1023D21B1",
+      "yavg": 1.33283
     },
     {
       "t": 115.9,
       "feature": "subtitle:motion-caption-403",
       "clip": "mf_580",
-      "sha256": "711AE35A3AD6D2FC49BE3ED1AB25ACF1A0BD094DFD8556ECD0999E989D12B703",
-      "yavg": 1.12834
+      "sha256": "3064E8DD155BB529846DA5C954D34A6560835BA539A2973963B0BA63D2CAD5CB",
+      "yavg": 1.35081
     },
     {
       "t": 116.1,
       "feature": "subtitle:motion-caption-404",
       "clip": "mf_581",
-      "sha256": "4925EBB67636BC75EF317FFA95EA7408123B1CA7D82B04264FB56FD33C86B158",
-      "yavg": 1.12903
+      "sha256": "2E6E13CFE1B8CBF609241D52355812DE71B672C3739C30C9C3693C026A5D8552",
+      "yavg": 1.32393
     },
     {
       "t": 116.3,
       "feature": "subtitle:motion-caption-405",
       "clip": "mf_582",
-      "sha256": "DE54FF7589014C570558E895C784D5CF02D0EC465E2F5052CAA6DCF765C20D4E",
-      "yavg": 1.12969
+      "sha256": "E422F354A0ED47966320E9FACED2BC6651E3644FA8FDDAF5A8998B5B7876DFF1",
+      "yavg": 1.32173
     },
     {
       "t": 116.5,
       "feature": "subtitle:motion-caption-406",
       "clip": "mf_583",
-      "sha256": "CB07D84F67BCB0F095DAE141DD9046BED1D4EF65FDB320E4AF17005FF1337918",
-      "yavg": 1.13953
+      "sha256": "DAF2A7005AB022BDB958E7F5D82CF07BE812071F1F9E0D4B3D21C71C4E677E70",
+      "yavg": 1.36285
     },
     {
       "t": 116.7,
       "feature": "subtitle:motion-caption-407",
       "clip": "mf_584",
-      "sha256": "FBEC73E4C707AF328E3FA6625262261C1990DAFA89ECA469AE38A92A04CB3B3D",
-      "yavg": 1.11383
+      "sha256": "1BC99CE9AB6121F08B3D94C12CA15991BFD96155BCBFA2B015604024921876A1",
+      "yavg": 1.33036
     },
     {
       "t": 116.9,
       "feature": "subtitle:motion-caption-408",
       "clip": "mf_585",
-      "sha256": "92E3BA920EFC8FE5A47FAB26F40100939FF701B64412FB5F570E888DEEB97D60",
-      "yavg": 1.14121
+      "sha256": "57E5C989053EA8C35EE9CB9C3AD2664FF03E11C29953906B785B54AD33E8AE21",
+      "yavg": 1.36493
     },
     {
       "t": 117.1,
       "feature": "subtitle:motion-caption-411",
       "clip": "mf_586",
-      "sha256": "FD23CC2D00454B2F35F7299C9F0712ED09C8901F841EBFC4065C030483B19F06",
-      "yavg": 1.08095
+      "sha256": "8F6ED5CB65BBD4D9548B10DF76FB5B55A4B37F14F63BCC35A5F2A0E71AC7DCB5",
+      "yavg": 1.24498
     },
     {
       "t": 117.3,
       "feature": "subtitle:motion-caption-412",
       "clip": "mf_587",
-      "sha256": "4F8A6BBD883BC4F5FC837402804C6AE344748A542F82CF92BF11176CF511EB47",
-      "yavg": 1.0996
+      "sha256": "1D1973CBB8EBC6E3EC0B20BB77C636F268F21964D114818BEDE408AA5637157D",
+      "yavg": 1.27197
     },
     {
       "t": 117.5,
       "feature": "subtitle:motion-caption-413",
       "clip": "mf_588",
-      "sha256": "A86A72AA53F806CE320ABE9D61C0EF33B7DAF8E248D3D92F4BED2E9C5016EAC2",
-      "yavg": 1.1015
+      "sha256": "B69444EE8A577E8D5C9FA4B356EDF49171FFA32C18A919B50081ADCB4FD503C4",
+      "yavg": 1.28959
     },
     {
       "t": 117.7,
       "feature": "subtitle:motion-caption-414",
       "clip": "mf_589",
-      "sha256": "6776B37DE039136DEFF177189EBF57DA66D1402EECF8D3246D7CEC4B460ED685",
-      "yavg": 1.10331
+      "sha256": "AD06646C7F082D9CB070F0CBC2D420DF65663823D67814BFEC72CDF2446E51E0",
+      "yavg": 1.31485
     },
     {
       "t": 117.9,
       "feature": "subtitle:motion-caption-415",
       "clip": "mf_590",
-      "sha256": "6A839B27617AE71620067886115A62A25E26D9DB5614EE62B9130038C9238F6C",
-      "yavg": 1.10367
+      "sha256": "B460BDC88EA8E7FDEA0103D9D9E56115CE870FDB0D2550804F9C33FB73B72868",
+      "yavg": 1.31585
     },
     {
       "t": 118.1,
       "feature": "subtitle:motion-caption-416",
       "clip": "mf_591",
-      "sha256": "AC0A82B82DC7EE17A39467855262F732334A07E79FC9B77B9D5244429362025B",
-      "yavg": 1.11274
+      "sha256": "8F42ACAD866999A9F63F31D5BEA00E85F15CA12157DB012735B7F1C602653E29",
+      "yavg": 1.30519
     },
     {
       "t": 118.3,
       "feature": "subtitle:motion-caption-418",
       "clip": "mf_592",
-      "sha256": "C08599455414845E7FE2EA8A0D71005A51692533B4482975411BA422A11E748D",
-      "yavg": 1.11446
+      "sha256": "C2C49C87FC716396326E4F6A33F9039B4E8A2112B6B1EF24F8F02F621BE60655",
+      "yavg": 1.30596
     },
     {
       "t": 118.5,
       "feature": "subtitle:motion-caption-419",
       "clip": "mf_593",
-      "sha256": "A2C45E39287D2975C5FA770451C50B1A88FB38A3C4BAE3C8FC4D8CD8C739D128",
-      "yavg": 1.11298
+      "sha256": "060584C062F4CAC55FC1DB2D32DCE933713BEF489C36D5E0A46E92ABDA5443A4",
+      "yavg": 1.30561
     },
     {
       "t": 118.7,
       "feature": "subtitle:motion-caption-420",
       "clip": "mf_594",
-      "sha256": "4B46E535A3632FD1B601556262F8CE5DAB677DE0F36AD1CA9450988966CCB0E0",
-      "yavg": 1.12485
+      "sha256": "3DF9364437F29F5AF30CDB492A55E7388BDDE2CEE9C1B49D8C76503CA1A32A4F",
+      "yavg": 1.3339
     },
     {
       "t": 118.9,
       "feature": "subtitle:motion-caption-421",
       "clip": "mf_595",
-      "sha256": "3D545D3F817615B0EA85D15E46D560314FDD7ED9A7D802C002DE99072B8757F5",
-      "yavg": 1.09888
+      "sha256": "1DC4FD537F58D007F61D06700603293C7BB02683C64838D3B33C264F6632A47E",
+      "yavg": 1.27122
     },
     {
       "t": 119.1,
       "feature": "subtitle:motion-caption-422",
       "clip": "mf_596",
-      "sha256": "8D32B5C8189B5CE82E39C67B19F6D7DEF901F4285BF7DBF0919EC0582A0E2692",
-      "yavg": 1.11739
+      "sha256": "BCA81022FE2CE6D8596254A2C6F29F32E31F0F6F605C2DBFCCA1262D658ED091",
+      "yavg": 1.29936
     },
     {
       "t": 119.3,
       "feature": "subtitle:motion-caption-423",
       "clip": "mf_597",
-      "sha256": "529619AFAA179639D8C62A087CD3C4A4122508EFF8F4B31A9457207552A512F0",
-      "yavg": 1.12014
+      "sha256": "428E3723ECA3D27A5C2CF07189F990F4767C533875D7EC1926EDF38C41185C07",
+      "yavg": 1.31665
     },
     {
       "t": 119.5,
       "feature": "subtitle:motion-caption-424",
       "clip": "mf_598",
-      "sha256": "EFD4C958368D2F6F63B1D0BAC2A1539790868F34B29777BFD8B807ABEC61A107",
-      "yavg": 1.12148
+      "sha256": "C8C74585069CF23FEBDC7D0E6E70D24CBF8C749F599C88784C8C6E132C2FC7DF",
+      "yavg": 1.3396
     },
     {
       "t": 119.7,
       "feature": "subtitle:motion-caption-425",
       "clip": "mf_599",
-      "sha256": "464D136322033698B770E6E1FF8DC7717752BE57B8B902A130F7B5C8025131F7",
-      "yavg": 1.12215
+      "sha256": "C3293AA151484F04FE7B9F9BB9B0855F86ED0BBF18A9E0034A66DF776E53C9A5",
+      "yavg": 1.34116
     },
     {
       "t": 119.9,
       "feature": "subtitle:motion-caption-426",
       "clip": "mf_600",
-      "sha256": "8A1DD7C2608C96921A1A6551F39B6A910DB39CB339C0E7114B708CF11CB9EC59",
-      "yavg": 1.13098
+      "sha256": "43A75B6D81EB53F25FB2C1283D859F268E15257D066AFA0655130850D8069B8C",
+      "yavg": 1.33259
     },
     {
       "t": 120.1,
       "feature": "subtitle:motion-caption-427",
       "clip": "mf_601",
-      "sha256": "CEA61D0F094ADCA842374BEC98A1623C9F2BA6D0630B3F9C087A30A5B6C7DE59",
-      "yavg": 1.10547
+      "sha256": "372A414C63E807BC97108538F0208C97A8993DD99EEC8B73981A5B729B5BFDBB",
+      "yavg": 1.29435
     },
     {
       "t": 120.3,
       "feature": "subtitle:motion-caption-428",
       "clip": "mf_602",
-      "sha256": "E4FFEBDBE6EFAAB309C8713095E5E63ABC7609C0A9A3106B4A4B1E7F0A25562E",
-      "yavg": 1.13268
+      "sha256": "DC4E0284D640E3B625D73CD41C2C2875FF6DDB3A82FEDDC59CA227724057287A",
+      "yavg": 1.33275
     },
     {
       "t": 120.5,
       "feature": "subtitle:motion-caption-429",
       "clip": "mf_603",
-      "sha256": "3E26A9285BA9C1D6DCA49CF83574E98574A0FADF1780FBED54BCDCF5F240C721",
-      "yavg": 1.13128
+      "sha256": "0256C387E1F769DBDC572B6B2266804D46814A2420D09D6FFB6CAD9C33E2F74E",
+      "yavg": 1.33316
     },
     {
       "t": 120.7,
       "feature": "subtitle:motion-caption-430",
       "clip": "mf_604",
-      "sha256": "192BE0F064F70C033B53AB7F2501E1F5DDB7F40FF51CDE73CF68CE102CB51B6B",
-      "yavg": 1.1277
+      "sha256": "8ADBEABF9DE38BCC7B3EBB7F9F2399136E5A9E8A22A12E36B5B6BA7F7E5B6883",
+      "yavg": 1.35048
     },
     {
       "t": 120.9,
       "feature": "subtitle:motion-caption-431",
       "clip": "mf_605",
-      "sha256": "A6E2CAD5339D5913799EAAA2306047E8882974BCCEC71F19CE6B285E49246D18",
-      "yavg": 1.10267
+      "sha256": "359E2509C3C7F6193FF60304A15F6EA2B5E0B0818D8A6D4906709C72851A7DF2",
+      "yavg": 1.28979
     },
     {
       "t": 121.1,
       "feature": "subtitle:motion-caption-432",
       "clip": "mf_606",
-      "sha256": "AEAF18EA3B967F9848710D1B4F8761AA34276C396948183E215780A1C7A0F0A3",
-      "yavg": 1.11977
+      "sha256": "1EA84979136121EEAE39B7A15E3C1A415BFEC28533319A1ED48414837AE07752",
+      "yavg": 1.31589
     },
     {
       "t": 121.3,
       "feature": "subtitle:motion-caption-433",
       "clip": "mf_607",
-      "sha256": "B4DD30D293D1C049918109CD4791955FAF3ECB0F7EDD094468D34703C4CF2B5A",
-      "yavg": 1.12274
+      "sha256": "31E105F34A37D97D6D8D3A0F833E56BD57A1960A4F8677F29E3E9E2D8DA0FAA3",
+      "yavg": 1.32842
     },
     {
       "t": 121.5,
       "feature": "subtitle:motion-caption-434",
       "clip": "mf_608",
-      "sha256": "DCC466DD32C160C0F6763B00FFAE4D34294FE0A313AFE1339E8F76C36BEB3E34",
-      "yavg": 1.1242
+      "sha256": "0396F6A18D09490087EA852FC50AD177F558BE0B1A3029C52421E2D68DC8B514",
+      "yavg": 1.33921
     },
     {
       "t": 121.7,
       "feature": "subtitle:motion-caption-435",
       "clip": "mf_609",
-      "sha256": "B5F9F76FB1F5C3AD1821A91A603C29A7B761FC46D9F42AD352E42EAA1F53B82D",
-      "yavg": 1.12459
+      "sha256": "13F9AFC75DF5F3F4F0D872A95F2D3C831C99A32BB767A5172D2F14BA10CA12D2",
+      "yavg": 1.34198
     },
     {
       "t": 121.9,
       "feature": "subtitle:motion-caption-436",
       "clip": "mf_610",
-      "sha256": "156F643E28D0272B132308AD4333CA229C0422889D67BBF86892F5746926DB76",
-      "yavg": 1.13437
+      "sha256": "2FE13FBE7932EC4953F2520E9AFF2FE9AF246A062FD5AEA5AB1EAA1EFB873A66",
+      "yavg": 1.34343
     },
     {
       "t": 122.1,
       "feature": "subtitle:motion-caption-437",
       "clip": "mf_611",
-      "sha256": "95F5EBB990B149C4F6AC2076B3757A1D0A37FB5C7BEBCAA517A34091271788C2",
-      "yavg": 1.10768
+      "sha256": "60A40CDE8BC8A401107AF2A779B4075A70048A1F9EC1D08F125870505C3D3616",
+      "yavg": 1.30691
     },
     {
       "t": 122.3,
       "feature": "subtitle:motion-caption-438",
       "clip": "mf_612",
-      "sha256": "D9905AB2F5641A417894749C5EF72A26E2239EA584056042A1650011BC14B045",
-      "yavg": 1.13459
+      "sha256": "E3522D780BCA6D347BDEAEE1EA2D17BE22D7C9ADE4407CDB26124D29BF3D41BB",
+      "yavg": 1.34391
     },
     {
       "t": 122.5,
       "feature": "subtitle:motion-caption-439",
       "clip": "mf_613",
-      "sha256": "910FEBCD84F24ABE5BEE1370830DD48CC3FEE763C9D81AD224A9D05F6EF21361",
-      "yavg": 1.13468
+      "sha256": "3E5704A5FE8887D4672AD5E9940D7EC3D5D9B8F88A9DECD0E2378DB0DF3BD444",
+      "yavg": 1.3445
     },
     {
       "t": 122.7,
       "feature": "subtitle:motion-caption-440",
       "clip": "mf_614",
-      "sha256": "7A3A790B6279303B53FBA8E8D4387C061B09FB0C53C12D70F0FAAA9C81D98E30",
-      "yavg": 1.12912
+      "sha256": "AEF03ADB1F4CFBF6DE06EB726B97BB6052230647298F2A7BAAA5192159795FEB",
+      "yavg": 1.324
     },
     {
       "t": 122.9,
       "feature": "subtitle:motion-caption-441",
       "clip": "mf_615",
-      "sha256": "AF5CB6F58041C185B323991DAB9233A60E0268ED731C59C70C5F2C7F77EFDE48",
-      "yavg": 1.10352
+      "sha256": "88FEE23271F651903AD1913272F50E0EBE63F32DA159436939A9A614A5C778F0",
+      "yavg": 1.31487
     },
     {
       "t": 123.1,
       "feature": "subtitle:motion-caption-442",
       "clip": "mf_616",
-      "sha256": "310A92526DAD67A71E4B5035DCE15C9BA9B51B0BF08A2FB44D77D939A763EA8F",
-      "yavg": 1.12176
+      "sha256": "AB972815DCEDDE6B62F8ADEC517922E12840E946C79A1BDE7517898433B29289",
+      "yavg": 1.33912
     },
     {
       "t": 123.3,
       "feature": "subtitle:motion-caption-443",
       "clip": "mf_617",
-      "sha256": "E336FB7AADDD203DBFE189666A128F12C0319F25483DC85E339A6B55AFB63BD8",
-      "yavg": 1.12528
+      "sha256": "FFBE5D1132C213708516060579B4071FA42562B3D97C5249DF68CCA6A11296C4",
+      "yavg": 1.33927
     },
     {
       "t": 123.5,
       "feature": "subtitle:motion-caption-444",
       "clip": "mf_618",
-      "sha256": "CE4E4C1BBC99A00F36F289625EFD08833D2B434D4A625212F616CF2FED9D67EA",
-      "yavg": 1.12673
+      "sha256": "35F3735867BF024AE14AF0B55570E024500AE35D3D069A8FEE2390D0820377DA",
+      "yavg": 1.33265
     },
     {
       "t": 123.7,
       "feature": "subtitle:motion-caption-445",
       "clip": "mf_619",
-      "sha256": "CA244A59213E381682725BE8D814451126E6E8F11AC3B487996C8CC319F09882",
-      "yavg": 1.1273
+      "sha256": "730439052CC1092569A8B060594E395B347C6C9A286E3B6BAF481FFDE3A7F058",
+      "yavg": 1.33236
     },
     {
       "t": 123.9,
       "feature": "subtitle:motion-caption-446",
       "clip": "mf_620",
-      "sha256": "3385E45E5B8A037D94CB02E8EB657881F9FA549DB5CFDEB8CDF46ABE1FDE7666",
-      "yavg": 1.13606
+      "sha256": "E15256AA6C982706F9E09CC9A265ACF458B7200BE9FE470A4E14AFCB8D77D15D",
+      "yavg": 1.35017
     },
     {
       "t": 124.1,
       "feature": "subtitle:motion-caption-447",
       "clip": "mf_621",
-      "sha256": "25E42343EE15F800AA0CBC76133180BAFD39075E175DD3FD32E070D48650FA0F",
-      "yavg": 1.11024
+      "sha256": "F4FC029637EAB28A84D5326E668ACA2C31506DC8312D83599868DA94C2ADCEEB",
+      "yavg": 1.32137
     },
     {
       "t": 124.3,
       "feature": "subtitle:motion-caption-448",
       "clip": "mf_622",
-      "sha256": "C98A42C52FBB3B977610301022E55B09C5461C6C93F79D2D7B55AADF25D945D2",
-      "yavg": 1.13726
+      "sha256": "E4C894019DFF2CB37782586A1A3E9F7470DB1AC4F3CA3AB434E616BA7F7FF5A1",
+      "yavg": 1.35343
     },
     {
       "t": 124.5,
       "feature": "subtitle:motion-caption-449",
       "clip": "mf_623",
-      "sha256": "81D3C6E757190C8EF325332A5393B5654D594A11AE06C61AF77DC5739AFD77A6",
-      "yavg": 1.13575
+      "sha256": "AAACE25754C2F380B5E0457C446E32AEE073D3C28000F7F8218576E9CA60AC96",
+      "yavg": 1.35026
     },
     {
       "t": 124.7,
       "feature": "subtitle:motion-caption-450",
       "clip": "mf_624",
-      "sha256": "A9302088A8994B528E462FABB01F6DC0DD97004D95AECA8F77424D9548D45A65",
-      "yavg": 1.13026
+      "sha256": "B2ED905D3541FDB0D581FD3B446F21042241D60D28F95BA5816A03FEE67F22FE",
+      "yavg": 1.32153
     },
     {
       "t": 124.9,
       "feature": "subtitle:motion-caption-451",
       "clip": "mf_625",
-      "sha256": "DDFC64F094D3E658C70B0B8A5ACC912C61288E1CECB06E997CB2A6006C34DEEE",
-      "yavg": 1.10356
+      "sha256": "695748EABBFF83E631E8E2052B11CB454B76859EB00A198E5576529CA257F98C",
+      "yavg": 1.31593
     },
     {
       "t": 125.1,
       "feature": "subtitle:motion-caption-452",
       "clip": "mf_626",
-      "sha256": "D53ACD7C41B473DC5CA593435E5B0F3EA80871F529C3324FEF6DF0952D8BA931",
-      "yavg": 1.12208
+      "sha256": "BD1E08969A511577F39E17DCDCB6F22C37626E56D0D26BC1C1A42A9B2476EA9C",
+      "yavg": 1.34118
     },
     {
       "t": 125.3,
       "feature": "subtitle:motion-caption-453",
       "clip": "mf_627",
-      "sha256": "07FA7CF26E13634C9572B965E721486DA292C394C359EA7935028037D542CDA7",
-      "yavg": 1.12507
+      "sha256": "0C4A350C90E8E19FA55A38F72DCF2A957530558F0A4E9460664CF50B4031AA89",
+      "yavg": 1.34231
     },
     {
       "t": 125.5,
       "feature": "subtitle:motion-caption-454",
       "clip": "mf_628",
-      "sha256": "0C41D6A4C2176B724B1A967C970DB69142A945BF23D230950B357375F0825E3E",
-      "yavg": 1.12642
+      "sha256": "D920FF1F3F16DDF4421ACCB66705DF44DA954125952F301FE2006936D4289AF1",
+      "yavg": 1.33285
     },
     {
       "t": 125.7,
       "feature": "subtitle:motion-caption-455",
       "clip": "mf_629",
-      "sha256": "1F5F59B72FEAE6506689B753B74129216C35B18635553CF80B57474544E85FF1",
-      "yavg": 1.12696
+      "sha256": "63E1583E8B16B596DD0ECEAA78F606F0C6D5B169E48C4C47DE441A248C0CFC45",
+      "yavg": 1.33204
     },
     {
       "t": 125.9,
       "feature": "subtitle:motion-caption-456",
       "clip": "mf_630",
-      "sha256": "C3A7FF765F076D0EBBE92CBBAA1CB0D407EA696C65C5EE552FB10BFD3863F322",
-      "yavg": 1.13594
+      "sha256": "1DD16FF764CD5C5D44C33708F25A8230285CE91401449C955AE8EC50A0DE6C54",
+      "yavg": 1.35286
     },
     {
       "t": 126.1,
       "feature": "subtitle:motion-caption-458",
       "clip": "mf_631",
-      "sha256": "E344CCC63FC89D9E7FB8F61907926F068DAA953B6E7FAF48C327F2059A42299B",
-      "yavg": 1.13783
+      "sha256": "5C43A1DFB9A41F0BD50050414042D6E825C93B4D8BFD3B42D8E4D3574C2EF75E",
+      "yavg": 1.35625
     },
     {
       "t": 126.3,
       "feature": "subtitle:motion-caption-459",
       "clip": "mf_632",
-      "sha256": "D0B93ADCA16E38E9585F3F5C97DA79632ABB73707724B3567A4490000D4DD5A5",
-      "yavg": 1.13622
+      "sha256": "B2B93EC6FC4DEC978DCC6E1301B9D1E57DF3773BB1C3EE8EB81900D6F0367AA9",
+      "yavg": 1.35358
     },
     {
       "t": 126.5,
       "feature": "subtitle:motion-caption-460",
       "clip": "mf_633",
-      "sha256": "74374EB5731E4BD877EA5EB8344CF38D77F9949CF02423D1103914122CC86BD2",
-      "yavg": 1.13924
+      "sha256": "30D4F16E8F4FEEC6E32FA0C58DF5FE0D861C41AA3C639A683875FC029A4A0263",
+      "yavg": 1.36293
     },
     {
       "t": 126.7,
       "feature": "subtitle:motion-caption-462",
       "clip": "mf_634",
-      "sha256": "F3B66BB2DED63B32A0222A5004768D9E5B5F875F867912818F9DE1AE28549D99",
-      "yavg": 1.13106
+      "sha256": "AB8D83B80DC4FDA642D0CBFB4F366B52D60FC70F055777D1553AB3F64D960588",
+      "yavg": 1.33263
     },
     {
       "t": 126.9,
       "feature": "subtitle:motion-caption-463",
       "clip": "mf_635",
-      "sha256": "64650D287CCB82023B73085EC27D144ABE86D1C2D61424D8791CF68D59DC1E75",
-      "yavg": 1.13386
+      "sha256": "FEE89E32370AB3187AB3194998ED2D1D47705089D18FBDBF7BA26CC644018324",
+      "yavg": 1.34408
     },
     {
       "t": 127.1,
       "feature": "subtitle:motion-caption-464",
       "clip": "mf_636",
-      "sha256": "368BEDBF2F8E0E05CDB826A1DF74CFFFD2A3D6DC52458373EDB312039A75E5F1",
-      "yavg": 1.13551
+      "sha256": "B6996306A9BE468699E9BB103FB5EC0F51C3AC8B7317FAFF7E15FE5336DFC7BE",
+      "yavg": 1.35057
     },
     {
       "t": 127.3,
       "feature": "audio:tone",
       "clip": "mf_637",
-      "sha256": "D5DF0AD35D893EAA48E8BC74833EB45319ECD3C1D1183A03AA1788870269CB6A",
+      "sha256": "53CB9B6DD74310216D7B9B31A85E028E75F427E6FA9B6915E75B97A5D0C676BD",
       "yavg": 0
     },
     {
       "t": 127.5,
       "feature": "audio:silence",
       "clip": "mf_638",
-      "sha256": "D5DF0AD35D893EAA48E8BC74833EB45319ECD3C1D1183A03AA1788870269CB6A",
+      "sha256": "53CB9B6DD74310216D7B9B31A85E028E75F427E6FA9B6915E75B97A5D0C676BD",
       "yavg": 0
     },
     {
       "t": 127.7,
       "feature": "audio:volume",
       "clip": "mf_639",
-      "sha256": "D5DF0AD35D893EAA48E8BC74833EB45319ECD3C1D1183A03AA1788870269CB6A",
+      "sha256": "53CB9B6DD74310216D7B9B31A85E028E75F427E6FA9B6915E75B97A5D0C676BD",
       "yavg": 0
     },
     {
       "t": 127.9,
       "feature": "audio:pan",
       "clip": "mf_640",
-      "sha256": "D5DF0AD35D893EAA48E8BC74833EB45319ECD3C1D1183A03AA1788870269CB6A",
+      "sha256": "53CB9B6DD74310216D7B9B31A85E028E75F427E6FA9B6915E75B97A5D0C676BD",
       "yavg": 0
     }
   ]

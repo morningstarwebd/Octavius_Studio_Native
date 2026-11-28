@@ -5,6 +5,20 @@ use crate::commands::EditorCommand;
 use crate::model::{CropSize, Position, Project, Transition, TransitionHandles, UploadedFile};
 use serde_json::{Map, Value};
 
+/// A malformed authored track must never be silently replaced by a fresh
+/// default on the next keyframe edit. New writes fail closed instead.
+fn authored_keyframe_track_is_malformed(
+    project: &Project,
+    clip_id: &str,
+    property: &str,
+) -> bool {
+    project
+        .keyframes_by_clip
+        .get(clip_id)
+        .and_then(|entry| entry.get(property))
+        .is_some_and(|raw| crate::keyframes::KeyframeTrack::from_json(property, raw).is_none())
+}
+
 /// Applies one command. Returns true if state changed.
 pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
     match cmd {
@@ -946,8 +960,15 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             interpolation,
             keyframeId,
         } => {
-            if !project.clips.contains_key(&clipId) {
+            if !project.clips.contains_key(&clipId)
+                || authored_keyframe_track_is_malformed(project, &clipId, &property)
+            {
                 return false;
+            }
+            if let Some(mode) = interpolation.as_deref() {
+                if !crate::keyframes::is_known_interpolation(mode) {
+                    return false;
+                }
             }
             let track = read_keyframe_track(project, &clipId, &property);
             let mut next = crate::keyframes::add_keyframe(
@@ -973,9 +994,16 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             value,
             interpolation,
         } => {
-            if !project.clips.contains_key(&clipId) || (value.is_none() && interpolation.is_none())
+            if !project.clips.contains_key(&clipId)
+                || authored_keyframe_track_is_malformed(project, &clipId, &property)
+                || (value.is_none() && interpolation.is_none())
             {
                 return false;
+            }
+            if let Some(mode) = interpolation.as_deref() {
+                if !crate::keyframes::is_known_interpolation(mode) {
+                    return false;
+                }
             }
             let track = read_keyframe_track(project, &clipId, &property);
             if !track.keyframes.iter().any(|k| k.id == keyframeId) {
@@ -996,7 +1024,9 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             property,
             keyframeId,
         } => {
-            if !project.clips.contains_key(&clipId) {
+            if !project.clips.contains_key(&clipId)
+                || authored_keyframe_track_is_malformed(project, &clipId, &property)
+            {
                 return false;
             }
             let track = read_keyframe_track(project, &clipId, &property);
@@ -1013,7 +1043,9 @@ pub fn reduce(project: &mut Project, cmd: EditorCommand) -> bool {
             keyframeId,
             timeMs,
         } => {
-            if !project.clips.contains_key(&clipId) {
+            if !project.clips.contains_key(&clipId)
+                || authored_keyframe_track_is_malformed(project, &clipId, &property)
+            {
                 return false;
             }
             let track = read_keyframe_track(project, &clipId, &property);

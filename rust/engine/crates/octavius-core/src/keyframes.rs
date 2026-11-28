@@ -32,6 +32,30 @@ pub enum ValueTypeName {
     Enum,
 }
 
+/// Interpolation modes an editor command may author.
+///
+/// The sampler still accepts unknown strings as a linear fallback so old
+/// projects keep opening, but new writes must not introduce new meanings
+/// silently. This is the single authority for that distinction.
+pub fn is_known_interpolation(mode: &str) -> bool {
+    matches!(
+        mode,
+        "linear"
+            | "bezier"
+            | "hold"
+            | "step"
+            | "ease-in"
+            | "ease-out"
+            | "ease-in-out"
+            | "ease"
+            | "preset"
+            | "auto"
+            | "auto-bezier"
+            | "continuous"
+            | "continuous-bezier"
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyframeHandle {
@@ -51,6 +75,9 @@ pub struct EasingPresetRef {
 #[serde(rename_all = "camelCase")]
 pub struct Keyframe {
     pub id: String,
+    /// Canonical clock: clip-local composition milliseconds from
+    /// `clip.display.from`. Trims, speed changes and reverse never rewrite
+    /// this value; source-media time is derived at evaluation (ADR D-001).
     pub time: f64,
     pub value: Value,
     pub interpolation: String,
@@ -622,6 +649,84 @@ fn number_value(v: &Value) -> f64 {
     }
 }
 
+/// Shared numeric-string grammar (ADR D-003 / A-08): plain decimal only.
+/// Rejects whitespace, hex literals, NaN and infinity, matching the TS
+/// `DECIMAL_NUMBER` rule exactly.
+fn is_decimal_number_string(s: &str) -> bool {
+    if s.is_empty() || !s.bytes().all(|b| {
+        b.is_ascii_digit()
+            || b == b'+'
+            || b == b'-'
+            || b == b'.'
+            || b == b'e'
+            || b == b'E'
+    }) {
+        return false;
+    }
+    s.parse::<f64>().is_ok_and(|n| n.is_finite())
+}
+
+fn parse_hex_color(s: &str) -> Option<[f64; 4]> {
+    let hex = s.strip_prefix('#').unwrap_or(s);
+    let chars: Vec<char> = hex.chars().collect();
+    let expanded: String = if chars.len() == 3 {
+        chars.iter().flat_map(|c| [*c, *c]).collect()
+    } else {
+        hex.to_string()
+    };
+    if expanded.len() != 6 || !expanded.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let r = u8::from_str_radix(&expanded[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&expanded[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&expanded[4..6], 16).ok()?;
+    Some([r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0, 1.0])
+}
+
+/// Build the additive typed payload (ADR D-003). This is the single producer
+/// for native-authored tracks. Unsupported shapes become `Unknown` carrying
+/// the original JSON — never zero, never an empty substitute, never dropped.
+fn typed_value_from_json(v: &Value, hint: Option<ValueTypeName>) -> ner_snapshot::TypedKeyValue {
+    use ner_snapshot::TypedKeyValue as T;
+    match v {
+        Value::Number(n) => n.as_f64().map(T::Number).unwrap_or_else(|| T::Unknown(v.clone())),
+        Value::Bool(b) => T::Bool(*b),
+        Value::String(s) => {
+            if let Some(color) = parse_hex_color(s) {
+                T::Color(color)
+            } else if hint == Some(ValueTypeName::Boolean) {
+                // Legacy string booleans keep their declared domain.
+                T::Bool(s == "true")
+            } else if is_decimal_number_string(s) {
+                T::Number(s.parse::<f64>().unwrap_or(0.0))
+            } else {
+                T::Text(s.clone())
+            }
+        }
+        Value::Array(items) if !items.is_empty() && items.iter().all(|v| v.is_number()) => {
+            let nums: Vec<f64> = items.iter().map(|v| v.as_f64().unwrap_or(0.0)).collect();
+            match nums.len() {
+                2 => T::Vec2([nums[0], nums[1]]),
+                3 => T::Vec3([nums[0], nums[1], nums[2]]),
+                4 => T::Color([nums[0], nums[1], nums[2], nums[3]]),
+                _ => T::Unknown(v.clone()),
+            }
+        }
+        // Structured curve/path objects are preserved verbatim rather than
+        // guessed at; a later typed reader can interpret them without loss.
+        _ => T::Unknown(v.clone()),
+    }
+}
+
+fn value_type_name_string(name: ValueTypeName) -> &'static str {
+    match name {
+        ValueTypeName::Number => "number",
+        ValueTypeName::Color => "color",
+        ValueTypeName::Boolean => "boolean",
+        ValueTypeName::Enum => "enum",
+    }
+}
+
 pub fn canonical_keyframe_tracks(
     project_tracks: &Map<String, Value>,
     applied_effects: &[crate::model::AppliedEffect],
@@ -686,10 +791,23 @@ fn emit_canonical(
     ner_snapshot::KeyframeTrack {
         property: property.to_string(),
         default_value: track.default_value * scale,
+        value_type_name: track
+            .value_type_name
+            .map(|t| value_type_name_string(t).to_string()),
         keyframes: track
             .keyframes
             .iter()
-            .map(|k| ner_snapshot::Keyframe {
+            .map(|k| {
+                let mut typed = typed_value_from_json(&k.value, track.value_type_name);
+                // Units scale only numeric components; colors are already
+                // normalized 0..1 and must never be multiplied by a percent
+                // scale (that was the old silent-zeroing/data-loss path).
+                if scale != 1.0 {
+                    if let ner_snapshot::TypedKeyValue::Number(n) = &mut typed {
+                        *n *= scale;
+                    }
+                }
+                ner_snapshot::Keyframe {
                 time: k.time,
                 value: number_value(&k.value) * scale,
                 interpolation: segment_interpolation(k),
@@ -707,6 +825,8 @@ fn emit_canonical(
                         .as_ref()
                         .map(|m| m.iter().map(|(k, v)| (k.clone(), *v)).collect())
                 }),
+                typed_value: Some(typed),
+                }
             })
             .collect(),
     }
@@ -817,6 +937,165 @@ mod tests {
     }
 
     #[test]
+    fn phase1_interpolation_authority_accepts_known_modes_only() {
+        for mode in [
+            "linear",
+            "bezier",
+            "hold",
+            "step",
+            "ease-in",
+            "ease-out",
+            "ease-in-out",
+            "ease",
+            "preset",
+            "auto",
+            "auto-bezier",
+            "continuous",
+            "continuous-bezier",
+        ] {
+            assert!(is_known_interpolation(mode), "{mode} must be authorable");
+        }
+        for mode in ["", "mystery-mode", "easeInOut"] {
+            assert!(!is_known_interpolation(mode), "{mode} must be rejected");
+        }
+    }
+
+    #[test]
+    fn phase0_core_sampler_drops_preset_params() {
+        let mut params = BTreeMap::new();
+        params.insert("stiffness".to_string(), 400.0);
+        params.insert("dampingRatio".to_string(), 0.05);
+        let make_track = |preset_params: Option<BTreeMap<String, f64>>| {
+            let mut track = KeyframeTrack::new("opacity", 100.0);
+            for (id, time, value) in [("a", 0.0, 0.0), ("b", 1000.0, 100.0)] {
+                track.keyframes.push(Keyframe {
+                    id: id.into(),
+                    time,
+                    value: json!(value),
+                    interpolation: "preset".into(),
+                    handles: None,
+                    incoming_interpolation: None,
+                    outgoing_interpolation: None,
+                    out_handle: None,
+                    in_handle: None,
+                    preset_ref: Some(EasingPresetRef {
+                        id: "spring".into(),
+                        params: preset_params.clone(),
+                    }),
+                });
+            }
+            track
+        };
+        let with_params = make_track(Some(params));
+        let without_params = make_track(None);
+        let mut differs_from_linear = false;
+        for &t in &[100.0, 250.0, 500.0, 750.0] {
+            assert_eq!(
+                sample_number(&with_params, t),
+                sample_number(&without_params, t),
+                "core sampler must currently drop preset params at {t}"
+            );
+            if (sample_number(&with_params, t) - t / 10.0).abs() > 1e-6 {
+                differs_from_linear = true;
+            }
+        }
+        assert!(
+            differs_from_linear,
+            "spring must not be linear, otherwise this characterization is vacuous"
+        );
+    }
+
+    #[test]
+    fn phase0_auto_handles_are_in_raw_ms_not_normalized() {
+        let make = |gap: f64| {
+            let mut track = KeyframeTrack::new("opacity", 100.0);
+            for (id, time, value) in [("a", 0.0, 0.0), ("b", gap, 50.0), ("c", gap + gap, 100.0)] {
+                track.keyframes.push(Keyframe {
+                    id: id.into(),
+                    time,
+                    value: json!(value),
+                    interpolation: "auto-bezier".into(),
+                    handles: None,
+                    incoming_interpolation: None,
+                    outgoing_interpolation: None,
+                    out_handle: None,
+                    in_handle: None,
+                    preset_ref: None,
+                });
+            }
+            recompute_track_auto_handles(track)
+        };
+        let wide = make(1000.0);
+        let narrow = make(100.0);
+        let wide_out = wide.keyframes[1].out_handle.expect("auto handle")[0];
+        let narrow_out = narrow.keyframes[1].out_handle.expect("auto handle")[0];
+        assert!((wide_out - 1000.0 / 3.0).abs() < 1e-6, "got {wide_out}");
+        assert!((narrow_out - 100.0 / 3.0).abs() < 1e-6, "got {narrow_out}");
+        assert!(
+            wide_out > 1.0,
+            "normalized handles must stay within 0..1; current code emits raw milliseconds"
+        );
+    }
+
+    #[test]
+    fn phase0_core_segment_progress_reads_left_key_in_handle() {
+        let a = Keyframe {
+            id: "a".into(),
+            time: 0.0,
+            value: json!(0.0),
+            interpolation: "bezier".into(),
+            handles: Some(KeyframeHandle {
+                r#in: [0.1, 0.1],
+                out: [0.2, 0.2],
+            }),
+            incoming_interpolation: None,
+            outgoing_interpolation: None,
+            out_handle: None,
+            in_handle: None,
+            preset_ref: None,
+        };
+        let b = Keyframe {
+            id: "b".into(),
+            time: 1000.0,
+            value: json!(100.0),
+            interpolation: "linear".into(),
+            handles: None,
+            incoming_interpolation: None,
+            outgoing_interpolation: None,
+            out_handle: None,
+            in_handle: None,
+            preset_ref: None,
+        };
+        let got = segment_progress(&a, &b, 0.5);
+        let expected = |in_handle: [f64; 2]| {
+            let ka = crate::curves::CurveKeyframe {
+                time: 0.0,
+                value: 0.0,
+                interpolation: "bezier".into(),
+                out_handle: Some([0.2, 0.2]),
+                in_handle: None,
+                preset_id: None,
+                preset_params: None,
+            };
+            let kb = crate::curves::CurveKeyframe {
+                time: 1000.0,
+                value: 100.0,
+                interpolation: "linear".into(),
+                out_handle: None,
+                in_handle: Some(in_handle),
+                preset_id: None,
+                preset_params: None,
+            };
+            ner_curves::segment_progress(&ka, &kb, 0.5)
+        };
+        assert!((got - expected([0.1, 0.1])).abs() < 1e-9, "got {got}");
+        assert!(
+            (got - expected([0.58, 1.0])).abs() > 1e-6,
+            "got {got} unexpectedly matches the correct right-key owner"
+        );
+    }
+
+    #[test]
     fn canonical_scale_expands_percent_to_runtime_factor() {
         let mut project_tracks = Map::new();
         let track = add_keyframe(
@@ -829,6 +1108,46 @@ mod tests {
         let canonical = canonical_keyframe_tracks(&project_tracks, &[]);
         assert_eq!(canonical["scaleX"].keyframes[0].value, 1.5);
         assert_eq!(canonical["scaleY"].keyframes[0].value, 1.5);
+    }
+
+    #[test]
+    fn remediation_a07_emit_canonical_produces_typed_payload_not_number_projection() {
+        // Guard for the producer itself (ADR D-003 requirement #3): a mutation
+        // replacing `typed` with `Number(number_value(...))` must redden this.
+        let mut project_tracks = Map::new();
+        let mut color_track = KeyframeTrack::new("tint", 0.0);
+        color_track.value_type_name = Some(ValueTypeName::Color);
+        color_track = add_keyframe(color_track, 0.0, json!("#336699"), "linear");
+        project_tracks.insert("tint".into(), color_track.to_json());
+
+        let mut bool_track = KeyframeTrack::new("flag", 0.0);
+        bool_track.value_type_name = Some(ValueTypeName::Boolean);
+        bool_track = add_keyframe(bool_track, 0.0, json!(false), "hold");
+        project_tracks.insert("flag".into(), bool_track.to_json());
+
+        let canonical = canonical_keyframe_tracks(&project_tracks, &[]);
+        assert_eq!(
+            canonical["tint"].keyframes[0].typed_value,
+            Some(ner_snapshot::TypedKeyValue::Color([
+                0.2, 0.4, 0.6, 1.0
+            ]))
+        );
+        assert_eq!(
+            canonical["flag"].keyframes[0].typed_value,
+            Some(ner_snapshot::TypedKeyValue::Bool(false))
+        );
+        // Bare hex (no '#') must follow the same rule as the TS writer (A-08).
+        let mut bare = KeyframeTrack::new("tint", 0.0);
+        bare.value_type_name = Some(ValueTypeName::Color);
+        bare = add_keyframe(bare, 0.0, json!("336699"), "linear");
+        let mut bare_tracks = Map::new();
+        bare_tracks.insert("tint".into(), bare.to_json());
+        assert_eq!(
+            canonical_keyframe_tracks(&bare_tracks, &[])["tint"].keyframes[0].typed_value,
+            Some(ner_snapshot::TypedKeyValue::Color([
+                0.2, 0.4, 0.6, 1.0
+            ]))
+        );
     }
 
     // ═══════════════════════════════════════════════════════════════════════

@@ -1269,8 +1269,8 @@ fn test_shape_clip_is_only_a_warning() {
 }
 
 #[test]
-fn test_batch_bc_kinds_force_cpu_backend_explicitly() {
-    // The Batch B/C + Wave 1 kinds are CPU-Implemented / GPU-Unsupported: the
+fn test_batch_bc_kinds_are_gpu_supported() {
+    // The Batch B/C + Wave 1 kinds are CPU-Implemented / GPU-supported after full shader coverage: the
     // analyzer must report GPU unable, CPU able, and prefer CPU — the same
     // branch job.rs uses to force `Backend::Cpu`. No silent GPU substitution.
     let kinds = [
@@ -1299,8 +1299,8 @@ fn test_batch_bc_kinds_force_cpu_backend_explicitly() {
             "{kind} must be CPU-supported"
         );
         assert!(
-            !gpu.is_effect_supported(kind),
-            "{kind} must NOT claim GPU support"
+            gpu.is_effect_supported(kind),
+            "{kind} must claim GPU support after full shader coverage"
         );
     }
     let mut snapshot = make_sample_snapshot();
@@ -1313,17 +1313,17 @@ fn test_batch_bc_kinds_force_cpu_backend_explicitly() {
         });
     }
     let report = analyze_project_requirements(&snapshot, &gpu, &cpu);
-    assert!(!report.gpu_supported, "GPU must be insufficient");
-    assert!(report.cpu_supported, "CPU must cover all seven kinds");
-    assert_eq!(report.preferred_backend(), Some("cpu"));
-    assert_eq!(report.gpu_unsupported.len(), kinds.len());
+    assert!(report.gpu_supported, "GPU must now cover every batch B/C kind");
+    assert!(report.cpu_supported, "CPU must also cover every kind");
+    assert_eq!(report.preferred_backend(), Some("gpu"));
+    assert!(report.gpu_unsupported.is_empty());
     assert!(report.cpu_unsupported.is_empty());
 }
 
 #[test]
-fn test_wave3_stylize_kinds_force_cpu_backend_explicitly() {
+fn test_wave3_stylize_kinds_are_gpu_supported() {
     // The Wave 3 stylize + stroke kinds are CPU-Implemented /
-    // GPU-Unsupported (vendor/stylize.rs): same forcing contract as
+    // GPU-supported after full shader coverage (vendor/stylize.rs): same forcing contract as
     // Batch B/C. No silent GPU substitution.
     let kinds = [
         "brush-strokes",
@@ -1342,15 +1342,15 @@ fn test_wave3_stylize_kinds_force_cpu_backend_explicitly() {
             "{kind} must be CPU-supported"
         );
         assert!(
-            !gpu.is_effect_supported(kind),
-            "{kind} must NOT claim GPU support"
+            gpu.is_effect_supported(kind),
+            "{kind} must claim GPU support after full shader coverage"
         );
     }
 }
 
 #[test]
-fn test_wave3_lights_kinds_force_cpu_backend_explicitly() {
-    // The Wave 3 lights kinds are CPU-Implemented / GPU-Unsupported
+fn test_wave3_lights_kinds_are_gpu_supported() {
+    // The Wave 3 lights kinds are CPU-Implemented / GPU-supported after full shader coverage
     // (vendor/lights.rs): same forcing contract. No silent substitution.
     let kinds = [
         "echo-glow",
@@ -1370,17 +1370,17 @@ fn test_wave3_lights_kinds_force_cpu_backend_explicitly() {
             "{kind} must be CPU-supported"
         );
         assert!(
-            !gpu.is_effect_supported(kind),
-            "{kind} must NOT claim GPU support"
+            gpu.is_effect_supported(kind),
+            "{kind} must claim GPU support after full shader coverage"
         );
     }
 }
 
 #[test]
-fn test_wave3_generate_perspective_kinds_force_cpu_backend_explicitly() {
+fn test_wave3_generate_perspective_kinds_are_gpu_supported() {
     // Batch 3: new generate/perspective kinds plus DropShadow + Basic3d,
     // whose kinds pre-existed without any backend — now CPU-Implemented /
-    // GPU-Unsupported. No silent substitution.
+    // GPU-supported after full shader coverage. No silent substitution.
     let kinds = [
         "gradient",
         "four-color-gradient",
@@ -1396,17 +1396,17 @@ fn test_wave3_generate_perspective_kinds_force_cpu_backend_explicitly() {
             "{kind} must be CPU-supported"
         );
         assert!(
-            !gpu.is_effect_supported(kind),
-            "{kind} must NOT claim GPU support"
+            gpu.is_effect_supported(kind),
+            "{kind} must claim GPU support after full shader coverage"
         );
     }
 }
 
 #[test]
-fn test_wave3_batch4_kinds_force_cpu_backend_explicitly() {
+fn test_wave3_batch4_kinds_are_gpu_supported() {
     // Batch 4: vendor/color.rs (vignette, cineon-converter, noise) plus
     // vendor/rounded_crop.rs, vendor/clone.rs and vendor/auto_align.rs —
-    // CPU-Implemented / GPU-Unsupported. No silent GPU substitution.
+    // CPU-Implemented / GPU-supported after full shader coverage. No silent GPU substitution.
     let kinds = [
         "vignette",
         "cineon-converter",
@@ -1423,8 +1423,8 @@ fn test_wave3_batch4_kinds_force_cpu_backend_explicitly() {
             "{kind} must be CPU-supported"
         );
         assert!(
-            !gpu.is_effect_supported(kind),
-            "{kind} must NOT claim GPU support"
+            gpu.is_effect_supported(kind),
+            "{kind} must claim GPU support after full shader coverage"
         );
     }
     // The registry round-trips every kind through EffectKind.

@@ -43,28 +43,110 @@ pub(crate) fn octavius_new_project(
     serde_json::to_value(&store.project).map_err(|e| format!("{e:#}"))
 }
 
-/// Native project-file picker (rfd). `kind` is `"save"` (save dialog) or
-/// `"open"` (open dialog), filtered to project files. Returns `None` on
-/// cancel; an unknown kind is an `Err` (loud, never a silent default dialog).
+/// P0-7: open the native project dialog and retain the selected path in Rust.
+/// The renderer receives only an opaque, single-use token plus a display name —
+/// never the path. `Ok(None)` means the dialog was cancelled: no capability is
+/// issued and no file is touched. An unknown operation fails closed.
 #[tauri::command]
-pub(crate) fn octavius_pick_project_file(kind: String) -> Result<Option<String>, String> {
+pub(crate) fn octavius_project_io_begin(
+    state: State<'_, AppState>,
+    operation: String,
+) -> Result<Option<ProjectIoBeginResponse>, String> {
+    let operation = ProjectIoOperation::from_command(&operation)?;
     let dialog = rfd::FileDialog::new().add_filter("Octavius project", &["octavius", "json"]);
-    let path = match kind.as_str() {
-        "save" => dialog.save_file(),
-        "open" => dialog.pick_file(),
-        _ => return Err(format!("unknown picker kind: {kind}")),
+    let selected = match operation {
+        ProjectIoOperation::Save => dialog.save_file(),
+        ProjectIoOperation::Load => dialog.pick_file(),
     };
-    Ok(path.map(|p| p.to_string_lossy().into_owned()))
+    let Some(selected) = selected else {
+        return Ok(None);
+    };
+
+    let validated = match operation {
+        ProjectIoOperation::Save => validate_save_target(&selected)?,
+        ProjectIoOperation::Load => validate_load_target(&selected)?,
+    };
+    Ok(Some(state.project_io_caps.lock().issue(validated, operation)))
+}
+
+/// A dialog-chosen save target: parent must exist and be a directory, the file
+/// name must be usable, and the canonical parent is retained so a junction or
+/// reparse point cannot make the stored path resolve somewhere else later.
+fn validate_save_target(path: &std::path::Path) -> Result<PathBuf, String> {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "save target has no file name".to_string())?;
+    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\']) {
+        return Err(format!("unsafe save file name: {name}"));
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| "save target has no parent directory".to_string())?;
+    if !parent.is_dir() {
+        return Err(format!("save parent is not a directory: {}", parent.display()));
+    }
+    let canonical_parent = parent
+        .canonicalize()
+        .map_err(|e| format!("cannot resolve save parent {}: {e:#}", parent.display()))?;
+    Ok(canonical_parent.join(name))
+}
+
+/// A dialog-chosen load target: an existing regular file with an acceptable
+/// project extension. The canonical path is retained so later reads resolve
+/// exactly what the user selected.
+fn validate_load_target(path: &std::path::Path) -> Result<PathBuf, String> {
+    if !path.is_file() {
+        return Err(format!("selected project file does not exist: {}", path.display()));
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    if ext != "octavius" && ext != "json" {
+        return Err(format!("unsupported project file extension: {ext}"));
+    }
+    path.canonicalize()
+        .map_err(|e| format!("cannot resolve project file {}: {e:#}", path.display()))
 }
 
 /// Save the AUTHORITATIVE native project (from [`AppState`]) to disk via the
 /// existing `persistence_ops` writer (bare TS-shaped `Project` JSON). The raw
 /// client-supplied string is no longer trusted ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â the store is the source of
 /// truth (plan ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â§N12: native FS is the project store).
+/// P0-7: the destination is never renderer-supplied. It comes from a
+/// single-use capability issued by the native dialog in
+/// [`octavius_project_io_begin`]; the token is consumed BEFORE any I/O.
 #[tauri::command]
-pub(crate) fn octavius_project_save(state: State<'_, AppState>, path: String) -> Result<ProjectIo, String> {
+pub(crate) fn octavius_project_save(
+    state: State<'_, AppState>,
+    token: String,
+) -> Result<ProjectIo, String> {
+    let path = state
+        .project_io_caps
+        .lock()
+        .consume(&token, ProjectIoOperation::Save)?;
+    save_project_to_path(&state, path)
+}
+
+/// Repeat-save without a second dialog. The destination is the path Rust
+/// retained from the previous dialog-backed save/open, never a renderer value.
+/// `Ok(None)` means no project file is open yet (the UI falls back to Save As).
+#[tauri::command]
+pub(crate) fn octavius_project_save_current(
+    state: State<'_, AppState>,
+) -> Result<Option<ProjectIo>, String> {
+    let Some(path) = state.current_project_path.lock().clone() else {
+        return Ok(None);
+    };
+    save_project_to_path(&state, path).map(Some)
+}
+
+fn save_project_to_path(state: &AppState, path: PathBuf) -> Result<ProjectIo, String> {
     let store = state.store.lock();
-    persistence_ops::save_project_to_file(&store.project, Path::new(&path))
+    persistence_ops::save_project_to_file(&store.project, &path)
         .map_err(|e| format!("{e:#}"))?;
     let bytes = serde_json::to_string(&store.project)
         .map(|s| s.len())
@@ -72,26 +154,34 @@ pub(crate) fn octavius_project_save(state: State<'_, AppState>, path: String) ->
     let rev = store.revision();
     drop(store);
 
-    *state.current_project_path.lock() = Some(PathBuf::from(&path));
+    *state.current_project_path.lock() = Some(path.clone());
     state.saved_revision.store(rev, Ordering::SeqCst);
     *state.recovery_first_dirty.lock() = None;
     *state.vcs_engine.lock() = None; // Invalidate cached engine so it resolves to the new project dir
 
-    Ok(ProjectIo { path, bytes })
+    Ok(ProjectIo {
+        path: path.to_string_lossy().into_owned(),
+        bytes,
+    })
 }
 
 /// Load a project from disk (bare project OR legacy envelope) into the
 /// managed store and return the deserialized project so the UI can hydrate.
 /// Validation lives in `persistence_ops`; this is transport + state swap.
 /// History is dropped with the previous file (see `octavius_new_project`).
+/// P0-7: the source is a consumed dialog capability, never a renderer path.
 #[tauri::command]
 pub(crate) fn octavius_project_load(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
-    path: String,
+    token: String,
 ) -> Result<serde_json::Value, String> {
+    let path = state
+        .project_io_caps
+        .lock()
+        .consume(&token, ProjectIoOperation::Load)?;
     let (project, _meta) =
-        persistence_ops::load_project_from_file(Path::new(&path)).map_err(|e| format!("{e:#}"))?;
+        persistence_ops::load_project_from_file(&path).map_err(|e| format!("{e:#}"))?;
     super::media::allow_linked_video_sources(&app, &project);
     let (revision, changed) = {
         let mut store = state.store.lock();
@@ -100,7 +190,7 @@ pub(crate) fn octavius_project_load(
         revision_and_changed(&store)
     };
 
-    *state.current_project_path.lock() = Some(PathBuf::from(&path));
+    *state.current_project_path.lock() = Some(path);
     state.saved_revision.store(revision, Ordering::SeqCst);
     *state.recovery_first_dirty.lock() = None;
     *state.vcs_engine.lock() = None;

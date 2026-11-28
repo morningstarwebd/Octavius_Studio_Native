@@ -1,5 +1,8 @@
 import type { VideoEffectDef } from "../types";
 import { EXECUTION_PROFILES, getExecutionProfile, p, cssNum } from "../profiles";
+// Single source of truth for Input LUT wire values. The generic effect rack
+// must not advertise curves the native renderer cannot transform.
+import { INPUT_LUT_OPTIONS, CREATIVE_LOOK_OPTIONS } from "../../../engine/lumetri-types/model";
 
 export const BLACK_WHITE: VideoEffectDef = {
   id: "ic-black-white",
@@ -247,10 +250,7 @@ export const LUMETRI_COLOR: VideoEffectDef = {
     { key: "basicCorrection.enabled", label: "Basic Correction", type: "toggle", default: true },
     { key: "basicCorrection.inputLut", label: "Input LUT", type: "select", default: "none", options: [
       { label: "None", value: "none" },
-      { label: "ARRI LogC", value: "arri-logc" },
-      { label: "Sony S-Log", value: "sony-slog" },
-      { label: "Canon C-Log", value: "canon-clog" },
-      { label: "RED Log", value: "red-log" },
+      ...INPUT_LUT_OPTIONS,
     ]},
     { key: "basicCorrection.whiteBalance.temperature", label: "Temperature", type: "range", default: 0, min: -100, max: 100, step: 1, animatable: true },
     { key: "basicCorrection.whiteBalance.tint", label: "Tint", type: "range", default: 0, min: -100, max: 100, step: 1, animatable: true },
@@ -264,17 +264,7 @@ export const LUMETRI_COLOR: VideoEffectDef = {
 
     // === CREATIVE ===
     { key: "creative.enabled", label: "Creative", type: "toggle", default: true },
-    { key: "creative.look", label: "Look", type: "select", default: "none", options: [
-      { label: "None", value: "none" },
-      { label: "Cinematic", value: "cinematic" },
-      { label: "Vintage", value: "vintage" },
-      { label: "B&W", value: "bw" },
-      { label: "Vibrant", value: "vibrant" },
-      { label: "Muted", value: "muted" },
-      { label: "Film", value: "film" },
-      { label: "Warm", value: "warm" },
-      { label: "Cool", value: "cool" },
-    ]},
+    { key: "creative.look", label: "Look", type: "select", default: "none", options: CREATIVE_LOOK_OPTIONS },
     { key: "creative.colorSpace", label: "Color Space", type: "select", default: "rec709", options: [
       { label: "Rec.709", value: "rec709" },
       { label: "Rec.2020", value: "rec2020" },
@@ -486,31 +476,19 @@ buildFilter: (params) => {
     // =========================================================================
     if (creativeEnabled) {
       const look = p<string>(params, "creative.look", "none");
-      const intensity = p(params, "creative.intensity", 100);
+      // Creative Look intensity is applied by the native renderer; the CSS
+      // mirror below no longer interpolates or applies look filters.
       const faded = p(params, "creative.adjustments.fadedFilm", 0);
       const sharpen = p(params, "creative.adjustments.sharpen", 0);
       const vibrance = p(params, "creative.adjustments.vibrance", 0);
       const sat = p(params, "creative.adjustments.saturation", 0);
       
-      const intMult = intensity / 100;
-      
-      // Look presets
+      // Look presets. The five Octavius-owned looks are now native-only;
+      // see docs/missing-pieces/11_..._AUDIT.md and ner_color::look.
       let lookEffect = "";
       switch (look) {
-        case "cinematic":
-          lookEffect = `contrast(1.15) saturate(0.85) sepia(0.12)`;
-          break;
-        case "vintage":
-          lookEffect = `sepia(0.5) contrast(0.9) saturate(0.8) brightness(1.05)`;
-          break;
         case "bw":
           lookEffect = `grayscale(1) contrast(1.1)`;
-          break;
-        case "vibrant":
-          lookEffect = `saturate(1.5) contrast(1.15)`;
-          break;
-        case "muted":
-          lookEffect = `saturate(0.6) contrast(1.1)`;
           break;
         case "film":
           lookEffect = `sepia(0.15) contrast(1.08) saturate(0.85)`;
@@ -520,9 +498,6 @@ buildFilter: (params) => {
           break;
         case "cool":
           lookEffect = `hue-rotate(-20deg) saturate(0.9) brightness(1.05)`;
-          break;
-        case "high-contrast":
-          lookEffect = `contrast(1.4) brightness(1.1)`;
           break;
         case "faded":
           lookEffect = `brightness(1.15) contrast(0.75) saturate(0.8)`;

@@ -46,7 +46,6 @@ import {
   setMarkOut,
   clearMarks,
   setZoom,
-  addTrack,
   removeTrack,
   deleteClips,
   removeTransition,
@@ -66,8 +65,9 @@ import {
   goToPreviousMarker,
   deleteSelectedMarker,
 } from "./panels/timeline-markers";
-import { selectDuration, selectOrderedTracks, selectSelection, selectAllClips, selectPlayheadTime } from "./engine/selectors";
-import { createTrack } from "./engine/engine-core";
+import { selectDuration, selectSelection, selectAllClips, selectPlayheadTime } from "./engine/selectors";
+import { mergeAdoptedMenus } from "./menu-adoption/plan";
+import { useMenuAdoptions } from "./menu-adoption/useMenuAdoptions";
 
 interface MenuItem {
   label?: string;
@@ -306,6 +306,7 @@ export function getMenuItems(
     onAddAllEdits?: () => void;
     hasSelection?: boolean;
     hasAnyClips: boolean;
+    hasAnyTracks: boolean;
   },
   openShortcutsDialog?: () => void,
   onShowAudio?: () => void,
@@ -531,8 +532,8 @@ export function getMenuItems(
       {
         label: "Delete Tracks…",
         onClick: sequenceActions?.onDeleteTrack,
-        disabled: !sequenceActions?.hasAnyClips,
-        tooltip: !sequenceActions?.hasAnyClips ? "No tracks to delete" : undefined,
+        disabled: !sequenceActions?.hasAnyTracks,
+        tooltip: !sequenceActions?.hasAnyTracks ? "No tracks to delete" : undefined,
       },
       { separator: true },
       {
@@ -687,6 +688,7 @@ export default function MenuBar({
   fileInputRef,
   panelVisibility,
   togglePanel,
+  setPanelVisible,
   activeWorkspace,
   onCreateTrack,
   onOpenRotoscope,
@@ -698,6 +700,8 @@ export default function MenuBar({
   onSequenceSettings,
   onProjectSettings,
   onPreferences,
+  projectName,
+  onProjectNameChange,
 }: {
   onImport?: () => void;
   onUndo?: () => void;
@@ -713,9 +717,12 @@ export default function MenuBar({
   onSequenceSettings?: () => void;
   onProjectSettings?: () => void;
   onPreferences?: (category?: string) => void;
+  projectName?: string;
+  onProjectNameChange?: (name: string) => void;
   fileInputRef?: React.RefObject<HTMLInputElement | null>;
   panelVisibility?: PanelVisibility;
   togglePanel?: (panel: any) => void;
+  setPanelVisible?: (panel: string, visible: boolean) => void;
   activeWorkspace?: string;
   onCreateTrack?: () => void;
   onOpenRotoscope?: () => void;
@@ -733,6 +740,9 @@ export default function MenuBar({
   const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [preferencesCategory, setPreferencesCategory] = useState<string | undefined>();
+  // Store-wide tick so gates derived from getState() (e.g. Delete Tracks)
+  // cannot stay stale after an edit that does not change the selection.
+  const [, tickStore] = useState(0);
   const dispatch = useEngineDispatch();
 
   useShortcut("mod+alt+k", () => setShortcutsOpen(true), {
@@ -766,6 +776,7 @@ export default function MenuBar({
   });
   useEffect(() => {
     return engineStore.subscribe(() => {
+      tickStore((t) => t + 1);
       const s = engineStore.getState();
       const sel = s.ui?.selection ?? [];
       const firstId = sel.length > 0 ? sel[0] : null;
@@ -1092,21 +1103,14 @@ export default function MenuBar({
   };
 
   const sequenceActions = {
-    onAddTrack: () => {
-      const state = engineStore.getState();
-      const videoTracks = selectOrderedTracks(state).filter((t) => t.group === "video");
-      const maxNum = videoTracks.reduce((m, t) => {
-        const n = Number(String(t.name).replace(/^V/i, ""));
-        return Number.isFinite(n) ? Math.max(m, n) : m;
-      }, 0);
-      const maxOrder = videoTracks.reduce((m, t) => Math.max(m, t.order), -1);
-      const track = createTrack("video", { name: `V${maxNum + 1}`, order: maxOrder + 1 });
-      dispatch(addTrack(track));
-    },
+    // Adoption W0.1: the Add Tracks modal is the single entry point for every
+    // "Add Track" path; do not silently create a lone V track here.
+    onAddTrack: onCreateTrack ?? (() => window.dispatchEvent(new CustomEvent("opentrackmodal"))),
     onDeleteTrack: () => {
       window.dispatchEvent(new CustomEvent("opendeletetrackmodal"));
     },
     hasAnyClips: (Object.keys(engineStore.getState().clips ?? {}).length) > 0,
+    hasAnyTracks: (Object.keys(engineStore.getState().tracks ?? {}).length) > 0,
   };
 
   // Subscribes to the workspace's open/closed + minimized stores so the
@@ -1117,7 +1121,7 @@ export default function MenuBar({
   useBrowserWorkspaceOpen();
   useBrowserWorkspaceMinimized();
   useBrowserWorkspaceVisible();
-  const menuItems = getMenuItems(
+  const baseMenuItems = getMenuItems(
     onImport,
     onUndo,
     onRedo,
@@ -1152,6 +1156,19 @@ export default function MenuBar({
       setPreferencesOpen(true);
     }),
   );
+
+  // FilmCraft menu adoption: typed rows replace dead labels, with real
+  // commands and capability-specific tooltips. See menu-adoption/plan.ts.
+  const { sections, toView, dialogs } = useMenuAdoptions({
+    onSave,
+    onFind: () => setFindOpen(true),
+    onCreateTrack,
+    panelVisibility: panelVisibility as any,
+    setPanelVisible,
+    projectName,
+    onProjectNameChange,
+  });
+  const menuItems = mergeAdoptedMenus(baseMenuItems, sections, toView);
   const menuNames = Object.keys(menuItems);
 
   const openMenuByName = useCallback((name: string) => {
@@ -1222,6 +1239,7 @@ export default function MenuBar({
           setShortcutsOpen(true);
         }}
       />
+      {dialogs}
       <EditorNoticeHost />
     </>
   );

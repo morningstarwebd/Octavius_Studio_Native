@@ -1,0 +1,8 @@
+﻿asset: transition_goldens.txt
+title: FilmCraft transition golden fingerprints (4x4 RGB means)
+author: ArtCraft Team and the FilmCraft contributors
+source: filmcraft-main/crates/render/src/transitions/goldens.txt at donor commit d38586847
+license: MIT OR Apache-2.0
+license-file: D:/Octavius_Studio_Native/filmcraft-main/LICENSE-MIT (donor, temporary)
+added: 2026-11-27 by Octavius export modernization
+notes: verbatim copy; used by the local transition conformance test; no donor path is read at build or test time.

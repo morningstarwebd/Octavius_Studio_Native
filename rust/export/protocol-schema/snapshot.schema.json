@@ -4,7 +4,7 @@
   "description": "Frozen project state for export — stable public API",
   "type": "object",
   "properties": {
-    "version": { "type": "integer", "const": 1 },
+    "version": { "type": "integer", "const": 2 },
     "evaluator_version": { "type": "integer" },
     "scene_revision": { "type": "integer" },
     "id": { "type": "string" },
@@ -138,10 +138,24 @@
       "properties": {
         "id": { "type": "string" },
         "time": { "type": "number" },
-        "value": { "type": "number" },
-        "interpolation": { "type": "string", "enum": ["linear", "ease", "step", "bezier"] }
+        "value": { "type": ["number", "string", "boolean"], "description": "Scalar compatibility projection. Rust readers normalize non-numeric values at the native boundary; typedValue is authoritative when present." },
+        "interpolation": { "type": "string", "enum": ["linear", "ease", "step", "bezier"] },
+        "typedValue": { "$ref": "#/definitions/TypedKeyValue" },
+        "typed_value": { "$ref": "#/definitions/TypedKeyValue" }
       },
       "required": ["id", "time", "value", "interpolation"]
+    },
+    "TypedKeyValue": {
+      "description": "Additive typed keyframe payload (ADR D-003). Authoritative over `value` when present. Unknown payloads are preserved, never coerced.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "Known types: number, vec2, vec3, color, bool, choice, text, curve, path, unknown. Unknown future type tags are preserved verbatim rather than rejected."
+        },
+        "data": {}
+      },
+      "required": ["type", "data"]
     },
     "Font": {
       "type": "object",

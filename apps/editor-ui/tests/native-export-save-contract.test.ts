@@ -85,14 +85,14 @@ test("the save command is a quoted literal inside an invokeNative call", () => {
 	);
 });
 
-test("the save args are camelCase output/suggestedName built from the native path", () => {
+test("the save args are camelCase jobId/suggestedName for the native artifact", () => {
 	const args = firstObjectLiteral(saveCall());
 	assert.deepEqual(
 		objectKeys(args),
-		["output", "suggestedName"],
+		["jobId", "suggestedName"],
 		"Tauri binds camelCase keys; snake_case would be silently dropped",
 	);
-	assert.match(args, /output:\s*output\.path\b/, "must send the Rust-owned local path");
+	assert.match(args, /jobId:\s*output\.jobId\b/, "Rust resolves the artifact from the job id");
 	assert.match(
 		args,
 		/suggestedName:\s*["'`][^"'`]+["'`]/,

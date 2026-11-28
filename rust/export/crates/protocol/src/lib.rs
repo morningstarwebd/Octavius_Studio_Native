@@ -1,4 +1,5 @@
 pub mod capabilities;
+pub mod effect_backends;
 pub mod error;
 pub mod export_config;
 pub mod handshake;
@@ -8,6 +9,7 @@ pub mod perf_decoder;
 pub mod perf_decoder_attribution;
 pub mod perf_import;
 pub mod snapshot;
+pub mod typed_value;
 
 /// Protocol version — incremented on breaking changes.
 pub const PROTOCOL_VERSION: &str = "1.0";

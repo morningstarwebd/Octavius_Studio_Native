@@ -786,9 +786,9 @@ pub(crate) async fn run_export_pipeline(
 
     let prefer_backend = match report.preferred_backend() {
         Some("gpu") => None,
-        Some("cpu") if report.gpu_gaps_are_per_frame_cpu_transitions() => {
+        Some("cpu") if report.gpu_gaps_are_per_frame_cpu_capabilities() => {
             tracing::info!(
-                "[BACKEND] adopted transitions have no GPU shader — hybrid: GPU session, CPU frames only inside the transition windows. Reasons: {}",
+                "[BACKEND] CPU-only transitions/effects — hybrid: GPU session, CPU frames only where those kinds are visible. Reasons: {}",
                 report.gpu_reasons.join("; ")
             );
             send_log(

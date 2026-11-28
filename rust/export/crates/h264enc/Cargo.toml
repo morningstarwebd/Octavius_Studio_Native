@@ -1,0 +1,15 @@
+[package]
+name = "ner-h264enc"
+description = "Clean-room pure-Rust H.264/AVC encoder (High/Main/Baseline, CABAC/CAVLC, B-frames, rate control)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["threads"]
+threads = ["dep:rayon"]
+
+[dependencies]
+ner-bitstream = { path = "../bitstream" }
+thiserror.workspace = true
+rayon = { workspace = true, optional = true }

@@ -24,8 +24,78 @@ pub fn load_allowed_origins() -> Vec<String> {
     origins
 }
 
+/// Shared secret required for the WebSocket handshake.
+///
+/// Source order: `NER_RUNTIME_TOKEN` environment variable, then `runtime.toml`.
+/// `None` means the legacy LocalTrusted mode; the server logs a warning when
+/// that mode is active because any local process may then submit export jobs.
+pub fn load_auth_token() -> Option<String> {
+    if let Ok(token) = std::env::var("NER_RUNTIME_TOKEN") {
+        if !token.trim().is_empty() {
+            return Some(token);
+        }
+    }
+    if let Ok(config) = std::fs::read_to_string("runtime.toml") {
+        if let Ok(parsed) = toml::from_str::<RuntimeConfig>(&config) {
+            if let Some(token) = parsed.auth_token {
+                if !token.trim().is_empty() {
+                    return Some(token);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Fail-closed token policy. LocalTrusted (no token) is a development-only
+/// compatibility mode; release builds must have a token or refuse to serve.
+pub fn enforce_token_policy(
+    token: Option<String>,
+    is_release: bool,
+) -> Result<Option<String>, String> {
+    let token = token.filter(|t| !t.trim().is_empty());
+    if token.is_none() && is_release {
+        return Err(
+            "NER_RUNTIME_TOKEN (or runtime.toml auth_token) is required in release builds; \
+             LocalTrusted mode is development-only"
+                .to_string(),
+        );
+    }
+    Ok(token)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_build_without_a_token_fails_closed() {
+        let err = enforce_token_policy(None, true).expect_err("release must fail closed");
+        assert!(err.contains("required in release builds"), "{err}");
+    }
+
+    #[test]
+    fn release_build_with_a_token_is_accepted() {
+        assert_eq!(
+            enforce_token_policy(Some("secret".into()), true).expect("token"),
+            Some("secret".to_string())
+        );
+    }
+
+    #[test]
+    fn development_build_keeps_local_trusted_mode() {
+        assert_eq!(enforce_token_policy(None, false).expect("dev"), None);
+        assert_eq!(
+            enforce_token_policy(Some("  ".into()), false).expect("blank token"),
+            None
+        );
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct RuntimeConfig {
     #[serde(default)]
     allowed_origins: Vec<String>,
+    #[serde(default)]
+    auth_token: Option<String>,
 }

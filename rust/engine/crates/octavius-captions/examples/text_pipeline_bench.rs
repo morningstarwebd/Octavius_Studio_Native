@@ -4,9 +4,10 @@
 //!   cargo run --release -p octavius-captions --example text_pipeline_bench
 //!   cargo run -p octavius-captions --example text_pipeline_bench   # debug
 //!
-//! Measures `run_pipeline` on a synthetic sine WAV with supplied transcripts:
-//! no GGUF model, no network, no native toolchain. Warmup 3 iterations, then
-//! n = 7 measured iterations; reports the full distribution.
+//! Uses a deterministic sine-wave WAV and an in-memory supplied transcript, so
+//! it measures the real audio -> caption-layer pipeline without whisper.cpp or
+//! any network. No GGUF model and no native toolchain are required. Warmup 3
+//! iterations, then n = 7 measured iterations; reports the full distribution.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -72,6 +73,7 @@ fn bench(name: &str, seconds: usize, n: usize) {
         let r = run_pipeline(&path, &opts, &engines, &cfg, |_: ProgressEvent| {}, || false);
         if let Err(e) = r {
             println!("{name}: warmup failed: {e}");
+            let _ = std::fs::remove_file(&path);
             return;
         }
     }

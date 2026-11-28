@@ -18,6 +18,8 @@ interface Output {
   type: string;
   /** Absolute file path when the backend wrote locally (Tauri IPC). */
   path?: string;
+  /** Export job id; Rust resolves the save source from it. */
+  jobId?: string;
 }
 
 interface DownloadState {
@@ -116,7 +118,7 @@ async function runNativeExport(
   void dispatchEditorCommand(
     setExportStateCmd({
       exporting: false,
-      exportOutput: { url, type: "mp4", path: result.localPath },
+      exportOutput: { url, type: "mp4", path: result.localPath, jobId: result.jobId },
       exportProgress: 100,
       exportStage: "done",
     }),

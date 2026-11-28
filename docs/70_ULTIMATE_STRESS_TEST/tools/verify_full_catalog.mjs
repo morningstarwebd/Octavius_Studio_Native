@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 const ROOT='D:\\Octavius_Studio_Native',RUN='ULT-20261126-UI-INTEGRATED';
 const RAW=path.join(ROOT,'docs','70_ULTIMATE_STRESS_TEST','07_RAW',RUN);
 const FF='C:\\ffmpeg\\ffmpeg-8.1.2-essentials_build\\bin\\ffmpeg.exe';
-const file=path.join(RAW,'exports','full_catalog_export.mp4');
+const file=path.join(RAW,'exports',process.env.VERIFY_FILE||'full_catalog_export.mp4');
 const matrix=JSON.parse(fs.readFileSync(path.join(RAW,'steps','FEATURE_MATRIX.json'),'utf8'));
 if(!fs.existsSync(file))throw new Error('missing export');
 const run=(a)=>{const r=spawnSync(FF,a,{encoding:'utf8',timeout:60000,maxBuffer:8*1024*1024});return {s:(r.stderr||'')+(r.stdout||''),code:r.status}};

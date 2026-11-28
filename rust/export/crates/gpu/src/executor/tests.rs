@@ -75,6 +75,62 @@ mod transform_regression_tests {
     }
 }
 
+#[cfg(test)]
+mod effect_stack_regression_tests {
+    use super::*;
+    use ner_evaluation::types::{EffectParams, PipelineStage};
+    use ner_render_graph::types::EffectOp;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    /// Every dispatched effect must leave an opaque source visible. The
+    /// full-catalog GPU export exposed kinds that turned a red source black.
+    #[tokio::test]
+    async fn gpu_effects_keep_an_opaque_source_visible() {
+        let dev = match GpuDevice::new().await.expect("GpuDevice::new panicked") {
+            Some(d) => d,
+            None => {
+                eprintln!("SKIP effect_stack_regression_tests: no GPU adapter available");
+                return;
+            }
+        };
+        let mut exec = RenderGraphExecutor::new(dev);
+        let (sw, sh) = (64u32, 32u32);
+        let mut rgba = vec![0u8; (sw * sh * 4) as usize];
+        for p in rgba.chunks_mut(4) {
+            p[0] = 255;
+            p[3] = 255;
+        }
+        let tex = Arc::new(exec.create_render_target(sw, sh, "src").0);
+        exec.write_texture_aligned(&tex, &rgba, sw, sh, "src");
+
+        // Move with realistic mid-animation progress and pixel offsets:
+        // the old shader treated a 100px offset as 100 UV units -> black.
+        let mut move_params = EffectParams::default();
+        move_params.move_from_x = -100.0;
+        move_params.move_to_x = 0.0;
+        move_params.move_progress = 0.5;        for &kind in &["posterize", "move", "gaussian-blur", "edge-glow"] {
+            let op = EffectOp {
+                effect_id: format!("test_{kind}"),
+                kind: kind.to_string(),
+                params: if kind == "move" { move_params } else { EffectParams::default() },
+                pipeline_stage: PipelineStage::PreCrop,
+                masks: Vec::new(),
+            };
+            let mut prev: HashMap<String, Arc<wgpu::Texture>> = HashMap::new();
+            prev.insert("src".to_string(), Arc::clone(&tex));
+            let out = exec
+                .render_effect_stack("fx", &Port::new("src"), &[op], &prev)
+                .unwrap_or_else(|e| panic!("{kind} render failed: {e:?}"));
+            let pixels = exec.readback_texture(&out, sw, sh, 0).expect("readback failed");
+            assert!(
+                pixels.chunks(4).any(|p| p[0] > 0 && p[3] > 0),
+                "{kind} produced an entirely black/empty output"
+            );
+        }
+    }
+}
+
 // â”€â”€â”€ Parity probe (verification only) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 //
 // Renders a single transition kind at an explicit `progress` against two solid
@@ -148,63 +204,18 @@ mod effect_shader_validation_tests {
     use ner_evaluation::types::{EffectParams, PipelineStage};
     use ner_render_graph::types::EffectOp;
 
-    /// One representative kind per `effect_fragment_shader` match arm (each
-    /// arm in the CSS-FX family shares one body, but every kind is listed so a
-    /// future per-kind arm can never skip validation).
-    const ALL_EFFECT_KINDS: &[&str] = &[
-        "brightness",
-        "contrast",
-        "saturate",
-        "saturation",
-        "hue-rotate",
-        "sepia",
-        "grayscale",
-        "invert",
-        "tint",
-        "blur",
-        "gaussian-blur",
-        "sharpen",
-        "color-balance",
-        "extract",
-        "lumetri-color",
-        "asc-cdl",
-        "brightness-contrast",
-        "levels",
-        "procamp",
-        "posterize",
-        "video-limiter",
-        "lighting-effects",
-        "glow",
-        "camera-blur",
-        "directional-blur",
-        "unsharp-mask",
-        "reduce-interlace-flicker",
-        "lens-distortion",
-        "magnify",
-        "mirror",
-        "offset",
-        "spherize",
-        "turbulent-displace",
-        "twirl",
-        "wave-warp",
-        "fi-camera-shake-fx",
-        "fi-alpha-fx",
-        "fi-blur-fx",
-        "fi-vignette-fx",
-        "fi-mosaic-fx",
-        "fi-rounded-crop-fx",
-        "fi-stroke-fx",
-        "fi-long-shadow-fx",
-        "fi-echo-glow-fx",
-        "fi-edge-glow-fx",
-        "fi-rgb-split-fx",
-        "fi-bokeh-blur-fx",
-        "fi-focus-blur-fx",
-        "fi-glint-fx",
-        "fi-light-leaks-fx",
-        "fi-volumetric-rays-fx",
-        "fi-wonder-glow-fx",
-    ];
+    use super::effects::coverage::{ALIAS_KINDS, FAMILY_KINDS};
+    use super::effects::shader::LEGACY_SHADER_KINDS;
+
+    /// Every kind the GPU executor advertises: the original 52, the 16
+    /// aliases and the 54 family shaders. Derived from the same constants the
+    /// dispatcher uses, so a new arm cannot skip naga parsing.
+    fn all_effect_kinds() -> Vec<&'static str> {
+        let mut kinds = LEGACY_SHADER_KINDS.to_vec();
+        kinds.extend_from_slice(ALIAS_KINDS);
+        kinds.extend_from_slice(FAMILY_KINDS);
+        kinds
+    }
 
     fn op(kind: &str) -> EffectOp {
         EffectOp {
@@ -219,7 +230,7 @@ mod effect_shader_validation_tests {
     #[test]
     fn every_effect_kind_generates_valid_wgsl() {
         let mut failures = Vec::new();
-        for &kind in ALL_EFFECT_KINDS {
+        for &kind in &all_effect_kinds() {
             let source = match RenderGraphExecutor::effect_fragment_shader(&op(kind)) {
                 Ok(s) => s,
                 Err(e) => {

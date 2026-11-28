@@ -205,17 +205,34 @@ export interface ExportTransition {
   reverse: boolean;
 }
 
+/** Additive typed payload (ADR D-003); authoritative over `value` when present. */
+export type TypedKeyValue =
+  | { type: 'number'; data: number }
+  | { type: 'vec2'; data: [number, number] }
+  | { type: 'vec3'; data: [number, number, number] }
+  | { type: 'color'; data: [number, number, number, number] }
+  | { type: 'bool'; data: boolean }
+  | { type: 'choice'; data: number }
+  | { type: 'text'; data: string }
+  | { type: 'curve'; data: Array<[number, number]> }
+  | { type: 'path'; data: unknown[] }
+  | { type: string; data: unknown };
+
 export interface ExportKeyframeTrack {
   property: string;
   keyframes: Keyframe[];
   default_value: number;
+  value_type_name?: string;
 }
 
 export interface Keyframe {
   id: string;
+  /** Clip-local composition ms from clip.display.from (ADR D-001). */
   time: number;
+  /** Scalar compatibility projection; never authoritative over typed_value. */
   value: number;
   interpolation: 'linear' | 'ease' | 'step' | 'bezier';
+  typed_value?: TypedKeyValue;
 }
 
 export interface Font {

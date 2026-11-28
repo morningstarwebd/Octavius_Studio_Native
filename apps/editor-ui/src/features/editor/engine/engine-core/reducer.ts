@@ -862,7 +862,7 @@ export function reducer(state: Project, command: EditorCommand): Project {
 
     // ── Clip property update — plain deep merge, no markers ──────────────────
     case "UPDATE_CLIP": {
-      const { clipId, details, transform, display, trim, name, appliedEffects } = command.payload;
+      const { clipId, details, transform, display, trim, name, appliedEffects, keyframeIds } = command.payload;
       const clip = state.clips[clipId];
       if (!clip) return state;
 
@@ -883,6 +883,7 @@ export function reducer(state: Project, command: EditorCommand): Project {
             trim:      trim      ? { ...clip.trim,      ...trim      } : clip.trim,
             transform: transform ? { ...clip.transform, ...transform } : clip.transform,
             details:   newDetails,
+            keyframeIds: keyframeIds !== undefined ? keyframeIds : clip.keyframeIds,
           },
         },
       };
@@ -1417,6 +1418,7 @@ export function reducer(state: Project, command: EditorCommand): Project {
           ...state.ui,
           guides: {
             visible: p.visible ?? state.ui.guides.visible,
+            snapToGuides: p.snapToGuides ?? state.ui.guides.snapToGuides ?? false,
             composition: { ...state.ui.guides.composition, ...(p.composition ?? {}) },
             aspectRatio: { ...state.ui.guides.aspectRatio, ...(p.aspectRatio ?? {}) },
             safeZone: {

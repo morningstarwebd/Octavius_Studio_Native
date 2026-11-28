@@ -19,3 +19,6 @@ tracing.workspace = true
 # tests/export_capability_parity.rs to prove the live export preflight covers
 # every renderable kind (a gap there aborts export at Phase 0).
 ner-renderer.workspace = true
+# GPU shader coverage guard: every renderable kind must have a WGSL arm or a
+# pinned CPU-only entry. Used only by tests/export_capability_parity.rs.
+ner-gpu = { path = "../gpu" }

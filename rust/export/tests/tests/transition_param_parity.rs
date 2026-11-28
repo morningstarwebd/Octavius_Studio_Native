@@ -498,13 +498,11 @@ fn every_cpu_implemented_kind_is_known_catalogue_and_tiered() {
 }
 
 #[test]
-fn the_repository_has_a_donor_inventory_to_check_against() {
-    // The donor inventory gate needs the donor's own registry. If the
-    // donor folder is not present the other gates still run, but this one
-    // cannot - so it is a hard requirement of the checkout.
-    let p: PathBuf = donor_vtransition_path();
-    // (kept for assertion parity with the original test)
-    assert!(p.is_file(), "the donor transition inventory is missing: {}", p.display());
+fn the_repository_has_a_local_donor_inventory_to_check_against() {
+    // The donor inventory is now owned by Octavius. This gate must pass with
+    // the donor checkout absent, which is the definition of independence.
+    let p: PathBuf = donor_inventory_path();
+    assert!(p.is_file(), "the local donor id snapshot is missing: {}", p.display());
 }
 
 // ── The Adopted catalogue ────────────────────────────────────────────────
@@ -594,51 +592,25 @@ fn adopted_rows() -> Vec<(String, String, Option<String>)> {
     rows
 }
 
-/// The donor registry, resolved across both plausible layouts: this
-/// checkout imports `filmcraft-main/` flattened, while the upstream clone
-/// (nested) has the same crates under `filmcraft-main/filmcraft-main/`.
-/// Asserts with both candidates listed, never a silent guess.
-fn donor_vtransition_path() -> PathBuf {
-    const CANDIDATES: &[&str] = &[
-        "filmcraft-main/crates/project/src/vtransition.rs",
-        "filmcraft-main/filmcraft-main/crates/project/src/vtransition.rs",
-    ];
-    let root = repo_root();
-    for rel in CANDIDATES {
-        let p = root.join(rel);
-        if p.is_file() {
-            return p;
-        }
-    }
-    panic!(
-        "the donor transition inventory is missing. Checked (relative to repo root {}): {}",
-        root.display(),
-        CANDIDATES.join(", ")
-    );
+/// The donor's transition ids transferred into Octavius as an attributed local
+/// fixture (donor commit d38586847). No test may read the donor checkout:
+/// FilmCraft is a temporary source, not a repository dependency.
+const DONOR_IDS_FIXTURE: &str = "rust/export/tests/fixtures/donor-transition-ids.txt";
+
+fn donor_inventory_path() -> PathBuf {
+    repo_root().join(DONOR_IDS_FIXTURE)
 }
 
-/// The donor's own transition ids, from the donor's registry.
+/// The donor's own transition ids, from the local attributed snapshot.
 fn donor_ids() -> std::collections::BTreeSet<String> {
-    let src = std::fs::read_to_string(donor_vtransition_path()).unwrap_or_else(|e| {
-        panic!("cannot read the donor's vtransition.rs: {e}")
+    let src = std::fs::read_to_string(donor_inventory_path()).unwrap_or_else(|e| {
+        panic!("cannot read the local donor id snapshot: {e}")
     });
-    let mut ids = std::collections::BTreeSet::new();
-    // The donor's definitions are `tr("id", "Name", ...)`. The `fn tr(` at
-    // the top of the file is the BUILDER, so the quote must follow the
-    // opening parenthesis directly.
-    let mut rest = src.as_str();
-    while let Some(i) = rest.find("tr(") {
-        let after = rest[i + 3..].trim_start();
-        let after = &after[1..];
-        if let Some(end) = after.find('"') {
-            let id = &after[..end];
-            if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                ids.insert(id.to_string());
-            }
-        }
-        rest = after;
-    }
-    ids
+    src.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_string)
+        .collect()
 }
 
 #[test]

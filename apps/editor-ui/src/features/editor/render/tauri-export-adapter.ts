@@ -172,6 +172,7 @@ export async function tryTauriExport(
               downloadUrl: nativeFileUrl(payload.output),
               // The path itself is what the save dialog copies from.
               localPath: payload.output,
+              jobId,
               durationMs,
             }),
           );

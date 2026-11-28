@@ -50,6 +50,8 @@ export function updateClipProperties(
     display?: { from: number; to: number };
     trim?: { from: number; to: number };
     name?: string;
+    /** Legacy keyframe-id projection; kept consistent with keyframesByClip. */
+    keyframeIds?: string[];
   }
 ): EditorCommand {
   return { type: "UPDATE_CLIP", payload: { clipId, ...patch } };

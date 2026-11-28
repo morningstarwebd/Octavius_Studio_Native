@@ -25,12 +25,15 @@ pub mod events;
 pub mod export_diag;
 pub mod native_config;
 pub mod pipeline;
+pub mod profile;
 pub mod provider_map;
 pub mod service;
 pub(crate) mod validate;
 
 #[cfg(test)]
 mod baseline_recovery_tests;
+#[cfg(test)]
+mod export_lifecycle_tests;
 #[cfg(test)]
 mod transport_parity;
 

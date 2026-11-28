@@ -60,6 +60,12 @@ export interface LightParams {
   blacks: number;      // -100 to 100
 }
 
+/** Canonical Creative Look parameter contract (Audit 09 / Batch 1).
+ *  - `look` is a semantic id from CREATIVE_LOOK_OPTIONS, never a numeric index;
+ *  - `intensity` is static 0..100 (0 = no contribution, 100 = full look);
+ *  - `enabled: false` disables the look contribution;
+ *  - `colorSpace` uses COLOR_SPACE_OPTIONS and claims no native transform here.
+ */
 export interface CreativeParams {
   enabled: boolean;
   look: string;
@@ -309,34 +315,39 @@ export function getLumetriDefault(module: keyof LumetriColorParams): any {
 }
 
 // Input LUT options
+// Only curves with a real native transform are offered. The legacy values
+// sony-slog2 / red-log / red-log3g / fuji-flog are still accepted from old
+// projects but fail closed to identity in ner-color::builtin.
 export const INPUT_LUT_OPTIONS = [
   { label: "None", value: "none" },
   { label: "ARRI LogC", value: "arri-logc" },
   { label: "ARRI LogC2 Rec.709", value: "arri-logc2-rec709" },
+  { label: "ARRI LogC4", value: "arri-logc4" },
   { label: "Sony S-Log", value: "sony-slog" },
-  { label: "Sony S-Log2", value: "sony-slog2" },
   { label: "Canon C-Log", value: "canon-clog" },
   { label: "Canon C-Log3", value: "canon-clog3" },
-  { label: "RED Log", value: "red-log" },
-  { label: "RED Log3G", value: "red-log3g" },
   { label: "Panasonic V-Log", value: "panasonic-vlog" },
-  { label: "Fuji F-Log", value: "fuji-flog" },
   { label: "DJI D-Log", value: "dji-dlog" },
+  { label: "Apple Log", value: "apple-log" },
 ];
 
-// Creative Look presets
+// Creative Look options — THE canonical authority.
+// `value` is the stable semantic id and the only identity that crosses the
+// UI/native boundary; it is never an array position or donor choice index.
+// `donor` records FilmCraft provenance by semantic id, or null when the
+// Octavius look has no equivalent. It is documentation, not an identity.
 export const CREATIVE_LOOK_OPTIONS = [
-  { label: "None", value: "none" },
-  { label: "Cinematic", value: "cinematic" },
-  { label: "Vintage", value: "vintage" },
-  { label: "B&W", value: "bw" },
-  { label: "Vibrant", value: "vibrant" },
-  { label: "Muted", value: "muted" },
-  { label: "Film", value: "film" },
-  { label: "Warm", value: "warm" },
-  { label: "Cool", value: "cool" },
-  { label: "High Contrast", value: "high-contrast" },
-  { label: "Faded", value: "faded" },
+  { label: "None", value: "none", donor: "none" },
+  { label: "Cinematic", value: "cinematic", donor: null },
+  { label: "Vintage", value: "vintage", donor: null },
+  { label: "B&W", value: "bw", donor: "monochrome" },
+  { label: "Vibrant", value: "vibrant", donor: null },
+  { label: "Muted", value: "muted", donor: null },
+  { label: "Film", value: "film", donor: "warm_film" },
+  { label: "Warm", value: "warm", donor: "golden_hour" },
+  { label: "Cool", value: "cool", donor: "cool_blue" },
+  { label: "High Contrast", value: "high-contrast", donor: null },
+  { label: "Faded", value: "faded", donor: "faded_matte" },
 ];
 
 // Color Space options

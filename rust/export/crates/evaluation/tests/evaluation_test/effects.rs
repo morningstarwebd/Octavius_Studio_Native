@@ -268,9 +268,11 @@ fn test_evaluate_effect_with_keyframe_data() {
     let effect = make_effect("e1", "brightness", vec![("brightness", 0.0)]);
     let mut keyframe_tracks = HashMap::new();
     let track = KeyframeTrack {
+        value_type_name: None,
         property: "effect.e1.brightness".to_string(),
         keyframes: vec![
             Keyframe {
+                typed_value: None,
                 time: 0.0,
                 value: 0.0,
                 interpolation: "linear".to_string(),
@@ -280,6 +282,7 @@ fn test_evaluate_effect_with_keyframe_data() {
                 preset_params: None,
             },
             Keyframe {
+                typed_value: None,
                 time: 1000.0,
                 value: 100.0,
                 interpolation: "linear".to_string(),
@@ -313,9 +316,11 @@ fn test_evaluate_effect_keyframe_at_start() {
     let effect = make_effect("e1", "contrast", vec![("contrast", 0.0)]);
     let mut keyframe_tracks = HashMap::new();
     let track = KeyframeTrack {
+        value_type_name: None,
         property: "effect.e1.contrast".to_string(),
         keyframes: vec![
             Keyframe {
+                typed_value: None,
                 time: 100.0,
                 value: 50.0,
                 interpolation: "linear".to_string(),
@@ -325,6 +330,7 @@ fn test_evaluate_effect_keyframe_at_start() {
                 preset_params: None,
             },
             Keyframe {
+                typed_value: None,
                 time: 500.0,
                 value: 100.0,
                 interpolation: "linear".to_string(),
@@ -361,8 +367,10 @@ fn test_evaluate_effect_keyframe_no_effect_prefix_not_sampled() {
     let effect = make_effect("e1", "tint", vec![("tintAmount", 50.0)]);
     let mut keyframe_tracks = HashMap::new();
     let track = KeyframeTrack {
+        value_type_name: None,
         property: "amount".to_string(),
         keyframes: vec![Keyframe {
+            typed_value: None,
             time: 0.0,
             value: 1.0,
             interpolation: "linear".to_string(),

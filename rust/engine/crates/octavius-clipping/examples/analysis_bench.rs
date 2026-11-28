@@ -100,5 +100,9 @@ fn main() {
 }
 
 fn profile_name() -> &'static str {
-    if cfg!(debug_assertions) { "debug" } else { "release" }
+    if cfg!(debug_assertions) {
+        "debug"
+    } else {
+        "release"
+    }
 }

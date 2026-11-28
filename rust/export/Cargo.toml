@@ -13,12 +13,16 @@ members = [
     "crates/capabilities",
     "crates/evaluation",
     "crates/effects",
+    "crates/color",
     "crates/preflight",
     "crates/render-graph",
     "crates/forensic",
     "crates/mask-intel",
     "crates/curves",
     "crates/curves-wasm",
+    "crates/bitstream",
+    "crates/h264enc",
+    "crates/h264-backend",
     "tests",
 ]
 exclude = [
@@ -128,6 +132,7 @@ ner-muxer = { path = "crates/muxer" }
 ner-capabilities = { path = "crates/capabilities" }
 ner-evaluation = { path = "crates/evaluation" }
 ner-effects = { path = "crates/effects" }
+ner-color = { path = "crates/color" }
 ner-preflight = { path = "crates/preflight" }
 ner-render-graph = { path = "crates/render-graph" }
 ner-forensic = { path = "crates/forensic" }

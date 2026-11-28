@@ -47,6 +47,12 @@ pub struct EffectParams {
     pub lumetri_temperature: f32,
     /// Lumetri white balance tint (-100..100).
     pub lumetri_tint: f32,
+    /// Lumetri Input LUT: stable index into `ner_color::builtin::INPUT_LUT_OPTIONS`.
+    /// 0 is identity. Unsupported legacy values keep a nonzero slot whose
+    /// colour space is `None`, which also resolves to identity. Numeric so
+    /// this struct stays `Copy`; the owning wire→space mapping lives in
+    /// ner-color.
+    pub lumetri_input_lut: f32,
     /// ASC-CDL: slopeRGB, offsetRGB, powerRGB, saturation.
     pub asc_cdl: [f32; 10],
     /// DEPRECATED / unpopulated. Mute lives on the protocol effect's
@@ -750,6 +756,12 @@ pub struct EffectParams {
     pub lumetri_wheel_highlights: [f32; 3],
     /// Creative: saturation percent (0..200, 100 = identity).
     pub lumetri_creative_saturation: f32,
+    /// Creative Look: internal shader selector derived from the semantic
+    /// `creative.look` id (`ner_color::look::code`); 0 = identity. Never a
+    /// persisted identity or UI value.
+    pub lumetri_creative_look: u8,
+    /// Creative Look: static 0..100 (0 = no contribution, 100 = full look).
+    pub lumetri_creative_look_intensity: f32,
     /// Creative: vibrance (-100..100).
     pub lumetri_vibrance: f32,
     /// Creative: faded film (-100..100).

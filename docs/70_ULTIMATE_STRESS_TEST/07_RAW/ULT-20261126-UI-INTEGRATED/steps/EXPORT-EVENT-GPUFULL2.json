@@ -1,0 +1,35 @@
+{
+  "step_id": "EXPORT-EVENT-GPUFULL2",
+  "utc": "2026-11-26T18:56:17.415Z",
+  "job": "000f7c7d-e6d5-4ef9-b4bf-644cc604362d",
+  "rangeOutMs": 128000,
+  "terminal": {
+    "job_id": "000f7c7d-e6d5-4ef9-b4bf-644cc604362d",
+    "name": "gpu_full_export.mp4",
+    "ok": true,
+    "cancelled": false,
+    "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/gpu_full_export.mp4",
+    "error": null
+  },
+  "terminalSeen": true,
+  "elapsedMs": 117531,
+  "measuredFramesPerSec": 3.82,
+  "progressSamples": 39,
+  "first": {
+    "at": 1795719262849,
+    "frame": 0,
+    "total": 437,
+    "stage": "decoding",
+    "message": "Decoding audio"
+  },
+  "last": {
+    "at": 1795719377358,
+    "frame": 437,
+    "total": 437,
+    "stage": "finalizing",
+    "message": "Export complete"
+  },
+  "bytes": 7259220,
+  "sha256": "4EAB4CA6DAFF681682248DB373A1A1FAA8DCFF4A73C5C58CF57AAC199A30288C",
+  "output": "D:/Octavius_Studio_Native/docs/70_ULTIMATE_STRESS_TEST/07_RAW/ULT-20261126-UI-INTEGRATED/exports/gpu_full_export.mp4"
+}

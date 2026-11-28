@@ -161,23 +161,11 @@ export function processLumetriColor(
   if (lumetri.creative.enabled) {
     const cr = lumetri.creative;
 
-    // Look presets - CSS approximation
+    // Look presets. The five Octavius-owned looks are native-only now.
     let lookCss = "";
     switch (cr.look) {
-      case "cinematic":
-        lookCss = `contrast(1.1) saturate(0.9) sepia(0.1)`;
-        break;
-      case "vintage":
-        lookCss = `sepia(0.3) contrast(0.9) saturate(0.8)`;
-        break;
       case "bw":
         lookCss = `grayscale(1)`;
-        break;
-      case "vibrant":
-        lookCss = `saturate(1.3) contrast(1.1)`;
-        break;
-      case "muted":
-        lookCss = `saturate(0.7) contrast(1.05)`;
         break;
       case "film":
         lookCss = `sepia(0.15) contrast(1.05) saturate(0.85)`;
@@ -187,9 +175,6 @@ export function processLumetriColor(
         break;
       case "cool":
         lookCss = `hue-rotate(-15deg) saturate(0.9)`;
-        break;
-      case "high-contrast":
-        lookCss = `contrast(1.3)`;
         break;
       case "faded":
         lookCss = `brightness(1.1) contrast(0.85)`;

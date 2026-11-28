@@ -3,6 +3,13 @@ use serde::{Deserialize, Serialize};
 /// Current snapshot format version.
 /// v2 — contract freeze: canonical keyframe property names, canonical audio
 /// block, canonical crop, canonical mask, canonical effect-param keys.
+///
+/// The additive `Keyframe.typed_value` field (ADR D-003) does NOT bump this
+/// version: it is optional, defaults to `None` on absence, and is skipped on
+/// serialization. A v2 reader that predates the field ignores it; a v2 reader
+/// that understands it falls back to `value: f64` when absent. This is
+/// presence-based compatibility, not a new wire format. Because old readers
+/// drop unknown fields, Rust/TS/connector emitters must be released together.
 pub const SNAPSHOT_VERSION: u32 = 2;
 
 // ─── Canonical render contract ──────────────────────────────────────────────
@@ -265,6 +272,9 @@ pub struct ExportTransition {
     pub placement: Option<String>,
 }
 
+// Typed payload model has its own owner module (ADR D-003).
+pub use crate::typed_value::{TypedKeyValue, TypedPathPoint};
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ExportKeyframeTrack {
     pub property: String,
@@ -274,7 +284,11 @@ pub struct ExportKeyframeTrack {
     /// Value domain hint from the editor property registry
     /// ("number" | "color" | "boolean" | "enum"). Discrete domains must be
     /// evaluated with hold semantics.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        alias = "valueTypeName",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub value_type_name: Option<String>,
 }
 
@@ -284,6 +298,9 @@ pub type KeyframeHandle = [f64; 2];
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Keyframe {
     pub id: String,
+    /// Clip-local composition time in milliseconds, measured from the owning
+    /// clip's `display.from`. Never timeline time, never source-media time,
+    /// and never adjusted by `trim.from`. ADR D-001.
     pub time: f64,
     pub value: f64,
     pub interpolation: String,
@@ -319,6 +336,13 @@ pub struct Keyframe {
         skip_serializing_if = "Option::is_none"
     )]
     pub preset_params: Option<std::collections::HashMap<String, f64>>,
+    /// Optional typed payload. Authoritative over `value` when present (D-003).
+    #[serde(default, alias = "typedValue", skip_serializing_if = "Option::is_none")]
+    pub typed_value: Option<TypedKeyValue>,
+    /// Unknown fields written by a newer protocol, preserved verbatim so no
+    /// save silently discards data this reader does not understand (D-003).
+    #[serde(default, flatten)]
+    pub extra: std::collections::HashMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

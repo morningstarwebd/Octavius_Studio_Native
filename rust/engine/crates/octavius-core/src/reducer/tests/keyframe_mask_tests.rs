@@ -542,3 +542,94 @@ fn shared_mask_asset_commands_propagate_edit_and_unlink() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn phase1_unknown_interpolation_writes_are_rejected() {
+    let mut p = create_empty_project("t");
+    reduce(
+        &mut p,
+        EditorCommand::AddTrack {
+            track: track("t1", 0),
+        },
+    );
+    reduce(
+        &mut p,
+        EditorCommand::AddClip {
+            clip: clip("a", 0.0, 1000.0),
+            trackId: Some("t1".into()),
+        },
+    );
+    assert!(!reduce(
+        &mut p,
+        EditorCommand::KeyframeAdd {
+            clipId: "a".into(),
+            property: "opacity".into(),
+            timeMs: 0.0,
+            value: json!(0.0),
+            interpolation: Some("mystery-mode".into()),
+            keyframeId: None,
+        }
+    ));
+    assert!(p.keyframes_by_clip.get("a").is_none());
+
+    assert!(reduce(
+        &mut p,
+        EditorCommand::KeyframeAdd {
+            clipId: "a".into(),
+            property: "opacity".into(),
+            timeMs: 0.0,
+            value: json!(0.0),
+            interpolation: Some("bezier".into()),
+            keyframeId: None,
+        }
+    ));
+    let id = p.keyframes_by_clip["a"]["opacity"]["keyframes"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(!reduce(
+        &mut p,
+        EditorCommand::KeyframeUpdate {
+            clipId: "a".into(),
+            property: "opacity".into(),
+            keyframeId: id,
+            value: None,
+            interpolation: Some("mystery-mode".into()),
+        }
+    ));
+}
+
+#[test]
+fn phase1_malformed_track_is_not_silently_replaced() {
+    let mut p = create_empty_project("t");
+    reduce(
+        &mut p,
+        EditorCommand::AddTrack {
+            track: track("t1", 0),
+        },
+    );
+    reduce(
+        &mut p,
+        EditorCommand::AddClip {
+            clip: clip("a", 0.0, 1000.0),
+            trackId: Some("t1".into()),
+        },
+    );
+    p.keyframes_by_clip.insert(
+        "a".into(),
+        json!({"opacity": {"keyframes": "not-an-array"}}),
+    );
+    let before = p.keyframes_by_clip.clone();
+    assert!(!reduce(
+        &mut p,
+        EditorCommand::KeyframeAdd {
+            clipId: "a".into(),
+            property: "opacity".into(),
+            timeMs: 0.0,
+            value: json!(1.0),
+            interpolation: None,
+            keyframeId: None,
+        }
+    ));
+    assert_eq!(p.keyframes_by_clip, before, "failed command must mutate nothing");
+}

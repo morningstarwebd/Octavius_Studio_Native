@@ -89,6 +89,8 @@ export interface CustomOverlayGuideState {
 
 export interface PreviewGuideState {
   visible: boolean; // master switch — hides all but remembers sub-states
+  /** Snap moved clips to guide lines (optional for backward compatibility). */
+  snapToGuides?: boolean;
   composition: CompositionGuideState;
   aspectRatio: AspectRatioGuideState;
   safeZone: SafeZoneGuideState;

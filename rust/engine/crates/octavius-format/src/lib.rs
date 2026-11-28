@@ -49,6 +49,9 @@ pub enum FormatError {
     #[error("Project schema v{found} is too old (oldest supported: v{oldest})")]
     TooOld { found: u32, oldest: u32 },
 
+    #[error("Project schema version {found} is invalid (maximum supported: {supported}).")]
+    InvalidSchemaVersion { found: u64, supported: u32 },
+
     #[error("File could not be parsed or is damaged: {0}")]
     Corrupt(String),
 
@@ -144,7 +147,15 @@ pub fn decode(bytes: &[u8]) -> Result<LoadedProject, FormatError> {
     // Case 1: Versioned envelope with format and schema_version
     if let (Some(format_val), Some(schema_val)) = (raw_val.get("format"), raw_val.get("schema_version")) {
         if let (Some(format_str), Some(found_version)) = (format_val.as_str(), schema_val.as_u64()) {
-            let found = found_version as u32;
+            let found = match u32::try_from(found_version) {
+                Ok(version) => version,
+                Err(_) => {
+                    return Err(FormatError::InvalidSchemaVersion {
+                        found: found_version,
+                        supported: CURRENT_SCHEMA_VERSION,
+                    });
+                }
+            };
             if found > CURRENT_SCHEMA_VERSION {
                 return Err(FormatError::TooNew {
                     found,
@@ -319,6 +330,30 @@ mod tests {
                 assert_eq!(supported, CURRENT_SCHEMA_VERSION);
             }
             other => panic!("Expected TooNew error, got {other:?}"),
+        }
+    }
+
+    /// Regression: a schema version above u32::MAX used to wrap to a small
+    /// number (`found_version as u32`) and be accepted as a current file.
+    #[test]
+    fn overflowing_schema_version_is_safely_refused() {
+        for bad in [1u64 << 32, u64::MAX] {
+            let proj = create_test_project("Overflow Schema");
+            let future_json = serde_json::json!({
+                "format": FORMAT_PROJECT,
+                "schema_version": bad,
+                "generator": "Octavius 99.0",
+                "project": proj
+            });
+            let bytes = serde_json::to_vec(&future_json).expect("bytes");
+            let err = decode(&bytes).expect_err("overflowing schema must be rejected");
+            match err {
+                FormatError::InvalidSchemaVersion { found, supported } => {
+                    assert_eq!(found, bad);
+                    assert_eq!(supported, CURRENT_SCHEMA_VERSION);
+                }
+                other => panic!("Expected InvalidSchemaVersion for {bad}, got {other:?}"),
+            }
         }
     }
 }

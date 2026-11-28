@@ -86,10 +86,26 @@ function readRegisteredCommands(src) {
   const start = src.indexOf('tauri::generate_handler![');
   if (start === -1) throw new Error('generate_handler![ … ] not found in app.rs');
   const open = src.indexOf('[', start);
-  const close = src.indexOf(']', open);
+  // The shell now declares the handler list inside a macro_rules! body, with
+  // `#[cfg(...)]` attributes between entries. Find the bracket that actually
+  // closes the handler list by depth, never the `]` of an attribute.
+  let depth = 0;
+  let close = -1;
+  for (let i = open; i < src.length; i += 1) {
+    if (src[i] === '[') depth += 1;
+    else if (src[i] === ']') {
+      depth -= 1;
+      if (depth === 0) {
+        close = i;
+        break;
+      }
+    }
+  }
   if (close === -1) throw new Error('unterminated generate_handler![ … ]');
+  // Attributes are not commands; strip them so the first entry is not lost.
+  const body = src.slice(open + 1, close).replace(/#\[[\s\S]*?\]/g, ' ');
   const out = new Set();
-  for (const m of src.slice(open + 1, close).matchAll(/(octavius_[A-Za-z0-9_]+)/g)) out.add(m[1]);
+  for (const m of body.matchAll(/(octavius_[A-Za-z0-9_]+)/g)) out.add(m[1]);
   return out;
 }
 
