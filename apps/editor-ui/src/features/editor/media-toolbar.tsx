@@ -21,7 +21,7 @@ import {
   Diamond,
   Camera,
   X,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 import { engineStore, createTrack, type Clip, type EditorCommand } from "./engine/engine-core";
 import { dispatchEditorCommand, dispatchEditorCommands } from "./bridge/dispatch-facade";
