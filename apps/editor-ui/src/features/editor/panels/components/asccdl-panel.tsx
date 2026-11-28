@@ -4,7 +4,7 @@ import React, { useCallback } from "react";
 import { Slider } from "@/components/ui/slider";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
-import { RotateCcw, ChevronDown, ChevronRight, Trash2, MoreHorizontal } from "lucide-react";
+import { RotateCcw, ChevronDown, ChevronRight, Trash2, MoreHorizontal } from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 import type { AppliedEffect } from "../../data/video-effects";
 import { useEngineDispatch } from "../../engine/engine-provider";

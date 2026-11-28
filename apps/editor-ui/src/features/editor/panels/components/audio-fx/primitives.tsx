@@ -19,7 +19,7 @@ import {
 	ChevronRight,
 	MoreVertical,
 	RotateCcw,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FX } from "./tokens";
 
