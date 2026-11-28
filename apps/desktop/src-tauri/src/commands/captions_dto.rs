@@ -52,6 +52,8 @@ pub(crate) struct CaptionWordDto {
     pub(crate) end_ms: i64,
     pub(crate) score: f64,
     pub(crate) bold: bool,
+    pub(crate) alignment: String,
+    pub(crate) timing_confidence: Option<f32>,
 }
 
 #[derive(Clone, Serialize)]
@@ -83,9 +85,28 @@ pub(crate) fn parse_profile(s: &str) -> Result<Profile, String> {
 }
 
 pub(crate) fn parse_role(s: &str) -> Result<ModelRole, String> {
-    ModelRole::parse(s).ok_or_else(|| format!("unknown model role: {s}"))
+    match s {
+        // Only roles with a real, verified manifest engine may cross the
+        // bridge. "llm" is reserved and has no engine; accepting it used to
+        // panic inside manifest::entry.
+        "transcription" => Ok(ModelRole::Transcription),
+        "llm" => Err("model role 'llm' is reserved and has no installed engine".to_string()),
+        other => Err(format!("unknown model role: {other}")),
+    }
 }
 
 pub(crate) fn err(e: octavius_captions::CaptionError) -> String {
     format!("{}: {}", e.code.as_str(), e.message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reserved_llm_role_is_a_typed_error() {
+        assert!(parse_role("llm").is_err());
+        assert!(parse_role("transcription").is_ok());
+        assert!(parse_role("anything-else").is_err());
+    }
 }
