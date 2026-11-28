@@ -25,7 +25,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Camera, BellRing } from "lucide-react";
+import {
+  OCTAVIUS_ICON_SIZE,
+  SCOPE_GLYPHS,
+  OctaviusScopeAlert,
+  OctaviusSnapshot,
+} from "@/components/shared/octavius-icons";
 import { cn } from "@/lib/utils";
 
 type ScopeType = "waveform" | "parade" | "vectorscope" | "histogram";
@@ -47,11 +52,13 @@ let cachedScopeData: ScopeData | null = null;
 
 interface ScopeCellProps {
   title: string;
+  scope: string;
   size: { w: number; h: number };
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
 }
 
-function ScopeCell({ title, size, draw }: ScopeCellProps) {
+function ScopeCell({ title, scope, size, draw }: ScopeCellProps) {
+  const ScopeGlyph = SCOPE_GLYPHS[scope];
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number>(0);
 
@@ -92,8 +99,9 @@ function ScopeCell({ title, size, draw }: ScopeCellProps) {
 
   return (
     <div className="flex flex-col bg-[rgb(17,17,20)] border border-border/30 rounded-sm overflow-hidden min-w-0 min-h-0">
-      <div className="px-2 py-0.5 text-[9px] uppercase tracking-wide text-muted-foreground bg-card/70 border-b border-border/30 flex-shrink-0">
-        {title}
+      <div className="px-2 py-0.5 text-[9px] uppercase tracking-wide text-muted-foreground bg-card/70 border-b border-border/30 flex-shrink-0 flex items-center gap-1.5">
+        {ScopeGlyph && <ScopeGlyph size={OCTAVIUS_ICON_SIZE.timeline} />}
+        <span className="min-w-0 truncate">{title}</span>
       </div>
       <div className="flex-1 min-h-0 min-w-0">
         <canvas ref={canvasRef} className="w-full h-full" />
@@ -234,13 +242,13 @@ export function ScopesGrid() {
             className="p-1 rounded text-muted-foreground hover:text-foreground"
             title="Snapshot"
           >
-            <Camera className="w-3.5 h-3.5" />
+            <OctaviusSnapshot size={OCTAVIUS_ICON_SIZE.panel} />
           </button>
           <button
             className="p-1 rounded text-muted-foreground hover:text-foreground"
             title="Alerts"
           >
-            <BellRing className="w-3.5 h-3.5" />
+            <OctaviusScopeAlert size={OCTAVIUS_ICON_SIZE.panel} />
           </button>
         </div>
       </div>
@@ -252,6 +260,7 @@ export function ScopesGrid() {
         {showWave && (
           <ScopeCell
             title="Waveform"
+            scope="waveform"
             size={cellSize("waveform")}
             draw={drawWave}
           />
@@ -259,6 +268,7 @@ export function ScopesGrid() {
         {showParade && (
           <ScopeCell
             title="RGB Parade"
+            scope="parade"
             size={cellSize("parade")}
             draw={drawParade}
           />
@@ -266,6 +276,7 @@ export function ScopesGrid() {
         {showVectorscope && (
           <ScopeCell
             title="Vectorscope"
+            scope="vectorscope"
             size={cellSize("vectorscope")}
             draw={drawVectorscopeFn}
           />
@@ -273,6 +284,7 @@ export function ScopesGrid() {
         {showHistogram && (
           <ScopeCell
             title="Histogram"
+            scope="histogram"
             size={cellSize("histogram")}
             draw={drawHistogramFn}
           />
