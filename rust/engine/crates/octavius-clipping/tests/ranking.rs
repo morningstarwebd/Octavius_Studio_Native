@@ -42,18 +42,33 @@ fn hard_constraints_eliminate_short_clips() {
 }
 
 #[test]
-fn ranking_uses_span_duration_like_trimora_production() {
-    // Three 2 s segments separated by 20 s gaps: rendered sum = 6 s,
-    // span = 46 s. Python production passes the span to ranking, so this
-    // candidate survives the 15..90 s hard-constraint window.
-    let mut span_clip = candidate("span", 0.0, 46.0, 0.8, "What is this?");
-    span_clip.hook_end = 2.0;
-    span_clip.body_start = 22.0;
-    span_clip.body_end = 24.0;
-    span_clip.ending_start = 44.0;
-    span_clip.ending_end = 46.0;
-    let result = rank(vec![span_clip], PREVIEW_TOP_K);
-    assert_eq!(result.ranked.len(), 1, "span duration must be used, not segment sum");
+fn ranking_uses_rendered_duration_not_source_span() {
+    // Slice 4 domain correction (report 14): three 2 s segments with two 20 s
+    // gaps have a 46 s SOURCE span but a 6 s RENDERED clip. The 15..90 s gate
+    // describes the output clip, so this candidate is now rejected. The old
+    // parity test asserted the opposite and was updated with this rationale.
+    let mut gappy = candidate("gappy", 0.0, 46.0, 0.8, "What is this?");
+    gappy.hook_end = 2.0;
+    gappy.body_start = 22.0;
+    gappy.body_end = 24.0;
+    gappy.ending_start = 44.0;
+    gappy.ending_end = 46.0;
+    assert_eq!(gappy.source_span_s(), 46.0);
+    assert_eq!(gappy.rendered_duration_s(), 6.0);
+    let result = rank(vec![gappy], PREVIEW_TOP_K);
+    assert!(result.ranked.is_empty());
+    let evidence = &result.elimination_evidence[0];
+    assert_eq!(evidence.reason.legacy_key(), "duration_too_short");
+    assert!(matches!(
+        evidence.reason,
+        octavius_clipping::EliminationReason::DurationTooShort { observed_s, .. }
+            if (observed_s - 6.0).abs() < 1e-9
+    ));
+
+    // A gap-free candidate with the same span is unaffected.
+    let contiguous = candidate("contiguous", 0.0, 46.0, 0.8, "What is this?");
+    assert_eq!(contiguous.source_span_s(), contiguous.rendered_duration_s());
+    assert_eq!(rank(vec![contiguous], PREVIEW_TOP_K).ranked.len(), 1);
 }
 
 #[test]
