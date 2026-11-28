@@ -60,3 +60,24 @@ would falsify the evidence:
 
 A remaining hit on an old path inside those trees is expected. Use the table
 above to resolve it.
+
+## 2026-11-28 — editor-UI / desktop document extraction
+
+Documentation was removed from application source trees and placed in `docs/`.
+Historical manifests and ledgers intentionally retain the old paths; resolve
+them with this table rather than editing the evidence.
+
+| Old path | New path |
+|---|---|
+| `apps/editor-ui/INTERACTION.md` | `docs/20_SUBSYSTEM_SPECS/frontend/INTERACTION.md` |
+| `apps/editor-ui/video_rendering_effects_animations_pipeline.md` | `docs/20_SUBSYSTEM_SPECS/frontend/video_rendering_effects_animations_pipeline.md` |
+| `apps/editor-ui/src/features/editor/player/docs/HANDOFF-cut-telemetry.md` | `docs/20_SUBSYSTEM_SPECS/frontend/HANDOFF-cut-telemetry.md` |
+| `apps/desktop/MANUAL_TEST_CHECKLIST.md` | `docs/20_SUBSYSTEM_SPECS/integration/MANUAL_TEST_CHECKLIST.md` |
+
+Deleted (not moved): `apps/editor-ui/src/features/editor/ENGINE_MIGRATION_PLAN.md`
+— self-declared ARCHIVE of a completed migration, pointed to a nonexistent
+replacement, and had no inbound references.
+
+Kept in place by design: `README.md` files, `apps/editor-ui/tests/fixtures/donor-transition-ids.txt`
+(read by `adopted-transitions.test.ts`), and license/runtime assets under
+`apps/desktop/src-tauri/`.
