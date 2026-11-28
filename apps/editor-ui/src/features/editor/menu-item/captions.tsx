@@ -333,28 +333,15 @@ const groupCaptionItems = (trackItemsMap: ITrackItemsMap) => {
 };
 
 async function transcribeMedia(
-  mediaUrl: string,
-  targetLanguage: string
+  _mediaUrl: string,
+  _targetLanguage: string
 ): Promise<{ url: string }> {
-  const transcribeResponse = await fetch("/api/transcribe", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      url: mediaUrl,
-      targetLanguage
-    })
-  });
-
-  if (!transcribeResponse.ok) {
-    throw new Error("Failed to initiate transcription.");
-  }
-
-  const transcribeData = await transcribeResponse.json();
-  const { transcribe } = transcribeData;
-
-  return { url: transcribe.url };
+  // The Python/FastAPI caption backend is retired. This legacy panel is no
+  // longer routed; generation must go through the native engine from the
+  // timeline header. Kept as an explicit typed error, never a network call.
+  throw new Error(
+    "The legacy Python caption backend is retired. Use Generate Captions on the timeline."
+  );
 }
 
 async function fetchJsonFromUrl(url: string) {
