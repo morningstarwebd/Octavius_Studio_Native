@@ -409,11 +409,39 @@ export function selectFps(p: Project): number {
 export function selectCanvasSize(p: Project): { width: number; height: number } {
   const seq = getRootSequence(p);
   const canvas = seq?.canvas;
-  // Default to 1920x1080 (landscape 16:9) instead of portrait
-  if (!canvas?.width || !canvas?.height) {
-    return { width: 1920, height: 1080 };
+  // Canonical default is the product's portrait 1080x1920. A portrait project
+  // must never silently become landscape when a field is missing or malformed.
+  if (
+    !Number.isFinite(canvas?.width) ||
+    !Number.isFinite(canvas?.height) ||
+    (canvas?.width ?? 0) <= 0 ||
+    (canvas?.height ?? 0) <= 0
+  ) {
+    return { width: 1080, height: 1920 };
   }
-  return canvas;
+  return { width: canvas!.width, height: canvas!.height };
+}
+
+/** Exact rational timebase; legacy projects derive it from the numeric fps. */
+export function selectTimebase(p: Project): { num: number; den: number } {
+  const seq = getRootSequence(p);
+  const tb = seq?.timebase;
+  if (tb && Number.isInteger(tb.num) && Number.isInteger(tb.den) && tb.num > 0 && tb.den > 0) {
+    return { num: tb.num, den: tb.den };
+  }
+  const fps = seq?.fps ?? 30;
+  if (!Number.isFinite(fps) || fps <= 0) return { num: 30, den: 1 };
+  const rounded = Math.round(fps * 1000);
+  return { num: rounded, den: 1000 };
+}
+
+/** Pixel aspect ratio; square pixels when a legacy project has no value. */
+export function selectPixelAspect(p: Project): { num: number; den: number } {
+  const par = getRootSequence(p)?.pixelAspect;
+  if (par && Number.isInteger(par.num) && Number.isInteger(par.den) && par.num > 0 && par.den > 0) {
+    return { num: par.num, den: par.den };
+  }
+  return { num: 1, den: 1 };
 }
 
 // ─── UI state ─────────────────────────────────────────────────────────────────
