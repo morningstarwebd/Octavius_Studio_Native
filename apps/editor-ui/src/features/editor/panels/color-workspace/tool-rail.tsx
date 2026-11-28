@@ -2,7 +2,7 @@
 
 import React from "react";
 import {
-  Sparkles,
+  AutoColorIcon,
   Image as ImageIcon,
   Box,
   Disc,
@@ -13,7 +13,7 @@ import {
   Crop,
   GitBranch,
   Settings,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 
 export type ColorToolId =
@@ -67,7 +67,7 @@ export function ToolRail({ active, onChange }: ToolRailProps) {
             "w-6.5 h-6.5 rounded-[4px] flex items-center justify-center transition-all bg-[#9333ea] text-white shadow-md shadow-purple-900/50 ring-1 ring-purple-400/40 hover:bg-[#a855f7]"
           )}
         >
-          <Sparkles className="w-3.5 h-3.5" />
+          <AutoColorIcon className="w-3.5 h-3.5" />
         </button>
 
         <div className="w-5 h-[1px] bg-[#1e202a]" />

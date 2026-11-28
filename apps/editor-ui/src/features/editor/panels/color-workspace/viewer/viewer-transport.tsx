@@ -12,7 +12,7 @@ import {
   RotateCcw,
   SkipBack,
   SkipForward,
-} from "lucide-react";
+} from "@/components/shared/premium-lucide";
 import { cn } from "@/lib/utils";
 
 interface ViewerTransportProps {
