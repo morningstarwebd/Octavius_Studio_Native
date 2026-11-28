@@ -3,8 +3,9 @@
 
 use crate::config::*;
 use crate::embed::{cosine, embed_corpus};
-use crate::ranking::{Ranked, PRONOUNS, STOP_WORDS};
+use crate::ranking::Ranked;
 use crate::types::round4;
+use crate::word_lists::{PRONOUNS, STOP_WORDS};
 
 fn word_set(text: &str) -> std::collections::HashSet<String> {
     text.to_lowercase().split_whitespace().map(str::to_string).collect()
