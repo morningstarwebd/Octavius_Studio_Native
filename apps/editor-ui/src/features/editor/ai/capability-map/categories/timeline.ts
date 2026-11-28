@@ -448,8 +448,8 @@ export const TIMELINE_CAPABILITIES: Capability[] = [
 		category: "clip",
 		label: "Transcribe",
 		description:
-			"Auto-generate captions via the caption backend (hosted or local).",
-		engineApi: "transcribe service",
+			"Auto-generate captions with the built-in offline native engine.",
+		engineApi: "native captions",
 		resolver: "upload",
 		destructive: false,
 		approval: true,
@@ -458,7 +458,7 @@ export const TIMELINE_CAPABILITIES: Capability[] = [
 		verify: true,
 		undo: true,
 		status: "implemented",
-		note: "Requires a running caption backend (CAPTION_BACKEND_URL or local spawn); friendly error when unreachable.",
+		note: "Requires a verified local Whisper GGUF installed through the in-editor model setup; no Python service or hosted backend.",
 	},
 {
 		id: "add_track",
