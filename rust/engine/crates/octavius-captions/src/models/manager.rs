@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 
 use crate::config::PipelineConfig;
 use crate::error::{CaptionError, ErrorCode};
-use crate::models::manifest::{entry, roles, ModelEntry, ModelRole, ProfileEntry};
+use crate::models::manifest::{entry, roles, try_entry, ModelEntry, ModelRole, ProfileEntry};
 use crate::types::Profile;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,7 +203,7 @@ pub fn import_local(
     expected_sha256: Option<&str>,
     data_dir: &Path,
 ) -> Result<InstalledModels, CaptionError> {
-    let model = entry(profile, role);
+    let model = try_entry(profile, role)?;
     let expected = expected_sha256.unwrap_or(&model.sha256);
     if !source.is_file() {
         return Err(CaptionError::new(ErrorCode::IoError, "import", "source file not found"));
