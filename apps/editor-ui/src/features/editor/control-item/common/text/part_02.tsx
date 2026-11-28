@@ -5,7 +5,7 @@ import {
   PopoverContent,
   PopoverTrigger
 } from "@/components/ui/popover";
-import { ChevronDown, Search, Strikethrough, Underline, X } from "lucide-react";
+import { ChevronDown, Search, Strikethrough, Underline, X } from "@/components/shared/premium-lucide";
 import { useEffect, useState } from "react";
 import { updateDetails, updateTransform } from "../../../engine/commands";
 import { dispatchEditorCommand } from "../../../bridge/dispatch-facade";
