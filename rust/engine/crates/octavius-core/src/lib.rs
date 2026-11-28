@@ -26,6 +26,7 @@ pub mod reducer;
 pub mod ripple_delete;
 pub mod scopes;
 pub mod selectors;
+pub mod settings_validation;
 pub mod silence_types;
 pub mod text;
 pub mod time;
