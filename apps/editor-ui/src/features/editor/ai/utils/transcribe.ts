@@ -13,6 +13,7 @@ import {
 import {
 	addClip,
 	addTrack,
+	deleteClips,
 	setSelection,
 } from "@/features/editor/engine/commands";
 import type { EditorCommand } from "@/features/editor/engine/engine-core";
@@ -21,6 +22,7 @@ import { selectTracksByGroup } from "@/features/editor/engine/selectors";
 import { generateCaptions } from "@/features/editor/utils/captions";
 import { loadFonts } from "@/features/editor/utils/fonts";
 import { safeError } from "../security/credentials";
+import { CAPTION_COPY, friendlyCaptionError } from "@/features/editor/captions/caption-copy";
 
 export interface TranscribeOptions {
 	wordsPerLine?: number;
@@ -60,21 +62,21 @@ export async function runTranscription(
 		if (!probe) {
 			return {
 				ok: false,
-				error: "Offline transcription needs the Octavius desktop app. The browser build cannot run whisper.cpp.",
+				error: CAPTION_COPY.offline,
 			};
 		}
 		const ready = probe.profiles.find((p) => isProfileInstalled(p));
 		if (!ready) {
 			return {
 				ok: false,
-				error: "No verified whisper model is installed. Use the model setup from the caption button first.",
+				error: CAPTION_COPY.needModel,
 			};
 		}
 		const sourcePath = (file as any).nativePath || (file as any).path;
 		if (!sourcePath) {
 			return {
 				ok: false,
-				error: "This media has no stored native path. Re-import it in the desktop app, then try again.",
+				error: CAPTION_COPY.noNativePath,
 			};
 		}
 
@@ -82,7 +84,7 @@ export async function runTranscription(
 			sourcePath, language, intensity, profile: ready.id, wordsPerLine,
 		});
 		if (!result) {
-			return { ok: false, error: "Native caption engine is unavailable." };
+			return { ok: false, error: CAPTION_COPY.offline };
 		}
 		const allWords = result.layers.flatMap((layer) => layer.words.map((w) => ({
 			word: w.text,
@@ -93,7 +95,7 @@ export async function runTranscription(
 			is_power: w.bold,
 		})));
 		if (!allWords.length) {
-			return { ok: false, error: "No words transcribed from the media file." };
+			return { ok: false, error: CAPTION_COPY.failure };
 		}
 		const via: TranscribeResult["via"] = "native-whisper";
 
@@ -136,6 +138,15 @@ export async function runTranscription(
 			const subtitleTracks = selectTracksByGroup("subtitle")(state);
 			let track = subtitleTracks[0];
 			const createCmds: EditorCommand[] = [];
+			const newFrom = Math.min(...captions.map((c) => c.display.from));
+			const newTo = Math.max(...captions.map((c) => c.display.to));
+			const staleIds = Object.values(state.clips)
+				.filter((c: any) => c?.type === "caption"
+					&& c.metadata?.generatedCaptionFor
+					&& c.display?.to > newFrom
+					&& c.display?.from < newTo)
+				.map((c: any) => c.id as string);
+			if (staleIds.length > 0) createCmds.push(deleteClips(staleIds));
 			if (!track) {
 				track = createTrack("caption", { name: "S1", order: 0 });
 				createCmds.push(addTrack(track));
@@ -185,6 +196,7 @@ export async function runTranscription(
 					metadata: {
 						...captionItem.metadata,
 						words: captionItem.details.words,
+						generatedCaptionFor: { sourceName: file.name },
 					},
 				};
 				createCmds.push(addClip(clip, track.id));
@@ -204,13 +216,13 @@ export async function runTranscription(
 			wordCount: allWords.length,
 			captionCount,
 			via,
-			note: "Transcribed locally with whisper.cpp; no network call was made.",
+			note: "Captions were prepared on your device. Nothing was uploaded.",
 		};
 	} catch (err) {
 		safeError("transcription", err);
 		return {
 			ok: false,
-			error: err instanceof Error ? err.message : String(err),
+			error: friendlyCaptionError(err),
 		};
 	}
 }
