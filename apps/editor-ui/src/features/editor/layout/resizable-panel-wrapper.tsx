@@ -2,6 +2,7 @@ import React, { type ReactNode, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { useFullscreen, FLOATING_PANEL_IDS, getPanelExpansionLayer } from "./editor-context";
+import { MENU_TOP_LAYER_ID, setMenuPortalContainer } from "./menu-portal";
 import { usePanelFullscreenAnimation } from "./use-panel-fullscreen-animation";
 import { computeExpandedRect } from "../panels/panel-expand-animation";
 
@@ -37,6 +38,9 @@ export function ResizablePanelWrapper({
 	} = usePanelFullscreenAnimation(id);
 
 	const monitorLayerRef = useRef<HTMLDivElement>(null);
+	const menuLayerRef = useRef<HTMLDivElement>(null);
+	const monitorMenuOwner = useRef(Symbol("monitor-menu-portal"));
+	const floatingMenuOwner = useRef(Symbol("floating-menu-portal"));
 	const isMonitorExpanded = isMonitor && isFullscreen;
 	useLayoutEffect(() => {
 		const layer = monitorLayerRef.current;
@@ -47,9 +51,31 @@ export function ResizablePanelWrapper({
 		};
 	}, [isMonitorExpanded]);
 
+	// Menus opened by controls inside an expanded monitor must be in the same
+	// top layer as the monitor; otherwise their body portal paints behind it.
+	useLayoutEffect(() => {
+		if (!isMonitorExpanded) return;
+		const layer = menuLayerRef.current;
+		if (!layer?.showPopover) return;
+		layer.showPopover();
+		setMenuPortalContainer(layer, monitorMenuOwner.current, 1);
+		return () => {
+			setMenuPortalContainer(null, monitorMenuOwner.current, 1);
+			if (layer.matches(":popover-open")) layer.hidePopover();
+		};
+	}, [isMonitorExpanded]);
+
+	// Non-monitor floating panels live in a body-level layer; portal their
+	// menus into that same layer so z-50 content is not trapped below z-9999.
+	const isFloatingActive = isFloating && phase !== "idle";
+	useLayoutEffect(() => {
+		if (!isFloatingActive || isMonitorExpanded) return;
+		setMenuPortalContainer(getPanelExpansionLayer(), floatingMenuOwner.current, 0);
+		return () => setMenuPortalContainer(null, floatingMenuOwner.current, 0);
+	}, [isFloatingActive, isMonitorExpanded]);
+
 	if (isAnyFullscreen && !isFullscreen && !FLOATING_PANEL_IDS.has(fullscreenPanel!)) return null;
 
-	const isFloatingActive = isFloating && phase !== "idle";
 	const floatingInline: React.CSSProperties | undefined = (() => {
 		if (!isFloating) return undefined;
 		if (phase === "expanding") {
@@ -148,18 +174,28 @@ export function ResizablePanelWrapper({
 		// Top-layer placement keeps the same canvas/video mounted. The monitor
 		// also resizes once, without running backdrop filters over moving video.
 		return (
-			<div
-				ref={monitorLayerRef}
-				popover={isMonitorExpanded ? "manual" : undefined}
-				className={isMonitorExpanded
-					? "fixed inset-0 z-[9998] m-0 grid h-full max-h-none w-full max-w-none place-items-center overflow-hidden border-0 bg-transparent px-7 pb-12 pt-[60px]"
-					: "h-full min-h-0"}
-			>
+			<>
+				<div
+					ref={monitorLayerRef}
+					popover={isMonitorExpanded ? "manual" : undefined}
+					className={isMonitorExpanded
+						? "fixed inset-0 z-[9998] m-0 grid h-full max-h-none w-full max-w-none place-items-center overflow-hidden border-0 bg-transparent px-7 pb-12 pt-[60px]"
+						: "h-full min-h-0"}
+				>
+					{isMonitorExpanded && (
+						<div aria-hidden="true" className="absolute inset-0 bg-black/40" onClick={() => setFullscreenPanel(null)} />
+					)}
+					{shell}
+				</div>
 				{isMonitorExpanded && (
-					<div aria-hidden="true" className="absolute inset-0 bg-black/40" onClick={() => setFullscreenPanel(null)} />
+					<div
+						ref={menuLayerRef}
+						id={MENU_TOP_LAYER_ID}
+						popover="manual"
+						className="fixed left-0 top-0 z-[10060] m-0 h-0 w-0 overflow-visible border-0 bg-transparent"
+					/>
 				)}
-				{shell}
-			</div>
+			</>
 		);
 	}
 
