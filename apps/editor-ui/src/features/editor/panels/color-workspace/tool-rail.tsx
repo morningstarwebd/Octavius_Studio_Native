@@ -64,7 +64,7 @@ export function ToolRail({ active, onChange }: ToolRailProps) {
           onClick={() => onChange("primary")}
           title="Auto Color / Primary Grade (Ctrl+Shift+A)"
           className={cn(
-            "w-6.5 h-6.5 rounded-[4px] flex items-center justify-center transition-all bg-[#9333ea] text-white shadow-md shadow-purple-900/50 ring-1 ring-purple-400/40 hover:bg-[#a855f7]"
+            "w-6.5 h-6.5 rounded-[4px] flex items-center justify-center transition-colors bg-[#9333ea] text-white shadow-md shadow-purple-900/50 ring-1 ring-purple-400/40 hover:bg-[#a855f7]"
           )}
         >
           <AutoColorIcon className="w-3.5 h-3.5" />
@@ -82,7 +82,7 @@ export function ToolRail({ active, onChange }: ToolRailProps) {
                 onClick={() => onChange(id)}
                 title={label}
                 className={cn(
-                  "w-6.5 h-6.5 rounded-[4px] flex items-center justify-center transition-all",
+                  "w-6.5 h-6.5 rounded-[4px] flex items-center justify-center transition-colors",
                   isActive
                     ? "bg-[#9333ea] text-white shadow-md shadow-purple-900/50 ring-1 ring-purple-400/40"
                     : "text-zinc-400 hover:text-zinc-200 hover:bg-[#181a24]"
