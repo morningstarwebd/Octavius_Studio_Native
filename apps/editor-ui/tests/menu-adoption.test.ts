@@ -284,7 +284,7 @@ test("production call paths are wired, not just unit-tested", () => {
 
   const wrapper = read("layout/resizable-panel-wrapper.tsx");
   assert.match(wrapper, /onContextMenu=/);
-  assert.match(wrapper, /<SimpleMenu/);
+  assert.match(wrapper, /Child context menus still handle their own/);
 
   const shortcuts = read("layout/keyboard-shortcuts-dialog.tsx");
   assert.match(shortcuts, /Export…/);
