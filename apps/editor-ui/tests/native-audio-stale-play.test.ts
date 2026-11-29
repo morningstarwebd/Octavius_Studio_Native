@@ -84,3 +84,51 @@ test("an uninterrupted play still reaches the sink after the load", async () => 
 		restore();
 	}
 });
+
+
+test("stop pauses before rewinding, with no unordered race", async () => {
+	const calls: string[] = [];
+	const restore = installFakeAudioShell((command) => {
+		calls.push(command);
+		return Promise.resolve(null);
+	});
+	const teardown = installNativeAudioDriver();
+	try {
+		await driveNativeAudio({ type: "stop" });
+		const pauseAt = calls.indexOf("octavius_audio_session_pause");
+		const seekAt = calls.indexOf("octavius_audio_session_seek");
+		assert.ok(pauseAt >= 0 && seekAt > pauseAt,
+			`stop must pause then rewind, got ${JSON.stringify(calls)}`);
+	} finally {
+		teardown();
+		restore();
+	}
+});
+
+
+test("a play landing during stop cancels the deferred rewind", async () => {
+	const calls: string[] = [];
+	let releasePause!: () => void;
+	const pauseGate = new Promise<unknown>((resolve) => {
+		releasePause = () => resolve(null);
+	});
+	const restore = installFakeAudioShell((command) => {
+		calls.push(command);
+		if (command === "octavius_audio_session_pause") return pauseGate;
+		return Promise.resolve(null);
+	});
+	const teardown = installNativeAudioDriver();
+	try {
+		const stopPromise = driveNativeAudio({ type: "stop" });
+		const played = await driveNativeAudio({ type: "play" });
+		assert.equal(played, true, "the newer play must still be accepted");
+		releasePause();
+		await stopPromise;
+		assert.ok(calls.includes("octavius_audio_session_play"));
+		assert.equal(calls.indexOf("octavius_audio_session_seek"), -1,
+			"a stale stop must not rewind the cursor a newer play just armed");
+	} finally {
+		teardown();
+		restore();
+	}
+});
