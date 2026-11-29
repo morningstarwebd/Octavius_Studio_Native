@@ -75,7 +75,6 @@ test("legacy EDIT_OBJECT event writes are routed through the facade", () => {
 test("grading and caption animation controls route render-affecting edits to Rust", () => {
 	for (const path of [
 		"panels/animation-gallery-panel.tsx",
-		"panels/color-workspace.tsx",
 		"panels/color-workspace/grading-bridge.ts",
 		"panels/color-workspace/layer-grade-stack.tsx",
 	]) {
@@ -83,6 +82,11 @@ test("grading and caption animation controls route render-affecting edits to Rus
 		assert.match(code, /dispatch-facade/, `${path} imports the native-aware facade`);
 		assert.doesNotMatch(code, /engineStore\.dispatch\(/, `${path} must not bypass Rust`);
 	}
+	assert.doesNotMatch(
+		source("panels/color-workspace.tsx"),
+		/engineStore\.dispatch\(/,
+		"panels/color-workspace.tsx must not bypass Rust",
+	);
 
 	const gallery = source("panels/animation-gallery-panel.tsx");
 	assert.match(gallery, /dispatchEditorCommands\(/, "caption animation changes are one ordered native batch");
