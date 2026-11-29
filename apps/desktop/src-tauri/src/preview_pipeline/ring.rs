@@ -235,11 +235,35 @@ struct RingInner {
 ///
 /// `publish` → `READY` → `take_latest*` → `CONSUMED` → `release` → `FREE`
 pub struct PreviewRing {
-    inner: Mutex<RingInner>,
+    inner: Arc<Mutex<RingInner>>,
     cvar: Condvar,
     capacity: usize,
     published: AtomicU64,
-    dropped: AtomicU64,
+    dropped: Arc<AtomicU64>,
+    accounting: Arc<ner_protocol::resource_pressure::SubsystemAccounting>,
+    _reclaimer: ner_protocol::resource_pressure::ReclaimerGuard,
+}
+
+fn frame_retained_bytes(frame: &RenderedFrame) -> u64 {
+    let rgba = frame.rgba.len() as u64;
+    let png = frame.encoded_png.as_ref().map_or(0, |p| p.len() as u64);
+    let tex = frame.texture.as_ref().map_or(0, |t| {
+        let s = t.size();
+        (s.width as u64).saturating_mul(s.height as u64).saturating_mul(4)
+    });
+    let before_tex = frame.before_texture.as_ref().map_or(0, |t| {
+        let s = t.size();
+        (s.width as u64).saturating_mul(s.height as u64).saturating_mul(4)
+    });
+    rgba.saturating_add(png).saturating_add(tex).saturating_add(before_tex)
+}
+
+fn ring_retained_bytes(slots: &[PreviewSlot]) -> u64 {
+    slots
+        .iter()
+        .filter_map(|s| s.frame.as_ref())
+        .map(frame_retained_bytes)
+        .sum()
 }
 
 impl PreviewRing {
@@ -249,23 +273,63 @@ impl PreviewRing {
 
     pub fn with_capacity(capacity: usize) -> Self {
         let capacity = capacity.clamp(1, MAX_PREVIEW_RING_CAPACITY);
+        let inner = Arc::new(Mutex::new(RingInner {
+            slots: (0..capacity)
+                .map(|_| PreviewSlot {
+                    state: PreviewSlotState::Free,
+                    frame: None,
+                    descriptor: None,
+                })
+                .collect(),
+            ready: VecDeque::with_capacity(capacity),
+            newest_generation: 0,
+            newest_revision: 0,
+        }));
+        let dropped = Arc::new(AtomicU64::new(0));
+        let accounting = Arc::new(ner_protocol::resource_pressure::SubsystemAccounting::new(
+            ner_protocol::resource_pressure::SubsystemMemory::PreviewRing,
+        ));
+        let inner_weak = Arc::downgrade(&inner);
+        let dropped_weak = Arc::downgrade(&dropped);
+        let acct_weak = Arc::downgrade(&accounting);
+        let reclaimer = ner_protocol::resource_pressure::register_reclaimer_guard(
+            "preview_ring",
+            move |tier| {
+                if tier == ner_protocol::resource_pressure::ResourcePressureTier::Normal {
+                    return 0;
+                }
+                let (Some(inner_arc), Some(acct_arc)) = (inner_weak.upgrade(), acct_weak.upgrade())
+                else {
+                    return 0;
+                };
+                let mut inner = inner_arc.lock();
+                let mut freed = 0u64;
+                // Keep at least the newest ready frame so active preview is never invalidated.
+                while inner.ready.len() > 1 {
+                    let Some(obsolete) = inner.ready.pop_front() else {
+                        break;
+                    };
+                    if let Some(frame) = inner.slots[obsolete].frame.take() {
+                        freed = freed.saturating_add(frame_retained_bytes(&frame));
+                    }
+                    inner.slots[obsolete].state = PreviewSlotState::Free;
+                    inner.slots[obsolete].descriptor = None;
+                    if let Some(d) = dropped_weak.upgrade() {
+                        d.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+                acct_arc.set(ring_retained_bytes(&inner.slots));
+                freed
+            },
+        );
         Self {
-            inner: Mutex::new(RingInner {
-                slots: (0..capacity)
-                    .map(|_| PreviewSlot {
-                        state: PreviewSlotState::Free,
-                        frame: None,
-                        descriptor: None,
-                    })
-                    .collect(),
-                ready: VecDeque::with_capacity(capacity),
-                newest_generation: 0,
-                newest_revision: 0,
-            }),
+            inner,
             cvar: Condvar::new(),
             capacity,
             published: AtomicU64::new(0),
-            dropped: AtomicU64::new(0),
+            dropped,
+            accounting,
+            _reclaimer: reclaimer,
         }
     }
 
@@ -362,6 +426,12 @@ impl PreviewRing {
             }
         }
 
+        let incoming_bytes = frame_retained_bytes(&frame);
+        let _ = ner_protocol::resource_pressure::request_memory_admission(
+            "preview_ring_publish",
+            incoming_bytes,
+            ner_protocol::resource_pressure::AdmissionPriority::Essential,
+        );
         let descriptor = {
             let mut inner = self.inner.lock();
             // Final publication gate: generation AND request identity are
@@ -443,6 +513,7 @@ impl PreviewRing {
             inner.slots[slot].frame = Some(frame);
             inner.slots[slot].descriptor = Some(descriptor);
             inner.ready.push_back(slot);
+            self.accounting.set(ring_retained_bytes(&inner.slots));
             tracing::debug!(
                 target: "native_preview",
                 published_frame = descriptor.frame_index,
@@ -494,6 +565,7 @@ impl PreviewRing {
             .descriptor
             .take()
             .expect("ready slot holds a descriptor");
+        self.accounting.set(ring_retained_bytes(&inner.slots));
         Some((frame, descriptor, skipped))
     }
 
@@ -522,6 +594,7 @@ impl PreviewRing {
             .descriptor
             .take()
             .expect("ready slot holds a descriptor");
+        self.accounting.set(ring_retained_bytes(&inner.slots));
         (frame, descriptor, skipped)
     }
 
