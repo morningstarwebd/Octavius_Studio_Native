@@ -31,6 +31,7 @@ pub struct PresentationStateCounters {
     pub asset_invalidated: u64,
     pub first_frame_accepted: u64,
     pub failed_with_retained_pixels: u64,
+    pub buffering_transitions: u64,
 }
 
 pub struct MonitorState {
@@ -56,6 +57,51 @@ impl MonitorState {
         let mut s = self.state.lock();
         if matches!(*s, MonitorPresentation::NeverReceived) {
             *s = MonitorPresentation::FirstFramePending { request_id };
+            self.counters.lock().buffering_transitions += 1;
+        }
+    }
+
+    /// True ONLY while waiting for initial pixels (`NeverReceived` or
+    /// `FirstFramePending`). Never treats `Failed` as awaiting pixels.
+    pub fn is_awaiting_pixels(&self) -> bool {
+        matches!(
+            *self.state.lock(),
+            MonitorPresentation::NeverReceived | MonitorPresentation::FirstFramePending { .. }
+        )
+    }
+
+    /// Distinguish `never-received`, `first-frame-pending`, `displaying`,
+    /// `displaying-stale`, `buffering` (`Obsolete`), and `failed`.
+    pub fn presentation_label(&self) -> &'static str {
+        match &*self.state.lock() {
+            MonitorPresentation::NeverReceived => "never-received",
+            MonitorPresentation::FirstFramePending { .. } => "first-frame-pending",
+            MonitorPresentation::Displaying { image } if image.valid_for_current_request => {
+                "displaying"
+            }
+            MonitorPresentation::Displaying { .. } => "displaying-stale",
+            MonitorPresentation::Obsolete { .. } => "buffering",
+            MonitorPresentation::Failed { .. } => "failed",
+        }
+    }
+
+    /// Temporary underrun/buffering: transition `NeverReceived` to
+    /// `FirstFramePending`, or mark an active `Displaying` frame stale while
+    /// preserving its pixels. Never clears a `Failed` state.
+    pub fn on_buffering(&self, request_id: u64) {
+        let mut s = self.state.lock();
+        let mut counters = self.counters.lock();
+        match &mut *s {
+            MonitorPresentation::NeverReceived => {
+                *s = MonitorPresentation::FirstFramePending { request_id };
+                counters.buffering_transitions += 1;
+            }
+            MonitorPresentation::Displaying { image } if image.valid_for_current_request => {
+                image.valid_for_current_request = false;
+                counters.request_invalidated += 1;
+                counters.buffering_transitions += 1;
+            }
+            _ => {}
         }
     }
 
@@ -141,5 +187,94 @@ impl MonitorState {
 
     pub fn counters(&self) -> PresentationStateCounters {
         *self.counters.lock()
+    }
+}
+
+#[cfg(test)]
+mod phase3_state_tests {
+    use super::*;
+
+    #[test]
+    fn failed_state_is_never_reported_as_awaiting_pixels() {
+        let ms = MonitorState::default();
+        assert!(ms.is_awaiting_pixels());
+        assert_eq!(ms.presentation_label(), "never-received");
+
+        ms.on_buffering(42);
+        assert!(ms.is_awaiting_pixels());
+        assert_eq!(ms.presentation_label(), "first-frame-pending");
+        assert_eq!(ms.counters().buffering_transitions, 1);
+
+        ms.on_failure("decode failed".into());
+        assert!(!ms.is_awaiting_pixels());
+        assert_eq!(ms.presentation_label(), "failed");
+    }
+
+    #[test]
+    fn full_presentation_lifecycle_covers_pending_starvation_hold_seek_black_failure_and_upload() {
+        use super::super::identity::{
+            CompositionIdentity, CompositionStructureEntry, EvaluatedFramePosition,
+        };
+        use super::super::sidecar::{AckOutcome, PresentationSidecar};
+
+        let ms = MonitorState::default();
+        let entry_a = CompositionStructureEntry {
+            clip_id: "clip-a".into(),
+            provider_key: "clip-a.mp4".into(),
+            trim_from_us: 0,
+            trim_to_us: 10_000_000,
+            source_mapping_id: "map-a".into(),
+        };
+        let entry_b = CompositionStructureEntry {
+            clip_id: "clip-b".into(),
+            provider_key: "clip-b.mp4".into(),
+            trim_from_us: 0,
+            trim_to_us: 10_000_000,
+            source_mapping_id: "map-b".into(),
+        };
+        let comp_a = CompositionIdentity {
+            kind: 1,
+            context_id: 1,
+            generation: 1,
+            revision: 1,
+            frame_index: 0,
+            timestamp_us: 0,
+            sequence: 10,
+            structure: vec![entry_a],
+            frame_position: EvaluatedFramePosition::default(),
+        };
+
+        // 1. First frame pending
+        ms.on_buffering(1);
+        assert_eq!(ms.presentation_label(), "first-frame-pending");
+        assert!(ms.is_awaiting_pixels());
+
+        // 2. Genuine black footage accepted -> Displaying (never treated as buffering)
+        ms.on_frame_accepted(comp_a.clone(), true);
+        assert_eq!(ms.presentation_label(), "displaying");
+        assert!(!ms.is_awaiting_pixels());
+
+        // 3. Temporary decoder starvation -> retains last good frame as displaying-stale
+        ms.on_buffering(2);
+        assert_eq!(ms.presentation_label(), "displaying-stale");
+        assert!(matches!(
+            ms.snapshot(),
+            MonitorPresentation::Displaying { ref image } if image.valid_for_current_asset && !image.valid_for_current_request
+        ));
+
+        // 4. Seeking / asset change -> Obsolete (buffering) while retaining pixels
+        ms.on_expected_structure(&[entry_b]);
+        assert_eq!(ms.presentation_label(), "buffering");
+        assert!(matches!(ms.snapshot(), MonitorPresentation::Obsolete { .. }));
+
+        // 5. Permanent decoder failure -> Failed (not awaiting pixels)
+        ms.on_failure("ffmpeg exited".into());
+        assert_eq!(ms.presentation_label(), "failed");
+        assert!(!ms.is_awaiting_pixels());
+
+        // 6. GPU upload acknowledgement via PresentationSidecar
+        let sidecar = PresentationSidecar::default();
+        sidecar.register(1, 10, comp_a);
+        assert_eq!(sidecar.acknowledge(1, 10), AckOutcome::Removed);
     }
 }
