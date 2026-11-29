@@ -221,6 +221,7 @@ export default function SourceGuides(props: SourceGuidesProps): JSX.Element {
 	return (
 		<div
 			ref={containerRef}
+			data-no-media-drag
 			className={`pointer-events-none absolute inset-0 z-10${className ? ` ${className}` : ""}`}
 			onPointerMove={handlePointerMove}
 			onPointerUp={(event) => finishDrag(event, true)}
