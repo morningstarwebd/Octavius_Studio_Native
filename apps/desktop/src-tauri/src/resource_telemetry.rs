@@ -53,6 +53,12 @@ pub struct GpuResource {
 pub struct MemoryResource {
     pub total_physical_bytes: u64,
     pub available_physical_bytes: u64,
+    /// Windows commit limit (`MEMORYSTATUSEX.ullTotalPageFile`). This is NOT
+    /// physical RAM: a process can fail a small allocation while physical RAM
+    /// is free if the system commit limit is exhausted.
+    pub system_commit_limit_bytes: u64,
+    /// Commit charge still available (`ullAvailPageFile`).
+    pub system_commit_available_bytes: u64,
     pub process_working_set_bytes: u64,
     pub process_peak_working_set_bytes: u64,
     pub process_private_bytes: u64,
@@ -165,6 +171,65 @@ pub fn capture_once() {
     st.samples.push_back(sample);
 }
 
+/// Env flag that enables the narrow allocation-boundary probe. Off by default
+/// so the hot preview path pays nothing during normal use.
+pub const ALLOC_DIAG_ENV: &str = "OCTAVIUS_ALLOC_DIAG";
+
+fn alloc_diag_enabled() -> bool {
+    std::env::var_os(ALLOC_DIAG_ENV)
+        .map(|v| !v.is_empty() && v != "0")
+        .unwrap_or(false)
+}
+
+/// Capture one fresh sample WITHOUT pushing into the bounded ring, so a crash
+/// cannot lose the last good measurement to ring overwrite.
+pub fn capture_fresh() -> ResourceSample {
+    #[cfg(windows)]
+    {
+        platform::capture()
+    }
+    #[cfg(not(windows))]
+    {
+        ResourceSample::default()
+    }
+}
+
+/// Log one structured memory line at a named initialization boundary.
+///
+/// Rust's allocator failure prints only the requested size and aborts, so the
+/// allocation site cannot be recovered after the fact. With the probe enabled
+/// before a reproduction, these lines record private commit, system commit
+/// headroom, decoder child memory and tracked subsystem totals on both sides
+/// of each candidate stage. That is the evidence needed to identify the actual
+/// failing allocation without replacing the allocator or guessing at a fix.
+pub fn log_memory_boundary(stage: &'static str) {
+    if !alloc_diag_enabled() {
+        return;
+    }
+    let sample = capture_fresh();
+    let tracked = ner_protocol::resource_pressure::aggregate_memory_snapshot();
+    let child_count = sample.children.len();
+    let child_ws: u64 = sample.children.iter().map(|c| c.working_set_bytes).sum();
+    tracing::warn!(
+        target: "native_preview",
+        subsystem = "alloc_boundary",
+        stage,
+        working_set_bytes = sample.memory.process_working_set_bytes,
+        private_bytes = sample.memory.process_private_bytes,
+        commit_limit_bytes = sample.memory.system_commit_limit_bytes,
+        commit_available_bytes = sample.memory.system_commit_available_bytes,
+        available_physical_bytes = sample.memory.available_physical_bytes,
+        tracked_total_bytes = tracked.total_bytes,
+        decoder_memo_bytes = tracked.decoder_memo_bytes,
+        audio_session_bytes = tracked.audio_session_bytes,
+        gpu_pool_bytes = tracked.gpu_texture_pool_bytes,
+        readback_ring_bytes = tracked.readback_ring_bytes,
+        children = child_count,
+        children_working_set_bytes = child_ws,
+        "[ALLOC-DIAG] memory boundary"
+    );
+}
+
 pub fn snapshot() -> Vec<ResourceSample> {
     state()
         .lock()
@@ -253,6 +318,24 @@ mod platform;
 #[cfg(test)]
 mod tests {
     use super::{stats, MetricStats};
+
+    /// The allocation-boundary probe must report real Windows commit numbers,
+    /// not physical RAM: the 4 MiB allocation failure cannot be attributed
+    /// without distinguishing commit exhaustion from RAM exhaustion.
+    #[cfg(windows)]
+    #[test]
+    fn fresh_capture_reports_commit_limit_and_headroom() {
+        let sample = super::capture_fresh();
+        assert!(
+            sample.memory.system_commit_limit_bytes > 0,
+            "GlobalMemoryStatusEx commit limit was not read"
+        );
+        assert!(
+            sample.memory.system_commit_available_bytes
+                <= sample.memory.system_commit_limit_bytes,
+            "commit headroom cannot exceed the commit limit"
+        );
+    }
 
     #[test]
     fn stats_rejects_empty_and_nonfinite() {
