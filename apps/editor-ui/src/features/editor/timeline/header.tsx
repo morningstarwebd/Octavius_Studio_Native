@@ -18,12 +18,15 @@ import { loadFonts } from "../utils/fonts";
 import { createTrack, nanoid, type Clip, type EditorCommand } from "../engine/engine-core";
 import { addTrack, addClip, setSelection } from "../engine/commands";
 import { dispatchEditorCommands } from "../bridge/dispatch-facade";
+import { isNativeShell } from "../bridge/native-event-bridge";
 import { selectTracksByGroup } from "../engine/selectors";
 import { createPortal } from "react-dom";
 import AutoCaptionModal from "./auto-caption-modal";
 import { confirmEditor } from "../editor-notice";
 import type { AutoCaptionConfig } from "./auto-caption-modal";
 import ModelSetupDialog from "../captions/model-setup-dialog";
+import { buildCaptionClips } from "../captions/caption-timeline";
+import { CAPTION_COPY, friendlyCaptionError, friendlyCaptionStage } from "../captions/caption-copy";
 import {
 	cancelCaptionGeneration,
 	generateCaptionsNative,
@@ -32,6 +35,8 @@ import {
 	probeCaptions,
 	type CaptionProfileId,
 } from "../bridge/native-captions-client";
+import { usePanelSelection } from "../layout/editor-context";
+import { canHandleSurfaceShortcut } from "../hooks/surface-shortcut-guard";
 
 const IconPlayerPlayFilled = ({ size }: { size: number }) => (
   <svg
@@ -101,6 +106,10 @@ const IconPlayerPauseFilled = ({ size }: { size: number }) => (
 );
 
 const Header = () => {
+  // Transport shortcuts belong to exactly one surface at a time. With the
+  // Source Monitor selected, its local media clock owns Space/arrows/I/O;
+  // the Program header must not also drive the native transport.
+  const { selectedPanel } = usePanelSelection();
   const engineSelection = useEngineSelection();
   const engineDispatch = useEngineDispatch();
   const engineZoom = useEngineZoom();
@@ -130,6 +139,15 @@ const Header = () => {
   const [generationStatus, setGenerationStatus] = useState("");
   const [selectedMediaName, setSelectedMediaName] = useState<string>("");
   const [selectedMediaType, setSelectedMediaType] = useState<"video" | "audio">("video");
+  const [notice, setNotice] = useState("");
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingCaptionConfigRef = useRef<AutoCaptionConfig | null>(null);
+
+  const showNotice = useCallback((message: string) => {
+    setNotice(message);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setNotice(""), 4500);
+  }, []);
   
   const computedDuration = Math.round(naturalEndMs > 0 ? naturalEndMs : sequenceDuration);
 
@@ -158,7 +176,9 @@ const Header = () => {
     engineDispatch(cloneClip(clipId));
   };
 
-  const handleAutoCaption = async (config: AutoCaptionConfig) => {
+  const handleAutoCaption = async (config: AutoCaptionConfig, profileOverride?: CaptionProfileId) => {
+    // Any completed run consumes the pending request; a fresh gate re-arms it.
+    pendingCaptionConfigRef.current = null;
     const state = engineStore.getState();
     const selection = state.ui?.selection || [];
     const clips = state.clips;
@@ -184,7 +204,7 @@ const Header = () => {
     }
 
     if (!mediaClip) {
-      console.error("No video or audio clip found on timeline");
+      showNotice(CAPTION_COPY.noMedia);
       return;
     }
 
@@ -203,8 +223,7 @@ const Header = () => {
       upload?.nativePath || mediaClip.details?.nativePath || (upload?.file as any)?.path;
     const sourceName: string = upload?.fileName || clipName || "media";
     if (!sourcePath) {
-      setGenerationStatus("This media has no stored native path. Re-import it in the desktop app, then try again.");
-      setTimeout(() => setGenerationStatus(""), 5000);
+      showNotice(CAPTION_COPY.noNativePath);
       return;
     }
 
@@ -212,18 +231,20 @@ const Header = () => {
     // runtime install. If no verified profile is installed, open the chooser.
     const probe = await probeCaptions();
     if (!probe) {
-      setGenerationStatus("Offline captions need the Octavius desktop app. The browser build cannot run the native engine.");
-      setTimeout(() => setGenerationStatus(""), 5000);
+      showNotice(CAPTION_COPY.offline);
       return;
     }
     const readyProfile = probe.profiles.find((p) => isProfileInstalled(p));
     if (!readyProfile) {
+      // Remember the request so setup completion can resume it automatically.
+      pendingCaptionConfigRef.current = config;
       setShowModelSetup(true);
-      setGenerationStatus("Choose and download a caption model first.");
-      setTimeout(() => setGenerationStatus(""), 4000);
+      showNotice(CAPTION_COPY.needModel);
       return;
     }
-    const profile: CaptionProfileId = captionProfile ?? readyProfile.id;
+    // An explicit profile from a just-completed setup wins over the stale
+    // component state captured by the in-flight dialog closure.
+    const profile: CaptionProfileId = profileOverride ?? captionProfile ?? readyProfile.id;
     setCaptionProfile(profile);
 
     const intensityMap: Record<number, string> = { 1: "light", 2: "medium", 3: "aggressive" };
@@ -231,9 +252,9 @@ const Header = () => {
 
     setIsGenerating(true);
     setGenerationProgress(0);
-    setGenerationStatus("Transcribing with the offline engine...");
+    setGenerationStatus(CAPTION_COPY.transcribing);
     const unlistenProgress = listenCaptionProgress((ev) => {
-      setGenerationStatus(ev.stage);
+      setGenerationStatus(friendlyCaptionStage(ev.stage));
       setGenerationProgress(Math.max(0, Math.min(100, ev.percent)));
     });
 
@@ -246,24 +267,20 @@ const Header = () => {
         wordsPerLine: config.wordsPerSentence,
       });
       unlistenProgress?.();
-      if (!result) throw new Error("Native caption engine is unavailable.");
-      const allWords = result.layers.flatMap((layer) => layer.words.map((w) => ({
-        word: w.text,
-        start: w.startMs / 1000,
-        end: w.endMs / 1000,
-        is_keyword: false,
-        is_power: w.bold,
-      })));
-      if (allWords.length === 0) throw new Error("No words transcribed from the media file.");
+      if (!result) throw new Error(CAPTION_COPY.offline);
 
-      setGenerationStatus("Building caption clips...");
+      setGenerationStatus(CAPTION_COPY.building);
 
-      // 4. Split words into groups based on wordsPerSentence
-      const wordsPerLine = config.wordsPerSentence;
-      const captionGroups: any[][] = [];
-      for (let i = 0; i < allWords.length; i += wordsPerLine) {
-        captionGroups.push(allWords.slice(i, i + wordsPerLine));
-      }
+      // Layer boundaries and pauses are preserved; every emitted caption and
+      // word is clamped into a strictly increasing timeline range. The media
+      // clip's own timeline position is the origin, not zero.
+      const captions = buildCaptionClips({
+        layers: result.layers,
+        wordsPerLine: config.wordsPerSentence,
+        timelineOffsetMs: mediaClip.display?.from ?? 0,
+        makeId: nanoid,
+      });
+      if (captions.length === 0) throw new Error(CAPTION_COPY.failure);
 
       const fontInfo = {
         fontFamily: "Inter-Bold",
@@ -287,32 +304,30 @@ const Header = () => {
         blur: { amount: 2 },
       };
 
-      // Build captions directly from word groups
-      const captions = captionGroups.map((group, idx) => {
-        const text = group.map((w: any) => w.word).join(" ");
-        const startTime = group[0].start;
-        const endTime = group[group.length - 1].end;
-        const words = group.map((w: any) => ({
+      const captionItems = captions.map((cap) => {
+        // Word times are absolute timeline milliseconds, matching the
+        // renderer's expectations (the old path stored seconds by mistake).
+        const words = cap.words.map((w) => ({
           word: w.word,
-          start: w.start,
-          end: w.end,
-          is_keyword: w.is_keyword || false,
-          is_power: w.is_power || false,
+          start: w.startMs,
+          end: w.endMs,
+          is_keyword: w.isKeyword ?? w.isPower,
+          is_power: w.isPower,
+          alignment: w.alignment,
+          timingConfidence: w.timingConfidence,
         }));
-
         return {
-          id: nanoid(),
+          id: cap.id,
           name: "Caption",
-          display: { from: startTime * 1000, to: endTime * 1000 },
+          display: { from: cap.from, to: cap.to },
           details: {
-            text,
+            text: cap.text,
             fontSize: fontInfo.fontSize,
             fontFamily: fontInfo.fontFamily,
             fontUrl: fontInfo.fontUrl,
             textAlign: "center",
             words,
             color: "#FFFFFF",
-            // Power detection styling fields
             wordBehavior: defaultWordBehavior,
             effects: defaultEffects,
             colors: { highlight: defaultHighlightColor },
@@ -320,26 +335,47 @@ const Header = () => {
           metadata: {
             sourceUrl: sourceName,
             words,
+            generatedCaptionFor: { sourceName },
           },
         };
       });
 
-      // 5. Add to subtitle track
       const currentState = engineStore.getState();
       const subtitleTracks = selectTracksByGroup("subtitle")(currentState);
 
       let track = subtitleTracks[0];
       const createCmds: EditorCommand[] = [];
+
+      // Replace previously generated captions for THIS source occupying the
+      // span we are about to fill. Matching on time alone deleted captions
+      // generated from a different clip that legitimately shared the range.
+      // Manual captions (no marker) are never touched.
+      const newFrom = Math.min(...captionItems.map((c) => c.display.from));
+      const newTo = Math.max(...captionItems.map((c) => c.display.to));
+      const staleIds = Object.values(currentState.clips)
+        .filter((c: any) => c?.type === "caption"
+          && c.metadata?.generatedCaptionFor?.sourceName === sourceName
+          && c.display?.to > newFrom
+          && c.display?.from < newTo)
+        .map((c: any) => c.id as string);
+      if (staleIds.length > 0) createCmds.push(deleteClips(staleIds));
+
+      if (track?.locked) {
+        showNotice(CAPTION_COPY.lockedTrack);
+        setIsGenerating(false);
+        setGenerationStatus("");
+        return;
+      }
       if (!track) {
         track = createTrack("caption", { name: "S1", order: 0 });
         createCmds.push(addTrack(track));
       }
 
       const clipIds: string[] = [];
-      for (const captionItem of captions) {
+      for (const captionItem of captionItems) {
         const id = captionItem.id || nanoid();
-        const displayStart = typeof captionItem.display?.from === "number" ? captionItem.display.from : mediaClip.display.from;
-        const displayEnd = typeof captionItem.display?.to === "number" ? captionItem.display.to : displayStart + 2000;
+        const displayStart = captionItem.display.from;
+        const displayEnd = captionItem.display.to;
 
         const clip: Clip = {
           id,
@@ -377,9 +413,15 @@ const Header = () => {
       // reducer declines an ADD_CLIP whose lane does not exist yet, and a
       // direct engineStore write never reached Rust at all (native preview
       // rendered no captions while the timeline showed them).
-      void dispatchEditorCommands(createCmds);
+      const applied = await dispatchEditorCommands(createCmds);
+      if (applied !== true && isNativeShell()) {
+        showNotice(CAPTION_COPY.failure);
+        setIsGenerating(false);
+        setGenerationStatus("");
+        return;
+      }
       engineDispatch(setSelection(clipIds));
-      setGenerationStatus("Captions added successfully!");
+      setGenerationStatus(CAPTION_COPY.success);
       setGenerationProgress(100);
 
       setTimeout(() => {
@@ -389,8 +431,8 @@ const Header = () => {
       }, 1500);
 
     } catch (err: any) {
-      console.error("Auto Caption failed:", err);
-      setGenerationStatus(err.message || "Failed to generate captions");
+      console.error("Caption generation failed:", err);
+      setGenerationStatus(friendlyCaptionError(err));
       setTimeout(() => {
         setIsGenerating(false);
         setGenerationStatus("");
@@ -500,18 +542,16 @@ const handleFrameBack = () => {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
-        return;
-      }
-
-      const key = e.key;
+      const key = e.key.toLowerCase();
+      const repeatable = key === "arrowleft" || key === "arrowright";
+      if (!canHandleSurfaceShortcut(e, "program", selectedPanel, repeatable)) return;
 
       switch (key) {
-        case "ArrowLeft":
+        case "arrowleft":
           e.preventDefault();
           handleFrameBack();
           break;
-        case "ArrowRight":
+        case "arrowright":
           e.preventDefault();
           handleFrameForward();
           break;
@@ -524,12 +564,10 @@ const handleFrameBack = () => {
           }
           break;
         case "i":
-        case "I":
           e.preventDefault();
           handleMarkIn();
           break;
         case "o":
-        case "O":
           e.preventDefault();
           handleMarkOut();
           break;
@@ -538,7 +576,7 @@ const handleFrameBack = () => {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleFrameBack, handleFrameForward, handlePlay, handlePause, handleMarkIn, handleMarkOut, safeFps, isPlaying]);
+  }, [handleFrameBack, handleFrameForward, handlePlay, handlePause, handleMarkIn, handleMarkOut, safeFps, isPlaying, selectedPanel]);
 
   // Mark In/Out loop for the live Remotion path.
   // The cached <video> path handles this inside useCachedPlayheadAdvance.
@@ -761,10 +799,33 @@ return (
       {showModelSetup && (
         <ModelSetupDialog
           open={showModelSetup}
-          onClose={() => setShowModelSetup(false)}
-          onReady={(profile) => setCaptionProfile(profile)}
+          onClose={() => {
+            setShowModelSetup(false);
+            pendingCaptionConfigRef.current = null;
+          }}
+          onReady={(profile) => {
+            setCaptionProfile(profile);
+            const config = pendingCaptionConfigRef.current;
+            pendingCaptionConfigRef.current = null;
+            setShowModelSetup(false);
+            if (config) {
+              void handleAutoCaption(config, profile).catch((e) => {
+                showNotice(friendlyCaptionError(e));
+              });
+            }
+          }}
         />
       )}
+
+      {notice && !isGenerating &&
+        createPortal(
+          <div className="fixed bottom-6 left-1/2 z-[10070] -translate-x-1/2 rounded-lg border border-white/10 bg-[#18181F] px-4 py-2.5 text-[12px] text-white shadow-xl"
+            role="status" aria-live="polite">
+            {notice}
+          </div>,
+          document.body,
+        )
+      }
 
       {isGenerating &&
         createPortal(
@@ -797,7 +858,7 @@ return (
                 </div>
               </div>
               <button
-                onClick={() => void cancelCaptionGeneration()}
+                onClick={() => { void cancelCaptionGeneration().catch((e) => showNotice(friendlyCaptionError(e))); }}
                 className="w-full rounded-md px-3 py-2 text-[11px] text-muted-foreground hover:text-foreground border border-border/40 hover:bg-white/5 transition-colors"
               >
                 Cancel generation
