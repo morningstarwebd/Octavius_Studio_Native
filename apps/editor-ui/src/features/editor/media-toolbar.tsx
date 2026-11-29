@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
+import { useMenuPortalContainer } from "./layout/menu-portal";
 import { MEDIA_ACCEPT } from "@/features/editor/media/detect/accept";
 import { useUploadStore, addFileToTimeline, addVideoWithAudioExtraction, type UploadedFile, handleFileUpload } from "@/store/upload-store";
 import { useEngineSelector } from "./engine/engine-provider";
@@ -213,11 +214,41 @@ function VolumeSlider({
   );
 }
 
+/**
+ * Toolbar menus are portaled out of the horizontal scroll container. A plain
+ * `absolute` child is clipped to the toolbar height by `overflow-x-auto`, so
+ * the media lists were effectively unusable; the volume slider already used
+ * this pattern and the same fix is applied to all four menus here.
+ */
+function ToolbarDropdownPortal({
+  anchor,
+  className,
+  children,
+}: {
+  anchor: { x: number; y: number } | null;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const container = useMenuPortalContainer() ?? (typeof document !== "undefined" ? document.body : null);
+  if (!anchor || !container) return null;
+  return createPortal(
+    <div
+      className={cn("fixed z-[10010]", className)}
+      style={{ left: anchor.x, top: anchor.y, transform: "translateX(-50%)" }}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      {children}
+    </div>,
+    container
+  );
+}
+
 interface ToolButtonProps {
   icon: React.ReactNode;
   label: string;
-  onClick: (e: React.MouseEvent) => void;
-  onDoubleClick?: (e: React.MouseEvent) => void;
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  onDoubleClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   isActive?: boolean;
 }
 
@@ -243,6 +274,29 @@ function ToolButton({ icon, label, onClick, onDoubleClick, isActive }: ToolButto
 
 function MediaToolbar() {
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
+  const menuButtonRef = useRef<HTMLElement | null>(null);
+  const openMenu = useCallback((name: string, button: HTMLElement) => {
+    menuButtonRef.current = button;
+    const rect = button.getBoundingClientRect();
+    setMenuAnchor({ x: rect.left + rect.width / 2, y: rect.bottom + 4 });
+    setOpenDropdown((current) => (current === name ? null : name));
+  }, []);
+  useEffect(() => {
+    if (!openDropdown || openDropdown === "volume") return;
+    const updateAnchor = () => {
+      const button = menuButtonRef.current;
+      if (!button) return;
+      const rect = button.getBoundingClientRect();
+      setMenuAnchor({ x: rect.left + rect.width / 2, y: rect.bottom + 4 });
+    };
+    window.addEventListener("scroll", updateAnchor, true);
+    window.addEventListener("resize", updateAnchor);
+    return () => {
+      window.removeEventListener("scroll", updateAnchor, true);
+      window.removeEventListener("resize", updateAnchor);
+    };
+  }, [openDropdown]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { uploads } = useUploadStore();
   const [videoThumbnails, setVideoThumbnails] = useState<Record<string, string>>({});
@@ -527,11 +581,11 @@ function MediaToolbar() {
               <ToolButton
                 icon={<VideoIcon className="w-3.5 h-3.5" />}
                 label="Videos"
-                onClick={() => setOpenDropdown(openDropdown === "videos" ? null : "videos")}
+                onClick={(e) => openMenu("videos", e.currentTarget)}
                 isActive={openDropdown === "videos"}
               />
               {openDropdown === "videos" && (
-                <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 w-56 bg-card border rounded-md shadow-lg z-50 p-2" onClick={(e) => e.stopPropagation()}>
+                <ToolbarDropdownPortal anchor={menuAnchor} className="w-56 bg-card border rounded-md shadow-lg p-2">
                   <div className="flex justify-between items-center mb-2 pb-2 border-b">
                     <span className="text-sm font-medium">Videos</span>
                     <button onClick={() => setOpenDropdown(null)} className="p-1 hover:bg-muted rounded"><X className="w-4 h-4" /></button>
@@ -561,7 +615,7 @@ function MediaToolbar() {
                     <Upload className="w-4 h-4" />
                     Upload Video
                   </button>
-                </div>
+                </ToolbarDropdownPortal>
               )}
             </div>
             
@@ -575,11 +629,11 @@ function MediaToolbar() {
               <ToolButton
                 icon={<ImageIcon className="w-3.5 h-3.5" />}
                 label="Images"
-                onClick={() => setOpenDropdown(openDropdown === "images" ? null : "images")}
+                onClick={(e) => openMenu("images", e.currentTarget)}
                 isActive={openDropdown === "images"}
               />
               {openDropdown === "images" && (
-                <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 w-56 bg-card border rounded-md shadow-lg z-50 p-2" onClick={(e) => e.stopPropagation()}>
+                <ToolbarDropdownPortal anchor={menuAnchor} className="w-56 bg-card border rounded-md shadow-lg p-2">
                   <div className="flex justify-between items-center mb-2 pb-2 border-b">
                     <span className="text-sm font-medium">Images</span>
                     <button onClick={() => setOpenDropdown(null)} className="p-1 hover:bg-muted rounded"><X className="w-4 h-4" /></button>
@@ -608,7 +662,7 @@ function MediaToolbar() {
                     <Upload className="w-4 h-4" />
                     Upload Image
                   </button>
-                </div>
+                </ToolbarDropdownPortal>
               )}
             </div>
             
@@ -616,11 +670,11 @@ function MediaToolbar() {
               <ToolButton
                 icon={<Music className="w-3.5 h-3.5" />}
                 label="Audio"
-                onClick={() => setOpenDropdown(openDropdown === "audios" ? null : "audios")}
+                onClick={(e) => openMenu("audios", e.currentTarget)}
                 isActive={openDropdown === "audios"}
               />
               {openDropdown === "audios" && (
-                <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 w-56 bg-card border rounded-md shadow-lg z-50 p-2" onClick={(e) => e.stopPropagation()}>
+                <ToolbarDropdownPortal anchor={menuAnchor} className="w-56 bg-card border rounded-md shadow-lg p-2">
                   <div className="flex justify-between items-center mb-2 pb-2 border-b">
                     <span className="text-sm font-medium">Audio</span>
                     <button onClick={() => setOpenDropdown(null)} className="p-1 hover:bg-muted rounded"><X className="w-4 h-4" /></button>
@@ -650,7 +704,7 @@ function MediaToolbar() {
                     <Upload className="w-4 h-4" />
                     Upload Audio
                   </button>
-                </div>
+                </ToolbarDropdownPortal>
               )}
             </div>
             
@@ -693,18 +747,18 @@ function MediaToolbar() {
                 icon={<AudioWaveform className="w-3.5 h-3.5" />}
                 label="Waveform"
                 isActive={waveformMeterVisible}
-                onClick={() => {
+                onClick={(e) => {
                   if (waveformMeterVisible) {
                     toggleWaveformMeter(false);
                     setOpenDropdown(null);
                   } else {
                     toggleWaveformMeter(true);
-                    setOpenDropdown("waveform");
+                    openMenu("waveform", e.currentTarget);
                   }
                 }}
               />
               {openDropdown === "waveform" && (
-                <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 w-36 bg-card border rounded-md shadow-lg z-50 p-3 flex flex-col items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                <ToolbarDropdownPortal anchor={menuAnchor} className="w-36 bg-card border rounded-md shadow-lg p-3 flex flex-col items-center gap-2">
                   <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Waveform Meter</div>
                   <div className="text-[10px] text-muted-foreground text-center leading-tight">
                     Real-time dB meter shown on the right side of the timeline
@@ -722,7 +776,7 @@ function MediaToolbar() {
                   >
                     Hide Meter
                   </button>
-                </div>
+                </ToolbarDropdownPortal>
               )}
             </div>
 
