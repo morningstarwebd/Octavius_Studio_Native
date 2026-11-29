@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { engineStore } from "../engine/engine-core";
 import { setKeyframeTrack } from "../engine/commands";
 import { nativeContentRouter } from "../bridge/native-content-driver";
+import { defaultUnifiedParamScheduler } from "../bridge/command-mailbox";
 import { dispatchEditorCommand } from "../bridge/dispatch-facade";
 import type { KeyframeTrack, Keyframe, InterpolationType, EasingPresetRef } from "../engine/keyframe-engine";
 import {
@@ -134,7 +135,7 @@ export function useCurveStaging(
       if (!clipId || !property) return;
       pendingTrackRef.current = track;
       if (rafRef.current == null) {
-        rafRef.current = requestAnimationFrame(flushTrack);
+        rafRef.current = defaultUnifiedParamScheduler.schedule(flushTrack);
       }
     },
     [clipId, property, flushTrack],
@@ -144,7 +145,7 @@ export function useCurveStaging(
   // so the batch these actions close always sees the final staged state.
   const flushSync = useCallback(() => {
     if (rafRef.current != null) {
-      cancelAnimationFrame(rafRef.current);
+      defaultUnifiedParamScheduler.cancel(rafRef.current);
       rafRef.current = null;
     }
     const track = pendingTrackRef.current;
@@ -246,7 +247,7 @@ export function useCurveStaging(
 
   const revert = useCallback(() => {
     if (rafRef.current != null) {
-      cancelAnimationFrame(rafRef.current);
+      defaultUnifiedParamScheduler.cancel(rafRef.current);
       rafRef.current = null;
     }
     pendingTrackRef.current = null;
@@ -277,7 +278,7 @@ export function useCurveStaging(
   useEffect(() => {
     return () => {
       if (rafRef.current != null) {
-        cancelAnimationFrame(rafRef.current);
+        defaultUnifiedParamScheduler.cancel(rafRef.current);
         rafRef.current = null;
       }
       pendingTrackRef.current = null;
