@@ -33,10 +33,10 @@ fn path_shaped_input_is_rejected_and_creates_nothing() {
     let root = tmp_root("path-input");
     let app = AppState::new();
     let victim = root.join("victim.octavius");
-    let result = octavius_project_save(
+    let result = tauri::async_runtime::block_on(octavius_project_save(
         state_from(&app),
         victim.to_string_lossy().into_owned(),
-    );
+    ));
     assert!(result.is_err(), "a path must never be accepted as a token");
     assert!(!victim.exists(), "no file may be written to the path string");
     let _ = fs::remove_dir_all(&root);
@@ -48,7 +48,7 @@ fn wrong_operation_token_is_rejected_by_the_save_handler() {
     let app = AppState::new();
     let target = root.join("target.octavius");
     let token = issue(&app, target.clone(), ProjectIoOperation::Load);
-    let err = octavius_project_save(state_from(&app), token).unwrap_err();
+    let err = tauri::async_runtime::block_on(octavius_project_save(state_from(&app), token)).unwrap_err();
     assert!(err.contains("presented for save"), "{err}");
     assert!(!target.exists(), "wrong-operation use must not write");
     let _ = fs::remove_dir_all(&root);
@@ -62,13 +62,13 @@ fn valid_token_writes_only_its_dialog_selected_path_and_is_single_use() {
     let alternative = root.join("alternative.octavius");
     let token = issue(&app, selected.clone(), ProjectIoOperation::Save);
 
-    let saved = octavius_project_save(state_from(&app), token.clone())
+    let saved = tauri::async_runtime::block_on(octavius_project_save(state_from(&app), token.clone()))
         .expect("dialog-issued capability must work");
     assert_eq!(saved.path, selected.to_string_lossy());
     assert!(selected.is_file(), "the dialog-selected path receives the write");
     assert!(!alternative.exists(), "no other path may be written");
 
-    let reused = octavius_project_save(state_from(&app), token).unwrap_err();
+    let reused = tauri::async_runtime::block_on(octavius_project_save(state_from(&app), token)).unwrap_err();
     assert!(reused.contains("already-used"), "{reused}");
     let _ = fs::remove_dir_all(&root);
 }
