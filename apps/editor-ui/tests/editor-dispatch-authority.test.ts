@@ -70,10 +70,12 @@ const ALLOWED_DIRECT_DISPATCH: Record<string, number> = {
 	// menu-bar.tsx above. The new-lane drop and the overwrite plan are the two
 	// legs of that commit, so they apply locally and travel in the batch.
 	"timeline/timeline-drag-session.ts": 8, // 4 = moveClip/overwrite/preview lanes; +4 = paired-audio lane creation at the video-ghost commit (create paired A{1..n}, pair both directions, move the linked audio there)
-	// The throttled playhead ECHO of the clock the native side already owns:
+	// The throttled playhead / transport ECHO of the clock the native side already owns:
 	// mirroring it back would re-anchor the Rust clock and cancel in-flight
 	// preview renders at the echo rate.
 	"player/live-playhead.ts": 1,
+	"player/native-transport-driver.ts": 1,
+	"scene/preview-transport.tsx": 1,
 	// Not yet migrated (other work packages own these paths).
 	"menu-item/captions.tsx": 2,
 	"timeline/auto-cut-silence-panel.tsx": 1,
