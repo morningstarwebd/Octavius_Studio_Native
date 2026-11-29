@@ -112,7 +112,11 @@ fn load_with_ffmpeg(path: &Path) -> Result<image::DynamicImage> {
         .ok_or_else(|| anyhow::anyhow!("ffmpeg produced no stdout"))?;
     let stderr = child.stderr.take();
 
-    let mut buf: Vec<u8> = Vec::with_capacity(expect_bytes.min(64 * 1024 * 1024));
+    let mut buf: Vec<u8> = ner_protocol::resource_pressure::try_bytes_with_capacity(
+        "decoder_image_probe",
+        expect_bytes.min(64 * 1024 * 1024),
+    )
+    .map_err(|e| anyhow::anyhow!("image decode allocation failed: {e}"))?;
     {
         use std::io::Read;
         let _ = (&mut stdout).take(hard_cap as u64).read_to_end(&mut buf);
