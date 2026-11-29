@@ -1,7 +1,98 @@
 //! Domain module: media.rs
 
 use crate::*;
+use std::io::Read;
+use std::process::Stdio;
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+/// Maximum time a media command will wait for the global `import_slot`.
+///
+/// The old unbounded `lock()` meant a single stalled job parked EVERY later
+/// import until the frontend's 60 s hang guard fired with the misleading
+/// "the shell may have reloaded mid-call" message (see the stuck-slot incident
+/// in docs/70_ULTIMATE_STRESS_TEST/10_REPORTS/INTEGRATED_UI_VERIFICATION.md).
+/// 45 s stays below that guard: a contended slot now produces an actionable
+/// native error well before the bridge gives up. Waiting fails closed — no
+/// project mutation has happened at this point.
+const MEDIA_SLOT_WAIT: Duration = Duration::from_secs(45);
+
+/// Hard wall-clock budget for the audio-extraction ffmpeg child.
+///
+/// ffprobe (`media_probe.rs::FFPROBE_TIMEOUT`) and thumbnails
+/// (`media_thumb.rs::THUMBNAIL_TIMEOUT`) were already bounded at 10 s; audio
+/// extraction was the one child waited on with a bare `.status()`, so a
+/// stalled ffmpeg held the global media slot forever.
+const AUDIO_EXTRACT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Acquire the global media slot with a deadline instead of waiting forever.
+/// `parking_lot::Mutex::try_lock` gives a non-blocking probe; the guard is
+/// returned to the caller so the existing lock-scope behaviour is unchanged.
+fn lock_media_slot(
+    state: &AppState,
+    budget: Duration,
+) -> Result<parking_lot::MutexGuard<'_, ()>, String> {
+    let started = Instant::now();
+    loop {
+        if let Some(guard) = state.import_slot.try_lock() {
+            return Ok(guard);
+        }
+        if started.elapsed() >= budget {
+            return Err(format!(
+                "media busy: a media import or extraction has held the slot for over {}s",
+                budget.as_secs()
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Wait for a spawned ffmpeg child with a wall-clock deadline, draining stderr
+/// on a helper thread so a chatty child cannot block on a full pipe. On
+/// deadline or cancellation the child is killed and reaped before returning
+/// the error, which releases the global media slot instead of leaking it.
+fn wait_child_bounded(
+    child: &mut std::process::Child,
+    stderr: Option<std::process::ChildStderr>,
+    budget: Duration,
+    cancel: Option<&dyn Fn() -> bool>,
+    what: &str,
+) -> Result<(std::process::ExitStatus, Vec<u8>), String> {
+    let drain = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut handle) = stderr {
+            let _ = handle.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                let cancelled = cancel.map(|f| f()).unwrap_or(false);
+                if cancelled || started.elapsed() >= budget {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = drain.join();
+                    return Err(if cancelled {
+                        format!("{what} cancelled")
+                    } else {
+                        format!("{what} timed out after {budget:?}")
+                    });
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = drain.join();
+                return Err(format!("{what} wait failed: {error:#}"));
+            }
+        }
+    };
+    Ok((status, drain.join().unwrap_or_default()))
+}
 
 /// Native file probe via the EXISTING `octavius-media` pipeline (ffprobe
 /// resolver + SHA-256 hashing). Stateless by design ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â probing never mutates
@@ -414,7 +505,7 @@ pub(crate) async fn octavius_import_media(
         // (or another import) already holds the global media slot.
         let under_contention = state.import_slot.try_lock().is_none();
         let slot_t0 = std::time::Instant::now();
-        let _slot = state.import_slot.lock();
+        let _slot = lock_media_slot(&state, MEDIA_SLOT_WAIT)?;
         let slot_wait_us = slot_t0.elapsed().as_micros() as u64;
         state.import_cancel.store(false, Ordering::Release);
         if is_large_video(source) {
@@ -618,7 +709,7 @@ pub(crate) async fn octavius_ingest_blob_finish(
 ) -> Result<ImportResult, String> {
     tauri::async_runtime::spawn_blocking(move || -> Result<ImportResult, String> {
         let state = app.state::<AppState>();
-        let _slot = state.import_slot.lock();
+        let _slot = lock_media_slot(&state, MEDIA_SLOT_WAIT)?;
         state.import_cancel.store(false, Ordering::Release);
         // `import_stored_media` registers the stored copy, so `result.path`
         // already names the project-owned file the caller must write into
@@ -695,7 +786,7 @@ pub(crate) async fn octavius_extract_thumbnail(
     ));
     tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
         let state = app.state::<AppState>();
-        let _slot = state.import_slot.lock();
+        let _slot = lock_media_slot(&state, MEDIA_SLOT_WAIT)?;
         octavius_media::media_thumb::extract_thumbnail(Path::new(&src), time_ms, &out_png)
             .map_err(|e| format!("{e:#}"))?;
         Ok(out_png.to_string_lossy().into_owned())
@@ -715,7 +806,7 @@ pub(crate) async fn octavius_extract_audio(
 ) -> Result<ImportResult, String> {
   tauri::async_runtime::spawn_blocking(move || -> Result<ImportResult, String> {
     let state = app.state::<AppState>();
-    let _slot = state.import_slot.lock();
+    let _slot = lock_media_slot(&state, MEDIA_SLOT_WAIT)?;
     state.import_cancel.store(false, Ordering::Release);
     let assets_base = state.assets_base.lock().clone();
     let src_path = if Path::new(&path).is_file() {
@@ -854,13 +945,38 @@ pub(crate) async fn octavius_extract_audio(
         .arg("2")
         .arg(&tmp_wav);
 
-    let status = cmd
-        .status()
+    // Spawn with a wall-clock deadline instead of a bare `.status()`. A stalled
+    // child used to hold the global media slot forever, which made every later
+    // import queue up until the frontend's 60 s guard fired. The bounded wait
+    // kills and reaps the child, then cleans up the partial WAV before failing.
+    let mut child = cmd
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("failed to spawn ffmpeg ({ffmpeg}): {e:#}"))?;
+    let stderr = child.stderr.take();
+    let cancel = || state.import_cancel.load(Ordering::Acquire);
+    let (status, stderr_bytes) = match wait_child_bounded(
+        &mut child,
+        stderr,
+        AUDIO_EXTRACT_TIMEOUT,
+        Some(&cancel),
+        "ffmpeg audio extraction",
+    ) {
+        Ok(result) => result,
+        Err(error) => {
+            let _ = std::fs::remove_file(&tmp_wav);
+            return Err(error);
+        }
+    };
 
     if !status.success() {
         let _ = std::fs::remove_file(&tmp_wav);
-        return Err(format!("ffmpeg audio extraction failed with exit code: {:?}", status.code()));
+        return Err(format!(
+            "ffmpeg audio extraction failed with exit code {:?}: {}",
+            status.code(),
+            String::from_utf8_lossy(&stderr_bytes)
+        ));
     }
 
     if state.import_cancel.load(Ordering::Acquire) {
@@ -965,5 +1081,65 @@ pub(crate) fn octavius_get_media(state: State<'_, AppState>) -> Vec<MediaRowView
             size_bytes: r.size_bytes,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod media_budget_tests {
+    use super::*;
+
+    #[test]
+    fn media_slot_wait_is_bounded_and_reusable() {
+        let state = AppState::new();
+        let guard = state.import_slot.lock();
+
+        let started = Instant::now();
+        let blocked = lock_media_slot(&state, Duration::from_millis(120));
+        let waited = started.elapsed();
+        assert!(blocked.is_err(), "a held slot must fail with a typed error");
+        assert!(
+            waited >= Duration::from_millis(100) && waited < Duration::from_secs(2),
+            "wait must honour its budget instead of blocking forever: {waited:?}"
+        );
+
+        drop(guard);
+        assert!(
+            lock_media_slot(&state, Duration::from_millis(120)).is_ok(),
+            "the slot must be acquirable again after the holder releases it"
+        );
+    }
+
+    #[test]
+    fn bounded_child_wait_kills_a_stalled_process() {
+        let mut command = if cfg!(windows) {
+            let mut command = std::process::Command::new("powershell.exe");
+            command.args(["-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 20"]);
+            command
+        } else {
+            let mut command = std::process::Command::new("sh");
+            command.args(["-c", "sleep 20"]);
+            command
+        };
+        let mut child = command
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn a long-running child for the deadline test");
+        let stderr = child.stderr.take();
+
+        let started = Instant::now();
+        let result = wait_child_bounded(
+            &mut child,
+            stderr,
+            Duration::from_millis(150),
+            None,
+            "test child",
+        );
+        let elapsed = started.elapsed();
+        assert!(result.is_err(), "a stalled child must fail, not block");
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "the stalled child must be killed and reaped promptly: {elapsed:?}"
+        );
+    }
 }
 
