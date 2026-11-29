@@ -59,6 +59,10 @@ pub struct VideoProvider {
     /// Immutable decode configuration captured when this provider was opened.
     /// Never re-read from the process environment.
     pub(crate) decode_config: std::sync::Mutex<PreviewDecodeConfig>,
+    /// Per-source decode policy chosen at open. Reused for every retry rung,
+    /// so a failed HW attempt falls back to bounded software without
+    /// re-probing capabilities or re-spawning an expensive session.
+    pub(crate) decode_policy: crate::SourceDecodePolicy,
     /// Current render generation's cancellation flag (weak: the shell owns
     /// it). Checked between decode rungs so a superseded request aborts
     /// before burning the next ffmpeg spawn instead of after the whole
@@ -157,6 +161,18 @@ impl VideoProvider {
             cache: std::sync::Mutex::new(HashMap::new()),
             cache_size: Self::DEFAULT_CACHE_SIZE,
             decode_config: std::sync::Mutex::new(preview_decode_config()),
+            // Geometry-only software policy for construction sites that did
+            // not run a probe (streaming fallback instance, unit tests).
+            decode_policy: choose_source_decode_policy(
+                &crate::SourceDecodeInfo {
+                    width,
+                    height,
+                    fps_milli: (fps * 1000.0).round().max(0.0) as u32,
+                    ..Default::default()
+                },
+                &Default::default(),
+                None,
+            ),
             cancel_flag: std::sync::Mutex::new(None),
             tail_requests: AtomicU64::new(0),
             tail_resolves: AtomicU64::new(0),
@@ -176,14 +192,18 @@ impl VideoProvider {
             info.fps,
             info.duration_ms / 1000.0
         );
-        Ok(Self::from_parts_with_last_pts(
+        let mut provider = Self::from_parts_with_last_pts(
             info.width,
             info.height,
             info.duration_ms,
             info.fps,
             path.to_path_buf(),
             info.last_pts_ms,
-        ))
+        );
+        // Full per-source policy from the probe's codec/profile/pixel format;
+        // `from_parts` above installed the geometry-only software fallback.
+        provider.decode_policy = crate::ffmpeg::decode_policy_for(&info);
+        Ok(provider)
     }
 
     /// Blocking constructor — the preview path's entry point.
@@ -211,13 +231,15 @@ impl VideoProvider {
             info.fps,
             info.duration_ms / 1000.0
         );
-        Ok(Self::from_parts(
+        let mut provider = Self::from_parts(
             info.width,
             info.height,
             info.duration_ms,
             info.fps,
             path.to_path_buf(),
-        ))
+        );
+        provider.decode_policy = crate::ffmpeg::decode_policy_for(&info);
+        Ok(provider)
     }
 
     pub fn with_cache_size(mut self, size: usize) -> Self {
@@ -488,11 +510,12 @@ impl VideoProvider {
                 .arg("-loglevel")
                 .arg("error");
 
-            // On attempt 0, try optimal hardware acceleration if available.
-            // If attempt 0 fails (e.g. unsupported codec for NVDEC), gracefully fall back
-            // to multi-threaded CPU software decoding on subsequent attempts.
+            // Per-source policy (chosen once at open). HW is never implicit:
+            // it requires an explicit, capability-validated override and a
+            // codec this backend can decode. A failed HW attempt simply falls
+            // back to bounded software on the next rung, with no re-probe.
             let use_hw = if attempt == 0 && !hw_failed {
-                optimal_hwaccel()
+                self.decode_policy.hwaccel
             } else {
                 None
             };
@@ -500,9 +523,8 @@ impl VideoProvider {
             if let Some(hw) = use_hw {
                 cmd.arg("-hwaccel").arg(hw);
             } else {
-                // Bounded CPU fallback: `-threads 0` lets ffmpeg pick every
-                // core and exhausts memory on constrained machines.
-                cmd.arg("-threads").arg(cpu_decode_threads().to_string());
+                cmd.arg("-threads")
+                    .arg(self.decode_policy.threads.to_string());
             }
 
             if *offset == 0.0 {
