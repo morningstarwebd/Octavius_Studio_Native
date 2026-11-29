@@ -388,9 +388,9 @@ select,
   }
 
   /* === INPUT === */
-  [data-slot="input"],
-  input:not([type="range"]):not([type="checkbox"]):not([type="color"]):not([type="file"]),
-  select {
+  [data-slot="input"]:not(.pc-compact-input),
+  input:not([type="range"]):not([type="checkbox"]):not([type="color"]):not([type="file"]):not(.pc-compact-input),
+  select:not(.pc-compact-input) {
     background: #202027;
     border: 1px solid #34343E;
     color: #E6E6EC;
