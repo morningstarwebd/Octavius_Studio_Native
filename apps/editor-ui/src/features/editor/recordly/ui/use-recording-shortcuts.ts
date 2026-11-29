@@ -27,6 +27,9 @@ import {
 	selectTimelineMarkers,
 } from "../../engine/selectors";
 import { useShortcut } from "../../hooks/use-shortcuts";
+import { usePanelSelection } from "../../layout/editor-context";
+import { driveNativeTransport, isNativeTransportDriving } from "../../player/native-transport-driver";
+import { driveNativeAudio } from "../../player/native-audio-driver";
 import type { RecordlyClipBridge } from "./use-recordly-clip";
 
 const selectIsPlaying = (project: Project): boolean =>
@@ -37,6 +40,7 @@ export function useRecordingShortcuts(bridge: RecordlyClipBridge): void {
 	const playheadMs = useEngineSelector(selectPlayheadTime);
 	const playing = useEngineSelector(selectIsPlaying);
 	const markers = useEngineSelector(selectTimelineMarkers);
+	const { selectedPanel } = usePanelSelection();
 	const { clip, durationMs } = bridge;
 
 	const splitAtPlayhead = useCallback(() => {
@@ -54,12 +58,19 @@ export function useRecordingShortcuts(bridge: RecordlyClipBridge): void {
 	}, [clip, dispatch]);
 
 	const togglePlayback = useCallback(() => {
-		dispatch(setPlaying(!playing));
-	}, [dispatch, playing]);
+		// This registry listener runs in the CAPTURE phase, before the source
+		// monitor can claim the key. Without this guard, Space while Source is
+		// selected also toggles the Program store behind its back.
+		if (selectedPanel === "source") return;
+		if (!isNativeTransportDriving()) dispatch(setPlaying(!playing));
+		driveNativeTransport({ type: "toggle", currentlyPlaying: playing });
+		driveNativeAudio(playing ? { type: "pause" } : { type: "play" });
+	}, [dispatch, playing, selectedPanel]);
 
 	// The reference editor's keyframe marker is a plain time mark; Octavius's
 	// persisted timeline marker is the equivalent, and it survives reloads.
 	const addMarkerAtPlayhead = useCallback(() => {
+		if (selectedPanel === "source") return;
 		if (markers.some((marker) => Math.abs(marker.timeMs - playheadMs) < 1)) {
 			return;
 		}
@@ -72,7 +83,7 @@ export function useRecordingShortcuts(bridge: RecordlyClipBridge): void {
 				type: "sequence",
 			}),
 		);
-	}, [dispatch, markers, playheadMs]);
+	}, [dispatch, markers, playheadMs, selectedPanel]);
 
 	useShortcut("c", splitAtPlayhead, {
 		id: "recording.splitClip",
