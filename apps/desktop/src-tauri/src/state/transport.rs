@@ -23,6 +23,28 @@ use crate::playback_clock::*;
 // ---------------------------------------------------------------------------
 
 impl AppState {
+    /// Stamp a new audio transition token. Called under `transport_gate` by
+    /// every transport state change so async audio completions can tell that
+    /// a newer transition landed while they were in flight.
+    pub(crate) fn bump_audio_transition_seq(&self) -> u64 {
+        self.audio_transition_seq
+            .fetch_add(1, Ordering::AcqRel)
+            .wrapping_add(1)
+    }
+
+    /// Audio truth for the transport invariant. The native `AudioSession` is
+    /// authoritative once installed; the legacy sink is `NullSink` in this
+    /// build (no `legacy-audio-sink` feature) and can never arm in production,
+    /// so it is consulted only when no session exists.
+    fn audio_armed_state(&self) -> (bool, bool) {
+        if let Some(session) = self.audio_session.lock().as_ref() {
+            (session.is_active(), session.is_playing())
+        } else {
+            let a = self.audio.lock();
+            (a.is_active(), a.is_playing())
+        }
+    }
+
     /// Play. Restarts from 0 when parked at/past the end (TS play-after-end).
     ///
     /// With no content (`upper <= 0`, i.e. the native store holds no timeline
@@ -36,6 +58,7 @@ impl AppState {
     /// frames and no sound ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â indistinguishable from a hang.
     pub(crate) fn transport_play(&self) -> TransportState {
         let _transition = self.transport_gate.lock();
+        self.bump_audio_transition_seq();
         let upper = content_upper_ms(self);
         if upper <= 0.0 {
             tracing::warn!(
@@ -148,6 +171,10 @@ impl AppState {
     /// is the historical body of `transport_play`, promoted behind preroll so
     /// both call sites produce identical transport/audio/store truth.
     pub(crate) fn transport_play_prepared(&self, upper: f64) -> TransportState {
+        // Only the authoritative session can emit audible PCM in this build;
+        // the legacy NullSink is inert. A stale async completion cannot be
+        // allowed to park the session after this arm.
+        self.bump_audio_transition_seq();
         let t = {
             let mut pb = self.playback.lock();
             pb.play(upper);
@@ -182,6 +209,25 @@ impl AppState {
                 (a.is_active(), a.is_playing(), a.current_playhead_ms())
             }
         };
+        // Invariant: an active session must never stay parked while the
+        // transport reports playing. `play_at` parks on the silent tail by
+        // design, so re-arm only inside the session's audible range.
+        if t.playing && audio_active && !audio_playing {
+            let mut repaired = false;
+            if let Some(session) = self.audio_session.lock().as_mut() {
+                if t.playhead_ms < session.duration_ms() {
+                    session.play_at(t.playhead_ms);
+                    repaired = session.is_playing();
+                }
+            }
+            tracing::warn!(
+                target: "native_preview",
+                playhead_ms = t.playhead_ms,
+                seq = t.sequence,
+                repaired,
+                "[NATIVE-PREVIEW][TRANSPORT] play left an active audio session parked",
+            );
+        }
         tracing::info!(
             target: "native_preview",
             "[NATIVE-PREVIEW][TRANSPORT] play playhead={:.2}ms seq={} gen={} audio_active={} audio_playing={} audio_playhead={:.1}ms",
@@ -198,6 +244,7 @@ impl AppState {
     /// Pause (transport truth).
     pub(crate) fn transport_pause(&self) -> TransportState {
         let _transition = self.transport_gate.lock();
+        self.bump_audio_transition_seq();
         let t = {
             let mut pb = self.playback.lock();
             pb.pause();
@@ -242,6 +289,7 @@ impl AppState {
     /// Stop: pause + return playhead to 0.
     pub(crate) fn transport_stop(&self) -> TransportState {
         let _transition = self.transport_gate.lock();
+        self.bump_audio_transition_seq();
         let t = {
             let mut pb = self.playback.lock();
             pb.stop();
@@ -287,6 +335,7 @@ impl AppState {
     /// belongs to instead of every seek looking identical in the logs.
     pub(crate) fn transport_seek_with_origin(&self, time_ms: f64, origin: Option<&str>) -> TransportState {
         let _transition = self.transport_gate.lock();
+        let seq = self.bump_audio_transition_seq();
         let upper = content_upper_ms(self);
         // Capture BEFORE `pb.seek` clears the flag: this is the only read of
         // the pre-seek playing state, so video and audio agree on it.
@@ -318,19 +367,28 @@ impl AppState {
             }
         }
         {
+            // The session is authoritative. `play_at` is one atomic cursor +
+            // arm transition: it calls `seek_ms` (generation bump + ring
+            // flush = stale buffered samples invalidated) when the landed
+            // position differs, then arms from that exact position. A separate
+            // `seek_ms` followed by `play()` could publish a plan at a different
+            // cursor than the resume point and leave a parked session.
             if let Some(session) = self.audio_session.lock().as_mut() {
-                session.seek_ms(t.playhead_ms);
-                if was_playing {
-                    session.play();
-                } else if session.is_playing() {
-                    session.pause();
+                if t.playing {
+                    session.play_at(t.playhead_ms);
+                } else {
+                    if session.is_playing() {
+                        session.pause();
+                    }
+                    session.seek_ms(t.playhead_ms);
                 }
             }
+            // Legacy sink coupling is retained for the `legacy-audio-sink`
+            // build. In the production NullSink build it is inert, so it is no
+            // longer used as the transport's audio truth.
             let mut a = self.audio.lock();
-            // Resync audio to the landed position and preserve the
-            // pre-seek playing state.
             a.seek(t.playhead_ms);
-            if was_playing {
+            if t.playing {
                 a.play();
             } else if a.is_playing() {
                 a.pause();
@@ -340,23 +398,36 @@ impl AppState {
         // Bumped AFTER the resume so pre-seek in-flight renders carry the
         // old generation and are dropped at publish (stale-generation drop).
         self.bump_preview_generation();
-        // Tripwire: a seek that was supposed to resume must say so if audio
-        // did not arm; a paused seek must say so if the sink stayed armed.
-        let audio_is_playing = self.audio.lock().is_playing();
-        if was_playing && !audio_is_playing {
+        // Tripwire on the AUTHORITATIVE session. The legacy sink is a NullSink
+        // in this build (no `legacy-audio-sink` feature) and can never arm, so
+        // reading it here emitted "did NOT resume the audio sink" on every
+        // seek even when the session resumed correctly.
+        let (audio_active, audio_is_playing) = self.audio_armed_state();
+        if t.playing && audio_active && !audio_is_playing {
+            // Repair the invariant inside the audible range. A silent tail
+            // after the last audio clip legitimately has no audio to arm.
+            let mut repaired = false;
+            if let Some(session) = self.audio_session.lock().as_mut() {
+                if t.playhead_ms < session.duration_ms() {
+                    session.play_at(t.playhead_ms);
+                    repaired = session.is_playing();
+                }
+            }
             tracing::warn!(
                 target: "native_preview",
                 playhead_ms = t.playhead_ms,
                 seq = t.sequence,
-                "[NATIVE-PREVIEW][TRANSPORT] seek-while-playing did NOT resume the audio sink",
+                audio_seq = seq,
+                repaired,
+                "[NATIVE-PREVIEW][TRANSPORT] seek-while-playing did not arm the audio session",
             );
         }
-        if !was_playing && audio_is_playing {
+        if !t.playing && audio_is_playing {
             tracing::warn!(
                 target: "native_preview",
                 playhead_ms = t.playhead_ms,
                 seq = t.sequence,
-                "[NATIVE-PREVIEW][TRANSPORT] paused seek left the audio sink armed",
+                "[NATIVE-PREVIEW][TRANSPORT] paused seek left the audio session armed",
             );
         }
         tracing::info!(
@@ -380,6 +451,7 @@ impl AppState {
     /// left stale audio running behind the frozen frame).
     pub(crate) fn transport_step_frame(&self, direction: i32) -> TransportState {
         let _transition = self.transport_gate.lock();
+        self.bump_audio_transition_seq();
         let upper = content_upper_ms(self);
         let fps = crate::commands::content_frame_rate(self);
         let was_playing = self.playback.lock().transport.playing;
