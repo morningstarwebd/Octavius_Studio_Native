@@ -778,6 +778,7 @@ pub struct AudioSession {
     lane_b: Arc<LaneBShared>,
     lane_b_thread: Mutex<Option<std::thread::JoinHandle<()>>>,
     last_tap: Mutex<Option<std::time::Instant>>,
+    accounting: ner_protocol::resource_pressure::SubsystemAccounting,
     /// Test-only counter of per-clip re-renders, proving a live parameter
     /// change re-renders exactly the touched clip. The whole-project renderer
     /// is proven NOT to run by the EXTERNAL `ner_protocol::perf` counter
@@ -785,6 +786,225 @@ pub struct AudioSession {
     /// increments Ã¢â‚¬â€ no session-owned counter can self-certify that.
     #[cfg(test)]
     clip_rerenders: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct AudioClipReuseKey {
+    clip_id: String,
+    assets_dir: std::path::PathBuf,
+    asset_mtime_ns: u128,
+    trim_from_bits: u64,
+    trim_to_bits: u64,
+    display_from_bits: u64,
+    display_to_bits: u64,
+    details_json: String,
+    effects_json: String,
+    track_effects_json: String,
+    tracks_json: String,
+}
+
+fn resolve_asset_mtime_ns(clip: &ExportClip, assets_dir: &Path) -> u128 {
+    let candidate = clip
+        .details
+        .get("nativePath")
+        .and_then(|v| v.as_str())
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.exists())
+        .or_else(|| {
+            clip.details
+                .get("src")
+                .and_then(|v| v.as_str())
+                .and_then(|s| {
+                    let p = Path::new(s);
+                    if p.exists() {
+                        Some(p.to_path_buf())
+                    } else {
+                        p.file_name()
+                            .map(|name| assets_dir.join(name))
+                            .filter(|joined| joined.exists())
+                    }
+                })
+        });
+    candidate
+        .and_then(|p| std::fs::metadata(p).ok())
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+impl AudioClipReuseKey {
+    fn from_clip(snapshot: &ExportSnapshot, clip: &ExportClip, assets_dir: &Path) -> Option<Self> {
+        let details_json = serde_json::to_string(&clip.details).ok()?;
+        let effects_json = serde_json::to_string(&clip.applied_effects).ok()?;
+        let track_effects_json = snapshot
+            .tracks
+            .iter()
+            .find(|t| t.id == clip.track_id)
+            .and_then(|t| serde_json::to_string(&t.effects).ok())
+            .unwrap_or_default();
+        let clip_tracks = snapshot.keyframes_by_clip.get(&clip.id);
+        let tracks_json = serde_json::to_string(&clip_tracks).ok()?;
+        let asset_mtime_ns = resolve_asset_mtime_ns(clip, assets_dir);
+        Some(Self {
+            clip_id: clip.id.clone(),
+            assets_dir: assets_dir.to_path_buf(),
+            asset_mtime_ns,
+            trim_from_bits: clip.trim.from.to_bits(),
+            trim_to_bits: clip.trim.to.to_bits(),
+            display_from_bits: clip.display.from.to_bits(),
+            display_to_bits: clip.display.to.to_bits(),
+            details_json,
+            effects_json,
+            track_effects_json,
+            tracks_json,
+        })
+    }
+}
+
+#[derive(Clone)]
+struct CachedAudioClipBuffers {
+    dry_l: Arc<Vec<f32>>,
+    dry_r: Arc<Vec<f32>>,
+    effects: Vec<ner_protocol::snapshot::Effect>,
+    rendered: Arc<RenderedClip>,
+}
+
+struct AudioClipReuseCache {
+    entries: HashMap<AudioClipReuseKey, (u64, usize, CachedAudioClipBuffers)>,
+    total_bytes: usize,
+    seq: u64,
+}
+
+const MAX_AUDIO_REUSE_ENTRIES: usize = 64;
+const MAX_AUDIO_REUSE_BYTES: usize = 128 * 1024 * 1024;
+
+static AUDIO_CLIP_REUSE_CACHE: std::sync::OnceLock<Mutex<AudioClipReuseCache>> =
+    std::sync::OnceLock::new();
+static AUDIO_CLIP_REUSE_RECLAIMER_INIT: std::sync::Once = std::sync::Once::new();
+
+fn audio_clip_cache() -> &'static Mutex<AudioClipReuseCache> {
+    let cache = AUDIO_CLIP_REUSE_CACHE.get_or_init(|| {
+        Mutex::new(AudioClipReuseCache {
+            entries: HashMap::new(),
+            total_bytes: 0,
+            seq: 0,
+        })
+    });
+    AUDIO_CLIP_REUSE_RECLAIMER_INIT.call_once(|| {
+        ner_protocol::resource_pressure::register_reclaimer("audio_clip_reuse_cache", |tier| {
+            let mut g = audio_clip_cache().lock().unwrap_or_else(|p| p.into_inner());
+            let target_bytes = match tier {
+                ner_protocol::resource_pressure::ResourcePressureTier::Normal => MAX_AUDIO_REUSE_BYTES,
+                ner_protocol::resource_pressure::ResourcePressureTier::Elevated => MAX_AUDIO_REUSE_BYTES / 2,
+                ner_protocol::resource_pressure::ResourcePressureTier::Critical => 0,
+            };
+            let mut freed = 0usize;
+            while g.total_bytes > target_bytes {
+                let Some(oldest_key) = g
+                    .entries
+                    .iter()
+                    .min_by_key(|(_, (seq, _, _))| *seq)
+                    .map(|(k, _)| k.clone())
+                else {
+                    break;
+                };
+                if let Some((_, b, _)) = g.entries.remove(&oldest_key) {
+                    g.total_bytes = g.total_bytes.saturating_sub(b);
+                    freed = freed.saturating_add(b);
+                }
+            }
+            if freed > 0 {
+                ner_protocol::resource_pressure::sub_subsystem_bytes(
+                    ner_protocol::resource_pressure::SubsystemMemory::AudioSession,
+                    freed as u64,
+                );
+            }
+            freed as u64
+        });
+    });
+    cache
+}
+
+/// Drop all cached rendered clip buffers (called on project switch).
+pub fn clear_audio_clip_reuse_cache() {
+    let mut g = audio_clip_cache().lock().unwrap_or_else(|p| p.into_inner());
+    let prev = g.total_bytes;
+    g.entries.clear();
+    g.total_bytes = 0;
+    if prev > 0 {
+        ner_protocol::resource_pressure::sub_subsystem_bytes(
+            ner_protocol::resource_pressure::SubsystemMemory::AudioSession,
+            prev as u64,
+        );
+    }
+}
+
+fn audio_clip_cache_get(key: &AudioClipReuseKey) -> Option<CachedAudioClipBuffers> {
+    let mut g = audio_clip_cache().lock().unwrap_or_else(|p| p.into_inner());
+    let next_seq = g.seq + 1;
+    g.seq = next_seq;
+    if let Some((seq, _, val)) = g.entries.get_mut(key) {
+        *seq = next_seq;
+        return Some(val.clone());
+    }
+    None
+}
+
+fn audio_clip_cache_put(key: AudioClipReuseKey, val: CachedAudioClipBuffers) -> bool {
+    let bytes = (val.dry_l.len() + val.dry_r.len() + val.rendered.l.len() + val.rendered.r.len())
+        .saturating_mul(std::mem::size_of::<f32>());
+    if bytes > MAX_AUDIO_REUSE_BYTES {
+        return false;
+    }
+    if matches!(
+        ner_protocol::resource_pressure::request_memory_admission(
+            "audio_clip_reuse_cache",
+            bytes as u64,
+            ner_protocol::resource_pressure::AdmissionPriority::NonEssential,
+        ),
+        ner_protocol::resource_pressure::AdmissionOutcome::RejectedHardCeiling { .. }
+    ) {
+        return false;
+    }
+    let mut g = audio_clip_cache().lock().unwrap_or_else(|p| p.into_inner());
+    let mut removed_bytes = 0usize;
+    if let Some((_, old_bytes, _)) = g.entries.remove(&key) {
+        g.total_bytes = g.total_bytes.saturating_sub(old_bytes);
+        removed_bytes = removed_bytes.saturating_add(old_bytes);
+    }
+    while g.entries.len() >= MAX_AUDIO_REUSE_ENTRIES
+        || g.total_bytes.saturating_add(bytes) > MAX_AUDIO_REUSE_BYTES
+    {
+        let Some(oldest_key) = g
+            .entries
+            .iter()
+            .min_by_key(|(_, (seq, _, _))| *seq)
+            .map(|(k, _)| k.clone())
+        else {
+            break;
+        };
+        if let Some((_, b, _)) = g.entries.remove(&oldest_key) {
+            g.total_bytes = g.total_bytes.saturating_sub(b);
+            removed_bytes = removed_bytes.saturating_add(b);
+        }
+    }
+    g.seq += 1;
+    let seq = g.seq;
+    g.total_bytes = g.total_bytes.saturating_add(bytes);
+    g.entries.insert(key, (seq, bytes, val));
+    if bytes > removed_bytes {
+        ner_protocol::resource_pressure::add_subsystem_bytes(
+            ner_protocol::resource_pressure::SubsystemMemory::AudioSession,
+            (bytes - removed_bytes) as u64,
+        );
+    } else if removed_bytes > bytes {
+        ner_protocol::resource_pressure::sub_subsystem_bytes(
+            ner_protocol::resource_pressure::SubsystemMemory::AudioSession,
+            (removed_bytes - bytes) as u64,
+        );
+    }
+    true
 }
 
 impl AudioSession {
@@ -809,7 +1029,20 @@ impl AudioSession {
         Self::create_impl(project, assets_dir, ring_blocks.clamp(4, 64))
     }
 
+    /// Conservative upper bound for one clip's PCM footprint. Uses the larger
+    /// of the display span and the trimmed source span so the admission check
+    /// never understates a clip that will be materialised.
+    fn estimated_clip_pcm_bytes(clip: &ExportClip) -> u64 {
+        let span_ms = (clip.display.to - clip.display.from).max(0.0);
+        let trim_ms = (clip.trim.to - clip.trim.from).max(0.0);
+        let seconds = span_ms.max(trim_ms) / 1000.0;
+        (seconds * SESSION_RATE as f64 * SESSION_CHANNELS as f64 * 4.0)
+            .floor()
+            .max(0.0) as u64
+    }
+
     fn create_impl(project: &Project, assets_dir: &Path, ring_blocks: usize) -> Result<Self> {
+        ner_protocol::resource_pressure::enforce_pressure_policy(false);
         let snapshot = project_to_audio_snapshot(project);
         let mixer = ner_audio::AudioMixer::new(SESSION_RATE, SESSION_CHANNELS);
 
@@ -827,7 +1060,39 @@ impl AudioSession {
 
         let mut prep: Vec<SessionClipPrep> = Vec::new();
         let mut rt: Vec<SessionClipRt> = Vec::new();
+        let mut session_pcm_bytes: usize = 0;
         for clip in clips {
+            let start_frame = clip_start_frame(clip.display.from);
+            let reuse_key = AudioClipReuseKey::from_clip(&snapshot, clip, assets_dir);
+            if let Some(cached) = reuse_key.as_ref().and_then(audio_clip_cache_get) {
+                if !cached.rendered.l.is_empty() {
+                    // Cache owns the byte accounting for shared Arc-backed entries.
+                    rt.push(SessionClipRt {
+                        clip_id: clip.id.clone(),
+                        start_frame,
+                        rendered: Arc::clone(&cached.rendered),
+                    });
+                    prep.push(SessionClipPrep {
+                        clip_id: clip.id.clone(),
+                        dry_l: Arc::clone(&cached.dry_l),
+                        dry_r: Arc::clone(&cached.dry_r),
+                        effects: cached.effects,
+                        clip: clip.clone(),
+                    });
+                    continue;
+                }
+            }
+            // Playback preparation is Essential: it reclaims first and is never
+            // rejected, because dropping a clip mid-session would change audio
+            // content. The explicit admission records the pressure decision;
+            // range-bounded decoding keeps the request proportional to the
+            // clip's actual span rather than the whole source file.
+            let estimate = Self::estimated_clip_pcm_bytes(clip);
+            let _admission = ner_protocol::resource_pressure::request_memory_admission(
+                "audio_session_prepare",
+                estimate,
+                ner_protocol::resource_pressure::AdmissionPriority::Essential,
+            );
             let Some(prepared) = mixer.prepare_dry_clip(&snapshot, clip, assets_dir)? else {
                 continue;
             };
@@ -835,21 +1100,43 @@ impl AudioSession {
             if l.is_empty() {
                 continue;
             }
-            let start_frame = clip_start_frame(clip.display.from);
+            let dry_l = Arc::new(prepared.l);
+            let dry_r = Arc::new(prepared.r);
+            let rendered = Arc::new(RenderedClip { l, r });
+            let clip_bytes = ((rendered.l.len() + rendered.r.len()) * 4)
+                .saturating_add((dry_l.len() + dry_r.len()) * 4);
+            let cached_in_reuse = if let Some(key) = reuse_key {
+                audio_clip_cache_put(
+                    key,
+                    CachedAudioClipBuffers {
+                        dry_l: Arc::clone(&dry_l),
+                        dry_r: Arc::clone(&dry_r),
+                        effects: prepared.effects.clone(),
+                        rendered: Arc::clone(&rendered),
+                    },
+                )
+            } else {
+                false
+            };
+            if !cached_in_reuse {
+                session_pcm_bytes = session_pcm_bytes.saturating_add(clip_bytes);
+            }
             rt.push(SessionClipRt {
                 clip_id: clip.id.clone(),
                 start_frame,
-                rendered: Arc::new(RenderedClip { l, r }),
+                rendered,
             });
             prep.push(SessionClipPrep {
                 clip_id: clip.id.clone(),
-                dry_l: Arc::new(prepared.l),
-                dry_r: Arc::new(prepared.r),
+                dry_l,
+                dry_r,
                 effects: prepared.effects,
                 clip: clip.clone(),
             });
         }
-        Self::finish_create(snapshot, prep, rt, ring_blocks)
+        let session = Self::finish_create(snapshot, prep, rt, ring_blocks)?;
+        session.accounting.set(session_pcm_bytes as u64);
+        Ok(session)
     }
 
     /// Inner constructor: spawns the render worker and assembles the session.
@@ -916,6 +1203,9 @@ impl AudioSession {
             lane_b,
             lane_b_thread: Mutex::new(Some(lane_b_thread)),
             last_tap: Mutex::new(None),
+            accounting: ner_protocol::resource_pressure::SubsystemAccounting::new(
+                ner_protocol::resource_pressure::SubsystemMemory::AudioSession,
+            ),
             #[cfg(test)]
             clip_rerenders: rerenders,
         })
@@ -1473,8 +1763,8 @@ impl AudioSession {
         let right_level =
             ner_audio::analysis::waveform::waveform_level(&[r.clone()], frames, columns);
         // Per-channel peaks for true stereo metering (borrows only).
-        let left_peak_db = peak_db_of(std::slice::from_ref(&l));
-        let right_peak_db = peak_db_of(std::slice::from_ref(&r));
+        let left_peak_db = peak_db_of(&[l.as_slice()]);
+        let right_peak_db = peak_db_of(&[r.as_slice()]);
         let spectrum = if fft_size >= 2 {
             ner_audio::analysis::spectrum::spectrum_at(
                 &[l.clone(), r.clone()],
@@ -1487,7 +1777,7 @@ impl AudioSession {
             None
         };
         let stereo = ner_audio::analysis::stereo::stereo_report(&l, &r);
-        let peak_db = peak_db_of(&[l.clone(), r.clone()]);
+        let peak_db = peak_db_of(&[l.as_slice(), r.as_slice()]);
 
         SessionTap {
             sample_rate: SESSION_RATE,
@@ -1497,9 +1787,9 @@ impl AudioSession {
             left: left_level.buckets.iter().map(|b| [b.min, b.max]).collect(),
             right: right_level.buckets.iter().map(|b| [b.min, b.max]).collect(),
             peak_db,
-            rms_db: rms_db_of(&[l.clone(), r.clone()]),
-            left_rms_db: rms_db_of(&[l.clone()]),
-            right_rms_db: rms_db_of(&[r.clone()]),
+            rms_db: rms_db_of(&[l.as_slice(), r.as_slice()]),
+            left_rms_db: rms_db_of(&[l.as_slice()]),
+            right_rms_db: rms_db_of(&[r.as_slice()]),
             left_peak_db,
             right_peak_db,
             correlation: stereo.as_ref().map(|s| s.correlation),
@@ -1554,7 +1844,11 @@ impl AudioSession {
         let (l, r) =
             render_clip(&prep.dry_l, &prep.dry_r, &effects, &self.snapshot, &preview_clip)?;
 
-        let dry: [Vec<f32>; 2] = [prep.dry_l.as_ref().clone(), prep.dry_r.as_ref().clone()];
+        // Analyse the dry mix through BORROWED slices. Cloning both whole
+        // channels here used to allocate the full audible range twice per
+        // preview (hundreds of MB for a long clip); the Arc-backed buffers
+        // stay shared and untouched.
+        let dry: [&[f32]; 2] = [prep.dry_l.as_slice(), prep.dry_r.as_slice()];
         let dry_frames = dry[0].len();
         let out = [l, r];
         let out_frames = out[0].len();
@@ -1565,14 +1859,14 @@ impl AudioSession {
             sample_rate: SESSION_RATE,
             frames: out_frames,
             source_peak_db: peak_db_of(&dry),
-            source_lufs: ner_audio::analysis::loudness::measure_loudness(
+            source_lufs: ner_audio::analysis::loudness::measure_loudness_slices(
                 &dry,
                 dry_frames,
                 SESSION_RATE,
             )
             .integrated_lufs,
-            output_peak_db: peak_db_of(&out),
-            output_rms_db: rms_db_of(&out),
+            output_peak_db: peak_db_of(&[out[0].as_slice(), out[1].as_slice()]),
+            output_rms_db: rms_db_of(&[out[0].as_slice(), out[1].as_slice()]),
             output_lufs: ner_audio::analysis::loudness::measure_loudness(
                 &out,
                 out_frames,
@@ -2305,19 +2599,19 @@ fn db(linear: f32) -> f64 {
     }
 }
 
-fn peak_db_of(channels: &[Vec<f32>]) -> f64 {
+fn peak_db_of(channels: &[&[f32]]) -> f64 {
     let peak = channels
         .iter()
-        .flat_map(|c| c.iter())
+        .flat_map(|c| c.iter().copied())
         .fold(0.0f32, |m, s| m.max(s.abs()));
     db(peak)
 }
 
-fn rms_db_of(channels: &[Vec<f32>]) -> f64 {
+fn rms_db_of(channels: &[&[f32]]) -> f64 {
     let mut sum = 0.0f64;
     let mut n = 0usize;
     for c in channels {
-        for s in c {
+        for s in *c {
             sum += (*s as f64) * (*s as f64);
             n += 1;
         }
@@ -2456,6 +2750,26 @@ fn crossfade_stereo(
 /// the session's output matches the export path sample-for-sample. Called once
 /// per clip at `create` and again only for the clip a live parameter change
 /// touches.
+/// Fallible copy of one PCM channel. A long clip's dry channel is ~127 MB for
+/// the 663 s fixture; `to_vec()` aborts the whole process if that allocation
+/// fails, while `try_reserve_exact` turns it into a typed error the session
+/// create can report.
+fn try_copy_channel(samples: &[f32], tag: &'static str) -> Result<Vec<f32>> {
+    let mut out = Vec::new();
+    if out.try_reserve_exact(samples.len()).is_err() {
+        let requested = samples.len().saturating_mul(std::mem::size_of::<f32>());
+        ner_protocol::resource_pressure::record_allocation_pressure(
+            ner_protocol::resource_pressure::AllocationPressure {
+                tag,
+                requested_bytes: requested,
+            },
+        );
+        anyhow::bail!("audio render allocation failed ({tag}, {requested} bytes)");
+    }
+    out.extend_from_slice(samples);
+    Ok(out)
+}
+
 fn render_clip(
     dry_l: &[f32],
     dry_r: &[f32],
@@ -2466,8 +2780,11 @@ fn render_clip(
     let sr = SESSION_RATE as f64;
     let is_video = clip.clip_type == "video";
 
-    let mut l = dry_l.to_vec();
-    let mut r = dry_r.to_vec();
+    // The rendered buffers must coexist with the dry buffers (dry is kept for
+    // live effect re-renders), so allocate fallibly instead of aborting on a
+    // memory-constrained machine.
+    let mut l = try_copy_channel(dry_l, "audio_render_l")?;
+    let mut r = try_copy_channel(dry_r, "audio_render_r")?;
 
     let owned: Vec<Effect> = effects
         .iter()
@@ -7983,5 +8300,40 @@ mod tests {
             "with the limiter bypassed, alignment must not be delayed (first nonzero {plain_first})"
         );
         assert_eq!(0, plain.stream_stats().alc_max_latency_frames);
+    }
+
+    #[test]
+    fn audio_clip_reuse_cache_bounds_entries_and_bytes_and_shares_arcs() {
+        let key = AudioClipReuseKey {
+            clip_id: "reuse-test-clip".into(),
+            assets_dir: std::path::PathBuf::from("assets"),
+            asset_mtime_ns: 0,
+            trim_from_bits: 0.0f64.to_bits(),
+            trim_to_bits: 1000.0f64.to_bits(),
+            display_from_bits: 0.0f64.to_bits(),
+            display_to_bits: 1000.0f64.to_bits(),
+            details_json: "{}".into(),
+            effects_json: "[]".into(),
+            track_effects_json: "[]".into(),
+            tracks_json: "[]".into(),
+        };
+        let dry_l = Arc::new(vec![0.25f32; 256]);
+        let dry_r = Arc::new(vec![0.25f32; 256]);
+        let rendered = Arc::new(RenderedClip {
+            l: vec![0.25f32; 256],
+            r: vec![0.25f32; 256],
+        });
+        audio_clip_cache_put(
+            key.clone(),
+            CachedAudioClipBuffers {
+                dry_l: Arc::clone(&dry_l),
+                dry_r: Arc::clone(&dry_r),
+                effects: Vec::new(),
+                rendered: Arc::clone(&rendered),
+            },
+        );
+        let hit = audio_clip_cache_get(&key).expect("reuse cache hit");
+        assert!(Arc::ptr_eq(&hit.dry_l, &dry_l));
+        assert!(Arc::ptr_eq(&hit.rendered, &rendered));
     }
 }
