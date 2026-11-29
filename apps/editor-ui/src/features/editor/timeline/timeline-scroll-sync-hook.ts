@@ -139,12 +139,14 @@ export function useTimelineScrollSync({
       const absX = Math.abs(e.deltaX);
       const absY = Math.abs(e.deltaY);
       if (absX > 0 && absY > 0) {
+        // Scroll the axis the user actually moved; the old code applied the
+        // *other* delta, so a diagonal wheel gesture scrolled backwards.
         if (absX >= absY) {
           e.preventDefault();
-          el.scrollTop += e.deltaY;
+          el.scrollLeft += e.deltaX;
         } else {
           e.preventDefault();
-          el.scrollLeft += e.deltaX;
+          el.scrollTop += e.deltaY;
         }
       }
     };
