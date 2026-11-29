@@ -31,33 +31,57 @@ fn live_composition(state: &AppState, identity: &crate::preview_identity::FrameP
     }
 }
 
-/// Phase 5: consult the sidecar and the two-layer identity contract BEFORE a
-/// live frame is admitted as a current valid presentation. Fails closed.
-fn gate_live_presentation(state: &AppState, expected: &crate::monitor_presentation::CompositionIdentity, sequence: u64) {
+/// P0: compute the live-frame presentation decision from REAL timing, BEFORE
+/// the frame reaches any sink, so `Drop`/`HoldPrevious` genuinely gate
+/// delivery instead of only updating telemetry counters.
+///
+/// The candidate is the exact composition this frame registers in the sidecar
+/// on send, so the two-layer identity predicate is the same one the old
+/// post-send gate applied (the sidecar copy differs only in `sequence`, which
+/// the predicate does not compare). No sidecar lookup is possible yet — the
+/// sequence is assigned by `send_frame_with_composition` — but the predicate
+/// result is identical, and the sidecar registration still happens on send.
+///
+/// All timing inputs are measured, not invented:
+///   * `age_us`      — this frame's monotonic receipt→decision age, carried by
+///                     its own descriptor (`FrameDescriptor::received_at`).
+///   * deadline/grace — the exact rational frame duration from the project's
+///                     frame rate, with a bounded four-cell grace window.
+///   * audio master/drift — atomics refreshed by the 8 ms playback clock from
+///                     a real `AudioSession::clock_playhead_ms()` sample.
+///   * newer_available — whether a newer frame has entered the ring since
+///                     this frame was taken (real ring queue depth).
+///   * coverage — the unspent part of this frame's display interval.
+fn live_presentation_decision(
+    state: &AppState,
+    composition: &crate::monitor_presentation::CompositionIdentity,
+    age_us: i64,
+    newer_available: bool,
+    deadline_us: i64,
+    grace_us: i64,
+) -> (crate::monitor_presentation::PresentationDecision, bool) {
     use crate::monitor_presentation::*;
-    let Some(candidate) = state.presentation_sidecar.lookup(expected.context_id, sequence) else {
-        state.presentation_sidecar.note_frame_rejected();
-        state.note_presentation_decision(PresentationDecision::HoldPrevious, false);
-        return;
-    };
     let req = CompositionRequestIdentity {
-        kind: expected.kind, context_id: expected.context_id,
-        generation: expected.generation, revision: expected.revision,
-        structure: expected.structure.clone(),
-        requested_positions: expected.frame_position.clone(),
-        requested_project_timeline_us: expected.timestamp_us,
-        sequence_at_decision: expected.sequence,
+        kind: composition.kind, context_id: composition.context_id,
+        generation: composition.generation, revision: composition.revision,
+        structure: composition.structure.clone(),
+        requested_positions: composition.frame_position.clone(),
+        requested_project_timeline_us: composition.timestamp_us,
+        sequence_at_decision: composition.sequence,
     };
-    let matches = composition_matches(&req, &candidate, source_position_tolerance_us(25.0, 0));
-    let first = state.monitor_state.counters().first_frame_accepted == 0;
-    let decision = decide(&state.monitor_state.snapshot(), Some(&req), &candidate,
-        0, 40_000, 200_000, false, 0, false, 0, matches);
-    if matches && matches!(decision, PresentationDecision::Present | PresentationDecision::PresentLate) {
-        state.note_composition_accepted(candidate, true);
-    } else {
-        state.presentation_sidecar.note_frame_rejected();
-    }
-    state.note_presentation_decision(decision, first);
+    let matches = composition_matches(&req, composition, source_position_tolerance_us(25.0, 0));
+    let audio_master = state.audio_clock_master.load(Ordering::Relaxed);
+    let drift_us = state.av_drift_us.load(Ordering::Relaxed);
+    // Coverage is the remaining share of this frame's presentation interval.
+    // A frame already past its deadline has zero coverage, which makes
+    // PresentLate preferable to a black gap while still inside grace.
+    let coverage_us = deadline_us.saturating_sub(age_us);
+    let decision = decide(
+        &state.monitor_state.snapshot(), Some(&req), composition,
+        age_us, deadline_us, grace_us,
+        audio_master, drift_us, newer_available, coverage_us, matches,
+    );
+    (decision, matches)
 }
 
 /// Delivery worker ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â owns presentation selection.
@@ -99,6 +123,7 @@ pub(crate) fn publish_identity_is_current(
 }
 
 pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
+    use crate::monitor_presentation::PresentationDecision;
     // The throttle stamp for the PRESENTATION line (one per second).
     let last_present_line_ms = std::sync::Mutex::new(0u64);
     loop {
@@ -183,6 +208,7 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
             current_revision,
         ) {
             state.perf.increment("render-loop.stale-at-delivery");
+            state.render_scheduler.record_obsolete_discard();
             tracing::debug!(
                 target: "native_preview",
                 frame = frame.key.frame_index,
@@ -203,17 +229,16 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
             state.preview_snapshot.revision(),
         ) {
             state.perf.increment("render-loop.stale-at-delivery");
+            state.render_scheduler.record_obsolete_discard();
             state.preview_delivery.release(descriptor.slot());
             continue;
         }
-        // Only a frame that is actually about to be presented may reach the
-        // analysis tap; scopes must never analyse a frame the monitor dropped.
-        state.preview_tap.tap_with_context(
-            &frame,
-            &descriptor,
-            state.frame_stream.context_id(),
-            crate::preview_identity::PreviewContextKind::Live.as_u32(),
-        );
+        // Publication age = ring production timestamp -> this presentation.
+        // This is independent of request-to-completion latency. The same
+        // monotonic value drives the deadline decision below, so telemetry
+        // and policy cannot disagree about how old this frame is.
+        let age_us = descriptor.received_at().elapsed().as_micros() as i64;
+        state.render_scheduler.record_publication_age_us(age_us as u64);
         let identity = crate::preview_identity::FramePublishIdentity {
             kind: crate::preview_identity::PreviewContextKind::Live,
             context_id: state.frame_stream.context_id(),
@@ -223,10 +248,56 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
             timestamp_us: descriptor.timestamp_us(),
         };
         let composition = live_composition(&*state, &identity);
+        // P0: REAL deadline decision, taken BEFORE any sink sees this frame.
+        // The deadline is the exact rational frame duration from the project
+        // timebase; grace is bounded to four frame cells. `newer_available`
+        // is the real ring queue depth: a frame published after this one was
+        // taken is the only legitimate reason to drop instead of present.
+        let rate = crate::commands::content_frame_rate(state.inner());
+        let frame_deadline_us = preview_pipeline::frame_deadline_rate(rate).as_micros() as i64;
+        let grace_us = frame_deadline_us.saturating_mul(4);
+        let newer_available = state.preview_delivery.ready_len() > 0;
+        let (decision, matches) = live_presentation_decision(
+            &*state, &composition, age_us, newer_available, frame_deadline_us, grace_us,
+        );
+        let first = state.monitor_state.counters().first_frame_accepted == 0;
+        if !matches!(decision, PresentationDecision::Present | PresentationDecision::PresentLate) {
+            // Drop/HoldPrevious is a PRESENTATION decision only. The retained
+            // image stays on screen, audio keeps playing, and the 8 ms clock
+            // keeps publishing desired frames — nothing here touches either
+            // transport. Newest-wins is preserved: the ring already coalesced
+            // older frames and the generation/revision fences above already
+            // rejected obsolete ones before this point.
+            state.note_presentation_decision(decision, first);
+            state.monitor_state.on_buffering(descriptor.sequence());
+            state.perf.increment(if decision == PresentationDecision::Drop {
+                "render-loop.presentation-dropped"
+            } else {
+                "render-loop.presentation-held"
+            });
+            tracing::debug!(
+                target: "native_preview",
+                frame = delivered_frame_index,
+                age_us,
+                deadline_us = frame_deadline_us,
+                ?decision,
+                "[NATIVE-PREVIEW][PRESENT] frame withheld by deadline decision",
+            );
+            state.preview_delivery.release(descriptor.slot());
+            continue;
+        }
+        // Only a frame the decision admitted may reach the analysis tap;
+        // scopes must never analyse a frame the monitor withheld.
+        state.preview_tap.tap_with_context(
+            &frame,
+            &descriptor,
+            state.frame_stream.context_id(),
+            crate::preview_identity::PreviewContextKind::Live.as_u32(),
+        );
         // Native presentation branch. Fail-closed: any error deactivates the
         // surface inside `present`, and the NEXT frame takes the unchanged
         // ORPV/WebView path below. The identity gate above is shared.
-        if crate::preview_surface::active() {
+        if crate::preview_surface::active_for(&*state) {
             let sink_started = std::time::Instant::now();
             let presented = match crate::preview_surface::present(&state, &frame) {
                 Ok(ner_gpu::PresentResult::Presented) => {
@@ -250,6 +321,11 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
                 }
             };
             if presented {
+                // The decision admitted this frame and the GPU→GPU blit
+                // succeeded: record the same accepted-presentation state the
+                // WebView leg records below.
+                state.note_composition_accepted(composition.clone(), matches);
+                state.note_presentation_decision(decision, first);
                 preview_diag::diag().sink_outcome("native-present-ok", _deliv_corr, 0, None);
                 let mut last_line = last_present_line_ms
                     .lock()
@@ -273,11 +349,16 @@ pub(crate) fn delivery_worker_main(app: tauri::AppHandle) {
             state.preview_delivery.release(descriptor.slot());
             continue;
         }
-        let (outcome, sequence) = state.frame_stream.send_frame_with_composition(
+        let (outcome, _sequence) = state.frame_stream.send_frame_with_composition(
             &frame, &identity, &state.presentation_sidecar, composition.clone(),
         );
         if matches!(outcome, crate::frame_stream::StreamSend::Sent) {
-            gate_live_presentation(&*state, &composition, sequence);
+            // The decision above gated this send; only a frame that reached
+            // the canvas becomes the accepted current presentation.
+            state.note_composition_accepted(composition, matches);
+            state.note_presentation_decision(decision, first);
+        } else {
+            state.presentation_sidecar.note_frame_rejected();
         }
         trace_perf(state.inner(), "delivery.sink", _sink_t0);
         // Delivery latency EMA â€” the sink half of the latency lead. Only a

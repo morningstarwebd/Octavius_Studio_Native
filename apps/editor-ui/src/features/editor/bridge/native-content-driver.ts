@@ -47,9 +47,15 @@
  */
 
 import { invokeNative } from "./native-event-bridge";
+import { stage5Telemetry } from "./stage5-telemetry";
 import { isNativeUiOnly } from "./native-command-scope";
 import type { EditorCommand } from "../engine/engine-core";
 import { isBlockedDuringPreview } from "../preview-mode";
+import {
+	CommandMailbox,
+	type CommandMailboxStats,
+	type CommandPriority,
+} from "./command-mailbox";
 
 /** The injectable IPC entry point, so the router is testable without Tauri. */
 export type NativeInvoke = <T>(
@@ -150,6 +156,63 @@ export interface NativeContentRouter {
 	maskRemove(args: { clipId: string; maskId: string; effectId?: string | null }): Promise<
 		boolean | null
 	>;
+	getMailboxStats?: () => CommandMailboxStats;
+	resetForProjectSwitch?: () => number;
+}
+
+function classifyEditorCommand(command: EditorCommand): {
+	priority: CommandPriority;
+	coalesceKey?: string;
+	dependencyScope?: string;
+} {
+	const cmd = command as unknown as {
+		type?: string;
+		payload?: Record<string, unknown>;
+	};
+	const type = cmd.type ?? "";
+	const payload = cmd.payload ?? {};
+	const clipId =
+		typeof payload.clipId === "string" && payload.clipId.length > 0
+			? payload.clipId
+			: undefined;
+	switch (type) {
+		case "UNDO":
+		case "REDO":
+		case "BEGIN_BATCH":
+		case "END_BATCH":
+		case "CANCEL_BATCH":
+			return { priority: "critical" };
+		case "SET_KEYFRAME_TRACK":
+			return {
+				priority: "interactive",
+				coalesceKey: `SET_KEYFRAME_TRACK:${String(payload.clipId ?? "")}:${String(payload.property ?? "")}`,
+				dependencyScope: clipId,
+			};
+		case "SET_KEYFRAME_TRACKS":
+			return {
+				priority: "interactive",
+				coalesceKey: `SET_KEYFRAME_TRACKS:${String(payload.clipId ?? "")}`,
+				dependencyScope: clipId,
+			};
+		case "UPDATE_CLIP_EFFECT":
+		case "SET_EFFECT_PARAM":
+			return {
+				priority: "interactive",
+				coalesceKey: `${type}:${String(payload.clipId ?? "")}:${String(payload.effectId ?? "")}:${String(payload.paramKey ?? payload.key ?? "")}`,
+				dependencyScope: clipId,
+			};
+		case "SET_CLIP_OPACITY":
+		case "SET_CLIP_TRANSFORM":
+		case "SET_CLIP_VOLUME":
+		case "SET_CLIP_PAN":
+			return {
+				priority: "interactive",
+				coalesceKey: `${type}:${String(payload.clipId ?? "")}`,
+				dependencyScope: clipId,
+			};
+		default:
+			return { priority: "normal", dependencyScope: clipId };
+	}
 }
 
 /**
@@ -160,32 +223,63 @@ export interface NativeContentRouter {
  * would make the tripwire blind to this surface.
  */
 export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeContentRouter {
-	let queue: Promise<void> = Promise.resolve();
-	const enqueue = <T>(operation: () => Promise<T> | null): Promise<T | null> => {
-		const result = queue.then(operation, operation);
-		queue = result.then(() => undefined, () => undefined);
-		return result;
+	const mailbox = new CommandMailbox();
+	const invoke = <T>(
+		command: string,
+		args?: Record<string, unknown>,
+		options?: {
+			priority?: CommandPriority;
+			coalesceKey?: string;
+			dependencyScope?: string;
+			allowReservedCriticalSlot?: boolean;
+		},
+	) => {
+		const enqueuedAt = performance.now();
+		let startedAt = enqueuedAt;
+		const record = (failed: boolean) => {
+			const completedAt = performance.now();
+			stage5Telemetry.recordCommandLatency({
+				command,
+				priority: String(options?.priority ?? "normal"),
+				queued_ms: startedAt - enqueuedAt,
+				execution_ms: completedAt - startedAt,
+				total_ms: completedAt - enqueuedAt,
+				at_ms: completedAt,
+			});
+			if (failed) return;
+		};
+		return mailbox.enqueue<T>(() => {
+			startedAt = performance.now();
+			const pending = nativeInvoke<T>(command, args) ?? null;
+			if (pending && typeof pending.then === "function") {
+				return pending.then(
+					(value) => {
+						record(false);
+						return value;
+					},
+					(error: unknown) => {
+						record(true);
+						throw error;
+					},
+				);
+			}
+			record(false);
+			return pending;
+		}, options);
 	};
-	const invoke = <T>(command: string, args?: Record<string, unknown>) =>
-		enqueue<T>(() => nativeInvoke<T>(command, args) ?? null);
 
 	return {
 		dispatch: (command) => {
-			// STRUCTURAL SCOPE GUARD (belt to the facade's braces).
-			//
-			// Several call sites import this router directly (timeline paste,
-			// menu-bar paste, the keyframe store), so the facade is not the only
-			// way a command can reach Rust. A UI/runtime-only command — one whose
-			// payload is a live JS reference, see `native-command-scope.ts` — has
-			// no Rust representation at all, so it is dropped here rather than
-			// serialized into a guaranteed serde failure
-			// (`unknown variant`). Resolving `null` matches "no native leg
-			// applies", which every caller already handles.
 			if (isNativeUiOnly(command)) return Promise.resolve(null);
 			if (isBlockedDuringPreview(command.type)) return Promise.resolve(false);
-			const pending = invoke<boolean>("octavius_dispatch", {
-				command: command as unknown as Record<string, unknown>,
-			});
+			const classification = classifyEditorCommand(command);
+			const pending = invoke<boolean>(
+				"octavius_dispatch",
+				{
+					command: command as unknown as Record<string, unknown>,
+				},
+				classification,
+			);
 			return pending ?? Promise.resolve(null);
 		},
 		// Each command string below is a literal directly inside its invoke
@@ -194,42 +288,54 @@ export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeCon
 		batchCommands: (commands) => {
 			const routable = commands.filter((command) => !isNativeUiOnly(command) && !isBlockedDuringPreview(command.type));
 			if (routable.length === 0) return Promise.resolve(null);
-			return enqueue(async () => {
-				const begin = nativeInvoke<null>("octavius_batch_begin");
-				if (begin === null) return null;
-				await begin;
-				let last: boolean | null = null;
-				try {
-					for (const command of routable) {
-						const pending = nativeInvoke<boolean>("octavius_dispatch", {
-							command: command as unknown as Record<string, unknown>,
-						});
-						if (pending === null) return null;
-						last = await pending;
-						if (last === false) {
-							throw new Error(`native declined ${(command as { type?: unknown }).type ?? "command"} (reducer returned false)`);
+			return mailbox.enqueue(
+				async () => {
+					const begin = nativeInvoke<null>("octavius_batch_begin");
+					if (begin === null) return null;
+					await begin;
+					let last: boolean | null = null;
+					try {
+						for (const command of routable) {
+							const pending = nativeInvoke<boolean>("octavius_dispatch", {
+								command: command as unknown as Record<string, unknown>,
+							});
+							if (pending === null) return null;
+							last = await pending;
+							if (last === false) {
+								throw new Error(`native declined ${(command as { type?: unknown }).type ?? "command"} (reducer returned false)`);
+							}
 						}
+						const end = nativeInvoke<null>("octavius_batch_end");
+						if (end !== null) await end;
+						return last;
+					} catch (error) {
+						const cancel = nativeInvoke<null>("octavius_batch_cancel", { restore: true });
+						if (cancel !== null) await cancel;
+						throw error;
 					}
-					const end = nativeInvoke<null>("octavius_batch_end");
-					if (end !== null) await end;
-					return last;
-				} catch (error) {
-					const cancel = nativeInvoke<null>("octavius_batch_cancel", { restore: true });
-					if (cancel !== null) await cancel;
-					throw error;
-				}
-			});
+				},
+				{ priority: "critical" },
+			);
 		},
 		batchBegin: () => {
-			const pending = invoke<null>("octavius_batch_begin");
+			const pending = invoke<null>("octavius_batch_begin", undefined, {
+				priority: "critical",
+			});
 			return pending ?? Promise.resolve(null);
 		},
 		batchEnd: () => {
-			const pending = invoke<null>("octavius_batch_end");
+			const pending = invoke<null>("octavius_batch_end", undefined, {
+				priority: "critical",
+				allowReservedCriticalSlot: true,
+			});
 			return pending ?? Promise.resolve(null);
 		},
 		batchCancel: (restore) => {
-			const pending = invoke<null>("octavius_batch_cancel", { restore });
+			const pending = invoke<null>(
+				"octavius_batch_cancel",
+				{ restore },
+				{ priority: "critical", allowReservedCriticalSlot: true },
+			);
 			return pending ?? Promise.resolve(null);
 		},
 		copyToClipboard: (clipIds) => {
@@ -270,12 +376,20 @@ export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeCon
 			return pending ?? Promise.resolve(null);
 		},
 		keyframeMove: (args) => {
-			const pending = invoke<boolean>("octavius_keyframe_move", {
-				clipId: args.clipId,
-				property: args.property,
-				keyframeId: args.keyframeId,
-				timeMs: args.timeMs,
-			});
+			const pending = invoke<boolean>(
+				"octavius_keyframe_move",
+				{
+					clipId: args.clipId,
+					property: args.property,
+					keyframeId: args.keyframeId,
+					timeMs: args.timeMs,
+				},
+				{
+					priority: "interactive",
+					coalesceKey: `keyframeMove:${args.clipId}:${args.property}:${args.keyframeId}`,
+					dependencyScope: args.clipId,
+				},
+			);
 			return pending ?? Promise.resolve(null);
 		},
 		maskAdd: (args) => {
@@ -287,12 +401,20 @@ export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeCon
 			return pending ?? Promise.resolve(null);
 		},
 		maskUpdate: (args) => {
-			const pending = invoke<boolean>("octavius_mask_update", {
-				clipId: args.clipId,
-				maskId: args.maskId,
-				mask: args.mask as Record<string, unknown>,
-				effectId: args.effectId ?? null,
-			});
+			const pending = invoke<boolean>(
+				"octavius_mask_update",
+				{
+					clipId: args.clipId,
+					maskId: args.maskId,
+					mask: args.mask as Record<string, unknown>,
+					effectId: args.effectId ?? null,
+				},
+				{
+					priority: "interactive",
+					coalesceKey: `maskUpdate:${args.clipId}:${args.effectId ?? ""}:${args.maskId}`,
+					dependencyScope: args.clipId,
+				},
+			);
 			return pending ?? Promise.resolve(null);
 		},
 		maskRemove: (args) => {
@@ -303,6 +425,8 @@ export function createNativeContentRouter(nativeInvoke: NativeInvoke): NativeCon
 			});
 			return pending ?? Promise.resolve(null);
 		},
+		getMailboxStats: () => mailbox.getStats(),
+		resetForProjectSwitch: () => mailbox.advanceContextEpoch(),
 	};
 }
 

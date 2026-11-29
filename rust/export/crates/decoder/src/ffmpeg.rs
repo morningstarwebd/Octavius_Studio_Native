@@ -26,6 +26,7 @@ pub use resolver::{
 pub use version::{parse_version, run_version, validate_build_pair, validate_integrity};
 
 use anyhow::{Context, Result};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command as StdCommand;
 use std::process::Stdio;
@@ -57,6 +58,13 @@ pub(crate) struct VideoInfo {
     /// The PTS of the LAST video packet — the media's real decoded frame
     /// range, in milliseconds.
     pub(crate) last_pts_ms: Option<f64>,
+    /// Codec name from the `Video:` probe line (e.g. `h264`, `hevc`).
+    pub(crate) codec: Option<String>,
+    /// Codec profile from the `Video:` probe line (e.g. `High`, `Main 10`).
+    pub(crate) profile: Option<String>,
+    /// Pixel format from the `Video:` probe line (e.g. `yuv420p`,
+    /// `yuv420p10le`). Bit depth is derived from this, not guessed.
+    pub(crate) pixel_format: Option<String>,
 }
 
 /// Upper bound for one synchronous ffmpeg probe (`-i` header read).
@@ -67,6 +75,18 @@ pub const FFMPEG_DECODE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Kill an ffmpeg child that exceeded its budget and reap it.
 pub(crate) fn kill_child_tree(child: &mut std::process::Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let pid = child.id();
+        let _ = StdCommand::new("taskkill")
+            .args(["/F", "/T", "/PID", &pid.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+    }
     let _ = child.kill();
     let _ = child.wait();
     // Additive: records into the thread-local still timeline when a private
@@ -365,10 +385,22 @@ pub(crate) fn parse_video_info(output: &str) -> Result<VideoInfo> {
     let mut height = 0u32;
     let mut fps = 30.0f64;
     let mut duration_ms = 0.0f64;
+    let mut codec = None;
+    let mut profile = None;
+    let mut pixel_format = None;
 
     for line in output.lines() {
         let line = line.trim();
         if line.contains("Video:") {
+            // Per-source decode policy needs the codec/profile/pixel format,
+            // not just geometry. Parsed from the SAME line the geometry comes
+            // from — no second probe and no new subprocess.
+            if codec.is_none() {
+                let (c, p, f) = parse_video_codec_fields(line);
+                codec = c;
+                profile = p;
+                pixel_format = f;
+            }
             for word in line.split_whitespace() {
                 if let Some(x_pos) = word.find('x') {
                     let before = &word[..x_pos];
@@ -427,7 +459,157 @@ pub(crate) fn parse_video_info(output: &str) -> Result<VideoInfo> {
         fps,
         duration_ms,
         last_pts_ms: None,
+        codec,
+        profile,
+        pixel_format,
     })
+}
+
+/// Parse codec, profile and pixel format from one FFmpeg `Video:` line.
+///
+/// Pure and side-effect-free so the per-source policy inputs are unit-testable
+/// without spawning FFmpeg. A field that cannot be identified stays `None`
+/// rather than being guessed — an unknown codec simply falls back to software.
+pub(crate) fn parse_video_codec_fields(
+    line: &str,
+) -> (Option<String>, Option<String>, Option<String>) {
+    let Some(pos) = line.find("Video:") else {
+        return (None, None, None);
+    };
+    let tail = line[pos + "Video:".len()..].trim();
+    let codec_end = tail
+        .find(|c: char| c.is_whitespace() || c == '(')
+        .unwrap_or(tail.len());
+    let codec = tail[..codec_end].trim();
+    if codec.is_empty() {
+        return (None, None, None);
+    }
+    // The first parenthesised group is the profile (e.g. `High`, `Main 10`).
+    // Codec-tag groups contain `/` and colour/range groups contain `,`;
+    // neither is a profile.
+    let mut profile = None;
+    let mut rest = tail[codec_end..].trim();
+    while let Some(after_open) = rest.strip_prefix('(') {
+        let Some(end) = after_open.find(')') else {
+            break;
+        };
+        let group = &after_open[..end];
+        if profile.is_none()
+            && !group.is_empty()
+            && !group.contains('/')
+            && !group.contains(',')
+        {
+            profile = Some(group.trim().to_string());
+        }
+        rest = after_open[end + 1..].trim();
+    }
+    // Pixel format is the first comma-delimited field after the groups, with
+    // trailing detail such as `(tv, bt709, progressive)` removed.
+    rest = rest.trim_start_matches(|c: char| c == ',' || c.is_whitespace());
+    let field = rest.split(',').next().unwrap_or("").trim();
+    let pix_end = field.find('(').unwrap_or(field.len());
+    let pix = field[..pix_end].trim();
+    let looks_like_pixel_format = pix.starts_with("yuv")
+        || pix.starts_with("rgb")
+        || pix.starts_with("gray")
+        || pix.starts_with("nv12")
+        || pix.starts_with("p010")
+        || pix.starts_with("p016")
+        || pix.starts_with("ayuv");
+    (
+        Some(codec.to_string()),
+        profile,
+        if looks_like_pixel_format {
+            Some(pix.to_string())
+        } else {
+            None
+        },
+    )
+}
+
+#[cfg(test)]
+mod codec_field_tests {
+    use super::*;
+
+    #[test]
+    fn parses_h264_high_yuv420p_from_a_real_probe_line() {
+        let line = "  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 1920x1080 [SAR 1:1 DAR 16:9], 59.94 fps, 59.94 tbr, 1000k tbn";
+        assert_eq!(
+            parse_video_codec_fields(line),
+            (
+                Some("h264".to_string()),
+                Some("High".to_string()),
+                Some("yuv420p".to_string())
+            )
+        );
+    }
+
+    #[test]
+    fn parses_10_bit_hevc_and_leaves_unknown_fields_empty() {
+        let line = "Stream #0:0: Video: hevc (Main 10) (hvc1 / 0x31637668), yuv420p10le, 3840x2160, 30 fps";
+        assert_eq!(
+            parse_video_codec_fields(line),
+            (
+                Some("hevc".to_string()),
+                Some("Main 10".to_string()),
+                Some("yuv420p10le".to_string())
+            )
+        );
+        assert_eq!(parse_video_codec_fields("no video stream here"), (None, None, None));
+    }
+}
+
+impl VideoInfo {
+    /// The per-source metadata the decode policy consumes. No extra probe.
+    pub(crate) fn decode_info(&self) -> crate::SourceDecodeInfo {
+        let pixel_format = self.pixel_format.clone().unwrap_or_default();
+        crate::SourceDecodeInfo {
+            codec: self.codec.clone().unwrap_or_default(),
+            profile: self.profile.clone().unwrap_or_default(),
+            bit_depth: crate::SourceDecodeInfo::bit_depth_from_pixel_format(&pixel_format),
+            pixel_format,
+            width: self.width,
+            height: self.height,
+            fps_milli: (self.fps * 1000.0).round().max(0.0) as u32,
+        }
+    }
+}
+
+/// Explicit hardware override, if any. `OCTAVIUS_PREVIEW_HWACCEL` (the preview
+/// path's own switch) takes precedence over the older `OCTAVIUS_HWACCEL`;
+/// an explicit software choice wins over either. These remain OPT-IN only —
+/// the policy never enables hardware implicitly.
+fn explicit_hardware_override() -> Option<String> {
+    if std::env::var("OCTAVIUS_NO_HWACCEL").as_deref() == Ok("1") {
+        return None;
+    }
+    for name in ["OCTAVIUS_PREVIEW_HWACCEL", "OCTAVIUS_HWACCEL"] {
+        if let Ok(raw) = std::env::var(name) {
+            let value = raw.trim().to_ascii_lowercase();
+            if matches!(value.as_str(), "none" | "cpu" | "0" | "false") {
+                return None;
+            }
+            if !value.is_empty() {
+                return Some(value);
+            }
+        }
+    }
+    None
+}
+
+/// Choose this source's decode policy. The capability probe runs ONLY when an
+/// explicit HW override is present; the software default pays no probe.
+pub(crate) fn decode_policy_for(info: &VideoInfo) -> crate::SourceDecodePolicy {
+    let override_hw = explicit_hardware_override();
+    let hwaccels = if override_hw.is_some() {
+        capabilities()
+            .ok()
+            .map(|caps| caps.hwaccels.clone())
+            .unwrap_or_default()
+    } else {
+        HashSet::new()
+    };
+    crate::choose_source_decode_policy(&info.decode_info(), &hwaccels, override_hw.as_deref())
 }
 
 pub(crate) fn parse_duration_ms(dur: &str) -> f64 {

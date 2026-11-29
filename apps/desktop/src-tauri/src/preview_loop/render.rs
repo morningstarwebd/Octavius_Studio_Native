@@ -85,7 +85,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
     // Native presentation skips the GPU→CPU readback entirely. Re-evaluated
     // every tick so a late attach or a fail-closed detach takes effect without
     // restarting this worker; flag off keeps the byte-for-byte ORPV path.
-    render_ctx.set_readback_enabled(!crate::preview_surface::active());
+    render_ctx.set_readback_enabled(!crate::preview_surface::active_for(app.state::<AppState>().inner()));
     // Native playback fast path (Fix 1): one compiled plan per (snapshot
     // revision, raster size) for simple single-video scenes. Anything the
     // plan refuses falls through to the generic path below with zero
@@ -136,7 +136,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
             }
         }
         let state = app.state::<AppState>();
-        let want_readback = !crate::preview_surface::active();
+        let want_readback = !crate::preview_surface::active_for(&*state);
         if render_ctx.is_readback_enabled() != want_readback {
             render_ctx.set_readback_enabled(want_readback);
         }
@@ -330,18 +330,20 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // The EXACT rational rate is the transport's frame grid; the f64
         // projection exists only for the cache-key / legacy compatibility
         // paths that clamp f64. Never quantize a frame with the f64.
-        let rate = {
+        let (rate, canvas_w, canvas_h, duration_ms) = if let Some(snap) = state.preview_snapshot.current() {
+            let r = octavius_core::selectors::select_frame_rate(&snap.project);
+            let (cw, ch) = select_canvas(&snap.project);
+            (r, cw, ch, select_duration(&snap.project))
+        } else {
             let s = state.store.lock();
-            octavius_core::selectors::select_frame_rate(&s.project)
+            let r = octavius_core::selectors::select_frame_rate(&s.project);
+            let (cw, ch) = select_canvas(&s.project);
+            (r, cw, ch, select_duration(&s.project))
         };
         let fps = rate.as_f64().clamp(1.0, 120.0);
         // Canvas geometry + timeline duration in ONE store hold (fps above is
         // a second hold ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â keep it to these two statements).
-        let (canvas_w, canvas_h, duration_ms) = {
-            let s = state.store.lock();
-            let (cw, ch) = select_canvas(&s.project);
-            (cw, ch, select_duration(&s.project))
-        };
+
         // Quality policy (motion ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ Half, stills ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ Full) lives in exactly one
         // place: `PreviewQuality::for_transport`. This branch only runs while
         // the transport is Playing (park gate above), so it is Half by
@@ -491,6 +493,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         if cache_hit {
             if !state.preview_scheduler.is_current(desired) {
                 trace_counter(state.inner(), "render-loop.dropped-stale");
+                state.render_scheduler.record_obsolete_discard();
                 report_tick_line(
                     &mut tick_line_state,
                     transport.sequence,
@@ -877,6 +880,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
                             continue;
                         }
                         if underruns > 0 {
+                            state.monitor_state.on_buffering(desired.frame_index);
                             live_underrun_total += underruns;
                             live_underrun_streak += 1;
                             lead_collapsed = true;
@@ -986,6 +990,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // path. A streak of these is a hold, not a render failure.
         let live_underruns = render_ctx.take_live_underruns();
         if live_underruns > 0 {
+            state.monitor_state.on_buffering(desired.frame_index);
             live_underrun_total += live_underruns;
             live_underrun_streak += 1;
             state.still_executor.set_live_underrun(true);
@@ -1073,6 +1078,7 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // completed frame instead of starving into a vacuum.
         if !state.render_output_is_current(tick_generation, tick_revision) {
             trace_counter(state.inner(), "render-loop.dropped-superseded");
+            state.render_scheduler.record_obsolete_discard();
             preview_diag::diag().render_outcome("superseded", 0, diag_corr);
             report_tick_line(
                 &mut tick_line_state,

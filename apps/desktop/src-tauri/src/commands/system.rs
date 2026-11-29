@@ -12,6 +12,14 @@ pub(crate) fn octavius_ping() -> String {
     "octavius-ok".to_string()
 }
 
+/// Monotonic↔wall-clock anchor for correlating Rust telemetry with
+/// `performance.now()` samples collected in the WebView.
+#[tauri::command]
+pub(crate) fn octavius_clock_anchor() -> serde_json::Value {
+    serde_json::to_value(ner_protocol::resource_pressure::clock_anchor())
+        .unwrap_or_else(|_| serde_json::json!({ "monotonic_ms": 0, "wall_clock_ms": 0 }))
+}
+
 /// Versions so the manual test can confirm which engine is wired.
 #[tauri::command]
 pub(crate) fn octavius_versions() -> Versions {
@@ -71,15 +79,31 @@ pub(crate) fn octavius_resource_telemetry_stop() -> serde_json::Value {
 
 /// Aggregate statistics from the retained resource samples.
 #[tauri::command]
-pub(crate) fn octavius_resource_telemetry_summary() -> Result<serde_json::Value, String> {
-    serde_json::to_value(resource_telemetry::summary())
-        .map_err(|e| format!("cannot serialise the resource summary: {e}"))
+pub(crate) fn octavius_resource_telemetry_summary(
+    state: tauri::State<'_, crate::state::AppState>,
+) -> Result<serde_json::Value, String> {
+    let mut val = serde_json::to_value(resource_telemetry::summary())
+        .map_err(|e| format!("cannot serialise the resource summary: {e}"))?;
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert(
+            "render_scheduler".to_string(),
+            serde_json::to_value(state.render_scheduler.metrics())
+                .map_err(|e| format!("cannot serialise render scheduler metrics: {e}"))?,
+        );
+        obj.insert(
+            "global_resources".to_string(),
+            serde_json::to_value(ner_protocol::resource_pressure::global_resource_snapshot())
+                .map_err(|e| format!("cannot serialise global resources: {e}"))?,
+        );
+    }
+    Ok(val)
 }
 
 /// Export raw samples plus aggregate statistics as a separate report.
 #[tauri::command]
 pub(crate) fn octavius_resource_telemetry_export(
     app: tauri::AppHandle,
+    state: tauri::State<'_, crate::state::AppState>,
     file_name: Option<String>,
 ) -> Result<serde_json::Value, String> {
     use tauri::Manager as _;
@@ -93,12 +117,15 @@ pub(crate) fn octavius_resource_telemetry_export(
         format!("resource-{}", ner_protocol::perf::now_ms())
     });
     let path = dir.join(crate::commands::path_guard::safe_report_name(&supplied));
+    ner_protocol::resource_pressure::enforce_pressure_policy(false);
     let payload = serde_json::json!({
         "schema": "octavius.resource-telemetry/1",
         "captured_at_ms": ner_protocol::perf::now_ms(),
         "interval_ms": resource_telemetry::SAMPLE_INTERVAL_MS,
         "summary": resource_telemetry::summary(),
         "samples": resource_telemetry::snapshot(),
+        "render_scheduler": state.render_scheduler.metrics(),
+        "global_resources": ner_protocol::resource_pressure::global_resource_snapshot(),
     });
     let text = serde_json::to_string_pretty(&payload)
         .map_err(|e| format!("cannot serialise resource telemetry: {e}"))?;

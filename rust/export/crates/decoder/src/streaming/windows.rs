@@ -6,7 +6,19 @@ use tracing::{debug, info};
 
 use crate::VideoFrame;
 
+use super::lag::REANCHOR_LAG_FRAMES;
 use super::types::*;
+
+/// True when a frame discarded by the non-blocking peek is far enough behind
+/// the request to indicate a sustained decode-rate deficit (synthetic PTS
+/// lag), rather than ordinary one-frame jitter.
+pub(crate) fn discard_is_lag(
+    old_pts_ms: f64,
+    target_ms: f64,
+    frame_duration_ms: f64,
+) -> bool {
+    target_ms - old_pts_ms > frame_duration_ms * REANCHOR_LAG_FRAMES
+}
 
 /// Stage C: record one non-blocking peek outcome into the shared `perf()`
 /// registry. When sampling is off this is ONE relaxed atomic read — no sample
@@ -161,6 +173,40 @@ impl StreamingVideoProvider {
         .map(|_| ())
     }
 
+    /// Detect whether an active stream window has stalled (either during
+    /// startup before any frame is produced, or mid-stream when production
+    /// stops while buffer slots are available). Respects
+    /// `MAX_CONSECUTIVE_STALL_RESPAWNS` and exponential startup backoff to
+    /// prevent uncontrolled restart loops on legitimately slow streams.
+    pub(crate) fn detect_stream_stall(
+        shared: &Shared,
+        consecutive_stalls: u32,
+    ) -> Option<&'static str> {
+        if consecutive_stalls >= MAX_CONSECUTIVE_STALL_RESPAWNS {
+            return None;
+        }
+        let pushed = *shared.pushed.lock().unwrap();
+        if pushed == 0 {
+            let backoff_factor = 1u32 << consecutive_stalls.min(2);
+            let startup_budget = STREAM_STARTUP_TIMEOUT * backoff_factor;
+            if shared.spawned_at.elapsed() >= startup_budget {
+                return Some("startup-stall");
+            }
+            return None;
+        }
+        let buf_len = shared.buf.lock().unwrap().len();
+        if buf_len < PREFETCH_CAP
+            && shared
+                .last_frame_produced_at
+                .lock()
+                .unwrap()
+                .is_some_and(|t| t.elapsed() >= STREAM_RUNTIME_STALL)
+        {
+            return Some("runtime-stall");
+        }
+        None
+    }
+
     /// Exactly one round of the `get_frame` wait loop — discard stale fronts,
     /// serve an in-tolerance front — with no waiting, no fallback decode, no
     /// spawn, no kill, and no join. The `state` lock is held only to clone
@@ -291,11 +337,29 @@ impl StreamingVideoProvider {
         // Cheap (pointer moves under one short lock); the reader is woken so
         // freed slots keep it producing toward the target.
         let mut freed = false;
+        let mut lag_detected = false;
         while buf.front().is_some_and(|f| f.pts_ms < target_ms - tol) {
             if let Some(old) = buf.pop_front() {
+                // A single late frame is jitter; a whole run of frames whose
+                // synthetic PTS trails the wall-clock request by several frame
+                // intervals means the decoder cannot keep up and this window
+                // will never catch up on its own. Flag it for the warmer,
+                // which can re-anchor off the render thread. Stale protection
+                // is unchanged: the frame is still discarded, never served.
+                if discard_is_lag(old.pts_ms, target_ms, frame_duration_ms) {
+                    lag_detected = true;
+                }
                 *shared.last_served_ms.lock().unwrap() = old.pts_ms;
+                shared.dropped_stale.fetch_add(1, Ordering::Relaxed);
+                let mut pool = shared.free_buffers.lock().unwrap();
+                if pool.len() < PREFETCH_CAP {
+                    pool.push(old.data);
+                }
                 freed = true;
             }
+        }
+        if lag_detected {
+            shared.note_lag(target_ms, frame_duration_ms);
         }
         if freed {
             shared.cvar.notify_one();
@@ -304,6 +368,7 @@ impl StreamingVideoProvider {
             Some(front) if (front.pts_ms - target_ms).abs() <= tol => {
                 let hit = buf.pop_front().expect("front checked");
                 *shared.last_served_ms.lock().unwrap() = hit.pts_ms;
+                *shared.last_frame_consumed_at.lock().unwrap() = Some(std::time::Instant::now());
                 {
                     let mut served = shared.served_count.lock().unwrap();
                     *served += 1;
@@ -369,6 +434,52 @@ impl StreamingVideoProvider {
         consumer: &str,
         cause: ner_protocol::perf::RespawnCause,
     ) -> Result<(Arc<Shared>, bool, u64, u64)> {
+        self.ensure_live_shared_inner(
+            target_ms,
+            frame_duration_ms,
+            replace_dead,
+            allow_concurrent_windows,
+            consumer,
+            cause,
+            false,
+        )
+    }
+
+    /// Re-anchor the consumer's own window even though `shared_covers` says it
+    /// covers the target. Used only after the peek observed a synthetic-PTS
+    /// lag episode: stale discards advance `last_served_ms`, so the coverage
+    /// predicate cannot see that the child is permanently behind.
+    pub(crate) fn reposition_live_shared(
+        &self,
+        target_ms: f64,
+        frame_duration_ms: f64,
+        consumer: &str,
+    ) -> Result<(Arc<Shared>, bool, u64, u64)> {
+        self.ensure_live_shared_inner(
+            target_ms,
+            frame_duration_ms,
+            true,
+            true,
+            consumer,
+            ner_protocol::perf::RespawnCause::StaleWindow {
+                coverage_us: 0,
+                to: ner_protocol::perf::StillSourceRef::from_source_ms(target_ms),
+                discarded_frames: 0,
+            },
+            true,
+        )
+    }
+
+    fn ensure_live_shared_inner(
+        &self,
+        target_ms: f64,
+        frame_duration_ms: f64,
+        replace_dead: bool,
+        allow_concurrent_windows: bool,
+        consumer: &str,
+        cause: ner_protocol::perf::RespawnCause,
+        force_reposition: bool,
+    ) -> Result<(Arc<Shared>, bool, u64, u64)> {
         let _ensure = self.ensure_lock.lock().unwrap_or_else(|p| p.into_inner());
         // Fast path: clone the handle and go. A covering child qualifies,
         // as does a dead one with the request at/after the last served
@@ -379,7 +490,7 @@ impl StreamingVideoProvider {
         // Genuine repositions fall through to the replace path below: an
         // uncovered live child (a seek), a dead child under the primer, and
         // a backward seek over a dead child (target behind last served).
-        {
+        if !force_reposition {
             let state = lock_state(&self.state, "ensure_live_shared.fast-path");
             if let StreamState::Live(streams) = &*state {
                 // The consumer's OWN window answers its request; a window
@@ -387,24 +498,58 @@ impl StreamingVideoProvider {
                 // has none yet (a single-position provider, or a first prime).
                 let owned_exists = !consumer.is_empty()
                     && streams.iter().any(|stream| stream.consumer == consumer);
+                let consecutive = self.consecutive_stall_respawns.load(Ordering::Relaxed);
+                let mut detected_stall: Option<(&'static str, u64)> = None;
                 if let Some(stream) = streams
                     .iter()
                     .filter(|stream| !owned_exists || stream.consumer == consumer)
                     .find(|stream| {
                         let dead = *stream.shared.dead.lock().unwrap();
+                        let pushed = *stream.shared.pushed.lock().unwrap();
+                        let stall_reason = if replace_dead {
+                            Self::detect_stream_stall(&stream.shared, consecutive)
+                        } else {
+                            None
+                        };
+                        if let Some(reason) = stall_reason {
+                            detected_stall = Some((reason, pushed));
+                        }
                         // The coverage test is the ONE test — it knows the
                         // child's first frame, so it never claims to cover a
                         // request the child cannot produce.
                         let covers =
                             Self::shared_covers(&stream.shared, target_ms, frame_duration_ms);
                         let served = *stream.shared.last_served_ms.lock().unwrap();
-                        (covers && (!dead || !replace_dead))
+                        (covers && stall_reason.is_none() && (!dead || !replace_dead))
                             || (dead
                                 && !replace_dead
                                 && target_ms >= served - frame_duration_ms * 1.5)
                     })
                 {
+                    if *stream.shared.pushed.lock().unwrap() > 0 {
+                        self.consecutive_stall_respawns.store(0, Ordering::Relaxed);
+                    }
                     return Ok((Arc::clone(&stream.shared), true, 0, 0));
+                }
+                if let Some((reason, pushed)) = detected_stall {
+                    let next_consecutive = if pushed == 0 {
+                        self.consecutive_stall_respawns
+                            .fetch_add(1, Ordering::Relaxed)
+                            + 1
+                    } else {
+                        self.consecutive_stall_respawns.store(0, Ordering::Relaxed);
+                        0
+                    };
+                    self.stall_respawns.fetch_add(1, Ordering::Relaxed);
+                    tracing::warn!(
+                        target: "native_preview",
+                        reason = reason,
+                        pushed = pushed,
+                        consecutive_stalls = next_consecutive,
+                        consumer = consumer,
+                        target_ms = target_ms,
+                        "video.stream-stall-respawn"
+                    );
                 }
             }
         }
@@ -648,13 +793,39 @@ impl StreamingVideoProvider {
     }
 
     pub(crate) fn memoize(&self, frame_idx: i64, frame: VideoFrame) {
+        let bytes = frame.data.len();
+        if matches!(
+            ner_protocol::resource_pressure::request_memory_admission(
+                "decoder_memo",
+                bytes as u64,
+                ner_protocol::resource_pressure::AdmissionPriority::NonEssential,
+            ),
+            ner_protocol::resource_pressure::AdmissionOutcome::RejectedHardCeiling { .. }
+        ) {
+            return;
+        }
         let mut cache = self.cache.lock().unwrap();
-        if cache.len() >= self.cache_size {
-            if let Some(min_key) = cache.keys().min().copied() {
-                cache.remove(&min_key);
+        if let Some(old) = cache.remove(&frame_idx) {
+            self.memo_bytes
+                .fetch_sub(old.data.len(), Ordering::Relaxed);
+        }
+        if bytes <= self.memo_byte_budget {
+            cache.insert(frame_idx, frame);
+            self.memo_bytes.fetch_add(bytes, Ordering::Relaxed);
+        }
+        while cache.len() > self.cache_size
+            || self.memo_bytes.load(Ordering::Relaxed) > self.memo_byte_budget
+        {
+            let Some(min_key) = cache.keys().min().copied() else {
+                break;
+            };
+            if let Some(old) = cache.remove(&min_key) {
+                self.memo_bytes
+                    .fetch_sub(old.data.len(), Ordering::Relaxed);
             }
         }
-        cache.insert(frame_idx, frame);
+        self.memo_accounting
+            .set(self.memo_bytes.load(Ordering::Relaxed) as u64);
     }
 
     /// True when the live child can serve `target_ms` without restarting:

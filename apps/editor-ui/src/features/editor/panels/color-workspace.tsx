@@ -59,14 +59,15 @@ export default function ColorWorkspace({
 }: {
   sceneRef: React.RefObject<SceneRef | null>;
 }) {
-  const clip = useEngineSelector(selectActiveClip);
-  const selection = useEngineSelector(selectSelection);
-  const allClips = useEngineSelector((s) => {
-    const ss = s as { clips?: Record<string, Clip> };
-    return ss.clips ?? {};
+  // Select only the active clip (never the whole `clips` map) so edits to
+  // unrelated clips never re-render ColorWorkspace.
+  const activeClip = useEngineSelector((s) => {
+    const active = selectActiveClip(s);
+    if (active) return active;
+    const sel = selectSelection(s);
+    const clips = (s as { clips?: Record<string, Clip> }).clips;
+    return sel.length > 0 && clips ? (clips[sel[0]] ?? null) : null;
   });
-  const activeClip: Clip | null =
-    clip ?? (selection.length > 0 ? allClips[selection[0]] ?? null : null);
 
   const [activeRailTool, setActiveRailTool] = useState<ColorToolId>("wheels");
   const [activeBottomTab, setActiveBottomTab] = useState<string>("Primary");

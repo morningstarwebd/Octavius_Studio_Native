@@ -132,7 +132,7 @@ const Playhead = ({ scrollLeft, pixelsPerMs, overlayMode }: PlayheadProps) => {
 			const ms = engineStore.getState().ui?.playheadTime ?? 0;
 			applyLeft(headLeft(ms, pixelsPerMs) + (overlayMode ? -scrollLeft : 0));
 		}
-	});
+	}, [isDragging, dragPosition, overlayMode, scrollLeft, pixelsPerMs, applyLeft]);
 
 	// ── Cursor ──
 	const cursor = isDragging ? "grabbing" : "col-resize";

@@ -14,6 +14,7 @@ import { useEngineDispatch, useEngineSelector, EngineProvider } from "./engine/e
 import { engineStore, createEmptyProject } from "./engine/engine-core";
 import { setGlobalGrading } from "./engine/commands";
 import { isNativeShell, reportBootReady } from "./bridge/native-event-bridge";
+import { stage5Telemetry } from "./bridge/stage5-telemetry";
 import { nativePersistenceClient } from "./bridge/native-persistence-client";
 import { installNativeTransport, uninstallNativeTransport } from "./player/native-transport";
 import { installNativeTransportDriver, uninstallNativeTransportDriver } from "./player/native-transport-driver";
@@ -57,6 +58,26 @@ import PointerMediaDragLayer from "./drag/pointer-media-drag-layer";
 
 export { usePanelSelection };
 
+/**
+ * Marker shortcuts must be installed INSIDE the panel-selection provider.
+ * Installing them in EditorShell (which renders the provider) left them with
+ * the default context and let `M` add a sequence marker even while the Source
+ * Monitor owned the keyboard.
+ */
+function MarkerShortcutsInstaller() {
+	useMarkerShortcuts();
+	return null;
+}
+
+function WorkspaceProvider({ children }: { children: React.ReactNode }) {
+	return (
+		<FullscreenProvider>
+			<MarkerShortcutsInstaller />
+			{children}
+		</FullscreenProvider>
+	);
+}
+
 function EditorShell() {
 	const dispatch = useEngineDispatch();
 	const { setFonts } = useDataState();
@@ -66,7 +87,6 @@ function EditorShell() {
 	const bootstrapped = useRef(false);
 
 	useTimelineEvents();
-	useMarkerShortcuts();
 
 	useEffect(() => {
 		if (bootstrapped.current) return;
@@ -80,6 +100,9 @@ function EditorShell() {
 
 		if (isNativeShell()) {
 			reportBootReady();
+			void stage5Telemetry.captureClockAnchor();
+			(window as unknown as { __stage5Telemetry?: typeof stage5Telemetry }).__stage5Telemetry =
+				stage5Telemetry;
 			void (async () => {
 				try {
 					const { useAIStore } = await import("./ai/store/ai-store");
@@ -156,7 +179,9 @@ function EditorShell() {
 			console.error("[editor] native history seed refresh failed", error);
 		});
 		installNativeAudioDriver();
+		stage5Telemetry.startFrameCollector();
 		return () => {
+			stage5Telemetry.stopFrameCollector();
 			uninstallNativeAudioDriver();
 			unRevision();
 			unmirror?.();
@@ -176,15 +201,23 @@ function EditorShell() {
 
 	useEffect(() => {
 		let timer: ReturnType<typeof setTimeout> | null = null;
+		let idleHandle: number | null = null;
 		let pendingState: any = null;
 		let firstPendingTime = 0;
 		const MAX_SAVE_WAIT_MS = 5000;
 
-		const flush = () => {
+		const clearScheduled = () => {
 			if (timer !== null) {
 				clearTimeout(timer);
 				timer = null;
 			}
+			if (idleHandle !== null && typeof cancelIdleCallback === "function") {
+				cancelIdleCallback(idleHandle);
+				idleHandle = null;
+			}
+		};
+
+		const commitSave = () => {
 			firstPendingTime = 0;
 			if (pendingState) {
 				saveProjectToStorage(pendingState);
@@ -192,23 +225,40 @@ function EditorShell() {
 			}
 		};
 
+		const flushDeferred = () => {
+			clearScheduled();
+			if (!pendingState) return;
+			if (typeof requestIdleCallback === "function") {
+				idleHandle = requestIdleCallback(() => {
+					idleHandle = null;
+					commitSave();
+				}, { timeout: 2000 });
+			} else {
+				commitSave();
+			}
+		};
+
+		const flushSync = () => {
+			clearScheduled();
+			commitSave();
+		};
+
 		const unsub = engineStore.subscribe((state, command) => {
 			if (command?.type === "SET_PLAYHEAD") return;
 			pendingState = state;
 			const now = Date.now();
 			if (firstPendingTime === 0) firstPendingTime = now;
-			if (timer !== null) clearTimeout(timer);
+			clearScheduled();
 			const delay = Math.min(
 				PROJECT_SAVE_DEBOUNCE_MS,
 				Math.max(0, MAX_SAVE_WAIT_MS - (now - firstPendingTime))
 			);
-			timer = setTimeout(flush, delay);
+			timer = setTimeout(flushDeferred, delay);
 		});
 
 		const onFlushEvent = () => {
-			if (timer !== null) {
-				clearTimeout(timer);
-				flush();
+			if (timer !== null || idleHandle !== null || pendingState) {
+				flushSync();
 			}
 		};
 		document.addEventListener("visibilitychange", onFlushEvent);
@@ -216,7 +266,7 @@ function EditorShell() {
 
 		return () => {
 			unsub();
-			if (timer !== null) clearTimeout(timer);
+			clearScheduled();
 			document.removeEventListener("visibilitychange", onFlushEvent);
 			window.removeEventListener("pagehide", onFlushEvent);
 			if (pendingState) saveProjectToStorage(pendingState);
@@ -266,7 +316,7 @@ function EditorShell() {
 
 	if (workspace === "color" && isLargeScreen) {
 		return (
-			<FullscreenProvider>
+			<WorkspaceProvider>
 				<div className="studio-shell pc-app-bg flex h-screen flex-col overflow-hidden bg-background">
 					<Navbar {...navbarProps} />
 					<div className="z-[1] flex-1 min-h-0 flex flex-col overflow-hidden">
@@ -276,13 +326,13 @@ function EditorShell() {
 					<CropModal />
 					<RecoveryDialog />
 				</div>
-			</FullscreenProvider>
+			</WorkspaceProvider>
 		);
 	}
 
 	if (workspace === "audio" && isLargeScreen) {
 		return (
-			<FullscreenProvider>
+			<WorkspaceProvider>
 				<div className="studio-shell pc-app-bg flex h-screen flex-col overflow-hidden bg-background">
 					<Navbar {...navbarProps} />
 					<div className="z-[1] flex-1 min-h-0 flex flex-col">
@@ -292,13 +342,13 @@ function EditorShell() {
 					<CropModal />
 					<RecoveryDialog />
 				</div>
-			</FullscreenProvider>
+			</WorkspaceProvider>
 		);
 	}
 
 	if (workspace === "agenting" && isLargeScreen) {
 		return (
-			<FullscreenProvider>
+			<WorkspaceProvider>
 				<style dangerouslySetInnerHTML={{ __html: GENIE_STYLE }} />
 				<PanelAnimationLayer />
 				<div className="studio-shell pc-app-bg flex h-screen flex-col overflow-hidden bg-background">
@@ -314,13 +364,13 @@ function EditorShell() {
 					<DragOverlay />
 					<PointerMediaDragLayer />
 				</div>
-			</FullscreenProvider>
+			</WorkspaceProvider>
 		);
 	}
 
 	if (isLargeScreen) {
 		return (
-			<FullscreenProvider>
+			<WorkspaceProvider>
 				<style dangerouslySetInnerHTML={{ __html: GENIE_STYLE }} />
 				<PanelAnimationLayer />
 				<div className="studio-shell pc-app-bg flex h-screen flex-col overflow-hidden bg-background">
@@ -366,12 +416,12 @@ function EditorShell() {
 					<DragOverlay />
 					<PointerMediaDragLayer />
 				</div>
-			</FullscreenProvider>
+			</WorkspaceProvider>
 		);
 	}
 
 	return (
-		<FullscreenProvider>
+		<WorkspaceProvider>
 			<style dangerouslySetInnerHTML={{ __html: GENIE_STYLE }} />
 			<PanelAnimationLayer />
 			<div className="studio-shell pc-app-bg flex h-screen flex-col overflow-hidden bg-background">
@@ -390,7 +440,7 @@ function EditorShell() {
 				<RotoscopePanelWrapper />
 				<DragOverlay />
 			</div>
-		</FullscreenProvider>
+		</WorkspaceProvider>
 	);
 }
 

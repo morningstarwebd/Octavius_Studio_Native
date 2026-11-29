@@ -33,6 +33,8 @@
  */
 
 import { invokeNative } from "./native-event-bridge";
+import { nativeContentRouter } from "./native-content-driver";
+import { defaultAudioParamSync } from "./audio-param-sync";
 
 /** The injectable IPC entry point, so the client is testable without Tauri. */
 export type NativeInvoke = <T>(
@@ -97,6 +99,18 @@ export interface NativePersistenceClient {
  * Literals stay directly inside the invoke calls: the bridge-wiring gate
  * scans source text for `invoke("<command>")`.
  */
+/**
+ * Centralized project-switch / hydration fence: advances the native command
+ * mailbox context epoch and resets audio parameter sync so stale queued
+ * updates from a previous project or pre-undo/load state are cancelled.
+ * `upload-store` and `agent-tasks` route through `nativeContentRouter` and
+ * inherit this fence automatically.
+ */
+export function fenceProjectSwitch(): void {
+	nativeContentRouter.resetForProjectSwitch?.();
+	defaultAudioParamSync.reset();
+}
+
 export function createNativePersistenceClient(invoke: NativeInvoke): NativePersistenceClient {
 	const settle = <T>(pending: Promise<T> | null): Promise<T | null> =>
 		pending ?? Promise.resolve(null);
@@ -111,18 +125,24 @@ export function createNativePersistenceClient(invoke: NativeInvoke): NativePersi
 		saveCurrentProject: () =>
 			settle(invoke<NativeProjectIo | null>("octavius_project_save_current")),
 
-		loadProject: (token: string) =>
-			settle(invoke<NativeProjectJson>("octavius_project_load", { token })),
+		loadProject: (token: string) => {
+			fenceProjectSwitch();
+			return settle(invoke<NativeProjectJson>("octavius_project_load", { token }));
+		},
 
-		newProject: (name?: string) =>
-			settle(
+		newProject: (name?: string) => {
+			fenceProjectSwitch();
+			return settle(
 				invoke<NativeProjectJson>("octavius_new_project", { name: name ?? null }),
-			),
+			);
+		},
 
 		getProject: () => settle(invoke<NativeProjectJson>("octavius_get_project")),
 
-		hydrateProject: (project: NativeProjectJson) =>
-			settle(invoke<NativeProjectJson>("octavius_project_hydrate", { project })),
+		hydrateProject: (project: NativeProjectJson) => {
+			fenceProjectSwitch();
+			return settle(invoke<NativeProjectJson>("octavius_project_hydrate", { project }));
+		},
 	};
 }
 

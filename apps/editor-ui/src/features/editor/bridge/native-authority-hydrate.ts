@@ -33,7 +33,7 @@ import { refreshNativePreviewNow } from "../player/native-preview-scrub";
 import { refreshNativeHistoryState } from "./native-history-state";
 import { isNativeAuthority } from "./native-authority";
 import { isNativeShell } from "./native-event-bridge";
-import { nativePersistenceClient } from "./native-persistence-client";
+import { fenceProjectSwitch, nativePersistenceClient } from "./native-persistence-client";
 import { pvLog } from "./preview-diag";
 
 /**
@@ -43,6 +43,7 @@ import { pvLog } from "./preview-diag";
 export async function hydrateFromNativeProject(
 	project: Record<string, unknown>,
 ): Promise<void> {
+	fenceProjectSwitch();
 	engineStore.dispatch(
 		{ type: "LOAD_PROJECT", payload: { project } } as never,
 		{ skipHistory: true },

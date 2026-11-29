@@ -108,6 +108,7 @@ impl AppState {
         published: &preview_identity::FramePublishIdentity,
         time_ms: f64,
         sequence: u64,
+        present_ready_at: std::time::Instant,
     ) {
         use crate::monitor_presentation::*;
         let Some(candidate) = self.presentation_sidecar.lookup(published.context_id, sequence) else {
@@ -129,8 +130,21 @@ impl AppState {
         let matches = composition_matches(&expected, &candidate, source_position_tolerance_us(25.0, 0));
         let first = self.monitor_state.counters().first_frame_accepted == 0;
         let state = self.monitor_state.snapshot();
-        let decision = decide(&state, Some(&expected), &candidate, 0, 40_000, 200_000,
-            false, 0, false, 0, matches);
+        // P0: real timing on the on-demand path too. The age is the monotonic
+        // time from frame-ready to this acceptance; deadline/grace come from
+        // the exact rational frame rate; audio master/drift are the same
+        // measured values the live path reads. A synchronous still has no
+        // newer RING frame pending, so `newer_available` is factually false.
+        let age_us = present_ready_at.elapsed().as_micros() as i64;
+        let rate = octavius_core::selectors::select_frame_rate(&snapshot.project);
+        let deadline_us = preview_pipeline::frame_deadline_rate(rate).as_micros() as i64;
+        let grace_us = deadline_us.saturating_mul(4);
+        let audio_master = self.audio_clock_master.load(Ordering::Relaxed);
+        let drift_us = self.av_drift_us.load(Ordering::Relaxed);
+        let coverage_us = deadline_us.saturating_sub(age_us);
+        let decision = decide(&state, Some(&expected), &candidate,
+            age_us, deadline_us, grace_us, audio_master, drift_us, false,
+            coverage_us, matches);
         if matches && matches!(decision, PresentationDecision::Present | PresentationDecision::PresentLate) {
             self.note_composition_accepted(candidate, true);
         } else {
@@ -250,6 +264,29 @@ impl AppState {
 
     pub(crate) fn render_frame_with_app(
         &self,
+        _app_handle: Option<&tauri::AppHandle>,
+        time_ms: f64,
+        width: u32,
+        height: u32,
+        req_id: Option<u64>,
+        reason: Option<&str>,
+        still_quality: Option<&str>,
+    ) -> Result<RenderedFrameView, String> {
+        self.render_frame_with_cancel(
+            _app_handle,
+            time_ms,
+            width,
+            height,
+            req_id,
+            reason,
+            still_quality,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_frame_with_cancel(
+        &self,
         // Kept for API compatibility with callers that hold an AppHandle;
         // the SharedBuffer handoff it supported is retired (no consumer in
         // the current UI), so the pre-attach still always goes PNG.
@@ -260,7 +297,16 @@ impl AppState {
         req_id: Option<u64>,
         reason: Option<&str>,
         still_quality: Option<&str>,
+        job_cancel: Option<&crate::state::render_scheduler::RenderCancelToken>,
     ) -> Result<RenderedFrameView, String> {
+        use crate::state::render_scheduler::CancelCheckpoint;
+        let check_cancel = |cp: CancelCheckpoint| -> Result<(), String> {
+            if job_cancel.is_some_and(|c| c.is_cancelled()) {
+                self.render_scheduler.note_checkpoint_cancel(cp);
+                return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
+            }
+            Ok(())
+        };
         let req = ReqLog::new(req_id, reason);
         let (width, height) = if width == 0 || height == 0 {
             let config = self.preview.lock();
@@ -321,6 +367,7 @@ impl AppState {
             req.tag(),
             if interactive { "half" } else { "full" },
         );
+        check_cancel(CancelCheckpoint::PreSnapshot)?;
         let snapshot_t0 = std::time::Instant::now();
         let snapshot = ensure_snapshot(self).ok_or_else(|| {
             "preview snapshot unavailable: no render state has been built yet".to_string()
@@ -352,6 +399,7 @@ impl AppState {
         let decode_config = ner_decoder::PreviewDecodeConfig::with_edge(decode_edge);
         self.media.set_decode_config(decode_config);
         AppState::apply_decode_config(&snapshot.providers, decode_config);
+        check_cancel(CancelCheckpoint::PreRaster)?;
         if !self.render_generation_is_current(generation) {
             tracing::info!(
                 target: "native_preview",
@@ -398,6 +446,7 @@ impl AppState {
             }
         }
         if let Some(cached) = preview_render::still::cached_still_for(self, frame_index, width, height) {
+            let cache_ready_at = std::time::Instant::now();
             tracing::info!(
                 target: "preview_render",
                 "[NATIVE-PREVIEW][RENDER] {} CACHE t={time_ms}ms out={width}x{height} frame={frame_index} rev={revision}",
@@ -417,7 +466,7 @@ impl AppState {
                 match send_outcome {
                     crate::frame_stream::StreamSend::Sent
                     | crate::frame_stream::StreamSend::NotAttached => {
-                        self.accept_presented_still(&snapshot, &published, time_ms, seq);
+                        self.accept_presented_still(&snapshot, &published, time_ms, seq, cache_ready_at);
                         return Ok(RenderedFrameView {
                             width: cached.width,
                             height: cached.height,
@@ -434,7 +483,8 @@ impl AppState {
                     }
                 }
             }
-            let png_t0 = std::time::Instant::now();
+            check_cancel(CancelCheckpoint::PrePublish)?;
+        let png_t0 = std::time::Instant::now();
             let png = encode_rgba_to_png(&cached.rgba, cached.width, cached.height)
                 .map_err(|e| format!("{e:#}"))?;
             tracing::debug!(
@@ -586,8 +636,12 @@ impl AppState {
             );
             return Err(RENDER_SUPERSEDED_MESSAGE.to_string());
         };
+        // Monotonic ready stamp for the presentation decision: the on-demand
+        // frame's age is measured from here to its acceptance, not invented.
+        let still_ready_at = std::time::Instant::now();
         self.perf
             .record_timing(&timing.with_snapshot_us(snapshot_us));
+        check_cancel(CancelCheckpoint::PreRaster)?;
         if !self.render_generation_is_current(generation) {
             tracing::info!(
                 target: "native_preview",
@@ -615,7 +669,7 @@ impl AppState {
             match send_outcome {
                 crate::frame_stream::StreamSend::Sent
                 | crate::frame_stream::StreamSend::NotAttached => {
-                    self.accept_presented_still(&snapshot, &published, time_ms, seq);
+                    self.accept_presented_still(&snapshot, &published, time_ms, seq, still_ready_at);
                     tracing::info!(
                         target: "native_preview",
                         "[NATIVE-PREVIEW][RENDER] {} done streamed frame=#{} {}x{} skipped={} {skipped:?}",
@@ -641,6 +695,7 @@ impl AppState {
                 }
             }
         }
+        check_cancel(CancelCheckpoint::PrePublish)?;
         let png_t0 = std::time::Instant::now();
         let png =
             encode_rgba_to_png(&rendered.rgba, rendered.width, rendered.height).map_err(|e| {
@@ -655,6 +710,7 @@ impl AppState {
             })?;
         let png_us = png_t0.elapsed().as_micros() as u64;
         let png_kb = png.len() / 1024;
+        check_cancel(CancelCheckpoint::PreRaster)?;
         if !self.render_generation_is_current(generation) {
             tracing::info!(
                 target: "native_preview",

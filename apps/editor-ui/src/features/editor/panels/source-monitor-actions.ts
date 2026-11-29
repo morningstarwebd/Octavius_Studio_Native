@@ -50,13 +50,18 @@ export function useSourceMonitorActions(params: SourceMonitorActionsParams) {
 	}, [setPlaying, syncMediaPosition]);
 
 	const handleEnded = useCallback((element: HTMLMediaElement) => {
-		handlePause(element);
 		if (isUsableInOut(inFrameClamped, outFrameClamped)) {
+			// Restarting an In/Out loop must keep `playing` true: the timecode
+			// RAF loop is keyed on that flag and would otherwise freeze while
+			// the media element keeps playing.
 			element.currentTime = inFrameClamped! / sourceFps;
 			syncMediaPosition(element);
+			setPlaying(true);
 			playMedia(element);
+			return;
 		}
-	}, [handlePause, inFrameClamped, outFrameClamped, playMedia, sourceFps, syncMediaPosition]);
+		handlePause(element);
+	}, [handlePause, inFrameClamped, outFrameClamped, playMedia, setPlaying, sourceFps, syncMediaPosition]);
 
 	const togglePlay = useCallback(() => {
 		const element = mediaRef.current;
@@ -64,13 +69,14 @@ export function useSourceMonitorActions(params: SourceMonitorActionsParams) {
 		if (!element.paused) { element.pause(); return; }
 		if (isUsableInOut(inFrameClamped, outFrameClamped)) {
 			const start = inFrameClamped! / sourceFps;
-			if (element.currentTime < start || element.currentTime >= outFrameClamped! / sourceFps) {
+			const loopEnd = Math.min((outFrameClamped! + 1) / sourceFps, duration);
+			if (element.currentTime < start || element.currentTime >= loopEnd) {
 				element.currentTime = start;
 				syncMediaPosition(element);
 			}
 		}
 		playMedia(element);
-	}, [mediaRef, inFrameClamped, outFrameClamped, playMedia, sourceFps, syncMediaPosition]);
+	}, [mediaRef, inFrameClamped, outFrameClamped, playMedia, sourceFps, duration, syncMediaPosition]);
 
 	const stepFrame = useCallback((direction: number) => {
 		const element = mediaRef.current;
@@ -82,12 +88,22 @@ export function useSourceMonitorActions(params: SourceMonitorActionsParams) {
 	}, [mediaRef, sourceFps, duration, syncMediaPosition]);
 
 	const setIn = useCallback(() => {
-		if (mediaRef.current) setInFrame(Math.floor(mediaRef.current.currentTime * sourceFps + 1e-7));
-	}, [mediaRef, sourceFps, setInFrame]);
+		const element = mediaRef.current;
+		if (!element) return;
+		const frame = Math.floor(element.currentTime * sourceFps + 1e-7);
+		setInFrame(frame);
+		// An inverted pair has no visible band and no usable edit range. Clear
+		// the stale opposite mark instead of leaving an inert selection.
+		if (outFrameClamped !== null && outFrameClamped < frame) setOutFrame(null);
+	}, [mediaRef, sourceFps, outFrameClamped, setInFrame, setOutFrame]);
 
 	const setOut = useCallback(() => {
-		if (mediaRef.current) setOutFrame(Math.floor(mediaRef.current.currentTime * sourceFps + 1e-7));
-	}, [mediaRef, sourceFps, setOutFrame]);
+		const element = mediaRef.current;
+		if (!element) return;
+		const frame = Math.floor(element.currentTime * sourceFps + 1e-7);
+		setOutFrame(frame);
+		if (inFrameClamped !== null && inFrameClamped > frame) setInFrame(null);
+	}, [mediaRef, sourceFps, inFrameClamped, setInFrame, setOutFrame]);
 
 	const clearInOut = useCallback(() => { setInFrame(null); setOutFrame(null); }, [setInFrame, setOutFrame]);
 

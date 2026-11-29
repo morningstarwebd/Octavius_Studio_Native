@@ -357,30 +357,54 @@ impl RenderGraphExecutor {
             frame_height,
             &format!("composite_acc_{}", node_id),
         );
+        let mut seeded_cpu = false;
         if placed_seed {
             // Seed the accumulator with the SCENE BACKGROUND (not transparent
             // black): uncovered regions and glyph-edge matting must composite
             // against the project's background color, matching the CPU path.
             // Bytes are written raw into an Rgba8UnormSrgb texture, so convert
             // the graph's linear [0..1] back to encoded u8 here.
-            let mut clear = vec![0u8; (frame_width * frame_height * 4) as usize];
-            let bg_bytes = [
-                (background_color[0] * 255.0).round() as u8,
-                (background_color[1] * 255.0).round() as u8,
-                (background_color[2] * 255.0).round() as u8,
-                (background_color[3] * 255.0).round() as u8,
-            ];
-            for chunk in clear.chunks_exact_mut(4) {
-                chunk.copy_from_slice(&bg_bytes);
-            }
-            self.write_texture_aligned(
-                &accum,
-                &clear,
+            match ner_protocol::resource_pressure::checked_rgba_bytes(
+                "composite_seed_clear",
                 frame_width,
                 frame_height,
-                &format!("composite_clear_{}", node_id),
-            );
-        } else {
+            )
+            .and_then(|len| {
+                ner_protocol::resource_pressure::try_zeroed_bytes("composite_seed_clear", len)
+            }) {
+                Ok(mut clear) => {
+                    let bg_bytes = [
+                        (background_color[0] * 255.0).round() as u8,
+                        (background_color[1] * 255.0).round() as u8,
+                        (background_color[2] * 255.0).round() as u8,
+                        (background_color[3] * 255.0).round() as u8,
+                    ];
+                    for chunk in clear.chunks_exact_mut(4) {
+                        chunk.copy_from_slice(&bg_bytes);
+                    }
+                    self.write_texture_aligned(
+                        &accum,
+                        &clear,
+                        frame_width,
+                        frame_height,
+                        &format!("composite_clear_{}", node_id),
+                    );
+                    seeded_cpu = true;
+                }
+                Err(pressure) => {
+                    tracing::error!(
+                        target: "native_preview",
+                        subsystem = "gpu_composite",
+                        tag = pressure.tag,
+                        requested_bytes = pressure.requested_bytes,
+                        width = frame_width,
+                        height = frame_height,
+                        "allocation pressure on composite seed buffer; falling back to GPU copy"
+                    );
+                }
+            }
+        }
+        if !seeded_cpu {
             let src_view = src0.create_view(&wgpu::TextureViewDescriptor::default());
             let pair = self.copy_pipeline()?;
             let bg = self

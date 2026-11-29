@@ -16,6 +16,11 @@
 
 use std::collections::{HashMap, VecDeque};
 
+use ner_protocol::resource_pressure::{
+    current_pressure_tier, request_memory_admission, AdmissionOutcome, AdmissionPriority,
+    ResourcePressureTier, SubsystemAccounting, SubsystemMemory,
+};
+
 use crate::scene::DEFAULT_FPS;
 
 /// One cached rasterized frame (mirrors `ner_renderer::RenderedFrame`'s payload).
@@ -151,6 +156,7 @@ pub struct FrameCache {
     /// Project revision; bumping it invalidates everything (native stand-in for
     /// TS hash invalidation — cheaper than hashing the whole project).
     revision: u64,
+    accounting: SubsystemAccounting,
 }
 
 impl Default for FrameCache {
@@ -175,6 +181,7 @@ impl FrameCache {
             baked_up_to_ms: 0.0,
             cached_ranges: Vec::new(),
             revision: 0,
+            accounting: SubsystemAccounting::new(SubsystemMemory::FrameCache),
         }
     }
 
@@ -279,9 +286,23 @@ impl FrameCache {
             Some(entry) => {
                 // The encoding ADDS to the entry's footprint: the old one
                 // leaves the running total and the new one enters it.
-                if let Some(old) = entry.png.as_ref() {
-                    self.bytes_held = self.bytes_held.saturating_sub(old.len());
+                let old_png_len = entry.png.as_ref().map_or(0, |p| p.len());
+                let added = png_len.saturating_sub(old_png_len);
+                if added > 0
+                    && matches!(
+                        request_memory_admission(
+                            "frame_cache_set_encoded",
+                            added as u64,
+                            AdmissionPriority::NonEssential
+                        ),
+                        AdmissionOutcome::RejectedHardCeiling { .. }
+                    )
+                {
+                    // Keep the previously cached encoding; do not publish an
+                    // unaccounted buffer over the hard ceiling.
+                    return false;
                 }
+                self.bytes_held = self.bytes_held.saturating_sub(old_png_len);
                 entry.png = Some(png);
                 self.bytes_held = self.bytes_held.saturating_add(png_len);
                 // A PNG can push the cache over its budget on its own.
@@ -303,6 +324,23 @@ impl FrameCache {
 
         let entry = CacheEntry { frame, png: None };
         let incoming = entry.frame.byte_len();
+        let existing_bytes = self
+            .frames
+            .get(&key)
+            .map_or(0, |old| old.frame.byte_len() + old.png.as_ref().map_or(0, |p| p.len()));
+        if incoming > existing_bytes {
+            let delta = (incoming - existing_bytes) as u64;
+            if matches!(
+                request_memory_admission(
+                    "frame_cache_insert",
+                    delta,
+                    AdmissionPriority::NonEssential
+                ),
+                AdmissionOutcome::RejectedHardCeiling { .. }
+            ) {
+                return;
+            }
+        }
         if let Some(old) = self.frames.insert(key, entry) {
             // A re-insert replaces the old frame: the old bytes leave the
             // running total, the new ones enter it. The ORDER is unchanged
@@ -326,6 +364,7 @@ impl FrameCache {
         self.bytes_held = 0;
         self.baked_up_to_ms = 0.0;
         self.cached_ranges.clear();
+        self.accounting.set(0);
     }
 
     /// TS invalidation: an edit drops baked/cached coverage at/after `t_ms`,
@@ -346,6 +385,7 @@ impl FrameCache {
             }
         });
         self.order.retain(|k| k.frame_index < idx);
+        self.accounting.set(self.bytes_held as u64);
     }
 
     /// Mark a bake pass as covering everything up to `t_ms` (green tier).
@@ -378,7 +418,11 @@ impl FrameCache {
         //
         // The byte budget is the one that matters for memory: the count
         // capacity means ~55 MB at 640×360 and ~500 MB at 1920×1080.
-        while self.frames.len() > self.capacity || self.bytes_held > self.byte_budget {
+        let effective_budget = match current_pressure_tier() {
+            ResourcePressureTier::Critical => self.byte_budget / 2,
+            _ => self.byte_budget,
+        };
+        while self.frames.len() > self.capacity || self.bytes_held > effective_budget {
             let Some(key) = self.order.pop_front() else {
                 break;
             };
@@ -388,6 +432,7 @@ impl FrameCache {
                 );
             }
         }
+        self.accounting.set(self.bytes_held as u64);
     }
 
     /// Extend cached coverage with `[a,b)`, merging overlapping/adjacent ranges.

@@ -1,4 +1,6 @@
 use super::*;
+use super::lag::{REANCHOR_COOLDOWN_MS, REANCHOR_LAG_FRAMES};
+use super::windows::discard_is_lag;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -19,7 +21,13 @@ fn unopened_provider() -> StreamingVideoProvider {
         path: PathBuf::new(),
         cache: Mutex::new(HashMap::new()),
         cache_size: 0,
+        memo_bytes: std::sync::atomic::AtomicUsize::new(0),
+        memo_byte_budget: DEFAULT_CACHE_BYTES,
+        memo_accounting: ner_protocol::resource_pressure::SubsystemAccounting::new(
+            ner_protocol::resource_pressure::SubsystemMemory::DecoderMemo,
+        ),
         decode_config: Mutex::new(crate::PreviewDecodeConfig::default()),
+        decode_policy: crate::SourceDecodePolicy::default(),
         state: Mutex::new(StreamState::Idle),
         ensure_lock: Mutex::new(()),
         restarts: AtomicU64::new(0),
@@ -36,6 +44,9 @@ fn unopened_provider() -> StreamingVideoProvider {
         last_miss_reason: Mutex::new(String::new()),
         read_seq: AtomicU64::new(0),
         frame_index: AtomicU64::new(0),
+        consecutive_stall_respawns: std::sync::atomic::AtomicU32::new(0),
+        stall_respawns: AtomicU64::new(0),
+        last_reanchor_at: Mutex::new(None),
     }
 }
 
@@ -43,6 +54,7 @@ fn unopened_provider() -> StreamingVideoProvider {
 fn shared_seeked_to(seek_ms: f64, frame_duration_ms: f64) -> Shared {
     Shared {
         buf: Mutex::new(VecDeque::new()),
+        free_buffers: Mutex::new(Vec::new()),
         cvar: Condvar::new(),
         shutdown: Mutex::new(false),
         dead: Mutex::new(false),
@@ -54,6 +66,13 @@ fn shared_seeked_to(seek_ms: f64, frame_duration_ms: f64) -> Shared {
         frame_duration_ms,
         width: 64,
         height: 36,
+        spawned_at: std::time::Instant::now(),
+        last_frame_produced_at: Mutex::new(None),
+        last_frame_consumed_at: Mutex::new(None),
+        last_produced_pts_ms: Mutex::new(None),
+        buffer_high_watermark: std::sync::atomic::AtomicUsize::new(0),
+        dropped_stale: AtomicU64::new(0),
+        reanchor_target_ms: Mutex::new(None),
     }
 }
 
@@ -265,7 +284,13 @@ fn stream_tail_provider() -> StreamingVideoProvider {
         path: PathBuf::from("clip.mp4"),
         cache: Mutex::new(HashMap::new()),
         cache_size: 8,
+        memo_bytes: std::sync::atomic::AtomicUsize::new(0),
+        memo_byte_budget: DEFAULT_CACHE_BYTES,
+        memo_accounting: ner_protocol::resource_pressure::SubsystemAccounting::new(
+            ner_protocol::resource_pressure::SubsystemMemory::DecoderMemo,
+        ),
         decode_config: Mutex::new(crate::PreviewDecodeConfig::default()),
+        decode_policy: crate::SourceDecodePolicy::default(),
         state: Mutex::new(StreamState::Idle),
         ensure_lock: Mutex::new(()),
         restarts: AtomicU64::new(0),
@@ -282,6 +307,9 @@ fn stream_tail_provider() -> StreamingVideoProvider {
         last_miss_reason: Mutex::new(String::new()),
         read_seq: AtomicU64::new(0),
         frame_index: AtomicU64::new(0),
+        consecutive_stall_respawns: std::sync::atomic::AtomicU32::new(0),
+        stall_respawns: AtomicU64::new(0),
+        last_reanchor_at: Mutex::new(None),
     }
 }
 
@@ -567,4 +595,143 @@ fn phase1_respawn_cause_survives_decision_to_spawn_sample() {
         assert_eq!(found[i + 1].1, DecoderOpenKind::Respawn(*cause));
     }
     perf.set_enabled(false);
+}
+
+#[test]
+fn detect_stream_stall_distinguishes_startup_runtime_and_backoff_cap() {
+    use std::time::{Duration, Instant};
+
+    let mut shared = shared_seeked_to(0.0, 33.33);
+    assert_eq!(StreamingVideoProvider::detect_stream_stall(&shared, 0), None);
+
+    // Zero frames past startup timeout triggers startup-stall.
+    shared.spawned_at = Instant::now() - STREAM_STARTUP_TIMEOUT - Duration::from_millis(50);
+    assert_eq!(
+        StreamingVideoProvider::detect_stream_stall(&shared, 0),
+        Some("startup-stall")
+    );
+    // Exponential backoff at consecutive_stalls == 1 doubles startup budget.
+    assert_eq!(StreamingVideoProvider::detect_stream_stall(&shared, 1), None);
+
+    // At or above MAX_CONSECUTIVE_STALL_RESPAWNS, auto-respawn stops to prevent loops.
+    shared.spawned_at = Instant::now() - Duration::from_secs(60);
+    assert_eq!(
+        StreamingVideoProvider::detect_stream_stall(&shared, MAX_CONSECUTIVE_STALL_RESPAWNS),
+        None
+    );
+
+    // Mid-stream stall: pushed > 0, buffer not full, production stopped past STREAM_RUNTIME_STALL.
+    *shared.pushed.lock().unwrap() = 5;
+    *shared.last_frame_produced_at.lock().unwrap() =
+        Some(Instant::now() - STREAM_RUNTIME_STALL - Duration::from_millis(50));
+    assert_eq!(
+        StreamingVideoProvider::detect_stream_stall(&shared, 0),
+        Some("runtime-stall")
+    );
+}
+
+#[test]
+fn memoize_enforces_byte_budget_and_tracks_exact_bytes() {
+    let mut provider = unopened_provider();
+    provider.cache_size = 32;
+    provider.memo_byte_budget = 1024;
+
+    for idx in 0..10i64 {
+        provider.memoize(
+            idx,
+            crate::VideoFrame {
+                width: 8,
+                height: 8,
+                data: vec![idx as u8; 256],
+                pts_ms: idx as f64 * 33.33,
+                synthetic: false,
+            },
+        );
+    }
+    let cache = provider.cache.lock().unwrap();
+    let total_bytes: usize = cache.values().map(|f| f.data.len()).sum();
+    assert_eq!(total_bytes, provider.memo_bytes.load(Ordering::Relaxed));
+    assert!(
+        total_bytes <= 1024,
+        "memo_bytes must stay within budget, got {total_bytes}"
+    );
+    assert_eq!(cache.len(), 4);
+    drop(cache);
+
+    // Replacement on an existing key must subtract the old frame's bytes and
+    // add the new frame's bytes without drifting.
+    provider.memoize(
+        9,
+        crate::VideoFrame {
+            width: 8,
+            height: 8,
+            data: vec![0xAA; 512],
+            pts_ms: 9.0 * 33.33,
+            synthetic: false,
+        },
+    );
+    let cache = provider.cache.lock().unwrap();
+    let total_after_replace: usize = cache.values().map(|f| f.data.len()).sum();
+    assert_eq!(
+        total_after_replace,
+        provider.memo_bytes.load(Ordering::Relaxed)
+    );
+    assert!(total_after_replace <= 1024);
+}
+
+
+/// P0 decoder-starvation regression. The producer stamps frames with a
+/// synthetic PTS clock; under a 1080p59.94 software-decode deficit every
+/// frame arrives older than the wall-clock request and is discarded. One
+/// late frame is jitter, but frames several intervals behind must flag the
+/// window for re-anchoring.
+#[test]
+fn a_multi_frame_pts_deficit_is_classified_as_lag_not_jitter() {
+    let fd = 1000.0 / 59.94;
+    assert!(!discard_is_lag(100.0, 100.0 + fd, fd));
+    assert!(!discard_is_lag(
+        100.0,
+        100.0 + fd * (REANCHOR_LAG_FRAMES - 1.0),
+        fd
+    ));
+    assert!(discard_is_lag(
+        100.0,
+        100.0 + fd * (REANCHOR_LAG_FRAMES + 1.0),
+        fd
+    ));
+    // The logged first-video signature: PTS 317 ms against a 733 ms request.
+    assert!(discard_is_lag(317.0, 733.33, fd));
+}
+
+
+#[test]
+fn lag_flag_is_coalesced_per_episode_and_consumed_once() {
+    let fd = 1000.0 / 59.94;
+    let shared = shared_seeked_to(0.0, fd);
+
+    assert_eq!(shared.take_reanchor(), None);
+    shared.note_lag(100.0, fd);
+    shared.note_lag(120.0, fd);
+    // Repeated lag within the episode must not replace the earliest honest
+    // target with a later one — the window is re-anchored at the first deficit.
+    assert_eq!(shared.take_reanchor(), Some(100.0));
+    assert_eq!(shared.take_reanchor(), None);
+
+    shared.note_lag(200.0, fd);
+    assert_eq!(shared.take_reanchor(), Some(200.0));
+}
+
+#[test]
+fn reanchor_cooldown_is_provider_wide_so_a_new_child_inherits_it() {
+    let provider = stream_tail_provider();
+    assert!(provider.reanchor_cooldown_ok());
+    provider.note_reanchor();
+    assert!(
+        !provider.reanchor_cooldown_ok(),
+        "a fresh child must not reset the provider-wide respawn rate limit"
+    );
+    *provider.last_reanchor_at.lock().unwrap() = Some(
+        std::time::Instant::now() - Duration::from_millis(REANCHOR_COOLDOWN_MS + 1),
+    );
+    assert!(provider.reanchor_cooldown_ok());
 }

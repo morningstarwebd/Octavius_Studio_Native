@@ -132,13 +132,14 @@ impl RenderGraphExecutor {
         let bbox_w = ((bx1 - bx0).max(1.0)) as u32;
         let bbox_h = ((by1 - by0).max(1.0)) as u32;
         // Internal SSAA: raster at `raster_scale`Ã— then downsample back to the
-        // base rect. The graph's `bounds` stays base â€” only the executor's
+        // base rect. The graph's `bounds` stays base — only the executor's
         // temporary texture is larger.
-        let tex_w = (bbox_w as f64 * raster_scale).ceil().max(1.0) as u32;
-        let tex_h = (bbox_h as f64 * raster_scale).ceil().max(1.0) as u32;
+        let mut raster_scale = raster_scale;
+        let mut tex_w = (bbox_w as f64 * raster_scale).ceil().max(1.0) as u32;
+        let mut tex_h = (bbox_h as f64 * raster_scale).ceil().max(1.0) as u32;
 
         // OBSERVATIONAL ONLY: dump the EvaluatedTypography this executor
-        // received from the render graph (the single IR-derived object â€” no
+        // received from the render graph (the single IR-derived object — no
         // re-synthesis). Never changes rendering.
         if diag_enabled() {
             ner_evaluation::diag::log_stage_rows(
@@ -149,7 +150,52 @@ impl RenderGraphExecutor {
         }
 
         // 1. CPU rasterize into the (possibly supersampled) bounding-box buffer.
-        let mut rgba = vec![0u8; (tex_w * tex_h * 4) as usize];
+        let mut rgba = match ner_protocol::resource_pressure::checked_rgba_bytes(
+            "text_ssaa_raster",
+            tex_w,
+            tex_h,
+        )
+        .and_then(|len| ner_protocol::resource_pressure::try_zeroed_bytes("text_ssaa_raster", len))
+        {
+            Ok(buf) => buf,
+            Err(pressure) if raster_scale > 1.0 => {
+                tracing::warn!(
+                    target: "native_preview",
+                    subsystem = "gpu_text",
+                    tag = pressure.tag,
+                    requested_bytes = pressure.requested_bytes,
+                    width = tex_w,
+                    height = tex_h,
+                    "allocation pressure on SSAA text buffer; clamping raster_scale to 1.0"
+                );
+                raster_scale = 1.0;
+                tex_w = bbox_w.max(1);
+                tex_h = bbox_h.max(1);
+                let fallback_len = ner_protocol::resource_pressure::checked_rgba_bytes(
+                    "text_raster_fallback",
+                    tex_w,
+                    tex_h,
+                )
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+                ner_protocol::resource_pressure::try_zeroed_bytes(
+                    "text_raster_fallback",
+                    fallback_len,
+                )
+                .map_err(|e| anyhow::anyhow!("{e}"))?
+            }
+            Err(pressure) => {
+                tracing::error!(
+                    target: "native_preview",
+                    subsystem = "gpu_text",
+                    tag = pressure.tag,
+                    requested_bytes = pressure.requested_bytes,
+                    width = tex_w,
+                    height = tex_h,
+                    "allocation pressure on text raster buffer"
+                );
+                anyhow::bail!("{pressure}");
+            }
+        };
 
         // The executor consumes the exact IR-derived `EvaluatedTypography`
         // produced by evaluation â€” no reconstruction (Phase D2/D3). Word

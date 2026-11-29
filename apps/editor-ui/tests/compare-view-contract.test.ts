@@ -129,8 +129,9 @@ test("there is ONE divider coordinate, and it positions both the halves and the 
 
 test("the divider is draggable and the wipe keeps its own axis", () => {
 	const preview = code(PREVIEW_SRC);
+	const handle = code("src/features/editor/panels/color-workspace/divider-handle.tsx");
 	assert.ok(
-		preview.includes("onPointerDown"),
+		preview.includes("<DividerHandle") && handle.includes("usePointerDrag"),
 		"the divider must be draggable",
 	);
 	assert.ok(

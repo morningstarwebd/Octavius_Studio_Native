@@ -1,0 +1,781 @@
+use std::collections::VecDeque;
+use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+/// Typed resource-pressure error for fallible large allocations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AllocationPressure {
+    pub tag: &'static str,
+    pub requested_bytes: usize,
+}
+
+/// Recorded allocation-pressure event preserving subsystem identity, requested
+/// byte count, and monotonic/wall timestamp.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AllocationPressureEvent {
+    pub tag: &'static str,
+    pub requested_bytes: usize,
+    pub timestamp_ms: u64,
+}
+
+impl fmt::Display for AllocationPressure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "resource pressure at {}: {} bytes",
+            self.tag, self.requested_bytes
+        )
+    }
+}
+
+impl std::error::Error for AllocationPressure {}
+
+const PRESSURE_EVENT_CAP: usize = 64;
+static PRESSURE_COUNT: AtomicU64 = AtomicU64::new(0);
+static LAST_PRESSURE: Mutex<Option<AllocationPressure>> = Mutex::new(None);
+static PRESSURE_EVENTS: Mutex<Option<VecDeque<AllocationPressureEvent>>> = Mutex::new(None);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SubsystemMemory {
+    DecoderMemo,
+    GpuTexturePool,
+    GpuHeldMedia,
+    FrameCache,
+    AudioSession,
+    ReadbackRing,
+    PreviewRing,
+}
+
+/// How a tracked subsystem participates in pressure reclamation.
+///
+/// `Registered` names the central registry tag. `Exempt` records the precise
+/// reason a central callback would be unsafe or redundant: those subsystems
+/// reclaim inside their owner's admission/eviction path, where they can hold
+/// `&mut self` or prove sole `Arc` ownership, and cannot be reached from a
+/// static registry callback without inventing a second owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReclaimerPolicy {
+    Registered(&'static str),
+    Exempt(&'static str),
+}
+
+pub const RECLAIMER_POLICY: [(SubsystemMemory, ReclaimerPolicy); 7] = [
+    (
+        SubsystemMemory::DecoderMemo,
+        ReclaimerPolicy::Exempt(
+            "streaming decoder memo is evicted by its owner under a local byte budget and a hard-ceiling admission gate; a global callback has no handle to the per-source memo map",
+        ),
+    ),
+    (
+        SubsystemMemory::GpuTexturePool,
+        ReclaimerPolicy::Exempt(
+            "intermediate textures are returned only when Arc::strong_count == 1; the pool halves its budget under Elevated and clears under Critical inside execute_to_textures, so central reclamation would duplicate owner-side lock-safe eviction",
+        ),
+    ),
+    (
+        SubsystemMemory::GpuHeldMedia,
+        ReclaimerPolicy::Exempt(
+            "last-good media textures are Arc-cloned into active render graphs; a registry callback could not prove they are unused, so LRU eviction and tier-scaled budget run inside the media owner",
+        ),
+    ),
+    (
+        SubsystemMemory::FrameCache,
+        ReclaimerPolicy::Exempt(
+            "frame eviction requires &mut FrameCache and the cache already halves its byte budget under Critical plus gates every insert; a static callback cannot borrow the Mutex-protected instance safely",
+        ),
+    ),
+    (
+        SubsystemMemory::AudioSession,
+        ReclaimerPolicy::Registered("audio_clip_reuse_cache"),
+    ),
+    (
+        SubsystemMemory::ReadbackRing,
+        ReclaimerPolicy::Registered("readback_ring"),
+    ),
+    (
+        SubsystemMemory::PreviewRing,
+        ReclaimerPolicy::Registered("preview_ring"),
+    ),
+];
+
+pub fn reclaimer_policy(subsystem: SubsystemMemory) -> ReclaimerPolicy {
+    RECLAIMER_POLICY
+        .iter()
+        .find(|(s, _)| *s == subsystem)
+        .map(|(_, p)| *p)
+        .expect("every SubsystemMemory variant has a reclaimer policy")
+}
+
+/// Registry tags currently present, for coverage verification and telemetry.
+pub fn registered_reclaimer_tags() -> Vec<&'static str> {
+    RECLAIMERS
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|list| list.iter().map(|(_, tag, _)| *tag).collect()))
+        .unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+pub enum ResourcePressureTier {
+    Normal = 0,
+    Elevated = 1,
+    Critical = 2,
+}
+
+pub const DEFAULT_SOFT_CEILING_BYTES: u64 = 512 * 1024 * 1024;
+pub const DEFAULT_HARD_CEILING_BYTES: u64 = 768 * 1024 * 1024;
+
+/// Pairs the protocol monotonic clock with wall-clock time so telemetry
+/// exported from Rust can be correlated with `performance.now()` on the
+/// TypeScript side and with filesystem timestamps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct ClockAnchor {
+    pub monotonic_ms: u64,
+    pub wall_clock_ms: u64,
+}
+
+static CLOCK_ORIGIN: OnceLock<Instant> = OnceLock::new();
+
+/// A single, stable monotonic↔wall-clock anchor for this process.
+pub fn clock_anchor() -> ClockAnchor {
+    let origin = CLOCK_ORIGIN.get_or_init(Instant::now);
+    let wall_clock_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    ClockAnchor {
+        monotonic_ms: origin.elapsed().as_millis() as u64,
+        wall_clock_ms,
+    }
+}
+
+static DECODER_MEMO_BYTES: AtomicU64 = AtomicU64::new(0);
+static GPU_POOL_BYTES: AtomicU64 = AtomicU64::new(0);
+static GPU_HELD_BYTES: AtomicU64 = AtomicU64::new(0);
+static FRAME_CACHE_BYTES: AtomicU64 = AtomicU64::new(0);
+static AUDIO_SESSION_BYTES: AtomicU64 = AtomicU64::new(0);
+static READBACK_RING_BYTES: AtomicU64 = AtomicU64::new(0);
+static PREVIEW_RING_BYTES: AtomicU64 = AtomicU64::new(0);
+
+static SOFT_CEILING_BYTES: AtomicU64 = AtomicU64::new(DEFAULT_SOFT_CEILING_BYTES);
+static HARD_CEILING_BYTES: AtomicU64 = AtomicU64::new(DEFAULT_HARD_CEILING_BYTES);
+static RECLAIMS_TRIGGERED: AtomicU64 = AtomicU64::new(0);
+static BYTES_RECLAIMED_TOTAL: AtomicU64 = AtomicU64::new(0);
+static NEXT_RECLAIMER_ID: AtomicU64 = AtomicU64::new(1);
+
+type ReclaimerFn = std::sync::Arc<dyn Fn(ResourcePressureTier) -> u64 + Send + Sync>;
+static RECLAIMERS: Mutex<Option<Vec<(u64, &'static str, ReclaimerFn)>>> = Mutex::new(None);
+
+/// RAII handle that unregisters a reclaimer when dropped.
+pub struct ReclaimerGuard {
+    id: u64,
+}
+
+impl Drop for ReclaimerGuard {
+    fn drop(&mut self) {
+        unregister_reclaimer(self.id);
+    }
+}
+
+/// RAII per-instance byte tracker that updates a global `SubsystemMemory`
+/// counter via symmetric deltas and resets its contribution to 0 on Drop.
+#[derive(Debug)]
+pub struct SubsystemAccounting {
+    subsystem: SubsystemMemory,
+    bytes: AtomicU64,
+}
+
+impl SubsystemAccounting {
+    pub const fn new(subsystem: SubsystemMemory) -> Self {
+        Self {
+            subsystem,
+            bytes: AtomicU64::new(0),
+        }
+    }
+
+    pub fn set(&self, new_bytes: u64) {
+        let prev = self.bytes.swap(new_bytes, Ordering::AcqRel);
+        if new_bytes > prev {
+            add_subsystem_bytes(self.subsystem, new_bytes - prev);
+        } else if prev > new_bytes {
+            sub_subsystem_bytes(self.subsystem, prev - new_bytes);
+        }
+    }
+
+    pub fn get(&self) -> u64 {
+        self.bytes.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for SubsystemAccounting {
+    fn drop(&mut self) {
+        self.set(0);
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct AggregateMemorySnapshot {
+    pub decoder_memo_bytes: u64,
+    pub gpu_texture_pool_bytes: u64,
+    pub gpu_held_media_bytes: u64,
+    pub frame_cache_bytes: u64,
+    pub audio_session_bytes: u64,
+    pub readback_ring_bytes: u64,
+    pub preview_ring_bytes: u64,
+    pub total_bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct GlobalResourceSnapshot {
+    pub subsystems: AggregateMemorySnapshot,
+    pub tier: ResourcePressureTier,
+    pub soft_ceiling_bytes: u64,
+    pub hard_ceiling_bytes: u64,
+    pub pressure_events_total: u64,
+    pub reclaims_triggered: u64,
+    pub bytes_reclaimed_total: u64,
+}
+
+/// Configure soft and hard aggregate memory ceilings (bytes).
+pub fn set_memory_ceilings(soft_bytes: u64, hard_bytes: u64) {
+    let soft = soft_bytes.max(1);
+    let hard = hard_bytes.max(soft);
+    SOFT_CEILING_BYTES.store(soft, Ordering::Relaxed);
+    HARD_CEILING_BYTES.store(hard, Ordering::Relaxed);
+}
+
+/// Register a subsystem reclamation callback invoked when pressure rises.
+pub fn register_reclaimer(
+    tag: &'static str,
+    reclaim: impl Fn(ResourcePressureTier) -> u64 + Send + Sync + 'static,
+) -> u64 {
+    let id = NEXT_RECLAIMER_ID.fetch_add(1, Ordering::Relaxed);
+    let cb: ReclaimerFn = std::sync::Arc::new(reclaim);
+    if let Ok(mut guard) = RECLAIMERS.lock() {
+        let list = guard.get_or_insert_with(Vec::new);
+        list.push((id, tag, cb));
+    }
+    id
+}
+
+/// Register a subsystem reclamation callback and return an RAII guard that
+/// unregisters it on drop.
+pub fn register_reclaimer_guard(
+    tag: &'static str,
+    reclaim: impl Fn(ResourcePressureTier) -> u64 + Send + Sync + 'static,
+) -> ReclaimerGuard {
+    ReclaimerGuard {
+        id: register_reclaimer(tag, reclaim),
+    }
+}
+
+/// Unregister a previously registered reclaimer by id.
+pub fn unregister_reclaimer(id: u64) {
+    if let Ok(mut guard) = RECLAIMERS.lock() {
+        if let Some(list) = guard.as_mut() {
+            list.retain(|(entry_id, _, _)| *entry_id != id);
+        }
+    }
+}
+
+fn subsystem_slot(subsystem: SubsystemMemory) -> &'static AtomicU64 {
+    match subsystem {
+        SubsystemMemory::DecoderMemo => &DECODER_MEMO_BYTES,
+        SubsystemMemory::GpuTexturePool => &GPU_POOL_BYTES,
+        SubsystemMemory::GpuHeldMedia => &GPU_HELD_BYTES,
+        SubsystemMemory::FrameCache => &FRAME_CACHE_BYTES,
+        SubsystemMemory::AudioSession => &AUDIO_SESSION_BYTES,
+        SubsystemMemory::ReadbackRing => &READBACK_RING_BYTES,
+        SubsystemMemory::PreviewRing => &PREVIEW_RING_BYTES,
+    }
+}
+
+/// Update the live byte counter for a subsystem.
+pub fn set_subsystem_bytes(subsystem: SubsystemMemory, bytes: u64) {
+    subsystem_slot(subsystem).store(bytes, Ordering::Relaxed);
+}
+
+/// Add `delta` bytes to a subsystem counter.
+pub fn add_subsystem_bytes(subsystem: SubsystemMemory, delta: u64) {
+    if delta > 0 {
+        subsystem_slot(subsystem).fetch_add(delta, Ordering::Relaxed);
+    }
+}
+
+/// Subtract up to `delta` bytes from a subsystem counter (saturating at 0).
+pub fn sub_subsystem_bytes(subsystem: SubsystemMemory, delta: u64) {
+    if delta > 0 {
+        let _ = subsystem_slot(subsystem).fetch_update(
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+            |cur| Some(cur.saturating_sub(delta)),
+        );
+    }
+}
+
+/// Read the aggregate memory consumption across tracked preview subsystems.
+pub fn aggregate_memory_snapshot() -> AggregateMemorySnapshot {
+    let decoder_memo_bytes = DECODER_MEMO_BYTES.load(Ordering::Relaxed);
+    let gpu_texture_pool_bytes = GPU_POOL_BYTES.load(Ordering::Relaxed);
+    let gpu_held_media_bytes = GPU_HELD_BYTES.load(Ordering::Relaxed);
+    let frame_cache_bytes = FRAME_CACHE_BYTES.load(Ordering::Relaxed);
+    let audio_session_bytes = AUDIO_SESSION_BYTES.load(Ordering::Relaxed);
+    let readback_ring_bytes = READBACK_RING_BYTES.load(Ordering::Relaxed);
+    let preview_ring_bytes = PREVIEW_RING_BYTES.load(Ordering::Relaxed);
+    let total_bytes = decoder_memo_bytes
+        .saturating_add(gpu_texture_pool_bytes)
+        .saturating_add(gpu_held_media_bytes)
+        .saturating_add(frame_cache_bytes)
+        .saturating_add(audio_session_bytes)
+        .saturating_add(readback_ring_bytes)
+        .saturating_add(preview_ring_bytes);
+    AggregateMemorySnapshot {
+        decoder_memo_bytes,
+        gpu_texture_pool_bytes,
+        gpu_held_media_bytes,
+        frame_cache_bytes,
+        audio_session_bytes,
+        readback_ring_bytes,
+        preview_ring_bytes,
+        total_bytes,
+    }
+}
+
+/// Evaluate the current aggregate resource-pressure tier.
+pub fn current_pressure_tier() -> ResourcePressureTier {
+    let total = aggregate_memory_snapshot().total_bytes;
+    let hard = HARD_CEILING_BYTES.load(Ordering::Relaxed);
+    let soft = SOFT_CEILING_BYTES.load(Ordering::Relaxed);
+    if total >= hard {
+        ResourcePressureTier::Critical
+    } else if total >= soft {
+        ResourcePressureTier::Elevated
+    } else {
+        ResourcePressureTier::Normal
+    }
+}
+
+/// Trigger priority-based reclamation across registered subsystems when
+/// pressure is `Elevated` or `Critical` (or when `force` is true).
+/// Returns total bytes reclaimed.
+pub fn enforce_pressure_policy(force: bool) -> u64 {
+    let tier = current_pressure_tier();
+    if !force && tier == ResourcePressureTier::Normal {
+        return 0;
+    }
+    let effective_tier = if force && tier == ResourcePressureTier::Normal {
+        ResourcePressureTier::Elevated
+    } else {
+        tier
+    };
+    RECLAIMS_TRIGGERED.fetch_add(1, Ordering::Relaxed);
+    let snapshot: Vec<ReclaimerFn> = match RECLAIMERS.lock() {
+        Ok(guard) => guard
+            .as_ref()
+            .map(|list| list.iter().map(|(_, _, f)| std::sync::Arc::clone(f)).collect())
+            .unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+    let mut reclaimed = 0u64;
+    for f in snapshot {
+        reclaimed = reclaimed.saturating_add(f(effective_tier));
+    }
+    if reclaimed > 0 {
+        BYTES_RECLAIMED_TOTAL.fetch_add(reclaimed, Ordering::Relaxed);
+    }
+    reclaimed
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum AdmissionPriority {
+    Essential,
+    NonEssential,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum AdmissionOutcome {
+    Admitted,
+    AdmittedAfterReclaim {
+        reclaimed_bytes: u64,
+    },
+    RejectedHardCeiling {
+        requested_bytes: u64,
+        total_bytes: u64,
+        hard_ceiling_bytes: u64,
+    },
+}
+
+/// Request admission against the global hard resource ceiling (768 MiB default
+/// for tracked subsystem budgets; does not cap OS process RAM or physical VRAM).
+/// At hard pressure, runs safe reclamation first, recalculates accounted memory,
+/// and rejects non-essential allocations when the budget remains exceeded.
+pub fn request_memory_admission(
+    tag: &'static str,
+    requested_bytes: u64,
+    priority: AdmissionPriority,
+) -> AdmissionOutcome {
+    let hard = HARD_CEILING_BYTES.load(Ordering::Relaxed);
+    let total = aggregate_memory_snapshot().total_bytes;
+    if total.saturating_add(requested_bytes) <= hard {
+        return AdmissionOutcome::Admitted;
+    }
+
+    let reclaimed_bytes = enforce_pressure_policy(true);
+    let total_after = aggregate_memory_snapshot().total_bytes;
+    admission_decision(
+        tag,
+        total_after,
+        requested_bytes,
+        hard,
+        reclaimed_bytes,
+        priority,
+    )
+}
+
+/// The pure admission decision used by every production call site. Exposed so
+/// rejection and recovery can be tested deterministically without mutating the
+/// process-wide ceiling counters.
+pub fn admission_decision(
+    tag: &'static str,
+    total_bytes: u64,
+    requested_bytes: u64,
+    hard_ceiling_bytes: u64,
+    reclaimed_bytes: u64,
+    priority: AdmissionPriority,
+) -> AdmissionOutcome {
+    if total_bytes.saturating_add(requested_bytes) <= hard_ceiling_bytes {
+        return if reclaimed_bytes > 0 {
+            AdmissionOutcome::AdmittedAfterReclaim { reclaimed_bytes }
+        } else {
+            AdmissionOutcome::Admitted
+        };
+    }
+    if priority == AdmissionPriority::Essential {
+        return AdmissionOutcome::AdmittedAfterReclaim { reclaimed_bytes };
+    }
+    record_allocation_pressure(AllocationPressure {
+        tag,
+        requested_bytes: usize::try_from(requested_bytes).unwrap_or(usize::MAX),
+    });
+    AdmissionOutcome::RejectedHardCeiling {
+        requested_bytes,
+        total_bytes,
+        hard_ceiling_bytes,
+    }
+}
+
+pub fn global_resource_snapshot() -> GlobalResourceSnapshot {
+    let subsystems = aggregate_memory_snapshot();
+    GlobalResourceSnapshot {
+        subsystems,
+        tier: current_pressure_tier(),
+        soft_ceiling_bytes: SOFT_CEILING_BYTES.load(Ordering::Relaxed),
+        hard_ceiling_bytes: HARD_CEILING_BYTES.load(Ordering::Relaxed),
+        pressure_events_total: PRESSURE_COUNT.load(Ordering::Relaxed),
+        reclaims_triggered: RECLAIMS_TRIGGERED.load(Ordering::Relaxed),
+        bytes_reclaimed_total: BYTES_RECLAIMED_TOTAL.load(Ordering::Relaxed),
+    }
+}
+
+/// Record an allocation-pressure event for native diagnostics, preserving
+/// subsystem identity (`tag`), `requested_bytes`, and `timestamp_ms`.
+pub fn record_allocation_pressure(pressure: AllocationPressure) {
+    PRESSURE_COUNT.fetch_add(1, Ordering::Relaxed);
+    if let Ok(mut guard) = LAST_PRESSURE.lock() {
+        *guard = Some(pressure);
+    }
+    if let Ok(mut events) = PRESSURE_EVENTS.lock() {
+        let ring = events.get_or_insert_with(|| VecDeque::with_capacity(PRESSURE_EVENT_CAP));
+        if ring.len() >= PRESSURE_EVENT_CAP {
+            ring.pop_front();
+        }
+        let epoch_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        ring.push_back(AllocationPressureEvent {
+            tag: pressure.tag,
+            requested_bytes: pressure.requested_bytes,
+            timestamp_ms: epoch_ms,
+        });
+    }
+}
+
+/// Recent allocation-pressure events (bounded to 64 entries), preserving
+/// subsystem identity, requested byte count, and timestamp.
+pub fn recent_allocation_pressure_events() -> Vec<AllocationPressureEvent> {
+    PRESSURE_EVENTS
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|r| r.iter().copied().collect()))
+        .unwrap_or_default()
+}
+
+/// Total number of recorded allocation-pressure events in this process.
+pub fn allocation_pressure_count() -> u64 {
+    PRESSURE_COUNT.load(Ordering::Relaxed)
+}
+
+/// Most recent recorded allocation-pressure event, if any.
+pub fn last_allocation_pressure() -> Option<AllocationPressure> {
+    LAST_PRESSURE.lock().ok().and_then(|g| *g)
+}
+
+/// Checked RGBA byte calculation (`width * height * 4`).
+/// Never uses saturating multiplication, which could turn overflow into an
+/// enormous allocation request.
+pub fn checked_rgba_bytes(
+    tag: &'static str,
+    width: u32,
+    height: u32,
+) -> Result<usize, AllocationPressure> {
+    (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or_else(|| {
+            let p = AllocationPressure {
+                tag,
+                requested_bytes: usize::MAX,
+            };
+            record_allocation_pressure(p);
+            p
+        })
+}
+
+/// Reserve capacity for `len` bytes with FALLIBLE allocation.
+pub fn try_bytes_with_capacity(
+    tag: &'static str,
+    len: usize,
+) -> Result<Vec<u8>, AllocationPressure> {
+    let mut buf = Vec::new();
+    buf.try_reserve_exact(len).map_err(|_| {
+        let p = AllocationPressure {
+            tag,
+            requested_bytes: len,
+        };
+        record_allocation_pressure(p);
+        p
+    })?;
+    Ok(buf)
+}
+
+/// Zero-filled bytes with FALLIBLE allocation.
+/// `vec![0u8; n]` aborts on OOM and cannot be caught by `catch_unwind`;
+/// `try_reserve_exact` turns a shortage into a normal `Result`.
+pub fn try_zeroed_bytes(tag: &'static str, len: usize) -> Result<Vec<u8>, AllocationPressure> {
+    let mut buf = try_bytes_with_capacity(tag, len)?;
+    buf.resize(len, 0);
+    Ok(buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_tracked_subsystem_has_a_registered_reclaimer_or_a_documented_exemption() {
+        // One entry per SubsystemMemory variant, no duplicates, no omissions.
+        assert_eq!(RECLAIMER_POLICY.len(), 7);
+        let mut seen = std::collections::HashSet::new();
+        for (subsystem, policy) in RECLAIMER_POLICY {
+            assert!(seen.insert(subsystem), "duplicate policy for {subsystem:?}");
+            match policy {
+                ReclaimerPolicy::Registered(tag) => assert!(!tag.is_empty()),
+                ReclaimerPolicy::Exempt(reason) => {
+                    assert!(
+                        reason.len() >= 40,
+                        "{subsystem:?} needs a substantive exemption reason"
+                    );
+                }
+            }
+        }
+        for variant in [
+            SubsystemMemory::DecoderMemo,
+            SubsystemMemory::GpuTexturePool,
+            SubsystemMemory::GpuHeldMedia,
+            SubsystemMemory::FrameCache,
+            SubsystemMemory::AudioSession,
+            SubsystemMemory::ReadbackRing,
+            SubsystemMemory::PreviewRing,
+        ] {
+            assert!(seen.contains(&variant), "missing policy for {variant:?}");
+        }
+    }
+
+    #[test]
+    fn admission_decision_rejects_non_essential_and_recovers_after_reclaim() {
+        let rejected = admission_decision(
+            "frame_cache_set_encoded",
+            950,
+            200,
+            1_000,
+            0,
+            AdmissionPriority::NonEssential,
+        );
+        assert!(matches!(
+            rejected,
+            AdmissionOutcome::RejectedHardCeiling {
+                requested_bytes: 200,
+                total_bytes: 950,
+                hard_ceiling_bytes: 1_000,
+            }
+        ));
+        let recovered = admission_decision(
+            "frame_cache_set_encoded",
+            700,
+            200,
+            1_000,
+            250,
+            AdmissionPriority::NonEssential,
+        );
+        assert_eq!(
+            recovered,
+            AdmissionOutcome::AdmittedAfterReclaim { reclaimed_bytes: 250 }
+        );
+        let essential = admission_decision(
+            "audio_session_prepare",
+            950,
+            200,
+            1_000,
+            0,
+            AdmissionPriority::Essential,
+        );
+        assert_eq!(
+            essential,
+            AdmissionOutcome::AdmittedAfterReclaim { reclaimed_bytes: 0 }
+        );
+    }
+
+    #[test]
+    fn clock_anchor_is_stable_and_wall_clock_is_populated() {
+        let a = clock_anchor();
+        let b = clock_anchor();
+        assert!(b.monotonic_ms >= a.monotonic_ms);
+        assert!(a.wall_clock_ms > 1_600_000_000_000);
+    }
+
+    #[test]
+    fn zeroed_bytes_helper_returns_err_not_abort_on_impossible_request() {
+        let err = try_zeroed_bytes("test", usize::MAX).unwrap_err();
+        assert_eq!(err.tag, "test");
+        assert_eq!(err.requested_bytes, usize::MAX);
+    }
+
+    #[test]
+    fn checked_rgba_bytes_rejects_overflow() {
+        let err = checked_rgba_bytes("overflow_test", u32::MAX, u32::MAX).unwrap_err();
+        assert_eq!(err.tag, "overflow_test");
+        assert_eq!(err.requested_bytes, usize::MAX);
+    }
+
+    #[test]
+    fn allocation_pressure_events_preserve_subsystem_size_and_timestamp() {
+        record_allocation_pressure(AllocationPressure {
+            tag: "subsystem_a",
+            requested_bytes: 1024,
+        });
+        record_allocation_pressure(AllocationPressure {
+            tag: "subsystem_b",
+            requested_bytes: 2048,
+        });
+        let events = recent_allocation_pressure_events();
+        let a = events.iter().rev().find(|e| e.tag == "subsystem_a").unwrap();
+        let b = events.iter().rev().find(|e| e.tag == "subsystem_b").unwrap();
+        assert_eq!(a.requested_bytes, 1024);
+        assert_eq!(b.requested_bytes, 2048);
+        assert!(a.timestamp_ms > 0 && b.timestamp_ms >= a.timestamp_ms);
+    }
+
+    #[test]
+    fn pressure_tier_transitions_and_reclaimer_enforcement() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::Arc;
+
+        // Save/restore default ceilings around this test.
+        set_memory_ceilings(1000, 2000);
+        set_subsystem_bytes(SubsystemMemory::FrameCache, 0);
+        set_subsystem_bytes(SubsystemMemory::AudioSession, 0);
+        assert_eq!(current_pressure_tier(), ResourcePressureTier::Normal);
+
+        set_subsystem_bytes(SubsystemMemory::FrameCache, 1200);
+        assert_eq!(current_pressure_tier(), ResourcePressureTier::Elevated);
+
+        set_subsystem_bytes(SubsystemMemory::AudioSession, 900);
+        assert_eq!(current_pressure_tier(), ResourcePressureTier::Critical);
+
+        let reclaimed_calls = Arc::new(AtomicU64::new(0));
+        let calls_clone = Arc::clone(&reclaimed_calls);
+        register_reclaimer("test_pressure_reclaimer", move |tier| {
+            calls_clone.fetch_add(1, Ordering::Relaxed);
+            if tier == ResourcePressureTier::Critical {
+                set_subsystem_bytes(SubsystemMemory::AudioSession, 0);
+                900
+            } else {
+                0
+            }
+        });
+
+        let freed = enforce_pressure_policy(true);
+        assert!(freed >= 900);
+        assert!(reclaimed_calls.load(Ordering::Relaxed) >= 1);
+        assert_eq!(current_pressure_tier(), ResourcePressureTier::Elevated);
+
+        let snap = global_resource_snapshot();
+        assert_eq!(snap.soft_ceiling_bytes, 1000);
+        assert_eq!(snap.hard_ceiling_bytes, 2000);
+
+        // Reset ceilings & subsystem bytes so other tests aren't affected.
+        set_subsystem_bytes(SubsystemMemory::FrameCache, 0);
+        set_subsystem_bytes(SubsystemMemory::AudioSession, 0);
+        set_memory_ceilings(DEFAULT_SOFT_CEILING_BYTES, DEFAULT_HARD_CEILING_BYTES);
+    }
+
+    #[test]
+    fn subsystem_accounting_symmetry_hard_ceiling_admission_and_reclaimer_reentrancy() {
+        set_memory_ceilings(500, 1000);
+        set_subsystem_bytes(SubsystemMemory::ReadbackRing, 0);
+
+        // Multiple independent owners accumulate symmetrically and return to 0 on Drop.
+        {
+            let a = SubsystemAccounting::new(SubsystemMemory::ReadbackRing);
+            let b = SubsystemAccounting::new(SubsystemMemory::ReadbackRing);
+            a.set(300);
+            b.set(400);
+            assert_eq!(aggregate_memory_snapshot().readback_ring_bytes, 700);
+            a.set(100);
+            assert_eq!(aggregate_memory_snapshot().readback_ring_bytes, 500);
+        }
+        assert_eq!(aggregate_memory_snapshot().readback_ring_bytes, 0);
+
+        // Hard-ceiling admission runs safe reclamation first and rejects NonEssential when still over budget.
+        let non_reclaimable = SubsystemAccounting::new(SubsystemMemory::FrameCache);
+        non_reclaimable.set(950);
+
+        // Reclaimer safely registers/unregisters inside callback without deadlocking RECLAIMERS mutex.
+        let guard = register_reclaimer_guard("reentrant_safe_test", |_tier| {
+            let nested_id = register_reclaimer("nested_temp", |_| 0);
+            unregister_reclaimer(nested_id);
+            0
+        });
+
+        let rejected = request_memory_admission("cache_alloc", 200, AdmissionPriority::NonEssential);
+        assert!(matches!(
+            rejected,
+            AdmissionOutcome::RejectedHardCeiling {
+                requested_bytes: 200,
+                hard_ceiling_bytes: 1000,
+                ..
+            }
+        ));
+
+        let essential = request_memory_admission("essential_playback", 200, AdmissionPriority::Essential);
+        assert!(matches!(essential, AdmissionOutcome::AdmittedAfterReclaim { .. }));
+
+        drop(guard);
+        drop(non_reclaimable);
+        assert_eq!(aggregate_memory_snapshot().frame_cache_bytes, 0);
+        set_memory_ceilings(DEFAULT_SOFT_CEILING_BYTES, DEFAULT_HARD_CEILING_BYTES);
+    }
+}

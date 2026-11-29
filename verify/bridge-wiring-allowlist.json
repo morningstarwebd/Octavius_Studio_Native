@@ -568,6 +568,12 @@
       "contractTest": "apps/editor-ui/tests/native-asset-ingest-contract.test.ts",
       "wiredOn": "2026-09-25"
     },
+    "octavius_audio_waveform_peaks": {
+      "reason": "Stage P0 waveform: Rust decodes the stored WAV once, caches a fine min/max/peak/rms envelope keyed by asset identity + size + mtime, and returns only the buckets for the requested zoom/scroll window. Replaces a 121 MiB whole-file PCM transfer that the 32 MiB IPC cap refused. Read-only, async, project-scoped path resolution.",
+      "ledger": "P0 PCM IPC transfer fix (native waveform peaks)",
+      "contractTest": "apps/editor-ui/tests/native-audio-waveform-peaks-contract.test.ts",
+      "wiredOn": "2026-11-29"
+    },
     "octavius_audio_waveform_bytes": {
       "reason": "Waveform bytes for native-stored audio: AudioWaveform reads the stored file (the same one the mixer opens) over IPC as base64 and decodes it into AudioData, instead of fetching the asset-protocol details.src the asset protocol can refuse with 403. Arg is camelCase nativePath (Rust native_path); the path is contained to the active project assets dir and payloads over 32 MiB are rejected. Called from bridge/native-waveform-client.ts, preferred by AudioWaveform when details.nativePath exists in the shell with the src fetch as fallback.",
       "ledger": "RUST_CONVERSION_LEDGER.md §10.5 / App. H.11; NATIVE_MIGRATION_PLAN_V2.md Phase 9",
@@ -790,6 +796,12 @@
       "contractTest": "apps/editor-ui/tests/browser-agent-contract.test.ts",
       "wiredOn": "2026-10-06"
     },
+    "octavius_perf_snapshot": {
+      "reason": "Stage 5 collector: cheap read-only gauge map (transport, scheduler, cache and render counters) sampled at each scenario checkpoint alongside the structured resource report. Read-only, inert off-shell.",
+      "ledger": "STAGE5_MANUAL_PROTOCOL.md (measurement instrumentation)",
+      "contractTest": "apps/editor-ui/tests/stage5-telemetry.test.ts",
+      "wiredOn": "2026-11-29"
+    },
     "octavius_preview_perf_snapshot": {
       "reason": "Preview Performance Diagnostics — read the retained frame samples, the per-stage timing statistics, the resource counters and the shell's own verdict. Called by the preview-performance panel (panels/preview-performance-panel.tsx) once a second and by the console summary (bridge/preview-perf-console.ts). READ-ONLY: it starts nothing, renders nothing and mutates no project state. The verdict and the dominant stage are passed through verbatim — the shell owns the attribution, so a second attribution on the UI side could only disagree with it.",
       "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; NATIVE_PARITY_MEMORY.md Phase 1 (preview diagnostics)",
@@ -807,6 +819,24 @@
       "ledger": "RUST_CONVERSION_LEDGER.md 10.5 / App. H.11; NATIVE_PARITY_MEMORY.md Phase 1 (preview diagnostics)",
       "contractTest": "apps/editor-ui/tests/preview-perf-contract.test.ts",
       "wiredOn": "2026-10-20"
+    },
+    "octavius_clock_anchor": {
+      "reason": "Stage 5 correlation anchor: pairs the Rust monotonic clock with wall-clock time so WebView performance.now() samples, native telemetry and filesystem timestamps can be aligned in one report. Read-only, no state mutation, inert off-shell.",
+      "ledger": "STAGE5_MANUAL_PROTOCOL.md (measurement instrumentation)",
+      "contractTest": "apps/editor-ui/tests/stage5-telemetry.test.ts",
+      "wiredOn": "2026-11-29"
+    },
+    "octavius_resource_telemetry_summary": {
+      "reason": "Stage 5 collector: returns the bounded system-resource sample summary plus render-scheduler metrics and the global resource snapshot for a scenario checkpoint. Read-only; the sampler is started/stopped by the explicit telemetry commands.",
+      "ledger": "STAGE5_MANUAL_PROTOCOL.md (measurement instrumentation)",
+      "contractTest": "apps/editor-ui/tests/stage5-telemetry.test.ts",
+      "wiredOn": "2026-11-29"
+    },
+    "octavius_resource_telemetry_export": {
+      "reason": "Stage 5 collector: writes the raw resource samples, render-scheduler metrics and global resource snapshot to a report file so sustained-load and recovery measurements survive the session. Explicitly invoked by the manual protocol.",
+      "ledger": "STAGE5_MANUAL_PROTOCOL.md (measurement instrumentation)",
+      "contractTest": "apps/editor-ui/tests/stage5-telemetry.test.ts",
+      "wiredOn": "2026-11-29"
     },
     "octavius_system_telemetry": {
       "reason": "Preview Performance Diagnostics — host memory, CPU, GPU-adapter and per-process readings for the same moment as the preview report, so a decode-bound verdict can be told apart from a machine that is out of memory or the GPU is busy. READ-ONLY, one snapshot per request, never sampled continuously by the UI.",

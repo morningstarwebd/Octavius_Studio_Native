@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 /**
@@ -61,10 +61,15 @@ test("the packaging config does not map a runtime-resources bundle", () => {
 });
 
 test("the staging script that fed it is gone", () => {
-	assert.equal(
-		existsSync(join(repo, "apps", "desktop", "scripts")),
-		false,
-		"the desktop scripts directory held only the runtime staging/fetch scripts",
+	const scriptsDir = join(repo, "apps", "desktop", "scripts");
+	const entries = existsSync(scriptsDir) ? readdirSync(scriptsDir) : [];
+	const runtimeStaging = entries.filter((name: string) =>
+		/stage[-_]?runtime|fetch[-_]?runtime/i.test(name),
+	);
+	assert.deepEqual(
+		runtimeStaging,
+		[],
+		"the desktop scripts directory must not hold runtime staging/fetch scripts",
 	);
 });
 

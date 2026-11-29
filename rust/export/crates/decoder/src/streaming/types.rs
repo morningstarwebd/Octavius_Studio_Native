@@ -1,12 +1,12 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::process::Child;
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use crate::{PreviewDecodeConfig, VideoFrame, VideoProvider};
+use crate::{PreviewDecodeConfig, SourceDecodePolicy, VideoFrame, VideoProvider};
 
 /// Prefetched frames held ahead of consumption. Shallow on purpose (see
 /// module docs): 8 frames ≈ 8× `w*h*4` bytes (2.4 MB at 320×240).
@@ -38,6 +38,21 @@ pub(crate) const STREAM_READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// `STREAM_READ_TIMEOUT` still bounds slow-but-moving streams; this only
 /// short-circuits the silent child (the 5.3 s mid-clip freeze signature).
 pub(crate) const NO_ARRIVAL_CUTOFF: Duration = Duration::from_millis(600);
+
+/// If a spawned streaming child has produced 0 frames after this long, the
+/// background warmer treats its startup as stalled and respawns (with backoff).
+pub(crate) const STREAM_STARTUP_TIMEOUT: Duration = Duration::from_millis(2500);
+
+/// If a streaming child that previously produced frames stops producing for
+/// this long while its buffer is below capacity, treat it as a runtime stall.
+pub(crate) const STREAM_RUNTIME_STALL: Duration = Duration::from_millis(2000);
+
+/// Maximum consecutive zero-progress stall respawns before backing off to
+/// avoid an uncontrolled restart loop on genuinely slow/broken streams.
+pub(crate) const MAX_CONSECUTIVE_STALL_RESPAWNS: u32 = 3;
+
+/// Byte budget for `StreamingVideoProvider::cache` (dead-tail/EOF memoization).
+pub(crate) const DEFAULT_CACHE_BYTES: usize = 64 * 1024 * 1024;
 
 /// Wait granularity while watching for arrivals: the waiter parks in slices
 /// of at most this long so the no-arrival cutoff is checked promptly. A
@@ -139,6 +154,9 @@ pub(crate) const OP_RECORD_CAP: usize = 1024;
 /// Reader/writer state for one live child, shared with its reader thread.
 pub(crate) struct Shared {
     pub(crate) buf: Mutex<VecDeque<VideoFrame>>,
+    /// Bounded pool of recycled frame byte buffers (capped at `PREFETCH_CAP`)
+    /// so discarded stale frames don't churn multi-MB heap allocations.
+    pub(crate) free_buffers: Mutex<Vec<Vec<u8>>>,
     pub(crate) cvar: Condvar,
     pub(crate) shutdown: Mutex<bool>,
     pub(crate) dead: Mutex<bool>,
@@ -185,7 +203,23 @@ pub(crate) struct Shared {
     pub(crate) frame_duration_ms: f64,
     pub(crate) width: u32,
     pub(crate) height: u32,
+    pub(crate) spawned_at: std::time::Instant,
+    pub(crate) last_frame_produced_at: Mutex<Option<std::time::Instant>>,
+    pub(crate) last_frame_consumed_at: Mutex<Option<std::time::Instant>>,
+    pub(crate) last_produced_pts_ms: Mutex<Option<f64>>,
+    pub(crate) buffer_high_watermark: AtomicUsize,
+    pub(crate) dropped_stale: AtomicU64,
+    /// A lag episode detected by the non-blocking peek. The producer assigns
+    /// synthetic PTS (`seek + frames_produced * fd`), so under a sustained
+    /// decode-rate deficit every frame arrives older than the wall-clock
+    /// playhead and is discarded as stale. `last_served_ms` is advanced by
+    /// those discards, which makes `shared_covers` report a lagging window as
+    /// covering. The warmer consumes this flag and re-anchors the consumer's
+    /// own window instead of trusting that false coverage.
+    pub(crate) reanchor_target_ms: Mutex<Option<f64>>,
 }
+
+
 
 /// One live ffmpeg child plus its reader plumbing.
 pub(crate) struct Stream {
@@ -229,9 +263,17 @@ pub struct StreamingVideoProvider {
     pub(crate) path: PathBuf,
     pub(crate) cache: Mutex<HashMap<i64, VideoFrame>>,
     pub(crate) cache_size: usize,
+    pub(crate) memo_bytes: AtomicUsize,
+    pub(crate) memo_byte_budget: usize,
+    pub(crate) memo_accounting: ner_protocol::resource_pressure::SubsystemAccounting,
     /// Immutable decode configuration captured at open; never re-read from
     /// the process environment after construction.
     pub(crate) decode_config: Mutex<PreviewDecodeConfig>,
+    /// Per-source decode policy chosen ONCE at open from codec/profile/pixel
+    /// format, geometry, the build's advertised `-hwaccels` and an explicit
+    /// override. Every respawn reuses it — no repeated HW probing, no blind
+    /// hardware selection.
+    pub(crate) decode_policy: SourceDecodePolicy,
     pub(crate) state: Mutex<StreamState>,
     /// Serializes slow stream-pool reconfiguration while keeping the state
     /// mutex free during process spawn/teardown and live peeks.
@@ -320,6 +362,14 @@ pub struct StreamingVideoProvider {
     /// shell's carried the transport's frame index, so the two logs could
     /// not be read as one story.
     pub(crate) frame_index: AtomicU64,
+    /// Consecutive zero-progress stall respawns (reset when a stream produces frames).
+    pub(crate) consecutive_stall_respawns: AtomicU32,
+    /// Lifetime count of stall-triggered respawns for this provider.
+    pub(crate) stall_respawns: AtomicU64,
+    /// Provider-wide re-anchor cooldown. Must not live on `Shared`: a fresh
+    /// child would reset it and a decode-bound source would respawn ffmpeg
+    /// every few render ticks.
+    pub(crate) last_reanchor_at: Mutex<Option<std::time::Instant>>,
 }
 
 pub(crate) enum StreamState {

@@ -8,6 +8,8 @@
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
+import { usePanelSelection } from "../layout/editor-context";
+import { canHandleSurfaceShortcut } from "../hooks/surface-shortcut-guard";
 import { cn } from "@/lib/utils";
 import { X, Trash2, Check, ChevronDown } from "lucide-react";
 import {
@@ -497,10 +499,13 @@ export function useMarkerShortcuts(
 ): void {
   const { addMarker } = useMarkerStore();
   const playheadTime = useEnginePlayhead();
+  const { selectedPanel } = usePanelSelection();
 
   React.useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      // A source marker belongs to the Source Monitor's own scrub bar. The
+      // sequence marker shortcut must stay silent while Source owns the keys.
+      if (!canHandleSurfaceShortcut(e, "program", selectedPanel)) return;
       if (e.key === "m" || e.key === "M") {
         e.preventDefault();
         const marker = addMarker({
@@ -517,7 +522,7 @@ export function useMarkerShortcuts(
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [addMarker, playheadTime, onOpenEditor]);
+  }, [addMarker, playheadTime, onOpenEditor, selectedPanel]);
 }
 
 // â”€â”€â”€ Navigation Helpers (used by menu bar) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

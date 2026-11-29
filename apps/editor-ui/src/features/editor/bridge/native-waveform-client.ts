@@ -38,6 +38,31 @@ export interface NativeWaveformBytes {
 	sizeBytes: number;
 }
 
+/** One envelope bucket from `ner_audio::analysis::PeakBucket`. */
+export interface NativeWaveformPeakBucket {
+	min: number;
+	max: number;
+	peak: number;
+	rms: number;
+}
+
+/** `WaveformPeaksView` wire shape — a few KiB instead of a whole WAV. */
+export interface NativeWaveformPeaks {
+	assetId: string;
+	analysisVersion: number;
+	sampleRate: number;
+	durationSecs: number;
+	startSec: number;
+	endSec: number;
+	level: {
+		bucketCount: number;
+		framesPerBucket: number;
+		frames: number;
+		buckets: NativeWaveformPeakBucket[];
+	};
+	cache: "hit" | "generated";
+}
+
 /**
  * Routes waveform-bytes reads to the native engine.
  *
@@ -48,6 +73,14 @@ export interface NativeWaveformBytes {
 export interface NativeWaveformClient {
 	/** Read one stored file by its native path. Null off-shell. */
 	readAudioBytes(nativePath: string): Promise<NativeWaveformBytes | null>;
+	/** Read a compact peak envelope for a zoom/scroll window. Null off-shell. */
+	readWaveformPeaks(request: {
+		nativePath: string;
+		startSec: number;
+		durationSec: number;
+		buckets: number;
+		assetId?: string;
+	}): Promise<NativeWaveformPeaks | null>;
 }
 
 /**
@@ -68,6 +101,18 @@ export function createNativeWaveformClient(
 			settle(
 				invoke<NativeWaveformBytes>("octavius_audio_waveform_bytes", {
 					nativePath,
+				}),
+			),
+		// Literal and camelCase args are gate-visible on purpose. Rust owns
+		// decode + caching; only the envelope crosses IPC.
+		readWaveformPeaks: (request) =>
+			settle(
+				invoke<NativeWaveformPeaks>("octavius_audio_waveform_peaks", {
+					nativePath: request.nativePath,
+					startSec: request.startSec,
+					durationSec: request.durationSec,
+					buckets: request.buckets,
+					assetId: request.assetId ?? null,
 				}),
 			),
 	};

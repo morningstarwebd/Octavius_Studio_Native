@@ -165,3 +165,25 @@ cpal = { path = "../../../rust/engine/vendor/transit/crates/cpal" }
 # `[workspace]`" instead of resolving. `cargo check` in this directory must never
 # depend on the state of the repo root.
 [workspace]
+
+# Dev-mode performance profile for path/crate dependencies.
+# Keep `octavius-tauri-shell` itself unoptimized for fast incremental rebuilds,
+# while optimizing real-time audio DSP, GPU executor, decoder, and playback crates
+# so `tauri dev` does not run media hot paths at `opt-level = 0`.
+[profile.dev.package.ner-audio]
+opt-level = 3
+
+[profile.dev.package.octavius-playback]
+opt-level = 3
+
+[profile.dev.package.ner-gpu]
+opt-level = 2
+
+[profile.dev.package.ner-renderer]
+opt-level = 2
+
+[profile.dev.package.ner-decoder]
+opt-level = 2
+
+[profile.dev.package.ner-evaluation]
+opt-level = 2

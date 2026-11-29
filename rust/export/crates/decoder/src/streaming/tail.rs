@@ -85,6 +85,21 @@ impl StreamingVideoProvider {
             return;
         }
         let frame_duration_ms = self.frame_duration_ms();
+        // Cooperative generation boundary: a superseded prime must not spawn
+        // a replacement child after a seek/transition has already moved on.
+        if self.cancel_requested() {
+            return;
+        }
+        // A lag episode detected by the non-blocking peek means this
+        // consumer's window is permanently behind the wall-clock playhead.
+        // Coverage cannot see it (stale discards advance `last_served_ms`), so
+        // bypass the coverage check and re-anchor THIS consumer's own window
+        // off the render thread. Stale protection stays intact: the new child
+        // starts exactly at the requested source time and serves only frames
+        // inside the half-frame tolerance.
+        if self.reanchor_lagging_window(time_ms, frame_duration_ms, consumer, tick) {
+            return;
+        }
         // Coverage is judged against the CONSUMER's own window when the
         // caller named one: another clip's window may sit at a different
         // source position, and "some window covers it" is not the same

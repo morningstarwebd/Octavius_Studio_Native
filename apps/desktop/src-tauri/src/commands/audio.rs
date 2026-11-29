@@ -58,9 +58,18 @@ pub(crate) async fn octavius_audio_load(state: State<'_, AppState>, assets_dir: 
     // Publish the report BEFORE loading, so a mixer failure and a resolution
     // failure are distinguishable from one another at the call site.
     *state.audio_sources.lock() = report;
-    let session = octavius_playback::audio_session::AudioSession::create(&project, &dir)
-        .map_err(|e| format!("audio session create failed: {e:#}"))?;
+    crate::resource_telemetry::log_memory_boundary("audio_session_create:before");
+    let session = tauri::async_runtime::spawn_blocking(move || {
+        crate::resource_telemetry::log_memory_boundary("audio_session_create:worker_enter");
+        let result = octavius_playback::audio_session::AudioSession::create(&project, &dir);
+        crate::resource_telemetry::log_memory_boundary("audio_session_create:worker_exit");
+        result
+    })
+    .await
+    .map_err(|e| format!("audio session create task failed: {e}"))?
+    .map_err(|e| format!("audio session create failed: {e:#}"))?;
     *state.audio_session.lock() = Some(session);
+    crate::resource_telemetry::log_memory_boundary("audio_session_create:after");
     Ok(())
 }
 
@@ -177,6 +186,10 @@ pub(crate) async fn octavius_audio_session_create(
     follow_transport: Option<bool>,
 ) -> Result<AudioSessionInfo, String> {
     let epoch = state.audio_session_epoch.fetch_add(1, Ordering::AcqRel);
+    // Decode runs on a blocking worker. Stamp the transport generation now so
+    // a session installed after a newer play/seek/stop cannot arm from the
+    // stale intent that started the create.
+    let audio_seq = state.audio_transition_seq.load(Ordering::Acquire);
     let (project, dir, report) = resolve_project_media(&state, &assets_dir)?;
     let project_id = project.id.clone();
     let mut session = tauri::async_runtime::spawn_blocking(move || {
@@ -205,7 +218,12 @@ pub(crate) async fn octavius_audio_session_create(
         if let Some(previous) = slot.as_mut() {
             previous.pause();
         }
-        if follow_transport.unwrap_or(false) {
+        // Generation check: a transport transition landed during decode. The
+        // caller's `follow_transport` intent and the store playhead are both
+        // stale in that case; re-derive the cursor from live transport truth.
+        let transitioned_during_create =
+            state.audio_transition_seq.load(Ordering::Acquire) != audio_seq;
+        if follow_transport.unwrap_or(false) || transitioned_during_create {
             let playback = state.playback.lock();
             let time_ms = playback.current_playhead_ms(upper);
             if playback.transport.playing && time_ms < upper {
@@ -259,6 +277,9 @@ pub(crate) async fn octavius_audio_session_play(
 /// Park the native audio session (device keeps running, emits silence).
 #[tauri::command]
 pub(crate) async fn octavius_audio_session_pause(state: State<'_, AppState>) -> Result<(), String> {
+    // Serialize with transport transitions. A bare session pause could park a
+    // session that a concurrent seek/play had just armed.
+    let _transition = state.transport_gate.lock();
     if let Some(session) = state.audio_session.lock().as_mut() {
         session.pause();
     }
@@ -271,6 +292,9 @@ pub(crate) async fn octavius_audio_session_seek(
     state: State<'_, AppState>,
     time_ms: f64,
 ) -> Result<(), String> {
+    // Same transport fence as pause/play; an out-of-order seek must not move
+    // the cursor of a session that a newer transition already re-armed.
+    let _transition = state.transport_gate.lock();
     if let Some(session) = state.audio_session.lock().as_mut() {
         session.seek_ms(time_ms);
     }
@@ -635,6 +659,43 @@ fn waveform_mime(path: &std::path::Path) -> &'static str {
     }
 }
 
+/// Compact waveform envelope for one native-stored asset.
+///
+/// The timeline used to ask for the ENTIRE decoded WAV (a 662 s stereo sidecar
+/// is ~121 MiB) and decode it again in the WebView. That payload is refused by
+/// the IPC cap and makes a long clip show no waveform at all. Rust now owns
+/// the decode and the envelope; only a few KiB of `{min,max,peak,rms}` buckets
+/// for the requested zoom window cross the bridge.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaveformPeaksView {
+    pub asset_id: String,
+    pub analysis_version: u32,
+    pub sample_rate: u32,
+    pub duration_secs: f64,
+    /// Source time the returned window actually starts at.
+    pub start_sec: f64,
+    /// Source time the returned window actually ends at.
+    pub end_sec: f64,
+    pub level: ner_audio::analysis::WaveformLevel,
+    /// `hit` (cached fine envelope) or `generated` (decoded this call).
+    pub cache: String,
+}
+
+/// One fine envelope cached per asset. Keyed by canonical path + size + mtime
+/// so an overwritten sidecar invalidates automatically.
+#[derive(Debug, Clone)]
+pub(crate) struct CachedWaveformPeaks {
+    pub sample_rate: u32,
+    pub duration_secs: f64,
+    pub fine: ner_audio::analysis::WaveformLevel,
+}
+
+/// Fine buckets per second of source. 662 s at 256/s is ~169k buckets (~2.7
+/// MB) — small enough to cache, fine enough that a deep zoom still has signal
+/// detail after re-bucketing.
+pub(crate) const WAVEFORM_FINE_BUCKETS_PER_SEC: usize = 256;
+
 /// Base64 audio bytes for the timeline waveform of a native-stored clip.
 ///
 /// The webview cannot fetch an `asset.localhost` URL the asset protocol
@@ -650,6 +711,67 @@ fn waveform_mime(path: &std::path::Path) -> &'static str {
 /// project), never quietly replaced by the same file name inside this
 /// project's dir. The timeline and the mixer must agree about which file a
 /// clip means, and a substitution is how they stopped agreeing.
+/// Pick an integer decimation rate that keeps a PCM16 WAV under the IPC cap,
+/// from the 44-byte WAV header (no decode pass). `None` for non-WAV sidecars,
+/// where a conservative 12 kHz is used instead.
+fn wav_target_rate(path: &std::path::Path, size_bytes: u64) -> Option<u32> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut head = [0u8; 44];
+    file.read_exact(&mut head).ok()?;
+    if &head[..4] != b"RIFF" || &head[8..12] != b"WAVE" {
+        return None;
+    }
+    let channels = u16::from_le_bytes(head[22..24].try_into().ok()?) as f64;
+    let rate = u32::from_le_bytes(head[24..28].try_into().ok()?) as f64;
+    let bits = u16::from_le_bytes(head[34..36].try_into().ok()?) as f64;
+    let bytes_per_sec = rate * channels * bits / 8.0;
+    if bytes_per_sec <= 0.0 || rate <= 0.0 {
+        return None;
+    }
+    let seconds = size_bytes as f64 / bytes_per_sec;
+    // PCM16 output: seconds * target_rate * channels * 2 <= cap.
+    let ideal = WAVEFORM_BYTES_MAX as f64 / (seconds * channels.max(1.0) * 2.0);
+    if ideal < 1.0 {
+        return Some(4_000);
+    }
+    // Integer decimation divides the source rate; round DOWN so the result is
+    // guaranteed to fit the cap.
+    let factor = (rate / ideal).max(1.0) as u32;
+    Some((rate as u32 / factor).max(4_000))
+}
+
+/// Encode interleaved mono/stereo f32 as PCM16 LE WAV. Fallible allocation so
+/// an oversized payload reports an error instead of aborting the process.
+fn encode_pcm16_wav(samples: &[f32], sample_rate: u32, channels: u16) -> Result<Vec<u8>, String> {
+    let data_bytes = samples
+        .len()
+        .checked_mul(2)
+        .ok_or_else(|| "waveform WAV size overflow".to_string())?;
+    let total = 44usize.checked_add(data_bytes).ok_or_else(|| "waveform WAV size overflow".to_string())?;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(total)
+        .map_err(|_| format!("waveform WAV allocation failed ({total} bytes)"))?;
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36u32.saturating_add(data_bytes as u32)).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&channels.to_le_bytes());
+    bytes.extend_from_slice(&sample_rate.to_le_bytes());
+    bytes.extend_from_slice(&(sample_rate * channels as u32 * 2).to_le_bytes());
+    bytes.extend_from_slice(&(channels * 2).to_le_bytes());
+    bytes.extend_from_slice(&16u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&(data_bytes as u32).to_le_bytes());
+    for &sample in samples {
+        let pcm = (sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+        bytes.extend_from_slice(&pcm.to_le_bytes());
+    }
+    Ok(bytes)
+}
+
 #[tauri::command]
 pub(crate) fn octavius_audio_waveform_bytes(
     state: State<'_, AppState>,
@@ -676,16 +798,141 @@ pub(crate) fn octavius_audio_waveform_bytes(
     let size_bytes = std::fs::metadata(&path)
         .map_err(|e| format!("cannot stat the stored waveform: {e}"))?
         .len();
-    if size_bytes > WAVEFORM_BYTES_MAX {
-        return Err(format!(
-            "refusing to ship {size_bytes} bytes over IPC (cap {WAVEFORM_BYTES_MAX})"
-        ));
-    }
-    let bytes = std::fs::read(&path).map_err(|e| format!("cannot read the stored waveform: {e}"))?;
+    let bytes = if size_bytes > WAVEFORM_BYTES_MAX {
+        // A 121 MiB sidecar used to be REFUSED here, which pushed the frontend
+        // to `getAudioData(src)` on the original media: a full-clip JS decode
+        // that exhausted the V8 heap. Decode the same stored WAV in bounded
+        // windows, decimate it once, and ship a small equivalent. The
+        // frontend contract (base64 WAV -> AudioData) is unchanged.
+        // Choose the decimation from the WAV header so we never decode twice
+        // on this synchronous IPC command.
+        let target_rate = wav_target_rate(&path, size_bytes).unwrap_or(12_000);
+        crate::resource_telemetry::log_memory_boundary("waveform_bytes_decimate:before");
+        let (pcm, rate, channels) =
+            ner_audio::analysis::decode_file_to_decimated_pcm(&path, target_rate)
+                .map_err(|e| format!("waveform downsample failed: {e:#}"))?;
+        crate::resource_telemetry::log_memory_boundary("waveform_bytes_decimate:decoded");
+        let wav = encode_pcm16_wav(&pcm, rate, channels as u16)?;
+        crate::resource_telemetry::log_memory_boundary("waveform_bytes_decimate:encoded");
+        wav
+    } else {
+        std::fs::read(&path).map_err(|e| format!("cannot read the stored waveform: {e}"))?
+    };
     Ok(WaveformBytesView {
         base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
         mime_type: waveform_mime(&path).to_string(),
         size_bytes: bytes.len() as u64,
+    })
+}
+
+/// Cache identity for a fine waveform envelope. Asset identity (canonical
+/// path), byte length and modification time together make an overwrite
+/// invalidate automatically without a manual cache-clear command.
+pub(crate) fn waveform_cache_key(canonical: &str, len: u64, mtime_ns: u128) -> String {
+    format!(
+        "{}|{}|{}|{}|{}",
+        canonical,
+        len,
+        mtime_ns,
+        ner_audio::analysis::ANALYSIS_VERSION,
+        WAVEFORM_FINE_BUCKETS_PER_SEC
+    )
+}
+
+/// Native waveform peaks for a zoom/scroll window of one stored asset.
+///
+/// Decoding is done on a blocking worker (a full-length WAV can take seconds)
+/// and the fine envelope is cached by asset identity + size + modification
+/// time. Every later window is an energy-weighted re-bucket of that cache —
+/// no second decode, no full PCM payload over IPC. Path resolution is the same
+/// project-scoped resolver used by the mixer and the legacy bytes command.
+#[tauri::command]
+pub(crate) async fn octavius_audio_waveform_peaks(
+    state: State<'_, AppState>,
+    native_path: String,
+    start_sec: f64,
+    duration_sec: f64,
+    buckets: usize,
+    asset_id: Option<String>,
+) -> Result<WaveformPeaksView, String> {
+    let dir = state.sync_project_assets()?;
+    let project = {
+        let store = state.store.lock();
+        store.project.clone()
+    };
+    let path = media_providers::resolve_waveform_asset_path(&project, &native_path, &dir)
+        .map_err(|error| error.to_string())?;
+    let metadata = std::fs::metadata(&path)
+        .map_err(|e| format!("cannot stat the stored waveform: {e}"))?;
+    let mtime_ns = metadata
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let canonical = std::fs::canonicalize(&path)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| path.to_string_lossy().into_owned());
+    let key = waveform_cache_key(&canonical, metadata.len(), mtime_ns);
+
+    let cached = state.waveform_peaks.lock().get(&key).cloned();
+    let was_hit = cached.is_some();
+    let entry = match cached {
+        Some(entry) => entry,
+        None => {
+            let decode_path = path.clone();
+            crate::resource_telemetry::log_memory_boundary("waveform_peaks_decode:before");
+            let generated = tauri::async_runtime::spawn_blocking(move || {
+                crate::resource_telemetry::log_memory_boundary("waveform_peaks_decode:worker_enter");
+                // Bounded-window decode: the old whole-file PCM path grew a
+                // 254 MB Vec on the 663 s fixture and aborted the process with
+                // STATUS_STACK_BUFFER_OVERRUN as soon as it crossed 128 MiB.
+                let (fine, sample_rate) = ner_audio::analysis::decode_file_to_waveform(
+                    &decode_path,
+                    WAVEFORM_FINE_BUCKETS_PER_SEC,
+                )
+                .map_err(|e| format!("waveform decode failed: {e:#}"))?;
+                crate::resource_telemetry::log_memory_boundary("waveform_peaks_decode:worker_decoded");
+                let duration_secs = fine.buckets.len() as f64
+                    * fine.frames_per_bucket as f64
+                    / sample_rate.max(1) as f64;
+                Ok::<_, String>(CachedWaveformPeaks {
+                    sample_rate,
+                    duration_secs,
+                    fine,
+                })
+            })
+            .await
+            .map_err(|e| format!("waveform worker failed: {e}"))??;
+            state
+                .waveform_peaks
+                .lock()
+                .insert(key.clone(), generated.clone());
+            generated
+        }
+    };
+
+    let cache_state = if was_hit { "hit" } else { "generated" };
+    let sample_rate = entry.sample_rate.max(1) as f64;
+    let start_frame = (start_sec.max(0.0) * sample_rate).round() as usize;
+    let end_frame = ((start_sec.max(0.0) + duration_sec.max(0.0)) * sample_rate)
+        .round()
+        .max(start_frame as f64) as usize;
+    let level = ner_audio::analysis::waveform::slice_and_merge(
+        &entry.fine,
+        start_frame,
+        end_frame,
+        buckets,
+    );
+    Ok(WaveformPeaksView {
+        asset_id: asset_id.unwrap_or_else(|| canonical),
+        analysis_version: ner_audio::analysis::ANALYSIS_VERSION,
+        sample_rate: entry.sample_rate,
+        duration_secs: entry.duration_secs,
+        start_sec: start_frame as f64 / sample_rate,
+        end_sec: end_frame.min(entry.fine.frames) as f64 / sample_rate,
+        level,
+        cache: cache_state.to_string(),
     })
 }
 

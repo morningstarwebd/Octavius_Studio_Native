@@ -122,7 +122,7 @@ test("Creative Look parameter contract keeps the approved defaults and 0-100 sca
   assert.equal(creative.look, "none");
   assert.equal(creative.intensity, 100);
   assert.equal(creative.enabled, true);
-  assert.equal(creative.colorSpace, "Rec.709");
+  assert.equal(creative.colorSpace, "rec709");
 
   const rs = fs.readFileSync(REGISTRY, "utf8");
   const clampsRaw = /LUMETRI_CLAMPS_JSON: &str = r##"(.*?)"##/.exec(rs);

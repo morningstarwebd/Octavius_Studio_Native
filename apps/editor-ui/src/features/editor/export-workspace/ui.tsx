@@ -223,7 +223,7 @@ export function Toggle({
       onClick={() => onChange(!checked)}
     >
       <span
-        className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-[#101014] transition-all ${
+        className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-[#101014] transition-[left] ${
           checked ? "left-[16px]" : "left-[2px]"
         }`}
       />

@@ -1,4 +1,5 @@
 use anyhow::Result;
+use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -294,6 +295,198 @@ pub fn optimal_hwaccel() -> Option<&'static str> {
     })
 }
 
+// ─── Per-source decode policy ─────────────────────────────────────────────────
+
+/// The pixel contract every FFmpeg preview child produces today.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewFrameTransport {
+    /// `-f rawvideo -pix_fmt rgba` on stdout. A hardware-decoded surface must
+    /// be downloaded to CPU before it can cross this boundary.
+    RawRgbaStdout,
+}
+
+/// Per-source metadata the decode decision consumes. Captured from the
+/// existing probe — no extra subprocess.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SourceDecodeInfo {
+    pub codec: String,
+    pub profile: String,
+    pub pixel_format: String,
+    pub bit_depth: u8,
+    pub width: u32,
+    pub height: u32,
+    pub fps_milli: u32,
+}
+
+impl SourceDecodeInfo {
+    /// Bit depth named by a pixel-format string (e.g. `yuv420p10le` → 10).
+    /// Unknown formats default to 8, the only depth the RGBA8 transport
+    /// carries natively.
+    pub fn bit_depth_from_pixel_format(pixel_format: &str) -> u8 {
+        let pix = pixel_format.to_ascii_lowercase();
+        for (needle, depth) in [
+            ("16", 16u8),
+            ("14", 14),
+            ("12", 12),
+            ("10", 10),
+        ] {
+            if pix.contains(needle) {
+                return depth;
+            }
+        }
+        8
+    }
+}
+
+/// The chosen strategy for ONE source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SourceDecodePolicy {
+    pub hwaccel: Option<&'static str>,
+    pub threads: u32,
+    pub transport: PreviewFrameTransport,
+    pub reason: &'static str,
+}
+
+impl Default for SourceDecodePolicy {
+    fn default() -> Self {
+        Self {
+            hwaccel: None,
+            threads: 2,
+            transport: PreviewFrameTransport::RawRgbaStdout,
+            reason: "",
+        }
+    }
+}
+
+/// Codecs each named backend is known to decode. An unknown codec never gets
+/// implicit hardware decode; it falls back to software.
+fn hw_backend_supports_codec(backend: &str, codec: &str) -> bool {
+    let codec = codec.trim().to_ascii_lowercase();
+    match backend {
+        "cuda" | "nvdec" | "d3d11va" | "qsv" => matches!(
+            codec.as_str(),
+            "h264" | "hevc" | "av1" | "mpeg2video" | "vp9" | "vc1"
+        ),
+        "videotoolbox" => matches!(codec.as_str(), "h264" | "hevc"),
+        _ => false,
+    }
+}
+
+/// Choose a decoder policy for one source from its metadata, the resolved
+/// FFmpeg build's advertised `-hwaccels`, and an optional explicit override.
+///
+/// The frame contract is raw RGBA8 on stdout. A hardware decoder keeps its
+/// surface on the GPU, so producing RGBA stdout forces a GPU→CPU download —
+/// the measured reason HW decode ran at 0.21x end-to-end here. Therefore
+/// software is the DEFAULT for every source: this is a transport decision,
+/// not a missing capability. Hardware is chosen only when ALL of these hold:
+///   1. `OCTAVIUS_PREVIEW_HWACCEL` explicitly names a supported backend;
+///   2. the resolved FFmpeg build advertises that backend in `-hwaccels`;
+///   3. the source codec is known to be HW-decodable by that backend;
+///   4. the source is at least 720px on its long edge (below that, HW session
+///      init costs more than the decode it saves);
+///   5. the source is 8-bit (an RGBA8 transport would discard higher depth
+///      and pay a conversion for no visible benefit).
+/// Anything else returns a bounded software fallback.
+pub fn choose_source_decode_policy(
+    info: &SourceDecodeInfo,
+    hwaccels: &HashSet<String>,
+    explicit_hw: Option<&str>,
+) -> SourceDecodePolicy {
+    let threads = crate::video_provider::cpu_decode_threads();
+    let mut policy = SourceDecodePolicy {
+        hwaccel: None,
+        threads,
+        transport: PreviewFrameTransport::RawRgbaStdout,
+        reason: "rgba8-stdout-transport-software-default",
+    };
+    if info.bit_depth > 8 {
+        policy.reason = "high-bit-depth-rgba8-transport-software-default";
+        return policy;
+    }
+    if info.width.max(info.height) < 720 {
+        policy.reason = "small-source-hw-init-cost-dominates-software-default";
+        return policy;
+    }
+    let requested = explicit_hw.unwrap_or("").trim().to_ascii_lowercase();
+    let backend = match requested.as_str() {
+        "cuda" | "nvdec" => "cuda",
+        "d3d11va" => "d3d11va",
+        "qsv" => "qsv",
+        "videotoolbox" => "videotoolbox",
+        // "none"/"cpu"/"0"/"false"/unset/garbage is an explicit software choice.
+        _ => "",
+    };
+    if !backend.is_empty()
+        && hwaccels.iter().any(|name| name.eq_ignore_ascii_case(backend))
+        && hw_backend_supports_codec(backend, &info.codec)
+    {
+        policy.hwaccel = Some(backend);
+        policy.reason = "explicit-override-capability-and-codec-confirmed";
+    }
+    policy
+}
+
+#[cfg(test)]
+mod source_decode_policy_tests {
+    use super::*;
+
+    fn info(codec: &str, bit_depth: u8, edge: u32) -> SourceDecodeInfo {
+        SourceDecodeInfo {
+            codec: codec.to_string(),
+            profile: "High".to_string(),
+            pixel_format: "yuv420p".to_string(),
+            bit_depth,
+            width: edge,
+            height: (edge / 2).max(1),
+            fps_milli: 59_940,
+        }
+    }
+
+    #[test]
+    fn hardware_is_never_selected_without_an_explicit_override() {
+        let caps: HashSet<String> = ["cuda".to_string()].into_iter().collect();
+        let policy = choose_source_decode_policy(&info("h264", 8, 1920), &caps, None);
+        assert_eq!(policy.hwaccel, None);
+        assert_eq!(policy.transport, PreviewFrameTransport::RawRgbaStdout);
+        assert!(policy.threads >= 1 && policy.threads <= 4);
+    }
+
+    #[test]
+    fn explicit_hw_is_honoured_only_when_capability_and_codec_match() {
+        let caps: HashSet<String> = ["cuda".to_string()].into_iter().collect();
+        let p = choose_source_decode_policy(&info("h264", 8, 1920), &caps, Some("cuda"));
+        assert_eq!(p.hwaccel, Some("cuda"));
+        // Unsupported codec: software fallback even with the override.
+        let p = choose_source_decode_policy(&info("prores", 8, 1920), &caps, Some("cuda"));
+        assert_eq!(p.hwaccel, None);
+        // Backend not advertised by the build: no blind HW.
+        let none: HashSet<String> = HashSet::new();
+        let p = choose_source_decode_policy(&info("h264", 8, 1920), &none, Some("cuda"));
+        assert_eq!(p.hwaccel, None);
+    }
+
+    #[test]
+    fn high_depth_or_small_sources_stay_software_even_when_overridden() {
+        let caps: HashSet<String> = ["cuda".to_string()].into_iter().collect();
+        assert_eq!(
+            choose_source_decode_policy(&info("hevc", 10, 3840), &caps, Some("cuda")).hwaccel,
+            None
+        );
+        assert_eq!(
+            choose_source_decode_policy(&info("h264", 8, 640), &caps, Some("cuda")).hwaccel,
+            None
+        );
+    }
+
+    #[test]
+    fn bit_depth_is_derived_from_the_pixel_format() {
+        assert_eq!(SourceDecodeInfo::bit_depth_from_pixel_format("yuv420p"), 8);
+        assert_eq!(SourceDecodeInfo::bit_depth_from_pixel_format("yuv420p10le"), 10);
+        assert_eq!(SourceDecodeInfo::bit_depth_from_pixel_format("p016"), 16);
+    }
+}
+
 /// True when the frame may be used AS PIXELS: it is not a synthetic
 /// placeholder and its payload matches its declared shape.
 ///
@@ -400,6 +593,28 @@ pub struct StreamDiagnostics {
     /// The most recent peek-miss reason, as a short stable token
     /// (`stream-not-covering`, `buffer-empty`, `dead-tail-unmemoized`).
     pub last_miss_reason: String,
+    /// Total frames pushed by the active stream reader(s) since spawn.
+    pub frames_pushed: u64,
+    /// Total frames consumed (handed to the renderer) by the active stream(s).
+    pub frames_consumed: u64,
+    /// Current number of decoded frames waiting in the active stream buffer(s).
+    pub buffer_depth: usize,
+    /// Configured capacity of the active stream buffer(s).
+    pub buffer_capacity: usize,
+    /// Peak observed buffer depth for the active stream(s).
+    pub buffer_high_watermark: usize,
+    /// Presentation timestamp (ms) of the last frame produced by the active stream(s).
+    pub last_produced_pts_ms: Option<i64>,
+    /// Presentation timestamp (ms) of the last frame consumed by the renderer.
+    pub last_consumed_pts_ms: Option<i64>,
+    /// Milliseconds elapsed since the last frame was produced, if any.
+    pub ms_since_last_produce: Option<u64>,
+    /// Milliseconds elapsed since the last frame was consumed, if any.
+    pub ms_since_last_consume: Option<u64>,
+    /// Total stale frames dropped from the buffer because the playhead advanced past them.
+    pub dropped_stale: u64,
+    /// Total number of decoder respawns triggered by startup or runtime stall detection.
+    pub stall_respawns: u64,
 }
 
 /// Marker text for preview-generation cancellation errors.

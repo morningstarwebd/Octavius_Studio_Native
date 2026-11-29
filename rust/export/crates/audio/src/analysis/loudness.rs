@@ -194,6 +194,22 @@ pub struct Loudness {
 
 /// Measure momentary, short-term, integrated and LRA.
 pub fn measure_loudness(channels: &[Vec<f32>], frames: usize, sample_rate: u32) -> Loudness {
+    measure_loudness_slices(
+        &channels.iter().map(|c| c.as_slice()).collect::<Vec<_>>(),
+        frames,
+        sample_rate,
+    )
+}
+
+/// Borrowing twin of [`measure_loudness`]. Callers that already own `Arc`
+/// buffers can analyse them without cloning whole channels into fresh
+/// `Vec<f32>` values first (a potentially large transient allocation for a
+/// long clip's dry mix).
+pub fn measure_loudness_slices(
+    channels: &[&[f32]],
+    frames: usize,
+    sample_rate: u32,
+) -> Loudness {
     let sr = sample_rate.max(1) as f64;
     let weights = channel_weights(channels.len());
     let k: Vec<Vec<f64>> = channels.iter().map(|c| k_weighted(c, sr)).collect();

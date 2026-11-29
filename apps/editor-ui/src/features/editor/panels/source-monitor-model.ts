@@ -254,7 +254,7 @@ export function selectedDurationFrames(
 	const start = clampSourceFrame(inFrame ?? 0, totalFrames);
 	const end = outFrame === null
 		? totalFrames
-		: clampSourceFrame(outFrame, totalFrames) + 1;
+		: Math.min(totalFrames, clampSourceFrame(outFrame, totalFrames) + 1);
 	return Math.max(0, end - start);
 }
 
@@ -262,5 +262,6 @@ export function isUsableInOut(
 	inFrame: number | null,
 	outFrame: number | null,
 ): boolean {
-	return inFrame !== null && outFrame !== null && outFrame > inFrame;
+	// Marks are inclusive at both ends: In == Out selects exactly one frame.
+	return inFrame !== null && outFrame !== null && outFrame >= inFrame;
 }

@@ -36,6 +36,21 @@ pub(crate) fn active() -> bool {
     ACTIVE.load(Ordering::Acquire)
 }
 
+/// Per-state activation authority for the presentation path.
+///
+/// The global flag is a cheap fast path, but the per-state `failed`,
+/// `presenter` and `hwnd` fields are the authority: a sticky presentation
+/// failure must win over a stale global read (e.g. a `set_bounds` completion
+/// racing a failed `present`). When this returns false the WebView/ORPV path
+/// stays authoritative and the editing overlays remain visible.
+pub(crate) fn active_for(state: &AppState) -> bool {
+    if !active() {
+        return false;
+    }
+    let guard = state.preview_surface.lock();
+    !guard.failed && guard.presenter.is_some() && guard.hwnd.is_some()
+}
+
 fn set_active(value: bool) {
     ACTIVE.store(value, Ordering::Release);
 }
@@ -90,7 +105,7 @@ pub(crate) fn status(state: &AppState) -> PreviewSurfaceStatus {
     let guard = state.preview_surface.lock();
     PreviewSurfaceStatus {
         opted_in: opted_in(),
-        active: active() && guard.hwnd.is_some(),
+        active: active() && !guard.failed && guard.presenter.is_some() && guard.hwnd.is_some(),
         detail: guard.last_error.clone(),
     }
 }
@@ -218,7 +233,15 @@ pub(crate) fn set_bounds(
             return Err(error);
         }
     }
-    set_active(plan.visible);
+    // Fail-closed completion: a presentation failure recorded while this
+    // bounds update was in flight must NOT be re-enabled by a stale
+    // `plan.visible`. Re-activating a surface that just proved it cannot
+    // present would strand the WebView path and hide the editing overlays.
+    let final_active = {
+        let guard = state.preview_surface.lock();
+        plan.visible && !guard.failed && guard.presenter.is_some() && guard.hwnd.is_some()
+    };
+    set_active(final_active);
     emit_status(app, state);
     Ok(status(state))
 }
@@ -234,7 +257,7 @@ pub(crate) fn set_visible(
         win32::set_visible(app, hwnd, visible)?;
         let mut guard = state.preview_surface.lock();
         guard.visible = visible;
-        set_active(visible && guard.presenter.is_some());
+        set_active(visible && guard.presenter.is_some() && !guard.failed);
         drop(guard);
         emit_status(app, state);
     }

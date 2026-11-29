@@ -223,7 +223,15 @@ export interface NativeAudioTransport {
 	): Promise<NativeClipPreview | null>;
 	/** Dispose the session (closes the device, frees clip PCM). */
 	sessionDispose(): Promise<null>;
+	getTapPollStats?: () => {
+		initiated: number;
+		coalesced: number;
+		inFlight: number;
+		maxOutstanding: number;
+	};
 }
+
+const TAP_SHARE_WINDOW_MS = 16;
 
 /**
  * Build the client over an injectable `invoke`.
@@ -241,6 +249,19 @@ export function createNativeAudioTransport(invoke: NativeInvoke): NativeAudioTra
 			throw fromNativeRejection(error);
 		});
 	};
+
+	const inFlightSessionTaps = new Map<string, Promise<NativeSessionTap | null>>();
+	const lastSessionTaps = new Map<string, { atMs: number; value: NativeSessionTap | null }>();
+	const inFlightTrackTaps = new Map<string, Promise<NativeTrackTap | null>>();
+	const lastTrackTaps = new Map<string, { atMs: number; value: NativeTrackTap | null }>();
+	const tapStats = {
+		initiated: 0,
+		coalesced: 0,
+		inFlight: 0,
+		maxOutstanding: 0,
+	};
+	const nowMs = () =>
+		typeof performance !== "undefined" ? performance.now() : Date.now();
 
 	return {
 		// `assets_dir` on Rust; camelCase from JS.
@@ -329,13 +350,38 @@ export function createNativeAudioTransport(invoke: NativeInvoke): NativeAudioTra
 					value,
 				}),
 			),
-		sessionTrackTap: (trackId: string) =>
-			typed(
+		sessionTrackTap: (trackId: string) => {
+			const existing = inFlightTrackTaps.get(trackId);
+			if (existing) {
+				tapStats.coalesced += 1;
+				return existing;
+			}
+			const cached = lastTrackTaps.get(trackId);
+			const t = nowMs();
+			if (cached && t - cached.atMs < TAP_SHARE_WINDOW_MS) {
+				tapStats.coalesced += 1;
+				return Promise.resolve(cached.value);
+			}
+			tapStats.initiated += 1;
+			tapStats.inFlight += 1;
+			tapStats.maxOutstanding = Math.max(tapStats.maxOutstanding, tapStats.inFlight);
+			const p = typed(
 				invoke<NativeTrackTap | null>(
 					"octavius_audio_session_track_tap",
 					{ trackId },
 				),
-			),
+			)
+				.then((val) => {
+					lastTrackTaps.set(trackId, { atMs: nowMs(), value: val });
+					return val;
+				})
+				.finally(() => {
+					inFlightTrackTaps.delete(trackId);
+					tapStats.inFlight = Math.max(0, tapStats.inFlight - 1);
+				});
+			inFlightTrackTaps.set(trackId, p);
+			return p;
+		},
 
 		// `range_effects` on Rust; camelCase from JS (`rangeEffects`).
 		sessionSetClipRangeEffects: (
@@ -350,14 +396,40 @@ export function createNativeAudioTransport(invoke: NativeInvoke): NativeAudioTra
 			),
 
 		// `fft_size` on Rust; camelCase from JS.
-		sessionTap: (options) =>
-			typed(
+		sessionTap: (options) => {
+			const tapKey = `${options?.frames ?? ""}:${options?.columns ?? ""}:${options?.fftSize ?? ""}`;
+			const existing = inFlightSessionTaps.get(tapKey);
+			if (existing) {
+				tapStats.coalesced += 1;
+				return existing;
+			}
+			const t = nowMs();
+			const cached = lastSessionTaps.get(tapKey);
+			if (cached && t - cached.atMs < TAP_SHARE_WINDOW_MS) {
+				tapStats.coalesced += 1;
+				return Promise.resolve(cached.value);
+			}
+			tapStats.initiated += 1;
+			tapStats.inFlight += 1;
+			tapStats.maxOutstanding = Math.max(tapStats.maxOutstanding, tapStats.inFlight);
+			const p = typed(
 				invoke<NativeSessionTap>("octavius_audio_session_tap", {
 					frames: options?.frames,
 					columns: options?.columns,
 					fftSize: options?.fftSize,
 				}),
-			),
+			)
+				.then((val) => {
+					lastSessionTaps.set(tapKey, { atMs: nowMs(), value: val });
+					return val;
+				})
+				.finally(() => {
+					inFlightSessionTaps.delete(tapKey);
+					tapStats.inFlight = Math.max(0, tapStats.inFlight - 1);
+				});
+			inFlightSessionTaps.set(tapKey, p);
+			return p;
+		},
 
 		sessionStats: () =>
 			typed(invoke<NativeSessionStats>("octavius_audio_session_stats")),
@@ -389,6 +461,8 @@ export function createNativeAudioTransport(invoke: NativeInvoke): NativeAudioTra
 
 		sessionDispose: () =>
 			settle(invoke<null>("octavius_audio_session_dispose")),
+
+		getTapPollStats: () => ({ ...tapStats }),
 	};
 }
 

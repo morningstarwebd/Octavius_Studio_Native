@@ -104,35 +104,33 @@ impl StreamingVideoProvider {
             .arg("-loglevel")
             .arg("error");
 
-        // Decode strategy (measured on the 4K verification machine,
-        // 2026-11-17): software by default â€” `-hwaccel cuda|d3d11va` decodes
-        // faster than software there (3.4â€“4.9x vs 2.7x null sink) but the
-        // HWâ†’CPU download the preview requires dragged the full pipeline to
-        // 0.21x, so hardware decode is strictly an opt-in. Set
-        // OCTAVIUS_PREVIEW_HWACCEL=cuda|d3d11va|qsv|videotoolbox to try it on
-        // other hardware; `none`/unset keeps software. Preview frames are NOT
-        // oracle-locked to software (the oracle locks single-frame vs streaming
-        // SW paths), so the opt-in is safe there.
-        match std::env::var("OCTAVIUS_PREVIEW_HWACCEL")
-            .map(|v| v.trim().to_ascii_lowercase())
-            .ok()
-            .as_deref()
-        {
-            Some("cuda") | Some("nvdec") => {
-                cmd.arg("-hwaccel").arg("cuda");
+        // Per-source decode policy, chosen ONCE at provider open from the
+        // source's codec/profile/pixel format/geometry, the resolved FFmpeg
+        // build's advertised `-hwaccels` and an explicit override. Respawns
+        // reuse it: no repeated device probing, no blind hardware selection.
+        //
+        // The frame contract is `-f rawvideo -pix_fmt rgba` on stdout, so a HW
+        // surface must be downloaded to CPU — the measured reason HW decode
+        // ran at 0.21x end-to-end. Software is therefore the default for every
+        // source; HW is only reachable via an explicit, capability-validated
+        // override (see `choose_source_decode_policy`).
+        match self.decode_policy.hwaccel {
+            Some(backend) => {
+                cmd.arg("-hwaccel").arg(backend);
+                tracing::info!(
+                    target: "ner_decoder",
+                    backend,
+                    reason = self.decode_policy.reason,
+                    "per-source decode policy: hardware (explicit opt-in)"
+                );
             }
-            Some("d3d11va") => {
-                cmd.arg("-hwaccel").arg("d3d11va");
-            }
-            Some("qsv") => {
-                cmd.arg("-hwaccel").arg("qsv");
-            }
-            Some("videotoolbox") => {
-                cmd.arg("-hwaccel").arg("videotoolbox");
-            }
-            _ => {
-                // Software decode default: `-threads 0` lets FFmpeg choose.
-                cmd.arg("-threads").arg("0");
+            None => {
+                // Software decode keeps the bounded thread count from the
+                // policy (1..=4, tunable via OCTAVIUS_CPU_DECODE_THREADS).
+                // `-threads 0` is never used: unbounded fan-out was observed
+                // to exhaust the heap on memory-constrained machines.
+                cmd.arg("-threads")
+                    .arg(self.decode_policy.threads.to_string());
             }
         }
 
@@ -168,6 +166,7 @@ impl StreamingVideoProvider {
         let frame_duration_ms = self.frame_duration_ms();
         let shared = Arc::new(Shared {
             buf: Mutex::new(VecDeque::new()),
+            free_buffers: Mutex::new(Vec::new()),
             cvar: Condvar::new(),
             shutdown: Mutex::new(false),
             dead: Mutex::new(false),
@@ -179,6 +178,13 @@ impl StreamingVideoProvider {
             frame_duration_ms,
             width: stream_w,
             height: stream_h,
+            spawned_at: std::time::Instant::now(),
+            last_frame_produced_at: Mutex::new(None),
+            last_frame_consumed_at: Mutex::new(None),
+            last_produced_pts_ms: Mutex::new(None),
+            buffer_high_watermark: std::sync::atomic::AtomicUsize::new(0),
+            dropped_stale: std::sync::atomic::AtomicU64::new(0),
+            reanchor_target_ms: Mutex::new(None),
         });
         let frame_bytes = (stream_w * stream_h * 4) as usize;
         let reader_shared = Arc::clone(&shared);
@@ -330,7 +336,38 @@ pub(crate) fn reader_loop(mut stdout: ChildStdout, shared: Arc<Shared>, frame_by
                 return;
             }
         }
-        let mut data = vec![0u8; frame_bytes];
+        let mut data = {
+            let mut pool = shared.free_buffers.lock().unwrap();
+            match pool.pop() {
+                Some(buf) if buf.len() == frame_bytes => buf,
+                _ => {
+                    let mut v = Vec::new();
+                    if let Err(err) = v.try_reserve_exact(frame_bytes) {
+                        ner_protocol::resource_pressure::record_allocation_pressure(
+                            ner_protocol::resource_pressure::AllocationPressure {
+                                tag: "decoder_streaming_reader",
+                                requested_bytes: frame_bytes,
+                            },
+                        );
+                        tracing::error!(
+                            target: "native_preview",
+                            subsystem = "decoder_streaming_reader",
+                            requested_bytes = frame_bytes,
+                            width = shared.width,
+                            height = shared.height,
+                            purpose = "stream_frame_buffer",
+                            error = %err,
+                            "memory allocation failed in streaming reader; marking stream dead"
+                        );
+                        *shared.dead.lock().unwrap() = true;
+                        shared.cvar.notify_all();
+                        return;
+                    }
+                    v.resize(frame_bytes, 0);
+                    v
+                }
+            }
+        };
         match stdout.read_exact(&mut data) {
             Ok(()) => {
                 let pts_ms = {
@@ -351,7 +388,13 @@ pub(crate) fn reader_loop(mut stdout: ChildStdout, shared: Arc<Shared>, frame_by
                         pts_ms,
                         synthetic: false,
                     });
+                    let depth = buf.len();
+                    shared
+                        .buffer_high_watermark
+                        .fetch_max(depth, std::sync::atomic::Ordering::Relaxed);
                     *shared.pushed.lock().unwrap() += 1;
+                    *shared.last_frame_produced_at.lock().unwrap() = Some(std::time::Instant::now());
+                    *shared.last_produced_pts_ms.lock().unwrap() = Some(pts_ms);
                 }
                 shared.cvar.notify_one();
             }
@@ -361,5 +404,22 @@ pub(crate) fn reader_loop(mut stdout: ChildStdout, shared: Arc<Shared>, frame_by
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod software_decode_threads_tests {
+    use super::*;
+
+    #[test]
+    fn streaming_policy_cpu_threads_are_bounded() {
+        // The spawn now takes the thread count from the per-source policy;
+        // pin the same invariant here so it cannot regress to `-threads 0`.
+        let policy = crate::choose_source_decode_policy(
+            &crate::SourceDecodeInfo::default(),
+            &Default::default(),
+            None,
+        );
+        assert!((1..=4).contains(&policy.threads), "streaming ffmpeg must not use all cores");
     }
 }

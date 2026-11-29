@@ -69,6 +69,7 @@ macro_rules! octavius_registered_commands {
         #[cfg(not(test))]
         octavius_vcs_resolve_conflict,
         octavius_ping,
+        octavius_clock_anchor,
         octavius_versions,
         #[cfg(not(test))]
         octavius_new_project,
@@ -182,6 +183,7 @@ macro_rules! octavius_registered_commands {
         octavius_audio_session_dispose,
         octavius_audio_diagnose,
         octavius_audio_waveform_bytes,
+        octavius_audio_waveform_peaks,
         octavius_audio_analyze,
         #[cfg(not(test))]
         octavius_captions_probe,

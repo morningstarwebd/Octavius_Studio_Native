@@ -79,7 +79,7 @@ export const EffectColorControl: React.FC<{
               type="text"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              className="h-5 text-[10px] px-1 py-0 font-mono bg-transparent border-border/40"
+              className="pc-compact-input h-5 text-[10px] px-1 py-0 font-mono bg-transparent border-border/40"
               placeholder="#rrggbb"
             />
           </div>

@@ -44,3 +44,20 @@ Two files changed; both fixes are on the failure path, so successful decodes are
 - `octavius-media/src/source.rs` does not strip `?`/`#` from asset URLs, unlike the export decoder's `asset_store.rs`. Not involved here (no query string), recorded as separate hardening.
 
 Status: DONE_WITH_CONCERNS (root cause found and fixed, Rust checks/tests pass; live GUI reproduction not run).
+
+## Follow-up (same-day, after a live play session)
+
+The `clear_texture` half of this fix was **incomplete and actively harmful**.
+`device.rs:130` requests `Features::empty()`, so every call to
+`CommandEncoder::clear_texture` raised a wgpu validation error:
+"To use clear_texture the CLEAR_TEXTURE feature needs to be enabled".
+On live playback with decoder misses, this fired on every frame and flooded the
+dev terminal; the Node dev process ultimately died with
+`FATAL ERROR: MarkCompactCollector: young object promotion failed ... heap out of memory`.
+
+Fixed by clearing the texture with a zero-draw render pass
+(`LoadOp::Clear` + `StoreOp::Store`) in
+`rust/export/crates/gpu/src/executor/passes.rs::create_blank_texture`. This needs
+no optional wgpu feature and still allocates no full-frame CPU buffer, so the
+original OOM protection is preserved. Verified: `cargo check -p ner-gpu` clean;
+`cargo test -p ner-gpu --lib` 17 passed / 0 failed. No GUI rerun in this session.

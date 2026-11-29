@@ -547,20 +547,49 @@ pub(crate) async fn octavius_render_frame(
     // deliberately NOT overloaded onto `reason` (drag/seek/manual, etc.).
     still_quality: Option<String>,
 ) -> Result<RenderedFrameView, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        state.render_frame_with_app(
-            Some(&app),
-            time_ms,
-            width,
-            height,
-            req_id,
-            reason.as_deref(),
-            still_quality.as_deref(),
-        )
-    })
-    .await
-    .map_err(|e| format!("preview render task failed: {e}"))?
+    use crate::state::render_scheduler::{RenderPriority, RenderTargetKey};
+
+    let state = app.state::<AppState>();
+    let priority = RenderPriority::from_reason(reason.as_deref());
+    let generation = state
+        .preview_generation
+        .load(std::sync::atomic::Ordering::Acquire);
+    let revision = state.preview_snapshot.revision();
+    let target = RenderTargetKey {
+        priority,
+        width,
+        height,
+        still_quality: still_quality.clone(),
+    };
+    let app_clone = app.clone();
+    let rx = state.render_scheduler.submit(
+        priority,
+        generation,
+        revision,
+        time_ms,
+        target,
+        RENDER_SUPERSEDED_MESSAGE,
+        Box::new(move |ctx| {
+            let state = app_clone.state::<AppState>();
+            state.render_frame_with_cancel(
+                Some(&app_clone),
+                time_ms,
+                width,
+                height,
+                req_id,
+                reason.as_deref(),
+                still_quality.as_deref(),
+                Some(&ctx.cancel),
+            )
+        }),
+    );
+    let outcome = rx
+        .await
+        .map_err(|_| RENDER_SUPERSEDED_MESSAGE.to_string())?;
+    if outcome.is_ok() {
+        state.render_scheduler.record_frame_publish();
+    }
+    outcome
 }
 
 /// Clone the newest DELIVERED preview frame out of the tap for analysis.

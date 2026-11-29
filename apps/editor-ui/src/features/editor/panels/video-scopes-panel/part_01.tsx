@@ -15,6 +15,7 @@ import {
   drawHistogram,
 } from "../video-scopes/render-scopes";
 import { dispatchEditorCommand } from "../../bridge/dispatch-facade";
+import { subscribeNativePreviewChange } from "../../player/native-preview";
 export type LayoutMode = "2x2" | "horizontal" | "vertical" | "single";
 
 export interface ScopeConfig {
@@ -156,6 +157,8 @@ export default function VideoScopesPanel() {
 
     let running = true;
     let inflight = false;
+    let pendingCapture = false;
+    let playbackTimer: ReturnType<typeof setTimeout> | null = null;
     // Skip the recompute when the delivered frame has not advanced, so a
     // panel-resize drag does not recompute all four scopes on every frame.
     let lastSequence: number | null = null;
@@ -185,48 +188,63 @@ export default function VideoScopesPanel() {
       }
     };
 
-    const renderLoop = () => {
+    const runCapture = () => {
       if (!running) return;
-
-      // Phase 1: the native delivered frame is the source. The capture is
-      // rate-limited and shared with the other scope consumers, and it is
-      // async — so the in-flight guard keeps one read outstanding at a time.
-      // (The old synchronous `captureFrameFromPlayer` queried
-      // `.player-container`, which Phase 3 removed, so this panel silently
-      // drew nothing.)
-      if (!inflight) {
-        inflight = true;
-        void captureFrameForScopes().then(({ image, sequence }) => {
-          inflight = false;
-          if (!running) return;
-          if (!image) {
-            if (!paintedEmpty) {
-              paintedEmpty = true;
-              paint(getScopeData());
-            }
-            return;
+      if (inflight) {
+        pendingCapture = true;
+        return;
+      }
+      inflight = true;
+      void captureFrameForScopes().then(({ image, sequence }) => {
+        inflight = false;
+        if (!running) return;
+        if (!image) {
+          if (!paintedEmpty) {
+            paintedEmpty = true;
+            paint(getScopeData());
           }
+        } else {
           paintedEmpty = false;
-          if (sequence !== null && sequence === lastSequence) return;
-          lastSequence = sequence;
-          paint(computeScopes(image));
-        });
-      }
-
-      // Throttle to ~15fps during playback to reduce main-thread pressure
-      if (isPlaying) {
-        setTimeout(() => {
-          rafRef.current = requestAnimationFrame(renderLoop);
-        }, 66);
-      } else {
-        rafRef.current = requestAnimationFrame(renderLoop);
-      }
+          if (sequence === null || sequence !== lastSequence) {
+            lastSequence = sequence;
+            paint(computeScopes(image));
+          }
+        }
+        if (pendingCapture) {
+          pendingCapture = false;
+          runCapture();
+        }
+      });
     };
 
-    rafRef.current = requestAnimationFrame(renderLoop);
+    // Initial paint / capture on mount or toggle.
+    runCapture();
+
+    // When paused/idle, update ONLY when a new native frame is presented
+    // instead of spinning a continuous 60-144 Hz requestAnimationFrame loop.
+    const unsubFrame = subscribeNativePreviewChange(() => {
+      if (!isPlaying && running) {
+        runCapture();
+      }
+    });
+
+    if (isPlaying) {
+      const renderLoop = () => {
+        if (!running) return;
+        runCapture();
+        playbackTimer = setTimeout(() => {
+          if (running) {
+            rafRef.current = requestAnimationFrame(renderLoop);
+          }
+        }, 66);
+      };
+      rafRef.current = requestAnimationFrame(renderLoop);
+    }
 
     return () => {
       running = false;
+      unsubFrame();
+      if (playbackTimer !== null) clearTimeout(playbackTimer);
       cancelAnimationFrame(rafRef.current);
     };
   }, [shouldShow, enabledScopes, isPlaying]);

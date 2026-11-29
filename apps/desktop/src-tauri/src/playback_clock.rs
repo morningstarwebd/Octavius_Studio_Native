@@ -234,6 +234,13 @@ fn playback_clock_main(app: tauri::AppHandle) {
 
             let upper = content_upper_ms(state.inner());
             let fps = crate::commands::content_frame_rate(state.inner());
+            // P0 deadline integration: publish a REAL audio-master flag and a
+            // REAL A/V drift sample for the presentation decision. This block
+            // only writes two atomics — it never interrupts audio and never
+            // stalls the clock. The existing drift trim / re-seek below stays
+            // the sole audio-side action.
+            let mut audio_master_now = false;
+            let mut drift_us_now = 0i64;
             if let Some(_transition) = state.transport_gate.try_lock() {
                 if let Some(session) = state.audio_session.lock().as_mut() {
                     if let Some(audio_ms) = session.clock_playhead_ms() {
@@ -248,18 +255,30 @@ fn playback_clock_main(app: tauri::AppHandle) {
                         {
                             let drift_ms = audio_ms - video_ms;
                             if drift_ms.abs() <= 250.0 {
+                                // Small, trusted drift: the device clock is a
+                                // usable master for this tick, so publish the
+                                // measured value (microseconds) with it.
+                                audio_master_now = true;
+                                drift_us_now = (drift_ms * 1000.0).round() as i64;
                                 playback.trim_audio_drift(drift_ms);
                             } else {
                                 tracing::debug!(
                                     target: "native_preview", audio_ms, video_ms, drift_ms,
                                     "audio.clock-realign",
                                 );
+                                // Audio was just re-seeked to video; the
+                                // pre-seek drift is transient and must not be
+                                // advertised as master evidence.
                                 session.play_at(video_ms);
                             }
                         }
                     }
                 }
             }
+            // No valid sample this tick (paused, transitioning, no session, or
+            // a re-seek) clears master so a stale reading cannot be reused.
+            state.audio_clock_master.store(audio_master_now, Ordering::Relaxed);
+            state.av_drift_us.store(drift_us_now, Ordering::Relaxed);
 
             // ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ 1. Sample the engine (anchor-based, continuous) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚ÂÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬
             let t0 = std::time::Instant::now();

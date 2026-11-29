@@ -80,7 +80,11 @@ interface TimelineTracksLayerProps {
 		edge: "left" | "right",
 		e: React.MouseEvent,
 	) => void;
+	scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
 }
+
+const CLIP_VIRTUALIZE_THRESHOLD = 40;
+const CLIP_OVERSCAN_PX = 400;
 
 export const TimelineTracksLayer: React.FC<TimelineTracksLayerProps> = ({
 	displayTracks,
@@ -107,7 +111,53 @@ export const TimelineTracksLayer: React.FC<TimelineTracksLayerProps> = ({
 	handleClipMouseMoveFor,
 	handleClipMouseLeaveStable,
 	handleTrimStartFor,
+	scrollContainerRef,
 }) => {
+	// Horizontal viewport virtualization for large timelines: only mount
+	// clips intersecting `[scrollLeft - overscan, scrollLeft + width + overscan]`
+	// (plus selected/dragged clips). Small timelines (<40 clips) bypass filtering.
+	const [viewportPx, setViewportPx] = React.useState<{ left: number; width: number } | null>(null);
+	React.useEffect(() => {
+		const el = scrollContainerRef?.current;
+		if (!el) return;
+		let rafId: number | null = null;
+		const measure = () => {
+			rafId = null;
+			const left = el.scrollLeft;
+			const width = el.clientWidth || 1600;
+			setViewportPx((prev) =>
+				prev && Math.abs(prev.left - left) < 80 && Math.abs(prev.width - width) < 40
+					? prev
+					: { left, width },
+			);
+		};
+		const schedule = () => {
+			if (rafId === null) rafId = requestAnimationFrame(measure);
+		};
+		measure();
+		el.addEventListener("scroll", schedule, { passive: true });
+		const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(schedule) : null;
+		ro?.observe(el);
+		return () => {
+			if (rafId !== null) cancelAnimationFrame(rafId);
+			el.removeEventListener("scroll", schedule);
+			ro?.disconnect();
+		};
+	}, [scrollContainerRef]);
+
+	const visibleClips = React.useMemo(() => {
+		if (!viewportPx || clips.length <= CLIP_VIRTUALIZE_THRESHOLD || pixelsPerMs <= 0) {
+			return clips;
+		}
+		const minPx = viewportPx.left - CLIP_OVERSCAN_PX;
+		const maxPx = viewportPx.left + viewportPx.width + CLIP_OVERSCAN_PX;
+		return clips.filter((clip) => {
+			if (clip.id === dragClipId || selectedIdSet.has(clip.id)) return true;
+			const left = clip.display.from * pixelsPerMs;
+			const right = clip.display.to * pixelsPerMs;
+			return right >= minPx && left <= maxPx;
+		});
+	}, [clips, viewportPx, pixelsPerMs, dragClipId, selectedIdSet]);
 	// Memoized derivations — not recomputed on every store notification.
 	const trackGroups = React.useMemo(
 		() => getTrackGroups(displayTracks),
@@ -237,8 +287,8 @@ export const TimelineTracksLayer: React.FC<TimelineTracksLayerProps> = ({
 				trackInfoById={trackInfoById}
 			/>
 
-			{/* Render clips */}
-			{clips.map((clip) => {
+			{/* Render clips (viewport-virtualized above threshold) */}
+			{visibleClips.map((clip) => {
 				const trackInfo = trackInfoById.get(clip.trackId);
 				// audioOnly hides non-audio lanes — their clips must not render either.
 				if (!trackInfo) return null;

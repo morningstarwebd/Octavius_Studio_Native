@@ -165,12 +165,13 @@ test("marksOverlapping attributes by time window, heaviest first", () => {
 	setPerfProbeEnabled(true);
 	const base = performance.now();
 	markSpan("small", () => {});
-	// Busy-wait a little so the second span is genuinely longer.
-	const until = performance.now() + 12;
-	while (performance.now() < until) {
-		/* spin */
-	}
-	markSpan("large", () => {});
+	markSpan("large", () => {
+		// Busy-wait inside the second span so it is genuinely longer.
+		const until = performance.now() + 12;
+		while (performance.now() < until) {
+			/* spin */
+		}
+	});
 	const marks = marksOverlapping(base - 10, performance.now() + 10, 6);
 	assert.equal(marks[0]?.name, "large", "the heaviest overlapping span is reported first");
 	setPerfProbeEnabled(false);

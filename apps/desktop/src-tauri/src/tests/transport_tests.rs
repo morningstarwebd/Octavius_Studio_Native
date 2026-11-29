@@ -849,3 +849,110 @@ fn transport_transitions_notify_parked_preview_workers() {
 }
 
 
+/// The production shape: no `install_test_buffer`, so `app.audio` is a
+/// `NullSink` that can never arm. Audio truth lives only in `audio_session`.
+fn app_with_real_audio_session() -> AppState {
+    use octavius_playback::audio_chain::{
+        project_with_audio_clip, synthesize_sine, temp_assets, write_wav,
+    };
+
+    let app = seeded_app();
+    let dir = temp_assets("transport-authoritative-session");
+    let samples = synthesize_sine(1000.0, 48_000, 440.0, 660.0, 0.5);
+    write_wav(&dir.join("beep.wav"), &samples, 48_000, 2).unwrap();
+    let project = project_with_audio_clip(
+        &dir,
+        "beep.wav",
+        1000.0,
+        serde_json::json!({"src": "beep.wav", "volume": 100}),
+    );
+    let session = octavius_playback::audio_session::AudioSession::create(&project, &dir)
+        .expect("real audio session fixture");
+    *app.audio_session.lock() = Some(session);
+    // Deliberately do NOT install a legacy sink buffer: the desktop build has
+    // no `legacy-audio-sink` feature and production never loads that sink.
+    assert!(!app.audio.lock().is_active());
+    app
+}
+
+
+/// P0 regression: the old warning watched `app.audio` (a NullSink in this
+/// build) instead of `audio_session`, so every seek-while-playing reported
+/// "did NOT resume the audio sink" even when the authoritative session was
+/// correctly armed. This pins the invariant on the session itself.
+#[test]
+fn seek_while_playing_arms_the_authoritative_session_with_an_inert_legacy_sink() {
+    let app = app_with_real_audio_session();
+    let playing = play_and_promote(&app);
+    assert!(playing.playing, "precondition: transport playing");
+    assert!(app.audio_session.lock().as_ref().unwrap().is_active());
+    assert!(
+        app.audio_session.lock().as_ref().unwrap().is_playing(),
+        "play must arm the authoritative session"
+    );
+    assert!(
+        !app.audio.lock().is_playing(),
+        "precondition: the legacy NullSink is inert in production"
+    );
+
+    let t = app.transport_seek_with_origin(250.0, Some("rulerClick"));
+
+    assert!(t.playing, "seek must resume the transport");
+    let session = app.audio_session.lock();
+    let session = session.as_ref().unwrap();
+    assert!(
+        session.is_playing(),
+        "seek-while-playing must leave the authoritative session armed \
+         even though the legacy sink stays parked"
+    );
+    assert!(
+        (session.playhead_ms() - 250.0).abs() < 12.0,
+        "the resumed session cursor must sit at the landed seek target, got {}",
+        session.playhead_ms()
+    );
+    drop(session);
+    assert!(
+        !app.audio.lock().is_playing(),
+        "the legacy NullSink must remain inert — it is not audio truth"
+    );
+    assert_eq!(250.0, app.store.lock().project.ui.playhead_time);
+}
+
+
+/// P0 regression: transport truth must never claim `playing=true` while an
+/// active session stays parked inside its audible range.
+#[test]
+fn play_never_reports_playing_with_an_active_session_parked_in_range() {
+    let app = app_with_real_audio_session();
+    let t = play_and_promote(&app);
+    let session_guard = app.audio_session.lock();
+    let session = session_guard.as_ref().unwrap();
+    assert!(t.playing);
+    assert!(session.is_active());
+    assert!(
+        session.is_playing(),
+        "an active session inside its audible range must be armed by play"
+    );
+    assert!(t.playhead_ms < session.duration_ms());
+}
+
+
+/// P0 regression: each transport transition stamps a monotonic audio token
+/// that async audio completions can compare against.
+#[test]
+fn transport_transitions_bump_the_audio_generation_token() {
+    let app = seeded_app();
+    let seq = || app.audio_transition_seq.load(Ordering::Acquire);
+    let seq0 = seq();
+    app.transport_play();
+    let seq1 = seq();
+    assert!(seq1 > seq0, "play must stamp a new audio generation");
+    app.transport_pause();
+    let seq2 = seq();
+    assert!(seq2 > seq1, "pause must stamp a new audio generation");
+    app.transport_seek(500.0);
+    let seq3 = seq();
+    assert!(seq3 > seq2, "seek must stamp a new audio generation");
+}
+
+

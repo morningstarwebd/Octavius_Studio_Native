@@ -18,7 +18,7 @@ test("Creative Look canonical parameters survive project serialization", () => {
   assert.equal(defaults.look, "none");
   assert.equal(defaults.intensity, 100);
   assert.equal(defaults.enabled, true);
-  assert.equal(defaults.colorSpace, "Rec.709");
+  assert.equal(defaults.colorSpace, "rec709");
 
   for (const option of CREATIVE_LOOK_OPTIONS) {
     params.creative.look = option.value;

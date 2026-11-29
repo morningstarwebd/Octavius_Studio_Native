@@ -175,7 +175,7 @@ export function CameraProfileCards({ activeProfile, onSelect }: CameraProfilePro
             key={p.id}
             onClick={() => onSelect(p.id)}
             className={cn(
-              "group flex flex-col rounded-[3px] border overflow-hidden transition-all text-left bg-[#13141b]",
+              "group flex flex-col rounded-[3px] border overflow-hidden transition-colors text-left bg-[#13141b]",
               isSelected
                 ? "border-[#9333ea] ring-1 ring-[#9333ea]/70 shadow-sm shadow-purple-950/40"
                 : "border-[#252835] hover:border-zinc-500"

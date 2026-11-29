@@ -70,6 +70,12 @@ pub struct AppState {
     /// separately approved.
     pub audio_session: Mutex<Option<octavius_playback::audio_session::AudioSession>>,
     pub(crate) audio_session_epoch: AtomicU64,
+    /// Monotonic token for every transport transition that can affect audio.
+    /// Async audio commands stamp it at entry and refuse to apply a stale
+    /// completion after an await, so a slow session create/seek cannot park a
+    /// newer play. This is an audio fence: `preview_generation` only fences
+    /// render frames and must not be reused here.
+    pub(crate) audio_transition_seq: AtomicU64,
     /// Per-clip media-resolution outcome from the last `octavius_audio_load`.
     ///
     /// Diagnostic only, and the reason it exists: a clip whose `src` is a
@@ -78,6 +84,11 @@ pub struct AppState {
     /// anywhere ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â "no sound" that named nothing. This is the record that makes
     /// the cause reportable, per clip, on the native side.
     pub audio_sources: Mutex<Vec<AudioSourceReport>>,
+    /// Fine waveform envelopes, keyed by asset identity + size + mtime.
+    /// The 121 MiB sidecar is decoded at most once per asset version; every
+    /// zoom/scroll window is served by re-bucketing this cached envelope.
+    pub(crate) waveform_peaks:
+        Mutex<std::collections::HashMap<String, crate::commands::audio::CachedWaveformPeaks>>,
     /// Phase 11: rasterized preview-frame cache. The render loop serves from
     /// here on a hit and stores on a miss, so scrub/loop replay skips the
     /// expensive `render_monitor` pass.
@@ -169,6 +180,8 @@ pub struct AppState {
     /// Phase 4: single bounded still-acquisition executor shared by all
     /// on-demand still renders. One blocking decode at a time; newest-wins.
     pub still_executor: Arc<crate::state::still_acquisition::StillExecutor>,
+    /// Stage 2: bounded, priority-aware scheduler for on-demand `octavius_render_frame`.
+    pub render_scheduler: Arc<crate::state::render_scheduler::RenderScheduler<crate::commands::preview::RenderedFrameView>>,
     /// Phase 4: monotone request id for still acquisition (never `sequence`,
     /// which changes on every 8 ms transport tick).
     pub still_request_seq: AtomicU64,
@@ -178,6 +191,17 @@ pub struct AppState {
     pub presentation_sidecar: Arc<crate::monitor_presentation::PresentationSidecar>,
     /// Phase 5: frame-deadline presentation counters.
     pub deadline_counters: Mutex<crate::monitor_presentation::DeadlineCounters>,
+    /// P0 deadline integration: measured A/V drift (audio device clock minus the
+    /// video playhead) in microseconds. Refreshed every 8 ms tick from a real
+    /// `AudioSession::clock_playhead_ms()` sample; the presentation decision
+    /// reads it instead of inventing a drift value. A dropped/held video frame
+    /// never writes this and never touches the audio session.
+    pub(crate) av_drift_us: std::sync::atomic::AtomicI64,
+    /// P0 deadline integration: true only while a usable audio device clock is
+    /// available (session playing at 1x, non-looping, before content end).
+    /// Cleared on any tick where no valid clock sample exists, so a stale drift
+    /// reading can never masquerade as an active audio master.
+    pub(crate) audio_clock_master: AtomicBool,
     /// PHASE 1 (startup readiness): true until the first `reason=revision`
     /// still has been served at preview resolution. Startup hydration emits
     /// that still immediately after attach; at Full it produced the measured
@@ -375,7 +399,9 @@ impl AppState {
             transport_gate: Mutex::new(()),
             audio_session: Mutex::new(None),
             audio_session_epoch: AtomicU64::new(0),
+            audio_transition_seq: AtomicU64::new(0),
             audio_sources: Mutex::new(Vec::new()),
+            waveform_peaks: Mutex::new(std::collections::HashMap::new()),
             frame_cache: Mutex::new(frame_cache),
             export: Mutex::new(ExportQueue::default()),
             clipping: Mutex::new(crate::commands::clipping::ClippingQueue::default()),
@@ -401,10 +427,17 @@ impl AppState {
             still_executor: Arc::new(crate::state::still_acquisition::StillExecutor::new(Box::new(
                 crate::state::still_acquisition_types::ProviderStillDecode,
             ))),
+            render_scheduler: Arc::new(crate::state::render_scheduler::RenderScheduler::new(
+                crate::state::render_scheduler::DEFAULT_MAX_ACTIVE_RENDERS,
+                crate::state::render_scheduler::DEFAULT_MAX_PENDING_RENDERS,
+                crate::commands::preview::RENDER_SUPERSEDED_MESSAGE,
+            )),
             still_request_seq: AtomicU64::new(0),
             monitor_state: crate::monitor_presentation::MonitorState::default(),
             presentation_sidecar: Arc::new(crate::monitor_presentation::PresentationSidecar::default()),
             deadline_counters: Mutex::new(crate::monitor_presentation::DeadlineCounters::default()),
+            av_drift_us: std::sync::atomic::AtomicI64::new(0),
+            audio_clock_master: AtomicBool::new(false),
             initial_still_pending: AtomicBool::new(true),
             preview_raster_scale_milli: AtomicU32::new(1000),
             preview_sink_us_ema: AtomicU64::new(0),
@@ -568,7 +601,13 @@ impl AppState {
         let next = Arc::new(AtomicBool::new(false));
         let previous = std::mem::replace(&mut *self.live_cancel.lock(), next);
         previous.store(true, Ordering::Release);
-        self.preview_generation.fetch_add(1, Ordering::Release);
+        let next_gen = self.preview_generation.fetch_add(1, Ordering::Release) + 1;
+        let current_rev = self.preview_snapshot.revision();
+        self.render_scheduler.cancel_obsolete(
+            next_gen,
+            current_rev,
+            crate::commands::preview::RENDER_SUPERSEDED_MESSAGE,
+        );
         // PR2: a bump is a transport-level transition (pause, stop, seek, a
         // newer arm, promotion). Any armed play-preroll request's identity is
         // now officially stale, so drop it here rather than waiting for the
@@ -708,7 +747,13 @@ impl AppState {
     /// an armed preroll whose identity belongs to an older generation.
     pub(crate) fn bump_still_generation(&self) {
         let _publish_gate = self.publish_gate.lock();
-        self.preview_generation.fetch_add(1, Ordering::Release);
+        let next_gen = self.preview_generation.fetch_add(1, Ordering::Release) + 1;
+        let current_rev = self.preview_snapshot.revision();
+        self.render_scheduler.cancel_obsolete(
+            next_gen,
+            current_rev,
+            crate::commands::preview::RENDER_SUPERSEDED_MESSAGE,
+        );
         *self.playback_preroll.lock() = None;
         preview_diag::diag().wake_notify();
         self.preview_waker.notify();

@@ -608,4 +608,134 @@ mod tests {
         assert_eq!(param_capability("audio-saturation", "mode"), ParamCap::Structural);
         assert_eq!(param_capability("delay", "feedbackPct"), ParamCap::Continuous);
     }
+
+    #[test]
+    fn keyed_mailbox_coalesces_bounds_capacity_and_clears_on_epoch_advance() {
+        let mb: KeyedMailbox<String, i32> = KeyedMailbox::new(2);
+        let e0 = mb.epoch();
+        mb.set("a".into(), 1, e0);
+        mb.set("a".into(), 2, e0);
+        mb.set("b".into(), 10, e0);
+        // Saturation: inserting "c" evicts oldest ("a")
+        mb.set("c".into(), 20, e0);
+        assert_eq!(mb.len(), 2);
+        assert_eq!(mb.coalesced.load(Ordering::Relaxed), 1);
+        assert_eq!(mb.dropped_oldest.load(Ordering::Relaxed), 1);
+
+        // Stale epoch publish is rejected
+        assert!(!mb.set("d".into(), 30, e0 + 1));
+
+        let drained = mb.drain_capped(8);
+        assert_eq!(drained.len(), 2);
+        assert_eq!(mb.len(), 0);
+
+        mb.set("x".into(), 99, e0);
+        mb.advance_epoch();
+        assert_eq!(mb.len(), 0);
+        assert!(!mb.set("y".into(), 100, e0));
+    }
+}
+
+/// Generalized bounded, epoch-fenced, latest-value mailbox for keyed updates
+/// (reusable across non-f64 parameter/command payloads).
+pub struct KeyedMailbox<K, V>
+where
+    K: Eq + std::hash::Hash + Clone,
+{
+    inner: Mutex<HashMap<K, (u64, V)>>,
+    revision: AtomicU64,
+    epoch: AtomicU64,
+    capacity: usize,
+    pub dropped_oldest: AtomicU64,
+    pub coalesced: AtomicU64,
+    pub dropped_stale_epoch: AtomicU64,
+}
+
+impl<K, V> KeyedMailbox<K, V>
+where
+    K: Eq + std::hash::Hash + Clone,
+{
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            inner: Mutex::new(HashMap::with_capacity(capacity.min(64))),
+            revision: AtomicU64::new(0),
+            epoch: AtomicU64::new(0),
+            capacity: capacity.max(1),
+            dropped_oldest: AtomicU64::new(0),
+            coalesced: AtomicU64::new(0),
+            dropped_stale_epoch: AtomicU64::new(0),
+        }
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.epoch.load(Ordering::Acquire)
+    }
+
+    pub fn advance_epoch(&self) -> u64 {
+        let next = self.epoch.fetch_add(1, Ordering::AcqRel) + 1;
+        if let Ok(mut g) = self.inner.lock() {
+            g.clear();
+        }
+        next
+    }
+
+    pub fn len(&self) -> usize {
+        self.inner.lock().map(|g| g.len()).unwrap_or(0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn set(&self, key: K, value: V, expected_epoch: u64) -> bool {
+        if expected_epoch != self.epoch.load(Ordering::Acquire) {
+            self.dropped_stale_epoch.fetch_add(1, Ordering::Relaxed);
+            return false;
+        }
+        let rev = self.revision.fetch_add(1, Ordering::AcqRel) + 1;
+        let mut g = match self.inner.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        if expected_epoch != self.epoch.load(Ordering::Acquire) {
+            self.dropped_stale_epoch.fetch_add(1, Ordering::Relaxed);
+            return false;
+        }
+        if let Some(slot) = g.get_mut(&key) {
+            *slot = (rev, value);
+            self.coalesced.fetch_add(1, Ordering::Relaxed);
+            return true;
+        }
+        if g.len() >= self.capacity {
+            if let Some(oldest_key) = g
+                .iter()
+                .min_by_key(|(_, (r, _))| *r)
+                .map(|(k, _)| k.clone())
+            {
+                g.remove(&oldest_key);
+                self.dropped_oldest.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        g.insert(key, (rev, value));
+        true
+    }
+
+    pub fn drain_capped(&self, limit: usize) -> Vec<(K, V)> {
+        let mut g = match self.inner.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        if g.is_empty() || limit == 0 {
+            return Vec::new();
+        }
+        let mut items: Vec<(K, u64, V)> = g.drain().map(|(k, (r, v))| (k, r, v)).collect();
+        items.sort_by_key(|(_, r, _)| *r);
+        if items.len() > limit {
+            let overflow = items.split_off(limit);
+            for (k, r, v) in overflow {
+                g.insert(k, (r, v));
+            }
+        }
+        items.into_iter().map(|(k, _, v)| (k, v)).collect()
+    }
 }

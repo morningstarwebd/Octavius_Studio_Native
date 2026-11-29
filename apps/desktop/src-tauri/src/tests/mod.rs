@@ -1,6 +1,7 @@
 pub(crate) mod helpers;
 
 mod ab_4k_preview;
+mod audio_waveform_tests;
 mod benchmark_timing_tests;
 mod browser_perception_tests;
 mod decoder_instrumentation_tests;
