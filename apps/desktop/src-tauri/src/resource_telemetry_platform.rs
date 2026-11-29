@@ -135,13 +135,17 @@ use ::windows::Win32::Foundation::{CloseHandle, FILETIME};
             if GlobalMemoryStatusEx(&mut status).is_ok() {
                 out.total_physical_bytes = status.ullTotalPhys;
                 out.available_physical_bytes = status.ullAvailPhys;
+                // Commit limit/headroom. Distinguishes "RAM is full" from
+                // "the commit limit is full" in the allocation-crash report.
+                out.system_commit_limit_bytes = status.ullTotalPageFile;
+                out.system_commit_available_bytes = status.ullAvailPageFile;
             }
             let handle = GetCurrentProcess();
             let mut counters = PROCESS_MEMORY_COUNTERS_EX::default();
             if GetProcessMemoryInfo(
                 handle,
                 std::ptr::addr_of_mut!(counters).cast::<PROCESS_MEMORY_COUNTERS>(),
-                std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+                std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
             )
             .is_ok()
             {
@@ -204,7 +208,7 @@ use ::windows::Win32::Foundation::{CloseHandle, FILETIME};
             if GetProcessMemoryInfo(
                 handle,
                 std::ptr::addr_of_mut!(counters).cast::<PROCESS_MEMORY_COUNTERS>(),
-                std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+                std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
             )
             .is_ok()
             {
