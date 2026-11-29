@@ -31,6 +31,30 @@ impl RenderGraphExecutor {
         }
         let w = w.min(limit).max(1);
         let h = h.min(limit).max(1);
+        let popped = {
+            let mut pool = self.texture_pool.borrow_mut();
+            let tex = pool.get_mut(&(w, h)).and_then(|bucket| bucket.pop());
+            if tex.is_some() {
+                let remaining_bytes: u64 = pool
+                    .values()
+                    .flatten()
+                    .filter_map(|t| {
+                        let s = t.size();
+                        (s.width as u64)
+                            .checked_mul(s.height as u64)
+                            .and_then(|px| px.checked_mul(4))
+                    })
+                    .sum();
+                self.pool_accounting.set(remaining_bytes);
+            }
+            tex
+        };
+        if let Some(pooled) = popped {
+            if let Ok(texture) = Arc::try_unwrap(pooled) {
+                let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+                return (texture, view);
+            }
+        }
         let size = wgpu::Extent3d {
             width: w,
             height: h,
@@ -75,12 +99,57 @@ impl RenderGraphExecutor {
         if padded_row_bytes != row_bytes {
             // The CPU buffer must be laid out with the same padding we declare,
             // otherwise every row after the first would be read at a wrong offset.
-            let mut padded = vec![0u8; (padded_row_bytes * height) as usize];
-            for (row, dst) in padded.chunks_mut(padded_row_bytes as usize).enumerate() {
+            let Some(needed) = (padded_row_bytes as usize).checked_mul(height as usize) else {
+                ner_protocol::resource_pressure::record_allocation_pressure(
+                    ner_protocol::resource_pressure::AllocationPressure {
+                        tag: "gpu_upload_scratch",
+                        requested_bytes: usize::MAX,
+                    },
+                );
+                tracing::error!(
+                    target: "native_preview",
+                    subsystem = "gpu_upload",
+                    label = label,
+                    width = width,
+                    height = height,
+                    "checked size overflow in write_texture_aligned; skipping upload"
+                );
+                return;
+            };
+            let mut padded = self.upload_scratch.borrow_mut();
+            if padded.len() < needed {
+                let extra = needed - padded.len();
+                if padded.try_reserve_exact(extra).is_err() {
+                    ner_protocol::resource_pressure::record_allocation_pressure(
+                        ner_protocol::resource_pressure::AllocationPressure {
+                            tag: "gpu_upload_scratch",
+                            requested_bytes: needed,
+                        },
+                    );
+                    tracing::error!(
+                        target: "native_preview",
+                        subsystem = "gpu_upload",
+                        label = label,
+                        requested_bytes = needed,
+                        width = width,
+                        height = height,
+                        "allocation pressure in write_texture_aligned; skipping upload"
+                    );
+                    return;
+                }
+                padded.resize(needed, 0);
+            }
+            for (row, dst) in padded[..needed].chunks_mut(padded_row_bytes as usize).enumerate() {
                 let src_off = row * row_bytes as usize;
                 let end = (src_off + row_bytes as usize).min(data.len());
                 if src_off < end {
-                    dst[..end - src_off].copy_from_slice(&data[src_off..end]);
+                    let copy_len = end - src_off;
+                    dst[..copy_len].copy_from_slice(&data[src_off..end]);
+                    if copy_len < dst.len() {
+                        dst[copy_len..].fill(0);
+                    }
+                } else {
+                    dst.fill(0);
                 }
             }
             if diag_enabled() {
@@ -100,7 +169,7 @@ impl RenderGraphExecutor {
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
                 },
-                &padded,
+                &padded[..needed],
                 wgpu::ImageDataLayout {
                     offset: 0,
                     bytes_per_row: Some(padded_row_bytes),
@@ -548,30 +617,42 @@ impl RenderGraphExecutor {
     ) -> Result<Arc<wgpu::Texture>> {
         let w = width.max(1);
         let h = height.max(1);
-        let (texture, _view) = self.create_render_target(w, h, "blank");
+        let (texture, view) = self.create_render_target(w, h, "blank");
 
-        // Decode failure already put the system under memory pressure. An
-        // RGBA buffer here is w*h*4 bytes (3.5 MiB at 720x1280) and a single
-        // allocation failure aborts the whole process (STATUS_STACK_BUFFER_OVERRUN)
-        // instead of returning a typed decode error. Clear on the GPU instead:
-        // the render target already has COPY_DST, and this path allocates no
-        // full-frame CPU buffer.
+        // Clear on the GPU with a zero-draw render pass. `clear_texture`
+        // requires the optional wgpu CLEAR_TEXTURE feature, which this device
+        // does not request (device.rs uses Features::empty()). Calling it
+        // produced a validation error on EVERY missed live frame; the errors
+        // flooded the dev toolchain and exhausted the Node dev process.
+        // A render-pass LoadOp::Clear needs no optional feature and allocates
+        // no full-frame CPU buffer, so the original OOM fix is preserved.
         let mut encoder = self
             .device
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("blank-texture-clear"),
             });
-        encoder.clear_texture(
-            &texture,
-            &wgpu::ImageSubresourceRange {
-                aspect: wgpu::TextureAspect::All,
-                base_mip_level: 0,
-                mip_level_count: None,
-                base_array_layer: 0,
-                array_layer_count: None,
-            },
-        );
+        {
+            let _rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("blank-texture-clear-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.0,
+                            g: 0.0,
+                            b: 0.0,
+                            a: 0.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+        }
         self.device.queue.submit(Some(encoder.finish()));
         Ok(Arc::new(texture))
     }
@@ -691,7 +772,45 @@ impl RenderGraphExecutor {
         map_result.context("Failed to map the readback buffer")?;
 
         let data = buffer_slice.get_mapped_range();
-        let mut rgba = Vec::with_capacity((row_pitch * readback_h) as usize);
+        let Some(rgba_bytes) = (row_pitch as usize).checked_mul(readback_h as usize) else {
+            drop(data);
+            buffer.unmap();
+            self.readback_ring
+                .release(buffer, readback_w, readback_h, padded_row_pitch);
+            ner_protocol::resource_pressure::record_allocation_pressure(
+                ner_protocol::resource_pressure::AllocationPressure {
+                    tag: "gpu_readback",
+                    requested_bytes: usize::MAX,
+                },
+            );
+            anyhow::bail!("[GPU_READBACK] checked byte size overflow for {readback_w}x{readback_h}");
+        };
+        let mut rgba = Vec::new();
+        if let Err(err) = rgba.try_reserve_exact(rgba_bytes) {
+            drop(data);
+            buffer.unmap();
+            self.readback_ring
+                .release(buffer, readback_w, readback_h, padded_row_pitch);
+            ner_protocol::resource_pressure::record_allocation_pressure(
+                ner_protocol::resource_pressure::AllocationPressure {
+                    tag: "gpu_readback",
+                    requested_bytes: rgba_bytes,
+                },
+            );
+            tracing::error!(
+                target: "native_preview",
+                subsystem = "gpu_readback",
+                requested_bytes = rgba_bytes,
+                width = readback_w,
+                height = readback_h,
+                purpose = "readback_rgba",
+                error = %err,
+                "memory allocation failed; dropping readback frame"
+            );
+            anyhow::bail!(
+                "[GPU_READBACK] memory allocation failed ({rgba_bytes} bytes for {readback_w}x{readback_h}): {err}"
+            );
+        }
         for row in 0..readback_h as usize {
             let offset = row * padded_row_pitch as usize;
             rgba.extend_from_slice(&data[offset..offset + row_pitch as usize]);
