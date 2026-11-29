@@ -30,6 +30,7 @@ pub(crate) fn octavius_new_project(
     state.saved_revision.store(revision, Ordering::SeqCst);
     // Phase 11: a different project invalidates every cached frame.
     state.invalidate_render_caches();
+    octavius_playback::audio_session::clear_audio_clip_reuse_cache();
     // Phase 0: the fresh project owns a fresh asset directory.
     state.sync_project_assets()?;
     // Its mattes live in that directory: re-seat the preview matte provider so
@@ -120,7 +121,7 @@ fn validate_load_target(path: &std::path::Path) -> Result<PathBuf, String> {
 /// single-use capability issued by the native dialog in
 /// [`octavius_project_io_begin`]; the token is consumed BEFORE any I/O.
 #[tauri::command]
-pub(crate) fn octavius_project_save(
+pub(crate) async fn octavius_project_save(
     state: State<'_, AppState>,
     token: String,
 ) -> Result<ProjectIo, String> {
@@ -128,34 +129,40 @@ pub(crate) fn octavius_project_save(
         .project_io_caps
         .lock()
         .consume(&token, ProjectIoOperation::Save)?;
-    save_project_to_path(&state, path)
+    save_project_to_path_async(&state, path).await
 }
 
 /// Repeat-save without a second dialog. The destination is the path Rust
 /// retained from the previous dialog-backed save/open, never a renderer value.
 /// `Ok(None)` means no project file is open yet (the UI falls back to Save As).
 #[tauri::command]
-pub(crate) fn octavius_project_save_current(
+pub(crate) async fn octavius_project_save_current(
     state: State<'_, AppState>,
 ) -> Result<Option<ProjectIo>, String> {
     let Some(path) = state.current_project_path.lock().clone() else {
         return Ok(None);
     };
-    save_project_to_path(&state, path).map(Some)
+    save_project_to_path_async(&state, path).await.map(Some)
 }
 
-fn save_project_to_path(state: &AppState, path: PathBuf) -> Result<ProjectIo, String> {
-    let store = state.store.lock();
-    persistence_ops::save_project_to_file(&store.project, &path)
-        .map_err(|e| format!("{e:#}"))?;
-    let bytes = serde_json::to_string(&store.project)
-        .map(|s| s.len())
-        .unwrap_or(0);
-    let rev = store.revision();
-    drop(store);
+async fn save_project_to_path_async(state: &AppState, path: PathBuf) -> Result<ProjectIo, String> {
+    let (project, rev) = {
+        let store = state.store.lock();
+        (store.project.clone(), store.revision())
+    };
+    let path_for_io = path.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || -> Result<usize, String> {
+        persistence_ops::save_project_to_file(&project, &path_for_io)
+            .map_err(|e| format!("{e:#}"))?;
+        let len = serde_json::to_string(&project).map(|s| s.len()).unwrap_or(0);
+        Ok(len)
+    })
+    .await
+    .map_err(|e| format!("project save task failed: {e}"))??;
 
+    // Only advance saved_revision if no newer save already recorded a higher rev.
     *state.current_project_path.lock() = Some(path.clone());
-    state.saved_revision.store(rev, Ordering::SeqCst);
+    let _ = state.saved_revision.fetch_max(rev, Ordering::SeqCst);
     *state.recovery_first_dirty.lock() = None;
     *state.vcs_engine.lock() = None; // Invalidate cached engine so it resolves to the new project dir
 
@@ -196,6 +203,7 @@ pub(crate) fn octavius_project_load(
     *state.vcs_engine.lock() = None;
     // Phase 11: a different project invalidates every cached frame.
     state.invalidate_render_caches();
+    octavius_playback::audio_session::clear_audio_clip_reuse_cache();
     // Phase 0: the loaded project owns its own asset directory — repoint
     // before the UI paints, or the first frames resolve against the old one.
     state.sync_project_assets()?;
