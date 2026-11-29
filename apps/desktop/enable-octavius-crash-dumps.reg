@@ -1,0 +1,19 @@
+Windows Registry Editor Version 5.00
+
+; Narrow WER LocalDumps registration for the Octavius native shell ONLY.
+; Per-user (HKCU): no administrator rights required, no other process is
+; affected. Enable this BEFORE reproducing the allocation crash, then check
+; %LOCALAPPDATA%\Temp\octavius-crash-dumps for a fresh .dmp.
+;
+; DumpType=1 requests a MINI dump (thread stacks + module list + loaded PDB
+; identities). A full dump (2) cannot be committed on a machine already down to
+; ~200 MB of commit headroom, which is exactly when this crash occurs. The mini
+; dump is enough to symbolize the failing allocation call stack. This does NOT
+; suppress or alter the termination: the process still exits 0xc0000409.
+;
+; To disable: run disable-octavius-crash-dumps.reg.
+
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\Windows Error Reporting\LocalDumps\octavius-tauri-shell.exe]
+"DumpFolder"="C:\\Users\\jishu\\AppData\\Local\\Temp\\octavius-crash-dumps"
+"DumpCount"=dword:0000000a
+"DumpType"=dword:00000001
