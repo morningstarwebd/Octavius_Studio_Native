@@ -1,6 +1,7 @@
 import { generateId } from "./local-timeline";
 import { ICaption } from "../types";
 import { DEFAULT_CAPTION_SCALE } from "../constants/constants";
+import { resolveNonOverlappingRanges } from "../captions/caption-timeline";
 
 interface Word {
   start: number;
@@ -58,8 +59,9 @@ export const generateCaption = (
       linesPerCaption: options.linesPerCaption,
       words: captionLine.words.map((w) => ({
         ...w,
-        start: w.start * 1000,
-        end: w.end * 1000
+        // Absolute timeline milliseconds, matching the clip display window.
+        start: options.displayFrom + w.start * 1000,
+        end: options.displayFrom + w.end * 1000
       })),
       lineBreaks: captionLine.lineBreaks
     }
@@ -178,5 +180,28 @@ export function generateCaptions(
     generateCaption(line, fontInfo, options, input.sourceUrl)
   );
 
-  return captions;
+  // Hard invariant: no two generated captions may overlap, and no word may
+  // sit outside its caption. Resolve ranges first, then fit contained words.
+  const ranges = resolveNonOverlappingRanges(captions.map((c) => ({
+    from: c.display.from,
+    to: c.display.to,
+  })));
+  return captions.flatMap((caption, index) => {
+    const range = ranges[index];
+    if (!range) return [];
+    const details = caption.details as { words?: Array<{ start: number; end: number }> };
+    const words = (details.words ?? [])
+      .filter((word) => word.start + range.shift < range.to && word.end + range.shift > range.from)
+      .map((word) => {
+        const start = Math.min(Math.max(word.start + range.shift, range.from), range.to - 1);
+        const end = Math.min(Math.max(word.end + range.shift, start + 1), range.to);
+        return { ...word, start, end };
+      });
+    return {
+      ...caption,
+      display: { from: range.from, to: range.to },
+      trim: { from: 0, to: range.to - range.from },
+      details: { ...caption.details, words },
+    } as ICaption;
+  });
 }
