@@ -1,5 +1,5 @@
-import { describe, it } from "vitest";
-import { strict as assert } from "node:assert";
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
 import { createExportSnapshot } from "../src/features/editor/render/export/snapshot";
 import type { Project } from "../src/features/editor/engine/engine-core";
 
