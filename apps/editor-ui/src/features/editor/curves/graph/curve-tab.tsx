@@ -57,13 +57,15 @@ const MODES: { id: ViewMode; label: string; short: string }[] = [
 ];
 
 export const CurveTab: React.FC = () => {
-  const clip = useEngineSelector(selectActiveClip);
-  const selection = useEngineSelector(selectSelection);
-  const allClips = useEngineSelector((p) => {
-    const s = p as { clips?: Record<string, Clip> };
-    return s.clips ?? {};
+  // Select only the active clip (never the whole `clips` map) so edits to
+  // unrelated clips never re-render CurveTab.
+  const activeClip = useEngineSelector((p) => {
+    const active = selectActiveClip(p);
+    if (active) return active as Clip;
+    const sel = selectSelection(p);
+    const clips = (p as { clips?: Record<string, Clip> }).clips;
+    return sel.length > 0 && clips ? ((clips[sel[0]] as Clip | undefined) ?? null) : null;
   });
-  const activeClip: Clip | null = (clip as Clip | null) ?? (selection.length > 0 ? (allClips[selection[0]] as Clip | undefined) ?? null : null);
   const playheadTime = useEngineSelector(selectPlayheadTime, { skipPlayhead: false });
 
   useKeyframeStore();
