@@ -19,9 +19,11 @@ import {
 } from "@remotion/media-utils";
 import { useEngineSelector } from "../../engine/engine-provider";
 import { isNativeShell } from "../../bridge/native-event-bridge";
-import { nativeWaveformClient } from "../../bridge/native-waveform-client";
+import {
+  nativeWaveformClient,
+  NativeWaveformPeaks,
+} from "../../bridge/native-waveform-client";
 
-const SAMPLES_PER_PX = 1;
 const MIN_SAMPLES = 32;
 const MAX_SAMPLES = 800;
 const POINTS_PER_CYCLE = 4;
@@ -93,70 +95,99 @@ function loadAudioData(src: string): Promise<AudioData | null> {
   return p;
 }
 
-const nativeAudioDataCache = new WaveformLruCache();
-const nativeLoadingPromises = new Map<string, Promise<AudioData | null>>();
-
-function base64ToBlob(base64: string, mimeType: string): Blob {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return new Blob([bytes.buffer], { type: mimeType });
+/** One drawable column. Native peaks are min/max; the web fallback only has
+ * a mean |amplitude|, which it promotes into a symmetric min/max pair. */
+interface WaveformBucket {
+  min: number;
+  max: number;
+  peak: number;
+  rms: number;
 }
 
-/**
- * Native waveform route: the stored file (the same one the mixer opens) is
- * read over IPC and decoded exactly like a fetched URL. The asset-protocol
- * `src` for the same file may 403 in the webview, so a valid WAV must never
- * depend on it. Rejections degrade to null — the caller falls back to `src`.
- */
-function loadNativeAudioData(nativePath: string): Promise<AudioData | null> {
-  const key = `native:${nativePath}`;
-  const cached = nativeAudioDataCache.get(key);
+/** Bounded cache of native envelopes, keyed by asset + window + resolution.
+ * Generated asynchronously in Rust; a zoom/scroll window is a few KiB. */
+const nativePeaksCache = new Map<string, NativeWaveformPeaks>();
+const NATIVE_PEAKS_CACHE_MAX = 128;
+const nativePeaksLoading = new Map<string, Promise<NativeWaveformPeaks | null>>();
+
+function loadNativeWaveformPeaks(
+  nativePath: string,
+  startSec: number,
+  durationSec: number,
+  buckets: number,
+  assetId: string | undefined,
+): Promise<NativeWaveformPeaks | null> {
+  const key = `${nativePath}|${startSec.toFixed(3)}|${durationSec.toFixed(3)}|${buckets}`;
+  const cached = nativePeaksCache.get(key);
   if (cached) return Promise.resolve(cached);
 
-  const existing = nativeLoadingPromises.get(key);
+  const existing = nativePeaksLoading.get(key);
   if (existing) return existing;
 
   const p = nativeWaveformClient
-    .readAudioBytes(nativePath)
+    .readWaveformPeaks({
+      nativePath,
+      startSec,
+      durationSec,
+      buckets,
+      ...(assetId ? { assetId } : {}),
+    })
     .then((view) => {
-      if (!view) return null;
-      const url = URL.createObjectURL(
-        base64ToBlob(view.base64, view.mimeType),
-      );
-      return getAudioData(url).then(
-        (data) => {
-          URL.revokeObjectURL(url);
-          nativeAudioDataCache.set(key, data);
-          return data;
-        },
-        (err) => {
-          URL.revokeObjectURL(url);
-          console.warn(
-            "[AudioWaveform] failed to decode native audio bytes:",
-            nativePath,
-            err,
-          );
-          return null;
-        },
-      );
+      if (view) {
+        if (nativePeaksCache.size >= NATIVE_PEAKS_CACHE_MAX) {
+          const oldest = nativePeaksCache.keys().next().value;
+          if (oldest !== undefined) nativePeaksCache.delete(oldest);
+        }
+        nativePeaksCache.set(key, view);
+      }
+      return view;
     })
     .catch((err) => {
       console.warn(
-        "[AudioWaveform] failed to read native audio bytes:",
+        "[AudioWaveform] failed to read native waveform peaks:",
         nativePath,
         err,
       );
       return null;
     })
     .finally(() => {
-      nativeLoadingPromises.delete(key);
+      nativePeaksLoading.delete(key);
     });
 
-  nativeLoadingPromises.set(key, p);
+  nativePeaksLoading.set(key, p);
   return p;
+}
+
+/** Web fallback: Remotion yields mean |amplitude| per block, not min/max. */
+function webEnvelope(
+  data: AudioData | null,
+  startSec: number,
+  durationSec: number,
+  buckets: number,
+): WaveformBucket[] {
+  if (!data?.channelWaveforms?.[0] || durationSec <= 0 || buckets <= 0) return [];
+  try {
+    const rawSamples = getWaveformPortion({
+      audioData: data,
+      startTimeInSeconds: startSec,
+      durationInSeconds: durationSec,
+      numberOfSamples: buckets,
+      normalize: false,
+    });
+    let max = 0;
+    for (const s of rawSamples) {
+      const a = Math.abs(s.amplitude || 0);
+      if (a > max) max = a;
+    }
+    const mult = max > 0 ? 1 / max : 0;
+    return rawSamples.map((s) => {
+      const a = Math.abs(s.amplitude || 0) * mult;
+      return { min: -a, max: a, peak: a, rms: a };
+    });
+  } catch (err) {
+    console.warn("[AudioWaveform] waveform portion calculation failed:", err);
+    return [];
+  }
 }
 
 interface AudioWaveformProps {
@@ -171,30 +202,45 @@ const AudioWaveform = memo(function AudioWaveform({
   height,
 }: AudioWaveformProps) {
   const clip = useEngineSelector((s) => s.clips[clipId]);
-  const [audioData, setAudioData] = useState<AudioData | null>(null);
+  const [envelope, setEnvelope] = useState<WaveformBucket[]>([]);
 
   const src = (clip?.details?.src as string) || "";
   const nativePath = (clip?.details?.nativePath as string) || "";
+  const assetId = (clip?.assetId as string) || undefined;
+  const trimStartSec = (clip?.trim.from ?? 0) / 1000;
+  const displayDurationSec =
+    ((clip?.display.to ?? 0) - (clip?.display.from ?? 0)) / 1000;
+  const bucketCount = Math.min(
+    MAX_SAMPLES,
+    Math.max(MIN_SAMPLES, Math.floor(width || 0)),
+  );
 
   useEffect(() => {
     let cancelled = false;
-    // Native authority first: the stored file is what the mixer opens, and
-    // the asset-protocol `src` for it may 403. Fall back to `src` when there
-    // is no native path, off-shell, or the native read fails — an empty
-    // waveform must mean missing audio, never a 403.
+    // Native authority first: Rust decodes the stored file once, caches a
+    // fine envelope, and returns only this window's peaks. The asset-protocol
+    // `src` for the same file may 403, so it is only a fallback.
     if (nativePath && isNativeShell()) {
-      loadNativeAudioData(nativePath).then((data) => {
+      loadNativeWaveformPeaks(
+        nativePath,
+        trimStartSec,
+        displayDurationSec,
+        bucketCount,
+        assetId,
+      ).then((peaks) => {
         if (cancelled) return;
-        if (data) {
-          setAudioData(data);
+        if (peaks?.level?.buckets?.length) {
+          setEnvelope(peaks.level.buckets);
           return;
         }
         if (!src) {
-          setAudioData(null);
+          setEnvelope([]);
           return;
         }
-        loadAudioData(src).then((fallback) => {
-          if (!cancelled) setAudioData(fallback);
+        loadAudioData(src).then((data) => {
+          if (!cancelled) {
+            setEnvelope(webEnvelope(data, trimStartSec, displayDurationSec, bucketCount));
+          }
         });
       });
       return () => {
@@ -202,56 +248,33 @@ const AudioWaveform = memo(function AudioWaveform({
       };
     }
     if (!src) {
-      setAudioData(null);
+      setEnvelope([]);
       return;
     }
     loadAudioData(src).then((data) => {
-      if (!cancelled) setAudioData(data);
+      if (!cancelled) {
+        setEnvelope(webEnvelope(data, trimStartSec, displayDurationSec, bucketCount));
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [nativePath, src]);
+  }, [nativePath, src, assetId, trimStartSec, displayDurationSec, bucketCount]);
 
   const samples = useMemo(() => {
-    if (!audioData?.channelWaveforms?.[0] || !clip || width <= 0) return [];
-
-    const durationMs = clip.display.to - clip.display.from;
-    const durationSec = durationMs / 1000;
-    const startTimeSec = clip.trim.from / 1000;
-    const numberOfSamples = Math.min(
-      MAX_SAMPLES,
-      Math.max(MIN_SAMPLES, Math.floor(width * SAMPLES_PER_PX)),
-    );
-
-    if (durationSec <= 0 || numberOfSamples <= 0) return [];
-
-    try {
-      // Remotion's internal normalizeData uses Math.max(...array) which blows the V8 call
-      // stack for large sample counts. Pass normalize: false and normalize safely in a loop.
-      const rawSamples = getWaveformPortion({
-        audioData,
-        startTimeInSeconds: startTimeSec,
-        durationInSeconds: durationSec,
-        numberOfSamples,
-        normalize: false,
-      });
-
-      let max = 0;
-      for (let i = 0; i < rawSamples.length; i++) {
-        const a = Math.abs(rawSamples[i].amplitude || 0);
-        if (a > max) max = a;
-      }
-      const mult = max > 0 ? 1 / max : 0;
-      return rawSamples.map((s) => ({
-        index: s.index,
-        amplitude: (s.amplitude || 0) * mult,
-      }));
-    } catch (err) {
-      console.warn("[AudioWaveform] waveform portion calculation failed:", err);
-      return [];
+    if (!clip || width <= 0 || envelope.length === 0) return [];
+    let max = 0;
+    for (const bucket of envelope) {
+      const peak = bucket.peak || Math.max(Math.abs(bucket.min), Math.abs(bucket.max));
+      if (peak > max) max = peak;
     }
-  }, [audioData, clip, width]);
+    const mult = max > 0 ? 1 / max : 0;
+    return envelope.map((bucket, index) => ({
+      index,
+      amplitude:
+        (bucket.peak || Math.max(Math.abs(bucket.min), Math.abs(bucket.max))) * mult,
+    }));
+  }, [envelope, clip, width]);
 
   const maxH = height * 0.42;
   const cy = height / 2;
