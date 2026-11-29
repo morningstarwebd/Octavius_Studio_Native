@@ -27,7 +27,7 @@ export default function SourceControlPanel() {
 	const picture = ctl.sourceSrc && ctl.sourceType === "video" ? (
 		<div className="relative h-full w-full overflow-hidden rounded-lg" style={ctl.pictureStyle}
 			onPointerDown={ctl.handlePointerDown} onPointerCancel={ctl.handlePointerCancel} data-automation-id="source.picture">
-			<video ref={ctl.setMediaElement} src={ctl.sourceSrc}
+			<video ref={ctl.setMediaElement} src={ctl.sourceSrc} data-no-panel-toggle
 				className={cn("absolute inset-0 h-full w-full cursor-pointer object-contain", ctl.canvasMode && "opacity-0")}
 				style={ctl.channelFilter} playsInline muted={ctl.muted}
 				onLoadedMetadata={(e) => ctl.handleLoadedMetadata(e.currentTarget)}
@@ -52,8 +52,19 @@ export default function SourceControlPanel() {
 	) : ctl.sourceSrc && ctl.sourceMediaType === "image" ? (
 		<div className="flex h-full w-full cursor-grab items-center justify-center" style={ctl.pictureStyle}
 			onPointerDown={ctl.handlePointerDown} onPointerCancel={ctl.handlePointerCancel}>
-			<img src={ctl.sourceSrc} alt={ctl.sourceName || "Source image"} className="max-h-full max-w-full object-contain" />
+			<img src={ctl.sourceSrc} alt={ctl.sourceName || "Source image"} data-no-panel-toggle className="max-h-full max-w-full object-contain" />
 		</div>
+	) : null;
+
+	// Audio sources have no picture element, so without this the transport,
+	// In/Out, markers and waveform playhead all operate on a null media ref.
+	const audioElement = ctl.sourceSrc && ctl.sourceType === "audio" ? (
+		<audio ref={ctl.setMediaElement} src={ctl.sourceSrc} preload="metadata" data-no-media-drag data-no-panel-toggle
+			onLoadedMetadata={(e) => ctl.handleLoadedMetadata(e.currentTarget)}
+			onPlay={() => ctl.setPlaying(true)}
+			onPause={(e) => ctl.handlePause(e.currentTarget)}
+			onSeeked={(e) => ctl.syncMediaPosition(e.currentTarget)}
+			onEnded={(e) => ctl.handleEnded(e.currentTarget)} />
 	) : null;
 
 	return (
@@ -66,8 +77,9 @@ export default function SourceControlPanel() {
 				className={cn("relative flex flex-1 flex-col items-center justify-center overflow-auto bg-black/55 px-3 py-3 transition-colors",
 					ctl.dragOver && "bg-blue-500/10 ring-2 ring-blue-400/50 ring-inset")}
 				onDragOver={ctl.handleDragOver} onDragLeave={ctl.handleDragLeave} onDrop={ctl.handleDrop}>
+				{audioElement}
 				{ctl.sourceSrc && ctl.showWaveform ? (
-					<div className="flex h-full w-full flex-col" onPointerDown={ctl.handlePointerDown}>
+					<div className="flex h-full w-full flex-col" data-no-media-drag onPointerDown={ctl.handlePointerDown}>
 						{ctl.displayMode !== "audioWaveform" && ctl.sourceType !== "audio" && (
 							<div className="relative min-h-0 flex-[0_0_62%]">{picture}</div>
 						)}
