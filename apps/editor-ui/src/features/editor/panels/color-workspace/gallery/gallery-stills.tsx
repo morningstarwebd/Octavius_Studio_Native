@@ -182,7 +182,7 @@ export function GalleryStills({ onSelectStill }: GalleryStillsProps) {
                 onSelectStill?.(still.grade);
               }}
               className={cn(
-                "group flex flex-col rounded-[3px] bg-[#151722] border overflow-hidden transition-all text-left",
+                "group flex flex-col rounded-[3px] bg-[#151722] border overflow-hidden transition-colors text-left",
                 isSelected
                   ? "border-[#9333ea] ring-1 ring-[#9333ea]/70 shadow-sm shadow-purple-950/40"
                   : "border-[#252838] hover:border-zinc-500"
