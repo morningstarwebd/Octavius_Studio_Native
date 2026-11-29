@@ -147,16 +147,19 @@ impl Store {
             }
             return true;
         }
-        let before = self.project.clone();
         let slices = changed_slices(&cmd);
-        if !reduce(&mut self.project, cmd) {
-            return false;
-        }
         if self.batch_depth == 0 {
+            let before = self.project.clone();
+            if !reduce(&mut self.project, cmd) {
+                return false;
+            }
             self.history.push(&before);
             self.revision += 1;
             self.last_changed = slices;
         } else {
+            if !reduce(&mut self.project, cmd) {
+                return false;
+            }
             // Inside a batch the member commands are not retained, so the
             // batch as a whole reports the whole-project slice at close.
             self.last_changed = vec![SLICE_PROJECT.to_string()];
