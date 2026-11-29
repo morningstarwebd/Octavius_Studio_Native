@@ -56,6 +56,7 @@
 //!   `run_ffmpeg_bounded`, and child teardown reuses `kill_child_tree`
 //!   (`taskkill /PID /T /F` on Windows).
 
+pub(crate) mod lag;
 pub mod process;
 pub mod provider;
 pub mod tail;
