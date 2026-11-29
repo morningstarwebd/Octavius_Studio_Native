@@ -335,6 +335,8 @@ pub struct RenderGraphExecutor {
     pub(crate) last_good_media_order: VecDeque<String>,
     /// The bytes of GPU texture memory currently held by `last_good_media`.
     pub(crate) last_good_media_bytes: usize,
+    pub(crate) held_media_accounting: ner_protocol::resource_pressure::SubsystemAccounting,
+    pub(crate) pool_accounting: ner_protocol::resource_pressure::SubsystemAccounting,
     /// Primary-frame fetch failures for the CURRENT `execute` call (cleared
     /// at the start of every call). Drained via
     /// [`RenderGraphExecutor::take_fetch_failures`].
@@ -371,6 +373,14 @@ pub struct RenderGraphExecutor {
     /// builders take `&self` because a cached pipeline is shared, which is the
     /// whole point of caching them.
     pub(crate) pipeline_builds: std::cell::Cell<usize>,
+    /// Reusable CPU staging buffer for row-aligned `write_texture` uploads,
+    /// avoiding per-frame multi-MB heap allocations on unaligned widths.
+    pub(crate) upload_scratch: std::cell::RefCell<Vec<u8>>,
+    /// Bounded transient texture pool keyed by `(width, height)`.
+    /// Only textures with `Arc::strong_count == 1` (not retained by
+    /// `last_good_media`, `output_texture`, or `before_texture`) are returned
+    /// at the end of `execute_to_textures`, guaranteeing zero aliasing.
+    pub(crate) texture_pool: std::cell::RefCell<HashMap<(u32, u32), Vec<Arc<wgpu::Texture>>>>,
 }
 
 /// Wipe-family kinds rendered by the parameterized Mask-Wipe Core
