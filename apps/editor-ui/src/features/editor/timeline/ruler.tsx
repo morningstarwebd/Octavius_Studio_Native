@@ -363,7 +363,9 @@ const Ruler = ({
         // make the expand glitch.
         height: `${timelineRulerHeight(visible)}px`,
         cursor: "pointer",
-        overflow: "hidden",
+        // Expanded ruler lets marker name pills escape its box; the collapsed
+        // ruler must still clip its full-height canvas to zero.
+        overflow: visible ? "visible" : "hidden",
         transition: "height 0.15s ease",
       }}
     >
