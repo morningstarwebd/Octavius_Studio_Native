@@ -61,19 +61,17 @@ export interface EffectParamCoalescerOptions {
 	cancel?: (handle: number) => void;
 }
 
+import { defaultUnifiedParamScheduler } from "../bridge/command-mailbox";
+
+/** Maximum distinct `(clipId, effectId, paramKey)` entries queued per coalescer. */
+export const MAX_PENDING_EFFECT_PARAMS = 256;
+
 function defaultSchedule(callback: () => void): number {
-	if (typeof requestAnimationFrame === "function")
-		return requestAnimationFrame(callback);
-	// Non-browser hosts (tests, SSR) still need a deterministic frame slot.
-	return setTimeout(callback, 16) as unknown as number;
+	return defaultUnifiedParamScheduler.schedule(callback);
 }
 
 function defaultCancel(handle: number): void {
-	if (typeof cancelAnimationFrame === "function") {
-		cancelAnimationFrame(handle);
-		return;
-	}
-	clearTimeout(handle as unknown as ReturnType<typeof setTimeout>);
+	defaultUnifiedParamScheduler.cancel(handle);
 }
 
 /**
@@ -115,7 +113,14 @@ export class EffectParamCoalescer {
 	 */
 	queue(update: EffectParamUpdate): void {
 		if (this.closed) return;
-		this.pending.set(effectParamUpdateKey(update), update);
+		const key = effectParamUpdateKey(update);
+		if (!this.pending.has(key) && this.pending.size >= MAX_PENDING_EFFECT_PARAMS) {
+			const oldestKey = this.pending.keys().next().value;
+			if (oldestKey !== undefined) {
+				this.pending.delete(oldestKey);
+			}
+		}
+		this.pending.set(key, update);
 		if (this.frame !== null) return;
 		this.frame = this.schedule(() => {
 			this.frame = null;
