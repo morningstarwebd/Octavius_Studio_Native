@@ -81,10 +81,16 @@ export function sourceRangeMs(
 	const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 30;
 	const safeTotal = Number.isFinite(totalDurationMs) && totalDurationMs > 0 ? totalDurationMs : 0;
 	const inMs = inFrame === null ? 0 : (inFrame / safeFps) * 1000;
-	const outMs = outFrame === null ? safeTotal : (outFrame / safeFps) * 1000;
-	if (inMs < 0 || outMs <= inMs || outMs > safeTotal + EPSILON_MS) {
-		return { error: "Source Out must be after Source In." };
+	// Inclusive out frame, matching selectedDurationFrames() and the scrubber
+	// band: marking frame N selects frame N, not "up to but excluding N".
+	const rawOutMs = outFrame === null ? safeTotal : ((outFrame + 1) / safeFps) * 1000;
+	// The inclusive end of the last frame can exceed the container duration by
+	// up to one frame (the same rounding that makes `out + 1` inclusive).
+	const oneFrameMs = 1000 / safeFps;
+	if (inMs < 0 || rawOutMs <= inMs || rawOutMs > safeTotal + EPSILON_MS + oneFrameMs) {
+		return { error: "Source Out must be at or after Source In." };
 	}
+	const outMs = Math.min(safeTotal, rawOutMs);
 	return {
 		sourceInMs: inMs,
 		sourceOutMs: outMs,
