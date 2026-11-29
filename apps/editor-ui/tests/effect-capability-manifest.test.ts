@@ -76,8 +76,8 @@ const RUST_AUDIO_KINDS = rustKindTable(
   "AUDIO_DSP_KINDS",
 );
 const RUST_GPU_KINDS = rustKindTable(
-  "rust/export/crates/gpu/src/executor/tests.rs",
-  "ALL_EFFECT_KINDS",
+  "rust/export/crates/gpu/src/executor/effects/shader.rs",
+  "LEGACY_SHADER_KINDS",
 );
 /** Every `.rs` file under `dir`, recursively — the registry is split per family. */
 function walkRustFiles(dir: string): string[] {
