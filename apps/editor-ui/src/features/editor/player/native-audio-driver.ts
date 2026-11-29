@@ -207,11 +207,22 @@ export function driveNativeAudio(intent: NativeAudioIntent): Promise<boolean> {
 			return dispatch(nativeAudioTransport.sessionSeek(intent.timeMs));
 		}
 		case "stop": {
+			if (request !== audioIntent) {
+				reviseExecution("timeline.audio", "degraded", "stale-stop-superseded");
+				return Promise.resolve(false);
+			}
+			// Ordered pause -> rewind. An unordered Promise.all let a late seek
+			// land after a newer play and park its freshly armed session.
 			return dispatch(
-				Promise.all([
-					nativeAudioTransport.sessionPause(),
-					nativeAudioTransport.sessionSeek(0),
-				]),
+				nativeAudioTransport.sessionPause().then(async () => {
+					if (request !== audioIntent) {
+						if (isNativeShell()) {
+							pvLog("audio stop rewind dropped (stale: play landed during pause)");
+						}
+						return;
+					}
+					await nativeAudioTransport.sessionSeek(0);
+				}),
 			);
 		}
 	}
