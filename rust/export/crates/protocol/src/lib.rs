@@ -8,6 +8,7 @@ pub mod perf;
 pub mod perf_decoder;
 pub mod perf_decoder_attribution;
 pub mod perf_import;
+pub mod resource_pressure;
 pub mod snapshot;
 pub mod typed_value;
 
