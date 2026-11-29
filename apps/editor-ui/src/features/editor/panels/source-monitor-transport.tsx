@@ -83,7 +83,11 @@ export default function SourceMonitorTransport(props: SourceMonitorTransportProp
 				</Button>
 				<Button variant="ghost" size="icon" className="h-6 w-6 shrink-0"
 					disabled={!canExtractVideo || extracting !== null} data-automation-id="source.extract.video"
-					title="Extract video only" onClick={onExtractVideo}><Video className="h-3.5 w-3.5" /></Button>
+					title="Extract video only" onClick={onExtractVideo}>
+					{extracting === "video"
+						? <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-gray-400 border-t-transparent" />
+						: <Video className="h-3.5 w-3.5" />}
+				</Button>
 				<Button variant="ghost" size="icon" className="h-6 w-6 shrink-0" disabled={!hasSource}
 					data-automation-id="source.transport.toggleMute"
 					title={muted ? "Unmute (Source)" : "Mute (Source)"}
