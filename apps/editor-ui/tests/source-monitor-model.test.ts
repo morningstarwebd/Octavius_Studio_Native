@@ -97,17 +97,25 @@ test("timecode and in/out duration match the source frame basis", () => {
 	assert.equal(selectedDurationFrames(100, 20, 40), 21);
 	assert.equal(selectedDurationFrames(100, null, null), 100);
 	assert.equal(isUsableInOut(20, 40), true);
-	assert.equal(isUsableInOut(40, 40), false);
+	assert.equal(isUsableInOut(40, 40), true, "In == Out must select one frame");
 });
 
-test("source range rejects inverted marks or marks beyond media", () => {
-	assert.deepEqual(sourceRangeMs(10000, 20, 40, 30), {
-		sourceInMs: (20 / 30) * 1000,
-		sourceOutMs: (40 / 30) * 1000,
-		durationMs: (20 / 30) * 1000,
-	});
+test("source range uses the same inclusive out frame as the displayed duration", () => {
+	const range = sourceRangeMs(10000, 20, 40, 30);
+	assert.ok(!("error" in range));
+	assert.ok(Math.abs((range as { durationMs: number }).durationMs - (selectedDurationFrames(100, 20, 40) / 30) * 1000) < 1e-6);
+	const single = sourceRangeMs(10000, 20, 20, 30);
+	assert.ok(!("error" in single), "a one-frame selection is a valid edit range");
+	assert.equal((single as { sourceOutMs: number }).sourceOutMs, (21 / 30) * 1000);
 	assert.ok("error" in sourceRangeMs(10000, 40, 20, 30));
 	assert.ok("error" in sourceRangeMs(10000, null, 400, 30));
+	// Marking Out on the last frame must stay valid and must not report an
+	// extra frame; the inclusive end is capped by the media duration.
+	assert.equal(selectedDurationFrames(300, 0, 299), 300);
+	assert.equal(selectedDurationFrames(300, 299, 299), 1);
+	const lastFrame = sourceRangeMs(10000, 299, 299, 30);
+	assert.ok(!("error" in lastFrame));
+	assert.ok(Math.abs((lastFrame as { durationMs: number }).durationMs - 1000 / 30) < 1e-6);
 });
 
 test("ripple splits straddling clips and shifts only followers", () => {
