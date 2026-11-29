@@ -206,7 +206,26 @@ impl FrameStream {
             return (StreamSend::NotAttached, 0);
         };
         let sequence = self.sequence.fetch_add(1, Ordering::AcqRel) + 1;
-        let mut message = Vec::with_capacity(HEADER_LEN + pixels.len());
+        let mut message = Vec::new();
+        if let Err(err) = message.try_reserve_exact(HEADER_LEN + pixels.len()) {
+            ner_protocol::resource_pressure::record_allocation_pressure(
+                ner_protocol::resource_pressure::AllocationPressure {
+                    tag: "frame_stream_orpv",
+                    requested_bytes: HEADER_LEN + pixels.len(),
+                },
+            );
+            tracing::error!(
+                target: "native_preview",
+                subsystem = "frame_stream",
+                requested_bytes = HEADER_LEN + pixels.len(),
+                width = width,
+                height = height,
+                purpose = "orpv_frame_delivery",
+                error = %err,
+                "[FRAME-STREAM] failed to allocate ORPV frame; dropping"
+            );
+            return (StreamSend::NotAttached, 0);
+        }
         write_header(
             &mut message,
             width,
