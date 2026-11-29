@@ -56,6 +56,10 @@ pub async fn octavius_preview_attach_stream(
     tauri::async_runtime::spawn(async move {
         let app_state = app_handle.state::<AppState>();
         let time_ms = app_state.playback.lock().transport.playhead_ms;
+        // Narrow allocation probe: the last log line before the observed
+        // STATUS_STACK_BUFFER_OVERRUN was this post-attach still. Bracket it so
+        // the next reproduction records commit/working-set on both sides.
+        crate::resource_telemetry::log_memory_boundary("post_attach_still:before");
         match app_state.render_frame_with_app(
             Some(&app_handle),
             time_ms,
@@ -65,10 +69,16 @@ pub async fn octavius_preview_attach_stream(
             Some("attach"),
             None,
         ) {
-            Ok(_) => tracing::info!(
-                target: "native_preview",
-                "[FRAME-STREAM] post-attach still presented (timeMs={time_ms})"
-            ),
+            Ok(_) => {
+                crate::resource_telemetry::log_memory_boundary("post_attach_still:after");
+                tracing::info!(
+                    target: "native_preview",
+                    "[FRAME-STREAM] post-attach still presented (timeMs={time_ms})"
+                );
+                // Keep this as the LAST structural log before the task returns:
+                // the crash tail previously landed immediately after this line.
+                crate::resource_telemetry::log_memory_boundary("post_attach_still:presented");
+            }
             Err(e) => tracing::warn!(
                 target: "native_preview",
                 "[FRAME-STREAM] post-attach still FAILED: {e}"
@@ -123,6 +133,8 @@ pub fn octavius_preview_ack(
         "valid_for_current_asset": valid_asset,
         "valid_for_current_request": valid_request,
         "monitor_presentation": monitor,
+        "is_awaiting_pixels": state.monitor_state.is_awaiting_pixels(),
+        "presentation_label": state.monitor_state.presentation_label(),
     })).map_err(|e| e.to_string())
 }
 
@@ -158,6 +170,10 @@ pub fn octavius_preview_presentation_status(app: AppHandle) -> Result<serde_json
             "obsolete_image_visible": monitor.obsolete_image_visible,
             "request_invalidated": monitor.request_invalidated,
             "asset_invalidated": monitor.asset_invalidated,
+            "buffering_transitions": monitor.buffering_transitions,
+            "is_awaiting_pixels": state.monitor_state.is_awaiting_pixels(),
+            "presentation_label": state.monitor_state.presentation_label(),
         },
+        "resources": ner_protocol::resource_pressure::aggregate_memory_snapshot().total_bytes,
     })).map_err(|e| e.to_string())
 }
