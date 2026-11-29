@@ -97,7 +97,9 @@ export function usePanelFullscreenAnimation(id: string) {
 		if (isTogglingRef.current) return;
 		if (e) {
 			const target = e.target as HTMLElement;
-			if (target.closest("[data-no-panel-toggle]")) return;
+			// Double-clicking transport buttons, sliders or a scrub bar is an
+			// editing gesture, never a request to expand the panel.
+			if (target.closest('[data-no-panel-toggle], button, input, select, textarea, a, canvas, [role="slider"], [role="menuitem"]')) return;
 		}
 		if (Date.now() - lastCollapseAtRef.current < COLLAPSE_GRACE_MS) return;
 		if (!isFloating || isMonitor) {
