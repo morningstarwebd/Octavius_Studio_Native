@@ -255,3 +255,9 @@ REA
 Trimora_v2
 
 kdenlive
+
+kdenlive-master
+
+# Experimental editor built from the Playback_EXP repository.
+# Cloned for reference only; never part of this project.
+Playback_EXP
