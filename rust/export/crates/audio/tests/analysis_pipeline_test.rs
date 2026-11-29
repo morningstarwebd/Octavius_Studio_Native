@@ -74,6 +74,103 @@ fn full_options() -> AnalysisOptions {
     }
 }
 
+/// The bounded-waveform path assumes `decode_audio_range` really stops at the
+/// requested window. Existing output-equivalence tests cannot catch an
+/// unbounded decode because slicing the samples to the window hides it, so
+/// assert the decoder's own duration here.
+/// The interleaved waveform fold must be byte-for-byte equivalent to the old
+/// planar path it replaces, so zoom/merge behaviour is unchanged.
+/// The fallible planar copy used by whole-file analysis must produce exactly
+/// the same data as the old infallible constructor.
+#[test]
+fn fallible_planar_copy_matches_infallible_copy() {
+    let frames = SR as usize;
+    let pairs = tone(frames, 997.0, 0.5, 0);
+    let samples: Vec<f32> = pairs.iter().flat_map(|(l, r)| [*l, *r]).collect();
+
+    let want = ner_audio::analysis::Pcm::from_interleaved(&samples, SR, 2);
+    let got = ner_audio::analysis::Pcm::try_from_interleaved(&samples, SR, 2).expect("fallible copy");
+    assert_eq!(got.channels, want.channels);
+    assert_eq!(got.frames, want.frames);
+}
+
+#[test]
+fn interleaved_waveform_matches_planar_waveform() {
+    let frames = SR as usize * 2;
+    let pairs = tone(frames, 440.0, 0.5, 0);
+    let samples: Vec<f32> = pairs.iter().flat_map(|(l, r)| [*l, *r]).collect();
+
+    let got = ner_audio::analysis::waveform::waveform_level_interleaved(&samples, 2, frames, 120);
+    let pcm = ner_audio::analysis::Pcm::from_interleaved(&samples, SR, 2);
+    let want = ner_audio::analysis::waveform::waveform_level(&pcm.channels, pcm.frames, 120);
+
+    assert_eq!(got, want);
+}
+
+#[test]
+fn audio_range_decode_is_actually_bounded_for_wav() {
+    let dir = temp_dir("range-bound");
+    let path = dir.join("long.wav");
+    let seconds = 40usize;
+    write_wav16(&path, &tone(seconds * SR as usize, 440.0, 0.5, 0), SR);
+
+    let mixer = ner_audio::AudioMixer::new(48_000, 2);
+    let (decoded, _) = mixer
+        .decode_audio_range(&path, 0.0, Some(32_000.0))
+        .expect("range decode");
+    assert!(
+        decoded.duration_secs <= 32.5,
+        "32 s window decoded {:.1}s",
+        decoded.duration_secs
+    );
+}
+
+#[test]
+fn bounded_waveform_decode_matches_whole_file_across_a_window_boundary() {
+    // 34 s spans the 32 s decode window, so this exercises the second window
+    // and the leading-overlap trim. The whole-file path stays safe at 34 s
+    // (~13 MB) and serves as the oracle for the bounded path.
+    let dir = temp_dir("waveform-window");
+    let path = dir.join("long.wav");
+    let seconds = 34usize;
+    write_wav16(&path, &tone(seconds * SR as usize, 440.0, 0.5, 0), SR);
+
+    let (bounded, rate) =
+        ner_audio::analysis::decode_file_to_waveform(&path, 16).expect("bounded waveform");
+    let whole = ner_audio::analysis::decode_file_to_pcm(&path).expect("whole-file pcm");
+    let oracle = ner_audio::analysis::waveform::waveform_level(&whole.channels, whole.frames, 16 * seconds);
+
+    assert_eq!(rate, SR);
+    assert_eq!(bounded.frames_per_bucket, oracle.frames_per_bucket);
+    assert_eq!(bounded.frames, oracle.frames, "window trim must not drop samples");
+    assert_eq!(bounded.buckets.len(), oracle.buckets.len());
+    for (i, (got, want)) in bounded.buckets.iter().zip(oracle.buckets.iter()).enumerate() {
+        assert!((got.peak - want.peak).abs() < 0.01, "bucket {i}: {} vs {}", got.peak, want.peak);
+    }
+}
+
+#[test]
+fn decimated_pcm_bounds_a_long_file_without_decoding_it_whole() {
+    let dir = temp_dir("decimate");
+    let path = dir.join("tone.wav");
+    let seconds = 5usize;
+    write_wav16(&path, &tone(seconds * SR as usize, 440.0, 0.5, 0), SR);
+
+    let (pcm, rate, channels) =
+        ner_audio::analysis::decode_file_to_decimated_pcm(&path, 12_000).expect("decimate");
+    assert_eq!(rate, 12_000);
+    assert_eq!(channels, 2);
+    let decoded_seconds = pcm.len() as f64 / (rate as f64 * channels as f64);
+    assert!(
+        (decoded_seconds - seconds as f64).abs() < 0.1,
+        "decoded {decoded_seconds}s"
+    );
+    assert!(
+        pcm.len() < seconds * SR as usize * channels / 3,
+        "decimated payload must be far smaller than the source"
+    );
+}
+
 #[test]
 fn real_wav_file_is_decoded_and_measured() {
     let dir = temp_dir("decode");
