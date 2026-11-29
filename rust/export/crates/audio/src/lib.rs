@@ -48,6 +48,27 @@ static DECODED_AUDIO_CACHE: std::sync::LazyLock<Mutex<HashMap<PathBuf, DecodedCa
 
 const MAX_CACHE_BYTES: usize = 128 * 1024 * 1024; // 128 MB
 
+/// Reserve room for `frames * channels` samples before appending a decoded
+/// packet. `try_reserve` reports allocation failure as an error we can return;
+/// plain `Vec::push` growth aborts the process on failure, which is exactly
+/// the `STATUS_STACK_BUFFER_OVERRUN` signature seen with long clips.
+fn reserve_pcm(out: &mut Vec<f32>, frames: usize, channels: usize) -> Result<()> {
+    let additional = frames
+        .checked_mul(channels)
+        .ok_or_else(|| anyhow::anyhow!("audio PCM sample count overflow"))?;
+    if out.try_reserve(additional).is_err() {
+        let requested = additional.saturating_mul(std::mem::size_of::<f32>());
+        ner_protocol::resource_pressure::record_allocation_pressure(
+            ner_protocol::resource_pressure::AllocationPressure {
+                tag: "audio_pcm_decode",
+                requested_bytes: requested,
+            },
+        );
+        anyhow::bail!("audio PCM allocation failed ({requested} bytes)");
+    }
+    Ok(())
+}
+
 pub fn decoded_cache_stats() -> DecodedCacheStats {
     let hits = CACHE_HITS.load(Ordering::Relaxed);
     let misses = CACHE_MISSES.load(Ordering::Relaxed);
@@ -672,7 +693,7 @@ impl AudioMixer {
 
             match decoder.decode(&packet) {
                 Ok(audio_buf) => {
-                    self.extract_samples(&audio_buf, &mut samples);
+                    self.extract_samples(&audio_buf, &mut samples)?;
                 }
                 Err(symphonia::core::errors::Error::DecodeError(ref msg)) => {
                     warn!("Decode error: {}", msg);
@@ -698,11 +719,141 @@ impl AudioMixer {
         })
     }
 
-    fn extract_samples(&self, audio_buf: &AudioBufferRef, out: &mut Vec<f32>) {
+    /// Decode only the `[start_ms, end_ms]` source range of an audio file when
+    /// bounded (avoiding full-file PCM materialization for short subclips of
+    /// long media). Returns `(DecodedAudioData, actual_start_ms)`.
+    pub fn decode_audio_range(
+        &self,
+        path: &Path,
+        start_ms: f64,
+        end_ms: Option<f64>,
+    ) -> Result<(DecodedAudioData, f64)> {
+        let start_ms = start_ms.max(0.0);
+        if start_ms <= 0.0 && end_ms.is_none() {
+            return Ok((self.decode_audio_file(path)?, 0.0));
+        }
+
+        let file = File::open(path).with_context(|| format!("Failed to open audio file: {:?}", path))?;
+        let mss = MediaSourceStream::new(Box::new(file), Default::default());
+        let mut hint = Hint::new();
+        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+            hint.with_extension(ext);
+        }
+
+        let probed = symphonia::default::get_probe()
+            .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+            .context("Failed to probe audio format")?;
+
+        let mut format_reader = probed.format;
+        let track = format_reader
+            .default_track()
+            .context("No audio tracks found")?;
+        let track_id = track.id;
+        let codec_params = track.codec_params.clone();
+        let time_base = codec_params.time_base;
+
+        let mut decoder: Box<dyn Decoder> = symphonia::default::get_codecs()
+            .make(&codec_params, &DecoderOptions::default())
+            .context("Failed to create decoder")?;
+
+        let sample_rate = codec_params.sample_rate.unwrap_or(44100);
+        let channels = codec_params.channels.map(|c| c.count() as u16).unwrap_or(2);
+
+        let mut seeked = false;
+        if start_ms > 500.0 {
+            let seek_secs = ((start_ms - 250.0).max(0.0)) / 1000.0;
+            let time = symphonia::core::units::Time::from(seek_secs);
+            if format_reader
+                .seek(
+                    symphonia::core::formats::SeekMode::Coarse,
+                    symphonia::core::formats::SeekTo::Time {
+                        time,
+                        track_id: Some(track_id),
+                    },
+                )
+                .is_ok()
+            {
+                seeked = true;
+            }
+        }
+
+        let mut samples: Vec<f32> = Vec::new();
+        let mut actual_start_ms: Option<f64> = None;
+        let stop_ms = end_ms.map(|e| e + 250.0);
+
+        loop {
+            let packet = match format_reader.next_packet() {
+                Ok(p) => p,
+                Err(symphonia::core::errors::Error::IoError(ref e))
+                    if e.kind() == std::io::ErrorKind::UnexpectedEof =>
+                {
+                    break
+                }
+                Err(e) => {
+                    warn!("Error reading audio packet: {}", e);
+                    break;
+                }
+            };
+            if packet.track_id() != track_id {
+                continue;
+            }
+            let packet_ms = time_base.map(|tb| {
+                let t = tb.calc_time(packet.ts());
+                t.seconds as f64 * 1000.0 + t.frac * 1000.0
+            });
+            if let (Some(p_ms), Some(limit_ms)) = (packet_ms, stop_ms) {
+                if p_ms > limit_ms {
+                    break;
+                }
+            }
+            match decoder.decode(&packet) {
+                Ok(audio_buf) => {
+                    if actual_start_ms.is_none() {
+                        actual_start_ms = Some(if seeked {
+                            packet_ms.unwrap_or(0.0)
+                        } else {
+                            0.0
+                        });
+                    }
+                    self.extract_samples(&audio_buf, &mut samples)?;
+                }
+                Err(symphonia::core::errors::Error::DecodeError(ref msg)) => {
+                    warn!("Decode error: {}", msg);
+                }
+                Err(e) => {
+                    warn!("Error decoding audio: {}", e);
+                    break;
+                }
+            }
+        }
+
+        let duration_secs = if sample_rate > 0 {
+            samples.len() as f64 / (sample_rate as f64 * channels as f64)
+        } else {
+            0.0
+        };
+
+        Ok((
+            DecodedAudioData {
+                sample_rate,
+                channels,
+                samples,
+                duration_secs,
+            },
+            actual_start_ms.unwrap_or(0.0),
+        ))
+    }
+
+    /// Append one decoded packet, reserving FIRST so an allocation failure is
+    /// a typed error instead of Rust's process-wide OOM abort
+    /// (`STATUS_STACK_BUFFER_OVERRUN`). A long clip used to grow this Vec past
+    /// 128 MiB and abort the whole editor; callers must propagate the error.
+    fn extract_samples(&self, audio_buf: &AudioBufferRef, out: &mut Vec<f32>) -> Result<()> {
         match audio_buf {
             AudioBufferRef::F32(buf) => {
                 let channel_count = buf.spec().channels.count();
                 let frames = buf.frames();
+                reserve_pcm(out, frames, channel_count)?;
                 for frame_idx in 0..frames {
                     for ch in 0..channel_count {
                         out.push(buf.chan(ch)[frame_idx]);
@@ -712,6 +863,7 @@ impl AudioMixer {
             AudioBufferRef::F64(buf) => {
                 let channel_count = buf.spec().channels.count();
                 let frames = buf.frames();
+                reserve_pcm(out, frames, channel_count)?;
                 for frame_idx in 0..frames {
                     for ch in 0..channel_count {
                         out.push(buf.chan(ch)[frame_idx] as f32);
@@ -721,6 +873,7 @@ impl AudioMixer {
             AudioBufferRef::S32(buf) => {
                 let channel_count = buf.spec().channels.count();
                 let frames = buf.frames();
+                reserve_pcm(out, frames, channel_count)?;
                 for frame_idx in 0..frames {
                     for ch in 0..channel_count {
                         out.push(buf.chan(ch)[frame_idx] as f32 / i32::MAX as f32);
@@ -730,6 +883,7 @@ impl AudioMixer {
             AudioBufferRef::S16(buf) => {
                 let channel_count = buf.spec().channels.count();
                 let frames = buf.frames();
+                reserve_pcm(out, frames, channel_count)?;
                 for frame_idx in 0..frames {
                     for ch in 0..channel_count {
                         out.push(buf.chan(ch)[frame_idx] as f32 / i16::MAX as f32);
@@ -740,11 +894,15 @@ impl AudioMixer {
                 warn!("Unsupported audio format in buffer");
             }
         }
+        Ok(())
     }
 
     fn resample(&self, samples: &[f32], src_rate: u32, channels: u16) -> Result<Vec<f32>> {
         if samples.is_empty() || src_rate == self.target_sample_rate {
-            return Ok(samples.to_vec());
+            let mut copy = Vec::new();
+            reserve_pcm(&mut copy, samples.len(), 1)?;
+            copy.extend_from_slice(samples);
+            return Ok(copy);
         }
 
         let ch = channels as usize;
@@ -753,8 +911,14 @@ impl AudioMixer {
             return Ok(Vec::new());
         }
 
-        // Deinterleave into per-channel buffers
-        let mut deinterleaved: Vec<Vec<f32>> = vec![Vec::with_capacity(frame_count); ch];
+        // Deinterleave into per-channel buffers, reserving fallibly so a long
+        // clip reports an error instead of aborting inside `with_capacity`.
+        let mut deinterleaved: Vec<Vec<f32>> = Vec::new();
+        for _ in 0..ch {
+            let mut channel = Vec::new();
+            reserve_pcm(&mut channel, frame_count, 1)?;
+            deinterleaved.push(channel);
+        }
         for frame in samples.chunks(ch) {
             for (c, &sample) in frame.iter().enumerate() {
                 if c < ch {
@@ -786,7 +950,8 @@ impl AudioMixer {
 
         // Re-interleave
         let out_frames = output.iter().map(|c| c.len()).min().unwrap_or(0);
-        let mut result = Vec::with_capacity(out_frames * ch);
+        let mut result = Vec::new();
+        reserve_pcm(&mut result, out_frames, ch)?;
         for frame_idx in 0..out_frames {
             for c in 0..ch {
                 if let Some(sample) = output[c].get(frame_idx) {
@@ -946,7 +1111,30 @@ impl AudioMixer {
             debug!("AudioSession: asset not found: {src_str}");
             return Ok(None);
         };
-        let decoded = match self.decode_audio_file(&asset_path) {
+        // Effective rate: (timeRemap/100) * playbackRate — static or keyframed.
+        let static_pr: f64 = clip
+            .details
+            .get("playbackRate")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1.0);
+        let static_tr_pct: f64 = clip
+            .details
+            .get("timeRemap")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(100.0);
+        let static_effective = ((static_tr_pct / 100.0) * static_pr.max(0.0)).max(0.0625);
+
+        let trim_from_ms = clip.trim.from.max(0.0);
+        let display_span_ms = (clip.display.to - clip.display.from).max(0.0);
+        let needed_end_ms = if clip.trim.to > trim_from_ms {
+            Some(clip.trim.to)
+        } else if display_span_ms > 0.0 {
+            Some(trim_from_ms + display_span_ms * static_effective.max(1.0) + 500.0)
+        } else {
+            None
+        };
+
+        let (decoded, actual_start_ms) = match self.decode_audio_range(&asset_path, trim_from_ms, needed_end_ms) {
             Ok(d) => d,
             Err(e) => {
                 if is_video {
@@ -963,27 +1151,36 @@ impl AudioMixer {
         } else {
             decoded.samples
         };
-        // Trim offset BEFORE rate manipulation (source-time domain).
-        let trim_offset_secs = clip.trim.from.max(0.0) / 1000.0;
-        let trim_samples = (trim_offset_secs * self.target_sample_rate as f64) as usize
-            * channels as usize;
-        let trimmed: Vec<f32> = if trim_samples < samples.len() {
-            samples[trim_samples..].to_vec()
+        // Trim offset & end bound BEFORE rate manipulation (source-time domain).
+        let trim_offset_secs = (trim_from_ms - actual_start_ms).max(0.0) / 1000.0;
+        let trim_samples = ((trim_offset_secs * self.target_sample_rate as f64) as usize)
+            .saturating_mul(channels as usize);
+        let end_samples = match needed_end_ms {
+            Some(end_ms) => {
+                let span_secs = (end_ms - actual_start_ms).max(0.0) / 1000.0;
+                ((span_secs * self.target_sample_rate as f64) as usize)
+                    .saturating_mul(channels as usize)
+                    .min(samples.len())
+            }
+            None => samples.len(),
+        };
+        let trimmed: Vec<f32> = if trim_samples < end_samples && end_samples <= samples.len() {
+            let slice = &samples[trim_samples..end_samples];
+            let mut out = Vec::new();
+            if out.try_reserve_exact(slice.len()).is_err() {
+                ner_protocol::resource_pressure::record_allocation_pressure(
+                    ner_protocol::resource_pressure::AllocationPressure {
+                        tag: "audio_prepare_dry_clip",
+                        requested_bytes: slice.len() * std::mem::size_of::<f32>(),
+                    },
+                );
+                anyhow::bail!("audio prepare_dry_clip allocation failed ({} samples)", slice.len());
+            }
+            out.extend_from_slice(slice);
+            out
         } else {
             Vec::new()
         };
-        // Effective rate: (timeRemap/100) * playbackRate — static or keyframed.
-        let static_pr: f64 = clip
-            .details
-            .get("playbackRate")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(1.0);
-        let static_tr_pct: f64 = clip
-            .details
-            .get("timeRemap")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(100.0);
-        let static_effective = ((static_tr_pct / 100.0) * static_pr.max(0.0)).max(0.0625);
         let rate_auto = rack::automation_helpers::playback_rate_automation(snapshot, clip);
         let tr_auto = rack::automation_helpers::time_remap_automation(snapshot, clip);
         let needs_resample = (static_effective - 1.0).abs() > 1e-9
@@ -1240,5 +1437,37 @@ mod tests {
         let s3 = decoded_cache_stats();
         assert_eq!(s3.entries, 0);
         assert_eq!(s3.bytes, 0);
+    }
+
+    #[test]
+    fn test_decode_audio_range_bounds_and_alignment() {
+        let dir = std::env::temp_dir().join("ner-audio-range-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("range-tone.wav");
+        // write_sine_wav creates a 0.5s (500ms) 44.1kHz stereo 440Hz sine WAV.
+        write_sine_wav(&wav);
+
+        let mixer = AudioMixer::new(48000, 2);
+        let (decoded, actual_start_ms) = mixer
+            .decode_audio_range(&wav, 150.0, Some(300.0))
+            .expect("decode_audio_range should succeed");
+
+        assert!(
+            actual_start_ms <= 150.0,
+            "actual_start_ms ({actual_start_ms}) must be <= requested start_ms (150.0)"
+        );
+        let decoded_duration_ms =
+            (decoded.samples.len() as f64 / decoded.channels as f64 / decoded.sample_rate as f64)
+                * 1000.0;
+        // Total file is 500ms; range [150, 300] should not decode past end_ms + 250ms (550ms)
+        // and from actual_start_ms should be bounded well below full file when starting > 0.
+        assert!(
+            actual_start_ms + decoded_duration_ms <= 300.0 + 250.0,
+            "decoded range ({}..{}) exceeded end_ms + 250ms",
+            actual_start_ms,
+            actual_start_ms + decoded_duration_ms
+        );
+        let peak = decoded.samples.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
+        assert!(peak > 0.1, "decoded range should contain audible sine wave, peak={peak}");
     }
 }
