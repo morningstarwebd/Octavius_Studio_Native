@@ -20,7 +20,12 @@
 //! size does not reuse a slot — it allocates a correctly sized one, and the
 //! mismatched slot is returned to the ring.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+
+use ner_protocol::resource_pressure::{
+    request_memory_admission, register_reclaimer_guard, AdmissionOutcome, AdmissionPriority,
+    ReclaimerGuard, ResourcePressureTier, SubsystemAccounting, SubsystemMemory,
+};
 
 /// How many readback slots the ring keeps alive at most.
 ///
@@ -46,8 +51,16 @@ struct ReadbackSlot {
 
 /// A bounded pool of GPU-mappable readback buffers.
 pub struct ReadbackRing {
-    free: Mutex<Vec<ReadbackSlot>>,
+    free: Arc<Mutex<Vec<ReadbackSlot>>>,
     capacity: usize,
+    accounting: Arc<SubsystemAccounting>,
+    _reclaimer: ReclaimerGuard,
+}
+
+fn compute_free_bytes(free: &[ReadbackSlot]) -> u64 {
+    free.iter()
+        .map(|s| (s.padded_row_pitch as u64).saturating_mul(s.height as u64))
+        .sum()
 }
 
 impl ReadbackRing {
@@ -59,9 +72,39 @@ impl ReadbackRing {
     /// A ring with an explicit capacity. A capacity of 0 disables reuse
     /// (every readback allocates and drops its own buffer).
     pub fn with_capacity(capacity: usize) -> Self {
+        let free = Arc::new(Mutex::new(Vec::<ReadbackSlot>::new()));
+        let accounting = Arc::new(SubsystemAccounting::new(SubsystemMemory::ReadbackRing));
+        let free_weak = Arc::downgrade(&free);
+        let acct_weak = Arc::downgrade(&accounting);
+        let reclaimer = register_reclaimer_guard("readback_ring", move |tier| {
+            let Some(free_arc) = free_weak.upgrade() else {
+                return 0;
+            };
+            let Some(acct_arc) = acct_weak.upgrade() else {
+                return 0;
+            };
+            let mut free = free_arc.lock().unwrap_or_else(|e| e.into_inner());
+            let target_len = match tier {
+                ResourcePressureTier::Normal => free.len(),
+                ResourcePressureTier::Elevated => free.len() / 2,
+                ResourcePressureTier::Critical => 0,
+            };
+            let mut freed = 0u64;
+            while free.len() > target_len {
+                if let Some(slot) = free.pop() {
+                    freed = freed.saturating_add(
+                        (slot.padded_row_pitch as u64).saturating_mul(slot.height as u64),
+                    );
+                }
+            }
+            acct_arc.set(compute_free_bytes(&free));
+            freed
+        });
         Self {
-            free: Mutex::new(Vec::new()),
+            free,
             capacity,
+            accounting,
+            _reclaimer: reclaimer,
         }
     }
 
@@ -84,11 +127,20 @@ impl ReadbackRing {
             {
                 let mut slot = free.swap_remove(idx);
                 if let Some(buffer) = slot.buffer.take() {
+                    self.accounting.set(compute_free_bytes(&free));
                     return (buffer, slot.padded_row_pitch);
                 }
             }
         }
 
+        // A readback is required to complete the in-flight analysis request:
+        // ask for admission as Essential (reclaim first, never reject), then
+        // let the lower-cost `park` path reject retention when over budget.
+        let _ = request_memory_admission(
+            "readback_ring_acquire",
+            buffer_size,
+            AdmissionPriority::Essential,
+        );
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("readback"),
             size: buffer_size,
@@ -117,6 +169,14 @@ impl ReadbackRing {
         if self.capacity == 0 {
             return;
         }
+        let slot_bytes = (slot.padded_row_pitch as u64).saturating_mul(slot.height as u64);
+        if matches!(
+            request_memory_admission("readback_ring_park", slot_bytes, AdmissionPriority::NonEssential),
+            AdmissionOutcome::RejectedHardCeiling { .. }
+        ) {
+            // Hard ceiling exceeded: drop the buffer instead of parking it.
+            return;
+        }
         let mut free = self.free.lock().unwrap_or_else(|e| e.into_inner());
         if free.len() >= self.capacity {
             // Bounded: the excess slot is DROPPED here, which releases its
@@ -124,11 +184,18 @@ impl ReadbackRing {
             return;
         }
         free.push(slot);
+        self.accounting.set(compute_free_bytes(&free));
     }
 
     /// How many slots are currently parked in the ring.
     pub fn free_slots(&self) -> usize {
         self.free.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
+    /// Total GPU buffer bytes currently parked in the ring.
+    pub fn free_bytes(&self) -> usize {
+        let free = self.free.lock().unwrap_or_else(|e| e.into_inner());
+        compute_free_bytes(&free) as usize
     }
 
     /// Drop every parked slot, releasing its GPU memory.
@@ -137,6 +204,7 @@ impl ReadbackRing {
     pub fn clear(&self) {
         let mut free = self.free.lock().unwrap_or_else(|e| e.into_inner());
         free.clear();
+        self.accounting.set(0);
     }
 }
 
