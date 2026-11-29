@@ -51,7 +51,13 @@ impl StreamingVideoProvider {
             path: path.to_path_buf(),
             cache: Mutex::new(HashMap::new()),
             cache_size: VideoProvider::DEFAULT_CACHE_SIZE,
+            memo_bytes: std::sync::atomic::AtomicUsize::new(0),
+            memo_byte_budget: DEFAULT_CACHE_BYTES,
+            memo_accounting: ner_protocol::resource_pressure::SubsystemAccounting::new(
+                ner_protocol::resource_pressure::SubsystemMemory::DecoderMemo,
+            ),
             decode_config: Mutex::new(crate::preview_decode_config()),
+            decode_policy: crate::ffmpeg::decode_policy_for(&info),
             state: Mutex::new(StreamState::Idle),
             ensure_lock: Mutex::new(()),
             restarts: AtomicU64::new(0),
@@ -68,6 +74,9 @@ impl StreamingVideoProvider {
             last_miss_reason: Mutex::new(String::new()),
             read_seq: AtomicU64::new(0),
             frame_index: AtomicU64::new(0),
+            consecutive_stall_respawns: std::sync::atomic::AtomicU32::new(0),
+            stall_respawns: AtomicU64::new(0),
+            last_reanchor_at: Mutex::new(None),
         })
     }
 
@@ -210,6 +219,73 @@ impl FrameProvider for StreamingVideoProvider {
     /// `Arc<dyn FrameProvider>` can explain a missing frame without a
     /// downcast.
     fn stream_diagnostics(&self) -> Option<crate::StreamDiagnostics> {
+        let (
+            frames_pushed,
+            frames_consumed,
+            buffer_depth,
+            buffer_capacity,
+            buffer_high_watermark,
+            last_produced_pts_ms,
+            last_consumed_pts_ms,
+            ms_since_last_produce,
+            ms_since_last_consume,
+            dropped_stale,
+        ) = {
+            let state = lock_state(&self.state, "stream_diagnostics");
+            match &*state {
+                StreamState::Live(streams) => {
+                    let mut pushed = 0u64;
+                    let mut consumed = 0u64;
+                    let mut depth = 0usize;
+                    let mut hwm = 0usize;
+                    let mut dropped = 0u64;
+                    let mut last_prod_pts: Option<i64> = None;
+                    let mut last_cons_pts: Option<i64> = None;
+                    let mut min_prod_age: Option<u64> = None;
+                    let mut min_cons_age: Option<u64> = None;
+                    for s in streams {
+                        pushed += *s.shared.pushed.lock().unwrap();
+                        let sc = *s.shared.served_count.lock().unwrap();
+                        consumed += sc;
+                        depth += s.shared.buf.lock().unwrap().len();
+                        hwm = hwm.max(
+                            s.shared
+                                .buffer_high_watermark
+                                .load(Ordering::Relaxed),
+                        );
+                        dropped += s.shared.dropped_stale.load(Ordering::Relaxed);
+                        if let Some(pts) = *s.shared.last_produced_pts_ms.lock().unwrap() {
+                            last_prod_pts = Some(pts.round() as i64);
+                        }
+                        if sc > 0 {
+                            let served = *s.shared.last_served_ms.lock().unwrap();
+                            last_cons_pts = Some(served.round() as i64);
+                        }
+                        if let Some(t) = *s.shared.last_frame_produced_at.lock().unwrap() {
+                            let age = t.elapsed().as_millis() as u64;
+                            min_prod_age = Some(min_prod_age.map_or(age, |m| m.min(age)));
+                        }
+                        if let Some(t) = *s.shared.last_frame_consumed_at.lock().unwrap() {
+                            let age = t.elapsed().as_millis() as u64;
+                            min_cons_age = Some(min_cons_age.map_or(age, |m| m.min(age)));
+                        }
+                    }
+                    (
+                        pushed,
+                        consumed,
+                        depth,
+                        streams.len() * PREFETCH_CAP,
+                        hwm,
+                        last_prod_pts,
+                        last_cons_pts,
+                        min_prod_age,
+                        min_cons_age,
+                        dropped,
+                    )
+                }
+                StreamState::Idle => (0, 0, 0, 0, 0, None, None, None, None, 0),
+            }
+        };
         Some(crate::StreamDiagnostics {
             live_windows: self.live_window_count(),
             capacity_deferrals: self.capacity_deferrals(),
@@ -218,6 +294,17 @@ impl FrameProvider for StreamingVideoProvider {
             try_hits: self.try_hits.load(Ordering::Relaxed),
             try_misses: self.try_misses.load(Ordering::Relaxed),
             last_miss_reason: self.last_miss_reason(),
+            frames_pushed,
+            frames_consumed,
+            buffer_depth,
+            buffer_capacity,
+            buffer_high_watermark,
+            last_produced_pts_ms,
+            last_consumed_pts_ms,
+            ms_since_last_produce,
+            ms_since_last_consume,
+            dropped_stale,
+            stall_respawns: self.stall_respawns.load(Ordering::Relaxed),
         })
     }
 
@@ -454,6 +541,10 @@ impl FrameProvider for StreamingVideoProvider {
                 while buf.front().is_some_and(|f| f.pts_ms < target_ms - tol) {
                     if let Some(old) = buf.pop_front() {
                         *shared.last_served_ms.lock().unwrap() = old.pts_ms;
+                        let mut pool = shared.free_buffers.lock().unwrap();
+                        if pool.len() < PREFETCH_CAP {
+                            pool.push(old.data);
+                        }
                         discarded += 1;
                         freed = true;
                     }
