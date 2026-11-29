@@ -107,7 +107,6 @@ export const CenterArea = ({
 										{waveformMeterVisible && <VerticalTimelineMeter />}
 										<div className="flex-1 min-h-0 border-r border-border/40 relative overflow-hidden">
 											<Timeline />
-											<div className="absolute right-0 top-0 bottom-0 w-1.5 bg-border/60 cursor-col-resize hover:bg-primary/50 transition-colors z-50" />
 										</div>
 									</div>
 									{keyframeEditorOpen && (
