@@ -167,13 +167,24 @@ impl RenderGraphExecutor {
                     let diagnostics = provider.stream_diagnostics();
                     let diag_summary = match &diagnostics {
                         Some(d) => format!(
-                            "windows={} deferrals={} recycled={} restarts={} hits={} misses={} last_miss={}",
+                            "windows={} deferrals={} recycled={} restarts={} stall_respawns={} hits={} misses={} pushed={} consumed={} buf={}/{} hwm={} dropped_stale={} last_prod_pts={:?} last_cons_pts={:?} prod_age_ms={:?} cons_age_ms={:?} last_miss={}",
                             d.live_windows,
                             d.capacity_deferrals,
                             d.recycled_windows,
                             d.restarts,
+                            d.stall_respawns,
                             d.try_hits,
                             d.try_misses,
+                            d.frames_pushed,
+                            d.frames_consumed,
+                            d.buffer_depth,
+                            d.buffer_capacity,
+                            d.buffer_high_watermark,
+                            d.dropped_stale,
+                            d.last_produced_pts_ms,
+                            d.last_consumed_pts_ms,
+                            d.ms_since_last_produce,
+                            d.ms_since_last_consume,
                             if d.last_miss_reason.is_empty() {
                                 "-"
                             } else {
@@ -542,20 +553,47 @@ impl RenderGraphExecutor {
     /// the old unbounded map never released.
     pub(crate) fn hold_last_good_media(&mut self, hold_key: String, texture: Arc<wgpu::Texture>) {
         let bytes = Self::texture_bytes(&texture);
+        let existing_bytes = self
+            .last_good_media
+            .get(&hold_key)
+            .map_or(0, |t| Self::texture_bytes(t));
+        if bytes > existing_bytes {
+            let delta = (bytes - existing_bytes) as u64;
+            if matches!(
+                ner_protocol::resource_pressure::request_memory_admission(
+                    "gpu_held_media",
+                    delta,
+                    ner_protocol::resource_pressure::AdmissionPriority::NonEssential,
+                ),
+                ner_protocol::resource_pressure::AdmissionOutcome::RejectedHardCeiling { .. }
+            ) {
+                return;
+            }
+        }
         if let Some(old) = self.last_good_media.insert(hold_key.clone(), texture) {
             // A re-hold replaces the old texture: the old bytes leave the
-            // running total.
+            // running total. Recycle it into the EXISTING render-target pool
+            // when no graph/presentation owner remains, so consecutive frames
+            // of the same size stop allocating a fresh texture every time.
+            // A still-referenced texture is skipped and released by its owner.
             self.last_good_media_bytes = self
                 .last_good_media_bytes
                 .saturating_sub(Self::texture_bytes(&old));
             self.last_good_media_order.retain(|k| k != &hold_key);
+            self.recycle_texture_if_unused(old);
         }
         self.last_good_media_bytes = self.last_good_media_bytes.saturating_add(bytes);
         self.last_good_media_order.push_back(hold_key);
 
+        let effective_budget = match ner_protocol::resource_pressure::current_pressure_tier() {
+            ner_protocol::resource_pressure::ResourcePressureTier::Critical => {
+                GPU_MEDIA_TEXTURE_BUDGET_BYTES / 2
+            }
+            _ => GPU_MEDIA_TEXTURE_BUDGET_BYTES,
+        };
         // Evict least-recently-used until BOTH bounds hold.
         while self.last_good_media.len() > GPU_LAST_GOOD_MEDIA_MAX_ENTRIES
-            || self.last_good_media_bytes > GPU_MEDIA_TEXTURE_BUDGET_BYTES
+            || self.last_good_media_bytes > effective_budget
         {
             let Some(oldest) = self.last_good_media_order.pop_front() else {
                 break;
@@ -564,8 +602,14 @@ impl RenderGraphExecutor {
                 self.last_good_media_bytes = self
                     .last_good_media_bytes
                     .saturating_sub(Self::texture_bytes(&evicted));
+                // Same lifecycle rule as replacement: an LRU-evicted texture
+                // with no external owner goes back to the pool instead of
+                // being destroyed.
+                self.recycle_texture_if_unused(evicted);
             }
         }
+        self.held_media_accounting
+            .set(self.last_good_media_bytes as u64);
     }
 
     /// The GPU memory a texture holds: RGBA8, four bytes per pixel.
@@ -607,6 +651,7 @@ impl RenderGraphExecutor {
         self.last_good_media.clear();
         self.last_good_media_order.clear();
         self.last_good_media_bytes = 0;
+        self.held_media_accounting.set(0);
         // The readback ring holds buffers of the SAME device; drop them too
         // so a recreated device is not served the old device's buffers.
         self.readback_ring.clear();
