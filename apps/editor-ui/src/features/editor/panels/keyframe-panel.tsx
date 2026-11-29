@@ -129,16 +129,17 @@ const GROUP_LABELS: Record<PropertyGroup, string> = {
 
 const KeyframePanel: React.FC = () => {
   // Multi-select parity with EffectControlsPanel: selectActiveClip returns
-  // null when 2+ clips are selected â€” fall back to the first selected clip
+  // null when 2+ clips are selected — fall back to the first selected clip
   // so the panel is NEVER blank in that state.
-  const clip = useEngineSelector(selectActiveClip);
-  const selection = useEngineSelector(selectSelection);
-  const allClips = useEngineSelector((p) => {
-    const s = p as { clips?: Record<string, Clip> };
-    return s.clips ?? {};
+  // Select only the active clip (never the whole `clips` map) so edits to
+  // unrelated clips never re-render KeyframePanel.
+  const activeClip = useEngineSelector((p) => {
+    const active = selectActiveClip(p);
+    if (active) return active;
+    const sel = selectSelection(p);
+    const clips = (p as { clips?: Record<string, Clip> }).clips;
+    return sel.length > 0 && clips ? (clips[sel[0]] ?? null) : null;
   });
-  const activeClip: Clip | null =
-    clip ?? (selection.length > 0 ? allClips[selection[0]] ?? null : null);
   const fps = useEngineSelector(selectFps);
   const playheadTime = useEngineSelector(selectPlayheadTime, { skipPlayhead: false });
   const dispatch = useEngineDispatch();
