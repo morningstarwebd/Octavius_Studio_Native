@@ -21,6 +21,7 @@ import { usePanelSelection } from "../editor";
 import { engineStore } from "../engine/engine-core";
 import { resolveOverwrite } from "../engine/commands";
 import { dispatchEditorCommands } from "../bridge/dispatch-facade";
+import { canHandleSurfaceShortcut } from "../hooks/surface-shortcut-guard";
 import { loadSourceWaveformPeaks } from "./source-monitor-audio";
 import { useSourceMonitorActions } from "./source-monitor-actions";
 import {
@@ -35,6 +36,14 @@ import { planRippleShift, planRippleSplits, sequencePlayheadMs, sourceRangeMs } 
 
 export function useSourceMonitor() {
 	const { selectedPanel, setSelectedPanel } = usePanelSelection();
+	// If the Source panel is hidden while selected, its keydown listener is
+	// removed but `selectedPanel` would stay "source" forever — leaving NO
+	// surface owning Space/arrows/I/O/M. Release ownership on unmount.
+	const selectedPanelRef = useRef(selectedPanel);
+	selectedPanelRef.current = selectedPanel;
+	useEffect(() => () => {
+		if (selectedPanelRef.current === "source") setSelectedPanel(null);
+	}, [setSelectedPanel]);
 	const mediaRef = useRef<HTMLMediaElement | null>(null);
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	const stageRef = useRef<HTMLDivElement | null>(null);
@@ -79,7 +88,8 @@ export function useSourceMonitor() {
 	const outFrameClamped = outFrame !== null ? Math.min(outFrame, totalFrames) : null;
 	const hasSource = !!sourceSrc && totalFrames > 0;
 	const inSec = inFrameClamped !== null ? inFrameClamped / sourceFps : 0;
-	const outSec = outFrameClamped !== null ? Math.min(outFrameClamped / sourceFps, duration) : duration;
+	// Inclusive out frame: frame N means "through the end of frame N".
+	const outSec = outFrameClamped !== null ? Math.min((outFrameClamped + 1) / sourceFps, duration) : duration;
 	const selectedFrames = selectedDurationFrames(totalFrames, inFrameClamped, outFrameClamped);
 	const scale = effectiveZoom(zoom, videoDimensions, viewport);
 	const activeResolution = displayedResolution(playing, playbackResolution, pausedResolution, highQualityPlayback);
@@ -132,7 +142,8 @@ export function useSourceMonitor() {
 		let frameRequest: number;
 		const tick = () => {
 			if (element !== mediaRef.current || element.paused || element.ended) return;
-			if (isUsableInOut(inFrameClamped, outFrameClamped) && element.currentTime >= outFrameClamped! / sourceFps) {
+			const loopEnd = Math.min((outFrameClamped! + 1) / sourceFps, duration);
+			if (isUsableInOut(inFrameClamped, outFrameClamped) && element.currentTime >= loopEnd) {
 				element.currentTime = inFrameClamped! / sourceFps;
 			}
 			syncMediaPosition(element);
@@ -140,7 +151,7 @@ export function useSourceMonitor() {
 		};
 		frameRequest = requestAnimationFrame(tick);
 		return () => cancelAnimationFrame(frameRequest);
-	}, [playing, inFrameClamped, outFrameClamped, sourceFps, syncMediaPosition]);
+	}, [playing, inFrameClamped, outFrameClamped, sourceFps, duration, syncMediaPosition]);
 
 	useEffect(() => {
 		if (!canvasMode || sourceType !== "video" || !sourceSrc) return;
@@ -185,7 +196,8 @@ export function useSourceMonitor() {
 
 	const insertToTimeline = useCallback(async (kind: "add" | "insert" | "overwrite", fileType?: "audio" | "video") => {
 		if (!sourceSrc || !sourceMediaType || extracting !== null) return;
-		setSelectedPanel("source");
+		// Do not steal keyboard ownership from the Program monitor: inserting
+		// into the timeline must leave preview/timeline transport sequential.
 		const range = sourceRangeMs(duration * 1000, inFrameClamped, outFrameClamped, sourceFps);
 		if ("error" in range) { toast.error(range.error); return; }
 		let mediaType: SourceMediaType = fileType ?? sourceMediaType;
@@ -277,6 +289,11 @@ export function useSourceMonitor() {
 	}, [sourceSrc, sourceMediaType, sourceName, sourceAssetId, sourceNativePath, sourceFps, duration, inSec, outSec, inFrameClamped, outFrameClamped, videoDimensions]);
 
 	const handlePointerDown = useCallback((e: ReactPointerEvent) => {
+		// Scrubbing, ruler/guide dragging and the waveform canvas own their
+		// pointer capture. Starting a second media-drag session on the wrapper
+		// steals that capture and turns a scrub into an accidental clip drop.
+		const target = e.target;
+		if (target instanceof Element && target.closest('[data-no-media-drag], canvas, button, input, select, textarea, a, [role="slider"]')) return;
 		const payload = buildDragPayload();
 		if (payload) beginPointerMediaDrag(e, payload as unknown as MediaDragPayload, "source");
 	}, [buildDragPayload]);
@@ -299,6 +316,10 @@ export function useSourceMonitor() {
 		if (item && itemSrc) {
 			const mediaType = normalizeSourceMediaType(item.mediaType ?? item.fileType ?? item.type);
 			if (!mediaType) return;
+			if (mediaType !== "video" && mediaType !== "audio" && mediaType !== "image") {
+				toast.error("This clip type cannot be opened in Source.");
+				return;
+			}
 			const durationMs = sourceNumberField(item.durationMs);
 			const durationSec = sourceNumberField(item.duration) ?? sourceNumberField(item.metadata?.duration);
 			const dur = durationMs && durationMs > 0 ? durationMs / 1000 : durationSec && durationSec > 0 ? durationSec : 5;
@@ -313,6 +334,7 @@ export function useSourceMonitor() {
 			setSourceType(mediaType === "audio" ? "audio" : mediaType === "video" ? "video" : null);
 			setSourceFps(fps !== null && fps > 0 ? fps : DEFAULT_FPS);
 			setInFrame(null); setOutFrame(null); setMarkers([]); setGuides([]);
+			setDisplayMode("composite"); setZoom(null);
 			if (alreadyLoaded && current && current.readyState >= current.HAVE_METADATA) {
 				current.currentTime = 0; handleLoadedMetadata(current);
 			} else { setDuration(dur); setVideoDimensions(null); }
@@ -327,7 +349,8 @@ export function useSourceMonitor() {
 				mediaRef.current?.pause(); setPlaying(false);
 				setSourceSrc(url); setSourceName(file.name); setSourceAssetId(null); setSourceNativePath(undefined);
 				setSourceMediaType(mediaType); setSourceType(mediaType); setSourceFps(DEFAULT_FPS);
-				setDuration(0); setInFrame(null); setOutFrame(null); setMarkers([]); setVideoDimensions(null);
+				setDuration(0); setInFrame(null); setOutFrame(null); setMarkers([]); setGuides([]);
+				setDisplayMode("composite"); setZoom(null); setVideoDimensions(null);
 			}
 		}
 	}, [handleLoadedMetadata, setSelectedPanel]);
@@ -346,25 +369,29 @@ export function useSourceMonitor() {
 
 	useEffect(() => {
 		const onKeyDown = (e: KeyboardEvent) => {
-			if (!sourceSrc || selectedPanel !== "source" || e.defaultPrevented) return;
-			if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-			if (e.target instanceof HTMLElement && e.target.closest('[role="menu"],[role="dialog"],[contenteditable="true"]')) return;
-			if ((e.ctrlKey || e.metaKey) && e.altKey && e.shiftKey) {
-				if (e.key === "1") { e.preventDefault(); setZoom(1); return; }
-				if (e.key === "0") { e.preventDefault(); setZoom(null); return; }
+			if (!sourceSrc) return;
+			if ((e.ctrlKey || e.metaKey) && e.altKey && e.shiftKey && selectedPanel === "source") {
+				const target = e.target;
+				if (!(target instanceof HTMLElement) || !target.closest('input, textarea, select, [contenteditable="true"]')) {
+					if (e.key === "1") { e.preventDefault(); e.stopImmediatePropagation(); setZoom(1); return; }
+					if (e.key === "0") { e.preventDefault(); e.stopImmediatePropagation(); setZoom(null); return; }
+				}
 			}
 			const key = e.key.toLowerCase();
-			if (e.shiftKey && key === "i") { e.preventDefault(); goToIn(); return; }
-			if (e.shiftKey && key === "o") { e.preventDefault(); goToOut(); return; }
+			const repeatable = key === "arrowleft" || key === "arrowright";
+			if (!canHandleSurfaceShortcut(e, "source", selectedPanel, repeatable)) return;
+			const claim = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+			if (e.shiftKey && key === "i") { claim(); goToIn(); return; }
+			if (e.shiftKey && key === "o") { claim(); goToOut(); return; }
 			switch (key) {
-				case "i": e.preventDefault(); setIn(); break;
-				case "o": e.preventDefault(); setOut(); break;
-				case " ": e.preventDefault(); togglePlay(); break;
-				case "arrowleft": e.preventDefault(); stepFrame(-1); break;
-				case "arrowright": e.preventDefault(); stepFrame(1); break;
-				case "m": e.preventDefault(); addMarker(); break;
-				case ",": if (extracting === null) { e.preventDefault(); void insertToTimeline("insert"); } break;
-				case ".": if (extracting === null) { e.preventDefault(); void insertToTimeline("overwrite"); } break;
+				case "i": claim(); setIn(); break;
+				case "o": claim(); setOut(); break;
+				case " ": claim(); togglePlay(); break;
+				case "arrowleft": claim(); stepFrame(-1); break;
+				case "arrowright": claim(); stepFrame(1); break;
+				case "m": claim(); addMarker(); break;
+				case ",": if (extracting === null) { claim(); void insertToTimeline("insert"); } break;
+				case ".": if (extracting === null) { claim(); void insertToTimeline("overwrite"); } break;
 			}
 		};
 		window.addEventListener("keydown", onKeyDown);
@@ -372,7 +399,9 @@ export function useSourceMonitor() {
 	}, [sourceSrc, selectedPanel, extracting, setIn, setOut, togglePlay, stepFrame, addMarker, goToIn, goToOut, insertToTimeline]);
 
 	const inPct = totalFrames > 0 && inFrameClamped !== null ? (inFrameClamped / totalFrames) * 100 : null;
-	const outPct = totalFrames > 0 && outFrameClamped !== null ? (outFrameClamped / totalFrames) * 100 : null;
+	const outPct = totalFrames > 0 && outFrameClamped !== null
+		? Math.min(((outFrameClamped + 1) / totalFrames) * 100, 100)
+		: null;
 	const ticks = frameMarkers(totalFrames);
 	const pictureStyle = zoom === null
 		? { width: "100%", height: "100%" }
