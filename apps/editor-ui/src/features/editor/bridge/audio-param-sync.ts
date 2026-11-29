@@ -89,19 +89,14 @@ export interface AudioParamSyncOptions {
   onSessionCurrent?: () => void;
 }
 
+import { defaultUnifiedParamScheduler } from "./command-mailbox";
+
 function defaultSchedule(cb: () => void): number {
-  if (typeof requestAnimationFrame === "function") {
-    return requestAnimationFrame(cb);
-  }
-  return setTimeout(cb, 16) as unknown as number;
+  return defaultUnifiedParamScheduler.schedule(cb);
 }
 
 function defaultCancel(id: number): void {
-  if (typeof cancelAnimationFrame === "function") {
-    cancelAnimationFrame(id);
-    return;
-  }
-  clearTimeout(id as unknown as ReturnType<typeof setTimeout>);
+  defaultUnifiedParamScheduler.cancel(id);
 }
 
 export class AudioParamSyncController {
@@ -111,8 +106,14 @@ export class AudioParamSyncController {
   private onSessionCurrent: () => void;
 
   private seqCounter = 0;
+  private contextEpoch = 0;
   private pending = new Map<string, PendingEntry>();
   private inFlight = new Map<string, InFlightEntry>();
+  private latestSeqByKey = new Map<string, number>();
+  private staleResponsesRejected = 0;
+  private evictedPending = 0;
+  private readonly maxPending = 256;
+  private readonly maxConcurrent = 16;
   private frameId: number | null = null;
 
   constructor(options: AudioParamSyncOptions = {}) {
@@ -142,6 +143,21 @@ export class AudioParamSyncController {
   public queue(update: AudioSyncUpdate): void {
     const key = this.getKey(update);
     const seq = ++this.seqCounter;
+    this.latestSeqByKey.set(key, seq);
+    if (!this.pending.has(key) && this.pending.size >= this.maxPending) {
+      let oldestKey: string | null = null;
+      let oldestSeq = Number.POSITIVE_INFINITY;
+      for (const [k, v] of this.pending.entries()) {
+        if (v.seq < oldestSeq) {
+          oldestSeq = v.seq;
+          oldestKey = k;
+        }
+      }
+      if (oldestKey !== null) {
+        this.pending.delete(oldestKey);
+        this.evictedPending += 1;
+      }
+    }
     this.pending.set(key, { seq, update });
     this.scheduleDispatch();
   }
@@ -159,6 +175,9 @@ export class AudioParamSyncController {
 
     const entriesToDispatch: Array<[string, PendingEntry]> = [];
     for (const [key, entry] of this.pending.entries()) {
+      if (this.inFlight.size + entriesToDispatch.length >= this.maxConcurrent) {
+        break;
+      }
       if (!this.inFlight.has(key)) {
         entriesToDispatch.push([key, entry]);
       }
@@ -167,12 +186,21 @@ export class AudioParamSyncController {
     for (const [key, entry] of entriesToDispatch) {
       this.pending.delete(key);
       const seq = entry.seq;
+      const epoch = this.contextEpoch;
 
       const promise = this.executeUpdate(entry.update)
         .then(() => {
+          if (epoch !== this.contextEpoch || this.latestSeqByKey.get(key) !== seq) {
+            this.staleResponsesRejected += 1;
+            return;
+          }
           this.onSessionCurrent();
         })
         .catch((err) => {
+          if (epoch !== this.contextEpoch) {
+            this.staleResponsesRejected += 1;
+            return;
+          }
           if (isNativeShell()) {
             pvLog(`audio-param-sync failed for ${key}: ${String(err)}`);
           }
@@ -180,7 +208,7 @@ export class AudioParamSyncController {
         .finally(() => {
           this.inFlight.delete(key);
           // If a newer update was queued while this one was in-flight, schedule another dispatch
-          if (this.pending.has(key)) {
+          if (epoch === this.contextEpoch && (this.pending.has(key) || this.pending.size > 0)) {
             this.scheduleDispatch();
           }
         });
@@ -252,13 +280,23 @@ export class AudioParamSyncController {
     return this.inFlight.size;
   }
 
+  public getStaleResponsesRejected(): number {
+    return this.staleResponsesRejected;
+  }
+
+  public getEvictedPendingCount(): number {
+    return this.evictedPending;
+  }
+
   public reset(): void {
+    this.contextEpoch += 1;
     if (this.frameId !== null) {
       this.cancel(this.frameId);
       this.frameId = null;
     }
     this.pending.clear();
     this.inFlight.clear();
+    this.latestSeqByKey.clear();
   }
 }
 
