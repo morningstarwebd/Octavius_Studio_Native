@@ -76,6 +76,49 @@ impl Pcm {
         }
     }
 
+    /// Fallible de-interleave. The whole-file analysis path used `from_interleaved`
+    /// above: for the 663 s fixture each planar channel is 127,273,614 bytes,
+    /// and `Vec::with_capacity` aborts the process when that allocation fails.
+    /// Return a typed error instead so the analysis command can fail loudly
+    /// while the editor stays alive.
+    pub fn try_from_interleaved(
+        samples: &[f32],
+        sample_rate: u32,
+        channel_count: usize,
+    ) -> anyhow::Result<Self> {
+        let ch = channel_count.max(1);
+        if samples.is_empty() {
+            return Ok(Self::new(sample_rate, vec![Vec::new(); ch]));
+        }
+        let frames = samples.len() / ch;
+        let mut channels = Vec::with_capacity(ch);
+        for _ in 0..ch {
+            let mut plane = Vec::new();
+            if plane.try_reserve_exact(frames).is_err() {
+                let bytes = frames.saturating_mul(std::mem::size_of::<f32>());
+                ner_protocol::resource_pressure::record_allocation_pressure(
+                    ner_protocol::resource_pressure::AllocationPressure {
+                        tag: "audio_analysis_planar_pcm",
+                        requested_bytes: bytes,
+                    },
+                );
+                anyhow::bail!("audio analysis planar PCM allocation failed ({bytes} bytes)");
+            }
+            plane.resize(frames, 0.0);
+            channels.push(plane);
+        }
+        for frame in 0..frames {
+            for (c, out) in channels.iter_mut().enumerate() {
+                out[frame] = samples[frame * ch + c];
+            }
+        }
+        Ok(Self {
+            sample_rate: sample_rate.max(1),
+            channels,
+            frames,
+        })
+    }
+
     pub fn channel_count(&self) -> usize {
         self.channels.len()
     }
@@ -232,10 +275,165 @@ pub fn decode_file_to_pcm(path: &std::path::Path) -> anyhow::Result<Pcm> {
     // describes the file, not the export target.
     let mixer = crate::AudioMixer::new(48_000, 2);
     let decoded = mixer.decode_audio_file(path)?;
-    Ok(Pcm::from_interleaved(
+    Pcm::try_from_interleaved(
         &decoded.samples,
         decoded.sample_rate,
         decoded.channels.max(1) as usize,
+    )
+}
+
+/// Decode an oversized audio file into a decimated PCM view in BOUNDED time
+/// windows. Used by the waveform-bytes IPC path so a long clip never ships a
+/// 100+ MiB WAV, base64-encodes it to 160+ MB, and makes the frontend decode
+/// the whole clip again into JS Float32 arrays.
+///
+/// Decimation averages each group of `source_rate / target_rate` frames, so it
+/// is a cheap anti-alias filter, not a raw stride. Peak memory is one window.
+pub fn decode_file_to_decimated_pcm(
+    path: &std::path::Path,
+    target_rate: u32,
+) -> anyhow::Result<(Vec<f32>, u32, usize)> {
+    const MAX_WINDOW_MS: f64 = 32_000.0;
+    const MAX_WINDOWS: usize = 4096;
+    let mixer = crate::AudioMixer::new(48_000, 2);
+    let mut out = Vec::new();
+    let mut out_rate = target_rate.max(1);
+    let mut out_channels = 2usize;
+    let mut cursor_ms = 0.0f64;
+
+    for _ in 0..MAX_WINDOWS {
+        let (decoded, actual_start_ms) =
+            mixer.decode_audio_range(path, cursor_ms, Some(cursor_ms + MAX_WINDOW_MS))?;
+        if decoded.samples.is_empty() {
+            break;
+        }
+        let rate = decoded.sample_rate.max(1);
+        let channels = decoded.channels.max(1) as usize;
+        let factor_u32 = (rate / target_rate.max(1)).max(1);
+        let factor = factor_u32 as usize;
+        out_rate = rate / factor_u32;
+        out_channels = channels;
+        let window_frames = (MAX_WINDOW_MS / 1000.0 * rate as f64).round() as usize;
+        let lead_frames = ((cursor_ms - actual_start_ms).max(0.0) / 1000.0 * rate as f64)
+            .round()
+            .max(0.0) as usize;
+        let start_sample = lead_frames.saturating_mul(channels);
+        let end_sample = start_sample
+            .saturating_add(window_frames.saturating_mul(channels))
+            .min(decoded.samples.len());
+        if start_sample >= end_sample {
+            break;
+        }
+        let slice = &decoded.samples[start_sample..end_sample];
+        let frames = slice.len() / channels;
+        let produced = frames.div_ceil(factor).saturating_mul(channels);
+        if out.try_reserve(produced).is_err() {
+            anyhow::bail!("decimated audio allocation failed for {}", path.display());
+        }
+        for frame in (0..frames).step_by(factor) {
+            for c in 0..channels {
+                let mut sum = 0.0f32;
+                let mut n = 0usize;
+                for k in 0..factor {
+                    if let Some(&sample) = slice.get((frame + k).saturating_mul(channels) + c) {
+                        sum += sample;
+                        n += 1;
+                    }
+                }
+                out.push(if n > 0 { sum / n as f32 } else { 0.0 });
+            }
+        }
+        let got_ms = frames as f64 / rate as f64 * 1000.0;
+        if got_ms + 1.0 < MAX_WINDOW_MS {
+            break;
+        }
+        cursor_ms += MAX_WINDOW_MS;
+    }
+    Ok((out, out_rate, out_channels))
+}
+
+/// Build a fine waveform envelope in BOUNDED time windows.
+///
+/// `decode_file_to_pcm` materialises the whole source as interleaved AND
+/// planar `Vec<f32>`. For the 663 s stereo fixture that is ~254 MB per copy,
+/// and Vec growth across 128 MiB aborted the editor
+/// (`STATUS_STACK_BUFFER_OVERRUN`) during post-attach hydration. This path
+/// reuses the SAME decoder chain via `decode_audio_range`, folds each window
+/// straight into buckets, and keeps peak memory proportional to one window
+/// (~32 s, ~12 MB) rather than to clip length. Bucket width is uniform, so the
+/// cached level stays compatible with `slice_and_merge` at any zoom.
+pub fn decode_file_to_waveform(
+    path: &std::path::Path,
+    buckets_per_sec: usize,
+) -> anyhow::Result<(WaveformLevel, u32)> {
+    const MAX_WINDOW_MS: f64 = 32_000.0;
+    // 4096 windows × 32 s = 36 h of audio — a hard guard against a codec that
+    // reports progress forever without advancing.
+    const MAX_WINDOWS: usize = 4096;
+
+    let mixer = crate::AudioMixer::new(48_000, 2);
+    let mut buckets = Vec::new();
+    let mut total_frames = 0usize;
+    let mut frames_per_bucket = 1usize;
+    let mut sample_rate = 48_000u32;
+    let mut cursor_ms = 0.0f64;
+
+    for _ in 0..MAX_WINDOWS {
+        let (decoded, actual_start_ms) =
+            mixer.decode_audio_range(path, cursor_ms, Some(cursor_ms + MAX_WINDOW_MS))?;
+        if decoded.samples.is_empty() {
+            break;
+        }
+        let rate = decoded.sample_rate.max(1);
+        sample_rate = rate;
+        let channels = decoded.channels.max(1) as usize;
+        frames_per_bucket = (rate as f64 / buckets_per_sec.max(1) as f64)
+            .round()
+            .max(1.0) as usize;
+        let window_frames = (MAX_WINDOW_MS / 1000.0 * rate as f64).round() as usize;
+
+        // `decode_audio_range` seeks to `start - 250 ms` for coverage; drop
+        // the leading overlap so adjacent windows never double-count samples.
+        let lead_frames = ((cursor_ms - actual_start_ms).max(0.0) / 1000.0 * rate as f64)
+            .round()
+            .max(0.0) as usize;
+        let start_sample = lead_frames.saturating_mul(channels);
+        let end_sample = start_sample
+            .saturating_add(window_frames.saturating_mul(channels))
+            .min(decoded.samples.len());
+        if start_sample >= end_sample {
+            break;
+        }
+        let slice = &decoded.samples[start_sample..end_sample];
+        let frames = slice.len() / channels;
+        let columns = frames.div_ceil(frames_per_bucket).max(1);
+        // Fold buckets straight from the decoded interleaved samples. The old
+        // `Pcm::from_interleaved` made a planar copy (one infallible
+        // 6,144,000-byte Vec per 32 s / 48 kHz channel) whose allocation
+        // failure aborted the process under commit pressure.
+        let level = waveform::waveform_level_interleaved(slice, channels, frames, columns);
+        if buckets.try_reserve(level.buckets.len()).is_err() {
+            anyhow::bail!("waveform bucket accumulation allocation failed");
+        }
+        buckets.extend(level.buckets);
+        total_frames = total_frames.saturating_add(frames);
+
+        // A short read is the real end of the source; do not seek again.
+        let got_ms = frames as f64 / rate as f64 * 1000.0;
+        if got_ms + 1.0 < MAX_WINDOW_MS {
+            break;
+        }
+        cursor_ms += MAX_WINDOW_MS;
+    }
+
+    Ok((
+        WaveformLevel {
+            bucket_count: buckets.len(),
+            frames_per_bucket,
+            frames: total_frames,
+            buckets,
+        },
+        sample_rate,
     ))
 }
 
