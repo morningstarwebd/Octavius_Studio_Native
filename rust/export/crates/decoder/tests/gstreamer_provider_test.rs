@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 const SDK: &str = r"C:\Users\jishu\AppData\Local\Programs\gstreamer\1.0\msvc_x86_64";
 const FFMPEG_BIN: &str = r"D:\Octavius_Studio_Native\apps\desktop\src-tauri\ffmpeg-9.0.2-essentials_build\bin";
 const CLIP: &str = r"D:\Octavius_Studio_Native\verify\parity\media\clip.mp4";
+const CLIP663: &str = r"D:\Octavius_Studio_Native\verify\parity\media\clip663.mp4";
 
 fn enabled() -> bool {
     std::env::var("OCTAVIUS_GSTREAMER_TEST")
@@ -161,6 +162,33 @@ fn runtime_measurements() {
         diagnostics.restarts
     );
     assert!(delivered > 0, "provider must deliver real frames");
+}
+
+#[test]
+fn first_frame_after_a_long_seek_is_bounded() {
+    if !enabled() {
+        return;
+    }
+    setup_env();
+    let path = PathBuf::from(CLIP663);
+    assert!(path.is_file(), "missing 663s fixture: {}", path.display());
+    let provider = GStreamerVideoProvider::open_blocking_with_timeout(&path, Duration::from_secs(10))
+        .expect("open 663s clip with GStreamer");
+    let target = 31_500.0;
+    let t0 = Instant::now();
+    provider.prime_for_consumer("seek-a", target);
+    let frame = wait_for_frame(&provider, "seek-a", target, Duration::from_secs(20))
+        .expect("first frame after a 31.5s seek");
+    eprintln!(
+        "SEEK_ELAPSED_MS={} first_pts_ms={}",
+        t0.elapsed().as_millis(),
+        frame.pts_ms
+    );
+    assert!(
+        t0.elapsed() < Duration::from_secs(3),
+        "first frame after a seek took {:?}; the program monitor stays stale this long",
+        t0.elapsed()
+    );
 }
 
 #[test]
