@@ -51,6 +51,7 @@ pub mod historical_preview;
 pub mod monitor_presentation;
 pub mod preview_identity;
 mod preview_diag;
+pub mod gstreamer_runtime;
 mod preview_edit_trace;
 mod preview_scheduler;
 pub mod recording;
