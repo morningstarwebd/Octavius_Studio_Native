@@ -14,6 +14,7 @@ fn main() {
     tauri_build::build();
     verify_browser_runtime();
     verify_ffmpeg_runtime();
+    verify_gstreamer_runtime();
     embed_test_manifest();
 }
 
@@ -296,6 +297,54 @@ fn verify_ffmpeg_runtime() {
         "cargo:warning=FFmpeg 9.0.2 pinned: ffmpeg={} ffprobe={}",
         &ffmpeg_hash[..16], &ffprobe_hash[..16]
     );
+}
+
+/// Report the GStreamer SDK discovered for the optional preview decoder.
+///
+/// Unlike FFmpeg, GStreamer is gated at runtime (`OCTAVIUS_VIDEO_DECODER`), so
+/// a missing or relocated SDK must not break a build whose default decoder is
+/// still FFmpeg. The Rust bindings' own build script is authoritative: if the
+/// SDK cannot be found, that dependency fails with its own error. Here we only
+/// surface which root and plugins were seen, so packaging can verify the same
+/// set on a clean machine.
+fn verify_gstreamer_runtime() {
+    if std::env::var("OCTAVIUS_SKIP_GSTREAMER_VERIFY")
+        .map(|v| v == "1" || v == "true")
+        .unwrap_or(false)
+    {
+        println!("cargo:warning=OCTAVIUS_SKIP_GSTREAMER_VERIFY set — skipping GStreamer check");
+        return;
+    }
+
+    let Ok(root) = std::env::var("GSTREAMER_ROOT_X86_64") else {
+        println!("cargo:warning=GStreamer SDK root not set — preview decoder will stay on FFmpeg unless configured");
+        return;
+    };
+
+    let required = [
+        "bin/gstreamer-1.0-0.dll",
+        "bin/gstapp-1.0-0.dll",
+        "bin/gstvideo-1.0-0.dll",
+        "bin/pkg-config.exe",
+        "lib/gstreamer-1.0/gstcoreelements.dll",
+        "lib/gstreamer-1.0/gstplayback.dll",
+        "lib/gstreamer-1.0/gstapp.dll",
+        "lib/gstreamer-1.0/gstvideoconvertscale.dll",
+    ];
+    let missing: Vec<&str> = required
+        .iter()
+        .copied()
+        .filter(|rel| !Path::new(&root).join(rel).is_file())
+        .collect();
+
+    if missing.is_empty() {
+        println!("cargo:warning=GStreamer SDK present at {root} (core + preview plugins verified)");
+    } else {
+        println!(
+            "cargo:warning=GStreamer SDK incomplete at {root} (missing: {}); preview decoder will stay on FFmpeg",
+            missing.join(", ")
+        );
+    }
 }
 
 /// Stream the SHA-256 hash of a file (hex-encoded, lowercase).
