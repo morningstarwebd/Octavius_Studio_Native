@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -35,6 +36,38 @@ use super::fixtures::*;
         let mut sources: Vec<String> = required_sources(&project).into_iter().collect();
         sources.sort();
         assert_eq!(sources, vec!["a.mp4".to_string(), "b.png".to_string()]);
+    }
+
+    /// GStreamer is the exclusive preview video decoder. A failed GStreamer
+    /// open must produce a typed error and must NEVER call an FFmpeg video
+    /// opener — no silent fallback, not even on plugin/init failure.
+    #[test]
+    fn gstreamer_failure_never_invokes_ffmpeg_video_opener() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let probe = Arc::clone(&calls);
+        let outcome = open_provider_with_timeout_with_openers(
+            &video_fixture(),
+            Duration::from_millis(50),
+            "c1",
+            ner_decoder::preview_decode_config(),
+            |_, _| Err("GStreamer init failed: plugin missing".to_string()),
+            move |_, _| {
+                probe.fetch_add(1, Ordering::SeqCst);
+                panic!("FFmpeg video opener must never be called in the preview path");
+            },
+        );
+        assert!(
+            matches!(
+                outcome,
+                Err(AssetResolutionError::GStreamerUnavailable { .. })
+            ),
+            "a GStreamer failure must be typed, not silently replaced"
+        );
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            0,
+            "the FFmpeg video opener must not be invoked on GStreamer failure"
+        );
     }
 
     /// A source that cannot be resolved is recorded once and reported — never
