@@ -701,9 +701,10 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         // logs. Covers the fast path too, which bypasses the render context.
         for provider in snapshot_arc.providers.values() {
             provider.note_live_tick(live_tick);
+            // Observational: the provider publishes its own window/backpressure
+            // snapshot here, so a held-underrun reports WHY no frame arrived.
+            let _ = provider.stream_diagnostics();
         }
-        // Observational only: publish the decoder's own window/backpressure
-        // snapshot so a held-underrun reports WHY no frame was available.
         preview_diag::diag().set_gstreamer_stream(ner_decoder::gstreamer_last_diagnostics());
         AppState::apply_decode_config(&snapshot_arc.providers, decode_config);
         // Fast path first: simple single-video scenes skip evaluation +
