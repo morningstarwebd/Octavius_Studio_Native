@@ -122,103 +122,111 @@ pub fn required_sources_pub(project: &Project) -> Vec<String> {
     v
 }
 
-/// Whether new video sources open as `StreamingVideoProvider` (persistent
-/// ffmpeg pipe) instead of `VideoProvider` (per-frame spawn).
+/// The ONLY video decoder for the program-monitor `FrameProvider` path.
 ///
-/// Defaults to ON: the streaming provider falls back to single-frame decode
-/// per request on any stream trouble, so it degrades rather than breaks. Set
-/// `OCTAVIUS_STREAMING_DECODE=0|false|no|off` to force the legacy path (e.g.
-/// for a file the persistent child mishandles).
-fn streaming_decode_enabled() -> bool {
-    std::env::var("OCTAVIUS_STREAMING_DECODE")
-        .map(|v| {
-            !matches!(
-                v.to_ascii_lowercase().as_str(),
-                "0" | "false" | "no" | "off"
-            )
-        })
-        .unwrap_or(true)
+/// There is deliberately no FFmpeg fallback and no environment toggle: a
+/// GStreamer init/plugin/decode failure must surface as a typed
+/// `AssetResolutionError::GStreamerUnavailable` and a `preview_diag` record,
+/// never as silently decoded FFmpeg pixels. FFmpeg is still used elsewhere
+/// (export, audio, metadata probing, image fallback) — it is simply not a
+/// video decoder in this path.
+fn open_gstreamer_video(path: &Path, timeout: Duration) -> Result<Provider, String> {
+    ner_decoder::GStreamerVideoProvider::open_blocking_with_timeout(path, timeout)
+        .map(|provider| Arc::new(provider) as Provider)
+        .map_err(|error| format!("{error:#}"))
 }
 
-/// Open a decoder for one source, choosing by the file that `src` names,
-/// with a caller-supplied ffmpeg budget.
-///
-/// The file is ALREADY resolved — and already checked against the active
-/// project — by [`resolve_slot_source`]. This function only opens it, and
-/// reports a failure as the typed [`AssetResolutionError`]: an open that
-/// cannot happen must still say WHICH clip, WHICH file and WHY.
-///
-/// Only the video arm consumes `timeout` (image opens are local disk decodes
-/// with no child process). The video probe is clamped to `timeout`, so this
-/// open can never outlive the snapshot's remaining budget.
+/// Production entry point. FFmpeg is not a video fallback: the injected probe
+/// exists only so a test can prove it is never called.
 pub(crate) fn open_provider_with_timeout(
     path: &Path,
     timeout: Duration,
     clip_id: &str,
     decode_config: ner_decoder::PreviewDecodeConfig,
 ) -> Result<Provider, AssetResolutionError> {
-    // The extension decides only WHICH decoder to try first. It is never a
-    // permission gate, and there is deliberately no rejection arm: an
-    // unrecognised name falls through to the magic-byte sniffer, and whatever
-    // that decides is handed to ffmpeg, which probes the content itself. That
-    // is what makes every container ffmpeg reads editable here — `ts`, `mts`,
-    // `m2ts`, `mxf`, `flv`, `f4v`, `wmv`, `asf`, `vob`, `ogv`, `dv`, `dif`,
-    // `3gp`, `3g2`, `divx`, `y4m` — instead of the nineteen extensions the old
-    // `match ext` list allowed.
-    let (class, detected_by) = ner_decoder::class_for_path_or_content(path);
+    open_provider_with_timeout_with_openers(
+        path,
+        timeout,
+        clip_id,
+        decode_config,
+        open_gstreamer_video,
+        |_, _| {
+            unreachable!("FFmpeg is not a video decoder in the preview path")
+        },
+    )
+}
 
-    match class {
-        // A still picture. `ImageProvider` runs the in-process `image` crate
-        // first and falls back to ffmpeg, which is what makes AVIF, HEIC, JPEG
-        // XL, PSD/PSB, EXR, Radiance HDR, DDS, QOI, PCX and TGA editable rather
-        // than merely recognised.
+/// Injectable core for the GStreamer-exclusive seam.
+///
+/// `ffmpeg_probe` is deliberately never called. A test supplies a closure that
+/// counts calls; production supplies a closure that panics. That makes any
+/// future reintroduction of an FFmpeg video fallback fail loudly and gives a
+/// regression test a direct proof of the invariant.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn open_provider_with_timeout_with_openers<G, F>(
+    path: &Path,
+    timeout: Duration,
+    clip_id: &str,
+    decode_config: ner_decoder::PreviewDecodeConfig,
+    open_gstreamer: G,
+    _ffmpeg_probe: F,
+) -> Result<Provider, AssetResolutionError>
+where
+    G: FnOnce(&Path, Duration) -> Result<Provider, String>,
+    F: FnOnce(&Path, Duration) -> Result<Provider, String>,
+{
+    let (class, detected_by) = ner_decoder::class_for_path_or_content(path);
+    let detection_note = match detected_by {
+        ner_decoder::DetectionSource::Extension => " (detected from file name)",
+        ner_decoder::DetectionSource::Magic => " (detected from file content)",
+        ner_decoder::DetectionSource::Fallback => " (format assumed from media default)",
+    };
+    let name = redacted_name(path);
+
+    let opened: Result<Provider, String> = match class {
+        // Still pictures use the in-process image crate (with its own image
+        // format fallback). This is not video decoding.
         ner_decoder::MediaClass::Image => ner_decoder::ImageProvider::open(path)
-            .map(|p| Arc::new(p) as Provider)
-            .map_err(|e| format!("{e:#}")),
-        // Everything else that can produce pixels. ffmpeg opens all of it, and
-        // a format it cannot read surfaces as ffmpeg's own error message
-        // instead of a hardcoded "unsupported media extension".
-        _ => {
-            if streaming_decode_enabled() {
-                ner_decoder::StreamingVideoProvider::open_blocking_with_timeout(path, timeout)
-                    .map(|p| Arc::new(p) as Provider)
-                    .map_err(|e| format!("{e:#}"))
-            } else {
-                ner_decoder::VideoProvider::open_blocking_with_timeout(path, timeout)
-                    .map(|p| Arc::new(p) as Provider)
-                    .map_err(|e| format!("{e:#}"))
+            .map(|provider| Arc::new(provider) as Provider)
+            .map_err(|error| format!("{error:#}")),
+        // Every video-capable class goes to GStreamer only. A failure is a
+        // typed decoder error, recorded in preview diagnostics, never a
+        // fallback to FFmpeg.
+        _ => match open_gstreamer(path, timeout) {
+            Ok(provider) => Ok(provider),
+            Err(error) => {
+                let reason = scrub_path(
+                    &format!(
+                        "cannot open {name} as {}{detection_note}: {error}",
+                        class.as_str()
+                    ),
+                    path,
+                );
+                crate::preview_diag::diag().record_gstreamer_failure(
+                    "open",
+                    clip_id,
+                    &name,
+                    reason.clone(),
+                );
+                return Err(AssetResolutionError::GStreamerUnavailable {
+                    clip_id: clip_id.to_string(),
+                    path: name,
+                    reason,
+                });
             }
-        }
-    }
-    .map(|provider| {
-        // Typed config is captured BEFORE the first decode. The decoder reads
-        // it when the ffmpeg stream opens, so no process-global env var is
-        // needed and live/still configurations cannot overwrite each other.
-        provider.set_decode_config(decode_config);
-        provider
-    })
-    .map_err(|err| {
-        AssetResolutionError::MediaOpenFailed {
+        },
+    };
+
+    opened
+        .map(|provider| {
+            provider.set_decode_config(decode_config);
+            provider
+        })
+        .map_err(|error| AssetResolutionError::MediaOpenFailed {
             clip_id: clip_id.to_string(),
-            path: redacted_name(path),
-            reason: format!(
-                "cannot open {} as {}{}: {}",
-                redacted_name(path),
-                class.as_str(),
-                match detected_by {
-                    ner_decoder::DetectionSource::Extension => " (detected from file name)",
-                    ner_decoder::DetectionSource::Magic => " (detected from file content)",
-                    ner_decoder::DetectionSource::Fallback => {
-                        " (format assumed from media default)"
-                    }
-                },
-                // ffmpeg's own message quotes the file it choked on, so the
-                // full user path is scrubbed out of it here too: the error
-                // text is a log line.
-                scrub_path(&err.to_string(), path),
-            ),
-        }
-    })
+            path: name,
+            reason: scrub_path(&error, path),
+        })
 }
 
 /// Replace every occurrence of a path in a message with the path's file NAME.
