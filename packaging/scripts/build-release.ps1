@@ -10,17 +10,23 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 Write-Host "=== Octavius Studio Native - Release Build $Version ($Configuration) ===" -ForegroundColor Cyan
 
-# 1. Build desktop binary
+# 1. Build desktop binary. The Cargo manifest lives in src-tauri and the bin
+# target is octavius-tauri-shell (the shipped file is renamed on staging).
 Write-Host "[1/6] Building OctaviusStudio.exe ($Configuration)..." -ForegroundColor Yellow
-Push-Location "$Root\apps\desktop"
-if ($Configuration -eq "release") {
-    cargo build --release --bin OctaviusStudio
-    $Exe = Join-Path $Root "apps\desktop\target\release\OctaviusStudio.exe"
+$TauriDir = Join-Path $Root "apps\desktop\src-tauri"
+$Manifest = Join-Path $TauriDir "Cargo.toml"
+if ($env:CARGO_TARGET_DIR) {
+    $TargetDir = $env:CARGO_TARGET_DIR
 } else {
-    cargo build --bin OctaviusStudio
-    $Exe = Join-Path $Root "apps\desktop\target\debug\OctaviusStudio.exe"
+    $TargetDir = Join-Path $TauriDir "target"
 }
-Pop-Location
+$ProfileDir = if ($Configuration -eq "release") { "release" } else { "debug" }
+if ($Configuration -eq "release") {
+    cargo build --release --manifest-path $Manifest --bin octavius-tauri-shell
+} else {
+    cargo build --manifest-path $Manifest --bin octavius-tauri-shell
+}
+$Exe = Join-Path $TargetDir "$ProfileDir\octavius-tauri-shell.exe"
 if (-not (Test-Path $Exe)) { throw "Build failed - $Exe not found" }
 Copy-Item $Exe -Destination (Join-Path $OutDir "OctaviusStudio.exe") -Force
 Write-Host "  OK: $Exe -> dist\OctaviusStudio.exe" -ForegroundColor Green
@@ -37,6 +43,40 @@ if (-not $Ffmpeg -or -not $Ffprobe) {
     Write-Host "  Found ffprobe: $Ffprobe"
 }
 
+# 2b. Stage the GStreamer runtime. It is MANDATORY: GStreamer is the only
+# video decoder in the program-monitor preview path and there is no FFmpeg
+# fallback. A clean machine must not need a globally installed SDK.
+Write-Host "[2b/6] Staging GStreamer runtime (required)..." -ForegroundColor Yellow
+$GstRoot = $env:GSTREAMER_ROOT_X86_64
+if (-not $GstRoot) {
+    $GstRoot = 'C:\Users\jishu\AppData\Local\Programs\gstreamer\1.0\msvc_x86_64'
+}
+if (-not (Test-Path (Join-Path $GstRoot 'bin\gstreamer-1.0-0.dll'))) {
+    throw "GStreamer SDK not found at $GstRoot - the preview decoder is GStreamer-only"
+}
+$GstStage = Join-Path $TauriDir "gstreamer-runtime"
+foreach ($sub in @('bin', 'lib\gstreamer-1.0', 'libexec\gstreamer-1.0')) {
+    $src = Join-Path $GstRoot $sub
+    $dst = Join-Path $GstStage $sub
+    if (-not (Test-Path $src)) { throw "GStreamer SDK incomplete: missing $src" }
+    New-Item -ItemType Directory -Force -Path $dst | Out-Null
+    Copy-Item (Join-Path $src '*') -Destination $dst -Recurse -Force
+}
+$GstRequired = @(
+    'bin\gstreamer-1.0-0.dll',
+    'lib\gstreamer-1.0\gstcoreelements.dll',
+    'lib\gstreamer-1.0\gstplayback.dll',
+    'lib\gstreamer-1.0\gstapp.dll',
+    'lib\gstreamer-1.0\gstvideoconvertscale.dll',
+    'libexec\gstreamer-1.0\gst-plugin-scanner.exe'
+)
+foreach ($rel in $GstRequired) {
+    if (-not (Test-Path (Join-Path $GstStage $rel))) {
+        throw "staged GStreamer runtime is incomplete: missing $rel"
+    }
+}
+Write-Host "  OK: GStreamer runtime staged from $GstRoot" -ForegroundColor Green
+
 # 3. Create portable ZIP
 Write-Host "[3/6] Creating portable ZIP..." -ForegroundColor Yellow
 $StageDir = Join-Path $OutDir "OctaviusStudio-$Version-windows-x64"
@@ -45,6 +85,17 @@ New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
 Copy-Item $Exe -Destination $StageDir
 if ($Ffmpeg)  { Copy-Item $Ffmpeg  -Destination $StageDir }
 if ($Ffprobe) { Copy-Item $Ffprobe -Destination $StageDir }
+$GstStage = Join-Path $TauriDir "gstreamer-runtime"
+if (-not (Test-Path (Join-Path $GstStage 'bin\gstreamer-1.0-0.dll'))) {
+    throw "staged GStreamer runtime missing before ZIP packaging: $GstStage"
+}
+Copy-Item $GstStage -Destination (Join-Path $StageDir 'gstreamer-runtime') -Recurse -Force
+# Windows resolves the executable's static GStreamer DLL imports before main.
+# Co-locate the runtime DLLs with the executable so a clean machine does not
+# need a globally installed SDK or a modified PATH.
+Get-ChildItem (Join-Path $GstStage 'bin') -Filter '*.dll' | ForEach-Object {
+    Copy-Item $_.FullName -Destination $StageDir -Force
+}
 $Readme = Join-Path $Root "docs\release\README.txt"
 if (Test-Path $Readme) { Copy-Item $Readme -Destination $StageDir }
 
