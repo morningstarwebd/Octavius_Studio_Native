@@ -284,7 +284,25 @@ pub struct PreviewDiag {
     last_consumed: PMutex<Correlation>,
     active_stage: PMutex<ActiveStage>,
     last_error: PMutex<Option<String>>,
+    /// Last GStreamer-only decoder failure. Kept separate from `last_error`:
+    /// a render panic must not erase the reason the preview decoder refused to
+    /// open, and the UI diagnosis must name the component that failed.
+    gstreamer_last_failure: PMutex<Option<GstFailureRecord>>,
+    gstreamer_failures: AtomicU64,
+    /// Last GStreamer stream snapshot (window pool, backpressure, peek misses).
+    /// Published by the decoder itself; no trait downcast in the shell.
+    gstreamer_stream: PMutex<std::collections::BTreeMap<String, String>>,
     events: PMutex<EventRing>,
+}
+
+/// Redacted, persistent record of a GStreamer preview decoder failure.
+#[derive(Debug, Clone)]
+pub struct GstFailureRecord {
+    pub at_ms: u64,
+    pub stage: &'static str,
+    pub clip_id: String,
+    pub path_name: String,
+    pub reason: String,
 }
 
 #[derive(Debug)]
@@ -366,6 +384,9 @@ impl PreviewDiag {
                 since: Instant::now(),
             }),
             last_error: PMutex::new(None),
+            gstreamer_last_failure: PMutex::new(None),
+            gstreamer_failures: AtomicU64::new(0),
+            gstreamer_stream: PMutex::new(std::collections::BTreeMap::new()),
             events: PMutex::new(EventRing::new()),
         }
     }
@@ -394,6 +415,78 @@ impl PreviewDiag {
 
     pub fn set_last_error(&self, message: String) {
         *self.last_error.lock() = Some(message);
+    }
+
+    /// Record a GStreamer preview decoder failure. No FFmpeg fallback exists,
+    /// so this is the authoritative user-visible reason the monitor is blank.
+    /// `reason` must already be path-scrubbed by the caller.
+    pub fn record_gstreamer_failure(
+        &self,
+        stage: &'static str,
+        clip_id: &str,
+        path_name: &str,
+        reason: String,
+    ) {
+        self.gstreamer_failures.fetch_add(1, Ordering::Relaxed);
+        *self.gstreamer_last_failure.lock() = Some(GstFailureRecord {
+            at_ms: now_ms(),
+            stage,
+            clip_id: clip_id.to_string(),
+            path_name: path_name.to_string(),
+            reason: reason.clone(),
+        });
+        self.set_last_error(format!("GStreamer {stage} failure: {reason}"));
+        self.event(
+            "decode",
+            "gstreamer-failure",
+            Correlation::default(),
+            0,
+            Some(format!("{clip_id} {path_name}: {reason}")),
+        );
+    }
+
+    pub fn gstreamer_failure_count(&self) -> u64 {
+        self.gstreamer_failures.load(Ordering::Relaxed)
+    }
+
+    /// Mirror the decoder's own stream snapshot into the structured diagnostic
+    /// so a held-underrun can name its cause (no window, no buffered frame,
+    /// capacity deferred, stale epoch, ...).
+    pub fn set_gstreamer_stream(&self, diag: Option<ner_decoder::StreamDiagnostics>) {
+        let Some(diag) = diag else { return };
+        let mut m = std::collections::BTreeMap::new();
+        m.insert("gst.live_windows".into(), diag.live_windows.to_string());
+        m.insert(
+            "gst.capacity_deferrals".into(),
+            diag.capacity_deferrals.to_string(),
+        );
+        m.insert(
+            "gst.recycled_windows".into(),
+            diag.recycled_windows.to_string(),
+        );
+        m.insert("gst.restarts".into(), diag.restarts.to_string());
+        m.insert("gst.try_hits".into(), diag.try_hits.to_string());
+        m.insert("gst.try_misses".into(), diag.try_misses.to_string());
+        m.insert(
+            "gst.last_miss_reason".into(),
+            diag.last_miss_reason.clone(),
+        );
+        m.insert("gst.frames_pushed".into(), diag.frames_pushed.to_string());
+        m.insert(
+            "gst.frames_consumed".into(),
+            diag.frames_consumed.to_string(),
+        );
+        m.insert("gst.buffer_depth".into(), diag.buffer_depth.to_string());
+        m.insert(
+            "gst.buffer_capacity".into(),
+            diag.buffer_capacity.to_string(),
+        );
+        m.insert("gst.dropped_stale".into(), diag.dropped_stale.to_string());
+        m.insert(
+            "gst.ms_since_last_produce".into(),
+            diag.ms_since_last_produce.unwrap_or_default().to_string(),
+        );
+        *self.gstreamer_stream.lock() = m;
     }
 
     // -------------------------------------------------------------- lifecycle
@@ -958,6 +1051,20 @@ impl PreviewDiag {
             "diag.last_error".into(),
             self.last_error.lock().clone().unwrap_or_default(),
         );
+        if let Some(failure) = self.gstreamer_last_failure.lock().clone() {
+            m.insert(
+                "diag.gstreamer_failure_count".into(),
+                self.gstreamer_failure_count().to_string(),
+            );
+            m.insert("diag.gstreamer_stage".into(), failure.stage.to_string());
+            m.insert("diag.gstreamer_clip".into(), failure.clip_id);
+            m.insert("diag.gstreamer_path".into(), failure.path_name);
+            m.insert("diag.gstreamer_reason".into(), failure.reason);
+            m.insert("diag.gstreamer_at_ms".into(), failure.at_ms.to_string());
+        }
+        for (key, value) in self.gstreamer_stream.lock().iter() {
+            m.insert(format!("diag.{key}"), value.clone());
+        }
         m.insert(
             "diag.events_retained".into(),
             self.events.lock().buf.len().to_string(),
