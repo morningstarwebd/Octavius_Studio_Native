@@ -1,4 +1,8 @@
 pub mod formats;
+pub mod gstreamer_provider;
+pub use gstreamer_provider::{
+    gstreamer_init, gstreamer_last_diagnostics, gstreamer_plugins_ready, GStreamerVideoProvider,
+};
 pub mod prefetch;
 pub use formats::{
     class_for_extension, class_for_path, class_for_path_or_content, mime_for_extension,
