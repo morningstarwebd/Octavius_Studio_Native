@@ -1,10 +1,10 @@
 {
-  "started": "2026-11-30T00:38:01.156Z",
+  "started": "2026-11-30T01:46:55.336Z",
   "steps": [
     {
       "id": "GATE",
       "observed": true,
-      "at": "2026-11-30T00:38:01.200Z",
+      "at": "2026-11-30T01:46:55.344Z",
       "gate": {
         "url": "http://localhost:3000/",
         "native": true,
@@ -15,8 +15,13 @@
     {
       "id": "IMPORT",
       "observed": true,
-      "at": "2026-11-30T00:38:03.677Z",
+      "at": "2026-11-30T01:46:57.486Z",
       "uploads": [
+        {
+          "id": "85703f78-d1e3-4fd9-baaf-7133d2ac8cdd",
+          "name": "clip663.mp4",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\8eeedcff156500e9.mp4"
+        },
         {
           "id": "36f2d75a-327f-4073-b3d7-1c964bc754e8",
           "name": "clip663.mp4",
@@ -82,8 +87,8 @@
     {
       "id": "TIMELINE",
       "observed": true,
-      "at": "2026-11-30T00:38:34.718Z",
-      "added": false,
+      "at": "2026-11-30T01:46:59.241Z",
+      "added": true,
       "clips": [
         {
           "id": "47c7340105054e3e9ac01",
@@ -108,53 +113,59 @@
           "type": "audio",
           "src": "http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a895b4%5Cassets%5Cc53aaeb0ca9c6f5d.wav",
           "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\c53aaeb0ca9c6f5d.wav"
+        },
+        {
+          "id": "7b6d5b2b0553455db6efd",
+          "type": "video",
+          "src": "http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a895b4%5Cassets%5C8eeedcff156500e9.mp4",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\8eeedcff156500e9.mp4"
         }
       ],
-      "note": "a native-path clip was already on the timeline from the prior run"
+      "note": "double-click inserted a clip"
     },
     {
       "id": "PLAYBACK",
-      "observed": false,
-      "at": "2026-11-30T00:38:57.984Z",
+      "observed": true,
+      "at": "2026-11-30T01:47:22.102Z",
       "transport": {
-        "sequence": 80,
+        "sequence": 4,
         "playing": true,
-        "playhead_ms": 79.9037,
+        "playhead_ms": 6.684200000000001,
         "playback_rate": 1,
         "loop_enabled": false,
         "loop_in_ms": 0,
         "loop_out_ms": 0
       },
       "finalTransport": {
-        "sequence": 80,
+        "sequence": 4,
         "playing": true,
-        "playhead_ms": 0,
+        "playhead_ms": 22834.9033,
         "playback_rate": 1,
         "loop_enabled": false,
         "loop_in_ms": 0,
         "loop_out_ms": 0
       },
-      "advanced": false,
+      "advanced": true,
       "published": true,
       "samples": 10
     },
     {
       "id": "FRAME_STEP",
-      "observed": false,
-      "at": "2026-11-30T00:38:58.807Z",
+      "observed": true,
+      "at": "2026-11-30T01:47:22.944Z",
       "beforeStep": {
-        "sequence": 80,
+        "sequence": 4,
         "playing": true,
-        "playhead_ms": 0,
+        "playhead_ms": 22863.1419,
         "playback_rate": 1,
         "loop_enabled": false,
         "loop_in_ms": 0,
         "loop_out_ms": 0
       },
       "afterStep": {
-        "sequence": 80,
-        "playing": true,
-        "playhead_ms": 0,
+        "sequence": 6,
+        "playing": false,
+        "playhead_ms": 22824.181733321413,
         "playback_rate": 1,
         "loop_enabled": false,
         "loop_in_ms": 0,
@@ -164,10 +175,10 @@
     {
       "id": "SCRUB_SEEK",
       "observed": true,
-      "at": "2026-11-30T00:38:58.816Z",
+      "at": "2026-11-30T01:47:22.949Z",
       "seeked": {
-        "sequence": 82,
-        "playing": true,
+        "sequence": 7,
+        "playing": false,
         "playhead_ms": 45000,
         "playback_rate": 1,
         "loop_enabled": false,
@@ -178,19 +189,19 @@
     {
       "id": "GSTREAMER_HEALTH",
       "observed": true,
-      "at": "2026-11-30T00:38:58.817Z",
+      "at": "2026-11-30T01:47:22.949Z",
       "gstFailures": 0
     }
   ],
   "samples": [
     {
-      "at": "2026-11-30T00:38:37.092Z",
+      "at": "2026-11-30T01:47:01.304Z",
       "playing": 1,
       "playhead_ms": 0,
-      "achieved_fps_milli": 108025,
-      "published": 672,
-      "dropped": 12,
-      "render_gpu": 590,
+      "achieved_fps_milli": 13201,
+      "published": 12,
+      "dropped": 0,
+      "render_gpu": 12,
       "last_error": "",
       "gst_failure": null,
       "stream": true,
@@ -200,18 +211,18 @@
           "first_frame_late_presented": 0,
           "held_previous": 0,
           "present_late": 0,
-          "present_on_time": 659,
+          "present_on_time": 12,
           "report_failure": 0
         },
         "monitor": {
           "asset_invalidated": 0,
-          "buffering_transitions": 62,
+          "buffering_transitions": 9,
           "is_awaiting_pixels": false,
           "obsolete_image_visible": 0,
           "presentation_label": "displaying-stale",
-          "request_invalidated": 62
+          "request_invalidated": 8
         },
-        "resources": 647722500,
+        "resources": 40476116,
         "sidecar": {
           "ack_duplicate": 0,
           "ack_unknown": 0,
@@ -219,20 +230,20 @@
           "evicted": 0,
           "frame_rejected": 0,
           "missing_entry": 0,
-          "registered": 659,
-          "removed_acknowledged": 659,
+          "registered": 12,
+          "removed_acknowledged": 12,
           "removed_expired": 0
         }
       }
     },
     {
-      "at": "2026-11-30T00:38:39.201Z",
+      "at": "2026-11-30T01:47:03.370Z",
       "playing": 1,
       "playhead_ms": 0,
-      "achieved_fps_milli": 0,
-      "published": 672,
-      "dropped": 12,
-      "render_gpu": 590,
+      "achieved_fps_milli": 19042,
+      "published": 51,
+      "dropped": 0,
+      "render_gpu": 36,
       "last_error": "",
       "gst_failure": null,
       "stream": true,
@@ -242,18 +253,18 @@
           "first_frame_late_presented": 0,
           "held_previous": 0,
           "present_late": 0,
-          "present_on_time": 659,
+          "present_on_time": 52,
           "report_failure": 0
         },
         "monitor": {
           "asset_invalidated": 0,
-          "buffering_transitions": 62,
+          "buffering_transitions": 27,
           "is_awaiting_pixels": false,
           "obsolete_image_visible": 0,
-          "presentation_label": "displaying-stale",
-          "request_invalidated": 62
+          "presentation_label": "displaying",
+          "request_invalidated": 26
         },
-        "resources": 649349604,
+        "resources": 88510512,
         "sidecar": {
           "ack_duplicate": 0,
           "ack_unknown": 0,
@@ -261,20 +272,20 @@
           "evicted": 0,
           "frame_rejected": 0,
           "missing_entry": 0,
-          "registered": 659,
-          "removed_acknowledged": 659,
+          "registered": 52,
+          "removed_acknowledged": 52,
           "removed_expired": 0
         }
       }
     },
     {
-      "at": "2026-11-30T00:38:41.254Z",
+      "at": "2026-11-30T01:47:05.413Z",
       "playing": 1,
       "playhead_ms": 0,
-      "achieved_fps_milli": 0,
-      "published": 672,
-      "dropped": 12,
-      "render_gpu": 590,
+      "achieved_fps_milli": 19825,
+      "published": 92,
+      "dropped": 0,
+      "render_gpu": 56,
       "last_error": "",
       "gst_failure": null,
       "stream": true,
@@ -284,18 +295,18 @@
           "first_frame_late_presented": 0,
           "held_previous": 0,
           "present_late": 0,
-          "present_on_time": 659,
+          "present_on_time": 92,
           "report_failure": 0
         },
         "monitor": {
           "asset_invalidated": 0,
-          "buffering_transitions": 62,
+          "buffering_transitions": 48,
           "is_awaiting_pixels": false,
           "obsolete_image_visible": 0,
           "presentation_label": "displaying-stale",
-          "request_invalidated": 62
+          "request_invalidated": 47
         },
-        "resources": 649349604,
+        "resources": 89766960,
         "sidecar": {
           "ack_duplicate": 0,
           "ack_unknown": 0,
@@ -303,20 +314,20 @@
           "evicted": 0,
           "frame_rejected": 0,
           "missing_entry": 0,
-          "registered": 659,
-          "removed_acknowledged": 659,
+          "registered": 92,
+          "removed_acknowledged": 92,
           "removed_expired": 0
         }
       }
     },
     {
-      "at": "2026-11-30T00:38:43.319Z",
+      "at": "2026-11-30T01:47:07.482Z",
       "playing": 1,
       "playhead_ms": 0,
-      "achieved_fps_milli": 0,
-      "published": 672,
-      "dropped": 12,
-      "render_gpu": 590,
+      "achieved_fps_milli": 17742,
+      "published": 128,
+      "dropped": 0,
+      "render_gpu": 82,
       "last_error": "",
       "gst_failure": null,
       "stream": true,
@@ -326,18 +337,18 @@
           "first_frame_late_presented": 0,
           "held_previous": 0,
           "present_late": 0,
-          "present_on_time": 659,
+          "present_on_time": 130,
           "report_failure": 0
         },
         "monitor": {
           "asset_invalidated": 0,
-          "buffering_transitions": 62,
+          "buffering_transitions": 66,
           "is_awaiting_pixels": false,
           "obsolete_image_visible": 0,
-          "presentation_label": "displaying-stale",
-          "request_invalidated": 62
+          "presentation_label": "displaying",
+          "request_invalidated": 65
         },
-        "resources": 649349604,
+        "resources": 88050996,
         "sidecar": {
           "ack_duplicate": 0,
           "ack_unknown": 0,
@@ -345,20 +356,20 @@
           "evicted": 0,
           "frame_rejected": 0,
           "missing_entry": 0,
-          "registered": 659,
-          "removed_acknowledged": 659,
+          "registered": 130,
+          "removed_acknowledged": 130,
           "removed_expired": 0
         }
       }
     },
     {
-      "at": "2026-11-30T00:38:45.391Z",
+      "at": "2026-11-30T01:47:09.571Z",
       "playing": 1,
       "playhead_ms": 0,
-      "achieved_fps_milli": 0,
-      "published": 672,
-      "dropped": 12,
-      "render_gpu": 590,
+      "achieved_fps_milli": 19787,
+      "published": 169,
+      "dropped": 0,
+      "render_gpu": 103,
       "last_error": "",
       "gst_failure": null,
       "stream": true,
@@ -368,39 +379,39 @@
           "first_frame_late_presented": 0,
           "held_previous": 0,
           "present_late": 0,
-          "present_on_time": 659,
+          "present_on_time": 171,
           "report_failure": 0
         },
         "monitor": {
           "asset_invalidated": 0,
-          "buffering_transitions": 62,
+          "buffering_transitions": 87,
           "is_awaiting_pixels": false,
           "obsolete_image_visible": 0,
-          "presentation_label": "displaying-stale",
-          "request_invalidated": 62
+          "presentation_label": "displaying",
+          "request_invalidated": 86
         },
-        "resources": 649349604,
+        "resources": 89766960,
         "sidecar": {
           "ack_duplicate": 0,
           "ack_unknown": 0,
-          "depth": 0,
+          "depth": 1,
           "evicted": 0,
           "frame_rejected": 0,
           "missing_entry": 0,
-          "registered": 659,
-          "removed_acknowledged": 659,
+          "registered": 171,
+          "removed_acknowledged": 170,
           "removed_expired": 0
         }
       }
     },
     {
-      "at": "2026-11-30T00:38:47.457Z",
+      "at": "2026-11-30T01:47:11.610Z",
       "playing": 1,
       "playhead_ms": 0,
-      "achieved_fps_milli": 0,
-      "published": 672,
-      "dropped": 12,
-      "render_gpu": 590,
+      "achieved_fps_milli": 19111,
+      "published": 209,
+      "dropped": 0,
+      "render_gpu": 126,
       "last_error": "",
       "gst_failure": null,
       "stream": true,
@@ -410,18 +421,18 @@
           "first_frame_late_presented": 0,
           "held_previous": 0,
           "present_late": 0,
-          "present_on_time": 659,
+          "present_on_time": 209,
           "report_failure": 0
         },
         "monitor": {
           "asset_invalidated": 0,
-          "buffering_transitions": 62,
+          "buffering_transitions": 106,
           "is_awaiting_pixels": false,
           "obsolete_image_visible": 0,
           "presentation_label": "displaying-stale",
-          "request_invalidated": 62
+          "request_invalidated": 105
         },
-        "resources": 649349604,
+        "resources": 44044232,
         "sidecar": {
           "ack_duplicate": 0,
           "ack_unknown": 0,
@@ -429,20 +440,20 @@
           "evicted": 0,
           "frame_rejected": 0,
           "missing_entry": 0,
-          "registered": 659,
-          "removed_acknowledged": 659,
+          "registered": 209,
+          "removed_acknowledged": 209,
           "removed_expired": 0
         }
       }
     },
     {
-      "at": "2026-11-30T00:38:49.559Z",
+      "at": "2026-11-30T01:47:13.673Z",
       "playing": 1,
       "playhead_ms": 0,
-      "achieved_fps_milli": 0,
-      "published": 672,
-      "dropped": 12,
-      "render_gpu": 590,
+      "achieved_fps_milli": 18572,
+      "published": 247,
+      "dropped": 0,
+      "render_gpu": 153,
       "last_error": "",
       "gst_failure": null,
       "stream": true,
@@ -452,18 +463,18 @@
           "first_frame_late_presented": 0,
           "held_previous": 0,
           "present_late": 0,
-          "present_on_time": 659,
+          "present_on_time": 247,
           "report_failure": 0
         },
         "monitor": {
           "asset_invalidated": 0,
-          "buffering_transitions": 62,
+          "buffering_transitions": 124,
           "is_awaiting_pixels": false,
           "obsolete_image_visible": 0,
           "presentation_label": "displaying-stale",
-          "request_invalidated": 62
+          "request_invalidated": 123
         },
-        "resources": 649349604,
+        "resources": 37434592,
         "sidecar": {
           "ack_duplicate": 0,
           "ack_unknown": 0,
@@ -471,20 +482,20 @@
           "evicted": 0,
           "frame_rejected": 0,
           "missing_entry": 0,
-          "registered": 659,
-          "removed_acknowledged": 659,
+          "registered": 247,
+          "removed_acknowledged": 247,
           "removed_expired": 0
         }
       }
     },
     {
-      "at": "2026-11-30T00:38:51.624Z",
+      "at": "2026-11-30T01:47:15.703Z",
       "playing": 1,
       "playhead_ms": 0,
-      "achieved_fps_milli": 0,
-      "published": 672,
-      "dropped": 12,
-      "render_gpu": 590,
+      "achieved_fps_milli": 18057,
+      "published": 284,
+      "dropped": 0,
+      "render_gpu": 185,
       "last_error": "",
       "gst_failure": null,
       "stream": true,
@@ -494,18 +505,18 @@
           "first_frame_late_presented": 0,
           "held_previous": 0,
           "present_late": 0,
-          "present_on_time": 659,
+          "present_on_time": 284,
           "report_failure": 0
         },
         "monitor": {
           "asset_invalidated": 0,
-          "buffering_transitions": 62,
+          "buffering_transitions": 135,
           "is_awaiting_pixels": false,
           "obsolete_image_visible": 0,
           "presentation_label": "displaying-stale",
-          "request_invalidated": 62
+          "request_invalidated": 134
         },
-        "resources": 648644580,
+        "resources": 85672252,
         "sidecar": {
           "ack_duplicate": 0,
           "ack_unknown": 0,
@@ -513,20 +524,20 @@
           "evicted": 0,
           "frame_rejected": 0,
           "missing_entry": 0,
-          "registered": 659,
-          "removed_acknowledged": 659,
+          "registered": 284,
+          "removed_acknowledged": 284,
           "removed_expired": 0
         }
       }
     },
     {
-      "at": "2026-11-30T00:38:53.741Z",
+      "at": "2026-11-30T01:47:17.772Z",
       "playing": 1,
       "playhead_ms": 0,
-      "achieved_fps_milli": 0,
-      "published": 672,
-      "dropped": 12,
-      "render_gpu": 590,
+      "achieved_fps_milli": 16715,
+      "published": 318,
+      "dropped": 0,
+      "render_gpu": 213,
       "last_error": "",
       "gst_failure": null,
       "stream": true,
@@ -536,39 +547,39 @@
           "first_frame_late_presented": 0,
           "held_previous": 0,
           "present_late": 0,
-          "present_on_time": 659,
+          "present_on_time": 320,
           "report_failure": 0
         },
         "monitor": {
           "asset_invalidated": 0,
-          "buffering_transitions": 62,
+          "buffering_transitions": 151,
           "is_awaiting_pixels": false,
           "obsolete_image_visible": 0,
-          "presentation_label": "displaying-stale",
-          "request_invalidated": 62
+          "presentation_label": "displaying",
+          "request_invalidated": 150
         },
-        "resources": 648644580,
+        "resources": 89766960,
         "sidecar": {
           "ack_duplicate": 0,
           "ack_unknown": 0,
-          "depth": 0,
+          "depth": 1,
           "evicted": 0,
           "frame_rejected": 0,
           "missing_entry": 0,
-          "registered": 659,
-          "removed_acknowledged": 659,
+          "registered": 320,
+          "removed_acknowledged": 319,
           "removed_expired": 0
         }
       }
     },
     {
-      "at": "2026-11-30T00:38:55.802Z",
+      "at": "2026-11-30T01:47:19.859Z",
       "playing": 1,
       "playhead_ms": 0,
-      "achieved_fps_milli": 0,
-      "published": 672,
-      "dropped": 12,
-      "render_gpu": 590,
+      "achieved_fps_milli": 19212,
+      "published": 358,
+      "dropped": 0,
+      "render_gpu": 239,
       "last_error": "",
       "gst_failure": null,
       "stream": true,
@@ -578,18 +589,18 @@
           "first_frame_late_presented": 0,
           "held_previous": 0,
           "present_late": 0,
-          "present_on_time": 659,
+          "present_on_time": 359,
           "report_failure": 0
         },
         "monitor": {
           "asset_invalidated": 0,
-          "buffering_transitions": 62,
+          "buffering_transitions": 171,
           "is_awaiting_pixels": false,
           "obsolete_image_visible": 0,
-          "presentation_label": "displaying-stale",
-          "request_invalidated": 62
+          "presentation_label": "displaying",
+          "request_invalidated": 170
         },
-        "resources": 649349604,
+        "resources": 86861624,
         "sidecar": {
           "ack_duplicate": 0,
           "ack_unknown": 0,
@@ -597,16 +608,16 @@
           "evicted": 0,
           "frame_rejected": 0,
           "missing_entry": 0,
-          "registered": 659,
-          "removed_acknowledged": 659,
+          "registered": 359,
+          "removed_acknowledged": 359,
           "removed_expired": 0
         }
       }
     }
   ],
   "errors": [
-    "{\"timestamp\":1795998702120.959,\"exceptionDetails\":{\"exceptionId\":1,\"text\":\"Uncaught\",\"lineNumber\":0,\"columnNumber\":0,\"scriptId\":\"31\",\"url\":\"http://localhost:3000/_vercel/insights/script.js\",\"exception\":{\"type\":\"object\",\"subtype\":\"error\",\"className\":\"SyntaxError\",\"description\":\"SyntaxError: Unexpected token '<'\",\"objectId\":\"-7468244909205622834.2.1\"},\"executionContextId\":2}}",
+    "{\"timestamp\":1796003197746.763,\"exceptionDetails\":{\"exceptionId\":1,\"text\":\"Uncaught\",\"lineNumber\":0,\"columnNumber\":0,\"scriptId\":\"31\",\"url\":\"http://localhost:3000/_vercel/insights/script.js\",\"exception\":{\"type\":\"object\",\"subtype\":\"error\",\"className\":\"SyntaxError\",\"description\":\"SyntaxError: Unexpected token '<'\",\"objectId\":\"-6779027912584596010.2.1\"},\"executionContextId\":2}}",
     "WebSocket connection to 'ws://127.0.0.1:9876/' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"
   ],
-  "finished": "2026-11-30T00:38:58.817Z"
+  "finished": "2026-11-30T01:47:22.949Z"
 }
