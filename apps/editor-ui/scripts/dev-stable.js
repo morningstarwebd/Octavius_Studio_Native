@@ -31,20 +31,23 @@ const useTurbo = mode === "turbo" || mode === "turbopack";
 // Settings that reduce the chance of a crash.
 //   NEXT_TELEMETRY_DISABLED stops background telemetry POSTs that can race
 //     with the dev server on slow networks.
-//   NODE_OPTIONS=--max-old-space-size=4096 gives V8 4GB to work with, which
-//     matters a lot for Turbopack / large app codebases.
+//   NODE_OPTIONS heap cap: this host has ~8GB total with very little free
+//     physical memory. A 4GB V8 cap let the dev server commit past available
+//     RAM and die with "Committing semi space failed"; 1536MB makes V8 collect
+//     earlier and keeps the dev server inside the machine's real headroom.
 process.env.NEXT_TELEMETRY_DISABLED = "1";
 process.env.NODE_OPTIONS = [
   process.env.NODE_OPTIONS,
-  "--max-old-space-size=4096",
+  "--max-old-space-size=1536",
 ]
   .filter(Boolean)
   .join(" ");
 
 // Crash-loop detection: if the server restarts too many times in 30s, we
 // stop trying and surface the error so the user can read it.
-const MAX_RESTARTS_IN_WINDOW = 5;
-const RESTART_WINDOW_MS = 30_000;
+// Stop quickly instead of cycling forever on an out-of-memory dev server.
+const MAX_RESTARTS_IN_WINDOW = 2;
+const RESTART_WINDOW_MS = 20_000;
 const restartTimestamps = [];
 
 let child = null;
