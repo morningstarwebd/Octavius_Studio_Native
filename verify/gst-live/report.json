@@ -1,0 +1,612 @@
+{
+  "started": "2026-11-30T00:38:01.156Z",
+  "steps": [
+    {
+      "id": "GATE",
+      "observed": true,
+      "at": "2026-11-30T00:38:01.200Z",
+      "gate": {
+        "url": "http://localhost:3000/",
+        "native": true,
+        "timeline": true,
+        "preview": true
+      }
+    },
+    {
+      "id": "IMPORT",
+      "observed": true,
+      "at": "2026-11-30T00:38:03.677Z",
+      "uploads": [
+        {
+          "id": "36f2d75a-327f-4073-b3d7-1c964bc754e8",
+          "name": "clip663.mp4",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\8eeedcff156500e9.mp4"
+        },
+        {
+          "id": "7c291a9c-9aa3-433d-992e-998f3adc5740",
+          "name": "8eeedcff156500e9_663000 (Audio).wav",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\c53aaeb0ca9c6f5d.wav"
+        },
+        {
+          "id": "e2989289-4f83-4758-a9d7-4cda3d7efceb",
+          "name": "clip663.mp4",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\8eeedcff156500e9.mp4"
+        },
+        {
+          "id": "ca6ea560-0a0a-4420-949b-d82bfd50ba4f",
+          "name": "5c61224f6bbf4e83_30557 (Audio).wav",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\931bd0fe1081d0b8.wav"
+        },
+        {
+          "id": "d1f56757-1ef6-4a63-ad42-2476b13e637c",
+          "name": "8eeedcff156500e9_663000 (Audio).wav",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\c53aaeb0ca9c6f5d.wav"
+        },
+        {
+          "id": "f6b644e6-fc0b-428b-8f89-a34208ab67f3",
+          "name": "clip663.mp4",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\8eeedcff156500e9.mp4"
+        },
+        {
+          "id": "c2f9597c-03e5-4f2b-9da7-e098790d537f",
+          "name": "6cd86c351150ad2a_662883 (Audio).wav",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\9eb9352ceadd7bd1.wav"
+        },
+        {
+          "id": "a9388193-8ede-46ed-bfc9-fdc27e5e3ace",
+          "name": "vd6s.net The Real 4K HDR 60FPS Dolby Vision (4K Video ULTRA HD)_1080p60 HDR.mp4",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\6cd86c351150ad2a.mp4"
+        },
+        {
+          "id": "b2dccb7d-0975-42a1-a981-72500abd4d4f",
+          "name": "5c61224f6bbf4e83_30557 (Audio).wav",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\931bd0fe1081d0b8.wav"
+        },
+        {
+          "id": "3e141aa1-1a8c-427f-a621-3c1e47c40f30",
+          "name": "6cd86c351150ad2a_662883 (Audio).wav",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\9eb9352ceadd7bd1.wav"
+        },
+        {
+          "id": "2fd97ad3-fce5-4b0d-a47d-28dcfb5b2aa7",
+          "name": "YTDown_Shorts_Don-t-Turn-Around-Win-10k_Media_zxuICI0kL3s_002_720p.mp4",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\5c61224f6bbf4e83.mp4"
+        },
+        {
+          "id": "0156ad97-4e84-42c8-901b-8f839e28e1c1",
+          "name": "vd6s.net The Real 4K HDR 60FPS Dolby Vision (4K Video ULTRA HD)_1080p60 HDR.mp4",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\6cd86c351150ad2a.mp4"
+        }
+      ]
+    },
+    {
+      "id": "TIMELINE",
+      "observed": true,
+      "at": "2026-11-30T00:38:34.718Z",
+      "added": false,
+      "clips": [
+        {
+          "id": "47c7340105054e3e9ac01",
+          "type": "video",
+          "src": "http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a895b4%5Cassets%5C5c61224f6bbf4e83.mp4",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\5c61224f6bbf4e83.mp4"
+        },
+        {
+          "id": "0a556323e9664c7eb0ec8",
+          "type": "audio",
+          "src": "http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a895b4%5Cassets%5C931bd0fe1081d0b8.wav",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\931bd0fe1081d0b8.wav"
+        },
+        {
+          "id": "469411ee97a349b3bcbb9",
+          "type": "video",
+          "src": "http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a895b4%5Cassets%5C8eeedcff156500e9.mp4",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\8eeedcff156500e9.mp4"
+        },
+        {
+          "id": "9c463c62950343beb814b",
+          "type": "audio",
+          "src": "http://asset.localhost/C%3A%5CUsers%5Cjishu%5CAppData%5CRoaming%5Cstudio.octavius.editor%5Cprojects%5Cproject-da32195f8c574b4a895b4%5Cassets%5Cc53aaeb0ca9c6f5d.wav",
+          "nativePath": "C:\\Users\\jishu\\AppData\\Roaming\\studio.octavius.editor\\projects\\project-da32195f8c574b4a895b4\\assets\\c53aaeb0ca9c6f5d.wav"
+        }
+      ],
+      "note": "a native-path clip was already on the timeline from the prior run"
+    },
+    {
+      "id": "PLAYBACK",
+      "observed": false,
+      "at": "2026-11-30T00:38:57.984Z",
+      "transport": {
+        "sequence": 80,
+        "playing": true,
+        "playhead_ms": 79.9037,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      },
+      "finalTransport": {
+        "sequence": 80,
+        "playing": true,
+        "playhead_ms": 0,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      },
+      "advanced": false,
+      "published": true,
+      "samples": 10
+    },
+    {
+      "id": "FRAME_STEP",
+      "observed": false,
+      "at": "2026-11-30T00:38:58.807Z",
+      "beforeStep": {
+        "sequence": 80,
+        "playing": true,
+        "playhead_ms": 0,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      },
+      "afterStep": {
+        "sequence": 80,
+        "playing": true,
+        "playhead_ms": 0,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "id": "SCRUB_SEEK",
+      "observed": true,
+      "at": "2026-11-30T00:38:58.816Z",
+      "seeked": {
+        "sequence": 82,
+        "playing": true,
+        "playhead_ms": 45000,
+        "playback_rate": 1,
+        "loop_enabled": false,
+        "loop_in_ms": 0,
+        "loop_out_ms": 0
+      }
+    },
+    {
+      "id": "GSTREAMER_HEALTH",
+      "observed": true,
+      "at": "2026-11-30T00:38:58.817Z",
+      "gstFailures": 0
+    }
+  ],
+  "samples": [
+    {
+      "at": "2026-11-30T00:38:37.092Z",
+      "playing": 1,
+      "playhead_ms": 0,
+      "achieved_fps_milli": 108025,
+      "published": 672,
+      "dropped": 12,
+      "render_gpu": 590,
+      "last_error": "",
+      "gst_failure": null,
+      "stream": true,
+      "present": {
+        "deadline": {
+          "dropped": 0,
+          "first_frame_late_presented": 0,
+          "held_previous": 0,
+          "present_late": 0,
+          "present_on_time": 659,
+          "report_failure": 0
+        },
+        "monitor": {
+          "asset_invalidated": 0,
+          "buffering_transitions": 62,
+          "is_awaiting_pixels": false,
+          "obsolete_image_visible": 0,
+          "presentation_label": "displaying-stale",
+          "request_invalidated": 62
+        },
+        "resources": 647722500,
+        "sidecar": {
+          "ack_duplicate": 0,
+          "ack_unknown": 0,
+          "depth": 0,
+          "evicted": 0,
+          "frame_rejected": 0,
+          "missing_entry": 0,
+          "registered": 659,
+          "removed_acknowledged": 659,
+          "removed_expired": 0
+        }
+      }
+    },
+    {
+      "at": "2026-11-30T00:38:39.201Z",
+      "playing": 1,
+      "playhead_ms": 0,
+      "achieved_fps_milli": 0,
+      "published": 672,
+      "dropped": 12,
+      "render_gpu": 590,
+      "last_error": "",
+      "gst_failure": null,
+      "stream": true,
+      "present": {
+        "deadline": {
+          "dropped": 0,
+          "first_frame_late_presented": 0,
+          "held_previous": 0,
+          "present_late": 0,
+          "present_on_time": 659,
+          "report_failure": 0
+        },
+        "monitor": {
+          "asset_invalidated": 0,
+          "buffering_transitions": 62,
+          "is_awaiting_pixels": false,
+          "obsolete_image_visible": 0,
+          "presentation_label": "displaying-stale",
+          "request_invalidated": 62
+        },
+        "resources": 649349604,
+        "sidecar": {
+          "ack_duplicate": 0,
+          "ack_unknown": 0,
+          "depth": 0,
+          "evicted": 0,
+          "frame_rejected": 0,
+          "missing_entry": 0,
+          "registered": 659,
+          "removed_acknowledged": 659,
+          "removed_expired": 0
+        }
+      }
+    },
+    {
+      "at": "2026-11-30T00:38:41.254Z",
+      "playing": 1,
+      "playhead_ms": 0,
+      "achieved_fps_milli": 0,
+      "published": 672,
+      "dropped": 12,
+      "render_gpu": 590,
+      "last_error": "",
+      "gst_failure": null,
+      "stream": true,
+      "present": {
+        "deadline": {
+          "dropped": 0,
+          "first_frame_late_presented": 0,
+          "held_previous": 0,
+          "present_late": 0,
+          "present_on_time": 659,
+          "report_failure": 0
+        },
+        "monitor": {
+          "asset_invalidated": 0,
+          "buffering_transitions": 62,
+          "is_awaiting_pixels": false,
+          "obsolete_image_visible": 0,
+          "presentation_label": "displaying-stale",
+          "request_invalidated": 62
+        },
+        "resources": 649349604,
+        "sidecar": {
+          "ack_duplicate": 0,
+          "ack_unknown": 0,
+          "depth": 0,
+          "evicted": 0,
+          "frame_rejected": 0,
+          "missing_entry": 0,
+          "registered": 659,
+          "removed_acknowledged": 659,
+          "removed_expired": 0
+        }
+      }
+    },
+    {
+      "at": "2026-11-30T00:38:43.319Z",
+      "playing": 1,
+      "playhead_ms": 0,
+      "achieved_fps_milli": 0,
+      "published": 672,
+      "dropped": 12,
+      "render_gpu": 590,
+      "last_error": "",
+      "gst_failure": null,
+      "stream": true,
+      "present": {
+        "deadline": {
+          "dropped": 0,
+          "first_frame_late_presented": 0,
+          "held_previous": 0,
+          "present_late": 0,
+          "present_on_time": 659,
+          "report_failure": 0
+        },
+        "monitor": {
+          "asset_invalidated": 0,
+          "buffering_transitions": 62,
+          "is_awaiting_pixels": false,
+          "obsolete_image_visible": 0,
+          "presentation_label": "displaying-stale",
+          "request_invalidated": 62
+        },
+        "resources": 649349604,
+        "sidecar": {
+          "ack_duplicate": 0,
+          "ack_unknown": 0,
+          "depth": 0,
+          "evicted": 0,
+          "frame_rejected": 0,
+          "missing_entry": 0,
+          "registered": 659,
+          "removed_acknowledged": 659,
+          "removed_expired": 0
+        }
+      }
+    },
+    {
+      "at": "2026-11-30T00:38:45.391Z",
+      "playing": 1,
+      "playhead_ms": 0,
+      "achieved_fps_milli": 0,
+      "published": 672,
+      "dropped": 12,
+      "render_gpu": 590,
+      "last_error": "",
+      "gst_failure": null,
+      "stream": true,
+      "present": {
+        "deadline": {
+          "dropped": 0,
+          "first_frame_late_presented": 0,
+          "held_previous": 0,
+          "present_late": 0,
+          "present_on_time": 659,
+          "report_failure": 0
+        },
+        "monitor": {
+          "asset_invalidated": 0,
+          "buffering_transitions": 62,
+          "is_awaiting_pixels": false,
+          "obsolete_image_visible": 0,
+          "presentation_label": "displaying-stale",
+          "request_invalidated": 62
+        },
+        "resources": 649349604,
+        "sidecar": {
+          "ack_duplicate": 0,
+          "ack_unknown": 0,
+          "depth": 0,
+          "evicted": 0,
+          "frame_rejected": 0,
+          "missing_entry": 0,
+          "registered": 659,
+          "removed_acknowledged": 659,
+          "removed_expired": 0
+        }
+      }
+    },
+    {
+      "at": "2026-11-30T00:38:47.457Z",
+      "playing": 1,
+      "playhead_ms": 0,
+      "achieved_fps_milli": 0,
+      "published": 672,
+      "dropped": 12,
+      "render_gpu": 590,
+      "last_error": "",
+      "gst_failure": null,
+      "stream": true,
+      "present": {
+        "deadline": {
+          "dropped": 0,
+          "first_frame_late_presented": 0,
+          "held_previous": 0,
+          "present_late": 0,
+          "present_on_time": 659,
+          "report_failure": 0
+        },
+        "monitor": {
+          "asset_invalidated": 0,
+          "buffering_transitions": 62,
+          "is_awaiting_pixels": false,
+          "obsolete_image_visible": 0,
+          "presentation_label": "displaying-stale",
+          "request_invalidated": 62
+        },
+        "resources": 649349604,
+        "sidecar": {
+          "ack_duplicate": 0,
+          "ack_unknown": 0,
+          "depth": 0,
+          "evicted": 0,
+          "frame_rejected": 0,
+          "missing_entry": 0,
+          "registered": 659,
+          "removed_acknowledged": 659,
+          "removed_expired": 0
+        }
+      }
+    },
+    {
+      "at": "2026-11-30T00:38:49.559Z",
+      "playing": 1,
+      "playhead_ms": 0,
+      "achieved_fps_milli": 0,
+      "published": 672,
+      "dropped": 12,
+      "render_gpu": 590,
+      "last_error": "",
+      "gst_failure": null,
+      "stream": true,
+      "present": {
+        "deadline": {
+          "dropped": 0,
+          "first_frame_late_presented": 0,
+          "held_previous": 0,
+          "present_late": 0,
+          "present_on_time": 659,
+          "report_failure": 0
+        },
+        "monitor": {
+          "asset_invalidated": 0,
+          "buffering_transitions": 62,
+          "is_awaiting_pixels": false,
+          "obsolete_image_visible": 0,
+          "presentation_label": "displaying-stale",
+          "request_invalidated": 62
+        },
+        "resources": 649349604,
+        "sidecar": {
+          "ack_duplicate": 0,
+          "ack_unknown": 0,
+          "depth": 0,
+          "evicted": 0,
+          "frame_rejected": 0,
+          "missing_entry": 0,
+          "registered": 659,
+          "removed_acknowledged": 659,
+          "removed_expired": 0
+        }
+      }
+    },
+    {
+      "at": "2026-11-30T00:38:51.624Z",
+      "playing": 1,
+      "playhead_ms": 0,
+      "achieved_fps_milli": 0,
+      "published": 672,
+      "dropped": 12,
+      "render_gpu": 590,
+      "last_error": "",
+      "gst_failure": null,
+      "stream": true,
+      "present": {
+        "deadline": {
+          "dropped": 0,
+          "first_frame_late_presented": 0,
+          "held_previous": 0,
+          "present_late": 0,
+          "present_on_time": 659,
+          "report_failure": 0
+        },
+        "monitor": {
+          "asset_invalidated": 0,
+          "buffering_transitions": 62,
+          "is_awaiting_pixels": false,
+          "obsolete_image_visible": 0,
+          "presentation_label": "displaying-stale",
+          "request_invalidated": 62
+        },
+        "resources": 648644580,
+        "sidecar": {
+          "ack_duplicate": 0,
+          "ack_unknown": 0,
+          "depth": 0,
+          "evicted": 0,
+          "frame_rejected": 0,
+          "missing_entry": 0,
+          "registered": 659,
+          "removed_acknowledged": 659,
+          "removed_expired": 0
+        }
+      }
+    },
+    {
+      "at": "2026-11-30T00:38:53.741Z",
+      "playing": 1,
+      "playhead_ms": 0,
+      "achieved_fps_milli": 0,
+      "published": 672,
+      "dropped": 12,
+      "render_gpu": 590,
+      "last_error": "",
+      "gst_failure": null,
+      "stream": true,
+      "present": {
+        "deadline": {
+          "dropped": 0,
+          "first_frame_late_presented": 0,
+          "held_previous": 0,
+          "present_late": 0,
+          "present_on_time": 659,
+          "report_failure": 0
+        },
+        "monitor": {
+          "asset_invalidated": 0,
+          "buffering_transitions": 62,
+          "is_awaiting_pixels": false,
+          "obsolete_image_visible": 0,
+          "presentation_label": "displaying-stale",
+          "request_invalidated": 62
+        },
+        "resources": 648644580,
+        "sidecar": {
+          "ack_duplicate": 0,
+          "ack_unknown": 0,
+          "depth": 0,
+          "evicted": 0,
+          "frame_rejected": 0,
+          "missing_entry": 0,
+          "registered": 659,
+          "removed_acknowledged": 659,
+          "removed_expired": 0
+        }
+      }
+    },
+    {
+      "at": "2026-11-30T00:38:55.802Z",
+      "playing": 1,
+      "playhead_ms": 0,
+      "achieved_fps_milli": 0,
+      "published": 672,
+      "dropped": 12,
+      "render_gpu": 590,
+      "last_error": "",
+      "gst_failure": null,
+      "stream": true,
+      "present": {
+        "deadline": {
+          "dropped": 0,
+          "first_frame_late_presented": 0,
+          "held_previous": 0,
+          "present_late": 0,
+          "present_on_time": 659,
+          "report_failure": 0
+        },
+        "monitor": {
+          "asset_invalidated": 0,
+          "buffering_transitions": 62,
+          "is_awaiting_pixels": false,
+          "obsolete_image_visible": 0,
+          "presentation_label": "displaying-stale",
+          "request_invalidated": 62
+        },
+        "resources": 649349604,
+        "sidecar": {
+          "ack_duplicate": 0,
+          "ack_unknown": 0,
+          "depth": 0,
+          "evicted": 0,
+          "frame_rejected": 0,
+          "missing_entry": 0,
+          "registered": 659,
+          "removed_acknowledged": 659,
+          "removed_expired": 0
+        }
+      }
+    }
+  ],
+  "errors": [
+    "{\"timestamp\":1795998702120.959,\"exceptionDetails\":{\"exceptionId\":1,\"text\":\"Uncaught\",\"lineNumber\":0,\"columnNumber\":0,\"scriptId\":\"31\",\"url\":\"http://localhost:3000/_vercel/insights/script.js\",\"exception\":{\"type\":\"object\",\"subtype\":\"error\",\"className\":\"SyntaxError\",\"description\":\"SyntaxError: Unexpected token '<'\",\"objectId\":\"-7468244909205622834.2.1\"},\"executionContextId\":2}}",
+    "WebSocket connection to 'ws://127.0.0.1:9876/' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED"
+  ],
+  "finished": "2026-11-30T00:38:58.817Z"
+}
