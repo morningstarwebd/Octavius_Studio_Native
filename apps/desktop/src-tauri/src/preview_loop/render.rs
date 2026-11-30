@@ -702,6 +702,9 @@ pub(crate) fn render_worker_main(app: tauri::AppHandle) {
         for provider in snapshot_arc.providers.values() {
             provider.note_live_tick(live_tick);
         }
+        // Observational only: publish the decoder's own window/backpressure
+        // snapshot so a held-underrun reports WHY no frame was available.
+        preview_diag::diag().set_gstreamer_stream(ner_decoder::gstreamer_last_diagnostics());
         AppState::apply_decode_config(&snapshot_arc.providers, decode_config);
         // Fast path first: simple single-video scenes skip evaluation +
         // compositing AND never block on decode (peek-or-hold). A hold

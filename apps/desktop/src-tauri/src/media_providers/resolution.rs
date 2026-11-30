@@ -69,6 +69,28 @@ pub enum AssetResolutionError {
         path: String,
         reason: String,
     },
+    /// GStreamer is the ONLY video decoder in the program-monitor path. This
+    /// variant is returned when init/plugin discovery/probe/open fails. It is
+    /// deliberately distinct from `MediaOpenFailed` so no caller can mistake
+    /// a missing decoder for bad media, and so diagnostics can name the
+    /// component that failed. No FFmpeg fallback is permitted.
+    #[error("clip {clip_id} references {path}: GStreamer preview decoder unavailable: {reason}")]
+    GStreamerUnavailable {
+        clip_id: String,
+        /// The file NAME only — never the full user path.
+        path: String,
+        reason: String,
+    },
+    /// A GStreamer pipeline was opened but failed while decoding. The runtime
+    /// failure is recorded in `preview_diag`; this variant keeps the typed
+    /// boundary explicit for callers that surface it.
+    #[error("clip {clip_id} references {path}: GStreamer decode failed: {reason}")]
+    GStreamerDecodeFailed {
+        clip_id: String,
+        /// The file NAME only — never the full user path.
+        path: String,
+        reason: String,
+    },
 }
 
 /// The asset id reported for a clip that names no asset at all.

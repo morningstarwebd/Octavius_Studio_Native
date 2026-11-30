@@ -63,6 +63,11 @@ thiserror = "1"
 # Image processing
 image = "0.25"
 
+# Native media playback — GStreamer preview decode path (Playback_EXP mechanism).
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+gstreamer-video = "0.25"
+
 # Audio
 symphonia = { version = "0.5", features = ["all"] }
 rubato = "0.14"

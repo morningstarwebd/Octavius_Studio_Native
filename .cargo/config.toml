@@ -1,3 +1,11 @@
+# GStreamer SDK discovery for the optional preview decoder. Cargo reads [env]
+# for build scripts; these defaults do not override an existing environment
+# variable. The same values are used by the reference Playback_EXP project.
+[env]
+GSTREAMER_ROOT_X86_64 = 'C:\Users\jishu\AppData\Local\Programs\gstreamer\1.0\msvc_x86_64'
+PKG_CONFIG_PATH = 'C:\Users\jishu\AppData\Local\Programs\gstreamer\1.0\msvc_x86_64\lib\pkgconfig'
+PKG_CONFIG = 'C:\Users\jishu\AppData\Local\Programs\gstreamer\1.0\msvc_x86_64\bin\pkg-config.exe'
+
 [build]
 # This box has 8 GB RAM and very little headroom. `tauri dev` runs the
 # memory-hungry Next.js dev server alongside cargo. Parallel rustc jobs
