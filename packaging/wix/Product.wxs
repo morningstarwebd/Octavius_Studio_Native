@@ -15,6 +15,12 @@
             <!-- Bundled FFmpeg (required - no C:\ffmpeg assumption on clean machines) -->
             <File Id="FFmpegEXE" Source="$(var.SourceDir)\ffmpeg.exe" />
             <File Id="FFprobeEXE" Source="$(var.SourceDir)\ffprobe.exe" />
+            <!-- The optional GStreamer decoder runtime is staged by
+                 packaging/scripts/build-release.ps1 into gstreamer-runtime\
+                 (bin, lib\gstreamer-1.0, libexec\gstreamer-1.0). Its DLL set is
+                 harvested from that directory at packaging time; a static WiX
+                 file list would pin hundreds of versioned plugin DLLs and break
+                 on SDK upgrades. FFmpeg coverage above is unconditional. -->
             <!-- Working .octproj file association: ProgId -> Extension -> Verb bound
                  to the installed executable. WiX writes HKCR\.\octproj and
                  HKCR\OctaviusStudio.octproj\shell\open\command. -->
