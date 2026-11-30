@@ -438,6 +438,21 @@ pub fn run() {
     let builder = builder.setup(move |app| {
         probe_setup.stage(Stage::SetupEnter);
 
+        // GStreamer is the ONLY video decoder for the program-monitor path.
+        // Discovery, plugin verification and init are fail-closed: no FFmpeg
+        // preview fallback exists. On Windows the runtime DLLs must be
+        // resolvable at process start; discovery here configures plugins and
+        // the scanner for the staged/packaged layout.
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.to_path_buf()))
+            .unwrap_or_default();
+        crate::gstreamer_runtime::configure_and_init(&exe_dir)?;
+        tracing::info!(
+            target: "octavius_shell",
+            "GStreamer initialized as the exclusive preview video decoder"
+        );
+
         // Initialize AppState assets_base to the canonical external AppData directory.
         // Runtime project and VCS data must NEVER be written to the current working
         // directory or watched source tree (e.g. `src-tauri/projects`), which triggers
