@@ -192,6 +192,62 @@ fn first_frame_after_a_long_seek_is_bounded() {
 }
 
 #[test]
+fn sustained_663s_sweep_reports_real_measurements() {
+    if !enabled() {
+        return;
+    }
+    setup_env();
+    let path = PathBuf::from(CLIP663);
+    assert!(path.is_file(), "missing 663s fixture: {}", path.display());
+    let provider = GStreamerVideoProvider::open_blocking_with_timeout(&path, Duration::from_secs(10))
+        .expect("open 663s clip with GStreamer");
+    let duration = provider.duration_ms();
+    let t0 = Instant::now();
+    let mut hits = 0u64;
+    let mut misses = 0u64;
+    let mut max_pts_error = 0.0f64;
+    let mut past_duration = 0u64;
+    let mut target = 0.0f64;
+    while target < duration {
+        provider.prime_for_consumer("sweep", target);
+        let deadline = Instant::now() + Duration::from_millis(250);
+        let mut frame = None;
+        while Instant::now() < deadline {
+            frame = provider.try_get_frame_for("sweep", target);
+            if frame.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        match frame {
+            Some(frame) => {
+                hits += 1;
+                max_pts_error = max_pts_error.max((frame.pts_ms - target).abs());
+                if frame.pts_ms > duration + 100.0 {
+                    past_duration += 1;
+                }
+            }
+            None => misses += 1,
+        }
+        target += 1_000.0;
+    }
+    let diagnostics = provider.stream_diagnostics().expect("sweep diagnostics");
+    eprintln!(
+        "SWEEP duration_ms={duration:.0} elapsed_ms={} targets={} hits={hits} misses={misses} \
+         max_pts_error_ms={max_pts_error:.1} past_duration={past_duration} \
+         restarts={} deferrals={} recycled={} dropped_stale={}",
+        t0.elapsed().as_millis(),
+        hits + misses,
+        diagnostics.restarts,
+        diagnostics.capacity_deferrals,
+        diagnostics.recycled_windows,
+        diagnostics.dropped_stale
+    );
+    assert!(hits * 100 >= (hits + misses) * 90, "less than 90% of sweep targets served");
+    assert_eq!(past_duration, 0, "a frame was served past the source duration");
+}
+
+#[test]
 fn shutdown_is_bounded() {
     if !enabled() {
         return;
