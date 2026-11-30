@@ -131,6 +131,8 @@ struct WindowQueue {
     segment_epoch: Arc<AtomicU64>,
     last_produced_ms: Mutex<Option<i64>>,
     last_produced_at: Mutex<Option<Instant>>,
+    /// Exact reason the most recent `take_for` could not serve a frame.
+    last_miss_detail: Mutex<String>,
 }
 
 impl WindowQueue {
@@ -151,6 +153,7 @@ impl WindowQueue {
             segment_epoch: Arc::new(AtomicU64::new(epoch)),
             last_produced_ms: Mutex::new(None),
             last_produced_at: Mutex::new(None),
+            last_miss_detail: Mutex::new(String::new()),
         }
     }
 
@@ -256,6 +259,11 @@ impl WindowQueue {
             .rposition(|f| f.source_ms <= target_ms + tol)
             .map(|idx| (idx, buf[idx].source_ms));
         let Some((index, served_ms)) = chosen else {
+            let newest = buf.back().map(|frame| frame.source_ms);
+            let newest_epoch = buf.back().map(|frame| frame.window_epoch);
+            *self.last_miss_detail.lock().unwrap() = format!(
+                "no-frame target={target_ms:.1} newest={newest:?} epoch={newest_epoch:?} accepted_epoch={window_epoch} segment={current_segment}"
+            );
             return None;
         };
         let mut envelope: Option<GstFrameEnvelope> = None;
@@ -338,15 +346,17 @@ impl GstWindow {
     fn close(&self) {
         self.shutdown.store(true, Ordering::Release);
         self.queue.shutdown();
-        // Disconnect first: a pad-added callback firing during teardown would
-        // hold Pad references into elements that are being finalised.
+        // Join the reader BEFORE tearing the pipeline down: it may still be in
+        // `try_pull_sample` and holds Appsink/Pad references. The pull is bounded,
+        // so this cannot hang. Disconnect the pad-added handler before Null as
+        // well, so it cannot fire while elements are being finalised.
+        if let Some(handle) = self.reader.lock().unwrap().take() {
+            let _ = handle.join();
+        }
         if let Some(handler) = self.pad_handler.lock().unwrap().take() {
             self.decodebin.disconnect(handler);
         }
         let _ = self.pipeline.set_state(State::Null);
-        if let Some(handle) = self.reader.lock().unwrap().take() {
-            let _ = handle.join();
-        }
     }
 }
 
@@ -383,9 +393,13 @@ fn build_window(
         .field("height", height as i32)
         .build();
 
+    // Octavius's AudioSession is the master A/V clock. GStreamer only supplies
+    // decoded frames; appsink must NOT gate them on GStreamer's own clock or
+    // the first frame after a seek is held for seconds. Bounded appsink
+    // backpressure plus the newest-at-or-before selection rule preserve pacing.
     let appsink: AppSink = AppSink::builder()
         .caps(&caps)
-        .sync(true)
+        .sync(false)
         .async_(false)
         .max_buffers(APPSINK_MAX_BUFFERS)
         .build();
@@ -1004,10 +1018,16 @@ impl FrameProvider for GStreamerVideoProvider {
             time_ms,
             self.frame_duration_ms(),
         );
+        let detail = window.queue.last_miss_detail.lock().unwrap().clone();
+        if frame.is_none() && !detail.is_empty() {
+            *self.last_miss_reason.lock().unwrap() = detail;
+        }
         if frame.is_some() {
             self.try_hits.fetch_add(1, Ordering::Relaxed);
         } else {
-            *self.last_miss_reason.lock().unwrap() = "buffer-empty".to_string();
+            if self.last_miss_reason.lock().unwrap().is_empty() {
+                *self.last_miss_reason.lock().unwrap() = "buffer-empty".to_string();
+            }
             self.try_misses.fetch_add(1, Ordering::Relaxed);
         }
         self.publish_diagnostics();
@@ -1078,6 +1098,14 @@ impl FrameProvider for GStreamerVideoProvider {
             }
         }
         let ms_since_last_produce = last_produced_at.map(|at| at.elapsed().as_millis() as u64);
+        let dead_windows = windows.iter().filter(|w| w.dead.load(Ordering::Acquire)).count();
+        let window_error = windows
+            .iter()
+            .find_map(|w| {
+                let message = w.error.lock().unwrap().clone();
+                (!message.is_empty()).then_some(message)
+            })
+            .unwrap_or_default();
         let diagnostics = StreamDiagnostics {
             live_windows: windows.len(),
             capacity_deferrals: self.capacity_deferrals.load(Ordering::Relaxed),
@@ -1097,6 +1125,8 @@ impl FrameProvider for GStreamerVideoProvider {
                 .iter()
                 .map(|w| w.queue.dropped_stale.load(Ordering::Relaxed))
                 .sum(),
+            dead_windows,
+            window_error,
             ..Default::default()
         };
         *LAST_DIAG.lock().unwrap() = Some(diagnostics.clone());
