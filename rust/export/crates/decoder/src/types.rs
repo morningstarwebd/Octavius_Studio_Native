@@ -615,6 +615,10 @@ pub struct StreamDiagnostics {
     pub dropped_stale: u64,
     /// Total number of decoder respawns triggered by startup or runtime stall detection.
     pub stall_respawns: u64,
+    /// Windows marked dead (reader/process error); a live peek filters these out.
+    pub dead_windows: usize,
+    /// First non-empty window error, if any.
+    pub window_error: String,
 }
 
 /// Marker text for preview-generation cancellation errors.
