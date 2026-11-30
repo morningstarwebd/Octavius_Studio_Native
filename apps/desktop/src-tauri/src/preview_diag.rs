@@ -456,6 +456,8 @@ impl PreviewDiag {
         let Some(diag) = diag else { return };
         let mut m = std::collections::BTreeMap::new();
         m.insert("gst.live_windows".into(), diag.live_windows.to_string());
+        m.insert("gst.dead_windows".into(), diag.dead_windows.to_string());
+        m.insert("gst.window_error".into(), diag.window_error.clone());
         m.insert(
             "gst.capacity_deferrals".into(),
             diag.capacity_deferrals.to_string(),
