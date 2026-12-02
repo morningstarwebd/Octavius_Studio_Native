@@ -104,6 +104,9 @@ pub struct FrameDescriptor {
     pub(crate) pixel_source: PreviewPixelSource,
     pub(crate) slot: u32,
     pub(crate) received_at: std::time::Instant,
+    /// Measurement-only stage stamps carried with this frame. No decision
+    /// reads these fields; the deadline gate uses `received_at` unchanged.
+    pub(crate) timings: ner_protocol::perf::FrameTimings,
 }
 
 impl FrameDescriptor {
@@ -375,7 +378,23 @@ impl PreviewRing {
         };
         let stride = match pixel_source {
             PreviewPixelSource::EncodedPng => 0,
-            PreviewPixelSource::GpuTexture => 0,
+            PreviewPixelSource::GpuTexture => {
+                // R8: a texture frame may ALSO carry CPU pixels. Reporting
+                // stride 0 then made the tap slice about one byte per row.
+                // Only a zero-readback frame (empty `rgba` by contract) has no
+                // CPU stride.
+                if frame.rgba.is_empty() {
+                    0
+                } else {
+                    frame
+                        .width
+                        .checked_mul(4)
+                        .ok_or(PreviewRingError::InvalidDimensions {
+                            width: frame.width,
+                            height: frame.height,
+                        })?
+                }
+            }
             PreviewPixelSource::Rgba => {
                 if frame.width == 0 || frame.height == 0 {
                     return Err(PreviewRingError::InvalidDimensions {
@@ -492,6 +511,13 @@ impl PreviewRing {
             let ring_sequence = self.published.fetch_add(1, Ordering::Relaxed);
             let slot = self.acquire_slot(&mut inner)?;
             let slot_id = u32::try_from(slot).map_err(|_| PreviewRingError::NoFreeSlot)?;
+            // MEASUREMENT ONLY: take the decode/eval/readback stamps for this
+            // frame index and stamp the publication boundary in the same
+            // monotonic clock domain as `received_at`.
+            let mut timings =
+                ner_protocol::perf::take_frame_timings(frame.key.frame_index, control.generation());
+            let published_at = std::time::Instant::now();
+            timings.ring_publish_at = Some(published_at);
             let descriptor = FrameDescriptor {
                 sequence: control.sequence(),
                 ring_sequence,
@@ -507,7 +533,8 @@ impl PreviewRing {
                 // The frame ENTERS the presentation queue here. This stamp
                 // travels with the frame so the sink can measure THIS frame's
                 // age (receipt → presentation) in one monotonic clock domain.
-                received_at: std::time::Instant::now(),
+                received_at: published_at,
+                timings,
             };
             inner.slots[slot].state = PreviewSlotState::Ready;
             inner.slots[slot].frame = Some(frame);
