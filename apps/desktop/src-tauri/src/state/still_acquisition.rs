@@ -182,6 +182,14 @@ impl StillExecutor {
 
     /// Admit a request. Never blocks on the worker. Newest-wins on full.
     pub fn submit(&self, req: StillRequest) -> StillTicket {
+        // T7: a quarantined worker used to retire permanently because nothing
+        // in production called `recover()`. Restart it as soon as the old
+        // thread has confirmed finished; otherwise every later still stays
+        // Busy forever.
+        let quarantined = self.inner.state.lock().status == WorkerStatus::Quarantined;
+        if quarantined {
+            let _ = self.recover();
+        }
         let identity = req.identity();
         let request_id = req.request_id;
         let cancel = Arc::clone(&req.cancel);
